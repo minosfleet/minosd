@@ -34,7 +34,7 @@ reference. Talos redacts neither, and neither gives power over the cluster.
 - Owner text that fits a form leaves in clear, as a document's name does:
   `user:12345` or a hex string as a sysctl's key, for one.
 - A mirror's host left before only where an image of that registry stands
-  in a field minosd shows (the installer, the kubelet); a private mirror
+  in a field minosd shows (for example the installer, the kubelet); a private mirror
   that only workloads use did not leave, and now does.
 - After the hub and the agent are upgraded, each such path shows once as
   removed and added: its form changed, not the cluster.

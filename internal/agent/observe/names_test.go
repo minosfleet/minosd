@@ -116,33 +116,59 @@ func TestEqualValuesUnderClearNamesHaveTheirOwnDigests(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := testKey(t)
-	raw := []byte(string(generatedConfig(t, machine.TypeWorker)) +
-		"---\napiVersion: v1alpha1\nkind: SysctlConfig\nparams:\n    net.ipv4.ip_forward: \"1\"\n    vm.overcommit_memory: \"1\"\n")
-	digests := func(names bool) map[[32]byte]int {
+	worker := string(generatedConfig(t, machine.TypeWorker))
+	const mirrors = "machine:\n    registries:\n        mirrors:\n            ghcr.io:\n                endpoints:\n                    - https://mirror.example.com\n" +
+		"            quay.io:\n                endpoints:\n                    - https://mirror.example.com\n    type:"
+	if !strings.Contains(worker, "machine:\n    type:") {
+		t.Fatal("the generated configuration does not start its machine section with its type")
+	}
+	raw := []byte(strings.Replace(worker, "machine:\n    type:", mirrors, 1) +
+		"---\napiVersion: v1alpha1\nkind: SysctlConfig\nparams:\n    net.ipv4.ip_forward: \"1\"\n    vm.overcommit_memory: \"1\"\n" +
+		"---\napiVersion: v1alpha1\nkind: RegistryMirrorConfig\nname: docker.io\nendpoints:\n    - url: https://mirror.example.com\n" +
+		"---\napiVersion: v1alpha1\nkind: RegistryMirrorConfig\nname: registry.corp.example\nendpoints:\n    - url: https://mirror.example.com\n")
+	// Equal values in each group: the two kernel parameters, the two
+	// mirror documents' endpoints, the two legacy mirrors' endpoints.
+	group := func(kind, path string) string {
+		switch {
+		case kind == "config/SysctlConfig" && strings.HasPrefix(path, "params{"):
+			return "sysctls"
+		case kind == "config/RegistryMirrorConfig" && strings.HasPrefix(path, "endpoints[0].url"):
+			return "mirror documents"
+		case kind == "config/v1alpha1" && strings.HasPrefix(path, "machine.registries.mirrors{") && strings.HasSuffix(path, ".endpoints[0]"):
+			return "legacy mirrors"
+		}
+		return ""
+	}
+	digests := func(names bool) map[string]map[[32]byte]int {
 		objects, err := ConfigObjects("10.0.0.2", raw, list, key, names)
 		if err != nil {
 			t.Fatal(err)
 		}
-		out := map[[32]byte]int{}
+		out := map[string]map[[32]byte]int{}
 		for _, o := range objects {
-			if o.Kind != "config/SysctlConfig" {
-				continue
-			}
 			for _, f := range o.Fields {
-				if strings.HasPrefix(f.Path, "params{") {
-					if f.Value.Kind != KindDigest {
-						t.Fatalf("a kernel parameter's value is %v, want a digest", f.Value.Kind)
-					}
-					out[f.Value.Digest]++
+				g := group(o.Kind, f.Path)
+				if g == "" {
+					continue
 				}
+				if f.Value.Kind != KindDigest {
+					t.Fatalf("%s: a value is %v, want a digest", g, f.Value.Kind)
+				}
+				if out[g] == nil {
+					out[g] = map[[32]byte]int{}
+				}
+				out[g][f.Value.Digest]++
 			}
 		}
 		return out
 	}
-	if d := digests(true); len(d) != 2 {
-		t.Errorf("two kernel parameters set to one value under clear names have %d distinct digests, want 2", len(d))
-	}
-	if d := digests(false); len(d) != 1 {
-		t.Errorf("under keys sent as digests, two equal values have %d distinct digests, want 1 as before", len(d))
+	with, without := digests(true), digests(false)
+	for _, g := range []string{"sysctls", "mirror documents", "legacy mirrors"} {
+		if n := len(with[g]); n != 2 {
+			t.Errorf("%s: two equal values under clear names have %d distinct digests, want 2", g, n)
+		}
+		if n := len(without[g]); n != 1 {
+			t.Errorf("%s: under names sent as digests, two equal values have %d distinct digests, want 1 as before", g, n)
+		}
 	}
 }

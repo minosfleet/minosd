@@ -104,6 +104,26 @@ func TestTheHubTakesWhatTheAgentSends(t *testing.T) {
 						t.Fatalf("%s: %v", what, err)
 					}
 					checked(t, Snapshot{KeyGen: key.Gen(), Objects: objects})
+					if strings.HasPrefix(what, "planted, ") {
+						// The named output really reached the hub's check.
+						keys, names := 0, 0
+						for _, o := range objects {
+							if o.Kind == ConfigKindPrefix+"RegistryMirrorConfig" && o.Name.Kind == KindClear {
+								names++
+							}
+							for _, f := range o.Fields {
+								if strings.Contains(f.Path, "{=") {
+									keys++
+								}
+							}
+						}
+						if keys == 0 {
+							t.Errorf("%s: no map key in clear reached the hub's check", what)
+						}
+						if what == "planted, registryhost" && names == 0 {
+							t.Errorf("%s: no registry mirror's name in clear reached the hub's check", what)
+						}
+					}
 					// A machine of a line without a list: digests only.
 					objects, err = ConfigObjects("10.0.0.2", cfg, nil, key, true)
 					if err != nil {
