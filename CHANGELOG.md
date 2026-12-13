@@ -123,7 +123,10 @@ were not read. A hub before this one is sent no pinned pods.
 An older agent refuses an intent that removes a label or taint, and
 changes nothing: update the agent before applying one.
 A stored intent that taints every machine, workers included, is now
-refused whole: move the taint to a control-plane layer.
+refused whole: move the taint to a control-plane layer. A worker an
+earlier agent gave a taint takes no label update until the taint is
+removed with `$patch: delete` (first `kubectl taint` it off the Node if
+you set the same taint there by hand).
 `minosctl attach --link`, and `attach --apply` without a link, read the
 agent image's signature from its registry: the owner's machine needs HTTPS to that registry, or, for an
 own build or a mirror without the signatures, `--trust-agent-image`.

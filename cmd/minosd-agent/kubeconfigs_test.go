@@ -220,3 +220,39 @@ func isIdent(e ast.Expr, name string) bool {
 
 type stubReader struct{ upgrade.APIServer }
 type stubRoles struct{ apply.Roles }
+
+// The pod's engine reads the Nodes' taints through the Roles it made:
+// without that line every change of a taint is confirmed on the settle
+// alone, and nothing else would go red.
+func TestThePodReadsTheNodesTaints(t *testing.T) {
+	f, err := parser.ParseFile(token.NewFileSet(), "manage_on.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, d := range f.Decls {
+		fn, ok := d.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != "inClusterPod" {
+			continue
+		}
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			lit, ok := n.(*ast.CompositeLit)
+			if !ok || !isIdent(lit.Type, "enginePod") {
+				return true
+			}
+			for _, el := range lit.Elts {
+				kv, ok := el.(*ast.KeyValueExpr)
+				if !ok || !isIdent(kv.Key, "taints") {
+					continue
+				}
+				if call, ok := kv.Value.(*ast.CallExpr); ok && isIdent(call.Fun, "taintsOf") && len(call.Args) == 1 && isIdent(call.Args[0], "roles") {
+					found = true
+				}
+			}
+			return true
+		})
+	}
+	if !found {
+		t.Error("inClusterPod gives the engine no taints: its enginePod has no taints: taintsOf(roles)")
+	}
+}
