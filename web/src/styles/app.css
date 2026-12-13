@@ -523,7 +523,8 @@ button.lk { border: 0; padding: 0; background: none; color: var(--accent); font:
 
 /* ---------- the add and remove wizards: a panel at the right ---------- */
 /* The panel takes at least the window's height under the top bar and grows with what it holds; the page scrolls, its head and foot stay in sight. */
-.dlg.pnl { position: absolute; inset: 56px 16px auto auto; margin: 0 0 16px; width: min(460px, calc(100vw - 32px)); height: auto; min-height: calc(100vh - 72px); max-width: none; max-height: none; overflow: visible; border-radius: var(--r-l); flex-direction: column; }
+/* As tall as what it holds: the footer follows the content, never a block of white above it. */
+.dlg.pnl { position: absolute; inset: 56px 16px auto auto; margin: 0 0 16px; width: min(460px, calc(100vw - 32px)); height: auto; max-width: none; max-height: none; overflow: visible; border-radius: var(--r-l); flex-direction: column; }
 .dlg.pnl .dh { border-radius: var(--r-l) var(--r-l) 0 0; }
 .dlg.pnl > .keep { border-radius: 0 0 var(--r-l) var(--r-l); }
 .dlg.pnl[open] { display: flex; }
@@ -611,7 +612,7 @@ button.lk { border: 0; padding: 0; background: none; color: var(--accent); font:
 .colpop input { accent-color: var(--accent-solid); margin: 0; }
 .rel { position: relative; }
 .ferr .done { color: var(--ok); }
-@media (max-width: 760px) { .vst .sh, .sb, .pw .df { padding-left: 14px; padding-right: 14px; } .dlg.pnl { inset: 8px 8px auto; width: auto; min-height: calc(100vh - 16px); } }
+@media (max-width: 760px) { .vst .sh, .sb, .pw .df { padding-left: 14px; padding-right: 14px; } .dlg.pnl { inset: 8px 8px auto; width: auto; } }
 /* A link inside a sentence is underlined, not told by its colour alone. */
 a.inl { text-decoration: underline; text-underline-offset: 2px; }
 .mt { table-layout: auto; }

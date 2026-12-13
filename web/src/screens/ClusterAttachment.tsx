@@ -63,8 +63,12 @@ function Applying({ c }: { c: Cluster }) {
 }
 
 
-/** What attach creates in a cluster, from the generated inventory, and what Talos creates and keeps. */
+/**
+ * What attach creates in a cluster, from the generated inventory, and what Talos creates and keeps.
+ * Before an agent joined, the hub cannot tell how much of it is there: the list is what attach will create.
+ */
 function Created({ c }: { c: Cluster }) {
+  const before = c.attachment.state === "pending";
   const inv = useInventory();
   const d = inv.data;
   // The lines of the versions the cluster reports; every line when none is known (as lib/inventory's linesFor, on the fetched data).
@@ -81,10 +85,10 @@ function Created({ c }: { c: Cluster }) {
   return (
     <section className="panel" aria-labelledby="inv-h">
       <div className="ph">
-        <h2 id="inv-h">What attach created in the cluster</h2>
-        <span className="sub">nothing else is created</span>
+        <h2 id="inv-h">{before ? "What attach creates in the cluster" : "What attach created in the cluster"}</h2>
+        <span className="sub">{before ? "no agent has joined: maybe none of it is there yet" : "nothing else is created"}</span>
       </div>
-      <table className="t inv2" aria-label="What attach created">
+      <table className="t inv2" aria-label={before ? "What attach creates" : "What attach created"}>
         <colgroup>
           <col style={{ width: "18%" }} />
           <col style={{ width: "40%" }} />

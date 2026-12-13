@@ -17,7 +17,7 @@ import { Link } from "react-router";
 import { ApiError } from "../api/fetcher";
 import { createAttachLink, createCluster, getGetAttachLinkQueryOptions, getGetClusterQueryOptions, getGetTalosAccessPatchesQueryOptions, getListJoinTokensQueryOptions, listAttachLinks } from "../api/gen/minosd";
 import type { AttachLink, AttachLinkIssued, Cluster } from "../api/gen/minosd.schemas";
-import { defaultLine, NS } from "../lib/attachcmds";
+import { defaultLine, NS, reportedLine } from "../lib/attachcmds";
 import { addState, countdown, DEFAULT_EXPIRY, EXPIRIES, linkRefusal, stepsSeen, type AddState } from "../lib/attachlink";
 import { parseLabels } from "../lib/labels";
 import { answerLost, idempotent } from "../lib/issue";
@@ -77,10 +77,14 @@ export function AddWizard({ start, onClose, onKeep }: { start?: Cluster; onClose
   const state: AddState = addState({ cluster: c, link: linkNow, tokens: tokens.data?.items, now });
   const seen = stepsSeen({ cluster: c, link: spent ?? linkNow, tokens: tokens.data?.items });
 
-  // The Talos lines the hub knows; the cluster's own line first when it reported one.
+  // The Talos lines the hub knows. Picked before the record is made (it only
+  // points the by-hand fold at that line's inventory), then fixed in the
+  // step's summary; the line the cluster reports wins once it reports one.
   const patches = useQuery(getGetTalosAccessPatchesQueryOptions());
   const lines = (patches.data?.lines ?? []).map((l) => l.line);
-  const shownLine = line || defaultLine(lines, [...(c?.observed?.talosVersions ?? [])]);
+  const reported = [...(c?.observed?.talosVersions ?? [])];
+  const knownLine = reportedLine(lines, reported) || line;
+  const shownLine = knownLine || defaultLine(lines);
 
   // One request at a time; the newest asked for wins.
   const asked = useRef(0);
@@ -180,22 +184,27 @@ export function AddWizard({ start, onClose, onKeep }: { start?: Cluster; onClose
     <div className="pw add" ref={panel}>
       <div className="pb">
         <Step n={1} title="Cluster" done={Boolean(cluster && c)}>
-          {/* Drawn before the lines are read, empty, so that nothing below it moves when they arrive. */}
-          <Pick<string> label="Talos version of the cluster" name="line" options={lines.map((l): [string, string] => [l, l])} value={shownLine} onChange={setLine} />
           {!cluster || !c ? (
-            <NameStep
-              onTyped={setTyped}
-              onAdded={(added) => {
-                setCluster(added);
-                setFiles(loadFiles(added.id));
-                void makeLink(added.id, expiry);
-                void client.invalidateQueries({ predicate: listsOfClusters });
-              }}
-            />
+            <>
+              {/* Drawn before the lines are read, empty, so that nothing below it moves when they arrive. */}
+              <Pick<string> label="Talos version of the cluster" name="line" options={lines.map((l): [string, string] => [l, l])} value={shownLine} onChange={setLine} />
+              <NameStep
+                onTyped={setTyped}
+                onAdded={(added) => {
+                  setCluster(added);
+                  // The line shown when the record was made is the one kept.
+                  setLine(shownLine);
+                  setFiles(loadFiles(added.id));
+                  void makeLink(added.id, expiry);
+                  void client.invalidateQueries({ predicate: listsOfClusters });
+                }}
+              />
+            </>
           ) : (
             <p className="asum">
               <b className="data">{c.name}</b>
               <LabelChips labels={c.labels} />
+              {knownLine && <span className="dim">Talos {knownLine}</span>}
               <span className="mono dim">{c.id}</span>
             </p>
           )}
@@ -290,21 +299,22 @@ function Step({ n, title, done, aside, children }: { n: number; title: string; d
   );
 }
 
-/** The way by hand, in the documentation: it works also when the hub is gone. */
+/** The way by hand, in the documentation: it works also when the hub is gone. One sentence per place, each whole. */
 function WithoutMinosctl({ line }: { line: string }) {
   return (
     <details className="fold">
       <summary>Without minosctl</summary>
       <div className="in">
-        <p className="fhint">
-          talosctl and kubectl by hand: <DocRef page="attach.md" section="From the console: a one-time link" />
+        <ul className="how">
+          <li>
+            The steps with talosctl and kubectl: <DocRef page="attach.md" section="From the console: a one-time link" />
+          </li>
           {line && (
-            <>
-              ; what goes in: <DocRef page="attach.md" section={`The inventory, Talos ${line}`} />
-            </>
+            <li>
+              What they create: <DocRef page="attach.md" section={`The inventory, Talos ${line}`} />
+            </li>
           )}
-          .
-        </p>
+        </ul>
       </div>
     </details>
   );

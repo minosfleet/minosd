@@ -186,8 +186,9 @@ describe("the add wizard", () => {
     expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual([`${api}/clusters`, `${api}/clusters/cl-n/attach-links`]);
     expect(JSON.parse(calls.filter((c) => c.method === "POST").at(-1)?.body ?? "{}")).toEqual({ expiresInSeconds: 3600 });
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Kubeconfig")));
-    // The version stays at the top after Next.
-    expect(screen.getByRole("radiogroup", { name: "Talos version of the cluster" })).toBeTruthy();
+    // Once the record is made the version is part of the step's summary, no longer a choice.
+    expect(screen.queryByRole("radiogroup", { name: "Talos version of the cluster" })).toBeNull();
+    expect(screen.getByText("Talos 1.14").closest(".asum")?.textContent).toContain("edge");
   });
 
   it("reads nothing of the inventory: minosctl prints what it installs before it asks", async () => {
@@ -293,16 +294,20 @@ describe("the add wizard", () => {
     expect(cmdText("the command")).toContain("--talosconfig ~/edge/tc --talos-context edge-ops");
   });
 
-  it("keeps the link when the Talos version is picked, and points the by-hand fold at that line's inventory", async () => {
+  it("keeps the Talos version picked before the record is made, and points the by-hand fold at that line's inventory", async () => {
     const calls = hub({ cluster: pending });
     show({ kind: "add" });
+    fireEvent.click(await screen.findByRole("radio", { name: "1.13" }));
     await add();
-    const posts = () => calls.filter((c) => c.method === "POST" && c.path.endsWith("/attach-links")).length;
-    fireEvent.click(screen.getByRole("radio", { name: "1.13" }));
-    await act(() => new Promise((r) => setTimeout(r, 20)));
-    expect(posts()).toBe(1);
-    expect(cmdText("the link")).toContain(VALUE);
-    expect(screen.getByText("Without minosctl").closest("details")?.textContent).toContain("“The inventory, Talos 1.13”");
+    expect(calls.filter((c) => c.method === "POST" && c.path.endsWith("/attach-links"))).toHaveLength(1);
+    expect(screen.getByText("Talos 1.13")).toBeTruthy();
+    expect(screen.queryByRole("radio", { name: "1.14" })).toBeNull();
+    const byHand = screen.getByText("Without minosctl").closest("details") as HTMLDetailsElement;
+    // One whole sentence per place in the documentation.
+    expect([...byHand.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+      "The steps with talosctl and kubectl: docs/attach.md, “From the console: a one-time link”",
+      "What they create: docs/attach.md, “The inventory, Talos 1.13”",
+    ]);
   });
 
   it("makes a new link for a new expiry, set next to the command", async () => {
