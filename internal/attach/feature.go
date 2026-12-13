@@ -20,8 +20,8 @@ import (
 // field that says "enabled: false" are both "off". To put a configuration
 // back exactly as it was, attach has to know which of them it found, and
 // that is in the machine configuration only. So this file reads the machine
-// configuration, with the owner's talosctl and on the owner's machine, and
-// keeps one thing of it: the feature. Nothing else of the configuration is
+// configuration, with the owner's talosconfig and on the owner's machine,
+// and keeps one thing of it: the feature. Nothing else of the configuration is
 // kept, returned, or put into an error.
 
 // The three forms.

@@ -142,11 +142,12 @@ func TestInventoryIsWellFormed(t *testing.T) {
 }
 
 // TestRoleGrantsTheAgentsOwnOnly pins what the agent may do in Kubernetes:
-// two Roles, both bound to its service account and to nothing else. They
+// three Roles, each bound to its service account and to nothing else. They
 // allow reading and updating three objects by their names, reading the
-// agent's own Deployment by its name, and nothing more: the agent cannot
-// create, list, replace or delete anything. An
-// object the agent could create would be an object outside the inventory.
+// agent's own Deployment by its name, and listing the Deployments and
+// DaemonSets of kube-system, and nothing more: the agent cannot create,
+// replace or delete anything. An object the agent could create would be an
+// object outside the inventory.
 func TestRoleGrantsTheAgentsOwnOnly(t *testing.T) {
 	for _, line := range Lines {
 		m, err := render(testParams(t, line), testNow)
@@ -579,8 +580,8 @@ func TestTheManageSwitch(t *testing.T) {
 
 // TestTheManageRoleGrantsItsOwn: the manage mode's Role lets the agent
 // create Events in its namespace, and get and patch its own Deployment by
-// its name (the agent update), and nothing else; its ClusterRole lets it
-// cordon, drain by eviction and uncordon nodes, and nothing else; the
+// its name (the agent update), and nothing else; its ClusterRole grants
+// exactly the drain's and the manifests sync's rules listed here; the
 // observe manifest holds no patch at all (TestRoleGrantsTheAgentsOwnOnly)
 // and the observe switch applies no rights.
 func TestTheManageRoleGrantsItsOwn(t *testing.T) {

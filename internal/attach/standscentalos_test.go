@@ -26,7 +26,7 @@ import (
 //   - db: a StatefulSet of 2, one pod on each of two workers, on volumes
 //     bound to their node, whose budget lets none go: the shape of a
 //     database on local disks, which cannot move and holds every drain
-//     of its node (the night test's deadlock, 2026-12-10);
+//     of its node;
 //   - node: a DaemonSet, which a drain passes.
 //
 // Every held drain must pause the request and name the db pod that holds

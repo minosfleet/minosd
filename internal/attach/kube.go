@@ -15,8 +15,8 @@ import (
 // names an object to kubectl and to a reader.
 //
 // Everything a cluster says is taken as hostile. Whoever may write an object
-// chooses its strings: the agent's account may update three objects and so
-// set their labels, annotations, finalizers and owner references, and a
+// chooses its strings: the agent's account may update three objects (and,
+// in the manage mode, patch its own Deployment) and so set their labels, annotations, finalizers and owner references, and a
 // Role may be named with tabs, newlines, quotes and escape sequences. So:
 //
 //   - What kubectl prints about objects is JSON, decoded as JSON. No answer
@@ -31,9 +31,8 @@ import (
 
 // safeNameRE is the alphabet Kubernetes itself asks of the name of nearly
 // every kind of object (a DNS subdomain of RFC 1123): lower-case letters,
-// digits, "-" and ".", beginning and ending with a letter or a digit. The
-// apimachinery module has this check (validation.IsDNS1123Subdomain); it is
-// not a dependency of this package, and these few lines do not make it one.
+// digits, "-" and ".", beginning and ending with a letter or a digit, as
+// validation.IsDNS1123Subdomain of the apimachinery module checks it.
 var safeNameRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$`)
 
 // safeName reports whether a name may be given to kubectl and printed as it

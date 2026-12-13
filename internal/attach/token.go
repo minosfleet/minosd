@@ -16,13 +16,14 @@ import (
 // The owner may give the join token to minosctl itself (on its command
 // line, on standard input or in the environment) instead of naming a file.
 // It then goes to the cluster the same way as from a file: into the Secret
-// minosd-system/minosd-agent-join-token through the owner's kubectl, and
+// minosd-system/minosd-agent-join-token, with the owner's kubeconfig, and
 // nowhere else. It is never written to a file, a log line or an error, and
-// it is never on a command line this program starts: kubectl reads the
-// Secret from its standard input.
+// never put on a command line: the runner's Feed takes it as the body of
+// the apply.
 
 // JoinTokenEnv is the environment variable minosctl reads a join token
-// from. It is removed from the environment of every tool it runs.
+// from. Once read it is removed from minosctl's environment
+// (UnsetJoinTokenEnv).
 const JoinTokenEnv = "MINOSD_JOIN_TOKEN"
 
 // joinTokenPrefix and joinTokenRest are the form of a join token the hub

@@ -72,11 +72,10 @@ const (
 	// backoff, and then reports at once.
 	faultPodBound    = kube.LeaseDuration + 4*time.Minute
 	faultOutageBound = faultBackoffMax + faultPeriod + time.Minute
-	// A frozen hub: on main an agent whose HTTP/2 connection went silent
-	// may keep it until the kernel gives it up (about fifteen minutes), and
-	// a fix for that (pings on the connection) is pending. The bound is
-	// what main has; faultOutageBound is what the fix should give, and a
-	// slower recovery is logged as a finding without failing.
+	// A frozen hub: the agent pings its HTTP/2 connection (the health check
+	// of linkclient) and should recover within faultOutageBound. The test
+	// fails only past this wider bound; a recovery slower than
+	// faultOutageBound is logged as a finding without failing.
 	faultFrozenBound = 20 * time.Minute
 
 	faultEnrolled = "link: an agent enrolled"

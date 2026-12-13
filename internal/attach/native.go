@@ -118,8 +118,8 @@ func (r *NativeRunner) Run(ctx context.Context, bin string, args []string, stdin
 }
 
 // Pipe implements Runner: a join token Secret made from the token's file,
-// applied server-side. Attach itself no longer pipes (it feeds the checked
-// value, Feed); Pipe stays for the Runner interface and its tests. The file is read
+// applied server-side. Attach does not pipe: it gives the checked value to
+// Feed. Pipe stays for the Runner interface and its tests. The file is read
 // here; its content goes into the request and nowhere else, and no error
 // carries anything the API answered.
 func (r *NativeRunner) Pipe(ctx context.Context, bin string, from, to []string) error {

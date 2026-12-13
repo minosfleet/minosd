@@ -20,12 +20,11 @@ import (
 // RoleBinding minosd-agent-manage, which let the agent create Events in its
 // namespace and get and patch its own Deployment by its name, so that it
 // can change the image of its own container to the hub's manage image when
-// the owner asks through the hub; the ClusterRole and ClusterRoleBinding
-// minosd-agent-manage, which let it cordon, drain by eviction and uncordon
-// the nodes of the machines an upgrade request reaches; and the agent's
-// Deployment with the manage image and --mode=manage). Off: that Role,
-// RoleBinding, ClusterRole and ClusterRoleBinding deleted by name, and the
-// Deployment as agent.yaml writes it. The hub has no part in it.
+// the owner asks through the hub; the objects of ClusterWide, which let it
+// drain and upgrade machines and sync the bootstrap manifests; and the
+// agent's Deployment with the manage image and --mode=manage). Off: those
+// six objects deleted by name, and the Deployment as agent.yaml writes it.
+// The hub has no part in it.
 //
 // The Deployment is written again from this minosctl's templates with the
 // hub address and the cluster id the running Deployment holds, the cluster
@@ -450,11 +449,11 @@ func agentNow(now *runningAgent, err error) string {
 // kube-system alone, for the sync of the bootstrap manifests).
 var manageCreateRefused = []struct{ group, resource string }{{"", "secrets"}, {"coordination.k8s.io", "leases"}}
 
-// manageGrant is what the owner is told, before saying yes to the manage
-// mode, of the rights it grants.
 // manageOnControlPlanes says where the manage agent may run.
 const manageOnControlPlanes = "The agent's pods may run on control-plane nodes (they tolerate the control plane's taint and prefer those nodes), there too with the rights below."
 
+// manageGrant is what the owner is told, before saying yes to the manage
+// mode, of the rights it grants.
 const manageGrant = "THE MANAGE MODE GRANTS RIGHTS CLOSE TO CLUSTER-ADMIN: besides changing the machines' configuration through Talos, the agent's account may write ClusterRoles and ClusterRoleBindings with escalate and bind (so it can grant itself any right), create, change and delete ConfigMaps, Secrets, ServiceAccounts, Services, Deployments and DaemonSets in kube-system and read any Secret there by its name, write CustomResourceDefinitions, patch every Node, list every Pod and evict Pods. It needs them to drain machines and to end a Kubernetes upgrade with the bootstrap manifests as talosctl upgrade-k8s does. Whoever controls minosd can then change this cluster; \"minosctl manage off\" takes the rights back."
 
 // rbacKey tells the manage mode's objects apart: by namespace (empty for
@@ -523,7 +522,7 @@ func (a *Access) restore(ctx context.Context, e Entry) error {
 // them: the bindings first.
 var manageKeys = []string{"/RoleBinding", "/ClusterRoleBinding", OutsideNamespace + "/RoleBinding", "/Role", "/ClusterRole", OutsideNamespace + "/Role"}
 
-// manageOn applies the manage mode's rights of rbac: first the Role and
+// manageOn applies the manage mode's rights of rbac: first the Roles and
 // the ClusterRole, read back and checked, then the bindings, read back and
 // checked, so that no binding ever names a role that holds more than
 // manage.yaml says; then it asks the cluster that the agent's account still

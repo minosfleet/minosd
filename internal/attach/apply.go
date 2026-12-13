@@ -367,7 +367,7 @@ func unprovenNotice(n Node) string {
 // every control plane machine, the form in which the configuration holds
 // the feature; creates the namespace; writes the record of what it found
 // into it; switches the feature on where it is off; puts the join token
-// into the cluster from its file; and starts the agent. It reports each
+// into the cluster; and starts the agent. It reports each
 // step to w, and writes the record as it applied it into dir.
 //
 // It refuses, before it changes anything, when it cannot tell that the
@@ -458,8 +458,8 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 	}
 
 	// A cluster in the manage mode: applying agent.yaml would switch the
-	// agent back to the observe mode and leave the manage mode's Role, a
-	// right to create Events, behind it. Attach does neither silently: the
+	// agent back to the observe mode and leave the manage mode's Role
+	// behind it. Attach does neither silently: the
 	// owner chooses first.
 	for _, e := range ns.Entries {
 		// One that manage-off.yaml emptied grants nothing: the mode was
@@ -567,9 +567,9 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 	if err := refuseForeignOutside(outsideBefore); err != nil {
 		return fmt.Errorf("%w. %s", err, noMachine)
 	}
-	// The manage mode's ClusterRole and ClusterRoleBinding: attach never
-	// applies them, and does not go on over them, as it does not over the
-	// manage mode's Role.
+	// The manage mode's objects outside the namespace (ClusterWide): attach
+	// never applies them, and does not go on over them, as it does not over
+	// the manage mode's Role.
 	clusterWide, err := a.readClusterWide(ctx)
 	if err != nil {
 		return fmt.Errorf("reading the manage mode's ClusterRole and ClusterRoleBinding %s: %w. %s", ManageRBAC, err, noMachine)
@@ -637,7 +637,7 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 	}
 	// A join token named by its file is read here, once, and its form
 	// checked before anything in the cluster changes; from here on only
-	// the checked value is used, given to kubectl on its standard input.
+	// the checked value is used, given to the runner's Feed.
 	tokenFrom := "the join token given by value"
 	if m.token == nil && m.JoinTokenFile != "" {
 		tok, err := readTokenFile(m.JoinTokenFile)
@@ -785,8 +785,8 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 	}
 
 	from := tokenFrom
-	// The Secret holds the checked value, on kubectl's standard input,
-	// never on a command line and never in a file.
+	// The Secret holds the checked value, given to Feed, never on a
+	// command line and never in a file.
 	secret := m.token.secretManifest()
 	err = feeder.Feed(ctx, a.kubectlBin(),
 		a.kubectlArgs("apply", "--server-side", "--field-manager="+FieldManager, "-f", "-"), secret)

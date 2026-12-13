@@ -27,8 +27,7 @@ import (
 //
 // Then every kubelet and control-plane pod is on the new version, the
 // cluster is healthy, and `talosctl upgrade-k8s --dry-run` finds nothing
-// left. The night test of 2026-12-10 broke the skew on three control
-// planes; the phases before this one ran on one.
+// left.
 
 // scenKubeEvery is how often the watcher reads the cluster.
 const scenKubeEvery = 5 * time.Second
