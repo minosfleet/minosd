@@ -183,6 +183,9 @@ describe("the management slider", () => {
     show("/clusters/cl-a/attachment");
     await screen.findByRole("heading", { name: /^Added, no agent yet/ });
     expect(screen.queryByText(/Management/)).toBeNull();
+    // Nothing is known to be in the cluster yet: the inventory is what attach will create.
+    expect(screen.getByRole("heading", { name: "What attach creates in the cluster" })).toBeTruthy();
+    expect(screen.queryByText(/What attach created/)).toBeNull();
   });
 
   it("turns on: the command, the wait for the agent, then apply onRequest with If-Match on a click", async () => {

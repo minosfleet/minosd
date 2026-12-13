@@ -13,11 +13,13 @@ export function shellQuote(s: string): string {
 
 /** The Talos lines offered, oldest first, and the one picked first: 1.14 when it is there. */
 export function defaultLine(lines: string[], reported: string[] = []): string {
+  return reportedLine(lines, reported) || (lines.includes("1.14") ? "1.14" : (lines.at(-1) ?? ""));
+}
+
+/** The newest offered line among the versions a cluster reported, or "" when none is offered. */
+export function reportedLine(lines: string[], reported: string[]): string {
   const seen = reported.map((v) => /^v?(\d+\.\d+)\./.exec(v)?.[1]).filter((l): l is string => Boolean(l && lines.includes(l)));
-  if (seen.length) {
-    return seen.sort(byLine).at(-1) ?? "";
-  }
-  return lines.includes("1.14") ? "1.14" : (lines.at(-1) ?? "");
+  return seen.sort(byLine).at(-1) ?? "";
 }
 
 function byLine(a: string, b: string): number {

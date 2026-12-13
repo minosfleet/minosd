@@ -66,6 +66,13 @@ Each release upgrades in place from the previous one. Every version has
   ran. A paused cluster's switch moves towards on, and Resume applying
   stands beside every "Applying is paused" and "Requests are paused"
   reason, instead of pointing to the Attachment tab.
+- The attach wizard: the Talos version is chosen before the cluster is
+  added and then shown in the step's summary; the panels are as tall as
+  what they hold, with no empty block above their buttons; "Without
+  minosctl" names its two places in the documentation one per line. The
+  Attachment tab of a cluster no agent has joined lists what attach
+  creates, not what it created.
+
 - A saved intent whose CRI fragment (`CRICustomizationConfig`) names a
   registry credential is refused as a secret field: a key `auth`,
   `password`, `identitytoken`, `identity_token`, `token`, `registrytoken`
