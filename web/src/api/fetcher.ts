@@ -2,6 +2,8 @@
 // (src/api/gen) calls apiFetch for every operation of the contract; nothing
 // else in the interface may call fetch (the lint refuses it).
 
+import { UNREACHABLE } from "../lib/stream";
+
 /** Problem details (RFC 9457), as every error of the API is. */
 export interface ProblemDetails {
   title?: string;
@@ -30,7 +32,17 @@ export class ApiError extends Error {
 export const apiFetch = async <T>(url: string, init?: RequestInit): Promise<T> => {
   const headers = new Headers(init?.headers);
   headers.set("Accept", "application/json, application/problem+json");
-  const res = await fetch(url, { ...init, headers, credentials: "same-origin" });
+  let res: Response;
+  try {
+    res = await fetch(url, { ...init, headers, credentials: "same-origin" });
+  } catch (e) {
+    // No answer at all (a TypeError; an aborted read is a DOMException):
+    // the live stream is told, so the console stops saying "live".
+    if (e instanceof TypeError && typeof window !== "undefined") {
+      window.dispatchEvent(new Event(UNREACHABLE));
+    }
+    throw e;
+  }
   if (!res.ok) {
     let problem: ProblemDetails | undefined;
     try {
