@@ -311,7 +311,9 @@ func joinToken(p *attach.Params, set map[string]bool, value string, apply bool, 
 		if f, ok := stdin.(*os.File); ok && isTerminal(f) {
 			from = "the terminal"
 			raw, rerr := askHidden(f, stderr, "join token")
-			if rerr != nil {
+			if errors.Is(rerr, errTypeAhead) {
+				return 1, rerr
+			} else if rerr != nil {
 				clear(raw)
 				return 1, errors.New("the join token could not be read from the terminal")
 			}
@@ -653,7 +655,9 @@ func attachLink(set map[string]bool, link, linkFile string, stderr io.Writer) (s
 		var raw []byte
 		if f, ok := stdin.(*os.File); ok && isTerminal(f) {
 			b, err := askHidden(f, stderr, "attach link")
-			if err != nil {
+			if errors.Is(err, errTypeAhead) {
+				return "", err
+			} else if err != nil {
 				return "", errors.New("cannot read the link from the terminal")
 			}
 			raw = b
