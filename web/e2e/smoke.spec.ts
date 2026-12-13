@@ -121,7 +121,8 @@ test("the keyboard reaches every part: jump, filter, rows, help and search", asy
   const palette = page.getByRole("dialog", { name: "Search and commands" });
   await expect(palette).toBeVisible();
   await page.keyboard.type(name ?? "");
-  await expect(palette.getByRole("menuitem", { name: new RegExp(`^${name}`) })).toBeVisible();
+  // The cluster comes first; its machines, whose host names start with its name, follow.
+  await expect(palette.getByRole("menuitem").first()).toHaveText(new RegExp(`^${name}`));
   await page.keyboard.press("Enter");
   await expect(palette).toBeHidden();
   await expect(page).toHaveURL(/\/clusters\/cl-/);
@@ -230,7 +231,9 @@ test("the palette keeps every key typed at full speed on a slow processor, and s
     await page.keyboard.press("Control+k");
     await page.keyboard.type(name);
     await expect(palette.getByRole("searchbox"), opening).toHaveValue(name);
-    await expect(palette.getByRole("menuitem"), opening).toHaveText([new RegExp(`^${name}`), `Clusters matching ${name}filter`, `Machines matching ${name}filter`]);
+    // The cluster first, then its machines (their host names start with its name), then the two filters.
+    await expect(palette.getByRole("menuitem").first(), opening).toHaveText(new RegExp(`^${name}`));
+    await expect(palette.getByRole("menuitem").filter({ hasText: /matching/ }), opening).toHaveText([`Clusters matching ${name}filter`, `Machines matching ${name}filter`]);
     await page.keyboard.press("Enter");
     await expect(palette).toBeHidden();
     await expect(page).toHaveURL(/\/clusters\/cl-/);
