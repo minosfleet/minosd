@@ -61,9 +61,37 @@ func (a *componentAcc) image(v *linkv1alpha1.ObservedValue) {
 		return
 	}
 	a.images[img] = true
-	if ver := imageVersion(v); ver != nil {
+	if ver := componentVersion(v); ver != nil {
 		a.versions[*ver] = true
 	}
+}
+
+// componentVersion is the version an image's tag gives, as imageVersion
+// reads it, or else the longest part of the tag before a "-" that has the
+// form of a version: a tag such as "v1.35.9-1767794330-db497dd" gives
+// "v1.35.9". Only for what is shown of a component; a version the hub
+// acts on is read whole (imageVersion).
+func componentVersion(v *linkv1alpha1.ObservedValue) *string {
+	if ver := imageVersion(v); ver != nil {
+		return ver
+	}
+	image, ok := clearOf(v)
+	if !ok {
+		return nil
+	}
+	image, _, _ = strings.Cut(image, "@")
+	i := strings.LastIndexByte(image, ':')
+	if i < 0 || strings.Contains(image[i:], "/") {
+		return nil
+	}
+	tag := image[i+1:]
+	for j := strings.LastIndexByte(tag, '-'); j > 0; j = strings.LastIndexByte(tag, '-') {
+		tag = tag[:j]
+		if allowlist.HasForm(allowlist.FormatVersion, tag) {
+			return ptr(tag)
+		}
+	}
+	return nil
 }
 
 // images adds the images of an object, and whether it had more than were

@@ -694,7 +694,10 @@ model HealthCondition {
   /** The machine the condition is about; absent for the cluster as a whole. */
   machineId?: string;
 
-  /** When the status last changed. */
+  /**
+   * When the hub first saw the condition in this status: a report that gave another status, or
+   * none, before it. The status may have held since earlier.
+   */
   since?: utcDateTime;
 }
 

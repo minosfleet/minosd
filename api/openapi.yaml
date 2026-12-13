@@ -8747,7 +8747,9 @@ components:
         since:
           type: string
           format: date-time
-          description: When the status last changed.
+          description: |-
+            When the hub first saw the condition in this status: a report that gave another status, or
+            none, before it. The status may have held since earlier.
       unevaluatedProperties:
         not: {}
       description: One health condition, as Talos or Kubernetes reports it.

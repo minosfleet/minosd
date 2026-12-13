@@ -122,6 +122,46 @@ func addVersion(vs []string, v string) []string {
 	return vs
 }
 
+// maxServicesNamed is the most services one condition's message names.
+const maxServicesNamed = 8
+
+// servicesNotHealthy names the services of a machine that are not running
+// and healthy, as their states were reported: one that has stopped short of
+// running, or one running whose health check failed. A service that
+// finished or was skipped, or whose health is not known, is not named, nor
+// one whose name came as a digest. Nil when none is named.
+func servicesNotHealthy(services []*linkv1alpha1.ObservedObject) *string {
+	var names []string
+	for _, s := range services {
+		id, ok := clearOf(s.GetName())
+		if !ok {
+			continue
+		}
+		state, _ := clearOf(fieldOf(s, "state"))
+		healthy, _ := clearOf(fieldOf(s, "health.healthy"))
+		unknown, _ := clearOf(fieldOf(s, "health.unknown"))
+		switch state {
+		case "Running":
+			if unknown == "true" || healthy != "false" {
+				continue
+			}
+		case "Finished", "Skipped", "":
+			continue
+		}
+		names = append(names, id)
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	slices.Sort(names)
+	more := ""
+	if len(names) > maxServicesNamed {
+		more = fmt.Sprintf(" and %d more", len(names)-maxServicesNamed)
+		names = names[:maxServicesNamed]
+	}
+	return ptr("not running and healthy: " + strings.Join(names, ", ") + more)
+}
+
 func imageVersion(v *linkv1alpha1.ObservedValue) *string {
 	image, ok := clearOf(v)
 	if !ok {
@@ -301,6 +341,8 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 		// etcdStatus is what the machine's etcd says about itself, and
 		// etcdService is Talos's etcd service on it.
 		etcdStatus, etcdService *linkv1alpha1.ObservedObject
+		// services are Talos's services on it, etcd's among them.
+		services []*linkv1alpha1.ObservedObject
 		// read says that something of the machine itself was read in this
 		// pass: more than its line in the member list.
 		read bool
@@ -348,6 +390,7 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 		case content.KindEtcdStatus:
 			m.etcdStatus = obj
 		case content.KindService:
+			m.services = append(m.services, obj)
 			if id, _ := clearOf(obj.GetName()); id == "etcd" {
 				m.etcdService = obj
 			}
@@ -461,7 +504,13 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 		o.Health.Conditions = append(o.Health.Conditions, server.HealthCondition{Type: "ready", Status: status, Source: server.Talos, MachineId: ptr(m.id)})
 		for _, f := range m.status.GetFields() {
 			if name, ok := clearOf(f.GetValue()); ok && strings.HasPrefix(f.GetPath(), "unmetConditions[") && strings.HasSuffix(f.GetPath(), ".name") {
-				o.Health.Conditions = append(o.Health.Conditions, server.HealthCondition{Type: name, Status: server.ConditionStatusFalse, Source: server.Talos, MachineId: ptr(m.id)})
+				c := server.HealthCondition{Type: name, Status: server.ConditionStatusFalse, Source: server.Talos, MachineId: ptr(m.id)}
+				// Talos's reason names the services, and leaves the cluster
+				// as a digest; the services' own states name them again.
+				if name == "services" {
+					c.Message = servicesNotHealthy(m.services)
+				}
+				o.Health.Conditions = append(o.Health.Conditions, c)
 			}
 		}
 		o.Machines = append(o.Machines, ObservedMachine{UID: m.addr, Machine: am})
