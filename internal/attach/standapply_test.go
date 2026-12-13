@@ -240,15 +240,34 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 			}
 		}
 		t.Logf("the configuration of %d machines was given back", len(originals))
-		// What goes back may take a flag off the API server: Talos then
-		// restarts it, and with one control plane the Kubernetes API is
-		// gone until it is up again. What follows reads it.
-		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(5 * time.Second) {
-			if _, err := a.kubectl(ctx, nil, "get", "--raw", "/readyz"); err == nil {
-				break
-			} else if time.Now().After(deadline) {
-				t.Errorf("the Kubernetes API is not ready 3 minutes after the configuration was given back: %v", err)
-				break
+		// What goes back takes the apply phase's flag off the API server:
+		// Talos renders its static pod anew and the kubelet restarts it,
+		// and with one control plane the Kubernetes API is gone until it
+		// is up again. What follows reads it, so this waits until no
+		// control plane's static pod carries the flag and the API has
+		// answered ready for 30 s in a row.
+		var cps []string
+		for _, n := range r.facts.Nodes {
+			if n.ControlPlane {
+				cps = append(cps, n.Address)
+			}
+		}
+		deadline, steady := time.Now().Add(5*time.Minute), time.Time{}
+		for ; ; time.Sleep(5 * time.Second) {
+			pods, perr := a.talosctl(ctx, cps, "get", "staticpods", "-o", "json")
+			_, kerr := a.kubectl(ctx, nil, "get", "--raw", "/readyz")
+			switch {
+			case perr != nil || bytes.Contains(pods, []byte("audit-log-maxage=")) || kerr != nil:
+				steady = time.Time{}
+			case steady.IsZero():
+				steady = time.Now()
+			case time.Since(steady) >= 30*time.Second:
+				t.Logf("the API server runs without the apply phase's flag and has answered ready for 30 s")
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Errorf("5 minutes after the configuration was given back the API server is not steady without the apply phase's flag (talosctl: %v, readyz: %v)", perr, kerr)
+				return
 			}
 		}
 	}
