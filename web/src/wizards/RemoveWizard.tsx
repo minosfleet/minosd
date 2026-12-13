@@ -96,7 +96,7 @@ function Run({ c, focus }: { c: Cluster; focus: boolean }) {
         <li>
           <Command label="the command" lines={detachCommand({ clusterId: c.id, files })} focus />
           <p className="fhint">
-            Lists what it deletes, then asks. Run it where attach ran; attached by hand: drop --cluster-id, apply the patch it prints.
+            Lists what it deletes, then asks. Run it where attach ran; attached by hand: drop --cluster-id, apply its patch.
           </p>
         </li>
       </ol>
