@@ -40,3 +40,6 @@ on the machines, not on the two texts.
 Later (2026-11-30): a report's age is that of its last receipt.
 Later (2026-12-10): a client text may remove a node label or taint with
 `$patch: delete` itself ([0128](0128-remove-a-node-label-or-taint.md)).
+Later (2026-12-13): the new version is made from the version the latest
+earlier apply of another version applied, not the one saved before; with
+none, the revert is refused (`noEarlierVersion`).
