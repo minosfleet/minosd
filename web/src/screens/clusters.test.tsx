@@ -57,11 +57,17 @@ beforeEach(() => {
   // jsdom has no layout: the list's scroller gets a size, so that its virtual rows are drawn.
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(900);
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1400);
+  me = { kind: "user", userId: "us-1", grants: [{ role: "operator", scope: "fleet", clusterIds: [] }], expiresAt: at };
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => new Response(JSON.stringify({ items: clusters }), { status: 200, headers: { "Content-Type": "application/json" } })),
+    vi.fn(async (input: RequestInfo | URL) => {
+      const body = new URL(String(input), location.origin).pathname.endsWith("/me") ? me : { items: clusters };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+    }),
   );
 });
+
+let me: unknown;
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -95,5 +101,36 @@ describe("the clusters list", () => {
     expect(where()).toBe("/clusters?wizard=connect&cluster=cl-waiting");
     fireEvent.click(cell("cl-observed", "Mode"));
     await waitFor(() => expect(where()).toBe("/clusters/cl-observed"));
+  });
+});
+
+describe("what a role cannot do", () => {
+  it("is greyed with the reason: a viewer neither attaches nor removes, and the n key opens nothing", async () => {
+    me = { kind: "user", userId: "us-2", grants: [{ role: "viewer", scope: "fleet", clusterIds: [] }], expiresAt: at };
+    setup();
+    await screen.findByRole("link", { name: "cl-managed" });
+    const attach = await screen.findByRole("button", { name: "Attach cluster" });
+    expect((attach as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("Your role does not attach clusters: an operator of the whole fleet attaches.")).toBeTruthy();
+    fireEvent.keyDown(document.body, { key: "n" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const remove = screen.getAllByRole("button", { name: /^Remove…/, hidden: true })[0] as HTMLButtonElement;
+    expect(remove.disabled).toBe(true);
+    expect(remove.textContent).toContain("an operator of the cluster removes it");
+  });
+
+  it("an operator scoped to one cluster removes that one only, and does not attach", async () => {
+    me = { kind: "user", userId: "us-3", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-observed"] }], expiresAt: at };
+    setup();
+    await screen.findByRole("link", { name: "cl-managed" });
+    expect(((await screen.findByRole("button", { name: "Attach cluster" })) as HTMLButtonElement).disabled).toBe(true);
+    const removes = screen.getAllByRole("button", { name: /^Remove…/, hidden: true }) as HTMLButtonElement[];
+    expect(removes.map((b) => b.disabled)).toEqual([true, false, true]);
+  });
+
+  it("a fleet operator attaches", async () => {
+    setup();
+    await screen.findByRole("link", { name: "cl-managed" });
+    expect(((await screen.findByRole("button", { name: /Attach cluster/ })) as HTMLButtonElement).disabled).toBe(false);
   });
 });

@@ -238,6 +238,7 @@ describe("the Intent tab", () => {
 
   it("says nothing is declared and nothing compared when the cluster has no intent", async () => {
     declared = null;
+    me = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
     hub();
     show("/clusters/cl-a/intent");
     await screen.findByText("No intent declared");

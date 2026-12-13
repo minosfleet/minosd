@@ -5,7 +5,8 @@
 // that only starts an apply does not load the words of a running one.
 
 import { ApiError } from "../api/fetcher";
-import type { ApplyConflict, ApplyRequest, Caller, Cluster, MachineApplyProgress } from "../api/gen/minosd.schemas";
+export { canOperate } from "./roles";
+import type { ApplyConflict, ApplyRequest, Cluster, MachineApplyProgress } from "../api/gen/minosd.schemas";
 
 /**
  * The engine's try window in words: a machine is kept only if it passes its
@@ -64,10 +65,6 @@ export function stoppedOn(ms: readonly MachineApplyProgress[]): MachineApplyProg
   return ms.find((m) => m.state === "rolledBack" || m.state === "failed" || (m.state === "refused" && m.reason !== "noChange"));
 }
 
-/** Whether the caller may create and cancel apply requests of a cluster: an operator or an admin of it. */
-export function canOperate(me: Caller | undefined, clusterId: string): boolean {
-  return Boolean(me?.grants?.some((g) => (g.role === "operator" || g.role === "admin") && (g.scope === "fleet" || g.clusterIds.includes(clusterId))));
-}
 
 /** What went wrong with a request to the hub, in words: no answer only when there was none. */
 export function failure(e: unknown): string {

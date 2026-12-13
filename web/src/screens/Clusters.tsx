@@ -4,7 +4,7 @@
 // is first opened); a click anywhere on a row opens its cluster. More
 // columns are offered under Columns. Styles in styles/fleet.css.
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Link, useSearchParams } from "react-router";
 
@@ -12,6 +12,9 @@ import { getListClustersQueryKey, listClusters } from "../api/gen/minosd";
 import { ClusterSort, type Cluster } from "../api/gen/minosd.schemas";
 import { count, utc } from "../lib/format";
 import { useScreenKey } from "../shell/keys";
+import { meQuery } from "../shell/session";
+import { canAttach, canOperate, ROLE_WHY } from "../lib/roles";
+import { Gated } from "../ui/gated";
 import { parseClusterFilter, type ClusterFilter } from "../lib/query";
 import { useNow } from "../lib/useNow";
 import { Icon, type IconName } from "../shell/icons";
@@ -192,7 +195,9 @@ export default function Clusters() {
       client.removeQueries({ predicate: (q) => String(q.queryKey[0]) === base || String(q.queryKey[0]).startsWith(`${base}/`) });
     }
   }, [open, client]);
-  useScreenKey("n", () => setWizard({ kind: "add" }));
+  const me = useQuery(meQuery());
+  const attach = canAttach(me.data);
+  useScreenKey("n", () => setWizard({ kind: "add" }), { enabled: attach });
   const [shown, setShown] = useState<Optional[]>(readColumns);
   const [picking, setPicking] = useState(false);
   const toggle = (id: Optional) =>
@@ -244,13 +249,15 @@ export default function Clusters() {
             label={`Actions for ${c.name}`}
             items={[
               ...(c.attachment.state === "pending" ? [{ label: "Attach steps", onSelect: () => setWizard({ kind: "connect", id: c.id }) }] : []),
-              { label: "Remove…", danger: true, onSelect: () => setWizard({ kind: "remove", id: c.id }) },
+              canOperate(me.data, c.id)
+                ? { label: "Remove…", danger: true, onSelect: () => setWizard({ kind: "remove", id: c.id }) }
+                : { label: "Remove…", why: ROLE_WHY.remove },
             ]}
           />
         ),
       },
     ],
-    [now, shown, setWizard, narrow],
+    [now, shown, setWizard, narrow, me.data],
   );
 
   const mode = parsed.params?.mode?.length === 1 ? parsed.params.mode[0] : "";
@@ -266,10 +273,17 @@ export default function Clusters() {
         title="Clusters"
         facts={loaded ? `${count(loaded.n)}${loaded.more ? "+" : ""} ${filtered ? "match the filter" : "in the hub"}` : ""}
         actions={
-          <button type="button" className="btn primary" aria-keyshortcuts="n" title="Attach cluster (n)" onClick={() => setWizard({ kind: "add" })}>
-            <Icon name="plus" />
-            Attach cluster
-          </button>
+          me.isPending ? undefined : attach ? (
+            <button type="button" className="btn primary" aria-keyshortcuts="n" title="Attach cluster (n)" onClick={() => setWizard({ kind: "add" })}>
+              <Icon name="plus" />
+              Attach cluster
+            </button>
+          ) : (
+            <Gated why={ROLE_WHY.attach}>
+              <Icon name="plus" />
+              Attach cluster
+            </Gated>
+          )
         }
       />
       <section className="panel fleet-list" aria-label="Clusters">

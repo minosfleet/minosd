@@ -18,12 +18,15 @@ import { membershipWords } from "../lib/membership";
 import { useNow } from "../lib/useNow";
 import { Icon, type IconName } from "../shell/icons";
 import { useListKeys } from "../shell/keys";
+import { meQuery } from "../shell/session";
 import "../styles/fleet.css";
 import { Value } from "../ui/bits";
 import { clusterTint, KubernetesCell, LabelChips, ModeBox, ReadyCell, Reported, StateCell, TalosCell } from "../ui/clusterCells";
 import { NO_CLUSTER, NOT_OBSERVED, sentence, useFleetEmpty } from "../ui/observed";
 import { PageHeader, StateBadge } from "../ui/page";
 import { Card } from "../ui/parts";
+import { Gated } from "../ui/gated";
+import { canAttach, ROLE_WHY } from "../lib/roles";
 
 const FLEET_PAGE = 200;
 /** The alerts shown, and a row that says how many more. */
@@ -65,6 +68,7 @@ export default function Overview() {
   const names = useMemo(() => new Map(list.map((c) => [c.id, c.name])), [list]);
   const machines = list.reduce((n, c) => n + (c.observed?.machines.total ?? 0), 0);
   const plus = partial ? "+" : "";
+  const me = useQuery(meQuery());
 
   const changes = <RecentChanges items={recent.data?.items} names={names} now={now} />;
   const table = <ClusterTable clusters={list} partial={partial} now={now} />;
@@ -74,10 +78,17 @@ export default function Overview() {
         title="Fleet overview"
         facts={loaded ? `${plural(list.length, "cluster")}${plus} · ${plural(machines, "machine")}${plus}` : clusters.isError ? "the hub did not answer" : ""}
         actions={
-          <Link className="btn primary" to="/clusters?wizard=add">
-            <Icon name="plus" />
-            Attach cluster
-          </Link>
+          me.isPending ? undefined : canAttach(me.data) ? (
+            <Link className="btn primary" to="/clusters?wizard=add">
+              <Icon name="plus" />
+              Attach cluster
+            </Link>
+          ) : (
+            <Gated why={ROLE_WHY.attach}>
+              <Icon name="plus" />
+              Attach cluster
+            </Gated>
+          )
         }
       />
       <Summary clusters={list} loaded={loaded} partial={partial} changes={changes24.data} />

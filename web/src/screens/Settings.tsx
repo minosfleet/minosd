@@ -60,7 +60,7 @@ export default function Settings() {
             <Facts
               items={[
                 ["Product", "minosd, a hub for Kubernetes clusters on Talos Linux"],
-                ["Mode", "observe only: it attaches clusters and changes nothing in them"],
+                ["Mode", "observe or manage, chosen per cluster by its owner"],
                 ["API", <span className="mono">/api/v1alpha1</span>],
                 ["Licence", "Apache-2.0"],
                 ["Icons", "Lucide, ISC licence"],

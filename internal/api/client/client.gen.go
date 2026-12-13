@@ -3825,7 +3825,8 @@ type ClusterAccessSource struct {
 	// ClusterLabels The labels of the binding, when scope is labels.
 	ClusterLabels *ClusterLabelMatch `json:"clusterLabels,omitempty"`
 
-	// Role Roles, each including the one before: viewer reads, operator also attaches, detaches and refreshes,
+	// Role Roles, each including the one before: viewer reads, operator also changes clusters (attach,
+	// detach, patches, apply, revert, upgrades, the hub's side of the manage switch),
 	// admin also manages access. A role binding grants admin only with scope fleet, because managing
 	// access is a right on the whole fleet.
 	Role Role `json:"role"`
@@ -4277,7 +4278,8 @@ type Grant struct {
 	// ClusterIds The clusters the grant covers when scope is clusters; empty when scope is fleet.
 	ClusterIds []string `json:"clusterIds"`
 
-	// Role Roles, each including the one before: viewer reads, operator also attaches, detaches and refreshes,
+	// Role Roles, each including the one before: viewer reads, operator also changes clusters (attach,
+	// detach, patches, apply, revert, upgrades, the hub's side of the manage switch),
 	// admin also manages access. A role binding grants admin only with scope fleet, because managing
 	// access is a right on the whole fleet.
 	Role Role `json:"role"`
@@ -5733,7 +5735,8 @@ type ResourceEvent struct {
 // ResourceKind The kinds of object an event can be about.
 type ResourceKind string
 
-// Role Roles, each including the one before: viewer reads, operator also attaches, detaches and refreshes,
+// Role Roles, each including the one before: viewer reads, operator also changes clusters (attach,
+// detach, patches, apply, revert, upgrades, the hub's side of the manage switch),
 // admin also manages access. A role binding grants admin only with scope fleet, because managing
 // access is a right on the whole fleet.
 type Role string
@@ -5758,7 +5761,8 @@ type RoleBinding struct {
 	// request on it.
 	NotInEffect *RoleBindingFault `json:"notInEffect,omitempty"`
 
-	// Role Roles, each including the one before: viewer reads, operator also attaches, detaches and refreshes,
+	// Role Roles, each including the one before: viewer reads, operator also changes clusters (attach,
+	// detach, patches, apply, revert, upgrades, the hub's side of the manage switch),
 	// admin also manages access. A role binding grants admin only with scope fleet, because managing
 	// access is a right on the whole fleet.
 	Role Role `json:"role"`
@@ -5780,7 +5784,8 @@ type RoleBindingCreate struct {
 	// the fleet, so that nobody who may not manage access can move a cluster into a grant.
 	ClusterLabels *ClusterLabelMatch `json:"clusterLabels,omitempty"`
 
-	// Role Roles, each including the one before: viewer reads, operator also attaches, detaches and refreshes,
+	// Role Roles, each including the one before: viewer reads, operator also changes clusters (attach,
+	// detach, patches, apply, revert, upgrades, the hub's side of the manage switch),
 	// admin also manages access. A role binding grants admin only with scope fleet, because managing
 	// access is a right on the whole fleet.
 	Role Role `json:"role"`
@@ -5813,7 +5818,8 @@ type RoleBindingReplace struct {
 	// the fleet, so that nobody who may not manage access can move a cluster into a grant.
 	ClusterLabels *ClusterLabelMatch `json:"clusterLabels,omitempty"`
 
-	// Role Roles, each including the one before: viewer reads, operator also attaches, detaches and refreshes,
+	// Role Roles, each including the one before: viewer reads, operator also changes clusters (attach,
+	// detach, patches, apply, revert, upgrades, the hub's side of the manage switch),
 	// admin also manages access. A role binding grants admin only with scope fleet, because managing
 	// access is a right on the whole fleet.
 	Role Role `json:"role"`
@@ -5945,7 +5951,8 @@ type Token struct {
 	Kind       TokenKind  `json:"kind"`
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
 
-	// Role Roles, each including the one before: viewer reads, operator also attaches, detaches and refreshes,
+	// Role Roles, each including the one before: viewer reads, operator also changes clusters (attach,
+	// detach, patches, apply, revert, upgrades, the hub's side of the manage switch),
 	// admin also manages access. A role binding grants admin only with scope fleet, because managing
 	// access is a right on the whole fleet.
 	Role Role `json:"role"`
@@ -5966,7 +5973,8 @@ type TokenCreate struct {
 	// ExpiresAt When the token stops working: at most 366 days after it is created.
 	ExpiresAt time.Time `json:"expiresAt"`
 
-	// Role Roles, each including the one before: viewer reads, operator also attaches, detaches and refreshes,
+	// Role Roles, each including the one before: viewer reads, operator also changes clusters (attach,
+	// detach, patches, apply, revert, upgrades, the hub's side of the manage switch),
 	// admin also manages access. A role binding grants admin only with scope fleet, because managing
 	// access is a right on the whole fleet.
 	Role Role `json:"role"`
@@ -5993,7 +6001,8 @@ type TokenIssued struct {
 	Kind       TokenKind  `json:"kind"`
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
 
-	// Role Roles, each including the one before: viewer reads, operator also attaches, detaches and refreshes,
+	// Role Roles, each including the one before: viewer reads, operator also changes clusters (attach,
+	// detach, patches, apply, revert, upgrades, the hub's side of the manage switch),
 	// admin also manages access. A role binding grants admin only with scope fleet, because managing
 	// access is a right on the whole fleet.
 	Role Role `json:"role"`
@@ -6570,7 +6579,8 @@ type UserAccess struct {
 	// Group The group whose binding it is, when source is group.
 	Group *string `json:"group,omitempty"`
 
-	// Role Roles, each including the one before: viewer reads, operator also attaches, detaches and refreshes,
+	// Role Roles, each including the one before: viewer reads, operator also changes clusters (attach,
+	// detach, patches, apply, revert, upgrades, the hub's side of the manage switch),
 	// admin also manages access. A role binding grants admin only with scope fleet, because managing
 	// access is a right on the whole fleet.
 	Role Role `json:"role"`

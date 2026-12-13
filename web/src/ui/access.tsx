@@ -553,7 +553,7 @@ function useCreate() {
 
 const roleHints: [Role, string][] = [
   ["viewer", "reads"],
-  ["operator", "also attaches, detaches, refreshes"],
+  ["operator", "also changes clusters: attach, detach, patches, apply, revert, upgrades, the manage switch"],
   ["admin", "also manages access, on all clusters only"],
 ];
 

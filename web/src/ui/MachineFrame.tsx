@@ -43,7 +43,9 @@ export function MachineFrame({ tab, children }: { tab: "" | "patches"; children(
           <p className="note">
             {machine.error instanceof ApiError && machine.error.status === 404
               ? "The hub has no machine with this id: its cluster's agent no longer reports it, or the cluster was removed from the hub."
-              : `The hub did not answer: ${machine.error.message}.`}{" "}
+              : machine.error instanceof ApiError && machine.error.status === 403
+                ? "You have no access to this machine's cluster: an admin of this hub gives roles."
+                : `The hub did not answer: ${machine.error.message}.`}{" "}
             <Link to="/machines">Open the machines list</Link>.
           </p>
         </section>

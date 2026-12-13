@@ -15,6 +15,8 @@ export interface MenuItem {
   danger?: boolean;
   /** A line above the item, where the menu turns to another kind of action. */
   sep?: boolean;
+  /** Why the caller cannot do it: the item is shown greyed, with this reason under it. */
+  why?: string;
 }
 
 /** The keys that open the menu of the chosen row of a list (src/table/VirtualTable.tsx), as aria-keyshortcuts names them. */
@@ -49,7 +51,12 @@ export function RowMenu({ label, items, row = false }: { label: string; items: M
       <div id={id} className="menu" popover="auto" ref={pop} onKeyDown={onKey}>
         {items.map((it) => [
           it.sep && <hr key={`${it.label}-sep`} />,
-          it.to ? (
+          it.why ? (
+            <button key={it.label} type="button" className="why" disabled aria-description={it.why}>
+              {it.label}
+              <span className="fhint">{it.why}</span>
+            </button>
+          ) : it.to ? (
             <Link key={it.label} to={it.to} className={it.danger ? "danger" : undefined} onClick={close}>
               {it.label}
             </Link>
