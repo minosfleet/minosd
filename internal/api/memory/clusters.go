@@ -104,6 +104,9 @@ func (s *Server) ListClusters(_ context.Context, req server.ListClustersRequestO
 	if err != nil {
 		return server.ListClusters400ApplicationProblemPlusJSONResponse(problem(400, err.Error())), nil
 	}
+	for i := range page {
+		s.withIntentCounts(&page[i])
+	}
 	return server.ListClusters200JSONResponse{Items: nonNil(page), NextCursor: next}, nil
 }
 
@@ -136,8 +139,10 @@ func (s *Server) GetCluster(_ context.Context, req server.GetClusterRequestObjec
 	if !ok {
 		return server.GetCluster404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
 	}
+	body := clone(*c)
+	s.withIntentCounts(&body)
 	return server.GetCluster200JSONResponse{
-		Body:    clone(*c),
+		Body:    body,
 		Headers: server.GetCluster200ResponseHeaders{ETag: quoteETag(c.Etag)},
 	}, nil
 }

@@ -1430,6 +1430,41 @@ export interface MachineCounts {
 }
 
 /**
+ * How the machines of a cluster compare with its intent, each counted once by its worst path:
+ * invalid before differs before absent before matches. Counts only, never a value or a path.
+ */
+export interface IntentNodeCounts {
+  /**
+     * Every path of the intent that reaches the machine matches.
+     * @minimum 0
+     */
+  matches: number;
+  /**
+     * Some path differs on the machine, none is invalid.
+     * @minimum 0
+     */
+  differs: number;
+  /**
+     * Some path is absent on the machine, none differs or is invalid.
+     * @minimum 0
+     */
+  absent: number;
+  /**
+     * The machine cannot take some path of the intent.
+     * @minimum 0
+     */
+  invalid: number;
+  /**
+     * No comparison against the current intent yet, or none since the hub refuses the stored intent.
+     * @minimum 0
+     */
+  notCompared: number;
+  /** When the newest of these comparisons was reported; absent when none is. */
+  comparedAt?: string;
+  [key: string]: unknown;
+}
+
+/**
  * A summary of what the agent last reported. A cache: it is rebuilt from the cluster.
  */
 export interface ClusterObserved {
@@ -1453,6 +1488,12 @@ export interface ClusterObserved {
      * is no longer renewed and stops working within hours. Absent otherwise.
      */
   talosAPIAccessOff?: boolean;
+  /**
+     * How the machines compare with the cluster's intent, counted by the hub at each read from the
+     * agent's last comparisons: what the cluster's Intent tab shows, in counts. Absent when the
+     * cluster has no intent.
+     */
+  intent?: IntentNodeCounts;
   [key: string]: unknown;
 }
 

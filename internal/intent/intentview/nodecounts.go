@@ -1,0 +1,56 @@
+package intentview
+
+import (
+	"github.com/minosfleet/minosd/internal/api/server"
+)
+
+// NodeCounts counts machines by the worst state of their paths, as the
+// cluster's Intent tab does: invalid before differs before absent before
+// matches. A report that is not against the current intent is not
+// compared; a current report that no path reaches counts nowhere. nil when
+// no machine is counted at all.
+func NodeCounts(reports []server.IntentReport) *server.IntentNodeCounts {
+	var out server.IntentNodeCounts
+	counted := false
+	for _, r := range reports {
+		if r.Comparison != server.Current {
+			out.NotCompared++
+			counted = true
+			continue
+		}
+		if len(r.Paths) == 0 {
+			continue
+		}
+		counted = true
+		if r.ReportedAt != nil && (out.ComparedAt == nil || r.ReportedAt.After(*out.ComparedAt)) {
+			at := r.ReportedAt.UTC()
+			out.ComparedAt = &at
+		}
+		switch worst(r.Paths) {
+		case server.IntentInvalid:
+			out.Invalid++
+		case server.IntentDiffers:
+			out.Differs++
+		case server.IntentAbsent:
+			out.Absent++
+		default:
+			out.Matches++
+		}
+	}
+	if !counted {
+		return nil
+	}
+	return &out
+}
+
+// worst is the worst state among a machine's paths.
+func worst(paths []server.IntentPathResult) server.IntentPathState {
+	rank := map[server.IntentPathState]int{server.IntentInvalid: 3, server.IntentDiffers: 2, server.IntentAbsent: 1}
+	w := server.IntentMatches
+	for _, p := range paths {
+		if rank[p.State] > rank[w] {
+			w = p.State
+		}
+	}
+	return w
+}

@@ -181,16 +181,16 @@ for (const last of ["paths", "reports", "layers"]) {
   });
 }
 
-for (const last of ["intent/paths", "components", "health", "machines"]) {
+for (const last of ["components", "health", "machines"]) {
   test(`nothing moves on a cluster's overview when its ${last} answer last`, async ({ page, request }) => {
-    // The overview reads the intent's paths, the components, the health and
-    // the machines side by side; any may answer last. Each card's rows push
+    // The overview reads the components, the health and the machines side
+    // by side (the intent's counts come with the cluster); any may answer last. Each card's rows push
     // the cards under it down, and the hostnames of the machines widen the
     // conditions and the etcd members. A tall window keeps every card in
     // sight: a shift below the window is not counted.
     const cl = await clusterId(request, DEMO, "prod-us-gw");
     await page.setViewportSize({ width: 1440, height: 2400 });
-    const others = ["intent/paths", "components", "health", "machines"]
+    const others = ["components", "health", "machines"]
       .filter((r) => r !== last)
       .map((r) => page.waitForResponse((res) => new URL(res.url()).pathname === `${api}/clusters/${cl}/${r}`));
     await page.route(
@@ -791,8 +791,8 @@ test("a cluster's intent: rows by path from the keyboard, the nodes that differ 
   const w = watch(page, DEMO);
   const cl = await clusterId(request, DEMO, "prod-us-gw");
   await page.goto(`${DEMO}/clusters/${cl}`);
-  // One item in Needs attention, linking to the tab.
-  await expect(page.locator("main")).toContainText("Differs from the intent");
+  // One item in Needs attention, linking to the tab: two of its nodes cannot take the intent.
+  await expect(page.locator("main")).toContainText("Configuration invalid");
   await page.keyboard.press("3");
   await expect(page).toHaveURL(`${DEMO}/clusters/${cl}/intent`);
   // The band that says how the version stands on the machines.

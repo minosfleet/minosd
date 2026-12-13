@@ -155,5 +155,6 @@ earlier one's final "Later" paragraph and in the status below.
 | [0147](0147-commands-ask-for-what-is-secret.md) | The console's commands ask for what is secret and name the cluster's files | 2026-12-13 | accepted |
 | [0148](0148-the-minos-icons.md) | The console draws its own icons, the Minos set | 2026-12-13 | accepted |
 | [0153](0153-the-client-of-a-request-behind-a-proxy.md) | The client of a request behind a proxy | 2026-12-13 | accepted |
+| [0154](0154-the-fleet-counts-each-cluster-against-its-intent.md) | The fleet counts each cluster against its intent | 2026-12-14 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |
