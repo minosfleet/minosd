@@ -140,20 +140,22 @@ func TestNoNodeReaderKeepsTheSettle(t *testing.T) {
 }
 
 // A taint is node metadata: what the Node must show is its value and
-// effect as Talos parses them, or no taint of the key when it is removed.
+// effect as Talos parses them; a removed one is read for as gone, and a
+// taint of the same key that someone else set with another value, which
+// Talos leaves, does not hold the change.
 func TestATaintIsReadOnTheNode(t *testing.T) {
 	base := genConfig(t, "1.13", true)
 	before := patched(t, base, "machine:\n  nodeTaints:\n    gone: v:NoSchedule\n    kept: v:NoSchedule\n")
 	sent := patched(t, base, "machine:\n  nodeLabels:\n    l1: \"1\"\n  nodeTaints:\n    kept: NoExecute\n")
 	exp, ok := metaChange(before, sent)
-	if !ok || len(exp.taints) != 2 || len(exp.labels) != 1 {
+	if !ok || len(exp.taints) != 1 || len(exp.taintsGone) != 1 || len(exp.labels) != 1 {
 		t.Fatalf("the change: %+v %v", exp, ok)
 	}
-	if v := exp.taints["kept"]; v == nil || *v != (Taint{Value: "", Effect: "NoExecute"}) {
+	if v := exp.taints["kept"]; v != (Taint{Value: "", Effect: "NoExecute"}) {
 		t.Errorf("the changed taint is expected %v, want no value and NoExecute", v)
 	}
-	if v, has := exp.taints["gone"]; !has || v != nil {
-		t.Errorf("the removed taint is expected %v, want absent", v)
+	if v := exp.taintsGone["gone"]; v != (Taint{Value: "v", Effect: "NoSchedule"}) {
+		t.Errorf("the removed taint is expected gone as %v, want v:NoSchedule", v)
 	}
 	for _, tc := range []struct {
 		node map[string][]Taint
@@ -161,6 +163,7 @@ func TestATaintIsReadOnTheNode(t *testing.T) {
 	}{
 		{map[string][]Taint{"kept": {{"", "NoExecute"}}}, true},
 		{map[string][]Taint{"kept": {{"", "NoSchedule"}, {"", "NoExecute"}}, "other": {{"x", "NoSchedule"}}}, true},
+		{map[string][]Taint{"kept": {{"", "NoExecute"}}, "gone": {{"other", "NoSchedule"}}}, true},
 		{map[string][]Taint{"kept": {{"", "NoExecute"}}, "gone": {{"v", "NoSchedule"}}}, false},
 		{map[string][]Taint{"kept": {{"v", "NoSchedule"}}}, false},
 		{map[string][]Taint{"kept": {{"v", "NoExecute"}}}, false},
@@ -205,6 +208,21 @@ func TestATaintTheNodeNeverShowsIsTakenBack(t *testing.T) {
 	wantOutcome(t, c, r, "cp-a rolledBack gatesFailed")
 	wantLog(t, c, r, "cp-a", "planned done", "checksBefore done", "readConfig done", "built done", "readAgain done",
 		"sentTry done 150s", "nodeShows failed gatesFailed nodeNotShown@cp-a 30s", "rolledBack done gatesFailed")
+}
+
+// A taint the Node never shows, while its labels show, fails the gates:
+// the taints are read, not taken from the labels.
+func TestATaintAloneTheNodeNeverShowsIsTakenBack(t *testing.T) {
+	c := newCluster(t, "1.14", "cp")
+	c.x = newExt()
+	c.x.taintStale[c.byHost("cp-a").addr] = true
+	r := c.engine(t, &events{}, nil).Run(context.Background(), leaves(t, "apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  minosd.io/t: v:NoSchedule\n"))
+	wantOutcome(t, c, r, "cp-a rolledBack gatesFailed")
+	wantLog(t, c, r, "cp-a", "planned done", "checksBefore done", "readConfig done", "built done", "readAgain done",
+		"sentTry done 150s", "nodeShows failed gatesFailed nodeNotShown@cp-a 30s", "rolledBack done gatesFailed")
+	if c.x.taintRead == 0 {
+		t.Error("the Node's taints were never read")
+	}
 }
 
 // An agent that cannot read the Nodes' taints keeps the settle for a
