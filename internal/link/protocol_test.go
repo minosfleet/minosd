@@ -92,17 +92,18 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// repository than the one it runs, or the same one, and one whose
 		// signature (update.bundle, which the hub relays and cannot make)
 		// it does not verify as a newer release of the manage agent.
-		// An upgrade request ("upgrade") asks the agent to upgrade Talos
-		// on the cluster's machines (the chosen ones when it names some)
+		// An upgrade request ("upgrade") asks the agent to upgrade Talos,
+		// or Kubernetes ("upgrade.kind"), on the cluster's machines (the chosen ones when it names some)
 		// to the version named, in the order and with the options the
 		// owner gave through the API: only to an agent in the manage mode
 		// that said it runs them, a reply of its own, and only while no
 		// apply request or agent update of the cluster is open; the agent
 		// checks the step from each machine's version and the signature
 		// of the installer before it changes any machine. Its resume
-		// ("upgrade_resume") lets a run the agent paused after its first
-		// worker go on, only after a caller resumed it, and only to the
-		// session the request was given to. A takeover adds what the hub
+		// ("upgrade_resume") lets a run the agent paused go on, only after
+		// a caller resumed it, and only to the session the request was
+		// given to; at a pause on a held drain it names the pods a caller
+		// picked to delete past their budgets. A takeover adds what the hub
 		// took of the run from an earlier session ("upgrade.last", states
 		// and reasons of closed lists, versions, times and digests the
 		// agent reported itself) and whether the pause was resumed
@@ -144,8 +145,8 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// hub no longer follows the request), "fenced", or "unknown"
 		// (stop and report no more).
 		"AgentLink.ApplyProgress": "fenced taken.stop unknown",
-		// A word that an apply request of the cluster was made or
-		// canceled, "quiet", or "fenced": a mark and nothing else. It asks
+		// A word that what the agent's poll would be given changed,
+		// "quiet", or "fenced": a mark and nothing else. It asks
 		// the agent only to make now the poll or the report it makes
 		// anyway, whose answers are the ones above, with their checks.
 		"AgentLink.ApplyWait": "fenced quiet.mark word.mark",

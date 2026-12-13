@@ -20,8 +20,9 @@ import (
 // It is held against the record as a chunk is (H2.0 to H2.2): only the
 // active session of the active binding may end itself, and any other is
 // Fenced and changes nothing (S1, S16). A goodbye of a session this process
-// took the hand-over of is Fenced too and changes nothing (S17). Taken, it ends the session as its
-// timeout would, at once: the timer forgets the session, so a Hello of any
+// took the hand-over of is Fenced too and changes nothing (S17). Taken, it
+// ends the session as its timeout would, at once: the timer forgets the
+// session, so a Hello of any
 // stream is granted without waiting; and in one transaction the cluster's
 // attachment is recorded as detached. Nothing else changes: not the epoch,
 // not the binding, not the view, and nothing in any cluster. A later
@@ -201,8 +202,8 @@ func (s *Server) callSession(ctx context.Context, q store.Queries, id pki.AgentI
 // (docs/design/README-link-protocol.md, "HandOver"): the pod is stopping
 // and its Deployment stays, or another pod took the Lease. Without it the
 // next pod's Hello is answered Busy until the session timeout. It is not a
-// goodbye: nothing is written, the attachment stays as it is, nothing is
-// announced. It is a courtesy and never a mechanism: one that is lost
+// goodbye: the attachment stays as it is and nothing is announced; the one
+// thing written is the mark of an upgrade request it hands over. It is a courtesy and never a mechanism: one that is lost
 // leaves the session to end by its timeout, as it always could.
 //
 // It is held against the record as a goodbye is: only the active session
@@ -265,9 +266,8 @@ func (s *Server) handOver(ctx context.Context, id pki.AgentIdentity, req *linkv1
 		s.log.InfoContext(ctx, "link: a hand-over was answered Fenced: it is not of the active session", "reason", string(RefusedFenced), "cluster", id.ClusterID, "remote", remote)
 		return &linkv1alpha1.HandOverResponse{Reply: &linkv1alpha1.HandOverResponse_Fenced{Fenced: &linkv1alpha1.Fenced{}}}, nil
 	}
-	// The session ends now, as a goodbye ends it. Nothing is
-	// written: the attachment, the epoch, the binding, the marks and the
-	// view stay as they are.
+	// The session ends now, as a goodbye ends it. The attachment, the
+	// epoch, the binding, the marks and the view stay as they are.
 	s.sessions.handOver(id.ClusterID, int64(req.GetEpoch()))
 	s.assemblies.drop(id.ClusterID)
 	s.log.InfoContext(ctx, "link: the agent's pod gave up the Lease and ended its session; the next pod may take it at once", "cluster", id.ClusterID, "epoch", req.GetEpoch(), "remote", remote)

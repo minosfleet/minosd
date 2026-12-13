@@ -15,14 +15,15 @@
 //     value is in no error and no log line; this package writes no log.
 //   - A certificate the hub answers with is held against the key, the pin
 //     and the cluster before it is kept. What the hub says decides nothing
-//     else here, besides the two offers of ApplyPoll that an agent in the
-//     manage mode runs (an apply request, an agent update), each checked
-//     for its form here and by the agent before anything is done.
+//     else here, besides the offers of ApplyPoll that an agent in the
+//     manage mode runs (an apply request, an agent update, an upgrade
+//     request or its resume), each checked for its form here and by the
+//     agent before anything is done.
 //
 // Of this module the package imports the generated protocol, internal/pki
 // and internal/agentimage, and nothing else (a test holds the list): not
-// the hub's
-// listener, its store or its API. internal/pki is shared with the hub: it
+// the hub's listener, its store or its API. internal/pki is shared with the
+// hub: it
 // is where an agent's key and certificate request are made, and it also
 // holds the hub's signing code, which an agent binary therefore carries and
 // has no CA key to use with.
@@ -249,7 +250,7 @@ const (
 	// call dials. A dead connection is so left at most 30 seconds after
 	// its last frame: no more than one call's own limit (callTimeout),
 	// well inside the hub's 90 seconds of a session, and far inside the
-	// five minutes after which the hub shows the agent as gone. A live
+	// two minutes after which the hub shows the agent as stale. A live
 	// connection does not trip it: the hub answers a PING from its read
 	// loop, beside any slow call, and sends window updates while a chunk
 	// is uploaded; a chunk takes seconds. A false trip needs ten seconds
@@ -720,7 +721,7 @@ type Session struct {
 	// then does not report the end of a run its term left.
 	ApplyTakeover bool
 	// ApplyWait says that the hub takes ApplyWait: it tells a waiting
-	// agent when an apply request of its cluster was made or canceled.
+	// agent when what its poll would be given changed.
 	ApplyWait bool
 	// AgentUpdates says that the hub takes AgentUpdateReport and may offer
 	// an agent update in the reply of ApplyPoll.

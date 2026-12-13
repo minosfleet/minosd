@@ -34,7 +34,7 @@ import (
 
 // Bounds of the two calls. A report holds at most maxIntentPaths entries
 // (the API's bound on the paths of an intent), each with a document, a path
-// and a message within the API's lengths.
+// a message and a layer within the API's lengths.
 const (
 	maxIntentPaths        = 1000
 	maxIntentDocument     = 256

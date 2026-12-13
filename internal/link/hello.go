@@ -298,12 +298,11 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 	s.log.InfoContext(ctx, "link: a session was granted", "cluster", id.ClusterID, "epoch", epoch, "stream", stream, "remote", remote)
 	// H1.6: deltas are not built yet, so there is nothing to go on with:
 	// every session starts with a snapshot, and no Hello is told a
-	// position. The session says that this hub takes numbered snapshots,
-	// so that an agent numbers them only for a hub that does, and the
-	// system components, so that an agent sends them only to a hub that
-	// takes them; and whether it takes apply requests and waits for their
-	// words, so that an agent in the manage mode asks for them only where
-	// it does.
+	// position. The session names what this hub takes (numbered
+	// snapshots, the system components and the other parts of a
+	// snapshot, apply and upgrade requests, the waits for apply words,
+	// agent updates), so that an agent sends or asks for each only where
+	// the hub takes it.
 	return &linkv1alpha1.HelloResponse{Reply: &linkv1alpha1.HelloResponse_Session{Session: &linkv1alpha1.Session{
 		Epoch: uint64(epoch), Resume: linkv1alpha1.Resume_RESUME_SNAPSHOT, NumberedSnapshots: true, Components: true, Settings: true, HostNames: true, EtcdMemberStatus: true, KernelAndBoot: true, DrainHolds: true, PinnedPods: true, ConfigNames: true,
 		ApplyRequests: s.apply != nil, ApplyTakeover: s.apply != nil, ApplyWait: s.apply != nil && s.applyWords,

@@ -23,7 +23,7 @@ const UpgradeStopHeader = "Minosd-Upgrade-Stop"
 var ErrUpgradeUnknown = errors.New("linkclient: the hub has no such upgrade request offered in this session")
 
 // UpgradeOffer is an upgrade request the owner made through the API:
-// upgrade Talos on the cluster's machines to ToVersion. The agent checks it
+// upgrade Talos, or Kubernetes, on the cluster's machines to ToVersion. The agent checks it
 // again before it changes anything, and changes no machine until a report
 // of the request (ReportUpgrade, UpgradeRunning) was taken without stop: a
 // cancel between the offer and that report ends the request with nothing
@@ -461,7 +461,8 @@ const (
 	// UpgradeRunning: the machines so far.
 	UpgradeRunning UpgradePhase = iota + 1
 	// UpgradePaused: stopped between two steps (after the first worker,
-	// or after a step in step mode), waiting for the resume.
+	// after a step in step mode, or before a machine whose drain is held),
+	// waiting for the resume.
 	UpgradePaused
 	// UpgradeEnded: every machine as it ended, and Reason why.
 	UpgradeEnded

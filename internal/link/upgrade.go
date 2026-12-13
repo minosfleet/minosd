@@ -19,13 +19,14 @@ import (
 
 // Upgrade requests (docs/design/README-link-protocol.md, "Upgrade
 // requests"): the owner asks through the API that the agent of a cluster in
-// the manage mode upgrade Talos on the cluster's machines. The agent says in
-// its Hello that it runs them (upgrade_requests); the hub offers one in the
-// reply of ApplyPoll, only to the session whose Hello said the manage mode
-// and upgrade_requests, and only while no apply request or agent update of
-// the cluster is open; the agent reports each machine with UpgradeProgress,
-// as states and reasons from closed lists. A request the agent paused (after
-// its first worker, or after a step in step mode) goes on when a caller
+// the manage mode upgrade Talos or Kubernetes on the cluster's machines. The
+// agent says in its Hello that it runs them (upgrade_requests); the hub
+// offers one in the reply of ApplyPoll, only to the session whose Hello said
+// the manage mode and upgrade_requests, and only while no apply request or
+// agent update of the cluster is open; the agent reports each machine with
+// UpgradeProgress, as states and reasons from closed lists. A request the
+// agent paused (after its first worker, after a step in step mode, or on a
+// held drain) goes on when a caller
 // resumes it: the reply of the next poll carries the resume, which names the
 // step the agent said it waits before. The pauses a caller asks while the
 // request runs (step mode from the next step, or no pause any more) reach the
@@ -48,7 +49,7 @@ const UpgradeStopHeader = "Minosd-Upgrade-Stop"
 var UpgradeRequestIDRE = regexp.MustCompile(`^up-[0-9a-f]{24}$`)
 
 // Bounds of an upgrade report: at most maxApplyMachines machines, each with
-// an address, two words, a version and a digest in their bounds.
+// an address, two words, a version, a digest and a node UID in their bounds.
 const (
 	maxUpgradeVersion = 64
 	maxUpgradeDigest  = len("sha256:") + 64

@@ -323,8 +323,8 @@ func TestEverySessionHasANewEpoch(t *testing.T) {
 // A Hello is told nothing of the hub's stream or position: the hub holds
 // no view yet, so every session starts with a snapshot.
 //
-// Model trace: H1-disclose (S12, H1.6), as far as this slice goes: the
-// rule for a Hello of the committed stream comes with the reports.
+// Model trace: H1-disclose (S12, H1.6), as far as it goes without deltas:
+// the rule for a Hello of the committed stream comes with them.
 func TestHelloTellsNoPosition(t *testing.T) {
 	s := newStand(t)
 	a := s.attach("cl-1")

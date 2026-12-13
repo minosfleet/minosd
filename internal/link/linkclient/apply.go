@@ -291,9 +291,9 @@ func micros(t time.Time) int64 {
 
 // ReportApply sends a report of the request the agent runs. stop says that
 // the agent stops the run: it was canceled, or the hub no longer follows
-// it; a refusal of the report says it too. ErrApplyUnknown: the hub has no such request. ErrReportRefused: the
-// hub refused what it carries. ErrFenced and ErrUnimplemented as for
-// ApplyPoll.
+// it; a refusal of the report says it too. ErrApplyUnknown: the hub has no
+// such request. ErrReportRefused: the hub refused what it carries.
+// ErrFenced and ErrUnimplemented as for ApplyPoll.
 func (c *Client) ReportApply(ctx context.Context, epoch uint64, stream string, p ApplyProgress) (stop bool, err error) {
 	if _, err := c.ready(); err != nil {
 		return false, err
@@ -326,9 +326,9 @@ func (c *Client) ReportApply(ctx context.Context, epoch uint64, stream string, p
 	return false, ErrBadAnswer
 }
 
-// ApplyWait waits for the hub's word that an apply request of this agent's
-// cluster was made or canceled, in the session of the epoch and the
-// stream. mark is the mark of the last answer, 0 for none; next is the mark
+// ApplyWait waits for the hub's word that what this agent's poll would be
+// given changed (an apply request, an agent update or an upgrade request of
+// its cluster), in the session of the epoch and the stream. mark is the mark of the last answer, 0 for none; next is the mark
 // to send with the next wait. word says that the agent asks now (it polls,
 // or reports the run it has); the answer carries nothing else. ErrFenced
 // and ErrUnimplemented as for ApplyPoll.

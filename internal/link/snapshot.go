@@ -381,7 +381,7 @@ func needSnapshot(why linkv1alpha1.NeedSnapshotReason, position *uint64) *linkv1
 		NeedSnapshot: &linkv1alpha1.NeedSnapshot{Why: why, Position: position}}}
 }
 
-// unavailable answers a chunk that could not be decided or committed.
+// unavailable answers a call that could not be decided or committed.
 func (s *Server) unavailable(ctx context.Context, what, clusterID, remote string, cause error) error {
 	s.refused(RefusedUnavailable)
 	s.log.ErrorContext(ctx, "link: "+what, "reason", string(RefusedUnavailable), "cluster", clusterID, "remote", remote, "error", cause.Error())

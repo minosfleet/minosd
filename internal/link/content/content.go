@@ -7,9 +7,11 @@
 // from the same module and holds the same lists, so it asks the same
 // question again of everything it is sent, before it keeps any of it:
 //
-//   - an object is of a machine named by an address, and of a kind the hub
-//     knows: a document kind of a supported Talos line, or one of the things
-//     Talos reports about itself;
+//   - an object is of a machine named by an address, or of the cluster for
+//     the kinds that are the cluster's, and of a kind the hub knows: a
+//     document kind of a supported Talos line, one of the things Talos
+//     reports about itself, one of the few Kubernetes objects the agent
+//     reads, or a kind of setting;
 //   - a value is exactly one of clear, digest or withheld;
 //   - a value in clear stands at a path where a list allows one, in the
 //     form the list names; a path no list knows is refused whatever its
