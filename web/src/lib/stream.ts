@@ -12,3 +12,10 @@ export function streamLostAt(): number | undefined {
 export function setStreamLost(at: number | undefined): void {
   lostAt = at;
 }
+
+/**
+ * The window event a read sends when it got no answer at all (the network,
+ * not the hub, failed it): the live stream is then taken as lost too, as a
+ * stream the browser keeps open does not always see the network go.
+ */
+export const UNREACHABLE = "minosd:unreachable";

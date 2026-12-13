@@ -6,7 +6,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { streamLostAt } from "../lib/stream";
+import { streamLostAt, UNREACHABLE } from "../lib/stream";
 import { holdReads, isHeld, releaseReads, useLiveUpdates } from "./live";
 
 class FakeSource {
@@ -212,4 +212,44 @@ describe("the live stream lost", () => {
     hook.unmount();
     expect(streamLostAt()).toBeUndefined();
   });
+});
+
+// The review: the browser went offline with the stream open, the stream
+// never failed, and the console said "live" and green for ten minutes.
+describe("the network gone under an open stream", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("EventSource", FakeSource);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  for (const [what, event] of [
+    ["the browser going offline", "offline"],
+    ["a read that got no answer", UNREACHABLE],
+  ] as const) {
+    it(`is lost at once on ${what}, and live again only when a new stream opens`, () => {
+      const client = new QueryClient();
+      const hook = renderHook(() => useLiveUpdates(client));
+      const first = FakeSource.last!;
+      act(() => first.onopen?.());
+      expect(hook.result.current).toBe("live");
+      act(() => void window.dispatchEvent(new Event(event)));
+      expect(hook.result.current).toBe("offline");
+      expect(streamLostAt()).toBeTypeOf("number");
+      // The closed stream's late words change nothing.
+      act(() => first.onopen?.());
+      expect(hook.result.current).toBe("offline");
+      act(() => void window.dispatchEvent(new Event("online")));
+      const second = FakeSource.last!;
+      expect(second).not.toBe(first);
+      expect(hook.result.current).toBe("offline");
+      act(() => second.onopen?.());
+      expect(hook.result.current).toBe("live");
+      expect(streamLostAt()).toBeUndefined();
+      hook.unmount();
+    });
+  }
 });
