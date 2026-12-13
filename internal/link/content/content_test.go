@@ -28,6 +28,14 @@ func withheld(w linkv1alpha1.Withheld) *linkv1alpha1.ObservedValue {
 	return &linkv1alpha1.ObservedValue{Form: &linkv1alpha1.ObservedValue_Withheld{Withheld: w}}
 }
 
+// namedConfig is a configuration document of a kind with a name, and its
+// fields.
+func namedConfig(kind string, name *linkv1alpha1.ObservedValue, fields ...any) *linkv1alpha1.ObservedObject {
+	o := object(ConfigKindPrefix+kind, fields...)
+	o.Name = name
+	return o
+}
+
 func object(kind string, fields ...any) *linkv1alpha1.ObservedObject {
 	o := &linkv1alpha1.ObservedObject{Machine: "10.0.0.1", Kind: kind}
 	for i := 0; i < len(fields); i += 2 {
@@ -67,6 +75,12 @@ func TestWhatAChunkMayCarry(t *testing.T) {
 			"machine.type", withheld(linkv1alpha1.Withheld_WITHHELD_UNREADABLE)),
 		"the one clear entry of the lists that is named like a secret": object(legacy, "machine.network.interfaces[0].bond.adUserPortKey", clear("65535")),
 		"the same entry in its own document":                           object(ConfigKindPrefix+"BondConfig", "adUserPortKey", clear("7")),
+		"kernel parameter names in clear, their values digests": object(legacy, "machine.sysctls{=net.core.somaxconn}", digest(32),
+			"machine.sysfs{=devices.system.cpu.cpu0.cpufreq.scaling_governor}", digest(32)),
+		"a kernel parameter name in its own document":      object(ConfigKindPrefix+"SysctlConfig", "params{=net.ipv4.conf.eth0/100.rp_filter}", digest(32)),
+		"a registry host as the key of the legacy mirrors": object(legacy, "machine.registries.mirrors{=registry:5000}.endpoints[0]", digest(32)),
+		"a registry mirror's name in clear":                namedConfig("RegistryMirrorConfig", clear("docker.io"), "name", clear("docker.io")),
+		"every registry's mirror":                          namedConfig("RegistryMirrorConfig", clear("*"), "name", clear("*")),
 	} {
 		if err := Check([]*linkv1alpha1.ObservedObject{o}, nil); err != nil {
 			t.Errorf("%s: %v", name, err)
@@ -127,6 +141,19 @@ func TestWhatAChunkMayNotCarry(t *testing.T) {
 		"a boolean at a path named like a secret":                     {object(legacy, "cluster.token", clear("true")), "object 0, field 0: a value in clear at a path that names a secret"},
 		"a token in clear":                                            {object(legacy, "machine.token", clear("abcdef.0123456789abcdef")), "object 0, field 0: a value in clear at a path that names a secret"},
 		"a key of a map in clear":                                     {object(legacy, "machine.nodeLabels{="+marker+"}", digest(32)), unknownPath},
+		"a label's key in the form of a kernel parameter":             {object(legacy, "machine.nodeLabels{=zone}", digest(32)), unknownPath},
+		"an environment variable's name in clear":                     {object(legacy, "machine.env{=no_proxy}", digest(32)), unknownPath},
+		"an argument's name in clear":                                 {object(legacy, "machine.kubelet.extraArgs{=max-pods}", digest(32)), unknownPath},
+		"a registry credential's key in clear":                        {object(legacy, "machine.registries.config{=docker.io}.auth.password", withheld(linkv1alpha1.Withheld_WITHHELD_SECRET)), unknownPath},
+		"a kernel parameter name out of form":                         {object(legacy, "machine.sysctls{="+marker+"}", digest(32)), unknownPath},
+		"a kernel parameter name with an empty part":                  {object(legacy, "machine.sysctls{=net..core}", digest(32)), unknownPath},
+		"a kernel parameter name of 254 characters":                   {object(legacy, "machine.sysctls{="+strings.Repeat("a", 254)+"}", digest(32)), unknownPath},
+		"a kernel parameter's value in clear":                         {object(legacy, "machine.sysctls{=net.core.somaxconn}", clear("8192")), notAllowed},
+		"a registry host as a kernel parameter's key, with a scheme":  {object(legacy, "machine.registries.mirrors{=https://docker.io}.endpoints[0]", digest(32)), unknownPath},
+		"a registry mirror's name out of form":                        {namedConfig("RegistryMirrorConfig", nil, "name", clear("user:pass@docker.io")), notAllowed},
+		"a registry mirror's name as an address":                      {namedConfig("RegistryMirrorConfig", nil, "name", clear("10.0.0.1:5000")), notAllowed},
+		"the name of a registry's credentials in clear":               {namedConfig("RegistryAuthConfig", nil, "name", clear("docker.io")), notAllowed},
+		"the name of a registry's TLS settings in clear":              {namedConfig("RegistryTLSConfig", nil, "name", clear("docker.io")), notAllowed},
 		"a key of a map that is no digest":                            {object(legacy, "machine.nodeLabels{#"+marker+"}", digest(32)), unknownPath},
 		"a list position that is no number":                           {object(legacy, "cluster.network.podSubnets["+marker+"]", digest(32)), unknownPath},
 		"key material in clear":                                       {object(KindService, "state", clear("-----BEGIN")), "object 0, field 0: a value in clear that has the form of key material"},

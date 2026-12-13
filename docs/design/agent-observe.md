@@ -95,7 +95,9 @@ In this order, in `observe.ConfigObjects`:
 
 A free-form subtree (kubelet `extraConfig`, an audit policy, a static pod)
 is one value: one digest for all of it. The key of a map entry is the
-owner's text; it appears in a field's path as a digest, `{#...}`.
+owner's text; it appears in a field's path as a digest, `{#...}`. The one
+exception is the named rows below: there a key in its form appears as
+itself, `{=...}`, to a hub whose session says it takes it.
 
 The digest covers the document kind and the path as well as the value.
 Equal values at the same place on two machines have the same digest, so
@@ -120,10 +122,11 @@ A path is classified by rules, in this order:
    certificates. **A self-writing type that is not in the table stops the
    generator.**
 2. **Strings are digests**, unless the path is on the reviewed list,
-   `data/reviewed.tsv` (266 entries: the kind and name of each document,
+   `data/reviewed.tsv` (272 entries: the kind and name of each document,
    image references, a few words of fixed sets, addresses and subnets that
    Talos keeps as strings). A reviewed path also names a form.
-3. **Everything else is a digest**: bytes, free-form subtrees, map keys.
+3. **Everything else is a digest**: bytes, free-form subtrees, map keys
+   other than the named rows.
 
 The forms of reviewed strings:
 
@@ -135,6 +138,29 @@ The forms of reviewed strings:
 | `keyword` | one of a closed list of words that Talos defines (`controlplane`, `nftables`, `flannel`, ...) |
 | `image` | an image reference with a registry host |
 | `ip`, `cidr` | an address, a subnet; parsed, and printed from the parsed value |
+| `kernelparam` | parts of lower-case letters, digits, `_`, `-` and `:`, joined by `.` or `/`, at most 253 characters |
+| `registryhost` | `*`, or a host name in its strict DNS form with an optional port |
+
+### The named rows
+
+Six paths may carry owner text in clear that the rules below would refuse,
+each only in its own form, and fixed in code (`namedRows` in `rules.go`),
+not on the reviewed list:
+
+- the keys of `machine.sysctls`, `machine.sysfs` and of the `params` of
+  `SysctlConfig` and `SysfsConfig`, as `kernelparam`. They name kernel
+  parameters, paths under `/proc/sys` and `/sys`. Talos does not redact
+  them; a parameter that holds a secret (the TCP Fast Open key) holds it in
+  its value, which stays a digest;
+- the name of a `RegistryMirrorConfig` and the keys of
+  `machine.registries.mirrors`, as `registryhost`: the first part of an
+  image reference, which leaves in clear with every image. The mirror's
+  endpoints stay digests.
+
+The agent sends them in clear only to a hub whose session says it takes
+them; a hub of an earlier release would refuse the chunk, and is sent their
+digests. The names of `RegistryAuthConfig` and `RegistryTLSConfig` stay
+digests: those documents exist to carry a secret.
 
 The fields that select a document's type are closed in this way because
 Talos does not check all of them: the `version` of the legacy document can
@@ -149,16 +175,17 @@ one, so the list has a fixed part that it cannot grow past (`NeverClear` in
 `rules.go`). The generator stops at such a row, and a committed list that
 holds one does not load, which leaves that Talos line with digests only:
 
-- nothing under a map, keys included;
+- nothing under a map, keys included, but the named rows;
 - no path that names a host name, an argument, a command, the environment,
   a file or its content, a manifest, a patch, a URL, an endpoint, a
   certificate or key, a credential, a label, an annotation or a taint; nor
   the cluster's name or identifier;
-- the name of a registry document (a host name) and of an `EtcFileConfig`
-  (a file name);
+- the name of a registry's credentials or TLS document (a host name) and
+  of an `EtcFileConfig` (a file name);
 - each form only where it belongs: `name` is the name of a document and
   never of something inside one, `image` is a field called `image`, `kind`
-  and `apiversion` are the selecting fields.
+  and `apiversion` are the selecting fields, `kernelparam` and
+  `registryhost` are the named rows'.
 
 Inside these rules a row is still right only because someone read what the
 field holds. `TestCommittedLists` therefore pins the sha256 of
@@ -167,8 +194,9 @@ same change, where a reviewer sees it.
 
 ### What this does not hide
 
-- **A document's name, an image reference and an address are sent as they
-  are.** A reviewed path sends whatever has its form. Someone who names a
+- **A document's name, an image reference, an address, a kernel
+  parameter's name and a registry's host are sent as they are.** A reviewed
+  path or a named row sends whatever has its form. Someone who names a
   volume `hunter2` has sent that name, and a secret written as the tag of an
   image reference leaves with the reference. The fields were chosen because
   they are structural; a name is still the owner's text.

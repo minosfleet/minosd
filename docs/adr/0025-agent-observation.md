@@ -38,4 +38,6 @@ digest key must be written by code that makes no write call
 
 Later: the Secret is in the attach inventory; members named by node IP
 ([0068](0068-machine-named-by-node-ip.md)); DNS-form host names in clear
-([0094](0094-member-host-names-in-clear.md)).
+([0094](0094-member-host-names-in-clear.md)); the keys of the sysctl,
+sysfs and mirrors maps and a mirror's name in clear
+([0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md)).

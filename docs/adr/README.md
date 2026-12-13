@@ -21,7 +21,7 @@ earlier one's final "Later" paragraph and in the status below.
 | [0012](0012-agent-holds-os-admin.md) | The agent holds os:admin inside the cluster; its certificate never leaves the pod | 2026-11-21 | accepted, amended by 0015 |
 | [0013](0013-what-detach-leaves.md) | Detach leaves what Talos itself creates for its feature, and says so | 2026-11-21 | accepted |
 | [0014](0014-contract-chain.md) | The contract chain: tools and gates | 2026-11-21 | accepted |
-| [0015](0015-allow-list-and-digests.md) | What the agent sends is an allow-list; every other value leaves as a keyed digest | 2026-11-21 | accepted, refined by 0018 and 0057 |
+| [0015](0015-allow-list-and-digests.md) | What the agent sends is an allow-list; every other value leaves as a keyed digest | 2026-11-21 | accepted, refined by 0018, 0057 and 0150 |
 | [0016](0016-roles-and-scaling-seams.md) | One binary with roles and scaling seams; Kubernetes practice in the chart | 2026-11-21 | accepted |
 | [0017](0017-agent-link.md) | The agent link: typed calls out to the hub, a join token and a CSR | 2026-11-21 | accepted, refined by 0033 and 0035, amended by 0119 |
 | [0018](0018-allow-list-from-machinery-types.md) | The allow-list is generated from the Talos machinery's Go types | 2026-11-21 | accepted |
@@ -31,7 +31,7 @@ earlier one's final "Later" paragraph and in the status below.
 | [0022](0022-permissions.md) | Permissions: one table, no access by default, tokens bound to their creator | 2026-11-22 | accepted, refined by 0052, 0053, 0054 and 0055 |
 | [0023](0023-hub-process.md) | The hub process: configuration, listeners, sign-in paths, sessions | 2026-11-22 | accepted |
 | [0024](0024-agent-reports-are-checked.md) | The hub checks a report of an agent before it stores any of it | 2026-11-22 | accepted |
-| [0025](0025-agent-observation.md) | The agent's observation: three forms of a value, forms for clear values, one Secret the agent writes | 2026-11-22 | accepted, refines 0012, 0015 and 0018 |
+| [0025](0025-agent-observation.md) | The agent's observation: three forms of a value, forms for clear values, one Secret the agent writes | 2026-11-22 | accepted, refines 0012, 0015 and 0018, refined by 0150 |
 | [0026](0026-attach-with-the-owners-tools.md) | Attach and detach run with the owner's own tools and files, and never read the join token | 2026-11-22 | accepted, refined by 0062 |
 | [0028](0028-release-build.md) | The release build: from the commit only, a draft on a tag | 2026-11-22 | accepted |
 | [0029](0029-image-and-chart.md) | The image is built with ko; the chart runs one restricted pod | 2026-11-22 | accepted |
@@ -155,3 +155,4 @@ earlier one's final "Later" paragraph and in the status below.
 | [0147](0147-commands-ask-for-what-is-secret.md) | The console's commands ask for what is secret and name the cluster's files | 2026-12-13 | accepted |
 | [0148](0148-the-minos-icons.md) | The console draws its own icons, the Minos set | 2026-12-13 | accepted |
 | [0153](0153-the-client-of-a-request-behind-a-proxy.md) | The client of a request behind a proxy | 2026-12-13 | accepted |
+| [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
