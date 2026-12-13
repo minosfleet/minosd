@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/livelist"
@@ -57,22 +58,69 @@ func setLeaves(s intentSet) ([]core.Leaf, error) {
 // counts. The agent judges each changed leaf again and refuses a word the
 // request did not acknowledge, so a report that has gone stale can only
 // make a machine refuse, never pass a warning by.
+//
+// A current report of an earlier version counts for the paths of the
+// documents the two versions set alike, whole (wordsOfDocuments): its other
+// paths, and every path of this set it does not name, count as changing.
 func heldPaths(ctx context.Context, q store.Queries, s intentSet, machines []server.Machine, ids []string, now time.Time) (map[core.Path]bool, error) {
 	rows, err := q.ListIntentReports(ctx, s.ClusterID)
 	if err != nil {
 		return nil, err
 	}
+	var mine map[string]string
+	leaves, lerr := setLeaves(s)
+	if lerr != nil {
+		return nil, nil
+	}
+	earlier := map[string]map[string]string{} // the documents of each earlier version and digest reported
 	reports := map[string][]server.IntentPathResult{}
 	for _, r := range rows {
 		age := now.Sub(store.Time(r.ReportedAt))
-		if r.IntentVersion != s.Version || r.IntentDigest != s.digest || age < 0 || age > recordAge {
+		if age < 0 || age > recordAge {
 			continue
 		}
 		var entries []server.IntentPathResult
 		if err := json.Unmarshal([]byte(r.Paths), &entries); err != nil {
 			continue
 		}
-		reports[r.MachineID] = entries
+		if r.IntentVersion == s.Version && r.IntentDigest == s.digest {
+			reports[r.MachineID] = entries
+			continue
+		}
+		if r.IntentVersion >= s.Version {
+			continue
+		}
+		if mine == nil {
+			if mine, err = wordsOfDocuments(s); err != nil {
+				return nil, nil
+			}
+		}
+		key := strconv.FormatInt(r.IntentVersion, 10) + "\x00" + r.IntentDigest
+		theirs, ok := earlier[key]
+		if !ok {
+			theirs = versionDocuments(ctx, q, s.ClusterID, r.IntentVersion, r.IntentDigest)
+			earlier[key] = theirs
+		}
+		if theirs == nil {
+			continue
+		}
+		// A path of this set that the earlier report does not name may
+		// reach the machine: it counts as changing there.
+		var alike []server.IntentPathResult
+		named := map[core.Path]bool{}
+		for _, e := range entries {
+			if d, ok := mine[e.Document]; !ok || d != theirs[e.Document] {
+				e.State = server.IntentDiffers
+			}
+			named[core.Path{Document: e.Document, Path: e.Path}] = true
+			alike = append(alike, e)
+		}
+		for _, l := range leaves {
+			if !named[l.Path] {
+				alike = append(alike, server.IntentPathResult{Document: l.Document, Path: l.Path.Path, State: server.IntentDiffers})
+			}
+		}
+		reports[r.MachineID] = alike
 	}
 	held, changing := map[core.Path]bool{}, map[core.Path]bool{}
 	for _, m := range machines {
@@ -96,6 +144,77 @@ func heldPaths(ctx context.Context, q store.Queries, s intentSet, machines []ser
 		delete(held, p)
 	}
 	return held, nil
+}
+
+// versionDocuments are the documents of an earlier version of a
+// cluster's intent (wordsOfDocuments), when the store keeps it and its digest
+// is the one the report was of; nil otherwise.
+func versionDocuments(ctx context.Context, q store.Queries, clusterID string, version int64, digest string) map[string]string {
+	v, err := q.GetIntentVersion(ctx, clusterID, version)
+	if err != nil {
+		return nil
+	}
+	set, err := setOf(store.ClusterIntent{ClusterID: clusterID, Patches: v.Patches, Version: v.Version, Removals: v.Removals}, v.Layers)
+	if err != nil || set.digest != digest {
+		return nil
+	}
+	out, err := wordsOfDocuments(set)
+	if err != nil {
+		return nil
+	}
+	return out
+}
+
+// wordsOfDocuments are, for each document a set's leaves name, everything the
+// set says of it: each leaf with the part that sets it (the text, or a
+// layer's place and target), its path, and its value or removal. Two sets
+// whose words of a document are equal leave a machine the same document,
+// whatever Talos's merge replaces whole inside it: the hub knows no
+// machine's configuration, so it compares no less than a document.
+func wordsOfDocuments(s intentSet) (map[string]string, error) {
+	words := map[string][]string{}
+	add := func(part, text string, removals []core.Removal) error {
+		var ls []core.Leaf
+		if text != "" {
+			var err error
+			if ls, err = core.Leaves(text); err != nil {
+				return err
+			}
+		}
+		for _, r := range removals {
+			l, err := core.RemovalLeaf(r)
+			if err != nil {
+				return err
+			}
+			ls = append(ls, l)
+		}
+		for _, l := range ls {
+			v, err := json.Marshal(l.Value)
+			if err != nil {
+				return err
+			}
+			id, err := json.Marshal(l.Identity)
+			if err != nil {
+				return err
+			}
+			words[l.Document] = append(words[l.Document], fmt.Sprintf("%s\x00%s\x00%s\x00%t\x00%s", part, id, l.Path.Path, l.Remove, v))
+		}
+		return nil
+	}
+	if err := add("", s.Patches, s.removals); err != nil {
+		return nil, err
+	}
+	for i, l := range s.layers {
+		if err := add(fmt.Sprintf("%d\x00%s", i, l.Target), l.Patches, s.kept[i].Removals); err != nil {
+			return nil, err
+		}
+	}
+	out := make(map[string]string, len(words))
+	for d, ws := range words {
+		slices.Sort(ws)
+		out[d] = strings.Join(ws, "\x01")
+	}
+	return out, nil
 }
 
 // changingLeaves are the leaves an apply may change: all of them but

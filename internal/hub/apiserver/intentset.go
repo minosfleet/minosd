@@ -37,17 +37,24 @@ func readIntentSet(ctx context.Context, q store.Queries, clusterID string) (inte
 	if err != nil {
 		return intentSet{}, false, err
 	}
+	set, err := setOf(row, rows)
+	return set, err == nil, err
+}
+
+// setOf is a set from the intent's row and its layers, ordered as they
+// take effect, with its digest.
+func setOf(row store.ClusterIntent, rows []store.IntentLayer) (intentSet, error) {
 	byID := make(map[string]store.IntentLayer, len(rows))
 	kept := make([]intent.SetLayer, 0, len(rows))
 	for _, l := range rows {
 		_, rank, err := intent.StoredTarget(l.Target)
 		if err != nil {
-			return intentSet{}, false, fmt.Errorf("layer %s: %w", l.ID, err)
+			return intentSet{}, fmt.Errorf("layer %s: %w", l.ID, err)
 		}
 		byID[l.ID] = l
 		rs, err := core.ParseRemovals(l.Removals)
 		if err != nil {
-			return intentSet{}, false, fmt.Errorf("layer %s: %w", l.ID, err)
+			return intentSet{}, fmt.Errorf("layer %s: %w", l.ID, err)
 		}
 		kept = append(kept, intent.SetLayer{ID: l.ID, Target: l.Target, Rank: rank, Position: l.Position, Patches: l.Patches, Removals: rs})
 	}
@@ -56,14 +63,14 @@ func readIntentSet(ctx context.Context, q store.Queries, clusterID string) (inte
 	// against a set of which a part is not known.
 	removals, err := core.ParseRemovals(row.Removals)
 	if err != nil {
-		return intentSet{}, false, fmt.Errorf("the intent's removals: %w", err)
+		return intentSet{}, fmt.Errorf("the intent's removals: %w", err)
 	}
 	set := intentSet{ClusterIntent: row, kept: kept, removals: removals}
 	for _, k := range kept {
 		set.layers = append(set.layers, byID[k.ID])
 	}
 	set.digest = intent.SetDigest(row.Patches, removals, kept)
-	return set, true, nil
+	return set, nil
 }
 
 // none says that the set holds nothing to compare or apply.

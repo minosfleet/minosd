@@ -54,6 +54,11 @@ Each release upgrades in place from the previous one. Every version has
   machine. The hub knows a machine's documents from the agent's next
   report. The hint names the document to write instead
   (KubeAPIServerConfig, KubeControllerManagerConfig, KubeSchedulerConfig).
+- The Apply dialog of a version not compared yet asks no warning for a
+  document an earlier version set alike in every part, path and value,
+  where every machine held its paths as the agent reported in the last
+  ten minutes.
+  Before, every path counted until the new version was compared.
 - `minosctl manage on --agent-image IMAGE` also writes `manage-off.yaml`,
   the way back with one kubectl apply, and prints the command; the
   console's command names both images. Owners who attached from the
