@@ -127,7 +127,10 @@ type fakeCluster struct {
 	// oldPods is how many reads of the rollout wait still see a pod of an
 	// older template of the agent's (below zero: every read);
 	// deploymentStatus replaces fields of the Deployment's status.
-	oldPods          int
+	oldPods int
+	// oldPodPhase, when set, is the phase of that pod, which is then not
+	// being deleted: it has ended, as one left Completed by a reboot.
+	oldPodPhase      string
 	rolloutReads     int
 	rsRevision       string // the revision of the current ReplicaSet when set, else the Deployment's
 	hidePods         bool   // the rollout wait's read lists no pod
@@ -1138,9 +1141,16 @@ func (f *fakeCluster) kubectl(args []string, stdin []byte) ([]byte, error) {
 		if f.oldPods < 0 || f.rolloutReads <= f.oldPods {
 			rs := obj{APIVersion: "apps/v1", Kind: "ReplicaSet", Name: AgentName + "-0ld5", Labels: agentsLabels("0ld5"), Owners: []string{"Deployment/" + AgentName}}
 			pod := obj{APIVersion: "v1", Kind: "Pod", Name: rs.Name + "-abcde", Labels: agentsLabels("0ld5"), Owners: []string{"ReplicaSet/" + rs.Name}, Terminating: true}
+			if f.oldPodPhase != "" {
+				pod.Terminating = false
+			}
 			old := f.whole(rs)
 			old["metadata"].(map[string]any)["annotations"] = map[string]any{revisionAnnotation: "0"}
-			items = append(items, old, f.whole(pod))
+			p := f.whole(pod)
+			if f.oldPodPhase != "" {
+				p["status"] = map[string]any{"phase": f.oldPodPhase}
+			}
+			items = append(items, old, p)
 		}
 		return list(items)
 	case cmd == "get namespaces.v1. "+Namespace+" --ignore-not-found -o name":

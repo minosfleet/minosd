@@ -106,3 +106,32 @@ func TestASwitchWhoseRolloutDoesNotEndFails(t *testing.T) {
 		}
 	}
 }
+
+// A pod of an older template that has ended (Completed after its node
+// shut down cleanly, or Failed) runs nothing and does not hold the switch;
+// one that runs, or is being deleted, does. Seen in a hand test: after a
+// Talos upgrade the agent's old pods stayed Completed and every later
+// manage on waited its whole bound, then said it had failed.
+func TestAnEndedPodOfAnOlderTemplateIsNotLeft(t *testing.T) {
+	fastRollout(t)
+	manageImage := strings.Replace(testImage, "minosd-agent@", "minosd-agent-manage@", 1)
+	for _, tc := range []struct {
+		phase string
+		left  bool
+	}{{"Succeeded", false}, {"Failed", false}, {"Running", true}, {"", true}} {
+		f, a, _, _ := attached(t, "v1.14.5")
+		a.Confirm = func(*ChangePlan) error { return nil }
+		a.RolloutWait = 30 * time.Millisecond
+		f.oldPods, f.oldPodPhase = -1, tc.phase
+		var out bytes.Buffer
+		err := a.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &out)
+		switch {
+		case tc.left && err == nil:
+			t.Errorf("an older pod in phase %q (being deleted: %t) did not hold the switch:\n%s", tc.phase, tc.phase == "", out.String())
+		case tc.left && !strings.Contains(err.Error(), "minosd-agent-0ld5-abcde"):
+			t.Errorf("phase %q: the error does not name the pod left: %v", tc.phase, err)
+		case !tc.left && err != nil:
+			t.Errorf("an older pod in phase %s held the switch: %v\n%s", tc.phase, err, out.String())
+		}
+	}
+}
