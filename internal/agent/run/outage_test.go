@@ -157,3 +157,28 @@ func TestAnOutageIsSaidAgainOnceABackOffPassed(t *testing.T) {
 		t.Errorf("the second line says %v tries; want %d, the try after the clock passed a back-off", lines[1]["tries"], fails/2)
 	}
 }
+
+// A failure unlike the last line logged is logged at once, also while the
+// tries come sooner than the back-off: a new error is never hidden.
+func TestAFailureUnlikeTheLastLineIsLoggedAtOnce(t *testing.T) {
+	const fails = 6
+	var hellos []helloAnswer
+	for i := range fails {
+		err := linkclient.ErrUnavailable
+		if i%2 == 1 {
+			err = linkclient.ErrRequest
+		}
+		hellos = append(hellos, helloAnswer{err: err})
+	}
+	link := &scripted{has: true, hellos: hellos}
+	f := newFixture(t, link)
+	f.agent.cfg.BackoffMin, f.agent.cfg.BackoffMax = time.Hour, time.Hour
+	f.agent.cfg.ApplyBeat, f.agent.cfg.ApplyLastWord = time.Millisecond, time.Millisecond
+	f.agent.run = &applyRun{request: "ar-1", done: make(chan struct{})}
+	f.start()
+	f.eventually("every Hello answered", func() bool { return link.count("hello ") > fails })
+	f.end()
+	if lines := connectingLines(t, f.logs.String()); len(lines) != fails {
+		t.Errorf("%d failures, each unlike the one before, were logged in %d lines; want one each", fails, len(lines))
+	}
+}
