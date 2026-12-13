@@ -105,9 +105,10 @@ SameSite=Lax); the store keeps its hash.
 Sign-out ends the hub's session first. It ends the provider's session
 too when the provider advertises an `end_session_endpoint` on the
 issuer's host; otherwise the page says the provider may still have you
-signed in. After a restart of the hub the provider asks to confirm and
-then stays on its own page. Give the issuer a DNS name, not an IP
-address.
+signed in. The way back to the hub needs the ID token, which the hub
+holds in memory: after a restart, or when another replica serves the
+sign-out, the provider ends on its own page. Give the issuer a DNS name,
+not an IP address.
 
 ### Groups read again
 

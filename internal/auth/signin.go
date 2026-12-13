@@ -817,12 +817,16 @@ func (s *SignIn) afterLogout(ctx context.Context, hint string) string {
 		return SignedOutPath
 	}
 	q := u.Query()
+	q.Del("id_token_hint")
+	q.Del("post_logout_redirect_uri")
 	q.Set("client_id", s.cfg.ClientID)
-	// The way back to the hub goes only with the hint. Some providers (Dex)
-	// refuse post_logout_redirect_uri without id_token_hint and leave the
-	// browser on an error page; without it they all end their session
-	// after asking, and show their own page. The hint is held in memory
-	// only, so after a restart of the hub that is where a sign-out ends.
+	// The way back to the hub goes only with the hint. Dex answers a
+	// return address without id_token_hint with 400 when it holds no
+	// session for the browser; without the address it shows its own page
+	// (Dex and Keycloak, as the tests pin them, ask first when a session
+	// is there). The hint is held in memory only: after a restart, on
+	// another replica or past the memory's bounds, that is where a
+	// sign-out ends.
 	if hint != "" {
 		q.Set("id_token_hint", hint)
 		q.Set("post_logout_redirect_uri", s.cfg.PublicURL+PostLogoutPath)
