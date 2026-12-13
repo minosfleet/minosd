@@ -25,7 +25,8 @@ func (a *askFlags) register(fs *flag.FlagSet) {
 	fs.BoolVar(&a.dryRun, "dry-run", false, "print the plan and change nothing")
 }
 
-// check is kept for the flags' rules; --dry-run wins over --yes.
+// check refuses nothing: the two flags never conflict, as --dry-run wins
+// over --yes.
 func (a *askFlags) check() error { return nil }
 
 // errNoTerminal is the refusal to change a cluster when nobody can be asked.

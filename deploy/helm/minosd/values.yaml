@@ -117,9 +117,10 @@ hub:
   # and keeps for an hour; empty: no list from a factory. A hub with no way
   # to the factory reads the list from versionsConfigMap instead: a
   # ConfigMap in the release namespace whose key holds a JSON list in the
-  # factory's shape (["v1.14.7", ...]); the hub reads it again when it
-  # changes. The default egress rule (TCP 443) lets the hub reach the
-  # factory.
+  # factory's shape (["v1.14.7", ...]), or an object {"talos": [...],
+  # "kubernetes": [...]} that also lists the Kubernetes versions; the hub
+  # reads it again when it changes. The default egress rule (TCP 443) lets
+  # the hub reach the factory.
   talos:
     factoryURL: https://factory.talos.dev
     versionsConfigMap:

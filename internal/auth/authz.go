@@ -47,7 +47,8 @@ type rule struct {
 //
 // Viewer reads. Operator also attaches (creating a cluster needs the role on
 // the whole fleet, because the new cluster is in no grant yet), detaches,
-// refreshes and manages join tokens and attach links. Admin of the whole
+// refreshes, manages join tokens and attach links, writes the intent and
+// asks for applies, agent updates and upgrades. Admin of the whole
 // fleet manages users, role bindings and reads the audit log. Anyone with a grant may call the
 // token operations; which tokens they act on is decided by the handler: a
 // person their own, a token itself only, an admin of the fleet all. Only a

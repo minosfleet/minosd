@@ -6,8 +6,10 @@
 // is anonymous and bounded in time and size. Nothing here judges a bundle:
 // whoever takes one checks it against a trusted root of its own.
 //
-// The hub reads the signature of its manage image of the agent with it
-// (internal/hub/agentsig), the agent the signature of a Talos installer
+// The hub reads the signatures of its agent images with it
+// (internal/hub/agentsig, internal/hub/agentimages), minosctl those of the
+// agent images it puts into a cluster (through agentsig), and the agent the
+// signature of a Talos installer
 // and of the Kubernetes images an upgrade sets (internal/agent/upgrade):
 // for the control-plane images of registry.k8s.io, cosign's older ".sig"
 // tag (LegacySignatures), and for the kubelet the bundles a referrers tag

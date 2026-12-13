@@ -200,7 +200,8 @@ func podFromEnv(getenv func(string) string) (nodes.Pod, error) {
 // and rightsEach adds to it for every review the question asks: the
 // reviews go one at a time through a client that sends at most five
 // requests a second after its first ten (client-go's default), so the
-// sixty-odd reviews of the sync take about ten seconds by themselves.
+// fifty reviews of the sync and its checks take about eight seconds by
+// themselves.
 // rightsTries is how many times one that got no answer is asked.
 const (
 	rightsRead  = 10 * time.Second

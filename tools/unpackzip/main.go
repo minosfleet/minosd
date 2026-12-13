@@ -3,7 +3,7 @@
 // Command unpackzip unpacks a zip archive for the Makefile, so that the
 // build needs no unzip on the machine: the Go toolchain is there anyway.
 //
-//	go run ./tools/unpackzip ARCHIVE DIRECTORY PREFIX...
+//	go run -tags devtool ./tools/unpackzip ARCHIVE DIRECTORY PREFIX...
 //
 // It writes the files of ARCHIVE whose names start with one of the
 // prefixes into DIRECTORY, which must exist, and keeps whether a file is

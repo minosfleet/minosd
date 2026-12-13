@@ -37,7 +37,9 @@ const (
 	NoRole Role = iota
 	// Viewer reads.
 	Viewer
-	// Operator also attaches, detaches and refreshes clusters.
+	// Operator also changes clusters: attaches, detaches and refreshes
+	// them, writes their intent and asks for applies, agent updates and
+	// upgrades.
 	Operator
 	// Admin also manages access.
 	Admin
