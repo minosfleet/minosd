@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -100,4 +101,32 @@ func repeat(err error, n int) []error {
 		out[i] = err
 	}
 	return out
+}
+
+// The while without an identity is time waited, not a reading of the
+// agent's configurable clock: that clock set forward by hours (as the
+// clock fault of the agent's tests does) does not end a term that waited
+// a moment.
+func TestAClockJumpDoesNotEndATermWithoutAnIdentity(t *testing.T) {
+	f := newFixture(t, &scripted{enrolErrs: repeat(errors.New("enrolment failed"), 1000)})
+	f.agent.cfg.Unidentified = time.Minute
+	var jumped atomic.Bool
+	f.agent.now = func() time.Time {
+		if jumped.Load() {
+			return time.Now().Add(30 * time.Hour)
+		}
+		return time.Now()
+	}
+	f.start()
+	time.Sleep(100 * time.Millisecond)
+	jumped.Store(true)
+	select {
+	case <-f.ended:
+		t.Fatalf("the term ended after a clock jump: %s", f.logs.String())
+	case <-time.After(time.Second):
+	}
+	f.end()
+	if f.agent.Yielded() {
+		t.Error("Yielded after a clock jump")
+	}
 }

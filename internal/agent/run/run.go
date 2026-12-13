@@ -517,7 +517,11 @@ func (a *Agent) Run(ctx context.Context) {
 	a.mu.Unlock()
 	// A term that never reads or enrols an identity gives the Lease up
 	// after a while (giveWay); one that had an identity never does here.
-	began, identified := a.now(), false
+	// The while is time waited, read from the process's own clock: never
+	// from the agent's configurable clock (a.now), which judges
+	// certificates and whose readings a test may move, so that a step of
+	// that clock cannot end a term or put its end off.
+	began, identified := time.Now(), false
 	// A run of this term ends with it: its context is this one. So does
 	// the wait for the hub's words, and an upgrade request's run, which
 	// changes no machine once the term is over.
@@ -529,8 +533,8 @@ func (a *Agent) Run(ctx context.Context) {
 		wait := a.step(ctx)
 		identified = identified || a.identity
 		counting := !identified && a.unserved()
-		if counting && a.now().Sub(began) >= a.cfg.Unidentified {
-			a.giveWay(a.now().Sub(began))
+		if counting && time.Since(began) >= a.cfg.Unidentified {
+			a.giveWay(time.Since(began))
 		}
 		if ctx.Err() != nil || a.Retired() || a.Yielded() {
 			return
@@ -544,7 +548,7 @@ func (a *Agent) Run(ctx context.Context) {
 			wait = a.cfg.BackoffMin
 		}
 		// The give-way is not put off by a long backoff.
-		if left := began.Add(a.cfg.Unidentified).Sub(a.now()); counting && wait > left {
+		if left := a.cfg.Unidentified - time.Since(began); counting && wait > left {
 			wait = max(left, time.Millisecond)
 		}
 		atOnce = 0
