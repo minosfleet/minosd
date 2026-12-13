@@ -20,6 +20,7 @@ import { useNow } from "../lib/useNow";
 import { Icon } from "../shell/icons";
 import { Known, KnownStatus, Status } from "../ui/bits";
 import { Cmds, rowTone, TERMINAL, TERMINAL_SUB } from "../ui/cluster";
+import { loadFiles, withFiles } from "../lib/minosctl";
 import { type IntentRead, shown, useIntent, useIntentLayers } from "../ui/intent";
 import { MachineFrame } from "../ui/MachineFrame";
 import { Alert, Card, Details } from "../ui/parts";
@@ -157,7 +158,7 @@ function Body({ m, cluster, known }: { m: Machine; cluster: Cluster | undefined;
           </section>
           <Card title={TERMINAL} icon="terminal" actions={<span className="dim">{TERMINAL_SUB}</span>}>
             <div className="cl-b">
-              <Cmds commands={check.commands} label={TERMINAL} />
+              <Cmds commands={check.commands.map((x) => withFiles(x, loadFiles(m.clusterId)))} label={TERMINAL} />
               {check.withheld.map((w) => (
                 <p key={w.placeholder} className="dim withheld">
                   The agent reported the {w.what} <code>{asData(w.value)}</code>, which is not {w.what === "address" ? "an IP address" : "a host name"}: it is not put into a command. Write the

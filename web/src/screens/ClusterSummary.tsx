@@ -23,6 +23,7 @@ import { useIntentPaths } from "../ui/intent";
 import { NOT_OBSERVED } from "../ui/observed";
 import { Alert, Card, Details } from "../ui/parts";
 import { Cmds, Host, rowTone, TERMINAL, TERMINAL_SUB } from "../ui/cluster";
+import { loadFiles, withFiles } from "../lib/minosctl";
 import "../styles/cluster.css";
 
 /** Machines shown on the overview; the Machines page has them all. */
@@ -56,7 +57,8 @@ function Summary({ c }: { c: Cluster }) {
   if (intent.isPending || components.isPending || health.isPending || (o && !all.settled)) {
     return null;
   }
-  const commands = [...new Set(issues.flatMap((i) => i.commands))];
+  const files = loadFiles(c.id);
+  const commands = [...new Set(issues.flatMap((i) => i.commands))].map((x) => withFiles(x, files));
   const members = health.data?.etcdMembers ?? [];
   // etcd's row counts the control planes whose etcd service Talos reports
   // running and healthy (the etcd component), and unknown is not
@@ -248,7 +250,7 @@ function Summary({ c }: { c: Cluster }) {
       {!commands.length && (
         <Card title={TERMINAL} icon="terminal" actions={<span className="dim">{TERMINAL_SUB}</span>}>
           <div className="cl-b">
-            <Cmds commands={["talosctl health", "talosctl etcd members", "kubectl get nodes -o wide"]} label={TERMINAL} />
+            <Cmds commands={["talosctl health", "talosctl etcd members", "kubectl get nodes -o wide"].map((x) => withFiles(x, files))} label={TERMINAL} />
           </div>
         </Card>
       )}

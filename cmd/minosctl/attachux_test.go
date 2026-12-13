@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,7 +79,7 @@ func byValue(t *testing.T) []string {
 // token. The variable is gone from the environment after it was read.
 func TestAttachTakesTheTokenByValue(t *testing.T) {
 	for _, verbose := range []bool{false, true} {
-		for _, how := range []string{"stdin", "env", "argument"} {
+		for _, how := range []string{"stdin", "terminal", "env", "argument"} {
 			for _, good := range []bool{true, false} {
 				name := how
 				if verbose {
@@ -101,6 +102,9 @@ func TestAttachTakesTheTokenByValue(t *testing.T) {
 					switch how {
 					case "stdin":
 						withStdin(t, value+"\n")
+						args = append(args, "--join-token", "-")
+					case "terminal":
+						asPastedOnATerminal(t, value)
 						args = append(args, "--join-token", "-")
 					case "env":
 						t.Setenv(attach.JoinTokenEnv, value)
@@ -132,17 +136,48 @@ func TestAttachTakesTheTokenByValue(t *testing.T) {
 	}
 }
 
-// TestAttachRefusesATerminalForTheToken: "--join-token -" does not read a
-// terminal, where the token would be shown as it is typed.
-func TestAttachRefusesATerminalForTheToken(t *testing.T) {
+// asPastedOnATerminal makes stdin a terminal on which value is pasted
+// without being shown.
+func asPastedOnATerminal(t *testing.T, value string) {
+	t.Helper()
+	f := withStdin(t, "")
+	oldT, oldR := isTerminal, readHidden
+	isTerminal = func(g *os.File) bool { return g == f }
+	readHidden = func(g *os.File) ([]byte, error) {
+		if g != f {
+			t.Error("the value was not read from the terminal")
+		}
+		return []byte(value), nil
+	}
+	t.Cleanup(func() { isTerminal, readHidden = oldT, oldR })
+}
+
+// TestAttachAsksATerminalForTheToken: "--join-token -" on a terminal asks
+// for the token without showing it; a terminal that cannot be read ends
+// the run before any tool.
+func TestAttachAsksATerminalForTheToken(t *testing.T) {
 	r := withRunner(t)
 	f := withStdin(t, "")
-	old := isTerminal
+	oldT, oldR := isTerminal, readHidden
 	isTerminal = func(g *os.File) bool { return g == f }
-	t.Cleanup(func() { isTerminal = old })
+	readHidden = func(*os.File) ([]byte, error) { return nil, errors.New("no terminal") }
+	t.Cleanup(func() { isTerminal, readHidden = oldT, oldR })
 	code, _, stderr := minosctl(append(byValue(t), "--join-token", "-")...)
-	if code != 2 || r.calls != 0 || !strings.Contains(stderr, "standard input is a terminal here") || !strings.Contains(stderr, "--join-token - < FILE") {
+	if code != 1 || r.calls != 0 || !strings.Contains(stderr, "Paste the join token and press Enter (it is not shown)") || !strings.Contains(stderr, "could not be read from the terminal") {
 		t.Errorf("exit %d after %d tools:\n%s", code, r.calls, stderr)
+	}
+}
+
+// TestNoDeviceIsATerminal: /dev/null is a device, not a terminal, so a
+// command whose input is /dev/null is not asked anything.
+func TestNoDeviceIsATerminal(t *testing.T) {
+	f, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if isTerminal(f) {
+		t.Error("/dev/null was taken for a terminal")
 	}
 }
 

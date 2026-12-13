@@ -7,16 +7,30 @@ import (
 	"regexp"
 	"strings"
 
+	"golang.org/x/term"
+
 	"github.com/minosfleet/minosd/internal/attach"
 )
 
 // How attach and detach end: one line, "✓ ..." when it was done and
 // "✗ Failed: ..." when it was not, the mark in colour on a terminal.
 
-// isTerminal reports whether f is a terminal; tests replace it.
-var isTerminal = func(f *os.File) bool {
-	fi, err := f.Stat()
-	return err == nil && fi.Mode()&os.ModeCharDevice != 0
+// isTerminal reports whether f is a terminal: a device such as /dev/null
+// is not one. Tests replace it.
+var isTerminal = func(f *os.File) bool { return term.IsTerminal(int(f.Fd())) }
+
+// readHidden reads one line from the terminal f without echoing it; tests
+// replace it.
+var readHidden = func(f *os.File) ([]byte, error) { return term.ReadPassword(int(f.Fd())) }
+
+// askHidden asks on the terminal f for one value that is not shown as it
+// is pasted, and stays out of the shell's history and the list of
+// processes.
+func askHidden(f *os.File, stderr io.Writer, what string) ([]byte, error) {
+	fmt.Fprintf(stderr, "Paste the %s and press Enter (it is not shown): ", what)
+	b, err := readHidden(f)
+	fmt.Fprintln(stderr)
+	return b, err
 }
 
 // colour reports whether w gets colour: only a terminal, and never when

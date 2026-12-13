@@ -522,19 +522,23 @@ test("adding a cluster: the wizard gives one minosctl command with a one-time li
   await expect(panel.getByLabel("Kubeconfig", { exact: true })).toBeFocused();
   await page.keyboard.type("~/e2e-add/kubeconfig");
   const cmd = panel.getByRole("group", { name: "the command", exact: true }).locator("pre");
-  await expect(cmd).toContainText("--kubeconfig ~/e2e-add/kubeconfig --kube-context admin@e2e-add");
-  await expect(cmd).toContainText("--talosconfig TALOSCONFIG_FILE --talos-context e2e-add");
+  await expect(cmd).toContainText("--kubeconfig ~/e2e-add/kubeconfig --kube-context KUBE_CONTEXT");
+  await expect(cmd).toContainText("--talosconfig TALOSCONFIG_FILE --talos-context TALOS_CONTEXT");
   // The keyboard path: the three other fields, then Copy.
   for (let i = 0; i < 4; i++) await page.keyboard.press("Tab");
   await expect(panel.getByRole("button", { name: "Copy the command" })).toBeFocused();
   const text = (await cmd.textContent()) ?? "";
-  const url = /--link 'https:\/\/[^\s']+\/attach\/([^\s']+)'/.exec(text);
-  expect(url, text).toBeTruthy();
+  expect(text).toContain("minosctl attach --link - ");
+  // The link is copied on its own, for minosctl's question.
+  const link = (await panel.getByRole("group", { name: "the link", exact: true }).locator("pre").textContent()) ?? "";
+  const url = /^https:\/\/[^\s']+\/attach\/([^\s']+)$/.exec(link);
+  expect(url, link).toBeTruthy();
+  expect(text).not.toContain(link);
   const value = url?.[1] ?? "";
   expect(text).toContain("--pin 'sha256//");
   expect(text).toContain(`--cluster-id ${await clusterId(request, WRITE, "e2e-add")} `);
   // No talosctl and no kubectl in the panel: the way by hand is in the documentation.
-  await expect(panel.locator("pre[data-cmd]")).toHaveCount(1);
+  await expect(panel.locator("pre[data-cmd]")).toHaveCount(2);
   // The panel passes axe in this state; the list behind it stays in sight.
   const axe = await new AxeBuilder({ page }).include("dialog").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   expect(axe.violations.map((v) => v.id)).toEqual([]);
@@ -635,7 +639,7 @@ test("removing a cluster: one minosctl detach command, the goodbye, then removal
   const panel = page.getByRole("dialog", { name: "Remove e2e-remove" });
   const cmd = panel.getByRole("group", { name: "the command", exact: true }).locator("pre");
   await expect(panel.getByRole("button", { name: "Copy the command" })).toBeFocused();
-  await expect(cmd).toHaveText(`minosctl detach --cluster-id ${id} \\\n  --kubeconfig KUBECONFIG_FILE --kube-context admin@e2e-remove \\\n  --talosconfig TALOSCONFIG_FILE --talos-context e2e-remove`);
+  await expect(cmd).toHaveText(`minosctl detach --cluster-id ${id} \\\n  --kubeconfig KUBECONFIG_FILE --kube-context KUBE_CONTEXT \\\n  --talosconfig TALOSCONFIG_FILE --talos-context TALOS_CONTEXT`);
   await panel.getByLabel("Kube context").fill("admin@e2e");
   await expect(cmd).toContainText("--kube-context admin@e2e \\");
   await expect(panel.locator("pre[data-cmd]")).toHaveCount(1);

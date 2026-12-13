@@ -158,12 +158,12 @@ describe("the owner's command", () => {
     expect(manageCommand(true, "cl-a", { kubeconfig: "~/my dir/k'c", context: "x" })).toBe(`minosctl manage on --cluster-id cl-a --kubeconfig ~/'my dir/k'\\''c' --kube-context x --agent-manage-image IMAGE@sha256:DIGEST`);
   });
 
-  it("defaults the context to admin@<name> and survives blocked storage", () => {
-    expect(loadWhere("cl-z", "zeta")).toEqual({ kubeconfig: "", context: "admin@zeta" });
+  it("leaves the context empty until typed and survives blocked storage", () => {
+    expect(loadWhere("cl-z")).toEqual({ kubeconfig: "", context: "" });
     const get = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("blocked");
     });
-    expect(loadWhere("cl-z", "zeta")).toEqual({ kubeconfig: "", context: "admin@zeta" });
+    expect(loadWhere("cl-z")).toEqual({ kubeconfig: "", context: "" });
     get.mockRestore();
   });
 });
@@ -198,14 +198,14 @@ describe("the management slider", () => {
     fireEvent.click(sw);
     const panel = (await screen.findByRole("heading", { name: "Turn management on" })).closest("dialog") as HTMLElement;
     expect(seen.where).toBe("/clusters/cl-a/attachment?manage=on");
-    await within(panel).findByText(`minosctl manage on --cluster-id cl-a --kubeconfig KUBECONFIG_FILE --kube-context admin@alpha --agent-manage-image ${MIMG} --agent-image ${IMG}`);
+    await within(panel).findByText(`minosctl manage on --cluster-id cl-a --kubeconfig KUBECONFIG_FILE --kube-context KUBE_CONTEXT --agent-manage-image ${MIMG} --agent-image ${IMG}`);
     // With the observe image minosctl also writes the way back, which owners who attached from the console had not.
     expect(within(panel).getByText("It also writes manage-off.yaml: the way back with kubectl alone.")).toBeTruthy();
     expect(screen.getByRole("switch").getAttribute("data-state")).toBe("switching");
     // The fields are kept for this cluster.
     fireEvent.change(within(panel).getByLabelText("Kubeconfig file"), { target: { value: "~/alpha/kc" } });
-    expect(within(panel).getByText(/--kubeconfig ~\/alpha\/kc --kube-context admin@alpha /)).toBeTruthy();
-    expect(loadWhere("cl-a", "alpha").kubeconfig).toBe("~/alpha/kc");
+    expect(within(panel).getByText(/--kubeconfig ~\/alpha\/kc --kube-context KUBE_CONTEXT /)).toBeTruthy();
+    expect(loadWhere("cl-a").kubeconfig).toBe("~/alpha/kc");
     // The context under the key the cluster's other commands share.
     fireEvent.change(within(panel).getByLabelText("Kube context"), { target: { value: "admin@alpha-2" } });
     expect(localStorage.getItem("minosd.kubeContext.cl-a")).toBe("admin@alpha-2");
@@ -240,7 +240,7 @@ describe("the management slider", () => {
     await waitFor(() => expect(puts()).toHaveLength(1));
     expect(puts()[0]?.body).toMatchObject({ apply: "report" });
     expect(puts()[0]?.headers.get("If-Match")).toBe('"7"');
-    await within(panel).findByText(`minosctl manage off --cluster-id cl-a --kubeconfig KUBECONFIG_FILE --kube-context admin@alpha --agent-image ${IMG}`);
+    await within(panel).findByText(`minosctl manage off --cluster-id cl-a --kubeconfig KUBECONFIG_FILE --kube-context KUBE_CONTEXT --agent-image ${IMG}`);
     await agentSays("observe");
     await within(panel).findByText("Management is off");
     expect(puts()).toHaveLength(1);

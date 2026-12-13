@@ -16,6 +16,16 @@ Each release upgrades in place from the previous one. Every version has
 
 - The etcd members are listed by name, and their "Peer address" column,
   which was always empty, is gone.
+- The add wizard's and the join token dialog's commands carry no link
+  and no token: `minosctl attach --link -` and `--join-token -` ask for
+  them on the terminal and do not show them. The join token dialog asks
+  for the cluster's files as the add wizard does, and gives a command
+  that writes `hub-ca.pem` where you run it. Contexts are placeholders
+  until you type them, and the checks "from a terminal" name the
+  cluster's files and contexts.
+- `minosctl` no longer takes `/dev/null` for a terminal: a command that
+  would ask is refused and says to pass `--yes`. `minosctl detach
+  --help` names `--talos-context` and that `--cluster-id` is optional.
 - A cluster whose control planes all have Talos API access from
   Kubernetes switched off is shown in Needs attention: the agent's Talos
   credential is no longer renewed and stops within hours. The cluster's

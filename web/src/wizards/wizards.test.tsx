@@ -224,18 +224,20 @@ describe("the add wizard", () => {
     expect(document.body.innerHTML).not.toContain(VALUE);
   });
 
-  it("gives one minosctl command with the link, the pin, the cluster id and the four fields, defaults first", async () => {
+  it("gives one minosctl command that asks for the link, with the pin, the cluster id and the four fields, placeholders first", async () => {
     hub({ cluster: pending });
     show({ kind: "add" });
     await add();
     expect(cmdText("the command")).toBe(
       [
-        `minosctl attach --link '${URL_}' \\`,
+        "minosctl attach --link - \\",
         `  --pin '${PIN}' --cluster-id cl-n \\`,
-        "  --kubeconfig KUBECONFIG_FILE --kube-context admin@edge \\",
-        "  --talosconfig TALOSCONFIG_FILE --talos-context edge",
+        "  --kubeconfig KUBECONFIG_FILE --kube-context KUBE_CONTEXT \\",
+        "  --talosconfig TALOSCONFIG_FILE --talos-context TALOS_CONTEXT",
       ].join("\n"),
     );
+    // The link is copied on its own, for minosctl's question: never on the command line.
+    expect(cmdText("the link")).toBe(URL_);
     fireEvent.change(screen.getByLabelText("Kubeconfig"), { target: { value: "~/my files/kc" } });
     fireEvent.change(screen.getByLabelText("Kube context"), { target: { value: "ops@edge" } });
     fireEvent.change(screen.getByLabelText("Talosconfig"), { target: { value: "/etc/talos/config" } });
@@ -243,8 +245,8 @@ describe("the add wizard", () => {
     const text = cmdText("the command");
     expect(text).toContain("--kubeconfig ~/'my files/kc' --kube-context ops@edge \\");
     expect(text).toContain("--talosconfig /etc/talos/config --talos-context 'edge; reboot'");
-    // No talosctl and no kubectl in sight: they are one fold away, in the documentation.
-    expect(document.querySelectorAll("pre[data-cmd]")).toHaveLength(1);
+    // No talosctl and no kubectl in sight: they are one fold away, in the documentation. The command and the link.
+    expect(document.querySelectorAll("pre[data-cmd]")).toHaveLength(2);
     expect(document.body.textContent).not.toMatch(/talosctl -n|kubectl apply/);
     const byHand = screen.getByText("Without minosctl").closest("details") as HTMLDetailsElement;
     expect(byHand.open).toBe(false);
@@ -265,7 +267,7 @@ describe("the add wizard", () => {
     hub({ cluster: pending, trust: { publiclyTrusted: true } });
     show({ kind: "add" });
     await add();
-    expect(cmdText("the command")).toContain(`minosctl attach --link '${URL_}' \\\n  --cluster-id cl-n \\`);
+    expect(cmdText("the command")).toContain("minosctl attach --link - \\\n  --cluster-id cl-n \\");
     expect(cmdText("the command")).not.toContain("--pin");
   });
 
@@ -364,7 +366,7 @@ describe("the add wizard", () => {
     await act(() => client.invalidateQueries());
     const row = (await screen.findByText("ImagePullBackOff")).closest("li") as HTMLElement;
     expect(row.querySelector("code.data")?.textContent).toBe("ghcr.io/minosfleet");
-    expect(row.textContent).toContain("kubectl --kubeconfig ~/edge/kc --context admin@edge -n minosd-system get pods");
+    expect(row.textContent).toContain("kubectl --kubeconfig ~/edge/kc --context KUBE_CONTEXT -n minosd-system get pods");
   });
 
   it("says why there is no link for a cluster whose agent is bound", async () => {
@@ -437,7 +439,7 @@ describe("the remove wizard", () => {
     await screen.findByText("Waiting for the goodbye…");
     await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Copy the command"));
     expect(cmdText("the command")).toBe(
-      ["minosctl detach --cluster-id cl-a \\", "  --kubeconfig KUBECONFIG_FILE --kube-context admin@alpha \\", "  --talosconfig TALOSCONFIG_FILE --talos-context alpha"].join("\n"),
+      ["minosctl detach --cluster-id cl-a \\", "  --kubeconfig KUBECONFIG_FILE --kube-context KUBE_CONTEXT \\", "  --talosconfig TALOSCONFIG_FILE --talos-context TALOS_CONTEXT"].join("\n"),
     );
     expect(document.querySelectorAll("pre[data-cmd]")).toHaveLength(1);
     const byHand = screen.getByText("Without minosctl").closest("details") as HTMLDetailsElement;
@@ -445,6 +447,7 @@ describe("the remove wizard", () => {
     expect(byHand.textContent).toContain("docs/attach.md, “Detach by hand”");
     const text = document.body.textContent ?? "";
     expect(text).toContain("The namespace goes whole: the record of attach and anything of yours in it.");
+    expect(text).toContain("Attached by hand, or from another machine: leave out --cluster-id");
     expect(text).not.toMatch(/talosctl -n|kubectl --context/);
     expect(screen.queryByRole("radio")).toBeNull();
   });
@@ -456,7 +459,7 @@ describe("the remove wizard", () => {
     fireEvent.change(screen.getByLabelText("Kube context"), { target: { value: "admin@my alpha" } });
     fireEvent.change(screen.getByLabelText("Talosconfig"), { target: { value: "~/alpha/talosconfig" } });
     expect(cmdText("the command")).toContain("--kube-context 'admin@my alpha' \\");
-    expect(cmdText("the command")).toContain("--talosconfig ~/alpha/talosconfig --talos-context alpha");
+    expect(cmdText("the command")).toContain("--talosconfig ~/alpha/talosconfig --talos-context TALOS_CONTEXT");
     expect(localStorage.getItem("minosd.kubeContext.cl-a")).toBe("admin@my alpha");
     expect(localStorage.getItem("minosd.talosconfig.cl-a")).toBe("~/alpha/talosconfig");
   });

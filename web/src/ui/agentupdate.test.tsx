@@ -180,7 +180,7 @@ describe("the Attachment tab", () => {
     show();
     expect(await screen.findByText(/Update to minosd-agent-manage:v0\.2\.0 failed: the agent did not come back/)).toBeTruthy();
     const cmds = screen.getByRole("list", { name: "Put the previous image back" });
-    expect(cmds.textContent).toContain("--context admin@alpha -n minosd-system rollout undo deployment/minosd-agent");
+    expect(cmds.textContent).toContain("--context KUBE_CONTEXT -n minosd-system rollout undo deployment/minosd-agent");
     expect(screen.getByText(/refused until minosctl manage on/)).toBeTruthy();
   });
 

@@ -35,7 +35,7 @@ export default function ManagePanel({ c, to, onClose }: { c: Cluster; to: AgentM
 }
 
 function Panel({ c, on, onClose }: { c: Cluster; on: boolean; onClose(): void }) {
-  const [where, setWhereState] = useState<Where>(() => loadWhere(c.id, c.name));
+  const [where, setWhereState] = useState<Where>(() => loadWhere(c.id));
   const setWhere = (w: Where) => {
     setWhereState(w);
     saveWhere(c.id, w);
@@ -77,7 +77,7 @@ function Panel({ c, on, onClose }: { c: Cluster; on: boolean; onClose(): void })
     <Step key="cmd" n={on ? 1 : 2} done={reported} now={commandShown && !reported} title="Run in a terminal">
       {commandShown && !reported && (
         <>
-          <Fields c={c} where={where} onChange={setWhere} />
+          <Fields where={where} onChange={setWhere} />
           {images.isPending ? (
             <p className="fhint">Loading…</p>
           ) : (
@@ -153,7 +153,7 @@ function Step({ n, done, now, title, children }: { n: number; done: boolean; now
 }
 
 /** The kubeconfig file and context the command names, kept in this browser per cluster. */
-function Fields({ c, where, onChange }: { c: Cluster; where: Where; onChange(w: Where): void }) {
+function Fields({ where, onChange }: { where: Where; onChange(w: Where): void }) {
   const file = useId();
   const ctx = useId();
   return (
@@ -164,7 +164,7 @@ function Fields({ c, where, onChange }: { c: Cluster; where: Where; onChange(w: 
       </div>
       <div className="f">
         <label htmlFor={ctx}>Kube context</label>
-        <input id={ctx} className="filter plain" value={where.context} onChange={(e) => onChange({ ...where, context: e.target.value })} placeholder={`admin@${c.name}`} autoComplete="off" spellCheck={false} />
+        <input id={ctx} className="filter plain" value={where.context} onChange={(e) => onChange({ ...where, context: e.target.value })} placeholder="KUBE_CONTEXT" autoComplete="off" spellCheck={false} />
       </div>
     </div>
   );

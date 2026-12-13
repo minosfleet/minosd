@@ -309,9 +309,17 @@ func joinToken(p *attach.Params, set map[string]bool, value string, apply bool, 
 	case value == "-":
 		from = "standard input"
 		if f, ok := stdin.(*os.File); ok && isTerminal(f) {
-			return 2, errors.New("--join-token - reads the token from a pipe or a file, and standard input is a terminal here, which would show the token as it is typed. Use --join-token - < FILE, or a command that prints it, piped in")
+			from = "the terminal"
+			raw, rerr := askHidden(f, stderr, "join token")
+			if rerr != nil {
+				clear(raw)
+				return 1, errors.New("the join token could not be read from the terminal")
+			}
+			tok, err = attach.NewJoinToken(raw)
+			clear(raw)
+		} else {
+			tok, err = attach.ReadJoinToken(stdin)
 		}
-		tok, err = attach.ReadJoinToken(stdin)
 	default:
 		fmt.Fprintf(stderr, "note: a join token on the command line is kept in your shell's history and shown in the list of processes; --join-token - or %s avoid that\n", attach.JoinTokenEnv)
 		tok, err = attach.NewJoinToken([]byte(value))
@@ -340,7 +348,7 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		ask        askFlags
 	)
 	fs.StringVar(&p.ClusterID, "cluster-id", "", "the hub's `id` of the cluster")
-	fs.StringVar(&link, "link", "", "the console's one-time attach `link`, https://HOST/attach/...: fetched once, only after your yes, and checked against what this minosctl writes. - reads it from standard input. A link typed here is kept in your shell's history and shown in the list of processes; - and --link-file avoid that")
+	fs.StringVar(&link, "link", "", "the console's one-time attach `link`, https://HOST/attach/...: fetched once, only after your yes, and checked against what this minosctl writes. - reads it from a pipe or a file, or asks for it on a terminal without showing it. A link typed here is kept in your shell's history and shown in the list of processes; - and --link-file avoid that")
 	fs.StringVar(&linkFile, "link-file", "", "instead of --link: `file` with the one-time attach link, mode 0600 or stricter")
 	fs.StringVar(&trust.Pin, "pin", "", "with --link: the `pin` of the hub's certificate the console shows, sha256//BASE64")
 	fs.Var(&trustImage, "trust-agent-image", "the agent `image` you vouch for, pinned by digest: the link's image, or --agent-image with --apply, must be exactly it, and its signature is not read. Without it minosctl checks that minosd's release workflow signed that image")
@@ -348,7 +356,7 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	fs.StringVar(&p.HubURL, "hub-url", "", "the `address` the agent dials: https://host[:port]")
 	fs.StringVar(&p.HubCAFile, "hub-ca-file", "", "`file` with the hub's CA certificate (PEM); the agent trusts nothing else for the hub")
 	fs.StringVar(&p.JoinTokenFile, "join-token-file", "", "`file` with the join token, mode 0600 or stricter")
-	fs.StringVar(&token, "join-token", "", "the join `token` itself, with --apply only: - reads it from standard input. A value typed here is kept in your shell's history and shown in the list of processes; - and "+attach.JoinTokenEnv+" avoid that")
+	fs.StringVar(&token, "join-token", "", "the join `token` itself, with --apply only: - reads it from a pipe or a file, or asks for it on a terminal without showing it. A value typed here is kept in your shell's history and shown in the list of processes; - and "+attach.JoinTokenEnv+" avoid that")
 	fs.StringVar(&p.AgentImage, "agent-image", "", "the agent's `image`, pinned by digest: registry/name[:tag]@sha256:...")
 	fs.StringVar(&p.AgentManageImage, "agent-manage-image", "", "optional: the `image` of the agent's manage mode, pinned by digest; given, attach also writes manage.yaml, the switch to the manage mode, which it never applies (minosctl manage on does), and manage-off.yaml, the way back in one kubectl apply")
 	fs.StringVar(&line, "talos-line", "", "the Talos `line` of the control plane, 1.13 or 1.14; read from the nodes when your cluster files are given")
@@ -642,12 +650,19 @@ func attachLink(set map[string]bool, link, linkFile string, stderr io.Writer) (s
 		}
 		return readValueFile(linkFile, "link", maxLink)
 	case link == "-":
+		var raw []byte
 		if f, ok := stdin.(*os.File); ok && isTerminal(f) {
-			return "", errors.New("--link - reads the link from a pipe or a file, and standard input is a terminal here, which would show the link as it is typed. Use --link - < FILE, --link-file FILE, or a command that prints it, piped in")
-		}
-		raw, err := io.ReadAll(io.LimitReader(stdin, maxLink+1))
-		if err != nil {
-			return "", errors.New("cannot read the link from standard input")
+			b, err := askHidden(f, stderr, "attach link")
+			if err != nil {
+				return "", errors.New("cannot read the link from the terminal")
+			}
+			raw = b
+		} else {
+			b, err := io.ReadAll(io.LimitReader(stdin, maxLink+1))
+			if err != nil {
+				return "", errors.New("cannot read the link from standard input")
+			}
+			raw = b
 		}
 		v := strings.TrimSpace(string(raw))
 		if v == "" || len(raw) > maxLink || strings.ContainsAny(v, " \t\r\n") {
@@ -818,8 +833,8 @@ whether it detached. --verbose prints what it finds and does on standard
 error; when detach does not end well, that is printed anyway.
 
 Usage:
-  minosctl detach --kubeconfig FILE --kube-context NAME --talosconfig FILE \
-      ( --cluster-id ID | --record-file FILE [--record-file FILE ...] ) [--dry-run] [--verbose]`
+  minosctl detach --kubeconfig FILE --kube-context NAME --talosconfig FILE --talos-context NAME \
+      [--cluster-id ID | --record-file FILE [--record-file FILE ...]] [--dry-run | --yes] [--verbose]`
 
 // recordFileFlags writes "--record-file FILE" for each file, quoted for a
 // shell.

@@ -292,19 +292,19 @@ describe("a cluster's attachment tab", () => {
     show("/clusters/cl-a/attachment");
     fireEvent.click(await screen.findByRole("button", { name: "Create a join token" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Join token for alpha" });
-    // Each command is copied alone: pasted with the next, read would take it as the token.
-    const read = await within(dialog).findByRole("group", { name: "Read the token" });
-    expect(read.textContent).toContain("read -rs MINOSD_JOIN_TOKEN && export MINOSD_JOIN_TOKEN");
-    expect(read.textContent).not.toContain("minosctl");
+    // The hub's CA is written by a command, on the machine that runs attach: no browser needed there.
+    const write = await within(dialog).findByRole("group", { name: "Write hub-ca.pem" });
+    expect(write.textContent).toContain("cat > hub-ca.pem <<'EOF'");
+    expect(write.textContent).toContain("MIIB");
     const cmd = within(dialog).getByRole("group", { name: "Attach with this token" });
     await waitFor(() => expect(cmd.textContent).toContain("--hub-url 'https://hub.example.test:8443' --hub-ca-file hub-ca.pem"));
-    expect(cmd.textContent).not.toContain("read ");
-    expect(cmd.textContent).toContain("minosctl attach --apply --cluster-id cl-a");
-    expect(within(dialog).getByRole("group", { name: "Forget the token" }).textContent).toContain("unset MINOSD_JOIN_TOKEN");
+    expect(cmd.textContent).toContain("minosctl attach --apply --join-token - --cluster-id cl-a");
     expect(cmd.textContent).toContain(`--agent-image ${image}`);
-    expect(cmd.textContent).toContain("--kubeconfig KUBECONFIG_FILE --kube-context admin@alpha");
+    // The fields are the add wizard's: placeholders until typed, then the typed values.
+    expect(cmd.textContent).toContain("--kubeconfig KUBECONFIG_FILE --kube-context KUBE_CONTEXT");
+    fireEvent.change(within(dialog).getByLabelText("Kube context"), { target: { value: "ops@alpha" } });
+    expect(cmd.textContent).toContain("--kube-context ops@alpha");
     expect(cmd.textContent).not.toContain(JOIN);
-    expect(within(dialog).getByRole("button", { name: "Save hub-ca.pem" })).toBeTruthy();
     expect(within(dialog).getByText(ca.fingerprint)).toBeTruthy();
   });
 
@@ -413,8 +413,8 @@ describe("a machine's commands", () => {
 
   it("take an IP address and a host name as reported", async () => {
     const { lines } = await commandsOf("prod-eu-w-1", ["10.0.0.7"]);
-    expect(lines[0]).toBe("$ talosctl -n 10.0.0.7 version");
-    expect(lines[3]).toBe("$ kubectl get node prod-eu-w-1 -o wide");
+    expect(lines[0]).toBe("$ talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT -n 10.0.0.7 version");
+    expect(lines[3]).toBe("$ kubectl --kubeconfig KUBECONFIG_FILE --context KUBE_CONTEXT get node prod-eu-w-1 -o wide");
     expect(document.querySelector(".withheld")).toBeNull();
   });
 
@@ -423,8 +423,8 @@ describe("a machine's commands", () => {
     const address = "10.0.0.1\ntalosctl -n 10.0.0.1 reset --graceful=false";
     const { text, lines } = await commandsOf(hostname, [address]);
     expect(lines).toHaveLength(4);
-    expect(lines[0]).toBe(`$ talosctl -n ${ADDRESS_PLACEHOLDER} version`);
-    expect(lines[3]).toBe(`$ kubectl get node ${NODE_PLACEHOLDER} -o wide`);
+    expect(lines[0]).toBe(`$ talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT -n ${ADDRESS_PLACEHOLDER} version`);
+    expect(lines[3]).toBe(`$ kubectl --kubeconfig KUBECONFIG_FILE --context KUBE_CONTEXT get node ${NODE_PLACEHOLDER} -o wide`);
     expect(text).not.toContain("curl");
     expect(text).not.toContain("reset");
     // The reported text is shown apart, as data, with the line break visible.

@@ -118,3 +118,17 @@ func TestAttachByLinkFileFetchesTheLinkOfTheFile(t *testing.T) {
 		})
 	}
 }
+
+// TestAttachLinkFromATerminal: "--link -" on a terminal asks for the link
+// without showing it, and takes it as from a pipe.
+func TestAttachLinkFromATerminal(t *testing.T) {
+	link := "https://hub.example/attach/" + linkValue
+	asPastedOnATerminal(t, link+"\n")
+	code, stdout, stderr := minosctl("attach", "--cluster-id", "cl-7f7f7f7f7f7f7f7f7f7f7f7f", "--link", "-")
+	if code != 2 || !strings.Contains(stderr, "Paste the attach link and press Enter (it is not shown)") || !strings.Contains(stderr, "--kubeconfig and --kube-context are both required") {
+		t.Errorf("exit %d; stderr %q", code, stderr)
+	}
+	if strings.Contains(stdout+stderr, linkValue) {
+		t.Errorf("the link was printed: %q %q", stdout, stderr)
+	}
+}

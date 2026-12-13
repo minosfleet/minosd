@@ -11,18 +11,19 @@ const files = { kubeconfig: "~/alpha/kc", kubeContext: "admin@alpha", talosconfi
 const hub = `${"https"}://hub.example:8443`;
 const image = `ghcr.io/minosfleet/minosd-agent:v1@sha256:${"a".repeat(64)}`;
 
+const pem = "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIQ\nAbCd+/==\n-----END CERTIFICATE-----\n";
+
 describe("joinCommand", () => {
-  it("reads the token into the environment, then attaches with the hub's address, CA file and image", () => {
-    expect(joinCommand({ clusterId: "cl-a", hubUrl: hub, agentImage: image, files })).toEqual({
-      read: "read -rs MINOSD_JOIN_TOKEN && export MINOSD_JOIN_TOKEN",
+  it("writes the hub's CA, then attaches with the hub's address, CA file and image, asking for the token", () => {
+    expect(joinCommand({ clusterId: "cl-a", hubUrl: hub, agentImage: image, authority: pem, files })).toEqual({
+      ca: ["cat > hub-ca.pem <<'EOF'", "-----BEGIN CERTIFICATE-----", "MIIBszCCAVmgAwIBAgIQ", "AbCd+/==", "-----END CERTIFICATE-----", "EOF"],
       attach: [
-      "minosctl attach --apply --cluster-id cl-a \\",
-      "  --hub-url 'https://hub.example:8443' --hub-ca-file hub-ca.pem \\",
-      `  --agent-image ${image} \\`,
-      "  --kubeconfig ~/alpha/kc --kube-context admin@alpha \\",
-      "  --talosconfig TALOSCONFIG_FILE --talos-context alpha",
+        "minosctl attach --apply --join-token - --cluster-id cl-a \\",
+        "  --hub-url 'https://hub.example:8443' --hub-ca-file hub-ca.pem \\",
+        `  --agent-image ${image} \\`,
+        "  --kubeconfig ~/alpha/kc --kube-context admin@alpha \\",
+        "  --talosconfig TALOSCONFIG_FILE --talos-context alpha",
       ],
-      unset: "unset MINOSD_JOIN_TOKEN",
     });
   });
 
@@ -34,9 +35,20 @@ describe("joinCommand", () => {
     expect(none.join("\n")).toContain("--hub-url HUB_URL --hub-ca-file hub-ca.pem");
   });
 
-  it("keeps the read alone: pasted with the next line, read would take that line as the token", () => {
-    const c = joinCommand({ clusterId: "cl-a", hubUrl: hub, agentImage: image, files });
-    expect(c.read).not.toContain("\n");
-    expect(c.attach.join("\n")).not.toContain("read ");
+  it("writes no CA from text that is not plainly a certificate, or that would end the heredoc", () => {
+    for (const bad of [
+      "not a certificate",
+      "-----BEGIN CERTIFICATE-----\nEOF\nreboot\n-----END CERTIFICATE-----\n",
+      "-----BEGIN CERTIFICATE-----\n$(id)\n-----END CERTIFICATE-----\n",
+      "-----BEGIN CERTIFICATE-----\nAA\n-----END CERTIFICATE-----\nreboot\n",
+    ]) {
+      expect(joinCommand({ clusterId: "cl-a", authority: bad, files }).ca, bad).toBeNull();
+    }
+    expect(joinCommand({ clusterId: "cl-a", authority: pem.replace(/\n/g, "\r\n"), files }).ca).not.toBeNull();
+  });
+
+  it("never carries the token", () => {
+    const c = joinCommand({ clusterId: "cl-a", hubUrl: hub, agentImage: image, authority: pem, files });
+    expect(c.attach.join("\n")).not.toMatch(/MINOSD_JOIN_TOKEN|minosd_join_/);
   });
 });
