@@ -82,6 +82,8 @@ const noProblems = { lines: [{ line: "1.14", validated: true, problems: [] as un
 let validated: unknown = noProblems;
 /** Who the stand-in says the caller is; undefined: a caller with no grant. */
 let me: unknown;
+/** The cluster's attachment as the stand-in returns it; undefined: connected. */
+let attachment: unknown;
 
 function json(status: number, body: unknown): Response {
   return new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" } });
@@ -104,7 +106,7 @@ function hub() {
       }
       switch (u.pathname) {
         case `${api}/clusters/cl-a`:
-          return json(200, cluster);
+          return json(200, attachment ? { ...cluster, attachment } : cluster);
         case `${api}/clusters/cl-a/intent`:
           if (readsFail) return json(500, { title: "Internal Server Error", status: 500 });
           return declared ? json(200, declared) : json(404, { title: "Not Found", status: 404, detail: "the cluster has no intent" });
@@ -163,6 +165,7 @@ afterEach(() => {
   readsFail = false;
   validated = noProblems;
   me = undefined;
+  attachment = undefined;
 });
 
 describe("the Intent tab", () => {
@@ -255,6 +258,35 @@ async function editing() {
   await waitFor(() => expect(area.value).toBe(intent.patches));
   return area;
 }
+
+// The review: a detached cluster's Configuration said "live" and, in
+// green, "Matches on 2 nodes" for a comparison an hour and a half old.
+describe("the Intent tab of a cluster whose agent is away", () => {
+  for (const state of ["detached", "disconnected"] as const) {
+    it(`says the comparison is the last one, when it was, and that the cluster is ${state}`, async () => {
+      hub();
+      attachment = { state, mode: "observe", attachedAt: now, lastSeenAt: now };
+      show("/clusters/cl-a/intent");
+      const band = await screen.findByText(/at the last comparison/);
+      expect(band.textContent).toMatch(/^Was invalid on 1 of 3 nodes/);
+      // Each path's counts stay, grey: none of them is said in green or red.
+      for (const b of screen.getAllByText(/^(Invalid|Differs|Matches) on/)) {
+        expect(b.className).toContain("off");
+      }
+      expect(screen.getByText(/Compared 2026-11-25 10:00 UTC/)).toBeTruthy();
+      const strip = screen.getByText(state === "detached" ? "Detached" : "Agent disconnected");
+      expect(strip.closest("p")?.textContent).toContain("last report 2026-11-25 10:00 UTC");
+    });
+  }
+
+  it("says the comparison as current while the agent reports", async () => {
+    hub();
+    show("/clusters/cl-a/intent");
+    await screen.findAllByText(/^Invalid on/);
+    expect(screen.queryByText(/at the last comparison/)).toBeNull();
+    expect(screen.queryByText(/last report/)).toBeNull();
+  });
+});
 
 describe("the edit mode", () => {
   it("saves with the etag it read in If-Match", async () => {
