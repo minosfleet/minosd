@@ -33,11 +33,29 @@ func revertHubAged(t *testing.T, age time.Duration) (*chosenHub, string) {
 // kept and before the request is made, with each machine's kept paths.
 func revertHubFed(t *testing.T, age time.Duration, then func(h *chosenHub, paths map[string]string)) (*chosenHub, string) {
 	t.Helper()
+	return revertHubOf(t, age, then, true)
+}
+
+// revertHubOf is revertHubFed; firstApplied says whether version 1 was
+// applied (a machine confirmed) before version 2 was saved.
+func revertHubOf(t *testing.T, age time.Duration, then func(h *chosenHub, paths map[string]string), firstApplied bool) (*chosenHub, string) {
+	t.Helper()
 	kept := map[string]string{}
 	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
 	// The hub's counter of versions starts where the intent written
 	// above is.
 	h.write(func(q store.Queries) error { _, err := q.NextClusterIntentVersion(h.ctx, "cl-1"); return err })
+	if firstApplied {
+		// What the machines held before the reverted apply: a revert
+		// goes back to it.
+		key := "k-first"
+		first, err := h.s.CreateApplyRequest(h.ctx, server.CreateApplyRequestRequestObject{ClusterId: "cl-1", Body: &server.ApplyRequestCreate{IntentVersion: 1},
+			Params: server.CreateApplyRequestParams{IdempotencyKey: &key}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.endConfirmed(h.made(first).Id)
+	}
 	resp, err := h.s.ReplaceClusterIntent(h.ctx, server.ReplaceClusterIntentRequestObject{ClusterId: "cl-1",
 		Params: server.ReplaceClusterIntentParams{IfMatch: `"e"`}, Body: &server.ReplaceClusterIntentJSONRequestBody{Patches: ptr(revertedText)}})
 	if err != nil {
@@ -533,5 +551,48 @@ func TestALayerWriteDropsItsRemovals(t *testing.T) {
 	}
 	if ok.Body.Removals != nil {
 		t.Errorf("after a replace of target and text the layer still removes %+v", *ok.Body.Removals)
+	}
+}
+
+// A revert goes back to the version the machines held, the one an earlier
+// request applied; when none did, it would change no machine back and is
+// refused, whatever versions were saved before.
+func TestARevertGoesBackToTheVersionApplied(t *testing.T) {
+	h, id := revertHubOf(t, 0, nil, false)
+	p, ok := h.revert(id, true).(server.RevertClusterIntent409ApplicationProblemPlusJSONResponse)
+	if !ok || p.RevertRefusal == nil || *p.RevertRefusal != server.IntentRevertRefusedNoEarlierVersion {
+		t.Fatalf("the first apply's revert: %#v, want 409 noEarlierVersion", h.revert(id, true))
+	}
+
+	h, id = revertHub(t)
+	dry, ok := h.revert(id, true).(server.RevertClusterIntent200JSONResponse)
+	if !ok || dry.Body.EarlierVersion != 1 {
+		t.Fatalf("a revert after version 1 was applied: %#v, want from version 1", h.revert(id, true))
+	}
+}
+
+func TestAppliedBeforeIsTheLatestEarlierApplyOfAnotherVersion(t *testing.T) {
+	done := func(id string, v, at int64, state string) store.ApplyRequest {
+		return store.ApplyRequest{ID: id, IntentVersion: v, CreatedAt: at, State: string(server.ApplyDone), Machines: `[{"machine":"m","state":"` + state + `"}]`}
+	}
+	ar := done("ar", 5, 50, "confirmed")
+	for _, tc := range []struct {
+		name string
+		reqs []store.ApplyRequest
+		want int64
+	}{
+		{"none", []store.ApplyRequest{ar}, 0},
+		{"one before", []store.ApplyRequest{done("a", 2, 10, "confirmed"), ar}, 2},
+		{"the latest of two", []store.ApplyRequest{done("a", 2, 10, "confirmed"), done("b", 3, 20, "confirmed"), ar}, 3},
+		{"not one that changed nothing", []store.ApplyRequest{done("a", 2, 10, "confirmed"), done("b", 3, 20, "rolledBack"), ar}, 2},
+		{"not one of the same version", []store.ApplyRequest{done("a", 2, 10, "confirmed"), done("b", 5, 20, "confirmed"), ar}, 2},
+		{"not one made after", []store.ApplyRequest{done("a", 2, 10, "confirmed"), done("b", 3, 60, "confirmed"), ar}, 2},
+		{"not one still open", []store.ApplyRequest{done("a", 2, 10, "confirmed"), {ID: "b", IntentVersion: 3, CreatedAt: 20, State: string(server.ApplyRunning), Machines: `[{"machine":"m","state":"confirmed"}]`}, ar}, 2},
+		{"not one with no machines", []store.ApplyRequest{done("a", 2, 10, "confirmed"), {ID: "b", IntentVersion: 3, CreatedAt: 20, State: string(server.ApplyFailed)}, ar}, 2},
+	} {
+		v, found, err := appliedBefore(tc.reqs, ar)
+		if err != nil || v != tc.want || found != (tc.want != 0) {
+			t.Errorf("%s: %d %v %v, want %d", tc.name, v, found, err, tc.want)
+		}
 	}
 }

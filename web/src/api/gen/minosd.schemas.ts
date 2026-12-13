@@ -3950,7 +3950,8 @@ export interface IntentRevert {
      */
   revertedVersion: number;
   /**
-     * The version before it, which the new version is made from.
+     * The version the machines held before the apply: the one the latest earlier apply request of
+     * another version applied (a machine confirmed), which the new version is made from.
      * @minimum 1
      */
   earlierVersion: number;

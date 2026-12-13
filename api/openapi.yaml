@@ -10023,7 +10023,9 @@ components:
           type: integer
           format: int64
           minimum: 1
-          description: The version before it, which the new version is made from.
+          description: |-
+            The version the machines held before the apply: the one the latest earlier apply request of
+            another version applied (a machine confirmed), which the new version is made from.
         currentVersion:
           type: integer
           format: int64
