@@ -145,8 +145,11 @@ function Summary({ clusters, loaded, partial, changes }: { clusters: Cluster[]; 
   }
   const lines = new Set([...versions.keys()].map(minorLine)).size;
   const mixed = by((c) => (c.observed?.talosVersions.length ?? 0) > 1);
-  const manage = by((c) => c.attachment.state !== "pending" && c.attachment.mode === "manage");
-  const nChanges = changes ? `${count(changes.items.length)}${changes.nextCursor ? "+" : ""}` : "…";
+  // The changes of the last 24 hours, up to the page read, and the
+  // clusters they were observed in; "+" where the page did not hold them all.
+  const more = changes?.nextCursor ? "+" : "";
+  const nChanges = changes ? `${count(changes.items.length)}${more}` : "…";
+  const changedIn = new Set(changes?.items.map((c) => c.clusterId)).size;
   // Machines and versions are counted only where an agent reported. Where
   // none of the counted clusters was observed, nothing was counted: those
   // cards show no number, and say why.
@@ -202,11 +205,13 @@ function Summary({ clusters, loaded, partial, changes }: { clusters: Cluster[]; 
         )}
       </SumCard>
       <SumCard icon="history" title="Changes" to="/changes" fig={nChanges} small="in 24 h">
-        <li>observed in the clusters</li>
-        {loaded && (
+        {changes && changes.items.length > 0 ? (
           <li>
-            <b>{count(manage)}</b>manage ·&nbsp;<b>{count(clusters.length - pending - manage)}</b>observe
+            in <b>{count(changedIn)}{more}</b>
+            {changedIn === 1 && !more ? "cluster" : "clusters"}
           </li>
+        ) : (
+          <li>observed in the clusters</li>
         )}
       </SumCard>
     </div>

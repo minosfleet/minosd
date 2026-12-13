@@ -45,6 +45,13 @@ Each release upgrades in place from the previous one. Every version has
   counts of one read "1 admin", "1 group", "1 person"; the Give access
   summary keeps the panel's padding and names a person with their e-mail
   address.
+- Changes and Recent changes name a kernel parameter and a registry: the
+  keys of `machine.sysctls`, `machine.sysfs`, `SysctlConfig` and
+  `SysfsConfig`, a `RegistryMirrorConfig`'s name and the keys of
+  `machine.registries.mirrors` leave the cluster in clear, each in a strict
+  form, to a hub that takes them. Their values stay digests; so do every
+  other map key and the names of registry credentials and TLS documents.
+
 - A saved intent whose CRI fragment (`CRICustomizationConfig`) names a
   registry credential is refused as a secret field: a key `auth`,
   `password`, `identitytoken`, `identity_token`, `token`, `registrytoken`
@@ -185,6 +192,9 @@ Each release upgrades in place from the previous one. Every version has
 - The fleet overview with no cluster counts 0 machines and 0 Talos lines,
   as it counts 0 clusters, instead of "—".
 - The quickstart installs the newest release.
+- The Changes card of Overview counts the clusters the changes were seen
+  in; it showed how many clusters were in each mode, which read as counts
+  of changes.
 
 - A sign-out after a restart of the hub, or served by another replica,
   no longer ends on Dex's error page: without the ID token the hub sends
@@ -275,6 +285,10 @@ Each release upgrades in place from the previous one. Every version has
   identity stays (a detach that did not finish), and says how to go on.
 
 ### Upgrade notes
+
+- After the hub and its agents are upgraded, each sysctl, sysfs and
+  registry mirror shows once in Changes as removed and added: its path is
+  now written with its name instead of a digest.
 
 - An intent saved earlier with registry credentials in a CRI fragment, or
   with any `headers` table under a registry (credential or not), is
