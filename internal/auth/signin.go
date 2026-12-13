@@ -788,7 +788,8 @@ const PostLogoutPath = "/"
 
 // afterLogout is where the browser goes after the hub's session has ended:
 // the provider's end_session_endpoint, with the ID token of the session as
-// id_token_hint when this process still holds it, or SignedOutPath when the
+// id_token_hint and the way back when this process still holds the token, with
+// client_id alone when it does not, or SignedOutPath when the
 // provider advertises no such endpoint, cannot be reached for its discovery
 // document (asked at most every discoverEvery, for at most idpTimeout), or
 // advertises one that is not an https URL on the issuer's origin.
@@ -816,11 +817,16 @@ func (s *SignIn) afterLogout(ctx context.Context, hint string) string {
 		return SignedOutPath
 	}
 	q := u.Query()
+	q.Set("client_id", s.cfg.ClientID)
+	// The way back to the hub goes only with the hint. Some providers (Dex)
+	// refuse post_logout_redirect_uri without id_token_hint and leave the
+	// browser on an error page; without it they all end their session
+	// after asking, and show their own page. The hint is held in memory
+	// only, so after a restart of the hub that is where a sign-out ends.
 	if hint != "" {
 		q.Set("id_token_hint", hint)
+		q.Set("post_logout_redirect_uri", s.cfg.PublicURL+PostLogoutPath)
 	}
-	q.Set("client_id", s.cfg.ClientID)
-	q.Set("post_logout_redirect_uri", s.cfg.PublicURL+PostLogoutPath)
 	u.RawQuery = q.Encode()
 	return u.String()
 }

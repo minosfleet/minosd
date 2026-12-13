@@ -270,7 +270,7 @@ func TestDexSignIn(t *testing.T) {
 	to = ops.logout()
 	if u, err := url.Parse(to); err != nil {
 		t.Fatalf("sign-out after a restart sends the browser to %s", redacted(to))
-	} else if u.Query().Has("id_token_hint") || u.Query().Get("post_logout_redirect_uri") == "" {
+	} else if u.Query().Has("id_token_hint") || u.Query().Has("post_logout_redirect_uri") {
 		t.Errorf("sign-out after a restart: %s, post_logout_redirect_uri %q", hint(to, ""), u.Query().Get("post_logout_redirect_uri"))
 	}
 	resp = ops.send(http.MethodGet, to, nil)
@@ -278,9 +278,8 @@ func TestDexSignIn(t *testing.T) {
 	if action, _, ok := form(resp.Request.URL, confirm); resp.StatusCode != http.StatusOK || !ok {
 		t.Errorf("Dex answered a sign-out without the hint with %d to %s: %s", resp.StatusCode, redacted(resp.Header.Get("Location")), words(confirm))
 	} else {
-		// The confirmation posts to Dex's sign-out path alone, without
-		// post_logout_redirect_uri: Dex ends its session and shows its own
-		// page, and the browser does not come back to the hub.
+		// Dex ends its session and shows its own page; without the hint
+		// the hub sends no way back, so the browser stays there.
 		resp = ops.send(http.MethodPost, action, url.Values{})
 		if body := page(resp); resp.StatusCode != http.StatusOK || !strings.Contains(body, "successfully logged out") {
 			t.Errorf("Dex answered the confirmed sign-out with %d to %s: %s", resp.StatusCode, redacted(resp.Header.Get("Location")), words(body))

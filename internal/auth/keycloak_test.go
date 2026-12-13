@@ -297,7 +297,7 @@ func TestKeycloakSignIn(t *testing.T) {
 	d.noSecretIn(h, idToken)
 
 	// c. A hub that restarted no longer holds the ID token: its sign-out
-	// goes to Keycloak with client_id and post_logout_redirect_uri only.
+	// goes to Keycloak with client_id only, without the way back.
 	h2 := d.startHub(store, kcClientPath, "--oidc-scopes", "profile,email", "--oidc-offline-access", "false")
 	ops.hubURL = h2.url
 	ops.hub = map[string]string{auth.SessionCookie: ops.hub[auth.SessionCookie]}
@@ -305,7 +305,7 @@ func TestKeycloakSignIn(t *testing.T) {
 		t.Fatal("Keycloak asked ops for the password again while its session was there: the check after sign-out would prove nothing")
 	}
 	to = ops.logout()
-	if u, err := url.Parse(to); err != nil || u.Query().Has("id_token_hint") || u.Query().Get("client_id") != kcClientPath {
+	if u, err := url.Parse(to); err != nil || u.Query().Has("id_token_hint") || u.Query().Has("post_logout_redirect_uri") || u.Query().Get("client_id") != kcClientPath {
 		t.Fatalf("sign-out after a restart: %s", hint(to, ""))
 	}
 	resp = ops.send(http.MethodGet, to, nil)
@@ -315,8 +315,8 @@ func TestKeycloakSignIn(t *testing.T) {
 		resp = ops.send(http.MethodPost, action, values)
 		_ = resp.Body.Close()
 		fact(t, "the confirmed sign-out without id_token_hint: %d to %s", resp.StatusCode, redacted(resp.Header.Get("Location")))
-		if resp.StatusCode != http.StatusFound && resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != idpPublicURL+auth.PostLogoutPath {
-			t.Errorf("Keycloak answered the confirmed sign-out with %d to %s", resp.StatusCode, redacted(resp.Header.Get("Location")))
+		if loc := resp.Header.Get("Location"); strings.HasPrefix(loc, idpPublicURL) {
+			t.Errorf("Keycloak sent the confirmed sign-out back to the hub (%d to %s), which the hub did not ask for", resp.StatusCode, redacted(loc))
 		}
 	} else {
 		t.Errorf("Keycloak answered a sign-out without the hint with %d, not a page to confirm", resp.StatusCode)
