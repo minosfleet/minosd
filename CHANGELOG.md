@@ -12,6 +12,11 @@ Each release upgrades in place from the previous one. Every version has
   (`GET /api/v1alpha1/hub`), open to any viewer; `minosd --version`
   prints the same.
 
+- Add a patch starts on a role that has no layer yet (workers, then
+  control planes; one machine, to be chosen, when both have one), and its
+  Cancel asks once before it drops typed text. The editor says an
+  apply's warnings hold where the text changes a machine; the Talos 1.14
+  rewrite's note is three short sentences.
 - A role layer counts as not compared only the machines of its role, a
   machine layer only its machine (`listIntentPaths`); before, every
   machine of the cluster until each was compared. On the Configuration

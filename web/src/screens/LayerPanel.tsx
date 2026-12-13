@@ -10,7 +10,7 @@
 // shown: saving changes no node.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
 
 import { ApiError } from "../api/fetcher";
@@ -50,10 +50,20 @@ const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator
 export default function LayerPanel(p: { c: Cluster; layerId?: string; machine?: PanelMachine; inline?: boolean; onClose(): void }) {
   const title = p.machine ? `Patch ${p.machine.hostname}` : p.layerId && p.layerId !== "new" ? "Edit a patch" : "Add a patch";
   // Typed text that is not saved keeps the panel open on Esc and a click outside; the ✕ drops it.
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirtyState] = useState(false);
+  const [asked, setAsked] = useState(false);
+  // Text saved, or typed back to what was saved: a later Cancel asks again.
+  const setDirty = useCallback((d: boolean) => {
+    setDirtyState(d);
+    if (!d) {
+      setAsked(false);
+    }
+  }, []);
   const body = p.machine ? <ForMachine c={p.c} m={p.machine} onClose={p.onClose} onDirty={setDirty} /> : <ForId c={p.c} id={p.layerId ?? "new"} onClose={p.onClose} onDirty={setDirty} />;
-  // Inline, Esc goes back to the tab unless typed text would be lost; Cancel drops it.
+  // Inline, Esc goes back to the tab unless typed text would be lost; Cancel with typed text asks
+  // once, then drops it.
   useScreenKey("Escape", () => (dirty ? undefined : p.onClose()), { enabled: Boolean(p.inline) });
+  const cancel = () => (dirty && !asked ? setAsked(true) : p.onClose());
   if (p.inline) {
     return (
       <>
@@ -63,9 +73,16 @@ export default function LayerPanel(p: { c: Cluster; layerId?: string; machine?: 
         icon="file-text"
         className="lpc"
         actions={
-          <button type="button" className="btn sm" onClick={p.onClose}>
-            Cancel
-          </button>
+          <>
+            {dirty && asked && (
+              <span className="dim small" role="alert">
+                Your text is not saved.
+              </span>
+            )}
+            <button type="button" className="btn sm" onClick={cancel}>
+              {dirty && asked ? "Drop the text" : "Cancel"}
+            </button>
+          </>
         }
       >
         <div className="body">{body}</div>
@@ -95,12 +112,17 @@ function ForMachine({ c, m, onClose, onDirty }: { c: Cluster; m: PanelMachine; o
 
 function ForId({ c, id, onClose, onDirty }: { c: Cluster; id: string; onClose(): void; onDirty(d: boolean): void }) {
   const read = useQuery({ ...getGetIntentLayerQueryOptions(c.id, id), enabled: id !== "new" });
-  const [first, setFirst] = useState<{ layer: IntentLayer | undefined } | null>(id === "new" ? { layer: undefined } : null);
+  // A new patch starts on a role that has no layer yet: the layers are read first.
+  const layers = useIntentLayers(c.id);
+  const [first, setFirst] = useState<{ layer: IntentLayer | undefined; initial?: Form } | null>(null);
+  if (!first && id === "new" && (layers.data || layers.isError)) {
+    setFirst({ layer: undefined, initial: newForm(layers.data?.items ?? []) });
+  }
   if (!first && read.data) {
     setFirst({ layer: read.data });
   }
   if (first) {
-    return <Editor c={c} base={first.layer} onClose={onClose} onDirty={onDirty} />;
+    return <Editor c={c} base={first.layer} initial={first.initial} onClose={onClose} onDirty={onDirty} />;
   }
   if (read.isError) {
     return <p className="note">{read.error instanceof ApiError && read.error.status === 404 ? "The hub has no such patch: it was deleted." : `The patch was not read: ${failure(read.error)}.`}</p>;
@@ -154,6 +176,15 @@ function formOf(t: IntentLayerTarget | undefined): Form {
   }
 }
 
+/** The target a new patch starts on: workers, else control planes, while that role has no layer; else one machine, to be chosen. */
+export function newForm(layers: readonly Pick<IntentLayer, "target">[]): Form {
+  const has = (role: MachineRole) => layers.some((l) => l.target.kind === "role" && (l.target as { role: string }).role === role);
+  if (!has("worker")) {
+    return { kind: "role", role: "worker" };
+  }
+  return has("controlplane") ? { kind: "machine", machineId: "" } : { kind: "role", role: "controlplane" };
+}
+
 function targetOf(f: Form): IntentLayerTarget | null {
   switch (f.kind) {
     case "role":
@@ -167,12 +198,12 @@ function targetOf(f: Form): IntentLayerTarget | null {
   }
 }
 
-function Editor({ c, base: start, machine, onClose, onDirty }: { c: Cluster; base: IntentLayer | undefined; machine?: PanelMachine; onClose(): void; onDirty(d: boolean): void }) {
+function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Cluster; base: IntentLayer | undefined; initial?: Form; machine?: PanelMachine; onClose(): void; onDirty(d: boolean): void }) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const [base, setBase] = useState(start);
   const [text, setText] = useState(start?.patches ?? "");
-  const [form, setForm] = useState<Form>(() => (machine ? { kind: "machine", machineId: machine.id } : formOf(start?.target)));
+  const [form, setForm] = useState<Form>(() => (machine ? { kind: "machine", machineId: machine.id } : (initial ?? formOf(start?.target))));
   const [outcome, setOutcome] = useState<Outcome>(null);
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
