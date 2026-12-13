@@ -307,6 +307,14 @@ export function stepText(s: MachineApplyStep, host: (addr: string) => string, ca
   return t;
 }
 
+/**
+ * The command for the agent's log lines of one request, from every pod of the agent: the lines that
+ * say why a run was called off name the request, not a machine.
+ */
+export function runLogCommand(context: string, request: string): string {
+  return `kubectl --context ${shellWord(context)} -n minosd-system logs -l app.kubernetes.io/name=minosd-agent --prefix --tail=-1 | grep -F '"request":"${request}"'`;
+}
+
 /** The command for the agent's log in the cluster, for one machine. */
 export function agentLogCommand(context: string, machine: string): string {
   return `kubectl --context ${shellWord(context)} -n minosd-system logs deploy/minosd-agent | grep -F '"machine":"${machine}"'`;

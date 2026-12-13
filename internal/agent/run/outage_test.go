@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -180,5 +181,37 @@ func TestAFailureUnlikeTheLastLineIsLoggedAtOnce(t *testing.T) {
 	f.end()
 	if lines := connectingLines(t, f.logs.String()); len(lines) != fails {
 		t.Errorf("%d failures, each unlike the one before, were logged in %d lines; want one each", fails, len(lines))
+	}
+}
+
+// A term that ends after a failure and before the loop logs it does not
+// pass the failure to the next term: there it would be logged as new,
+// with the next term's wait.
+func TestATermsLastFailureIsNotLoggedInTheNext(t *testing.T) {
+	link := &scripted{enrolErrs: []error{linkclient.ErrUnavailable}}
+	f := newFixture(t, link)
+	// The first term gives the Lease up right after its failed enrolment,
+	// before the loop logs it.
+	f.agent.cfg.Unidentified = time.Nanosecond
+	f.start()
+	select {
+	case <-f.ended:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("the first term did not end: %s", f.logs.String())
+	}
+	// The next term fails otherwise (said, not retried) and waits.
+	f.agent.cfg.Unidentified = time.Hour
+	f.mu.Lock()
+	f.canKeep = errors.New("cannot keep")
+	f.mu.Unlock()
+	f.start()
+	f.eventually("the next term waited", func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.asked >= 3
+	})
+	f.end()
+	if strings.Contains(f.logs.String(), `"msg":"agent: enrolling: the enrolment failed; trying again"`) {
+		t.Errorf("the first term's failed enrolment was logged in the next term:\n%s", f.logs.String())
 	}
 }
