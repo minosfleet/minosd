@@ -8567,6 +8567,7 @@ components:
           type: array
           items:
             type: string
+          description: "Kept for the contract's sake and always empty: the agent does not send a member's peer addresses. The machine's addresses are on the machine."
         healthy:
           type: boolean
       unevaluatedProperties:

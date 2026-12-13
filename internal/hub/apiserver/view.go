@@ -522,11 +522,13 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 		}
 		etcd[id] = member
 	}
+	// By name, as talosctl lists the machines; a member shown by its id
+	// sorts among them by it.
 	ids := make([]string, 0, len(etcd))
 	for id := range etcd {
 		ids = append(ids, id)
 	}
-	slices.Sort(ids)
+	slices.SortFunc(ids, func(a, b string) int { return cmp.Or(cmp.Compare(etcd[a].Name, etcd[b].Name), cmp.Compare(a, b)) })
 	if len(ids) > maxReportEtcdMembers {
 		ids = ids[:maxReportEtcdMembers]
 		notes = append(notes, "more etcd members than a view holds; the rest is left out")
