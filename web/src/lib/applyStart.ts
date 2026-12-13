@@ -79,13 +79,12 @@ export function blocked(c: Cluster, operator: boolean): string {
   if (!operator) {
     return "Your role views only: an operator of the cluster applies.";
   }
-  // The header's Management slider holds the mode; on a paused cluster it reads "on · applying
-  // paused" and switching it would turn management off, so a pause is resumed on the Attachment tab.
+  // A pause is resumed where it is said: ResumeApplying stands beside this reason.
   if (c.attachment.mode !== "manage") {
     return "Applying needs Management on: switch it on the Attachment page.";
   }
   if ((c.apply ?? "report") !== "onRequest") {
-    return "Applying is paused (Management: on · applying paused): resume it on the Attachment tab.";
+    return "Applying is paused (Management: on · applying paused).";
   }
   return "";
 }

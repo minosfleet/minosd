@@ -785,7 +785,7 @@ describe("before applying", () => {
     const btn = (await applyButton()) as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
     expect(btn.className).not.toContain("primary");
-    const why = screen.getByText("Applying is paused (Management: on · applying paused): resume it on the Attachment tab.");
+    const why = screen.getByText("Applying is paused (Management: on · applying paused).");
     expect(btn.getAttribute("aria-describedby")).toBe(why.id);
     expect(btn.parentElement).toBe(why.parentElement);
     expect(screen.queryByRole("radio")).toBeNull();
@@ -794,6 +794,12 @@ describe("before applying", () => {
     fireEvent.keyDown(document.body, { key: "a" });
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(screen.queryByRole("heading", { name: "Apply version 4?" })).toBeNull();
+    // Resumed where the pause is said: the setting written with the version read.
+    const resume = screen.getByRole("button", { name: "Resume applying" });
+    expect(resume.parentElement).toBe(why.parentElement);
+    fireEvent.click(resume);
+    await waitFor(() => expect(sent.filter((s) => s.method === "PUT" && s.path === `${api}/clusters/cl-a`)).toHaveLength(1));
+    expect(sent[0]?.body).toMatchObject({ apply: "onRequest" });
   });
 
   it("is primary and names the machines when it can be pressed", async () => {

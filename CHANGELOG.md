@@ -61,6 +61,11 @@ Each release upgrades in place from the previous one. Every version has
   that window. A run called off without a cancel (the agent lost the hub
   or its Lease, or the hub stopped following it) no longer reads
   "Canceled"; the agent's log says why.
+- The Management switch in a cluster's header says only what the cluster
+  says: opening its panel no longer shows "switching" before anything
+  ran. A paused cluster's switch moves towards on, and Resume applying
+  stands beside every "Applying is paused" and "Requests are paused"
+  reason, instead of pointing to the Attachment tab.
 - A saved intent whose CRI fragment (`CRICustomizationConfig`) names a
   registry credential is refused as a secret field: a key `auth`,
   `password`, `identitytoken`, `identity_token`, `token`, `registrytoken`

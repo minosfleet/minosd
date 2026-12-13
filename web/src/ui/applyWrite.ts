@@ -1,7 +1,7 @@
 // The cluster's setting `apply`, written with the cluster's replace at the
 // version it was read at (If-Match): a change made meanwhile is refused, not
-// overwritten. Used by the management slider's panel and by the pause of
-// applying on the Attachment tab.
+// overwritten. Used by the management slider's panel, by the pause of
+// applying on the Attachment tab and by Resume applying beside a paused reason.
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";

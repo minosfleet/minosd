@@ -556,6 +556,13 @@ describe("the wizard", () => {
     show("/clusters/cl-a/upgrades");
     await screen.findByText(/Requests are paused/);
     expect((screen.getByRole("button", { name: "Upgrade…" }) as HTMLButtonElement).disabled).toBe(true);
+    // Resumed where the pause is said, on the list and in the wizard.
+    expect(screen.getByRole("button", { name: "Resume applying" })).toBeTruthy();
+    cleanup();
+    show("/clusters/cl-a/upgrades/new");
+    await screen.findByText(/Requests are paused/);
+    expect(screen.getByRole("button", { name: "Resume applying" })).toBeTruthy();
+    expect(document.body.textContent).not.toContain("Attachment tab");
   });
 });
 
