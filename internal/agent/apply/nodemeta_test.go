@@ -222,11 +222,12 @@ func TestNoTaintReaderKeepsTheSettle(t *testing.T) {
 	}
 }
 
-// A worker is never sent a taint: Talos cannot write it there.
+// A worker is never sent a taint: Talos cannot write it there. The
+// refusal is found while the rollout is planned, so no machine changes.
 func TestAWorkerIsNotSentATaint(t *testing.T) {
 	c := newCluster(t, "1.14", "cp", "worker")
 	c.x = newExt()
 	r := c.engine(t, &events{}, nil).Run(context.Background(), leaves(t, "apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  minosd.io/t: v:NoSchedule\n"))
-	wantOutcome(t, c, r, "cp-a confirmed", "worker-b refused taintOnWorker")
-	wantApplies(t, c, "cp-a try", "cp-a no-reboot")
+	wantOutcome(t, c, r, "cp-a skipped halted", "worker-b refused taintOnWorker")
+	wantApplies(t, c)
 }

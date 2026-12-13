@@ -15,8 +15,8 @@ time: an apply could say "confirmed" while the Node had neither.
 ## Decision
 
 - The agent refuses a machine whose change sets or changes a taint on a
-  worker (`taintOnWorker`) before anything is sent. Removing a taint is
-  let through.
+  worker (`taintOnWorker`) while the rollout is planned, so no machine
+  changes. Removing a taint is let through.
 - A change of labels, annotations and taints alone waits until the Node
   shows it. Taints are read from the Node in Kubernetes with the manage
   mode's existing right to list Nodes. A Node that does not show the
