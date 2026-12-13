@@ -536,7 +536,7 @@ RegistryMirrorConfig	apiVersion	string	string	clear	apiversion	reviewed
 RegistryMirrorConfig	endpoints[].overridePath	bool	bool	clear	bool	type
 RegistryMirrorConfig	endpoints[].url	custom	meta.URL	digest	-	type
 RegistryMirrorConfig	kind	string	string	clear	kind	reviewed
-RegistryMirrorConfig	name	string	string	digest	-	default
+RegistryMirrorConfig	name	string	string	clear	registryhost	reviewed
 RegistryMirrorConfig	skipFallback	bool	bool	clear	bool	type
 RegistryTLSConfig	apiVersion	string	string	clear	apiversion	reviewed
 RegistryTLSConfig	ca	string	string	digest	-	default
@@ -599,11 +599,11 @@ SwapVolumeConfig	provisioning.minSize	custom	block.ByteSize	clear	size	type
 SysctlConfig	apiVersion	string	string	clear	apiversion	reviewed
 SysctlConfig	kind	string	string	clear	kind	reviewed
 SysctlConfig	params{}	string	string	digest	-	default
-SysctlConfig	params{}~key	mapkey	string	digest	-	default
+SysctlConfig	params{}~key	mapkey	string	clear	kernelparam	reviewed
 SysfsConfig	apiVersion	string	string	clear	apiversion	reviewed
 SysfsConfig	kind	string	string	clear	kind	reviewed
 SysfsConfig	params{}	string	string	digest	-	default
-SysfsConfig	params{}~key	mapkey	string	digest	-	default
+SysfsConfig	params{}~key	mapkey	string	clear	kernelparam	reviewed
 TCPProbeConfig	apiVersion	string	string	clear	apiversion	reviewed
 TCPProbeConfig	endpoint	string	string	digest	-	default
 TCPProbeConfig	failureThreshold	int	int	clear	int	type
@@ -1067,14 +1067,14 @@ v1alpha1	machine.registries.config{}~key	mapkey	string	digest	-	default
 v1alpha1	machine.registries.mirrors{}.endpoints[]	string	string	digest	-	default
 v1alpha1	machine.registries.mirrors{}.overridePath	bool	bool	clear	bool	type
 v1alpha1	machine.registries.mirrors{}.skipFallback	bool	bool	clear	bool	type
-v1alpha1	machine.registries.mirrors{}~key	mapkey	string	digest	-	default
+v1alpha1	machine.registries.mirrors{}~key	mapkey	string	clear	registryhost	reviewed
 v1alpha1	machine.seccompProfiles[].name	string	string	digest	-	default
 v1alpha1	machine.seccompProfiles[].value{}	any	interface {}	digest	-	type
 v1alpha1	machine.seccompProfiles[].value{}~key	mapkey	string	digest	-	default
 v1alpha1	machine.sysctls{}	string	string	digest	-	default
-v1alpha1	machine.sysctls{}~key	mapkey	string	digest	-	default
+v1alpha1	machine.sysctls{}~key	mapkey	string	clear	kernelparam	reviewed
 v1alpha1	machine.sysfs{}	string	string	digest	-	default
-v1alpha1	machine.sysfs{}~key	mapkey	string	digest	-	default
+v1alpha1	machine.sysfs{}~key	mapkey	string	clear	kernelparam	reviewed
 v1alpha1	machine.systemDiskEncryption.ephemeral.blockSize	uint	uint64	clear	uint	type
 v1alpha1	machine.systemDiskEncryption.ephemeral.cipher	string	string	digest	-	default
 v1alpha1	machine.systemDiskEncryption.ephemeral.keySize	uint	uint	clear	uint	type

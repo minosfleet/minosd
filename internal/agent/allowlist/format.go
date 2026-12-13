@@ -73,6 +73,18 @@ const (
 	FormatHostname Format = "hostname"
 	// FormatImage is a container image reference with a registry host.
 	FormatImage Format = "image"
+	// FormatKernelParam is the name of a kernel parameter as Talos takes
+	// it, a path under /proc/sys or /sys: parts of lower-case letters,
+	// digits, "_", "-" and ":", joined by "." or "/", at most 253
+	// characters, no empty part. It is the form of the keys of the sysctl
+	// and sysfs maps only, never of a value: it leaves no room for a
+	// sentence, a URL, a key=value pair or a PEM block and its base64.
+	FormatKernelParam Format = "kernelparam"
+	// FormatRegistryHost is the name of a registry as Talos takes it: the
+	// first part of an image reference, a host name of FormatHostname with
+	// an optional port, or "*" for every registry. It is the form of the
+	// name of a registry mirror only.
+	FormatRegistryHost Format = "registryhost"
 	// FormatIP is an IP address written as a string.
 	FormatIP Format = "ip"
 	// FormatCIDR is a subnet, or an address with its prefix length, written
@@ -90,6 +102,29 @@ const MaxClear = 512
 // maxHostname is the longest host name of FormatHostname (RFC 1123).
 const maxHostname = 253
 
+// maxKernelParam is the longest name of FormatKernelParam.
+const maxKernelParam = 253
+
+func isKernelParam(s string) bool {
+	return len(s) <= maxKernelParam && reKernelParam.MatchString(s)
+}
+
+// isRegistryHost says whether s names a registry: "*", or a host name with
+// an optional port of 1 to 65535 written without leading zeros.
+func isRegistryHost(s string) bool {
+	if s == "*" {
+		return true
+	}
+	host, port, hasPort := strings.Cut(s, ":")
+	if hasPort {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 || strconv.Itoa(n) != port {
+			return false
+		}
+	}
+	return isHostname(host)
+}
+
 // isHostname says whether s has the form of a host name: and never the
 // form of an address, whose last label is all digits (10.0.0.2, 10.1), so
 // that a name is never taken for another machine's address.
@@ -102,13 +137,14 @@ func isHostname(s string) bool {
 }
 
 var (
-	reEnum      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._:+/-]{0,63}$`)
-	rePortRange = regexp.MustCompile(`^[0-9]{1,5}(-[0-9]{1,5})?$`)
-	reSize      = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)? ?([A-Za-z]{1,3}|%)?$`)
-	reName      = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]{0,61}[a-z0-9])?$`)
-	reHostname  = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
-	reKernel    = regexp.MustCompile(`^[0-9]{1,3}\.[0-9]{1,3}(\.[0-9]{1,4})?(-[A-Za-z0-9][A-Za-z0-9._+-]{0,40})?$`)
-	reVersion   = regexp.MustCompile(`^v?[0-9]{1,5}\.[0-9]{1,5}(\.[0-9]{1,5})?(-(alpha|beta|rc)\.[0-9]{1,3})?(-[0-9]{1,5}-g[0-9a-f]{7,40})?(-dirty)?$`)
+	reEnum        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._:+/-]{0,63}$`)
+	rePortRange   = regexp.MustCompile(`^[0-9]{1,5}(-[0-9]{1,5})?$`)
+	reSize        = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)? ?([A-Za-z]{1,3}|%)?$`)
+	reName        = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]{0,61}[a-z0-9])?$`)
+	reHostname    = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
+	reKernelParam = regexp.MustCompile(`^[a-z0-9_:-]+([./][a-z0-9_:-]+)*$`)
+	reKernel      = regexp.MustCompile(`^[0-9]{1,3}\.[0-9]{1,3}(\.[0-9]{1,4})?(-[A-Za-z0-9][A-Za-z0-9._+-]{0,40})?$`)
+	reVersion     = regexp.MustCompile(`^v?[0-9]{1,5}\.[0-9]{1,5}(\.[0-9]{1,5})?(-(alpha|beta|rc)\.[0-9]{1,3})?(-[0-9]{1,5}-g[0-9a-f]{7,40})?(-dirty)?$`)
 	// host[:port]/path[:tag][@sha256:digest]. The host needs a dot, a port
 	// or to be "localhost", so that one bare word is never an image.
 	reImage = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:[0-9]{1,5})?|localhost(:[0-9]{1,5})?|[a-z0-9]([a-z0-9-]*[a-z0-9])?:[0-9]{1,5})` +
@@ -145,16 +181,18 @@ func Word(s string) bool { return reWord.MatchString(s) }
 // StringFormats are the forms a reviewed string path may name. Each returns
 // the text to send, or false when the string does not have the form.
 var StringFormats = map[Format]func(string) (string, bool){
-	FormatKind:       func(s string) (string, bool) { return s, documentKinds()[s] },
-	FormatAPIVersion: func(s string) (string, bool) { return s, s == APIVersion },
-	FormatName:       matching(reName),
-	FormatKeyword:    func(s string) (string, bool) { return s, keywords[s] },
-	FormatVersion:    matching(reVersion),
-	FormatKernel:     matching(reKernel),
-	FormatHostname:   func(s string) (string, bool) { return s, isHostname(s) },
-	FormatImage:      matching(reImage),
-	FormatIP:         func(s string) (string, bool) { return parsed(FormatAddr, s) },
-	FormatCIDR:       func(s string) (string, bool) { return parsed(FormatPrefix, s) },
+	FormatKind:         func(s string) (string, bool) { return s, documentKinds()[s] },
+	FormatAPIVersion:   func(s string) (string, bool) { return s, s == APIVersion },
+	FormatName:         matching(reName),
+	FormatKeyword:      func(s string) (string, bool) { return s, keywords[s] },
+	FormatVersion:      matching(reVersion),
+	FormatKernel:       matching(reKernel),
+	FormatHostname:     func(s string) (string, bool) { return s, isHostname(s) },
+	FormatImage:        matching(reImage),
+	FormatKernelParam:  func(s string) (string, bool) { return s, isKernelParam(s) },
+	FormatRegistryHost: func(s string) (string, bool) { return s, isRegistryHost(s) },
+	FormatIP:           func(s string) (string, bool) { return parsed(FormatAddr, s) },
+	FormatCIDR:         func(s string) (string, bool) { return parsed(FormatPrefix, s) },
 }
 
 func matching(re *regexp.Regexp) func(string) (string, bool) {

@@ -280,6 +280,10 @@ type Agent struct {
 	// kernelAndBoot says that the hub of the session takes a machine's
 	// kernel release and boot time; another hub is sent neither.
 	kernelAndBoot bool
+	// configNames says that the hub of the session takes kernel parameter
+	// names and registry hosts in clear in the configuration; another hub
+	// is sent their digests.
+	configNames bool
 	// holdsTaken says that it takes the pods disruption budgets hold in a
 	// snapshot.
 	holdsTaken bool
@@ -471,7 +475,7 @@ func name() string {
 // sent, a snapshot owed (A1, A7).
 func (a *Agent) newStream() {
 	a.stream, a.highestSent = name(), 0
-	a.session, a.epoch, a.numbered, a.components, a.settings, a.hostNames, a.etcdMembers, a.kernelAndBoot, a.applyRequests, a.applyWaits, a.agentUpdates, a.upgradeRequests, a.applyTakeover = false, 0, false, false, false, false, false, false, false, false, false, false, false
+	a.session, a.epoch, a.numbered, a.components, a.settings, a.hostNames, a.etcdMembers, a.kernelAndBoot, a.configNames, a.applyRequests, a.applyWaits, a.agentUpdates, a.upgradeRequests, a.applyTakeover = false, 0, false, false, false, false, false, false, false, false, false, false, false, false
 	a.drainHolds, a.holdsTaken, a.pinnedTaken = false, false, false
 	a.pending, a.owed = nil, true
 }
@@ -947,7 +951,7 @@ func (a *Agent) hello(ctx context.Context) time.Duration {
 	}
 	// The hub may say that deltas can go on; this agent has none, and a
 	// snapshot is what follows either way.
-	a.session, a.epoch, a.owed, a.numbered, a.components, a.settings, a.hostNames, a.etcdMembers, a.kernelAndBoot = true, sess.Epoch, true, sess.Numbered, sess.Components, sess.Settings, sess.HostNames, sess.EtcdMemberStatus, sess.KernelAndBoot
+	a.session, a.epoch, a.owed, a.numbered, a.components, a.settings, a.hostNames, a.etcdMembers, a.kernelAndBoot, a.configNames = true, sess.Epoch, true, sess.Numbered, sess.Components, sess.Settings, sess.HostNames, sess.EtcdMemberStatus, sess.KernelAndBoot, sess.ConfigNames
 	a.holdsTaken = sess.DrainHolds
 	a.pinnedTaken = sess.PinnedPods
 	// A hub of the new session may have the intent calls that the last
@@ -995,9 +999,14 @@ func (a *Agent) snapshot(ctx context.Context) time.Duration {
 			return a.nextAt.Sub(now)
 		}
 		cctx := ctx
+		if a.configNames {
+			// Kernel parameter names and registry hosts in clear only to a
+			// hub that said it takes them; any other gets their digests.
+			cctx = observe.TakeConfigNames(cctx)
+		}
 		if !a.holdsTaken || !a.drainHolds {
 			// Holds that would not be sent are not read.
-			cctx = observe.SkipDrainHolds(ctx)
+			cctx = observe.SkipDrainHolds(cctx)
 		}
 		if !a.pinnedTaken || !a.upgradeRequests {
 			// Nor pinned pods: only a session that runs upgrades sends

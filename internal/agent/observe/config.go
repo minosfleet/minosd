@@ -2,6 +2,7 @@ package observe
 
 import (
 	"bytes"
+	"context"
 	"encoding/hex"
 	"errors"
 	"reflect"
@@ -29,12 +30,31 @@ var ErrConfigNotUnderstood = errors.New("observe: the machine configuration cann
 // the redaction.
 const redactedText = "REDACTED"
 
+type takesNames struct{}
+
+// TakeConfigNames marks a pass for a hub that takes kernel parameter names
+// and registry hosts in clear in the configuration. Unmarked, a pass sends
+// them as digests: a hub of an older release refuses them.
+func TakeConfigNames(ctx context.Context) context.Context {
+	return context.WithValue(ctx, takesNames{}, true)
+}
+
+// ConfigNamesTaken says whether TakeConfigNames marked the pass.
+func ConfigNamesTaken(ctx context.Context) bool {
+	v, _ := ctx.Value(takesNames{}).(bool)
+	return v
+}
+
 // configPipeline turns the bytes of a machine configuration into objects.
 // The order is fixed: the Talos machinery's redaction, then the allow-list,
 // then digests for everything the allow-list does not let through in clear.
 type configPipeline struct {
 	list *allowlist.List
 	key  *Key
+	// names says that the hub takes the forms only a hub that says so takes
+	// (allowlist.HubMustTake): kernel parameter names and registry hosts.
+	// Without it those leave as digests, as before.
+	names bool
 
 	// The two steps that keep values in the cluster. They are fields so that
 	// the marker test can show what leaves when one of them is missing; no
@@ -45,13 +65,14 @@ type configPipeline struct {
 
 // ConfigObjects returns one object per document of the machine configuration
 // in raw. list is the allow-list of the machine's Talos line, or nil when
-// the line has none: then every value is a digest. On any error nothing of
-// the configuration is returned.
-func ConfigObjects(machine string, raw []byte, list *allowlist.List, key *Key) ([]Object, error) {
+// the line has none: then every value is a digest. names says that the hub
+// takes kernel parameter names and registry hosts in clear; without it they
+// are digests. On any error nothing of the configuration is returned.
+func ConfigObjects(machine string, raw []byte, list *allowlist.List, key *Key, names bool) ([]Object, error) {
 	if key == nil {
 		return nil, errors.New("observe: no digest key; nothing is sent without one")
 	}
-	p := &configPipeline{list: list, key: key}
+	p := &configPipeline{list: list, key: key, names: names}
 	return p.objects(machine, raw)
 }
 
@@ -156,7 +177,7 @@ func (p *configPipeline) objects(machine string, raw []byte) (objects []Object, 
 // was: clear when the list of the machine's line says so and the value has
 // the form the list names, a digest in every other case.
 func (p *configPipeline) allowListed(objectKind, docKind string, l allowlist.ValueLeaf) Value {
-	if e, ok := p.list.Lookup(docKind, l.Template); ok && e.Class == allowlist.Clear && e.Shape == l.Shape {
+	if e, ok := p.list.Lookup(docKind, l.Template); ok && e.Class == allowlist.Clear && e.Shape == l.Shape && (p.names || !allowlist.HubMustTake(e.Format)) {
 		if s, ok := allowlist.Render(e.Format, l.Shape, l.Value); ok {
 			return Value{Kind: KindClear, Clear: s}
 		}
@@ -187,7 +208,8 @@ func rawPath(steps []allowlist.Step) string {
 
 // path is the path of a field as it is sent. Field names come from the
 // Talos types. The key of a map entry is the owner's text: it is shown as a
-// digest, cut to 128 bits, unless the list allows that map's keys in clear.
+// digest, cut to 128 bits, unless the list allows that map's keys in clear
+// ("{=...}") and the key has the form the list names.
 func (p *configPipeline) path(objectKind string, steps []allowlist.Step) string {
 	var b strings.Builder
 	template := ""
@@ -216,7 +238,7 @@ func (p *configPipeline) path(objectKind string, steps []allowlist.Step) string 
 func (p *configPipeline) keyRef(objectKind, keyTemplate, key string) string {
 	docKind := strings.TrimPrefix(objectKind, ConfigKindPrefix)
 	kv := reflect.ValueOf(key)
-	if e, ok := p.list.Lookup(docKind, keyTemplate); ok && e.Class == allowlist.Clear && e.Shape == allowlist.ShapeMapKey {
+	if e, ok := p.list.Lookup(docKind, keyTemplate); ok && e.Class == allowlist.Clear && e.Shape == allowlist.ShapeMapKey && (p.names || !allowlist.HubMustTake(e.Format)) {
 		if s, ok := allowlist.Render(e.Format, allowlist.ShapeMapKey, kv); ok {
 			return "=" + s
 		}

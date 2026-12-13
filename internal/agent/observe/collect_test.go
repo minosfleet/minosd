@@ -318,7 +318,7 @@ func TestCollectFailsClosed(t *testing.T) {
 		if len(snap.Problems) != 2 || snap.Problems[0].Code != ProblemConfigNotUnderstood || snap.Problems[1] != (Problem{Machine: cp, What: WhatSettings, Code: ProblemConfigNotUnderstood}) {
 			t.Errorf("problems: %+v", snap.Problems)
 		}
-		if _, err := ConfigObjects(cp, f.configs[cp], nil, testKey(t)); !errors.Is(err, ErrConfigNotUnderstood) || strings.Contains(err.Error(), "LEAK") {
+		if _, err := ConfigObjects(cp, f.configs[cp], nil, testKey(t), true); !errors.Is(err, ErrConfigNotUnderstood) || strings.Contains(err.Error(), "LEAK") {
 			t.Errorf("the error of an undecodable configuration: %v", err)
 		}
 	})

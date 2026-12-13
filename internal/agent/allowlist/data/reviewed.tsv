@@ -9,11 +9,14 @@
 #
 # Never here: anything under a map or a free-form subtree, map keys,
 # arguments, environment, files and their contents, manifests, URLs,
-# endpoints, host names (the name of a registry document is one), file names,
-# certificates, credentials, labels, and the cluster's name and identifier.
-# The form "name" is for the name of a document, not for a field inside one.
-# NeverClear in rules.go holds the list to this, and the test of the lists
-# pins this file's sha256: a change here is a change there, read row by row.
+# endpoints, host names, file names, certificates, credentials, labels, and
+# the cluster's name and identifier. The one exception is fixed in code
+# (namedRows in rules.go): the keys of the sysctl and sysfs maps, as kernel
+# parameter names, and a registry mirror's name, as a registry host, each
+# only in its own form. The form "name" is for the name of a document, not
+# for a field inside one. NeverClear in rules.go holds the list to this, and
+# the test of the lists pins this file's sha256: a change here is a change
+# there, read row by row.
 #
 # Tab-separated: kind, path, form, note. After a change run
 # "make allowlist-gen" and commit the lists with it.
@@ -183,6 +186,7 @@ RegistryAuthConfig	apiVersion	apiversion	the API version of the document: v1alph
 RegistryAuthConfig	kind	kind	the kind of the document
 RegistryMirrorConfig	apiVersion	apiversion	the API version of the document: v1alpha1
 RegistryMirrorConfig	kind	kind	the kind of the document
+RegistryMirrorConfig	name	registryhost	the registry the mirror is for: the first part of an image reference, or *
 RegistryTLSConfig	apiVersion	apiversion	the API version of the document: v1alpha1
 RegistryTLSConfig	kind	kind	the kind of the document
 ResolverConfig	apiVersion	apiversion	the API version of the document: v1alpha1
@@ -202,8 +206,10 @@ SwapVolumeConfig	kind	kind	the kind of the document
 SwapVolumeConfig	name	name	the name of the document
 SysctlConfig	apiVersion	apiversion	the API version of the document: v1alpha1
 SysctlConfig	kind	kind	the kind of the document
+SysctlConfig	params{}~key	kernelparam	the name of a kernel parameter under /proc/sys; its value stays a digest
 SysfsConfig	apiVersion	apiversion	the API version of the document: v1alpha1
 SysfsConfig	kind	kind	the kind of the document
+SysfsConfig	params{}~key	kernelparam	the name of a kernel parameter under /sys; its value stays a digest
 TCPProbeConfig	apiVersion	apiversion	the API version of the document: v1alpha1
 TCPProbeConfig	kind	kind	the kind of the document
 TCPProbeConfig	name	name	the name of the document
@@ -283,3 +289,6 @@ v1alpha1	machine.network.interfaces[].vlans[].addresses[]	cidr	an address with i
 v1alpha1	machine.network.interfaces[].vlans[].routes[].gateway	ip	an address
 v1alpha1	machine.network.interfaces[].vlans[].routes[].network	cidr	a subnet
 v1alpha1	machine.network.interfaces[].vlans[].vip.ip	ip	an address
+v1alpha1	machine.registries.mirrors{}~key	registryhost	the registry a mirror is for: the first part of an image reference, or *
+v1alpha1	machine.sysctls{}~key	kernelparam	the name of a kernel parameter under /proc/sys; its value stays a digest
+v1alpha1	machine.sysfs{}~key	kernelparam	the name of a kernel parameter under /sys; its value stays a digest

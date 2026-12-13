@@ -192,7 +192,8 @@ func knownFormat(f Format) bool {
 	switch f {
 	case FormatBool, FormatInt, FormatUint, FormatFloat, FormatDuration, FormatEnum,
 		FormatAddr, FormatPrefix, FormatAddrPort, FormatMAC, FormatPortRange, FormatSize,
-		FormatKind, FormatAPIVersion, FormatName, FormatKeyword, FormatVersion, FormatImage, FormatIP, FormatCIDR:
+		FormatKind, FormatAPIVersion, FormatName, FormatKeyword, FormatVersion, FormatImage, FormatIP, FormatCIDR,
+		FormatKernelParam, FormatRegistryHost:
 		return true
 	}
 	return false

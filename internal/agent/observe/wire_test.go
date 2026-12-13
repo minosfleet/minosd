@@ -91,13 +91,13 @@ func TestTheHubTakesWhatTheAgentSends(t *testing.T) {
 				m := &markers{form: freeText}
 				raw, _ := planted(t, line, src.raw, m)
 				for what, cfg := range map[string][]byte{"as generated": src.raw, "planted": raw} {
-					objects, err := ConfigObjects("10.0.0.2", cfg, list, key)
+					objects, err := ConfigObjects("10.0.0.2", cfg, list, key, true)
 					if err != nil {
 						t.Fatalf("%s: %v", what, err)
 					}
 					checked(t, Snapshot{KeyGen: key.Gen(), Objects: objects})
 					// A machine of a line without a list: digests only.
-					objects, err = ConfigObjects("10.0.0.2", cfg, nil, key)
+					objects, err = ConfigObjects("10.0.0.2", cfg, nil, key, true)
 					if err != nil {
 						t.Fatalf("%s, no list: %v", what, err)
 					}

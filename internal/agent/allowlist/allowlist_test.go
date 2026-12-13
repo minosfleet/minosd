@@ -159,6 +159,10 @@ func TestStringForms(t *testing.T) {
 				"a/b", "user:pass", "a=b", "x\n", "\u00e9t\u00e9", "-----BEGIN",
 				// The form of an address: it could name another machine.
 				"10", "10.0.0.2", "192.168.1.10", "10.1", "cp-1.10"}},
+		{FormatKernelParam, []string{"net.core.somaxconn", "net.ipv4.conf.eth0/100.rp_filter", "vm.nr_hugepages", "kernel.sched-x", "devices.system.cpu.cpu0.cpufreq.scaling_governor", "bus.pci.devices.0000:00:1f.2.power.control", strings.Repeat("a", 253)},
+			[]string{"", "Net.core", "net core", "net..core", ".net", "net.", "net/", "a=b", "net.core.x=1", "https://example.com", "user:pass@host", "a\nb", "-----BEGIN", "LS0tLS1CRUdJTi", "a+b", "a%2f", "\u00e9t\u00e9", strings.Repeat("a", 254)}},
+		{FormatRegistryHost, []string{"*", "docker.io", "registry.k8s.io", "ghcr.io", "registry:5000", "mirror.example.com:443", "localhost"},
+			[]string{"", "**", "*.io", "Docker.io", "docker.io/library", "https://docker.io", "user:pass@docker.io", "docker.io:", "docker.io:0", "docker.io:65536", "docker.io:050", "docker.io:1:2", "10.0.0.1", "10.0.0.1:5000", "a b", "-----BEGIN"}},
 		{FormatKind, []string{"KubeletConfig", "HostnameConfig"}, []string{"", "a b", "a.b", "1a", "v1alpha1", "kubeletconfig", "OwnerSecretToken1234567890abcdefXYZ"}},
 		{FormatAPIVersion, []string{"v1alpha1"}, []string{"", "v1alpha2", "V1alpha1", "v1alpha1 ", "OwnerSecretToken1234567890abcdefXYZ"}},
 	}
@@ -317,7 +321,7 @@ func TestCommittedLists(t *testing.T) {
 // from a badly chosen one: a row is right because someone read what the
 // field holds. So a change of the list does not pass unnoticed: it fails
 // here until the sum is replaced, in the same change, by whoever read it.
-const reviewedSHA256 = "2830c57a5c21cb78fcb2f03056f5c25039ef252ee6d492bc1eb1d8fb4011c36d"
+const reviewedSHA256 = "a83a04487b40c4e7ba17c0d6f3fc873a2e23b7c3d54b73f70b9580cd5fbd6843"
 
 // The reviewed list cannot grow past the fixed rules: each of these rows is
 // refused, alone, when it is added to the committed list.
@@ -349,6 +353,19 @@ func TestReviewedRefuses(t *testing.T) {
 		// for the configuration, even at a path without a "never" word.
 		"KubeletConfig\tnodeIP.validSubnets[]\thostname\tnot a host name of a member",
 		"HostnameConfig\thostname\thostname\ta host name in the configuration",
+		// The named rows take only their own form, and their forms stand
+		// nowhere else: not at another map's keys, not at a value.
+		"v1alpha1\tmachine.sysctls{}~key\tname\ta kernel parameter in another form",
+		"RegistryMirrorConfig\tname\tname\tthe host name of a registry",
+		"v1alpha1\tmachine.sysctls{}\tkernelparam\tthe value of a kernel parameter",
+		"SysctlConfig\tparams{}\tkernelparam\tthe value of a kernel parameter",
+		"v1alpha1\tmachine.kubelet.extraArgs{}~key\tkernelparam\tthe name of an argument",
+		"v1alpha1\tmachine.env{}~key\tkernelparam\tthe name of an environment variable",
+		"v1alpha1\tmachine.nodeLabels{}~key\tkernelparam\tthe key of a label",
+		"v1alpha1\tmachine.registries.config{}~key\tregistryhost\tthe registry of a credential",
+		"RegistryAuthConfig\tname\tregistryhost\tthe registry of a credential",
+		"RegistryTLSConfig\tname\tregistryhost\tthe registry of a client key",
+		"v1alpha1\tmachine.registries.mirrors{}.endpoints[]\tregistryhost\ta URL",
 	} {
 		data := append(append([]byte{}, ReviewedData()...), []byte(row+"\n")...)
 		if _, err := ParseReviewed(data); err == nil || !strings.Contains(err.Error(), "cannot be in clear") {
@@ -362,5 +379,71 @@ func TestReviewedRefuses(t *testing.T) {
 	}
 	if _, err := Parse([]byte("v1alpha1\tmachine.env{}~key\tmapkey\tstring\tclear\tname\treviewed\n")); err == nil {
 		t.Error("a list with a map key in clear was parsed")
+	}
+}
+
+// The named rows are the one place a map key, or a registry's name, leaves
+// in clear. This pins them: a row added in code fails here until it is
+// added below, in the same change, where a reviewer sees it. Every clear
+// map key of a committed list is a named row in its form, and the value
+// under each named key stays a digest.
+func TestNamedRows(t *testing.T) {
+	want := map[[2]string]Format{
+		{LegacyKind, "machine.sysctls{}~key"}:            FormatKernelParam,
+		{LegacyKind, "machine.sysfs{}~key"}:              FormatKernelParam,
+		{"SysctlConfig", "params{}~key"}:                 FormatKernelParam,
+		{"SysfsConfig", "params{}~key"}:                  FormatKernelParam,
+		{LegacyKind, "machine.registries.mirrors{}~key"}: FormatRegistryHost,
+		{"RegistryMirrorConfig", "name"}:                 FormatRegistryHost,
+	}
+	if got := NamedRows(); !reflect.DeepEqual(got, want) {
+		t.Errorf("the named rows are %v, want %v", got, want)
+	}
+	for _, line := range Lines {
+		l, err := Load(line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range l.Entries() {
+			key := [2]string{e.Kind, e.Path}
+			f, named := want[key]
+			switch {
+			case named && (e.Class != Clear || e.Format != f):
+				t.Errorf("%s: the named row %s %s is %s %q, want clear %q", line, e.Kind, e.Path, e.Class, e.Format, f)
+			case !named && e.Shape == ShapeMapKey && e.Class != Digest:
+				t.Errorf("%s: the map key %s %s is in clear and is no named row", line, e.Kind, e.Path)
+			case !named && HubMustTake(e.Format):
+				t.Errorf("%s: %s %s has the form %q of a named row", line, e.Kind, e.Path, e.Format)
+			}
+		}
+		// What stands under a named key is the value: every text there
+		// stays a digest.
+		for key := range want {
+			value, isKey := strings.CutSuffix(key[1], KeySuffix)
+			if !isKey {
+				continue
+			}
+			under := 0
+			for _, e := range l.Entries() {
+				if e.Kind != key[0] || (e.Path != value && !strings.HasPrefix(e.Path, value+".") && !strings.HasPrefix(e.Path, value+"[")) {
+					continue
+				}
+				under++
+				switch e.Shape {
+				case ShapeString, ShapeMapKey, ShapeAny, ShapeBytes, ShapeRecursive:
+					if e.Class != Digest {
+						t.Errorf("%s: %s %s, under a named key, is in clear", line, e.Kind, e.Path)
+					}
+				}
+			}
+			if _, ok := l.Lookup(key[0], key[1]); ok && under == 0 {
+				t.Errorf("%s: the named key %s %s has no value in the list", line, key[0], key[1])
+			}
+		}
+	}
+	for k, f := range want {
+		if !HubMustTake(f) {
+			t.Errorf("the named row %s %s has the form %q, which an older hub takes", k[0], k[1], f)
+		}
 	}
 }

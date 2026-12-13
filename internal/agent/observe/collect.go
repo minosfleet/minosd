@@ -356,7 +356,7 @@ func (b *builder) machine(ctx context.Context, r TalosReader, t target, timeout 
 		// configuration leaves as digests only.
 		b.limit(t.addr, WhatConfig, ProblemLineNotSupported)
 	}
-	objects, err := ConfigObjects(t.addr, raw, list, b.key)
+	objects, err := ConfigObjects(t.addr, raw, list, b.key, ConfigNamesTaken(ctx))
 	if err != nil {
 		code := ProblemRead
 		if errors.Is(err, ErrConfigNotUnderstood) {

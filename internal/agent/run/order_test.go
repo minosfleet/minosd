@@ -377,6 +377,35 @@ func TestTheAgentSendsHostNamesInClearOnlyToAHubThatTakesThem(t *testing.T) {
 	}
 }
 
+// Kernel parameter names and registry hosts in the configuration are read
+// in clear only for a hub whose session says it takes them, whatever else
+// the session leaves out; any other hub gets their digests.
+func TestTheAgentTakesConfigNamesInClearOnlyForAHubThatTakesThem(t *testing.T) {
+	read := observe.Snapshot{KeyGen: "k1", Objects: []observe.Object{
+		{Machine: "10.0.0.1", Kind: observe.KindVersion, Fields: []observe.Field{{Path: "tag", Value: observe.Value{Kind: observe.KindClear, Clear: "v1.14.5"}}}},
+	}}
+	for _, takes := range []bool{false, true} {
+		link := &scripted{has: true, configNames: takes}
+		f := newFixture(t, link)
+		var mu sync.Mutex
+		marked := map[bool]int{}
+		f.agent.cfg.Collect = func(ctx context.Context) (observe.Snapshot, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			marked[observe.ConfigNamesTaken(ctx)]++
+			return read, nil
+		}
+		f.start()
+		f.eventually("a snapshot", func() bool { return f.agent.Status().Published >= 1 })
+		f.end()
+		mu.Lock()
+		if marked[takes] == 0 || marked[!takes] != 0 {
+			t.Errorf("takes=%v: passes marked to take names in clear, and not: %v", takes, marked)
+		}
+		mu.Unlock()
+	}
+}
+
 // etcd's member id, error count and leader flag go only to a hub whose
 // session says it takes them; another hub is sent etcd's version alone.
 func TestTheAgentSendsEtcdMemberStatusOnlyToAHubThatTakesIt(t *testing.T) {

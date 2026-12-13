@@ -389,6 +389,15 @@ message Session {
   // to the cluster for it, and the next session takes the request over. An
   // agent not told this reports such an end in its next session, as before.
   bool apply_takeover = 16;
+
+  // The hub takes, in an object of the kind "config/<document kind>", the
+  // keys of the sysctl and sysfs maps in clear in the form of a kernel
+  // parameter's name, and a registry mirror's name and the keys of the
+  // legacy mirrors map in clear in the form of a registry host, as the
+  // allow-list of its release names them. A hub that does not say so
+  // refuses a chunk that holds one, and an agent sends them as digests
+  // unless told this in its session.
+  bool config_names = 17;
 }
 
 // A live session belongs to another stream. Nothing changed; the agent
