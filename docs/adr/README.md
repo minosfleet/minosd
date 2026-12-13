@@ -151,3 +151,4 @@ earlier one's final "Later" paragraph and in the status below.
 | [0143](0143-apply-requests-are-taken-over.md) | Apply requests are taken over by the next session | 2026-12-12 | accepted |
 | [0144](0144-a-workers-taint-is-refused-and-a-taint-read-back.md) | A worker's taint is refused; a taint is read back from the Node | 2026-12-13 | accepted |
 | [0145](0145-a-conflict-the-clusters-machines-hold-is-an-error.md) | A conflict the cluster's machines hold is an error of the validation | 2026-12-13 | accepted |
+| [0146](0146-the-hubs-advice-where-an-apply-is-decided.md) | The hub's advice where an apply is decided | 2026-12-13 | accepted |

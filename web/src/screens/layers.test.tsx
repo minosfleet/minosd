@@ -323,6 +323,25 @@ describe("the Intent tab", () => {
     expect(dialog.textContent).not.toMatch(/[Aa]ppl/);
   });
 
+  it("shows what the hub says before a quick save: the first press shows it, the next saves", async () => {
+    validation = {
+      lines: [{ line: "1.14", validated: true, problems: [{ line: 2, document: "v1alpha1", path: "cluster.apiServer", severity: "warning", kind: "conflict", message: "kube-apiserver config is already set in v1alpha1 config (.cluster.apiServer) (only first configured on Talos 1.14)" }] }],
+    };
+    hub();
+    show("/clusters/cl-a/intent");
+    fireEvent.click(await screen.findByRole("button", { name: "Add a patch…" }));
+    await screen.findByRole("heading", { level: 1, name: "Add a patch" });
+    const dialog = document.querySelector("section.lpc") as HTMLElement;
+    fireEvent.change(await area(), { target: { value: "cluster:\n  apiServer: {}\n" } });
+    // Pressed before the hub's answer is on the screen.
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Save/ }));
+    await within(dialog).findByText(/Not saved yet\./);
+    expect(within(dialog).getByText(/already set in v1alpha1 config/)).toBeTruthy();
+    expect(sent).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Save/ }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+  });
+
   it("replaces a layer with If-Match", async () => {
     hub();
     show("/clusters/cl-a/intent/layers/ly-w1");

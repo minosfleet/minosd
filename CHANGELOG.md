@@ -59,6 +59,12 @@ Each release upgrades in place from the previous one. Every version has
   where every machine held its paths as the agent reported in the last
   ten minutes.
   Before, every path counted until the new version was compared.
+- The Apply dialog shows what the hub's validation finds in each part of
+  the version, and an error keeps Apply closed, as in the editor. A save
+  pressed before the hub's answer was on the screen stops once to show
+  it. When Talos 1.14 refuses the API server's, controller manager's or
+  scheduler's section of the machine configuration, the run page names
+  the document to write instead.
 - `minosctl manage on --agent-image IMAGE` also writes `manage-off.yaml`,
   the way back with one kubectl apply, and prints the command; the
   console's command names both images. Owners who attached from the

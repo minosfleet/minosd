@@ -19,6 +19,7 @@ import { plural, utc } from "../lib/format";
 import { Icon } from "../shell/icons";
 import { Dialog } from "./Dialog";
 import { Alert, Details } from "./parts";
+import { useVersionAdvice, VersionAdvice } from "./versionAdvice";
 
 /** How the cluster applies its intent, as a row of the Declared card of a manage cluster; the setting itself is changed with the mode, on the Attachment page. */
 export function applyingRow(c: Cluster): [ReactNode, ReactNode] {
@@ -121,7 +122,9 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
   const needKey = need.words.join(",");
   const [ack, setAck] = useState("");
   const acked = needKey === "" || ack === needKey;
-  const stop = need.notApplied.length > 0 || !acked;
+  // The hub's validation of the version's parts: its errors stop the apply, as in the editor.
+  const advice = useVersionAdvice(c.id, intent);
+  const stop = need.notApplied.length > 0 || !acked || (advice.state === "done" && advice.errors > 0);
   const toggle = (id: string, on: boolean) => setChosen((was) => (on ? [...was.filter((x) => x !== id), id] : was.filter((x) => x !== id)));
   const start = async () => {
     if (busy || (pick && picked.length === 0) || stop) {
@@ -285,6 +288,7 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
             </Alert>
           )
         )}
+        <VersionAdvice advice={advice} version={version} />
         {baseChanged && picked.length > 0 && others > 0 && (
           <Alert tone="warn">
             <p>

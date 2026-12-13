@@ -70,6 +70,8 @@ let listed: URLSearchParams[] = [];
 let served: Record<string, unknown>[] = [path];
 let machinesAsked: URLSearchParams[] = [];
 let ofCluster: ReturnType<typeof machine>[] = [];
+/** The problems the stand-in's validation finds in any text. */
+let validated: Record<string, unknown>[] = [];
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" } });
@@ -86,7 +88,7 @@ function hub() {
       const method = init?.method ?? "GET";
       // The hub's validation of the shown text is advice, asked on its own: not a write.
       if (u.pathname.endsWith("/intent/validation")) {
-        return json(200, { lines: [{ line: "1.14", validated: true, problems: [] }] });
+        return json(200, { lines: [{ line: "1.14", validated: true, problems: validated }] });
       }
       if (method !== "GET") {
         const s = { method, path: u.pathname, headers: new Headers(init?.headers), body: init?.body ? JSON.parse(String(init.body)) : undefined };
@@ -166,6 +168,7 @@ afterEach(() => {
   served = [path];
   machinesAsked = [];
   ofCluster = [];
+  validated = [];
   answer = () => json(500, { title: "Internal Server Error", status: 500 });
 });
 
@@ -274,6 +277,28 @@ describe("applying the intent", () => {
     const files = screen.getByText("v1alpha1 · machine.files").closest("li");
     expect(files?.textContent).toContain("Talos 1.13 takes it only with a reboot");
     expect(screen.getByText("v1alpha1 · cluster.clusterName").closest("li")?.textContent).toContain("authorities, keys, identity, access and network");
+  });
+
+  it("says the hub's validation of the version, and offers no Apply while it finds an error", async () => {
+    validated = [
+      { severity: "error", kind: "conflict", document: "v1alpha1", path: "cluster.apiServer", line: 2, message: "kube-apiserver config is already set in v1alpha1 config (.cluster.apiServer) (on 1 machine of this cluster, which hold a KubeAPIServerConfig document)", hint: "set it in a KubeAPIServerConfig document" },
+    ];
+    hub();
+    show("/clusters/cl-a/intent");
+    fireEvent.click(await applyButton());
+    const alert = (await screen.findByText("The hub finds 1 error in version 4")).closest("[role=alert], .alert, div");
+    expect(alert?.textContent).toContain("the base, Talos 1.14:");
+    expect(alert?.textContent).toContain("set it in a KubeAPIServerConfig document");
+    expect((screen.getByRole("button", { name: "Apply version 4 to 3 machines" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("says the hub's warnings on the version and still applies", async () => {
+    validated = [{ severity: "warning", kind: "deprecated", document: "v1alpha1", path: "machine.nodeLabels", line: 2, message: "the Talos 1.14 schema does not describe machine.nodeLabels; Talos still takes it" }];
+    hub();
+    show("/clusters/cl-a/intent");
+    fireEvent.click(await applyButton());
+    await screen.findByText("The hub finds 1 warning in version 4");
+    expect((screen.getByRole("button", { name: "Apply version 4 to 3 machines" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("reads the warnings from the hub's refusal when the read had none, then applies with them", async () => {
@@ -883,6 +908,22 @@ describe("a refused apply", () => {
       expect(edit?.className).toBe("btn primary");
       expect(edit?.getAttribute("href")).toBe("/clusters/cl-a/intent/edit");
       expect(screen.queryByRole("button", { name: /again…$/ })).toBeNull();
+    } finally {
+      reports.splice(0, 1, report("mc-1", "alpha-cp-1", "matches"));
+    }
+  });
+
+  it("names the document to write when Talos 1.14 refuses the API server's section of the machine configuration", async () => {
+    requests = [refusedReq()];
+    const r = report("mc-1", "alpha-cp-1", "invalid");
+    reports.splice(0, 1, { ...r, paths: [{ document: "v1alpha1", path: "cluster.apiServer.extraArgs.audit-log-maxage", state: "invalid", message: "the patched configuration fails Talos validation at cluster.apiServer" }] });
+    try {
+      hub();
+      show("/clusters/cl-a/intent/requests/ar-7");
+      await screen.findByText("What to do");
+      await waitFor(() => expect(document.querySelector(".todo")?.textContent).toContain("Write it in a KubeAPIServerConfig document, as the row says, and apply the new version."));
+      const rows = machineRows(await screen.findByRole("table", { name: "Machines, in the order the agent takes them" }));
+      expect(rows[0]?.textContent).toContain("On Talos 1.14 the API server's arguments are in KubeAPIServerConfig.");
     } finally {
       reports.splice(0, 1, report("mc-1", "alpha-cp-1", "matches"));
     }
