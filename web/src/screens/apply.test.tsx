@@ -482,7 +482,8 @@ describe("applying the intent", () => {
     };
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Stopping"));
-    expect(screen.getByRole("status").textContent).toContain("alpha-w-001 is not kept once the agent hears the cancel: Talos takes it back when its window ends");
+    expect(screen.getByRole("status").textContent).toContain("alpha-w-001 is not confirmed once the agent hears the cancel: Talos takes it back when its window ends");
+    expect(screen.getByRole("status").textContent).toContain("unless a confirmation sent before took");
     expect(screen.getByRole("status").textContent).not.toMatch(/\d:\d\d/);
     expect(screen.getByRole("status").textContent).toContain("1 not touched");
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
