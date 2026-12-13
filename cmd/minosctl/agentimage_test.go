@@ -385,7 +385,7 @@ func TestManageOnPrintsTheWayBack(t *testing.T) {
 	}
 	b.Reset()
 	manageOnBack(&b, id, "/k", "admin@c", alpha4Observe, true)
-	if !strings.Contains(b.String(), "--agent-image "+alpha4Observe+"\nFor your own build of the observe image, type --trust-agent-image naming it too.") {
+	if !strings.Contains(b.String(), "(your own build: type --trust-agent-image naming it too):\n") || strings.Contains(b.String(), "signature") {
 		t.Errorf("an observe image vouched for:\n%s", b.String())
 	}
 }
