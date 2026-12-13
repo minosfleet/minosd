@@ -54,8 +54,10 @@ describe("the words of applying", () => {
   });
 
   it("says a try called off without a cancel is not a cancel, and when a try's window ends", () => {
-    expect(machineWhy("rolledBack", "canceled", true)).toBe("Canceled under its try; Talos took the change back when its window ended.");
-    expect(machineWhy("rolledBack", "canceled", false)).toMatch(/^Called off under its try without a cancel: the agent lost the hub or its Lease\./);
+    expect(machineWhy("rolledBack", "canceled", true)).toBe("Canceled under its try; the machine holds its earlier configuration.");
+    expect(machineWhy("rolledBack", "canceled", false)).toBe("Called off under its try without a cancel; the agent's log says why. The machine holds its earlier configuration.");
+    expect(machineWhy("skipped", "canceled", true)).toBe("Not reached: canceled.");
+    expect(machineWhy("skipped", "canceled", false)).toBe("Not reached: called off without a cancel; the agent's log says why.");
     const step = (s: string, outcome: string, at: string, seconds?: number) => ({ step: s, outcome, at, ...(seconds ? { seconds } : {}) }) as NonNullable<MachineApplyProgress["steps"]>[number];
     const tried = { ...m("applying"), steps: [step("sentTry", "failed", "2026-12-13T19:58:00Z", 150), step("sentTry", "done", "2026-12-13T19:58:52Z", 150)] };
     expect(windowEnds(tried)).toBe("2026-12-13T20:01:22.000Z");
