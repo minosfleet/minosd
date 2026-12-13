@@ -56,6 +56,20 @@ for (const scheme of ["light", "dark"] as const) {
   });
 }
 
+// At 760 px and less the search button shows only its icon: its text must
+// stay its accessible name (the review: only "button" at 390 and 683 px).
+for (const width of [760, 390]) {
+  test(`the top bar keeps its names at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(DEMO + "/");
+    const search = page.locator("header.top .gsearch");
+    await expect(search).toBeVisible();
+    await expect(search).toHaveAccessibleName(/^Search clusters, machines and commands/);
+    const result = await new AxeBuilder({ page }).include("header.top").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+  });
+}
+
 test("nothing on the page moves when data arrives", async ({ page }) => {
   await page.addInitScript(() => {
     const w = window as unknown as { shift: number; moved: string[] };

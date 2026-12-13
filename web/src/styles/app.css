@@ -415,8 +415,10 @@ input.filter.plain { padding-left: 10px; }
   .nav .sect, .nav .ctx, .nav .foot, .nav .back { display: none; }
   .nav .item.child { padding-left: 12px; }
   .scope { width: auto; max-width: 150px; }
-  .scope .lbl, .gsearch span, .gsearch kbd, .keysbtn, .vline, .who-b, .tbtn.ops .sep, .tbtn.ops .on { display: none; }
+  .scope .lbl, .gsearch kbd, .keysbtn, .vline, .who-b, .tbtn.ops .sep, .tbtn.ops .on { display: none; }
   .gsearch { flex: none; margin: 0; }
+  /* Hidden from sight only: the text is the button's accessible name, and display: none would take it away. */
+  .gsearch span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   header.top { gap: 6px; }
   main { padding: 0 16px 24px; }
   .phead { margin: 0 -16px 16px; padding: 10px 16px 12px; }
