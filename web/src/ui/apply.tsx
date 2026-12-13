@@ -51,8 +51,8 @@ import { Card, Details } from "./parts";
 
 const OPEN: ApplyRequestState[] = ["pending", "sent", "running"];
 
-/** The kube context the person gave for a cluster, kept in this browser; admin@<name> until they give one. */
-export function useKubeContext(c: Pick<Cluster, "id" | "name">): [string, (v: string) => void] {
+/** The kube context the person gave for a cluster, kept in this browser; a placeholder until they give one. */
+export function useKubeContext(c: Pick<Cluster, "id">): [string, (v: string) => void] {
   const key = `minosd.kubeContext.${c.id}`;
   const [v, setV] = useState(() => {
     try {
@@ -73,7 +73,7 @@ export function useKubeContext(c: Pick<Cluster, "id" | "name">): [string, (v: st
       // Kept for this page only.
     }
   };
-  return [v || `admin@${c.name}`, set];
+  return [v || "KUBE_CONTEXT", set];
 }
 
 /** A command for the cluster, with its kube context and an inline way to change it. */

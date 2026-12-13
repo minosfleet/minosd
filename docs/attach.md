@@ -127,7 +127,9 @@ version (a development build of minosctl takes any release), its
 signature read anonymously from the image's registry over HTTPS and
 checked; for your own build, or a mirror without the signatures, compare
 its digest and pass `--trust-agent-image IMAGE@sha256:...`. The console
-never gives that flag: type it yourself. `--link-file` (mode 0600) or `--link -` keep the link out of
+never gives that flag: type it yourself. `--link -` (the console's
+command) asks for the link on the terminal without showing it; from a pipe
+it reads it there. It and `--link-file` (mode 0600) keep the link out of
 shell history. A cluster whose agent runs for another record is refused
 first, and so is one whose agent is gone while its identity stays.
 
@@ -155,7 +157,8 @@ and `--apply`, `minosctl` does the steps itself and writes
 `attach-record.yaml` there. It never uses a current context.
 
 - `--cluster-id`: `cl-` and 24 hex digits, as in the console's address.
-- The join token is single use, from a 0600 file, `--join-token -` or
+- The join token is single use, from a 0600 file, `--join-token -` (asked
+  on a terminal without showing it, or read from a pipe) or
   `MINOSD_JOIN_TOKEN`, and never printed. Its form is checked before
   anything in the cluster changes, and again by the agent before it calls
   the hub.
@@ -166,8 +169,9 @@ and `--apply`, `minosctl` does the steps itself and writes
   `--agent-image` is checked as a link's image is, before the cluster is
   read (a dry run does not check it); for your own build, name the same
   image with `--trust-agent-image`.
-- The console's join token dialog gives these commands for bash or zsh:
-  `read -rs` takes the token, attach runs, `unset` forgets it.
+- The console's join token dialog gives one command with
+  `--join-token -`, and a second that writes the hub's CA into
+  `hub-ca.pem` where you run it.
 - It asks `Apply these changes? [y/N]`; `--yes` skips, `--dry-run`
   changes nothing.
 - The machine configuration stays on your machine; only the feature is

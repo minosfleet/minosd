@@ -8,7 +8,7 @@ import { defaultLine, NS, shellQuote } from "./attachcmds";
 import { addState, countdown, NO_AGENT_AFTER_MS, stepsSeen } from "./attachlink";
 import { removable, removeState } from "./detachcmds";
 import type { Inventory } from "./inventory";
-import { attachCommand, detachCommand, keysOf, kubeFlags, LINK_CA_PLACEHOLDER, loadFiles, pathWord, PLACEHOLDERS, saveFiles, word, type Files } from "./minosctl";
+import { attachCommand, detachCommand, keysOf, kubeFlags, LINK_CA_PLACEHOLDER, loadFiles, pathWord, PLACEHOLDERS, saveFiles, withFiles, word, type Files } from "./minosctl";
 
 const inventory = data as Inventory;
 
@@ -48,10 +48,10 @@ function flagsOf(lines: string[]): Map<string, string> {
 describe("minosctl attach, the add wizard's command", () => {
   const pinned = { publiclyTrusted: false, pin: PIN };
 
-  it("names the link, the pin, the cluster id and both files with their contexts, and nothing else", () => {
+  it("asks for the link, and names the pin, the cluster id and both files with their contexts, and nothing else", () => {
     const lines = attachCommand({ url: URL, trust: pinned, clusterId: ID, files: FILES });
     expect(lines).toEqual([
-      `minosctl attach --link '${URL}' \\`,
+      "minosctl attach --link - \\",
       `  --pin '${PIN}' --cluster-id ${ID} \\`,
       "  --kubeconfig ~/edge/kubeconfig --kube-context admin@edge \\",
       "  --talosconfig ~/edge/talosconfig --talos-context edge",
@@ -75,9 +75,8 @@ describe("minosctl attach, the add wizard's command", () => {
     expect(odd.has("--pin")).toBe(false);
   });
 
-  it("quotes the link: an IPv6 hub's brackets are a glob to zsh", () => {
-    const v6 = ["https:", "", "[fd00::1]:8443", "attach", "minosd_attach_X"].join("/");
-    expect(attachCommand({ url: v6, trust: pinned, clusterId: ID, files: FILES })[0]).toBe(`minosctl attach --link '${v6}' \\`);
+  it("never puts the link on the command line, where history and the list of processes keep it", () => {
+    expect(attachCommand({ url: URL, trust: pinned, clusterId: ID, files: FILES }).join("\n")).not.toContain(URL);
   });
 
   it("is not made from an address a shell would read more into", () => {
@@ -134,11 +133,11 @@ describe("minosctl detach, the remove wizard's command", () => {
 describe("the fields kept per cluster", () => {
   afterEach(() => localStorage.clear());
 
-  it("start as admin@NAME and NAME, and come back as they were typed, for that cluster only", () => {
-    expect(loadFiles("cl-a", "alpha")).toEqual({ kubeconfig: "", kubeContext: "admin@alpha", talosconfig: "", talosContext: "alpha" });
+  it("start empty, never guessed, and come back as they were typed, for that cluster only", () => {
+    expect(loadFiles("cl-a")).toEqual({ kubeconfig: "", kubeContext: "", talosconfig: "", talosContext: "" });
     saveFiles("cl-a", { ...FILES, kubeContext: "ops@alpha" });
-    expect(loadFiles("cl-a", "alpha")).toEqual({ ...FILES, kubeContext: "ops@alpha" });
-    expect(loadFiles("cl-b", "beta").kubeContext).toBe("admin@beta");
+    expect(loadFiles("cl-a")).toEqual({ ...FILES, kubeContext: "ops@alpha" });
+    expect(loadFiles("cl-b").kubeContext).toBe("");
     // The kube context under the key the cluster's other commands share.
     expect(keysOf("cl-a").kubeContext).toBe("minosd.kubeContext.cl-a");
     expect(localStorage.getItem("minosd.kubeContext.cl-a")).toBe("ops@alpha");
@@ -146,7 +145,7 @@ describe("the fields kept per cluster", () => {
 
   it("keep a field emptied on purpose empty", () => {
     saveFiles("cl-a", { ...FILES, talosContext: "" });
-    expect(loadFiles("cl-a", "alpha").talosContext).toBe("");
+    expect(loadFiles("cl-a").talosContext).toBe("");
   });
 });
 
@@ -220,5 +219,14 @@ describe("the remove wizard's state", () => {
     // Only the goodbye removes without the typed name; a silent agent, and a state this console does not know, never do.
     expect(["connected", "stale", "detached", "disconnected", "pending", "some-future-state"].filter((s) => removable(removeState(s)))).toEqual(["detached"]);
     expect(removeState("some-future-state")).toBe("waiting");
+  });
+});
+
+describe("a check from a terminal", () => {
+  it("names the cluster's files and contexts, never the current context", () => {
+    expect(withFiles("talosctl health", FILES)).toBe("talosctl --talosconfig ~/edge/talosconfig --context edge health");
+    expect(withFiles("kubectl get nodes -o wide", FILES)).toBe("kubectl --kubeconfig ~/edge/kubeconfig --context admin@edge get nodes -o wide");
+    expect(withFiles("talosctl etcd members", { kubeconfig: "", kubeContext: "", talosconfig: "", talosContext: "" })).toBe("talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT etcd members");
+    expect(withFiles("minosctl whoami", FILES)).toBe("minosctl whoami");
   });
 });

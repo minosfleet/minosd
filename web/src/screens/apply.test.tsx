@@ -508,7 +508,7 @@ describe("applying the intent", () => {
       "failed, rolled back",
       { state: "failed", reason: "machineNotConfirmed", endedAt: "2026-11-26T09:34:33Z", machines: [mach("10.0.0.1", "mc-1", true, "confirmed"), mach("10.0.0.2", "mc-2", false, "rolledBack", "gatesFailed"), mach("10.0.0.3", "mc-3", false, "skipped", "halted")] },
       ["Failed on alpha-w-001: rolled back", "1 confirmed, 1 rolled back, 1 not reached"],
-      ["Failed its checks within its try window", "kubectl --context admin@alpha -n minosd-system get events --sort-by=.lastTimestamp | grep minosd-agent", "Fix the intent and apply again", "The rollout stopped at alpha-w-001."],
+      ["Failed its checks within its try window", "kubectl --context KUBE_CONTEXT -n minosd-system get events --sort-by=.lastTimestamp | grep minosd-agent", "Fix the intent and apply again", "The rollout stopped at alpha-w-001."],
     ],
     [
       "failed, refused before anything was sent",
@@ -533,7 +533,7 @@ describe("applying the intent", () => {
       "lost",
       { state: "failed", reason: "agentLost", updatedAt: "2026-11-26T09:32:40Z", machines: [mach("10.0.0.1", "mc-1", true, "confirmed"), mach("10.0.0.2", "mc-2", false, "applying"), mach("10.0.0.3", "mc-3", false, "pending")] },
       ["Lost: no word from the agent for 10 min", "last report 09:32:40"],
-      ["kubectl --context admin@alpha -n minosd-system get pods", "Last reported under its try."],
+      ["kubectl --context KUBE_CONTEXT -n minosd-system get pods", "Last reported under its try."],
     ],
     ["not taken", { state: "failed", reason: "notTaken" }, ["Not taken: nothing changed", "the agent did not ask for 10 min"], ["Check on the Attachment page"]],
   ];
@@ -936,7 +936,7 @@ describe("a refused apply", () => {
     const { container } = show("/clusters/cl-a/intent/requests/ar-7");
     await screen.findByText("What to do");
     const cmd = () => container.querySelector(".todo pre")?.textContent;
-    expect(cmd()).toBe("kubectl --context admin@alpha -n minosd-system get events --sort-by=.lastTimestamp | grep minosd-agent");
+    expect(cmd()).toBe("kubectl --context KUBE_CONTEXT -n minosd-system get events --sort-by=.lastTimestamp | grep minosd-agent");
     fireEvent.click(screen.getByRole("button", { name: "Change" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Kube context" }), { target: { value: "prod west" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -1019,7 +1019,7 @@ describe("a machine's log", () => {
     expect(area).toContain("1 step before the last left out.");
     expect(area).toContain("Talos's own messages are not sent to minosd.");
     const cmd = [...container.querySelectorAll(".tlw pre")].map((p) => p.textContent);
-    expect(cmd).toEqual([`kubectl --context admin@alpha -n minosd-system logs deploy/minosd-agent | grep -F '"machine":"10.0.0.8"'`]);
+    expect(cmd).toEqual([`kubectl --context KUBE_CONTEXT -n minosd-system logs deploy/minosd-agent | grep -F '"machine":"10.0.0.8"'`]);
     fireEvent.click(button);
     await waitFor(() => expect(container.querySelector(".atl")).toBeNull());
   });

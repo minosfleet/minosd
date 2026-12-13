@@ -111,9 +111,9 @@ function write(key: string, v: string): void {
   }
 }
 
-/** The kubeconfig and context last typed for a cluster in this browser; the context defaults to admin@<name>. */
-export function loadWhere(clusterId: string, clusterName: string): Where {
-  return { kubeconfig: read(fileKey(clusterId)), context: read(contextKey(clusterId)) || `admin@${clusterName}` };
+/** The kubeconfig and context last typed for a cluster in this browser; empty until typed. */
+export function loadWhere(clusterId: string): Where {
+  return { kubeconfig: read(fileKey(clusterId)), context: read(contextKey(clusterId)) };
 }
 
 export function saveWhere(clusterId: string, w: Where): void {

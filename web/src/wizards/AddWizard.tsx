@@ -50,7 +50,7 @@ export function AddWizard({ start, onClose, onKeep }: { start?: Cluster; onClose
   const [issued, setIssued] = useState<AttachLinkIssued | null>(null);
   const [expiry, setExpiry] = useState(DEFAULT_EXPIRY);
   const [line, setLine] = useState("");
-  const [files, setFiles] = useState<Files | null>(() => (start ? loadFiles(start.id, start.name) : null));
+  const [files, setFiles] = useState<Files | null>(() => (start ? loadFiles(start.id) : null));
   const [linkError, setLinkError] = useState("");
   const [making, setMaking] = useState(false);
   // A link of this cluster that something fetched before the panel opened: it cannot be shown again.
@@ -168,7 +168,7 @@ export function AddWizard({ start, onClose, onKeep }: { start?: Cluster; onClose
     panel.current?.querySelector<HTMLElement>("[data-step-focus]")?.focus();
   }, [focusKey]);
 
-  const f = files ?? loadFiles(id, c?.name ?? "");
+  const f = files ?? loadFiles(id);
   const ticks = [
     { title: "Command ran", done: seen.ran },
     { title: "Talos access switched on", done: seen.talos, hint: "Ticks when the agent reads Talos through it." },
@@ -187,7 +187,7 @@ export function AddWizard({ start, onClose, onKeep }: { start?: Cluster; onClose
               onTyped={setTyped}
               onAdded={(added) => {
                 setCluster(added);
-                setFiles(loadFiles(added.id, added.name));
+                setFiles(loadFiles(added.id));
                 void makeLink(added.id, expiry);
                 void client.invalidateQueries({ predicate: listsOfClusters });
               }}
@@ -456,8 +456,14 @@ function Run(p: {
       </p>
       <FilesFields value={p.files} onChange={p.onFiles} focus />
       <Command label="the command" lines={cmd} />
-      {cmd.length === 0 && <p className="fwarn">The hub gave an address no command can carry.</p>}
-      <p className="fhint">Shows what it changes in Talos and Kubernetes, then asks. Paste the link only into a terminal.</p>
+      {cmd.length === 0 ? (
+        <p className="fwarn">The hub gave an address no command can carry.</p>
+      ) : (
+        <>
+          <p className="fhint">It asks for the link: copy it here, paste it, press Enter; it is not shown. Then it shows what it changes in Talos and Kubernetes, and asks.</p>
+          <Command label="the link" lines={[p.issued.secretUrl]} />
+        </>
+      )}
       <div className="picks">
         <Pick label="Link expires in" name="exp" options={EXPIRIES} value={p.expiry} onChange={p.onExpiry} />
       </div>

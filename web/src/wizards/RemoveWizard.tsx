@@ -74,7 +74,7 @@ function useRemove(c: Cluster, onRemoved: (name: string) => void) {
 
 /** The one command, on the fields typed, remembered per cluster. */
 function Run({ c, focus }: { c: Cluster; focus: boolean }) {
-  const [files, setFiles] = useState<Files>(() => loadFiles(c.id, c.name));
+  const [files, setFiles] = useState<Files>(() => loadFiles(c.id));
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (focus) {
@@ -95,7 +95,9 @@ function Run({ c, focus }: { c: Cluster; focus: boolean }) {
         </li>
         <li>
           <Command label="the command" lines={detachCommand({ clusterId: c.id, files })} focus />
-          <p className="fhint">It shows what it will delete and asks first. Run it where minosctl attach ran: it takes the record attach wrote there.</p>
+          <p className="fhint">
+            It shows what it will delete and asks first. Run it where minosctl attach ran: it takes the record attach wrote there. Attached by hand, or from another machine: leave out --cluster-id; detach then removes the rest, leaves Talos API access on and prints the patch that switches it off.
+          </p>
         </li>
       </ol>
     </div>
