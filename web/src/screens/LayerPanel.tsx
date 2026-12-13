@@ -114,6 +114,7 @@ type Outcome =
   | { kind: "moved" }
   | { kind: "failed"; text: string }
   | { kind: "notApplied"; version: number; text: string }
+  | { kind: "unseen" }
   | null;
 
 /** A save that did not go through, in words; never the hub's detail of a refused text. */
@@ -240,9 +241,15 @@ function Editor({ c, base: start, machine, onClose, onDirty }: { c: Cluster; bas
     setBusy(true);
     setOutcome(null);
     try {
-      // Validated again before the save, and an apply waits for it: errors keep it from going.
+      // Validated again before the save, and an apply waits for it: errors keep it from going. What the
+      // hub says that was not on the screen when the button was pressed is shown first: the next press saves.
+      const seen = v.state === "done" || v.state === "refused";
       const now = await check();
       if (apply && errorsOf(now)) {
+        return;
+      }
+      if (!seen && now.state === "done" && (now.result.problems.length > 0 || now.result.applyWarnings.length > 0 || now.result.neverApplied > 0)) {
+        setOutcome({ kind: "unseen" });
         return;
       }
       let before = 0;
@@ -386,6 +393,12 @@ function Said({ outcome }: { outcome: Outcome }) {
       return (
         <p className="refused" role="alert">
           <b>Saved{outcome.version ? ` as version ${outcome.version}` : ""}, not applied:</b> {outcome.text}.
+        </p>
+      );
+    case "unseen":
+      return (
+        <p className="refused" role="alert">
+          <b>Not saved yet.</b> Read what the hub says of the text, under it; press again to save.
         </p>
       );
   }

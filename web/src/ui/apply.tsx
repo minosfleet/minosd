@@ -255,7 +255,7 @@ export function RequestPanel(p: { c: Cluster; r: ApplyRequest; hosts: Map<string
   const again = p.operator && !edit && !blocked(c, p.operator) && !open && r.state !== "done" && p.current !== undefined;
   // The latest change after version 1, applied to at least one machine, can be reverted: on History, where its panel opens.
   const revert = p.operator && !open && r.intentVersion > 1 && p.current === r.intentVersion && r.machines.some((m) => m.state === "confirmed");
-  const todo = whatToDo(c, r, name);
+  const todo = whatToDo(c, r, name, p.reports);
   const pr = progress(r.machines);
   const n = r.machines.length;
   const cps = r.machines.filter((m) => m.controlPlane).length;
@@ -876,7 +876,12 @@ function lasted(ms: number): string {
 }
 
 /** What to do after an end that is not done: the reason's next step, and the commands that check without minosd. */
-function whatToDo(c: Cluster, r: ApplyRequest, name: (m: { machine: string; machineId?: string }) => string): ReactNode[] {
+function whatToDo(c: Cluster, r: ApplyRequest, name: (m: { machine: string; machineId?: string }) => string, reports: readonly IntentReport[]): ReactNode[] {
+  // The document a refused path belongs in on the machine's Talos line, when Talos moved it there.
+  const movedOf = (m: MachineApplyProgress) => {
+    const rep = m.machineId ? reports.find((x) => x.machineId === m.machineId && x.intentVersion === r.intentVersion) : undefined;
+    return (rep?.paths ?? []).map((e) => (e.state === "invalid" ? movedFor(e.message, rep?.talosVersion)?.field.kind : undefined)).find(Boolean);
+  };
   const events = <ClusterCommand c={c} command={eventsCommand} />;
   const pods = <ClusterCommand c={c} command={(ctx) => `kubectl --context ${shellWord(ctx)} -n minosd-system get pods`} />;
   if (r.state === "done" || isOpen(r)) {
@@ -945,7 +950,10 @@ function whatToDo(c: Cluster, r: ApplyRequest, name: (m: { machine: string; mach
       bad.reason === "fieldNotLive" ? (
         "Set that field with talosctl, or take it out of the intent."
       ) : bad.reason === "intentInvalid" ? (
-        <>Fix the path in the intent and apply the new version. The agent&apos;s own record, in the cluster:{events}</>
+        <>
+          {movedOf(bad) ? `Write it in a ${movedOf(bad)} document, as the row says,` : "Fix the path in the intent"} and apply the new version. The agent&apos;s own record, in the
+          cluster:{events}
+        </>
       ) : (
         <>Read why in the agent&apos;s Events:{events}</>
       ),

@@ -88,6 +88,12 @@ export const movedFields: readonly MovedField[] = [
   { since: [1, 14], from: "machine.kubelet.nodeIP", kind: "KubeNodeConfig", to: "nodeIP", what: "the kubelet's node IP" },
   { since: [1, 14], from: "machine.kubelet.registerWithFQDN", kind: "KubeNodeConfig", to: "registerWithFQDN", what: "registerWithFQDN" },
   { since: [1, 14], from: "machine.kubelet.skipNodeRegistration", kind: "KubeNodeConfig", to: "skipNodeRegistration", what: "skipNodeRegistration" },
+  // Talos 1.14 refuses cluster.apiServer, controllerManager and scheduler beside their own documents
+  // (config/types/k8s of the machinery: "... config is already set in v1alpha1 config (.cluster.apiServer)"),
+  // whose extraArgs keep the name; the agent's message names the section, "... at cluster.apiServer".
+  { since: [1, 14], from: "cluster.apiServer.extraArgs", kind: "KubeAPIServerConfig", to: "extraArgs", what: "the API server's arguments" },
+  { since: [1, 14], from: "cluster.controllerManager.extraArgs", kind: "KubeControllerManagerConfig", to: "extraArgs", what: "the controller manager's arguments" },
+  { since: [1, 14], from: "cluster.scheduler.extraArgs", kind: "KubeSchedulerConfig", to: "extraArgs", what: "the scheduler's arguments" },
 ];
 
 /** A Talos version's line as major and minor ("v1.14.5" -> [1, 14]), or undefined. */
@@ -106,7 +112,10 @@ export function movedFor(message: string | undefined, talosVersion: string | und
   if (!at || !line) {
     return undefined;
   }
-  const field = movedFields.find((f) => (at === f.from || at.startsWith(`${f.from}.`)) && (line[0] > f.since[0] || (line[0] === f.since[0] && line[1] >= f.since[1])));
+  const since = (f: MovedField) => line[0] > f.since[0] || (line[0] === f.since[0] && line[1] >= f.since[1]);
+  // The field itself or a path under it; else the one moved field under the section the message names.
+  const under = movedFields.filter((f) => since(f) && f.from.startsWith(`${at}.`));
+  const field = movedFields.find((f) => since(f) && (at === f.from || at.startsWith(`${f.from}.`))) ?? (under.length === 1 ? under[0] : undefined);
   return field ? { field, line: `${line[0]}.${line[1]}` } : undefined;
 }
 
