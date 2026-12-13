@@ -49,6 +49,10 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Fixes
 
+- Revert makes the new version from the version the machines held, the
+  one the latest earlier apply applied, not the version saved before,
+  which may never have reached them. With no earlier apply it is refused
+  (`noEarlierVersion`): it would change no machine back.
 - An apply that sets or changes a taint of a worker is refused before
   any machine changes (`taintOnWorker`): Talos writes a worker's Node
   with the kubelet's credentials, which may not change taints, so the

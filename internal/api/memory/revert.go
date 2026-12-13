@@ -69,17 +69,32 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 	if in.Version != ar.IntentVersion {
 		return conflict("the intent's current version is not the one the request applied: revert the later changes first", &core.RevertError{Reason: string(server.IntentRevertRefusedNotLatest)}), nil
 	}
+	// As the hub: the version the latest earlier request of another
+	// version applied.
+	var prior *server.ApplyRequest
+	for _, r := range s.applyRequests {
+		if r.ClusterId != req.ClusterId || r.Id == ar.Id || r.IntentVersion == ar.IntentVersion ||
+			r.CreatedAt.After(ar.CreatedAt) || !applyFinal(r.State) || (prior != nil && !r.CreatedAt.After(prior.CreatedAt)) {
+			continue
+		}
+		for _, m := range r.Machines {
+			if m.State == server.MachineApplyConfirmed {
+				prior = r
+				break
+			}
+		}
+	}
 	var reverted, earlier *server.ClusterIntentVersion
 	for i, v := range s.intentHistory[req.ClusterId] {
-		switch v.Version {
-		case ar.IntentVersion:
+		switch {
+		case v.Version == ar.IntentVersion:
 			reverted = &s.intentHistory[req.ClusterId][i]
-		case ar.IntentVersion - 1:
+		case prior != nil && v.Version == prior.IntentVersion:
 			earlier = &s.intentHistory[req.ClusterId][i]
 		}
 	}
 	if reverted == nil || earlier == nil {
-		return conflict("the version the request applied, or the one before it, is not kept", &core.RevertError{Reason: string(server.IntentRevertRefusedNoEarlierVersion)}), nil
+		return conflict("no earlier apply of another version is kept: a revert would change no machine back", &core.RevertError{Reason: string(server.IntentRevertRefusedNoEarlierVersion)}), nil
 	}
 	eParts, rParts := memoryParts(*earlier), memoryParts(*reverted)
 	for _, p := range append(append([]core.RevertPart{}, eParts...), rParts...) {

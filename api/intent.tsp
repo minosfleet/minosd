@@ -1234,7 +1234,10 @@ model IntentRevert {
   @minValue(1)
   revertedVersion: int64;
 
-  /** The version before it, which the new version is made from. */
+  /**
+   * The version the machines held before the apply: the one the latest earlier apply request of
+   * another version applied (a machine confirmed), which the new version is made from.
+   */
   @minValue(1)
   earlierVersion: int64;
 
@@ -1274,7 +1277,10 @@ enum IntentRevertRefusal {
   /** The apply request has not ended. */
   applyOpen,
 
-  /** The version before the reverted one is not kept (beyond the newest 100, or there is none). */
+  /**
+   * No earlier apply request of another version changed a machine, or its version is not kept
+   * (beyond the newest 100): a revert would change no machine back.
+   */
   noEarlierVersion,
 
   /** The new text, with the values written, is refused as a save would be: refused lists its parts. */

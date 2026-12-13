@@ -69,6 +69,30 @@ func anyConfirmed(r store.ApplyRequest) (bool, error) {
 	return false, nil
 }
 
+// appliedBefore is the version of the latest request of reqs made before
+// ar that ended with a machine confirmed and applied another version than
+// ar's: what the machines held before ar's version reached them. found is
+// false when no kept request did.
+func appliedBefore(reqs []store.ApplyRequest, ar store.ApplyRequest) (version int64, found bool, err error) {
+	var at int64
+	for _, r := range reqs {
+		if r.ID == ar.ID || r.CreatedAt > ar.CreatedAt || r.IntentVersion == ar.IntentVersion || !applyFinal(r.State) {
+			continue
+		}
+		if (found && r.CreatedAt <= at) || r.Machines == "" {
+			continue
+		}
+		confirmed, err := anyConfirmed(r)
+		if err != nil {
+			return 0, false, err
+		}
+		if confirmed {
+			version, at, found = r.IntentVersion, r.CreatedAt, true
+		}
+	}
+	return version, found, nil
+}
+
 // revertParts are a kept version's parts as a revert plans them: the text,
 // then the layers.
 func revertParts(v store.IntentVersion) ([]core.RevertPart, error) {
@@ -157,14 +181,24 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 		reverted, err := q.GetIntentVersion(ctx, req.ClusterId, ar.IntentVersion)
 		var earlier store.IntentVersion
 		if err == nil {
-			if ar.IntentVersion <= 1 {
-				err = store.ErrNotFound
-			} else {
-				earlier, err = q.GetIntentVersion(ctx, req.ClusterId, ar.IntentVersion-1)
+			// The new version is made from the version the machines held
+			// before the apply: the one an earlier request applied, not
+			// the one saved before, which may never have reached them.
+			var reqs []store.ApplyRequest
+			if reqs, err = q.ListApplyRequests(ctx, req.ClusterId); err == nil {
+				v, found, ferr := appliedBefore(reqs, *ar)
+				switch {
+				case ferr != nil:
+					err = ferr
+				case !found:
+					err = store.ErrNotFound
+				default:
+					earlier, err = q.GetIntentVersion(ctx, req.ClusterId, v)
+				}
 			}
 		}
 		if errors.Is(err, store.ErrNotFound) {
-			conflict("the version the request applied, or the one before it, is not kept", &core.RevertError{Reason: string(server.IntentRevertRefusedNoEarlierVersion)})
+			conflict("no earlier apply of another version is kept: a revert would change no machine back", &core.RevertError{Reason: string(server.IntentRevertRefusedNoEarlierVersion)})
 			return nil
 		}
 		if err != nil {
