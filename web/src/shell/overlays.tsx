@@ -28,9 +28,9 @@ const hostname = /^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$/;
 const LOOKUP_DELAY = 150;
 
 /**
- * Search and commands. Clusters and machines are found through the API: the
- * contract filters them by exact name and hostname only, so one is found when
- * its whole name is typed. A filter of the clusters, machines or changes list
+ * Search and commands. Clusters and machines are found through the API: a
+ * cluster when its whole name is typed, a machine by its whole host name or a
+ * part of it. A filter of the clusters, machines or changes list
  * can be opened from here.
  */
 export function Palette(p: { onClose(): void; onKeys(): void; typed?(): string; onReady?(): void }) {
@@ -63,6 +63,9 @@ export function Palette(p: { onClose(): void; onKeys(): void; typed?(): string; 
   const found = useQuery({ ...getListClustersQueryOptions({ name: [asked], pageSize: 1 }), enabled: lookup && asked === q });
   const lookupHost = hostname.test(q);
   const machines = useQuery({ ...getListMachinesQueryOptions({ hostname: [asked], pageSize: 5 }), enabled: lookupHost && asked === q });
+  // A machine is also found by a part of its host name: the name a person
+  // knows is often the host name without its prefix.
+  const partly = useQuery({ ...getListMachinesQueryOptions({ q: asked, sort: "hostname", pageSize: 20 }), enabled: lookupHost && asked === q });
 
   const items = useMemo(() => {
     const go = (path: string) => () => {
@@ -76,8 +79,15 @@ export function Palette(p: { onClose(): void; onKeys(): void; typed?(): string; 
       }
     }
     if (lookupHost && asked === q) {
-      for (const m of machines.data?.items ?? []) {
-        out.push({ id: `machine:${m.id}`, label: m.hostname, hint: "machine", icon: "server", run: go(`/machines/${m.id}`) });
+      // The machines of that exact host name first, then those whose host
+      // name holds what was typed, the shortest first; five in all.
+      const seen = new Set<string>();
+      const named = [...(machines.data?.items ?? []), ...(partly.data?.items ?? []).filter((m) => m.hostname.includes(q)).sort((a, b) => a.hostname.length - b.hostname.length)];
+      for (const m of named) {
+        if (seen.size < 5 && !seen.has(m.id)) {
+          seen.add(m.id);
+          out.push({ id: `machine:${m.id}`, label: m.hostname, hint: "machine", icon: "server", run: go(`/machines/${m.id}`) });
+        }
       }
     }
     const theme = effectiveTheme() === "dark" ? "light" : "dark";
@@ -99,12 +109,12 @@ export function Palette(p: { onClose(): void; onKeys(): void; typed?(): string; 
       out.push({ id: "filter-c", label: `Changes matching ${q}`, hint: "filter", icon: "search", run: go(`/changes?q=${enc}`) });
     }
     return out;
-  }, [q, asked, lookup, lookupHost, found.data, machines.data, navigate, onClose, onKeys]);
+  }, [q, asked, lookup, lookupHost, found.data, machines.data, partly.data, navigate, onClose, onKeys]);
 
   // While the hub is asked, the results wait, so that a result that arrives
   // does not land above the one the keyboard has chosen. Enter pressed
   // meanwhile opens the first result once they are in.
-  const pending = (lookup || lookupHost) && (asked !== q || found.isFetching || machines.isFetching);
+  const pending = (lookup || lookupHost) && (asked !== q || found.isFetching || machines.isFetching || partly.isFetching);
   const shown = useMemo(() => (pending ? [] : items), [pending, items]);
   const enterWaits = useRef(false);
   useEffect(() => {
