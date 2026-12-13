@@ -2,7 +2,9 @@ package apiserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/minosfleet/minosd/internal/api/httpapi"
 	"github.com/minosfleet/minosd/internal/api/server"
@@ -24,15 +26,34 @@ func (s *Server) ValidateIntentText(ctx context.Context, req server.ValidateInte
 		return server.ValidateIntentText422ApplicationProblemPlusJSONResponse(intent.Refused(refused)), nil
 	}
 	var (
-		found    bool
-		machines []server.Machine
+		found     bool
+		machines  []server.Machine
+		documents map[string][]string
 	)
 	err := s.store.Read(ctx, func(q store.Queries) (err error) {
 		if found, err = clusterExists(ctx, q, req.ClusterId); err != nil || !found {
 			return err
 		}
-		machines, err = clusterMachines(ctx, q, req.ClusterId)
-		return err
+		if machines, err = clusterMachines(ctx, q, req.ClusterId); err != nil {
+			return err
+		}
+		// The kinds of each machine's documents, kept with the settings:
+		// what proves a conflict of Talos on this cluster's machines.
+		doc, err := q.GetClusterSettings(ctx, req.ClusterId)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var c storedSettings
+		if err := json.Unmarshal([]byte(doc.Doc), &c); err != nil {
+			return fmt.Errorf("settings of cluster %s: %w", req.ClusterId, err)
+		}
+		if c.Rewrite != nil {
+			documents = c.Rewrite.Documents
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -40,7 +61,7 @@ func (s *Server) ValidateIntentText(ctx context.Context, req server.ValidateInte
 	if !found {
 		return server.ValidateIntentText404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
 	}
-	out, detail, err := intent.Validate(ctx, body, machines)
+	out, detail, err := intent.Validate(ctx, body, machines, documents)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
 		return server.ValidateIntentText503ApplicationProblemPlusJSONResponse(problem(503, "the validation took longer than the hub allows; try a shorter text")), nil

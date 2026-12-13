@@ -33,7 +33,7 @@ func (s *Server) ValidateIntentText(ctx context.Context, req server.ValidateInte
 	}
 	// The hub reads machines in the order of their ids; so does this.
 	slices.SortFunc(machines, func(a, b server.Machine) int { return strings.Compare(a.Id, b.Id) })
-	out, detail, err := intent.Validate(ctx, body, machines)
+	out, detail, err := intent.Validate(ctx, body, machines, nil)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
 		return server.ValidateIntentText503ApplicationProblemPlusJSONResponse(problem(503, "the validation took longer than the hub allows; try a shorter text")), nil

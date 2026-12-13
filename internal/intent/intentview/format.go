@@ -209,7 +209,7 @@ func atLeast1140(tag string) bool {
 func rewriteCheck(ctx context.Context, req server.IntentFormatRequest, text, line string, machines []server.Machine) (server.IntentValidation, []server.IntentFormatRefusal, string, error) {
 	lines := []string{line}
 	vreq := server.IntentValidationRequest{Patches: text, Target: req.Target, TalosLines: &lines}
-	after, detail, err := Validate(ctx, vreq, machines)
+	after, detail, err := Validate(ctx, vreq, machines, nil)
 	if err != nil {
 		return server.IntentValidation{}, nil, "", err
 	}
@@ -217,7 +217,7 @@ func rewriteCheck(ctx context.Context, req server.IntentFormatRequest, text, lin
 		return server.IntentValidation{}, []server.IntentFormatRefusal{{Reason: server.IntentFormatInvalidResult, Message: detail}}, "", nil
 	}
 	vreq.Patches = req.Patches
-	before, _, err := Validate(ctx, vreq, machines)
+	before, _, err := Validate(ctx, vreq, machines, nil)
 	if err != nil {
 		return server.IntentValidation{}, nil, "", err
 	}
@@ -294,6 +294,11 @@ type RewriteFacts struct {
 	// report for an unreadable list, a member without an address it may
 	// send, or the bound on machines.
 	MembersRead bool `json:"membersRead"`
+	// Documents are the kinds of the documents each machine's
+	// configuration holds ("v1alpha1" for the machine configuration), by
+	// machine id, for the machines whose configuration the report read
+	// whole. A view stored before this field has none.
+	Documents map[string][]string `json:"documents,omitempty"`
 }
 
 // roleCovered says why the facts do not show the control plane's role label

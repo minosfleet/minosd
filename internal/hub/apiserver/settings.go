@@ -216,7 +216,35 @@ func RewriteFactsOf(clusterID string, v View) intent.RewriteFacts {
 		f.HoldersKnown = false
 	}
 	slices.Sort(f.RoleHolders)
+	f.Documents = documentsOf(clusterID, v)
 	return f
+}
+
+// documentsOf are the kinds of the documents of each machine's
+// configuration in a view, by machine id; a machine whose configuration
+// the agent could not send whole has none.
+func documentsOf(clusterID string, v View) map[string][]string {
+	cut := map[string]bool{}
+	for _, p := range v.Problems {
+		if p.GetWhat() == content.WhatConfig {
+			cut[p.GetMachine()] = true
+		}
+	}
+	out := map[string][]string{}
+	for _, o := range v.Objects {
+		kind, ok := strings.CutPrefix(o.GetKind(), content.ConfigKindPrefix)
+		if !ok || cut[o.GetMachine()] {
+			continue
+		}
+		id := MachineID(clusterID, o.GetMachine())
+		if !slices.Contains(out[id], kind) {
+			out[id] = append(out[id], kind)
+		}
+	}
+	for _, ks := range out {
+		slices.Sort(ks)
+	}
+	return out
 }
 
 // GetClusterSettings reads the settings of a cluster.
