@@ -170,26 +170,21 @@ Fresh connections to Talos and the kubelet are a gate too.
 **Gates read Talos and Kubernetes, not workloads.** A label that moves a
 workload passes them. That is why workers go one at a time by default.
 
-**Cancel and loss.** A cancel stops the run after the current machine. The
-agent calls the run off after two minutes without the hub; the hub shows
-a request it has not heard of for ten minutes as `agentLost`, even if the
-rollout went well. An apply does not survive a hand-over between the
-agent's pods: the next pod takes it over and judges the pending try.
+**Cancel and loss.** A cancel stops after the current machine. Without
+the hub for two minutes the agent calls the run off; the hub marks a
+request unheard of for ten minutes `agentLost`, even if it went well.
+After a hand-over between the agent's pods the next one takes the run
+over.
 
 **Revert** makes a new intent version that takes the latest apply back.
-Earlier values come back. A field only the reverted version set is
-removed only when it is a scalar no machine held before; otherwise it
-stays.
-Deleting a line removes nothing; give a node label's or taint's key the
-value `$patch: delete` to remove it from the configuration (on Talos 1.14, a
-KubeNodeConfig's control-plane taint for a single control plane).
+A field only the reverted version set is removed only if it is a scalar
+no machine held before.
+Deleting a line removes nothing: give a label's or taint's key the value
+`$patch: delete` (on 1.14, also the control-plane taint of a single
+control plane).
 
-**Taints on workers.** Talos sets a worker's Node with the kubelet's own
-credentials, which Kubernetes never lets change taints. An apply that
-sets or changes a worker's taint is refused before any machine changes;
-taint workers with `kubectl taint`. Removing one is allowed. A change of
-node labels, annotations and taints alone is confirmed only when the
-Node shows it.
+**Taints on workers** cannot be set by Talos (the kubelet may not change
+them): such an apply is refused whole. Use `kubectl taint`.
 
 **Your own `talosctl` wins or loses.** Talos has no locking: a
 `talosctl apply-config` during the agent's window can overwrite its

@@ -657,13 +657,10 @@ func indented(s string) string {
 // configuration may hold it.
 func setType(typ string) func([]byte) []byte {
 	return func(raw []byte) []byte {
-		out := bytes.Replace(raw, []byte("\n    type: worker\n"), []byte("\n    type: \""+typ+"\"\n"), 1)
-		if typ == "init" {
-			out = bytes.Replace(raw, []byte("\n    type: controlplane\n"), []byte("\n    type: init\n"), 1)
-		}
-		if bytes.Equal(out, raw) {
+		re := regexp.MustCompile(`(?m)^(\s+)type: (worker|controlplane)$`)
+		if !re.Match(raw) {
 			panic("setType: no machine type to replace")
 		}
-		return out
+		return re.ReplaceAll(raw, []byte(`${1}type: "`+typ+`"`))
 	}
 }
