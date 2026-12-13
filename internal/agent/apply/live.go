@@ -23,14 +23,16 @@ type field struct {
 	path []string
 }
 
-// live is the list of one line: a change at a path is allowed when the path
-// is under an allowed field and under no refused one. denied are the
-// arguments Talos itself refuses to render for that line.
+// live is livelist's settings list of one line, copied for the engine:
+// what an apply may change is decided by livelist.Classify, not by allow and
+// refuse. denied are the arguments Talos itself refuses to render for that
+// line.
 type live struct {
 	allow  []field
 	refuse []field
 	denied []field
-	// creatable says whether a document of a kind may be added.
+	// creatable is livelist's Creatable; an added document is judged by
+	// livelist.Classify.
 	creatable func(kind string) bool
 }
 
@@ -103,7 +105,8 @@ func liveFor(tag string) (live, bool) {
 	return live{}, false
 }
 
-// allows says whether a change at path of a document of kind may be made.
+// allows says whether path is under the line's allowed fields and under no
+// refused one; only the tests ask it.
 func (l live) allows(kind string, path []string) bool {
 	return under(l.allow, kind, path) && !under(l.refuse, kind, path)
 }
