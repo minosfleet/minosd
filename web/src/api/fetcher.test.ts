@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { UNREACHABLE } from "../lib/stream";
 import { ApiError, apiFetch } from "./fetcher";
 import { getListClustersUrl } from "./gen/minosd";
 
@@ -10,6 +11,18 @@ describe("apiFetch", () => {
     const init = fetch.mock.calls[0]?.[1];
     expect(init?.credentials).toBe("same-origin");
     expect(new Headers(init?.headers).get("Accept")).toContain("application/problem+json");
+  });
+
+  it("tells the live stream when a read got no answer, not when it was aborted", async () => {
+    const told = vi.fn();
+    window.addEventListener(UNREACHABLE, told);
+    vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await expect(apiFetch("/api/v1alpha1/clusters")).rejects.toBeInstanceOf(TypeError);
+    expect(told).toHaveBeenCalledTimes(1);
+    vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new DOMException("aborted", "AbortError"));
+    await expect(apiFetch("/api/v1alpha1/clusters")).rejects.toBeInstanceOf(DOMException);
+    expect(told).toHaveBeenCalledTimes(1);
+    window.removeEventListener(UNREACHABLE, told);
   });
 
   it("turns problem details into an error that carries them", async () => {

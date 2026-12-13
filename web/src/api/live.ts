@@ -2,7 +2,7 @@
 // object and never carries a field of it, so the interface reads again what
 // it shows: each event marks the matching queries stale.
 
-import { setStreamLost, streamLostAt } from "../lib/stream";
+import { setStreamLost, streamLostAt, UNREACHABLE } from "../lib/stream";
 import { type QueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
@@ -123,6 +123,9 @@ export function useLiveUpdates(client: QueryClient): LiveState {
       const s = new EventSource(getStreamEventsUrl());
       source = s;
       s.onopen = () => {
+        if (s !== source) {
+          return;
+        }
         wait = reopenFirst;
         wasLive = true;
         setStreamLost(undefined);
@@ -134,6 +137,9 @@ export function useLiveUpdates(client: QueryClient): LiveState {
         }
       };
       s.onerror = () => {
+        if (s !== source) {
+          return;
+        }
         if (wasLive && streamLostAt() === undefined) {
           setStreamLost(Date.now());
         }
@@ -143,6 +149,7 @@ export function useLiveUpdates(client: QueryClient): LiveState {
         }
         setState("offline");
         s.close();
+        source = undefined;
         missed = true;
         retry = setTimeout(open, wait);
         wait = Math.min(wait * 2, reopenMost);
@@ -171,8 +178,42 @@ export function useLiveUpdates(client: QueryClient): LiveState {
       });
     };
 
+    // The browser's offline mode, or a read that got no answer, does not
+    // always end an open stream: the console would go on saying "live" and
+    // green over a report that grows old. Either is taken as the stream
+    // lost at once: closed, marked, and opened again after the pause. Back
+    // online, it is opened again at once; only an open stream says "live".
+    const lose = () => {
+      if (wasLive && streamLostAt() === undefined) {
+        setStreamLost(Date.now());
+      }
+      setState("offline");
+      source?.close();
+      source = undefined;
+      missed = true;
+      if (!retry) {
+        retry = setTimeout(open, wait);
+        wait = Math.min(wait * 2, reopenMost);
+      }
+    };
+    const back = () => {
+      if (retry) {
+        clearTimeout(retry);
+      }
+      wait = reopenFirst;
+      if (!source) {
+        open();
+      }
+    };
+    window.addEventListener("offline", lose);
+    window.addEventListener(UNREACHABLE, lose);
+    window.addEventListener("online", back);
+
     open();
     return () => {
+      window.removeEventListener("offline", lose);
+      window.removeEventListener(UNREACHABLE, lose);
+      window.removeEventListener("online", back);
       setStreamLost(undefined);
       source?.close();
       if (retry) {
