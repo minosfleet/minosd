@@ -629,7 +629,7 @@ describe("applying the intent", () => {
     show("/clusters/cl-a/intent");
     fireEvent.click(await applyButton());
     await screen.findByRole("heading", { name: "Apply version 4?" });
-    expect(screen.getByText(/passes its checks within its window: 2 min, or 5 when a control-plane pod restarts\./)).toBeTruthy();
+    expect(screen.getByText(/passes its checks within its window: 2\.5 min, or 5 when a control-plane pod restarts\./)).toBeTruthy();
     // One control plane, the first worker alone, one more worker: three steps of about 2 min.
     expect(screen.getByText(/About 2 to 5 min per machine\. 6 min in all\./)).toBeTruthy();
   });
