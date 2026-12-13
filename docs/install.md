@@ -25,8 +25,8 @@ To verify a release, see [releases](release.md).
 - Writable storage that keeps file owners and modes, for SQLite and the
   link CA (or PostgreSQL, plus storage for the link CA).
 - An address and port for the agent link, with no TLS-ending proxy.
-- Outbound HTTPS to the provider, `ghcr.io` (or a mirror) and
-  `factory.talos.dev`.
+- Outbound HTTPS to the provider, `ghcr.io` (or a mirror),
+  `factory.talos.dev` and `dl.k8s.io`.
 
 ## Ports
 
@@ -37,8 +37,8 @@ To verify a release, see [releases](release.md).
 | 9090 | health (`/healthz`, `/readyz`) and metrics | only your monitoring |
 | 443 | your proxy, in front of 8080 | people, `minosctl` and API clients |
 
-The hub connects out to the identity provider, `ghcr.io` (or your mirror)
-and `factory.talos.dev`, over HTTPS. It never connects to a cluster: the
+The hub connects out to the identity provider, `ghcr.io` (or your mirror),
+`factory.talos.dev` and `dl.k8s.io` (Kubernetes versions), over HTTPS. It never connects to a cluster: the
 agents dial 8443.
 
 ## One machine
@@ -79,7 +79,8 @@ Edit `minosd.json` first:
   secret alone in a file `oidc-client-secret` beside the others.
 - `bootstrap-admin-subject` is your subject at the provider.
 - `trusted-proxies` lists the proxy on this machine, so the audit log
-  names clients, not the proxy. Remove it if no proxy runs here.
+  and the limit on attach link fetches see clients, not the proxy.
+  Remove it if no proxy runs here.
 
 As root, in the directory that holds the four files:
 
@@ -185,6 +186,7 @@ helm install minosd ./minosd-X.Y.Z.tgz -n minosd -f values.yaml
 | `hub.publicTLSTrusted` / `hub.publicTLSPin` | The proxy's certificate is publicly trusted, or its pin. Attach links need one. |
 | `hub.oidc.scopes`, `groupsClaim`, `caConfigMap` | Scopes, the groups claim, the provider's private CA. |
 | `hub.tls.existingSecret` | Certificate and key, when the hub ends TLS itself. |
+| `hub.trustedProxies` | Your Ingress controller's addresses, so the audit log names clients, not the proxy. |
 | `image.repository`, `hub.agentRegistry` | Mirrors of the hub's image and of the agents' registry. |
 | `hub.agentImage`, `hub.agentManageImage` | Override the agent images, by digest. Leave empty normally. |
 | `store.type` | `sqlite` (default) or `postgres`. |

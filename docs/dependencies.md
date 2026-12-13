@@ -18,7 +18,7 @@ Not shipped. Downloaded archives are checked against a pinned sha256.
 | `@typespec/compiler`, `http`, `openapi`, `openapi3`, `json-schema` | 1.18.0 | MIT | The API in TypeSpec, emitted as OpenAPI 3.1 | Monthly releases; many maintainers, one company (Microsoft) |
 | `@typespec/rest`, `versioning`, `streams`, `events`, `sse` | 0.88.0 | MIT | Peer libraries | As above |
 | `vscode-languageserver`; `@scalar/json-magic`, `@scalar/openapi-parser` with `undici` | 11.0.0; as the lock file, `undici` 8.12.3 and 8.13.1 | MIT | Brought by TypeSpec; `tsp compile` does not load `undici` | Microsoft; Node.js project |
-| `@redocly/cli` | 2.77.0 | MIT | Lints the contract | Six or more committers; vendor sells a hosted platform |
+| `@redocly/cli` | 2.79.0 | MIT | Lints the contract | Six or more committers; vendor sells a hosted platform |
 | `oapi-codegen` | v2.8.2 | Apache-2.0 | Generates the Go server and client | Two maintainers, fast security fixes |
 | `oasdiff` | v1.36.0 | Apache-2.0 | Breaking-change gate | Weekly releases; **effectively one maintainer** |
 | `protoc` | 36.2 | BSD-3-Clause | Compiles the link's protobuf | Google |
@@ -27,7 +27,7 @@ Not shipped. Downloaded archives are checked against a pinned sha256.
 | `sqlc` | v1.31.1 | MIT | Generates the store's queries (committed) | **One author with almost all commits**; quiet |
 | TLA+ tools (`tla2tools.jar`) | v1.7.4 | MIT | Model check of the link protocol | 50+ contributors |
 | `eclipse-temurin` image | `21.0.13_9-jre-alpine-3.24`, by digest | GPL-2.0 with Classpath Exception | Runs TLC, without network | Eclipse Adoptium; Java 21 LTS |
-| npm tools of `api/` | 98 packages | MIT 80, ISC 11, BlueOak-1.0.0 4 (`chownr`, `minipass`, `tar`, `yallist`), BSD-3-Clause 1, Apache-2.0 1, MIT or CC0-1.0 1 | TypeSpec and Redocly | npm registry, integrity hashes |
+| npm tools of `api/` | 97 packages | MIT 79, ISC 11, BlueOak-1.0.0 4 (`chownr`, `minipass`, `tar`, `yallist`), BSD-3-Clause 1, Apache-2.0 1, MIT or CC0-1.0 1 | TypeSpec and Redocly | npm registry, integrity hashes |
 
 **Telemetry.** Redocly sends usage telemetry and checks for updates by
 default. Both are off: `telemetry: "off"` in `api/redocly.yaml`, which
@@ -50,7 +50,7 @@ pinned by digest are raised by hand, not by Dependabot.
 
 | Name | Version | Licence | Why | Health |
 |---|---|---|---|---|
-| `actions/checkout`, `setup-go`, `setup-node`, `upload-artifact` | v7.0.1, v7.0.0, v7.1.0, v7.0.2 | MIT | Checkout, toolchains, stand log | GitHub |
+| `actions/checkout`, `setup-go`, `setup-node`, `upload-artifact` | v7.0.1, v7.1.0, v7.1.0, v7.0.2 | MIT | Checkout, toolchains, stand log | GitHub |
 | `actions/attest-build-provenance` | v4.2.2 | MIT | Provenance of release files, images and chart | GitHub |
 | actionlint | 1.7.12 | MIT | Workflow lint | **Effectively one maintainer**; quiet |
 | zizmor | 1.32.0 | MIT | Workflow security audit, offline | One main maintainer |
@@ -74,8 +74,8 @@ H the hub, A the agent, M the manage agent only, C `minosctl`.
 | `github.com/pelletier/go-toml/v2` | v2.4.3 | MIT | M: one reviewed key of a CRI fragment | Used by containerd; **mostly one maintainer** |
 | `github.com/siderolabs/go-kubernetes` | v0.2.41 | MPL-2.0 | M: the manifests sync of `talosctl upgrade-k8s` | **One vendor**: same exception |
 | `github.com/fluxcd/pkg/ssa`, `fluxcd/cli-utils` | v0.77.0, v1.2.2 | Apache-2.0 | M: server-side apply, under go-kubernetes | Flux, CNCF graduated |
-| `sigs.k8s.io/controller-runtime`; `k8s.io/klog/v2` | v0.24.1; v2.140.0 | Apache-2.0 | M: apply client; A: logging, silenced | Kubernetes project |
-| `github.com/sigstore/sigstore-go`; `protobuf-specs` | v1.4.0; v0.5.2 | Apache-2.0 | M, H, C: offline check of image signatures | Sigstore (OpenSSF), several companies |
+| `sigs.k8s.io/controller-runtime`; `k8s.io/klog/v2`; `github.com/go-logr/logr` | v0.24.1; v2.140.0; v1.4.4 | Apache-2.0 | M: apply client; A: logging, silenced | Kubernetes project |
+| `github.com/sigstore/sigstore-go`; `protobuf-specs`; `github.com/in-toto/attestation` | v1.4.0; v0.5.2; v1.2.0 | Apache-2.0 | M, H, C: offline check of image signatures | Sigstore (OpenSSF), several companies |
 | Sigstore trusted root | of 2025-09-22 | Apache-2.0 | M, H, C: built in, never fetched | Sigstore root-signing |
 | `github.com/google/go-containerregistry`; `klauspost/compress` | v0.22.1; v1.20.2 | Apache-2.0; BSD-3-Clause | H, C: reads signatures, anonymous pulls | Widely used |
 | `golang.org/x/mod` | v0.42.0 | BSD-3-Clause | M, C: no-downgrade check, release versions | Go team |
@@ -89,6 +89,7 @@ H the hub, A the agent, M the manage agent only, C `minosctl`.
 | `github.com/pressly/goose/v3` | v3.29.0 | MIT | H: migrations | 13 authors, one with half |
 | `github.com/coreos/go-oidc/v3`; `go-jose/go-jose/v4` | v3.21.0; v4.1.9 | Apache-2.0 | H: OIDC and ID tokens | Quiet; 10 authors |
 | `golang.org/x/oauth2`; `time` | v0.38.0; v0.16.0 | BSD-3-Clause | H: sign-in; rate limit | Go team |
+| `golang.org/x/crypto`; `net` | v0.60.0; v0.64.0 | BSD-3-Clause | H, A, C: HTTP/2 and crypto under the modules above; raised for security fixes | Go team |
 | `golang.org/x/term`; `sys` | v0.48.0; v0.50.0 | BSD-3-Clause | C: is input a terminal; the link and token asked without echo, what follows them dropped | Go team |
 | `github.com/prometheus/client_golang` | v1.25.0 | Apache-2.0 | H: `/metrics` | 19 authors |
 | `go.opentelemetry.io/otel`, `sdk`, `trace`, `otlptracehttp` | v1.47.0 | Apache-2.0 | H: traces, off unless an endpoint is set | CNCF |
@@ -98,7 +99,7 @@ is given.
 
 - **Hub.**
   BSD-3-Clause: `gorilla/mux` v1.8.1 (barely changes), `google/uuid`
-  v1.6.0, `golang.org/x/text` v0.44.0, `golang.org/x/net`, `sync`, `sys`,
+  v1.6.0, `golang.org/x/text` v0.44.0, `golang.org/x/sync`,
   `modernc.org/libc` v1.80.1, `mathutil`, `memory`,
   `remyoudompheng/bigfft`, `munnerz/goautoneg`,
   `grpc-ecosystem/grpc-gateway/v2` v2.32.0, `klauspost/compress` v1.20.2
@@ -116,7 +117,7 @@ is given.
   `google.golang.org/genproto/googleapis/api` and `rpc`, `docker/cli`,
   `opencontainers/image-spec`.
   `go.yaml.in/yaml/v4` and the tools in `go.mod` share the module graph
-  (`golang.org/x/tools` v0.51.0, `golang.org/x/sys` v0.49.0 come from them);
+  (`golang.org/x/tools` v0.52.0 comes from them);
   only what the code imports is linked.
 - **Agent** (39 Apache-2.0, 18 BSD-3-Clause, 18 MIT, 10 MPL-2.0, 2 others;
   the named ones):
@@ -232,7 +233,7 @@ Not shipped.
 | `talos/pkg/machinery` | v1.13.12 | MPL-2.0 | Allow-list of the 1.13 line | As the machinery |
 | `talosctl`; Talos image | v1.13.12, v1.14.5; v1.14.5 | MPL-2.0 | Stand tests; checksums checked | As the machinery |
 | `kubectl` | v1.37.2 | Apache-2.0 | Stand tests | Kubernetes project |
-| `golang.org/x/tools`; `x/crypto/bcrypt` | v0.52.0; v0.60.0 | BSD-3-Clause | Code checks; Dex passwords | Go team |
+| `golang.org/x/tools`; `x/crypto/bcrypt` | v0.52.0; v0.60.0 | BSD-3-Clause | Code checks; Dex passwords (the module ships, above) | Go team |
 | `postgres:18.6-trixie` | by digest | PostgreSQL License | PostgreSQL store suite | PostgreSQL project |
 | `registry` (distribution); `registry.k8s.io/pause` | 3.1.2; 3.10.1 | Apache-2.0 | Stand registry; stand-in container | CNCF; Kubernetes |
 | `busybox` (Docker official image) | 1.37.0 | GPL-2.0 | DNS-down stand test | Docker official image |

@@ -11,27 +11,27 @@ What minosd does not do, and what can surprise you today (alpha).
 - The agent sends whole snapshots on its period: a change that came and
   went between two reports is not seen. Refreshing a cluster on request
   is in the API and always fails.
-- Join tokens, users, role bindings, intents and apply requests have no
-  `minosctl` command: use the API or the console.
+- Join tokens, users, role bindings, upgrades and apply requests have no
+  `minosctl` command, and `minosctl intent` only formats a text: use the
+  API or the console.
 - `minosctl login` needs a browser on the same computer and has no
   `logout` (revoke its token). Commands that need a credential do not
   work on Windows.
-- Of a cluster of more than 256 machines only the first 256 are read.
+- Of a cluster over 256 machines only the first 256 are read.
 
 ## The manage mode (experimental)
 
-Do not switch it on in production yet. It has run on stands of two
-virtual machines; larger clusters only in tests.
+Do not switch it on in production yet. It has run on stands of up to
+five virtual machines (three control planes, two workers).
 
 - **Whoever controls the hub can change a cluster in the manage mode**:
-  its configuration (whatever Talos accepts, except what chooses the
-  code machines run), its Talos
+  its configuration (whatever Talos accepts but its secrets and
+  identity), its Talos
   version, and its Kubernetes version (same or next minor). That is what
   you grant by switching it on.
-- **For the Kubernetes manifests sync it holds rights close to
-  cluster-admin**, including writing ClusterRoles and their bindings. That
-  the agent uses them only for what Talos renders is held by its code, not
-  by the cluster.
+- **It holds rights close to cluster-admin** (ClusterRoles and their
+  bindings, for the manifests sync), held to that use by its code, not by
+  the cluster.
 - **In the manage mode the hub manages the cluster in full**: an apply may
   set images, static pods, manifests, files and arguments. Give access to
   such a hub as you give cluster-admin. The agent's own updates must still be this project's
@@ -68,14 +68,13 @@ virtual machines; larger clusters only in tests.
   `notUndone` (kernel modules, volumes, udev rules, a CRI fragment) are
   not taken back by a revert: remove them with `talosctl`.
 - A revert makes a new version and removes a value from the machines
-  only in narrow cases.
+  only in narrow cases. With no earlier apply there is no revert.
 - Apply and upgrade requests are taken over by the agent's next pod.
   When an upgrade's pod cannot renew its Lease for a while (a control
   plane's API server restarting under it), its session stops the run at
   a fence, and the hub gives the request to the next session after two
   quiet minutes. A request no
-  session takes within ten minutes ends `agentLost`. The agent's log says
-  it stopped the request "at its fence", not that it ended.
+  session takes within ten minutes ends `agentLost`.
 
 ## What leaves a cluster
 
@@ -94,8 +93,8 @@ virtual machines; larger clusters only in tests.
   their environment.
 - **An intent's free-form fields are stored as written**, and read back
   by the cluster's operators and admins. The hub refuses only fields Talos
-  redacts, registry credentials and a private key in PEM form or its
-  base64.
+  redacts, registry credentials (also in a CRI fragment) and a private
+  key in PEM form or its base64.
 
 ## The agent's credential
 
@@ -107,6 +106,9 @@ virtual machines; larger clusters only in tests.
   After a leak, rotate the Talos and Kubernetes CAs (`talosctl rotate-ca`).
 - It is in the Secret `minosd-system/minosd-agent-talos-secrets`: grant
   reading Secrets there as you would grant `os:admin`.
+- With Talos API access from Kubernetes switched off on every control
+  plane, the credential is no longer renewed and stops within hours; the
+  console lists the cluster in Needs attention.
 - An agent pod that starts while cluster DNS is down cannot reach Talos
   until DNS is back, unless it already knows the control planes'
   addresses.
@@ -153,8 +155,9 @@ virtual machines; larger clusters only in tests.
 - With SQLite the hub runs as one pod. With PostgreSQL the API can have
   several replicas, the agent link one; all run one version. Nothing moves
   a SQLite store into PostgreSQL.
-- No rate limit on the API or on enrolment.
-- `/metrics` has no authentication: keep it off networks not yours.
+- No rate limit on the API or on enrolment; attach link fetches are
+  limited per client address.
+- `/metrics` has no authentication: keep it private.
 - Without a TLS certificate the hub speaks plain HTTP, for a proxy that
   ends TLS.
 - The chart's NetworkPolicy is not tested on a cluster.

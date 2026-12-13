@@ -67,10 +67,12 @@ widens it. A machine changed since attach is left alone. Without a record
 
 ## From the console: a one-time link
 
-On the Clusters screen, **Attach cluster** adds the cluster to the hub,
-makes a one-time link (valid one hour by default; 15 minutes or 24 hours on
-request) and shows one `minosctl attach --link` command with your
-kubeconfig, talosconfig and contexts. The panel then follows four steps:
+On the Clusters screen, **Attach cluster** asks for the cluster's Talos
+version and name, adds the cluster to the hub, makes a one-time link
+(valid one hour by default; 15 minutes or 24 hours on request) and shows
+one `minosctl attach --link -` command with your kubeconfig, talosconfig
+and contexts, and the link to paste when it asks. Attach needs an
+operator of the whole fleet. The panel then follows four steps:
 command ran, Talos API access on, agent joined, agent reported. The
 console holds the link only while the panel is open.
 

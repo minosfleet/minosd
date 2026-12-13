@@ -5,8 +5,8 @@ connects outward to the hub, reads the machines through the Talos API and
 sends what it read. It changes machines only after you switch it to the
 manage mode, in the cluster.
 
-The manage mode is experimental and has run on small test clusters only.
-Do not switch it on in production yet.
+Experimental, tried on small test clusters: do not switch the manage
+mode on in production yet.
 
 ## The agent
 
@@ -51,7 +51,7 @@ listens on nothing and writes no file. What attach creates is listed in
 ## Switching the manage mode on and off
 
 Only you switch it, in the cluster, with your own kubeconfig. The hub has
-no right to change anything in the cluster.
+no right in the cluster.
 
 ```sh
 minosctl manage on --cluster-id ID --kubeconfig FILE --kube-context NAME \
@@ -72,7 +72,7 @@ manage image:
 | Objects | Rights |
 |---|---|
 | Role and RoleBinding in `minosd-system` | create Events; get and patch the agent's own Deployment |
-| ClusterRole and ClusterRoleBinding | list and patch Nodes, list and evict Pods; write ClusterRoles and their bindings with `escalate` and `bind`; create and patch CRDs |
+| ClusterRole and ClusterRoleBinding | list and patch Nodes; list, evict and delete Pods; list disruption budgets, volumes and claims; write ClusterRoles and their bindings with `escalate` and `bind`; create and patch CRDs |
 | Role and RoleBinding in `kube-system` | read and write ConfigMaps, Secrets, ServiceAccounts, Services, Deployments and DaemonSets |
 
 **These rights are close to cluster-admin**: an account that may write
@@ -97,7 +97,6 @@ It empties the six objects and rolls the agent to the observe image.
 They stay, empty, until `manage off`, `manage on` or detach. Read the
 file's first lines: forced, it takes over a same-named object that is
 not attach's, and it belongs to its release.
-Detach removes the six objects too.
 
 ## The intent
 
@@ -110,14 +109,18 @@ configuration patches, kept in the hub.
 - **Versions.** Every save makes a numbered, read-only version. The hub
   keeps the newest 100 per cluster.
 - **Validation.** The hub checks a text with Talos's own patcher and
-  validation for each Talos line before a save or an apply. It is advice:
-  Apply is held back where a machine finds the text invalid.
+  validation for each Talos line before a save or an apply. An error
+  keeps Apply closed, also a field Talos refuses beside a document the
+  machines hold (`cluster.apiServer` beside a KubeAPIServerConfig).
 - **Comparison.** The agent compares each machine with what reaches it
   and reports per path `matches`, `differs`, `absent` or `invalid`.
 
 **Refused as a secret:** any field Talos redacts (CA keys, tokens,
-service-account and encryption keys, registry credentials) and a private
-key in PEM form, or its base64, anywhere in the text.
+service-account and encryption keys, registry credentials), a private
+key in PEM form, or its base64, anywhere in the text, and a CRI fragment
+that names a registry credential (`auth`, `password`, `token`,
+`identitytoken`, `registrytoken`, `Authorization`, or `headers` under a
+registry). Put those in a `RegistryAuthConfig` with `talosctl`.
 
 **Your free text is stored as written.** Files, environments, manifests
 and extension configuration are your text; the hub does not judge them.
@@ -150,8 +153,9 @@ An apply never reboots. It may be limited to chosen machines.
 manifests, files) except secrets, the cluster's identity
 (CAs, tokens, `machine.type`, the agent's access), arguments Talos sets
 and arguments that would cut you off; on 1.13 also boot-only fields. A
-control plane is never renamed. Warnings must be acknowledged
-(`acknowledgedWarnings`), or the hub answers 409.
+control plane is never renamed. A path left out says why
+(`notAppliedFor`). Warnings of the paths that change must be
+acknowledged (`acknowledgedWarnings`), or the hub answers 409.
 
 | Warning | Meaning |
 |---|---|
@@ -167,28 +171,30 @@ control plane is never renamed. Warnings must be acknowledged
 
 Fresh connections to Talos and the kubelet are a gate too.
 
-**Gates read Talos and Kubernetes, not workloads**: a label that moves a
-workload passes them, so workers go one at a time by default.
+**Gates read Talos and Kubernetes, not workloads** (a label that moves
+a workload passes them): workers go one at a time by default.
 
 **Cancel and loss.** A cancel, or two minutes without the hub, starts
 no further machine; Talos takes one under its try back when its window
 ends. Unheard of for ten minutes: `agentLost`.
-A hand-over between the agent's pods hands the run over too.
+The agent's next session takes a run over; a try still pending is kept
+if the machine is healthy.
 
-**Revert** makes a new intent version that takes the latest apply back.
+**Revert** makes a new intent version from the version the latest
+earlier apply applied; with none it is refused (`noEarlierVersion`).
 A field only the reverted version set is removed only if it is a scalar
 no machine held before.
 Deleting a line removes nothing: give a label's or taint's key the value
 `$patch: delete` (on 1.14, also the control-plane taint of a single
 control plane).
 
-**Taints on workers** Talos cannot set: such an apply is refused whole.
+**Taints on workers** Talos cannot set: such an apply is refused whole
+(`taintOnWorker`).
 Use `kubectl taint`. Remove a taint an older agent gave a worker with
 `$patch: delete`, or its labels stop.
 
-**Your own `talosctl` wins or loses.** Talos has no locking: a
-`talosctl apply-config` during the agent's window can overwrite its
-change, or be overwritten.
+**Your own `talosctl apply-config`** during the agent's window can
+overwrite its change, or be overwritten: Talos has no locking.
 
 ## Upgrades
 
@@ -208,9 +214,7 @@ changes a machine's extensions. Secure boot is refused. **On amd64 an
 image you built yourself without extensions (with an overlay, extra
 kernel arguments or your own kernel) looks stock to the agent and would
 get the plain factory installer, losing those changes:** upgrade such
-machines with `talosctl`, never through minosd. A
-machine left `installedNotRebooted` boots the new version at its next
-reboot; `talosctl rollback --nodes NODE` sets it back.
+machines with `talosctl`, never through minosd.
 
 **Kubernetes.** The agent moves only the image tags of the API server,
 controller manager, scheduler, kube-proxy and kubelet, as `talosctl
@@ -261,11 +265,11 @@ in the cluster may stay Pending behind the cordon: upgrade its machine
 without a drain.
 
 **Step mode and pause.** In step mode a request pauses after every step
-(a machine, or a kubelet) and each resume runs one step. A pause on a
+(a machine, a control plane's API server, the rest of its images, or a
+kubelet) and each resume runs one step. A pause on a
 running request lets the current step finish. While paused nothing is
 cordoned or tried, and nothing times out. Stopping is not a rollback:
-upgraded machines stay upgraded. If the agent's pod changes, the next pod
-takes the upgrade over.
+upgraded machines stay upgraded.
 
 ## Updating the agent from the hub
 
@@ -281,9 +285,8 @@ its first 30 seconds; one that crashes later counts as started and the
 rollout goes on), an old pod keeps
 reporting and the update fails after ten minutes. minosd does not roll
 back: `kubectl rollout undo deployment/minosd-agent -n minosd-system`
-does, or `minosctl manage on` of the earlier release (minosctl applies
-only its own release's agent, or yours by `--trust-agent-image`).
-`manage on` also updates an agent that refuses the hub's offer.
+does; the hub's updates are then refused until `minosctl manage on`,
+which also updates an agent that refuses the hub's offer.
 
 ## What the manage mode grants
 
@@ -302,10 +305,8 @@ switch the manage mode on, move the agent back, or update the agent to
 code the release workflow did not sign. `minosctl manage off`, or
 deleting the hub, leaves the cluster whole.
 
-With the cluster-wide rights it could strip attach's mark from the six
-objects or add bindings of its own, which `manage off` and detach would
-leave. After a compromise, delete the six by name and look for other
-bindings to the agent's ServiceAccount. A strict mode, in which the agent
+With the cluster-wide rights a compromised hub could add bindings that
+`manage off` and detach leave ([limits](limits.md)). A strict mode, in which the agent
 applies only what you signed with a key the hub never holds, is planned.
 
 ## Words you will see
@@ -318,7 +319,7 @@ applies only what you signed with a key the hub never holds, is planned.
 | `agentLost` | the hub heard nothing for ten minutes; check the cluster |
 | `rolledBack` | the try was not kept; the machine holds its old configuration |
 | `tryPending` | the machine runs a try it does not keep; apply its own configuration with `--mode no-reboot`, or reboot it |
-| `installedNotRebooted` | new Talos installed; boots at the next reboot |
+| `installedNotRebooted` | new Talos installed; boots at the next reboot; `talosctl rollback --nodes NODE` sets it back |
 | `cordonKept`, `nodeReplaced` | a node may still be cordoned |
 | `rollbackUnconfirmed` | the failed image change may still be on the machine: set the image field back with `talosctl patch machineconfig` |
 | `manifestsSyncFailed` | machines done; run `talosctl upgrade-k8s --to VERSION` |

@@ -53,7 +53,7 @@ never connects to a cluster.
 name=minosd.example.com        # the machine's DNS name
 ip=203.0.113.10                # the address clusters reach the machine at
 email=admin@example.com        # your sign-in name at Dex
-v=0.2.0-alpha.11 arch=amd64    # the minosd release; arm64 on Arm
+v=0.2.0-alpha.12 arch=amd64    # the minosd release; arm64 on Arm
 ```
 
 ## 2. Packages
@@ -103,7 +103,7 @@ curl -fsSLO "https://raw.githubusercontent.com/minosfleet/minosd/v$v/deploy/syst
 ```
 
 cosign prints `Verified OK`, sha256sum prints `OK` for the two archives.
-`minosd version` and `minosctl version` print `v$v`.
+`minosd --version` and `minosctl version` print `v$v`.
 
 ## 4. The certificate
 
@@ -292,11 +292,13 @@ upgraded: upgrades need Talos on a real or virtual machine.
 
 ## 10. Attach
 
-In the console, **Clusters**, **Attach cluster**: give it a name, then
+In the console, **Clusters**, **Attach cluster**: pick its Talos version
+and give it a name, then
 fill in the files and contexts of step 9 (or your own). The panel shows a
-`minosctl attach --link ...` command: copy it, run it on this machine and
-answer `y` twice. It prints its plan, fetches the link (which works once)
-and applies the agent.
+`minosctl attach --link - ...` command and the link. Run the command on
+this machine, paste the link when it asks (it is not shown) and answer `y`
+twice. It prints its plan, fetches the link (which works once), checks
+the agent image's signature and applies the agent.
 
 The panel then ticks its four steps; within a minute the cluster shows
 its machines, versions and health. [Attach](attach.md) says what was
