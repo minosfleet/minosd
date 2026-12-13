@@ -2108,6 +2108,17 @@ func testAttachLinks(t *testing.T, h *harness) {
 		}
 	})
 
+	t.Run("the hub's read names its version", func(t *testing.T) {
+		resp, err := h.c.GetHubWithResponse(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "read", resp.StatusCode(), http.StatusOK, resp.Body)
+		if resp.JSON200 == nil || resp.JSON200.Version == "" {
+			t.Errorf("no version: %s", resp.Body)
+		}
+	})
+
 	t.Run("the link CA read is one CA certificate with its fingerprint, and no key", func(t *testing.T) {
 		resp, err := h.c.GetLinkCAWithResponse(ctx)
 		if err != nil {
@@ -2320,6 +2331,7 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 		func() (int, []byte, error) { r, err := h.c.GetTalosAccessPatchesWithResponse(ctx); return code(r, err) },
 		func() (int, []byte, error) { r, err := h.c.GetAgentImagesWithResponse(ctx); return code(r, err) },
 		func() (int, []byte, error) { r, err := h.c.GetLinkCAWithResponse(ctx); return code(r, err) },
+		func() (int, []byte, error) { r, err := h.c.GetHubWithResponse(ctx); return code(r, err) },
 		func() (int, []byte, error) {
 			r, err := h.c.GetAttachLinkWithResponse(ctx, cl.Id, al.JSON201.Id)
 			return code(r, err)
