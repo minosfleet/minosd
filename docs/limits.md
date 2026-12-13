@@ -70,10 +70,10 @@ virtual machines; larger clusters only in tests.
 - A revert makes a new version and removes a value from the machines
   only in narrow cases.
 - Apply and upgrade requests are taken over by the agent's next pod.
-  Upgrade requests: when the agent's pod cannot
-  renew its Lease for a while (a control plane's API server restarting
-  under it), its session stops the run at a fence, and the hub gives the
-  request to the next session after two quiet minutes. A request no
+  When an upgrade's pod cannot renew its Lease for a while (a control
+  plane's API server restarting under it), its session stops the run at
+  a fence, and the hub gives the request to the next session after two
+  quiet minutes. A request no
   session takes within ten minutes ends `agentLost`. The agent's log says
   it stopped the request "at its fence", not that it ended.
 
