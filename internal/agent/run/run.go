@@ -390,6 +390,10 @@ type Agent struct {
 	// them (retrying).
 	failingSince time.Time
 	failures     int
+	// retry is the failure the loop logs next; retryLogged is when it
+	// last logged one (retried).
+	retry       *retryNote
+	retryLogged time.Time
 
 	// status is read by other goroutines; statusAt is when it was logged.
 	mu       sync.Mutex
@@ -464,11 +468,9 @@ func (a *Agent) say(level slog.Level, state, why string, attrs ...any) {
 	a.log.Log(context.Background(), level, msg, append([]any{"state", state}, attrs...)...)
 }
 
-// retrying says a failure that is tried again after wait, and returns
-// wait. Unlike say, every try is logged: an owner reading the agent's log
-// during an outage sees that it keeps trying, since when, and when next.
-// The back-off bounds how often (at most one line per BackoffMax once it
-// has grown).
+// retrying records a failure that is tried again, and returns wait, the
+// back-off. The line is logged by the loop (retried), once it knows the
+// wait it really takes: a followed request or a due poll shortens it.
 func (a *Agent) retrying(state, why string, wait time.Duration, attrs ...any) time.Duration {
 	now := a.now()
 	if a.failures == 0 {
@@ -479,10 +481,46 @@ func (a *Agent) retrying(state, why string, wait time.Duration, attrs ...any) ti
 	a.status.State, a.status.Why = state, why
 	a.statusAt = now
 	a.mu.Unlock()
-	a.log.Warn("agent: "+state+": "+why, append([]any{"state", state,
-		"failingSince", a.failingSince.UTC().Format(time.RFC3339), "tries", a.failures,
-		"nextTryIn", wait.Round(time.Second).String()}, attrs...)...)
+	a.retry = &retryNote{state: state, why: why, backoff: wait, attrs: attrs}
 	return wait
+}
+
+// retryNote is a failure retrying recorded and the loop has not logged.
+type retryNote struct {
+	state, why string
+	backoff    time.Duration
+	attrs      []any
+}
+
+// retried logs the failure retrying recorded, with the wait the loop takes
+// before the next try. Unlike say, a failure that lasts is logged again:
+// at every try whose wait is the back-off, and, while a shortened wait
+// brings the tries sooner, once a back-off has passed since the last line.
+// So an owner reading the log during an outage sees that the agent keeps
+// trying, since when, how often and when next; the lines come at most as
+// often as the back-off (BackoffMax once it has grown).
+func (a *Agent) retried(wait time.Duration) {
+	n := a.retry
+	if n == nil {
+		return
+	}
+	a.retry = nil
+	now := a.now()
+	if wait < n.backoff && now.Sub(a.retryLogged) < n.backoff {
+		return
+	}
+	a.retryLogged = now
+	a.log.Warn("agent: "+n.state+": "+n.why, append([]any{"state", n.state,
+		"failingSince", a.failingSince.UTC().Format(time.RFC3339), "tries", a.failures,
+		"nextTryIn", roughly(wait)}, n.attrs...)...)
+}
+
+// roughly is d in words: to the second, or to the millisecond below one.
+func roughly(d time.Duration) string {
+	if d < time.Second {
+		return d.Round(time.Millisecond).String()
+	}
+	return d.Round(time.Second).String()
 }
 
 // reached ends what retrying counts, saying once how long it lasted: what
@@ -494,7 +532,7 @@ func (a *Agent) reached(what string) {
 	a.log.Info("agent: "+what+" again after failures that were tried again",
 		"failingSince", a.failingSince.UTC().Format(time.RFC3339), "tries", a.failures,
 		"after", a.now().Sub(a.failingSince).Round(time.Second).String())
-	a.failures, a.failingSince = 0, time.Time{}
+	a.failures, a.failingSince, a.retry, a.retryLogged = 0, time.Time{}, nil, time.Time{}
 }
 
 // name returns a random name in the form the link takes for a stream and a
@@ -585,6 +623,7 @@ func (a *Agent) Run(ctx context.Context) {
 		// Never a tight loop, whatever the steps answer.
 		if wait <= 0 {
 			if atOnce++; atOnce < maxAtOnce {
+				a.retried(0)
 				continue
 			}
 			wait = a.cfg.BackoffMin
@@ -594,6 +633,7 @@ func (a *Agent) Run(ctx context.Context) {
 			wait = max(left, time.Millisecond)
 		}
 		atOnce = 0
+		a.retried(wait)
 		t := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
