@@ -794,7 +794,7 @@ function Review({ c, h, kind, t, machines, opts, back }: { c: Cluster; kind: Upg
         </p>
       )}
       {/* Said before the table: the hub does not know which machine the agent runs on, so the table cannot show where it goes. */}
-      <p className="fhint pad">In this order, but for the machine the agent runs on: without a ready standby pod at its turn, it goes after every other.</p>
+      <p className="fhint pad">This order, but the agent's machine goes last without a ready standby pod.</p>
       <table className="t plan" aria-label="The plan, in the order the agent takes machines">
         <thead>
           <tr>
