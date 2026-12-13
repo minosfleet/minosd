@@ -1347,6 +1347,14 @@ type Session struct {
 	// to the cluster for it, and the next session takes the request over. An
 	// agent not told this reports such an end in its next session, as before.
 	ApplyTakeover bool `protobuf:"varint,16,opt,name=apply_takeover,json=applyTakeover,proto3" json:"apply_takeover,omitempty"`
+	// The hub takes, in an object of the kind "config/<document kind>", the
+	// keys of the sysctl and sysfs maps in clear in the form of a kernel
+	// parameter's name, and a registry mirror's name and the keys of the
+	// legacy mirrors map in clear in the form of a registry host, as the
+	// allow-list of its release names them. A hub that does not say so
+	// refuses a chunk that holds one, and an agent sends them as digests
+	// unless told this in its session.
+	ConfigNames   bool `protobuf:"varint,17,opt,name=config_names,json=configNames,proto3" json:"config_names,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1489,6 +1497,13 @@ func (x *Session) GetPinnedPods() bool {
 func (x *Session) GetApplyTakeover() bool {
 	if x != nil {
 		return x.ApplyTakeover
+	}
+	return false
+}
+
+func (x *Session) GetConfigNames() bool {
+	if x != nil {
+		return x.ConfigNames
 	}
 	return false
 }
@@ -6525,7 +6540,7 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\rHelloResponse\x129\n" +
 	"\asession\x18\x01 \x01(\v2\x1d.minosd.link.v1alpha1.SessionH\x00R\asession\x120\n" +
 	"\x04busy\x18\x02 \x01(\v2\x1a.minosd.link.v1alpha1.BusyH\x00R\x04busyB\a\n" +
-	"\x05reply\"\xe2\x04\n" +
+	"\x05reply\"\x85\x05\n" +
 	"\aSession\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x124\n" +
 	"\x06resume\x18\x02 \x01(\x0e2\x1c.minosd.link.v1alpha1.ResumeR\x06resume\x12\x1f\n" +
@@ -6549,7 +6564,8 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"drainHolds\x12\x1f\n" +
 	"\vpinned_pods\x18\x0f \x01(\bR\n" +
 	"pinnedPods\x12%\n" +
-	"\x0eapply_takeover\x18\x10 \x01(\bR\rapplyTakeoverB\v\n" +
+	"\x0eapply_takeover\x18\x10 \x01(\bR\rapplyTakeover\x12!\n" +
+	"\fconfig_names\x18\x11 \x01(\bR\vconfigNamesB\v\n" +
 	"\t_position\"\x06\n" +
 	"\x04Busy\"\x81\x03\n" +
 	"\x14SnapshotChunkRequest\x12\x14\n" +

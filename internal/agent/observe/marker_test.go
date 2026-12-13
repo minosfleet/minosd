@@ -693,6 +693,9 @@ var shaped = map[string]func(n int) string{
 	"version": func(n int) string { return fmt.Sprintf("v9.%d.%d", n/1000, n%1000) },
 	"ip":      func(n int) string { return fmt.Sprintf("198.18.%d.%d", n/250, n%250+1) },
 	"cidr":    func(n int) string { return fmt.Sprintf("198.18.%d.%d/32", n/250, n%250+1) },
+	// The forms of the named rows: a kernel parameter's name, a registry.
+	"kernelparam":  func(n int) string { return fmt.Sprintf("mrk.kernel/param_%06d", n) },
+	"registryhost": func(n int) string { return fmt.Sprintf("mrk-registry%06d.invalid:5000", n) },
 }
 
 // clearOutsideList lists the fields that are in clear although the list of
@@ -703,8 +706,11 @@ func clearOutsideList(list *allowlist.List, objects []Object) []string {
 	for _, o := range objects {
 		kind := strings.TrimPrefix(o.Kind, ConfigKindPrefix)
 		for _, f := range o.Fields {
-			if strings.Contains(f.Path, "{=") {
-				bad = append(bad, o.Kind+" "+templateOf(f.Path)+" (a map key in clear)")
+			for _, k := range clearKeys(f.Path) {
+				e, ok := list.Lookup(kind, k.template)
+				if !ok || e.Class != allowlist.Clear || e.Shape != allowlist.ShapeMapKey || !allowlist.HasForm(e.Format, k.text) {
+					bad = append(bad, o.Kind+" "+k.template+" (a map key in clear)")
+				}
 			}
 			if f.Value.Kind != KindClear {
 				continue
@@ -736,7 +742,7 @@ func TestShapedMarkers(t *testing.T) {
 			t.Run(line+"/"+form, func(t *testing.T) {
 				m := &markers{form: make}
 				raw, present := planted(t, line, src.raw, m)
-				objects, err := ConfigObjects("m", raw, list, testKey(t))
+				objects, err := ConfigObjects("m", raw, list, testKey(t), true)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -749,9 +755,18 @@ func TestShapedMarkers(t *testing.T) {
 				for _, s := range present {
 					isMarker[s] = true
 				}
-				out := 0
+				out, keys := 0, 0
 				for _, o := range objects {
 					for _, f := range o.Fields {
+						for _, k := range clearKeys(f.Path) {
+							if !isMarker[k.text] {
+								continue
+							}
+							keys++
+							if _, named := allowlist.NamedRows()[[2]string{strings.TrimPrefix(o.Kind, ConfigKindPrefix), k.template}]; !named {
+								t.Errorf("a %s-shaped marker is a map key in clear at %s %s, which is not a named row", form, o.Kind, k.template)
+							}
+						}
 						if f.Value.Kind != KindClear || !isMarker[f.Value.Clear] {
 							continue
 						}
@@ -762,10 +777,13 @@ func TestShapedMarkers(t *testing.T) {
 						}
 					}
 				}
-				if out == 0 {
+				if out+keys == 0 {
 					t.Errorf("no %s-shaped marker came out in clear: the reviewed paths of that form are not reached, so this test shows nothing", form)
 				}
-				t.Logf("%d of %d %s-shaped markers are in clear, all at paths the list allows", out, len(present), form)
+				if form == "kernelparam" && keys == 0 {
+					t.Error("no kernel parameter's name came out in clear: the named rows of the maps are not reached, so this test shows nothing of them")
+				}
+				t.Logf("%d of %d %s-shaped markers are in clear (%d as map keys), all at paths the list allows", out+keys, len(present), form, keys)
 			})
 		}
 	}
@@ -789,7 +807,7 @@ func TestMarkers(t *testing.T) {
 			t.Run(line+"/"+src.name, func(t *testing.T) {
 				key := testKey(t)
 
-				objects, err := ConfigObjects("m", src.raw, list, key)
+				objects, err := ConfigObjects("m", src.raw, list, key, true)
 				if err != nil {
 					t.Fatalf("as generated: %v", err)
 				}
@@ -800,7 +818,7 @@ func TestMarkers(t *testing.T) {
 				if len(present) < minMarkers[line] {
 					t.Fatalf("only %d markers are in the planted configuration, want at least %d", len(present), minMarkers[line])
 				}
-				objects, err = ConfigObjects("m", raw, list, key)
+				objects, err = ConfigObjects("m", raw, list, key, true)
 				if err != nil {
 					t.Fatalf("planted: %v", err)
 				}
@@ -833,7 +851,7 @@ func TestMarkerChecksSeeLeaks(t *testing.T) {
 		raw, present := planted(t, line, src.raw, m)
 
 		t.Run(line+"/without the allow-list", func(t *testing.T) {
-			p := &configPipeline{list: list, key: testKey(t), decide: func(_ *configPipeline, _, _ string, l allowlist.ValueLeaf) Value {
+			p := &configPipeline{list: list, key: testKey(t), names: true, decide: func(_ *configPipeline, _, _ string, l allowlist.ValueLeaf) Value {
 				c, _ := allowlist.Canonical(l.Shape, l.Value)
 				return Value{Kind: KindClear, Clear: string(c)}
 			}}
@@ -846,7 +864,7 @@ func TestMarkerChecksSeeLeaks(t *testing.T) {
 			}
 		})
 		t.Run(line+"/without the redaction", func(t *testing.T) {
-			p := &configPipeline{list: list, key: testKey(t), redact: func(c config.Provider) config.Provider { return c }}
+			p := &configPipeline{list: list, key: testKey(t), names: true, redact: func(c config.Provider) config.Provider { return c }}
 			objects, err := p.objects("m", src.raw)
 			if err != nil {
 				t.Fatal(err)
@@ -868,10 +886,12 @@ func hostShaped(n int) string {
 // TestTheHostNameIsTheOneExceptionOfTheMarkers runs the whole collector on a
 // planted configuration whose machine answers, as Talos does, with the
 // configuration's host name as its member's and its etcd member's host name.
-// The one decided exception to "no marker leaves" is that host name, at the
+// The decided exceptions to "no marker leaves" are that host name, at the
 // path "hostname" of a member and of an etcd member, and only in the form of
-// a DNS name: a marker in that form comes out there and nowhere else, and a
-// marker out of form comes out nowhere. The settings are left out of this
+// a DNS name; and, to a hub that takes them, the named rows of the
+// configuration (kernel parameter names, registry hosts) in their forms. A
+// marker in those forms comes out there and nowhere else, and a marker out
+// of form comes out nowhere. The settings are left out of this
 // search: TestSettingsLetNoMarkerOut holds them, with their own exceptions.
 func TestTheHostNameIsTheOneExceptionOfTheMarkers(t *testing.T) {
 	tags := map[string]string{"1.13": "v1.13.12", "1.14": "v1.14.5"}
@@ -885,73 +905,129 @@ func TestTheHostNameIsTheOneExceptionOfTheMarkers(t *testing.T) {
 			{"a host name in form", hostShaped, true},
 			{"a host name out of form", freeText, false},
 		} {
-			t.Run(line+"/"+c.name, func(t *testing.T) {
-				m := &markers{form: c.form}
-				raw, present := planted(t, line, src.raw, m)
-				p, err := configloader.NewFromBytes(raw, configloader.WithNoValidation())
-				if err != nil {
-					t.Fatal(err)
-				}
-				hc := p.NetworkHostnameConfig()
-				if hc == nil || !slices.Contains(present, hc.Hostname()) {
-					t.Fatal("the planted configuration's host name holds no marker, so this test shows nothing")
-				}
-				host := hc.Hostname()
-				addr := "10.0.0.2"
-				f := &fakeTalos{
-					members:  []Member{{ID: host, Hostname: host, MachineType: "controlplane", ControlPlane: true, Addresses: []netip.Addr{netip.MustParseAddr(addr)}}},
-					versions: map[string]Version{addr: {Tag: tags[line]}},
-					configs:  map[string][]byte{addr: raw},
-					etcd:     []EtcdMember{{ID: 0xabc, Hostname: host}},
-				}
-				snap, err := collector(f, testKey(t)).Collect(context.Background())
-				if err != nil {
-					t.Fatal(err)
-				}
-				var rest []Object
-				config, exception := 0, 0
-				for _, o := range snap.Objects {
-					if strings.HasPrefix(o.Kind, SettingsKindPrefix) {
-						continue
+			for _, names := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%s/names=%v", line, c.name, names), func(t *testing.T) {
+					m := &markers{form: c.form}
+					raw, present := planted(t, line, src.raw, m)
+					p, err := configloader.NewFromBytes(raw, configloader.WithNoValidation())
+					if err != nil {
+						t.Fatal(err)
 					}
-					if strings.HasPrefix(o.Kind, ConfigKindPrefix) {
-						config++
+					hc := p.NetworkHostnameConfig()
+					if hc == nil || !slices.Contains(present, hc.Hostname()) {
+						t.Fatal("the planted configuration's host name holds no marker, so this test shows nothing")
 					}
-					kept := o
-					kept.Fields = nil
-					for _, fl := range o.Fields {
-						if (o.Kind == KindMember || o.Kind == KindEtcdMember) && fl.Path == "hostname" && fl.Value.Kind == KindClear {
-							exception++
-							if fl.Value.Clear != host {
-								t.Errorf("LEAK: the host name of a %s in clear is not the machine's host name", o.Kind)
-							}
+					host := hc.Hostname()
+					addr := "10.0.0.2"
+					f := &fakeTalos{
+						members:  []Member{{ID: host, Hostname: host, MachineType: "controlplane", ControlPlane: true, Addresses: []netip.Addr{netip.MustParseAddr(addr)}}},
+						versions: map[string]Version{addr: {Tag: tags[line]}},
+						configs:  map[string][]byte{addr: raw},
+						etcd:     []EtcdMember{{ID: 0xabc, Hostname: host}},
+					}
+					ctx := context.Background()
+					if names {
+						ctx = TakeConfigNames(ctx)
+					}
+					snap, err := collector(f, testKey(t)).Collect(ctx)
+					if err != nil {
+						t.Fatal(err)
+					}
+					// The second decided exception, only for a hub that takes
+					// it: a kernel parameter's name and a registry's host in
+					// the configuration, at the named rows and in their form.
+					named := allowlist.NamedRows()
+					var rest []Object
+					config, exception, namedOut := 0, 0, 0
+					for _, o := range snap.Objects {
+						if strings.HasPrefix(o.Kind, SettingsKindPrefix) {
 							continue
 						}
-						kept.Fields = append(kept.Fields, fl)
+						docKind, isConfig := strings.CutPrefix(o.Kind, ConfigKindPrefix)
+						if isConfig {
+							config++
+						}
+						kept := o
+						kept.Fields = nil
+						if isConfig && o.Name.Kind == KindClear {
+							if f, ok := named[[2]string{docKind, "name"}]; ok && allowlist.HasForm(f, o.Name.Clear) {
+								kept.Name = Value{}
+							}
+						}
+						for _, fl := range o.Fields {
+							if (o.Kind == KindMember || o.Kind == KindEtcdMember) && fl.Path == "hostname" && fl.Value.Kind == KindClear {
+								exception++
+								if fl.Value.Clear != host {
+									t.Errorf("LEAK: the host name of a %s in clear is not the machine's host name", o.Kind)
+								}
+								continue
+							}
+							if isConfig {
+								if f, ok := named[[2]string{docKind, fl.Path}]; ok && fl.Value.Kind == KindClear && allowlist.HasForm(f, fl.Value.Clear) {
+									namedOut++
+									continue
+								}
+								if ks := clearKeys(fl.Path); len(ks) > 0 {
+									for _, k := range ks {
+										if f, ok := named[[2]string{docKind, k.template}]; !ok || !allowlist.HasForm(f, k.text) {
+											t.Errorf("LEAK: a map key in clear at %s %s, which is not a named row", o.Kind, k.template)
+										}
+									}
+									namedOut++
+									fl.Path = templateOf(fl.Path)
+								}
+							}
+							kept.Fields = append(kept.Fields, fl)
+						}
+						rest = append(rest, kept)
 					}
-					rest = append(rest, kept)
-				}
-				if config < 10 {
-					t.Fatalf("%d documents of the configuration were read, so this test shows nothing", config)
-				}
-				out, err := json.Marshal(struct {
-					Objects  []Object
-					Problems []Problem
-				}{rest, snap.Problems})
-				if err != nil {
-					t.Fatal(err)
-				}
-				report(t, searchOutput(out, present, "marker"))
-				report(t, locate(rest, present))
-				switch {
-				case c.out && exception != 2:
-					t.Errorf("the host name came out in clear %d times, want 2 (the member and the etcd member): the exception is not reached", exception)
-				case !c.out && exception != 0:
-					t.Errorf("LEAK: a host name out of form came out in clear %d times", exception)
-				}
-			})
+					switch {
+					case !names && namedOut != 0:
+						t.Errorf("LEAK: %d names of the configuration came out in clear to a hub that does not take them", namedOut)
+					case names && c.out && namedOut == 0:
+						t.Error("no kernel parameter's name or registry host came out in clear: the named rows are not reached")
+					case !c.out && namedOut != 0:
+						t.Errorf("LEAK: %d names out of form came out in clear", namedOut)
+					}
+					if config < 10 {
+						t.Fatalf("%d documents of the configuration were read, so this test shows nothing", config)
+					}
+					out, err := json.Marshal(struct {
+						Objects  []Object
+						Problems []Problem
+					}{rest, snap.Problems})
+					if err != nil {
+						t.Fatal(err)
+					}
+					report(t, searchOutput(out, present, "marker"))
+					report(t, locate(rest, present))
+					switch {
+					case c.out && exception != 2:
+						t.Errorf("the host name came out in clear %d times, want 2 (the member and the etcd member): the exception is not reached", exception)
+					case !c.out && exception != 0:
+						t.Errorf("LEAK: a host name out of form came out in clear %d times", exception)
+					}
+				})
+			}
 		}
 	}
+}
+
+// clearKey is a map key that stands in clear in a field's path.
+type clearKey struct {
+	template string // the template path of the key, ending in allowlist.KeySuffix
+	text     string
+}
+
+var reKeyInClear = regexp.MustCompile(`\{=[^}]*\}`)
+
+// clearKeys lists the map keys in clear in a path, with their templates.
+func clearKeys(path string) []clearKey {
+	var out []clearKey
+	for _, loc := range reKeyInClear.FindAllStringIndex(path, -1) {
+		out = append(out, clearKey{template: templateOf(path[:loc[0]]) + "{}" + allowlist.KeySuffix, text: path[loc[0]+2 : loc[1]-1]})
+	}
+	return out
 }
 
 var reInstance = regexp.MustCompile(`\[[0-9]+\]|\{[^}]*\}`)
@@ -1021,7 +1097,7 @@ func TestSelectorFields(t *testing.T) {
 				clear bool
 			}{{"v1alpha1", true}, {text, false}, {freeText(1), false}, {"v1alpha2", false}, {"KubeletConfig", false}, {"controlplane", false}} {
 				raw := bytes.Replace(src.raw, []byte("version: v1alpha1\n"), []byte("version: "+c.text+"\n"), 1)
-				objects, err := ConfigObjects("m", raw, list, testKey(t))
+				objects, err := ConfigObjects("m", raw, list, testKey(t), true)
 				if err != nil {
 					t.Fatalf("version %q: %v", c.text, err)
 				}
@@ -1054,7 +1130,7 @@ func TestSelectorFields(t *testing.T) {
 				"apiVersion: v1alpha1\nkind: " + text + "\nhostname: h\n",
 			} {
 				raw := append(append([]byte{}, src.raw...), []byte("---\n"+doc)...)
-				objects, err := ConfigObjects("m", raw, list, testKey(t))
+				objects, err := ConfigObjects("m", raw, list, testKey(t), true)
 				if !errors.Is(err, ErrConfigNotUnderstood) || objects != nil {
 					t.Errorf("a document with another apiVersion or kind was not refused whole (%v, %d objects)", err, len(objects))
 				}

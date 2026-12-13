@@ -102,27 +102,75 @@ func pathWords(path string) []string {
 }
 
 // neverRows are single paths that never leave in clear although no word
-// above is in them.
+// above is in them. The name of a registry's credentials and of its TLS
+// settings stays here: those documents exist to carry a secret.
 var neverRows = map[[2]string]string{
 	{LegacyKind, "cluster.id"}:          "it is the cluster's identifier",
 	{LegacyKind, "cluster.clusterName"}: "it is the cluster's name",
 	{"EtcFileConfig", "name"}:           "it is the name of a file",
-	{"RegistryAuthConfig", "name"}:      "it is the host name of a registry",
-	{"RegistryMirrorConfig", "name"}:    "it is the host name of a registry",
-	{"RegistryTLSConfig", "name"}:       "it is the host name of a registry",
+	{"RegistryAuthConfig", "name"}:      "it is the host name of a registry whose credentials the document holds",
+	{"RegistryTLSConfig", "name"}:       "it is the host name of a registry whose client key the document may hold",
 }
+
+// namedRows are the only paths where a map key, or a registry's name, may
+// be in clear, each in the one form named. They are fixed here and not on
+// the reviewed list, because each passes over a rule above (a map key's
+// path holds the word "key"; a registry's name is a host name), and each
+// is said with what makes it safe:
+//
+//   - the keys of the sysctl and sysfs maps name kernel parameters, paths
+//     under /proc/sys and /sys that the kernel defines. Talos does not
+//     redact them; the secret a parameter may hold (the TCP Fast Open key,
+//     for one) is its value, which stays a digest. The form leaves no room
+//     for a PEM block, its base64, a URL or a sentence;
+//   - the name of a registry mirror, and the key of the legacy mirrors
+//     map, is a registry's host: the first part of an image reference,
+//     which leaves in clear wherever an image does. Its endpoints, which
+//     are URLs, stay digests.
+var namedRows = map[[2]string]Format{
+	{LegacyKind, "machine.sysctls{}" + KeySuffix}:            FormatKernelParam,
+	{LegacyKind, "machine.sysfs{}" + KeySuffix}:              FormatKernelParam,
+	{"SysctlConfig", "params{}" + KeySuffix}:                 FormatKernelParam,
+	{"SysfsConfig", "params{}" + KeySuffix}:                  FormatKernelParam,
+	{LegacyKind, "machine.registries.mirrors{}" + KeySuffix}: FormatRegistryHost,
+	{"RegistryMirrorConfig", "name"}:                         FormatRegistryHost,
+}
+
+// NamedRows returns the paths where a map key or a registry's name may be
+// in clear, with the form of each.
+func NamedRows() map[[2]string]Format {
+	out := make(map[[2]string]Format, len(namedRows))
+	for k, v := range namedRows {
+		out[k] = v
+	}
+	return out
+}
+
+// HubMustTake says whether a value of form f may leave only to a hub that
+// said it takes it: a hub of an older release refuses it.
+func HubMustTake(f Format) bool { return f == FormatKernelParam || f == FormatRegistryHost }
 
 // NeverClear says why a string at a path must not be in clear with a form,
 // or returns "" when nothing forbids it. It is the fixed part of the review:
 // the reviewed list cannot grow past it, the committed lists do not load
 // when they hold such an entry, and so nothing of it is sent in clear.
 //
-// The rules: nothing under a map, keys included; no path that names one of
+// The rules: the paths of namedRows only in their form, and those forms
+// nowhere else; nothing else under a map, keys included; no path that names one of
 // the things in neverWords or neverRows; and each form only where it
 // belongs: "kind" at a document's kind, "apiversion" at its API version,
 // "name" at the name of a document and nowhere inside one, "image" at a
 // field called image, "version" nowhere.
 func NeverClear(kind, path string, f Format) string {
+	if want, ok := namedRows[[2]string{kind, path}]; ok {
+		if f != want {
+			return fmt.Sprintf("it may be in clear only in the form %q", want)
+		}
+		return ""
+	}
+	if f == FormatKernelParam || f == FormatRegistryHost {
+		return fmt.Sprintf("the form %q is only for the paths of namedRows", f)
+	}
 	if strings.Contains(path, "{}") {
 		return "it is under a map: the keys and values of a map are the owner's text"
 	}

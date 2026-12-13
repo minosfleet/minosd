@@ -708,6 +708,10 @@ type Session struct {
 	// PinnedPods says that the hub takes the pods a drain could not move
 	// in a snapshot (the kind kube/pinned-pod).
 	PinnedPods bool
+	// ConfigNames says that the hub takes kernel parameter names and
+	// registry hosts in clear in the configuration; another hub is sent
+	// their digests.
+	ConfigNames bool
 	// ApplyRequests says that the hub takes ApplyPoll and ApplyProgress.
 	// An agent asks them only of a hub that says so.
 	ApplyRequests bool
@@ -770,7 +774,7 @@ func (c *Client) Hello(ctx context.Context, h Hello) (Session, error) {
 		return Session{}, ErrBusy
 	case *linkv1alpha1.HelloResponse_Session:
 		s := r.Session
-		out := Session{Epoch: s.GetEpoch(), Position: s.GetPosition(), HasPosition: s.Position != nil, Numbered: s.GetNumberedSnapshots(), Components: s.GetComponents(), Settings: s.GetSettings(), HostNames: s.GetHostNames(), EtcdMemberStatus: s.GetEtcdMemberStatus(), KernelAndBoot: s.GetKernelAndBoot(), DrainHolds: s.GetDrainHolds(), PinnedPods: s.GetPinnedPods(), ApplyRequests: s.GetApplyRequests(), ApplyTakeover: s.GetApplyTakeover(), ApplyWait: s.GetApplyWait(), AgentUpdates: s.GetAgentUpdates(), UpgradeRequests: s.GetUpgradeRequests()}
+		out := Session{Epoch: s.GetEpoch(), Position: s.GetPosition(), HasPosition: s.Position != nil, Numbered: s.GetNumberedSnapshots(), Components: s.GetComponents(), Settings: s.GetSettings(), HostNames: s.GetHostNames(), EtcdMemberStatus: s.GetEtcdMemberStatus(), KernelAndBoot: s.GetKernelAndBoot(), DrainHolds: s.GetDrainHolds(), PinnedPods: s.GetPinnedPods(), ConfigNames: s.GetConfigNames(), ApplyRequests: s.GetApplyRequests(), ApplyTakeover: s.GetApplyTakeover(), ApplyWait: s.GetApplyWait(), AgentUpdates: s.GetAgentUpdates(), UpgradeRequests: s.GetUpgradeRequests()}
 		switch s.GetResume() {
 		case linkv1alpha1.Resume_RESUME_SNAPSHOT:
 			out.Snapshot = true
