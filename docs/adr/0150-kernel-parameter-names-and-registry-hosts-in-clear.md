@@ -27,7 +27,7 @@ neither, and neither gives power over the cluster.
 - Every value under those keys stays a digest; so do the names of
   `RegistryAuthConfig` and `RegistryTLSConfig`.
 - The agent sends them in clear only to a hub whose session says it takes
-  them; an older hub gets the digests.
+  them (`config_names`); an older hub gets the digests.
 
 ## Consequences
 
