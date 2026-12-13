@@ -53,6 +53,10 @@ Each release upgrades in place from the previous one. Every version has
   agent pod of an older template that has ended: after a reboot or an
   upgrade such pods stay Completed, and the switch waited its whole bound
   and then said it had failed. A pod still being deleted is waited for.
+- The comparison with the intent no longer shows "matches" for a change
+  Talos took back: the agent does not compare a machine while its apply
+  try runs, and compares again as soon as the hub has the machine's end,
+  kept or taken back, instead of at the next period.
 - Revert makes the new version from the version the machines held, the
   one the latest earlier apply applied, not the version saved before,
   which may never have reached them. With no earlier apply it is refused

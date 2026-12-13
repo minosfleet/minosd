@@ -329,6 +329,10 @@ type Agent struct {
 	nextTemplate time.Time
 	nextPoll     time.Time
 	run          *applyRun
+	// endedFor is the apply request whose machines endedSeen holds: those
+	// whose end the hub took, each followed by one snapshot and comparison.
+	endedFor  string
+	endedSeen map[string]bool
 	// upgradeRequests says that this agent said in the session's Hello that
 	// it runs upgrade requests and the hub takes them; upgradeWhy is why it
 	// did not say so, as last logged. up is the upgrade request being run,
