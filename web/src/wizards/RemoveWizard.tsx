@@ -151,7 +151,7 @@ function Detach({ c, onClose, onGone, onRemoved }: { c: Cluster; onClose(): void
           </p>
           <ul className="how">
             <li>The agent goes first, so that it says goodbye; then its namespace, then the Talos setting.</li>
-            <li>The namespace goes whole: the record of attach and anything of yours in it.</li>
+            <li>The namespace goes last; anything of yours in it is kept.</li>
           </ul>
           {inv.data ? <GoesAndStays inventory={inv.data} /> : <p className="fwarn">The list of what attach made could not be read: see docs/attach.md.</p>}
           <Run c={c} focus />
@@ -191,11 +191,19 @@ function Live({ state, lastSeen, now }: { state: ReturnType<typeof removeState>;
   switch (state) {
     case "detached":
       return (
-        <div className="live-s ok pin" role="status">
-          <span>
-            <b>Detached ✓</b> The agent said goodbye.
-          </span>
-        </div>
+        <>
+          {/* The goodbye is the agent's; the clean-up is the command's, and the console cannot see how it ended. */}
+          <div className="live-s" role="note">
+            <span>
+              <b>Clean-up:</b> see the command's output.
+            </span>
+          </div>
+          <div className="live-s ok pin" role="status">
+            <span>
+              <b>The agent disconnected ✓</b>
+            </span>
+          </div>
+        </>
       );
     case "silent":
       return (

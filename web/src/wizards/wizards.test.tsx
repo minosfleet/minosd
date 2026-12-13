@@ -438,7 +438,7 @@ describe("the add wizard's panel", () => {
 });
 
 describe("the remove wizard", () => {
-  it("gives one minosctl detach command, the by-hand way folded into the documentation, and says the namespace goes whole", async () => {
+  it("gives one minosctl detach command, the by-hand way folded into the documentation, and says the namespace goes only when nothing of yours is in it", async () => {
     hub({ cluster: connected });
     show({ kind: "remove", id: "cl-a" });
     await screen.findByText("Waiting for the goodbye…");
@@ -451,7 +451,8 @@ describe("the remove wizard", () => {
     expect(byHand.open).toBe(false);
     expect(byHand.textContent).toContain("docs/attach.md, “Detach by hand”");
     const text = document.body.textContent ?? "";
-    expect(text).toContain("The namespace goes whole: the record of attach and anything of yours in it.");
+    expect(text).toContain("The namespace goes last; anything of yours in it is kept.");
+    expect(text).not.toContain("goes whole");
     expect(text).toContain("attached by hand: drop --cluster-id, apply its patch.");
     expect(text).not.toMatch(/talosctl -n|kubectl --context/);
     expect(screen.queryByRole("radio")).toBeNull();
@@ -472,17 +473,29 @@ describe("the remove wizard", () => {
   it("gives the fields an example, and keeps the state line pinned at the panel's foot", async () => {
     hub({ cluster: { ...connected, attachment: { ...connected.attachment, state: "detached" } } });
     show({ kind: "remove", id: "cl-a" });
-    const ok = await screen.findByText("Detached ✓");
+    const ok = await screen.findByText("The agent disconnected ✓");
     expect((screen.getByLabelText("Kube context") as HTMLInputElement).placeholder).toBe("admin@my-cluster");
     expect((screen.getByLabelText("Talos context") as HTMLInputElement).placeholder).toBe("my-cluster");
     expect(ok.closest(".live-s")?.classList.contains("pin")).toBe(true);
+  });
+
+  // The review: "Detached ✓" in green while the command still failed and
+  // left the namespace with an object of the owner's in it.
+  it("says the agent's goodbye apart from the clean-up, which it never shows as done", async () => {
+    hub({ cluster: { ...connected, attachment: { ...connected.attachment, state: "detached" } } });
+    show({ kind: "remove", id: "cl-a" });
+    await screen.findByText("The agent disconnected ✓");
+    expect(screen.queryByText(/Detached ✓/)).toBeNull();
+    const cleanUp = screen.getByText("Clean-up:").closest(".live-s");
+    expect(cleanUp?.classList.contains("ok")).toBe(false);
+    expect(cleanUp?.textContent).toContain("see the command's output");
   });
 
   it("says one control plane in the singular", async () => {
     const one = { ...connected, observed: { ...connected.observed, machines: { total: 2, controlPlane: 1, worker: 1, ready: 2 } } };
     hub({ cluster: { ...one, attachment: { ...one.attachment, state: "detached" } } });
     show({ kind: "remove", id: "cl-a" });
-    await screen.findByText("Detached ✓");
+    await screen.findByText("The agent disconnected ✓");
     expect(document.body.textContent).toContain("1 control plane");
     expect(document.body.textContent).not.toContain("1 control planes");
   });
@@ -509,7 +522,7 @@ describe("the remove wizard", () => {
     await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Copy the command"));
     stand.cluster = { ...connected, attachment: { ...connected.attachment, state: "detached" } };
     await act(() => client.invalidateQueries());
-    await screen.findByText("Detached ✓");
+    await screen.findByText("The agent disconnected ✓");
     expect((button as HTMLButtonElement).disabled).toBe(false);
     expect(document.activeElement).not.toBe(button);
     fireEvent.click(button);
