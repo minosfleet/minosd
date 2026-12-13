@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/minosfleet/minosd/internal/agent/signature"
+	"github.com/minosfleet/minosd/internal/attach"
 	"github.com/minosfleet/minosd/internal/hub/agentsig"
 )
 
@@ -151,3 +153,57 @@ const imageHint = "If you run your own build of the agent, or a mirror of it, co
 type imageRefused struct{ msg, hint string }
 
 func (e *imageRefused) Error() string { return e.msg }
+
+// trustFlag is --trust-agent-image, given up to max times: the images the
+// owner vouches for. A second one is taken only where a command puts two
+// images into the cluster (manage on, with the observe image of
+// manage-off.yaml); elsewhere a repeat is refused rather than one silently
+// replacing the other.
+type trustFlag struct {
+	images []string
+	max    int
+}
+
+func (f *trustFlag) String() string { return strings.Join(f.images, ",") }
+
+func (f *trustFlag) Set(v string) error {
+	if len(f.images) == f.max {
+		if f.max == 1 {
+			return errors.New("given more than once: this command puts one agent image into the cluster")
+		}
+		return fmt.Errorf("given more than %d times: this command puts at most %d agent images into the cluster", f.max, f.max)
+	}
+	if err := attach.ValidAgentImage(v); err != nil {
+		return err
+	}
+	f.images = append(f.images, v)
+	return nil
+}
+
+// one is the image vouched for, or "": for a command of one image.
+func (f *trustFlag) one() string {
+	if len(f.images) == 0 {
+		return ""
+	}
+	return f.images[0]
+}
+
+// of is image when the owner vouched for it, else "": that image's
+// signature is then read.
+func (f *trustFlag) of(image string) string {
+	if slices.Contains(f.images, image) {
+		return image
+	}
+	return ""
+}
+
+// unused names an image vouched for that is none of the images given: a
+// mistyped digest, never taken silently.
+func (f *trustFlag) unused(given ...string) string {
+	for _, t := range f.images {
+		if !slices.Contains(given, t) {
+			return t
+		}
+	}
+	return ""
+}

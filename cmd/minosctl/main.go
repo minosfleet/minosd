@@ -146,14 +146,14 @@ func (c *clusterFlags) access() (*attach.Access, func(), error) {
 	}
 	r := newRunner()
 	return &attach.Access{
-		Kubeconfig: abs(c.kubeconfig), KubeContext: c.kubeContext,
-		Talosconfig: abs(c.talosconfig), TalosContext: c.talosContext,
-		Runner: r,
-	}, func() {
-		if cl, ok := r.(interface{ Close() error }); ok {
-			_ = cl.Close()
-		}
-	}, nil
+			Kubeconfig: abs(c.kubeconfig), KubeContext: c.kubeContext,
+			Talosconfig: abs(c.talosconfig), TalosContext: c.talosContext,
+			Runner: r,
+		}, func() {
+			if cl, ok := r.(interface{ Close() error }); ok {
+				_ = cl.Close()
+			}
+		}, nil
 }
 
 func newFlagSet(name, about string, stderr io.Writer) *flag.FlagSet {
@@ -336,14 +336,14 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		link       string
 		linkFile   string
 		trust      attach.LinkTrust
-		trustImage string
+		trustImage = trustFlag{max: 1}
 		ask        askFlags
 	)
 	fs.StringVar(&p.ClusterID, "cluster-id", "", "the hub's `id` of the cluster")
 	fs.StringVar(&link, "link", "", "the console's one-time attach `link`, https://HOST/attach/...: fetched once, only after your yes, and checked against what this minosctl writes. - reads it from standard input. A link typed here is kept in your shell's history and shown in the list of processes; - and --link-file avoid that")
 	fs.StringVar(&linkFile, "link-file", "", "instead of --link: `file` with the one-time attach link, mode 0600 or stricter")
 	fs.StringVar(&trust.Pin, "pin", "", "with --link: the `pin` of the hub's certificate the console shows, sha256//BASE64")
-	fs.StringVar(&trustImage, "trust-agent-image", "", "the agent `image` you vouch for, pinned by digest: the link's image, or --agent-image with --apply, must be exactly it, and its signature is not read. Without it minosctl checks that minosd's release workflow signed that image")
+	fs.Var(&trustImage, "trust-agent-image", "the agent `image` you vouch for, pinned by digest: the link's image, or --agent-image with --apply, must be exactly it, and its signature is not read. Without it minosctl checks that minosd's release workflow signed that image")
 	fs.StringVar(&trust.CAFile, "link-ca-file", "", "with --link, instead of --pin: `file` with the authority of the hub's public address (PEM). With neither, the authorities this machine trusts")
 	fs.StringVar(&p.HubURL, "hub-url", "", "the `address` the agent dials: https://host[:port]")
 	fs.StringVar(&p.HubCAFile, "hub-ca-file", "", "`file` with the hub's CA certificate (PEM); the agent trusts nothing else for the hub")
@@ -384,11 +384,6 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 	if err := ask.check(); err != nil {
 		return fail(2, err, "")
-	}
-	if trustImage != "" {
-		if err := attach.ValidAgentImage(trustImage); err != nil {
-			return fail(2, fmt.Errorf("--trust-agent-image: %w", err), "")
-		}
 	}
 	byLink := set["link"] || set["link-file"]
 	if byLink {
@@ -445,7 +440,7 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	// into the cluster only as the release's observe agent, signed, or as
 	// the owner's own, as with a link; checked before the cluster is read.
 	if !byLink && apply && !ask.dryRun {
-		imageSays, err := checkGivenImage(ctx, p.AgentImage, trustImage, version)
+		imageSays, err := checkGivenImage(ctx, p.AgentImage, trustImage.one(), version)
 		if err != nil {
 			hint := ""
 			var refused *imageRefused
@@ -520,7 +515,7 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			}
 			// The hub chose the agent's image: it goes into the cluster only
 			// as a release this project signed, or as the owner's own.
-			imageSays, err := checkServedImage(ctx, s.AgentImage, trustImage, version)
+			imageSays, err := checkServedImage(ctx, s.AgentImage, trustImage.one(), version)
 			if err != nil {
 				return nil, "", err
 			}
