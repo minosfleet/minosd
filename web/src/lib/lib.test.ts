@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Cluster } from "../api/gen/minosd.schemas";
 import { fleetIssues, issuesOf } from "./attention";
-import { ago, minorLine } from "./format";
+import { ago, minorLine, utc, utcInstant } from "./format";
 import { setStreamLost } from "./stream";
 import { agentTone, lastKnown } from "./tone";
 import { movedFields, movedFor, movedText } from "./intent";
@@ -162,5 +162,21 @@ describe("a lost live stream", () => {
       setStreamLost(undefined);
     }
     expect(lastKnown("connected", "2026-12-13T11:59:20Z", now)).toBeUndefined();
+  });
+});
+
+describe("utc", () => {
+  // One instant written with three offsets reads the same everywhere.
+  it("converts any offset to UTC", () => {
+    for (const iso of ["2026-12-13T18:41:02Z", "2026-12-13T20:41:02.382793+02:00", "2026-12-13T11:41:02-07:00"]) {
+      expect(utc(iso)).toBe("2026-12-13 18:41 UTC");
+    }
+  });
+  it("crosses midnight to the UTC day", () => {
+    expect(utc("2026-12-13T23:30:00-07:00")).toBe("2026-12-14 06:30 UTC");
+    expect(utc("2026-12-14T01:15:00+02:00")).toBe("2026-12-13 23:15 UTC");
+  });
+  it("leaves a text that is not an instant as it is", () => {
+    expect(utcInstant("soon")).toBe("soon");
   });
 });
