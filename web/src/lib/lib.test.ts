@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { Cluster } from "../api/gen/minosd.schemas";
 import { fleetIssues, issuesOf } from "./attention";
 import { ago, minorLine } from "./format";
+import { setStreamLost } from "./stream";
+import { agentTone, lastKnown } from "./tone";
 import { movedFields, movedFor, movedText } from "./intent";
 import { parseClusterFilter } from "./query";
 
@@ -136,5 +138,22 @@ describe("moved fields", () => {
     expect(movedText("machine:\n  nodeIP:\n    x: y\n", nodeIP)).toBeUndefined();
     expect(movedText("machine:\n  nodeTaints: {a: b:NoSchedule}\n", movedFields[2]!)).toBe("apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints: {a: b:NoSchedule}");
     expect(movedText("---\napiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  a: b\n", movedFields[0]!)).toBeUndefined();
+  });
+});
+
+describe("a lost live stream", () => {
+  it("shows a connected cluster as last known, grey, until the stream is open again", () => {
+    const now = Date.parse("2026-12-13T12:00:00Z");
+    expect(lastKnown("connected", "2026-12-13T11:59:20Z", now)).toBeUndefined();
+    expect(agentTone("connected")).toBe("ok");
+    setStreamLost(now - 5000);
+    try {
+      expect(lastKnown("connected", "2026-12-13T11:59:20Z", now)).toBe("last known, 40s ago");
+      expect(agentTone("connected")).toBe("off");
+      expect(agentTone("disconnected")).toBe("crit");
+    } finally {
+      setStreamLost(undefined);
+    }
+    expect(lastKnown("connected", "2026-12-13T11:59:20Z", now)).toBeUndefined();
   });
 });

@@ -22,6 +22,11 @@ Each release upgrades in place from the previous one. Every version has
   before, every token was asked for the whole fleet and refused. A refused
   token says that a token gets no more than its creator holds, and the
   message goes when the role or the clusters change.
+- When the console's live stream is lost, a connected cluster's state
+  goes grey as last known, as for a silent agent, until the stream is
+  open again. A screen whose code cannot be loaded (the hub stopped
+  answering, or was updated) says so with Load it again, instead of a
+  blank page, and the shell stays while a screen loads.
 - `minosctl manage on --agent-image IMAGE` also writes `manage-off.yaml`,
   the way back with one kubectl apply, and prints the command; the
   console's command names both images. Owners who attached from the

@@ -2,6 +2,7 @@
 // object and never carries a field of it, so the interface reads again what
 // it shows: each event marks the matching queries stale.
 
+import { setStreamLost, streamLostAt } from "../lib/stream";
 import { type QueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
@@ -86,6 +87,7 @@ export function useLiveUpdates(client: QueryClient): LiveState {
     let retry: ReturnType<typeof setTimeout> | undefined;
     let wait = reopenFirst;
     let missed = false;
+    let wasLive = false;
 
     // Events come in bursts (one report of an agent is many events): they
     // are gathered and the queries read again at most once a second.
@@ -122,6 +124,8 @@ export function useLiveUpdates(client: QueryClient): LiveState {
       source = s;
       s.onopen = () => {
         wait = reopenFirst;
+        wasLive = true;
+        setStreamLost(undefined);
         setState("live");
         if (missed) {
           missed = false;
@@ -130,6 +134,9 @@ export function useLiveUpdates(client: QueryClient): LiveState {
         }
       };
       s.onerror = () => {
+        if (wasLive && streamLostAt() === undefined) {
+          setStreamLost(Date.now());
+        }
         if (s.readyState !== EventSource.CLOSED) {
           setState("connecting");
           return;
@@ -166,6 +173,7 @@ export function useLiveUpdates(client: QueryClient): LiveState {
 
     open();
     return () => {
+      setStreamLost(undefined);
       source?.close();
       if (retry) {
         clearTimeout(retry);

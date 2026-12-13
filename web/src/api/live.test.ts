@@ -6,6 +6,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { streamLostAt } from "../lib/stream";
 import { holdReads, isHeld, releaseReads, useLiveUpdates } from "./live";
 
 class FakeSource {
@@ -177,5 +178,38 @@ describe("a stream the browser closed", () => {
       act(() => void vi.advanceTimersByTime(1));
       expect(FakeSource.last).not.toBe(before);
     }
+  });
+});
+
+describe("the live stream lost", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("EventSource", FakeSource);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("is marked from the first error after it was open, kept through the retries, and cleared when it opens again", () => {
+    const client = new QueryClient();
+    const hook = renderHook(() => useLiveUpdates(client));
+    const first = FakeSource.last!;
+    // An error before the stream was ever open is the start, not a loss.
+    act(() => first.onerror?.());
+    expect(streamLostAt()).toBeUndefined();
+    act(() => first.onopen?.());
+    act(() => first.onerror?.());
+    const at = streamLostAt();
+    expect(at).toBeTypeOf("number");
+    first.readyState = FakeSource.CLOSED;
+    act(() => first.onerror?.());
+    expect(streamLostAt()).toBe(at);
+    act(() => vi.advanceTimersByTime(3000));
+    act(() => FakeSource.last?.onopen?.());
+    expect(streamLostAt()).toBeUndefined();
+    act(() => FakeSource.last?.onerror?.());
+    hook.unmount();
+    expect(streamLostAt()).toBeUndefined();
   });
 });

@@ -10,6 +10,7 @@ import { Link, NavLink, useLocation, useNavigate } from "react-router";
 import { getGetClusterQueryOptions, getGetMachineQueryOptions, getGetNotificationReadMarkQueryOptions } from "../api/gen/minosd";
 import type { Caller, Cluster } from "../api/gen/minosd.schemas";
 import { useLiveUpdates, type LiveState } from "../api/live";
+import { ScreenBoundary } from "./boundary";
 import { healthTone, lastKnown } from "../lib/tone";
 import { useNow } from "../lib/useNow";
 import { StateBadge } from "../ui/page";
@@ -163,7 +164,12 @@ export function Shell({ children, me }: { children: ReactNode; me?: Caller }) {
             <FleetNav />
           )}
         </aside>
-        <main id="main">{children}</main>
+        <main id="main">
+          {/* While a screen's code loads the shell stays; a screen that fails says so, and another address starts afresh. */}
+          <ScreenBoundary at={location.pathname}>
+            <Suspense fallback={null}>{children}</Suspense>
+          </ScreenBoundary>
+        </main>
       </div>
       {pending && (
         <div className="hint" role="status">
