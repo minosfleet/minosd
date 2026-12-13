@@ -63,7 +63,7 @@ export default function Settings() {
                 ["Mode", "observe or manage, chosen per cluster by its owner"],
                 ["API", <span className="mono">/api/v1alpha1</span>],
                 ["Licence", "Apache-2.0"],
-                ["Icons", "Lucide, ISC licence"],
+                ["Icons", "minosd's own, Apache-2.0"],
               ]}
             />
             <p className="dim">

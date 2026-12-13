@@ -27,6 +27,8 @@ Each release upgrades in place from the previous one. Every version has
 - `minosctl` no longer takes `/dev/null` for a terminal: a command that
   would ask is refused and says to pass `--yes`. `minosctl detach
   --help` names `--talos-context` and that `--cluster-id` is optional.
+- The console's icons are the project's own Minos set, under Apache-2.0,
+  in place of Lucide's; names, sizes and colours are as before.
 - A cluster whose control planes all have Talos API access from
   Kubernetes switched off is shown in Needs attention: the agent's Talos
   credential is no longer renewed and stops within hours. The cluster's

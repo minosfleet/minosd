@@ -38,4 +38,5 @@ Later: the Differences screens removed
 ([0051](0051-no-comparison-of-machines-of-a-role.md)); the logo replaced
 (2026-11-25); the look and frame superseded by
 [0088](0088-console-admin-look.md), the table, keys, stream and policy
-standing; the budget blocking (2026-12-01).
+standing; the budget blocking (2026-12-01); the icons are the project's
+own ([0148](0148-the-minos-icons.md)).

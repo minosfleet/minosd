@@ -32,3 +32,6 @@ page header, and cards, tables and alerts in the page.
 
 - Every screen sits in the new frame; earlier colour tokens stay as aliases.
 - Text colours were darkened where they fell below WCAG 2.2 AA contrast.
+
+Later: [0148](0148-the-minos-icons.md): the Lucide icons replaced by the
+project's own Minos set.
