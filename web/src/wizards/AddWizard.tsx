@@ -460,7 +460,7 @@ function Run(p: {
         <p className="fwarn">The hub gave an address no command can carry.</p>
       ) : (
         <>
-          <p className="fhint">Paste this link when it asks; it is not shown. It shows its changes, then asks.</p>
+          <p className="fhint">Paste the link when asked (hidden); it then shows its changes and asks.</p>
           <Command label="the link" lines={[p.issued.secretUrl]} />
         </>
       )}
