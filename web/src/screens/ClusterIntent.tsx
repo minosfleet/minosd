@@ -153,19 +153,26 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
   };
   // Drawn once every read has answered, so that nothing moves when one arrives last.
   const ready = [paths, reports, layers, machines, ...(manage ? [newest] : [])].every((q) => q.data || q.isError);
-  const nodes = useMemo(() => {
-    const by = { differs: 0, invalid: 0, absent: 0, matches: 0, notCompared: 0 } as Record<string, number>;
+  const items = paths.data?.items ?? [];
+  const ordered = useMemo(() => inOrder(layers.data?.items ?? []), [layers.data]);
+  const name = (id: string) => hosts.get(id) ?? id;
+  const parts: Part[] = [{ key: "", name: "Base", rank: 1 }, ...ordered.map((l) => ({ key: l.id, layer: l, name: `Layer · ${targetWords(l.target, name)}`, rank: rankOf(l.target) + 1 }))];
+  // A node no part reaches is never compared: it is counted apart, as nothing declared for it.
+  const nodes = (() => {
+    const by = { differs: 0, invalid: 0, absent: 0, matches: 0, notCompared: 0, nothing: 0 } as Record<string, number>;
+    const ms = new Map((machines.data?.items ?? []).map((m) => [m.id, m]));
     for (const r of reports.data?.items ?? []) {
       const w = worstOf(r);
-      by[w] = (by[w] ?? 0) + 1;
+      const m = ms.get(r.machineId);
+      const k = w === "notCompared" && m && declaredFor(parts, items, m, r).nothing ? "nothing" : w;
+      by[k] = (by[k] ?? 0) + 1;
     }
     return by;
-  }, [reports.data]);
-  const items = paths.data?.items ?? [];
+  })();
   const documents = [...new Set(items.map((p) => p.document))];
   // For the estimate only: the agent decides per machine what its change waits for.
   const meta = Boolean(paths.data && !paths.data.partial && metadataOnly(items));
-  const total = reports.data?.items.length ?? 0;
+  const total = (reports.data?.items.length ?? 0) - (nodes.nothing ?? 0);
   const compared = total - (nodes.notCompared ?? 0);
   const refused = items.some((p) => p.refused);
   const first = states.find((s) => s.state !== "matches" && (nodes[s.state] ?? 0) > 0);
@@ -189,9 +196,6 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
     }
   }, [asked, again, navigate, location.pathname, location.search]);
 
-  const ordered = useMemo(() => inOrder(layers.data?.items ?? []), [layers.data]);
-  const name = (id: string) => hosts.get(id) ?? id;
-  const parts: Part[] = [{ key: "", name: "Base", rank: 1 }, ...ordered.map((l) => ({ key: l.id, layer: l, name: `Layer · ${targetWords(l.target, name)}`, rank: rankOf(l.target) + 1 }))];
   const chosen = parts.find((p) => p.key === (search.get("part") ?? "")) ?? (parts[0] as Part);
   const choose = (key: string) =>
     setSearch(
@@ -276,7 +280,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
           refused ? (
             <b>The hub now refuses part of this intent: replace it</b>
           ) : !compared ? (
-            <b>Not compared yet</b>
+            <b>{total ? "Not compared yet" : "Nothing declared for its nodes"}</b>
           ) : first ? (
             <b>
               {first.word === "invalid" ? "Invalid" : first.word === "differs" ? "Differs" : "Absent"} on {count(nodes[first.state] ?? 0)} of {plural(total, "node")}
@@ -295,6 +299,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
               </span>
             ))}
           {(nodes.notCompared ?? 0) > 0 && <span>{count(nodes.notCompared ?? 0)} {compared ? "not compared" : "nodes"}</span>}
+          {(nodes.nothing ?? 0) > 0 && <span>{count(nodes.nothing ?? 0)} with nothing declared</span>}
           {reports.data?.partial && <span>of the first 1,000 nodes</span>}
         </p>
       </Alert>
@@ -321,7 +326,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
               )}
             </div>
           </section>
-          <Reach parts={parts} machines={machines.data} reports={reports.data?.items ?? []} version={intent.version} />
+          <Reach parts={parts} items={items} machines={machines.data} reports={reports.data?.items ?? []} version={intent.version} />
         </div>
         <div className="col">
           {chosen.layer && <LayerDetails l={chosen.layer} part={chosen} items={items} name={name} machines={machines.data?.items ?? []} onLayer={onLayer} />}
@@ -597,8 +602,23 @@ function Terminal({ c, part, machines }: { c: Cluster; part: Part; machines: Mac
   );
 }
 
+/**
+ * The parts of the intent known to reach a machine, in the order they apply, and how many paths they
+ * name on it, from the intent itself: the base when it has a path, a role or machine layer by its
+ * target, and a labels layer only when the machine's report names it (its node's labels decide, in
+ * the cluster). Nothing declared: no part reaches it, nor may a labels layer.
+ */
+export function declaredFor(parts: readonly Part[], items: readonly IntentPathSummary[], m: Machine, r: IntentReport | undefined): { on: Part[]; paths: number; nothing: boolean } {
+  const named = new Set((r?.comparison === "current" ? r.paths : []).map((x) => partKey(x)));
+  const on = parts.filter((p) => (p.layer ? reaches(p.layer.target, m) === "yes" || named.has(p.key) : items.some((x) => partKey(x) === "")));
+  const keys = new Set(on.map((p) => p.key));
+  const paths = new Set(items.filter((x) => keys.has(partKey(x))).map((x) => `${x.document} ${x.path}`)).size;
+  const maybe = parts.some((p) => p.layer && reaches(p.layer.target, m) === "labels");
+  return { on, paths, nothing: on.length === 0 && !maybe };
+}
+
 /** What reaches each machine: the parts in the order they apply, how many paths, and how the machine stands against the version. */
-function Reach({ parts, machines, reports, version }: { parts: Part[]; machines: { items: Machine[]; nextCursor?: string } | undefined; reports: IntentReport[]; version: number }) {
+function Reach({ parts, items, machines, reports, version }: { parts: Part[]; items: IntentPathSummary[]; machines: { items: Machine[]; nextCursor?: string } | undefined; reports: IntentReport[]; version: number }) {
   const by = useMemo(() => new Map(reports.map((r) => [r.machineId, r])), [reports]);
   const ms = machines?.items ?? [];
   return (
@@ -620,8 +640,7 @@ function Reach({ parts, machines, reports, version }: { parts: Part[]; machines:
         <tbody data-row>
           {ms.map((m) => {
             const r = by.get(m.id);
-            const named = new Set((r?.paths ?? []).map((x) => partKey(x)));
-            const on = parts.filter((p) => (p.layer ? reaches(p.layer.target, m) === "yes" || named.has(p.key) : true));
+            const { on, paths, nothing } = declaredFor(parts, items, m, r);
             const w = r ? worstOf(r) : "notCompared";
             const off = r?.paths.filter((x) => x.state !== "matches") ?? [];
             const tone = w === "notCompared" ? "off" : stateOf(w).tone;
@@ -649,10 +668,12 @@ function Reach({ parts, machines, reports, version }: { parts: Part[]; machines:
                   </span>
                 </td>
                 <td className="num">
-                  <span data-row>{r ? count(r.paths.length) : "–"}</span>
+                  <span data-row>{count(paths)}</span>
                 </td>
                 <td>
-                  {!r || r.comparison === "none" ? (
+                  {nothing && w === "notCompared" ? (
+                    <Status tone="off" word="nothing declared for it" />
+                  ) : !r || r.comparison === "none" ? (
                     <Status tone="off" word="not compared" />
                   ) : r.comparison === "outdated" ? (
                     <Status tone="off" word={`compared with version ${r.intentVersion ?? "?"}`} />

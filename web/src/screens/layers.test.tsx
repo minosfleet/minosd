@@ -72,6 +72,8 @@ let layers = allLayers;
 let layersOnly = false;
 /** A test's path summaries and reports, with the layer each path is of; null for the plain ones. */
 let byLayer: { paths: object[]; reports: object[]; mine: object } | null = null;
+/** The cluster's machines as the machines list gives them. */
+let listed: object[] = [];
 
 interface Sent {
   method: string;
@@ -131,6 +133,8 @@ function hub() {
           return json(200, { items: layersOnly ? [] : [{ position: 1, document: "v1alpha1", path: "machine.time.servers", matches: 3, differs: 0, absent: 0, invalid: 0, notCompared: 0 }] });
         case `${api}/clusters/cl-a/intent/layers`:
           return json(200, { items: layers });
+        case `${api}/machines`:
+          return json(200, { items: listed });
         case `${api}/machines/mc-2`:
           return json(200, machine);
         case `${api}/machines/mc-2/intent-report`:
@@ -180,6 +184,7 @@ afterEach(() => {
   layers = allLayers;
   layersOnly = false;
   byLayer = null;
+  listed = [];
   cluster = observe;
   version = 4;
 });
@@ -283,6 +288,38 @@ describe("the Intent tab", () => {
       "not compared",
     ]);
     expect(container.querySelector(".parts tbody tr:nth-child(3) .lst .s")?.className).toBe("s warn");
+  });
+
+  it("counts each machine's paths from the intent, and says nothing is declared for a machine no part reaches", async () => {
+    layersOnly = true;
+    layers = [layer("ly-w1", { kind: "role", role: "worker" })];
+    listed = [
+      { ...machine, id: "mc-1", hostname: "alpha-cp-1", role: "controlplane" },
+      { ...machine, id: "mc-2", hostname: "alpha-w-1" },
+      { ...machine, id: "mc-3", hostname: "alpha-w-2" },
+    ];
+    const none = (id: string) => ({ machineId: id, clusterId: "cl-a", hostname: id, comparison: "none", paths: [] });
+    byLayer = {
+      paths: [sum(1, "machine.kubelet.image", { notCompared: 2 }, "ly-w1"), sum(2, "machine.kubelet.nodeIP", { notCompared: 2 }, "ly-w1")],
+      reports: [none("mc-1"), none("mc-2"), none("mc-3")],
+      mine: none("mc-2"),
+    };
+    hub();
+    show("/clusters/cl-a/intent");
+    const table = await screen.findByRole("table", { name: "What reaches each machine" });
+    await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(4));
+    const rows = within(table)
+      .getAllByRole("row")
+      .slice(1)
+      .map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent));
+    expect(rows.map((r) => [r[0], r[3], r[4]])).toEqual([
+      ["alpha-cp-1", "0", "nothing declared for it"],
+      ["alpha-w-1", "2", "not compared"],
+      ["alpha-w-2", "2", "not compared"],
+    ]);
+    const band = screen.getByText("Not compared yet").closest("[role]") ?? document.body;
+    expect(band.textContent).toContain("1 with nothing declared");
+    expect(band.textContent).toContain("2 nodes");
   });
 
   it("lists the cluster's text, then each layer in the order it takes effect, with its target", async () => {

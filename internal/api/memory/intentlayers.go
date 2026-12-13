@@ -300,29 +300,25 @@ func (s *Server) layersServed(clusterID string) bool {
 // setSummaries are the paths of the intent and of its layers, counted
 // against the reports as the hub counts them.
 func (s *Server) setSummaries(in *server.ClusterIntent) []server.IntentPathSummary {
-	layers, machine := s.setLayers(in.ClusterId)
+	layers, _ := s.setLayers(in.ClusterId)
 	machines := s.clusterMachines(in.ClusterId)
-	ids := map[string]bool{}
 	reports := make([]server.IntentReport, 0, len(machines))
 	for _, m := range machines {
-		ids[m.Id] = true
 		reports = append(reports, s.reportOf(m))
 	}
+	reach := intent.NewSetReach(layers, machines)
 	sums := intent.SetSummaries(textOf(in), nil, layers, func(i int) int {
-		if i >= 0 && machine[layers[i].ID] != "" {
-			if ids[machine[layers[i].ID]] {
-				return 1
-			}
-			return 0
+		if i < 0 {
+			return reach.Count("")
 		}
-		return len(machines)
+		return reach.Count(layers[i].ID)
 	})
 	intent.CountSet(sums, reports, func(i int, machineID string) bool {
-		if sums[i].LayerId == nil {
-			return true
+		id := ""
+		if sums[i].LayerId != nil {
+			id = *sums[i].LayerId
 		}
-		m := machine[*sums[i].LayerId]
-		return m == "" || m == machineID
+		return reach.ReachesID(id, machineID)
 	})
 	return sums
 }

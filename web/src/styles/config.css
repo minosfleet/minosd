@@ -29,10 +29,11 @@ pre.cbody { white-space: pre-wrap; }
 .t.parts th { white-space: normal; line-height: 14px; }
 .parts .w-rk { width: 54px; }
 .parts .w-pt { width: 38%; }
-.parts .w-tg { width: 108px; }
+.parts .w-tg { width: 156px; }
 .parts .w-sv { width: 116px; }
 .parts .w-mn { width: 36px; }
-.parts .tg { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+/* A target is never cut: role=controlplane fits, longer labels wrap. */
+.parts .tg { display: inline-block; max-width: 100%; overflow-wrap: anywhere; vertical-align: bottom; }
 .parts .lst .mono { overflow-wrap: anywhere; }
 .rk, .dot { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line-2); background: var(--panel); font-size: 11px; font-weight: 700; }
 .tg { font: 12px var(--mono); padding: 1px 6px; border-radius: var(--r-s); background: var(--surface-3); }

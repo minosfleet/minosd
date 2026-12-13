@@ -256,6 +256,84 @@ func SetSummaries(text string, removals []core.Removal, layers []SetLayer, notCo
 	return out
 }
 
+// SetReach says which machines each source of a set is known to reach,
+// for the counts of machines not compared: the text every machine, a role
+// layer the machines of its role, a machine layer its machine when it is
+// in the cluster, a labels layer every machine (the labels of a machine's
+// node decide, in the cluster, so none is ruled out). machines are the
+// cluster's machines.
+type SetReach struct {
+	layers   map[string]setReachLayer
+	machines []server.Machine
+}
+
+type setReachLayer struct {
+	role    server.MachineRole
+	machine string
+	labels  bool
+}
+
+// NewSetReach reads the kept targets of a set's layers; a target that
+// cannot be read reaches every machine, as a labels layer does.
+func NewSetReach(layers []SetLayer, machines []server.Machine) SetReach {
+	r := SetReach{layers: map[string]setReachLayer{}, machines: machines}
+	for _, l := range layers {
+		t, _, err := StoredTarget(l.Target)
+		if err != nil {
+			r.layers[l.ID] = setReachLayer{labels: true}
+			continue
+		}
+		kind, _ := t.Discriminator()
+		switch kind {
+		case string(server.IntentLayerTargetRole):
+			rt, _ := t.AsIntentLayerRoleTarget()
+			r.layers[l.ID] = setReachLayer{role: rt.Role}
+		case string(server.IntentLayerTargetMachine):
+			mt, _ := t.AsIntentLayerMachineTarget()
+			r.layers[l.ID] = setReachLayer{machine: mt.MachineId}
+		default:
+			r.layers[l.ID] = setReachLayer{labels: true}
+		}
+	}
+	return r
+}
+
+// Reaches says whether the source (layer id, "" for the text) may reach
+// the machine.
+func (r SetReach) Reaches(layerID string, m server.Machine) bool {
+	l, ok := r.layers[layerID]
+	switch {
+	case layerID == "" || !ok || l.labels:
+		return true
+	case l.machine != "":
+		return l.machine == m.Id
+	default:
+		return l.role == m.Role
+	}
+}
+
+// Count is how many of the cluster's machines the source may reach.
+func (r SetReach) Count(layerID string) int {
+	n := 0
+	for _, m := range r.machines {
+		if r.Reaches(layerID, m) {
+			n++
+		}
+	}
+	return n
+}
+
+// ReachesID is Reaches for a machine named by its id; a machine not in
+// the cluster is reached by nothing.
+func (r SetReach) ReachesID(layerID, machineID string) bool {
+	for _, m := range r.machines {
+		if m.Id == machineID {
+			return r.Reaches(layerID, m)
+		}
+	}
+	return false
+}
+
 // CountSet is Count for the summaries of a set: a machine whose report is
 // current is counted in the state of each path it names, under the layer
 // it names it; for every other summary (a path that does not reach it, or
