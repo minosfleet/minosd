@@ -126,7 +126,9 @@ func Format(ctx context.Context, req server.IntentFormatRequest, machines []serv
 			out.Changes = out.Changes[:maxFormatChanges-1]
 		}
 		out.Changes = append(out.Changes, server.IntentFormatChange{Kind: server.IntentFormatChangeNote,
-			Message: "As far as the agent's last report of this cluster's settings can tell, no machine has machine.nodeLabels or another field KubeNodeConfig replaces, which Talos 1.14 refuses beside it, and every control plane holds its role label in a KubeNodeConfig. The report cannot show a false registerWithFQDN or skipNodeRegistration, an empty nodeIP or nodeLabels, or cluster.allowSchedulingOnControlPlanes. Talos refuses the old fields beside KubeNodeConfig, and the agent's comparison after a save shows where; a lost role label it only warns of, and a lost taint it does not check."})
+			Message: "Checked on the agent's last report: no machine holds a field KubeNodeConfig replaces, and every control plane holds its role label in a KubeNodeConfig. " +
+				"Not seen in that report: a false registerWithFQDN or skipNodeRegistration, an empty nodeIP or nodeLabels, cluster.allowSchedulingOnControlPlanes. " +
+				"After a save, the comparison shows where Talos refuses an old field; a lost role label is only warned of, a lost taint not checked."})
 		out.Validation = &v
 	}
 	if len(out.Changes) > maxFormatChanges {

@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { checked, inOrder, marksByLine, parseLabels, partStates, reaches } from "../lib/layers";
 import { machinePartState } from "../lib/machinepart";
-import { useValidation } from "../ui/validation";
+import { Problems, useValidation } from "../ui/validation";
 import ClusterIntent from "./ClusterIntent";
 import ClusterIntentLayer from "./ClusterIntentLayer";
 import MachineDetail from "./MachineDetail";
@@ -224,6 +224,14 @@ describe("the order of layers", () => {
   });
 });
 
+describe("the editor's line", () => {
+  it("says an apply's warnings are of the machines it changes, not of an unchanged text", () => {
+    const v = { state: "done", result: { ...checked({ lines: [{ line: "1.14", validated: true, problems: [], apply: { warnings: ["restartsKubelet"], paths: [] } }] } as never) } };
+    render(<Problems v={v as never} onLine={() => undefined} />);
+    expect(screen.getByRole("status").textContent).toBe("Valid for Talos 1.14. Where it changes a machine, applying it warns: restartsKubelet.");
+  });
+});
+
 /** A path summary of the intent, of a layer or of the text. */
 const sum = (position: number, path: string, counts: Partial<Record<"matches" | "differs" | "absent" | "invalid" | "notCompared", number>>, layerId?: string) => ({
   position, document: "v1alpha1", path, matches: 0, differs: 0, absent: 0, invalid: 0, notCompared: 0, ...counts, ...(layerId ? { layerId } : {}),
@@ -340,6 +348,8 @@ describe("the Intent tab", () => {
   });
 
   it("adds a layer for a role from its panel, and replaces one with its etag", async () => {
+    // No layer for the workers yet: a new patch starts on them.
+    layers = allLayers.filter((l) => (l.target as { role?: string }).role !== "worker");
     hub();
     show("/clusters/cl-a/intent");
     fireEvent.click(await screen.findByRole("button", { name: "Add a patch…" }));
@@ -369,6 +379,7 @@ describe("the Intent tab", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Add a patch…" }));
     await screen.findByRole("heading", { level: 1, name: "Add a patch" });
     const dialog = document.querySelector("section.lpc") as HTMLElement;
+    fireEvent.click(within(dialog).getByRole("radio", { name: /^Workers/ }));
     fireEvent.change(await area(), { target: { value: "cluster:\n  apiServer: {}\n" } });
     // Pressed before the hub's answer is on the screen.
     fireEvent.click(within(dialog).getByRole("button", { name: /^Save/ }));
@@ -377,6 +388,22 @@ describe("the Intent tab", () => {
     expect(sent).toHaveLength(0);
     fireEvent.click(within(dialog).getByRole("button", { name: /^Save/ }));
     await waitFor(() => expect(sent).toHaveLength(1));
+  });
+
+  it("starts a new patch on a role without a layer, and asks before Cancel drops typed text", async () => {
+    // Both roles have a layer: a new patch starts on one machine, to be chosen.
+    hub();
+    show("/clusters/cl-a/intent/layers/new");
+    await screen.findByRole("heading", { level: 1, name: "Add a patch" });
+    const dialog = document.querySelector("section.lpc") as HTMLElement;
+    await waitFor(() => expect(within(dialog).getByRole("radio", { name: /^One machine/ }).getAttribute("aria-checked")).toBe("true"));
+    fireEvent.change(await area(), { target: { value: "machine:\n  install: {}\n" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.getAllByTestId("where")[0]?.textContent).toBe("/clusters/cl-a/intent/layers/new");
+    expect(within(dialog).getByRole("alert").textContent).toBe("Your text is not saved.");
+    expect((await area()).value).toBe("machine:\n  install: {}\n");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Drop the text" }));
+    await waitFor(() => expect(screen.getAllByTestId("where")[0]?.textContent).toBe("/clusters/cl-a/intent"));
   });
 
   it("replaces a layer with If-Match", async () => {

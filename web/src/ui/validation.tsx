@@ -40,7 +40,8 @@ function VStat({ v }: { v: Validation }) {
       : v.result.neverApplied && v.result.firstNeverApplied
         ? ` The manage mode never changes ${warningPath(v.result.firstNeverApplied)}: ${notAppliedWhy(v.result.firstNeverApplied)}${v.result.neverApplied > 1 ? ` It never changes ${plural(v.result.neverApplied - 1, "other path")} either, each for its own reason.` : ""}`
         : v.result.applyWarnings.length
-          ? ` Applying it warns: ${v.result.applyWarnings.join(", ")}.`
+          ? // Of the text, not of the machines: a machine that already holds its values is not changed, and warns nothing.
+            ` Where it changes a machine, applying it warns: ${v.result.applyWarnings.join(", ")}.`
           : "";
   return (
       <p className="vstat" role="status">
