@@ -89,6 +89,7 @@ H the hub, A the agent, M the manage agent only, C `minosctl`.
 | `github.com/pressly/goose/v3` | v3.29.0 | MIT | H: migrations | 13 authors, one with half |
 | `github.com/coreos/go-oidc/v3`; `go-jose/go-jose/v4` | v3.21.0; v4.1.9 | Apache-2.0 | H: OIDC and ID tokens | Quiet; 10 authors |
 | `golang.org/x/oauth2`; `time` | v0.38.0; v0.16.0 | BSD-3-Clause | H: sign-in; rate limit | Go team |
+| `golang.org/x/term` | v0.48.0 | BSD-3-Clause | C: is input a terminal; the link and token asked without echo | Go team |
 | `github.com/prometheus/client_golang` | v1.25.0 | Apache-2.0 | H: `/metrics` | 19 authors |
 | `go.opentelemetry.io/otel`, `sdk`, `trace`, `otlptracehttp` | v1.47.0 | Apache-2.0 | H: traces, off unless an endpoint is set | CNCF |
 
