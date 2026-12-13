@@ -1282,7 +1282,7 @@ const WIZARD_STATES: Record<string, { open: WizardOpen; scene: () => Scene; step
     steps: async () => void (await addTo(), await screen.findByText("The hub refuses the agent:")),
   },
   "rm-cmd": { open: { kind: "remove", id: "cl-a" }, scene: () => ({ cluster: alpha }), steps: async () => void (await screen.findByText("Waiting for the goodbye…")) },
-  "rm-ok": { open: { kind: "remove", id: "cl-a" }, scene: () => ({ cluster: { ...alpha, attachment: { ...alpha.attachment, state: "detached" } } }), steps: async () => void (await screen.findByText("Detached ✓")) },
+  "rm-ok": { open: { kind: "remove", id: "cl-a" }, scene: () => ({ cluster: { ...alpha, attachment: { ...alpha.attachment, state: "detached" } } }), steps: async () => void (await screen.findByText("The agent disconnected ✓")) },
   "rm-silent": {
     open: { kind: "remove", id: "cl-a" },
     scene: () => ({ cluster: { ...alpha, attachment: { ...alpha.attachment, state: "disconnected", lastSeenAt: minutesAgo(3) } } }),

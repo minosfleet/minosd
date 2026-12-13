@@ -649,9 +649,9 @@ test("removing a cluster: one minosctl detach command, the goodbye, then removal
 
   // The agent says goodbye: the button is offered.
   expect((await request.post(`${WRITE}/dev/clusters/${id}/goodbye`)).status()).toBe(204);
-  await expect(panel).toContainText("Detached ✓", { timeout: 10_000 });
+  await expect(panel).toContainText("The agent disconnected ✓", { timeout: 10_000 });
   await expect(rows(page).filter({ hasText: "e2e-remove" })).toContainText("Detached");
-  await expect(panel.getByText("Detached ✓")).toBeInViewport();
+  await expect(panel.getByText("The agent disconnected ✓")).toBeInViewport();
   await expect(remove).toBeEnabled();
   await expect(remove).not.toBeFocused();
   await remove.click();
