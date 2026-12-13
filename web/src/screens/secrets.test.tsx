@@ -213,6 +213,45 @@ describe("a hub token", () => {
   });
 });
 
+describe("a token for a person whose roles hold on chosen clusters", () => {
+  const scoped = { kind: "user", userId: "us-2", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }], expiresAt: "2026-11-24T18:00:00Z" };
+
+  it("is asked for those clusters, not the whole fleet, and the refusal says why and goes on a change", async () => {
+    const calls = hub((c) => {
+      if (c.path === "/api/v1alpha1/me") return json(200, scoped);
+      if (c.method === "GET" && c.path === "/api/v1alpha1/clusters") return json(200, { items: [cluster("cl-a", "alpha")] });
+      if (c.method === "POST" && c.path === "/api/v1alpha1/tokens") {
+        const b = JSON.parse(c.body) as { role: string; scope: string; clusterIds: string[] };
+        return b.role === "admin" || b.scope !== "clusters"
+          ? json(403, { status: 403, detail: "a token cannot be granted more than its creator holds" })
+          : json(201, { ...issuedToken(c.body), scope: "clusters", clusterIds: b.clusterIds });
+      }
+      return undefined;
+    });
+    show("/access/tokens");
+    fireEvent.change(await screen.findByLabelText("For"), { target: { value: "ci" } });
+    const form = screen.getByRole("form", { name: "Create a token" });
+    // Chosen clusters is the start, and none is chosen yet: nothing to send.
+    expect((within(form).getByRole("radio", { name: "Chosen clusters" }) as HTMLInputElement).checked).toBe(true);
+    expect(within(form).queryByRole("radio", { name: "Clusters with labels" })).toBeNull();
+    expect((within(form).getByRole("button", { name: "Create a token" }) as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(within(form).getByRole("radio", { name: "All clusters" }));
+    fireEvent.click(within(form).getByRole("button", { name: "Create a token" }));
+    await waitFor(() => expect(form.textContent).toContain("a token gets no more than you hold. Choose the clusters you hold the role on"));
+    fireEvent.click(within(form).getByRole("radio", { name: "Chosen clusters" }));
+    expect(form.textContent).not.toContain("Not created");
+
+    fireEvent.change(within(form).getByRole("combobox", { name: "Find a cluster" }), { target: { value: "alp" } });
+    fireEvent.mouseDown(await within(form).findByRole("option", { name: /alpha/ }));
+    fireEvent.click(within(form).getByRole("button", { name: "Create a token" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Token: ci" });
+    expect(dialog.textContent).toContain("viewer on 1 cluster, never more than yours");
+    const posts = calls.filter((c) => c.method === "POST");
+    expect(JSON.parse(posts[posts.length - 1]!.body)).toMatchObject({ scope: "clusters", clusterIds: ["cl-a"] });
+  });
+});
+
 /** The hub with two clusters; a join token of each carries its cluster in its secret. */
 function twoClusters(extra?: (c: Call, n: number) => Response | undefined) {
   return hub((c, n) => {

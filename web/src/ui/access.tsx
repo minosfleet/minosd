@@ -405,7 +405,7 @@ export function useMatching(labels: Record<string, string> | undefined) {
 }
 
 /** Where a grant holds: all clusters, clusters by labels with those they match now, or chosen ones found by search. */
-export function ScopeFields(p: { where: Where; onChange(w: Where): void }) {
+export function ScopeFields(p: { where: Where; onChange(w: Where): void; noLabels?: boolean }) {
   const name = useId();
   const w = p.where;
   const parsed = w.scope === "labels" && w.labels.trim() ? parseLabels(w.labels) : undefined;
@@ -426,7 +426,7 @@ export function ScopeFields(p: { where: Where; onChange(w: Where): void }) {
             ["labels", "Clusters with labels"],
             ["clusters", "Chosen clusters"],
           ] as const
-        ).map(([s, label]) => (
+        ).filter(([s]) => !(p.noLabels && s === "labels")).map(([s, label]) => (
           <label key={s}>
             <input type="radio" name={name} checked={w.scope === s} onChange={() => p.onChange({ ...w, scope: s })} />
             {label}
