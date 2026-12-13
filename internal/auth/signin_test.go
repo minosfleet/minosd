@@ -1020,8 +1020,12 @@ func TestLogsHoldNoCredential(t *testing.T) {
 		"a path the hub does not have":         {http.MethodGet, "/" + typed, []string{"Cookie", cookie}, 404},
 		"a cross-site request":                 {http.MethodPost, "/api/v1alpha1/clusters", []string{"Cookie", cookie, "Sec-Fetch-Site", "cross-site"}, 403},
 	} {
-		if got, body := call(c.method, c.path, "", c.header...); got != c.want {
+		got, body := call(c.method, c.path, "", c.header...)
+		if got != c.want {
 			t.Errorf("%s: %d, want %d: %s", name, got, c.want, body)
+		}
+		if strings.Contains(body, issued.Secret) || strings.Contains(body, neverIssued) {
+			t.Errorf("%s: the answer repeats a token", name)
 		}
 	}
 

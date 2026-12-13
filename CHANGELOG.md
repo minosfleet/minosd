@@ -29,6 +29,9 @@ Each release upgrades in place from the previous one. Every version has
   machines hold each, under "Set on the cluster, not imported". The
   proposal gains `unreadDocuments` and `documentsRead`; kinds only, never
   a name or a value.
+- The API refuses a query parameter an operation does not declare with
+  400, naming the parameters it takes; before, `limit=2` or a misspelt
+  filter was ignored and the whole list came back.
 - A new setting `trusted-proxies` (chart: `hub.trustedProxies`) lists the
   proxies whose `X-Forwarded-For` names the client in the audit log, in
   sign-in entries and in the limit on attach link fetches. Empty, the

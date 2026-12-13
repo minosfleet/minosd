@@ -434,6 +434,52 @@ func TestNoCredentialNoAccess(t *testing.T) {
 		if len(events) != 1 || events[0].name != "resource" || !strings.Contains(events[0].data, `"id":"`+end.Id+`"`) {
 			t.Errorf("the first event after the refused calls is %+v, want the creation of %s", events, end.Id)
 		}
+
+		// With a credential, every operation, lists and the rest alike,
+		// refuses a query parameter it does not declare with 400, naming what
+		// it takes and nothing that was sent, and changes nothing.
+		unchanged := reads()
+		for _, c := range calls {
+			var body io.Reader
+			if c.hasBody {
+				body = strings.NewReader(c.body)
+			}
+			callCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			req, err := http.NewRequestWithContext(callCtx, c.method, h.base+c.path+"?limit=2&bogus=1", body)
+			if err != nil {
+				cancel()
+				t.Fatal(err)
+			}
+			if c.hasBody {
+				req.Header.Set("Content-Type", "application/json")
+			}
+			if c.method == http.MethodPut || c.operationID == "editClusterIntent" || c.operationID == "editIntentLayer" || c.operationID == "revertClusterIntent" {
+				req.Header.Set("If-Match", "*")
+			}
+			resp, err := h.d.Do(req)
+			if err != nil {
+				cancel()
+				t.Fatal(err)
+			}
+			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+			_ = resp.Body.Close()
+			cancel()
+			var p server.Problem
+			if resp.StatusCode != http.StatusBadRequest || json.Unmarshal(raw, &p) != nil || p.Detail == nil {
+				t.Errorf("%s with an unknown query parameter: %d %s, want 400", c.operationID, resp.StatusCode, raw)
+				continue
+			}
+			if d := *p.Detail; d != "this operation takes no query parameters" && !strings.HasPrefix(d, "a query parameter this operation does not take; it takes ") ||
+				strings.Contains(d, "limit") || strings.Contains(d, "bogus") {
+				t.Errorf("%s with an unknown query parameter: %q", c.operationID, d)
+			}
+		}
+		again := reads()
+		for id, was := range unchanged {
+			if now := again[id]; now != was {
+				t.Errorf("%s reads differently after the calls with an unknown parameter:\n was %s\n now %s", id, was, now)
+			}
+		}
 	})
 }
 
