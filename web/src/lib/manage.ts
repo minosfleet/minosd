@@ -8,28 +8,20 @@
 import type { AgentMode, ApplySetting } from "../api/gen/minosd.schemas";
 import { shellQuote } from "./attachcmds";
 
-/** Where the slider stands: off, on, on with applying paused, or half way while a switch is waited for. */
-export type Slider = "off" | "on" | "paused" | "switching";
+/** Where the slider stands: off, on, or on with applying paused. */
+export type Slider = "off" | "on" | "paused";
 
 /**
- * The slider from what the cluster says. `towards` is the mode a switch
- * opened in the panel is waiting for; once the agent reports it, and on the
- * way on once `apply` is onRequest, the switch is over. An agent that
- * observes is off whatever `apply` says: the hub gives it nothing.
+ * The slider from what the cluster says, and only from that: an open panel
+ * of the switch moves nothing until the agent reports its new mode or the
+ * hub's setting is written on a click. An agent that observes is off
+ * whatever `apply` says: the hub gives it nothing.
  */
-export function slider(mode: AgentMode, apply: ApplySetting | undefined, towards?: AgentMode): Slider {
-  const on = mode === "manage";
-  const applying = (apply ?? "report") === "onRequest";
-  if (towards === "manage" && !(on && applying)) {
-    return "switching";
-  }
-  if (towards === "observe" && on) {
-    return "switching";
-  }
-  if (!on) {
+export function slider(mode: AgentMode, apply: ApplySetting | undefined): Slider {
+  if (mode !== "manage") {
     return "off";
   }
-  return applying ? "on" : "paused";
+  return (apply ?? "report") === "onRequest" ? "on" : "paused";
 }
 
 /** The slider in words. */
@@ -39,8 +31,6 @@ export function sliderWords(s: Slider): string {
       return "on · applies on request";
     case "paused":
       return "on · applying paused";
-    case "switching":
-      return "switching…";
     default:
       return "off · observe";
   }

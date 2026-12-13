@@ -20,6 +20,7 @@ import { Icon } from "../shell/icons";
 import { Dialog } from "./Dialog";
 import { Alert, Details } from "./parts";
 import { useVersionAdvice, VersionAdvice } from "./versionAdvice";
+import { ResumeApplying } from "./ResumeApplying";
 
 /** How the cluster applies its intent, as a row of the Declared card of a manage cluster; the setting itself is changed with the mode, on the Attachment page. */
 export function applyingRow(c: Cluster): [ReactNode, ReactNode] {
@@ -58,6 +59,7 @@ export function ApplyButton({ c, intent, operator, allMatch, invalid, onStart, b
           {hint}
         </span>
       )}
+      <ResumeApplying c={c} />
     </span>
   );
 }

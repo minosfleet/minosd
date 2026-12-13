@@ -27,6 +27,7 @@ import {
 } from "../api/gen/minosd";
 import type { Cluster, IntentLayer, IntentLayerTarget, IntentRefusedPart, MachineRole } from "../api/gen/minosd.schemas";
 import { blocked, canOperate, failure } from "../lib/applyStart";
+import { ResumeApplying } from "../ui/ResumeApplying";
 import { plural } from "../lib/format";
 import { labelsText, machineLayer, parseLabels, roleWords, targetWords } from "../lib/layers";
 import { useScreenKey } from "../shell/keys";
@@ -355,7 +356,11 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
             : "Write the patch."}{" "}
         {manage ? (appliesSaved ? `Applying changes ${host} only, in Talos's try mode.` : `Save and apply changes ${host} only, in Talos's try mode.`) : "Saving changes no node."}
       </p>
-      {applyWhy && <p className="no">{applyWhy}</p>}
+      {applyWhy && (
+        <p className="no">
+          {applyWhy} {manage && <ResumeApplying c={c} />}
+        </p>
+      )}
       <div className="acts">
         {manage && (
           <button type="button" className="btn primary" disabled={busy || Boolean(applyWhy) || !target || !text.trim()} onClick={() => void save(true)}>

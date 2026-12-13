@@ -35,3 +35,6 @@ segment, and one slider for both.
 - The hub takes `agent-manage-image` beside `agent-image` and serves both at
   `GET /api/v1alpha1/agent-images`; without them the panel shows a
   placeholder minosctl refuses.
+
+Later: [0151](0151-the-slider-says-what-the-cluster-says.md) (no "switching…";
+a paused slider moves towards on; resume beside each paused reason).

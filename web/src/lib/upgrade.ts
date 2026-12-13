@@ -1090,7 +1090,7 @@ export function upgradeBlocked(c: Cluster, operator: boolean): string {
     return "Upgrading needs Management on: switch it on the Attachment page.";
   }
   if ((c.apply ?? "report") !== "onRequest") {
-    return "Requests are paused (Management: on · applying paused): resume them on the Attachment tab.";
+    return "Requests are paused (Management: on · applying paused).";
   }
   return "";
 }

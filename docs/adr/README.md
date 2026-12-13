@@ -75,7 +75,7 @@ earlier one's final "Later" paragraph and in the status below.
 | [0067](0067-apply-requests.md) | Apply requests: the owner asks through the API, the agent in the manage mode takes them over its link | 2026-11-26 | accepted, refined by 0074 and 0079 |
 | [0068](0068-machine-named-by-node-ip.md) | A machine is named by its node IP; host names stay digests | 2026-11-26 | accepted, refined by 0074 |
 | [0069](0069-panels-grow-and-close-outside.md) | Panels grow with the page and close on a click outside | 2026-11-27 | accepted |
-| [0070](0070-management-slider.md) | The console shows a cluster's management as one slider that opens the owner's command | 2026-11-27 | accepted |
+| [0070](0070-management-slider.md) | The console shows a cluster's management as one slider that opens the owner's command | 2026-11-27 | accepted, amended by 0151 |
 | [0071](0071-actor-names.md) | Who saved an intent or asked for an apply is named by the user's e-mail or display name | 2026-11-27 | accepted |
 | [0072](0072-minosctl-talks-to-the-apis-itself.md) | minosctl talks to the Kubernetes and Talos APIs itself, and asks before it changes a cluster | 2026-11-27 | accepted |
 | [0073](0073-a-users-access-and-where-it-comes-from.md) | A user's access and where it comes from; admin only on the fleet | 2026-11-27 | accepted |
@@ -156,3 +156,4 @@ earlier one's final "Later" paragraph and in the status below.
 | [0148](0148-the-minos-icons.md) | The console draws its own icons, the Minos set | 2026-12-13 | accepted |
 | [0153](0153-the-client-of-a-request-behind-a-proxy.md) | The client of a request behind a proxy | 2026-12-13 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
+| [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |

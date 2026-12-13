@@ -2,7 +2,10 @@
 // hub's setting `apply` as one state, in words. For an operator of the
 // cluster it is a switch that opens the panel of the switch (loaded when
 // first opened); it never changes the agent itself, and stands where the
-// agent's report puts it. Anyone else reads the state as text.
+// agent's report and the hub's setting put it, also while the panel is
+// open. Off and paused move towards on (paused: the panel's one step left
+// is Apply on request); on moves towards off. Anyone else reads the state
+// as text.
 
 import { useQuery } from "@tanstack/react-query";
 
@@ -15,30 +18,26 @@ export function switchable(c: Cluster): boolean {
   return c.attachment.state !== "pending" && c.attachment.state !== "detached";
 }
 
-export function ManageSwitch({ c, towards, onOpen }: { c: Cluster; towards: AgentMode | undefined; onOpen(to: AgentMode): void }) {
+export function ManageSwitch({ c, onOpen }: { c: Cluster; onOpen(to: AgentMode): void }) {
   const me = useQuery(meQuery()).data;
   if (!switchable(c)) {
     return null;
   }
-  const operator = operates(me, c.id);
-  // Half way only for whoever has the panel of a switch open: an address with ?manage= moves nothing for a viewer.
-  const s = slider(c.attachment.mode, c.apply, operator ? towards : undefined);
+  const s = slider(c.attachment.mode, c.apply);
   const words = (
     <>
       Management <span className="dim" title={sliderWords(s)}>{sliderWords(s)}</span>
     </>
   );
-  if (!operator) {
+  if (!operates(me, c.id)) {
     return (
       <span className="mgmt" data-state={s}>
         {words}
       </span>
     );
   }
-  // On (or paused) moves towards off; off moves towards on; half way, the panel of the switch under way opens again.
-  const to: AgentMode = s === "switching" && towards ? towards : s === "off" ? "manage" : "observe";
   return (
-    <button type="button" className="mgmt" role="switch" aria-checked={c.attachment.mode === "manage"} aria-busy={s === "switching" || undefined} data-state={s} onClick={() => onOpen(to)}>
+    <button type="button" className="mgmt" role="switch" aria-checked={s === "on"} data-state={s} onClick={() => onOpen(s === "on" ? "observe" : "manage")}>
       <span className="sw" aria-hidden="true" />
       {words}
     </button>

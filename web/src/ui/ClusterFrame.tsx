@@ -146,7 +146,7 @@ export function ClusterFrame({ children }: { children(c: Cluster): ReactNode }) 
           <span className="slot" ref={setActsEl}>
             {own && (
               <>
-                {c && <ManageSwitch c={c} towards={towards} onOpen={setTowards} />}
+                {c && <ManageSwitch c={c} onOpen={setTowards} />}
                 {/* The remove wizard is on the Clusters screen, where the cluster's row changes beside it. */}
                 {me.isPending ? null : canOperate(me.data, id) ? (
                   <Link className="btn danger" to={`/clusters?wizard=remove&cluster=${encodeURIComponent(id)}`}>

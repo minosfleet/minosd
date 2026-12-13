@@ -134,18 +134,13 @@ afterEach(() => {
 
 describe("the slider's state", () => {
   it.each([
-    ["observe", "report", undefined, "off", "off · observe"],
-    ["observe", undefined, undefined, "off", "off · observe"],
-    ["observe", "onRequest", undefined, "off", "off · observe"],
-    ["manage", "onRequest", undefined, "on", "on · applies on request"],
-    ["manage", "report", undefined, "paused", "on · applying paused"],
-    ["observe", "report", "manage", "switching", "switching…"],
-    ["manage", "report", "manage", "switching", "switching…"],
-    ["manage", "onRequest", "manage", "on", "on · applies on request"],
-    ["manage", "report", "observe", "switching", "switching…"],
-    ["observe", "report", "observe", "off", "off · observe"],
-  ] as const)("%s with apply %s, towards %s: %s", (mode, apply, towards, want, words) => {
-    const s = slider(mode, apply, towards);
+    ["observe", "report", "off", "off · observe"],
+    ["observe", undefined, "off", "off · observe"],
+    ["observe", "onRequest", "off", "off · observe"],
+    ["manage", "onRequest", "on", "on · applies on request"],
+    ["manage", "report", "paused", "on · applying paused"],
+  ] as const)("%s with apply %s: %s", (mode, apply, want, words) => {
+    const s = slider(mode, apply);
     expect(s).toBe(want);
     expect(sliderWords(s)).toBe(words);
   });
@@ -201,7 +196,9 @@ describe("the management slider", () => {
     await within(panel).findByText(`minosctl manage on --cluster-id cl-a --kubeconfig KUBECONFIG_FILE --kube-context KUBE_CONTEXT --agent-manage-image ${MIMG} --agent-image ${IMG}`);
     // With the observe image minosctl also writes the way back, which owners who attached from the console had not.
     expect(within(panel).getByText("It also writes manage-off.yaml: the way back with kubectl alone.")).toBeTruthy();
-    expect(screen.getByRole("switch").getAttribute("data-state")).toBe("switching");
+    // Opening the panel moves nothing: the header says what the cluster says, not "switching".
+    expect(screen.getByRole("switch").getAttribute("data-state")).toBe("off");
+    expect(screen.getByRole("switch").textContent).toBe("Management off · observe");
     // The fields are kept for this cluster.
     fireEvent.change(within(panel).getByLabelText("Kubeconfig file"), { target: { value: "~/alpha/kc" } });
     expect(within(panel).getByText(/--kubeconfig ~\/alpha\/kc --kube-context KUBE_CONTEXT /)).toBeTruthy();
@@ -217,6 +214,7 @@ describe("the management slider", () => {
     // As after minosctl manage on, the hub only reports until a person asks (night test, n2).
     const ask = await within(panel).findByRole("button", { name: "Apply on request" });
     expect(puts()).toEqual([]);
+    expect(screen.getByRole("switch").getAttribute("data-state")).toBe("paused");
     fireEvent.click(ask);
     await waitFor(() => expect(puts()).toHaveLength(1));
     expect(puts()[0]?.body).toEqual({ name: "alpha", description: "edge", labels: { env: "prod" }, apply: "onRequest" });
@@ -304,6 +302,27 @@ describe("the management slider", () => {
     expect(puts()).toHaveLength(1);
     fireEvent.click(within(panel).getByRole("button", { name: "Stop applying" }));
     await waitFor(() => expect(puts()).toHaveLength(2));
+  });
+});
+
+describe("a paused cluster's switch", () => {
+  it("opens the panel of on, whose one step left resumes applying", async () => {
+    cluster = { ...base, apply: "report", attachment: { ...base.attachment, mode: "manage" } };
+    hub();
+    show("/clusters/cl-a/attachment");
+    const sw = await screen.findByRole("switch", { name: /Management on · applying paused/ });
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(sw);
+    const panel = (await screen.findByRole("heading", { name: "Turn management on" })).closest("dialog") as HTMLElement;
+    expect(seen.where).toBe("/clusters/cl-a/attachment?manage=on");
+    // The command and the wait are done: the agent manages already.
+    expect(within(panel).queryByText(/^minosctl manage on --/)).toBeNull();
+    expect(puts()).toEqual([]);
+    fireEvent.click(await within(panel).findByRole("button", { name: "Apply on request" }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0]?.body).toMatchObject({ apply: "onRequest" });
+    await within(panel).findByText("Management is on");
+    expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("true");
   });
 });
 

@@ -61,6 +61,7 @@ import { ClusterFrame } from "../ui/ClusterFrame";
 import { useClusterMachines } from "../ui/clusterMachines";
 import { PageHead } from "../ui/head";
 import { Alert } from "../ui/parts";
+import { ResumeApplying } from "../ui/ResumeApplying";
 import { HeldPods, PinnedPods } from "./HeldPods";
 
 export default function ClusterUpgradeNew() {
@@ -133,7 +134,7 @@ function Wizard({ c }: { c: Cluster }) {
       <>
         {head}
         <p className="note stale" role="status">
-          {why} <Link to={`/clusters/${c.id}/upgrades`}>Back to upgrades</Link>.
+          {why} <ResumeApplying c={c} /> <Link to={`/clusters/${c.id}/upgrades`}>Back to upgrades</Link>.
         </p>
       </>
     );
