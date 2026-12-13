@@ -7,6 +7,10 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Changes
 
+- A cluster whose control planes all have Talos API access from
+  Kubernetes switched off is shown in Needs attention: the agent's Talos
+  credential is no longer renewed and stops within hours. The cluster's
+  observed view gains `talosAPIAccessOff`.
 - `minosctl manage on --agent-image IMAGE` also writes `manage-off.yaml`,
   the way back with one kubectl apply, and prints the command; the
   console's command names both images. Owners who attached from the

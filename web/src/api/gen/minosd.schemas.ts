@@ -1423,6 +1423,12 @@ export interface ClusterObserved {
   kubernetesVersions?: string[];
   health: HealthStatus;
   machines: MachineCounts;
+  /**
+     * True when Talos API access from Kubernetes is off on every control plane whose configuration
+     * was read: the owner took the agent's access back in the cluster. The agent's Talos credential
+     * is no longer renewed and stops working within hours. Absent otherwise.
+     */
+  talosAPIAccessOff?: boolean;
   [key: string]: unknown;
 }
 

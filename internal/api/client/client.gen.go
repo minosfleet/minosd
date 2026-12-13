@@ -4088,6 +4088,11 @@ type ClusterObserved struct {
 	Machines   MachineCounts `json:"machines"`
 	ObservedAt time.Time     `json:"observedAt"`
 
+	// TalosAPIAccessOff True when Talos API access from Kubernetes is off on every control plane whose configuration
+	// was read: the owner took the agent's access back in the cluster. The agent's Talos credential
+	// is no longer renewed and stops working within hours. Absent otherwise.
+	TalosAPIAccessOff *bool `json:"talosAPIAccessOff,omitempty"`
+
 	// TalosVersions The distinct Talos versions of the machines, sorted. More than one means the cluster is mid-upgrade or skewed.
 	TalosVersions []string `json:"talosVersions"`
 }

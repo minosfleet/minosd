@@ -85,6 +85,13 @@ func fieldOf(o *linkv1alpha1.ObservedObject, path string) *linkv1alpha1.Observed
 	return nil
 }
 
+// Talos API access from Kubernetes, which the agent's credential comes
+// from: a field of the legacy document, and Talos 1.14's own document.
+const (
+	talosAccessField    = "machine.features.kubernetesTalosAPIAccess.enabled"
+	talosAccessDocument = "KubeTalosAPIAccessConfig"
+)
+
 // The documents of a machine configuration that name the image of the
 // kubelet and of the API server on Talos 1.14, each in its field "image".
 const (
@@ -297,6 +304,9 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 		// read says that something of the machine itself was read in this
 		// pass: more than its line in the member list.
 		read bool
+		// accessDoc says that the machine's configuration holds Talos 1.14's
+		// document of Talos API access from Kubernetes.
+		accessDoc bool
 	}
 	byAddr := map[string]*machine{}
 	var order []*machine
@@ -333,6 +343,8 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 			m.kubelet = obj
 		case content.ConfigKindPrefix + apiServerDocument:
 			m.apiServer = obj
+		case content.ConfigKindPrefix + talosAccessDocument:
+			m.accessDoc = true
 		case content.KindEtcdStatus:
 			m.etcdStatus = obj
 		case content.KindService:
@@ -366,6 +378,10 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 	slices.SortFunc(order, func(a, b *machine) int { return cmp.Compare(a.addr, b.addr) })
 
 	ready := 0
+	// The control planes whose configuration was read, and of them those
+	// that let pods of the cluster reach the Talos API: the feature the
+	// agent's credential comes from.
+	accessRead, accessOn := 0, 0
 	o.Health.Conditions, o.Health.EtcdMembers = []server.HealthCondition{}, []server.EtcdMember{}
 	for _, m := range order {
 		am := server.Machine{Hostname: m.addr, Addresses: []string{}, Role: server.Worker, Stage: server.MachineStageUnknown,
@@ -393,6 +409,14 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 		machineType, _ := clearOf(fieldOf(m.legacy, "machine.type"))
 		if cp, _ := clearOf(fieldOf(m.member, "controlPlane")); cp == "true" || (m.member == nil && (machineType == "controlplane" || machineType == "init")) {
 			am.Role = server.Controlplane
+		}
+		if am.Role == server.Controlplane && m.legacy != nil {
+			accessRead++
+			// On Talos 1.13 a field of the legacy document; on 1.14 its own
+			// document, or still that field.
+			if on, _ := clearOf(fieldOf(m.legacy, talosAccessField)); on == "true" || m.accessDoc {
+				accessOn++
+			}
 		}
 		if stage, ok := clearOf(fieldOf(m.status, "stage")); ok {
 			if known, ok := stages[strings.ToLower(stage)]; ok {
@@ -510,6 +534,7 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 	for _, id := range ids {
 		o.Health.EtcdMembers = append(o.Health.EtcdMembers, etcd[id])
 	}
+	o.TalosAPIAccessOff = accessRead > 0 && accessOn == 0
 	switch {
 	case len(order) == 0:
 		o.Health.Status = server.HealthStatusUnknown

@@ -9,7 +9,7 @@ import type { Tone } from "./tone";
 export { agentTone, healthTone, isLive, lastKnown, machineTone, type Tone } from "./tone";
 
 
-export type IssueKind = "unhealthy" | "agent-offline" | "degraded" | "not-ready" | "mixed-versions" | "waiting" | "intent" | "control-plane-mixed";
+export type IssueKind = "unhealthy" | "agent-offline" | "degraded" | "not-ready" | "mixed-versions" | "waiting" | "intent" | "control-plane-mixed" | "talos-access-off";
 
 export interface Issue {
   kind: IssueKind;
@@ -100,6 +100,15 @@ export function issuesOf(c: Cluster): Issue[] {
       sentence: "Machines of the cluster run different Talos versions: an upgrade in progress, or one that stopped half way.",
       next: "Finish or undo the upgrade with talosctl.",
       commands: ["talosctl version", "kubectl get nodes -o wide"],
+    });
+  }
+  if (o.talosAPIAccessOff) {
+    add({
+      kind: "talos-access-off", tone: "warn", title: "Talos API access is off", tag: "access off",
+      detail: "no control plane grants the agent Talos API access",
+      sentence: "Talos API access was switched off in the machine configuration: the agent's credential is no longer renewed and stops working within hours.",
+      next: "Detach the cluster, or switch Talos API access on again.",
+      commands: ["talosctl get machineconfig -o yaml | grep -i -A3 TalosAPIAccess", "kubectl -n minosd-system get pods"],
     });
   }
   return out.sort((a, b) => rank[a.tone] - rank[b.tone]);

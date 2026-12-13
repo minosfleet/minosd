@@ -85,18 +85,19 @@ describe("issues", () => {
         health: "unhealthy",
         talosVersions: ["v1.13.12", "v1.14.5"],
         machines: { total: 5, controlPlane: 3, worker: 2, ready: 4 },
+        talosAPIAccessOff: true,
       }),
     ).map((i) => i.kind);
-    expect(kinds).toEqual(["agent-offline", "unhealthy", "not-ready", "mixed-versions"]);
+    expect(kinds).toEqual(["agent-offline", "unhealthy", "not-ready", "mixed-versions", "talos-access-off"]);
   });
 
   it("gives every issue a sentence, a next step and commands of the standard tools", () => {
     const all = [
       ...issuesOf(cluster("p", { attachment: { state: "pending", mode: "observe" } }, null)),
       ...issuesOf(cluster("d", {}, { health: "degraded" })),
-      ...issuesOf(cluster("b", { attachment: { state: "disconnected", mode: "observe" } }, { health: "unhealthy", talosVersions: ["a", "b"], machines: { total: 2, controlPlane: 1, worker: 1, ready: 1 } })),
+      ...issuesOf(cluster("b", { attachment: { state: "disconnected", mode: "observe" } }, { health: "unhealthy", talosVersions: ["a", "b"], machines: { total: 2, controlPlane: 1, worker: 1, ready: 1 }, talosAPIAccessOff: true })),
     ];
-    expect(new Set(all.map((i) => i.kind)).size).toBe(6);
+    expect(new Set(all.map((i) => i.kind)).size).toBe(7);
     for (const i of all) {
       expect(i.sentence).toMatch(/\.$/);
       expect(i.next).toMatch(/\.$/);
