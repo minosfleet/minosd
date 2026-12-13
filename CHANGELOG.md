@@ -49,6 +49,10 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Fixes
 
+- A sign-out after a restart of the hub no longer ends on Dex's error
+  page: without the ID token the hub sends no return address, which Dex
+  refuses without it. The provider asks, ends its session and shows its
+  own page.
 - `minosctl attach`, `manage on` and `manage off` no longer wait for an
   agent pod of an older template that has ended: after a reboot or an
   upgrade such pods stay Completed, and the switch waited its whole bound

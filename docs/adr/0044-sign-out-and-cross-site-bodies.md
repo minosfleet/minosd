@@ -38,3 +38,8 @@ leads off the site.
 Later: a local sign-out goes to `/signed-out`, the provider's endpoint only
 on the issuer's origin ([0046](0046-console-sign-in.md)); a failed sign-out
 is shown there with a fixed word.
+
+Later (2026-12-13): without the ID token (after a restart, or on another
+hub process) the hub sends `client_id` alone, without the return: Dex
+refuses a return without `id_token_hint` and showed an error page. The
+provider asks, ends its session and keeps the browser on its own page.

@@ -58,13 +58,14 @@ func TestSignOutAtTheProvider(t *testing.T) {
 	}
 
 	// The hint is given once: a second sign-out with the same cookie, or
-	// one without a session, goes to the provider without it.
+	// one without a session, goes to the provider without it, and without
+	// the way back, which some providers refuse without the hint.
 	for name, resp := range map[string]*http.Response{
 		"again":             s.do(http.MethodPost, s.hub.URL+auth.LogoutPath, f.session),
 		"without a session": s.do(http.MethodPost, s.hub.URL+auth.LogoutPath),
 	} {
 		to, _ := url.Parse(resp.Header.Get("Location"))
-		if resp.StatusCode != http.StatusSeeOther || to == nil || to.Query().Has("id_token_hint") || to.Query().Get("client_id") != clientID {
+		if resp.StatusCode != http.StatusSeeOther || to == nil || to.Query().Has("id_token_hint") || to.Query().Has("post_logout_redirect_uri") || to.Query().Get("client_id") != clientID {
 			t.Errorf("sign-out %s: %d to %s, %s, client_id %q", name, resp.StatusCode, redacted(resp.Header.Get("Location")), hint(resp.Header.Get("Location"), idToken), to.Query().Get("client_id"))
 		}
 	}
@@ -73,7 +74,9 @@ func TestSignOutAtTheProvider(t *testing.T) {
 
 // TestSignOutAfterARestartGoesToTheProviderWithoutTheHint: a hub that has
 // not served a sign-in since it started still sends the browser to the
-// provider's sign-out, without id_token_hint, which it no longer holds.
+// provider's sign-out, without id_token_hint, which it no longer holds, and
+// so without post_logout_redirect_uri: Dex answers that one with an error
+// page when the hint is missing.
 func TestSignOutAfterARestartGoesToTheProviderWithoutTheHint(t *testing.T) {
 	s := newStand(t)
 	s.idp.set(func(p *idp) { p.endSession = p.srv.URL + "/logout" })
@@ -82,7 +85,7 @@ func TestSignOutAfterARestartGoesToTheProviderWithoutTheHint(t *testing.T) {
 	resp := s.do(http.MethodPost, s.hub.URL+auth.LogoutPath, f.session)
 	to, err := url.Parse(resp.Header.Get("Location"))
 	if err != nil || resp.StatusCode != http.StatusSeeOther || to.Scheme+"://"+to.Host+to.Path != s.idp.srv.URL+"/logout" ||
-		to.Query().Has("id_token_hint") || to.Query().Get("client_id") != clientID {
+		to.Query().Has("id_token_hint") || to.Query().Has("post_logout_redirect_uri") || to.Query().Get("client_id") != clientID {
 		t.Errorf("sign-out after a restart: %d to %s, %s", resp.StatusCode, redacted(resp.Header.Get("Location")), hint(resp.Header.Get("Location"), ""))
 	}
 	if got := s.api_(http.MethodGet, "/api/v1alpha1/clusters", f.session); got != http.StatusUnauthorized {
