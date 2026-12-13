@@ -15,9 +15,9 @@ import (
 type Runner interface {
 	// Run runs one command and returns what it printed. stdin may be nil.
 	Run(ctx context.Context, bin string, args []string, stdin []byte) ([]byte, error)
-	// Pipe runs "from | to" with the output of the first connected to the
-	// input of the second by the operating system. Nothing either command
-	// prints is read or kept by this process: the pipe carries a secret.
+	// Pipe runs "from | to": the output of the first is the input of the
+	// second. Nothing either command prints is kept or shown: the pipe
+	// carries a secret.
 	Pipe(ctx context.Context, bin string, from, to []string) error
 }
 
@@ -39,8 +39,9 @@ type Access struct {
 	KubeContext  string
 	Talosconfig  string
 	TalosContext string // optional; the talosconfig's own when empty
-	// CacheDir is where kubectl keeps its discovery cache, so that it does
-	// not write to the user's own.
+	// CacheDir is given to kubectl as --cache-dir, so that a kubectl
+	// started as a program does not write to the user's own cache.
+	// NativeRunner keeps its discovery cache in memory and ignores it.
 	CacheDir string
 
 	// OwnersRecord is the owner's own copy of the record of attach, read

@@ -19,8 +19,9 @@ type Object struct {
 	Namespace  string // empty for an object of the whole cluster
 	Name       string
 	// By says who creates it: "attach", "Talos" or "Kubernetes". None is
-	// created by the agent: its Kubernetes account has no right to create,
-	// and what it keeps, attach creates empty. That is a bound on the
+	// created by the agent: in its namespace its Kubernetes account may
+	// create nothing but Events, in the manage mode, and what it keeps,
+	// attach creates empty. That is a bound on the
 	// account, which the cluster enforces. The agent's pod also holds a
 	// Talos certificate with the role os:admin, and what is done with that
 	// is held by the agent's code alone (docs/attach.md, "Limits").

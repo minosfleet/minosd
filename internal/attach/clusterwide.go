@@ -152,8 +152,9 @@ func classifyClusterWide(entries []Entry) (ours, foreign []Entry) {
 
 // removeClusterWide deletes one object of ClusterWide and waits until it is
 // gone. It asks for nothing when attach's namespace is there without
-// attach's label (stillAttachs). It removes no finalizer: nothing of the agent can write these
-// objects, so a finalizer on them is someone else's, and is said.
+// attach's label (stillAttachs). It removes no finalizer: attach puts none
+// on them, and one found there is said. (In the manage mode the agent may
+// write ClusterRoles and their bindings itself.)
 func (a *Access) removeClusterWide(ctx context.Context, e Entry) error {
 	t, err := clusterWideTarget(e)
 	if err != nil {
@@ -297,11 +298,10 @@ var drainRights = []struct{ ns, verb, group, resource, subresource, words string
 	{OutsideNamespace, "create", "", "secrets", "", "create Secrets in " + OutsideNamespace},
 }
 
-// refuseDrainRights asks the cluster, for a request of no namespace,
-// whether the agent's account may patch Nodes, evict Pods or create
-// ClusterRoleBindings, and refuses
-// when it may: outside the manage mode nothing gives it those rights. what
-// says what was done and what stays, for the refusal.
+// refuseDrainRights asks the cluster whether the agent's account holds any
+// of drainRights, and refuses when it does: outside the manage mode
+// nothing gives it those rights. what says what was done and what stays,
+// for the refusal.
 func (a *Access) refuseDrainRights(ctx context.Context, what string) error {
 	for _, q := range drainRights {
 		may, err := a.agentMayIn(ctx, q.ns, q.verb, q.group, q.resource, q.subresource)

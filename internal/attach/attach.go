@@ -11,15 +11,16 @@
 // Talos feature was on that machine; detach puts exactly that back
 // (feature.go, record.go).
 //
-// The package reaches a cluster only through the owner's own kubectl and
-// talosctl, with files the owner names. It holds no credential of a
-// cluster: it passes paths. The join token file is opened only by an
-// attach that changes the cluster or plans to: CheckTokenFile refuses a
-// mistaken file before the cluster is read (also in a dry run), and the
-// value applied is read and checked in one open of its own, then handed to
-// kubectl on standard input. To
-// learn the form of the feature it asks talosctl for the machine
-// configuration, takes the feature out of it and keeps nothing else.
+// The package reaches a cluster only with the kubeconfig and talosconfig
+// the owner names, through a Runner that does what a kubectl or talosctl
+// command says: NativeRunner does it through the Kubernetes and Talos APIs,
+// with no program started. It keeps no credential of a cluster: it passes
+// paths. The join token file is opened only by an attach that changes the
+// cluster or plans to: CheckTokenFile refuses a mistaken file before the
+// cluster is read (also in a dry run), and the value applied is read and
+// checked in one open of its own, then handed to the runner's Feed. To
+// learn the form of the feature it reads the machine configuration, takes
+// the feature out of it and keeps nothing else.
 package attach
 
 import (
@@ -42,9 +43,10 @@ const (
 	// DigestKeyRole is the Role, and its RoleBinding, that lets the agent
 	// read and fill the digest key Secret and nothing else.
 	DigestKeyRole = "minosd-agent-digest-key"
-	// ManageRBAC is the Role, and its RoleBinding, of the manage mode: it
-	// lets the agent create Events in its namespace. Only manage.yaml
-	// holds it; the owner applies that file to switch the mode.
+	// ManageRBAC is the name of the manage mode's rights: the Role and
+	// RoleBinding in the agent's namespace (Events, and get and patch of
+	// the agent's own Deployment), and the objects of ClusterWide. Only
+	// manage.yaml holds them; "minosctl manage on" applies that file.
 	ManageRBAC = "minosd-agent-manage"
 	// RecordConfigMap holds what the Talos feature was before attach.
 	RecordConfigMap = "minosd-attach-record"

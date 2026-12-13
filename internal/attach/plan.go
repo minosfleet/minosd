@@ -128,8 +128,9 @@ func describeChange(c *change) string {
 }
 
 // attachObjects are the objects attach applies, in the order it applies
-// them: the namespace, the record, what bounds the agent, the join token
-// Secret, what the agent keeps and is given, and the agent's Deployment.
+// them: the namespace, the record, what bounds the agent, the Role and
+// RoleBinding in kube-system (Outside), the join token Secret, what the
+// agent keeps and is given, and the agent's Deployment.
 // The manage mode's Role and RoleBinding are not among them.
 func attachObjects() []Object {
 	out := []Object{TheNamespace, TheRecord}

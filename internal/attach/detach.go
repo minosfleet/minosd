@@ -139,7 +139,8 @@ type Plan struct {
 	OutsideForeign []Entry
 
 	// ClusterWide are the manage mode's ClusterRole and ClusterRoleBinding,
-	// by kind, name and attach's mark: detach deletes them.
+	// and its Role and RoleBinding in kube-system, by kind, name and
+	// attach's mark: detach deletes them.
 	// ClusterWideForeign have their kinds and names and not attach's mark:
 	// never touched.
 	ClusterWide        []Entry
@@ -471,7 +472,7 @@ func held(e Entry) string {
 
 // decide fills in what detach does with the Talos configuration of one
 // machine: from what was read of it, from the record of attach, and from
-// the line of the talosctl at hand. recordProblem says why there is no
+// the line of the Talos client at hand. recordProblem says why there is no
 // usable record, when the reason is not simply that there is none.
 func decide(m machine, rec *MachineRecord, own *Record, recordProblem string, clientMinor, clientVersion string) NodeConfig {
 	c := NodeConfig{Node: m.Node.Address, Name: m.Node.Name, Version: m.Version, Line: m.Line, State: m.State, Feature: m.Feature, Recorded: rec}
@@ -721,8 +722,8 @@ func (a *Access) BuildPlan(ctx context.Context) (*Plan, error) {
 	return p, nil
 }
 
-// clientMinor returns the minor line of the talosctl at hand, or nothing
-// when it cannot be read, and its version as printed.
+// clientMinor returns the minor line of the Talos client at hand, or
+// nothing when it cannot be read, and its version as printed.
 func (a *Access) clientMinor(ctx context.Context) (string, string) {
 	v, err := a.clientVersion(ctx)
 	if err != nil {
@@ -1234,12 +1235,15 @@ func sameObject(x, y Entry) bool {
 //     still owns it, and they are waited for: no agent runs while its
 //     rights and the Talos feature are taken away. Detach asks for at most
 //     maxFollowerDeletes such deletes in one run.
-//  2. The other objects of attach are deleted one by one, its Talos
-//     certificate first, its identity last. The namespace is read again
-//     for this, after the agent is gone. Only what the inventory names is
-//     deleted, and only with attach's mark: an object that merely carries
-//     the label attach uses, or merely has a name of the inventory, is not
-//     attach's, and is left.
+//  2. The manage mode's objects outside the namespace (ClusterWide) are
+//     deleted, the bindings first. Then the other objects of attach are
+//     deleted one by one, its Talos certificate first, its identity last;
+//     the namespace is read again for this, after the agent is gone. Then
+//     attach's Role and RoleBinding in kube-system (Outside). Only what the
+//     inventory names is deleted, and only with attach's mark: an object
+//     that merely carries the label attach uses, or merely has a name of
+//     the inventory, is not attach's, and is left. The objects outside the
+//     namespace are deleted also when the namespace is gone already.
 //  3. The Talos configuration of every control plane machine is put back
 //     to what the record says, where the machine still holds what attach
 //     wrote.
@@ -1279,7 +1283,9 @@ func sameObject(x, y Entry) bool {
 // *ObjectsLeftError when objects of attach are still there, a
 // *NamespaceLeftError when the namespace stays for another reason (objects
 // that are not attach's, a dependent object that did not go, the label
-// taken off on the way), and those that are true joined.
+// taken off on the way), an *OutsideLeftError or a *ClusterWideLeftError
+// when an object of attach outside the namespace is still there, and
+// those that are true joined.
 func (a *Access) Detach(ctx context.Context, p *Plan, w io.Writer) error {
 	if err := a.check(); err != nil {
 		return err
@@ -1721,7 +1727,7 @@ func (a *Access) Detach(ctx context.Context, p *Plan, w io.Writer) error {
 				fmt.Fprintf(w, "  %s\n", agentMayRunNote)
 			}
 		}
-		// Outside every namespace, not touched either: the manage mode's
+		// Outside attach's namespace, not touched either: the manage mode's
 		// rights, which do not go with the namespace.
 		if cw, err := a.readClusterWide(ctx); err == nil {
 			if ours, _ := classifyClusterWide(cw); len(ours) > 0 {

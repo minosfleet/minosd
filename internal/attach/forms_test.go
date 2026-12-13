@@ -274,13 +274,12 @@ func golden(t *testing.T, name, got string) {
 	}
 }
 
-// The three tests below are the cases two reviews reproduced against the
-// version before the record: each left the owner's configuration other
-// than it was.
+// The tests named TestReview... hold cases in which a detach without the
+// record would leave the owner's configuration other than it was.
 
 // TestReviewAnExplicitlySwitchedOffFieldComesBack: the configuration says
-// "enabled: false" on Talos 1.13. Attach switched it on; detach then
-// removed the field, and the owner's "false" was gone.
+// "enabled: false" on Talos 1.13. Attach switches it on; detach must put
+// the owner's "enabled: false" back, not remove the field.
 func TestReviewAnExplicitlySwitchedOffFieldComesBack(t *testing.T) {
 	f, a, _, _ := attachedWith(t, "v1.13.12", func(f *fakeCluster) { f.setField(cp1, false, nil, nil) })
 	if got := f.conf[cp1].feature(); !got.equal(ours(Line113)) {
@@ -300,10 +299,9 @@ func TestReviewAnExplicitlySwitchedOffFieldComesBack(t *testing.T) {
 }
 
 // TestReviewAFeatureThatWasOnStaysOn: the feature was on before attach in
-// exactly the form attach writes. Nothing recorded who switched it on, and
-// detach switched it off. It leaves the machine as it is; and since no
-// file of the owner's says that attach wrote nothing there, it does not end
-// clean either.
+// exactly the form attach writes, and nothing records who switched it on.
+// Detach leaves the machine as it is; and since no file of the owner's
+// says that attach wrote nothing there, it does not end clean either.
 func TestReviewAFeatureThatWasOnStaysOn(t *testing.T) {
 	for _, version := range []string{"v1.13.12", "v1.14.5"} {
 		t.Run(version, func(t *testing.T) {
@@ -396,10 +394,10 @@ func TestReviewDetachAfterAnUpgradeFrom113(t *testing.T) {
 	}
 }
 
-// TestReviewDetachWorksOnALineItWasNotTriedOn: detach refused a cluster
-// that had moved to a Talos line this version does not know, and left the
-// owner with attach's change. It now does its work with a talosctl of that
-// line, and says what it could not verify.
+// TestReviewDetachWorksOnALineItWasNotTriedOn: a cluster that moved to a
+// Talos line this version does not know is still detached: detach does its
+// work with a Talos client of that line, and says what it could not
+// verify.
 func TestReviewDetachWorksOnALineItWasNotTriedOn(t *testing.T) {
 	for _, version := range []string{"v1.15.1", "v1.15.0-beta.0", "v2.0.0"} {
 		t.Run(version, func(t *testing.T) {
@@ -1225,9 +1223,8 @@ func detachOnce(t *testing.T, a *Access) (*Plan, string, error) {
 // TestReviewWhereAttachWroteNothingDetachLeavesNothing: the feature was on
 // before attach and let the agent in, so attach wrote nothing and said so
 // in its record. Whatever the owner does to their own feature afterwards,
-// also bringing it to exactly what attach writes, is theirs. Detach kept
-// the record and the namespace for good in that state, and exited with 1 on
-// every run.
+// also bringing it to exactly what attach writes, is theirs: detach
+// changes no machine, and removes the record and the namespace.
 func TestReviewWhereAttachWroteNothingDetachLeavesNothing(t *testing.T) {
 	cases := []struct {
 		name    string

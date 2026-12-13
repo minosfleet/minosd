@@ -34,8 +34,8 @@ type Params struct {
 	// open and checks its form (readTokenFile) before anything changes.
 	JoinTokenFile string
 	// JoinToken is the join token given by value, instead of a file: only
-	// "attach --apply" can take it, and only through kubectl's standard
-	// input. Exactly one of JoinTokenFile and JoinToken is given.
+	// "attach --apply" can take it, and only through the runner's Feed.
+	// Exactly one of JoinTokenFile and JoinToken is given.
 	JoinToken *JoinToken
 	// AgentImage is the agent's image, pinned by digest.
 	AgentImage string

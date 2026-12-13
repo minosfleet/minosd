@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-// What this file reads from a cluster, with the owner's tools. Nothing here
+// What this file reads from a cluster, with the owner's files. Nothing here
 // changes anything, and nothing here asks kubectl to print what a Secret
 // holds: of a Secret the metadata is read, and how many keys it has. Every
 // other object of the agent's namespace is read whole, as JSON (kube.go
@@ -250,7 +250,8 @@ func wrongCluster(n Node, calls string) error {
 
 var clientVersionRE = regexp.MustCompile(`v[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*`)
 
-// clientVersion asks the talosctl binary for its own version.
+// clientVersion asks the runner for the version of its Talos client: with
+// NativeRunner, the Talos library built into minosctl.
 func (a *Access) clientVersion(ctx context.Context) (string, error) {
 	out, err := a.Runner.Run(ctx, a.talosctlBin(), []string{"version", "--client", "--short"}, nil)
 	if err != nil {
@@ -262,8 +263,8 @@ func (a *Access) clientVersion(ctx context.Context) (string, error) {
 // readFacts reads, for attach, the nodes, their Talos versions and the
 // state of the feature. It refuses a cluster it cannot place: a node
 // without an address or without an answer, a version outside the supported
-// lines, control plane machines on two lines, a talosctl of another line
-// than the cluster's, or a talosconfig that reaches other machines than the
+// lines, control plane machines on two lines, a Talos client older than
+// the cluster's line, or a talosconfig that reaches other machines than the
 // nodes of the kubeconfig's cluster.
 func (a *Access) readFacts(ctx context.Context) (*Facts, error) {
 	f, err := a.readNodes(ctx, true)
@@ -932,9 +933,9 @@ func agentKeeps() []Object {
 
 // secretShape asks kubectl for the shape of a Secret and never for what it
 // holds: one "x" for each key, an "i" when the Secret is marked immutable.
-// Neither a key nor a value is printed to this process, so nothing in the
-// Secret can shape the answer: it is made of those two letters or it is
-// refused.
+// NativeRunner reads the Secret, decodes its values into nothing and
+// clears what the API sent (liveKube.secretShape). Nothing in the Secret
+// can shape the answer: it is made of those two letters or it is refused.
 const secretShape = `go-template={{range $k, $v := .data}}x{{end}}{{if .immutable}}i{{end}}`
 
 var secretShapeRE = regexp.MustCompile(`^x*i?$`)
