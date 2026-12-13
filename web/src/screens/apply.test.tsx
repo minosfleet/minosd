@@ -331,6 +331,21 @@ describe("applying the intent", () => {
     expect(sent[1]?.headers.get("Idempotency-Key")).not.toBe(sent[0]?.headers.get("Idempotency-Key"));
   });
 
+  it("says where the last apply stopped only when that machine is among those this one goes to", async () => {
+    requests = [req({ id: "ar-1", state: "failed", reason: "machineNotConfirmed", machines: [mach("10.0.0.7", "mc-1", true, "rolledBack", "gatesFailed", now, now), mach("10.0.0.9", "mc-3", false, "skipped", "halted")] })];
+    hub();
+    show("/clusters/cl-a/intent");
+    fireEvent.click(await applyButton());
+    await screen.findByRole("heading", { name: "Apply version 4?" });
+    const said = () => screen.queryByText(/This one starts from the same first machine/);
+    await waitFor(() => expect(said()).toBeTruthy());
+    fireEvent.click(screen.getByRole("radio", { name: "Chosen machines" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /10\.0\.0\.9 worker/ }));
+    expect(said()).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: /10\.0\.0\.7 control plane/ }));
+    expect(said()).toBeTruthy();
+  });
+
   it("closes the confirmation with Esc and gives the focus back to Apply", async () => {
     hub();
     show("/clusters/cl-a/intent");
@@ -436,6 +451,54 @@ describe("applying the intent", () => {
     expect(host?.querySelector(".mono")?.textContent).toBe("10.0.0.9");
     // A machine the cluster's read does not have keeps its address alone.
     expect(machineRows(table)[1]?.querySelector(".host")?.textContent).toBe("10.0.0.5");
+  });
+
+  it("counts and groups only the chosen machines: the one chosen worker goes alone, the rest are listed apart, last", async () => {
+    ofCluster = machines;
+    requests = [
+      req({
+        id: "ar-1",
+        state: "failed",
+        reason: "machineNotConfirmed",
+        sentAt: "2026-11-26T09:31:01Z",
+        endedAt: "2026-11-26T09:33:01Z",
+        machines: [mach("10.0.0.7", "mc-1", true, "notChosen"), mach("10.0.0.8", "mc-2", false, "notChosen"), mach("10.0.0.9", "mc-3", false, "rolledBack", "gatesFailed", "2026-11-26T09:31:04Z", "2026-11-26T09:32:21Z")],
+      }),
+    ];
+    hub();
+    show("/clusters/cl-a/intent/requests/ar-1");
+    const table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
+    expect((await screen.findAllByText("Failed on machine 1 of 1")).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/of 3$/)).toBeNull();
+    const text = table.textContent ?? "";
+    const at = (s: string) => text.indexOf(s);
+    expect(text).not.toContain("Control planes, one at a time");
+    expect(at("First worker, alone")).toBeGreaterThanOrEqual(0);
+    expect(at("10.0.0.9")).toBeGreaterThan(at("First worker, alone"));
+    expect(at("Not chosen")).toBeGreaterThan(at("10.0.0.9"));
+    expect(at("10.0.0.7")).toBeGreaterThan(at("Not chosen"));
+    expect(at("10.0.0.8")).toBeGreaterThan(at("Not chosen"));
+  });
+
+  it("lists the machines in the order they ran when the report lists them otherwise", async () => {
+    ofCluster = machines;
+    requests = [
+      req({
+        id: "ar-1",
+        state: "done",
+        sentAt: "2026-11-26T09:31:01Z",
+        endedAt: "2026-11-26T09:36:01Z",
+        machines: [mach("10.0.0.8", "mc-2", false, "confirmed", undefined, "2026-11-26T09:34:00Z", "2026-11-26T09:35:00Z"), mach("10.0.0.9", "mc-3", false, "confirmed", undefined, "2026-11-26T09:31:04Z", "2026-11-26T09:32:21Z")],
+      }),
+    ];
+    hub();
+    show("/clusters/cl-a/intent/requests/ar-1");
+    const table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
+    const text = table.textContent ?? "";
+    const at = (s: string) => text.indexOf(s);
+    expect(at("10.0.0.9")).toBeGreaterThan(at("First worker, alone"));
+    expect(at("Workers, one at a time")).toBeGreaterThan(at("10.0.0.9"));
+    expect(at("10.0.0.8")).toBeGreaterThan(at("Workers, one at a time"));
   });
 
   it("says a cancel that came after the end in one line", async () => {

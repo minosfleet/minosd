@@ -33,6 +33,7 @@ import {
   stepMark,
   stepText,
   stoppedOn,
+  ranOrder,
   tally,
   took,
   underFor,
@@ -168,8 +169,14 @@ function RequestBadge({ state }: { state: string }) {
   return <StateBadge tone={tone === "acc" ? "acc" : tone === "off" ? "off" : tone} word={word} />;
 }
 
-/** The machines a request is at: which one of how many, and how many ended each way. */
-function progress(ms: readonly MachineApplyProgress[]) {
+/** The machines a request runs on: every machine but those not chosen. */
+function chosenOf(ms: readonly MachineApplyProgress[]): MachineApplyProgress[] {
+  return ms.filter((m) => m.state !== "notChosen");
+}
+
+/** The machines a request is at: which one of how many it runs on, and how many ended each way. Machines not chosen are not counted. */
+function progress(all: readonly MachineApplyProgress[]) {
+  const ms = ranOrder(chosenOf(all), (m) => m.startedAt);
   const confirmed = ms.filter((m) => m.state === "confirmed").length;
   const same = ms.filter((m) => m.state === "refused" && m.reason === "noChange").length;
   const kept = confirmed + same;
@@ -257,7 +264,7 @@ export function RequestPanel(p: { c: Cluster; r: ApplyRequest; hosts: Map<string
   const revert = p.operator && !open && r.intentVersion > 1 && p.current === r.intentVersion && r.machines.some((m) => m.state === "confirmed");
   const todo = whatToDo(c, r, name);
   const pr = progress(r.machines);
-  const n = r.machines.length;
+  const n = chosenOf(r.machines).length;
   const cps = r.machines.filter((m) => m.controlPlane).length;
   const tryWindow = r.machines.flatMap((m) => m.steps ?? []).find((s) => s.step === "sentTry" && s.seconds)?.seconds;
   const paths = changed(r.machines);
@@ -599,16 +606,24 @@ function invalidOn(m: MachineApplyProgress, r: ApplyRequest, reports: readonly I
   return [...out].map(([message, moved]) => ({ message, moved }));
 }
 
-/** The machines of a request split into the phases the agent takes them in: control planes, the first worker alone, then the workers. */
+/**
+ * The machines of a request split into the phases the agent takes them in, in the order they ran (ranOrder): control planes, the first
+ * chosen worker alone, then the workers; machines not chosen apart, last.
+ */
 function phases(r: ApplyRequest): { title: string; ms: { m: MachineApplyProgress; i: number }[] }[] {
   const all = r.machines.map((m, i) => ({ m, i }));
-  const cps = all.filter((x) => x.m.controlPlane);
-  const ws = all.filter((x) => !x.m.controlPlane);
+  const reached = ranOrder(
+    all.filter((x) => x.m.state !== "notChosen"),
+    (x) => x.m.startedAt,
+  );
+  const cps = reached.filter((x) => x.m.controlPlane);
+  const ws = reached.filter((x) => !x.m.controlPlane);
   const at = r.workersAtOnce && r.workersAtOnce !== "1" ? `${r.workersAtOnce.replaceAll("%", " %")} at once` : "one at a time";
   return [
     { title: "Control planes, one at a time", ms: cps },
     { title: "First worker, alone", ms: ws.slice(0, 1) },
     { title: `Workers, ${at}`, ms: ws.slice(1) },
+    { title: "Not chosen", ms: all.filter((x) => x.m.state === "notChosen") },
   ].filter((g) => g.ms.length > 0);
 }
 
@@ -1023,7 +1038,7 @@ export function ApplyHistory({ c, filter = "" }: { c: Cluster; filter?: string }
             {items.map((r) => {
               const why = r.reason && r.reason !== "canceled" ? requestWhy(r.reason)[0] : "";
               const pr = progress(r.machines);
-              const n = r.machines.length;
+              const n = chosenOf(r.machines).length;
               return (
                 <tr
                   key={r.id}

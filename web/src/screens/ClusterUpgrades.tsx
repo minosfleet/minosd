@@ -31,7 +31,7 @@ import {
   runUpgradeRequestWithoutPauses,
 } from "../api/gen/minosd";
 import type { Cluster, MachineUpgradeProgress, PodPick, UpgradeManifestsStep, UpgradeProblem, UpgradeRequest, UpgradeRequestState } from "../api/gen/minosd.schemas";
-import { hms, took } from "../lib/apply";
+import { hms, ranOrder, took } from "../lib/apply";
 import { canOperate, failure } from "../lib/applyStart";
 import { mixedControlPlane } from "../lib/components";
 import { ago, count, plural, utc } from "../lib/format";
@@ -259,11 +259,14 @@ function One({ c, uid, operator }: { c: Cluster; uid: string; operator: boolean 
 }
 
 /**
- * The phases of a rollout in the order the agent takes them, which is the order of its report: control planes, the first worker alone, then the
+ * The phases of a rollout in the order the agent took them (ranOrder), then its report's for what has not begun: control planes, the first worker alone, then the
  * workers; a control plane after a worker is the machine the agent runs on, put off to the end because no standby agent was ready.
  */
 function phases(r: UpgradeRequest): { title: string; ms: MachineUpgradeProgress[] }[] {
-  const reached = r.machines.filter((m) => m.state !== "notChosen");
+  const reached = ranOrder(
+    r.machines.filter((m) => m.state !== "notChosen"),
+    (m) => m.startedAt,
+  );
   const firstWorker = reached.findIndex((m) => !m.controlPlane);
   const cps = firstWorker < 0 ? reached : reached.slice(0, firstWorker);
   const rest = firstWorker < 0 ? [] : reached.slice(firstWorker);
@@ -530,7 +533,8 @@ export function Progress({
                     <th>State</th>
                     <th>Steps</th>
                     <th>{kube ? "Kubelet" : "Talos"}</th>
-                    <th>Took</th>
+                    {/* A Kubernetes request takes every API server before the next component: a control plane's time spans the others' turns. */}
+                    <th>{kube && r.machines.filter((m) => m.controlPlane).length > 1 ? "Span" : "Took"}</th>
                   </tr>
                 </thead>
                 <tbody>
