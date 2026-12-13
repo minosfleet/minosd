@@ -1430,6 +1430,7 @@ func (e *Engine) calledOffUnknown(ctx context.Context, t Talos, r MachineResult,
 func (e *Engine) afterWindow(ctx context.Context, t Talos, r MachineResult, tg target, before, sent []byte, tried time.Time, tw timing, why Reason) MachineResult {
 	until := tried.Add(tw.window + e.cfg.RollbackWait)
 	seen := ReasonRollbackNotSeen
+	said := false
 	for {
 		if abandoned(ctx) {
 			// Left to the session that takes the request over: it judges
@@ -1439,6 +1440,7 @@ func (e *Engine) afterWindow(ctx context.Context, t Talos, r MachineResult, tg t
 		}
 		if ctx.Err() != nil {
 			ctx, why = context.WithoutCancel(ctx), ReasonCanceled
+			e.calledOffUnderTry(&said, tg.addr, tried.Add(tw.window))
 		}
 		if now, rwhy := e.read(ctx, t, tg.addr); rwhy == "" {
 			switch {
@@ -1467,8 +1469,23 @@ func (e *Engine) afterWindow(ctx context.Context, t Talos, r MachineResult, tg t
 				return e.end(ctx, r, Failed, ReasonCanceled)
 			}
 			ctx, why = context.WithoutCancel(ctx), ReasonCanceled
+			e.calledOffUnderTry(&said, tg.addr, tried.Add(tw.window))
 		}
 	}
+}
+
+// calledOffUnderTry says, once a machine (said), what a call-off means for the machine
+// under its try: the agent sends it nothing more, and Talos's own window
+// takes the change back. The agent does not end the try early: a write
+// after a call-off may come from a process that no longer holds the
+// request, and a refused restoring apply ends Talos's timer on some lines.
+func (e *Engine) calledOffUnderTry(said *bool, addr string, windowEnds time.Time) {
+	if *said {
+		return
+	}
+	*said = true
+	e.cfg.Log.Info("agent: apply: the rollout was called off with a machine under its try; the agent sends it nothing more and watches Talos take the change back when its window ends",
+		"machine", addr, "windowEnds", windowEnds.UTC().Format(time.RFC3339))
 }
 
 // send is one apply, bounded in time; only its class comes back.

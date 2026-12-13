@@ -274,9 +274,16 @@ func TestARolloutCalledOffLeavesTheTryToItsWindow(t *testing.T) {
 	c := newCluster(t, "1.13", "worker", "worker")
 	ctx, cancel := context.WithCancel(context.Background())
 	c.cancel, c.cancelAt = cancel, 1
-	r := c.engine(t, &events{}, nil).Run(ctx, leaves(t, labels["1.13"]))
+	var log bytes.Buffer
+	r := c.engine(t, &events{}, &log).Run(ctx, leaves(t, labels["1.13"]))
 	wantOutcome(t, c, r, "worker-a rolledBack canceled", "worker-b skipped canceled")
 	wantApplies(t, c, "worker-a try")
+	// The agent's log says, once, that the change is left to Talos's
+	// window, and when that window ends.
+	said := strings.Count(log.String(), `"msg":"agent: apply: the rollout was called off with a machine under its try; the agent sends it nothing more and watches Talos take the change back when its window ends"`)
+	if said != 1 || !strings.Contains(log.String(), `"windowEnds":"`) {
+		t.Errorf("the call-off under a try was logged %d times, or without when its window ends; want once:\n%s", said, log.String())
+	}
 }
 
 // One apply per machine at a time.
