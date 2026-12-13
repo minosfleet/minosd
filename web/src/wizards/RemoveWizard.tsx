@@ -96,7 +96,7 @@ function Run({ c, focus }: { c: Cluster; focus: boolean }) {
         <li>
           <Command label="the command" lines={detachCommand({ clusterId: c.id, files })} focus />
           <p className="fhint">
-            It shows what it will delete and asks first. Run it where minosctl attach ran: it takes the record attach wrote there. Attached by hand: leave out --cluster-id; detach then prints the Talos patch to apply.
+            Lists what it deletes, then asks. Run it where attach ran; attached by hand: drop --cluster-id, apply the patch it prints.
           </p>
         </li>
       </ol>
