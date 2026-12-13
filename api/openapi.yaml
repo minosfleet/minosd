@@ -19,6 +19,9 @@ info:
     Every path starts with the API version, /api/v1alpha1. An alpha version may still change in ways
     that break clients.
 
+    A query parameter an operation does not declare is refused with 400, which names the parameters
+    the operation takes: a misspelt or guessed one is never ignored.
+
     Enum values in responses are open: a later version may add a value to any of them without a new
     API version, and a client must handle a value it does not know (show it as it is, or fall back to a
     neutral default). Removing or renaming a value is a breaking change.

@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -177,7 +178,7 @@ func NewHandler(s server.StrictServerInterface, opts Options) (http.Handler, err
 			}
 		},
 	})
-	return withState(refuseNUL(audit(router, opts.Auditor, opts.ClientAddress, validate(h)))), nil
+	return withState(refuseNUL(audit(router, opts.Auditor, opts.ClientAddress, validate(refuseUnknownQuery(router, h))))), nil
 }
 
 // ErrUnavailable is what an authenticator wraps when it could not decide
@@ -216,6 +217,10 @@ type requestState struct {
 	// credentialUnchecked: for at least one security scheme the
 	// authenticator could not decide (ErrUnavailable).
 	credentialUnchecked bool
+	// rawQuery: the query string as the client sent it. The validator
+	// writes the query again with the defaults it fills in, and drops a
+	// pair it cannot read.
+	rawQuery string
 	// changesNothing: the operation's handler said that this call stores
 	// and changes nothing (ChangesNothing), so it leaves no audit entry.
 	changesNothing bool
@@ -256,7 +261,7 @@ func stateOf(r *http.Request) *requestState {
 // so that it also holds for a body sent in chunks.
 func withState(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		st := &requestState{}
+		st := &requestState{rawQuery: r.URL.RawQuery}
 		if r.Body != nil && r.Body != http.NoBody {
 			r.Body = &limitedBody{ReadCloser: http.MaxBytesReader(w, r.Body, MaxRequestBody), st: st}
 		}
@@ -450,6 +455,67 @@ func audit(router routers.Router, a Auditor, clientAddress func(*http.Request) s
 		next.ServeHTTP(rec, r)
 		rec.WriteHeader(http.StatusOK) // a handler that wrote nothing answered 200
 	})
+}
+
+// refuseUnknownQuery answers 400 to a request whose query string names a
+// parameter its operation does not declare, or cannot be read: a misspelt or
+// guessed parameter ("limit" for pageSize) is never ignored in silence. The
+// answer names what the operation takes, never what the caller wrote. It
+// runs behind the contract's validator, so a caller without a credential
+// gets the one 401 first, as for every other refusal; a caller with one
+// leaves an audit entry for a refused change. A request that matches no
+// operation does not get here.
+func refuseUnknownQuery(router routers.Router, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw := r.URL.RawQuery
+		if st := stateOf(r); st != nil {
+			raw = st.rawQuery
+		}
+		if raw == "" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		route, _, err := router.FindRoute(r)
+		if err != nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		values, err := url.ParseQuery(raw)
+		if err != nil {
+			WriteProblem(w, http.StatusBadRequest, "the query string cannot be read")
+			return
+		}
+		declared := queryParameters(route)
+		for name := range values {
+			if !slices.Contains(declared, name) {
+				WriteProblem(w, http.StatusBadRequest, unknownQueryProblem(declared))
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// queryParameters returns the names of the query parameters the contract
+// declares for the route's operation and its path, sorted.
+func queryParameters(route *routers.Route) []string {
+	var out []string
+	for _, params := range []openapi3.Parameters{route.PathItem.Parameters, route.Operation.Parameters} {
+		for _, p := range params {
+			if p != nil && p.Value != nil && p.Value.In == openapi3.ParameterInQuery && !slices.Contains(out, p.Value.Name) {
+				out = append(out, p.Value.Name)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func unknownQueryProblem(declared []string) string {
+	if len(declared) == 0 {
+		return "this operation takes no query parameters"
+	}
+	return "a query parameter this operation does not take; it takes " + strings.Join(declared, ", ")
 }
 
 // cut returns s as valid UTF-8 of at most max bytes, cut between characters.
