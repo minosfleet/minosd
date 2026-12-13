@@ -1789,6 +1789,21 @@ model IntentImportLeftOut {
 }
 
 /**
+ * A kind of document the machines' configurations hold that the import does not read: none of its
+ * fields is in the proposal or in leftOut. Only the kind is given, never a name or a value.
+ */
+model IntentImportUnreadDocument {
+  /** The kind of the document, as Talos names it (RegistryMirrorConfig, for one). */
+  @minLength(1)
+  @maxLength(128)
+  kind: string;
+
+  /** The machines whose configuration holds a document of this kind. */
+  @minValue(1)
+  machines: int32;
+}
+
+/**
  * A proposal for the intent's first version, made from what the hub already holds of the cluster:
  * the agent's last report of its settings, the fields the manage mode may change, and nothing else
  * of a machine's configuration. A value the agent sent in clear and equal on every machine goes to
@@ -1842,6 +1857,21 @@ model IntentImportProposal {
   /** Fields set on the cluster and not in the proposal, by document and path. At most 4096. */
   @maxItems(4096)
   leftOut: IntentImportLeftOut[];
+
+  /**
+   * The kinds of documents the machines hold that the import does not read, with how many machines
+   * hold each, by kind. Read from the agent's last report of the machines' configurations; absent
+   * when the hub holds no such report (an agent or a hub older than this field).
+   */
+  @maxItems(256)
+  unreadDocuments?: IntentImportUnreadDocument[];
+
+  /**
+   * Of the machines, those whose document kinds the report read whole: unreadDocuments counts only
+   * them. Absent with unreadDocuments.
+   */
+  @minValue(0)
+  documentsRead?: int32;
 }
 
 /**

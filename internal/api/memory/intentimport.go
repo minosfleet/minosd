@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -28,6 +29,10 @@ func (s *Server) GetIntentImportProposal(_ context.Context, req server.GetIntent
 	if f := s.imports[req.ClusterId]; f != nil {
 		facts = new(clone(*f))
 	}
+	var documents map[string][]string
+	if f := s.rewrite[req.ClusterId]; f != nil {
+		documents = maps.Clone(f.Documents)
+	}
 	var observedAt time.Time
 	if set := s.settings[req.ClusterId]; set != nil && set.ObservedAt != nil {
 		observedAt = *set.ObservedAt
@@ -44,6 +49,7 @@ func (s *Server) GetIntentImportProposal(_ context.Context, req server.GetIntent
 	if why != nil {
 		return importConflict(*why), nil
 	}
+	intent.WithUnreadDocuments(&out, facts.Machines, documents)
 	return server.GetIntentImportProposal200JSONResponse(out), nil
 }
 

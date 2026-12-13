@@ -233,3 +233,27 @@ func TestNoMoreLayersThanAnIntentHolds(t *testing.T) {
 		t.Errorf("the last layer proposed is of %s, want mc-099", last.MachineId)
 	}
 }
+
+func TestTheDocumentsNotReadAreNamedByKind(t *testing.T) {
+	var p server.IntentImportProposal
+	WithUnreadDocuments(&p, []string{"m1", "m2", "m3"}, nil)
+	if p.UnreadDocuments != nil || p.DocumentsRead != nil {
+		t.Fatalf("without kinds kept the proposal says nothing of documents: %+v %v", p.UnreadDocuments, p.DocumentsRead)
+	}
+	WithUnreadDocuments(&p, []string{"m1", "m2", "m3"}, map[string][]string{
+		"m1": {"KubeNodeConfig", "RegistryMirrorConfig", "v1alpha1"},
+		"m2": {"RegistryMirrorConfig", "TrustedRootsConfig", "v1alpha1"},
+		// A machine not in the proposal is not counted.
+		"m9": {"RegistryMirrorConfig"},
+	})
+	if p.DocumentsRead == nil || *p.DocumentsRead != 2 {
+		t.Fatalf("machines read %v, want 2 (m3's configuration was not read whole)", p.DocumentsRead)
+	}
+	got := []string{}
+	for _, d := range *p.UnreadDocuments {
+		got = append(got, fmt.Sprintf("%s=%d", d.Kind, d.Machines))
+	}
+	if strings.Join(got, " ") != "RegistryMirrorConfig=2 TrustedRootsConfig=1" {
+		t.Errorf("documents not read %v", got)
+	}
+}

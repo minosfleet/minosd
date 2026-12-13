@@ -4791,6 +4791,10 @@ type IntentImportProposal struct {
 	// ControlPlanes Of them, control planes.
 	ControlPlanes int32 `json:"controlPlanes"`
 
+	// DocumentsRead Of the machines, those whose document kinds the report read whole: unreadDocuments counts only
+	// them. Absent with unreadDocuments.
+	DocumentsRead *int32 `json:"documentsRead,omitempty"`
+
 	// LayersNotProposed The layers of one machine not proposed because an intent holds at most 100 layers: those of the
 	// machines last by id. Their values are not in the proposal; 0 when every layer is in it.
 	LayersNotProposed int32 `json:"layersNotProposed"`
@@ -4812,6 +4816,11 @@ type IntentImportProposal struct {
 	// RefusedParts Parts left out, with why.
 	RefusedParts []IntentImportRefusedPart `json:"refusedParts"`
 
+	// UnreadDocuments The kinds of documents the machines hold that the import does not read, with how many machines
+	// hold each, by kind. Read from the agent's last report of the machines' configurations; absent
+	// when the hub holds no such report (an agent or a hub older than this field).
+	UnreadDocuments *[]IntentImportUnreadDocument `json:"unreadDocuments,omitempty"`
+
 	// Workers Of them, workers.
 	Workers int32 `json:"workers"`
 }
@@ -4826,6 +4835,16 @@ type IntentImportRefusedPart struct {
 
 	// Target The machines the part would have reached: absent for the intent's text.
 	Target *IntentLayerTarget `json:"target,omitempty"`
+}
+
+// IntentImportUnreadDocument A kind of document the machines' configurations hold that the import does not read: none of its
+// fields is in the proposal or in leftOut. Only the kind is given, never a name or a value.
+type IntentImportUnreadDocument struct {
+	// Kind The kind of the document, as Talos names it (RegistryMirrorConfig, for one).
+	Kind string `json:"kind"`
+
+	// Machines The machines whose configuration holds a document of this kind.
+	Machines int32 `json:"machines"`
 }
 
 // IntentLayer A targeted layer of a cluster's intent: Talos patches, as the intent's text, that reach only the

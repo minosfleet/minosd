@@ -287,6 +287,46 @@ func Proposal(clusterID string, facts *ImportFacts, machines []server.Machine, o
 // maxImportLeftOut is the contract's bound on the fields left out.
 const maxImportLeftOut = 4096
 
+// maxUnreadDocuments is the contract's bound on the kinds not read.
+const maxUnreadDocuments = 256
+
+// WithUnreadDocuments adds to a proposal the kinds of documents the
+// machines hold that the import does not read, with how many of the
+// proposal's machines hold each: documents are the kinds of each machine's
+// configuration by machine id, as the hub keeps them (RewriteFacts), nil
+// when it keeps none. A machine of the proposal with no kinds kept is not
+// counted as read: its configuration was not read whole. Kinds only, never
+// a name or a value.
+func WithUnreadDocuments(p *server.IntentImportProposal, machines []string, documents map[string][]string) {
+	if documents == nil {
+		return
+	}
+	read := 0
+	by := map[string]int32{}
+	for _, id := range machines {
+		kinds, ok := documents[id]
+		if !ok {
+			continue
+		}
+		read++
+		for _, k := range kinds {
+			if _, imported := importDocuments[k]; !imported && k != "" && len(k) <= 128 {
+				by[k]++
+			}
+		}
+	}
+	out := make([]server.IntentImportUnreadDocument, 0, len(by))
+	for k, n := range by {
+		out = append(out, server.IntentImportUnreadDocument{Kind: k, Machines: n})
+	}
+	slices.SortFunc(out, func(a, b server.IntentImportUnreadDocument) int { return cmp.Compare(a.Kind, b.Kind) })
+	if len(out) > maxUnreadDocuments {
+		out = out[:maxUnreadDocuments]
+	}
+	p.UnreadDocuments = &out
+	p.DocumentsRead = new(int32(read))
+}
+
 // sameOn returns the value every machine in the set has in clear, when
 // they all have one and it is the same, with the same kind.
 func sameOn(clear []*ImportValue, in func(int) bool) (*ImportValue, bool) {

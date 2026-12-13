@@ -62,6 +62,12 @@ func testIntentImport(t *testing.T, h *harness) {
 		o := observation(cl.Id, booted)
 		if withFacts {
 			o.Import = importFacts(cl.Id)
+			// The kinds of each machine's documents: a mirror on the control
+			// planes, a KubeNodeConfig (which the import reads) on one.
+			cp1, cp2, w1 := memory.MachineID(cl.Id, "uuid-cp-1"), memory.MachineID(cl.Id, "uuid-cp-2"), memory.MachineID(cl.Id, "uuid-w-1")
+			o.Rewrite = &intentview.RewriteFacts{RoleHolders: []string{}, HoldersKnown: true, MembersRead: true, Documents: map[string][]string{
+				cp1: {"KubeNodeConfig", "RegistryMirrorConfig", "v1alpha1"}, cp2: {"RegistryMirrorConfig", "v1alpha1"}, w1: {"v1alpha1"},
+			}}
 		}
 		if err := h.srv.Observe(cl.Id, o); err != nil {
 			t.Fatal(err)
@@ -112,6 +118,12 @@ func testIntentImport(t *testing.T, h *harness) {
 		if len(left) != 2 || left["machine.kubelet.extraArgs{=max-pods}"] != client.IntentImportLeftOutReasonDigest ||
 			left["machine.kubelet.image"] != client.IntentImportLeftOutReasonImage {
 			t.Errorf("left out %v", left)
+		}
+		// The documents the import does not read are named by kind, with
+		// the machines that hold them; those it reads are not.
+		if p.DocumentsRead == nil || *p.DocumentsRead != 3 || p.UnreadDocuments == nil || len(*p.UnreadDocuments) != 1 ||
+			(*p.UnreadDocuments)[0].Kind != "RegistryMirrorConfig" || (*p.UnreadDocuments)[0].Machines != 2 {
+			t.Errorf("documents not read %+v of %v machines", p.UnreadDocuments, p.DocumentsRead)
 		}
 
 		// The proposal's parts are saved with the existing operations; the

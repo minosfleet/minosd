@@ -9534,6 +9534,22 @@ components:
             $ref: '#/components/schemas/IntentImportLeftOut'
           maxItems: 4096
           description: Fields set on the cluster and not in the proposal, by document and path. At most 4096.
+        unreadDocuments:
+          type: array
+          items:
+            $ref: '#/components/schemas/IntentImportUnreadDocument'
+          maxItems: 256
+          description: |-
+            The kinds of documents the machines hold that the import does not read, with how many machines
+            hold each, by kind. Read from the agent's last report of the machines' configurations; absent
+            when the hub holds no such report (an agent or a hub older than this field).
+        documentsRead:
+          type: integer
+          format: int32
+          minimum: 0
+          description: |-
+            Of the machines, those whose document kinds the report read whole: unreadDocuments counts only
+            them. Absent with unreadDocuments.
       unevaluatedProperties:
         not: {}
       description: |-
@@ -9569,6 +9585,27 @@ components:
       unevaluatedProperties:
         not: {}
       description: A part left out of the proposal, with why.
+    IntentImportUnreadDocument:
+      type: object
+      required:
+        - kind
+        - machines
+      properties:
+        kind:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: The kind of the document, as Talos names it (RegistryMirrorConfig, for one).
+        machines:
+          type: integer
+          format: int32
+          minimum: 1
+          description: The machines whose configuration holds a document of this kind.
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        A kind of document the machines' configurations hold that the import does not read: none of its
+        fields is in the proposal or in leftOut. Only the kind is given, never a name or a value.
     IntentLayer:
       type: object
       required:
