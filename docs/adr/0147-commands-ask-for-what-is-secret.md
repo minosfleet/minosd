@@ -16,7 +16,10 @@ context, so they ran against whatever context was current. minosctl took
 ## Decision
 
 - `--link -` and `--join-token -` ask on a terminal for the value and do
-  not echo it; from a pipe or a file they read it as before. The wizard
+  not echo it; from a pipe or a file they read it as before. What was
+  pasted after the value, and anything typed before a y/N question, is
+  dropped unread: a pasted `y` answers nothing and runs nothing; where the
+  terminal cannot drop it, minosctl does not ask. The wizard
   and the join token dialog give one command each with `-`, and the link
   or token to copy beside it.
 - The join token dialog asks the cluster's four fields as the add wizard

@@ -6,15 +6,21 @@ import (
 	"encoding/base64"
 	"errors"
 	"github.com/minosfleet/minosd/internal/hub/agentsig"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/minosfleet/minosd/internal/attach"
 )
+
+// A file that stands for a terminal in a test has no input queue to drop:
+// tests that look at dropping replace this.
+func init() { discardTyped = func(*os.File) error { return nil } }
 
 // asTerminal makes stdin a terminal that holds what the owner types.
 func asTerminal(t *testing.T, typed string) {
@@ -345,5 +351,56 @@ func TestAttachRefusesAClusterAttachedAsAnotherRecord(t *testing.T) {
 	code, stdout, stderr = minosctl(append(append([]string{"attach", "--cluster-id", id, "--link", link, "--pin", pin}, files...), "--dry-run")...)
 	if code != 0 || fetches.Load() != 0 || !strings.Contains(stdout, "Plan of attach:") {
 		t.Errorf("the same record: exit %d, %d fetches\n%s\n%s", code, fetches.Load(), stdout, stderr)
+	}
+}
+
+// TestALinePastedBeforeTheQuestionDoesNotAnswerIt: what waits on the
+// terminal when the question is asked (a "y" pasted after a link or a
+// token) is dropped, and only what is typed after it answers.
+func TestALinePastedBeforeTheQuestionDoesNotAnswerIt(t *testing.T) {
+	asTerminal(t, "y\n")
+	old := discardTyped
+	discardTyped = func(*os.File) error {
+		stdin = strings.NewReader("") // what a dropped queue leaves
+		return nil
+	}
+	t.Cleanup(func() { discardTyped = old })
+	var a askFlags
+	if err := a.question(io.Discard); !errors.Is(err, attach.ErrDeclined) {
+		t.Errorf("the pasted line answered the question: %v", err)
+	}
+}
+
+// TestATerminalThatCannotDropTypedInputIsNotAsked: where typed input
+// cannot be dropped, neither the value nor the question is asked for.
+func TestATerminalThatCannotDropTypedInputIsNotAsked(t *testing.T) {
+	asTerminal(t, "y\n")
+	old := discardTyped
+	discardTyped = func(*os.File) error { return errors.New("no") }
+	t.Cleanup(func() { discardTyped = old })
+	var a askFlags
+	if err := a.question(io.Discard); !errors.Is(err, errTypeAhead) {
+		t.Errorf("asked anyway: %v", err)
+	}
+	f := stdin.(*os.File)
+	oldR := readHidden
+	readHidden = func(*os.File) ([]byte, error) { return []byte("value"), nil }
+	t.Cleanup(func() { readHidden = oldR })
+	if b, err := askHidden(f, io.Discard, "link"); !errors.Is(err, errTypeAhead) || b != nil {
+		t.Errorf("the value was taken: %q %v", b, err)
+	}
+}
+
+// TestWhatFollowsAHiddenValueIsDropped: the queue is dropped after the
+// hidden line was read, not before.
+func TestWhatFollowsAHiddenValueIsDropped(t *testing.T) {
+	f := withStdin(t, "")
+	var order []string
+	oldR, oldD := readHidden, discardTyped
+	readHidden = func(*os.File) ([]byte, error) { order = append(order, "read"); return []byte("v"), nil }
+	discardTyped = func(*os.File) error { order = append(order, "drop"); return nil }
+	t.Cleanup(func() { readHidden, discardTyped = oldR, oldD })
+	if _, err := askHidden(f, io.Discard, "token"); err != nil || !slices.Equal(order, []string{"read", "drop"}) {
+		t.Errorf("%v %v", order, err)
 	}
 }

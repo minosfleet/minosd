@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -23,14 +24,30 @@ var isTerminal = func(f *os.File) bool { return term.IsTerminal(int(f.Fd())) }
 // replace it.
 var readHidden = func(f *os.File) ([]byte, error) { return term.ReadPassword(int(f.Fd())) }
 
+// discardTyped drops what is waiting on the terminal f; tests replace it.
+var discardTyped = flushTyped
+
+// errTypeAhead refuses a run when what waits on the terminal cannot be
+// dropped: a line pasted after the value would answer the question.
+var errTypeAhead = errors.New("what was typed after the value cannot be dropped on this terminal, so a question could be answered by it: give the value from a pipe or a file, and --yes or --dry-run")
+
 // askHidden asks on the terminal f for one value that is not shown as it
 // is pasted, and stays out of the shell's history and the list of
-// processes.
+// processes. Whatever came after its line (more pasted lines) is dropped,
+// unread: it would otherwise answer the questions that follow, or run in
+// the shell once minosctl ends, all unseen.
 func askHidden(f *os.File, stderr io.Writer, what string) ([]byte, error) {
 	fmt.Fprintf(stderr, "Paste the %s and press Enter (it is not shown): ", what)
 	b, err := readHidden(f)
 	fmt.Fprintln(stderr)
-	return b, err
+	if err != nil {
+		return b, err
+	}
+	if derr := discardTyped(f); derr != nil {
+		clear(b)
+		return nil, errTypeAhead
+	}
+	return b, nil
 }
 
 // colour reports whether w gets colour: only a terminal, and never when

@@ -118,15 +118,15 @@ function JoinCommand({ issued }: { issued: Issued }) {
           saveFiles(issued.clusterId, f);
         }}
       />
-      {cmd.ca ? (
+      {cmd.ca && ca.data?.fingerprint ? (
         <>
           <p className="fhint">
-            In bash or zsh, where the kubeconfig and talosconfig of {issued.clusterName} are. This writes the hub&apos;s link CA certificate there, SHA-256 <code className="fp">{ca.data?.fingerprint}</code>, as the hub logs it at start:
+            In bash or zsh, where the kubeconfig and talosconfig of {issued.clusterName} are. This writes the hub&apos;s link CA certificate there, SHA-256 <code className="fp">{ca.data.fingerprint}</code>, as the hub logs it at start:
           </p>
           <Command label={`Write ${HUB_CA_FILE}`} lines={cmd.ca} />
         </>
       ) : (
-        ca.isError && <p className="fwarn">The hub did not give its link CA certificate: put {HUB_CA_FILE} from whoever runs the hub into the directory you run the command in.</p>
+        !ca.isPending && <p className="fwarn">The hub&apos;s link CA certificate could not be given as a command: put {HUB_CA_FILE} from whoever runs the hub into the directory you run the command in.</p>
       )}
       <Command label="Attach with this token" lines={cmd.attach} />
       <p className="fhint">It asks for the token: copy it above, paste it, press Enter; it is not shown. minosctl of this release checks the agent&apos;s image is minosd&apos;s signed release before it reads the cluster.</p>

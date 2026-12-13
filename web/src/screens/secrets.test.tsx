@@ -308,6 +308,16 @@ describe("a cluster's attachment tab", () => {
     expect(within(dialog).getByText(ca.fingerprint)).toBeTruthy();
   });
 
+  it("says so when the hub's CA cannot be given as a command", async () => {
+    const ca = { authority: "-----BEGIN CERTIFICATE-----\nEOF\n-----END CERTIFICATE-----\n", fingerprint: "3a9c" + "0".repeat(58) + "e1" };
+    twoClusters((c) => (c.path === `${api}/link-ca` ? json(200, ca) : undefined));
+    show("/clusters/cl-a/attachment");
+    fireEvent.click(await screen.findByRole("button", { name: "Create a join token" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Join token for alpha" });
+    expect(await within(dialog).findByText(/could not be given as a command: put hub-ca.pem from whoever runs the hub/)).toBeTruthy();
+    expect(within(dialog).queryByRole("group", { name: "Write hub-ca.pem" })).toBeNull();
+  });
+
   it("does not carry an issued token to another cluster with the address", async () => {
     twoClusters();
     show("/clusters/cl-b/attachment");

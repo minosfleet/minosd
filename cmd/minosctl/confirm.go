@@ -84,6 +84,13 @@ func (a *askFlags) ask(stderr io.Writer, prompt string) error {
 	if !a.canAsk() {
 		return errNoTerminal
 	}
+	// Only a key pressed after the question answers it: lines pasted
+	// before are dropped unread.
+	if f, ok := stdin.(*os.File); ok && isTerminal(f) {
+		if err := discardTyped(f); err != nil {
+			return errTypeAhead
+		}
+	}
 	fmt.Fprint(stderr, "\n"+prompt)
 	answer, err := readLine(stdin, 64)
 	if err != nil && answer == "" {
