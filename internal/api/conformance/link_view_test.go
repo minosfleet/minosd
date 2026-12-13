@@ -2,6 +2,7 @@ package conformance_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -91,8 +92,12 @@ func TestASnapshotOfTheLinkIsWhatTheAPIShows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The link's clock in a zone two hours east, as on a host with TZ set:
+	// every time the API returns must still be in UTC.
+	east := time.FixedZone("east", 2*60*60)
 	srv, err := link.New(link.Options{CA: ca, Store: h.hub.store, IPs: []net.IP{net.ParseIP("127.0.0.1")},
 		Log:     slog.New(slog.NewJSONHandler(io.Discard, nil)),
+		Now:     func() time.Time { return time.Now().In(east) },
 		Publish: hub.ViewPublisher(slog.New(slog.NewJSONHandler(io.Discard, nil)), func() events.Publisher { return h.hub.api.Events })})
 	if err != nil {
 		t.Fatal(err)
@@ -221,6 +226,19 @@ func TestASnapshotOfTheLinkIsWhatTheAPIShows(t *testing.T) {
 			t.Fatal(err)
 		}
 		wantStatus(t, "changes", resp.StatusCode(), http.StatusOK, resp.Body)
+		var raw struct {
+			Items []struct {
+				ObservedAt string `json:"observedAt"`
+			} `json:"items"`
+		}
+		if err := json.Unmarshal(resp.Body, &raw); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range raw.Items {
+			if !strings.HasSuffix(c.ObservedAt, "Z") {
+				t.Errorf("a change was observed at %q: want UTC, ending in Z", c.ObservedAt)
+			}
+		}
 		return resp.JSON200.Items
 	}
 	if c := changes(); len(c) != 0 {

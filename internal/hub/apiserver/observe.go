@@ -533,6 +533,9 @@ func (s *Server) ListChanges(ctx context.Context, req server.ListChangesRequestO
 			if err := json.Unmarshal([]byte(row.Doc), &c); err != nil {
 				return fmt.Errorf("change %s: %w", row.ID, err)
 			}
+			// Rows written before the hub took the link's clock in UTC keep
+			// the host's offset: they are returned in UTC as every other time.
+			c.ObservedAt = c.ObservedAt.UTC()
 			machine := ""
 			if c.MachineId != nil {
 				machine = *c.MachineId
@@ -573,6 +576,7 @@ func (s *Server) GetChange(ctx context.Context, req server.GetChangeRequestObjec
 		if err := json.Unmarshal([]byte(row.Doc), &c); err != nil {
 			return fmt.Errorf("change %s: %w", row.ID, err)
 		}
+		c.ObservedAt = c.ObservedAt.UTC()
 		resp = server.GetChange200JSONResponse(c)
 		return nil
 	})

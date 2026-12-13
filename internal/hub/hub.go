@@ -742,6 +742,10 @@ func newServer(addr string, h http.Handler) *http.Server {
 // does not take is refused for what it carries, or for its size.
 func ViewPublisher(log *slog.Logger, to func() events.Publisher) func(ctx context.Context, p link.Publication) (func(context.Context, store.Queries) (func(), error), error) {
 	return func(ctx context.Context, p link.Publication) (func(context.Context, store.Queries) (func(), error), error) {
+		// The link's clock is the host's, in its local zone: what the API
+		// returns is in UTC, so the instant is taken in UTC here, before it
+		// stamps the observation and its changes.
+		p.At = p.At.UTC()
 		o, notes, err := apiserver.ObservationOf(ctx, p.ClusterID, apiserver.View{Objects: p.Objects, Problems: p.Problems, Compared: p.Compared, Previous: p.Previous}, p.At)
 		// The agent's version is what the Hello of the session said; a
 		// hub that started again since does not know it and keeps the one

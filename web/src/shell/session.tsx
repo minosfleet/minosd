@@ -19,6 +19,7 @@ import { Link, Navigate, Outlet, useLocation } from "react-router";
 import { ApiError } from "../api/fetcher";
 import { getGetMeQueryOptions } from "../api/gen/minosd";
 import type { Caller, Grant } from "../api/gen/minosd.schemas";
+import { utcInstant } from "../lib/format";
 import { Icon } from "./icons";
 import { Logo } from "./logo";
 import { Shell } from "./Shell";
@@ -331,8 +332,9 @@ function grantWords(g: Grant): string {
 
 /** The end of a session: the time alone on the same day, else the date too. */
 function until(iso: string, now = new Date()): string {
-  const day = iso.slice(0, 10);
-  const time = iso.slice(11, 16);
+  const u = utcInstant(iso);
+  const day = u.slice(0, 10);
+  const time = u.slice(11, 16);
   return day === now.toISOString().slice(0, 10) ? `${time} UTC` : `${day} ${time} UTC`;
 }
 

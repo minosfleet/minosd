@@ -36,9 +36,20 @@ export function ago(iso: string | undefined, now: number): string {
   return h % 24 ? `${d}d ${h % 24}h` : `${d}d`;
 }
 
-/** An instant as "2026-11-21 14:32 UTC". */
+/**
+ * An instant in UTC as "2026-11-21T14:32:05.123Z", whatever offset it was
+ * written with: the hub may send "2026-11-21T16:32:05+02:00". A text that
+ * is not an instant is returned as it is.
+ */
+export function utcInstant(iso: string): string {
+  const t = Date.parse(iso);
+  return Number.isNaN(t) ? iso : new Date(t).toISOString();
+}
+
+/** An instant as "2026-11-21 14:32 UTC", converted from any offset. */
 export function utc(iso: string): string {
-  return `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
+  const u = utcInstant(iso);
+  return `${u.slice(0, 10)} ${u.slice(11, 16)} UTC`;
 }
 
 /** "v1.14.5" as its minor line, "v1.14"; anything else as it is. */
