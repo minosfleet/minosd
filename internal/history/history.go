@@ -30,8 +30,8 @@ const (
 	// MaxValue is the longest value, as JSON, an entry gives.
 	MaxValue = 200
 
-	// CoverBefore and CoverAfter widen a machine's step of an apply
-	// request into the time in which an observed change of that machine is
+	// CoverBefore and CoverAfter widen a machine's step of an apply or
+	// upgrade request into the time in which an observed change of that machine is
 	// counted as through minosd: the agent's clock against the time the
 	// change was observed, and the agent's period between reports.
 	CoverBefore = time.Minute

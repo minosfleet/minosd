@@ -76,8 +76,9 @@ func deleteMarker(v *yaml.Node) bool {
 
 // withoutDeletes returns a copy of a document's root with every key that
 // deletable and deleteMarker take removed (a map they leave empty stays,
-// empty); ok is false when there is none, and root is returned as it is. The copy is what Talos's loader
-// is given: it refuses the directive outside a patch.
+// empty); ok is false when there is none, and root is returned as it is. The
+// copy is what Talos's loader is given: it refuses the directive outside a
+// patch.
 func withoutDeletes(root *yaml.Node, kind string) (out *yaml.Node, ok bool) {
 	c := clone(root)
 	if strip(c, kind, nil) {

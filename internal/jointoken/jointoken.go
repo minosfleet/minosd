@@ -61,8 +61,8 @@ func Usable(ctx context.Context, q store.Queries, secret string, now time.Time) 
 	return t.ClusterID, err
 }
 
-// RevokeOthers revokes every join token of the spent token's cluster that
-// is still unused, and returns their ids. An enrolment calls it in the
+// RevokeOthers revokes (deletes) every join token of the spent token's
+// cluster that is still unused, and returns their ids. An enrolment calls it in the
 // transaction that spends: a token that was issued and left lying must not
 // be able to replace the agent that just enrolled.
 func RevokeOthers(ctx context.Context, q store.Queries, spent store.JoinToken) ([]string, error) {
@@ -83,8 +83,8 @@ func RevokeOthers(ctx context.Context, q store.Queries, spent store.JoinToken) (
 	return revoked, nil
 }
 
-// RevokeAttachLinks revokes every attach link of the cluster that was not
-// fetched yet, expired or not, and returns their ids. An enrolment calls it
+// RevokeAttachLinks revokes (deletes) every attach link of the cluster that
+// was not fetched yet, expired or not, and returns their ids. An enrolment calls it
 // in the transaction that binds an agent: a fetch of such a link would issue
 // a join token whose enrolment replaces that agent. Creating a link calls
 // it too, so that a cluster has at most one link that can be fetched.

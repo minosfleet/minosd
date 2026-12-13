@@ -36,9 +36,10 @@ var checks atomic.Int64
 // the verdicts it found kept: a test holds it still across a transaction.
 func Checks() int64 { return checks.Load() }
 
-// maxChecked and maxCheckedBytes (variables for a test) bound the verdicts kept, by number and by
-// the bytes of their paths (an accepted text names up to MaxPaths paths of
-// up to 1 KiB): all are dropped when either would be passed.
+// maxChecked and maxCheckedBytes (variables for a test) bound the verdicts
+// kept, by number and by the bytes of their paths (an accepted text names
+// up to MaxPaths paths of up to 1 KiB): all are dropped when either would
+// be passed.
 var (
 	maxChecked      = 256
 	maxCheckedBytes = 16 << 20

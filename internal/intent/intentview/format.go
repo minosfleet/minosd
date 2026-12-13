@@ -28,9 +28,9 @@ var legacyFields = []string{
 // Format answers a format of a text that package intent accepts, for a
 // cluster's machines, the settings its agent last reported and the facts the
 // hub drew from the same report (each nil when none), and the state of its
-// agent as the API shows it. detail is the detail of a 422 when the request cannot be answered
-// as sent; err is the context's error when a rewrite's validation did not
-// end in time.
+// agent as the API shows it. detail is the detail of a 422 when the request
+// cannot be answered as sent; err is the context's error when a rewrite's
+// validation did not end in time.
 func Format(ctx context.Context, req server.IntentFormatRequest, machines []server.Machine, settings *server.ClusterSettings, facts *RewriteFacts, agent server.AttachmentState) (out server.IntentFormat, detail string, err error) {
 	out = server.IntentFormat{Action: req.Action, Changes: []server.IntentFormatChange{}, Refusals: []server.IntentFormatRefusal{}}
 	if len(req.Patches) > maxValidationText {

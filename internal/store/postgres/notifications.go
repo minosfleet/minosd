@@ -11,7 +11,8 @@ import (
 )
 
 // InsertNotification writes the notification unless its key is kept, then
-// trims the table to the newest store.NotificationsKept.
+// trims the table to the newest store.NotificationsKeptPerCluster of the
+// cluster and the newest store.NotificationsKept of the hub.
 func (a queries) InsertNotification(ctx context.Context, n store.Notification) (int64, error) {
 	seq, err := a.q.InsertNotification(ctx, db.InsertNotificationParams{NaturalKey: n.Key, At: n.At, ClusterID: n.ClusterID, Kind: n.Kind,
 		Outcome: n.Outcome, ApplyRequestID: n.ApplyRequestID, UpgradeRequestID: n.UpgradeRequestID})

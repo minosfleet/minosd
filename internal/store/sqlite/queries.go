@@ -849,8 +849,8 @@ func (a queries) SetClusterAgentUpgrades(ctx context.Context, id string, epoch i
 }
 
 // saidEpoch is the epoch an agent's word that comes with upgrade_requests
-// (a named schematic, kind kubernetes) is bound to: epoch when said, 0
-// otherwise.
+// (a named schematic, kind kubernetes, steps, drain holds) is bound to:
+// epoch when said, 0 otherwise.
 func saidEpoch(epoch int64, said bool) int64 {
 	if said {
 		return epoch

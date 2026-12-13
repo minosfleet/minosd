@@ -27,7 +27,7 @@ func digest() *server.ObservedValue {
 }
 
 // kubeUpgrade is a Kubernetes upgrade to v1.37.3 whose step on m1 ran from
-// t0 to ten minutes later, as the q3k stand's run of 2026-12-08 reported it.
+// t0 to ten minutes later, as a real run on a stand reported it.
 func kubeUpgrade(m string) server.UpgradeRequest {
 	return server.UpgradeRequest{Id: "ur-1", Kind: server.UpgradeKindKubernetes, ToVersion: "v1.37.3", CreatedAt: t0.Add(-time.Minute), Machines: []server.MachineUpgradeProgress{
 		{Machine: "10.0.0.1", MachineId: &m, StartedAt: at(0), EndedAt: at(10 * time.Minute)},
@@ -189,9 +189,9 @@ func TestAnUpgradeListsAtMostAHundredOfItsChanges(t *testing.T) {
 }
 
 // A Kubernetes try that did not pass its gates is set back to the image it
-// replaced: on n4 of the night test of 2026-12-10, Talos took the
-// scheduler of controlplane-1 back 13 s after the request ended failed.
-// That change is the request's own; a like change elsewhere is not.
+// replaced, and Talos may take it back after the request has ended failed
+// (seen 13 s after, on a scheduler). That change is the request's own; a
+// like change elsewhere is not.
 func TestAKubernetesTryTakenBackIsTheRequestsOwn(t *testing.T) {
 	m, other := "m1", "m2"
 	now := t0.Add(time.Hour)

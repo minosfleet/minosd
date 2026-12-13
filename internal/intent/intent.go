@@ -443,7 +443,7 @@ func (w *walker) scalar(n *yaml.Node, segs []seg) {
 		return
 	}
 	// A CRI fragment is containerd's configuration: registry credentials
-	// in it are a cluster secret (P3), refused like a secret field.
+	// in it are a cluster secret, refused like a secret field.
 	if w.kind == criFragmentKind && len(segs) == 1 && segs[0].name == "content" && CRIFragmentHoldsCredentials(n.Value) {
 		w.c.refuse(n.Line, render(segs), ReasonSecretField)
 	}
