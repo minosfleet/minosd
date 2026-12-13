@@ -24,7 +24,10 @@ import type { Cluster, ClusterIntent, IntentLayer, IntentPathSummary, IntentRepo
 import { canOperate, blocked, isOpen, metadataOnly, stoppedOn } from "../lib/applyStart";
 import { ROLE_WHY } from "../lib/roles";
 import { Gated } from "../ui/gated";
-import { count, plural, utc } from "../lib/format";
+import { ago, count, plural, utc } from "../lib/format";
+import { streamLostAt } from "../lib/stream";
+import { isLive } from "../lib/tone";
+import { useNow } from "../lib/useNow";
 import { movedFor, movedText, pathKey, reasonWords, states, worstOf } from "../lib/intent";
 import { inOrder, partKey, partStates, rankOf, reaches, roleWords, targetWords, labelsText } from "../lib/layers";
 import { Icon } from "../shell/icons";
@@ -134,6 +137,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
   const layers = useIntentLayers(c.id);
   const reports = useIntentReports(c.id);
   const machines = useQuery(getListMachinesQueryOptions({ clusterId: [c.id], pageSize: 200 }));
+  const now = useNow();
   const manage = c.attachment.mode === "manage";
   const newest = useQuery({ ...getListApplyRequestsQueryOptions(c.id, { pageSize: 3 }), enabled: manage });
   const location = useLocation();
@@ -176,6 +180,12 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
   const compared = total - (nodes.notCompared ?? 0);
   const refused = items.some((p) => p.refused);
   const first = states.find((s) => s.state !== "matches" && (nodes[s.state] ?? 0) > 0);
+  // The comparison is current only while the agent reports and this tab
+  // has the hub; otherwise it is said as of the last comparison, never in
+  // green, so a match of an hour ago is not read as one now.
+  const live = isLive(c.attachment.state) && streamLostAt() === undefined;
+  const comparedAt = (reports.data?.items ?? []).reduce<string | undefined>((a, r) => (r.reportedAt && (!a || Date.parse(r.reportedAt) > Date.parse(a)) ? r.reportedAt : a), undefined);
+  const then = live ? "" : " at the last comparison";
   // Every compared node invalid for some path: the agent would refuse each, nothing would be applied.
   const current = (reports.data?.items ?? []).filter((r) => r.comparison === "current").length;
   const invalid = paths.data && reports.data ? invalidEverywhere(nodes.invalid ?? 0, compared, items.filter((p) => !p.refused && p.invalid > 0 && p.invalid === current).length) : "";
@@ -275,7 +285,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
         </Alert>
       ) : null}
       <Alert
-        tone={refused || first?.state === "invalid" ? "err" : first ? "warn" : !compared ? "info" : "ok"}
+        tone={refused ? "err" : !live || !compared ? "info" : first?.state === "invalid" ? "err" : first ? "warn" : "ok"}
         title={
           refused ? (
             <b>The hub now refuses part of this intent: replace it</b>
@@ -283,13 +293,23 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
             <b>{total ? "Not compared yet" : "Nothing declared for its nodes"}</b>
           ) : first ? (
             <b>
-              {first.word === "invalid" ? "Invalid" : first.word === "differs" ? "Differs" : "Absent"} on {count(nodes[first.state] ?? 0)} of {plural(total, "node")}
+              {live ? (first.word === "invalid" ? "Invalid" : first.word === "differs" ? "Differs" : "Absent") : first.word === "invalid" ? "Was invalid" : first.word === "differs" ? "Differed" : "Was absent"} on{" "}
+              {count(nodes[first.state] ?? 0)} of {plural(total, "node")}
+              {then}
             </b>
           ) : (
-            <b>Matches on {plural(nodes.matches ?? 0, "node")}</b>
+            <b>
+              {live ? "Matches" : "Matched"} on {plural(nodes.matches ?? 0, "node")}
+              {then}
+            </b>
           )
         }
       >
+        {!live && compared > 0 && (
+          <p className="stw">
+            Compared {comparedAt ? `${utc(comparedAt)} (${ago(comparedAt, now)} ago)` : "before the agent stopped reporting"}: not the current state while the agent is away.
+          </p>
+        )}
         <p className="stw">
           {states
             .filter((s) => s !== first && (nodes[s.state] ?? 0) > 0)
@@ -322,7 +342,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
               {!paths.data || !reports.data ? (
                 <p className="load">The hub did not answer.</p>
               ) : (
-                <PathRows items={items} reports={reports.data.items} patches={intent.patches ?? ""} total={total} partName={(k) => parts.find((p) => p.key === k)?.name ?? k} />
+                <PathRows items={items} reports={reports.data.items} patches={intent.patches ?? ""} total={total} partName={(k) => parts.find((p) => p.key === k)?.name ?? k} live={live} />
               )}
             </div>
           </section>
@@ -702,14 +722,16 @@ function Reach({ parts, items, machines, reports, version }: { parts: Part[]; it
 const SHOWN = 12;
 
 /** A path's state on the machines: the worst that some node is in, with its count, and every count for a screen reader. */
-function PathState({ p, total }: { p: IntentPathSummary; total: number }) {
+function PathState({ p, total, live }: { p: IntentPathSummary; total: number; live: boolean }) {
+  // Grey while the agent is away: these are the last comparison's counts.
+  const tone = (t: "crit" | "warn" | "off" | "ok") => (live ? t : "off");
   const worst = p.invalid ? (["crit", "Invalid", p.invalid] as const) : p.differs ? (["warn", "Differs", p.differs] as const) : p.absent ? (["off", "Absent", p.absent] as const) : null;
   return (
     <span className="pst">
       {worst ? (
-        <StateBadge tone={worst[0]} word={`${worst[1]} on ${count(worst[2])} of ${count(total)}`} />
+        <StateBadge tone={tone(worst[0])} word={`${worst[1]} on ${count(worst[2])} of ${count(total)}`} />
       ) : p.matches ? (
-        <StateBadge tone="ok" word={`Matches on ${count(p.matches)}`} />
+        <StateBadge tone={tone("ok")} word={`Matches on ${count(p.matches)}`} />
       ) : (
         <StateBadge tone="off" word="Not compared" />
       )}
@@ -720,7 +742,7 @@ function PathState({ p, total }: { p: IntentPathSummary; total: number }) {
   );
 }
 
-function PathRows({ items, reports, patches, total, partName }: { items: IntentPathSummary[]; reports: IntentReport[]; patches: string; total: number; partName(key: string): string }) {
+function PathRows({ items, reports, patches, total, partName, live }: { items: IntentPathSummary[]; reports: IntentReport[]; patches: string; total: number; partName(key: string): string; live: boolean }) {
   // Rows with a node that differs or cannot take the path are open from the start, so that the
   // agent's message shows under the path; the person opens and closes the rest.
   const [open, setOpen] = useState<Set<number>>(() => new Set(items.filter((p) => p.differs > 0 || p.invalid > 0).map((p) => p.position)));
@@ -760,7 +782,7 @@ function PathRows({ items, reports, patches, total, partName }: { items: IntentP
               {p.path || "—"}
             </span>
             <span className="part">{partName(partKey(p)).replace(/^Layer · /, "")}</span>
-            {p.refused ? <span className="wy">{reasonWords(p.refused)}</span> : <PathState p={p} total={total} />}
+            {p.refused ? <span className="wy">{reasonWords(p.refused)}</span> : <PathState p={p} total={total} live={live} />}
           </summary>
           <Nodes p={p} reports={reports} patches={patches} />
         </details>

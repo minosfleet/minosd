@@ -21,6 +21,7 @@ import { ApiError } from "../api/fetcher";
 import { getGetClusterQueryOptions } from "../api/gen/minosd";
 import type { AgentMode, Cluster } from "../api/gen/minosd.schemas";
 import { agentTone, healthTone, lastKnown } from "../lib/tone";
+import { streamLostAt } from "../lib/stream";
 import { ago, count, plural, utc } from "../lib/format";
 import { useNow } from "../lib/useNow";
 import { Icon } from "../shell/icons";
@@ -165,6 +166,9 @@ export function ClusterFrame({ children }: { children(c: Cluster): ReactNode }) 
         }
       />
       {overview && <FactsRow c={c} known={known} now={now} />}
+      {/* What the agent reported is not current: said on every tab that shows it, but the overview (its header says it),
+          Attachment (it is about the agent) and the record of changes (its own marker says where observation stops). */}
+      {c && !overview && !said.has(page?.slug ?? "") && <AwayStrip c={c} now={now} />}
       {c && cluster.isError && (
         <p className="note stale" role="status">
           {cluster.error instanceof ApiError && cluster.error.status === 404
@@ -186,6 +190,9 @@ export function ClusterFrame({ children }: { children(c: Cluster): ReactNode }) 
     </>
   );
 }
+/** The tabs that say themselves that the agent is away. */
+const said = new Set(["/attachment", "/history", "/changes"]);
+
 /** Clusters › the cluster › the page, and what the page adds after it (the page's crumb then leads to the page). */
 function crumbs(c: Cluster, base: string, page: string, trail: TrailCrumb[]): Crumb[] {
   const slug = clusterTree(true).find((t) => t.title === page)?.slug ?? "";
@@ -223,5 +230,41 @@ function FactsRow({ c, known, now }: { c: Cluster | undefined; known: string | u
         </div>
       ))}
     </div>
+  );
+}
+
+/**
+ * One line on a cluster tab when what it shows is not current: the agent
+ * is silent, gone or detached, or this tab lost the hub. With the time of
+ * the last report, in UTC and as an age, so a view that matched an hour
+ * ago is not read as matching now.
+ */
+export function AwayStrip({ c, now }: { c: Cluster; now: number }) {
+  const state = c.attachment.state;
+  const at = c.attachment.lastSeenAt;
+  const lost = streamLostAt();
+  if (state === "pending" || (state === "connected" && lost === undefined)) {
+    return null;
+  }
+  const what =
+    state === "connected"
+      ? "This tab lost the hub"
+      : state === "stale"
+        ? "Agent silent"
+        : state === "detached"
+          ? "Detached"
+          : "Agent disconnected";
+  const since = state === "connected" ? new Date(lost ?? now).toISOString() : at;
+  return (
+    <p className="note stale away" role="status">
+      <b>{what}</b>
+      {since ? (
+        <>
+          {" "}
+          · {state === "connected" ? "since" : "last report"} {utc(since)} ({ago(since, now)} ago)
+        </>
+      ) : null}
+      . What is shown is from then.
+    </p>
   );
 }
