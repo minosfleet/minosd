@@ -37,7 +37,7 @@ Each release upgrades in place from the previous one. Every version has
   sign-in entries and in the limit on attach link fetches. Empty, the
   default, believes no header. The one-machine configuration lists the
   local proxy.
-- The audit entry of a pod deleted past its budget names the pod and
+- The audit entry of a pod picked to be deleted past its budget names the pod and
   machine in its reason and has the client's address; the audit log shows
   an entry's reason in its row and says it keeps refused changes, not
   refused reads.

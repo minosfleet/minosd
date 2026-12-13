@@ -266,7 +266,7 @@ var settings = []setting{
 	{"agent-manage-image-bundle-file", "", "path of the Sigstore bundle of the manage image's cosign signature (the .sigstore.json of its referrer), read instead of the bundle in the image's registry; for registries without OCI referrers and hubs without a way to the registry", str(func(c *Config) *string { return &c.AgentManageImageBundleFile })},
 	{"public-tls-pin", "", "sha256//<base64> of the public key of the certificate at public-url, when TLS ends in front of the hub; a fetch of an attach link checks it; counts over the pin of tls-cert-file", str(func(c *Config) *string { return &c.PublicTLSPin })},
 	{"public-tls-trusted", "false", "true when the certificate at public-url is trusted by the default authorities of the systems that fetch attach links", boolean(func(c *Config) *bool { return &c.PublicTLSTrusted })},
-	{"trusted-proxies", "", "addresses and CIDR ranges, separated by commas, of the reverse proxies in front of the public listener whose X-Forwarded-For header names the client in the audit log and in the limits per address; empty: no header is believed, and the client is the address that connected", func(c *Config, v string) error {
+	{"trusted-proxies", "", "addresses and CIDR ranges, separated by commas, of the reverse proxies in front of the public listener (no range wider than /8, or /32 for IPv6; every address in a range is believed) whose X-Forwarded-For header names the client in the audit log and in the limits per address; empty: no header is believed, and the client is the address that connected", func(c *Config, v string) error {
 		p, err := auth.ParseTrustedProxies(v)
 		if err != nil {
 			return err

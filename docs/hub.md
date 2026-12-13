@@ -44,7 +44,7 @@ version.
 | `--public-url` | none | https address of the hub, no path |
 | `--public-tls-pin` | none | `sha256//<base64>` of the key at `--public-url` when TLS ends in front |
 | `--public-tls-trusted` | `false` | that certificate is publicly trusted |
-| `--trusted-proxies` | none | addresses or ranges (at most /8, /32 for IPv6) whose `X-Forwarded-For` names the client in the audit log; every address in a range is believed, so list only what nothing but the proxy holds |
+| `--trusted-proxies` | none | addresses or ranges (none wider than /8, or /32 for IPv6) whose `X-Forwarded-For` names the client in the audit log; every address in a range is believed, so list only what nothing but the proxy holds |
 | `--agent-image` | the hub's own | override of the observe image, by digest |
 | `--agent-manage-image` | the hub's own | override of the manage image, by digest |
 | `--agent-registry` | `ghcr.io/minosfleet` | mirror of the release's agent images |
