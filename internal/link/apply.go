@@ -22,8 +22,10 @@ import (
 // of its own cluster, which the owner made through the API, and reports the
 // machines of the one it runs, as states and reasons from closed lists.
 //
-// These are the only calls whose answer asks the agent to do something: an
-// offer, and "stop". The hub makes an offer only to the session whose
+// These and UpgradeProgress are the only calls whose answer asks the agent
+// to do something: an offer (of an apply request, an agent update or an
+// upgrade request), a resume, and "stop". The hub makes an offer only to
+// the session whose
 // Hello said the manage mode (ApplyHooks.Offer reads the mode the Hello
 // recorded); the agent runs one only in the manage mode, which the owner
 // sets in the cluster.
@@ -98,8 +100,9 @@ type ApplyHooks interface {
 	// or nothing; chooses, that it takes a request limited to chosen
 	// machines; layersEpoch, in either mode, the epoch of the session this
 	// Hello opens when it says that the agent takes an intent's targeted
-	// layers, 0 when it does not; removalsEpoch the same for its removals. A cluster whose
-	// agent says observe has its unfinished requests failed.
+	// layers, 0 when it does not; removalsEpoch the same for its removals;
+	// batchesEpoch the same, in the manage mode only, for batches. A
+	// cluster whose agent says observe has its unfinished requests failed.
 	Mode(ctx context.Context, q store.Queries, clusterID string, manage, chooses bool, layersEpoch, removalsEpoch, batchesEpoch int64, now time.Time) (announce func(), err error)
 	// Offer returns the request to give the cluster's agent, marked sent,
 	// or nil for none: only to an agent whose mode is manage. An offer

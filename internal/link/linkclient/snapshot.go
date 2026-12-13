@@ -13,8 +13,9 @@ import (
 // What the hub answers a chunk of a snapshot with, as errors, and what the
 // agent does then (the agent's rules of docs/design/README-link-protocol.md).
 var (
-	// ErrFenced: the chunk is not of the active session: another epoch is
-	// active, or the session belongs to another stream. The agent
+	// ErrFenced: the call (a chunk, or any other call of a session) is not
+	// of the active session: another epoch is active, the session belongs
+	// to another stream, or the hub took the session's hand-over. The agent
 	// disconnects, backs off and says Hello again (A2).
 	ErrFenced = errors.New("linkclient: the request is not of the active session")
 	// ErrSnapshotAgain: the hub does not go on with this snapshot: a chunk

@@ -16,8 +16,10 @@ import (
 
 // ApplyWait (docs/design/README-link-protocol.md, "Apply requests"): the
 // hub holds an agent's call for a few seconds and answers it with a word
-// when the API made or canceled an apply request of the agent's cluster, so
-// that the agent asks for it at once instead of at its next poll.
+// when the API changed what the agent's poll would be given (an apply
+// request made or canceled, an agent update asked, an upgrade request made,
+// canceled or resumed), so that the agent asks for it at once instead of at
+// its next poll.
 //
 // A word is a mark and nothing else: it carries no request, no id and no
 // state, and asks the agent to do nothing but make the calls it makes
@@ -109,8 +111,9 @@ func (w *applyWords) missed(clusterID string, mark uint64, now time.Time) bool {
 }
 
 // ApplyWord tells the agent of the cluster, when it waits on this process,
-// that an apply request of its cluster was made or canceled. It is called
-// after the change was committed. Repeated words before the agent asks
+// that what its poll would be given changed: an apply request, an agent
+// update or an upgrade request of its cluster. It is called after the
+// change was committed. Repeated words before the agent asks
 // again are one word.
 func (s *Server) ApplyWord(clusterID string) {
 	now := s.now()

@@ -25,10 +25,10 @@
 // certificate is refused at the first request and not at the handshake.
 //
 // The calls are in proto/minosd/link/v1alpha1/link.proto: Enrol, Renew,
-// Hello, SnapshotChunk, Leave, Intent, IntentReport, ApplyPoll,
-// ApplyProgress and ApplyWait. Deltas and heartbeats are not built yet. The call that tells an
-// agent the identity the hub verified (WhoAmIPath) is kept from the first
-// slice.
+// Hello, SnapshotChunk, Leave, HandOver, Intent, IntentReport, ApplyPoll,
+// ApplyProgress, ApplyWait, AgentUpdateReport and UpgradeProgress. Deltas
+// and heartbeats are not built yet. Beside them, WhoAmIPath tells an agent
+// the identity the hub verified.
 package link
 
 import (
@@ -49,8 +49,8 @@ import (
 	"github.com/minosfleet/minosd/internal/store"
 )
 
-// WhoAmIPath is the one call of this slice: GET returns the identity the hub
-// verified for the caller's certificate.
+// WhoAmIPath is the one call outside the protocol's service: GET returns the
+// identity the hub verified for the caller's certificate.
 const WhoAmIPath = "/link/v1alpha1/whoami"
 
 // Refusal is why the link refused a connection or a request. The values are
@@ -91,15 +91,19 @@ const (
 	// Not final: the agent backs off and asks again.
 	RefusedBusy Refusal = "busy"
 	// RefusedOverload: more enrolments in progress than the hub takes at
-	// once, or more snapshots being assembled than it keeps. Not final.
+	// once, more snapshots being assembled than it keeps, or a second chunk
+	// or report of one cluster on the same call while one is handled. Not
+	// final.
 	RefusedOverload Refusal = "overload"
-	// RefusedFenced: a chunk that is not of the active session: another
-	// epoch is active, or the session belongs to another stream. Not
-	// final: the agent says Hello again.
+	// RefusedFenced: a call that is not of the active session: another
+	// epoch is active, the session belongs to another stream, or this
+	// process took the session's hand-over. Not final: the agent says Hello
+	// again.
 	RefusedFenced Refusal = "fenced"
-	// RefusedReport: a chunk that carries what a snapshot may not: a value
+	// RefusedReport: a chunk that carries what a snapshot may not (a value
 	// in clear where no list allows one, a path or a kind the hub does not
-	// know. Sending it again does not help.
+	// know), or a report that breaks a rule of its call. Sending it again
+	// does not help.
 	RefusedReport Refusal = "report"
 	// RefusedSize: a snapshot that holds more than the hub takes of one:
 	// bytes, machines, fields or paths. Nothing is wrong with what it
@@ -259,7 +263,8 @@ type Server struct {
 	// the monotonic reading. Tests replace it to time the gate exactly.
 	gateNow func() time.Time
 
-	// chunks holds the clusters of which a chunk is being read or handled.
+	// chunks holds, per cluster and call (busyKey), the large calls being
+	// read or handled.
 	chunksMu sync.Mutex
 	chunks   map[string]bool
 

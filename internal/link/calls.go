@@ -21,9 +21,9 @@ import (
 // The calls of the link are unary calls of the Connect protocol with
 // protobuf messages (proto/minosd/link/v1alpha1/link.proto), and a request
 // has one form: POST, "application/proto", not compressed, at most
-// MaxCallBytes long, or content.MaxChunkBytes and a little for a chunk of a
-// snapshot. Everything else is refused before the library that
-// decodes a call sees it.
+// MaxCallBytes long, or the call's own larger cap for a chunk of a snapshot
+// and for the intent, apply and upgrade reports. Everything else is refused
+// before the library that decodes a call sees it.
 //
 // That is narrower than the library allows, on purpose. Its version here
 // keeps expanding a compressed message after the message passed the read
@@ -114,8 +114,8 @@ var refusalCode = map[Refusal]connect.Code{
 	RefusedSize:        connect.CodeInvalidArgument,
 }
 
-// SnapshotChunkPath is the one call whose request may be larger than
-// MaxCallBytes.
+// SnapshotChunkPath is the path of a chunk of a snapshot, one of the calls
+// whose request may be larger than MaxCallBytes.
 const SnapshotChunkPath = linkv1alpha1connect.AgentLinkSnapshotChunkProcedure
 
 // maxChunkCallBytes is the largest body of a chunk: its content and the
@@ -241,7 +241,7 @@ func (s *Server) guarded(next http.Handler) http.Handler {
 }
 
 // handlerOptions are the library's settings of every call: no compression
-// in either direction, a read limit below the body's cap, and a panic that
+// in either direction, a read limit of maxBytes, and a panic that
 // answers "internal" and logs nothing of what panicked, which may hold what
 // an agent sent.
 func (s *Server) handlerOptions(maxBytes int) []connect.HandlerOption {
