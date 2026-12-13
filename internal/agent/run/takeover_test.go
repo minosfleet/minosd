@@ -119,8 +119,8 @@ func TestARunLeftToATakeoverReportsNoEnd(t *testing.T) {
 	}
 }
 
-// Without the hub's promise a term's end keeps the old way: the run is
-// kept, and the next term reports its end.
+// Without the hub's promise of a takeover, a term's end keeps the run, and
+// the next term reports its end.
 func TestWithoutATakeoverTheNextTermReportsTheEnd(t *testing.T) {
 	link := &scripted{has: true, applyRequests: true, intentNow: &linkclient.Intent{Patches: "machine: {}", Version: 4, Digest: offerDigest},
 		offers: []linkclient.ApplyOffer{{Request: "ar-1", IntentVersion: 4, IntentDigest: offerDigest}}}

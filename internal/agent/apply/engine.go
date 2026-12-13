@@ -4,10 +4,11 @@
 // and reports each machine's outcome as a state and a reason from closed
 // lists.
 //
-// It is the only package of the agent that changes a machine, through one
-// call (Talos.Apply), and the only one that creates a Kubernetes object, an
-// Event in the agent's namespace (KubeEvents). The agent builds it only in
-// the manage mode, which the owner sets on the agent's Deployment.
+// It changes a machine through one call (Talos.Apply), and the only
+// Kubernetes object it creates is an Event in the agent's namespace
+// (KubeEvents); it also holds the agent update (selfupdate.go). Upgrade
+// requests are run by package upgrade, not here. The agent builds it only
+// in the manage mode, which the owner sets on the agent's Deployment.
 //
 // For each machine, control planes first and then workers, each machine of
 // a batch on its own:
@@ -19,8 +20,9 @@
 //     (the settling time below decides): Talos activates it
 //     without keeping it, and takes it back when the window ends or the
 //     machine restarts.
-//  4. Wait the settling time, or, for a change of node labels and
-//     annotations only, until the machine's Node shows it (nodemeta.go);
+//  4. Wait the settling time, or, for a change of node labels,
+//     annotations and taints only, until the machine's Node shows it
+//     (nodemeta.go);
 //     then wait for the gates: the machine answers, Talos says it is running and
 //     ready (its kubelet's node Ready among it), and on a control plane
 //     etcd is healthy with every member and the API server answers 200 to
@@ -1474,11 +1476,11 @@ func (e *Engine) afterWindow(ctx context.Context, t Talos, r MachineResult, tg t
 	}
 }
 
-// calledOffUnderTry says, once a machine (said), what a call-off means for the machine
-// under its try: the agent sends it nothing more, and watches whether
-// Talos's own window takes the change back (a confirmation sent before may
-// have taken). The agent does not end the try early: a write
-// after a call-off may come from a process that no longer holds the
+// calledOffUnderTry logs, once per machine (said), what a call-off means
+// for the machine under its try: the agent sends it nothing more, and
+// watches whether Talos's own window takes the change back (a confirmation
+// sent before may have taken). The agent does not end the try early: a
+// write after a call-off may come from a process that no longer holds the
 // request, and a refused restoring apply ends Talos's timer on some lines.
 func (e *Engine) calledOffUnderTry(said *bool, addr string, windowEnds time.Time) {
 	if *said {
@@ -1890,7 +1892,6 @@ func (e *Engine) saidAPIServer(addr, class string) {
 	e.cfg.Log.Info("apply: a control plane's API server does not answer ready", "machine", addr, "class", class)
 }
 
-// end gives a machine its last state, records it and logs it.
 // left ends a machine of a run left to a takeover: nothing is recorded or
 // told, since the run is reported no more.
 func (e *Engine) left(r MachineResult) MachineResult {
@@ -1898,6 +1899,7 @@ func (e *Engine) left(r MachineResult) MachineResult {
 	return r
 }
 
+// end gives a machine its last state, records it and logs it.
 func (e *Engine) end(ctx context.Context, r MachineResult, s State, why Reason) MachineResult {
 	r.State, r.Reason, r.Ended = s, why, e.cfg.Now()
 	if r.Started.IsZero() {
@@ -1907,6 +1909,8 @@ func (e *Engine) end(ctx context.Context, r MachineResult, s State, why Reason) 
 	return r
 }
 
+// step logs a machine's state and writes its Event, unless the run was
+// left to a takeover.
 func (e *Engine) step(ctx context.Context, machine string, controlPlane bool, s State, why Reason) {
 	level := slog.LevelInfo
 	if s.Bad() {

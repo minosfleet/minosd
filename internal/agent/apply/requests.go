@@ -201,7 +201,8 @@ func (r *relay) Record(ctx context.Context, s Step) error {
 
 // Planned lists the rollout's machines, Pending, before any is changed,
 // and tells the run. A machine is listed once: one already told keeps its
-// place and state. Its start is the time of its first step, as before.
+// place and state. Its start is not set here: it is the time of its first
+// step.
 func (r *relay) Planned(machines []Step) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

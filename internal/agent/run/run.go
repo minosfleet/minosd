@@ -3,16 +3,18 @@
 // snapshot, every period and whenever the hub asks for one.
 //
 // What the loop does is decided here and by the cluster's owner, never by
-// the hub: an answer of the hub can make the agent send a snapshot, wait,
-// or stop reporting, and nothing else. The loop reads the cluster through a
-// function it is given and writes to no machine.
+// the hub. In the observe mode an answer of the hub can make the agent send
+// a snapshot, wait, or stop reporting, and nothing else: the loop reads the
+// cluster through a function it is given and writes to no machine. In the
+// manage mode, which the owner sets on the agent's Deployment, the hub may
+// also offer apply requests, upgrade requests and agent updates, which the
+// loop hands to the Applier, Upgrader and Updater it is given.
 //
-// The agent of this version sends no deltas. With a hub that says in its
-// session that it takes numbered snapshots, every read of the cluster takes
-// the next sequence number of the stream, so that the hub's mark of the
-// stream refuses a late copy of a snapshot older than the view; with a hub
-// that does not say so, every snapshot reflects position 0 of its stream,
-// as before.
+// The agent sends no deltas. With a hub that says in its session that it
+// takes numbered snapshots, every read of the cluster takes the next
+// sequence number of the stream, so that the hub's mark of the stream
+// refuses a late copy of a snapshot older than the view; with a hub that
+// does not say so, every snapshot reflects position 0 of its stream.
 package run
 
 import (
@@ -80,9 +82,9 @@ type Link interface {
 
 // The defaults.
 const (
-	// DefaultPeriod is how often a snapshot is sent. A snapshot is the only
-	// thing this agent sends, so the period is how old the hub's view of a
-	// cluster may be; and the hub keeps a session for its stream only while
+	// DefaultPeriod is how often a snapshot is sent. The hub's view of a
+	// cluster comes from snapshots, so the period is how old that view may
+	// be; and the hub keeps a session for its stream only while
 	// it hears of it within its session timeout of 90 seconds, so a period
 	// below that keeps the session with the agent that reports. A pass
 	// reads every machine once.

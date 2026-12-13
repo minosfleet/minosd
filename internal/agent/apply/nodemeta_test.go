@@ -226,7 +226,7 @@ func TestATaintAloneTheNodeNeverShowsIsTakenBack(t *testing.T) {
 }
 
 // An agent that cannot read the Nodes' taints keeps the settle for a
-// change of a taint, as before.
+// change of a taint.
 func TestNoTaintReaderKeepsTheSettle(t *testing.T) {
 	c := newCluster(t, "1.13", "cp")
 	c.x = newExt()

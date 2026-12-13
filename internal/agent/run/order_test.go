@@ -80,8 +80,7 @@ func TestTheAgentNumbersItsReadsForAHubThatTakesThem(t *testing.T) {
 
 // For a hub that does not say it takes numbered snapshots (an older
 // version), the agent numbers nothing: every snapshot stands at position
-// 0 of its stream and declares no reason, as before, and nothing is
-// refused.
+// 0 of its stream and declares no reason, and nothing is refused.
 func TestTheAgentNumbersNothingForAHubThatDoesNot(t *testing.T) {
 	link := &scripted{has: true, refusesReRead: true, sends: []sendAnswer{{}, {next: 1, err: linkclient.ErrFenced}}}
 	f := newFixture(t, link)

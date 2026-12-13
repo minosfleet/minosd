@@ -44,7 +44,7 @@ const (
 	// is its length.
 	StepSettled StepKind = "settled"
 	// StepNodeShows: instead of the settling time, for a change of node
-	// labels and annotations only, the wait until the machine's Node shows
+	// labels, annotations and taints only, the wait until the machine's Node shows
 	// it; Seconds is how long after the try it was seen, or given up.
 	StepNodeShows StepKind = "nodeShows"
 	// StepChecksAfter: the gates after the try, and the worker changed
@@ -101,7 +101,7 @@ const (
 	// account.
 	GateAPIRefused Gate = "kubernetesApiRefused"
 	// GateNodeNotShown: the machine's Node did not show the change of its
-	// labels or annotations within the wait.
+	// labels, annotations or taints within the wait.
 	GateNodeNotShown Gate = "nodeNotShown"
 	// GateNewConnection: a new connection to the machine's Talos API or
 	// kubelet port was refused or timed out, though one opened before the

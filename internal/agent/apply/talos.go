@@ -35,8 +35,8 @@ const (
 )
 
 // Talos is what the engine asks of the Talos API: the observe mode's reads,
-// five reads of its own, and Apply, the one call of the agent that changes
-// a machine.
+// five reads of its own, and Apply, the one call of the apply engine that
+// changes a machine.
 type Talos interface {
 	observe.TalosReader
 	// StoredConfig is the configuration the machine keeps (the resource

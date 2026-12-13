@@ -112,10 +112,11 @@ func reached(t *testing.T, dir string) ([]found, map[string]*packages.Package) {
 	return out, seen
 }
 
-// Three packages of the agent reach a machine: observe, whose no-write
-// test holds it to reads; the upgrade engine, held to its own list; and
-// this one, which writes through one call in talos.go. The two engines are
-// made only in the manage mode.
+// Four packages of the agent reach a machine: observe, whose no-write
+// test holds it to reads; the upgrade engine, held to its own list; the
+// manifests sync, held to syncCalls, none of which writes; and this one,
+// which writes through one call in talos.go. All but observe are made only
+// in the manage mode.
 func TestOnlyTheEngineWritesToAMachine(t *testing.T) {
 	uses, pkgs := reached(t, "../../../cmd/minosd-agent")
 	if pkgs[module+"/internal/agent/apply"] == nil || pkgs[module+"/internal/agent/observe"] == nil {
