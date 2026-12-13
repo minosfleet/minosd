@@ -140,8 +140,9 @@ virtual machines; larger clusters only in tests.
   tokens.
 - A deleted user returns if the provider still signs them in: disable
   them instead.
-- Refused calls without a grant are only in the hub's log and metrics.
-  Behind a proxy, the audit log names the proxy's address.
+- Refused reads, and refused calls without a grant, are only in the
+  hub's log and metrics. Behind a proxy, the audit log names the proxy's
+  address unless `--trusted-proxies` lists the proxy.
 - Sign-out reaches the provider only when its endpoint is on the issuer's
   host.
 

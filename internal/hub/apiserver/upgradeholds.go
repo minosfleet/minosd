@@ -395,15 +395,18 @@ func (s *Server) keepPicks(ctx context.Context, q store.Queries, r *store.Upgrad
 	if s.audit == nil {
 		return nil, nil
 	}
+	// The resume's own entry has the request's client; the deletions it
+	// asked for have it too.
+	source, userAgent := auth.RequestClient(ctx)
 	var announces []func()
 	for i, p := range picks {
-		why := p.Namespace + "/" + p.Pod + " on " + on[i] + " past its disruption budget"
+		why := "pod " + p.Namespace + "/" + p.Pod + " on " + on[i] + ", deleted past its disruption budget"
 		if len(why) > 256 {
 			why = why[:256]
 		}
 		a, err := s.audit.Within(ctx, q, audit.Entry{ActorKind: kind, ActorID: id.String, Action: auditPodDelete,
 			ResourceType: "upgrade-requests", ResourceID: r.ID, Outcome: audit.OutcomeSuccess, Status: 200,
-			RequestID: auth.RequestID(ctx), Reason: why})
+			SourceAddress: source, UserAgent: userAgent, RequestID: auth.RequestID(ctx), Reason: why})
 		if err != nil {
 			return nil, err
 		}

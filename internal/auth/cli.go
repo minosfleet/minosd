@@ -289,10 +289,10 @@ type requestClientKey struct{}
 
 type requestClient struct{ source, userAgent string }
 
-// WithRequestClient returns a context that carries the source address and the
-// User-Agent of the request.
-func WithRequestClient(ctx context.Context, r *http.Request) context.Context {
-	return context.WithValue(ctx, requestClientKey{}, requestClient{source: sourceAddress(r), userAgent: r.UserAgent()})
+// WithRequestClient returns a context that carries the source address of the
+// request, as proxies reads it (ClientAddress), and its User-Agent.
+func WithRequestClient(ctx context.Context, r *http.Request, proxies TrustedProxies) context.Context {
+	return context.WithValue(ctx, requestClientKey{}, requestClient{source: proxies.ClientAddress(r), userAgent: r.UserAgent()})
 }
 
 // RequestClient returns what WithRequestClient put into ctx.

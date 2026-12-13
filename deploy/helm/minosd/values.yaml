@@ -89,6 +89,10 @@ hub:
   # the default authorities of the machines that fetch links.
   publicTLSPin: ""
   publicTLSTrusted: false
+  # Addresses or CIDR ranges of the proxies in front of the hub (your
+  # ingress controller's pods) whose X-Forwarded-For names the client in
+  # the audit log. Empty: the log names the proxy.
+  trustedProxies: []
   logLevel: info
   # URL of an OTLP/HTTP collector. Empty: no traces. Add an egress rule for
   # it under networkPolicy.egress.

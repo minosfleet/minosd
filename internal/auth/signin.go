@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -835,11 +834,13 @@ func (s *SignIn) afterLogout(ctx context.Context, hint string) string {
 	return u.String()
 }
 
+// sourceAddress is the client address the hub put into the request's
+// context (WithRequestClient); without one, the address that connected.
 func sourceAddress(r *http.Request) string {
-	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-		return host
+	if c, ok := r.Context().Value(requestClientKey{}).(requestClient); ok {
+		return c.source
 	}
-	return r.RemoteAddr
+	return TrustedProxies(nil).ClientAddress(r)
 }
 
 // requestIDKey is under which the hub puts the id of a request into its

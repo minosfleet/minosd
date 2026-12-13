@@ -542,7 +542,21 @@ export function Audit() {
       { id: "time", header: "Time UTC", width: "170px", sort: "time", cell: (e) => <span className="mono">{seconds(e.time)}</span> },
       { id: "actor", header: "Actor", width: "200px", cell: (e) => <AuditActor a={e.actor} /> },
       { id: "action", header: "Action", width: "200px", cell: (e) => <span className="mono">{e.action}</span> },
-      { id: "resource", header: "Object", cell: (e) => <AuditObject r={e.resource} names={names} /> },
+      {
+        id: "resource",
+        header: "Object",
+        cell: (e) => (
+          <>
+            <AuditObject r={e.resource} names={names} />
+            {e.reason && (
+              <span className="dim" title={e.reason} data-row>
+                {" "}
+                · {e.reason}
+              </span>
+            )}
+          </>
+        ),
+      },
       { id: "status", header: "Status", width: "140px", cell: (e) => <AuditStatus e={e} /> },
       { id: "from", header: "Source", width: "130px", cell: (e) => <span className="mono dim">{e.sourceAddress ?? "—"}</span> },
     ],
@@ -550,7 +564,7 @@ export function Audit() {
   );
   return (
     <div className={entry ? "audit chosen" : "audit"}>
-      <ListCard title="Audit log" foot="Changes, sign-ins and refused attempts; append-only, no request bodies">
+      <ListCard title="Audit log" foot="Changes, sign-ins and refused changes; append-only, no request bodies">
         <FilterBar
           label="Filter the audit log"
           placeholder="who or what, outcome:denied, action:createToken"

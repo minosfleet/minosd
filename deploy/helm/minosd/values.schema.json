@@ -144,6 +144,7 @@
         },
         "publicTLSPin": { "type": "string", "pattern": "^(sha256//[A-Za-z0-9+/]{43}=)?$" },
         "publicTLSTrusted": { "type": "boolean" },
+        "trustedProxies": { "type": "array", "items": { "type": "string", "pattern": "^[0-9A-Fa-f.:]+(/[0-9]{1,3})?$" } },
         "logLevel": { "enum": ["debug", "info", "warn", "error"] },
         "otlpEndpoint": { "anyOf": [{ "type": "string", "maxLength": 0 }, { "type": "string", "pattern": "^https?://\\S+$" }] },
         "drainDelaySeconds": { "type": "integer", "minimum": 0, "maximum": 300 },

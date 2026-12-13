@@ -154,3 +154,4 @@ earlier one's final "Later" paragraph and in the status below.
 | [0146](0146-the-hubs-advice-where-an-apply-is-decided.md) | The hub's advice where an apply is decided | 2026-12-13 | accepted |
 | [0147](0147-commands-ask-for-what-is-secret.md) | The console's commands ask for what is secret and name the cluster's files | 2026-12-13 | accepted |
 | [0148](0148-the-minos-icons.md) | The console draws its own icons, the Minos set | 2026-12-13 | accepted |
+| [0153](0153-the-client-of-a-request-behind-a-proxy.md) | The client of a request behind a proxy | 2026-12-13 | accepted |

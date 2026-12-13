@@ -183,6 +183,10 @@ spec:
             {{- end }}
             - name: MINOSD_PUBLIC_TLS_TRUSTED
               value: {{ $root.Values.hub.publicTLSTrusted | quote }}
+            {{- with $root.Values.hub.trustedProxies }}
+            - name: MINOSD_TRUSTED_PROXIES
+              value: {{ join "," . | quote }}
+            {{- end }}
             {{- with $root.Values.hub.talos }}
             {{- if (.versionsConfigMap).name }}
             - name: MINOSD_TALOS_VERSIONS_FILE
