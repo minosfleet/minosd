@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/handover"
-	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/intent"
 )
 
@@ -211,11 +210,7 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, leaves []in
 	}
 	var nw *metaWait
 	if before != nil {
-		if exp, ok := metaChange(before, sent); ok {
-			if mr, reads := t.(observe.NodeMetaReader); reads {
-				nw = &metaWait{r: mr, exp: exp}
-			}
-		}
+		nw = e.metaWaitOf(t, before, sent)
 	}
 	if nw == nil {
 		// The settling time follows the controller manager's node monitor

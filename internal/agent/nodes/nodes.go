@@ -375,6 +375,25 @@ func (r *Roles) ControlPlane(ctx context.Context, addr string) (bool, error) {
 	return controlPlaneAt(ctx, r.client, addr)
 }
 
+// Taints are the taints of the Node whose InternalIP is addr, by key, as
+// the apply engine reads them back after a change of a taint
+// (its Config.Taints). No such Node, two of them, or a list that fails is
+// an error.
+func (r *Roles) Taints(ctx context.Context, addr string) (map[string][]Taint, error) {
+	node, err := nodeAt(ctx, r.client, addr)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]Taint{}
+	for _, t := range node.Spec.Taints {
+		out[t.Key] = append(out[t.Key], Taint{Value: t.Value, Effect: string(t.Effect)})
+	}
+	return out, nil
+}
+
+// Taint is a taint of a Node: its value and effect.
+type Taint struct{ Value, Effect string }
+
 // Kubelet reads the machine's Node as its kubelet last said it: its
 // kubeletVersion, whether its Ready condition is true, and that
 // condition's last heartbeat. The one Nodes list of node() is the read.

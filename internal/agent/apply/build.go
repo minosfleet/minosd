@@ -16,6 +16,7 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/container"
 	"github.com/siderolabs/talos/pkg/machinery/config/encoder"
 	"github.com/siderolabs/talos/pkg/machinery/constants"
+	talabels "github.com/siderolabs/talos/pkg/machinery/labels"
 	"go.yaml.in/yaml/v3"
 
 	"github.com/minosfleet/minosd/internal/agent/compare"
@@ -164,6 +165,9 @@ func Build(raw []byte, tag string, leaves []intent.Leaf, ack []livelist.Word) (o
 			}
 		}
 	}
+	if !controlPlane(fb) && workerTaint(fb, fa) {
+		return nil, ReasonWorkerTaint
+	}
 	if same, err := sameSecrets(before, after, fb, fa); err != nil || !same {
 		return nil, ReasonSecret
 	}
@@ -246,6 +250,51 @@ func controlPlane(f map[string]entry) bool {
 	// A configuration whose role cannot be read is taken for a control
 	// plane's: a rename is refused.
 	return true
+}
+
+// workerTaint says whether the change from fb to fa sets a taint key or
+// changes its value or effect, in either place of taints. On a worker
+// Talos writes the Node with the kubelet's own credentials, which
+// Kubernetes (NodeRestriction) never lets change taints: the update is
+// refused whole, with the labels and annotations of the same pass, and
+// Talos only logs it. Removing a taint is let through: a taint Talos never
+// set changes nothing on the Node, and one it did is read back.
+func workerTaint(fb, fa map[string]entry) bool {
+	before := taintsOf(fb)
+	for t := range taintsOf(fa) {
+		if !before[t] {
+			return true
+		}
+	}
+	return false
+}
+
+// nodeTaint is one taint a configuration sets: its key, and its value and
+// effect as Talos parses them.
+type nodeTaint struct {
+	key string
+	Taint
+}
+
+// taintsOf are the taints a flattened configuration sets, in either place:
+// the machine configuration's nodeTaints and the KubeNodeConfig document's
+// taints.
+func taintsOf(f map[string]entry) map[nodeTaint]bool {
+	out := map[nodeTaint]bool{}
+	for _, e := range f {
+		var key string
+		switch {
+		case e.kind == legacy && len(e.path) == 3 && e.path[0] == "machine" && e.path[1] == "nodeTaints":
+			key = e.path[2]
+		case e.kind == "KubeNodeConfig" && len(e.path) == 2 && e.path[0] == "taints":
+			key = e.path[1]
+		default:
+			continue
+		}
+		v, eff := talabels.ParseTaint(e.text)
+		out[nodeTaint{key, Taint{Value: v, Effect: eff}}] = true
+	}
+	return out
 }
 
 // entry is one leaf of a flattened configuration.

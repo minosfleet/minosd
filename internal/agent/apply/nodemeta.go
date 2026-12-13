@@ -5,20 +5,24 @@ import (
 	"slices"
 	"time"
 
+	talabels "github.com/siderolabs/talos/pkg/machinery/labels"
+
 	"github.com/minosfleet/minosd/internal/agent/observe"
 )
 
-// The node metadata class: a change whose every leaf is a label or an
-// annotation of the machine's Kubernetes node. Talos sets those on the
-// Node itself, through the Kubernetes API, and restarts no kubelet for
-// them: there is no NotReady window for the grace-period settle to wait
-// out. After the try the engine waits instead until the Node shows the
-// change (NodeWait at most), then reads the usual gates.
+// The node metadata class: a change whose every leaf is a label, an
+// annotation or a taint of the machine's Kubernetes node. Talos sets those
+// on the Node itself, through the Kubernetes API, in one update, and
+// restarts no kubelet for them: there is no NotReady window for the
+// grace-period settle to wait out. After the try the engine waits instead
+// until the Node shows the change (NodeWait at most), then reads the usual
+// gates. A Node that does not show it fails the gates, and Talos takes the
+// try back: Talos's own controller only logs a refused update.
 //
-// Taints are node metadata too, and are left out of the class: the
-// resource through which the agent reads its Node (Talos's NodeStatus)
-// holds no taints, and reading the Node from Kubernetes would need a right
-// the agent does not have. A change that touches a taint keeps the settle.
+// Labels and annotations are read as Talos holds them (its NodeStatus);
+// taints, which NodeStatus does not hold, from the Node in Kubernetes
+// (Config.Taints, the manage mode's right to list Nodes). A change of a
+// taint with no Config.Taints keeps the settle.
 
 type metaKind int
 
@@ -45,19 +49,28 @@ var metaPlaces = []struct {
 
 // nodeExpect is what the machine's Node must show after a change of the
 // class: for each label and annotation the change sets or removes, its
-// value, or nil for absent.
+// value, or nil for absent; for each taint key, its value and effect as
+// Talos parses them (labels.ParseTaint), or nil for no taint of the key.
 type nodeExpect struct {
 	labels, annotations map[string]*string
+	taints              map[string]*Taint
 }
+
+// Taint is a taint of a Node: its value and effect.
+type Taint struct{ Value, Effect string }
+
+// TaintReader reads the taints of the Node whose InternalIP is addr, by
+// key. No such Node, or a read that fails, is an error.
+type TaintReader func(ctx context.Context, addr string) (map[string][]Taint, error)
 
 // emptyMap is how flatten writes an empty map's leaf.
 const emptyMap = "{}\n"
 
 // metaChange says whether the change from before to sent is of the node
 // metadata class, and what the Node must show then. It is not when any
-// changed leaf is outside the label and annotation places, when a taint
-// changes, when a key's value in sent cannot be told (two documents give
-// it different values), and when either configuration cannot be read:
+// changed leaf is outside the label, annotation and taint places, when a
+// key's value in sent cannot be told (two documents give it different
+// values), and when either configuration cannot be read:
 // the change then keeps the settle. Nothing of either configuration is
 // kept or logged.
 func metaChange(before, sent []byte) (exp nodeExpect, ok bool) {
@@ -104,7 +117,7 @@ func metaChange(before, sent []byte) (exp nodeExpect, ok bool) {
 				place = i
 			}
 		}
-		if place < 0 || metaPlaces[place].what == metaTaint {
+		if place < 0 {
 			return nodeExpect{}, false
 		}
 		p := metaPlaces[place]
@@ -120,7 +133,7 @@ func metaChange(before, sent []byte) (exp nodeExpect, ok bool) {
 			return nodeExpect{}, false
 		}
 	}
-	exp = nodeExpect{labels: map[string]*string{}, annotations: map[string]*string{}}
+	exp = nodeExpect{labels: map[string]*string{}, annotations: map[string]*string{}, taints: map[string]*Taint{}}
 	for _, k := range keys {
 		// The value the Node takes is the one sent gives the key in any
 		// place of its kind; two places that give it different values are
@@ -142,13 +155,34 @@ func metaChange(before, sent []byte) (exp nodeExpect, ok bool) {
 				val = &v
 			}
 		}
-		to := exp.labels
-		if k.what == metaAnnotation {
-			to = exp.annotations
+		switch k.what {
+		case metaTaint:
+			var t *Taint
+			if val != nil {
+				v, eff := talabels.ParseTaint(*val)
+				t = &Taint{Value: v, Effect: eff}
+			}
+			exp.taints[k.name] = t
+		case metaAnnotation:
+			exp.annotations[k.name] = val
+		default:
+			exp.labels[k.name] = val
 		}
-		to[k.name] = val
 	}
 	return exp, true
+}
+
+// showsTaints says whether the node's taints are what exp says: a key
+// expected with a value and effect has a taint of both, a key expected
+// absent has none.
+func (exp nodeExpect) showsTaints(have map[string][]Taint) bool {
+	for k, want := range exp.taints {
+		got := have[k]
+		if want == nil && len(got) > 0 || want != nil && !slices.Contains(got, *want) {
+			return false
+		}
+	}
+	return true
 }
 
 // shows says whether the node's labels and annotations are what exp says.
@@ -177,17 +211,54 @@ const (
 	DefaultNodePoll = time.Second
 )
 
+// nodeShowsNow reads the node once, its taints too when exp names any,
+// and says whether it shows exp. A read that fails is a no.
+func (e *Engine) nodeShowsNow(ctx context.Context, nw *metaWait, node string) bool {
+	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+	defer cancel()
+	l, a, err := nw.r.NodeMeta(rctx, node)
+	if err != nil || !nw.exp.shows(l, a) {
+		return false
+	}
+	if len(nw.exp.taints) == 0 {
+		return true
+	}
+	if nw.taints == nil {
+		return false
+	}
+	have, err := nw.taints(rctx, node)
+	return err == nil && nw.exp.showsTaints(have)
+}
+
+// metaWaitOf is the wait for the Node of a change from before to sent, or
+// nil when the change is not of the node metadata class or its Node
+// cannot be read: the change then keeps the settle.
+func (e *Engine) metaWaitOf(t Talos, before, sent []byte) *metaWait {
+	exp, ok := metaChange(before, sent)
+	if !ok {
+		return nil
+	}
+	r, reads := t.(observe.NodeMetaReader)
+	if !reads {
+		return nil
+	}
+	nw := &metaWait{r: r, exp: exp}
+	if len(exp.taints) > 0 {
+		if nw.taints = e.cfg.Taints; nw.taints == nil {
+			return nil
+		}
+	}
+	return nw
+}
+
 // nodeShows waits until the machine's Node shows exp, read through r, at
 // most NodeWait after the try. It says whether it did, and how long after
 // the try it was seen or given up. A read that fails is read again until
 // the bound; what was read is not kept.
-func (e *Engine) nodeShows(ctx context.Context, r observe.NodeMetaReader, node string, exp nodeExpect, tried time.Time) (bool, time.Duration) {
+func (e *Engine) nodeShows(ctx context.Context, nw *metaWait, node string, tried time.Time) (bool, time.Duration) {
 	until := tried.Add(e.cfg.NodeWait)
 	for {
-		rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
-		l, a, err := r.NodeMeta(rctx, node)
-		cancel()
-		if err == nil && exp.shows(l, a) {
+		if e.nodeShowsNow(ctx, nw, node) {
 			return true, e.cfg.Now().Sub(tried)
 		}
 		now := e.cfg.Now()

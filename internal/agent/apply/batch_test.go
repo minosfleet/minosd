@@ -3,6 +3,7 @@ package apply
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"sort"
@@ -34,8 +35,10 @@ type ext struct {
 	groups   []int
 	arrived  int
 	active   map[string]bool
-	most     int
-	nodeRead int
+	most      int
+	nodeRead  int
+	taintRead int
+	noTaints  bool // no Config.Taints
 }
 
 func newExt() *ext {
@@ -82,27 +85,74 @@ func metaOf(t *testing.T, raw []byte) (labels, annotations map[string]string) {
 }
 
 func (f *xfake) NodeMeta(_ context.Context, a string) (map[string]string, map[string]string, error) {
-	x := f.c.x
-	f.c.mu.Lock()
-	n, ok := f.c.nodes[a]
-	var shown []byte
-	if ok {
-		shown = n.active
-		x.mu.Lock()
-		x.nodeRead++
-		late := f.c.clock.Now().Before(x.nodeAt[a].Add(x.nodeLag))
-		if x.stale[a] || late {
-			shown = n.stored
-		}
-		x.mu.Unlock()
-	}
-	f.c.mu.Unlock()
+	shown, ok := f.c.nodeShown(a)
 	if !ok {
 		return nil, nil, f.unreachable()
 	}
 	l, an := metaOf(f.c.t, shown)
 	return l, an, nil
 }
+
+// nodeShown is the configuration whose node metadata the machine's Node
+// shows: what it runs, nodeLag after its try; what it stored before, for a
+// machine in stale.
+func (c *cluster) nodeShown(a string) ([]byte, bool) {
+	x := c.x
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n, ok := c.nodes[a]
+	if !ok {
+		return nil, false
+	}
+	shown := n.active
+	x.mu.Lock()
+	x.nodeRead++
+	late := c.clock.Now().Before(x.nodeAt[a].Add(x.nodeLag))
+	if x.stale[a] || late {
+		shown = n.stored
+	}
+	x.mu.Unlock()
+	return shown, true
+}
+
+// taints reads the taints of the machine's Node as Kubernetes holds them
+// (Config.Taints): those of the configuration it shows.
+func (c *cluster) taints(_ context.Context, a string) (map[string][]Taint, error) {
+	c.x.mu.Lock()
+	c.x.taintRead++
+	c.x.mu.Unlock()
+	shown, ok := c.nodeShown(a)
+	if !ok {
+		return nil, errNoNode
+	}
+	out := map[string][]Taint{}
+	dec := yaml.NewDecoder(bytes.NewReader(shown))
+	for {
+		var doc struct {
+			Kind    string            `yaml:"kind"`
+			Taints  map[string]string `yaml:"taints"`
+			Machine struct {
+				NodeTaints map[string]string `yaml:"nodeTaints"`
+			} `yaml:"machine"`
+		}
+		if err := dec.Decode(&doc); err != nil {
+			return out, nil
+		}
+		ts := doc.Machine.NodeTaints
+		if doc.Kind == "KubeNodeConfig" {
+			ts = doc.Taints
+		}
+		for k, v := range ts {
+			val, eff, found := strings.Cut(v, ":")
+			if !found {
+				val, eff = "", v
+			}
+			out[k] = append(out[k], Taint{Value: val, Effect: eff})
+		}
+	}
+}
+
+var errNoNode = errors.New("no such Node")
 
 func (f *xfake) Apply(ctx context.Context, a string, cfg []byte, mode Mode, window time.Duration) error {
 	x := f.c.x

@@ -578,11 +578,17 @@ func (c *cluster) engine(t *testing.T, ev Events, log *bytes.Buffer) *Engine {
 	if log == nil {
 		log = &bytes.Buffer{}
 	}
-	e, err := New(Config{
+	cfg := Config{
 		Open: c.open, Events: ev, Log: slog.New(slog.NewJSONHandler(log, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		APIAnswers: c.apiAnswers, APIServer: c, Roles: c,
 		Now: c.clock.Now, Sleep: c.clock.Sleep,
-	})
+	}
+	// The extended fake reads the Nodes' taints too, unless a test says
+	// the agent cannot.
+	if c.x != nil && !c.x.noTaints {
+		cfg.Taints = c.taints
+	}
+	e, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

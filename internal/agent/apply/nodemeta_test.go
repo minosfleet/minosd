@@ -61,15 +61,14 @@ func TestAnAnnotationAndItsRemovalAreReadOnTheNode(t *testing.T) {
 	}
 }
 
-// Any leaf outside the labels and annotations keeps the settling time: a
-// taint, a sysctl, or a label beside either.
+// Any leaf outside the labels, annotations and taints keeps the settling
+// time: a sysctl, or a label or a taint beside it.
 func TestAnotherLeafKeepsTheSettle(t *testing.T) {
 	base := genConfig(t, "1.13", false)
 	for name, patch := range map[string]string{
-		"a taint":              "machine:\n  nodeTaints:\n    t1: v:NoSchedule\n",
 		"a sysctl":             "machine:\n  sysctls:\n    net.core.somaxconn: \"1024\"\n",
 		"a label and a sysctl": "machine:\n  nodeLabels:\n    l1: \"1\"\n  sysctls:\n    net.core.somaxconn: \"1024\"\n",
-		"a label and a taint":  "machine:\n  nodeLabels:\n    l1: \"1\"\n  nodeTaints:\n    t1: v:NoSchedule\n",
+		"a taint and a sysctl": "machine:\n  nodeTaints:\n    t1: v:NoSchedule\n  sysctls:\n    net.core.somaxconn: \"1024\"\n",
 	} {
 		if _, ok := metaChange(base, patched(t, base, patch)); ok {
 			t.Errorf("%s was taken for node metadata", name)
@@ -138,4 +137,96 @@ func TestNoNodeReaderKeepsTheSettle(t *testing.T) {
 	r, _ := run(t, c, "1.13")
 	wantLog(t, c, r, "worker-a", "planned done", "checksBefore done", "readConfig done", "built done", "readAgain done",
 		"sentTry done 150s", "settled done 80s", "checksAfter done", "kept done")
+}
+
+// A taint is node metadata: what the Node must show is its value and
+// effect as Talos parses them, or no taint of the key when it is removed.
+func TestATaintIsReadOnTheNode(t *testing.T) {
+	base := genConfig(t, "1.13", true)
+	before := patched(t, base, "machine:\n  nodeTaints:\n    gone: v:NoSchedule\n    kept: v:NoSchedule\n")
+	sent := patched(t, base, "machine:\n  nodeLabels:\n    l1: \"1\"\n  nodeTaints:\n    kept: NoExecute\n")
+	exp, ok := metaChange(before, sent)
+	if !ok || len(exp.taints) != 2 || len(exp.labels) != 1 {
+		t.Fatalf("the change: %+v %v", exp, ok)
+	}
+	if v := exp.taints["kept"]; v == nil || *v != (Taint{Value: "", Effect: "NoExecute"}) {
+		t.Errorf("the changed taint is expected %v, want no value and NoExecute", v)
+	}
+	if v, has := exp.taints["gone"]; !has || v != nil {
+		t.Errorf("the removed taint is expected %v, want absent", v)
+	}
+	for _, tc := range []struct {
+		node map[string][]Taint
+		want bool
+	}{
+		{map[string][]Taint{"kept": {{"", "NoExecute"}}}, true},
+		{map[string][]Taint{"kept": {{"", "NoSchedule"}, {"", "NoExecute"}}, "other": {{"x", "NoSchedule"}}}, true},
+		{map[string][]Taint{"kept": {{"", "NoExecute"}}, "gone": {{"v", "NoSchedule"}}}, false},
+		{map[string][]Taint{"kept": {{"v", "NoSchedule"}}}, false},
+		{map[string][]Taint{"kept": {{"v", "NoExecute"}}}, false},
+		{map[string][]Taint{}, false},
+	} {
+		if got := exp.showsTaints(tc.node); got != tc.want {
+			t.Errorf("a Node with taints %v shows the change: %v, want %v", tc.node, got, tc.want)
+		}
+	}
+}
+
+// A change of a taint waits until the Node in Kubernetes shows it, on both
+// lines, as a change of a label does.
+func TestATaintChangeWaitsForTheNode(t *testing.T) {
+	for line, text := range map[string]string{
+		"1.13": "machine:\n  nodeTaints:\n    minosd.io/t: v:NoSchedule\n",
+		"1.14": "apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  minosd.io/t: v:NoSchedule\n",
+	} {
+		t.Run(line, func(t *testing.T) {
+			c := newCluster(t, line, "cp")
+			c.x = newExt()
+			c.x.nodeLag = 3 * time.Second
+			r := c.engine(t, &events{}, nil).Run(context.Background(), leaves(t, text))
+			wantOutcome(t, c, r, "cp-a confirmed")
+			wantLog(t, c, r, "cp-a", "planned done", "checksBefore done", "readConfig done", "built done", "readAgain done",
+				"sentTry done 150s", "nodeShows done 3s", "checksAfter done", "kept done")
+			if c.x.taintRead == 0 {
+				t.Error("the Node's taints were never read")
+			}
+		})
+	}
+}
+
+// A taint the Node never shows (the update Talos makes is refused) fails
+// the gates, and the window takes the try back, labels of the same change
+// included: "confirmed" is never said of a taint that is not there.
+func TestATaintTheNodeNeverShowsIsTakenBack(t *testing.T) {
+	c := newCluster(t, "1.13", "cp")
+	c.x = newExt()
+	c.x.stale[c.byHost("cp-a").addr] = true
+	r := c.engine(t, &events{}, nil).Run(context.Background(), leaves(t, "machine:\n  nodeLabels:\n    l1: \"1\"\n  nodeTaints:\n    minosd.io/t: v:NoSchedule\n"))
+	wantOutcome(t, c, r, "cp-a rolledBack gatesFailed")
+	wantLog(t, c, r, "cp-a", "planned done", "checksBefore done", "readConfig done", "built done", "readAgain done",
+		"sentTry done 150s", "nodeShows failed gatesFailed nodeNotShown@cp-a 30s", "rolledBack done gatesFailed")
+}
+
+// An agent that cannot read the Nodes' taints keeps the settle for a
+// change of a taint, as before.
+func TestNoTaintReaderKeepsTheSettle(t *testing.T) {
+	c := newCluster(t, "1.13", "cp")
+	c.x = newExt()
+	c.x.noTaints = true
+	r := c.engine(t, &events{}, nil).Run(context.Background(), leaves(t, "machine:\n  nodeTaints:\n    minosd.io/t: v:NoSchedule\n"))
+	wantOutcome(t, c, r, "cp-a confirmed")
+	wantLog(t, c, r, "cp-a", "planned done", "checksBefore done", "readConfig done", "built done", "readAgain done",
+		"sentTry done 150s", "settled done 80s", "checksAfter done", "kept done")
+	if c.x.nodeRead != 0 || c.x.taintRead != 0 {
+		t.Errorf("the Node was read %d times, its taints %d, for a change that waits the settle", c.x.nodeRead, c.x.taintRead)
+	}
+}
+
+// A worker is never sent a taint: Talos cannot write it there.
+func TestAWorkerIsNotSentATaint(t *testing.T) {
+	c := newCluster(t, "1.14", "cp", "worker")
+	c.x = newExt()
+	r := c.engine(t, &events{}, nil).Run(context.Background(), leaves(t, "apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  minosd.io/t: v:NoSchedule\n"))
+	wantOutcome(t, c, r, "cp-a confirmed", "worker-b refused taintOnWorker")
+	wantApplies(t, c, "cp-a try", "cp-a no-reboot")
 }

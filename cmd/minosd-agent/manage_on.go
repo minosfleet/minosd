@@ -48,6 +48,7 @@ type enginePod struct {
 	events  apply.Events
 	answers func(context.Context) error
 	roles   apply.Roles
+	taints  apply.TaintReader
 }
 
 // inClusterPod is the enginePod of the pod this process runs in.
@@ -68,12 +69,30 @@ func inClusterPod() (enginePod, error) {
 	if err != nil {
 		return enginePod{}, err
 	}
-	return enginePod{events: events, roles: roles, answers: func(ctx context.Context) error {
+	return enginePod{events: events, roles: roles, taints: taintsOf(roles), answers: func(ctx context.Context) error {
 		// One authenticated request as the agent's account: its own Lease,
 		// which its Role lets it read.
 		_, err := clients.Leases.Get(ctx, kube.Lease, metav1.GetOptions{})
 		return err
 	}}, nil
+}
+
+// taintsOf reads a Node's taints through r, as the apply engine takes
+// them.
+func taintsOf(r *nodes.Roles) apply.TaintReader {
+	return func(ctx context.Context, addr string) (map[string][]apply.Taint, error) {
+		in, err := r.Taints(ctx, addr)
+		if err != nil {
+			return nil, err
+		}
+		out := make(map[string][]apply.Taint, len(in))
+		for k, ts := range in {
+			for _, t := range ts {
+				out[k] = append(out[k], apply.Taint{Value: t.Value, Effect: t.Effect})
+			}
+		}
+		return out, nil
+	}
 }
 
 // engineConfig is the apply engine's configuration as the command makes
@@ -99,6 +118,7 @@ func engineConfig(pod func() (enginePod, error), log *slog.Logger) (apply.Config
 		// (readyz, the gates), after its Node is read as a control plane's.
 		APIServer:   api,
 		Roles:       p.roles,
+		Taints:      p.taints,
 		Dial:        readyz.Dial,
 		Log:         log,
 		MaxMachines: run.MaxMachines,

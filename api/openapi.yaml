@@ -10699,6 +10699,7 @@ components:
         - previousUnhealthy
         - labelsUnknown
         - warningNotAcknowledged
+        - taintOnWorker
       description: 'Why a machine is in its state: one of a fixed list, never a text of Talos.'
       x-enum-varnames:
         - MachineApplyReasonLineNotManaged
@@ -10735,6 +10736,7 @@ components:
         - MachineApplyReasonPreviousUnhealthy
         - MachineApplyReasonLabelsUnknown
         - MachineApplyReasonWarningNotAcknowledged
+        - MachineApplyReasonTaintOnWorker
     MachineApplyState:
       type: string
       enum:
