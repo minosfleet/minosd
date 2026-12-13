@@ -23,9 +23,11 @@ import (
 	"github.com/minosfleet/minosd/internal/store"
 )
 
-// UseJoinToken and Observe are what the agent gateway calls. They are not
-// operations of the public API and act for no principal: the gateway decides
-// who an agent is before it calls them. What an agent sent is decided here:
+// UseJoinToken and Observe take a join token and a report in one call each;
+// only tests call them. The agent link writes a report through
+// ObservationOf, CheckObservation and WriteObservation (hub.go) instead.
+// They are not operations of the public API and act for no principal: the
+// caller decides who an agent is first. What an agent sent is decided here:
 // a join token that does not have the form of one is refused before the
 // store is asked, and a report is checked whole before any of it is written
 // (see report.go).
