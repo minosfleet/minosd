@@ -42,7 +42,7 @@ const machineReasons: Record<string, string> = {
   noChange: "Already meets the intent: passed over.",
   fieldNotLive: "Changes a field the agent may not change on a running machine.",
   warningNotAcknowledged: "Carries a warning the request did not acknowledge.",
-  taintOnWorker: "Sets a taint on a worker, which Talos cannot write there: use kubectl.",
+  taintOnWorker: "Sets or changes a taint on a worker, which Talos cannot write: nothing changed. Use kubectl, or a control-plane layer.",
   fieldDeniedByTalos: "Sets an argument Talos refuses.",
   fieldLocksOut: "Would cut you or the agent off, or change the cluster's identity.",
   secretField: "Changes a value Talos counts as a secret.",

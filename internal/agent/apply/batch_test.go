@@ -30,19 +30,22 @@ type ext struct {
 	// tries of one are held until all of them are sent (or 10 s of real
 	// time). active counts tries sent and not yet kept nor taken back;
 	// most is the most seen at once.
-	mu       sync.Mutex
-	cond     *sync.Cond
-	groups   []int
-	arrived  int
-	active   map[string]bool
+	mu        sync.Mutex
+	cond      *sync.Cond
+	groups    []int
+	arrived   int
+	active    map[string]bool
 	most      int
 	nodeRead  int
 	taintRead int
 	noTaints  bool // no Config.Taints
+	// taintStale: the Node of an address in it shows the taints of what
+	// the machine stored before, and its labels as stale says.
+	taintStale map[string]bool
 }
 
 func newExt() *ext {
-	x := &ext{stale: map[string]bool{}, nodeAt: map[string]time.Time{}, active: map[string]bool{}}
+	x := &ext{stale: map[string]bool{}, taintStale: map[string]bool{}, nodeAt: map[string]time.Time{}, active: map[string]bool{}}
 	x.cond = sync.NewCond(&x.mu)
 	return x
 }
@@ -124,6 +127,11 @@ func (c *cluster) taints(_ context.Context, a string) (map[string][]Taint, error
 	shown, ok := c.nodeShown(a)
 	if !ok {
 		return nil, errNoNode
+	}
+	if c.x.taintStale[a] {
+		c.mu.Lock()
+		shown = c.nodes[a].stored
+		c.mu.Unlock()
 	}
 	out := map[string][]Taint{}
 	dec := yaml.NewDecoder(bytes.NewReader(shown))

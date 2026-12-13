@@ -174,7 +174,7 @@ workload passes them. That is why workers go one at a time by default.
 agent calls the run off after two minutes without the hub; the hub shows
 a request it has not heard of for ten minutes as `agentLost`, even if the
 rollout went well. An apply does not survive a hand-over between the
-agent's pods: ask again.
+agent's pods: the next pod takes it over and judges the pending try.
 
 **Revert** makes a new intent version that takes the latest apply back.
 Earlier values come back. A field only the reverted version set is
@@ -183,6 +183,13 @@ stays.
 Deleting a line removes nothing; give a node label's or taint's key the
 value `$patch: delete` to remove it from the configuration (on Talos 1.14, a
 KubeNodeConfig's control-plane taint for a single control plane).
+
+**Taints on workers.** Talos sets a worker's Node with the kubelet's own
+credentials, which Kubernetes never lets change taints. An apply that
+sets or changes a worker's taint is refused before any machine changes;
+taint workers with `kubectl taint`. Removing one is allowed. A change of
+node labels, annotations and taints alone is confirmed only when the
+Node shows it.
 
 **Your own `talosctl` wins or loses.** Talos has no locking: a
 `talosctl apply-config` during the agent's window can overwrite its

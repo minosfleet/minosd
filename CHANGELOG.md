@@ -49,6 +49,16 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Fixes
 
+- An apply that sets or changes a taint of a worker is refused before
+  any machine changes (`taintOnWorker`): Talos writes a worker's Node
+  with the kubelet's credentials, which may not change taints, so the
+  taint and the labels beside it never reached the Node while the apply
+  said "confirmed". A change of node labels, annotations and taints
+  alone is now confirmed only when the Node shows it, taints read from
+  Kubernetes. Taint workers with kubectl.
+- An apply that restarts the only API server is taken over by the
+  agent's next session, which judges the pending try and keeps it when
+  the machine is healthy, instead of leaving Talos to take it back.
 - An agent pod that finds no identity for the hub for 90 seconds gives
   the Lease up to the other pod: during a rollout that repairs the
   agent's values, the old pod no longer holds the Lease while it reports
@@ -112,6 +122,8 @@ list volumes and claims; until then the Checks step says the volumes
 were not read. A hub before this one is sent no pinned pods.
 An older agent refuses an intent that removes a label or taint, and
 changes nothing: update the agent before applying one.
+A stored intent that taints every machine, workers included, is now
+refused whole: move the taint to a control-plane layer.
 `minosctl attach --link`, and `attach --apply` without a link, read the
 agent image's signature from its registry: the owner's machine needs HTTPS to that registry, or, for an
 own build or a mirror without the signatures, `--trust-agent-image`.

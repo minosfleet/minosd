@@ -15,6 +15,7 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/configpatcher"
 	"github.com/siderolabs/talos/pkg/machinery/config/container"
 	"github.com/siderolabs/talos/pkg/machinery/config/encoder"
+	"github.com/siderolabs/talos/pkg/machinery/config/machine"
 	"github.com/siderolabs/talos/pkg/machinery/constants"
 	talabels "github.com/siderolabs/talos/pkg/machinery/labels"
 	"go.yaml.in/yaml/v3"
@@ -165,7 +166,7 @@ func Build(raw []byte, tag string, leaves []intent.Leaf, ack []livelist.Word) (o
 			}
 		}
 	}
-	if !controlPlane(fb) && workerTaint(fb, fa) {
+	if !provenControlPlane(fb) && workerTaint(fb, fa) {
 		return nil, ReasonWorkerTaint
 	}
 	if same, err := sameSecrets(before, after, fb, fa); err != nil || !same {
@@ -252,13 +253,27 @@ func controlPlane(f map[string]entry) bool {
 	return true
 }
 
+// provenControlPlane says whether the configuration's machine type is one
+// Talos takes for a control plane's (machine.ParseType): "init" or
+// "controlplane". A type Talos takes for a worker's ("worker", the old
+// "join", empty), one it cannot parse, or none read is not.
+func provenControlPlane(f map[string]entry) bool {
+	for _, e := range f {
+		if e.kind == legacy && slices.Equal(e.path, []string{"machine", "type"}) {
+			t, err := machine.ParseType(e.text)
+			return err == nil && t.IsControlPlane()
+		}
+	}
+	return false
+}
+
 // workerTaint says whether the change from fb to fa sets a taint key or
 // changes its value or effect, in either place of taints. On a worker
 // Talos writes the Node with the kubelet's own credentials, which
 // Kubernetes (NodeRestriction) never lets change taints: the update is
 // refused whole, with the labels and annotations of the same pass, and
-// Talos only logs it. Removing a taint is let through: a taint Talos never
-// set changes nothing on the Node, and one it did is read back.
+// Talos only logs it. Removing a taint is let through: the Node is read
+// for the taint it had to be gone (nodemeta.go).
 func workerTaint(fb, fa map[string]entry) bool {
 	before := taintsOf(fb)
 	for t := range taintsOf(fa) {

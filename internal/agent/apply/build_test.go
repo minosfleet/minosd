@@ -229,6 +229,14 @@ func TestBuildRefuses(t *testing.T) {
 		{name: "a taint on a worker on 1.13", line: "1.13", intent: "machine:\n  nodeTaints:\n    minosd.io/t: v:NoSchedule\n", want: ReasonWorkerTaint},
 		{name: "a taint on a worker on 1.14", line: "1.14", intent: "apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  minosd.io/t: v:NoSchedule\n", want: ReasonWorkerTaint},
 		{name: "a taint of no value on a worker", line: "1.14", intent: "apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  minosd.io/t: NoSchedule\n", want: ReasonWorkerTaint},
+		// Talos takes "join" and an empty type for a worker's: only a
+		// type it takes for a control plane's may set a taint.
+		{name: "a taint on a worker of the old type join", line: "1.13", intent: "machine:\n  nodeTaints:\n    minosd.io/t: v:NoSchedule\n",
+			raw: setType("join"), want: ReasonWorkerTaint},
+		{name: "a taint on a worker of an empty type", line: "1.13", intent: "machine:\n  nodeTaints:\n    minosd.io/t: v:NoSchedule\n",
+			raw: setType(""), want: ReasonWorkerTaint},
+		{name: "a taint on an init machine", line: "1.13", controlPlane: true, intent: "machine:\n  nodeTaints:\n    minosd.io/t: v:NoSchedule\n",
+			raw: setType("init"), want: ""},
 		{name: "a worker's taint changed", line: "1.13", own: "machine:\n  nodeTaints:\n    minosd.io/t: v:NoSchedule\n",
 			intent: "machine:\n  nodeTaints:\n    minosd.io/t: v:NoExecute\n", want: ReasonWorkerTaint},
 		{name: "a label beside a worker's taint it keeps", line: "1.13", own: "machine:\n  nodeTaints:\n    minosd.io/t: v:NoSchedule\n",
@@ -643,4 +651,19 @@ func indented(s string) string {
 		lines[i] = "  " + lines[i]
 	}
 	return strings.Join(lines, "\n") + "\n"
+}
+
+// setType gives a configuration the machine type typ, as an older
+// configuration may hold it.
+func setType(typ string) func([]byte) []byte {
+	return func(raw []byte) []byte {
+		out := bytes.Replace(raw, []byte("\n    type: worker\n"), []byte("\n    type: \""+typ+"\"\n"), 1)
+		if typ == "init" {
+			out = bytes.Replace(raw, []byte("\n    type: controlplane\n"), []byte("\n    type: init\n"), 1)
+		}
+		if bytes.Equal(out, raw) {
+			panic("setType: no machine type to replace")
+		}
+		return out
+	}
 }

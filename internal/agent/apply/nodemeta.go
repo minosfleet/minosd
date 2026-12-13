@@ -49,11 +49,15 @@ var metaPlaces = []struct {
 
 // nodeExpect is what the machine's Node must show after a change of the
 // class: for each label and annotation the change sets or removes, its
-// value, or nil for absent; for each taint key, its value and effect as
-// Talos parses them (labels.ParseTaint), or nil for no taint of the key.
+// value, or nil for absent; for each taint key the change sets, its value
+// and effect as Talos parses them (labels.ParseTaint); for each it
+// removes, the taint it had. Talos removes only a taint it set itself: a
+// taint of the same key set by someone else with another value stays, and
+// is not waited for.
 type nodeExpect struct {
 	labels, annotations map[string]*string
-	taints              map[string]*Taint
+	taints              map[string]Taint
+	taintsGone          map[string]Taint
 }
 
 // Taint is a taint of a Node: its value and effect.
@@ -133,36 +137,28 @@ func metaChange(before, sent []byte) (exp nodeExpect, ok bool) {
 			return nodeExpect{}, false
 		}
 	}
-	exp = nodeExpect{labels: map[string]*string{}, annotations: map[string]*string{}, taints: map[string]*Taint{}}
+	exp = nodeExpect{labels: map[string]*string{}, annotations: map[string]*string{}, taints: map[string]Taint{}, taintsGone: map[string]Taint{}}
 	for _, k := range keys {
 		// The value the Node takes is the one sent gives the key in any
 		// place of its kind; two places that give it different values are
 		// not decided here.
-		var val *string
-		for _, e := range fs {
-			for _, p := range metaPlaces {
-				if p.what != k.what || e.kind != p.kind || len(e.path) != len(p.path)+1 ||
-					!slices.Equal(e.path[:len(p.path)], p.path) || e.path[len(p.path)] != k.name {
-					continue
-				}
-				if !e.str {
-					return nodeExpect{}, false
-				}
-				v := e.text
-				if val != nil && *val != v {
-					return nodeExpect{}, false
-				}
-				val = &v
-			}
+		val, ok := metaValue(fs, k.what, k.name)
+		if !ok {
+			return nodeExpect{}, false
 		}
 		switch k.what {
 		case metaTaint:
-			var t *Taint
 			if val != nil {
 				v, eff := talabels.ParseTaint(*val)
-				t = &Taint{Value: v, Effect: eff}
+				exp.taints[k.name] = Taint{Value: v, Effect: eff}
+				continue
 			}
-			exp.taints[k.name] = t
+			old, ok := metaValue(fb, k.what, k.name)
+			if !ok || old == nil {
+				return nodeExpect{}, false
+			}
+			v, eff := talabels.ParseTaint(*old)
+			exp.taintsGone[k.name] = Taint{Value: v, Effect: eff}
 		case metaAnnotation:
 			exp.annotations[k.name] = val
 		default:
@@ -172,13 +168,41 @@ func metaChange(before, sent []byte) (exp nodeExpect, ok bool) {
 	return exp, true
 }
 
-// showsTaints says whether the node's taints are what exp says: a key
-// expected with a value and effect has a taint of both, a key expected
-// absent has none.
+// metaValue is the value f gives the key name in the places of kind
+// what, or nil when none gives one; not ok when a place gives it a value
+// that is not a string, or two places give it two values.
+func metaValue(f map[string]entry, what metaKind, name string) (*string, bool) {
+	var val *string
+	for _, e := range f {
+		for _, p := range metaPlaces {
+			if p.what != what || e.kind != p.kind || len(e.path) != len(p.path)+1 ||
+				!slices.Equal(e.path[:len(p.path)], p.path) || e.path[len(p.path)] != name {
+				continue
+			}
+			if !e.str {
+				return nil, false
+			}
+			v := e.text
+			if val != nil && *val != v {
+				return nil, false
+			}
+			val = &v
+		}
+	}
+	return val, true
+}
+
+// showsTaints says whether the node's taints are what exp says: a key set
+// has a taint of its value and effect, a key removed no longer has the
+// taint it had.
 func (exp nodeExpect) showsTaints(have map[string][]Taint) bool {
 	for k, want := range exp.taints {
-		got := have[k]
-		if want == nil && len(got) > 0 || want != nil && !slices.Contains(got, *want) {
+		if !slices.Contains(have[k], want) {
+			return false
+		}
+	}
+	for k, gone := range exp.taintsGone {
+		if slices.Contains(have[k], gone) {
 			return false
 		}
 	}
@@ -220,7 +244,7 @@ func (e *Engine) nodeShowsNow(ctx context.Context, nw *metaWait, node string) bo
 	if err != nil || !nw.exp.shows(l, a) {
 		return false
 	}
-	if len(nw.exp.taints) == 0 {
+	if len(nw.exp.taints) == 0 && len(nw.exp.taintsGone) == 0 {
 		return true
 	}
 	if nw.taints == nil {
@@ -243,7 +267,7 @@ func (e *Engine) metaWaitOf(t Talos, before, sent []byte) *metaWait {
 		return nil
 	}
 	nw := &metaWait{r: r, exp: exp}
-	if len(exp.taints) > 0 {
+	if len(exp.taints) > 0 || len(exp.taintsGone) > 0 {
 		if nw.taints = e.cfg.Taints; nw.taints == nil {
 			return nil
 		}

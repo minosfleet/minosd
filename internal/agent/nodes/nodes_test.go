@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -673,5 +674,33 @@ func TestNoErrorCarriesTheAPIText(t *testing.T) {
 		if e == nil || strings.Contains(e.Error(), marker) {
 			t.Errorf("call %d: %v", i+1, e)
 		}
+	}
+}
+
+// Roles reads a Node's taints by its address, each key with every effect
+// it has; no Node at the address is an error.
+func TestRolesReadsTheTaintsOfTheNodeAtAnAddress(t *testing.T) {
+	cp := node("cp-1", "10.0.0.10", false)
+	cp.Spec.Taints = []corev1.Taint{
+		{Key: "a", Value: "v", Effect: corev1.TaintEffectNoSchedule},
+		{Key: "a", Effect: corev1.TaintEffectNoExecute},
+		{Key: "b", Value: "w", Effect: corev1.TaintEffectPreferNoSchedule},
+	}
+	other := node("worker-1", "10.0.1.11", false)
+	other.Spec.Taints = []corev1.Taint{{Key: "c", Effect: corev1.TaintEffectNoSchedule}}
+	r, err := NewRoles(newCluster(t, cp, other))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := r.Taints(context.Background(), "10.0.0.10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]Taint{"a": {{"v", "NoSchedule"}, {"", "NoExecute"}}, "b": {{"w", "PreferNoSchedule"}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the taints are %v, want %v", got, want)
+	}
+	if _, err := r.Taints(context.Background(), "10.0.0.99"); err == nil {
+		t.Error("an address of no Node gave taints")
 	}
 }

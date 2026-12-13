@@ -155,10 +155,20 @@ func TestTheEngineAsksTheAPIServersThroughReadyz(t *testing.T) {
 	api, roles := &stubReader{}, &stubRoles{}
 	apiServerOf = func() (upgrade.APIServer, error) { return api, nil }
 	cfg, err := engineConfig(func() (enginePod, error) {
-		return enginePod{events: &apply.KubeEvents{}, answers: func(context.Context) error { return nil }, roles: roles}, nil
+		return enginePod{events: &apply.KubeEvents{}, answers: func(context.Context) error { return nil }, roles: roles,
+			taints: func(context.Context, string) (map[string][]apply.Taint, error) {
+				return map[string][]apply.Taint{"the pod's": nil}, nil
+			}}, nil
 	}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The engine reads the Nodes' taints through the pod's reader: without
+	// it a change of a taint is said confirmed on the settle alone.
+	if cfg.Taints == nil {
+		t.Error("the engine reads no taints")
+	} else if got, _ := cfg.Taints(context.Background(), "10.0.0.1"); len(got) != 1 {
+		t.Errorf("the engine's taints are not the pod's: %v", got)
 	}
 	if r, ok := cfg.APIServer.(*stubReader); !ok || r != api {
 		t.Errorf("the engine's reader is %T, not the one the command made", cfg.APIServer)
