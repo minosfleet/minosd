@@ -7,7 +7,7 @@
 
 import "../styles/config.css";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 
@@ -16,6 +16,8 @@ import { createClusterIntent, deleteClusterIntent, getGetClusterIntentQueryKey, 
 import type { Cluster, ClusterIntent, IntentRefusedPart } from "../api/gen/minosd.schemas";
 import { count, plural, utc } from "../lib/format";
 import { reasonWords } from "../lib/intent";
+import { canOperate, ROLE_WHY } from "../lib/roles";
+import { meQuery } from "../shell/session";
 import { dropsAValue } from "../lib/linediff";
 import { useLeaveGuard, useScreenKey } from "../shell/keys";
 import { ColGroup, Th, useColumnWidths } from "../table/columns";
@@ -36,6 +38,24 @@ export default function ClusterIntentEdit() {
 }
 
 function Load({ c }: { c: Cluster }) {
+  // The hub gives a viewer no text and refuses every write of theirs: the
+  // page says so instead of an empty editor with buttons that would fail.
+  const operator = canOperate(useQuery(meQuery()).data, c.id);
+  return operator ? <Editable c={c} /> : <ViewOnly c={c} />;
+}
+
+function ViewOnly({ c }: { c: Cluster }) {
+  return (
+    <>
+      <PageHead title="Edit patches" trail={[{ label: "edit" }]} facts="view only" />
+      <Alert tone="info" title={ROLE_WHY.declare} action={<Link className="btn" to={`/clusters/${c.id}/intent`}>Open the configuration</Link>}>
+        Your role shows the configuration&apos;s paths and states, not its text.
+      </Alert>
+    </>
+  );
+}
+
+function Editable({ c }: { c: Cluster }) {
   const read = useIntent(c.id);
   // The editor takes the version read first and stays: neither a read in the
   // background nor one that fails replaces or removes the text typed here.
