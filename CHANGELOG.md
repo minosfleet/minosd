@@ -7,6 +7,8 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Changes
 
+- The console's icons are the project's own Minos set, under Apache-2.0,
+  in place of Lucide's; names, sizes and colours are as before.
 - A cluster whose control planes all have Talos API access from
   Kubernetes switched off is shown in Needs attention: the agent's Talos
   credential is no longer renewed and stops within hours. The cluster's

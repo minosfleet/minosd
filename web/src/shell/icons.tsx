@@ -1,289 +1,109 @@
-// Icons from Lucide 1.70.0 (lucide-static), ISC License, Copyright (c) 2026
-// Lucide Icons and Contributors; icons derived from Feather are MIT,
-// Copyright (c) 2013-present Cole Bemis. The shapes are copied unchanged from
-// the package's icons/*.svg; the licence is in LICENSE-lucide.txt next to
-// this file. Only the icons the interface uses are here.
-
-/*! Lucide icons, ISC License, (c) Lucide Icons and Contributors */
-
+// The Minos icons, generated from web/icons/svg by web/icons/build.py: do
+// not edit by hand. Each path sets its own fill and stroke, so the styles of
+// the outer SVG (class "i") set only its size and colour.
 import type { ReactElement } from "react";
 
 const shapes = {
-  "layout-dashboard": (
-    <>
-      <rect width="7" height="9" x="3" y="3" rx="1" />
-      <rect width="7" height="5" x="14" y="3" rx="1" />
-      <rect width="7" height="9" x="14" y="12" rx="1" />
-      <rect width="7" height="5" x="3" y="16" rx="1" />
-    </>
-  ),
+  "layout-dashboard": <path d="M2 5L5 2H14V10H2ZM16 2H22V10H16ZM2 12H8V22H2ZM10 12H22V19L19 22H10Z" fill="currentColor" stroke="none" fillRule="evenodd" />,
   "layers": (
     <>
-      <path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" />
-      <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" />
-      <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" />
+      <path d="M12 1l4.4 2.5v5l-4.4 2.5l-4.4 -2.5v-5z" fill="currentColor" stroke="none" fillRule="evenodd" />
+      <path d="M6 11.5l4.4 2.5v5l-4.4 2.5l-4.4 -2.5v-5z" fill="currentColor" stroke="none" fillRule="evenodd" />
+      <path d="M18 11.5l4.4 2.5v5l-4.4 2.5l-4.4 -2.5v-5z" fill="currentColor" stroke="none" fillRule="evenodd" />
     </>
   ),
   "server": (
     <>
-      <rect width="20" height="8" x="2" y="2" rx="2" ry="2" />
-      <rect width="20" height="8" x="2" y="14" rx="2" ry="2" />
-      <line x1="6" x2="6.01" y1="6" y2="6" />
-      <line x1="6" x2="6.01" y1="18" y2="18" />
+      <path d="M2.5 6L5.5 3H21.5V10H2.5ZM2.5 14H21.5V18L18.5 21H2.5Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />
+      <path d="M6 5.5H10V7.5H6ZM6 16.5H10V18.5H6Z" fill="currentColor" stroke="none" fillRule="evenodd" />
     </>
   ),
   "history": (
     <>
-      <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-      <path d="M3 3v5h5" />
-      <path d="M12 7v5l4 2" />
-    </>
-  ),
-  "plug": (
-    <>
-      <path d="M12 22v-5" />
-      <path d="M15 8V2" />
-      <path d="M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z" />
-      <path d="M9 8V2" />
+      <path d="M2 5H5V19H2M5 12H10M14 5H21M14 19H21M18 12H21" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />
+      <path d="M10 8l4 4 -4 4 -4 -4zM11 2l3 3 -3 3 -3 -3zM11 16l3 3 -3 3 -3 -3z" fill="currentColor" stroke="none" fillRule="evenodd" />
     </>
   ),
   "shield": (
     <>
-      <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+      <path d="M3 4H8L12 2L16 4H21V13L18 18L12 22L6 18L3 13Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />
+      <path d="M12 5V18.5L16.5 15.5L18 12V7H16Z" fill="currentColor" stroke="none" fillRule="evenodd" />
     </>
   ),
   "settings-2": (
     <>
-      <path d="M14 17H5" />
-      <path d="M19 7h-9" />
-      <circle cx="17" cy="17" r="3" />
-      <circle cx="7" cy="7" r="3" />
+      <path d="M2 7H6M11 7H22M2 17H13M18 17H22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />
+      <path d="M8 2l5 5 -5 5 -5 -5zM16 12l5 5 -5 5 -5 -5z" fill="currentColor" stroke="none" fillRule="evenodd" />
     </>
   ),
-  "search": (
-    <>
-      <path d="m21 21-4.34-4.34" />
-      <circle cx="11" cy="11" r="8" />
-    </>
-  ),
-  "activity": (
-    <>
-      <path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />
-    </>
-  ),
-  "terminal": (
-    <>
-      <path d="M12 19h8" />
-      <path d="m4 17 6-6-6-6" />
-    </>
-  ),
-  "chevron-right": (
-    <>
-      <path d="m9 18 6-6-6-6" />
-    </>
-  ),
-  "arrow-up-right": (
-    <>
-      <path d="M7 7h10v10" />
-      <path d="M7 17 17 7" />
-    </>
-  ),
-  "bell": (
-    <>
-      <path d="M10.268 21a2 2 0 0 0 3.464 0" />
-      <path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" />
-    </>
-  ),
-  "moon": (
-    <>
-      <path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401" />
-    </>
-  ),
-  "sun": (
-    <>
-      <circle cx="12" cy="12" r="4" />
-      <path d="M12 2v2" />
-      <path d="M12 20v2" />
-      <path d="m4.93 4.93 1.41 1.41" />
-      <path d="m17.66 17.66 1.41 1.41" />
-      <path d="M2 12h2" />
-      <path d="M20 12h2" />
-      <path d="m6.34 17.66-1.41 1.41" />
-      <path d="m19.07 4.93-1.41 1.41" />
-    </>
-  ),
+  "file-text": <path d="M4 2H14L20 8V22H4ZM14 3V8H19M8 13H16M8 17H13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
+  "play": <path d="M5 2L21 12L5 22Z" fill="currentColor" stroke="none" fillRule="evenodd" />,
+  "circle-arrow-up": <path d="M3 10L12 3L21 10M3 17L12 10L21 17M3 21H21" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
+  "activity": <path d="M2 12H6L10 4L14 20L18 12H22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
+  "link": <path d="M8 9V7L13 2H18L22 6V11L17 16H15M16 15V17L11 22H6L2 18V13L7 8H9M8.5 15.5L15.5 8.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
+  "plug": <path d="M3 9H21M6 9V15L10 19H14L18 15V9M9 4V9M15 4V9M12 19V22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
+  "unplug": <path d="M3 8H7M12 8H21M6 11V15L10 19H14M18 8V14M9 3V5M15 3V8M12 19V22M2 2L22 22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
+  "terminal": <path d="M2 7L5 4H22V20H2ZM6 9L9 12L6 15M13 15H17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
+  "scroll-text": <path d="M3 8V5L5 3H19L21 5V17M3 8H7V5L5 3M7 8V16M7 21H19L21 19V16H3V19L5 21H7M11 8H17M11 12H15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
+  "circle-check": <path d="M7 2H17L22 7V17L17 22H7L2 17V7ZM7 12L10.5 15.5L17 9" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
   "triangle-alert": (
     <>
-      <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
-      <path d="M12 9v4" />
-      <path d="M12 17h.01" />
+      <path d="M11 3H13L22 20H2Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />
+      <path d="M10.8 9H13.2V14H10.8ZM10.8 15.5H13.2V18H10.8Z" fill="currentColor" stroke="none" fillRule="evenodd" />
     </>
   ),
-  "keyboard": (
-    <>
-      <path d="M10 8h.01" />
-      <path d="M12 12h.01" />
-      <path d="M14 8h.01" />
-      <path d="M16 12h.01" />
-      <path d="M18 8h.01" />
-      <path d="M6 8h.01" />
-      <path d="M7 16h10" />
-      <path d="M8 12h.01" />
-      <rect width="20" height="16" x="2" y="4" rx="2" />
-    </>
-  ),
-  "copy": (
-    <>
-      <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
-      <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
-    </>
-  ),
-  "check": (
-    <>
-      <path d="M20 6 9 17l-5-5" />
-    </>
-  ),
-  "x": (
-    <>
-      <path d="M18 6 6 18" />
-      <path d="m6 6 12 12" />
-    </>
-  ),
-  "trash-2": (
-    <>
-      <path d="M10 11v6" />
-      <path d="M14 11v6" />
-      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
-      <path d="M3 6h18" />
-      <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-    </>
-  ),
-  "key-round": (
-    <>
-      <path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" />
-      <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" />
-    </>
-  ),
-  "users": (
-    <>
-      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-      <path d="M16 3.128a4 4 0 0 1 0 7.744" />
-      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-      <circle cx="9" cy="7" r="4" />
-    </>
-  ),
-  "log-out": (
-    <>
-      <path d="m16 17 5-5-5-5" />
-      <path d="M21 12H9" />
-      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-    </>
-  ),
+  "circle-x": <path d="M7 2H17L22 7V17L17 22H7L2 17V7ZM7 9L9 7L12 10L15 7L17 9L14 12L17 15L15 17L12 14L9 17L7 15L10 12Z" fill="currentColor" stroke="none" fillRule="evenodd" />,
+  "circle": <path d="M7 2H17L22 7V17L17 22H7L2 17V7Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
   "info": (
     <>
-      <circle cx="12" cy="12" r="10" />
-      <path d="M12 16v-4" />
-      <path d="M12 8h.01" />
+      <path d="M7 2H17L22 7V17L17 22H7L2 17V7ZM10 11H12V17M10 17H14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />
+      <path d="M10.6 6H13.4V8.6H10.6Z" fill="currentColor" stroke="none" fillRule="evenodd" />
     </>
   ),
-  "clock": (
+  "clock": <path d="M7 2H17L22 7V17L17 22H7L2 17V7ZM12 6V12L16 15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
+  "eye-off": <path d="M3 3L21 21M5 8L2 12L8 18H14M19 16L22 12L16 6H10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
+  "user": <path d="M12 1.8l4.136 2.35v4.7l-4.136 2.35l-4.136 -2.35v-4.7zM3 21V18L7 14H17L21 18V21" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
+  "users": <path d="M8.5 2L13 4.5V9.5L8.5 12L4 9.5V4.5ZM2 21V18L5 15H12L15 18V21M16 3L20 5V9L16 11M18 15L22 18V21" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
+  "key-round": (
     <>
-      <circle cx="12" cy="12" r="10" />
-      <path d="M12 6v6l4 2" />
+      <path d="M9 14H6L2 10V6L6 2H10L14 6V9L22 17V22H17V19H14V16H11Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />
+      <path d="M7 5L10 8L7 11L4 8Z" fill="currentColor" stroke="none" fillRule="evenodd" />
     </>
   ),
-  "unplug": (
+  "log-out": <path d="M12 3H5L3 5V21H12M10 12H21M17 7L22 12L17 17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
+  "search": <path d="M7 3H13L17 7V13L13 17H7L3 13V7ZM15.5 15.5L21.5 21.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="square" strokeLinejoin="miter" />,
+  "bell": <path d="M3 17L5 13V8L9 4H15L19 8V13L21 17ZM12 2V3M10 21H14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
+  "keyboard": (
     <>
-      <path d="m19 5 3-3" />
-      <path d="m2 22 3-3" />
-      <path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z" />
-      <path d="M7.5 13.5 10 11" />
-      <path d="M10.5 16.5 13 14" />
-      <path d="m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z" />
+      <path d="M2 7L4 5H22V17L20 19H2ZM7 15H17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />
+      <path d="M5 8h2v1.6h-2ZM9 8h2v1.6h-2ZM13 8h2v1.6h-2ZM17 8h2v1.6h-2ZM5 11h2v1.6h-2ZM9 11h2v1.6h-2ZM13 11h2v1.6h-2ZM17 11h2v1.6h-2Z" fill="currentColor" stroke="none" fillRule="evenodd" />
     </>
   ),
-  "plus": (
+  "moon": <path d="M10 2L9 8L12 14L18 16L22 15L19 20L14 22L7 20L3 15L3 8L6 4Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
+  "sun": (
     <>
-      <path d="M5 12h14" />
-      <path d="M12 5v14" />
+      <path d="M12 2V4M12 20V22M2 12H4M20 12H22M5 5L6 6M18 18L19 19M5 19L6 18M18 6L19 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />
+      <path d="M12 6.5l4.84 2.75v5.5l-4.84 2.75l-4.84 -2.75v-5.5z" fill="currentColor" stroke="none" fillRule="evenodd" />
     </>
   ),
-  "eye-off": (
-    <>
-      <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" />
-      <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" />
-      <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" />
-      <path d="m2 2 20 20" />
-    </>
-  ),
-  "scroll-text": (
-    <>
-      <path d="M15 12h-5" />
-      <path d="M15 8h-5" />
-      <path d="M19 17V5a2 2 0 0 0-2-2H4" />
-      <path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3" />
-    </>
-  ),
-  "circle-check": (
-    <>
-      <circle cx="12" cy="12" r="10" />
-      <path d="m16 9-5.5 5.5L8 12" />
-    </>
-  ),
-  "circle-x": (
-    <>
-      <circle cx="12" cy="12" r="10" />
-      <path d="m15 9-6 6" />
-      <path d="m9 9 6 6" />
-    </>
-  ),
-  "circle": <circle cx="12" cy="12" r="10" />,
-  "chevron-down": <path d="m6 9 6 6 6-6" />,
-  "chevron-left": <path d="m15 18-6-6 6-6" />,
-  "user": (
-    <>
-      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
-      <circle cx="12" cy="7" r="4" />
-    </>
-  ),
-  "circle-arrow-up": (
-    <>
-      <circle cx="12" cy="12" r="10" />
-      <path d="m16 12-4-4-4 4" />
-      <path d="M12 16V8" />
-    </>
-  ),
-  "play": <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />,
-  "link": (
-    <>
-      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-      <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-    </>
-  ),
-  "file-text": (
-    <>
-      <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
-      <path d="M14 2v5a1 1 0 0 0 1 1h5" />
-      <path d="M10 9H8" />
-      <path d="M16 13H8" />
-      <path d="M16 17H8" />
-    </>
-  ),
-  "ellipsis-vertical": (
-    <>
-      <circle cx="12" cy="12" r="1" />
-      <circle cx="12" cy="5" r="1" />
-      <circle cx="12" cy="19" r="1" />
-    </>
-  ),
+  "plus": <path d="M3 12H21M12 3V21" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="square" strokeLinejoin="miter" />,
+  "copy": <path d="M8 11L11 8H21V21H8ZM4 16H3V3H16V4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
+  "trash-2": <path d="M3 6H21M9 6V3H15V6M5 6V18L8 21H16L19 18V6M10 10V17M14 10V17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
+  "check": <path d="M3 12L9.5 18.5L21 6" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="square" strokeLinejoin="miter" />,
+  "x": <path d="M5 5L19 19M19 5L5 19" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="square" strokeLinejoin="miter" />,
+  "chevron-left": <path d="M15 5L9 12L15 19" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="square" strokeLinejoin="miter" />,
+  "chevron-right": <path d="M9 5L15 12L9 19" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="square" strokeLinejoin="miter" />,
+  "chevron-down": <path d="M5 9L12 15L19 9" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="square" strokeLinejoin="miter" />,
+  "arrow-up-right": <path d="M5 19L19 5M6 5H19V18" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="square" strokeLinejoin="miter" />,
+  "ellipsis-vertical": <path d="M12 2.3l2.7 2.7 -2.7 2.7 -2.7 -2.7zM12 9.3l2.7 2.7 -2.7 2.7 -2.7 -2.7zM12 16.3l2.7 2.7 -2.7 2.7 -2.7 -2.7z" fill="currentColor" stroke="none" fillRule="evenodd" />,
 } satisfies Record<string, ReactElement>;
 
 export type IconName = keyof typeof shapes;
 
-/** A Lucide icon, drawn in the current text colour; decorative. */
+/** An icon in the current text colour; decorative, so the control around it carries the name. */
 export function Icon({ name, className = "i" }: { name: IconName; className?: string }) {
   return (
-    <svg className={className} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <svg className={className} width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
       {shapes[name]}
     </svg>
   );
