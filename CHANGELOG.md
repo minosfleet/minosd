@@ -141,6 +141,16 @@ Each release upgrades in place from the previous one. Every version has
   volume only the node can mount (a machine step's `waiting`), and says
   that Continue cordons the node and evicts them again: stop, then
   upgrade the machine without a drain.
+- A cluster's health conditions say since when: the time the hub first
+  saw each in its state (`since`), kept while the state holds.
+- Talos's `services` condition names the services that are not running
+  and healthy, from the services the agent reports.
+- A silent agent (stale) is in Needs attention, and a cluster's header
+  says the agent's state (Agent silent, Agent offline, Detached) beside
+  the last known health, as the clusters list does.
+- The browser tab names a cluster's page and the cluster.
+- Ctrl+K finds a machine by a part of its host name, such as the name
+  without its prefix, as well as by its whole host name.
 
 ### Fixes
 
@@ -152,6 +162,13 @@ Each release upgrades in place from the previous one. Every version has
   stopped only when that machine is among the chosen. A Kubernetes
   upgrade of several control planes heads the time column "Span": each
   control plane's time spans the others' turns.
+- A component whose image tag carries a build after its version, such as
+  cilium-envoy's, shows that version instead of "—".
+- The overview of a detached cluster, or of one the console no longer
+  hears live, no longer says in green that nothing needs attention.
+- The fleet overview with no cluster counts 0 machines and 0 Talos lines,
+  as it counts 0 clusters, instead of "—".
+- The quickstart installs the newest release.
 
 - A sign-out after a restart of the hub, or served by another replica,
   no longer ends on Dex's error page: without the ID token the hub sends
