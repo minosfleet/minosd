@@ -227,6 +227,16 @@ describe("the Intent tab", () => {
     expect((await screen.findAllByText("machine.network.nameservers")).length).toBeGreaterThan(0);
   });
 
+  it("gives a viewer who opens the edit page the role it takes and the way back, and no editor or Delete", async () => {
+    me = { kind: "user", id: "us-9", grants: [{ role: "viewer", scope: "clusters", clusterIds: ["cl-a"] }] };
+    hub();
+    openEdit();
+    expect(await screen.findByText("Your role views only: an operator of the cluster declares patches.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open the configuration" }).getAttribute("href")).toBe("/clusters/cl-a/intent");
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Delete|Declare|Save/ })).toBeNull();
+  });
+
   it("shows the text to an operator", async () => {
     me = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
     hub();
@@ -240,7 +250,7 @@ describe("the Intent tab", () => {
     // The read carries no text (JSON drops an undefined field), only the refused parts.
     declared = { ...intent, patches: undefined, refused: [{ line: 5, path: "machine.network.hostname", reason: "redactedPath" }] };
     hub();
-    show("/clusters/cl-a/intent/edit");
+    openEdit();
     const area = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Patches, YAML" });
     await screen.findByText(/the hub refuses version 4 and does not show it/);
     expect(area.value).toBe("");
@@ -261,10 +271,18 @@ describe("the Intent tab", () => {
   });
 });
 
+const operator = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
+
+/** The edit page, as an operator unless a test chose the caller. */
+function openEdit() {
+  me ??= operator;
+  show("/clusters/cl-a/intent/edit");
+}
+
 /** The edit mode, read and ready. */
 async function editing() {
   hub();
-  show("/clusters/cl-a/intent/edit");
+  openEdit();
   const area = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Patches, YAML" });
   await waitFor(() => expect(area.value).toBe(intent.patches));
   return area;
@@ -312,7 +330,7 @@ describe("the edit mode", () => {
   it("declares a new intent with an Idempotency-Key and no If-Match", async () => {
     declared = null;
     hub();
-    show("/clusters/cl-a/intent/edit");
+    openEdit();
     const area = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Patches, YAML" });
     fireEvent.change(area, { target: { value: "machine:\n  sysctls: {a: \"1\"}\n" } });
     fireEvent.keyDown(area, { key: "Enter", ctrlKey: true });
@@ -383,7 +401,7 @@ describe("the edit mode, when a save does not go through", () => {
     declared = null;
     answer = () => json(409, { title: "Conflict", status: 409, detail: "the cluster has an intent" });
     hub();
-    show("/clusters/cl-a/intent/edit");
+    openEdit();
     const area = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Patches, YAML" });
     fireEvent.change(area, { target: { value: "machine:\n  sysctls: {a: \"1\"}\n" } });
     fireEvent.click(screen.getByRole("button", { name: /^Declare/ }));
@@ -417,7 +435,7 @@ describe("the edit mode, when a save does not go through", () => {
       throw new TypeError("network down");
     };
     hub();
-    show("/clusters/cl-a/intent/edit");
+    openEdit();
     const area = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Patches, YAML" });
     fireEvent.change(area, { target: { value: "x: 1\n" } });
     fireEvent.click(screen.getByRole("button", { name: /^Declare/ }));
