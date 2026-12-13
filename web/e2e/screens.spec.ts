@@ -1051,7 +1051,7 @@ test("upgrading Talos: the wizard step by step from the keyboard to a request, f
   await expect(line).toHaveText("Stopped by a caller, after the machine it was on.");
   const left = page.getByRole("region", { name: "Left to finish" });
   await expect(left).toContainText("installed, not rebooted");
-  await expect(left).toContainText(/talosctl -n [0-9.]+ reboot/);
+  await expect(left).toContainText(/talosctl [^\n]*-n [0-9.]+ reboot/);
   await expect(page.getByText("Stop is not a rollback", { exact: false })).toHaveCount(1);
   await page.reload();
   await expect(line).toHaveText("Stopped by a caller, after the machine it was on.");
