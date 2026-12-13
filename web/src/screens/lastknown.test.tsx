@@ -176,6 +176,54 @@ describe("what the agent reported, by the state of its cluster", () => {
     expect((await screen.findByTitle("3 control planes, 1 worker")).textContent).toBe("· 3 + 1");
   });
 
+  it("a detached cluster's header says detached beside the last known health, never green", async () => {
+    const detached = { ...cluster("connected"), attachment: { ...cluster("connected").attachment, state: "detached" } };
+    const inner = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string | URL | Request, init?: RequestInit) =>
+      new URL(String(url), location.origin).pathname === `${api}/clusters/cl-connected` ? json(detached) : inner(url, init),
+    );
+    show("/clusters/cl-connected");
+    const h1 = await screen.findByRole("heading", { level: 1, name: "alpha" });
+    const head = h1.parentElement as HTMLElement;
+    await waitFor(() => expect(within(head).getByText("Detached")).toBeTruthy());
+    expect(head.querySelector(".s.ok")).toBeNull();
+    expectLastKnown(head.querySelector(".sub .s"));
+    expect(await screen.findByText("Detached: what is shown is the agent's last report.")).toBeTruthy();
+    expect(screen.queryByText("Nothing needs attention in the last report.")).toBeNull();
+  });
+
+  it("the browser tab names the cluster's page and the cluster", async () => {
+    show("/clusters/cl-connected/machines");
+    await waitFor(() => expect(document.title).toBe("Machines · alpha · minosd"));
+  });
+
+  it("a silent agent is an alert, not a green line", async () => {
+    show("/clusters/cl-stale");
+    expect(await screen.findByRole("heading", { level: 3, name: "Agent silent" })).toBeTruthy();
+    expect(screen.queryByText("Nothing needs attention in the last report.")).toBeNull();
+  });
+
+  it("the conditions say since when, the hub first saw each in its state", async () => {
+    const since = new Date(Date.now() - 12 * 60_000).toISOString();
+    const inner = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string | URL | Request, init?: RequestInit) =>
+      new URL(String(url), location.origin).pathname === `${api}/clusters/cl-connected/health`
+        ? json({ clusterId: "cl-connected", status: "healthy", observedAt: seen, conditions: [{ source: "talos", type: "etcd", status: "true", since }, { source: "talos", type: "time", status: "true" }], etcdMembers: [] })
+        : inner(url, init),
+    );
+    show("/clusters/cl-connected");
+    const conds = await screen.findByRole("table", { name: "Health conditions" });
+    const rows = await waitFor(() => {
+      const r = [...conds.querySelectorAll("tbody tr")];
+      expect(r).toHaveLength(2);
+      return r;
+    });
+    const cell = rows[0]?.querySelectorAll("td")[4];
+    expect(cell?.textContent).toBe("12m");
+    expect(cell?.querySelector("span")?.getAttribute("title")).toBe(`${since.slice(0, 10)} ${since.slice(11, 16)} UTC`);
+    expect(rows[1]?.querySelectorAll("td")[4]?.textContent).toBe("—");
+  });
+
   it("is current only while connected, and says how old it is otherwise", () => {
     const at = new Date(Date.now() - 7 * 60_000).toISOString();
     expect(isLive("connected")).toBe(true);
@@ -224,8 +272,12 @@ describe("what the agent reported, by the state of its cluster", () => {
     show(`/clusters/cl-${s}`);
     const h1 = await screen.findByRole("heading", { level: 1, name: names[s] });
     const head = h1.parentElement as HTMLElement;
-    await waitFor(() => expect(within(head).getByText(s)).toBeTruthy());
-    const health = head.querySelector(".s");
+    // Connected, the header's state is the health beside the agent's state;
+    // otherwise it is the agent's, as in the clusters list, beside the last known health.
+    const agentWord = ({ connected: "connected", stale: "Agent silent", disconnected: "Agent offline" } as Record<State, string>)[s];
+    await waitFor(() => expect(within(head).getByText(agentWord)).toBeTruthy());
+    const health = s === "connected" ? head.querySelector(".s") : head.querySelector(".sub .s");
+    expect(health?.textContent).toContain("healthy");
     const conds = await screen.findByRole("table", { name: "Health conditions" });
     const held = await waitFor(() => {
       const x = within(conds).getByText("Holds").closest(".s");

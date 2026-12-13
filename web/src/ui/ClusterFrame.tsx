@@ -14,7 +14,7 @@
 // slider opens a panel with the owner's command (ui/ManagePanel.tsx).
 
 import { useQuery } from "@tanstack/react-query";
-import { Fragment, lazy, Suspense, useCallback, useMemo, useState, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 
 import { ApiError } from "../api/fetcher";
@@ -29,8 +29,8 @@ import { useTabKeys } from "../shell/keys";
 import { meQuery } from "../shell/session";
 import { canOperate, ROLE_WHY } from "../lib/roles";
 import { Gated } from "./gated";
-import { Known, Status } from "./bits";
-import { kubernetesVersions } from "./clusterCells";
+import { Known, KnownStatus, Status } from "./bits";
+import { clusterState, kubernetesVersions } from "./clusterCells";
 import { ManageSwitch, switchable } from "./ManageSwitch";
 import { HeadSlots, type Head, type TrailCrumb } from "./head";
 import { PageHeader, StateBadge, type Crumb } from "./page";
@@ -83,6 +83,12 @@ export function ClusterFrame({ children }: { children(c: Cluster): ReactNode }) 
   const closePanel = useCallback(() => setTowards(undefined), [setTowards]);
   // What the agent reported is last known when its cluster is not connected.
   const known = c?.observed ? lastKnown(c.attachment.state, c.attachment.lastSeenAt, now) : undefined;
+  // The browser tab names the page and the cluster (the shell names the fleet's screens).
+  const pageTitle = named?.title ?? (overview ? undefined : page?.title);
+  const name = c?.name;
+  useEffect(() => {
+    document.title = [pageTitle, name ?? (pageTitle ? undefined : "Cluster"), "minosd"].filter(Boolean).join(" · ");
+  }, [pageTitle, name]);
 
   // A read that fails while the cluster is already shown keeps the screen: a
   // dialog open on it (a secret shown once, a confirmation) is not taken
@@ -115,9 +121,20 @@ export function ClusterFrame({ children }: { children(c: Cluster): ReactNode }) 
           <>
             {overview && c && (
               <>
-                <StateBadge tone={healthTone(c.observed?.health)} word={c.observed?.health ?? "unknown"} known={known} full />
+                {/* The cluster's one state, as in the clusters list: its agent's when the agent is not connected, beside the health it last reported. */}
+                {c.attachment.state === "connected" || c.attachment.state === "pending" ? (
+                  <StateBadge tone={healthTone(c.observed?.health)} word={c.observed?.health ?? "unknown"} known={known} full />
+                ) : (
+                  <StateBadge tone={clusterState(c).tone} word={clusterState(c).word} />
+                )}
                 <span className="sub">
-                  agent <Status tone={agentTone(c.attachment.state)} word={c.attachment.state} />
+                  {c.attachment.state === "connected" || c.attachment.state === "pending" || !c.observed ? (
+                    <>
+                      agent <Status tone={agentTone(c.attachment.state)} word={c.attachment.state} />
+                    </>
+                  ) : (
+                    <KnownStatus tone={healthTone(c.observed.health)} word={c.observed.health} known={known} full />
+                  )}
                 </span>
               </>
             )}

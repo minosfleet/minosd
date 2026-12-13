@@ -91,7 +91,15 @@ function Summary({ c }: { c: Cluster }) {
           )}
         </Alert>
       ))}
-      {!issues.length && <Alert tone="ok" title="Nothing needs attention in the last report." />}
+      {/* Green only for a current report: a detached cluster's, or one the console no longer hears live, is the last known. */}
+      {!issues.length &&
+        (c.attachment.state === "detached" ? (
+          <Alert tone="info" title="Detached: what is shown is the agent's last report." />
+        ) : known ? (
+          <Alert tone="info" title={`Nothing needed attention in the last report (${known}).`} />
+        ) : (
+          <Alert tone="ok" title="Nothing needs attention in the last report." />
+        ))}
       <Card title="Details">
         <Details
           two
@@ -196,7 +204,8 @@ function Summary({ c }: { c: Cluster }) {
                       <td>
                         <KnownStatus tone={w.tone} word={w.word} known={known} />
                       </td>
-                      <td className="mono">{x.status !== "true" && x.since ? <span title={utc(x.since)}>{utc(x.since).slice(11, 19)}</span> : <span className="dim">—</span>}</td>
+                      {/* When the hub first saw the condition in this state. */}
+                      <td className="mono">{x.since ? <span title={utc(x.since)}>{ago(x.since, now)}</span> : <span className="dim">—</span>}</td>
                     </tr>
                   );
                 })

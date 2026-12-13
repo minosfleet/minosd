@@ -9,7 +9,7 @@ import type { Tone } from "./tone";
 export { agentTone, healthTone, isLive, lastKnown, machineTone, type Tone } from "./tone";
 
 
-export type IssueKind = "unhealthy" | "agent-offline" | "degraded" | "not-ready" | "mixed-versions" | "waiting" | "intent" | "control-plane-mixed" | "talos-access-off";
+export type IssueKind = "unhealthy" | "agent-silent" | "agent-offline" | "degraded" | "not-ready" | "mixed-versions" | "waiting" | "intent" | "control-plane-mixed" | "talos-access-off";
 
 export interface Issue {
   kind: IssueKind;
@@ -53,6 +53,15 @@ export function issuesOf(c: Cluster): Issue[] {
   // last report is history, so nothing of it is raised either.
   if (c.attachment.state === "detached") {
     return out;
+  }
+  if (c.attachment.state === "stale") {
+    add({
+      kind: "agent-silent", tone: "warn", title: "Agent silent", tag: "agent silent",
+      detail: "no report from the agent for over two minutes",
+      sentence: "The agent has not reported for over two minutes. What the hub shows is its last report.",
+      next: "Check the agent's pods in the minosd-system namespace.",
+      commands: ["kubectl -n minosd-system get deployments,pods"],
+    });
   }
   if (c.attachment.state === "disconnected") {
     add({

@@ -43,6 +43,7 @@ const toneBadge: Record<Tone, string> = { crit: "crit", warn: "warn", acc: "acc"
 function nextStep(i: Issue): [string, string] {
   const at = `/clusters/${i.cluster.id}`;
   const by: Partial<Record<IssueKind, [string, string]>> = {
+    "agent-silent": [`${at}/attachment`, "Check the agent"],
     "agent-offline": [`${at}/attachment`, "Check the agent"],
     "not-ready": [`${at}/machines`, "Machines"],
     "mixed-versions": [`${at}/machines`, "Machines"],
@@ -150,6 +151,9 @@ function Summary({ clusters, loaded, partial, changes }: { clusters: Cluster[]; 
   // none of the counted clusters was observed, nothing was counted: those
   // cards show no number, and say why.
   const unobserved = loaded && !clusters.some((c) => c.observed);
+  // With no cluster at all there is nothing to count: none, as the Clusters card says.
+  const none = unobserved && !partial && !clusters.length;
+  const fig = (n: number) => (unobserved && !none ? "—" : v(n));
   const why = useFleetEmpty(
     unobserved,
     partial ? `Nothing observed in the first ${plural(clusters.length, "cluster")} by name.` : clusters.length ? NOT_OBSERVED : NO_CLUSTER,
@@ -170,7 +174,7 @@ function Summary({ clusters, loaded, partial, changes }: { clusters: Cluster[]; 
           [pending, "waiting for an agent", "off"],
         ])}
       </SumCard>
-      <SumCard icon="server" title="Machines" to="/machines" fig={unobserved ? "—" : v(ready)} small={unobserved ? "" : `of ${v(total)} ready`}>
+      <SumCard icon="server" title="Machines" to="/machines" fig={fig(ready)} small={unobserved ? "" : `of ${v(total)} ready`}>
         {seen(
           rows([
             [sum((c) => c.observed?.machines.controlPlane ?? 0), "control planes", undefined],
@@ -180,7 +184,7 @@ function Summary({ clusters, loaded, partial, changes }: { clusters: Cluster[]; 
           ]),
         )}
       </SumCard>
-      <SumCard icon="layers" title="Versions" fig={unobserved ? "—" : v(lines)} small={unobserved ? "" : lines === 1 ? "Talos line" : "Talos lines"}>
+      <SumCard icon="layers" title="Versions" fig={fig(lines)} small={unobserved && !none ? "" : lines === 1 ? "Talos line" : "Talos lines"}>
         {seen(
           loaded && (
             <>
