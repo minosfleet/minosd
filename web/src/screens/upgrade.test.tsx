@@ -384,7 +384,7 @@ describe("the wizard", () => {
       ["4", "alpha-w-3", "worker", "v1.14.5", "batch 1, 2 together"],
     ]);
     // The hub does not know which machine the agent runs on: the exception is said before the order it changes.
-    const but = screen.getByText(/but for the machine the agent runs on: without a ready standby pod at its turn, it goes after every other/);
+    const but = screen.getByText(/This order, but the agent's machine goes last without a ready standby pod/);
     expect(but.compareDocumentPosition(plan) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     answer = (s) => {
