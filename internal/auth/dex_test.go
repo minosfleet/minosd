@@ -287,6 +287,22 @@ func TestDexSignIn(t *testing.T) {
 		if !ops.asksForPassword() {
 			t.Error("after the confirmed sign-out at Dex, a new sign-in did not ask for the password: Dex's session is still there")
 		}
+		// Dex now holds no session for this browser: the state in which
+		// it refuses a return address without the hint with 400. The
+		// hub's address has none, so Dex shows its own page.
+		resp = ops.send(http.MethodGet, to, nil)
+		if body := page(resp); resp.StatusCode != http.StatusOK {
+			t.Errorf("Dex answered the hub's sign-out, with no Dex session left, with %d: %s", resp.StatusCode, words(body))
+		}
+		u, _ := url.Parse(to)
+		q := u.Query()
+		q.Set("post_logout_redirect_uri", h2.url+auth.PostLogoutPath)
+		u.RawQuery = q.Encode()
+		resp = ops.send(http.MethodGet, u.String(), nil)
+		_ = page(resp)
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("Dex answered a return address without the hint and with no session with %d, not 400: what this test guards against is gone", resp.StatusCode)
+		}
 	}
 
 	admin2, ops2 := d.browser(h2), d.browser(h2)
