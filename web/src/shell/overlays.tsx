@@ -116,19 +116,24 @@ export function Palette(p: { onClose(): void; onKeys(): void; typed?(): string; 
   // meanwhile opens the first result once they are in.
   const pending = (lookup || lookupHost) && (asked !== q || found.isFetching || machines.isFetching || partly.isFetching);
   const shown = useMemo(() => (pending ? [] : items), [pending, items]);
-  const enterWaits = useRef(false);
+  // The text an Enter pressed while the hub was asked was meant for: the
+  // first result of that text is opened once it is in; a new text drops it.
+  const enterWaits = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (enterWaits.current && !pending) {
-      enterWaits.current = false;
-      shown[0]?.run();
+    if (enterWaits.current !== undefined && !pending) {
+      const meant = enterWaits.current;
+      enterWaits.current = undefined;
+      if (meant === q) {
+        shown[0]?.run();
+      }
     }
-  }, [pending, shown]);
+  }, [pending, shown, q]);
 
   const run = (key: Key) => shown.find((i) => i.id === key)?.run();
   // The field's key handler may be kept from an earlier render.
-  const latest = useRef({ shown, pending });
+  const latest = useRef({ shown, pending, q });
   useLayoutEffect(() => {
-    latest.current = { shown, pending };
+    latest.current = { shown, pending, q };
   });
 
   return (
@@ -143,15 +148,19 @@ export function Palette(p: { onClose(): void; onKeys(): void; typed?(): string; 
                 placeholder="A cluster or machine name, a filter, or a command"
                 spellCheck={false}
                 onKeyDown={(e) => {
-                  // With no result chosen, Enter opens the first one, now or
-                  // when the hub has answered.
-                  if (e.key === "Enter" && !e.currentTarget.getAttribute("aria-activedescendant")) {
+                  if (e.key !== "Enter") {
+                    return;
+                  }
+                  // While the hub is asked no row is shown, whatever the list
+                  // last marked as active: Enter is the palette's, and opens
+                  // the first result of this text once it is in. Otherwise,
+                  // with no result chosen, Enter opens the first one.
+                  if (latest.current.pending) {
                     e.preventDefault();
-                    if (latest.current.pending) {
-                      enterWaits.current = true;
-                    } else {
-                      latest.current.shown[0]?.run();
-                    }
+                    enterWaits.current = latest.current.q;
+                  } else if (!e.currentTarget.getAttribute("aria-activedescendant")) {
+                    e.preventDefault();
+                    latest.current.shown[0]?.run();
                   }
                 }}
               />
