@@ -660,6 +660,9 @@ pre.diff .del { color: var(--crit); }
 @media (max-width: 720px) { .split { grid-template-columns: 1fr; } }
 .newgrant .add { display: grid; gap: 12px; }
 .newgrant .sum { margin: 12px 0 0; }
+/* In the side panel the body has no padding: what follows the form keeps its edge. */
+.dlg .newgrant > .sum, .dlg .newgrant > .ferr, .dlg .newgrant > .acts { padding-left: 14px; padding-right: 14px; }
+.dlg .newgrant > .acts { padding-bottom: 14px; }
 .newgrant .acts { display: flex; gap: 8px; justify-content: flex-end; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; }
 .chips .x { background: none; border: 0; padding: 0 0 0 4px; color: inherit; cursor: pointer; }

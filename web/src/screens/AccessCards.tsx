@@ -75,6 +75,8 @@ export default function Bindings() {
   const where = (c: Card) =>
     c.scope === "fleet" ? "all clusters" : c.scope === "labels" ? `clusters with ${c.labels}` : c.clusterIds.map((id) => names?.get(id) ?? id).join(", ");
   const subjects = (kind: string) => new Set(all.filter((b) => b.subject.kind === kind).map((b) => b.subject.id)).size;
+  const groups = subjects("group");
+  const people = subjects("user");
   // The bootstrap admin is admin of the fleet by the hub's setting, not by a
   // binding: counted once, unless a binding of their own counts them already.
   const boot = users && [...users.values()].find((u) => u.bootstrapAdmin);
@@ -117,11 +119,11 @@ export default function Bindings() {
           <span data-row>{all.length}</span> {all.length === 1 ? "binding" : "bindings"}
         </b>
         <span>
-          <span data-row>{subjects("group")}</span> groups, <span data-row>{subjects("user")}</span> people
+          <span data-row>{groups}</span> {groups === 1 ? "group" : "groups"}, <span data-row>{people}</span> {people === 1 ? "person" : "people"}
         </span>
         {fleetAdmins !== undefined && (
           <span>
-            <span data-row>{fleetAdmins}</span> admins of the fleet{boot && ", the bootstrap admin among them"}
+            <span data-row>{fleetAdmins}</span> {fleetAdmins === 1 ? "admin" : "admins"} of the fleet{boot && ", the bootstrap admin among them"}
           </span>
         )}
       </p>
