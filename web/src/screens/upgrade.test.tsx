@@ -226,6 +226,23 @@ describe("the wizard", () => {
     expect((screen.getByRole("button", { name: "Next: checks" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it("Version: the picked version says its warnings under its row; the others only count them", async () => {
+    hub();
+    show("/clusters/cl-a/upgrades/new?step=version");
+    const group = await screen.findByRole("radiogroup", { name: "Talos versions, newest first" });
+    const says = "etcd: One control plane: the Kubernetes API is down while it reboots.";
+    expect(group.textContent).toContain("1 warn");
+    expect(group.textContent).not.toContain(says);
+    const radios = within(group).getAllByRole("radio") as HTMLInputElement[];
+    fireEvent.click(radios[1] as HTMLInputElement);
+    await waitFor(() => expect(seen.where).toBe("/clusters/cl-a/upgrades/new?step=version&to=v1.14.6"));
+    const row = radios[1]?.closest("label") as HTMLElement;
+    expect(row.textContent).toContain(`WARN ${says}`);
+    fireEvent.click(radios[0] as HTMLInputElement);
+    await waitFor(() => expect(seen.where).toBe("/clusters/cl-a/upgrades/new?step=version&to=v1.14.7"));
+    expect(group.textContent).not.toContain(says);
+  });
+
   it("a link to a later step with a version that fails a check shows the Version step", async () => {
     hub();
     show("/clusters/cl-a/upgrades/new?step=review&to=v1.15.1");

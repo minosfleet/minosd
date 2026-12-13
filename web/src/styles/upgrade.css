@@ -35,6 +35,11 @@
 .vr .marks { display: flex; gap: 6px; }
 .vr .mk { border: 1px solid var(--line-2); border-radius: 999px; padding: 0 8px; font-size: 12px; color: var(--fg-2); white-space: nowrap; }
 .vr .cl { overflow-wrap: anywhere; font-size: 12.5px; }
+/* The picked version's warnings, each a line under its row. */
+.vr .why { grid-column: 2 / -1; overflow-wrap: anywhere; font-size: 12.5px; }
+.vr .why .res { font-weight: 600; font-family: var(--mono); font-size: 12px; }
+.vr .why .res.warn { color: var(--warn); }
+.vr .why .res.off { color: var(--fg-3); }
 .chk .res.crit { color: var(--err); }
 /* A minor's line: its name, why none of it can be picked when closed, how many versions. */
 .vg { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 12px 6px 38px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 12.5px; color: var(--fg-2); }

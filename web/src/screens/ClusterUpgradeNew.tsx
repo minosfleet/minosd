@@ -210,7 +210,7 @@ function Steps({ c }: { c: Cluster }) {
         ) : (
           <>
             {step === "what" && <What c={c} h={h} kind={kind} pick={(k) => go("what", "", k)} next={() => go("version")} />}
-            {step === "version" && <Version h={h} kind={kind} targets={targets} to={to} pick={(v) => go("version", v)} back={() => go("what")} next={() => go("checks")} />}
+            {step === "version" && <Version h={h} kind={kind} kube={c.observed?.kubernetesVersion ?? ""} targets={targets} to={to} pick={(v) => go("version", v)} back={() => go("what")} next={() => go("checks")} />}
             {step === "checks" && picked && targets.data && <Checks t={picked} all={targets.data} c={c} h={h} names={machines.hostnames} again={() => targets.refetch().then((r) => !r.isError)} back={() => go("version")} next={() => go("options")} />}
             {step === "options" && picked && <OptionsStep c={c} h={h} kind={kind} t={picked} machines={machines.machines} opts={opts} set={setOpts} back={() => go("checks")} next={() => go("review")} />}
             {step === "review" && picked && <Review c={c} h={h} kind={kind} t={picked} machines={machines.machines} opts={opts} back={() => go("options")} />}
@@ -275,12 +275,13 @@ function What({ c, h, kind, pick, next }: { c: Cluster; kind: UpgradeKind; pick(
 function Version({
   h,
   kind,
+  kube,
   targets,
   to,
   pick,
   back,
   next,
-}: { kind: UpgradeKind; targets: { data?: UpgradeTargets; isError: boolean; error: unknown }; to: string; pick(v: string): void; back(): void; next(): void } & H) {
+}: { kind: UpgradeKind; kube: string; targets: { data?: UpgradeTargets; isError: boolean; error: unknown }; to: string; pick(v: string): void; back(): void; next(): void } & H) {
   const name = useId();
   const t = targets.data;
   const picked = t?.versions.find((v) => v.version === to);
@@ -317,7 +318,7 @@ function Version({
                   <span className="mono">{g.minor}</span>
                 </div>
                 {g.versions.map((v) => (
-                  <VersionRow key={v.version} v={v} kind={kind} name={name} on={v.version === to} pick={pick} />
+                  <VersionRow key={v.version} v={v} kind={kind} kube={kube} name={name} on={v.version === to} pick={pick} />
                 ))}
               </Fragment>
             ),
@@ -344,8 +345,10 @@ function Version({
   );
 }
 
-function VersionRow({ v, kind, name, on, pick }: { v: UpgradeTarget; kind: UpgradeKind; name: string; on: boolean; pick(v: string): void }) {
+/** The picked version's warnings and unknowns, each under its row, so that "1 warn" is read where it is said. */
+function VersionRow({ v, kind, kube, name, on, pick }: { v: UpgradeTarget; kind: UpgradeKind; kube: string; name: string; on: boolean; pick(v: string): void }) {
   const bad = failing(v).length > 0;
+  const said = on && !bad ? CHECKS.filter((k) => v.checks[k].result === "warn" || v.checks[k].result === "unknown") : [];
   return (
     <label className={["vr", on ? "on" : "", bad ? "no" : ""].join(" ").trim()}>
       <input type="radio" name={name} value={v.version} checked={on} disabled={bad} onChange={() => pick(v.version)} />
@@ -360,6 +363,14 @@ function VersionRow({ v, kind, name, on, pick }: { v: UpgradeTarget; kind: Upgra
         ))}
       </span>
       <span className="cl dim">{checksLine(v, kind)}</span>
+      {said.map((k) => {
+        const [word, tone] = resultMark(v.checks[k].result);
+        return (
+          <span key={k} className="why">
+            <span className={`res ${tone}`}>{word}</span> {checkName(k, kind)}: {checkSays(k, v.checks[k], v.version, kind, kube)}
+          </span>
+        );
+      })}
     </label>
   );
 }
