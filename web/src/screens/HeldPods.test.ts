@@ -16,6 +16,17 @@ describe("holdHints", () => {
     expect(holdHints([x], true)).toEqual(["pg allows no disruption while its 3 pods run (3 kept healthy of 3): no replica count changes that. Change the budget and Continue, or pick pg-1 below."]);
   });
 
+  it("made by an operator: move the pod its operator's way, not by changing the budget the operator keeps", () => {
+    const x = h({ pod: "pg-2", budgets: ["pg-primary"], always: true, disruptionsAllowed: 0, currentHealthy: 1, desiredHealthy: 1, expectedPods: 1, controllerKind: "Cluster", controllerName: "pg" });
+    expect(holdHints([x], false)).toEqual([
+      "pg-primary allows no disruption while its one pod runs (1 kept healthy of 1): no replica count changes that. Cluster pg made pg-2: move it the operator's way, as a switchover, and the drain goes on; or pick pg-2 at the pause.",
+    ]);
+    expect(holdHints([x], true)).toEqual([
+      "pg-primary allows no disruption while its one pod runs (1 kept healthy of 1): no replica count changes that. Cluster pg made pg-2: move it the operator's way, as a switchover, then Continue; or pick pg-2 below.",
+    ]);
+    expect(holdHints([{ ...x, controllerKind: "StatefulSet" }], false)[0]).toContain("Change the budget, or pick pg-2 at the pause.");
+  });
+
   it("short of healthy: it lets go once one more is healthy", () => {
     expect(holdHints([h({ disruptionsAllowed: 0, currentHealthy: 1, desiredHealthy: 2, expectedPods: 3 })], false)).toEqual([
       "pg keeps 2 healthy and has 1: it lets a pod go once 3 are healthy. If pods of it wait elsewhere, the drain goes on by itself.",
