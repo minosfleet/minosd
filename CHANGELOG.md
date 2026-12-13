@@ -62,7 +62,8 @@ Each release upgrades in place from the previous one. Every version has
   their own builds vouches for the manage image and the observe image and
   still gets `manage-off.yaml`; an image vouched for must be one given.
   Elsewhere the flag given twice is refused (the last one used to win).
-  The way back it prints is a command to run, with the observe image.
+  The way back it prints is a command on a line of its own, with the
+  observe image.
 - Revert makes the new version from the version the machines held, the
   one the latest earlier apply applied, not the version saved before,
   which may never have reached them. With no earlier apply it is refused

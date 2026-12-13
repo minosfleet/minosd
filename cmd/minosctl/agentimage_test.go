@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -289,6 +290,7 @@ func TestManageOnVouchesForBothImages(t *testing.T) {
 	}
 	on := []string{"manage", "on", "--cluster-id", "cl-7f7f7f7f7f7f7f7f7f7f7f7f", "--kubeconfig", kc, "--kube-context", "admin@fake", "--yes",
 		"--agent-manage-image", alpha4Manage, "--agent-image", alpha4Observe}
+	attachLine, _ := attachArgs(t)
 	_, _, stderr := minosctl(append(on, "--trust-agent-image", alpha4Manage, "--trust-agent-image", alpha4Observe)...)
 	for _, want := range []string{
 		"The agent's image: " + alpha4Manage + " (NOT CHECKED: taken on --trust-agent-image",
@@ -313,11 +315,13 @@ func TestManageOnVouchesForBothImages(t *testing.T) {
 		{"three", append(on, "--trust-agent-image", alpha4Manage, "--trust-agent-image", alpha4Observe, "--trust-agent-image", testAgentImage), "given more than 2 times"},
 		{"twice on manage off", []string{"manage", "off", "--cluster-id", "cl-7f7f7f7f7f7f7f7f7f7f7f7f", "--kubeconfig", kc, "--kube-context", "admin@fake", "--yes",
 			"--agent-image", alpha4Observe, "--trust-agent-image", alpha4Observe, "--trust-agent-image", alpha4Observe}, "given more than once"},
-		{"twice on attach", []string{"attach", "--trust-agent-image", alpha4Observe, "--trust-agent-image", alpha4Observe}, "given more than once"},
+		// attachArgs vouches for its image once already.
+		{"twice on attach", append(attachLine, "--trust-agent-image", testAgentImage), "given more than once"},
+		{"no image", append(on, "--trust-agent-image", "not-an-image"), "--trust-agent-image:"},
 	} {
 		code, _, stderr := minosctl(c.args...)
-		if code != 2 || !strings.Contains(stderr, c.says) {
-			t.Errorf("%s: exit %d, want 2 saying %q: %s", c.name, code, c.says, stderr)
+		if code != 2 || !strings.Contains(stderr, c.says) || strings.Contains(stderr, "Usage") || strings.Count(stderr, "\n") > 3 {
+			t.Errorf("%s: exit %d, want 2 saying %q in a line or two, not the help: %s", c.name, code, c.says, stderr)
 		}
 	}
 }
@@ -361,17 +365,27 @@ func TestManageOffFileIsTheOwnersOnly(t *testing.T) {
 	}
 }
 
-// The way back manage on prints is a command one can run: the observe
-// image given, else a placeholder that says where the image is shown.
+// The way back manage on prints is a command one can run: on a line of
+// its own, with no full stop after the image, the observe image given or
+// a placeholder that says where the image is shown, and the trust flag
+// said in words for an image the owner vouched for.
 func TestManageOnPrintsTheWayBack(t *testing.T) {
 	const id = "cl-7f7f7f7f7f7f7f7f7f7f7f7f"
-	got := manageOnDone(id, "/home/o/my kube", "admin@c", alpha4Observe)
-	want := "minosctl manage off --cluster-id " + id + " --kubeconfig '/home/o/my kube' --kube-context admin@c --agent-image " + alpha4Observe
-	if !strings.HasSuffix(got, want) {
-		t.Errorf("with the observe image: %q, want it to end %q", got, want)
+	var b bytes.Buffer
+	manageOnBack(&b, id, "/home/o/my kube", "admin@c", alpha4Observe, false)
+	done(&b, "The agent of "+id+" is in the manage mode")
+	line := "  minosctl manage off --cluster-id " + id + " --kubeconfig '/home/o/my kube' --kube-context admin@c --agent-image " + alpha4Observe + "\n"
+	if !strings.Contains(b.String(), line) {
+		t.Errorf("with the observe image, no line %q in:\n%s", line, b.String())
 	}
-	got = manageOnDone(id, "/k", "admin@c", "")
-	if !strings.Contains(got, "--agent-image OBSERVE-IMAGE@sha256:DIGEST, with the observe image of the hub's release (the console shows it)") || strings.Contains(got, "...") {
-		t.Errorf("without the observe image: %q", got)
+	b.Reset()
+	manageOnBack(&b, id, "/k", "admin@c", "", false)
+	if !strings.Contains(b.String(), "--agent-image OBSERVE-IMAGE@sha256:DIGEST\nOBSERVE-IMAGE is the observe image of the hub's release") {
+		t.Errorf("without the observe image:\n%s", b.String())
+	}
+	b.Reset()
+	manageOnBack(&b, id, "/k", "admin@c", alpha4Observe, true)
+	if !strings.Contains(b.String(), "--agent-image "+alpha4Observe+"\nFor your own build of the observe image, type --trust-agent-image naming it too.") {
+		t.Errorf("an observe image vouched for:\n%s", b.String())
 	}
 }

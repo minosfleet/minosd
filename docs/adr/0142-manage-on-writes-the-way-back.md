@@ -30,3 +30,6 @@ wrote it. Owners who attached from the console never had it.
   `manage on`.
 - A hub serving the file (rejected) would have the hub write what the
   owner applies blind.
+
+Later (2026-12-13): `manage on` takes `--trust-agent-image` twice, so
+the owner's own builds keep the file too.
