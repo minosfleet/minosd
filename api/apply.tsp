@@ -656,7 +656,8 @@ model ApplyRequestCreate {
   /**
    * The warnings the caller acknowledges, each once, in any order: exactly the warnings the version
    * carries for the Talos lines of the machines the request reaches, of the paths that change on one
-   * of them (a path every one of them holds, as the agent's current reports say, carries none), or
+   * of them (a path every one of them holds, as the agent's current reports say, carries none; a
+   * report of an earlier version counts only for the documents both versions set alike), or
    * the hub refuses the request (409 warningsNotAcknowledged, naming them). Absent: none. The agent
    * judges each machine's change again and refuses a machine whose change carries a warning not
    * named here.

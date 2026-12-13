@@ -84,7 +84,8 @@ model ClusterIntent {
    * What applying the intent (its text and every layer) means through the manage mode, per Talos line
    * of the cluster's machines, in ascending order: the warnings an apply request acknowledges and the
    * paths never applied. A path that every machine already holds, as the agent's current reports
-   * say, carries no warning; without a current report of every machine, every path counts. Computed
+   * say, carries no warning; a report of an earlier version counts only for the documents both
+   * versions set alike in every part, path and value. Without a current report of every machine, every path counts. Computed
    * at each read, never stored; absent when the hub refuses the stored intent, and for a viewer.
    */
   @visibility(Lifecycle.Read)

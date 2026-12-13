@@ -3,6 +3,7 @@ package apiserver
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -54,7 +55,12 @@ func (h *chosenHub) putReports(age time.Duration, kubelet map[string]server.Inte
 
 func (h *chosenHub) need(ids ...string) []server.ApplyWarning {
 	h.t.Helper()
-	body := &server.ApplyRequestCreate{IntentVersion: 2}
+	return h.needOf(2, ids...)
+}
+
+func (h *chosenHub) needOf(v int64, ids ...string) []server.ApplyWarning {
+	h.t.Helper()
+	body := &server.ApplyRequestCreate{IntentVersion: v}
 	if ids != nil {
 		body.MachineIds = &ids
 	}
@@ -143,6 +149,119 @@ func TestAWarningIsOfThePathsThatChange(t *testing.T) {
 			}
 			if paths := (*r.Body.ApplyWarnings)[0].Paths; len(c.want) == 0 && len(paths) != 0 {
 				t.Errorf("the intent's read lists %v for a path every machine holds", paths)
+			}
+		})
+	}
+}
+
+// putReportOf keeps, for each machine, a report of version v of text in
+// which every path matches: what the agent says once v is applied.
+func (h *chosenHub) putReportOf(v int64, text string, machines []string) {
+	h.t.Helper()
+	h.putReportNaming(v, text, text, machines)
+}
+
+// putReportNaming keeps a report of version v of text that names the
+// paths of named, each matching.
+func (h *chosenHub) putReportNaming(v int64, text, named string, machines []string) {
+	h.t.Helper()
+	var paths []intent.Path
+	if named != "" {
+		var refused []server.IntentRefusedPart
+		if paths, refused = intent.Check(named); refused != nil {
+			h.t.Fatal("the text is refused")
+		}
+	}
+	h.write(func(q store.Queries) error {
+		for _, id := range machines {
+			entries := []server.IntentPathResult{}
+			for _, p := range paths {
+				entries = append(entries, server.IntentPathResult{Document: p.Document, Path: p.Path, State: server.IntentMatches})
+			}
+			js, err := json.Marshal(entries)
+			if err != nil {
+				return err
+			}
+			if err := q.PutIntentReport(h.ctx, store.IntentReport{MachineID: id, ClusterID: "cl-1", IntentVersion: v, IntentDigest: intent.Digest(text),
+				TalosVersion: "v1.14.5", ReportedAt: store.Micros(h.clock), Paths: string(js)}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// mirrorText adds an image mirror in a document of its own.
+const mirrorText = "apiVersion: v1alpha1\nkind: RegistryMirrorConfig\nname: docker.io\nendpoints:\n  - url: https://mirror.example.com\n"
+
+// A version not compared yet is judged on the current reports of an
+// earlier version, for the documents the two set alike, whole: the
+// mirror version 2 set and every machine holds asks nothing again when
+// version 3 only adds a node label in another document; another mirror,
+// or a change elsewhere in the document of the kubelet argument, still
+// asks (Talos may replace a section whole, so a path is never judged
+// apart from its document).
+func TestAWarningOfAVersionNotComparedYetIsOfThePathsThatChange(t *testing.T) {
+	label := mirrorText + "---\nmachine:\n  nodeLabels:\n    example.com/held: \"1\"\n"
+	for name, c := range map[string]struct {
+		v2, v3  string
+		reports func(h *chosenHub)
+		want    func(got []server.ApplyWarning) bool
+	}{
+		"a document added beside it": {v2: mirrorText, v3: label,
+			want: func(got []server.ApplyWarning) bool { return len(got) == 0 }},
+		"another mirror": {v2: mirrorText, v3: strings.Replace(label, "mirror.example", "other.example", 1),
+			want: func(got []server.ApplyWarning) bool { return slices.Contains(got, server.ApplyWarningMayBlockImages) }},
+		"the same document changed elsewhere": {v2: heldText, v3: heldText + "  sysctls:\n    vm.swappiness: \"10\"\n",
+			want: func(got []server.ApplyWarning) bool { return slices.Contains(got, server.ApplyWarningRestartsKubelet) }},
+		"one machine reported another text as version 2": {v2: mirrorText, v3: label, reports: func(h *chosenHub) {
+			h.putReportOf(2, label, h.ids[:1])
+			h.putReportOf(2, mirrorText, h.ids[1:])
+		}, want: func(got []server.ApplyWarning) bool { return slices.Contains(got, server.ApplyWarningMayBlockImages) }},
+		"the other machine reported another text as version 2": {v2: mirrorText, v3: label, reports: func(h *chosenHub) {
+			h.putReportOf(2, mirrorText, h.ids[:1])
+			h.putReportOf(2, label, h.ids[1:])
+		}, want: func(got []server.ApplyWarning) bool { return slices.Contains(got, server.ApplyWarningMayBlockImages) }},
+		"one machine's report names none of it": {v2: mirrorText, v3: label, reports: func(h *chosenHub) {
+			h.putReportOf(2, mirrorText, h.ids[:1])
+			h.putReportNaming(2, mirrorText, "", h.ids[1:])
+		}, want: func(got []server.ApplyWarning) bool { return slices.Contains(got, server.ApplyWarningMayBlockImages) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newChosenHub(t, true, "10.6.0.2", "10.6.0.3")
+			h.putVersion(2, c.v2)
+			if c.reports != nil {
+				c.reports(h)
+			} else {
+				h.putReportOf(2, c.v2, h.ids)
+			}
+			h.putVersion(3, c.v3)
+			got := h.needOf(3)
+			if !c.want(got) {
+				t.Errorf("the request must acknowledge %v", got)
+			}
+			// The intent's read warns of the same, for the editor.
+			operator := auth.WithPrincipal(h.ctx, &auth.Principal{Kind: auth.KindUser, UserID: "us-1", Grants: []auth.Grant{{Role: auth.Operator, Clusters: []string{"cl-1"}}}})
+			read, err := h.s.GetClusterIntent(operator, server.GetClusterIntentRequestObject{ClusterId: "cl-1"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			r, ok := read.(server.GetClusterIntent200JSONResponse)
+			if !ok {
+				t.Fatalf("the intent's read: %#v", read)
+			}
+			var said []server.ApplyWarning
+			if r.Body.ApplyWarnings != nil {
+				for _, w := range *r.Body.ApplyWarnings {
+					said = append(said, w.Warnings...)
+				}
+			}
+			slices.Sort(said)
+			said = slices.Compact(said)
+			want := slices.Clone(got)
+			slices.Sort(want)
+			if !slices.Equal(said, want) {
+				t.Errorf("the intent's read warns %v, the request %v", said, got)
 			}
 		})
 	}

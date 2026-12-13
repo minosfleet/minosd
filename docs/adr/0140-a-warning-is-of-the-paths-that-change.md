@@ -29,3 +29,10 @@ acknowledge.
   the agent refuse a machine (`warningNotAcknowledged`); it never lets a
   warning pass unasked.
 - The intent's warnings change as the agent's reports come in.
+
+Later: 2026-12-13. A version not compared yet is judged on the current
+reports of an earlier version too, for the documents both versions set
+alike (every part, identity, path and value); the hub knows no
+machine's configuration, and Talos replaces some sections whole, so a
+path is never judged apart from its document. A path the earlier report
+does not name counts as changing.
