@@ -1,7 +1,7 @@
 // Package store is what the hub keeps, behind one interface for every
-// database it can run on. SQLite is the first; PostgreSQL follows with high
-// availability. A dialect lives in its own package (store/sqlite) and must
-// pass the suite in store/storetest.
+// database it can run on: SQLite by default, PostgreSQL for high
+// availability. A dialect lives in its own package (store/sqlite,
+// store/postgres) and must pass the suite in store/storetest.
 //
 // The hub keeps only three kinds of data: a delivery copy of configuration
 // handed to it, a cache that can be read again from the clusters, and what
@@ -314,7 +314,8 @@ type AgentUpdate struct {
 const AgentUpdatesKept = 100
 
 // UpgradeRequest is an owner's request that a cluster's agent upgrade Talos
-// on its machines to a version (minosd-owned job history). States and
+// or Kubernetes (Kind) on its machines to a version (minosd-owned job
+// history). States and
 // reasons are words of closed lists; versions are public. Machines is the
 // progress the agent reported, as JSON; "[]" until it reports.
 type UpgradeRequest struct {
@@ -473,8 +474,8 @@ type ClusterObserved struct {
 // ClusterIntent is the intent an owner declared for a cluster through the
 // API (minosd-owned): Talos patches, refused before they are kept when they
 // carry a form of a secret the hub recognises (package intent). The hub
-// cannot prove that free text holds no secret; only viewers of the cluster
-// read it.
+// cannot prove that free text holds no secret; only operators and admins of
+// the cluster read the text.
 type ClusterIntent struct {
 	ClusterID   string
 	ID          string
@@ -537,8 +538,8 @@ type IntentLayer struct {
 
 // IntentLayersKept is how many targeted layers a cluster's intent holds at
 // most; IntentLayerTextsMax how many bytes its layers' texts hold together
-// (the intent's own text has its bound in the contract). With IntentVersionsKept they bound what a cluster's kept
-// versions take.
+// (the intent's own text has its bound in the contract). With
+// IntentVersionsKept they bound what a cluster's kept versions take.
 const (
 	IntentLayersKept    = 100
 	IntentLayerTextsMax = 1 << 20
@@ -871,16 +872,18 @@ type Queries interface {
 	UpdateCluster(ctx context.Context, c Cluster) (bool, error)
 	// UpdateClusterAttachment writes the attachment state and time.
 	UpdateClusterAttachment(ctx context.Context, c Cluster) (bool, error)
-	// DeleteCluster deletes a cluster with its join tokens, its attach
-	// links, its apply requests and everything cached of it.
+	// DeleteCluster deletes a cluster with every row that belongs to it:
+	// its join tokens, attach links, intent, requests, notifications and
+	// everything cached of it.
 	DeleteCluster(ctx context.Context, id string) (bool, error)
 	// SetClusterApply writes whether the hub takes apply requests for the
 	// cluster: ApplyReport or ApplyOnRequest.
 	SetClusterApply(ctx context.Context, id, apply string) (bool, error)
 	// SetClusterAgentMode writes the agent's mode as its Hello said it:
 	// AgentObserve or AgentManage, whether it takes a request limited to
-	// chosen machines, and the epoch of the Hello that said it takes an
-	// intent's targeted layers (0 for none).
+	// chosen machines, and the epochs of the Hello that said it takes an
+	// intent's targeted layers, its removals and workers in batches (0 for
+	// none).
 	SetClusterAgentMode(ctx context.Context, id, mode string, chooses bool, layersEpoch, removalsEpoch, batchesEpoch int64) (bool, error)
 
 	InsertApplyRequest(ctx context.Context, r ApplyRequest) error
@@ -893,8 +896,9 @@ type Queries interface {
 	// ListOpenApplyRequestsOfCluster lists a cluster's requests that are
 	// pending, sent or running, the oldest first.
 	ListOpenApplyRequestsOfCluster(ctx context.Context, clusterID string) ([]ApplyRequest, error)
-	// UpdateApplyRequest writes everything of a request but its id, its
-	// cluster, its intent version and digest, who asked and when.
+	// UpdateApplyRequest writes what changes of a request after it is made:
+	// its state, reason, cancel, times, session and machines. What the
+	// request was asked with is never written again.
 	UpdateApplyRequest(ctx context.Context, r ApplyRequest) (bool, error)
 	// DeleteApplyRequestsBeyond deletes the ended requests of a cluster
 	// that are not among its keep newest, and returns their ids.
@@ -946,8 +950,9 @@ type Queries interface {
 	// that ended at or after endedSince (microseconds) without the agent's
 	// own end, after the agent began them (started_at set).
 	ListHeldUpgradeRequestsOfCluster(ctx context.Context, clusterID string, endedSince int64) ([]UpgradeRequest, error)
-	// UpdateUpgradeRequest writes its state, reason, cancel, times and
-	// machines.
+	// UpdateUpgradeRequest writes everything of a request that changes
+	// after it is made: its state, reason, cancel, times, machines and the
+	// agent's progress and pauses.
 	UpdateUpgradeRequest(ctx context.Context, r UpgradeRequest) (bool, error)
 	// DeleteUpgradeRequestsBeyond deletes the ended upgrade requests of a
 	// cluster that are not among its keep newest, and returns their ids.
@@ -1070,7 +1075,8 @@ type Queries interface {
 	GetRoleBinding(ctx context.Context, id string) (RoleBinding, error)
 	ListRoleBindings(ctx context.Context) ([]RoleBinding, error)
 	ListRoleBindingsOfSubject(ctx context.Context, kind, id string) ([]RoleBinding, error)
-	// UpdateRoleBinding writes role, scope, cluster ids and etag.
+	// UpdateRoleBinding writes role, scope, cluster ids, cluster labels and
+	// etag.
 	UpdateRoleBinding(ctx context.Context, b RoleBinding) (bool, error)
 	DeleteRoleBinding(ctx context.Context, id string) (bool, error)
 
@@ -1196,8 +1202,9 @@ type Queries interface {
 	FillLinkCACertificate(ctx context.Context, fingerprint, certificate string) (bool, error)
 
 	// InsertNotification records a notification unless one with its key is
-	// kept already, and deletes the notifications beyond the newest
-	// NotificationsKept. It returns the sequence number the new one was
+	// kept already, and deletes the notifications of its cluster beyond the
+	// newest NotificationsKeptPerCluster and those of the hub beyond the
+	// newest NotificationsKept. It returns the sequence number the new one was
 	// given (1 or more), or 0 when the key was there and nothing was
 	// written. A sequence number is never given twice. No method changes a
 	// notification.

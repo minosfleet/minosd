@@ -8,13 +8,13 @@ import (
 )
 
 // criKeys are the keys of a CRI fragment the manage mode applies, each with
-// the type its value must have (ADR 0099). The hub stores any fragment as the
-// owner's text; a fragment is containerd's configuration and can carry
-// registry credentials and Authorization headers, and redefine containerd
-// itself (stream processors, runtimes, imports), so the agent applies one
-// only when every key it sets is on this reviewed list and nothing else
-// stands in it. A key joins the list on review and after a trial on a
-// stand, as a path of the agent's allow-list does.
+// the type its value must have (ADR 0099). The hub stores a fragment as the
+// owner's text unless it names a registry credential
+// (CRIFragmentHoldsCredentials); a fragment is containerd's configuration and
+// can also redefine containerd itself (stream processors, runtimes, imports),
+// so the agent applies one only when every key it sets is on this reviewed
+// list and nothing else stands in it. A key joins the list on review and after
+// a trial on a stand, as a path of the agent's allow-list does.
 var criKeys = map[string]string{
 	// The setting Spegel documents for Talos: keep unpacked layers.
 	`plugins."io.containerd.cri.v1.images".discard_unpacked_layers`: "bool",
@@ -26,8 +26,8 @@ const maxCRIFragment = 4096
 
 // CRIFragmentReviewed reports whether a CRI fragment sets only reviewed keys
 // with values of their types. A text that does not parse, is longer than
-// maxCRIFragment, holds a comment, holds an array or an inline table where a value stands,
-// or sets any other key is not.
+// maxCRIFragment, holds a comment, holds an array or an inline table where
+// a value stands, or sets any other key is not.
 func CRIFragmentReviewed(text string) bool {
 	if len(text) > maxCRIFragment || strings.TrimSpace(text) == "" {
 		return false

@@ -54,7 +54,9 @@ type Entry struct {
 	ActorKind string
 	ActorID   string
 
-	// Action is the operationId of an API call, or "signIn", "signOut".
+	// Action is the operationId of an API call, or a name the hub's code
+	// gives what it did on its own or as a step of a call ("signIn",
+	// "signOut", "enableBootstrapAdmin", "endUpgradeRequest" and the like).
 	Action string
 
 	ResourceType string
