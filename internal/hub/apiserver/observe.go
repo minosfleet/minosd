@@ -114,6 +114,51 @@ type storedSettings struct {
 	Import  *intent.ImportFacts  `json:"import,omitempty"`
 }
 
+// conditionKey is what makes a health condition the same one in two
+// reports: its source, its check, its machine and its reason.
+func conditionKey(c server.HealthCondition) string {
+	key := string(c.Source) + "\x00" + c.Type
+	if c.MachineId != nil {
+		key += "\x00" + *c.MachineId
+	}
+	if c.Reason != nil {
+		key += "\x00" + *c.Reason
+	}
+	return key
+}
+
+// conditionsSince sets when each condition was first seen in its status:
+// the time the last report gave it, when it was in that status there, or
+// now. The hub cannot know since when a status held before it saw it, so a
+// condition of the first report of a cluster is dated by that report. A
+// cache like the rest of the health: rebuilt from the clusters, with the
+// times of the reports that rebuild it.
+func conditionsSince(ctx context.Context, q store.Queries, clusterID string, conds []server.HealthCondition, now time.Time) error {
+	was := map[string]server.HealthCondition{}
+	doc, err := q.GetClusterHealth(ctx, clusterID)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+	case err != nil:
+		return err
+	default:
+		var before server.ClusterHealth
+		// A document the hub cannot read gives no time: every status is new.
+		if json.Unmarshal([]byte(doc.Doc), &before) == nil {
+			for _, c := range before.Conditions {
+				was[conditionKey(c)] = c
+			}
+		}
+	}
+	for i := range conds {
+		at := now
+		if w, ok := was[conditionKey(conds[i])]; ok && w.Status == conds[i].Status && w.Since != nil {
+			at = *w.Since
+		}
+		conds[i].Since = &at
+	}
+	return nil
+}
+
 // Observe takes a full report of the agent of a cluster: it replaces what is
 // known of the cluster's machines and health, and adds the
 // changes, of which it keeps the newest MaxChangesKept. A report that is too
@@ -229,6 +274,9 @@ func writeObservation(ctx context.Context, q store.Queries, ev *events.Batch, cl
 	h := o.Health
 	h.ClusterId, h.ObservedAt = clusterID, &now
 	h.Conditions, h.EtcdMembers = nonNil(h.Conditions), nonNil(h.EtcdMembers)
+	if err := conditionsSince(ctx, q, clusterID, h.Conditions, now); err != nil {
+		return err
+	}
 	if err := q.UpsertClusterHealth(ctx, store.ClusterDoc{ClusterID: clusterID, Doc: mustJSON(h)}); err != nil {
 		return err
 	}

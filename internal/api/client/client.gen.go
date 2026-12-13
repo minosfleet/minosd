@@ -4367,7 +4367,8 @@ type HealthCondition struct {
 	Message   *string `json:"message,omitempty"`
 	Reason    *string `json:"reason,omitempty"`
 
-	// Since When the status last changed.
+	// Since When the hub first saw the condition in this status: a report that gave another status, or
+	// none, before it. The status may have held since earlier.
 	Since  *time.Time      `json:"since,omitempty"`
 	Source ConditionSource `json:"source"`
 	Status ConditionStatus `json:"status"`
