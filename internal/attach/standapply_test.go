@@ -240,6 +240,17 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 			}
 		}
 		t.Logf("the configuration of %d machines was given back", len(originals))
+		// What goes back may take a flag off the API server: Talos then
+		// restarts it, and with one control plane the Kubernetes API is
+		// gone until it is up again. What follows reads it.
+		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(5 * time.Second) {
+			if _, err := a.kubectl(ctx, nil, "get", "--raw", "/readyz"); err == nil {
+				break
+			} else if time.Now().After(deadline) {
+				t.Errorf("the Kubernetes API is not ready 3 minutes after the configuration was given back: %v", err)
+				break
+			}
+		}
 	}
 	restored := false
 	r.cleanup.add(func() {
