@@ -52,9 +52,7 @@ type Waiting struct {
 //
 // It differs from client-go's election in what it can ask the API server:
 // to read the Lease and to update it, and nothing else. It never creates
-// the Lease (the agent's account may not, and the agent creates nothing in
-// a cluster but, in the manage mode's image, the Events of package apply)
-// and records no Event of its own.
+// the Lease (the agent's account may not) and records no Event of its own.
 type Holder struct {
 	Client Leases
 	// Name is the Lease's name.
@@ -250,9 +248,9 @@ func pause(ctx context.Context, d time.Duration) bool {
 // Run takes the Lease, calls work, and when the Lease is lost, or work
 // returns on its own, ends work's context, waits for work to return, gives
 // the Lease up and starts again; a retired process (Retired) starts again
-// only when Rejoin says it may. It returns when ctx ends, after work has returned and the
-// Lease was given up. An error means that the holder cannot be started at
-// all.
+// only when Rejoin says it may. It returns when ctx ends, after work has
+// returned and the Lease was given up. An error means that the holder
+// cannot be started at all.
 func (h *Holder) Run(ctx context.Context, work func(ctx context.Context)) error {
 	if h.Client == nil || h.Name == "" || h.Identity == "" || work == nil {
 		return errors.New("kube: the Lease holder needs a client, the Lease's name, an identity and work to do")

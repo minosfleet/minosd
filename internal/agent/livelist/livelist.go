@@ -1,8 +1,10 @@
-// Package livelist is the list of the fields the manage mode may change on a
-// running machine, per Talos line: the engine (internal/agent/apply) changes
-// only these, and the agent reports these to the hub as the cluster's
-// settings (internal/agent/observe). It is data and holds no call to Talos,
-// so that the observe agent can link it without any write code.
+// Package livelist says how the manage mode treats a change of a running
+// machine, per Talos line: the engine (internal/agent/apply) applies a
+// change by its class (Classify), refused or with the words it carries, and
+// the agent reports the fields of the line's lists to the hub as the
+// cluster's settings (Settable, internal/agent/observe). It is data and
+// holds no call to Talos, so that the observe agent can link it without any
+// write code.
 package livelist
 
 import (
@@ -11,7 +13,10 @@ import (
 	"strings"
 )
 
-// The fields the engine may change on a running machine, per Talos line.
+// The lists of each Talos line: the fields the agent reports as settings
+// (Settable), the arguments Talos denies and those that lock the owner or
+// the agent out. What the engine applies is decided by Classify
+// (classify.go), which refuses the same arguments.
 //
 // Talos 1.13 decides by itself which changes of the machine configuration
 // (the v1alpha1 document) it can make without a reboot: CanApplyImmediate in
@@ -24,9 +29,9 @@ import (
 // fields that act only at the next boot (machine.env and machine.files were
 // seen doing so on a stand). Nothing on the node says a reboot is pending.
 //
-// The engine's list for both lines is Talos's, with "cluster" narrowed
-// to the extra arguments of the API server, the controller manager and the
-// scheduler (clusterAllowed), less what the engine never changes:
+// The list of both lines is Talos's, with "cluster" narrowed to the extra
+// arguments of the API server, the controller manager and the scheduler
+// (clusterAllowed), less what is not a setting of a running machine:
 //
 //   - the certificate authorities of the machine and of the cluster, the
 //     cluster's tokens, keys and identity, and the Talos API access of
@@ -42,15 +47,15 @@ import (
 //     every machine and client of the cluster knows it by;
 //   - cluster.extraManifestHeaders: request headers, where credentials live;
 //   - the fields of the owner's free text (ownerText), stored and compared
-//     but not applied until tried on a stand.
+//     but not reported as settings.
 //
 // On 1.14 machine.env and machine.files are refused by name as well (they
-// are not on Talos 1.13's list either), and the one other document the
-// engine changes is KubeNodeConfig's labels, annotations and taints, the
-// 1.14 form of machine.nodeLabels, nodeAnnotations and nodeTaints; a label
-// set through it was seen to reach the node at once. The one other is a CRI
-// fragment's content (CRICustomizationConfig), tried on a stand. Every other
-// document of either line is refused until it has been tried on a stand.
+// are not on Talos 1.13's list either), and the documents the lists name
+// besides are KubeNodeConfig's labels, annotations and taints, the 1.14
+// form of machine.nodeLabels, nodeAnnotations and nodeTaints (a label set
+// through it was seen to reach the node at once), and a CRI fragment's
+// content (CRICustomizationConfig), tried on a stand. Every other document
+// of either line is left out of the lists.
 //
 // Kept in step: TestTheListsWereReadForThePinnedMachinery fails when the
 // Talos machinery of go.mod is another version than ReviewedMachinery, and
@@ -80,8 +85,8 @@ type live struct {
 	allow  []Field
 	refuse []Field
 	denied []Field
-	// creates are the kinds of document the engine may add to a machine
-	// that has none (creatable).
+	// creates are the kinds of document the lists let be added to a
+	// machine that has none (creatable114).
 	creates map[string]bool
 	// v113 is the 1.13 line, whose Talos refuses in TRY and NO_REBOOT every
 	// v1alpha1 change outside its own list (Classify).
@@ -149,7 +154,7 @@ var neverChanged = []Field{
 // environments, pods, manifests, registry credentials and client keys,
 // credential providers, untyped configuration, log destinations). The hub
 // stores them as the owner wrote them and the agent compares them, but the
-// engine refuses them on every line until each has been tried on a stand:
+// lists refuse them on every line, so they are not reported as settings:
 // they act at boot, carry credentials, or start code. Talos's list holds some
 // of them (machine.pods, machine.registries, machine.logging,
 // machine.kubelet); the rest are listed so that a wider list later does not
@@ -179,11 +184,11 @@ var bootOnly114 = []Field{
 	f(legacy, "machine", "files"),
 }
 
-// clusterAllowed replaces Talos's whole "cluster" in the engine's lists:
-// under it the engine changes only the extra arguments of the control
-// plane's three components, whose change Talos makes by rewriting their
-// static pods, and which the gates watch restart (stalePods). Everything
-// else under "cluster", and anything Talos adds there later, is refused.
+// clusterAllowed replaces Talos's whole "cluster" in the lists: under it
+// they hold only the extra arguments of the control plane's three
+// components, whose change Talos makes by rewriting their static pods.
+// Everything else under "cluster", and anything Talos adds there later, is
+// left out.
 var clusterAllowed = []Field{
 	f(legacy, "cluster", "apiServer", "extraArgs"),
 	f(legacy, "cluster", "controllerManager", "extraArgs"),
@@ -228,11 +233,9 @@ var nodeMeta114 = []Field{
 // a key that joins that list needs its own trial on a stand.
 var criFragment114 = []Field{f("CRICustomizationConfig", "content")}
 
-// creatable114 are the kinds of document the engine may add to a 1.14
-// machine that has none of them: a new document is judged by its fields,
-// and its identity (apiVersion, kind, name) passes only for these. Any
-// other new document is refused, also one whose fields Talos's encoder
-// leaves out. 1.13 has none.
+// creatable114 are the kinds of document the lists let be added to a 1.14
+// machine that has none of them (Creatable). The engine judges an added
+// document by the class of its kind (Classify). 1.13 has none.
 var creatable114 = map[string]bool{"CRICustomizationConfig": true}
 
 var lines = map[string]live{
@@ -307,9 +310,9 @@ func (l live) deniedBy(kind string, path []string) bool {
 
 // lockOut are the arguments of the control plane's components, besides
 // those Talos itself denies (talosDenied: the service accounts' keys and
-// etcd-servers among them), that the
-// engine refuses to change, for the cluster's sake rather than its
-// security, which in the manage mode is the owner's (fieldLocksOut): a
+// etcd-servers among them), that the engine refuses to change, for the
+// cluster's sake rather than its security, which in the manage mode is the
+// owner's (fieldLocksOut): a
 // change of one of them cuts the owner or the agent off, or breaks the
 // cluster's identity, as the service accounts' issuer and keys, the place
 // of etcd and of its data, and where each component listens.
@@ -406,8 +409,8 @@ func For(tag string) (Line, bool) {
 	return Line{l: l}, ok
 }
 
-// Creatable says whether the engine may add a document of kind to a machine
-// of this line that has none.
+// Creatable says whether the lists of this line let a document of kind be
+// added to a machine that has none.
 func (l Line) Creatable(kind string) bool { return l.l.creates[kind] }
 
 // Settable says whether the manage mode may change the value at path of a

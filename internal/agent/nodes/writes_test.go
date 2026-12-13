@@ -298,9 +298,9 @@ func TestTheRightsAskedAreTheRightsOfTheCalls(t *testing.T) {
 	}
 	got := map[string]bool{}
 	// The drain's rights, and the rights of a held drain, which the agent
-	// asks apart: without them it drains as before; and the rights of the
-	// pinned pods' reading, which no question asks: the reading itself is
-	// refused without them and says so.
+	// asks apart: without them it drains and says nothing of holds; and
+	// the rights of the pinned pods' reading, which no question asks: the
+	// reading itself is refused without them and says so.
 	asked := append(append(slices.Clone(Rights), HoldRights...), PinnedRights...)
 	for _, r := range asked {
 		if (r.Group != "" && !(r.Group == "policy" && r.Resource == "poddisruptionbudgets")) || r.Namespace != "" || r.Name != "" {

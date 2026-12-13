@@ -125,9 +125,8 @@ var neverRows = map[[2]string]string{
 //     for a PEM block, its base64, a URL or a sentence;
 //   - the name of a registry mirror, and the key of the legacy mirrors
 //     map, is a registry's host: the first part of an image reference.
-//     It left before only where an image of that registry stands in a
-//     field minosd shows; a private mirror's host now leaves too. Its
-//     endpoints, which are URLs, stay digests, keyed on the host.
+//     A private mirror's host leaves in clear too. Its endpoints, which
+//     are URLs, stay digests, keyed on the host.
 var namedRows = map[[2]string]Format{
 	{LegacyKind, "machine.sysctls{}" + KeySuffix}:            FormatKernelParam,
 	{LegacyKind, "machine.sysfs{}" + KeySuffix}:              FormatKernelParam,

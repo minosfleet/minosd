@@ -126,8 +126,8 @@ func Machine(raw []byte, tag string, leaves []intent.Leaf) (out []linkclient.Pat
 		}
 		if l.Remove {
 			// A removal (a revert's, or a node label or taint the text
-			// removes): met when the machine's
-			// configuration does not have the field. Talos's patcher
+			// removes): met when the machine's configuration does not have
+			// the field. Talos's patcher
 			// refuses to delete a map key that is not there (a struct field
 			// that is not there it sets to its zero value), so a field that
 			// is not there is never patched, here or in the whole patch.

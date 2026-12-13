@@ -152,9 +152,8 @@ func TestEveryRuleNamesAFieldThatExists(t *testing.T) {
 	}
 }
 
-// Nothing the engine changed before this table is refused now, and every
-// field it changed is applied: the table only widens what goes, and adds
-// words.
+// Every path the lists hold settable is applied, never refused: the table
+// only widens what the lists allow, and adds words.
 func TestWhatWasLiveStaysApplied(t *testing.T) {
 	for _, name := range LineNames {
 		l, _ := Named(name)

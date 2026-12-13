@@ -53,7 +53,7 @@ type configPipeline struct {
 	key  *Key
 	// names says that the hub takes the forms only a hub that says so takes
 	// (allowlist.HubMustTake): kernel parameter names and registry hosts.
-	// Without it those leave as digests, as before.
+	// Without it those leave as digests.
 	names bool
 	// boundName is the name of the document being read when it leaves in
 	// clear in a form only a hub that says so takes; "" otherwise. The

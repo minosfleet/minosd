@@ -207,7 +207,7 @@ func TestWhatCannotBeDecided(t *testing.T) {
 	}
 }
 
-// The leak probe of the stand trial, on what goes on the wire: every value
+// The leak probe, on what goes on the wire: every value
 // the redaction changes on the machine, and a marker planted in every
 // string the owner set by hand, is searched in the encoded reports of many
 // intents, including ones that touch the places of those values. None may
