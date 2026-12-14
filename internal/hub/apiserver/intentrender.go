@@ -58,9 +58,9 @@ func (s *Server) RenderClusterIntent(ctx context.Context, req server.RenderClust
 	case errors.Is(err, intent.ErrRenderTooLarge):
 		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "the machine's configuration holds more fields than a rendering answers")), nil
 	case errors.Is(err, wholeimport.ErrNotRendered):
-		// The parts were checked when they were saved; one this hub's
-		// checks took and its rendering cannot read is not answered.
-		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "the intent holds a part the hub cannot render; save it again")), nil
+		// Each part was checked alone when it was saved: a narrower layer
+		// may still put a value over one the machine keeps.
+		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "a layer that reaches the machine puts a value over one the machine keeps, or a part the hub cannot render: change that layer")), nil
 	case err != nil:
 		return nil, err
 	case !ok:

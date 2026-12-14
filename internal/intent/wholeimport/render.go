@@ -31,9 +31,9 @@ type Rendering struct {
 	Sources []Source
 }
 
-// ErrNotRendered says that a part is not one the hub keeps (a directive
-// other than a removal, a document twice): the parts were checked when
-// they were saved, so it is a fault, never the owner's text.
+// ErrNotRendered says that the parts cannot be rendered: a narrower part
+// puts a value over one the machine keeps (each part is checked alone when
+// it is saved), or a part is not one the hub keeps.
 var ErrNotRendered = errors.New("wholeimport: a part cannot be rendered")
 
 // Render renders the parts that reach a machine, broader first: a
