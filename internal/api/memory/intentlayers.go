@@ -293,8 +293,10 @@ func (s *Server) setLayers(clusterID string) ([]intent.SetLayer, map[string]stri
 
 // layersServed says whether this server keeps the text of every layer.
 func (s *Server) layersServed(clusterID string) bool {
+	whole := s.formOf(clusterID) == server.IntentFormWhole
 	for _, l := range s.intentLayers[clusterID] {
-		if !intent.Serves(textOf(&server.ClusterIntent{Patches: l.Patches})) {
+		text := textOf(&server.ClusterIntent{Patches: l.Patches})
+		if whole && checkLayerAs(server.IntentFormWhole, text) != nil || !whole && !intent.Serves(text) {
 			return false
 		}
 	}

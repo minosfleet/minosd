@@ -225,13 +225,11 @@ func (s *Server) CreateApplyRequest(_ context.Context, req server.CreateApplyReq
 		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the cluster's agent has not said in its session that it takes a request limited to chosen machines (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotChoose)), nil
 	case in == nil || in.Version != req.Body.IntentVersion:
 		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent version is not the cluster's current one; read the intent again", server.ApplyConflictIntentNotCurrent)), nil
-	case in.Form == server.IntentFormWhole:
-		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent is the machines' whole configuration, saved from a config import; this hub does not apply that form yet", server.ApplyConflictIntentRefused)), nil
 	case textOf(in) == "" && len(s.intentLayers[req.ClusterId]) == 0:
 		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent has neither a text nor a layer: there is nothing to apply", server.ApplyConflictIntentRefused)), nil
 	case len(s.intentLayers[req.ClusterId]) > 0 && !s.agentLayers[req.ClusterId]:
 		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent has targeted layers and the cluster's agent has not said in its session that it takes them (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotLayer)), nil
-	case !s.layersServed(req.ClusterId) || (textOf(in) != "" && !intent.Serves(textOf(in))):
+	case !s.layersServed(req.ClusterId) || textOf(in) != "" && !textServed(in):
 		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("this hub refuses the stored intent; replace it first", server.ApplyConflictIntentRefused)), nil
 	}
 	for _, u := range s.agentUpdates {
@@ -269,6 +267,15 @@ func (s *Server) CreateApplyRequest(_ context.Context, req server.CreateApplyReq
 	resp := server.CreateApplyRequest201JSONResponse{Body: clone(*r), Headers: server.CreateApplyRequest201ResponseHeaders{Location: applyLocation(r.ClusterId, r.Id)}}
 	s.remember(scope, req.Params.IdempotencyKey, reqHash, resp, r.Id)
 	return resp, nil
+}
+
+// textServed says whether this hub takes the intent's own text, by the
+// checks of its form.
+func textServed(in *server.ClusterIntent) bool {
+	if in.Form == server.IntentFormWhole {
+		return checkTextAs(server.IntentFormWhole, textOf(in)) == nil
+	}
+	return intent.Serves(textOf(in))
 }
 
 // workersForm is the form of workersAtOnce: 1 to 50, or 1 % to 50 %.

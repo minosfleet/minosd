@@ -640,6 +640,10 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		if err != nil {
 			return err
 		}
+		takesW, err := takesWhole(ctx, q, c)
+		if err != nil {
+			return err
+		}
 		updating, err := openAgentUpdate(ctx, q, req.ClusterId, now, s.agentUpdateLost())
 		if err != nil {
 			return err
@@ -666,8 +670,10 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		case !found || cur.Version != body.IntentVersion:
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent version is not the cluster's current one; read the intent again", server.ApplyConflictIntentNotCurrent))
 			return nil
-		case cur.Form == string(server.IntentFormWhole):
-			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent is the machines' whole configuration, saved from a config import; this hub does not apply that form yet", server.ApplyConflictIntentRefused))
+		case cur.Form == string(server.IntentFormWhole) && !takesW:
+			// An agent that does not say it takes the whole form would
+			// refuse every machine.
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent is the machines' whole configuration and the cluster's agent has not said in its session that it applies that form (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotApplyWhole))
 			return nil
 		case cur.none():
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent has neither a text nor a layer: there is nothing to apply", server.ApplyConflictIntentRefused))
@@ -714,11 +720,28 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		if body.MachineIds != nil {
 			ids = *body.MachineIds
 		}
-		held, err := heldPaths(ctx, q, cur, machines, ids, now)
-		if err != nil {
-			return err
+		var (
+			need       []server.ApplyWarning
+			notApplied []server.ApplyWarningPath
+			readable   = true
+		)
+		if cur.Form == string(server.IntentFormWhole) {
+			var compared bool
+			need, notApplied, compared, err = wholeRequestWarnings(ctx, q, cur, machines, ids, now)
+			if err != nil {
+				return err
+			}
+			if !compared {
+				resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent is the machines' whole configuration and a chosen machine has no comparison of this version yet, or one that counted paths it did not name: what the apply would change there cannot be told; wait for the agent's next comparison, or choose the compared machines", server.ApplyConflictIntentNotCompared))
+				return nil
+			}
+		} else {
+			held, err := heldPaths(ctx, q, cur, machines, ids, now)
+			if err != nil {
+				return err
+			}
+			need, notApplied, readable = requestWarnings(machines, ids, cur, held)
 		}
-		need, notApplied, readable := requestWarnings(machines, ids, cur, held)
 		switch {
 		case !readable:
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("this hub refuses the stored intent; replace it first", server.ApplyConflictIntentRefused))
@@ -1288,6 +1311,10 @@ func (a *ApplyLink) offerOf(ctx context.Context, q store.Queries, c store.Cluste
 	case !found || cur.Version != r.IntentVersion || cur.digest != r.IntentDigest:
 		why = string(server.ApplyReasonIntentChanged)
 	case !cur.served():
+		why = string(server.ApplyReasonIntentRefused)
+	case cur.Form == string(server.IntentFormWhole) && c.AgentIntentWholeEpoch != epoch:
+		// Nor one of the whole form to an agent that did not say it takes
+		// that form: it would refuse every machine.
 		why = string(server.ApplyReasonIntentRefused)
 	case len(cur.layers) > 0 && c.AgentLayersEpoch != epoch:
 		// An agent that did not say in this session that it takes layers
