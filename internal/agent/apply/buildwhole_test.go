@@ -289,3 +289,104 @@ func TestBuildWholeRemovesNoSecret(t *testing.T) {
 		t.Errorf("the password left out: %q, want %q", why, ReasonSecret)
 	}
 }
+
+// proposed is the rendering for machine id of an import's proposal of
+// the machines, each machine's text as ReadWhole gives it.
+func proposed(t *testing.T, ms []wholeimport.Machine, id string, edit func(string) string) wholeimport.Rendering {
+	t.Helper()
+	p, err := wholeimport.Propose(ms, func(string, []string) bool { return false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var role wholeimport.Role
+	for _, m := range ms {
+		if m.ID == id {
+			role = m.Role
+		}
+	}
+	var layers []wholeimport.Layer
+	for _, part := range p.Parts {
+		tg := part.Target
+		if tg.Kind == wholeimport.All || tg.Kind == wholeimport.OfRole && tg.Role == role || tg.Kind == wholeimport.OneMachine && tg.MachineID == id {
+			layers = append(layers, wholeimport.Layer{Text: edit(part.Text)})
+		}
+	}
+	r, err := wholeimport.Render(layers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func TestBuildWholeAppliesAnImportedProposal(t *testing.T) {
+	for _, line := range []string{"1.13", "1.14"} {
+		cp := node(t, line, machine.TypeControlPlane, ownLabel[line])
+		w := node(t, line, machine.TypeWorker, ownLabel[line])
+		ms := []wholeimport.Machine{
+			{ID: "cp", Role: wholeimport.ControlPlane, Text: imported(t, cp)},
+			{ID: "w", Role: wholeimport.Worker, Text: imported(t, w)},
+		}
+		for _, m := range []struct {
+			id  string
+			raw []byte
+		}{{"cp", cp}, {"w", w}} {
+			same := proposed(t, ms, m.id, func(s string) string { return s })
+			if _, why := BuildWhole(m.raw, tags[line], same, livelist.Words); why != ReasonNoChange {
+				t.Errorf("%s %s, the proposal as it is: %q, want %q", line, m.id, why, ReasonNoChange)
+			}
+			label := proposed(t, ms, m.id, func(s string) string {
+				return strings.ReplaceAll(s, "minosd.io/own: x", "minosd.io/own: \"y\"")
+			})
+			out, why := BuildWhole(m.raw, tags[line], label, livelist.Words)
+			if why != "" {
+				t.Errorf("%s %s, a label changed in the proposal: %q", line, m.id, why)
+				continue
+			}
+			if got := changedKeys(t, m.raw, out); len(got) != 1 {
+				t.Errorf("%s %s: the apply changes %v, want the label alone", line, m.id, got)
+			}
+		}
+	}
+}
+
+func TestBuildWholeRefusesADocumentRemovedUnseen(t *testing.T) {
+	// A document of the machine with no field the comparison sees, and no
+	// image upgrades own: only the guard of unseen documents stops its
+	// removal.
+	raw := append(node(t, "1.14", machine.TypeWorker, ownLabel["1.14"]), []byte("---\napiVersion: v1alpha1\nkind: TimeSyncConfig\n")...)
+	// A label changed beside it: with no difference at all the apply has
+	// nothing to do (noChange), and the document stays.
+	text := replaceOnce(t, imported(t, raw), "minosd.io/own: x", "minosd.io/own: \"y\"")
+	var docs []string
+	for _, d := range strings.Split(text, "---\n") {
+		if !strings.Contains(d, "kind: TimeSyncConfig\n") {
+			docs = append(docs, d)
+		}
+	}
+	if len(docs) == len(strings.Split(text, "---\n")) {
+		t.Fatalf("the import has no TimeSyncConfig:\n%s", text)
+	}
+	if _, why := BuildWhole(raw, tags["1.14"], rendered(t, strings.Join(docs, "---\n")), livelist.Words); why != ReasonInvalid {
+		t.Errorf("a document no path names, removed: %q, want %q", why, ReasonInvalid)
+	}
+}
+
+func TestBuildWholeKeepsADocumentThatHoldsAnImage(t *testing.T) {
+	// The scheduler's document holds a field the comparison names beside
+	// the image upgrades own: its removal is seen, and only the image
+	// stops it.
+	raw := node(t, "1.14", machine.TypeControlPlane, ownLabel["1.14"])
+	raw = []byte(replaceOnce(t, string(raw), "kind: KubeSchedulerConfig\n", "kind: KubeSchedulerConfig\nextraArgs:\n  v: \"2\"\n"))
+	text := imported(t, raw)
+	var docs []string
+	for _, d := range strings.Split(text, "---\n") {
+		if !strings.Contains(d, "kind: KubeSchedulerConfig\n") {
+			docs = append(docs, d)
+		} else if !strings.Contains(d, "extraArgs:") {
+			t.Fatalf("the scheduler's document names no other field:\n%s", d)
+		}
+	}
+	if _, why := BuildWhole(raw, tags["1.14"], rendered(t, strings.Join(docs, "---\n")), livelist.Words); why != ReasonNotLive {
+		t.Errorf("a named document that holds the scheduler's image, removed: %q, want %q", why, ReasonNotLive)
+	}
+}

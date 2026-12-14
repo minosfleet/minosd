@@ -167,6 +167,57 @@ func Propose(machines []Machine, identity IsIdentity) (Proposal, error) {
 		}
 	}
 
+	// A document a machine holds with no field of its own (its header
+	// alone, or only fields Talos redacts away, such as a control plane's
+	// KubeAPIServerConfig whose one field is the image upgrades own) is
+	// still the machine's: it is written as its header, in the broadest
+	// part whose machines all hold it so, or an apply would remove it.
+	for _, id := range t.dorder {
+		bare := make([]bool, len(ms))
+		for i := range ms {
+			bare[i] = t.docs[id].on[i]
+		}
+		for _, l := range t.leaves {
+			if l.doc.id != id {
+				continue
+			}
+			for i, v := range l.values {
+				if v != nil {
+					bare[i] = false
+				}
+			}
+		}
+		if !slices.Contains(bare, true) {
+			continue
+		}
+		if !slices.Contains(bare, false) {
+			base.keep(id)
+			continue
+		}
+		for _, r := range []Role{ControlPlane, Worker} {
+			idx := byRole[r]
+			all := len(idx) > 0
+			for _, i := range idx {
+				all = all && bare[i]
+			}
+			if !all {
+				continue
+			}
+			if roles[r] == nil {
+				roles[r] = &part{}
+			}
+			roles[r].keep(id)
+			for _, i := range idx {
+				bare[i] = false
+			}
+		}
+		for i := range ms {
+			if bare[i] {
+				own[i].keep(id)
+			}
+		}
+	}
+
 	var p Proposal
 	for _, m := range ms {
 		p.MachineIDs = append(p.MachineIDs, m.ID)
@@ -302,6 +353,8 @@ func kept(t *table, ms []Machine, identity IsIdentity) []Kept {
 type doc struct {
 	id     string
 	header []*yaml.Node // key, value, key, value...
+	// on says which machines hold the document.
+	on []bool
 }
 
 // value is one leaf's value on one machine.
@@ -377,6 +430,7 @@ func (t *table) read(i int, text string) error {
 			return fmt.Errorf("document %s twice", d.id)
 		}
 		seen[d.id] = true
+		d.on[i] = true
 		for j := 0; j+1 < len(m.Content); j += 2 {
 			k := m.Content[j].Value
 			if headerKeys[k] && isHeader(d, k) {
@@ -420,7 +474,11 @@ func (t *table) docOf(m *yaml.Node) (*doc, error) {
 		id = kind.Value
 		header = append(str("apiVersion", api.Value), str("kind", kind.Value)...)
 		if name := get("name"); name != nil && name.Kind == yaml.ScalarNode {
-			id += "/" + name.Value
+			if name.Value != "" {
+				// An empty name names nothing: the id is the kind's, as
+				// the hub's checker and the agent name the document.
+				id += "/" + name.Value
+			}
 			header = append(header, str("name", name.Value)...)
 		}
 	} else if v := get("version"); v != nil && v.Kind == yaml.ScalarNode {
@@ -431,7 +489,7 @@ func (t *table) docOf(m *yaml.Node) (*doc, error) {
 	}
 	d := t.docs[id]
 	if d == nil {
-		d = &doc{id: id, header: header}
+		d = &doc{id: id, header: header, on: make([]bool, t.n)}
 		t.docs[id] = d
 		t.dorder = append(t.dorder, id)
 	}
@@ -496,7 +554,15 @@ type placed struct {
 }
 
 func (p *part) add(l *leaf, v *value) { p.leaves = append(p.leaves, placed{l, v}) }
-func (p *part) empty() bool           { return len(p.leaves) == 0 }
+func (p *part) empty() bool           { return len(p.leaves) == 0 && len(p.docs) == 0 }
+
+// keep marks a document written even when the part holds no leaf of it.
+func (p *part) keep(id string) {
+	if p.docs == nil {
+		p.docs = map[string]bool{}
+	}
+	p.docs[id] = true
+}
 
 // text writes the part's leaves, documents in the order the machines
 // first held them, fields in the order they were first read.

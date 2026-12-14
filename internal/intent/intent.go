@@ -131,7 +131,9 @@ func check(text string, c checker) ([]Path, []Refusal) {
 	if len(c.refused) == 0 {
 		c.run(text)
 	}
-	if len(c.refused) == 0 && len(c.paths) == 0 && c.kept == 0 && c.deletes == 0 {
+	// A text of the whole form that holds a document, its header alone
+	// included, says that the document stays: it is not empty.
+	if len(c.refused) == 0 && len(c.paths) == 0 && c.kept == 0 && c.deletes == 0 && !(c.whole && len(c.docs) > 0) {
 		c.refuse(1, "", ReasonEmpty)
 	}
 	if len(c.refused) == 0 && len(c.paths) > MaxPaths {
