@@ -99,8 +99,8 @@ func addForms(add func(string), v string) {
 	var parts func(s string, depth int)
 	parts = func(s string, depth int) {
 		add(s)
-		// Its base64 too: decoding finds two layers, and this one more
-		// (the inner layer's letters matched in the second decoding).
+		// Its base64 too: decoding finds two layers, and this a third
+		// of a whole value (its letters matched in the second decoding).
 		add(base64.RawStdEncoding.EncodeToString([]byte(s)))
 		if depth == 0 {
 			if d, err := base64.StdEncoding.DecodeString(squeeze(s)); err == nil {
