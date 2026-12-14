@@ -853,6 +853,14 @@ model IntentReport {
    */
   @maxItems(1000)
   paths: IntentPathResult[];
+
+  /**
+   * Only for an intent of the whole form, when comparison is current: the fields the machine has and
+   * the intent does not that the agent counted and did not name (the cluster does not allow config
+   * imports, or the report was full). An apply would remove them; absent when there are none.
+   */
+  @minValue(1)
+  unnamedExtra?: int32;
 }
 
 /**

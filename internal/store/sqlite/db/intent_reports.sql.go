@@ -34,7 +34,7 @@ func (q *Queries) DeleteIntentReports(ctx context.Context, clusterID string) (in
 }
 
 const getIntentReport = `-- name: GetIntentReport :one
-SELECT machine_id, cluster_id, intent_version, intent_digest, talos_version, reported_at, paths FROM intent_reports WHERE machine_id = ?
+SELECT machine_id, cluster_id, intent_version, intent_digest, talos_version, reported_at, paths, unnamed_extra FROM intent_reports WHERE machine_id = ?
 `
 
 func (q *Queries) GetIntentReport(ctx context.Context, machineID string) (IntentReport, error) {
@@ -48,12 +48,13 @@ func (q *Queries) GetIntentReport(ctx context.Context, machineID string) (Intent
 		&i.TalosVersion,
 		&i.ReportedAt,
 		&i.Paths,
+		&i.UnnamedExtra,
 	)
 	return i, err
 }
 
 const listIntentReports = `-- name: ListIntentReports :many
-SELECT machine_id, cluster_id, intent_version, intent_digest, talos_version, reported_at, paths FROM intent_reports WHERE cluster_id = ? ORDER BY machine_id
+SELECT machine_id, cluster_id, intent_version, intent_digest, talos_version, reported_at, paths, unnamed_extra FROM intent_reports WHERE cluster_id = ? ORDER BY machine_id
 `
 
 func (q *Queries) ListIntentReports(ctx context.Context, clusterID string) ([]IntentReport, error) {
@@ -73,6 +74,7 @@ func (q *Queries) ListIntentReports(ctx context.Context, clusterID string) ([]In
 			&i.TalosVersion,
 			&i.ReportedAt,
 			&i.Paths,
+			&i.UnnamedExtra,
 		); err != nil {
 			return nil, err
 		}
@@ -88,11 +90,12 @@ func (q *Queries) ListIntentReports(ctx context.Context, clusterID string) ([]In
 }
 
 const putIntentReport = `-- name: PutIntentReport :exec
-INSERT INTO intent_reports (machine_id, cluster_id, intent_version, intent_digest, talos_version, reported_at, paths)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO intent_reports (machine_id, cluster_id, intent_version, intent_digest, talos_version, reported_at, paths, unnamed_extra)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (machine_id) DO UPDATE SET
     cluster_id = excluded.cluster_id, intent_version = excluded.intent_version, intent_digest = excluded.intent_digest,
-    talos_version = excluded.talos_version, reported_at = excluded.reported_at, paths = excluded.paths
+    talos_version = excluded.talos_version, reported_at = excluded.reported_at, paths = excluded.paths,
+    unnamed_extra = excluded.unnamed_extra
 `
 
 type PutIntentReportParams struct {
@@ -103,6 +106,7 @@ type PutIntentReportParams struct {
 	TalosVersion  string
 	ReportedAt    int64
 	Paths         string
+	UnnamedExtra  int64
 }
 
 func (q *Queries) PutIntentReport(ctx context.Context, arg PutIntentReportParams) error {
@@ -114,6 +118,7 @@ func (q *Queries) PutIntentReport(ctx context.Context, arg PutIntentReportParams
 		arg.TalosVersion,
 		arg.ReportedAt,
 		arg.Paths,
+		arg.UnnamedExtra,
 	)
 	return err
 }

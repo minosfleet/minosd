@@ -168,3 +168,15 @@ func TestARequestTellsItsWholeRolloutFirst(t *testing.T) {
 		}
 	}
 }
+
+// An intent of the whole form is never applied by this agent, also one of
+// layers alone without any `!kept`, which the patches reader would take:
+// it is refused before the engine runs, and nothing reaches the relay.
+func TestAWholeIntentIsNotApplied(t *testing.T) {
+	r := &Requests{relay: &relay{inner: &events{}, now: time.Now}}
+	in := linkclient.Intent{Whole: true, Version: 1, Layers: []linkclient.Layer{{ID: "l1", Rank: linkclient.RankRole, Role: "worker", Patches: "machine:\n  sysctls:\n    a: \"1\"\n"}}}
+	machines, refused := r.Apply(context.Background(), in, nil, func([]linkclient.MachineStep) { t.Error("progress of a whole intent was told") }, nil)
+	if refused != refusedIntentUnreadable || machines != nil {
+		t.Fatalf("a whole intent: %v %q", machines, refused)
+	}
+}

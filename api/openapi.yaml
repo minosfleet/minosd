@@ -11056,6 +11056,14 @@ components:
             One entry per field path the intent names, in the order of the intent; empty when comparison is
             none or outdated: the text an outdated report was made against is no longer held, so the hub
             cannot judge it and shows none of its states.
+        unnamedExtra:
+          type: integer
+          format: int32
+          minimum: 1
+          description: |-
+            Only for an intent of the whole form, when comparison is current: the fields the machine has and
+            the intent does not that the agent counted and did not name (the cluster does not allow config
+            imports, or the report was full). An apply would remove them; absent when there are none.
       unevaluatedProperties:
         not: {}
       description: |-

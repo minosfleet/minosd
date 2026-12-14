@@ -24,7 +24,8 @@ export function worstOf(r: IntentReport): ShownState | "notCompared" {
     return "notCompared";
   }
   for (const s of states) {
-    if (r.paths.some((p) => p.state === s.state)) {
+    // Fields the agent counted and did not name are extra too.
+    if (r.paths.some((p) => p.state === s.state) || (s.state === "extra" && (r.unnamedExtra ?? 0) > 0)) {
       return s.state;
     }
   }

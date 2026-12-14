@@ -108,10 +108,16 @@ func TestCompareKeepsWhatTheRenderingKeeps(t *testing.T) {
 	if got := diffs(t, []Layer{{Text: text}}, machine); len(got) != 0 {
 		t.Fatalf("got %q", got)
 	}
-	// A list whose kept item became a plain value differs.
-	changed := strings.Replace(machine, "privateKey: !kept", "privateKey: x", 1)
-	if got := diffs(t, []Layer{{Text: text}}, changed); !slices.Equal(got, []string{"differs v1alpha1 machine.network.interfaces "}) {
-		t.Fatalf("got %q", got)
+	// A kept item in a list matches whatever the machine holds there: the
+	// machine's own value is the one an apply keeps.
+	plain := strings.Replace(machine, "privateKey: !kept", "privateKey: x", 1)
+	if got := diffs(t, []Layer{{Text: text}}, plain); len(got) != 0 {
+		t.Fatalf("a kept item against a plain value: %q", got)
+	}
+	// A value the machine keeps where the rendering writes one differs.
+	written := strings.Replace(text, "privateKey: !kept", "mtu: 1400", 1)
+	if got := diffs(t, []Layer{{Text: written}}, machine); !slices.Equal(got, []string{"differs v1alpha1 machine.network.interfaces "}) {
+		t.Fatalf("a written item against a kept one: %q", got)
 	}
 }
 
@@ -124,5 +130,30 @@ func TestCompareRefusesWhatItCannotRead(t *testing.T) {
 		if _, err := Compare(r, m); err == nil {
 			t.Errorf("Compare took %q", m)
 		}
+	}
+}
+
+// A rendering that holds nothing at a path where the machine holds values
+// under it differs there: an apply would remove them. So does one a
+// narrower layer clears.
+func TestCompareNothingOverValuesDiffers(t *testing.T) {
+	machine := "version: v1alpha1\nmachine:\n  nodeLabels:\n    a: b\n"
+	for _, parts := range [][]Layer{
+		{{Text: "version: v1alpha1\nmachine:\n  nodeLabels: {}\n"}},
+		{{Text: "version: v1alpha1\nmachine:\n  nodeLabels: null\n"}},
+		{{Text: "version: v1alpha1\nmachine:\n  nodeLabels:\n    a: b\n"}, {Name: "l1", Text: "version: v1alpha1\nmachine:\n  nodeLabels: {}\n"}},
+	} {
+		got := diffs(t, parts, machine)
+		if len(got) != 1 || !strings.HasPrefix(got[0], "differs v1alpha1 machine.nodeLabels ") {
+			t.Errorf("%q: got %q", parts[len(parts)-1].Text, got)
+		}
+	}
+	// A list item whose key holds nothing is the same as one without it.
+	text := "version: v1alpha1\nmachine:\n  network:\n    interfaces:\n      - interface: eth0\n        dhcpOptions: {}\n"
+	if got := diffs(t, []Layer{{Text: text}}, "version: v1alpha1\nmachine:\n  network:\n    interfaces:\n      - interface: eth0\n"); len(got) != 0 {
+		t.Errorf("an empty map in a list item: %q", got)
+	}
+	if got := diffs(t, []Layer{{Text: "version: v1alpha1\nmachine:\n  network:\n    interfaces:\n      - interface: eth0\n"}}, text); len(got) != 0 {
+		t.Errorf("an empty map in a machine's list item: %q", got)
 	}
 }

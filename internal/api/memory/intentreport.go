@@ -73,7 +73,17 @@ func (s *Server) reportOf(m server.Machine) server.IntentReport {
 		return intent.NotCompared(m)
 	}
 	kept := r
-	return intent.ReportOf(m, &intent.Current{Version: in.Version, Digest: *in.Digest, Refused: !intent.Serves(textOf(in))}, &kept)
+	cur := &intent.Current{Version: in.Version, Digest: *in.Digest, Patches: textOf(in), Whole: in.Form == server.IntentFormWhole}
+	if !cur.Whole {
+		cur.Refused = !intent.Serves(textOf(in))
+	} else {
+		layers, _ := s.setLayers(in.ClusterId)
+		for _, l := range layers {
+			cur.Layers = append(cur.Layers, l.Patches)
+		}
+		cur.Judge()
+	}
+	return intent.ReportOf(m, cur, &kept)
 }
 
 // counted fills the counts of each path from the reports against the

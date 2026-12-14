@@ -609,6 +609,9 @@ type IntentReport struct {
 	TalosVersion  string
 	ReportedAt    int64
 	Paths         string
+	// UnnamedExtra counts the paths a comparison of the whole form found
+	// on the machine and not in the intent, and did not name.
+	UnnamedExtra int64
 }
 
 // Machine, ClusterDoc and Change are what an agent reported, kept as the
