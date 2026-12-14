@@ -21,7 +21,7 @@ const (
 // A read past them is sent as too large, with nothing of it.
 const (
 	MaxConfigImportText     = 1 << 20
-	MaxConfigImportRead     = 32 << 20
+	MaxConfigImportRead     = 16 << 20
 	MaxConfigImportMachines = 256
 )
 

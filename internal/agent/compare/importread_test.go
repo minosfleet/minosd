@@ -3,6 +3,7 @@ package compare
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -66,5 +67,18 @@ func TestReadImport(t *testing.T) {
 	}
 	if !r.closed {
 		t.Error("the reader was not closed")
+	}
+}
+
+// More machines than the agent sends is a read too large, not a long one.
+func TestReadImportOfTooManyMachines(t *testing.T) {
+	r := &reader{configs: map[string][]byte{}}
+	p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	machines := make([]string, linkclient.MaxConfigImportMachines+1)
+	for i := range machines {
+		machines[i] = fmt.Sprintf("10.0.%d.%d", i/250, i%250+1)
+	}
+	if got, tooLarge := p.ReadImport(context.Background(), machines); !tooLarge || got != nil {
+		t.Errorf("too large %v, %d machines", tooLarge, len(got))
 	}
 }

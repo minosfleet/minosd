@@ -21,6 +21,10 @@ func (p *Pass) ReadImport(ctx context.Context, machines []string) (out []linkcli
 	if len(machines) == 0 {
 		return nil, false
 	}
+	if len(machines) > linkclient.MaxConfigImportMachines {
+		p.Log.Warn("agent: the config import names more machines than the agent sends; nothing of it is sent")
+		return nil, true
+	}
 	unread := func(reason string) []linkclient.ConfigImportMachine {
 		out := make([]linkclient.ConfigImportMachine, len(machines))
 		for i, m := range machines {
