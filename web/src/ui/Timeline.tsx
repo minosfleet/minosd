@@ -7,15 +7,16 @@ import { useCallback, useMemo, type ReactNode } from "react";
 
 import { getListChangesQueryKey, listChanges } from "../api/gen/minosd";
 import { ChangeSort, type Change, type ListChangesParams } from "../api/gen/minosd.schemas";
-import { ago, utc } from "../lib/format";
+import { ago, utc, utcShort } from "../lib/format";
 import { membershipWords } from "../lib/membership";
+import { shownValue } from "../lib/value";
 import type { Marker } from "../lib/timeline";
 import { useNow } from "../lib/useNow";
 import { Icon } from "../shell/icons";
 import { VirtualTable, type Column } from "../table/VirtualTable";
-import { Value } from "./bits";
+import { CopyText, Value } from "./bits";
 import { ClusterLink, MachineLink } from "./names";
-import { UTC_AGO_WIDTH } from "../table/widths";
+import { SHORT_AGO_WIDTH } from "../table/widths";
 
 const PAGE = 100;
 
@@ -67,11 +68,14 @@ export function Timeline(p: {
       {
         id: "when",
         header: "When",
-        width: UTC_AGO_WIDTH,
+        width: SHORT_AGO_WIDTH,
         sort: "observedAt",
         cell: (c) => (
           <>
-            <span className="mono">{utc(c.observedAt)}</span> <span className="dim">· {ago(c.observedAt, now)}</span>
+            <span className="mono" title={utc(c.observedAt)}>
+              {utcShort(c.observedAt)}
+            </span>{" "}
+            <span className="dim">· {ago(c.observedAt, now)}</span>
           </>
         ),
       },
@@ -94,10 +98,24 @@ export function Timeline(p: {
                 ),
             },
           ]),
-      { id: "path", header: "Path", cell: (c) => (c.membership ? <span>{membershipWords(c.membership)}</span> : <span className="mono" title={c.path}>{c.path}</span>) },
+      {
+        id: "path",
+        header: "Path",
+        min: "220px",
+        cell: (c) =>
+          c.membership ? (
+            <span>{membershipWords(c.membership)}</span>
+          ) : (
+            <span className="pathcell">
+              <span className="mono cut" title={c.path} data-full={c.path.length > 24 ? c.path : undefined}>
+                {c.path}
+              </span>
+              <CopyText text={c.path} label="Copy the path" />
+            </span>
+          ),
+      },
       { id: "kind", header: "Change", width: "88px", cell: (c) => c.kind },
-      { id: "before", header: "Before", width: "18%", cell: (c) => (c.kind === "added" || c.membership ? <span className="dim">—</span> : <Value v={c.before} digestWord="stays in cluster" />) },
-      { id: "after", header: "After", width: "18%", cell: (c) => (c.kind === "removed" || c.membership ? <span className="dim">—</span> : <Value v={c.after} digestWord="stays in cluster" />) },
+      { id: "values", header: "Before → After", width: "240px", cell: (c) => <Values c={c} /> },
     ],
     [now, showCluster, hideMachine, clusterNames, hostnames],
   );
@@ -137,5 +155,28 @@ export function Timeline(p: {
         {...(p.onLoaded ? { onLoaded: p.onLoaded } : {})}
       />
     </>
+  );
+}
+
+/**
+ * A change's old and new value in one cell. Values known only by a keyed
+ * digest stay in the cluster: two of them say so once.
+ */
+function Values({ c }: { c: Change }) {
+  if (c.membership) {
+    return <span className="dim">—</span>;
+  }
+  const hasBefore = c.kind !== "added";
+  const hasAfter = c.kind !== "removed";
+  const hidden = (v: Change["before"]) => shownValue(v).kind === "digest";
+  if ((!hasBefore || hidden(c.before)) && (!hasAfter || hidden(c.after))) {
+    return <Value v={hasAfter ? c.after : c.before} digestWord="stays in cluster" />;
+  }
+  return (
+    <span className="vals">
+      {hasBefore ? <Value v={c.before} digestWord="stays in cluster" /> : <span className="dim">—</span>}
+      <span className="dim"> → </span>
+      {hasAfter ? <Value v={c.after} digestWord="stays in cluster" /> : <span className="dim">—</span>}
+    </span>
   );
 }

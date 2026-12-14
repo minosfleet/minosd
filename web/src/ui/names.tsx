@@ -84,7 +84,8 @@ export const NAME_TAIL = 12;
  * too; the whole name shows on hover and, for a long one, on focus.
  */
 export function MidName({ name }: { name: string }) {
-  const cut = name.length > NAME_TAIL ? name.length - NAME_TAIL : 0;
+  // A short name is cut at its end like any text: no tail to keep apart.
+  const cut = name.length > 20 ? name.length - NAME_TAIL : name.length;
   return (
     <span className="mid" title={name} data-full={name.length > 20 ? name : undefined}>
       <span className="head">{name.slice(0, cut)}</span>
