@@ -316,6 +316,8 @@ func TestReadWholeRefusesARedactedValueWrittenElsewhere(t *testing.T) {
 	dockerJSON := `{"auths":{"r.example.invalid":{"auth":"` + enc("someone:pullpassword77") + `"}}}`
 	cases["a pull secret's data in a file"] = file(regAuth, "apiVersion: v1\nkind: Secret\ntype: kubernetes.io/dockerconfigjson\ndata:\n  .dockerconfigjson: "+enc(dockerJSON))
 	cases["a docker config.json with only its auth"] = file(regAuth, dockerJSON)
+	// 17 bytes: the base64 ends in "=", the run before it in 3 characters.
+	cases["a password's base64 with its last bytes after a padding"] = auth("pullpassword7777x", env(enc("pullpassword7777x")))
 	cases["a bootstrap token's Secret"] = file("", "apiVersion: v1\nkind: Secret\ntype: bootstrap.kubernetes.io/token\ndata:\n  token-secret: "+enc(secretHalf))
 	wrapped := enc("first line\nexport TOKEN=" + token + "\nlast line of a longer script\n")
 	cases["a file's text in base64 wrapped over lines"] = file("", "data: |\n  "+wrapped[:20]+"\n  "+wrapped[20:])

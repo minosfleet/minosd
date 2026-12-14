@@ -59,10 +59,7 @@ func redactedValues(plain, red []byte, marker string) ([]string, error) {
 	}
 	for path, v := range p {
 		rv, ok := r[path]
-		if v == "" || (ok && rv == v) || strings.HasSuffix(path, `/"username"`) {
-			// A registry's user name is redacted beside its password but
-			// is no secret alone, and a short one is a word of the
-			// configuration's names (a registry's organisation).
+		if v == "" || (ok && rv == v) {
 			continue
 		}
 		if !ok {
