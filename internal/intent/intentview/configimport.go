@@ -64,7 +64,12 @@ func ProposeImport(importID, clusterID string, readAt time.Time, r ImportReading
 			return server.ConfigImportProposal{}, nil, err
 		}
 		view.Parts = append(view.Parts, server.IntentImportPart{Target: target, Patches: p.Text, Paths: int32(p.Paths), Machines: int32(p.Machines)})
-		if _, refused := CheckWhole(p.Text); refused != nil {
+		// A layer is checked as a layer, as its save and its reads check it.
+		check := CheckWholeLayer
+		if p.Target.Kind == wholeimport.All {
+			check = CheckWhole
+		}
+		if _, refused := check(p.Text); refused != nil {
 			view.RefusedParts = append(view.RefusedParts, server.IntentImportRefusedPart{Reason: server.IntentImportPartRefused, Refused: refused, Target: target})
 		}
 	}
