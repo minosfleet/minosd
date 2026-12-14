@@ -10276,8 +10276,11 @@ components:
         paths:
           type: integer
           format: int32
-          minimum: 1
-          description: The field paths the text names.
+          minimum: 0
+          description: |-
+            The field paths the text names: 0 for a part that only keeps
+            documents its machines hold with no field of their own (a document
+            of its header alone).
         machines:
           type: integer
           format: int32

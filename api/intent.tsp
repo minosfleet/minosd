@@ -1783,8 +1783,12 @@ model IntentImportPart {
   @maxLength(262144)
   patches: string;
 
-  /** The field paths the text names. */
-  @minValue(1)
+  /**
+   * The field paths the text names: 0 for a part that only keeps
+   * documents its machines hold with no field of their own (a document
+   * of its header alone).
+   */
+  @minValue(0)
   paths: int32;
 
   /** The machines the part reaches. */

@@ -126,11 +126,11 @@ func TestEveryMachineGetsItsConfigurationBack(t *testing.T) {
 				reach = append(reach, part.Text)
 			}
 		}
-		got, err := leavesOf(reach)
+		got, _, err := leavesOf(reach)
 		if err != nil {
 			t.Fatal(err)
 		}
-		want, err := leavesOf([]string{m.Text})
+		want, _, err := leavesOf([]string{m.Text})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -190,21 +190,46 @@ func TestADocumentOfItsHeaderAloneIsKept(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	where := map[string]Target{}
+	type at struct {
+		Target
+		found bool
+	}
+	where := map[string]at{}
 	for _, part := range p.Parts {
 		for _, kind := range []string{"KubeAPIServerConfig", "TimeSyncConfig"} {
 			if strings.Contains(part.Text, "kind: "+kind+"\n") {
 				if _, twice := where[kind]; twice {
 					t.Errorf("%s written twice", kind)
 				}
-				where[kind] = part.Target
+				where[kind] = at{part.Target, true}
 			}
 		}
 	}
-	if got := where["KubeAPIServerConfig"]; got != (Target{Kind: OfRole, Role: ControlPlane}) {
+	if got := where["KubeAPIServerConfig"]; got != (at{Target{Kind: OfRole, Role: ControlPlane}, true}) {
 		t.Errorf("the control planes' document of its header alone is in %+v, want their role's part", got)
 	}
-	if got := where["TimeSyncConfig"]; got != (Target{Kind: OneMachine, MachineID: "c"}) {
+	if got := where["TimeSyncConfig"]; got != (at{Target{Kind: OneMachine, MachineID: "c"}, true}) {
 		t.Errorf("one worker's document of its header alone is in %+v, want that machine's part", got)
+	}
+}
+
+// Two spellings of one document across machines: with no name, and with
+// an empty one. Both are the kind's document; the machines' ids agree.
+func TestAnEmptyNameIsTheKindsDocument(t *testing.T) {
+	ms := []Machine{
+		{ID: "a", Role: Worker, Text: "version: v1alpha1\nmachine:\n  type: worker\n---\napiVersion: v1alpha1\nkind: LinkConfig\nname: \"\"\nmtu: 1500\n"},
+	}
+	p, err := Propose(ms, identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := Render([]Layer{{Text: p.Parts[0].Text}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range r.Sources {
+		if s.Path.Document != "v1alpha1" && s.Path.Document != "LinkConfig" {
+			t.Errorf("a path of document %q, want LinkConfig", s.Path.Document)
+		}
 	}
 }

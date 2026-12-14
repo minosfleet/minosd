@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 
@@ -167,9 +168,9 @@ func Propose(machines []Machine, identity IsIdentity) (Proposal, error) {
 		}
 	}
 
-	// A document a machine holds with no field of its own (its header
-	// alone, or only fields Talos redacts away, such as a control plane's
-	// KubeAPIServerConfig whose one field is the image upgrades own) is
+	// A document a machine holds with no field the text writes (its header
+	// alone, or only image fields upgrades own, such as a control plane's
+	// KubeAPIServerConfig on 1.14) is
 	// still the machine's: it is written as its header, in the broadest
 	// part whose machines all hold it so, or an apply would remove it.
 	for _, id := range t.dorder {
@@ -270,7 +271,7 @@ func Propose(machines []Machine, identity IsIdentity) (Proposal, error) {
 				reach = append(reach, part.Text)
 			}
 		}
-		got, err := leavesOf(reach)
+		got, gotDocs, err := leavesOf(reach)
 		if err != nil {
 			return Proposal{}, fmt.Errorf("wholeimport: render %s: %w", m.ID, err)
 		}
@@ -280,7 +281,13 @@ func Propose(machines []Machine, identity IsIdentity) (Proposal, error) {
 				want[key] = v.canon
 			}
 		}
-		if !mapsEqual(got, want) {
+		wantDocs := map[string]bool{}
+		for _, id := range t.dorder {
+			if t.docs[id].on[i] {
+				wantDocs[id] = true
+			}
+		}
+		if !mapsEqual(got, want) || !maps.Equal(gotDocs, wantDocs) {
 			return Proposal{}, fmt.Errorf("wholeimport: the parts do not give %s its configuration back", m.ID)
 		}
 	}
@@ -638,12 +645,16 @@ func cleanCopy(n *yaml.Node) *yaml.Node {
 // leavesOf renders texts narrower over broader, a later text's value
 // replacing an earlier one's at the same path (a list whole), and gives
 // each leaf's canonical value by its key.
-func leavesOf(texts []string) (map[string]string, error) {
+func leavesOf(texts []string) (map[string]string, map[string]bool, error) {
 	out := map[string]string{}
+	docs := map[string]bool{}
 	for _, text := range texts {
 		t := newTable(1)
 		if err := t.read(0, text); err != nil {
-			return nil, err
+			return nil, nil, err
+		}
+		for _, id := range t.dorder {
+			docs[id] = true
 		}
 		for _, key := range t.order {
 			// A narrower value replaces what a broader part held at the
@@ -656,5 +667,5 @@ func leavesOf(texts []string) (map[string]string, error) {
 			out[key] = t.leaves[key].values[0].canon
 		}
 	}
-	return out, nil
+	return out, docs, nil
 }

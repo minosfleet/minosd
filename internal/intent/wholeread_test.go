@@ -394,6 +394,30 @@ func TestAWholeTextOfKeptValuesIsNotEmpty(t *testing.T) {
 	}
 }
 
+// A document of its header alone in a text of the whole form says that the
+// machine holds the document: the text is not empty, as a text and as a
+// layer. In the patches form the same text changes nothing and is empty.
+func TestAWholeTextOfADocumentHeaderIsNotEmpty(t *testing.T) {
+	const head = "apiVersion: v1alpha1\nkind: KubeAPIServerConfig\n"
+	if _, refused := CheckWholeDetailedWith(head, TalosRedaction); refused != nil {
+		t.Errorf("a header alone, whole: %+v", refused)
+	}
+	if _, refused := CheckWholeLayerDetailedWith(head, TalosRedaction); refused != nil {
+		t.Errorf("a header alone, a layer of the whole form: %+v", refused)
+	}
+	if _, refused := CheckDetailedWith(head, TalosRedaction); len(refused) != 1 || refused[0].Part.Reason != ReasonEmpty {
+		t.Errorf("a header alone, patches: %+v", refused)
+	}
+}
+
+// A document whose name is empty is named by its kind alone.
+func TestADocumentOfAnEmptyNameIsNamedByItsKind(t *testing.T) {
+	paths, refused := CheckWholeDetailedWith("apiVersion: v1alpha1\nkind: LinkConfig\nname: \"\"\nmtu: 1500\n", TalosRedaction)
+	if refused != nil || len(paths) != 1 || paths[0].Document != "LinkConfig" {
+		t.Errorf("an empty name: %+v %+v", paths, refused)
+	}
+}
+
 // decodedRuns reads base64 wrapped over lines, and a run one letter past
 // its last full group.
 func TestDecodedRuns(t *testing.T) {
