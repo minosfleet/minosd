@@ -173,7 +173,7 @@ function Following({ c, id, back, again }: { c: Cluster; id: string; back: strin
 }
 
 // pathsOf says what a part names: its paths, or, for a part that only keeps
-// documents its machines hold with no field of their own, that.
+// documents its machines hold with no field the text writes, that.
 function pathsOf(p: ConfigImportPart): string {
   return p.paths > 0 ? plural(p.paths, "path") : "documents only";
 }

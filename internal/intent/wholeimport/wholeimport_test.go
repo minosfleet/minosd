@@ -248,4 +248,13 @@ func TestADocumentWithAnotherHeaderIsRefused(t *testing.T) {
 			t.Errorf("%q beside %q: %v", pair[0], pair[1], err)
 		}
 	}
+	// The machine configuration's own header, its version.
+	for _, pair := range [][2]string{
+		{"version: v1alpha1\nmachine:\n  type: worker\n", "version: \"\"\nmachine:\n  type: worker\n"},
+	} {
+		ms := []Machine{{ID: "a", Role: Worker, Text: pair[0]}, {ID: "b", Role: Worker, Text: pair[1]}}
+		if _, err := Propose(ms, identity); err == nil || !strings.Contains(err.Error(), "another header") {
+			t.Errorf("%q beside %q: %v", pair[0], pair[1], err)
+		}
+	}
 }
