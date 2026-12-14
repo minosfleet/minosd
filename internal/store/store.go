@@ -290,6 +290,34 @@ type AgentImage struct {
 // AgentUpdate is an owner's request that a cluster's agent change the
 // image of its own container to the hub's manage image. States and reasons
 // are words of closed lists; the images are public.
+// ConfigImport is a config import of a cluster (cache): the machines'
+// configurations its agent read on an operator's request, after Talos's
+// own redaction. Reading holds the values (JSON) only while the import is
+// ready, and at most ConfigImportValuesFor after ReadAt; a list reads none.
+type ConfigImport struct {
+	ID              string
+	ClusterID       string
+	State           string
+	Failure         sql.NullString
+	MachineIds      sql.NullString // JSON list of the machines asked for; NULL for every machine
+	Machines        string         // JSON: each machine asked for and whether it was read
+	RequestedByKind string
+	RequestedByID   sql.NullString
+	CreatedAt       int64
+	ReadAt          sql.NullInt64
+	ExpiresAt       sql.NullInt64
+	Reading         sql.NullString
+	SentEpoch       int64
+}
+
+// ConfigImportValuesFor is how long, in seconds, the hub keeps the values
+// of a config import after the read; ConfigImportsKept how many imports a
+// cluster keeps.
+const (
+	ConfigImportValuesFor = 3600
+	ConfigImportsKept     = 20
+)
+
 type AgentUpdate struct {
 	ID              string
 	ClusterID       string
@@ -491,6 +519,8 @@ type ClusterIntent struct {
 	// (intent.RemovalsJSON); "" for none. Only the revert of an apply
 	// writes them; a write of the text drops them.
 	Removals string
+	// Form is how the text and layers are read: "patches" or "whole".
+	Form string
 }
 
 // IntentVersionsKept is how many versions of a cluster's intent the store
@@ -515,6 +545,8 @@ type IntentVersion struct {
 	// Removals are the text's removals at this version (JSON, "" for none);
 	// a list reads none.
 	Removals string
+	// Form is the intent's form at this version: "patches" or "whole".
+	Form string
 }
 
 // IntentLayer is a targeted layer of a cluster's intent (minosd-owned):
@@ -911,6 +943,24 @@ type Queries interface {
 	GetAgentImage(ctx context.Context, clusterID string) (AgentImage, error)
 	// ListAgentImages reads it for every cluster.
 	ListAgentImages(ctx context.Context) ([]AgentImage, error)
+	// InsertConfigImport adds a config import and deletes the cluster's
+	// imports beyond the newest ConfigImportsKept.
+	InsertConfigImport(ctx context.Context, i ConfigImport) error
+	GetConfigImport(ctx context.Context, clusterID, id string) (ConfigImport, error)
+	// ListConfigImports lists a cluster's imports, the oldest first,
+	// without their values.
+	ListConfigImports(ctx context.Context, clusterID string) ([]ConfigImport, error)
+	// ListOpenConfigImports lists the pending and reading imports of every
+	// cluster, the oldest first, without their values.
+	ListOpenConfigImports(ctx context.Context) ([]ConfigImport, error)
+	// UpdateConfigImport writes an import's state, machines, times, values
+	// and session; false when there is no such import.
+	UpdateConfigImport(ctx context.Context, i ConfigImport) (bool, error)
+	DeleteConfigImport(ctx context.Context, clusterID, id string) (bool, error)
+	// ExpireConfigImports drops the values of the ready imports whose
+	// ExpiresAt is at or before now, and marks them expired.
+	ExpireConfigImports(ctx context.Context, now int64) (int64, error)
+
 	InsertAgentUpdate(ctx context.Context, u AgentUpdate) error
 	GetAgentUpdate(ctx context.Context, id string) (AgentUpdate, error)
 	// ListAgentUpdates lists a cluster's agent updates, the oldest first.

@@ -141,6 +141,7 @@ type ClusterIntent struct {
 	CreatedAt   int64
 	Etag        string
 	Removals    string
+	Form        string
 }
 
 type ClusterIntentHistory struct {
@@ -153,6 +154,7 @@ type ClusterIntentHistory struct {
 	SavedAt     int64
 	Layers      string
 	Removals    string
+	Form        string
 }
 
 type ClusterIntentLayer struct {
@@ -183,6 +185,22 @@ type ClusterObserved struct {
 type ClusterSetting struct {
 	ClusterID string
 	Doc       string
+}
+
+type ConfigImport struct {
+	ID              string
+	ClusterID       string
+	State           string
+	Failure         sql.NullString
+	MachineIds      sql.NullString
+	Machines        string
+	RequestedByKind string
+	RequestedByID   sql.NullString
+	CreatedAt       int64
+	ReadAt          sql.NullInt64
+	ExpiresAt       sql.NullInt64
+	Reading         sql.NullString
+	SentEpoch       int64
 }
 
 type IdempotencyKey struct {

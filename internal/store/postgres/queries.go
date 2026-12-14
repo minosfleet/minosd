@@ -257,7 +257,7 @@ func (a queries) PutClusterIntent(ctx context.Context, i store.ClusterIntent) er
 	}
 	if err := a.q.InsertClusterIntentHistory(ctx, db.InsertClusterIntentHistoryParams{
 		ClusterID: i.ClusterID, Version: i.Version, Patches: i.Patches, Digest: i.Digest,
-		SavedByKind: i.SavedByKind, SavedByID: i.SavedByID, SavedAt: i.SavedAt, Layers: string(kept), Removals: i.Removals,
+		SavedByKind: i.SavedByKind, SavedByID: i.SavedByID, SavedAt: i.SavedAt, Layers: string(kept), Removals: i.Removals, Form: i.Form,
 	}); err != nil {
 		return wrap(err)
 	}
@@ -271,7 +271,7 @@ func (a queries) GetIntentVersion(ctx context.Context, clusterID string, version
 		return store.IntentVersion{}, wrap(err)
 	}
 	v := store.IntentVersion{ClusterID: r.ClusterID, Version: r.Version, Patches: r.Patches, Digest: r.Digest,
-		SavedByKind: r.SavedByKind, SavedByID: r.SavedByID, SavedAt: r.SavedAt, Layers: []store.IntentLayer{}, Removals: r.Removals}
+		SavedByKind: r.SavedByKind, SavedByID: r.SavedByID, SavedAt: r.SavedAt, Layers: []store.IntentLayer{}, Removals: r.Removals, Form: r.Form}
 	if err := json.Unmarshal([]byte(r.Layers), &v.Layers); err != nil {
 		return store.IntentVersion{}, fmt.Errorf("the layers of version %d of the intent of cluster %s: %w", version, clusterID, err)
 	}
@@ -281,7 +281,7 @@ func (a queries) GetIntentVersion(ctx context.Context, clusterID string, version
 func (a queries) ListIntentVersions(ctx context.Context, clusterID string) ([]store.IntentVersion, error) {
 	r, err := a.q.ListClusterIntentHistory(ctx, clusterID)
 	return many(r, err, func(v db.ListClusterIntentHistoryRow) store.IntentVersion {
-		return store.IntentVersion{ClusterID: v.ClusterID, Version: v.Version, Digest: v.Digest, SavedByKind: v.SavedByKind, SavedByID: v.SavedByID, SavedAt: v.SavedAt}
+		return store.IntentVersion{ClusterID: v.ClusterID, Version: v.Version, Digest: v.Digest, SavedByKind: v.SavedByKind, SavedByID: v.SavedByID, SavedAt: v.SavedAt, Form: v.Form}
 	})
 }
 
@@ -757,6 +757,51 @@ func (a queries) GetAgentImage(ctx context.Context, clusterID string) (store.Age
 func (a queries) ListAgentImages(ctx context.Context) ([]store.AgentImage, error) {
 	r, err := a.q.ListAgentImages(ctx)
 	return many(r, err, func(r db.AgentImage) store.AgentImage { return store.AgentImage(r) })
+}
+
+func (a queries) InsertConfigImport(ctx context.Context, i store.ConfigImport) error {
+	if err := a.q.InsertConfigImport(ctx, db.InsertConfigImportParams(i)); err != nil {
+		return wrap(err)
+	}
+	_, err := a.q.DeleteConfigImportsBeyond(ctx, db.DeleteConfigImportsBeyondParams{ClusterID: i.ClusterID, Keep: store.ConfigImportsKept})
+	return wrap(err)
+}
+
+func (a queries) GetConfigImport(ctx context.Context, clusterID, id string) (store.ConfigImport, error) {
+	r, err := a.q.GetConfigImport(ctx, db.GetConfigImportParams{ClusterID: clusterID, ID: id})
+	return store.ConfigImport(r), wrap(err)
+}
+
+func configImportRow(r db.ListConfigImportsRow) store.ConfigImport {
+	return store.ConfigImport{ID: r.ID, ClusterID: r.ClusterID, State: r.State, Failure: r.Failure, MachineIds: r.MachineIds,
+		Machines: r.Machines, RequestedByKind: r.RequestedByKind, RequestedByID: r.RequestedByID, CreatedAt: r.CreatedAt,
+		ReadAt: r.ReadAt, ExpiresAt: r.ExpiresAt, SentEpoch: r.SentEpoch}
+}
+
+func (a queries) ListConfigImports(ctx context.Context, clusterID string) ([]store.ConfigImport, error) {
+	r, err := a.q.ListConfigImports(ctx, clusterID)
+	return many(r, err, configImportRow)
+}
+
+func (a queries) ListOpenConfigImports(ctx context.Context) ([]store.ConfigImport, error) {
+	r, err := a.q.ListOpenConfigImports(ctx)
+	return many(r, err, func(r db.ListOpenConfigImportsRow) store.ConfigImport {
+		return configImportRow(db.ListConfigImportsRow(r))
+	})
+}
+
+func (a queries) UpdateConfigImport(ctx context.Context, i store.ConfigImport) (bool, error) {
+	return found(a.q.UpdateConfigImport(ctx, db.UpdateConfigImportParams{State: i.State, Failure: i.Failure, Machines: i.Machines,
+		ReadAt: i.ReadAt, ExpiresAt: i.ExpiresAt, Reading: i.Reading, SentEpoch: i.SentEpoch, ClusterID: i.ClusterID, ID: i.ID}))
+}
+
+func (a queries) DeleteConfigImport(ctx context.Context, clusterID, id string) (bool, error) {
+	return found(a.q.DeleteConfigImport(ctx, db.DeleteConfigImportParams{ClusterID: clusterID, ID: id}))
+}
+
+func (a queries) ExpireConfigImports(ctx context.Context, now int64) (int64, error) {
+	n, err := a.q.ExpireConfigImports(ctx, sql.NullInt64{Int64: now, Valid: true})
+	return n, wrap(err)
 }
 
 func (a queries) InsertAgentUpdate(ctx context.Context, u store.AgentUpdate) error {

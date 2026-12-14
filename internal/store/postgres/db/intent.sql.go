@@ -72,7 +72,7 @@ func (q *Queries) DeleteClusterIntentLayers(ctx context.Context, clusterID strin
 }
 
 const getClusterIntent = `-- name: GetClusterIntent :one
-SELECT cluster_id, id, patches, version, digest, saved_by_kind, saved_by_id, saved_at, created_at, etag, removals FROM cluster_intents WHERE cluster_id = $1
+SELECT cluster_id, id, patches, version, digest, saved_by_kind, saved_by_id, saved_at, created_at, etag, removals, form FROM cluster_intents WHERE cluster_id = $1
 `
 
 func (q *Queries) GetClusterIntent(ctx context.Context, clusterID string) (ClusterIntent, error) {
@@ -90,12 +90,13 @@ func (q *Queries) GetClusterIntent(ctx context.Context, clusterID string) (Clust
 		&i.CreatedAt,
 		&i.Etag,
 		&i.Removals,
+		&i.Form,
 	)
 	return i, err
 }
 
 const getClusterIntentHistory = `-- name: GetClusterIntentHistory :one
-SELECT cluster_id, version, patches, digest, saved_by_kind, saved_by_id, saved_at, layers, removals FROM cluster_intent_history WHERE cluster_id = $1 AND version = $2
+SELECT cluster_id, version, patches, digest, saved_by_kind, saved_by_id, saved_at, layers, removals, form FROM cluster_intent_history WHERE cluster_id = $1 AND version = $2
 `
 
 type GetClusterIntentHistoryParams struct {
@@ -116,6 +117,7 @@ func (q *Queries) GetClusterIntentHistory(ctx context.Context, arg GetClusterInt
 		&i.SavedAt,
 		&i.Layers,
 		&i.Removals,
+		&i.Form,
 	)
 	return i, err
 }
@@ -148,8 +150,8 @@ func (q *Queries) GetClusterIntentLayer(ctx context.Context, arg GetClusterInten
 }
 
 const insertClusterIntentHistory = `-- name: InsertClusterIntentHistory :exec
-INSERT INTO cluster_intent_history (cluster_id, version, patches, digest, saved_by_kind, saved_by_id, saved_at, layers, removals)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO cluster_intent_history (cluster_id, version, patches, digest, saved_by_kind, saved_by_id, saved_at, layers, removals, form)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, coalesce(nullif($10::text, ''), 'patches'))
 ON CONFLICT (cluster_id, version) DO NOTHING
 `
 
@@ -163,6 +165,7 @@ type InsertClusterIntentHistoryParams struct {
 	SavedAt     int64
 	Layers      string
 	Removals    string
+	Form        string
 }
 
 func (q *Queries) InsertClusterIntentHistory(ctx context.Context, arg InsertClusterIntentHistoryParams) error {
@@ -176,12 +179,13 @@ func (q *Queries) InsertClusterIntentHistory(ctx context.Context, arg InsertClus
 		arg.SavedAt,
 		arg.Layers,
 		arg.Removals,
+		arg.Form,
 	)
 	return err
 }
 
 const listClusterIntentHistory = `-- name: ListClusterIntentHistory :many
-SELECT cluster_id, version, digest, saved_by_kind, saved_by_id, saved_at
+SELECT cluster_id, version, digest, saved_by_kind, saved_by_id, saved_at, form
 FROM cluster_intent_history WHERE cluster_id = $1 ORDER BY version
 `
 
@@ -192,6 +196,7 @@ type ListClusterIntentHistoryRow struct {
 	SavedByKind string
 	SavedByID   sql.NullString
 	SavedAt     int64
+	Form        string
 }
 
 func (q *Queries) ListClusterIntentHistory(ctx context.Context, clusterID string) ([]ListClusterIntentHistoryRow, error) {
@@ -210,6 +215,7 @@ func (q *Queries) ListClusterIntentHistory(ctx context.Context, clusterID string
 			&i.SavedByKind,
 			&i.SavedByID,
 			&i.SavedAt,
+			&i.Form,
 		); err != nil {
 			return nil, err
 		}
@@ -276,12 +282,12 @@ func (q *Queries) NextClusterIntentVersion(ctx context.Context, clusterID string
 }
 
 const putClusterIntent = `-- name: PutClusterIntent :exec
-INSERT INTO cluster_intents (cluster_id, id, patches, version, digest, saved_by_kind, saved_by_id, saved_at, created_at, etag, removals)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+INSERT INTO cluster_intents (cluster_id, id, patches, version, digest, saved_by_kind, saved_by_id, saved_at, created_at, etag, removals, form)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, coalesce(nullif($12::text, ''), 'patches'))
 ON CONFLICT (cluster_id) DO UPDATE SET
     id = excluded.id, patches = excluded.patches, version = excluded.version, digest = excluded.digest,
     saved_by_kind = excluded.saved_by_kind, saved_by_id = excluded.saved_by_id, saved_at = excluded.saved_at,
-    created_at = excluded.created_at, etag = excluded.etag, removals = excluded.removals
+    created_at = excluded.created_at, etag = excluded.etag, removals = excluded.removals, form = excluded.form
 `
 
 type PutClusterIntentParams struct {
@@ -296,6 +302,7 @@ type PutClusterIntentParams struct {
 	CreatedAt   int64
 	Etag        string
 	Removals    string
+	Form        string
 }
 
 func (q *Queries) PutClusterIntent(ctx context.Context, arg PutClusterIntentParams) error {
@@ -311,6 +318,7 @@ func (q *Queries) PutClusterIntent(ctx context.Context, arg PutClusterIntentPara
 		arg.CreatedAt,
 		arg.Etag,
 		arg.Removals,
+		arg.Form,
 	)
 	return err
 }
