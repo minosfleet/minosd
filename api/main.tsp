@@ -11,6 +11,7 @@ import "./clusters.tsp";
 import "./machines.tsp";
 import "./access.tsp";
 import "./intent.tsp";
+import "./configimports.tsp";
 import "./apply.tsp";
 import "./agentupdates.tsp";
 import "./upgrades.tsp";
