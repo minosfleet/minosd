@@ -57,6 +57,7 @@ var compareCalls = map[string]string{
 	"github.com/minosfleet/minosd/internal/intent.MsgUnknownKind":                     "a fixed message",
 	"github.com/minosfleet/minosd/internal/intent.MsgInvalidAt":                       "a fixed message",
 	"github.com/minosfleet/minosd/internal/intent.RenderNames":                        "names a path",
+	"github.com/minosfleet/minosd/internal/intent.ReadWhole":                          "redacts a configuration's text for a config import",
 }
 
 // reflectReads are what the comparison may use of package reflect: an

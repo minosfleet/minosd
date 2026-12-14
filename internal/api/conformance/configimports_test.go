@@ -88,6 +88,21 @@ func testConfigImports(t *testing.T, h *harness) {
 		}
 	})
 
+	t.Run("the attachment says the agent's setting, and nothing for an agent that did not say", func(t *testing.T) {
+		for setting, want := range map[string]*client.ConfigImportPermission{"": nil, "allowed": ptr(client.ConfigImportPermissionAllowed), "forbidden": ptr(client.ConfigImportPermissionForbidden)} {
+			cl := observed(t, "cfgimport-attach-"+map[string]string{"": "none"}[setting]+setting, setting)
+			got, err := h.c.GetClusterWithResponse(ctx, cl.Id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantStatus(t, "get the cluster", got.StatusCode(), http.StatusOK, got.Body)
+			have := got.JSON200.Attachment.ConfigImport
+			if (have == nil) != (want == nil) || (have != nil && *have != *want) {
+				t.Errorf("setting %q: the attachment says %v", setting, have)
+			}
+		}
+	})
+
 	t.Run("machines that are not of the cluster, or named twice, are refused", func(t *testing.T) {
 		cl := observed(t, "cfgimport-bad-machines", "allowed")
 		cp1 := memory.MachineID(cl.Id, importAddresses[0])

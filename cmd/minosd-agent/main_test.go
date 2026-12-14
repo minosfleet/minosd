@@ -438,7 +438,7 @@ func TestTheCommandSaysWhatBecameOfItsLease(t *testing.T) {
 func TestTheCommandsArguments(t *testing.T) {
 	manifest := []string{"--hub-url=https://hub.example.test:8443", "--hub-ca-file=/etc/minosd-agent/hub/ca.crt", "--cluster-id=cl-1", "--join-token-file=/var/run/secrets/minosd.io/join/token"}
 	o, err := parse(manifest, &bytes.Buffer{})
-	if err != nil || o.hubURL != "https://hub.example.test:8443" || o.clusterID != "cl-1" || o.period != 60*time.Second {
+	if err != nil || o.hubURL != "https://hub.example.test:8443" || o.clusterID != "cl-1" || o.period != 60*time.Second || o.configImport != "allowed" {
 		t.Fatalf("the manifest's arguments: %+v, %v", o, err)
 	}
 	// The arguments of the manifest are the ones the template writes.
@@ -458,7 +458,7 @@ func TestTheCommandsArguments(t *testing.T) {
 			passed = append(passed, strings.SplitN(arg, "=", 2)[0])
 		}
 	}
-	if got := strings.Join(passed, " "); got != "hub-url hub-ca-file cluster-id join-token-file" {
+	if got := strings.Join(passed, " "); got != "hub-url hub-ca-file cluster-id join-token-file config-import" {
 		t.Errorf("the manifest passes %q", got)
 	}
 	bad := map[string][]string{
@@ -468,6 +468,7 @@ func TestTheCommandsArguments(t *testing.T) {
 		"a word":             append([]string{"run"}, manifest...),
 		"a period too short": append([]string{"--snapshot-period=1s"}, manifest...),
 		"a period too long":  append([]string{"--snapshot-period=2h"}, manifest...),
+		"an import setting":  append([]string{"--config-import=sometimes"}, manifest...),
 		"a level":            append([]string{"--log-level=loud"}, manifest...),
 		"a mode":             append([]string{"--mode=apply"}, manifest...),
 		"an empty mode":      append([]string{"--mode="}, manifest...),

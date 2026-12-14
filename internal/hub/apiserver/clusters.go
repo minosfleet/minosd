@@ -33,6 +33,14 @@ func (s *Server) clusterView(c store.Cluster, o *store.ClusterObserved) (server.
 		Apply:       ptr(applySetting(c)),
 		Attachment:  server.Attachment{State: AttachmentState(c.AttachmentState, lastSeen, s.now(), s.stale, s.silence), Mode: agentMode(c), AttachedAt: store.NullTime(c.AttachedAt)},
 	}
+	// What the agent said of config imports in its last Hello; nothing for
+	// an agent that did not say.
+	switch c.AgentConfigImport {
+	case store.ConfigImportAllowed:
+		out.Attachment.ConfigImport = ptr(server.ConfigImportPermissionAllowed)
+	case store.ConfigImportForbidden:
+		out.Attachment.ConfigImport = ptr(server.ConfigImportPermissionForbidden)
+	}
 	if c.Labels.Valid {
 		var l server.Labels
 		if err := json.Unmarshal([]byte(c.Labels.String), &l); err != nil {

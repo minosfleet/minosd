@@ -79,6 +79,26 @@ type material struct {
 	AgentManageImage string
 	// ManageMode is true only while manage.yaml's Deployment is written.
 	ManageMode bool
+	// ConfigImport is the owner's setting of config imports the agent's
+	// Deployment says, ConfigImportAllowed or ConfigImportForbidden;
+	// empty: allowed, as a Deployment of an earlier attach without it.
+	ConfigImport string
+}
+
+// The owner's setting of config imports, an argument of the agent's
+// Deployment: the agent reads the machines' configurations for an
+// operator's import, or the owner forbade it.
+const (
+	ConfigImportAllowed   = "allowed"
+	ConfigImportForbidden = "forbidden"
+)
+
+// ImportSetting is the setting the Deployment is written with.
+func (m *material) ImportSetting() string {
+	if m.ConfigImport == "" {
+		return ConfigImportAllowed
+	}
+	return m.ConfigImport
 }
 
 // manage is the material of manage.yaml: the same, with the manage image

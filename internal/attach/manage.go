@@ -51,6 +51,9 @@ func (a *Access) checkKube() error {
 type runningAgent struct {
 	clusterID, hubURL, image string
 	manage                   bool
+	// configImport is the setting of config imports the Deployment says;
+	// "" when it says none (an earlier attach).
+	configImport string
 	// toleratesCordon says that its pod tolerates a cordoned node, as the
 	// manage mode's does; toleratesControlPlane that it tolerates a control
 	// plane's taint, as the pod of both modes does; otherTolerations that it
@@ -134,6 +137,12 @@ func (a *Access) readRunningAgent(ctx context.Context) (*runningAgent, error) {
 			r.hubURL = strings.TrimPrefix(arg, "--hub-url=")
 		case arg == "--mode=manage":
 			r.manage = true
+		case strings.HasPrefix(arg, "--config-import="):
+			v := strings.TrimPrefix(arg, "--config-import=")
+			if r.configImport != "" || (v != ConfigImportAllowed && v != ConfigImportForbidden) {
+				return nil, errors.New("the agent's Deployment names a setting of config imports that attach does not write, or names it twice")
+			}
+			r.configImport = v
 		}
 	}
 	if !clusterIDRE.MatchString(r.clusterID) {
@@ -151,11 +160,11 @@ func (a *Access) readRunningAgent(ctx context.Context) (*runningAgent, error) {
 // Role, RoleBinding, ClusterRole and ClusterRoleBinding of manage.yaml and
 // its Deployment; for the observe
 // mode, the Deployment of agent.yaml alone.
-func renderMode(clusterID, hubURL, image string, manage bool) (rbac, deployment []byte, err error) {
+func renderMode(clusterID, hubURL, image string, manage bool, configImport string) (rbac, deployment []byte, err error) {
 	if len(image) > 512 || !imageRE.MatchString(image) {
 		return nil, nil, errors.New("the agent's image must be pinned by digest: registry/name[:tag]@sha256:<64 hex digits>, in lower case")
 	}
-	m := &material{ClusterID: clusterID, HubURL: hubURL, AgentImage: image, AgentManageImage: image}
+	m := &material{ClusterID: clusterID, HubURL: hubURL, AgentImage: image, AgentManageImage: image, ConfigImport: configImport}
 	if !manage {
 		t, err := newTemplate("observe", []byte(`{{template "deployment" .}}`))
 		if err != nil {
@@ -183,11 +192,11 @@ func renderMode(clusterID, hubURL, image string, manage bool) (rbac, deployment 
 
 // renderManageOff renders manage-off.yaml for the cluster: the manage
 // mode's six objects emptied, then the observe Deployment with image.
-func renderManageOff(clusterID, hubURL, image string) ([]byte, error) {
+func renderManageOff(clusterID, hubURL, image, configImport string) ([]byte, error) {
 	if len(image) > 512 || !imageRE.MatchString(image) {
 		return nil, errors.New("the agent's observe image must be pinned by digest: registry/name[:tag]@sha256:<64 hex digits>, in lower case")
 	}
-	return renderTemplate("manage-off.yaml.tmpl", &material{ClusterID: clusterID, HubURL: hubURL, AgentImage: image})
+	return renderTemplate("manage-off.yaml.tmpl", &material{ClusterID: clusterID, HubURL: hubURL, AgentImage: image, ConfigImport: configImport})
 }
 
 // SwitchMode switches the agent of the cluster to the manage mode (manage)
@@ -221,13 +230,15 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 	if agent.clusterID != clusterID {
 		return fmt.Errorf("the agent in this cluster was started for the cluster %s, not %s: check --kube-context and --cluster-id. Nothing was changed", agent.clusterID, clusterID)
 	}
-	rbac, deployment, err := renderMode(clusterID, agent.hubURL, image, manage)
+	// The owner's setting of config imports goes with the switch as the
+	// Deployment says it.
+	rbac, deployment, err := renderMode(clusterID, agent.hubURL, image, manage, agent.configImport)
 	if err != nil {
 		return err
 	}
 	var off []byte
 	if manage && a.OffImage != "" {
-		if off, err = renderManageOff(clusterID, agent.hubURL, a.OffImage); err != nil {
+		if off, err = renderManageOff(clusterID, agent.hubURL, a.OffImage, agent.configImport); err != nil {
 			return err
 		}
 	}

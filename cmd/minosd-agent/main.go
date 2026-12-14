@@ -64,6 +64,7 @@ type options struct {
 	period        time.Duration
 	logLevel      slog.Level
 	mode          string
+	configImport  string
 	version       bool
 }
 
@@ -90,6 +91,7 @@ func parse(args []string, out io.Writer) (options, error) {
 	fs.DurationVar(&o.period, "snapshot-period", run.DefaultPeriod, "how often the cluster is read and a snapshot is sent, from 10s to 1h")
 	fs.StringVar(&level, "log-level", "info", "debug, info, warn or error")
 	fs.StringVar(&o.mode, "mode", modeObserve, "observe (the default: no call changes a machine) or manage (the owner allows the agent to apply the cluster's intent)")
+	fs.StringVar(&o.configImport, "config-import", linkclient.ConfigImportAllowed, "allowed (the default: the agent reads the machines' configurations, redacted by Talos, when an operator asks the hub for an import) or forbidden (it reads none)")
 	fs.BoolVar(&o.version, "version", false, "print the version and exit")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -113,6 +115,9 @@ func parse(args []string, out io.Writer) (options, error) {
 	}
 	if o.mode != modeObserve && o.mode != modeManage {
 		return o, errors.New("--mode must be observe or manage")
+	}
+	if o.configImport != linkclient.ConfigImportAllowed && o.configImport != linkclient.ConfigImportForbidden {
+		return o, errors.New("--config-import must be allowed or forbidden")
 	}
 	if err := o.logLevel.UnmarshalText([]byte(level)); err != nil {
 		return o, errors.New("--log-level must be debug, info, warn or error")
@@ -210,6 +215,10 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 		Link:    client,
 		Collect: collector.Collect,
 		Compare: comparison.Compare,
+		// A config import reads as the comparison does, and only when the
+		// owner did not forbid it.
+		ConfigImport: o.configImport,
+		ReadImport:   comparison.ReadImport,
 		KeyGeneration: func(ctx context.Context) (string, error) {
 			key, err := keys.Key(ctx)
 			if err != nil {

@@ -671,6 +671,10 @@ type Hello struct {
 	// Upgrades, in a build that runs steps, and when its account may list
 	// disruption budgets and delete pods.
 	DrainHolds bool
+	// ConfigImport is the owner's setting of config imports, an argument
+	// of the agent's Deployment: ConfigImportAllowed, ConfigImportForbidden,
+	// or "" for an agent that does not say.
+	ConfigImport string
 }
 
 // Session is a granted session.
@@ -729,6 +733,9 @@ type Session struct {
 	// UpgradeRequests says that the hub takes UpgradeProgress and may
 	// offer an upgrade request, or its resume, in the reply of ApplyPoll.
 	UpgradeRequests bool
+	// ConfigImports says that the hub takes ConfigImportPoll and
+	// ConfigImportRead. An agent asks them only of a hub that says so.
+	ConfigImports bool
 }
 
 // Hello asks for a session. ErrBusy says that another stream holds one;
@@ -766,6 +773,8 @@ func (c *Client) Hello(ctx context.Context, h Hello) (Session, error) {
 		UpgradeSteps: h.Manage && h.Upgrades && c.steps,
 		// And pauses on a held drain, when its account has the rights.
 		UpgradeDrainHolds: h.Manage && h.Upgrades && c.steps && h.DrainHolds,
+		// The owner's setting of config imports, in either mode.
+		ConfigImport: configImportSetting(h.ConfigImport),
 	}))
 	if err != nil {
 		return Session{}, try.failed("hello", true, err)
@@ -775,7 +784,7 @@ func (c *Client) Hello(ctx context.Context, h Hello) (Session, error) {
 		return Session{}, ErrBusy
 	case *linkv1alpha1.HelloResponse_Session:
 		s := r.Session
-		out := Session{Epoch: s.GetEpoch(), Position: s.GetPosition(), HasPosition: s.Position != nil, Numbered: s.GetNumberedSnapshots(), Components: s.GetComponents(), Settings: s.GetSettings(), HostNames: s.GetHostNames(), EtcdMemberStatus: s.GetEtcdMemberStatus(), KernelAndBoot: s.GetKernelAndBoot(), DrainHolds: s.GetDrainHolds(), PinnedPods: s.GetPinnedPods(), ConfigNames: s.GetConfigNames(), ApplyRequests: s.GetApplyRequests(), ApplyTakeover: s.GetApplyTakeover(), ApplyWait: s.GetApplyWait(), AgentUpdates: s.GetAgentUpdates(), UpgradeRequests: s.GetUpgradeRequests()}
+		out := Session{Epoch: s.GetEpoch(), Position: s.GetPosition(), HasPosition: s.Position != nil, Numbered: s.GetNumberedSnapshots(), Components: s.GetComponents(), Settings: s.GetSettings(), HostNames: s.GetHostNames(), EtcdMemberStatus: s.GetEtcdMemberStatus(), KernelAndBoot: s.GetKernelAndBoot(), DrainHolds: s.GetDrainHolds(), PinnedPods: s.GetPinnedPods(), ConfigNames: s.GetConfigNames(), ApplyRequests: s.GetApplyRequests(), ApplyTakeover: s.GetApplyTakeover(), ApplyWait: s.GetApplyWait(), AgentUpdates: s.GetAgentUpdates(), UpgradeRequests: s.GetUpgradeRequests(), ConfigImports: s.GetConfigImports()}
 		switch s.GetResume() {
 		case linkv1alpha1.Resume_RESUME_SNAPSHOT:
 			out.Snapshot = true

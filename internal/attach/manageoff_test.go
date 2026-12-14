@@ -289,3 +289,63 @@ func TestManageOnWritesTheWayBack(t *testing.T) {
 		}
 	}
 }
+
+// The owner's setting of config imports, changed by hand on the agent's
+// Deployment, goes with a switch of the mode both ways: re-rendering the
+// Deployment never allows what the owner forbade. A setting attach does
+// not write stops the switch.
+func TestTheSwitchKeepsTheConfigImportSetting(t *testing.T) {
+	fastRollout(t)
+	manageImage := strings.Replace(testImage, "minosd-agent@", "minosd-agent-manage@", 1)
+	setting := func(v string) func(key string, doc map[string]any) {
+		return func(key string, doc map[string]any) {
+			if key != "Deployment/"+AgentName {
+				return
+			}
+			c := doc["spec"].(map[string]any)["template"].(map[string]any)["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)
+			args := c["args"].([]any)
+			for i, a := range args {
+				if strings.HasPrefix(a.(string), "--config-import=") {
+					args[i] = "--config-import=" + v
+				}
+			}
+		}
+	}
+	lastDeployment := func(f *fakeCluster) string {
+		d := f.find("apps/v1", "Deployment", AgentName)
+		if d == nil {
+			t.Fatal("no Deployment in the fake cluster")
+		}
+		b, err := json.Marshal(d.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	f, a, _, _ := attachedWith(t, "v1.14.5", func(f *fakeCluster) { f.beforeStore = setting(ConfigImportForbidden) })
+	if !strings.Contains(lastDeployment(f), "--config-import=forbidden") {
+		t.Fatal("the hand-made setting did not reach the fake cluster")
+	}
+	f.beforeStore = nil
+	a.Confirm = func(*ChangePlan) error { return nil }
+	for _, on := range []bool{true, false} {
+		image := testImage
+		if on {
+			image = manageImage
+		}
+		f.oldPods, f.rolloutReads = 0, 0
+		if err := a.SwitchMode(context.Background(), on, "c-7f3a9d2e", image, &bytes.Buffer{}); err != nil {
+			t.Fatalf("manage %v: %v", on, err)
+		}
+		if d := lastDeployment(f); !strings.Contains(d, "--config-import=forbidden") || strings.Contains(d, "--config-import=allowed") {
+			t.Errorf("manage %v wrote the Deployment without the owner's forbidden:\n%s", on, d)
+		}
+	}
+
+	g, b, _, _ := attachedWith(t, "v1.14.5", func(f *fakeCluster) { f.beforeStore = setting("sometimes") })
+	g.beforeStore = nil
+	b.Confirm = func(*ChangePlan) error { return nil }
+	if err := b.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "config imports") {
+		t.Errorf("a setting attach does not write: %v", err)
+	}
+}
