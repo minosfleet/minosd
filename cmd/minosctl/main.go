@@ -550,7 +550,6 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			// no setting is given, as kubectl apply of the link keeps it.
 			if !set["config-import"] && s.ConfigImport == attach.ConfigImportForbidden {
 				p.ConfigImport = attach.ConfigImportForbidden
-				access.ConfigImport = p.ConfigImport
 				fmt.Fprintln(stderr, "  config imports: forbidden, as the hub last heard from the agent")
 			}
 			fmt.Fprintln(stderr, "  a single-use join token (not shown)")
@@ -587,7 +586,6 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		w = stderr
 	}
 	access.Notices = stderr
-	access.ConfigImport = p.ConfigImport
 	more := func(w io.Writer) {
 		if byLink {
 			fmt.Fprintln(w, "\nThe manifests are not shown: their values (the hub's address and link CA, the agent's image and the join token) come with the link, and fetching it spends it, so a dry run does not fetch it. What --link applies is this minosctl's own namespace.yaml and agent.yaml for those values (minosctl attach writes them), with the join token Secret; after the fetch minosctl shows the values and asks again before it changes anything.")

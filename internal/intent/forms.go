@@ -83,14 +83,22 @@ var pemBase64 = func() []struct {
 
 // squeeze is a text without whitespace and format characters (a zero-width
 // space): a reader of the text does not see them, and a key broken over
-// lines or by them is still a key.
+// lines or by them is still a key. A byte that is not UTF-8 is kept as
+// it is (strings.Map would make every such byte one rune, and two
+// unrelated binaries equal).
 func squeeze(s string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsSpace(r) || unicode.Is(unicode.Cf, r) {
-			return -1
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); {
+		r, n := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && n == 1 {
+			b.WriteByte(s[i])
+		} else if !unicode.IsSpace(r) && !unicode.Is(unicode.Cf, r) {
+			b.WriteString(s[i : i+n])
 		}
-		return r
-	}, s)
+		i += n
+	}
+	return b.String()
 }
 
 // privateKeyAt returns the offsets in a squeezed text where a private key

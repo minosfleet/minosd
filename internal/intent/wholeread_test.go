@@ -1,8 +1,14 @@
 package intent
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
+	pemenc "encoding/pem"
 	"errors"
+	"math/big"
 	"regexp"
 	"slices"
 	"strings"
@@ -318,6 +324,7 @@ func TestReadWholeRefusesARedactedValueWrittenElsewhere(t *testing.T) {
 	cases["a docker config.json with only its auth"] = file(regAuth, dockerJSON)
 	// 17 bytes: the base64 ends in "=", the run before it in 3 characters.
 	cases["a password's base64 with its last bytes after a padding"] = auth("pullpassword7777x", env(enc("pullpassword7777x")))
+	cases["the machine token's base64 after a URL's slash"] = strings.Replace(raw, "machine:\n", "machine:\n    env:\n        LEAK: https://x.example.invalid/hook/"+enc(token)+"\n", 1)
 	cases["a bootstrap token's Secret"] = file("", "apiVersion: v1\nkind: Secret\ntype: bootstrap.kubernetes.io/token\ndata:\n  token-secret: "+enc(secretHalf))
 	wrapped := enc("first line\nexport TOKEN=" + token + "\nlast line of a longer script\n")
 	cases["a file's text in base64 wrapped over lines"] = file("", "data: |\n  "+wrapped[:20]+"\n  "+wrapped[20:])
@@ -377,5 +384,71 @@ func TestAWholeTextOfKeptValuesIsNotEmpty(t *testing.T) {
 	}
 	if _, refused := CheckWholeDetailedWith("", TalosRedaction); len(refused) != 1 || refused[0].Part.Reason != ReasonEmpty {
 		t.Errorf("nothing: %+v", refused)
+	}
+}
+
+// decodedRuns reads base64 wrapped over lines, and a run one letter past
+// its last full group.
+func TestDecodedRuns(t *testing.T) {
+	const secret = "minosd-wrapped-secret-0042"
+	w := base64.StdEncoding.EncodeToString([]byte("export TOKEN=" + secret + "\n"))
+	has := func(runs []string, v string) bool {
+		for _, r := range runs {
+			if strings.Contains(r, v) {
+				return true
+			}
+		}
+		return false
+	}
+	// Wrapped inside the secret's letters: only the squeezed text holds it.
+	if !has(decodedRuns(w[:24]+"\n"+w[24:]), secret) {
+		t.Error("base64 wrapped over lines is not read")
+	}
+	v := "eighteen-bytes-pw!" // 18 bytes: 24 letters, no padding
+	if !has(decodedRuns(base64.StdEncoding.EncodeToString([]byte(v))+"Z"), v) {
+		t.Error("a run of 4k+1 letters is not read")
+	}
+}
+
+// Values that are not UTF-8 are compared as bytes: two unrelated binaries
+// (a decoded value, a certificate's DER) do not match.
+func TestBinaryValuesAreComparedAsBytes(t *testing.T) {
+	taken := []string{"\xff\xfe\xfd\xfc\xfb\xfa\xf9\xf8\xf7"}
+	other := base64.StdEncoding.EncodeToString([]byte("\x80\x81\x82\x83\x84\x85\x86\x87\x88\x89\x8a\x8b"))
+	if found, err := secretElsewhere("v: "+other+"\n", taken); err != nil || found {
+		t.Errorf("unrelated binaries matched: %v, %v", found, err)
+	}
+	same := base64.StdEncoding.EncodeToString([]byte("\x00" + taken[0] + "\x00"))
+	if found, err := secretElsewhere("v: "+same+"\n", taken); err != nil || !found {
+		t.Errorf("the same binary not found: %v, %v", found, err)
+	}
+}
+
+// A password that is itself base64 of bytes that are not UTF-8, beside
+// trusted roots: the certificates' DER decoded from their PEM matches it
+// by no chance of the comparison.
+func TestAPasswordBesideTrustedRootsIsRead(t *testing.T) {
+	raw := string(generatedConfig(t, machine.TypeWorker))
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 12 {
+		tmpl := &x509.Certificate{SerialNumber: big.NewInt(int64(i + 1)), Subject: pkix.Name{CommonName: "root"}, IsCA: true, BasicConstraintsValid: true}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var roots strings.Builder
+		for _, l := range strings.Split(strings.TrimSpace(string(pemenc.EncodeToMemory(&pemenc.Block{Type: "CERTIFICATE", Bytes: der}))), "\n") {
+			roots.WriteString("    " + l + "\n")
+		}
+		for _, pw := range []string{"5e7u9a3rze6y", "qqqqqqqqqqqq"} {
+			text := raw + "---\napiVersion: v1alpha1\nkind: RegistryAuthConfig\nname: r.example.invalid\nusername: someone\npassword: " + pw + "\n" +
+				"---\napiVersion: v1alpha1\nkind: TrustedRootsConfig\nname: roots\ncertificates: |\n" + roots.String()
+			if _, _, err := ReadWhole([]byte(text)); err != nil {
+				t.Fatalf("certificate %d, password %s: %v", i, pw, err)
+			}
+		}
 	}
 }

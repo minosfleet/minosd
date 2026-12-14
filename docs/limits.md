@@ -80,8 +80,8 @@ five virtual machines (three control planes, two workers).
   Talos's redaction; `--config-import=forbidden` stops it (an attach link
   carries what the hub last heard). A redacted value copied elsewhere
   refuses the machine if found whole, in base64 (two layers) or as a
-  token's part; else (under 8 characters, a key's name, redacted on
-  another machine) it leaves.
+  token's part; else (under 8 characters, a key's name, hex,
+  URL-escaped, redacted on another machine) it leaves.
 - A secret Talos does not treat as one (a registry mirror URL) leaves as
   a digest. Text you write in an allowed form (an image tag, a document
   name, a workload's name, a sysctl's name, a registry host) leaves in
