@@ -21,6 +21,7 @@ import (
 	"github.com/minosfleet/minosd/internal/hub/agentimages"
 	"github.com/minosfleet/minosd/internal/hub/apiserver"
 	"github.com/minosfleet/minosd/internal/hub/events"
+	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/obs"
 	"github.com/minosfleet/minosd/internal/pki"
@@ -72,6 +73,9 @@ type storedHub struct {
 	// logs is everything the hub logged.
 	logs *lockedBuffer
 
+	// importEpoch is the session of the agent's last Hello that said
+	// what it says of config imports (SayConfigImport).
+	importEpoch int64
 	// updateEpoch is the session of the agent's last Hello, as
 	// SayAgentImage says it.
 	updateEpoch int64
@@ -798,4 +802,83 @@ func (s *storedHub) ReportApply(id string, state server.ApplyRequestState, reaso
 		return errors.New("the request is not known")
 	}
 	return nil
+}
+
+// importLink is the hub's side of config imports on the agent link, on
+// the store of this hub.
+func (s *storedHub) importLink() *apiserver.ImportLink {
+	return &apiserver.ImportLink{Events: func() events.Publisher { return s.api.Events }}
+}
+
+// SayConfigImport opens a session of the cluster's binding, whose Hello
+// says what the agent says of imports.
+func (s *storedHub) SayConfigImport(clusterID, setting string) error {
+	ctx := context.Background()
+	return s.storedWrite(func(q store.Queries) (func(), error) {
+		b, err := q.GetCurrentLinkBinding(ctx, clusterID)
+		if errors.Is(err, store.ErrNotFound) {
+			b.Binding = string(pki.NewBinding())
+			if err = q.InsertLinkBinding(ctx, b.Binding, clusterID, store.Micros(time.Now())); err == nil {
+				_, err = q.ActivateLinkBinding(ctx, b.Binding)
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+		if s.importEpoch, err = q.OpenLinkSession(ctx, clusterID, b.Binding, "s"); err != nil {
+			return nil, err
+		}
+		return s.importLink().Hello(ctx, q, clusterID, s.importEpoch, setting != "", setting)
+	})
+}
+
+// ReadConfigImport drives the hub's side of the link as the agent would:
+// the import is offered in the poll of the agent's session, and the read
+// names each machine by its address.
+func (s *storedHub) ReadConfigImport(id string, machines []intent.ImportMachine, unread map[string]server.ConfigImportMachineReason) error {
+	ctx := context.Background()
+	var r store.ConfigImport
+	if err := s.store.Read(ctx, func(q store.Queries) error {
+		rows, err := q.ListOpenConfigImports(ctx)
+		for _, row := range rows {
+			if row.ID == id {
+				r = row
+			}
+		}
+		return err
+	}); err != nil {
+		return err
+	}
+	if r.ID == "" {
+		return errors.New("no open config import " + id)
+	}
+	link := s.importLink()
+	var addrs map[string]string
+	if err := s.storedWrite(func(q store.Queries) (func(), error) {
+		offer, announce, err := link.Offer(ctx, q, r.ClusterID, s.importEpoch, time.Now().UTC())
+		if err != nil {
+			return nil, err
+		}
+		if offer == nil || offer.ID != id {
+			return announce, errors.New("the config import was not offered")
+		}
+		addrs, err = link.Addresses(ctx, q, r.ClusterID)
+		return announce, err
+	}); err != nil {
+		return err
+	}
+	var reads []apiserver.ImportRead
+	for _, m := range machines {
+		reads = append(reads, apiserver.ImportRead{Machine: addrs[m.ID], Role: m.Role, Text: m.Text, OwnedByUpgrades: m.OwnedByUpgrades})
+	}
+	for mid, why := range unread {
+		reads = append(reads, apiserver.ImportRead{Machine: addrs[mid], Reason: string(why)})
+	}
+	return s.storedWrite(func(q store.Queries) (func(), error) {
+		known, announce, err := link.Result(ctx, q, r.ClusterID, s.importEpoch, id, reads, false, time.Now().UTC())
+		if err == nil && !known {
+			err = errors.New("the config import's read was not taken")
+		}
+		return announce, err
+	})
 }

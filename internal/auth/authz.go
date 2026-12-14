@@ -111,6 +111,15 @@ var rules = map[string]rule{
 	// cluster's configuration in clear, as the intent's text does: read by
 	// those who read the text.
 	"getIntentImportProposal": {role: Operator, where: onCluster, param: "clusterId"},
+	// A config import reads the machines' configurations in clear, Talos's
+	// secrets excepted, and its save makes a version of the intent: every
+	// operation of it is an operator's.
+	"createConfigImport":      {role: Operator, where: onCluster, param: "clusterId"},
+	"listConfigImports":       {role: Operator, where: onCluster, param: "clusterId"},
+	"getConfigImport":         {role: Operator, where: onCluster, param: "clusterId"},
+	"deleteConfigImport":      {role: Operator, where: onCluster, param: "clusterId"},
+	"getConfigImportProposal": {role: Operator, where: onCluster, param: "clusterId"},
+	"saveConfigImport":        {role: Operator, where: onCluster, param: "clusterId"},
 	// The revert of an apply makes a version of the intent: like a save.
 	"revertClusterIntent": {role: Operator, where: onCluster, param: "clusterId"},
 	// The intent's targeted layers are read and written like the intent.

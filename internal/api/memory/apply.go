@@ -225,6 +225,8 @@ func (s *Server) CreateApplyRequest(_ context.Context, req server.CreateApplyReq
 		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the cluster's agent has not said in its session that it takes a request limited to chosen machines (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotChoose)), nil
 	case in == nil || in.Version != req.Body.IntentVersion:
 		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent version is not the cluster's current one; read the intent again", server.ApplyConflictIntentNotCurrent)), nil
+	case in.Form == server.IntentFormWhole:
+		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent is the machines' whole configuration, saved from a config import; this hub does not apply that form yet", server.ApplyConflictIntentRefused)), nil
 	case textOf(in) == "" && len(s.intentLayers[req.ClusterId]) == 0:
 		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent has neither a text nor a layer: there is nothing to apply", server.ApplyConflictIntentRefused)), nil
 	case len(s.intentLayers[req.ClusterId]) > 0 && !s.agentLayers[req.ClusterId]:

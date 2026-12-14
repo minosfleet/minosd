@@ -978,6 +978,17 @@ export const AttachLinkSort = {
 } as const;
 
 /**
+ * The owner's setting for config imports, as the agent says it. New values may be added.
+ */
+export type ConfigImportPermission = typeof ConfigImportPermission[keyof typeof ConfigImportPermission];
+
+
+export const ConfigImportPermission = {
+  ConfigImportPermissionAllowed: 'allowed',
+  ConfigImportPermissionForbidden: 'forbidden',
+} as const;
+
+/**
  * How the cluster is attached to the hub. Set by the server.
  */
 export interface Attachment {
@@ -996,6 +1007,11 @@ export interface Attachment {
   attachedAt?: string;
   /** When the agent last reported. */
   lastSeenAt?: string;
+  /**
+     * Whether the agent reads the machines' configurations for a config import: the owner's setting
+     * in the cluster (the agent's `--config-import`). Absent from an agent older than this field.
+     */
+  configImport?: ConfigImportPermission;
   [key: string]: unknown;
 }
 
@@ -1825,6 +1841,9 @@ export const IntentRefusalReason = {
   patchDirective: 'patchDirective',
   limit: 'limit',
   secretField: 'secretField',
+  keptMisplaced: 'keptMisplaced',
+  identityValue: 'identityValue',
+  ownedByUpgrades: 'ownedByUpgrades',
 } as const;
 
 /**
@@ -1866,6 +1885,17 @@ export interface IntentRemoval {
   path: string;
   [key: string]: unknown;
 }
+
+/**
+ * How an intent's text and layers are read (see ClusterIntent.form).
+ */
+export type IntentForm = typeof IntentForm[keyof typeof IntentForm];
+
+
+export const IntentForm = {
+  IntentFormPatches: 'patches',
+  IntentFormWhole: 'whole',
+} as const;
 
 /**
  * The owner's intent for one cluster: Talos configuration patches in the strategic-merge form, as
@@ -1945,6 +1975,14 @@ export interface ClusterIntent {
      * @maxItems 1000
      */
   readonly removals?: readonly IntentRemoval[];
+  /**
+     * How the text and layers are read. patches: strategic-merge patches over each machine's own
+     * configuration, as before config imports. whole: the machines' whole configuration, saved from a
+     * config import: a line removed is removed from the machines, a narrower layer replaces a
+     * broader one's value, and `!kept` marks a value that stays on the machine. Clients must accept
+     * values not listed here.
+     */
+  readonly form: IntentForm;
   /**
      * The number of this version among the cluster's intents: 1 for the first save, one more for each
      * save that changes the text and for each write of a targeted layer. Never used twice for one
@@ -2127,6 +2165,8 @@ export interface ClusterIntentVersion {
      * @minimum 1
      */
   readonly version: number;
+  /** How this version's text and layers are read, as the intent's form gave it. */
+  readonly form: IntentForm;
   /**
      * The text as it was saved. Only in the read of one version, never in the list; absent when this
      * hub refuses the text (refused), and for a viewer, as on the intent's read.
@@ -2312,6 +2352,300 @@ export type ClusterSort = typeof ClusterSort[keyof typeof ClusterSort];
 export const ClusterSort = {
   name: 'name',
   '-name': '-name',
+  createdAt: 'createdAt',
+  '-createdAt': '-createdAt',
+} as const;
+
+/**
+ * Where a config import is. New values may be added; a client shows the state's name for one it does not know.
+ */
+export type ConfigImportState = typeof ConfigImportState[keyof typeof ConfigImportState];
+
+
+export const ConfigImportState = {
+  ConfigImportStatePending: 'pending',
+  ConfigImportStateReading: 'reading',
+  ConfigImportStateReady: 'ready',
+  ConfigImportStateFailed: 'failed',
+  ConfigImportStateExpired: 'expired',
+} as const;
+
+/**
+ * Why a config import failed. New values may be added; a client shows the detail for one it does not know.
+ */
+export type ConfigImportFailure = typeof ConfigImportFailure[keyof typeof ConfigImportFailure];
+
+
+export const ConfigImportFailure = {
+  ConfigImportFailureImportForbidden: 'importForbidden',
+  ConfigImportFailureAgentTooOld: 'agentTooOld',
+  ConfigImportFailureAgentLost: 'agentLost',
+  ConfigImportFailureNoMachineRead: 'noMachineRead',
+  ConfigImportFailureTooLarge: 'tooLarge',
+} as const;
+
+/**
+ * Why one machine was not read. New values may be added.
+ */
+export type ConfigImportMachineReason = typeof ConfigImportMachineReason[keyof typeof ConfigImportMachineReason];
+
+
+export const ConfigImportMachineReason = {
+  ConfigImportMachineReasonUnreachable: 'unreachable',
+  ConfigImportMachineReasonUnreadable: 'unreadable',
+  ConfigImportMachineReasonPrivateKey: 'privateKey',
+} as const;
+
+/**
+ * One machine of a config import.
+ */
+export interface ConfigImportMachine {
+  /** The machine, by its id among the cluster's machines. */
+  machineId: string;
+  /** True when its configuration was read and is in the proposal. */
+  read: boolean;
+  /** Why it was not read, when read is false. */
+  reason?: ConfigImportMachineReason;
+  [key: string]: unknown;
+}
+
+/**
+ * The cluster's whole configuration read on an operator's request. The agent reads every machine
+ * asked for, removes every value Talos's own redaction removes and every value the cluster's
+ * identity is made of, leaves out the image fields that upgrades own, and sends the rest. The
+ * owner's free text (files, environments, manifests, extension configuration) is sent as written:
+ * a secret the owner wrote there is the owner's text, as in the intent. A machine whose
+ * configuration holds a private key outside a redacted field is not sent at all. The hub keeps
+ * the values for one hour after the read, then drops them (expired); only operators and admins of
+ * the cluster read them. A cluster keeps its newest 20 imports.
+ */
+export interface ConfigImport {
+  /**
+     * Identifier assigned by the server; never given to another object.
+     * @minLength 1
+     */
+  readonly id: string;
+  /** The cluster read. */
+  readonly clusterId: string;
+  readonly state: ConfigImportState;
+  /** Why the import failed, when state is failed. */
+  readonly failure?: ConfigImportFailure;
+  /**
+     * The machines asked for, by id; absent when every machine of the cluster was.
+     * @maxItems 256
+     */
+  readonly machineIds?: readonly string[];
+  /**
+     * Each machine asked for and whether it was read; empty until the agent sent the read.
+     * @maxItems 256
+     */
+  readonly machines: readonly ConfigImportMachine[];
+  /** Who made the import. */
+  readonly requestedBy: Actor;
+  readonly createdAt: string;
+  /** When the hub received the read. */
+  readonly readAt?: string;
+  /** When the values are dropped: an hour after the read. Absent before the read. */
+  readonly expiresAt?: string;
+  [key: string]: unknown;
+}
+
+/**
+ * Why a config import cannot be read as a proposal or saved (409). New values may be added.
+ */
+export type ConfigImportConflict = typeof ConfigImportConflict[keyof typeof ConfigImportConflict];
+
+
+export const ConfigImportConflict = {
+  ConfigImportConflictNotReady: 'notReady',
+  ConfigImportConflictNotAvailable: 'notAvailable',
+  ConfigImportConflictRefusedParts: 'refusedParts',
+  ConfigImportConflictIntentChanged: 'intentChanged',
+} as const;
+
+/**
+ * The fields a client sends to make an import.
+ */
+export interface ConfigImportCreate {
+  /**
+     * The machines to read, by id, each once; each a machine of the cluster when the import is made.
+     * Absent: every machine of the cluster.
+     * @minItems 1
+     * @maxItems 256
+     */
+  machineIds?: string[];
+  [key: string]: unknown;
+}
+
+/**
+ * Why a value of a machine's configuration is not in the proposal's text as a value.
+ */
+export type ConfigImportKeptReason = typeof ConfigImportKeptReason[keyof typeof ConfigImportKeptReason];
+
+
+export const ConfigImportKeptReason = {
+  ConfigImportKeptReasonSecret: 'secret',
+  ConfigImportKeptReasonIdentity: 'identity',
+  ConfigImportKeptReasonOwnedByUpgrades: 'ownedByUpgrades',
+} as const;
+
+/**
+ * A path whose value stays on the machines.
+ */
+export interface ConfigImportKept {
+  /**
+     * The document, as the intent's paths name it: its kind, "kind/name" for a named document,
+     * "v1alpha1" for the machine configuration.
+     * @maxLength 256
+     */
+  document: string;
+  /**
+     * The field path in the document, as the intent's paths are written.
+     * @maxLength 1024
+     */
+  path: string;
+  reason: ConfigImportKeptReason;
+  /**
+     * On how many of the machines read.
+     * @minimum 1
+     */
+  machines: number;
+  [key: string]: unknown;
+}
+
+/**
+ * One page of a list.
+ */
+export interface ConfigImportPage {
+  items: ConfigImport[];
+  /** Opaque cursor for the next page; absent on the last page. */
+  nextCursor?: string;
+  [key: string]: unknown;
+}
+
+export interface ConfigImportProblem {
+  /** A URI reference that identifies the problem type. */
+  type?: string;
+  /** A short summary of the problem type. */
+  title: string;
+  /**
+     * The HTTP status code.
+     * @minimum 100
+     * @maximum 599
+     */
+  status: number;
+  /** An explanation specific to this occurrence. */
+  detail?: string;
+  conflict: ConfigImportConflict;
+  [key: string]: unknown;
+}
+
+/**
+ * One part of an import proposal: the intent's text, or one targeted layer, as ready text.
+ */
+export interface IntentImportPart {
+  /** The machines the part reaches: absent for the intent's text, which reaches every machine. */
+  target?: IntentLayerTarget;
+  /**
+     * The part as YAML text in the strategic-merge form of Talos; a save would keep it.
+     * @minLength 1
+     * @maxLength 262144
+     */
+  patches: string;
+  /**
+     * The field paths the text names.
+     * @minimum 1
+     */
+  paths: number;
+  /**
+     * The machines the part reaches.
+     * @minimum 1
+     */
+  machines: number;
+  [key: string]: unknown;
+}
+
+/**
+ * Why a part is not in the proposal.
+ */
+export type IntentImportPartRefusal = typeof IntentImportPartRefusal[keyof typeof IntentImportPartRefusal];
+
+
+export const IntentImportPartRefusal = {
+  IntentImportPartRefused: 'refused',
+  IntentImportPartNotWritten: 'notWritten',
+} as const;
+
+/**
+ * A part left out of the proposal, with why.
+ */
+export interface IntentImportRefusedPart {
+  /** The machines the part would have reached: absent for the intent's text. */
+  target?: IntentLayerTarget;
+  /** Why the part is left out. */
+  reason: IntentImportPartRefusal;
+  /**
+     * For refused: the refused parts of the part's text, as a save would list them; never a value. Empty otherwise.
+     * @maxItems 100
+     */
+  refused: IntentRefusedPart[];
+  [key: string]: unknown;
+}
+
+/**
+ * The intent the import proposes, in the whole form: the text and layers that together give every
+ * machine read its own configuration back, with `!kept` where a value stays on the machine. A
+ * value equal on every machine read goes to the text; equal on every machine of a role but not on
+ * all, to that role's layer; the rest to the machine's own layer. A list is placed whole. Each
+ * part is checked as a save would check it.
+ */
+export interface ConfigImportProposal {
+  importId: string;
+  clusterId: string;
+  readAt: string;
+  /** The intent version the save would replace; absent when the cluster has no intent. */
+  replacesVersion?: number;
+  /**
+     * The parts, in the order they take effect: the text, then the role layers, then the machines' layers by machine id.
+     * @maxItems 101
+     */
+  parts: IntentImportPart[];
+  /**
+     * Parts a save would refuse, with why; a proposal with any cannot be saved.
+     * @maxItems 101
+     */
+  refusedParts: IntentImportRefusedPart[];
+  /**
+     * The paths whose values stay on the machines, by document and path. At most 4096.
+     * @maxItems 4096
+     */
+  kept: ConfigImportKept[];
+  /**
+     * The machines read: the version the save makes covers them (a machine not covered is left by Apply).
+     * @minItems 1
+     * @maxItems 256
+     */
+  machineIds: string[];
+  [key: string]: unknown;
+}
+
+/**
+ * The fields a client sends to save an import.
+ */
+export interface ConfigImportSave {
+  /**
+     * The cluster's current intent version, when it has one: the save replaces that intent whole
+     * (its text and every layer). Absent when the cluster has no intent.
+     * @minimum 1
+     */
+  intentVersion?: number;
+  [key: string]: unknown;
+}
+
+export type ConfigImportSort = typeof ConfigImportSort[keyof typeof ConfigImportSort];
+
+
+export const ConfigImportSort = {
   createdAt: 'createdAt',
   '-createdAt': '-createdAt',
 } as const;
@@ -3557,42 +3891,6 @@ export interface IntentImportLeftOut {
 }
 
 /**
- * One part of an import proposal: the intent's text, or one targeted layer, as ready text.
- */
-export interface IntentImportPart {
-  /** The machines the part reaches: absent for the intent's text, which reaches every machine. */
-  target?: IntentLayerTarget;
-  /**
-     * The part as YAML text in the strategic-merge form of Talos; a save would keep it.
-     * @minLength 1
-     * @maxLength 262144
-     */
-  patches: string;
-  /**
-     * The field paths the text names.
-     * @minimum 1
-     */
-  paths: number;
-  /**
-     * The machines the part reaches.
-     * @minimum 1
-     */
-  machines: number;
-  [key: string]: unknown;
-}
-
-/**
- * Why a part is not in the proposal.
- */
-export type IntentImportPartRefusal = typeof IntentImportPartRefusal[keyof typeof IntentImportPartRefusal];
-
-
-export const IntentImportPartRefusal = {
-  IntentImportPartRefused: 'refused',
-  IntentImportPartNotWritten: 'notWritten',
-} as const;
-
-/**
  * Problem details of a refused import proposal (409): conflict says why.
  */
 export interface IntentImportProblem {
@@ -3609,22 +3907,6 @@ export interface IntentImportProblem {
   /** An explanation specific to this occurrence. */
   detail?: string;
   conflict: IntentImportConflict;
-  [key: string]: unknown;
-}
-
-/**
- * A part left out of the proposal, with why.
- */
-export interface IntentImportRefusedPart {
-  /** The machines the part would have reached: absent for the intent's text. */
-  target?: IntentLayerTarget;
-  /** Why the part is left out. */
-  reason: IntentImportPartRefusal;
-  /**
-     * For refused: the refused parts of the part's text, as a save would list them; never a value. Empty otherwise.
-     * @maxItems 100
-     */
-  refused: IntentRefusedPart[];
   [key: string]: unknown;
 }
 
@@ -4743,6 +5025,7 @@ export const ResourceKind = {
   notification: 'notification',
   agentUpdate: 'agentUpdate',
   upgradeRequest: 'upgradeRequest',
+  configImport: 'configImport',
 } as const;
 
 /**
@@ -5840,6 +6123,22 @@ export type ListAttachLinksParams = {
   cursor?: PageParamsCursorParameter;
   sort?: AttachLinkSort;
   state?: AttachLinkState[];
+};
+
+export type ListConfigImportsParams = {
+  /**
+   * Maximum number of items on the page.
+   * @minimum 1
+   * @maximum 200
+   */
+  pageSize?: PageParamsPageSizeParameter;
+  /**
+   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * @minLength 1
+   * @maxLength 2048
+   */
+  cursor?: PageParamsCursorParameter;
+  sort?: ConfigImportSort;
 };
 
 export type ListClusterHistoryParams = {

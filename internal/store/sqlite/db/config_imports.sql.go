@@ -245,6 +245,24 @@ func (q *Queries) ListOpenConfigImports(ctx context.Context) ([]ListOpenConfigIm
 	return items, nil
 }
 
+const setClusterAgentConfigImport = `-- name: SetClusterAgentConfigImport :execrows
+UPDATE clusters SET agent_config_import_epoch = ?, agent_config_import = ? WHERE id = ?
+`
+
+type SetClusterAgentConfigImportParams struct {
+	AgentConfigImportEpoch int64
+	AgentConfigImport      string
+	ID                     string
+}
+
+func (q *Queries) SetClusterAgentConfigImport(ctx context.Context, arg SetClusterAgentConfigImportParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setClusterAgentConfigImport, arg.AgentConfigImportEpoch, arg.AgentConfigImport, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateConfigImport = `-- name: UpdateConfigImport :execrows
 UPDATE config_imports SET state = ?, failure = ?, machines = ?, read_at = ?, expires_at = ?, reading = ?, sent_epoch = ?
 WHERE cluster_id = ? AND id = ?

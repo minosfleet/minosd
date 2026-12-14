@@ -27,6 +27,7 @@ func intentVersionView(r store.IntentVersion) server.ClusterIntentVersion {
 		Digest:    ptr(r.Digest),
 		SavedBy:   server.Actor{Kind: server.ActorKind(r.SavedByKind), Id: store.StringPtr(r.SavedByID)},
 		SavedAt:   store.Time(r.SavedAt),
+		Form:      intentForm(r.Form),
 	}
 }
 
@@ -42,7 +43,7 @@ func judgeIntentVersion(v *server.ClusterIntentVersion, text string, withText bo
 		v.Digest = nil
 		return
 	}
-	if _, refused := intent.Check(text); refused != nil {
+	if refused := checkTextAs(v.Form, text); refused != nil {
 		v.Patches, v.Digest, v.Refused = nil, nil, &refused
 		return
 	}
@@ -75,9 +76,9 @@ func intentVersionLayers(kept []store.IntentLayer) ([]server.ClusterIntentVersio
 }
 
 // judgeVersionLayers takes the text out of a kept layer this hub refuses.
-func judgeVersionLayers(layers []server.ClusterIntentVersionLayer) {
+func judgeVersionLayers(layers []server.ClusterIntentVersionLayer, form server.IntentForm) {
 	for i := range layers {
-		if refused := checkText(textOf(layers[i].Patches)); refused != nil {
+		if refused := checkTextAs(form, textOf(layers[i].Patches)); refused != nil {
 			layers[i].Patches, layers[i].Refused = nil, &refused
 		}
 	}
@@ -186,7 +187,7 @@ func (s *Server) GetClusterIntentVersion(ctx context.Context, req server.GetClus
 		return resp, err
 	}
 	judgeIntentVersion(view, text, true)
-	judgeVersionLayers(*view.Layers)
+	judgeVersionLayers(*view.Layers, view.Form)
 	if !readsText(ctx, req.ClusterId) {
 		versionWithoutText(view)
 	}

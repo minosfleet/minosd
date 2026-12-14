@@ -12434,6 +12434,7 @@ components:
         - notification
         - agentUpdate
         - upgradeRequest
+        - configImport
       description: The kinds of object an event can be about.
     Role:
       type: string

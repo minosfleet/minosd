@@ -37,6 +37,20 @@ func Check(text string) ([]Path, []server.IntentRefusedPart) {
 	return nil, parts
 }
 
+// CheckWhole is Check for a text of the whole form: `!kept` is read, a
+// written identity value and an image field upgrades own are refused.
+func CheckWhole(text string) ([]Path, []server.IntentRefusedPart) {
+	paths, refused := core.CheckWholeDetailedWith(text, redaction)
+	if refused == nil {
+		return paths, nil
+	}
+	parts := make([]server.IntentRefusedPart, len(refused))
+	for i, r := range refused {
+		parts[i] = server.IntentRefusedPart{Line: r.Part.Line, Path: r.Part.Path, Reason: server.IntentRefusalReason(r.Part.Reason)}
+	}
+	return nil, parts
+}
+
 // RefusedDetail is the detail of a 422 for a refused text. It says nothing
 // of the text: the parts are in refused.
 const RefusedDetail = "the intent's text was refused; refused lists the parts by line, path and reason"

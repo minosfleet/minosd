@@ -106,6 +106,9 @@ type Server struct {
 	// applyLost overrides ApplyLost.
 	applyLost time.Duration
 
+	// importLost overrides ConfigImportLost.
+	importLost time.Duration
+
 	// applyWord tells the agent link of this process that an apply request
 	// of a cluster was made, or asked to stop; nil tells nobody.
 	applyWord func(clusterID string)

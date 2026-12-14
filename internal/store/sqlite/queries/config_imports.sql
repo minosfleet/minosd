@@ -32,3 +32,6 @@ DELETE FROM config_imports
 WHERE config_imports.cluster_id = sqlc.arg(cluster_id) AND config_imports.id NOT IN (
     SELECT kept.id FROM config_imports AS kept WHERE kept.cluster_id = sqlc.arg(cluster_id)
     ORDER BY kept.created_at DESC, kept.id DESC LIMIT sqlc.arg(keep));
+
+-- name: SetClusterAgentConfigImport :execrows
+UPDATE clusters SET agent_config_import_epoch = ?, agent_config_import = ? WHERE id = ?;

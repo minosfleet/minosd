@@ -2548,6 +2548,7 @@ const (
 	ResourceKindCluster        ResourceKind = "cluster"
 	ResourceKindClusterHealth  ResourceKind = "clusterHealth"
 	ResourceKindClusterIntent  ResourceKind = "clusterIntent"
+	ResourceKindConfigImport   ResourceKind = "configImport"
 	ResourceKindIntentLayer    ResourceKind = "intentLayer"
 	ResourceKindIntentReport   ResourceKind = "intentReport"
 	ResourceKindJoinToken      ResourceKind = "joinToken"
@@ -2578,6 +2579,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindClusterHealth:
 		return true
 	case ResourceKindClusterIntent:
+		return true
+	case ResourceKindConfigImport:
 		return true
 	case ResourceKindIntentLayer:
 		return true

@@ -34,6 +34,14 @@ CREATE TABLE config_imports (
 );
 CREATE INDEX config_imports_cluster ON config_imports (cluster_id, created_at);
 
+-- What the cluster's agent said of config imports in its last Hello:
+--   agent_config_import_epoch  the session epoch in whose Hello the agent said it reads
+--                              config imports; 0 when its last Hello did not
+--   agent_config_import        the owner's setting the agent said: allowed or forbidden;
+--                              '' when its last Hello said none
+ALTER TABLE clusters ADD COLUMN agent_config_import_epoch BIGINT NOT NULL DEFAULT 0 CHECK (agent_config_import_epoch >= 0);
+ALTER TABLE clusters ADD COLUMN agent_config_import TEXT NOT NULL DEFAULT '' CHECK (agent_config_import IN ('', 'allowed', 'forbidden'));
+
 -- How an intent's text and layers are read: patches over each machine's
 -- configuration (every intent before config imports), or the machines'
 -- whole configuration, saved from an import.

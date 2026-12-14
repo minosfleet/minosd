@@ -221,6 +221,15 @@ type Cluster struct {
 	// resume picks; 0 when its last Hello did not. The hub takes picks
 	// only while it is the epoch of the cluster's session.
 	AgentUpgradeDrainHoldsEpoch int64
+	// AgentConfigImportEpoch is the session epoch in whose Hello the agent
+	// said it reads config imports; 0 when its last Hello did not. The hub
+	// offers an import only while it is the epoch of the cluster's session.
+	// Written by the link at every Hello (SetClusterAgentConfigImport).
+	AgentConfigImportEpoch int64
+	// AgentConfigImport is the owner's setting for config imports as that
+	// Hello said it: ConfigImportAllowed or ConfigImportForbidden; "" when
+	// it said none. Written with AgentConfigImportEpoch.
+	AgentConfigImport string
 }
 
 // The values of Cluster.ApplySetting and Cluster.AgentMode.
@@ -316,6 +325,12 @@ type ConfigImport struct {
 const (
 	ConfigImportValuesFor = 3600
 	ConfigImportsKept     = 20
+)
+
+// The values of Cluster.AgentConfigImport besides "".
+const (
+	ConfigImportAllowed   = "allowed"
+	ConfigImportForbidden = "forbidden"
 )
 
 type AgentUpdate struct {
@@ -960,6 +975,10 @@ type Queries interface {
 	// ExpireConfigImports drops the values of the ready imports whose
 	// ExpiresAt is at or before now, and marks them expired.
 	ExpireConfigImports(ctx context.Context, now int64) (int64, error)
+	// SetClusterAgentConfigImport writes what a Hello said of config
+	// imports: the session's epoch when it said the agent reads them (0
+	// otherwise) and the owner's setting it said ("" for none).
+	SetClusterAgentConfigImport(ctx context.Context, id string, epoch int64, setting string) (bool, error)
 
 	InsertAgentUpdate(ctx context.Context, u AgentUpdate) error
 	GetAgentUpdate(ctx context.Context, id string) (AgentUpdate, error)

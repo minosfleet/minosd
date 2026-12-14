@@ -30,6 +30,16 @@ func intentLocation(clusterID string) string { return apiPrefix + "/clusters/" +
 // text. The version is one more than the last one given to the cluster,
 // also when that intent was deleted.
 func (s *Server) saveIntent(clusterID, text string, prev *server.ClusterIntent) *server.ClusterIntent {
+	form := server.IntentFormPatches
+	if prev != nil && prev.Form != "" {
+		form = prev.Form
+	}
+	return s.saveIntentForm(clusterID, text, form, prev)
+}
+
+// saveIntentForm is saveIntent with the form given: only the save of a
+// config import writes the whole form.
+func (s *Server) saveIntentForm(clusterID, text string, form server.IntentForm, prev *server.ClusterIntent) *server.ClusterIntent {
 	s.intentVersions[clusterID]++
 	now := s.now()
 	in := &server.ClusterIntent{
@@ -40,6 +50,7 @@ func (s *Server) saveIntent(clusterID, text string, prev *server.ClusterIntent) 
 		SavedAt:   now,
 		CreatedAt: now,
 		Etag:      s.nextETag(),
+		Form:      form,
 	}
 	// An intent that holds only targeted layers has no text of its own.
 	if text != "" {
@@ -55,7 +66,7 @@ func (s *Server) saveIntent(clusterID, text string, prev *server.ClusterIntent) 
 	s.intents[clusterID] = in
 	layers := s.versionLayers(clusterID)
 	kept := append(s.intentHistory[clusterID], server.ClusterIntentVersion{
-		Id: fmt.Sprintf("%s@%d", clusterID, in.Version), ClusterId: clusterID, Version: in.Version, Patches: in.Patches, Digest: in.Digest, SavedBy: in.SavedBy, SavedAt: in.SavedAt,
+		Id: fmt.Sprintf("%s@%d", clusterID, in.Version), ClusterId: clusterID, Version: in.Version, Patches: in.Patches, Digest: in.Digest, SavedBy: in.SavedBy, SavedAt: in.SavedAt, Form: form,
 		Layers: &layers,
 	})
 	if n := len(kept) - intentVersionsKept; n > 0 {
@@ -123,11 +134,23 @@ func checkText(text string) []server.IntentRefusedPart {
 	return refused
 }
 
+// checkTextAs judges a stored text of the given form, as the hub does.
+func checkTextAs(form server.IntentForm, text string) []server.IntentRefusedPart {
+	if form != server.IntentFormWhole {
+		return checkText(text)
+	}
+	if text == "" {
+		return nil
+	}
+	_, refused := intent.CheckWhole(text)
+	return refused
+}
+
 // readable is an intent as a read shows it: a stored text this hub refuses
 // is shown with its refused parts and without its text, as the hub does.
 func readable(in *server.ClusterIntent) server.ClusterIntent {
 	out := clone(*in)
-	if refused := checkText(textOf(in)); refused != nil {
+	if refused := checkTextAs(in.Form, textOf(in)); refused != nil {
 		out.Patches, out.Digest, out.Refused = nil, nil, &refused
 	}
 	return out
@@ -299,13 +322,13 @@ func readableVersion(v server.ClusterIntentVersion, withText bool) server.Cluste
 	if !withText {
 		out.Patches, out.Layers = nil, nil
 	}
-	if refused := checkText(text); refused != nil {
+	if refused := checkTextAs(v.Form, text); refused != nil {
 		out.Patches, out.Digest, out.Refused = nil, nil, &refused
 	}
 	if out.Layers != nil {
 		for i := range *out.Layers {
 			l := &(*out.Layers)[i]
-			if refused := checkText(textOfBody(l.Patches)); refused != nil {
+			if refused := checkTextAs(v.Form, textOfBody(l.Patches)); refused != nil {
 				l.Patches, l.Refused = nil, &refused
 			}
 		}

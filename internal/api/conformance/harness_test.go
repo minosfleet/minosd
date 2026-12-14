@@ -28,6 +28,7 @@ import (
 	"github.com/minosfleet/minosd/internal/api/memory"
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/hub"
+	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 )
 
 // contractPath is the committed contract, relative to this package.
@@ -420,6 +421,14 @@ type backend interface {
 	// Advance moves on by d the clock the agent link's upgrade calls are
 	// judged by (in memory: the server's clock).
 	Advance(d time.Duration)
+	// SayConfigImport stands in for a Hello of a new session of the
+	// agent saying what it says of config imports: "allowed" or
+	// "forbidden", or "" for an agent that does not read them.
+	SayConfigImport(clusterID, setting string) error
+	// ReadConfigImport stands in for the agent's read of an import: it is
+	// given to the agent in the poll of its session, and the agent sends
+	// machines (by the hub's ids) and the ones it could not read, with why.
+	ReadConfigImport(id string, machines []intent.ImportMachine, unread map[string]server.ConfigImportMachineReason) error
 }
 
 // The implementations the contract is tested against.

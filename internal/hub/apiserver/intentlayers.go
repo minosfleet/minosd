@@ -59,8 +59,8 @@ func textPtr(text string) *string {
 
 // judgeLayer takes the text out of a layer this hub refuses, and gives the
 // refused parts instead, as the intent's read does.
-func judgeLayer(v *server.IntentLayer) {
-	if refused := checkText(textOf(v.Patches)); refused != nil {
+func judgeLayer(v *server.IntentLayer, form server.IntentForm) {
+	if refused := checkTextAs(form, textOf(v.Patches)); refused != nil {
 		v.Patches, v.Refused = nil, &refused
 	}
 }
@@ -132,9 +132,13 @@ func (s *Server) ListIntentLayers(ctx context.Context, req server.ListIntentLaye
 		next    *string
 		found   bool
 		badPage error
+		form    server.IntentForm
 	)
 	err := s.store.Read(ctx, func(q store.Queries) (err error) {
 		if found, err = clusterExists(ctx, q, req.ClusterId); err != nil || !found {
+			return err
+		}
+		if form, err = formNow(ctx, q, req.ClusterId); err != nil {
 			return err
 		}
 		rows, err := q.ListIntentLayers(ctx, req.ClusterId)
@@ -173,7 +177,7 @@ func (s *Server) ListIntentLayers(ctx context.Context, req server.ListIntentLaye
 	}
 	text := readsText(ctx, req.ClusterId)
 	for i := range page {
-		judgeLayer(&page[i])
+		judgeLayer(&page[i], form)
 		if !text {
 			layerWithoutText(&page[i])
 		}
@@ -274,9 +278,14 @@ func getLayer(ctx context.Context, q store.Queries, clusterID, id string) (row s
 // GetIntentLayer reads one layer.
 func (s *Server) GetIntentLayer(ctx context.Context, req server.GetIntentLayerRequestObject) (resp server.GetIntentLayerResponseObject, err error) {
 	var view *server.IntentLayer
+	form := server.IntentFormPatches
 	err = s.store.Read(ctx, func(q store.Queries) error {
 		if found, err := clusterExists(ctx, q, req.ClusterId); err != nil || !found {
 			resp = server.GetIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
+			return err
+		}
+		var err error
+		if form, err = formNow(ctx, q, req.ClusterId); err != nil {
 			return err
 		}
 		row, found, err := getLayer(ctx, q, req.ClusterId, req.LayerId)
@@ -297,7 +306,7 @@ func (s *Server) GetIntentLayer(ctx context.Context, req server.GetIntentLayerRe
 	if err != nil || view == nil {
 		return resp, err
 	}
-	judgeLayer(view)
+	judgeLayer(view, form)
 	if !readsText(ctx, req.ClusterId) {
 		layerWithoutText(view)
 	}

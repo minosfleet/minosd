@@ -117,6 +117,8 @@ type Cluster struct {
 	AgentUpgradeKubernetesEpoch int64
 	AgentUpgradeStepsEpoch      int64
 	AgentUpgradeDrainHoldsEpoch int64
+	AgentConfigImportEpoch      int64
+	AgentConfigImport           string
 }
 
 type ClusterComponent struct {

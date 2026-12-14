@@ -235,6 +235,12 @@ func (s *Server) DeleteCluster(_ context.Context, req server.DeleteClusterReques
 	}
 	s.forgetObserved(req.Id)
 	s.forgetNotifications(req.Id)
+	for id, ci := range s.configImports {
+		if ci.view.ClusterId == req.Id {
+			delete(s.configImports, id)
+		}
+	}
+	delete(s.agentImports, req.Id)
 	delete(s.health, req.Id)
 	delete(s.components, req.Id)
 	delete(s.settings, req.Id)
