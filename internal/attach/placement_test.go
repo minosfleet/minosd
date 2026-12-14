@@ -104,7 +104,7 @@ controlPlaneToleration:
 		check(string(line)+" manage.yaml", m.file(FileManage))
 	}
 	for _, manage := range []bool{false, true} {
-		_, dep, err := renderMode("cl-1", "https://hub.example:8443", manageImage, manage)
+		_, dep, err := renderMode("cl-1", "https://hub.example:8443", manageImage, manage, "")
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -101,6 +101,9 @@ spec:
             - "--hub-ca-file=/etc/minosd-agent/hub/ca.crt"
             - "--cluster-id={{.ClusterID}}"
             - "--join-token-file=/var/run/secrets/minosd.io/join/token"
+            # "forbidden": the agent reads no machine's configuration for
+            # an import the hub asks for. A switch of the mode keeps it.
+            - "--config-import={{.ImportSetting}}"
 {{- if .ManageMode}}
             - "--mode=manage"
 {{- end}}

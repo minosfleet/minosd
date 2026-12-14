@@ -73,6 +73,11 @@ type Link interface {
 	// ReportUpdate says what the agent did with an agent update offered in
 	// the session: refused is "" when it changed its image.
 	ReportUpdate(ctx context.Context, epoch uint64, stream, request, refused string) error
+	// ConfigImportPoll asks for a config import an operator asked for;
+	// ConfigImportRead sends one machine of its read, or with m nil says
+	// the read is too large.
+	ConfigImportPoll(ctx context.Context, epoch uint64, stream string) (linkclient.ConfigImportOffer, bool, error)
+	ConfigImportRead(ctx context.Context, epoch uint64, stream, request string, m *linkclient.ConfigImportMachine, total uint32) error
 	// Binding names the binding of the identity held; empty for none.
 	Binding() string
 	// Close ends the idle connections: the next call dials anew, with the
@@ -173,6 +178,14 @@ type Config struct {
 	// decide. It reads and never writes. Without it the agent never asks
 	// for the intent.
 	Compare func(ctx context.Context, in linkclient.Intent, machines []string) []linkclient.IntentReport
+	// ConfigImport is the owner's setting of config imports, from the
+	// agent's Deployment: linkclient.ConfigImportAllowed or
+	// ConfigImportForbidden; "" says nothing. Only an allowed agent asks
+	// for an import.
+	ConfigImport string
+	// ReadImport, when set, reads the machines of a config import, as
+	// compare.Pass.ReadImport does; it reads and never writes.
+	ReadImport func(ctx context.Context, machines []string) ([]linkclient.ConfigImportMachine, bool)
 	// ApplyPoll and ApplyBeat override how often a request is asked for
 	// and how often a run is reported when nothing changed; tests shorten
 	// them.
@@ -298,6 +311,8 @@ type Agent struct {
 	// read, in memory only; nil for none.
 	noIntent bool
 	intent   *linkclient.Intent
+	// configImports says that the hub of the session takes config imports.
+	configImports bool
 
 	// applyRequests says that the hub of the session takes apply requests;
 	// noApply that it answered them "unimplemented" in this session.
@@ -997,7 +1012,7 @@ func (a *Agent) hello(ctx context.Context) time.Duration {
 		// buffer is one above the highest position sent.
 		sess, err = a.cfg.Link.Hello(ctx, linkclient.Hello{Stream: a.stream, KeyGeneration: gen,
 			BufferedLow: a.highestSent + 1, BufferedHigh: a.highestSent, AgentVersion: a.version, Manage: a.manage(),
-			Image: image, Updates: a.updates(), Upgrades: upgrades, DrainHolds: holds})
+			Image: image, Updates: a.updates(), Upgrades: upgrades, DrainHolds: holds, ConfigImport: a.cfg.ConfigImport})
 		return err
 	})
 	switch {
@@ -1044,6 +1059,7 @@ func (a *Agent) hello(ctx context.Context) time.Duration {
 	// A hub of the new session may have the intent calls that the last
 	// one had not, and may take apply requests.
 	a.noIntent = false
+	a.configImports = sess.ConfigImports
 	a.applyRequests, a.noApply = sess.ApplyRequests, false
 	a.applyTakeover = sess.ApplyTakeover
 	// A report of an update is sent in the session it was offered in only.
@@ -1190,6 +1206,10 @@ func (a *Agent) snapshot(ctx context.Context) time.Duration {
 		// Once a period, after the snapshot that put the machines into
 		// the hub's view: the intent is read and compared.
 		if wait, ended := a.compareIntent(ctx, machines); ended {
+			return wait
+		}
+		// Then a config import an operator asked for, if any.
+		if wait, ended := a.configImport(ctx, machines); ended {
 			return wait
 		}
 		if wait := a.nextAt.Sub(a.now()); wait > a.cfg.BackoffMin {

@@ -1,0 +1,100 @@
+package compare
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/intent"
+	"github.com/minosfleet/minosd/internal/link/linkclient"
+)
+
+// ReadImport reads the machines of a config import, each named by the
+// address it was read at in the snapshot: its configuration in the whole
+// form (intent.ReadWhole: Talos's own redaction, secrets and identity
+// `!kept`, the images upgrades own left out), its role, or the reason it
+// was not read. tooLarge says that the read is larger than the agent
+// sends; nothing of it is then returned. It reads through the Talos API
+// only, as Compare does, and writes nothing.
+func (p *Pass) ReadImport(ctx context.Context, machines []string) (out []linkclient.ConfigImportMachine, tooLarge bool) {
+	if len(machines) == 0 {
+		return nil, false
+	}
+	unread := func(reason string) []linkclient.ConfigImportMachine {
+		out := make([]linkclient.ConfigImportMachine, len(machines))
+		for i, m := range machines {
+			out[i] = linkclient.ConfigImportMachine{Machine: m, Reason: reason}
+		}
+		return out
+	}
+	r, err := p.Open(ctx)
+	if err != nil {
+		p.Log.Warn("agent: the Talos API could not be opened; no machine is read for the config import")
+		return unread(linkclient.ImportUnreachable), false
+	}
+	defer r.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+
+	timeout := p.MachineTimeout
+	if timeout <= 0 {
+		timeout = observe.DefaultMachineTimeout
+	}
+	total := 0
+	for _, m := range machines {
+		if ctx.Err() != nil {
+			return nil, false
+		}
+		rm := p.importMachine(ctx, r, m, timeout)
+		if rm.Reason != "" {
+			// The address and a fixed reason; never what Talos answered.
+			p.Log.Info("agent: a machine was not read for the config import", "machine", m, "why", rm.Reason)
+		}
+		total += len(rm.Text)
+		if len(rm.Text) > linkclient.MaxConfigImportText || total > linkclient.MaxConfigImportRead {
+			p.Log.Warn("agent: the config import is larger than the agent sends; nothing of it is sent")
+			return nil, true
+		}
+		out = append(out, rm)
+	}
+	return out, false
+}
+
+func (p *Pass) importMachine(ctx context.Context, r observe.TalosReader, addr string, timeout time.Duration) linkclient.ConfigImportMachine {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	out := linkclient.ConfigImportMachine{Machine: addr}
+	raw, err := r.MachineConfig(ctx, addr)
+	switch {
+	case err != nil:
+		out.Reason = linkclient.ImportUnreachable
+		return out
+	case len(raw) > observe.MaxConfigBytes:
+		out.Reason = linkclient.ImportUnreadable
+		return out
+	}
+	controlPlane, known := Role(raw)
+	if !known {
+		out.Reason = linkclient.ImportUnreadable
+		return out
+	}
+	text, owned, err := intent.ReadWhole(raw)
+	raw = nil //nolint:ineffassign,wastedassign // the unredacted copy is not used again
+	_ = raw
+	switch {
+	case errors.Is(err, intent.ErrWholeKeyMaterial):
+		out.Reason = linkclient.ImportPrivateKey
+		return out
+	case err != nil:
+		out.Reason = linkclient.ImportUnreadable
+		return out
+	}
+	out.Role = "worker"
+	if controlPlane {
+		out.Role = "controlplane"
+	}
+	out.Text = text
+	for _, o := range owned {
+		out.OwnedByUpgrades = append(out.OwnedByUpgrades, linkclient.ImportPath{Document: o.Document, Path: o.Path})
+	}
+	return out
+}

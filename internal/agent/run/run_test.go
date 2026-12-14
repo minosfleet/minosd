@@ -42,6 +42,9 @@ func (l *lockedBuffer) String() string {
 type scripted struct {
 	mu    sync.Mutex
 	calls []string
+	// configImports: the sessions take config imports
+	// (configimport_test.go).
+	configImports bool
 
 	// intentErr answers every read of the intent when set; otherwise
 	// intentNow is the intent (nil for none). reportErrs answer the
@@ -303,7 +306,7 @@ func (s *scripted) Hello(_ context.Context, h linkclient.Hello) (linkclient.Sess
 	}
 	s.epoch++
 	return linkclient.Session{Epoch: s.epoch, Snapshot: true, Numbered: s.numbered, Components: s.components, HostNames: s.hostNames, EtcdMemberStatus: s.etcdStatus, KernelAndBoot: s.kernelAndBoot, DrainHolds: s.drainHolds, PinnedPods: s.pinnedPods, ConfigNames: s.configNames, ApplyRequests: s.applyRequests, ApplyTakeover: s.applyTakeover, ApplyWait: s.applyWaits, AgentUpdates: s.agentUpdates,
-		UpgradeRequests: s.upgradeRequests && h.Upgrades}, nil
+		UpgradeRequests: s.upgradeRequests && h.Upgrades, ConfigImports: s.configImports}, nil
 }
 
 func (s *scripted) SendSnapshot(_ context.Context, epoch uint64, snap linkclient.Snapshot, from int) (int, error) {

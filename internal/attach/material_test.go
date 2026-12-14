@@ -198,7 +198,7 @@ func TestManifestsCarryTheValuesGiven(t *testing.T) {
 	args := at(t, container, "args").([]any)
 	want := []string{
 		"--hub-url=https://hub.example:8443", "--hub-ca-file=/etc/minosd-agent/hub/ca.crt", "--cluster-id=c-7f3a9d2e",
-		"--join-token-file=/var/run/secrets/minosd.io/join/token",
+		"--join-token-file=/var/run/secrets/minosd.io/join/token", "--config-import=allowed",
 	}
 	if len(args) != len(want) {
 		t.Fatalf("args %v", args)

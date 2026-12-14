@@ -51,14 +51,14 @@ func TestOnlyTheManageDeploymentToleratesACordon(t *testing.T) {
 			t.Errorf("%s: the Deployment of manage.yaml tolerates %v, want %v", line, got, want)
 		}
 	}
-	_, observe, err := renderMode("cl-1", "https://hub.example:8443", manageImage, false)
+	_, observe, err := renderMode("cl-1", "https://hub.example:8443", manageImage, false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := tolerations("manage off", observe); !reflect.DeepEqual(got, observeWant) {
 		t.Errorf("manage off writes a Deployment that tolerates %v, want %v", got, observeWant)
 	}
-	_, manage, err := renderMode("cl-1", "https://hub.example:8443", manageImage, true)
+	_, manage, err := renderMode("cl-1", "https://hub.example:8443", manageImage, true, "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -586,7 +586,7 @@ func TestTheManageSwitch(t *testing.T) {
 // and the observe switch applies no rights.
 func TestTheManageRoleGrantsItsOwn(t *testing.T) {
 	const image = "registry.example/minosd/minosd-agent-manage:v1@sha256:1111111111111111111111111111111111111111111111111111111111111111"
-	rbac, dep, err := renderMode("cl-1", "https://hub.example:8443", image, true)
+	rbac, dep, err := renderMode("cl-1", "https://hub.example:8443", image, true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -650,7 +650,7 @@ func TestTheManageRoleGrantsItsOwn(t *testing.T) {
 	if strings.Join(cluster, "\n") != strings.Join(wantCluster, "\n") {
 		t.Errorf("the manage mode's ClusterRole grants\n%s\nwant\n%s", strings.Join(cluster, "\n"), strings.Join(wantCluster, "\n"))
 	}
-	obsRBAC, obs, err := renderMode("cl-1", "https://hub.example:8443", image, false)
+	obsRBAC, obs, err := renderMode("cl-1", "https://hub.example:8443", image, false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
