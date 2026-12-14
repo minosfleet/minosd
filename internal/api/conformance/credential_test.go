@@ -267,6 +267,10 @@ func TestNoCredentialNoAccess(t *testing.T) {
 			if id == "getIntentImportProposal" && strings.HasPrefix(read, "409 ") {
 				continue
 			}
+			// This cluster's intent is of the patches form: it is not rendered.
+			if id == "renderClusterIntent" && strings.HasPrefix(read, "409 ") {
+				continue
+			}
 			// The config import failed at once: it has no proposal.
 			if id == "getConfigImportProposal" && strings.HasPrefix(read, "409 ") {
 				continue

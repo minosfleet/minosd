@@ -2244,6 +2244,17 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 	up := newUpgradeRequest(t, h, "secrets-upgraded")
 	// A config import read, of a cluster of its own.
 	ci := newConfigImport(t, h, "secrets-imported")
+	// Saved, so that a machine's rendering of it is read too.
+	ciSaved, err := h.c.SaveConfigImportWithResponse(ctx, ci.ClusterId, ci.Id, nil, client.ConfigImportSave{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, "save the import", ciSaved.StatusCode(), http.StatusCreated, ciSaved.Body)
+	ciProposal, err := h.c.GetConfigImportProposalWithResponse(ctx, ci.ClusterId, ci.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, "the saved import's proposal", ciProposal.StatusCode(), http.StatusOK, ciProposal.Body)
 	// A layer of the intent, made after the apply request at version 1.
 	layer := newLayer(t, h, cl.Id, client.IntentLayerWrite{Target: roleTarget(t, client.Worker), Patches: layerText("secrets")})
 	// A stream that is open while the secrets are issued, so that the events
@@ -2441,6 +2452,10 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 		},
 		func() (int, []byte, error) {
 			r, err := h.c.GetConfigImportProposalWithResponse(ctx, ci.ClusterId, ci.Id)
+			return code(r, err)
+		},
+		func() (int, []byte, error) {
+			r, err := h.c.RenderClusterIntentWithResponse(ctx, ci.ClusterId, ciProposal.JSON200.MachineIds[0])
 			return code(r, err)
 		},
 		func() (int, []byte, error) {
