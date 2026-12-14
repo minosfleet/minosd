@@ -382,6 +382,9 @@ const (
 	// fails validation, or the machine's Talos version does not know the
 	// document.
 	IntentPathState_INTENT_PATH_STATE_INVALID IntentPathState = 4
+	// Only in a report of the whole form: the machine holds the path and
+	// the rendering does not, so an apply would remove it.
+	IntentPathState_INTENT_PATH_STATE_EXTRA IntentPathState = 5
 )
 
 // Enum value maps for IntentPathState.
@@ -392,6 +395,7 @@ var (
 		2: "INTENT_PATH_STATE_DIFFERS",
 		3: "INTENT_PATH_STATE_ABSENT",
 		4: "INTENT_PATH_STATE_INVALID",
+		5: "INTENT_PATH_STATE_EXTRA",
 	}
 	IntentPathState_value = map[string]int32{
 		"INTENT_PATH_STATE_UNSPECIFIED": 0,
@@ -399,6 +403,7 @@ var (
 		"INTENT_PATH_STATE_DIFFERS":     2,
 		"INTENT_PATH_STATE_ABSENT":      3,
 		"INTENT_PATH_STATE_INVALID":     4,
+		"INTENT_PATH_STATE_EXTRA":       5,
 	}
 )
 
@@ -1094,7 +1099,16 @@ type HelloRequest struct {
 	// epoch, and offers an import only to the session whose Hello said
 	// CONFIG_IMPORT_SETTING_ALLOWED; an import made while the agent says
 	// another fails at once. A hub that does not know the field ignores it.
-	ConfigImport  ConfigImportSetting `protobuf:"varint,18,opt,name=config_import,json=configImport,proto3,enum=minosd.link.v1alpha1.ConfigImportSetting" json:"config_import,omitempty"`
+	ConfigImport ConfigImportSetting `protobuf:"varint,18,opt,name=config_import,json=configImport,proto3,enum=minosd.link.v1alpha1.ConfigImportSetting" json:"config_import,omitempty"`
+	// The agent compares an intent of the whole form (ClusterIntent.form):
+	// it renders each machine's configuration from the parts that reach it
+	// and reports only the paths that do not match
+	// (IntentReportRequest.whole). A hub gives an intent of the whole form
+	// only to the session whose Hello said so (it keeps the epoch, as for
+	// intent_layers), and to any other answers NoIntent, so that an agent of
+	// an earlier version never compares it as patches. A hub that does not
+	// know the field ignores it.
+	IntentWhole   bool `protobuf:"varint,19,opt,name=intent_whole,json=intentWhole,proto3" json:"intent_whole,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1253,6 +1267,13 @@ func (x *HelloRequest) GetConfigImport() ConfigImportSetting {
 		return x.ConfigImport
 	}
 	return ConfigImportSetting_CONFIG_IMPORT_SETTING_UNSPECIFIED
+}
+
+func (x *HelloRequest) GetIntentWhole() bool {
+	if x != nil {
+		return x.IntentWhole
+	}
+	return false
 }
 
 type HelloResponse struct {
@@ -2825,7 +2846,12 @@ type ClusterIntent struct {
 	Layers []*IntentLayer `protobuf:"bytes,4,rep,name=layers,proto3" json:"layers,omitempty"`
 	// The fields the text removes, after the text: only to a session whose
 	// Hello said intent_removals. The text may then be empty.
-	Removals      []*IntentRemoval `protobuf:"bytes,5,rep,name=removals,proto3" json:"removals,omitempty"`
+	Removals []*IntentRemoval `protobuf:"bytes,5,rep,name=removals,proto3" json:"removals,omitempty"`
+	// "whole" for an intent of the whole form: the text and the layers are a
+	// machine's configuration, narrower over broader, with `!kept` where the
+	// machine's own value stays. Only to a session whose Hello said
+	// intent_whole. Empty for patches.
+	Form          string `protobuf:"bytes,6,opt,name=form,proto3" json:"form,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2893,6 +2919,13 @@ func (x *ClusterIntent) GetRemovals() []*IntentRemoval {
 		return x.Removals
 	}
 	return nil
+}
+
+func (x *ClusterIntent) GetForm() string {
+	if x != nil {
+		return x.Form
+	}
+	return ""
 }
 
 // A field an intent removes: Talos's "$patch: delete" on that field of
@@ -3414,7 +3447,20 @@ type IntentReportRequest struct {
 	// report. The hub then keeps no report of the machine, which shows "not
 	// compared". A hub that does not know the field refuses a report without
 	// paths.
-	NotCompared   bool `protobuf:"varint,8,opt,name=not_compared,json=notCompared,proto3" json:"not_compared,omitempty"`
+	NotCompared bool `protobuf:"varint,8,opt,name=not_compared,json=notCompared,proto3" json:"not_compared,omitempty"`
+	// A report of the whole form (ClusterIntent.form "whole"): paths lists
+	// only what does not match (DIFFERS, ABSENT, EXTRA), each once, at most
+	// 1000; it may be empty, the machine then matches. The hub renders the
+	// rest from the texts it holds and holds the report to that rendering.
+	Whole bool `protobuf:"varint,9,opt,name=whole,proto3" json:"whole,omitempty"`
+	// Only with whole: the ids of the layers of a role or of node labels
+	// that reached the machine, each once, in the order they take effect.
+	// A layer for one machine is the hub's to tell.
+	ReachedLayers []string `protobuf:"bytes,10,rep,name=reached_layers,json=reachedLayers,proto3" json:"reached_layers,omitempty"`
+	// Only with whole: EXTRA paths not named, because the cluster does not
+	// allow config imports (the names are the machine's own) or because
+	// paths reached 1000.
+	Unnamed       uint32 `protobuf:"varint,11,opt,name=unnamed,proto3" json:"unnamed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3503,6 +3549,27 @@ func (x *IntentReportRequest) GetNotCompared() bool {
 		return x.NotCompared
 	}
 	return false
+}
+
+func (x *IntentReportRequest) GetWhole() bool {
+	if x != nil {
+		return x.Whole
+	}
+	return false
+}
+
+func (x *IntentReportRequest) GetReachedLayers() []string {
+	if x != nil {
+		return x.ReachedLayers
+	}
+	return nil
+}
+
+func (x *IntentReportRequest) GetUnnamed() uint32 {
+	if x != nil {
+		return x.Unnamed
+	}
+	return 0
 }
 
 type IntentReportResponse struct {
@@ -7236,7 +7303,7 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\fRenewRequest\x12/\n" +
 	"\x13certificate_request\x18\x01 \x01(\fR\x12certificateRequest\"1\n" +
 	"\rRenewResponse\x12 \n" +
-	"\vcertificate\x18\x01 \x01(\fR\vcertificate\"\xfd\x05\n" +
+	"\vcertificate\x18\x01 \x01(\fR\vcertificate\"\xa0\x06\n" +
 	"\fHelloRequest\x12\x16\n" +
 	"\x06stream\x18\x01 \x01(\tR\x06stream\x12%\n" +
 	"\x0ekey_generation\x18\x02 \x01(\tR\rkeyGeneration\x12!\n" +
@@ -7257,7 +7324,8 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x12upgrade_kubernetes\x18\x0f \x01(\bR\x11upgradeKubernetes\x12#\n" +
 	"\rupgrade_steps\x18\x10 \x01(\bR\fupgradeSteps\x12.\n" +
 	"\x13upgrade_drain_holds\x18\x11 \x01(\bR\x11upgradeDrainHolds\x12N\n" +
-	"\rconfig_import\x18\x12 \x01(\x0e2).minosd.link.v1alpha1.ConfigImportSettingR\fconfigImport\"\x85\x01\n" +
+	"\rconfig_import\x18\x12 \x01(\x0e2).minosd.link.v1alpha1.ConfigImportSettingR\fconfigImport\x12!\n" +
+	"\fintent_whole\x18\x13 \x01(\bR\vintentWhole\"\x85\x01\n" +
 	"\rHelloResponse\x129\n" +
 	"\asession\x18\x01 \x01(\v2\x1d.minosd.link.v1alpha1.SessionH\x00R\asession\x120\n" +
 	"\x04busy\x18\x02 \x01(\v2\x1a.minosd.link.v1alpha1.BusyH\x00R\x04busyB\a\n" +
@@ -7358,13 +7426,14 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x06intent\x18\x01 \x01(\v2#.minosd.link.v1alpha1.ClusterIntentH\x00R\x06intent\x124\n" +
 	"\x04none\x18\x02 \x01(\v2\x1e.minosd.link.v1alpha1.NoIntentH\x00R\x04none\x126\n" +
 	"\x06fenced\x18\x03 \x01(\v2\x1c.minosd.link.v1alpha1.FencedH\x00R\x06fencedB\a\n" +
-	"\x05reply\"\xd7\x01\n" +
+	"\x05reply\"\xeb\x01\n" +
 	"\rClusterIntent\x12\x18\n" +
 	"\apatches\x18\x01 \x01(\tR\apatches\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\x04R\aversion\x12\x16\n" +
 	"\x06digest\x18\x03 \x01(\tR\x06digest\x129\n" +
 	"\x06layers\x18\x04 \x03(\v2!.minosd.link.v1alpha1.IntentLayerR\x06layers\x12?\n" +
-	"\bremovals\x18\x05 \x03(\v2#.minosd.link.v1alpha1.IntentRemovalR\bremovals\"n\n" +
+	"\bremovals\x18\x05 \x03(\v2#.minosd.link.v1alpha1.IntentRemovalR\bremovals\x12\x12\n" +
+	"\x04form\x18\x06 \x01(\tR\x04form\"n\n" +
 	"\rIntentRemoval\x12\x1f\n" +
 	"\vapi_version\x18\x01 \x01(\tR\n" +
 	"apiVersion\x12\x12\n" +
@@ -7398,7 +7467,7 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12;\n" +
 	"\x05state\x18\x03 \x01(\x0e2%.minosd.link.v1alpha1.IntentPathStateR\x05state\x12\x18\n" +
 	"\amessage\x18\x04 \x01(\tR\amessage\x12\x14\n" +
-	"\x05layer\x18\x05 \x01(\tR\x05layer\"\xaf\x02\n" +
+	"\x05layer\x18\x05 \x01(\tR\x05layer\"\x86\x03\n" +
 	"\x13IntentReportRequest\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x12\x16\n" +
 	"\x06stream\x18\x02 \x01(\tR\x06stream\x12\x18\n" +
@@ -7407,7 +7476,11 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\rintent_digest\x18\x05 \x01(\tR\fintentDigest\x12#\n" +
 	"\rtalos_version\x18\x06 \x01(\tR\ftalosVersion\x12<\n" +
 	"\x05paths\x18\a \x03(\v2&.minosd.link.v1alpha1.IntentPathResultR\x05paths\x12!\n" +
-	"\fnot_compared\x18\b \x01(\bR\vnotCompared\"\xd9\x01\n" +
+	"\fnot_compared\x18\b \x01(\bR\vnotCompared\x12\x14\n" +
+	"\x05whole\x18\t \x01(\bR\x05whole\x12%\n" +
+	"\x0ereached_layers\x18\n" +
+	" \x03(\tR\rreachedLayers\x12\x18\n" +
+	"\aunnamed\x18\v \x01(\rR\aunnamed\"\xd9\x01\n" +
 	"\x14IntentReportResponse\x12?\n" +
 	"\x05taken\x18\x01 \x01(\v2'.minosd.link.v1alpha1.IntentReportTakenH\x00R\x05taken\x12?\n" +
 	"\achanged\x18\x02 \x01(\v2#.minosd.link.v1alpha1.IntentChangedH\x00R\achanged\x126\n" +
@@ -7666,13 +7739,14 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x12NeedSnapshotReason\x12$\n" +
 	" NEED_SNAPSHOT_REASON_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aNEED_SNAPSHOT_REASON_STALE\x10\x01\x12$\n" +
-	" NEED_SNAPSHOT_REASON_CHUNK_ORDER\x10\x02*\xaf\x01\n" +
+	" NEED_SNAPSHOT_REASON_CHUNK_ORDER\x10\x02*\xcc\x01\n" +
 	"\x0fIntentPathState\x12!\n" +
 	"\x1dINTENT_PATH_STATE_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19INTENT_PATH_STATE_MATCHES\x10\x01\x12\x1d\n" +
 	"\x19INTENT_PATH_STATE_DIFFERS\x10\x02\x12\x1c\n" +
 	"\x18INTENT_PATH_STATE_ABSENT\x10\x03\x12\x1d\n" +
-	"\x19INTENT_PATH_STATE_INVALID\x10\x04*`\n" +
+	"\x19INTENT_PATH_STATE_INVALID\x10\x04\x12\x1b\n" +
+	"\x17INTENT_PATH_STATE_EXTRA\x10\x05*`\n" +
 	"\vUpgradeKind\x12\x1c\n" +
 	"\x18UPGRADE_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12UPGRADE_KIND_TALOS\x10\x01\x12\x1b\n" +

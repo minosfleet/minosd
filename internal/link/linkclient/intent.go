@@ -39,6 +39,10 @@ type Intent struct {
 	// Removals are the fields a revert removes beside the text;
 	// given only to an agent that said in its Hello that it takes them.
 	Removals []Removal
+	// Whole says that the intent is of the whole form: the text and the
+	// layers are a machine's configuration, narrower over broader. Given
+	// only to an agent that said in its Hello that it compares it.
+	Whole bool
 }
 
 // Removal is a field an intent removes (the revert of an apply): the
@@ -143,6 +147,9 @@ const (
 	Differs PathState = PathState(linkv1alpha1.IntentPathState_INTENT_PATH_STATE_DIFFERS)
 	Absent  PathState = PathState(linkv1alpha1.IntentPathState_INTENT_PATH_STATE_ABSENT)
 	Invalid PathState = PathState(linkv1alpha1.IntentPathState_INTENT_PATH_STATE_INVALID)
+	// Extra is only in a report of the whole form: the machine holds the
+	// path and the rendering does not.
+	Extra PathState = PathState(linkv1alpha1.IntentPathState_INTENT_PATH_STATE_EXTRA)
 )
 
 func (s PathState) String() string {
@@ -155,6 +162,8 @@ func (s PathState) String() string {
 		return "absent"
 	case Invalid:
 		return "invalid"
+	case Extra:
+		return "extra"
 	}
 	return "unknown"
 }
@@ -179,6 +188,12 @@ type IntentReport struct {
 	// NotCompared says that the machine could not be compared with this
 	// version: the hub then keeps no report of it. Paths is empty.
 	NotCompared bool
+	// Whole: a report of the whole form. Paths holds only what does not
+	// match; Reached the role and label layers that reached the machine;
+	// Unnamed the Extra paths not named.
+	Whole   bool
+	Reached []string
+	Unnamed uint32
 }
 
 var digestForm = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
@@ -216,7 +231,16 @@ func (c *Client) Intent(ctx context.Context, epoch uint64, stream string) (in In
 		if !ok || i.GetVersion() == 0 || (i.GetPatches() == "" && len(i.GetLayers()) == 0 && len(removals) == 0) || !digestForm.MatchString(i.GetDigest()) {
 			return Intent{}, false, ErrBadAnswer
 		}
-		in := Intent{Patches: i.GetPatches(), Version: i.GetVersion(), Digest: i.GetDigest(), Removals: removals}
+		switch i.GetForm() {
+		case "", "whole":
+		default:
+			// A form this agent does not know: it compares nothing.
+			return Intent{}, false, ErrBadAnswer
+		}
+		in := Intent{Patches: i.GetPatches(), Version: i.GetVersion(), Digest: i.GetDigest(), Removals: removals, Whole: i.GetForm() == "whole"}
+		if in.Whole && len(removals) > 0 {
+			return Intent{}, false, ErrBadAnswer
+		}
 		seen := map[string]bool{}
 		for _, l := range i.GetLayers() {
 			ly, ok := readLayer(l)
@@ -240,7 +264,8 @@ func (c *Client) ReportIntent(ctx context.Context, epoch uint64, stream string, 
 		return err
 	}
 	req := &linkv1alpha1.IntentReportRequest{Epoch: epoch, Stream: stream, Machine: r.Machine,
-		IntentVersion: r.IntentVersion, IntentDigest: r.IntentDigest, TalosVersion: r.TalosVersion, NotCompared: r.NotCompared}
+		IntentVersion: r.IntentVersion, IntentDigest: r.IntentDigest, TalosVersion: r.TalosVersion, NotCompared: r.NotCompared,
+		Whole: r.Whole, ReachedLayers: r.Reached, Unnamed: r.Unnamed}
 	for _, p := range r.Paths {
 		req.Paths = append(req.Paths, &linkv1alpha1.IntentPathResult{Document: p.Document, Path: p.Path,
 			State: linkv1alpha1.IntentPathState(p.State), Message: p.Message, Layer: p.Layer})

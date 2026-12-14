@@ -312,6 +312,16 @@ message HelloRequest {
   // CONFIG_IMPORT_SETTING_ALLOWED; an import made while the agent says
   // another fails at once. A hub that does not know the field ignores it.
   ConfigImportSetting config_import = 18;
+
+  // The agent compares an intent of the whole form (ClusterIntent.form):
+  // it renders each machine's configuration from the parts that reach it
+  // and reports only the paths that do not match
+  // (IntentReportRequest.whole). A hub gives an intent of the whole form
+  // only to the session whose Hello said so (it keeps the epoch, as for
+  // intent_layers), and to any other answers NoIntent, so that an agent of
+  // an earlier version never compares it as patches. A hub that does not
+  // know the field ignores it.
+  bool intent_whole = 19;
 }
 
 message HelloResponse {
@@ -645,6 +655,11 @@ message ClusterIntent {
   // The fields the text removes, after the text: only to a session whose
   // Hello said intent_removals. The text may then be empty.
   repeated IntentRemoval removals = 5;
+  // "whole" for an intent of the whole form: the text and the layers are a
+  // machine's configuration, narrower over broader, with `!kept` where the
+  // machine's own value stays. Only to a session whose Hello said
+  // intent_whole. Empty for patches.
+  string form = 6;
 }
 
 // A field an intent removes: Talos's "$patch: delete" on that field of
@@ -729,6 +744,9 @@ enum IntentPathState {
   // fails validation, or the machine's Talos version does not know the
   // document.
   INTENT_PATH_STATE_INVALID = 4;
+  // Only in a report of the whole form: the machine holds the path and
+  // the rendering does not, so an apply would remove it.
+  INTENT_PATH_STATE_EXTRA = 5;
 }
 
 // One field path of the intent: named as the hub's API names it.
@@ -768,6 +786,19 @@ message IntentReportRequest {
   // compared". A hub that does not know the field refuses a report without
   // paths.
   bool not_compared = 8;
+  // A report of the whole form (ClusterIntent.form "whole"): paths lists
+  // only what does not match (DIFFERS, ABSENT, EXTRA), each once, at most
+  // 1000; it may be empty, the machine then matches. The hub renders the
+  // rest from the texts it holds and holds the report to that rendering.
+  bool whole = 9;
+  // Only with whole: the ids of the layers of a role or of node labels
+  // that reached the machine, each once, in the order they take effect.
+  // A layer for one machine is the hub's to tell.
+  repeated string reached_layers = 10;
+  // Only with whole: EXTRA paths not named, because the cluster does not
+  // allow config imports (the names are the machine's own) or because
+  // paths reached 1000.
+  uint32 unnamed = 11;
 }
 
 message IntentReportResponse {

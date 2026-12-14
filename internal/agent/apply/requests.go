@@ -74,6 +74,11 @@ func (r *Requests) ApplyTakeover(ctx context.Context, in linkclient.Intent, chos
 		return nil, string(ReasonBusy)
 	}
 	defer r.one.Unlock()
+	// An intent of the whole form is not applied by this agent: its text
+	// is a configuration, not patches over the machine's.
+	if in.Whole {
+		return nil, refusedIntentUnreadable
+	}
 	parts, err := compare.Parts(in)
 	if err != nil {
 		return nil, refusedIntentUnreadable
