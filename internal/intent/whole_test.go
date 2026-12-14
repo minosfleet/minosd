@@ -105,3 +105,65 @@ func TestIsIdentity(t *testing.T) {
 		t.Error("machine.token is a secret, not the identity")
 	}
 }
+
+// A layer of the whole form removes a field or a named document a broader
+// part sets, with Talos's own directive; the path it removes is named.
+func TestAWholeLayerRemoves(t *testing.T) {
+	for name, tc := range map[string]struct {
+		text string
+		path Path
+	}{
+		"a field":    {"version: v1alpha1\nmachine:\n  network:\n    kubespan:\n      $patch: delete\n", Path{Document: "v1alpha1", Path: "machine.network.kubespan"}},
+		"a 1.14 key": {"apiVersion: v1alpha1\nkind: KubeletConfig\nextraArgs:\n  rotate-server-certificates:\n    $patch: delete\n", Path{Document: "KubeletConfig", Path: "extraArgs.rotate-server-certificates"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			paths, refused := CheckWholeLayerDetailedWith(tc.text, TalosRedaction)
+			if refused != nil || len(paths) != 1 || paths[0] != tc.path {
+				t.Errorf("paths %v, refused %v; want %v", paths, refused, tc.path)
+			}
+		})
+	}
+	doc := "apiVersion: v1alpha1\nkind: ExtensionServiceConfig\nname: nut-client\n$patch: delete\n"
+	if paths, refused := CheckWholeLayerDetailedWith(doc, TalosRedaction); refused != nil || len(paths) != 0 {
+		t.Errorf("a document's removal: paths %v, refused %v", paths, refused)
+	}
+}
+
+// What a layer may not remove, and that the text of the intent removes
+// nothing (a line left out of it is removed).
+func TestWholeRemovalRefusals(t *testing.T) {
+	layer := func(text string) []Refusal { _, r := CheckWholeLayerDetailedWith(text, TalosRedaction); return r }
+	base := func(text string) []Refusal { _, r := CheckWholeDetailedWith(text, TalosRedaction); return r }
+	for name, tc := range map[string]struct {
+		refused []Refusal
+		path    string
+	}{
+		"a field in the text":            {base("version: v1alpha1\nmachine:\n  network:\n    kubespan:\n      $patch: delete\n"), "machine.network.kubespan.$patch"},
+		"a document in the text":         {base("apiVersion: v1alpha1\nkind: ExtensionServiceConfig\nname: nut-client\n$patch: delete\n"), "$patch"},
+		"the identity":                   {layer("version: v1alpha1\ncluster:\n  clusterName:\n    $patch: delete\n"), "cluster.clusterName.$patch"},
+		"a field holding the identity":   {layer("version: v1alpha1\ncluster:\n  $patch: delete\n"), "cluster.$patch"},
+		"a field holding an image":       {layer("version: v1alpha1\nmachine:\n  install:\n    $patch: delete\n"), "machine.install.$patch"},
+		"an image itself":                {layer("apiVersion: v1alpha1\nkind: KubeletConfig\nimage:\n  $patch: delete\n"), "image.$patch"},
+		"in a list element":              {layer("version: v1alpha1\nmachine:\n  certSANs:\n    - a:\n        $patch: delete\n"), "machine.certSANs[0].a.$patch"},
+		"the machine configuration":      {layer("version: v1alpha1\n$patch: delete\n"), "$patch"},
+		"a document's removal with more": {layer("apiVersion: v1alpha1\nkind: ExtensionServiceConfig\nname: nut-client\nenvironment: [A=1]\n$patch: delete\n"), "$patch"},
+		"another directive":              {layer("version: v1alpha1\nmachine:\n  network:\n    kubespan:\n      $patch: replace\n"), "machine.network.kubespan.$patch"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if len(tc.refused) == 0 {
+				t.Fatal("taken")
+			}
+			r := tc.refused[0]
+			if r.Part.Reason != ReasonPatchDirective || r.Part.Path == nil || *r.Part.Path != tc.path {
+				t.Errorf("got %+v (path %v), want patchDirective at %s", r.Part, deref(r.Part.Path), tc.path)
+			}
+		})
+	}
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return "<nil>"
+	}
+	return *s
+}

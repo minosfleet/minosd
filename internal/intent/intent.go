@@ -114,13 +114,24 @@ func CheckWholeDetailedWith(text string, redact Redaction) ([]Path, []Refusal) {
 	return checkDetailed(text, redact, true)
 }
 
+// CheckWholeLayerDetailedWith is CheckWholeDetailedWith for a layer of
+// an intent of the whole form: it may also remove, with Talos's own
+// `$patch: delete`, a field or a named document a broader part sets
+// (whole.go).
+func CheckWholeLayerDetailedWith(text string, redact Redaction) ([]Path, []Refusal) {
+	return check(text, checker{redact: redact, whole: true, layer: true})
+}
+
 func checkDetailed(text string, redact Redaction, whole bool) ([]Path, []Refusal) {
-	c := checker{redact: redact, whole: whole}
+	return check(text, checker{redact: redact, whole: whole})
+}
+
+func check(text string, c checker) ([]Path, []Refusal) {
 	c.scanRaw(text)
 	if len(c.refused) == 0 {
 		c.run(text)
 	}
-	if len(c.refused) == 0 && len(c.paths) == 0 && c.kept == 0 {
+	if len(c.refused) == 0 && len(c.paths) == 0 && c.kept == 0 && c.deletes == 0 {
 		c.refuse(1, "", ReasonEmpty)
 	}
 	if len(c.refused) == 0 && len(c.paths) > MaxPaths {
@@ -156,6 +167,10 @@ type checker struct {
 	halt   bool
 	// whole: the text is of the whole form (whole.go).
 	whole bool
+	// layer: the text is a layer of the whole form, which may remove
+	// (whole.go); deletes counts its removals of documents.
+	layer   bool
+	deletes int
 }
 
 func (c *checker) refuse(line int, path string, reason Reason) {
@@ -235,6 +250,10 @@ func (c *checker) document(root *yaml.Node) {
 	}
 	defer func() { c.doc = "" }()
 
+	if c.whole && hasKey(root, "$patch") {
+		c.documentRemoval(root, kind, doc)
+		return
+	}
 	before := len(c.refused)
 	if secretDocuments[kind] && !c.whole {
 		// In the whole form such a document is the machine's own, read
@@ -265,8 +284,11 @@ func (c *checker) document(root *yaml.Node) {
 	c.docs[doc] = true
 
 	// Talos's loader refuses the directive outside a patch: what it is
-	// given is the document without the removals (delete.go).
+	// given is the document without the removals (delete.go, whole.go).
 	loadRoot, _ := withoutDeletes(root, kind)
+	if c.whole {
+		loadRoot = withoutMarkers(root)
+	}
 	if len(w.kept) > 0 {
 		// Talos's loader is given the document without its `!kept`
 		// values: they hold none.
@@ -305,6 +327,20 @@ func (c *checker) document(root *yaml.Node) {
 		return
 	}
 	for _, leaf := range w.leaves {
+		if leaf.remove && c.whole {
+			// A layer's removal of a field: the path is named, the
+			// rendering removes what broader parts set there.
+			p := Path{Document: doc, Path: render(leaf.segs)}
+			if len(p.Path) > maxPathBytes {
+				c.refuse(leaf.line, "", ReasonLimit)
+				continue
+			}
+			if !c.seen[p] {
+				c.seen[p] = true
+				c.paths = append(c.paths, p)
+			}
+			continue
+		}
 		if leaf.remove {
 			c.removal(root, kind, name, leaf)
 			continue
@@ -461,7 +497,20 @@ func (w *walker) walk(n *yaml.Node, segs []seg) {
 			}
 			keys[k.Value] = true
 			child := append(slices.Clone(segs), seg{name: k.Value})
-			if deletable(w.kind, child) && deleteMarker(v) {
+			if w.c.whole && deleteMarker(v) {
+				// The whole form: a layer may remove a field broader
+				// parts set, never the identity or an image upgrades own
+				// (whole.go); the text itself removes nothing, a line
+				// left out is removed.
+				if w.c.layer && wholeDeletable(w.kind, child) {
+					w.leaves = append(w.leaves, leaf{segs: child, line: k.Line, remove: true})
+					continue
+				}
+				w.c.refuse(k.Line, render(append(slices.Clone(child), seg{name: "$patch"})), ReasonPatchDirective)
+				w.stop = true
+				continue
+			}
+			if !w.c.whole && deletable(w.kind, child) && deleteMarker(v) {
 				// The one directive a text may hold: a node label or
 				// taint removed (delete.go).
 				w.leaves = append(w.leaves, leaf{segs: child, line: k.Line, remove: true})
