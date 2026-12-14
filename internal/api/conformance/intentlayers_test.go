@@ -347,7 +347,7 @@ func testIntentLayers(t *testing.T, h *harness) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(list.Body), `"layers"`) || strings.Contains(string(list.Body), `"patches"`) {
+		if strings.Contains(string(list.Body), `"layers"`) || strings.Contains(string(list.Body), `"patches":`) {
 			t.Errorf("the list of versions carries layers or texts: %s", list.Body)
 		}
 	})

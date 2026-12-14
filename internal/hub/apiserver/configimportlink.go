@@ -15,6 +15,8 @@ import (
 	"github.com/minosfleet/minosd/internal/hub/events"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/intent/wholeimport"
+	"github.com/minosfleet/minosd/internal/link/content"
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/store"
 )
 
@@ -52,24 +54,6 @@ func (l *ImportLink) announce(b *events.Batch) func() {
 // names them by.
 func (l *ImportLink) Addresses(ctx context.Context, q store.Queries, clusterID string) (map[string]string, error) {
 	return machineAddresses(ctx, q, clusterID)
-}
-
-// ImportOffer is an import given to the agent: its id and the machines to
-// read, by the address a snapshot names each by; empty for every machine.
-type ImportOffer struct {
-	ID       string
-	Machines []string
-}
-
-// ImportRead is one machine of the agent's read, by the address a
-// snapshot names it by. Reason is set, and the rest empty, for a machine
-// the agent did not read: unreachable, unreadable or privateKey.
-type ImportRead struct {
-	Machine         string
-	Role            string
-	Text            string
-	OwnedByUpgrades []intent.ImportPath
-	Reason          string
 }
 
 // The bounds of a read the hub takes: a machine's configuration, and the
@@ -131,7 +115,7 @@ func endLost(ctx context.Context, q store.Queries, b *events.Batch, rows []store
 // given in this session, marked reading, when its Hello in this session
 // said it reads imports and its owner allows them. An import the owner's
 // setting now forbids fails.
-func (l *ImportLink) Offer(ctx context.Context, q store.Queries, clusterID string, epoch int64, now time.Time) (*ImportOffer, func(), error) {
+func (l *ImportLink) Offer(ctx context.Context, q store.Queries, clusterID string, epoch int64, now time.Time) (*linkv1alpha1.ConfigImportOffer, func(), error) {
 	c, err := q.GetCluster(ctx, clusterID)
 	if err != nil {
 		return nil, nil, err
@@ -162,7 +146,7 @@ func (l *ImportLink) Offer(ctx context.Context, q store.Queries, clusterID strin
 		return nil, l.announce(b), nil
 	}
 	r := open[i]
-	offer := &ImportOffer{ID: r.ID}
+	offer := &linkv1alpha1.ConfigImportOffer{Request: r.ID}
 	if r.MachineIds.Valid {
 		var ids []string
 		if err := json.Unmarshal([]byte(r.MachineIds.String), &ids); err != nil {
@@ -197,13 +181,13 @@ func (l *ImportLink) Offer(ctx context.Context, q store.Queries, clusterID strin
 }
 
 // ErrImportRead refuses a read that does not fit the import it answers.
-var ErrImportRead = errors.New("config import read")
+var ErrImportRead = fmt.Errorf("config import read: %w", content.ErrRefused)
 
 // Result takes the agent's read of an import given to it in this session.
 // known is false for an import that is not reading in this session (it
 // ended, or another session has it): the read is dropped. A read that
 // names a machine the import did not ask for, or one twice, is refused.
-func (l *ImportLink) Result(ctx context.Context, q store.Queries, clusterID string, epoch int64, id string, reads []ImportRead, tooLarge bool, now time.Time) (known bool, announce func(), err error) {
+func (l *ImportLink) Result(ctx context.Context, q store.Queries, clusterID string, epoch int64, id string, reads []*linkv1alpha1.ConfigImportMachine, tooLarge bool, now time.Time) (known bool, announce func(), err error) {
 	r, err := q.GetConfigImport(ctx, clusterID, id)
 	if errors.Is(err, store.ErrNotFound) {
 		return false, nil, nil
@@ -241,11 +225,14 @@ func (l *ImportLink) Result(ctx context.Context, q store.Queries, clusterID stri
 		size     int
 	)
 	for _, m := range reads {
-		mid, ok := asked[m.Machine]
-		if !ok || seen[m.Machine] {
+		if m == nil {
+			return false, nil, fmt.Errorf("%w: a machine without its read", ErrImportRead)
+		}
+		mid, ok := asked[m.GetMachine()]
+		if !ok || seen[m.GetMachine()] {
 			return false, nil, fmt.Errorf("%w: a machine the import did not ask for, or one named twice", ErrImportRead)
 		}
-		seen[m.Machine] = true
+		seen[m.GetMachine()] = true
 		if m.Reason != "" {
 			switch server.ConfigImportMachineReason(m.Reason) {
 			case server.ConfigImportMachineReasonUnreachable, server.ConfigImportMachineReasonUnreadable, server.ConfigImportMachineReasonPrivateKey:
@@ -271,7 +258,11 @@ func (l *ImportLink) Result(ctx context.Context, q store.Queries, clusterID stri
 			continue
 		}
 		machines = append(machines, server.ConfigImportMachine{MachineId: mid, Read: true})
-		reading.Machines = append(reading.Machines, intent.ImportMachine{ID: mid, Role: m.Role, Text: m.Text, OwnedByUpgrades: m.OwnedByUpgrades})
+		var owned []intent.ImportPath
+		for _, p := range m.GetOwnedByUpgrades() {
+			owned = append(owned, intent.ImportPath{Document: p.GetDocument(), Path: p.GetPath()})
+		}
+		reading.Machines = append(reading.Machines, intent.ImportMachine{ID: mid, Role: m.Role, Text: m.Text, OwnedByUpgrades: owned})
 	}
 	// A machine asked for that the read does not name was not reached.
 	for a, mid := range asked {

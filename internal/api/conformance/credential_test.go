@@ -92,6 +92,13 @@ func TestNoCredentialNoAccess(t *testing.T) {
 		// the apply request and ended, as neither is made while one of the
 		// other is open.
 		au := agentUpdateOf(t, h, cl.Id)
+		// A config import of the cluster, so that its reads have one (it
+		// fails at once: the agent never said it reads imports).
+		ciResp, err := h.c.CreateConfigImportWithResponse(ctx, cl.Id, nil, client.ConfigImportCreate{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "create a config import", ciResp.StatusCode(), http.StatusCreated, ciResp.Body)
 		if err := h.srv.ReportAgentUpdate(au.Id, "noRight"); err != nil {
 			t.Fatal(err)
 		}
@@ -163,6 +170,7 @@ func TestNoCredentialNoAccess(t *testing.T) {
 			"operations":       op.Id,
 			"apply-requests":   ar.Id,
 			"agent-updates":    au.Id,
+			"config-imports":   ciResp.JSON201.Id,
 			"upgrade-requests": up.Id,
 			"versions":         "1",
 			"layers":           layer.Id,

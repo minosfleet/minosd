@@ -859,7 +859,7 @@ func (s *storedHub) ReadConfigImport(id string, machines []intent.ImportMachine,
 		if err != nil {
 			return nil, err
 		}
-		if offer == nil || offer.ID != id {
+		if offer.GetRequest() != id {
 			return announce, errors.New("the config import was not offered")
 		}
 		addrs, err = link.Addresses(ctx, q, r.ClusterID)
@@ -867,12 +867,16 @@ func (s *storedHub) ReadConfigImport(id string, machines []intent.ImportMachine,
 	}); err != nil {
 		return err
 	}
-	var reads []apiserver.ImportRead
+	var reads []*linkv1alpha1.ConfigImportMachine
 	for _, m := range machines {
-		reads = append(reads, apiserver.ImportRead{Machine: addrs[m.ID], Role: m.Role, Text: m.Text, OwnedByUpgrades: m.OwnedByUpgrades})
+		r := &linkv1alpha1.ConfigImportMachine{Machine: addrs[m.ID], Role: m.Role, Text: m.Text}
+		for _, p := range m.OwnedByUpgrades {
+			r.OwnedByUpgrades = append(r.OwnedByUpgrades, &linkv1alpha1.ConfigImportPath{Document: p.Document, Path: p.Path})
+		}
+		reads = append(reads, r)
 	}
 	for mid, why := range unread {
-		reads = append(reads, apiserver.ImportRead{Machine: addrs[mid], Reason: string(why)})
+		reads = append(reads, &linkv1alpha1.ConfigImportMachine{Machine: addrs[mid], Reason: string(why)})
 	}
 	return s.storedWrite(func(q store.Queries) (func(), error) {
 		known, announce, err := link.Result(ctx, q, r.ClusterID, s.importEpoch, id, reads, false, time.Now().UTC())

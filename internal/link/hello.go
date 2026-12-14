@@ -185,9 +185,10 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 		modeSaid     func()
 		imageSaid    func()
 		upgradesSaid func()
+		importSaid   func()
 	)
 	err = s.store.Write(ctx, func(q store.Queries) error {
-		refusal, busy, epoch, returned, modeSaid, imageSaid, upgradesSaid = "", false, 0, false, nil, nil, nil
+		refusal, busy, epoch, returned, modeSaid, imageSaid, upgradesSaid, importSaid = "", false, 0, false, nil, nil, nil, nil
 		// H1.1 (H0): the binding is held against the record again here, in
 		// the transaction that grants. The check of the request's
 		// certificate ran before it, on another view of the store.
@@ -248,6 +249,14 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 					return err
 				}
 			}
+			if s.configImport != nil {
+				// Config imports are a word of either mode, said again at
+				// every Hello.
+				reads, setting := configImportSetting(req.GetConfigImport())
+				if importSaid, err = s.configImport.Hello(ctx, q, id.ClusterID, epoch, reads, setting); err != nil {
+					return err
+				}
+			}
 			if s.upgrade != nil {
 				// Upgrade requests are a word of the manage mode only, said
 				// again at every Hello.
@@ -295,6 +304,12 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 	if upgradesSaid != nil {
 		upgradesSaid()
 	}
+	if importSaid != nil {
+		importSaid()
+	}
+	// A read of an earlier session is not taken whole: the import is given
+	// again in this one.
+	s.importReads.drop(id.ClusterID)
 	s.log.InfoContext(ctx, "link: a session was granted", "cluster", id.ClusterID, "epoch", epoch, "stream", stream, "remote", remote)
 	// H1.6: deltas are not built yet, so there is nothing to go on with:
 	// every session starts with a snapshot, and no Hello is told a
@@ -307,6 +322,7 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 		Epoch: uint64(epoch), Resume: linkv1alpha1.Resume_RESUME_SNAPSHOT, NumberedSnapshots: true, Components: true, Settings: true, HostNames: true, EtcdMemberStatus: true, KernelAndBoot: true, DrainHolds: true, PinnedPods: true, ConfigNames: true,
 		ApplyRequests: s.apply != nil, ApplyTakeover: s.apply != nil, ApplyWait: s.apply != nil && s.applyWords,
 		AgentUpdates: s.apply != nil && s.update != nil, UpgradeRequests: s.apply != nil && s.upgrade != nil,
+		ConfigImports: s.configImport != nil,
 	}}}, nil
 }
 

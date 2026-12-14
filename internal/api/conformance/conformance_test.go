@@ -2242,6 +2242,8 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 	au := newAgentUpdate(t, h, "secrets-updated")
 	// An upgrade request, of a cluster of its own for the same reason.
 	up := newUpgradeRequest(t, h, "secrets-upgraded")
+	// A config import read, of a cluster of its own.
+	ci := newConfigImport(t, h, "secrets-imported")
 	// A layer of the intent, made after the apply request at version 1.
 	layer := newLayer(t, h, cl.Id, client.IntentLayerWrite{Target: roleTarget(t, client.Worker), Patches: layerText("secrets")})
 	// A stream that is open while the secrets are issued, so that the events
@@ -2427,6 +2429,18 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 		},
 		func() (int, []byte, error) {
 			r, err := h.c.GetUpgradeRequestWithResponse(ctx, up.ClusterId, up.Id)
+			return code(r, err)
+		},
+		func() (int, []byte, error) {
+			r, err := h.c.ListConfigImportsWithResponse(ctx, ci.ClusterId, nil)
+			return code(r, err)
+		},
+		func() (int, []byte, error) {
+			r, err := h.c.GetConfigImportWithResponse(ctx, ci.ClusterId, ci.Id)
+			return code(r, err)
+		},
+		func() (int, []byte, error) {
+			r, err := h.c.GetConfigImportProposalWithResponse(ctx, ci.ClusterId, ci.Id)
 			return code(r, err)
 		},
 		func() (int, []byte, error) {

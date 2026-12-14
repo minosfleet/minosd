@@ -191,7 +191,7 @@ func TestOnlyOperatorsReadTheText(t *testing.T) {
 			got := readTexts(t, as(t, h, h.hub.session(t, user)), clusterID, layerID)
 			joined := strings.Join(got.bodies, "\n")
 			if role == client.Viewer {
-				if got.texts != 0 || got.digests != 0 || got.values != 0 || strings.Contains(joined, planted) || strings.Contains(joined, `"patches"`) {
+				if got.texts != 0 || got.digests != 0 || got.values != 0 || strings.Contains(joined, planted) || strings.Contains(joined, `"patches":`) {
 					t.Errorf("a viewer read %d texts, %d digests, %d values:\n%s", got.texts, got.digests, got.values, joined)
 				}
 			} else {

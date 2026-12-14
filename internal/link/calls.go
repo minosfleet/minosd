@@ -274,7 +274,7 @@ func (s *Server) enrolHandler() http.Handler {
 // limit is that of the largest call; the cap on the body in guarded is each
 // call's own.
 func (s *Server) linkHandler() (string, http.Handler) {
-	path, calls := linkv1alpha1connect.NewAgentLinkHandler(linkService{s}, s.handlerOptions(max(maxChunkCallBytes, maxIntentReportBytes, maxApplyProgressBytes, maxUpgradeProgressBytes))...)
+	path, calls := linkv1alpha1connect.NewAgentLinkHandler(linkService{s}, s.handlerOptions(max(maxChunkCallBytes, maxIntentReportBytes, maxApplyProgressBytes, maxUpgradeProgressBytes, maxConfigImportReadBytes))...)
 	return path, s.guarded(calls)
 }
 

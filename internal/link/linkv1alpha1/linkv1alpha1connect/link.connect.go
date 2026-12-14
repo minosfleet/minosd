@@ -85,6 +85,12 @@ const (
 	// AgentLinkUpgradeProgressProcedure is the fully-qualified name of the AgentLink's UpgradeProgress
 	// RPC.
 	AgentLinkUpgradeProgressProcedure = "/minosd.link.v1alpha1.AgentLink/UpgradeProgress"
+	// AgentLinkConfigImportPollProcedure is the fully-qualified name of the AgentLink's
+	// ConfigImportPoll RPC.
+	AgentLinkConfigImportPollProcedure = "/minosd.link.v1alpha1.AgentLink/ConfigImportPoll"
+	// AgentLinkConfigImportReadProcedure is the fully-qualified name of the AgentLink's
+	// ConfigImportRead RPC.
+	AgentLinkConfigImportReadProcedure = "/minosd.link.v1alpha1.AgentLink/ConfigImportRead"
 )
 
 // AgentEnrolmentClient is a client for the minosd.link.v1alpha1.AgentEnrolment service.
@@ -221,6 +227,18 @@ type AgentLinkClient interface {
 	// said upgrade_requests asks, and only a hub whose Session said
 	// upgrade_requests is asked.
 	UpgradeProgress(context.Context, *connect.Request[linkv1alpha1.UpgradeProgressRequest]) (*connect.Response[linkv1alpha1.UpgradeProgressResponse], error)
+	// ConfigImportPoll asks for the next config import of the agent's own
+	// cluster: an operator asked for the machines' configurations. An agent
+	// in either mode asks, only when its Hello said CONFIG_IMPORT_ALLOWED and
+	// a hub whose Session said config_imports is asked.
+	ConfigImportPoll(context.Context, *connect.Request[linkv1alpha1.ConfigImportPollRequest]) (*connect.Response[linkv1alpha1.ConfigImportPollResponse], error)
+	// ConfigImportRead sends one machine of the read of an offered import,
+	// or says the read is too large to send. The read is the machine's
+	// configuration after Talos's own redaction, every value the cluster's
+	// identity is made of and every redacted value marked `!kept`, the image
+	// fields upgrades own left out; a machine whose configuration holds a
+	// private key anywhere else is not sent, only named with its reason.
+	ConfigImportRead(context.Context, *connect.Request[linkv1alpha1.ConfigImportReadRequest]) (*connect.Response[linkv1alpha1.ConfigImportReadResponse], error)
 }
 
 // NewAgentLinkClient constructs a client for the minosd.link.v1alpha1.AgentLink service. By
@@ -306,6 +324,18 @@ func NewAgentLinkClient(httpClient connect.HTTPClient, baseURL string, opts ...c
 			connect.WithSchema(agentLinkMethods.ByName("UpgradeProgress")),
 			connect.WithClientOptions(opts...),
 		),
+		configImportPoll: connect.NewClient[linkv1alpha1.ConfigImportPollRequest, linkv1alpha1.ConfigImportPollResponse](
+			httpClient,
+			baseURL+AgentLinkConfigImportPollProcedure,
+			connect.WithSchema(agentLinkMethods.ByName("ConfigImportPoll")),
+			connect.WithClientOptions(opts...),
+		),
+		configImportRead: connect.NewClient[linkv1alpha1.ConfigImportReadRequest, linkv1alpha1.ConfigImportReadResponse](
+			httpClient,
+			baseURL+AgentLinkConfigImportReadProcedure,
+			connect.WithSchema(agentLinkMethods.ByName("ConfigImportRead")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -323,6 +353,8 @@ type agentLinkClient struct {
 	applyWait         *connect.Client[linkv1alpha1.ApplyWaitRequest, linkv1alpha1.ApplyWaitResponse]
 	agentUpdateReport *connect.Client[linkv1alpha1.AgentUpdateReportRequest, linkv1alpha1.AgentUpdateReportResponse]
 	upgradeProgress   *connect.Client[linkv1alpha1.UpgradeProgressRequest, linkv1alpha1.UpgradeProgressResponse]
+	configImportPoll  *connect.Client[linkv1alpha1.ConfigImportPollRequest, linkv1alpha1.ConfigImportPollResponse]
+	configImportRead  *connect.Client[linkv1alpha1.ConfigImportReadRequest, linkv1alpha1.ConfigImportReadResponse]
 }
 
 // Renew calls minosd.link.v1alpha1.AgentLink.Renew.
@@ -385,6 +417,16 @@ func (c *agentLinkClient) UpgradeProgress(ctx context.Context, req *connect.Requ
 	return c.upgradeProgress.CallUnary(ctx, req)
 }
 
+// ConfigImportPoll calls minosd.link.v1alpha1.AgentLink.ConfigImportPoll.
+func (c *agentLinkClient) ConfigImportPoll(ctx context.Context, req *connect.Request[linkv1alpha1.ConfigImportPollRequest]) (*connect.Response[linkv1alpha1.ConfigImportPollResponse], error) {
+	return c.configImportPoll.CallUnary(ctx, req)
+}
+
+// ConfigImportRead calls minosd.link.v1alpha1.AgentLink.ConfigImportRead.
+func (c *agentLinkClient) ConfigImportRead(ctx context.Context, req *connect.Request[linkv1alpha1.ConfigImportReadRequest]) (*connect.Response[linkv1alpha1.ConfigImportReadResponse], error) {
+	return c.configImportRead.CallUnary(ctx, req)
+}
+
 // AgentLinkHandler is an implementation of the minosd.link.v1alpha1.AgentLink service.
 type AgentLinkHandler interface {
 	// Renew returns a new certificate for the cluster and the binding of the
@@ -445,6 +487,18 @@ type AgentLinkHandler interface {
 	// said upgrade_requests asks, and only a hub whose Session said
 	// upgrade_requests is asked.
 	UpgradeProgress(context.Context, *connect.Request[linkv1alpha1.UpgradeProgressRequest]) (*connect.Response[linkv1alpha1.UpgradeProgressResponse], error)
+	// ConfigImportPoll asks for the next config import of the agent's own
+	// cluster: an operator asked for the machines' configurations. An agent
+	// in either mode asks, only when its Hello said CONFIG_IMPORT_ALLOWED and
+	// a hub whose Session said config_imports is asked.
+	ConfigImportPoll(context.Context, *connect.Request[linkv1alpha1.ConfigImportPollRequest]) (*connect.Response[linkv1alpha1.ConfigImportPollResponse], error)
+	// ConfigImportRead sends one machine of the read of an offered import,
+	// or says the read is too large to send. The read is the machine's
+	// configuration after Talos's own redaction, every value the cluster's
+	// identity is made of and every redacted value marked `!kept`, the image
+	// fields upgrades own left out; a machine whose configuration holds a
+	// private key anywhere else is not sent, only named with its reason.
+	ConfigImportRead(context.Context, *connect.Request[linkv1alpha1.ConfigImportReadRequest]) (*connect.Response[linkv1alpha1.ConfigImportReadResponse], error)
 }
 
 // NewAgentLinkHandler builds an HTTP handler from the service implementation. It returns the path
@@ -526,6 +580,18 @@ func NewAgentLinkHandler(svc AgentLinkHandler, opts ...connect.HandlerOption) (s
 		connect.WithSchema(agentLinkMethods.ByName("UpgradeProgress")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentLinkConfigImportPollHandler := connect.NewUnaryHandler(
+		AgentLinkConfigImportPollProcedure,
+		svc.ConfigImportPoll,
+		connect.WithSchema(agentLinkMethods.ByName("ConfigImportPoll")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentLinkConfigImportReadHandler := connect.NewUnaryHandler(
+		AgentLinkConfigImportReadProcedure,
+		svc.ConfigImportRead,
+		connect.WithSchema(agentLinkMethods.ByName("ConfigImportRead")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/minosd.link.v1alpha1.AgentLink/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AgentLinkRenewProcedure:
@@ -552,6 +618,10 @@ func NewAgentLinkHandler(svc AgentLinkHandler, opts ...connect.HandlerOption) (s
 			agentLinkAgentUpdateReportHandler.ServeHTTP(w, r)
 		case AgentLinkUpgradeProgressProcedure:
 			agentLinkUpgradeProgressHandler.ServeHTTP(w, r)
+		case AgentLinkConfigImportPollProcedure:
+			agentLinkConfigImportPollHandler.ServeHTTP(w, r)
+		case AgentLinkConfigImportReadProcedure:
+			agentLinkConfigImportReadHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -607,4 +677,12 @@ func (UnimplementedAgentLinkHandler) AgentUpdateReport(context.Context, *connect
 
 func (UnimplementedAgentLinkHandler) UpgradeProgress(context.Context, *connect.Request[linkv1alpha1.UpgradeProgressRequest]) (*connect.Response[linkv1alpha1.UpgradeProgressResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("minosd.link.v1alpha1.AgentLink.UpgradeProgress is not implemented"))
+}
+
+func (UnimplementedAgentLinkHandler) ConfigImportPoll(context.Context, *connect.Request[linkv1alpha1.ConfigImportPollRequest]) (*connect.Response[linkv1alpha1.ConfigImportPollResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("minosd.link.v1alpha1.AgentLink.ConfigImportPoll is not implemented"))
+}
+
+func (UnimplementedAgentLinkHandler) ConfigImportRead(context.Context, *connect.Request[linkv1alpha1.ConfigImportReadRequest]) (*connect.Response[linkv1alpha1.ConfigImportReadResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("minosd.link.v1alpha1.AgentLink.ConfigImportRead is not implemented"))
 }

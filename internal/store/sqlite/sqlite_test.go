@@ -264,7 +264,7 @@ func TestTheMigrationKeepsTheCurrentIntentAsAVersion(t *testing.T) {
 	if err := s.Read(ctx, func(q store.Queries) error {
 		got, err := q.GetIntentVersion(ctx, "cl-1", 7)
 		want := store.IntentVersion{ClusterID: "cl-1", Version: 7, Patches: "machine: {}", Digest: "sha256:x", SavedByKind: "user",
-			SavedByID: sql.NullString{String: "us-1", Valid: true}, SavedAt: 70, Layers: []store.IntentLayer{}}
+			SavedByID: sql.NullString{String: "us-1", Valid: true}, SavedAt: 70, Layers: []store.IntentLayer{}, Form: "patches"}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("the current intent as a version: %+v, %v; want %+v", got, err, want)
 		}
