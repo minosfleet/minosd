@@ -327,6 +327,11 @@ func TestReadWholeRefusesARedactedValueWrittenElsewhere(t *testing.T) {
 	cases["the machine token's base64 after a URL's slash"] = strings.Replace(raw, "machine:\n", "machine:\n    env:\n        LEAK: https://x.example.invalid/hook/"+enc(token)+"\n", 1)
 	cases["the machine token's base64 after a URL's slash, with more after it"] = strings.Replace(raw, "machine:\n", "machine:\n    env:\n        LEAK: https://x.example.invalid/hook/"+enc(token+"xy")+"\n", 1)
 	cases["the secret half's base64 after a URL's slash"] = strings.Replace(raw, "machine:\n", "machine:\n    env:\n        LEAK: https://x.example.invalid/hook/"+base64.RawStdEncoding.EncodeToString([]byte(secretHalf))+"\n", 1)
+	// Eight bytes, the shortest value looked for: 11 letters and a "=".
+	cases["an 8-byte password in base64"] = auth("hunter22", env(enc("hunter22")))
+	cases["an 8-byte password in base64 after a prefix"] = auth("hunter22", env("x/"+enc("hunter22")))
+	cases["an 8-byte password of an auth, in base64"] = raw + "---\napiVersion: v1alpha1\nkind: RegistryAuthConfig\nname: r.example.invalid\nauth: " + enc("someone:hunter22") + "\n" + env(enc("hunter22"))
+	cases["a password under three layers of base64"] = auth("hunter2210hunter", env(enc(enc(enc("hunter2210hunter")))))
 	cases["a bootstrap token's Secret"] = file("", "apiVersion: v1\nkind: Secret\ntype: bootstrap.kubernetes.io/token\ndata:\n  token-secret: "+enc(secretHalf))
 	wrapped := enc("first line\nexport TOKEN=" + token + "\nlast line of a longer script\n")
 	cases["a file's text in base64 wrapped over lines"] = file("", "data: |\n  "+wrapped[:20]+"\n  "+wrapped[20:])

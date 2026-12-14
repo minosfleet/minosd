@@ -91,7 +91,7 @@ func redactedValues(plain, red []byte, marker string) ([]string, error) {
 
 // addForms adds a taken value in the forms it could be written in
 // elsewhere (secretElsewhere decodes the base64 of the text from each
-// of four starts, so no encoded form is needed): whole, base64-decoded,
+// of four starts): whole, base64-encoded, base64-decoded,
 // the password of a decoded "user:password", the token-like parts
 // between '.', ':', '&' and '=' (a bootstrap token's secret), and the
 // values of a URL's query (a join token).
@@ -99,6 +99,9 @@ func addForms(add func(string), v string) {
 	var parts func(s string, depth int)
 	parts = func(s string, depth int) {
 		add(s)
+		// Its base64 too: decoding finds two layers, and this one more
+		// (the inner layer's letters matched in the second decoding).
+		add(base64.RawStdEncoding.EncodeToString([]byte(s)))
 		if depth == 0 {
 			if d, err := base64.StdEncoding.DecodeString(squeeze(s)); err == nil {
 				parts(string(d), depth+1)
@@ -133,8 +136,9 @@ func addForms(add func(string), v string) {
 }
 
 // minTakenRun is the shortest base64 run secretElsewhere decodes: the
-// base64 of minTakenValue bytes.
-const minTakenRun = 12
+// base64 of minTakenValue bytes, without its padding (a run stops at
+// "=": 8 bytes are 11 letters).
+const minTakenRun = (minTakenValue*4 + 2) / 3
 
 // decodedRuns are the base64 runs of s of at least minTakenRun
 // characters, decoded from each of four starts; s is read as written and
