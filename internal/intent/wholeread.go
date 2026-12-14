@@ -59,7 +59,10 @@ func redactedValues(plain, red []byte, marker string) ([]string, error) {
 	}
 	for path, v := range p {
 		rv, ok := r[path]
-		if v == "" || (ok && rv == v) {
+		if v == "" || (ok && rv == v) || strings.HasSuffix(path, `/"username"`) {
+			// A registry's user name is redacted beside its password but
+			// is no secret alone, and a short one is a word of the
+			// configuration's names (a registry's organisation).
 			continue
 		}
 		if !ok {
@@ -90,14 +93,15 @@ func redactedValues(plain, red []byte, marker string) ([]string, error) {
 }
 
 // addForms adds a taken value in the forms it could be written in
-// elsewhere: whole, base64-encoded, base64-decoded, its parts between
-// '.', ':', '&' and '=' (a bootstrap token's id and secret, a user and a
-// password), and the values of a URL's query (a join token).
+// elsewhere (secretElsewhere decodes the base64 of the text): whole,
+// base64-decoded, the password of a
+// decoded "user:password", the token-like parts between '.', ':', '&'
+// and '=' (a bootstrap token's secret), and the values of a URL's query
+// (a join token).
 func addForms(add func(string), v string) {
 	var parts func(s string, depth int)
 	parts = func(s string, depth int) {
 		add(s)
-		add(base64.StdEncoding.EncodeToString([]byte(s)))
 		if depth == 0 {
 			if d, err := base64.StdEncoding.DecodeString(squeeze(s)); err == nil {
 				parts(string(d), depth+1)
@@ -114,8 +118,16 @@ func addForms(add func(string), v string) {
 			}
 			return
 		}
+		if depth == 1 {
+			// A registry's auth decodes to "user:password".
+			if _, pw, ok := strings.Cut(s, ":"); ok {
+				add(pw)
+			}
+		}
 		for _, w := range strings.FieldsFunc(s, func(r rune) bool { return r == '.' || r == ':' || r == '&' || r == '=' }) {
-			if w != s {
+			// Only a token's part: a word of a JSON key file or a user
+			// name would match the configuration's own names.
+			if w != s && len(w) >= 16 && keyLike(w) {
 				add(w)
 			}
 		}
@@ -123,8 +135,46 @@ func addForms(add func(string), v string) {
 	parts(v, 0)
 }
 
+// minTakenRun is the shortest base64 run secretElsewhere decodes: the
+// base64 of minTakenValue bytes.
+const minTakenRun = 12
+
+// decodedRuns are the base64 runs of s of at least minTakenRun
+// characters, decoded from where each starts; s is read as written and
+// with its whitespace removed (base64 wrapped over lines).
+func decodedRuns(s string) []string {
+	var out []string
+	for _, t := range []string{s, squeeze(s)} {
+		for start := 0; start < len(t); {
+			if !base64Char(t[start]) {
+				start++
+				continue
+			}
+			end := start
+			for end < len(t) && base64Char(t[end]) {
+				end++
+			}
+			if end-start >= minTakenRun {
+				run := t[start:end]
+				if len(run)%4 == 1 {
+					run = run[:len(run)-1]
+				}
+				if b, err := base64.RawStdEncoding.DecodeString(run); err == nil {
+					out = append(out, string(b))
+				}
+			}
+			for end < len(t) && t[end] == '=' {
+				end++
+			}
+			start = end
+		}
+	}
+	return out
+}
+
 // secretElsewhere says whether a value of the text (a scalar's value as
-// YAML reads it, never a key's name, also inside the base64 it may hold)
+// YAML reads it, never a key's name, also inside the base64 runs it
+// holds, two layers deep)
 // holds a taken value, case ignored and also with whitespace removed.
 func secretElsewhere(text string, taken []string) (bool, error) {
 	if len(taken) == 0 {
@@ -167,8 +217,19 @@ func secretElsewhere(text string, taken []string) (bool, error) {
 				found = true
 				return
 			}
-			if d, err := base64.StdEncoding.DecodeString(squeeze(n.Value)); err == nil && holds(string(d)) {
-				found = true
+			// The base64 a value holds, and the base64 inside that (a
+			// pull secret's data holds a JSON whose auth is base64).
+			for _, d := range decodedRuns(n.Value) {
+				if holds(d) {
+					found = true
+					return
+				}
+				for _, dd := range decodedRuns(d) {
+					if holds(dd) {
+						found = true
+						return
+					}
+				}
 			}
 		}
 	}

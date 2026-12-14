@@ -302,6 +302,23 @@ func TestReadWholeRefusesARedactedValueWrittenElsewhere(t *testing.T) {
 	cases["a join token before another query value"] = link("https://link.example.invalid:8090?jointoken=joinsecretvalue0009&grpc_tunnel=true", env("joinsecretvalue0009"))
 	cases["a join token after another query value"] = link("https://link.example.invalid:8090?zz=1&jointoken=joinsecretvalue0009", env("joinsecretvalue0009"))
 	cases["a token inside a Secret's base64 data"] = strings.Replace(raw, "machine:\n", "machine:\n    env:\n        LEAK: "+enc("token: "+token+"\n")+"\n", 1)
+	// Copies inside a file's text: a pull secret as kubectl writes it, a
+	// docker config.json with only its auth, a bootstrap token's Secret,
+	// and a file's text in base64 wrapped over lines.
+	file := func(regAuth, content string) string {
+		var b strings.Builder
+		for _, l := range strings.Split(content, "\n") {
+			b.WriteString("            " + l + "\n")
+		}
+		return strings.Replace(raw, "machine:\n", "machine:\n    files:\n        - path: /var/f\n          op: create\n          permissions: 0o600\n          content: |\n"+b.String(), 1) + regAuth
+	}
+	regAuth := "---\napiVersion: v1alpha1\nkind: RegistryAuthConfig\nname: r.example.invalid\nusername: someone\npassword: pullpassword77\n"
+	dockerJSON := `{"auths":{"r.example.invalid":{"auth":"` + enc("someone:pullpassword77") + `"}}}`
+	cases["a pull secret's data in a file"] = file(regAuth, "apiVersion: v1\nkind: Secret\ntype: kubernetes.io/dockerconfigjson\ndata:\n  .dockerconfigjson: "+enc(dockerJSON))
+	cases["a docker config.json with only its auth"] = file(regAuth, dockerJSON)
+	cases["a bootstrap token's Secret"] = file("", "apiVersion: v1\nkind: Secret\ntype: bootstrap.kubernetes.io/token\ndata:\n  token-secret: "+enc(secretHalf))
+	wrapped := enc("first line\nexport TOKEN=" + token + "\nlast line of a longer script\n")
+	cases["a file's text in base64 wrapped over lines"] = file("", "data: |\n  "+wrapped[:20]+"\n  "+wrapped[20:])
 	for name, text := range cases {
 		if _, _, err := ReadWhole([]byte(text)); !errors.Is(err, ErrWholeSecretElsewhere) {
 			t.Errorf("%s: %v, want ErrWholeSecretElsewhere", name, err)
@@ -313,6 +330,12 @@ func TestReadWholeRefusesARedactedValueWrittenElsewhere(t *testing.T) {
 		"a password in its own field":            auth("copiedpassword42", ""),
 		"a password that is a key's name":        auth("password", ""),
 		"a password that is short once squeezed": auth(`"a        b"`, env("ab")),
+		// A JSON key's words, a user name's, and the user name itself are
+		// the configuration's own names.
+		"a JSON key as a password beside a googleapis URL": auth(`'{"type":"service_account","client_email":"pull@project.iam.gserviceaccount.com","token_uri":"https://oauth2.googleapis.com/token"}'`,
+			env("https://storage.googleapis.com/bucket/manifest.yaml")),
+		"the user of an auth in an image's name": raw + "---\napiVersion: v1alpha1\nkind: RegistryAuthConfig\nname: r.example.invalid\nauth: " + enc("mycompany:hunter2hunter2") + "\n" + env("ghcr.io/mycompany/tool:v1"),
+		"a user name in an image's name":         raw + "---\napiVersion: v1alpha1\nkind: RegistryAuthConfig\nname: r.example.invalid\nusername: mycompany\nauth: " + enc("mycompany:hunter2hunter2") + "\n" + env("ghcr.io/mycompany/tool:v1"),
 	} {
 		if _, _, err := ReadWhole([]byte(text)); err != nil {
 			t.Errorf("%s: %v", name, err)

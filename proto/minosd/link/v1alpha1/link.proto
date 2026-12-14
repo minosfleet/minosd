@@ -1510,8 +1510,8 @@ message ConfigImportMachine {
   string text = 3;
   // The image fields left out of text.
   repeated ConfigImportPath owned_by_upgrades = 4;
-  // Set when the machine is not read: unreachable, unreadable or
-  // privateKey. text is then empty.
+  // Set when the machine is not read: unreachable, unreadable,
+  // privateKey or secretCopied. text is then empty.
   string reason = 5;
 }
 

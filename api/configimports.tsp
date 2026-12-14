@@ -48,7 +48,7 @@ enum ConfigImportFailure {
 }
 
 /** Why one machine was not read. New values may be added. */
-@extension("x-enum-varnames", #["ConfigImportMachineReasonUnreachable", "ConfigImportMachineReasonUnreadable", "ConfigImportMachineReasonPrivateKey"])
+@extension("x-enum-varnames", #["ConfigImportMachineReasonUnreachable", "ConfigImportMachineReasonUnreadable", "ConfigImportMachineReasonPrivateKey", "ConfigImportMachineReasonSecretCopied"])
 enum ConfigImportMachineReason {
   /** The agent could not reach the machine's Talos API. */
   unreachable,
@@ -58,6 +58,9 @@ enum ConfigImportMachineReason {
 
   /** The machine's configuration holds a private key outside a field Talos redacts: nothing of it was sent. */
   privateKey,
+
+  /** A value Talos redacts is also written where Talos does not redact it (a file, an environment, an argument): nothing of it was sent. */
+  secretCopied,
 }
 
 /** One machine of a config import. */

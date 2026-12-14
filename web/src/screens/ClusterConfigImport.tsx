@@ -58,6 +58,7 @@ const reasonWords: Record<ConfigImportMachineReason, string> = {
   unreachable: "not reached",
   unreadable: "not readable by the agent",
   privateKey: "holds a private key outside Talos's secrets: nothing sent",
+  secretCopied: "a secret of Talos is also written elsewhere: nothing sent",
 };
 
 const keptWords: Record<ConfigImportKeptReason, string> = {

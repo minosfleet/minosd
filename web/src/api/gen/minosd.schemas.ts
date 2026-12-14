@@ -2394,6 +2394,7 @@ export const ConfigImportMachineReason = {
   ConfigImportMachineReasonUnreachable: 'unreachable',
   ConfigImportMachineReasonUnreadable: 'unreadable',
   ConfigImportMachineReasonPrivateKey: 'privateKey',
+  ConfigImportMachineReasonSecretCopied: 'secretCopied',
 } as const;
 
 /**
