@@ -172,6 +172,29 @@ model ConfigImportKept {
   machines: int32;
 }
 
+/** One part of a config import's proposal: the intent's text, or one targeted layer, of the whole form. */
+model ConfigImportPart {
+  /** The machines the part reaches: absent for the intent's text, which reaches every machine. */
+  target?: IntentLayerTarget;
+
+  /** The part as YAML text of the whole form; a save would keep it. */
+  @minLength(1)
+  @maxLength(262144)
+  patches: string;
+
+  /**
+   * The field paths the text names: 0 for a part that only keeps documents
+   * its machines hold with no field the text writes (a document of its
+   * header alone).
+   */
+  @minValue(0)
+  paths: int32;
+
+  /** The machines the part reaches. */
+  @minValue(1)
+  machines: int32;
+}
+
 /**
  * The intent the import proposes, in the whole form: the text and layers that together give every
  * machine read its own configuration back, with `!kept` where a value stays on the machine. A
@@ -189,7 +212,7 @@ model ConfigImportProposal {
 
   /** The parts, in the order they take effect: the text, then the role layers, then the machines' layers by machine id. */
   @maxItems(101)
-  parts: IntentImportPart[];
+  parts: ConfigImportPart[];
 
   /** Parts a save would refuse, with why; a proposal with any cannot be saved. */
   @maxItems(101)

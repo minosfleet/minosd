@@ -2526,6 +2526,33 @@ export interface ConfigImportPage {
   [key: string]: unknown;
 }
 
+/**
+ * One part of a config import's proposal: the intent's text, or one targeted layer, of the whole form.
+ */
+export interface ConfigImportPart {
+  /** The machines the part reaches: absent for the intent's text, which reaches every machine. */
+  target?: IntentLayerTarget;
+  /**
+     * The part as YAML text of the whole form; a save would keep it.
+     * @minLength 1
+     * @maxLength 262144
+     */
+  patches: string;
+  /**
+     * The field paths the text names: 0 for a part that only keeps documents
+     * its machines hold with no field the text writes (a document of its
+     * header alone).
+     * @minimum 0
+     */
+  paths: number;
+  /**
+     * The machines the part reaches.
+     * @minimum 1
+     */
+  machines: number;
+  [key: string]: unknown;
+}
+
 export interface ConfigImportProblem {
   /** A URI reference that identifies the problem type. */
   type?: string;
@@ -2540,33 +2567,6 @@ export interface ConfigImportProblem {
   /** An explanation specific to this occurrence. */
   detail?: string;
   conflict: ConfigImportConflict;
-  [key: string]: unknown;
-}
-
-/**
- * One part of an import proposal: the intent's text, or one targeted layer, as ready text.
- */
-export interface IntentImportPart {
-  /** The machines the part reaches: absent for the intent's text, which reaches every machine. */
-  target?: IntentLayerTarget;
-  /**
-     * The part as YAML text in the strategic-merge form of Talos; a save would keep it.
-     * @minLength 1
-     * @maxLength 262144
-     */
-  patches: string;
-  /**
-     * The field paths the text names: 0 for a part that only keeps
-     * documents its machines hold with no field of their own (a document
-     * of its header alone).
-     * @minimum 0
-     */
-  paths: number;
-  /**
-     * The machines the part reaches.
-     * @minimum 1
-     */
-  machines: number;
   [key: string]: unknown;
 }
 
@@ -2614,7 +2614,7 @@ export interface ConfigImportProposal {
      * The parts, in the order they take effect: the text, then the role layers, then the machines' layers by machine id.
      * @maxItems 101
      */
-  parts: IntentImportPart[];
+  parts: ConfigImportPart[];
   /**
      * Parts a save would refuse, with why; a proposal with any cannot be saved.
      * @maxItems 101
@@ -3889,6 +3889,31 @@ export interface IntentImportLeftOut {
   reason: IntentImportLeftOutReason;
   /**
      * The machines on which the field is set and not imported.
+     * @minimum 1
+     */
+  machines: number;
+  [key: string]: unknown;
+}
+
+/**
+ * One part of an import proposal: the intent's text, or one targeted layer, as ready text.
+ */
+export interface IntentImportPart {
+  /** The machines the part reaches: absent for the intent's text, which reaches every machine. */
+  target?: IntentLayerTarget;
+  /**
+     * The part as YAML text in the strategic-merge form of Talos; a save would keep it.
+     * @minLength 1
+     * @maxLength 262144
+     */
+  patches: string;
+  /**
+     * The field paths the text names.
+     * @minimum 1
+     */
+  paths: number;
+  /**
+     * The machines the part reaches.
      * @minimum 1
      */
   machines: number;

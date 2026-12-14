@@ -33,6 +33,7 @@ const proposal = {
   parts: [
     { patches: base, paths: 4, machines: 2 },
     { target: { kind: "role", role: "controlplane" }, patches: "cluster:\n  apiServer:\n    certSANs: [a]\n", paths: 1, machines: 1 },
+    { target: { kind: "machine", machineId: "mc-2" }, patches: "apiVersion: v1alpha1\nkind: KubeAPIServerConfig\n", paths: 0, machines: 1 },
   ],
   refusedParts: [],
   kept: [
@@ -125,6 +126,18 @@ describe("import the whole configuration", () => {
     await screen.findByText("the intent");
     expect(sent[1]).toMatchObject({ method: "POST", path: `${api}/clusters/cl-a/config-imports/ci-1/save`, body: { intentVersion: 3 } });
     expect(sent[1]?.key).toBeTruthy();
+  });
+
+  it("says that a part of a document's header alone keeps documents only", async () => {
+    states = ["ready"];
+    hub();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
+    await screen.findByRole("button", { name: "Save as version 4" }, { timeout: 6000 });
+    const part = screen.getByRole("button", { name: "alpha-w-1" });
+    expect(part.closest("tr")?.textContent).toContain("documents");
+    fireEvent.click(part);
+    expect(await screen.findByText("1 machine · documents only")).toBeTruthy();
   });
 
   it("drops the import on Cancel", async () => {

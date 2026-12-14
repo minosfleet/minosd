@@ -113,7 +113,7 @@ function partName(p: { target?: IntentLayerTarget }, name: (id: string) => strin
 }
 
 function reach(p: IntentImportPart): string {
-  return `${p.target ? plural(p.machines, "machine") : "every machine"} · ${p.paths > 0 ? plural(p.paths, "path") : "documents only"}`;
+  return `${p.target ? plural(p.machines, "machine") : "every machine"} · ${plural(p.paths, "path")}`;
 }
 
 const reasonWords: Record<IntentImportLeftOut["reason"], string> = {
