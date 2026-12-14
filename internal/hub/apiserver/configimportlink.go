@@ -250,9 +250,9 @@ func (l *ImportLink) Result(ctx context.Context, q store.Queries, clusterID stri
 			tooLarge = true
 			break
 		}
-		// The agent sends no secret Talos redacts and no private key; the
+		// The agent sends only a text the whole form's check takes; the
 		// hub holds it to that before it keeps anything, and keeps no
-		// machine whose text says otherwise.
+		// machine whose text the check refuses for any reason.
 		if why := l.secretIn(clusterID, mid, m.Text); why != "" {
 			machines = append(machines, server.ConfigImportMachine{MachineId: mid, Reason: ptr(server.ConfigImportMachineReason(why))})
 			continue
@@ -302,23 +302,22 @@ func (l *ImportLink) Result(ctx context.Context, q store.Queries, clusterID stri
 }
 
 // secretIn says why a machine's text may not be kept: privateKey for key
-// material, unreadable for a value Talos redacts written in clear (the
-// agent marks those `!kept`). "" when it may.
+// material, unreadable for any other refusal of the whole form's check (a
+// value Talos redacts written in clear among them: a refusal found first
+// must not hide it). "" when it may.
 func (l *ImportLink) secretIn(clusterID, machineID, text string) string {
 	_, refused := intent.CheckWhole(text)
-	why := ""
+	if refused == nil {
+		return ""
+	}
+	why := string(server.ConfigImportMachineReasonUnreadable)
 	for _, p := range refused {
-		switch p.Reason {
-		case server.KeyMaterial:
+		if p.Reason == server.KeyMaterial {
 			why = string(server.ConfigImportMachineReasonPrivateKey)
-		case server.SecretField, server.RedactedPath:
-			if why == "" {
-				why = string(server.ConfigImportMachineReasonUnreadable)
-			}
 		}
 	}
-	if why != "" && l.Log != nil {
-		l.Log.Warn("a config import's read holds what the agent should have left on the machine; the machine is not kept", "cluster", clusterID, "machine", machineID, "reason", why)
+	if l.Log != nil {
+		l.Log.Warn("a config import's read is not a text the agent sends; the machine is not kept", "cluster", clusterID, "machine", machineID, "reason", why)
 	}
 	return why
 }
