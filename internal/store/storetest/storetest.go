@@ -524,12 +524,11 @@ func Run(t *testing.T, d Dialect) {
 			}
 			return nil
 		})
-		write(t, s, func(q store.Queries) error {
-			if err := q.PutClusterIntent(ctx, row(3, "neither")); err == nil {
-				t.Error("a form of neither kind was written")
-			}
-			return nil
-		})
+		// Each refusal in a write of its own: a refused statement ends a
+		// PostgreSQL transaction.
+		if err := s.Write(ctx, func(q store.Queries) error { return q.PutClusterIntent(ctx, row(3, "neither")) }); err == nil {
+			t.Error("a form of neither kind was written")
+		}
 	})
 
 	t.Run("config imports read back as written, keep their values only while ready, and the newest 20 of a cluster", func(t *testing.T) {
@@ -570,18 +569,20 @@ func Run(t *testing.T, d Dialect) {
 			if ok, err := q.UpdateConfigImport(ctx, ready); err != nil || !ok {
 				t.Errorf("update: %v, %v", ok, err)
 			}
-			failed := imp("ci-20", 120)
-			failed.State = "failed"
-			if _, err := q.UpdateConfigImport(ctx, failed); err == nil {
-				t.Error("failed without a failure was written")
-			}
-			pending := imp("ci-19", 119)
-			pending.Reading = sql.NullString{String: "x", Valid: true}
-			if _, err := q.UpdateConfigImport(ctx, pending); err == nil {
-				t.Error("values on a pending import were written")
-			}
 			return nil
 		})
+		// Each refusal in a write of its own: a refused statement ends a
+		// PostgreSQL transaction.
+		failed := imp("ci-20", 120)
+		failed.State = "failed"
+		if err := s.Write(ctx, func(q store.Queries) error { _, err := q.UpdateConfigImport(ctx, failed); return err }); err == nil {
+			t.Error("failed without a failure was written")
+		}
+		pending := imp("ci-19", 119)
+		pending.Reading = sql.NullString{String: "x", Valid: true}
+		if err := s.Write(ctx, func(q store.Queries) error { _, err := q.UpdateConfigImport(ctx, pending); return err }); err == nil {
+			t.Error("values on a pending import were written")
+		}
 		read(t, s, func(q store.Queries) error {
 			if got, err := q.GetConfigImport(ctx, "cl-c", "ci-21"); err != nil || got != ready {
 				t.Errorf("read back %+v, %v", got, err)

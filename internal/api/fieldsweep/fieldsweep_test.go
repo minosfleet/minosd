@@ -35,6 +35,8 @@ var unset = map[string]string{
 	"PodPick.Namespace":        "a request body only the console sends",
 	"PodPick.Pod":              "a request body only the console sends",
 	"PodPick.PodUid":           "a request body only the console sends",
+	// A save's guard: sent by the console, read by the hub.
+	"ConfigImportSave.IntentVersion": "a request body only the console sends",
 	// The forms of a value in a report: decoded from the agent's JSON to be
 	// checked, and answered as that JSON, never built field by field.
 	"ClearValue.Text":    "decoded and checked, answered as the agent's JSON",
