@@ -10,6 +10,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import ClusterHistory from "./ClusterHistory";
+import { onMachines } from "./RevertPanel";
 
 const api = "/api/v1alpha1";
 const now = "2026-11-26T20:44:00Z";
@@ -98,6 +99,39 @@ afterEach(() => {
   sent.length = 0;
   made = [200, { ...dry, dryRun: false, intent: { ...intent, version: 5, etag: "e5" } }];
   dryAnswer = [200, dry];
+});
+
+describe("what a revert leaves on the machines", () => {
+  // The review's case: version 4 set team in the base and team and stage in
+  // the layer Workers; reverting to version 2 restores the base's team, and
+  // the layer no longer names either. The panel listed team as restored and
+  // as not named, and did not say that stage stays on the workers.
+  const review = [
+    { document: "v1alpha1", path: "machine.nodeLabels.team", action: "restore" as const },
+    { layerId: "workers", document: "v1alpha1", path: "machine.nodeLabels.team", action: "unnamed" as const },
+    { layerId: "workers", document: "v1alpha1", path: "machine.nodeLabels.stage", action: "unnamed" as const },
+  ];
+
+  it("says team comes back everywhere, the layer's machines too, and stage stays on the layer's machines", () => {
+    expect(onMachines(review, 2)).toEqual([
+      "v1alpha1 machine.nodeLabels.team: back to version 2's value on every machine, the machines of layer workers too.",
+      "v1alpha1 machine.nodeLabels.stage: stays as it is on the machines of layer workers; nothing removes it.",
+    ]);
+  });
+
+  it("is shown in the panel above the groups", async () => {
+    dryAnswer = [200, { ...dry, paths: review }];
+    hub();
+    show();
+    const table = await screen.findByRole("table", { name: "Activity of alpha" });
+    await waitFor(() => expect(table.querySelectorAll("tbody > tr.ev")).toHaveLength(2));
+    const row = table.querySelectorAll<HTMLElement>("tbody > tr.ev")[1]!;
+    fireEvent.click(within(row).getByRole("button", { name: /^Details of / }));
+    fireEvent.click(within(row.nextElementSibling as HTMLElement).getByRole("button", { name: "Revert…" }));
+    const d = await panel();
+    expect(await within(d).findByRole("heading", { name: "On the machines" })).toBeTruthy();
+    expect(d.textContent).toContain("machine.nodeLabels.stage: stays as it is on the machines of layer workers");
+  });
 });
 
 describe("Revert… on an apply", () => {
