@@ -26,9 +26,10 @@ broader.
   `version`.
 - A narrower part replaces the broader value at the same path, the value
   under it and the value above it, but never a `!kept` value: a narrower
-  value at or under one says nothing, and an empty map or null above one
-  leaves it. A list is replaced whole: a value the machine keeps inside
-  it is the layer's to write `!kept`.
+  value at or under one says nothing, and an empty map, null or removal
+  above one, or over a list that holds one, leaves it. A list written
+  with items replaces a list whole: a value the machine keeps inside it
+  is the layer's to write `!kept`.
 - `GET /clusters/{id}/intent/machines/{machineId}/rendering` gives one machine's
   configuration from the intent of the whole form and, for each field,
   the layer that set it and whether it is `!kept`. Layers targeted by
