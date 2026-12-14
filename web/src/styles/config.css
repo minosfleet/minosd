@@ -70,6 +70,7 @@ pre.cbody { white-space: pre-wrap; }
 .edw .ed { border: 0; box-shadow: none; white-space: pre; }
 .gut { flex: none; overflow: hidden; padding: 8px 0; min-width: 40px; border-right: 1px solid var(--line); color: var(--fg-3); font: 12.5px/20px var(--mono); text-align: right; user-select: none; }
 .gut span { display: block; padding: 0 8px 0 4px; }
+.gut .kept { box-shadow: inset 3px 0 var(--fg-3); }
 .vstat { margin: 0 0 8px; font-size: 12px; }
 .probs { list-style: none; margin: 0; padding: 0; font-size: 12px; }
 .probs li { display: grid; grid-template-columns: 36px 64px 1fr; gap: 8px; padding: 3px 0; border-top: 1px solid var(--line); }

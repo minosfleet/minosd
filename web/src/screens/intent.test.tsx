@@ -88,6 +88,10 @@ let readsFail = false;
 const noProblems = { lines: [{ line: "1.14", validated: true, problems: [] as unknown[] }] };
 /** What the stand-in's validation answers. */
 let validated: unknown = noProblems;
+/** How many times the editor asked the hub to validate a text. */
+let validations = 0;
+/** What the stand-in renders for mc-2; a number: that status. */
+let rendered: unknown = { machineId: "mc-2", version: 4, text: "", fields: [], labelLayerIds: [] };
 /** Who the stand-in says the caller is; undefined: a caller with no grant. */
 let me: unknown;
 /** The cluster's attachment as the stand-in returns it; undefined: connected. */
@@ -106,6 +110,7 @@ function hub() {
       if (method !== "GET") {
         // The editor's validation is advice beside the text: it is not one of the writes the tests count.
         if (u.pathname === `${api}/clusters/cl-a/intent/validation`) {
+          validations++;
           return json(200, validated);
         }
         const s = { method, path: u.pathname, headers: new Headers(init?.headers), body: init?.body ? JSON.parse(String(init.body)) : undefined };
@@ -141,6 +146,10 @@ function hub() {
           break;
         case `${api}/machines/mc-2`:
           return json(200, machine);
+        case `${api}/machines`:
+          return json(200, { items: [machine] });
+        case `${api}/clusters/cl-a/intent/machines/mc-2/rendering`:
+          return typeof rendered === "number" ? json(rendered, { title: "Conflict", status: rendered }) : json(200, rendered);
         case `${api}/machines/mc-2/intent-report`:
           return json(200, declared ? reports[1] : { ...reports[1], comparison: "none", paths: [] });
       }
@@ -177,6 +186,8 @@ afterEach(() => {
   validated = noProblems;
   me = undefined;
   attachment = undefined;
+  validations = 0;
+  rendered = { machineId: "mc-2", version: 4, text: "", fields: [], labelLayerIds: [] };
 });
 
 describe("the Intent tab", () => {
@@ -624,5 +635,45 @@ describe("Format and Rewrite in the editor", () => {
     within(dialog).getByText(/Line 2: machine.nodeLabels moves to labels/);
     fireEvent.click(within(dialog).getByRole("button", { name: "Replace the text" }));
     await waitFor(() => expect(area.value).toBe(next));
+  });
+});
+
+describe("the whole form in the editor", () => {
+  const whole = { ...intent, form: "whole", patches: "version: v1alpha1\nmachine:\n  token: !kept\n  type: worker\n" };
+
+  it("asks the hub for no validation, marks the kept lines and shows the result on a machine", async () => {
+    declared = whole;
+    rendered = {
+      machineId: "mc-2",
+      version: 4,
+      text: "",
+      fields: [
+        { document: "v1alpha1", path: "machine.token", kept: true },
+        { document: "v1alpha1", path: "machine.type", kept: false },
+      ],
+      labelLayerIds: [],
+    };
+    hub();
+    openEdit();
+    const area = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Configuration, YAML" });
+    await waitFor(() => expect(area.value).toBe(whole.patches));
+    expect(screen.getByRole("heading", { name: "Result on" })).toBeTruthy();
+    const table = await screen.findByRole("table", { name: "Fields on alpha-w-001" });
+    await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(3));
+    expect(table.textContent).toContain("kept on the machine");
+    expect(table.textContent).toContain("Base");
+    // Line 3 holds the kept token, and only it is marked.
+    expect([...document.querySelectorAll(".gut .kept")].map((e) => e.textContent)).toEqual(["3"]);
+    fireEvent.change(area, { target: { value: `${whole.patches}  # more\n` } });
+    await new Promise((r) => setTimeout(r, 700));
+    expect(validations).toBe(0);
+  });
+
+  it("says which part to change when the hub cannot render the machine", async () => {
+    declared = whole;
+    rendered = 409;
+    hub();
+    openEdit();
+    expect((await screen.findByText(/puts a value over one the machine keeps: change that layer/)).textContent).toContain("change that layer");
   });
 });

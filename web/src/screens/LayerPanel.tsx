@@ -10,7 +10,7 @@
 // shown: saving changes no node.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
 
 import { ApiError } from "../api/fetcher";
@@ -37,6 +37,7 @@ import { Card } from "../ui/parts";
 import { PageHead } from "../ui/head";
 import { useIntentLayers } from "../ui/intent";
 import { useFormat } from "../ui/format";
+import { isWhole, keptLines } from "../ui/rendering";
 import { errorsOf, PatchText, Problems, selectLine, useValidation, type Validation } from "../ui/validation";
 
 export interface PanelMachine {
@@ -212,7 +213,11 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
   const keys = useRef(new Map<string, string>());
   const ids = useId();
   const target = targetOf(form);
-  const { v, check } = useValidation(c.id, text, target ?? undefined);
+  const intent = useQuery({ ...getGetClusterIntentQueryOptions(c.id), retry: false });
+  // The whole form is checked at save and not applied yet; the hub's validators read the patches form only.
+  const whole = isWhole(intent.data);
+  const { v, check } = useValidation(c.id, whole ? "" : text, target ?? undefined);
+  const kept = useMemo(() => (whole ? keptLines(text) : undefined), [whole, text]);
   // Format and Rewrite answer a new text; it replaces this one only on the person's word.
   const fmt = useFormat({
     clusterId: c.id,
@@ -224,10 +229,9 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
       area.current?.focus();
     },
   });
-  const intent = useQuery({ ...getGetClusterIntentQueryOptions(c.id), retry: false });
   const version = intent.data?.version;
   const me = useQuery(meQuery()).data;
-  const manage = Boolean(machine) && c.attachment.mode === "manage";
+  const manage = Boolean(machine) && c.attachment.mode === "manage" && !whole;
   const report = useQuery({ ...getGetMachineIntentReportQueryOptions(machine?.id ?? ""), enabled: manage });
   const machines = useQuery({ ...getListMachinesQueryOptions({ clusterId: [c.id], pageSize: 200 }), enabled: !machine });
 
@@ -346,7 +350,7 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
       ) : (
         <Target c={c} form={form} onForm={setForm} machines={machines.data?.items ?? []} ids={ids} />
       )}
-      <PatchText area={area} value={text} onChange={setText} onKeyDown={onKey} v={shown} rows={14} focus />
+      <PatchText area={area} value={text} onChange={setText} onKeyDown={onKey} v={shown} rows={14} focus kept={kept} />
       <Said outcome={outcome} />
       <p className="fhint">
         {dirty
@@ -354,6 +358,7 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
           : base
             ? `Saved; version ${version ?? "…"} of the intent holds it.`
             : "Write the patch."}{" "}
+        {whole && "A line marked in the gutter stays on the machine; $patch: delete removes what broader parts set. "}
         {manage ? (appliesSaved ? `Applying changes ${host} only, in Talos's try mode.` : `Save and apply changes ${host} only, in Talos's try mode.`) : "Saving changes no node."}
       </p>
       {applyWhy && (
@@ -376,7 +381,7 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
         >
           {manage ? "Save only" : "Save"} <kbd aria-hidden="true">{mac ? "⌘ Enter" : "Ctrl Enter"}</kbd>
         </button>
-        {fmt.buttons}
+        {!whole && fmt.buttons}
         <span className="sp" />
         {base && (
           <button type="button" className="btn" onClick={() => setDeleting(true)}>

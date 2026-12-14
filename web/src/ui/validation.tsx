@@ -199,6 +199,7 @@ export function PatchText({
   rows = 22,
   label = "Patches, YAML",
   focus = false,
+  kept,
 }: {
   area: RefObject<HTMLTextAreaElement | null>;
   value: string;
@@ -208,6 +209,8 @@ export function PatchText({
   rows?: number;
   label?: string;
   focus?: boolean;
+  /** Lines that hold a value the machine keeps (the whole form), marked in the gutter. */
+  kept?: Set<number>;
 }) {
   const gut = useRef<HTMLDivElement>(null);
   const marks = useMemo(() => {
@@ -226,7 +229,7 @@ export function PatchText({
       <div className="gut" aria-hidden="true" data-row>
         <div ref={gut}>
           {Array.from({ length: n }, (_, i) => (
-            <span key={i} className={marks.has(i + 1) ? (marks.get(i + 1) === "error" ? "m crit" : "m warn") : undefined}>
+            <span key={i} className={marks.has(i + 1) ? (marks.get(i + 1) === "error" ? "m crit" : "m warn") : kept?.has(i + 1) ? "kept" : undefined}>
               {count(i + 1)}
             </span>
           ))}
