@@ -37,10 +37,11 @@ var compareImports = map[string]string{
 	"github.com/siderolabs/talos/pkg/machinery/config/types/v1alpha1": "the type of an empty machine configuration",
 	"github.com/siderolabs/talos/pkg/machinery/config/validation":     "the options of a validation in memory",
 
-	"github.com/minosfleet/minosd/internal/agent/allowlist": "the form of a Talos version, a value of a map",
-	"github.com/minosfleet/minosd/internal/agent/observe":   "TalosReader, its reads only (below), and constants",
-	"github.com/minosfleet/minosd/internal/intent":          "the intent's paths, the table of kinds and the fixed messages: in memory",
-	"github.com/minosfleet/minosd/internal/link/linkclient": "the types of a report; no call (below)",
+	"github.com/minosfleet/minosd/internal/agent/allowlist":    "the form of a Talos version, a value of a map",
+	"github.com/minosfleet/minosd/internal/agent/observe":      "TalosReader, its reads only (below), and constants",
+	"github.com/minosfleet/minosd/internal/intent":             "the intent's paths, the table of kinds and the fixed messages: in memory",
+	"github.com/minosfleet/minosd/internal/intent/wholeimport": "renders and compares texts of the whole form: in memory",
+	"github.com/minosfleet/minosd/internal/link/linkclient":    "the types of a report; no call (below)",
 }
 
 // compareCalls are the functions of the module's other packages that the
@@ -58,6 +59,11 @@ var compareCalls = map[string]string{
 	"github.com/minosfleet/minosd/internal/intent.MsgInvalidAt":                       "a fixed message",
 	"github.com/minosfleet/minosd/internal/intent.RenderNames":                        "names a path",
 	"github.com/minosfleet/minosd/internal/intent.ReadWhole":                          "redacts a configuration's text for a config import",
+	"github.com/minosfleet/minosd/internal/intent.CheckWholeDetailedWith":             "checks a text of the whole form",
+	"github.com/minosfleet/minosd/internal/intent.CheckWholeLayerDetailedWith":        "checks a layer of the whole form",
+	"github.com/minosfleet/minosd/internal/intent.TalosRedaction":                     "the machinery's own redaction, for the checks",
+	"github.com/minosfleet/minosd/internal/intent/wholeimport.Render":                 "renders texts in memory",
+	"github.com/minosfleet/minosd/internal/intent/wholeimport.Compare":                "compares two texts in memory",
 }
 
 // reflectReads are what the comparison may use of package reflect: an
