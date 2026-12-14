@@ -60,6 +60,7 @@ func TestContract(t *testing.T) {
 		t.Run("intent validation", func(t *testing.T) { testIntentValidation(t, h) })
 		t.Run("intent format", func(t *testing.T) { testIntentFormat(t, h) })
 		t.Run("intent import", func(t *testing.T) { testIntentImport(t, h) })
+		t.Run("config imports", func(t *testing.T) { testConfigImports(t, h) })
 		t.Run("apply requests", func(t *testing.T) { testApply(t, h) })
 		t.Run("agent updates", func(t *testing.T) { testAgentUpdates(t, h) })
 		t.Run("upgrade requests", func(t *testing.T) { testUpgrades(t, h) })

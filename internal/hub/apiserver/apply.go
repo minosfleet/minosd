@@ -666,6 +666,9 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		case !found || cur.Version != body.IntentVersion:
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent version is not the cluster's current one; read the intent again", server.ApplyConflictIntentNotCurrent))
 			return nil
+		case cur.Form == string(server.IntentFormWhole):
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent is the machines' whole configuration, saved from a config import; this hub does not apply that form yet", server.ApplyConflictIntentRefused))
+			return nil
 		case cur.none():
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent has neither a text nor a layer: there is nothing to apply", server.ApplyConflictIntentRefused))
 			return nil

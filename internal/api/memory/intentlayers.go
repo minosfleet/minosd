@@ -56,9 +56,13 @@ func (s *Server) versionLayers(clusterID string) []server.ClusterIntentVersionLa
 
 // readableLayer is a layer as a read shows it: without its text, with the
 // refused parts, when this hub refuses the text.
-func readableLayer(l *server.IntentLayer) server.IntentLayer {
+func (s *Server) readableLayer(l *server.IntentLayer) server.IntentLayer {
 	out := clone(*l)
-	if refused := checkText(textOfBody(l.Patches)); refused != nil {
+	form := server.IntentFormPatches
+	if in, ok := s.intents[l.ClusterId]; ok {
+		form = in.Form
+	}
+	if refused := checkTextAs(form, textOfBody(l.Patches)); refused != nil {
 		out.Patches, out.Refused = nil, &refused
 	}
 	return out
@@ -115,7 +119,7 @@ func (s *Server) ListIntentLayers(_ context.Context, req server.ListIntentLayers
 	p := req.Params
 	var items []server.IntentLayer
 	for _, l := range s.intentLayers[req.ClusterId] {
-		items = append(items, readableLayer(l))
+		items = append(items, s.readableLayer(l))
 	}
 	if p.Sort == nil {
 		p.Sort = ptr(server.IntentLayerOrder)
@@ -191,7 +195,7 @@ func (s *Server) GetIntentLayer(_ context.Context, req server.GetIntentLayerRequ
 	if !ok {
 		return server.GetIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "the intent has no such layer")), nil
 	}
-	return server.GetIntentLayer200JSONResponse{Body: readableLayer(l), Headers: server.GetIntentLayer200ResponseHeaders{ETag: quoteETag(l.Etag)}}, nil
+	return server.GetIntentLayer200JSONResponse{Body: s.readableLayer(l), Headers: server.GetIntentLayer200ResponseHeaders{ETag: quoteETag(l.Etag)}}, nil
 }
 
 // ReplaceIntentLayer replaces a layer's target, text and position; the same

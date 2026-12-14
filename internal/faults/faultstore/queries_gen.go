@@ -73,6 +73,14 @@ func (q queries) DeleteClusterIntent(a0 context.Context, a1 string) (bool, error
 	return q.q.DeleteClusterIntent(a0, a1)
 }
 
+func (q queries) DeleteConfigImport(a0 context.Context, a1 string, a2 string) (bool, error) {
+	if err := q.s.step(Statement, "DeleteConfigImport"); err != nil {
+		var zero bool
+		return zero, err
+	}
+	return q.q.DeleteConfigImport(a0, a1, a2)
+}
+
 func (q queries) DeleteExpiredSessions(a0 context.Context, a1 int64, a2 int64) (int64, error) {
 	if err := q.s.step(Statement, "DeleteExpiredSessions"); err != nil {
 		var zero int64
@@ -175,6 +183,14 @@ func (q queries) DeleteUser(a0 context.Context, a1 string) (bool, error) {
 		return zero, err
 	}
 	return q.q.DeleteUser(a0, a1)
+}
+
+func (q queries) ExpireConfigImports(a0 context.Context, a1 int64) (int64, error) {
+	if err := q.s.step(Statement, "ExpireConfigImports"); err != nil {
+		var zero int64
+		return zero, err
+	}
+	return q.q.ExpireConfigImports(a0, a1)
 }
 
 func (q queries) FillLinkCACertificate(a0 context.Context, a1 string, a2 string) (bool, error) {
@@ -295,6 +311,14 @@ func (q queries) GetClusterSettings(a0 context.Context, a1 string) (store.Cluste
 		return zero, err
 	}
 	return q.q.GetClusterSettings(a0, a1)
+}
+
+func (q queries) GetConfigImport(a0 context.Context, a1 string, a2 string) (store.ConfigImport, error) {
+	if err := q.s.step(Statement, "GetConfigImport"); err != nil {
+		var zero store.ConfigImport
+		return zero, err
+	}
+	return q.q.GetConfigImport(a0, a1, a2)
 }
 
 func (q queries) GetCurrentLinkBinding(a0 context.Context, a1 string) (store.LinkBinding, error) {
@@ -515,6 +539,13 @@ func (q queries) InsertCluster(a0 context.Context, a1 store.Cluster) error {
 	return q.q.InsertCluster(a0, a1)
 }
 
+func (q queries) InsertConfigImport(a0 context.Context, a1 store.ConfigImport) error {
+	if err := q.s.step(Statement, "InsertConfigImport"); err != nil {
+		return err
+	}
+	return q.q.InsertConfigImport(a0, a1)
+}
+
 func (q queries) InsertJoinToken(a0 context.Context, a1 store.JoinToken) error {
 	if err := q.s.step(Statement, "InsertJoinToken"); err != nil {
 		return err
@@ -673,6 +704,14 @@ func (q queries) ListClusters(a0 context.Context) ([]store.Cluster, error) {
 	return q.q.ListClusters(a0)
 }
 
+func (q queries) ListConfigImports(a0 context.Context, a1 string) ([]store.ConfigImport, error) {
+	if err := q.s.step(Statement, "ListConfigImports"); err != nil {
+		var zero []store.ConfigImport
+		return zero, err
+	}
+	return q.q.ListConfigImports(a0, a1)
+}
+
 func (q queries) ListHeldUpgradeRequestsOfCluster(a0 context.Context, a1 string, a2 int64) ([]store.UpgradeRequest, error) {
 	if err := q.s.step(Statement, "ListHeldUpgradeRequestsOfCluster"); err != nil {
 		var zero []store.UpgradeRequest
@@ -775,6 +814,14 @@ func (q queries) ListOpenApplyRequestsOfCluster(a0 context.Context, a1 string) (
 		return zero, err
 	}
 	return q.q.ListOpenApplyRequestsOfCluster(a0, a1)
+}
+
+func (q queries) ListOpenConfigImports(a0 context.Context) ([]store.ConfigImport, error) {
+	if err := q.s.step(Statement, "ListOpenConfigImports"); err != nil {
+		var zero []store.ConfigImport
+		return zero, err
+	}
+	return q.q.ListOpenConfigImports(a0)
 }
 
 func (q queries) ListOpenUpgradeRequests(a0 context.Context) ([]store.UpgradeRequest, error) {
@@ -984,6 +1031,14 @@ func (q queries) SetAgentImage(a0 context.Context, a1 store.AgentImage) error {
 	return q.q.SetAgentImage(a0, a1)
 }
 
+func (q queries) SetClusterAgentConfigImport(a0 context.Context, a1 string, a2 int64, a3 string) (bool, error) {
+	if err := q.s.step(Statement, "SetClusterAgentConfigImport"); err != nil {
+		var zero bool
+		return zero, err
+	}
+	return q.q.SetClusterAgentConfigImport(a0, a1, a2, a3)
+}
+
 func (q queries) SetClusterAgentMode(a0 context.Context, a1 string, a2 string, a3 bool, a4 int64, a5 int64, a6 int64) (bool, error) {
 	if err := q.s.step(Statement, "SetClusterAgentMode"); err != nil {
 		var zero bool
@@ -1054,6 +1109,14 @@ func (q queries) UpdateClusterAttachment(a0 context.Context, a1 store.Cluster) (
 		return zero, err
 	}
 	return q.q.UpdateClusterAttachment(a0, a1)
+}
+
+func (q queries) UpdateConfigImport(a0 context.Context, a1 store.ConfigImport) (bool, error) {
+	if err := q.s.step(Statement, "UpdateConfigImport"); err != nil {
+		var zero bool
+		return zero, err
+	}
+	return q.q.UpdateConfigImport(a0, a1)
 }
 
 func (q queries) UpdateOperation(a0 context.Context, a1 store.Operation) (bool, error) {

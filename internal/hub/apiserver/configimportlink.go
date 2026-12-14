@@ -1,0 +1,383 @@
+package apiserver
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/hub/events"
+	intent "github.com/minosfleet/minosd/internal/intent/intentview"
+	"github.com/minosfleet/minosd/internal/intent/wholeimport"
+	"github.com/minosfleet/minosd/internal/store"
+)
+
+// ImportLink is the hub's side of config imports on the agent link. It
+// writes inside the link's transactions and gives back what to announce
+// after the commit.
+type ImportLink struct {
+	// Events gives where the events go; nil for none.
+	Events func() events.Publisher
+	// Log is where a read the hub refuses is said; nil for none.
+	Log *slog.Logger
+	// Lost overrides ConfigImportLost.
+	Lost time.Duration
+}
+
+func (l *ImportLink) lost() time.Duration {
+	if l.Lost > 0 {
+		return l.Lost
+	}
+	return ConfigImportLost
+}
+
+func (l *ImportLink) announce(b *events.Batch) func() {
+	if b.Empty() {
+		return nil
+	}
+	return func() {
+		if l.Events != nil {
+			b.Flush(l.Events())
+		}
+	}
+}
+
+// Addresses maps the ids of a cluster's machines to the addresses the link
+// names them by.
+func (l *ImportLink) Addresses(ctx context.Context, q store.Queries, clusterID string) (map[string]string, error) {
+	return machineAddresses(ctx, q, clusterID)
+}
+
+// ImportOffer is an import given to the agent: its id and the machines to
+// read, by the address a snapshot names each by; empty for every machine.
+type ImportOffer struct {
+	ID       string
+	Machines []string
+}
+
+// ImportRead is one machine of the agent's read, by the address a
+// snapshot names it by. Reason is set, and the rest empty, for a machine
+// the agent did not read: unreachable, unreadable or privateKey.
+type ImportRead struct {
+	Machine         string
+	Role            string
+	Text            string
+	OwnedByUpgrades []intent.ImportPath
+	Reason          string
+}
+
+// The bounds of a read the hub takes: a machine's configuration, and the
+// read whole.
+const (
+	importTextMax = 1 << 20
+	importReadMax = 16 << 20
+)
+
+// Hello records what a Hello said of config imports: reads says the agent
+// reads them, setting is the owner's setting it said.
+func (l *ImportLink) Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, reads bool, setting string) (func(), error) {
+	if setting != store.ConfigImportAllowed && setting != store.ConfigImportForbidden {
+		setting = ""
+	}
+	said := epoch
+	if !reads {
+		said, setting = 0, ""
+	}
+	c, err := q.GetCluster(ctx, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	b := &events.Batch{}
+	if c.AgentConfigImportEpoch != said || c.AgentConfigImport != setting {
+		if _, err := q.SetClusterAgentConfigImport(ctx, clusterID, said, setting); err != nil {
+			return nil, err
+		}
+		if c.AgentConfigImport != setting {
+			b.Publish(server.ResourceKindCluster, clusterID, server.Updated, clusterID)
+		}
+	}
+	return l.announce(b), nil
+}
+
+// endLost fails the open imports of rows that waited too long, and
+// returns the rest.
+func endLost(ctx context.Context, q store.Queries, b *events.Batch, rows []store.ConfigImport, now time.Time, lost time.Duration) ([]store.ConfigImport, error) {
+	var open []store.ConfigImport
+	for _, r := range rows {
+		if r.State != string(server.ConfigImportStatePending) && r.State != string(server.ConfigImportStateReading) {
+			continue
+		}
+		state, failure, changed := configImportDue(r, now, lost)
+		if !changed {
+			open = append(open, r)
+			continue
+		}
+		r.State, r.Failure = state, store.NullString(&failure)
+		if _, err := q.UpdateConfigImport(ctx, r); err != nil {
+			return nil, err
+		}
+		b.Publish(server.ResourceKindConfigImport, r.ID, server.Updated, r.ClusterID)
+	}
+	return open, nil
+}
+
+// Offer gives the agent the cluster's oldest open import it has not been
+// given in this session, marked reading, when its Hello in this session
+// said it reads imports and its owner allows them. An import the owner's
+// setting now forbids fails.
+func (l *ImportLink) Offer(ctx context.Context, q store.Queries, clusterID string, epoch int64, now time.Time) (*ImportOffer, func(), error) {
+	c, err := q.GetCluster(ctx, clusterID)
+	if err != nil {
+		return nil, nil, err
+	}
+	b := &events.Batch{}
+	rows, err := q.ListConfigImports(ctx, clusterID)
+	if err != nil {
+		return nil, nil, err
+	}
+	open, err := endLost(ctx, q, b, rows, now, l.lost())
+	if err != nil || len(open) == 0 || c.AgentConfigImportEpoch != epoch || epoch == 0 {
+		return nil, l.announce(b), err
+	}
+	if c.AgentConfigImport != store.ConfigImportAllowed {
+		for _, r := range open {
+			r.State, r.Failure = string(server.ConfigImportStateFailed), store.NullString(ptr(string(server.ConfigImportFailureImportForbidden)))
+			if _, err := q.UpdateConfigImport(ctx, r); err != nil {
+				return nil, nil, err
+			}
+			b.Publish(server.ResourceKindConfigImport, r.ID, server.Updated, clusterID)
+		}
+		return nil, l.announce(b), nil
+	}
+	i := slices.IndexFunc(open, func(r store.ConfigImport) bool {
+		return r.State == string(server.ConfigImportStatePending) || r.SentEpoch != epoch
+	})
+	if i < 0 {
+		return nil, l.announce(b), nil
+	}
+	r := open[i]
+	offer := &ImportOffer{ID: r.ID}
+	if r.MachineIds.Valid {
+		var ids []string
+		if err := json.Unmarshal([]byte(r.MachineIds.String), &ids); err != nil {
+			return nil, nil, fmt.Errorf("config import %s: machine ids: %w", r.ID, err)
+		}
+		addrs, err := machineAddresses(ctx, q, clusterID)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, id := range ids {
+			if a, ok := addrs[id]; ok {
+				offer.Machines = append(offer.Machines, a)
+			}
+		}
+		if len(offer.Machines) == 0 {
+			// None of the machines asked for can be named to the agent
+			// now: an empty list would read every machine.
+			r.State, r.Failure = string(server.ConfigImportStateFailed), store.NullString(ptr(string(server.ConfigImportFailureNoMachineRead)))
+			if _, err := q.UpdateConfigImport(ctx, r); err != nil {
+				return nil, nil, err
+			}
+			b.Publish(server.ResourceKindConfigImport, r.ID, server.Updated, clusterID)
+			return nil, l.announce(b), nil
+		}
+	}
+	r.State, r.SentEpoch = string(server.ConfigImportStateReading), epoch
+	if _, err := q.UpdateConfigImport(ctx, r); err != nil {
+		return nil, nil, err
+	}
+	b.Publish(server.ResourceKindConfigImport, r.ID, server.Updated, clusterID)
+	return offer, l.announce(b), nil
+}
+
+// ErrImportRead refuses a read that does not fit the import it answers.
+var ErrImportRead = errors.New("config import read")
+
+// Result takes the agent's read of an import given to it in this session.
+// known is false for an import that is not reading in this session (it
+// ended, or another session has it): the read is dropped. A read that
+// names a machine the import did not ask for, or one twice, is refused.
+func (l *ImportLink) Result(ctx context.Context, q store.Queries, clusterID string, epoch int64, id string, reads []ImportRead, tooLarge bool, now time.Time) (known bool, announce func(), err error) {
+	r, err := q.GetConfigImport(ctx, clusterID, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil, nil
+	}
+	if err != nil {
+		return false, nil, err
+	}
+	if state, _, _ := configImportDue(r, now, l.lost()); state != string(server.ConfigImportStateReading) || r.SentEpoch != epoch {
+		return false, nil, nil
+	}
+	addrs, err := machineAddresses(ctx, q, clusterID)
+	if err != nil {
+		return false, nil, err
+	}
+	asked := map[string]string{} // address -> machine id
+	if r.MachineIds.Valid {
+		var ids []string
+		if err := json.Unmarshal([]byte(r.MachineIds.String), &ids); err != nil {
+			return false, nil, fmt.Errorf("config import %s: machine ids: %w", r.ID, err)
+		}
+		for _, mid := range ids {
+			if a, ok := addrs[mid]; ok {
+				asked[a] = mid
+			}
+		}
+	} else {
+		for mid, a := range addrs {
+			asked[a] = mid
+		}
+	}
+	var (
+		machines []server.ConfigImportMachine
+		reading  intent.ImportReading
+		seen     = map[string]bool{}
+		size     int
+	)
+	for _, m := range reads {
+		mid, ok := asked[m.Machine]
+		if !ok || seen[m.Machine] {
+			return false, nil, fmt.Errorf("%w: a machine the import did not ask for, or one named twice", ErrImportRead)
+		}
+		seen[m.Machine] = true
+		if m.Reason != "" {
+			switch server.ConfigImportMachineReason(m.Reason) {
+			case server.ConfigImportMachineReasonUnreachable, server.ConfigImportMachineReasonUnreadable, server.ConfigImportMachineReasonPrivateKey:
+			default:
+				return false, nil, fmt.Errorf("%w: a reason not of the closed list", ErrImportRead)
+			}
+			machines = append(machines, server.ConfigImportMachine{MachineId: mid, Reason: ptr(server.ConfigImportMachineReason(m.Reason))})
+			continue
+		}
+		if m.Role != string(wholeimport.ControlPlane) && m.Role != string(wholeimport.Worker) {
+			return false, nil, fmt.Errorf("%w: a role not of the closed list", ErrImportRead)
+		}
+		size += len(m.Text)
+		if len(m.Text) > importTextMax || size > importReadMax {
+			tooLarge = true
+			break
+		}
+		// The agent sends no secret Talos redacts and no private key; the
+		// hub holds it to that before it keeps anything, and keeps no
+		// machine whose text says otherwise.
+		if why := l.secretIn(clusterID, mid, m.Text); why != "" {
+			machines = append(machines, server.ConfigImportMachine{MachineId: mid, Reason: ptr(server.ConfigImportMachineReason(why))})
+			continue
+		}
+		machines = append(machines, server.ConfigImportMachine{MachineId: mid, Read: true})
+		reading.Machines = append(reading.Machines, intent.ImportMachine{ID: mid, Role: m.Role, Text: m.Text, OwnedByUpgrades: m.OwnedByUpgrades})
+	}
+	// A machine asked for that the read does not name was not reached.
+	for a, mid := range asked {
+		if !seen[a] {
+			machines = append(machines, server.ConfigImportMachine{MachineId: mid, Reason: ptr(server.ConfigImportMachineReasonUnreachable)})
+		}
+	}
+	slices.SortFunc(machines, func(a, b server.ConfigImportMachine) int { return strings.Compare(a.MachineId, b.MachineId) })
+	js, err := json.Marshal(nonNil(machines))
+	if err != nil {
+		return false, nil, err
+	}
+	r.Machines, r.ReadAt = string(js), sql.NullInt64{Int64: store.Micros(now), Valid: true}
+	switch {
+	case tooLarge:
+		r.State, r.Failure = string(server.ConfigImportStateFailed), store.NullString(ptr(string(server.ConfigImportFailureTooLarge)))
+	case len(reading.Machines) == 0:
+		r.State, r.Failure = string(server.ConfigImportStateFailed), store.NullString(ptr(string(server.ConfigImportFailureNoMachineRead)))
+	default:
+		if !fitsIntent(r.ID, clusterID, now, reading) {
+			r.State, r.Failure = string(server.ConfigImportStateFailed), store.NullString(ptr(string(server.ConfigImportFailureTooLarge)))
+			break
+		}
+		rjs, err := json.Marshal(reading)
+		if err != nil {
+			return false, nil, err
+		}
+		r.State, r.Reading = string(server.ConfigImportStateReady), store.NullString(ptr(string(rjs)))
+		r.ExpiresAt = sql.NullInt64{Int64: store.Micros(now.Add(store.ConfigImportValuesFor * time.Second)), Valid: true}
+	}
+	if _, err := q.UpdateConfigImport(ctx, r); err != nil {
+		return false, nil, err
+	}
+	b := &events.Batch{}
+	b.Publish(server.ResourceKindConfigImport, r.ID, server.Updated, clusterID)
+	return true, l.announce(b), nil
+}
+
+// secretIn says why a machine's text may not be kept: privateKey for key
+// material, unreadable for a value Talos redacts written in clear (the
+// agent marks those `!kept`). "" when it may.
+func (l *ImportLink) secretIn(clusterID, machineID, text string) string {
+	_, refused := intent.CheckWhole(text)
+	why := ""
+	for _, p := range refused {
+		switch p.Reason {
+		case server.KeyMaterial:
+			why = string(server.ConfigImportMachineReasonPrivateKey)
+		case server.SecretField, server.RedactedPath:
+			if why == "" {
+				why = string(server.ConfigImportMachineReasonUnreadable)
+			}
+		}
+	}
+	if why != "" && l.Log != nil {
+		l.Log.Warn("a config import's read holds what the agent should have left on the machine; the machine is not kept", "cluster", clusterID, "machine", machineID, "reason", why)
+	}
+	return why
+}
+
+// fitsIntent says whether the proposal of a read can be saved as an
+// intent: its layers within store.IntentLayersKept and its texts within
+// the bounds of the intent's text and of its layers together.
+func fitsIntent(id, clusterID string, readAt time.Time, reading intent.ImportReading) bool {
+	_, parts, err := intent.ProposeImport(id, clusterID, readAt, reading)
+	if err != nil {
+		return false
+	}
+	layers, layerBytes := 0, 0
+	for _, p := range parts {
+		if p.Target.Kind == wholeimport.All {
+			if len(p.Text) > intentTextMax {
+				return false
+			}
+			continue
+		}
+		layers++
+		layerBytes += len(p.Text)
+	}
+	return layers <= store.IntentLayersKept && layerBytes <= store.IntentLayerTextsMax
+}
+
+// intentTextMax is the contract's bound of the intent's text.
+const intentTextMax = 262144
+
+// SweepConfigImports fails the open imports that waited too long and drops
+// the values of those past their expiry.
+func SweepConfigImports(ctx context.Context, st store.Store, p events.Publisher, lost time.Duration, now time.Time) error {
+	if lost <= 0 {
+		lost = ConfigImportLost
+	}
+	b := &events.Batch{}
+	err := st.Write(ctx, func(q store.Queries) error {
+		b = &events.Batch{}
+		rows, err := q.ListOpenConfigImports(ctx)
+		if err != nil {
+			return err
+		}
+		if _, err := endLost(ctx, q, b, rows, now, lost); err != nil {
+			return err
+		}
+		_, err = q.ExpireConfigImports(ctx, store.Micros(now))
+		return err
+	})
+	if err == nil && p != nil {
+		b.Flush(p)
+	}
+	return err
+}

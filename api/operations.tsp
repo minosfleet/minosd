@@ -108,6 +108,9 @@ enum ResourceKind {
 
   /** A cluster's upgrade request; id is the request's id. */
   upgradeRequest,
+
+  /** A cluster's config import; id is the import's id. Its values are not in the event. */
+  configImport,
 }
 
 enum ResourceAction {

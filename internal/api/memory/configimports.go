@@ -1,0 +1,337 @@
+package memory
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/api/server"
+	intent "github.com/minosfleet/minosd/internal/intent/intentview"
+)
+
+// Config imports. There is no agent here: SayConfigImport stands in for
+// what an agent's Hello says of imports, and ReadConfigImport for its read.
+// An import nobody reads stays pending: this server does not fail one in
+// time. Values are kept until the import is deleted or read again.
+
+// configImportValuesFor is how long the values are kept after the read,
+// as the hub keeps them (store.ConfigImportValuesFor).
+const configImportValuesFor = time.Hour
+
+// configImportsKept is how many imports a cluster keeps
+// (store.ConfigImportsKept).
+const configImportsKept = 20
+
+type configImport struct {
+	view    server.ConfigImport
+	reading *intent.ImportReading
+}
+
+func configImportLocation(clusterID, id string) string {
+	return apiPrefix + "/clusters/" + clusterID + "/config-imports/" + id
+}
+
+func configImportProblem(detail string, why server.ConfigImportConflict) server.ConfigImportProblem {
+	p := problem(409, detail)
+	return server.ConfigImportProblem{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail, Conflict: why}
+}
+
+// SayConfigImport records what the cluster's agent says of imports:
+// "allowed" or "forbidden", or "" for an agent that does not read them.
+func (s *Server) SayConfigImport(clusterID, setting string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.clusters[clusterID]
+	if !ok {
+		return errors.New("no cluster " + clusterID)
+	}
+	s.agentImports[clusterID] = setting
+	c.Attachment.ConfigImport = nil
+	if setting != "" {
+		c.Attachment.ConfigImport = ptr(server.ConfigImportPermission(setting))
+	}
+	s.events.publish(server.ResourceKindCluster, c.Id, server.Updated, c.Id)
+	return nil
+}
+
+// ReadConfigImport stands in for the agent's read of a pending import:
+// machines are those read, unread those it could not read with why.
+func (s *Server) ReadConfigImport(id string, machines []intent.ImportMachine, unread map[string]server.ConfigImportMachineReason) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ci, ok := s.configImports[id]
+	if !ok {
+		return errors.New("no config import " + id)
+	}
+	if ci.view.State != server.ConfigImportStatePending && ci.view.State != server.ConfigImportStateReading {
+		return errors.New("config import " + id + " is not open")
+	}
+	now := s.now()
+	ci.view.Machines = []server.ConfigImportMachine{}
+	for _, m := range machines {
+		ci.view.Machines = append(ci.view.Machines, server.ConfigImportMachine{MachineId: m.ID, Read: true})
+	}
+	for mid, why := range unread {
+		ci.view.Machines = append(ci.view.Machines, server.ConfigImportMachine{MachineId: mid, Reason: ptr(why)})
+	}
+	ci.view.ReadAt = &now
+	if len(machines) == 0 {
+		ci.view.State, ci.view.Failure = server.ConfigImportStateFailed, ptr(server.ConfigImportFailureNoMachineRead)
+	} else {
+		ci.view.State, ci.view.ExpiresAt = server.ConfigImportStateReady, ptr(now.Add(configImportValuesFor))
+		ci.reading = &intent.ImportReading{Machines: append([]intent.ImportMachine{}, machines...)}
+	}
+	s.events.publish(server.ResourceKindConfigImport, id, server.Updated, ci.view.ClusterId)
+	return nil
+}
+
+// due is an import as it stands at now: ready past its expiry is expired.
+func (s *Server) due(ci *configImport) {
+	if ci.view.State == server.ConfigImportStateReady && ci.view.ExpiresAt != nil && !s.now().Before(*ci.view.ExpiresAt) {
+		ci.view.State, ci.reading = server.ConfigImportStateExpired, nil
+	}
+}
+
+// CreateConfigImport records an import, pending, or failed at once when
+// the agent does not read imports or its owner forbade them.
+func (s *Server) CreateConfigImport(_ context.Context, req server.CreateConfigImportRequestObject) (server.CreateConfigImportResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.clusters[req.ClusterId]; !ok {
+		return server.CreateConfigImport404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
+	}
+	body := *req.Body
+	scope := "createConfigImport/" + req.ClusterId
+	prev, reqHash, mismatch := s.replay(scope, req.Params.IdempotencyKey, body)
+	if mismatch {
+		return server.CreateConfigImport422ApplicationProblemPlusJSONResponse(problem(422, idempotencyMismatch)), nil
+	}
+	if prev != nil {
+		return prev.response.(server.CreateConfigImport201JSONResponse), nil
+	}
+	ci := &configImport{view: server.ConfigImport{
+		Id: s.nextID("ci"), ClusterId: req.ClusterId, State: server.ConfigImportStatePending,
+		Machines: []server.ConfigImportMachine{}, RequestedBy: server.Actor{Kind: server.ActorKindAnonymous}, CreatedAt: s.now(),
+	}}
+	if body.MachineIds != nil {
+		ids := *body.MachineIds
+		if len(ids) == 0 {
+			return server.CreateConfigImport422ApplicationProblemPlusJSONResponse(problem(422, "machineIds is empty: leave it out to read every machine")), nil
+		}
+		seen := map[string]bool{}
+		for _, id := range ids {
+			if seen[id] {
+				return server.CreateConfigImport422ApplicationProblemPlusJSONResponse(problem(422, "machineIds names a machine twice")), nil
+			}
+			seen[id] = true
+			if m, ok := s.machines[id]; !ok || m.ClusterId != req.ClusterId {
+				return server.CreateConfigImport422ApplicationProblemPlusJSONResponse(problem(422, "machineIds names a machine that is not of this cluster")), nil
+			}
+		}
+		ci.view.MachineIds = ptr(append([]string{}, ids...))
+	}
+	switch s.agentImports[req.ClusterId] {
+	case "":
+		ci.view.State, ci.view.Failure = server.ConfigImportStateFailed, ptr(server.ConfigImportFailureAgentTooOld)
+	case string(server.ConfigImportPermissionForbidden):
+		ci.view.State, ci.view.Failure = server.ConfigImportStateFailed, ptr(server.ConfigImportFailureImportForbidden)
+	}
+	s.configImports[ci.view.Id] = ci
+	s.trimConfigImports(req.ClusterId)
+	s.events.publish(server.ResourceKindConfigImport, ci.view.Id, server.Created, req.ClusterId)
+	resp := server.CreateConfigImport201JSONResponse{Body: clone(ci.view), Headers: server.CreateConfigImport201ResponseHeaders{Location: configImportLocation(req.ClusterId, ci.view.Id)}}
+	s.remember(scope, req.Params.IdempotencyKey, reqHash, resp, ci.view.Id)
+	return resp, nil
+}
+
+// trimConfigImports keeps a cluster's newest configImportsKept imports.
+func (s *Server) trimConfigImports(clusterID string) {
+	var mine []*configImport
+	for _, ci := range s.configImports {
+		if ci.view.ClusterId == clusterID {
+			mine = append(mine, ci)
+		}
+	}
+	if len(mine) <= configImportsKept {
+		return
+	}
+	slices.SortFunc(mine, func(a, b *configImport) int {
+		return strings.Compare(timeKey(a.view.CreatedAt)+a.view.Id, timeKey(b.view.CreatedAt)+b.view.Id)
+	})
+	for _, ci := range mine[:len(mine)-configImportsKept] {
+		delete(s.configImports, ci.view.Id)
+		s.events.publish(server.ResourceKindConfigImport, ci.view.Id, server.Deleted, clusterID)
+	}
+}
+
+var configImportSorts = map[server.ConfigImportSort]sortSpec[server.ConfigImport]{
+	server.ConfigImportSortCreatedAt:      {key: func(r server.ConfigImport) string { return timeKey(r.CreatedAt) }},
+	server.ConfigImportSortMinusCreatedAt: {key: func(r server.ConfigImport) string { return timeKey(r.CreatedAt) }, desc: true},
+}
+
+// ListConfigImports lists a cluster's imports.
+func (s *Server) ListConfigImports(_ context.Context, req server.ListConfigImportsRequestObject) (server.ListConfigImportsResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.clusters[req.ClusterId]; !ok {
+		return server.ListConfigImports404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
+	}
+	p := req.Params
+	if p.Sort == nil {
+		p.Sort = ptr(server.ConfigImportSortMinusCreatedAt)
+	}
+	spec, ok := configImportSorts[*p.Sort]
+	if !ok {
+		return server.ListConfigImports400ApplicationProblemPlusJSONResponse(problem(400, "unknown sort")), nil
+	}
+	var items []server.ConfigImport
+	for _, ci := range s.configImports {
+		if ci.view.ClusterId == req.ClusterId {
+			s.due(ci)
+			items = append(items, clone(ci.view))
+		}
+	}
+	page, next, err := paginate(items, func(r server.ConfigImport) string { return r.Id }, spec, signature(p, req.ClusterId), p.Cursor, p.PageSize)
+	if err != nil {
+		return server.ListConfigImports400ApplicationProblemPlusJSONResponse(problem(400, err.Error())), nil
+	}
+	return server.ListConfigImports200JSONResponse{Items: nonNil(page), NextCursor: next}, nil
+}
+
+func (s *Server) configImportOf(clusterID, id string) (*configImport, bool) {
+	ci, ok := s.configImports[id]
+	if !ok || ci.view.ClusterId != clusterID {
+		return nil, false
+	}
+	s.due(ci)
+	return ci, true
+}
+
+// GetConfigImport reads one import.
+func (s *Server) GetConfigImport(_ context.Context, req server.GetConfigImportRequestObject) (server.GetConfigImportResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ci, ok := s.configImportOf(req.ClusterId, req.Id)
+	if !ok {
+		return server.GetConfigImport404ApplicationProblemPlusJSONResponse(problem(404, "no such config import")), nil
+	}
+	return server.GetConfigImport200JSONResponse(clone(ci.view)), nil
+}
+
+// DeleteConfigImport drops an import and its values.
+func (s *Server) DeleteConfigImport(_ context.Context, req server.DeleteConfigImportRequestObject) (server.DeleteConfigImportResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.configImportOf(req.ClusterId, req.Id); !ok {
+		return server.DeleteConfigImport404ApplicationProblemPlusJSONResponse(problem(404, "no such config import")), nil
+	}
+	delete(s.configImports, req.Id)
+	s.events.publish(server.ResourceKindConfigImport, req.Id, server.Deleted, req.ClusterId)
+	return server.DeleteConfigImport204Response{}, nil
+}
+
+// conflictOf says why an import has no proposal; nil when it has one.
+func conflictOf(ci *configImport) *server.ConfigImportProblem {
+	switch ci.view.State {
+	case server.ConfigImportStateReady:
+		return nil
+	case server.ConfigImportStatePending, server.ConfigImportStateReading:
+		p := configImportProblem("the agent has not sent its read yet", server.ConfigImportConflictNotReady)
+		return &p
+	}
+	p := configImportProblem("the import failed or its values were dropped: import again", server.ConfigImportConflictNotAvailable)
+	return &p
+}
+
+// GetConfigImportProposal reads the intent an import proposes.
+func (s *Server) GetConfigImportProposal(_ context.Context, req server.GetConfigImportProposalRequestObject) (server.GetConfigImportProposalResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ci, ok := s.configImportOf(req.ClusterId, req.Id)
+	if !ok {
+		return server.GetConfigImportProposal404ApplicationProblemPlusJSONResponse(problem(404, "no such config import")), nil
+	}
+	if c := conflictOf(ci); c != nil {
+		return server.GetConfigImportProposal409ApplicationProblemPlusJSONResponse(*c), nil
+	}
+	view, _, err := intent.ProposeImport(ci.view.Id, ci.view.ClusterId, *ci.view.ReadAt, *ci.reading)
+	if err != nil {
+		return nil, err
+	}
+	if in, has := s.intents[req.ClusterId]; has {
+		view.ReplacesVersion = ptr(in.Version)
+	}
+	return server.GetConfigImportProposal200JSONResponse(view), nil
+}
+
+// SaveConfigImport saves an import's proposal whole as the cluster's
+// intent in the whole form.
+func (s *Server) SaveConfigImport(_ context.Context, req server.SaveConfigImportRequestObject) (server.SaveConfigImportResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.clusters[req.ClusterId]; !ok {
+		return server.SaveConfigImport404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
+	}
+	body := *req.Body
+	scope := "saveConfigImport/" + req.ClusterId + "/" + req.Id
+	prev, reqHash, mismatch := s.replay(scope, req.Params.IdempotencyKey, body)
+	if mismatch {
+		return server.SaveConfigImport422ApplicationProblemPlusJSONResponse(intentProblem(422, idempotencyMismatch)), nil
+	}
+	if prev != nil {
+		return prev.response.(server.SaveConfigImport201JSONResponse), nil
+	}
+	ci, ok := s.configImportOf(req.ClusterId, req.Id)
+	if !ok {
+		return server.SaveConfigImport404ApplicationProblemPlusJSONResponse(problem(404, "no such config import")), nil
+	}
+	if c := conflictOf(ci); c != nil {
+		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(*c), nil
+	}
+	view, parts, err := intent.ProposeImport(ci.view.Id, ci.view.ClusterId, *ci.view.ReadAt, *ci.reading)
+	if err != nil {
+		return nil, err
+	}
+	if len(view.RefusedParts) > 0 {
+		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("the proposal holds parts this hub refuses; refusedParts of the proposal lists them", server.ConfigImportConflictRefusedParts)), nil
+	}
+	cur, has := s.intents[req.ClusterId]
+	if has != (body.IntentVersion != nil) || (has && *body.IntentVersion != cur.Version) {
+		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("intentVersion does not name the cluster's current intent", server.ConfigImportConflictIntentChanged)), nil
+	}
+	for id := range s.intentLayers[req.ClusterId] {
+		s.events.publish(server.ResourceKindIntentLayer, id, server.Deleted, req.ClusterId)
+	}
+	delete(s.intentLayers, req.ClusterId)
+	text := ""
+	for _, p := range parts {
+		target, err := intent.PartTarget(p.Target)
+		if err != nil {
+			return nil, err
+		}
+		if target == nil {
+			text = p.Text
+			continue
+		}
+		if s.intentLayers[req.ClusterId] == nil {
+			s.intentLayers[req.ClusterId] = map[string]*server.IntentLayer{}
+		}
+		l := &server.IntentLayer{Id: s.nextID("ly"), ClusterId: req.ClusterId, Target: *target, Patches: ptr(p.Text),
+			SavedBy: server.Actor{Kind: server.ActorKindAnonymous}, SavedAt: s.now(), Etag: s.nextETag()}
+		s.intentLayers[req.ClusterId][l.Id] = l
+		s.events.publish(server.ResourceKindIntentLayer, l.Id, server.Created, req.ClusterId)
+	}
+	var replaced *server.ClusterIntent
+	action := server.Created
+	if has {
+		replaced, action = cur, server.Updated
+	}
+	in := s.saveIntentForm(req.ClusterId, text, server.IntentFormWhole, replaced)
+	s.events.publish(server.ResourceKindClusterIntent, in.Id, action, req.ClusterId)
+	resp := server.SaveConfigImport201JSONResponse{Body: clone(*in), Headers: server.SaveConfigImport201ResponseHeaders{Location: intentLocation(req.ClusterId)}}
+	s.remember(scope, req.Params.IdempotencyKey, reqHash, resp, in.Id)
+	return resp, nil
+}

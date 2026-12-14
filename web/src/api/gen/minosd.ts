@@ -74,6 +74,12 @@ import type {
   ClusterPage,
   ClusterReplace,
   ClusterSettings,
+  ConfigImport,
+  ConfigImportCreate,
+  ConfigImportPage,
+  ConfigImportProblem,
+  ConfigImportProposal,
+  ConfigImportSave,
   GetUpgradeTargetsParams,
   GroupPage,
   HistoryEntryPage,
@@ -110,6 +116,7 @@ import type {
   ListClusterIntentVersionsParams,
   ListClusterMachinesParams,
   ListClustersParams,
+  ListConfigImportsParams,
   ListFleetApplyRequestsParams,
   ListGroupsParams,
   ListIntentLayersParams,
@@ -2460,6 +2467,615 @@ export function useGetClusterComponents<TData = Awaited<ReturnType<typeof getClu
 
 
 
+
+export const getCreateConfigImportUrl = (clusterId: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/config-imports`
+}
+
+/**
+ * Ask the cluster's agent to read the machines' configurations for an import. Returns at once,
+ * pending; poll it until ready or failed. Operators and admins of the cluster. Nothing changes in
+ * the cluster.
+ */
+export const createConfigImport = async (clusterId: string,
+    configImportCreate: ConfigImportCreate, options?: Parameters<typeof apiFetch>[1]): Promise<ConfigImport> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<ConfigImport>(getCreateConfigImportUrl(clusterId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(configImportCreate)
+  }
+);}
+
+
+
+
+
+export const getCreateConfigImportMutationKey = () => ['createConfigImport'] as const;
+
+export const getCreateConfigImportMutationOptions = <TError = Problem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createConfigImport>>, TError,CreateConfigImportMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createConfigImport>>, TError,CreateConfigImportMutationVariables, TContext> => {
+
+const mutationKey = getCreateConfigImportMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createConfigImport>>, CreateConfigImportMutationVariables> = (props) => {
+          const {clusterId,data} = props ?? {};
+
+          return  createConfigImport(clusterId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateConfigImportMutationResult = NonNullable<Awaited<ReturnType<typeof createConfigImport>>>
+    export type CreateConfigImportMutationBody = ConfigImportCreate
+    export type CreateConfigImportMutationError = Problem
+    export type CreateConfigImportMutationVariables = {clusterId: string;data: ConfigImportCreate}
+
+    /**
+ * Ask the cluster's agent to read the machines' configurations for an import. Returns at once,
+ * pending; poll it until ready or failed. Operators and admins of the cluster. Nothing changes in
+ * the cluster.
+ */
+export const useCreateConfigImport = <TError = Problem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createConfigImport>>, TError,CreateConfigImportMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createConfigImport>>,
+        TError,
+        CreateConfigImportMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateConfigImportMutationOptions(options), queryClient);
+    }
+
+export const getListConfigImportsUrl = (clusterId: string,
+    params?: ListConfigImportsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1alpha1/clusters/${clusterId}/config-imports?${stringifiedParams}` : `/api/v1alpha1/clusters/${clusterId}/config-imports`
+}
+
+/**
+ * List the cluster's imports, newest first.
+ */
+export const listConfigImports = async (clusterId: string,
+    params?: ListConfigImportsParams, options?: Parameters<typeof apiFetch>[1]): Promise<ConfigImportPage> => {
+
+  return apiFetch<ConfigImportPage>(getListConfigImportsUrl(clusterId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListConfigImportsQueryKey = (clusterId: string,
+    params?: ListConfigImportsParams,) => {
+    return [
+    `/api/v1alpha1/clusters/${clusterId}/config-imports`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListConfigImportsQueryOptions = <TData = Awaited<ReturnType<typeof listConfigImports>>, TError = Problem>(clusterId: string,
+    params?: ListConfigImportsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConfigImports>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListConfigImportsQueryKey(clusterId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listConfigImports>>> = ({ signal }) => listConfigImports(clusterId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: clusterId !== null && clusterId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listConfigImports>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListConfigImportsQueryResult = NonNullable<Awaited<ReturnType<typeof listConfigImports>>>
+export type ListConfigImportsQueryError = Problem
+
+
+/** List the cluster's imports, newest first. */
+export function useListConfigImports<TData = Awaited<ReturnType<typeof listConfigImports>>, TError = Problem>(
+ clusterId: string,
+    params: undefined |  ListConfigImportsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConfigImports>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listConfigImports>>,
+          TError,
+          Awaited<ReturnType<typeof listConfigImports>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** List the cluster's imports, newest first. */
+export function useListConfigImports<TData = Awaited<ReturnType<typeof listConfigImports>>, TError = Problem>(
+ clusterId: string,
+    params?: ListConfigImportsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConfigImports>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listConfigImports>>,
+          TError,
+          Awaited<ReturnType<typeof listConfigImports>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** List the cluster's imports, newest first. */
+export function useListConfigImports<TData = Awaited<ReturnType<typeof listConfigImports>>, TError = Problem>(
+ clusterId: string,
+    params?: ListConfigImportsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConfigImports>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** List the cluster's imports, newest first. */
+export function useListConfigImports<TData = Awaited<ReturnType<typeof listConfigImports>>, TError = Problem>(
+ clusterId: string,
+    params?: ListConfigImportsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConfigImports>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListConfigImportsQueryOptions(clusterId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetConfigImportUrl = (clusterId: string,
+    id: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}`
+}
+
+/**
+ * Read one import.
+ */
+export const getConfigImport = async (clusterId: string,
+    id: string, options?: Parameters<typeof apiFetch>[1]): Promise<ConfigImport> => {
+
+  return apiFetch<ConfigImport>(getGetConfigImportUrl(clusterId,id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetConfigImportQueryKey = (clusterId: string,
+    id: string,) => {
+    return [
+    `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}`
+    ] as const;
+    }
+
+
+export const getGetConfigImportQueryOptions = <TData = Awaited<ReturnType<typeof getConfigImport>>, TError = Problem>(clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImport>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetConfigImportQueryKey(clusterId,id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getConfigImport>>> = ({ signal }) => getConfigImport(clusterId,id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: clusterId !== null && clusterId !== undefined && id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getConfigImport>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetConfigImportQueryResult = NonNullable<Awaited<ReturnType<typeof getConfigImport>>>
+export type GetConfigImportQueryError = Problem
+
+
+/** Read one import. */
+export function useGetConfigImport<TData = Awaited<ReturnType<typeof getConfigImport>>, TError = Problem>(
+ clusterId: string,
+    id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImport>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getConfigImport>>,
+          TError,
+          Awaited<ReturnType<typeof getConfigImport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** Read one import. */
+export function useGetConfigImport<TData = Awaited<ReturnType<typeof getConfigImport>>, TError = Problem>(
+ clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImport>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getConfigImport>>,
+          TError,
+          Awaited<ReturnType<typeof getConfigImport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** Read one import. */
+export function useGetConfigImport<TData = Awaited<ReturnType<typeof getConfigImport>>, TError = Problem>(
+ clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImport>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** Read one import. */
+export function useGetConfigImport<TData = Awaited<ReturnType<typeof getConfigImport>>, TError = Problem>(
+ clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImport>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetConfigImportQueryOptions(clusterId,id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getDeleteConfigImportUrl = (clusterId: string,
+    id: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}`
+}
+
+/**
+ * Drop an import and its values at once. Deleting a deleted import is 404.
+ */
+export const deleteConfigImport = async (clusterId: string,
+    id: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getDeleteConfigImportUrl(clusterId,id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteConfigImportMutationKey = () => ['deleteConfigImport'] as const;
+
+export const getDeleteConfigImportMutationOptions = <TError = Problem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteConfigImport>>, TError,DeleteConfigImportMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteConfigImport>>, TError,DeleteConfigImportMutationVariables, TContext> => {
+
+const mutationKey = getDeleteConfigImportMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteConfigImport>>, DeleteConfigImportMutationVariables> = (props) => {
+          const {clusterId,id} = props ?? {};
+
+          return  deleteConfigImport(clusterId,id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteConfigImportMutationResult = NonNullable<Awaited<ReturnType<typeof deleteConfigImport>>>
+
+    export type DeleteConfigImportMutationError = Problem
+    export type DeleteConfigImportMutationVariables = {clusterId: string;id: string}
+
+    /** Drop an import and its values at once. Deleting a deleted import is 404. */
+export const useDeleteConfigImport = <TError = Problem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteConfigImport>>, TError,DeleteConfigImportMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteConfigImport>>,
+        TError,
+        DeleteConfigImportMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteConfigImportMutationOptions(options), queryClient);
+    }
+
+export const getGetConfigImportProposalUrl = (clusterId: string,
+    id: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/proposal`
+}
+
+/**
+ * The intent the import proposes. Operators and admins of the cluster: it holds the cluster's
+ * configuration in clear, Talos's secrets excepted.
+ */
+export const getConfigImportProposal = async (clusterId: string,
+    id: string, options?: Parameters<typeof apiFetch>[1]): Promise<ConfigImportProposal> => {
+
+  return apiFetch<ConfigImportProposal>(getGetConfigImportProposalUrl(clusterId,id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetConfigImportProposalQueryKey = (clusterId: string,
+    id: string,) => {
+    return [
+    `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/proposal`
+    ] as const;
+    }
+
+
+export const getGetConfigImportProposalQueryOptions = <TData = Awaited<ReturnType<typeof getConfigImportProposal>>, TError = Problem | ConfigImportProblem>(clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportProposal>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetConfigImportProposalQueryKey(clusterId,id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getConfigImportProposal>>> = ({ signal }) => getConfigImportProposal(clusterId,id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: clusterId !== null && clusterId !== undefined && id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getConfigImportProposal>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetConfigImportProposalQueryResult = NonNullable<Awaited<ReturnType<typeof getConfigImportProposal>>>
+export type GetConfigImportProposalQueryError = Problem | ConfigImportProblem
+
+
+/**
+ * The intent the import proposes. Operators and admins of the cluster: it holds the cluster's
+ * configuration in clear, Talos's secrets excepted.
+ */
+export function useGetConfigImportProposal<TData = Awaited<ReturnType<typeof getConfigImportProposal>>, TError = Problem | ConfigImportProblem>(
+ clusterId: string,
+    id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportProposal>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getConfigImportProposal>>,
+          TError,
+          Awaited<ReturnType<typeof getConfigImportProposal>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The intent the import proposes. Operators and admins of the cluster: it holds the cluster's
+ * configuration in clear, Talos's secrets excepted.
+ */
+export function useGetConfigImportProposal<TData = Awaited<ReturnType<typeof getConfigImportProposal>>, TError = Problem | ConfigImportProblem>(
+ clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportProposal>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getConfigImportProposal>>,
+          TError,
+          Awaited<ReturnType<typeof getConfigImportProposal>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The intent the import proposes. Operators and admins of the cluster: it holds the cluster's
+ * configuration in clear, Talos's secrets excepted.
+ */
+export function useGetConfigImportProposal<TData = Awaited<ReturnType<typeof getConfigImportProposal>>, TError = Problem | ConfigImportProblem>(
+ clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportProposal>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The intent the import proposes. Operators and admins of the cluster: it holds the cluster's
+ * configuration in clear, Talos's secrets excepted.
+ */
+export function useGetConfigImportProposal<TData = Awaited<ReturnType<typeof getConfigImportProposal>>, TError = Problem | ConfigImportProblem>(
+ clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportProposal>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetConfigImportProposalQueryOptions(clusterId,id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSaveConfigImportUrl = (clusterId: string,
+    id: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/save`
+}
+
+/**
+ * Save the proposal as the cluster's intent in the whole form: one new version holding its text
+ * and every layer, replacing the intent's text and layers when the cluster has one
+ * (intentVersion must name it). Operators and admins of the cluster.
+ */
+export const saveConfigImport = async (clusterId: string,
+    id: string,
+    configImportSave: ConfigImportSave, options?: Parameters<typeof apiFetch>[1]): Promise<ClusterIntent> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<ClusterIntent>(getSaveConfigImportUrl(clusterId,id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(configImportSave)
+  }
+);}
+
+
+
+
+
+export const getSaveConfigImportMutationKey = () => ['saveConfigImport'] as const;
+
+export const getSaveConfigImportMutationOptions = <TError = Problem | ConfigImportProblem | IntentProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveConfigImport>>, TError,SaveConfigImportMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof saveConfigImport>>, TError,SaveConfigImportMutationVariables, TContext> => {
+
+const mutationKey = getSaveConfigImportMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof saveConfigImport>>, SaveConfigImportMutationVariables> = (props) => {
+          const {clusterId,id,data} = props ?? {};
+
+          return  saveConfigImport(clusterId,id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SaveConfigImportMutationResult = NonNullable<Awaited<ReturnType<typeof saveConfigImport>>>
+    export type SaveConfigImportMutationBody = ConfigImportSave
+    export type SaveConfigImportMutationError = Problem | ConfigImportProblem | IntentProblem
+    export type SaveConfigImportMutationVariables = {clusterId: string;id: string;data: ConfigImportSave}
+
+    /**
+ * Save the proposal as the cluster's intent in the whole form: one new version holding its text
+ * and every layer, replacing the intent's text and layers when the cluster has one
+ * (intentVersion must name it). Operators and admins of the cluster.
+ */
+export const useSaveConfigImport = <TError = Problem | ConfigImportProblem | IntentProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveConfigImport>>, TError,SaveConfigImportMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof saveConfigImport>>,
+        TError,
+        SaveConfigImportMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSaveConfigImportMutationOptions(options), queryClient);
+    }
 
 export const getGetClusterHealthUrl = (clusterId: string,) => {
 

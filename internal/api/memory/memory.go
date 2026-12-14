@@ -79,6 +79,10 @@ type Server struct {
 	// cluster's agent said it runs.
 	agentUpdates map[string]*server.AgentUpdate
 	agentImages  map[string]string
+	// configImports are the config imports by id; agentImports what each
+	// cluster's agent said of imports (SayConfigImport).
+	configImports map[string]*configImport
+	agentImports  map[string]string
 	// upgradeRequests are the upgrade requests by id.
 	upgradeRequests map[string]*server.UpgradeRequest
 	// agentUpgrades are the clusters whose agent said it runs upgrade
@@ -190,6 +194,8 @@ func New(refreshStep time.Duration) *Server {
 		intentReports:   map[string]map[string]server.IntentReport{},
 		applyRequests:   map[string]*server.ApplyRequest{},
 		agentUpdates:    map[string]*server.AgentUpdate{},
+		configImports:   map[string]*configImport{},
+		agentImports:    map[string]string{},
 		agentImages:     map[string]string{},
 		upgradeRequests: map[string]*server.UpgradeRequest{},
 		agentUpgrades:   map[string]bool{},

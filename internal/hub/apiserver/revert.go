@@ -308,7 +308,7 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 		if err != nil {
 			return err
 		}
-		next, err := s.saveIntentWith(ctx, q, req.ClusterId, text, js, &row)
+		next, err := s.saveIntentWith(ctx, q, req.ClusterId, text, js, formOf(&row), &row)
 		if err != nil {
 			return err
 		}

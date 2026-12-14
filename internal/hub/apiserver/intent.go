@@ -45,6 +45,7 @@ func intentView(r store.ClusterIntent) server.ClusterIntent {
 		SavedAt:   store.Time(r.SavedAt),
 		CreatedAt: store.Time(r.CreatedAt),
 		Etag:      r.Etag,
+		Form:      intentForm(r.Form),
 	}
 	// An intent that holds only targeted layers has no text of its own.
 	if r.Patches != "" {
@@ -52,6 +53,15 @@ func intentView(r store.ClusterIntent) server.ClusterIntent {
 	}
 	v.Removals = removalViews(r.Removals)
 	return v
+}
+
+// intentForm is a stored form as the API reads it: an intent saved before
+// forms were kept is of the patches form.
+func intentForm(form string) server.IntentForm {
+	if form == string(server.IntentFormWhole) {
+		return server.IntentFormWhole
+	}
+	return server.IntentFormPatches
 }
 
 // removalViews are stored removals as the API reads them; removals the hub
@@ -79,6 +89,29 @@ func checkText(text string) []server.IntentRefusedPart {
 	}
 	_, refused := intent.Check(text)
 	return refused
+}
+
+// checkTextAs judges a stored text of the given form: a text of the whole
+// form is read with `!kept`, as its save read it.
+func checkTextAs(form server.IntentForm, text string) []server.IntentRefusedPart {
+	if form != server.IntentFormWhole {
+		return checkText(text)
+	}
+	if text == "" {
+		return nil
+	}
+	_, refused := intent.CheckWhole(text)
+	return refused
+}
+
+// formNow is the form of a cluster's intent: the patches form when it has
+// none.
+func formNow(ctx context.Context, q store.Queries, clusterID string) (server.IntentForm, error) {
+	row, found, err := getIntent(ctx, q, clusterID)
+	if err != nil || !found {
+		return server.IntentFormPatches, err
+	}
+	return intentForm(row.Form), nil
 }
 
 // textDigest is the digest kept with a text: empty for none.
@@ -117,12 +150,22 @@ func (s *Server) saveIntent(ctx context.Context, q store.Queries, clusterID, tex
 	if prev != nil && prev.Patches == text {
 		removals = prev.Removals
 	}
-	return s.saveIntentWith(ctx, q, clusterID, text, removals, prev)
+	return s.saveIntentWith(ctx, q, clusterID, text, removals, formOf(prev), prev)
+}
+
+// formOf is the form a version that follows prev keeps: prev's, or the
+// patches form for a new intent. Only the save of a config import writes
+// the whole form.
+func formOf(prev *store.ClusterIntent) string {
+	if prev == nil || prev.Form == "" {
+		return string(server.IntentFormPatches)
+	}
+	return prev.Form
 }
 
 // saveIntentWith is saveIntent with the text's removals given (stored
 // JSON): only the revert of an apply gives them.
-func (s *Server) saveIntentWith(ctx context.Context, q store.Queries, clusterID, text, removals string, prev *store.ClusterIntent) (store.ClusterIntent, error) {
+func (s *Server) saveIntentWith(ctx context.Context, q store.Queries, clusterID, text, removals, form string, prev *store.ClusterIntent) (store.ClusterIntent, error) {
 	version, err := q.NextClusterIntentVersion(ctx, clusterID)
 	if err != nil {
 		return store.ClusterIntent{}, err
@@ -137,6 +180,7 @@ func (s *Server) saveIntentWith(ctx context.Context, q store.Queries, clusterID,
 		SavedAt:   now,
 		CreatedAt: now,
 		Etag:      newETag(),
+		Form:      form,
 	}
 	row.SavedByKind, row.SavedByID = savedBy(ctx)
 	if prev != nil {
@@ -256,7 +300,7 @@ func (s *Server) GetClusterIntent(ctx context.Context, req server.GetClusterInte
 	if err != nil || view == nil {
 		return resp, err
 	}
-	if refused := checkText(textOf(view.Patches)); refused != nil {
+	if refused := checkTextAs(view.Form, textOf(view.Patches)); refused != nil {
 		// The digest goes with the text: an unkeyed hash of it would let
 		// a reader confirm a guessed value. The etag is random.
 		view.Patches, view.Digest, view.Refused = nil, nil, &refused
