@@ -57,7 +57,7 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// cannot move, and that it hands a running apply request to the
 		// next session (asked for only by an agent that takes one), and that
 		// it takes kernel parameter names and registry hosts in clear.
-		"AgentLink.Hello": "busy session.agent_updates session.apply_requests session.apply_takeover session.apply_wait session.components session.config_names session.drain_holds session.epoch session.etcd_member_status session.host_names session.kernel_and_boot session.numbered_snapshots session.pinned_pods session.position session.resume session.settings session.upgrade_requests",
+		"AgentLink.Hello": "busy session.agent_updates session.apply_requests session.apply_takeover session.apply_wait session.components session.config_imports session.config_names session.drain_holds session.epoch session.etcd_member_status session.host_names session.kernel_and_boot session.numbered_snapshots session.pinned_pods session.position session.resume session.settings session.upgrade_requests",
 		// "Send a snapshot" is the one thing an answer asks for, and it is
 		// what the protocol has the agent do by itself after any break.
 		"AgentLink.SnapshotChunk": "chunk_ack.index fenced need_snapshot.position need_snapshot.why",
@@ -160,6 +160,14 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// now (a caller paused the request, or ran the rest without
 		// pauses), with the same reach.
 		"AgentLink.UpgradeProgress": "fenced taken.pauses taken.stop unknown",
+		// A config import to read: its id and the machines an operator
+		// asked for, by address. It asks the agent to read, never to
+		// write: the read is Talos's redacted configuration, and the
+		// agent's own setting may forbid it.
+		"AgentLink.ConfigImportPoll": "fenced none offer.machines offer.request",
+		// The receipt of one machine of a read, "unknown" (send no more of
+		// it), or "fenced": nothing the agent is asked to do.
+		"AgentLink.ConfigImportRead": "fenced taken unknown",
 	}
 	got := map[string]string{}
 	services := linkv1alpha1.File_minosd_link_v1alpha1_link_proto.Services()

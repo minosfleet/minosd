@@ -446,7 +446,7 @@ func TestPermissions(t *testing.T) {
 				case call.method == http.MethodDelete:
 					// Something that is not there, in a place the caller
 					// is or is not allowed: let through, it answers 404.
-					callIDs = map[string]string{"clusters": a.Id, "join-tokens": "jt-none", "attach-links": "al-none", "users": "us-none", "role-bindings": "rb-none", "tokens": "tk-none", "layers": "ly-none"}
+					callIDs = map[string]string{"clusters": a.Id, "join-tokens": "jt-none", "attach-links": "al-none", "users": "us-none", "role-bindings": "rb-none", "tokens": "tk-none", "layers": "ly-none", "config-imports": "ci-none"}
 				case call.method == http.MethodPut || call.operationID == "revertClusterIntent" || call.operationID == "editClusterIntent" || call.operationID == "editIntentLayer":
 					header = []string{"If-Match", `"stale"`}
 				}
