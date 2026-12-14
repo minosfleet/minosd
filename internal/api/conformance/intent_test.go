@@ -370,7 +370,7 @@ func testIntent(t *testing.T, h *harness) {
 		if !slices.Equal(got, []int64{4, 3, 2, 1}) || list.JSON200.NextCursor != nil {
 			t.Errorf("versions %v (next %v), want 4, 3, 2, 1 on one page", got, list.JSON200.NextCursor)
 		}
-		if strings.Contains(string(list.Body), `"patches"`) {
+		if strings.Contains(string(list.Body), `"patches":`) {
 			t.Errorf("the list carries a text: %s", list.Body)
 		}
 		current, err := h.c.GetClusterIntentWithResponse(ctx, cl.Id)
@@ -633,7 +633,7 @@ func TestAStoredIntentRefusedNowIsShown(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantStatus(t, "read", read.StatusCode(), http.StatusOK, read.Body)
-	if read.JSON200.Patches != nil || read.JSON200.Digest != nil || read.JSON200.Refused == nil || strings.Contains(string(read.Body), `"patches"`) ||
+	if read.JSON200.Patches != nil || read.JSON200.Digest != nil || read.JSON200.Refused == nil || strings.Contains(string(read.Body), `"patches":`) ||
 		strings.Contains(string(read.Body), sha256Hex("machine:\n  token: \"\"\n")) {
 		t.Errorf("the read of a refused text: %s", read.Body)
 	}
@@ -645,7 +645,7 @@ func TestAStoredIntentRefusedNowIsShown(t *testing.T) {
 	}
 	wantStatus(t, "the kept version", kept.StatusCode(), http.StatusOK, kept.Body)
 	if kept.JSON200.Patches != nil || kept.JSON200.Digest != nil || kept.JSON200.Refused == nil || len(*kept.JSON200.Refused) != 1 ||
-		(*kept.JSON200.Refused)[0].Reason != client.RedactedPath || strings.Contains(string(kept.Body), `"patches"`) ||
+		(*kept.JSON200.Refused)[0].Reason != client.RedactedPath || strings.Contains(string(kept.Body), `"patches":`) ||
 		strings.Contains(string(kept.Body), sha256Hex("machine:\n  token: \"\"\n")) {
 		t.Errorf("the kept version of a refused text: %s", kept.Body)
 	}

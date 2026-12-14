@@ -192,6 +192,16 @@ var needs = map[string]need{
 	"listAgentUpdates":  {1, "cluster", false},
 	"getAgentUpdate":    {1, "cluster", false},
 
+	// Config imports: operators only, as the proposal holds the cluster's
+	// configuration in clear. Cluster a's agent never said it reads
+	// imports: let through, a create makes one that failed at once.
+	"createConfigImport":      {2, "cluster", false},
+	"listConfigImports":       {2, "cluster", false},
+	"getConfigImport":         {2, "cluster", false},
+	"deleteConfigImport":      {2, "cluster", false},
+	"getConfigImportProposal": {2, "cluster", false},
+	"saveConfigImport":        {2, "cluster", false},
+
 	// Upgrade requests: viewers read them, operators make, cancel and
 	// resume them, like an apply request. Cluster a's agent observes: let
 	// through, a create answers 409, a cancel or resume of no request 404.
@@ -355,6 +365,9 @@ func TestPermissions(t *testing.T) {
 		"createApplyRequest": `{"intentVersion":1}`,
 		// Cluster a takes no upgrade request either: let through, 409.
 		"createUpgradeRequest": `{"kind":"talos","toVersion":"v1.14.7"}`,
+		// No import of that id: let through, 404.
+		"saveConfigImport":   `{}`,
+		"createConfigImport": `{}`,
 
 		// A validation stores nothing; the line is named, as cluster a has
 		// no machines.
@@ -407,7 +420,7 @@ func TestPermissions(t *testing.T) {
 			ids := map[string]string{
 				"clusters": a.Id, "join-tokens": jt.JSON201.Id, "attach-links": al.JSON201.Id, "machines": machines.JSON200.Items[0].Id, "changes": changes.JSON200.Items[0].Id,
 				"users": target.Id, "role-bindings": targetBinding.Id, "tokens": c.tokenID, "audit-events": audit[0].Id, "operations": op.Id,
-				"apply-requests": "ar-none", "versions": "1", "layers": "ly-none", "agent-updates": "au-none",
+				"apply-requests": "ar-none", "versions": "1", "layers": "ly-none", "agent-updates": "au-none", "config-imports": "ci-none",
 				"upgrade-requests": "up-none",
 			}
 			if c.tokenID == "" {

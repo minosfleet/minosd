@@ -76,7 +76,7 @@ func testConfigImports(t *testing.T, h *harness) {
 
 	t.Run("an agent that does not read imports, or is forbidden to, fails it at once", func(t *testing.T) {
 		for setting, want := range map[string]client.ConfigImportFailure{"": client.ConfigImportFailureAgentTooOld, "forbidden": client.ConfigImportFailureImportForbidden} {
-			cl := observed(t, "import-"+strings.ToLower(string(want)), setting)
+			cl := observed(t, "cfgimport-"+strings.ToLower(string(want)), setting)
 			r := create(t, cl.Id, client.ConfigImportCreate{}, nil)
 			wantStatus(t, "create", r.StatusCode(), http.StatusCreated, r.Body)
 			if r.JSON201.State != client.ConfigImportStateFailed || r.JSON201.Failure == nil || *r.JSON201.Failure != want {
@@ -89,7 +89,7 @@ func testConfigImports(t *testing.T, h *harness) {
 	})
 
 	t.Run("machines that are not of the cluster, or named twice, are refused", func(t *testing.T) {
-		cl := observed(t, "import-bad-machines", "allowed")
+		cl := observed(t, "cfgimport-bad-machines", "allowed")
 		cp1 := memory.MachineID(cl.Id, importAddresses[0])
 		empty := []string{}
 		r := create(t, cl.Id, client.ConfigImportCreate{MachineIds: &empty}, nil)
@@ -101,7 +101,7 @@ func testConfigImports(t *testing.T, h *harness) {
 	})
 
 	t.Run("read, proposed by part, saved whole", func(t *testing.T) {
-		cl := observed(t, "import-ok", "allowed")
+		cl := observed(t, "cfgimport-ok", "allowed")
 		cp1, cp2, w1 := memory.MachineID(cl.Id, importAddresses[0]), memory.MachineID(cl.Id, importAddresses[1]), memory.MachineID(cl.Id, importAddresses[2])
 		key := "import-key-1"
 		r := create(t, cl.Id, client.ConfigImportCreate{}, &key)
@@ -256,7 +256,7 @@ func testConfigImports(t *testing.T, h *harness) {
 	})
 
 	t.Run("listed newest first, deleted with its values", func(t *testing.T) {
-		cl := observed(t, "import-list", "allowed")
+		cl := observed(t, "cfgimport-list", "allowed")
 		var ids []string
 		for range 3 {
 			r := create(t, cl.Id, client.ConfigImportCreate{}, nil)
@@ -292,6 +292,39 @@ func testConfigImports(t *testing.T, h *harness) {
 		}
 		wantStatus(t, "the proposal of a deleted import", p.StatusCode(), http.StatusNotFound, p.Body)
 	})
+}
+
+// newConfigImport makes a cluster of its own whose agent read an import:
+// the import is ready, with a proposal.
+func newConfigImport(t *testing.T, h *harness, name string) client.ConfigImport {
+	t.Helper()
+	ctx := context.Background()
+	cl := attach(t, h, name)
+	o := observation(cl.Id, time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC))
+	for i := range o.Machines {
+		a := importAddresses[i]
+		o.Machines[i].UID, o.Machines[i].Machine.Addresses = a, []string{a}
+	}
+	if err := h.srv.Observe(cl.Id, o); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.srv.SayConfigImport(cl.Id, "allowed"); err != nil {
+		t.Fatal(err)
+	}
+	r, err := h.c.CreateConfigImportWithResponse(ctx, cl.Id, nil, client.ConfigImportCreate{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, "create a config import", r.StatusCode(), http.StatusCreated, r.Body)
+	cp1, cp2, w1 := memory.MachineID(cl.Id, importAddresses[0]), memory.MachineID(cl.Id, importAddresses[1]), memory.MachineID(cl.Id, importAddresses[2])
+	if err := h.srv.ReadConfigImport(r.JSON201.Id, []intent.ImportMachine{
+		importedMachine(cp1, "controlplane", "cp-1", "payments"),
+		importedMachine(cp2, "controlplane", "cp-2", "payments"),
+		importedMachine(w1, "worker", "w-1", "billing"),
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	return *r.JSON201
 }
 
 func sortedStrings(s ...string) []string {

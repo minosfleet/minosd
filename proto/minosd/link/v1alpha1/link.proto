@@ -104,6 +104,31 @@ service AgentLink {
   // said upgrade_requests asks, and only a hub whose Session said
   // upgrade_requests is asked.
   rpc UpgradeProgress(UpgradeProgressRequest) returns (UpgradeProgressResponse);
+
+  // ConfigImportPoll asks for the next config import of the agent's own
+  // cluster: an operator asked for the machines' configurations. An agent
+  // in either mode asks, only when its Hello said CONFIG_IMPORT_ALLOWED and
+  // a hub whose Session said config_imports is asked.
+  rpc ConfigImportPoll(ConfigImportPollRequest) returns (ConfigImportPollResponse);
+
+  // ConfigImportRead sends one machine of the read of an offered import,
+  // or says the read is too large to send. The read is the machine's
+  // configuration after Talos's own redaction, every value the cluster's
+  // identity is made of and every redacted value marked `!kept`, the image
+  // fields upgrades own left out; a machine whose configuration holds a
+  // private key anywhere else is not sent, only named with its reason.
+  rpc ConfigImportRead(ConfigImportReadRequest) returns (ConfigImportReadResponse);
+}
+
+// What the agent says of config imports in its Hello: the owner's setting,
+// an argument of the agent's Deployment.
+enum ConfigImportSetting {
+  // An agent that does not read config imports.
+  CONFIG_IMPORT_SETTING_UNSPECIFIED = 0;
+  // The agent reads the machines' configurations when the hub asks.
+  CONFIG_IMPORT_SETTING_ALLOWED = 1;
+  // The owner forbade it: the agent reads nothing for an import.
+  CONFIG_IMPORT_SETTING_FORBIDDEN = 2;
 }
 
 // The agent's mode, as the owner set it on the agent's Deployment.
@@ -280,6 +305,13 @@ message HelloRequest {
   // its account may delete pods and list disruption budgets; the observe
   // agent never does. A hub that does not know the field ignores it.
   bool upgrade_drain_holds = 17;
+
+  // In either mode: whether the agent reads config imports, and the
+  // owner's setting. The hub records it at every Hello with the session's
+  // epoch, and offers an import only to the session whose Hello said
+  // CONFIG_IMPORT_SETTING_ALLOWED; an import made while the agent says
+  // another fails at once. A hub that does not know the field ignores it.
+  ConfigImportSetting config_import = 18;
 }
 
 message HelloResponse {
@@ -398,6 +430,10 @@ message Session {
   // refuses a chunk that holds one, and an agent sends them as digests
   // unless told this in its session.
   bool config_names = 17;
+
+  // The hub takes ConfigImportPoll and ConfigImportRead. An agent asks
+  // them only when told this in its session.
+  bool config_imports = 18;
 }
 
 // A live session belongs to another stream. Nothing changed; the agent
@@ -1431,3 +1467,80 @@ message UpgradeProgressTaken {
 }
 
 message UpgradeUnknown {}
+
+message ConfigImportPollRequest {
+  // The session the poll is sent in.
+  uint64 epoch = 1;
+  string stream = 2;
+}
+
+message ConfigImportPollResponse {
+  oneof reply {
+    ConfigImportOffer offer = 1;
+    NoConfigImport none = 2;
+    Fenced fenced = 3;
+  }
+}
+
+// An import to read. The agent reads it once, in this session.
+message ConfigImportOffer {
+  // The import, by the hub's id.
+  string request = 1;
+  // The machines to read, by the address a snapshot names each by, each
+  // once, at most 256; empty for every machine of the cluster. The agent
+  // reads no other machine.
+  repeated string machines = 2;
+}
+
+message NoConfigImport {}
+
+// A field path of a read, as the intent's paths are written.
+message ConfigImportPath {
+  string document = 1;
+  string path = 2;
+}
+
+// One machine of a read.
+message ConfigImportMachine {
+  // The address a snapshot names the machine by.
+  string machine = 1;
+  // "controlplane" or "worker"; empty with reason.
+  string role = 2;
+  // The configuration, every document, YAML; empty with reason.
+  string text = 3;
+  // The image fields left out of text.
+  repeated ConfigImportPath owned_by_upgrades = 4;
+  // Set when the machine is not read: unreachable, unreadable or
+  // privateKey. text is then empty.
+  string reason = 5;
+}
+
+message ConfigImportReadRequest {
+  // The session the read is sent in.
+  uint64 epoch = 1;
+  string stream = 2;
+  // The import, as its offer named it.
+  string request = 3;
+  // One machine; absent with too_large.
+  ConfigImportMachine machine = 4;
+  // How many machines the read sends in all, this one included: the hub
+  // takes the read when it has them all.
+  uint32 total = 5;
+  // The read is larger than the agent sends: the import fails tooLarge,
+  // and nothing of it is sent.
+  bool too_large = 6;
+}
+
+message ConfigImportReadResponse {
+  oneof reply {
+    ConfigImportReadTaken taken = 1;
+    Fenced fenced = 2;
+    // The hub has no such import offered in this session: the agent sends
+    // no more of it.
+    ConfigImportUnknown unknown = 3;
+  }
+}
+
+message ConfigImportReadTaken {}
+
+message ConfigImportUnknown {}

@@ -47,6 +47,7 @@ func TestListConventions(t *testing.T) {
 			"listApplyRequests":         applyRequestListSpec(h, f).run,
 			"listFleetApplyRequests":    fleetApplyRequestListSpec(h, f).run,
 			"listAgentUpdates":          agentUpdateListSpec(h, f).run,
+			"listConfigImports":         configImportListSpec(t, h, f).run,
 			"listUpgradeRequests":       upgradeRequestListSpec(h, f).run,
 			"listClusterAccess":         clusterAccessListSpec(t, h, f).run,
 			// After the versions, which the history lists with a's change.
@@ -65,7 +66,7 @@ func TestListConventions(t *testing.T) {
 
 		// The same rule as the list-convention lint rule: a GET on a path that
 		// does not end in a parameter is a list, except these.
-		notAList := []string{"getClusterHealth", "getClusterComponents", "getClusterSettings", "streamEvents", "getMe", "getClusterIntent", "getMachineIntentReport", "getTalosAccessPatches", "getAgentImages", "getLinkCA", "getHub", "getNotificationReadMark", "getIntentImportProposal", "getUpgradeTargets"}
+		notAList := []string{"getClusterHealth", "getClusterComponents", "getClusterSettings", "streamEvents", "getMe", "getClusterIntent", "getMachineIntentReport", "getTalosAccessPatches", "getAgentImages", "getLinkCA", "getHub", "getNotificationReadMark", "getIntentImportProposal", "getUpgradeTargets", "getConfigImportProposal"}
 		t.Run("every list of the contract is checked", func(t *testing.T) {
 			for path, item := range h.doc.Paths.Map() {
 				op := item.Get
@@ -1678,6 +1679,47 @@ func agentUpdateListSpec(h *harness, f *listFixture) listSpec[client.AgentUpdate
 			{name: "state refused", set: func(p *P) { p.State = &[]client.AgentUpdateState{client.AgentUpdateRefused} }, match: state(client.AgentUpdateRefused),
 				none: func(p *P) { p.State = &[]client.AgentUpdateState{client.AgentUpdateFailed} }},
 			{name: "state done", set: func(p *P) { p.State = &[]client.AgentUpdateState{client.AgentUpdateDone} }, match: state(client.AgentUpdateDone)},
+		},
+	}
+}
+
+// configImportListSpec lists the imports of a cluster whose agent never
+// said it reads them: each fails at once, so the list holds them as made.
+func configImportListSpec(t *testing.T, h *harness, f *listFixture) listSpec[client.ConfigImport, client.ListConfigImportsParams] {
+	ctx := context.Background()
+	for range 3 {
+		r, err := h.c.CreateConfigImportWithResponse(ctx, f.a.Id, nil, client.ConfigImportCreate{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "create a config import", r.StatusCode(), http.StatusCreated, r.Body)
+	}
+	type P = client.ListConfigImportsParams
+	in := func(cluster string) func(p *P) (listPage[client.ConfigImport], error) {
+		return func(p *P) (listPage[client.ConfigImport], error) {
+			r, err := h.c.ListConfigImportsWithResponse(ctx, cluster, p)
+			if err != nil {
+				return listPage[client.ConfigImport]{}, err
+			}
+			if r.JSON200 == nil {
+				return listPage[client.ConfigImport]{status: r.StatusCode(), body: r.Body}, nil
+			}
+			return listPage[client.ConfigImport]{r.StatusCode(), r.Body, r.JSON200.Items, r.JSON200.NextCursor}, nil
+		}
+	}
+	return listSpec[client.ConfigImport, P]{
+		list:      in(f.a.Id),
+		listOther: in(f.d.Id),
+		paging: func(p *P, sort string, cursor *string, size *int32) {
+			p.Sort, p.Cursor, p.PageSize = nil, cursor, size
+			if sort != "" {
+				p.Sort = ptr(client.ConfigImportSort(sort))
+			}
+		},
+		id:          func(r client.ConfigImport) string { return r.Id },
+		defaultSort: "-createdAt",
+		sorts: map[string]func(client.ConfigImport) string{
+			"createdAt": func(r client.ConfigImport) string { return tkey(r.CreatedAt) },
 		},
 	}
 }

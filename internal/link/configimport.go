@@ -1,0 +1,302 @@
+package link
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"regexp"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/minosfleet/minosd/internal/link/content"
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
+	"github.com/minosfleet/minosd/internal/pki"
+	"github.com/minosfleet/minosd/internal/store"
+)
+
+// ConfigImportHooks is what the link needs of the API's config imports.
+// Each call runs in the store transaction of the link's call.
+type ConfigImportHooks interface {
+	// Hello records what the Hello of the session of epoch said of
+	// imports: reads, and the owner's setting ("allowed", "forbidden").
+	Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, reads bool, setting string) (announce func(), err error)
+	// Offer returns the import to give the cluster's agent in the session
+	// of epoch, marked reading, or nil for none.
+	Offer(ctx context.Context, q store.Queries, clusterID string, epoch int64, now time.Time) (offer *linkv1alpha1.ConfigImportOffer, announce func(), err error)
+	// Result keeps the agent's read of an import offered in the session of
+	// epoch: known is false when the cluster has no such import reading in
+	// it. A read that does not fit the import is an error that wraps
+	// content.ErrRefused: the link refuses it.
+	Result(ctx context.Context, q store.Queries, clusterID string, epoch int64, request string, machines []*linkv1alpha1.ConfigImportMachine, tooLarge bool, now time.Time) (known bool, announce func(), err error)
+}
+
+// ConfigImportIDRE is the form of an import's id, as the API makes it.
+var ConfigImportIDRE = regexp.MustCompile(`^ci-[0-9a-f]{24}$`)
+
+// The bounds of a read: one machine's configuration, the machines of one
+// read, and one call.
+const (
+	maxConfigImportText      = 1 << 20
+	maxConfigImportMachines  = 256
+	maxConfigImportReadBytes = maxConfigImportText + 64<<10
+	// maxConfigImportPending bounds what the hub holds of reads it has
+	// not all of, over every cluster.
+	maxConfigImportPending = 64 << 20
+)
+
+// importReads holds the machines of reads that have not all come yet, by
+// cluster, in memory: a read is taken whole or not at all. A new session
+// drops what an older one sent (the import is offered again).
+type importReads struct {
+	mu    sync.Mutex
+	bytes int
+	by    map[string]*importRead
+}
+
+type importRead struct {
+	epoch    int64
+	request  string
+	total    int
+	machines []*linkv1alpha1.ConfigImportMachine
+	bytes    int
+}
+
+func (r *importReads) drop(clusterID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if p, ok := r.by[clusterID]; ok {
+		r.bytes -= p.bytes
+		delete(r.by, clusterID)
+	}
+}
+
+// add keeps one machine of a read; it returns the read whole when it is
+// the last, and an error for a machine that does not fit what came before.
+func (r *importReads) add(clusterID string, epoch int64, request string, total int, m *linkv1alpha1.ConfigImportMachine) ([]*linkv1alpha1.ConfigImportMachine, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.by == nil {
+		r.by = map[string]*importRead{}
+	}
+	p, ok := r.by[clusterID]
+	if !ok || p.epoch != epoch || p.request != request {
+		if ok {
+			r.bytes -= p.bytes
+		}
+		p = &importRead{epoch: epoch, request: request, total: total}
+		r.by[clusterID] = p
+	}
+	if p.total != total {
+		return nil, errors.New("a read whose total changed")
+	}
+	size := len(m.GetText()) + len(m.GetMachine())
+	if r.bytes+size > maxConfigImportPending {
+		return nil, errors.New("the hub holds too much of reads not yet whole")
+	}
+	p.machines = append(p.machines, m)
+	p.bytes += size
+	r.bytes += size
+	if len(p.machines) < total {
+		return nil, nil
+	}
+	r.bytes -= p.bytes
+	delete(r.by, clusterID)
+	return p.machines, nil
+}
+
+// configImportSetting is the setting a Hello said, in the hook's words;
+// reads is false for an agent that does not read imports.
+func configImportSetting(s linkv1alpha1.ConfigImportSetting) (reads bool, setting string) {
+	switch s {
+	case linkv1alpha1.ConfigImportSetting_CONFIG_IMPORT_SETTING_ALLOWED:
+		return true, store.ConfigImportAllowed
+	case linkv1alpha1.ConfigImportSetting_CONFIG_IMPORT_SETTING_FORBIDDEN:
+		return true, store.ConfigImportForbidden
+	}
+	return false, ""
+}
+
+// configImportPoll answers a ConfigImportPoll of the verified identity.
+func (s *Server) configImportPoll(ctx context.Context, id pki.AgentIdentity, req *linkv1alpha1.ConfigImportPollRequest, remote string) (*linkv1alpha1.ConfigImportPollResponse, error) {
+	if s.configImport == nil {
+		return nil, s.unimplemented()
+	}
+	if req.GetEpoch() == 0 || req.GetEpoch() > math.MaxInt64 || !nameRE.MatchString(req.GetStream()) {
+		return nil, s.refusedError(ctx, RefusedRequest, id.ClusterID, remote)
+	}
+	unlock, err := s.sessions.lock(ctx, id.ClusterID)
+	if err != nil {
+		return nil, s.unavailable(ctx, "a poll for config imports gave up waiting for another request of its cluster", id.ClusterID, remote, err)
+	}
+	defer unlock()
+	now := s.now()
+	var (
+		refusal  Refusal
+		fenced   bool
+		over     bool
+		offer    *linkv1alpha1.ConfigImportOffer
+		announce func()
+	)
+	err = s.store.Write(ctx, func(q store.Queries) error {
+		var err error
+		offer, announce = nil, nil
+		if refusal, fenced, over, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
+			return err
+		}
+		offer, announce, err = s.configImport.Offer(ctx, q, id.ClusterID, int64(req.GetEpoch()), now)
+		return err
+	})
+	switch {
+	case err != nil:
+		return nil, s.unavailable(ctx, "a poll for config imports failed", id.ClusterID, remote, err)
+	case refusal != "":
+		return nil, s.refusedError(ctx, refusal, id.ClusterID, remote)
+	case fenced:
+		s.fencedIntent(ctx, "a poll for config imports", id.ClusterID, remote, over)
+		return &linkv1alpha1.ConfigImportPollResponse{Reply: &linkv1alpha1.ConfigImportPollResponse_Fenced{Fenced: &linkv1alpha1.Fenced{}}}, nil
+	}
+	s.sessions.hear(id.ClusterID, heard{epoch: int64(req.GetEpoch()), at: now})
+	if announce != nil {
+		announce()
+	}
+	if offer == nil {
+		return &linkv1alpha1.ConfigImportPollResponse{Reply: &linkv1alpha1.ConfigImportPollResponse_None{None: &linkv1alpha1.NoConfigImport{}}}, nil
+	}
+	s.log.InfoContext(ctx, "link: a config import was given to the cluster's agent", "cluster", id.ClusterID, "request", offer.GetRequest(), "remote", remote)
+	return &linkv1alpha1.ConfigImportPollResponse{Reply: &linkv1alpha1.ConfigImportPollResponse_Offer{Offer: offer}}, nil
+}
+
+// configImportReadForm says whether a read is in the form the link takes.
+// What the text holds is the hook's to hold.
+func configImportReadForm(req *linkv1alpha1.ConfigImportReadRequest) bool {
+	if req.GetEpoch() == 0 || req.GetEpoch() > math.MaxInt64 || !nameRE.MatchString(req.GetStream()) || !ConfigImportIDRE.MatchString(req.GetRequest()) {
+		return false
+	}
+	if req.GetTooLarge() {
+		return req.GetMachine() == nil
+	}
+	m := req.GetMachine()
+	if m == nil || req.GetTotal() == 0 || req.GetTotal() > maxConfigImportMachines || len(m.GetMachine()) > 64 ||
+		len(m.GetText()) > maxConfigImportText || len(m.GetOwnedByUpgrades()) > 64 {
+		return false
+	}
+	if m.GetReason() != "" {
+		return wordRE.MatchString(m.GetReason()) && m.GetText() == "" && m.GetRole() == "" && len(m.GetOwnedByUpgrades()) == 0
+	}
+	for _, p := range m.GetOwnedByUpgrades() {
+		if len(p.GetDocument()) > 256 || len(p.GetPath()) > 1024 {
+			return false
+		}
+	}
+	return m.GetText() != ""
+}
+
+// configImportRead answers a ConfigImportRead of the verified identity.
+func (s *Server) configImportRead(ctx context.Context, id pki.AgentIdentity, req *linkv1alpha1.ConfigImportReadRequest, remote string) (*linkv1alpha1.ConfigImportReadResponse, error) {
+	if s.configImport == nil {
+		return nil, s.unimplemented()
+	}
+	if !configImportReadForm(req) {
+		return nil, s.refusedError(ctx, RefusedRequest, id.ClusterID, remote)
+	}
+	unlock, err := s.sessions.lock(ctx, id.ClusterID)
+	if err != nil {
+		return nil, s.unavailable(ctx, "a config import read gave up waiting for another request of its cluster", id.ClusterID, remote, err)
+	}
+	defer unlock()
+	now := s.now()
+	epoch := int64(req.GetEpoch())
+	var whole []*linkv1alpha1.ConfigImportMachine
+	if !req.GetTooLarge() {
+		if whole, err = s.importReads.add(id.ClusterID, epoch, req.GetRequest(), int(req.GetTotal()), req.GetMachine()); err != nil {
+			s.importReads.drop(id.ClusterID)
+			s.refused(RefusedReport)
+			s.log.WarnContext(ctx, "link: a config import read was refused", "reason", string(RefusedReport), "cluster", id.ClusterID, "remote", remote, "rule", err.Error())
+			cerr := connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s", RefusedReport))
+			cerr.Meta().Set(RefusedHeader, string(RefusedReport))
+			return nil, cerr
+		}
+	}
+	var (
+		refusal  Refusal
+		fenced   bool
+		over     bool
+		known    = true
+		announce func()
+	)
+	err = s.store.Write(ctx, func(q store.Queries) error {
+		var err error
+		known, announce = true, nil
+		if refusal, fenced, over, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
+			return err
+		}
+		if whole == nil && !req.GetTooLarge() {
+			// Not all of the read has come: nothing is kept yet.
+			return nil
+		}
+		known, announce, err = s.configImport.Result(ctx, q, id.ClusterID, epoch, req.GetRequest(), whole, req.GetTooLarge(), now)
+		return err
+	})
+	switch {
+	case isReadRefusal(err):
+		s.importReads.drop(id.ClusterID)
+		s.refused(RefusedReport)
+		s.log.WarnContext(ctx, "link: a config import read was refused", "reason", string(RefusedReport), "cluster", id.ClusterID, "remote", remote, "rule", err.Error())
+		cerr := connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s", RefusedReport))
+		cerr.Meta().Set(RefusedHeader, string(RefusedReport))
+		return nil, cerr
+	case err != nil:
+		s.importReads.drop(id.ClusterID)
+		return nil, s.unavailable(ctx, "a config import read could not be kept", id.ClusterID, remote, err)
+	case refusal != "":
+		s.importReads.drop(id.ClusterID)
+		return nil, s.refusedError(ctx, refusal, id.ClusterID, remote)
+	case fenced:
+		s.importReads.drop(id.ClusterID)
+		s.fencedIntent(ctx, "a config import read", id.ClusterID, remote, over)
+		return &linkv1alpha1.ConfigImportReadResponse{Reply: &linkv1alpha1.ConfigImportReadResponse_Fenced{Fenced: &linkv1alpha1.Fenced{}}}, nil
+	}
+	s.sessions.hear(id.ClusterID, heard{epoch: epoch, at: now})
+	if announce != nil {
+		announce()
+	}
+	if !known {
+		s.log.InfoContext(ctx, "link: a config import read names no import given to this session", "cluster", id.ClusterID, "remote", remote)
+		return &linkv1alpha1.ConfigImportReadResponse{Reply: &linkv1alpha1.ConfigImportReadResponse_Unknown{Unknown: &linkv1alpha1.ConfigImportUnknown{}}}, nil
+	}
+	if whole != nil || req.GetTooLarge() {
+		s.log.InfoContext(ctx, "link: the cluster's agent sent a config import read", "cluster", id.ClusterID, "request", req.GetRequest(), "machines", len(whole), "tooLarge", req.GetTooLarge(), "remote", remote)
+	}
+	return &linkv1alpha1.ConfigImportReadResponse{Reply: &linkv1alpha1.ConfigImportReadResponse_Taken{Taken: &linkv1alpha1.ConfigImportReadTaken{}}}, nil
+}
+
+// isReadRefusal says that a hook refused a read that does not fit its
+// import (content.ErrRefused), rather than failing.
+func isReadRefusal(err error) bool { return errors.Is(err, content.ErrRefused) }
+
+func (l linkService) ConfigImportPoll(ctx context.Context, req *connect.Request[linkv1alpha1.ConfigImportPollRequest]) (*connect.Response[linkv1alpha1.ConfigImportPollResponse], error) {
+	id, err := l.caller(ctx, req.Peer().Addr)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := l.s.configImportPoll(ctx, id, req.Msg, req.Peer().Addr)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(resp), nil
+}
+
+func (l linkService) ConfigImportRead(ctx context.Context, req *connect.Request[linkv1alpha1.ConfigImportReadRequest]) (*connect.Response[linkv1alpha1.ConfigImportReadResponse], error) {
+	id, err := l.caller(ctx, req.Peer().Addr)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := l.s.configImportRead(ctx, id, req.Msg, req.Peer().Addr)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(resp), nil
+}

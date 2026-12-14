@@ -385,6 +385,12 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 				Events: func() events.Publisher { return linkEvents },
 				Images: images,
 			},
+			// What the agent says of config imports, in either mode, and
+			// the imports the API recorded.
+			ConfigImport: &apiserver.ImportLink{
+				Events: func() events.Publisher { return linkEvents },
+				Log:    log,
+			},
 			// Whether the agent says in its Hello that it runs upgrade
 			// requests, and the upgrade requests the API recorded.
 			Upgrade: &apiserver.UpgradeLink{
