@@ -4,10 +4,9 @@ Date: 2026-12-14
 
 ## Context
 
-The intent was a set of patches over each machine's configuration: an
-owner who wanted minosd to hold the whole configuration had to write it
-by hand, and could not remove a line by deleting it. The agent sent only
-field paths, keyed digests and an allow-list of values.
+The intent was a set of patches: an owner who wanted minosd to hold the
+whole configuration wrote it by hand. The agent sent only paths, keyed
+digests and allow-listed values.
 
 ## Decision
 
@@ -19,18 +18,19 @@ field paths, keyed digests and an allow-list of values.
   whole form, after Talos's own `RedactSecrets` with a fresh marker:
   every field Talos redacts and every field of the cluster's identity is
   written `!kept`, and the image fields upgrades own are left out and
-  listed. A marker anywhere else refuses the read; a private key Talos
-  does not redact refuses that machine (`privateKey`); the result is
-  checked as the hub checks a saved whole text.
+  listed. A marker anywhere else, a redacted value also written elsewhere,
+  or a private key refuses that machine; the hub keeps none its check
+  refuses.
 - The owner forbids imports with `--config-import=forbidden` on the
-  agent's Deployment; a switch of the mode keeps it. The Attachment says
-  what the agent said.
+  agent's Deployment (`minosctl attach --config-import`); attaching again
+  and a switch of the mode keep it.
 - The hub keeps a ready read for at most an hour, serves it only to
   operators and admins, and proposes the intent from it: values every
   machine shares go to the text, those of a role to its layer, the rest
   to machines' layers. A saved proposal is an intent of the form `whole`.
 - Until the agent renders and applies the whole form, the hub sends a
-  whole intent to no agent and refuses its apply.
+  whole intent to no agent, refuses its apply and refuses writes of the
+  patches form over it.
 
 ## Consequences
 
