@@ -928,6 +928,10 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 		t.Error("the control plane does not hold the confirmed change")
 	}
 
+	// 3. The whole form (standwhole_test.go): an import saved, a label
+	// applied and taken out through its text.
+	e2eWhole(t, e2eWholeRun{hub: hub, a: a, facts: r.facts, base: base, talos: cp.Talos, request: request})
+
 	// Back to the observe mode in one command, as the owner without
 	// minosctl: manage-off.yaml empties the six objects and applies the
 	// observe Deployment. Then every machine's configuration back.
