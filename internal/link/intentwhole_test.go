@@ -101,6 +101,9 @@ func TestAWholeIntentAndItsReport(t *testing.T) {
 	if r, reason, err := s.report(a.id, counted); err != nil || r.GetTaken() == nil {
 		t.Fatalf("extra paths counted, not named: %v %q %v", r, reason, err)
 	}
+	if kept, _ := s.keptReport(mid); kept.UnnamedExtra != 3 {
+		t.Errorf("the count kept: %d, want 3", kept.UnnamedExtra)
+	}
 	// An extra state in a report of the patches form is refused by its form.
 	odd := reportOf(e, "s1", "10.0.0.1", 2, intent.Digest(wholeText), linkv1alpha1.IntentPathState_INTENT_PATH_STATE_EXTRA)
 	if _, reason, _ := s.report(a.id, odd); reason == "" {

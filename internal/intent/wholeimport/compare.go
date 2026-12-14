@@ -39,8 +39,10 @@ type Difference struct {
 // form and returns the paths that do not match, in the rendering's order
 // and then the machine's.
 //
-//   - A value the rendering keeps matches whatever the machine holds there:
-//     the machine's own value is the one an apply keeps.
+//   - A value the rendering keeps matches whatever the machine holds there,
+//     in a list item too: the machine's own value is the one an apply keeps.
+//   - A rendering path that holds nothing (an empty map, a null) where the
+//     machine holds values under it differs: an apply would remove them.
 //   - Scalars are compared by their text, not their YAML tag (8080 and
 //     "8080" are one value to a typed field); a list by its items, in order;
 //     a map by its keys.
@@ -102,7 +104,10 @@ func Compare(r Rendering, machine string) ([]Difference, error) {
 		switch {
 		case wv.kept:
 			continue
-		case near[key] && !nothing(wv.node):
+		case near[key]:
+			// The machine holds a value under the path (or above it): an
+			// apply of the rendering, which holds another value here or
+			// nothing, would replace it.
 			out = append(out, Difference{Path: p, State: Differs, Layer: layerOf[p]})
 		case hv == nil || nothing(hv.node):
 			if !nothing(wv.node) {
@@ -147,9 +152,14 @@ func sameValue(a, b *yaml.Node) bool {
 	if nothing(a) || nothing(b) {
 		return nothing(a) == nothing(b)
 	}
-	ak, bk := a.Kind == yaml.ScalarNode && a.Tag == intent.KeptTag, b.Kind == yaml.ScalarNode && b.Tag == intent.KeptTag
-	if ak || bk {
-		return ak == bk
+	// a is the rendering's: a value it keeps matches whatever the machine
+	// holds there, in a list too; a value the machine keeps matches only
+	// one the rendering keeps.
+	if a.Kind == yaml.ScalarNode && a.Tag == intent.KeptTag {
+		return true
+	}
+	if b.Kind == yaml.ScalarNode && b.Tag == intent.KeptTag {
+		return false
 	}
 	if a.Kind != b.Kind {
 		return false
@@ -160,12 +170,14 @@ func sameValue(a, b *yaml.Node) bool {
 	case yaml.SequenceNode:
 		return slices.EqualFunc(a.Content, b.Content, sameValue)
 	case yaml.MappingNode:
-		if len(a.Content) != len(b.Content) {
-			return false
-		}
+		// A key whose value is nothing is the same as no key.
 		for i := 0; i+1 < len(a.Content); i += 2 {
-			v := valueAt(b, a.Content[i].Value)
-			if v == nil || !sameValue(a.Content[i+1], v) {
+			if !sameValue(a.Content[i+1], valueAt(b, a.Content[i].Value)) {
+				return false
+			}
+		}
+		for i := 0; i+1 < len(b.Content); i += 2 {
+			if valueAt(a, b.Content[i].Value) == nil && !nothing(b.Content[i+1]) {
 				return false
 			}
 		}

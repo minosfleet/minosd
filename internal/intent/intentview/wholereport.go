@@ -181,3 +181,19 @@ func wholeSummaries(text string, layer bool) []server.IntentPathSummary {
 	}
 	return Summaries(paths, 0)
 }
+
+// ServesWhole says whether this hub takes the text and every layer of an
+// intent of the whole form, by the checks of that form.
+func ServesWhole(text string, layers []string) bool {
+	if text != "" {
+		if _, refused := CheckWhole(text); refused != nil {
+			return false
+		}
+	}
+	for _, l := range layers {
+		if _, refused := CheckWholeLayer(l); refused != nil {
+			return false
+		}
+	}
+	return true
+}

@@ -145,11 +145,12 @@ type reportIn struct {
 	// the machine.
 	whole   bool
 	reached []string
+	unnamed int64
 }
 
 func reportInput(clusterID string, r *linkv1alpha1.IntentReportRequest) (reportIn, error) {
 	in := reportIn{clusterID: clusterID, digest: r.GetIntentDigest(), talos: r.GetTalosVersion(), notCompared: r.GetNotCompared(),
-		whole: r.GetWhole(), reached: r.GetReachedLayers()}
+		whole: r.GetWhole(), reached: r.GetReachedLayers(), unnamed: int64(r.GetUnnamed())}
 	if r.GetIntentVersion() == 0 || r.GetIntentVersion() > math.MaxInt64 {
 		return in, reportRefused("a version out of range")
 	}
@@ -225,7 +226,7 @@ func writeReport(ctx context.Context, q store.Queries, in reportIn, paths string
 		kept, err := q.GetIntentReport(ctx, in.machineID)
 		switch {
 		case err == nil && kept.ClusterID == in.clusterID && kept.IntentVersion == in.version && kept.IntentDigest == in.digest &&
-			kept.TalosVersion == in.talos && kept.Paths == paths:
+			kept.TalosVersion == in.talos && kept.Paths == paths && kept.UnnamedExtra == in.unnamed:
 			// The same comparison again: nothing changed for a reader, so
 			// no event. Its time is the record's age (pathsBefore), so it
 			// moves, but at most once per reportRefresh, so that an agent
@@ -242,7 +243,7 @@ func writeReport(ctx context.Context, q store.Queries, in reportIn, paths string
 		}
 		if err := q.PutIntentReport(ctx, store.IntentReport{
 			MachineID: in.machineID, ClusterID: in.clusterID, IntentVersion: in.version, IntentDigest: in.digest,
-			TalosVersion: in.talos, ReportedAt: store.Micros(now), Paths: paths,
+			TalosVersion: in.talos, ReportedAt: store.Micros(now), Paths: paths, UnnamedExtra: in.unnamed,
 		}); err != nil {
 			return false, nil, err
 		}
@@ -336,6 +337,9 @@ func keptReport(row store.IntentReport) (server.IntentReport, error) {
 		IntentDigest:  ptr(row.IntentDigest),
 		TalosVersion:  ptr(row.TalosVersion),
 		ReportedAt:    ptr(store.Time(row.ReportedAt)),
+	}
+	if row.UnnamedExtra > 0 {
+		r.UnnamedExtra = ptr(int32(min(row.UnnamedExtra, math.MaxInt32)))
 	}
 	if err := json.Unmarshal([]byte(row.Paths), &r.Paths); err != nil {
 		return r, fmt.Errorf("the intent report of machine %s: %w", row.MachineID, err)

@@ -223,6 +223,7 @@ type IntentReport struct {
 	TalosVersion  string
 	ReportedAt    int64
 	Paths         string
+	UnnamedExtra  int64
 }
 
 type JoinToken struct {

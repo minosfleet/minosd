@@ -93,8 +93,9 @@ func (s intentSet) hasRemovals() bool {
 // refuses (an earlier hub kept it) makes the whole set one that no agent
 // is given and no request applies.
 func (s intentSet) served() bool {
-	// An intent of the whole form is given to no agent and applied by no
-	// request until agents render it (they read it as patches now).
+	// An intent of the whole form is applied by no request until agents
+	// apply that form; the link gives it to agents that compare it
+	// (LinkIntent, wholeServed).
 	if s.Form == string(server.IntentFormWhole) {
 		return false
 	}
@@ -115,7 +116,7 @@ func (s intentSet) current() *intent.Current {
 	if s.none() {
 		return nil
 	}
-	c := &intent.Current{Version: s.Version, Digest: s.digest, Patches: s.Patches}
+	c := &intent.Current{Version: s.Version, Digest: s.digest, Patches: s.Patches, Whole: s.Form == string(server.IntentFormWhole)}
 	for _, l := range s.layers {
 		c.Layers = append(c.Layers, l.Patches)
 	}

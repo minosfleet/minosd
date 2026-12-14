@@ -127,3 +127,39 @@ func TestWholeSetSummaries(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// A whole intent is judged by the checks of its form: its reports are shown
+// as the hub stored them, never all "not compared" for a `!kept` that the
+// patches form would refuse.
+func TestAWholeIntentIsJudgedByItsForm(t *testing.T) {
+	text := "version: v1alpha1\nmachine:\n  token: !kept\n  sysctls:\n    a: \"1\"\n"
+	cur := &Current{Version: 2, Digest: Digest(text), Patches: text, Whole: true}
+	cur.Judge()
+	if cur.Refused {
+		t.Fatal("a whole text refused by the checks of its form")
+	}
+	m := server.Machine{Id: "mc-1", ClusterId: "cl-1"}
+	kept := &server.IntentReport{IntentVersion: ptrTo(int64(2)), IntentDigest: ptrTo(Digest(text)), UnnamedExtra: ptrTo(int32(3)),
+		Paths: []server.IntentPathResult{{Document: "v1alpha1", Path: "machine.sysctls.a", State: server.IntentDiffers}}}
+	r := ReportOf(m, cur, kept)
+	if r.Comparison != server.Current || len(r.Paths) != 1 || r.UnnamedExtra == nil || *r.UnnamedExtra != 3 {
+		t.Fatalf("the report shown: %+v", r)
+	}
+	// An outdated report shows neither states nor the count.
+	cur.Version = 3
+	if r := ReportOf(m, cur, kept); r.Comparison != server.Outdated || r.UnnamedExtra != nil {
+		t.Fatalf("an outdated report: %+v", r)
+	}
+	// The patches form refuses the same text.
+	p := &Current{Version: 2, Digest: Digest(text), Patches: text}
+	p.Judge()
+	if !p.Refused {
+		t.Fatal("the patches form took a `!kept`")
+	}
+	// A whole text with a written secret is refused by its form too.
+	bad := &Current{Version: 2, Patches: "version: v1alpha1\nmachine:\n  token: abc\n", Whole: true}
+	bad.Judge()
+	if !bad.Refused {
+		t.Fatal("a whole text with a written token was taken")
+	}
+}

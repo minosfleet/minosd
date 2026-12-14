@@ -216,11 +216,18 @@ type Current struct {
 	// layers (Serves): no report stands against it, and every machine is
 	// not compared.
 	Refused bool
+	// Whole says that the intent is of the whole form: its text and layers
+	// are judged by the checks of that form (CheckWhole, CheckWholeLayer).
+	Whole bool
 }
 
 // Judge sets Refused: whether this hub refuses the text or any layer. The
 // verdict of a text is kept by the process.
 func (c *Current) Judge() {
+	if c.Whole {
+		c.Refused = !ServesWhole(c.Patches, c.Layers)
+		return
+	}
 	c.Refused = c.Patches != "" && !Serves(c.Patches)
 	for _, l := range c.Layers {
 		if c.Refused {
@@ -253,7 +260,7 @@ func ReportOf(m server.Machine, cur *Current, kept *server.IntentReport) server.
 		r.Paths = []server.IntentPathResult{}
 	}
 	if r.Comparison != server.Current {
-		r.IntentDigest = nil
+		r.IntentDigest, r.UnnamedExtra = nil, nil
 	}
 	return r
 }

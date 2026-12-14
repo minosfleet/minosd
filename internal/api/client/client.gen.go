@@ -5542,6 +5542,11 @@ type IntentReport struct {
 
 	// TalosVersion The machine's Talos version when it was compared; the paths are judged by its minor version.
 	TalosVersion *string `json:"talosVersion,omitempty"`
+
+	// UnnamedExtra Only for an intent of the whole form, when comparison is current: the fields the machine has and
+	// the intent does not that the agent counted and did not name (the cluster does not allow config
+	// imports, or the report was full). An apply would remove them; absent when there are none.
+	UnnamedExtra *int32 `json:"unnamedExtra,omitempty"`
 }
 
 // IntentReportPage One page of a list.
