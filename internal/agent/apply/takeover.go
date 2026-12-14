@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/handover"
-	"github.com/minosfleet/minosd/internal/intent"
 )
 
 // ErrAbandoned is the cause a run's context is canceled with when it was
@@ -76,7 +75,7 @@ func lastTry(steps []LogStep) (time.Time, time.Duration) {
 //     back.
 //   - Anything else (a pending try of something else): failed, as
 //     overwritten, with nothing sent.
-func (e *Engine) adopt(ctx context.Context, tg target, cps []target, leaves []intent.Leaf, prev *prevCheck, last MachineResult, fresh bool) (r MachineResult) {
+func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, prev *prevCheck, last MachineResult, fresh bool) (r MachineResult) {
 	unlock := e.lock(tg.addr)
 	locked := true
 	defer func() {
@@ -129,7 +128,7 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, leaves []in
 		}
 		pending = v != bootVersion
 	}
-	_, holds := Build(active, tag, leaves, e.ack)
+	_, holds := w.build(active, tag, e.ack)
 	holdsIntent := holds == ReasonNoChange
 	if !pending {
 		if holdsIntent {
@@ -147,12 +146,12 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, leaves []in
 		e.cfg.Log.Info("agent: apply: at a takeover the machine's try had gone back; it is run again", "machine", tg.addr)
 		locked = false
 		unlock()
-		return e.machine(ctx, tg, cps, leaves, prev)
+		return e.machine(ctx, tg, cps, w, prev)
 	}
 	// A pending try: is it this request's?
 	var before []byte
 	if found {
-		sent, why := Build(stored, tag, leaves, e.ack)
+		sent, why := w.build(stored, tag, e.ack)
 		if why != "" || !sameConfig(sent, active) {
 			return fail(StepReadConfig, ReasonOverwritten)
 		}
@@ -167,7 +166,7 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, leaves []in
 		}
 		locked = false
 		unlock()
-		return e.machine(ctx, tg, cps, leaves, prev)
+		return e.machine(ctx, tg, cps, w, prev)
 	}
 	sent := active
 	tried, window := lastTry(last.Steps)
@@ -189,7 +188,7 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, leaves []in
 		e.cfg.Log.Warn("agent: apply: at a takeover a try of the request is pending and its time is not known; it is left to its window", "machine", tg.addr)
 		locked = false
 		unlock()
-		return e.untilBack(ctx, tg, cps, leaves, prev, r, sent, fresh && tryTimes(last) <= 1)
+		return e.untilBack(ctx, tg, cps, w, prev, r, sent, fresh && tryTimes(last) <= 1)
 	}
 	// The run's timing: the longer one for a change that restarts the
 	// control plane's pods, or when what was there before is not known on
@@ -245,7 +244,7 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, leaves []in
 // known to go back, at most the longest window and the wait for a
 // rollback; then the machine is run again from what it holds. A try that
 // does not go back fails the machine (rollbackNotSeen).
-func (e *Engine) untilBack(ctx context.Context, tg target, cps []target, leaves []intent.Leaf, prev *prevCheck, r MachineResult, sent []byte, fresh bool) MachineResult {
+func (e *Engine) untilBack(ctx context.Context, tg target, cps []target, w want, prev *prevCheck, r MachineResult, sent []byte, fresh bool) MachineResult {
 	until := e.cfg.Now().Add(e.cfg.long().window + e.cfg.RollbackWait)
 	for {
 		if back := e.tryGone(ctx, tg.addr, sent); back {
@@ -253,7 +252,7 @@ func (e *Engine) untilBack(ctx context.Context, tg target, cps []target, leaves 
 				e.note(tg.addr, LogStep{Kind: StepRolledBack, Outcome: OutcomeDone, Reason: ReasonWindow})
 				return e.end(ctx, r, RolledBack, ReasonWindow)
 			}
-			return e.machine(ctx, tg, cps, leaves, prev)
+			return e.machine(ctx, tg, cps, w, prev)
 		}
 		if !e.cfg.Now().Before(until) {
 			e.note(tg.addr, LogStep{Kind: StepRolledBack, Outcome: OutcomeFailed, Reason: ReasonRollbackNotSeen})

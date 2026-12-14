@@ -20,9 +20,14 @@ import (
 // holding all of them would be (Effective).
 
 // Part is the text (Layer "") or one layer, with its leaves and its target.
+// A part of an intent of the whole form (WholeParts) has its text instead
+// of leaves: the text is a configuration, not patches.
 type Part struct {
 	Layer  string
 	Leaves []intent.Leaf
+	// Whole says the part is of the whole form; Text is its text then.
+	Whole  bool
+	Text   string
 	target linkclient.Layer
 }
 
