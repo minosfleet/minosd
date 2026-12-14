@@ -1,0 +1,242 @@
+package apply
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+
+	"github.com/siderolabs/talos/pkg/machinery/config/machine"
+
+	"github.com/minosfleet/minosd/internal/agent/livelist"
+	"github.com/minosfleet/minosd/internal/intent"
+	"github.com/minosfleet/minosd/internal/intent/wholeimport"
+)
+
+// ownLabel is a node label of the owner's on a machine of a line.
+var ownLabel = map[string]string{
+	"1.13": "machine:\n  nodeLabels:\n    minosd.io/own: x\n",
+	"1.14": "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  minosd.io/own: x\n",
+}
+
+// imported is a machine's configuration as an import reads it.
+func imported(t *testing.T, raw []byte) string {
+	t.Helper()
+	text, _, err := intent.ReadWhole(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return text
+}
+
+func rendered(t *testing.T, text string) wholeimport.Rendering {
+	t.Helper()
+	r, err := wholeimport.Render([]wholeimport.Layer{{Text: text}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func replaceOnce(t *testing.T, s, old, new string) string {
+	t.Helper()
+	if n := strings.Count(s, old); n != 1 {
+		t.Fatalf("%q is in the text %d times, want once", old, n)
+	}
+	return strings.Replace(s, old, new, 1)
+}
+
+// dropLine takes the one line that holds what out of a text.
+func dropLine(t *testing.T, text, what string) string {
+	t.Helper()
+	lines := strings.SplitAfter(text, "\n")
+	for i, l := range lines {
+		if strings.Contains(l, what) {
+			return strings.Join(append(lines[:i:i], lines[i+1:]...), "")
+		}
+	}
+	t.Fatalf("%q is not in the text", what)
+	return ""
+}
+
+// changedKeys are the flattened leaves two configurations differ in.
+func changedKeys(t *testing.T, a, b []byte) []string {
+	t.Helper()
+	before, err := loadQuiet(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := loadQuiet(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fb, _ := flatten(before)
+	fa, _ := flatten(after)
+	return changes(fb, fa)
+}
+
+// A machine's configuration as an import read it is what it runs: no
+// change. A value changed in that text, or a line taken out, is the one
+// change of the result: the machine's secrets, its identity and the images
+// upgrades own stay as the machine has them, and the result built again
+// is no change.
+func TestBuildWholeAppliesTheTextAndKeepsWhatIsKept(t *testing.T) {
+	for _, line := range []string{"1.13", "1.14"} {
+		for _, mt := range []machine.Type{machine.TypeControlPlane, machine.TypeWorker} {
+			raw := node(t, line, mt, ownLabel[line])
+			text := imported(t, raw)
+			if !strings.Contains(text, intent.KeptTag) {
+				t.Fatalf("%s %s: the import keeps nothing", line, mt)
+			}
+			if _, why := BuildWhole(raw, tags[line], rendered(t, text), nil); why != ReasonNoChange {
+				t.Fatalf("%s %s: the machine's own text gives %q, want %q", line, mt, why, ReasonNoChange)
+			}
+			for name, edit := range map[string]string{
+				"changed": "minosd.io/own: \"y\"",
+				"removed": "",
+			} {
+				edited := replaceOnce(t, text, "minosd.io/own: x", edit)
+				if edit == "" {
+					edited = dropLine(t, text, "minosd.io/own: x")
+				}
+				if i := strings.Index(edited, "\nlabels:\n"); i >= 0 && !strings.HasPrefix(edited[i+len("\nlabels:\n"):], "  ") {
+					// The document's only label was taken out.
+					edited = edited[:i] + "\nlabels: {}\n" + edited[i+len("\nlabels:\n"):]
+				}
+				if testing.Verbose() {
+					t.Logf("%s %s %s:\n%s", line, mt, name, edited)
+				}
+				r := rendered(t, edited)
+				out, why := BuildWhole(raw, tags[line], r, nil)
+				if why != "" {
+					t.Fatalf("%s %s %s: refused: %s", line, mt, name, why)
+				}
+				ch := changedKeys(t, raw, out)
+				if len(ch) != 1 || !strings.Contains(ch[0], "minosd.io/own") {
+					t.Errorf("%s %s %s: the result changes %q, want the one label", line, mt, name, ch)
+				}
+				if _, why := BuildWhole(out, tags[line], r, nil); why != ReasonNoChange {
+					t.Errorf("%s %s %s: the result built again gives %q, want %q", line, mt, name, why, ReasonNoChange)
+				}
+			}
+		}
+	}
+}
+
+// A document the text no longer holds is not in the result: the machine
+// stops running it, with its warnings acknowledged.
+func TestBuildWholeRemovesADocumentTheTextDoesNotHold(t *testing.T) {
+	doc := "apiVersion: v1alpha1\nkind: EtcFileConfig\nname: app.conf\ncontents: x\n"
+	raw := node(t, "1.14", machine.TypeWorker, doc)
+	text := imported(t, raw)
+	var kept []string
+	for _, d := range strings.Split(text, "---\n") {
+		if !strings.Contains(d, "kind: EtcFileConfig") {
+			kept = append(kept, d)
+		}
+	}
+	r := rendered(t, strings.Join(kept, "---\n"))
+	if _, why := BuildWhole(raw, tags["1.14"], r, nil); why != ReasonNotAcknowledged {
+		t.Fatalf("without its warnings acknowledged: %q, want %q", why, ReasonNotAcknowledged)
+	}
+	out, why := BuildWhole(raw, tags["1.14"], r, livelist.Words)
+	if why != "" {
+		t.Fatalf("refused: %s", why)
+	}
+	if bytes.Contains(out, []byte("EtcFileConfig")) {
+		t.Error("the result still holds the document")
+	}
+	for _, k := range changedKeys(t, raw, out) {
+		if !strings.HasPrefix(k, "EtcFileConfig") {
+			t.Errorf("the result also changes %q", k)
+		}
+	}
+}
+
+// A `!kept` value the machine does not hold stays out: the result holds no
+// key for it, and nothing is made up.
+func TestBuildWholeLeavesAnAbsentKeptValueAbsent(t *testing.T) {
+	raw := node(t, "1.13", machine.TypeWorker, ownLabel["1.13"])
+	text := imported(t, raw)
+	if strings.Contains(text, "r.example") {
+		t.Fatal("the generated machine has the registry")
+	}
+	edited := replaceOnce(t, text, "minosd.io/own: x", "minosd.io/own: \"y\"")
+	edited = replaceOnce(t, edited, "machine:\n", "machine:\n  registries:\n    config:\n      r.example:\n        auth:\n          password: !kept\n")
+	out, why := BuildWhole(raw, tags["1.13"], rendered(t, edited), livelist.Words)
+	if why != "" {
+		t.Fatalf("refused: %s", why)
+	}
+	if bytes.Contains(out, []byte("password")) || bytes.Contains(out, []byte(intent.KeptTag)) {
+		t.Errorf("the result holds the absent kept value:\n%s", out)
+	}
+}
+
+// A `!kept` value in a list element is the machine's own element's: an
+// element moved to another place in the text is refused, never given
+// another element's secret.
+func TestBuildWholeRefusesAKeptValueThatWouldMove(t *testing.T) {
+	links := "machine:\n  network:\n    interfaces:\n" +
+		"      - interface: wg0\n        mtu: 1420\n        wireguard:\n          privateKey: " + wgKey(1) + "\n          listenPort: 51820\n" +
+		"      - interface: wg1\n        mtu: 1420\n        wireguard:\n          privateKey: " + wgKey(2) + "\n          listenPort: 51821\n"
+	raw := node(t, "1.13", machine.TypeWorker, links)
+	text := imported(t, raw)
+	if strings.Count(text, "privateKey: "+intent.KeptTag) != 2 {
+		t.Fatalf("the import does not keep both keys:\n%s", text)
+	}
+	swapped := replaceOnce(t, text, "interface: wg0", "interface: wgX")
+	swapped = replaceOnce(t, swapped, "interface: wg1", "interface: wg0")
+	swapped = replaceOnce(t, swapped, "interface: wgX", "interface: wg1")
+	if _, why := BuildWhole(raw, tags["1.13"], rendered(t, swapped), livelist.Words); why != ReasonInvalid {
+		t.Errorf("a list with its elements swapped gives %q, want %q", why, ReasonInvalid)
+	}
+	// The same element, another value beside its key: built, the key kept.
+	mtu := replaceOnce(t, text, "listenPort: 51821", "listenPort: 51822")
+	out, why := BuildWhole(raw, tags["1.13"], rendered(t, mtu), livelist.Words)
+	if why != "" {
+		t.Fatalf("refused: %s", why)
+	}
+	if !bytes.Contains(out, []byte(wgKey(2))) || !bytes.Contains(out, []byte(wgKey(1))) {
+		t.Error("the result lost a key")
+	}
+}
+
+// wgKey is a WireGuard key of one repeated byte, in its base64 form.
+func wgKey(b byte) string {
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+	return strings.Repeat(string(alphabet[b]), 43) + "="
+}
+
+// The text of the whole form never holds a field upgrades own: one there
+// is refused, and the machine's image is what the result runs.
+func TestBuildWholeTakesTheImagesUpgradesOwnFromTheMachine(t *testing.T) {
+	raw := node(t, "1.13", machine.TypeWorker, ownLabel["1.13"])
+	text := imported(t, raw)
+	if strings.Contains(text, "kubelet:\n    image:") {
+		t.Fatal("the import holds the kubelet's image")
+	}
+	edited := replaceOnce(t, text, "minosd.io/own: x", "minosd.io/own: \"y\"")
+	out, why := BuildWhole(raw, tags["1.13"], rendered(t, edited), nil)
+	if why != "" {
+		t.Fatalf("refused: %s", why)
+	}
+	image := func(b []byte) string {
+		docs, err := documentList(b)
+		if err != nil || len(docs) == 0 {
+			t.Fatal("unreadable")
+		}
+		for _, d := range docs {
+			if d.kind == "" {
+				if v := nodeAt(d.root, []string{"machine", "kubelet", "image"}); v != nil {
+					return v.Value
+				}
+			}
+		}
+		return ""
+	}
+	if image(out) == "" || image(out) != image(raw) {
+		t.Errorf("the kubelet's image is %q, the machine's %q", image(out), image(raw))
+	}
+	if _, why := fillWhole(replaceOnce(t, edited, "machine:\n", "machine:\n  kubelet:\n    image: ghcr.io/x/kubelet:v1\n"), raw); why != ReasonInvalid {
+		t.Errorf("an upgrade-owned field in the text gives %q, want %q", why, ReasonInvalid)
+	}
+}

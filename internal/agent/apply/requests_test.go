@@ -5,10 +5,13 @@ import (
 	"context"
 	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/compare"
+	"github.com/minosfleet/minosd/internal/agent/livelist"
+	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
 
@@ -171,12 +174,56 @@ func TestARequestTellsItsWholeRolloutFirst(t *testing.T) {
 
 // An intent of the whole form is never applied by this agent, also one of
 // layers alone without any `!kept`, which the patches reader would take:
-// it is refused before the engine runs, and nothing reaches the relay.
-func TestAWholeIntentIsNotApplied(t *testing.T) {
+// An intent of the whole form that this agent's checks refuse reaches no
+// machine.
+func TestAWholeIntentRefusedReachesNoMachine(t *testing.T) {
 	r := &Requests{relay: &relay{inner: &events{}, now: time.Now}}
-	in := linkclient.Intent{Whole: true, Version: 1, Layers: []linkclient.Layer{{ID: "l1", Rank: linkclient.RankRole, Role: "worker", Patches: "machine:\n  sysctls:\n    a: \"1\"\n"}}}
-	machines, refused := r.Apply(context.Background(), in, nil, func([]linkclient.MachineStep) { t.Error("progress of a whole intent was told") }, nil)
+	in := linkclient.Intent{Whole: true, Version: 1, Layers: []linkclient.Layer{{ID: "l1", Rank: linkclient.RankRole, Role: "worker", Patches: "machine:\n  sysctls:\n    a: \"1\"\n",
+		Removals: []linkclient.Removal{{Names: []string{"machine", "sysctls", "a"}}}}}}
+	machines, refused := r.Apply(context.Background(), in, nil, func([]linkclient.MachineStep) { t.Error("progress of a refused intent was told") }, nil)
 	if refused != refusedIntentUnreadable || machines != nil {
-		t.Fatalf("a whole intent: %v %q", machines, refused)
+		t.Fatalf("a whole intent with removals: %v %q", machines, refused)
+	}
+}
+
+// An intent of the whole form read from the cluster's workers, with one
+// value added, is applied to the machines its parts reach: each runs the
+// text, its secrets and its identity as before; a machine no part reaches
+// is not changed.
+func TestAWholeIntentIsApplied(t *testing.T) {
+	c := newCluster(t, "1.13", "cp", "worker", "worker")
+	worker := c.byHost("worker-b")
+	text, _, err := intent.ReadWhole(worker.stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := strings.Replace(text, "machine:\n", "machine:\n  sysctls:\n    net.core.somaxconn: \"1024\"\n", 1)
+	in := linkclient.Intent{Whole: true, Version: 3, Digest: "sha256:" + strings.Repeat("0", 64),
+		Layers: []linkclient.Layer{{ID: "workers", Rank: linkclient.RankRole, Role: "worker", Patches: edited}}}
+	parts, err := compare.WholeParts(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := map[string][]byte{}
+	for a, n := range c.nodes {
+		before[a] = n.stored
+	}
+	e := c.engineWith(t, &events{}, long)
+	r := e.RunBatched(context.Background(), parts, nil, Batch{Acknowledged: livelist.Words}, nil)
+	if got := hosts(c, r, Confirmed, ""); !slices.Equal(got, []string{"worker-b", "worker-c"}) {
+		t.Fatalf("confirmed: %v; the rollout: %v", got, outcome(c, r))
+	}
+	if got := hosts(c, r, Refused, ReasonNoChange); !slices.Equal(got, []string{"cp-a"}) {
+		t.Errorf("not reached: %v; the rollout: %v", got, outcome(c, r))
+	}
+	for _, h := range []string{"worker-b", "worker-c"} {
+		n := c.byHost(h)
+		ch := changedKeys(t, before[n.addr], n.stored)
+		if len(ch) != 1 || !strings.Contains(ch[0], "somaxconn") {
+			t.Errorf("%s: the apply changed %q, want the one sysctl", h, ch)
+		}
+	}
+	if cp := c.byHost("cp-a"); !bytes.Equal(cp.stored, before[cp.addr]) {
+		t.Error("the control plane, which no part reaches, was changed")
 	}
 }

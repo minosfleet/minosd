@@ -525,10 +525,11 @@ type target struct {
 	// rollout of the whole cluster, the named ones of a rollout limited to
 	// chosen machines.
 	chosen bool
-	// leaves are the intent's leaves that reach the machine, merged from
-	// the text and the layers that reach it (compare.Effective); none when
-	// no part reaches it.
-	leaves []intent.Leaf
+	// want is what the machine is to hold: the intent's leaves that reach
+	// it, merged from the text and the layers that reach it
+	// (compare.Effective), or for an intent of the whole form its rendering
+	// (compare.Render); nothing when no part reaches it.
+	want want
 	// last, at a takeover, is what the last report says of a machine it
 	// shows applying: the machine is judged (adopt), not planned.
 	last *MachineResult
@@ -660,7 +661,7 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 		// left under a try are judged, and nothing else begins.
 		for i, t := range targets {
 			if t.last != nil && rep.Machines[i].State == Pending {
-				rep.Machines[i] = e.adopt(ctx, t, cps, t.leaves, nil, *t.last, false)
+				rep.Machines[i] = e.adopt(ctx, t, cps, t.want, nil, *t.last, false)
 			}
 		}
 		e.stop(ctx, rep.Machines, 0, ReasonHalted)
@@ -675,9 +676,9 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 			return rep
 		}
 		if t.last != nil {
-			rep.Machines[i] = e.adopt(ctx, t, cps, t.leaves, nil, *t.last, true)
+			rep.Machines[i] = e.adopt(ctx, t, cps, t.want, nil, *t.last, true)
 		} else {
-			rep.Machines[i] = e.machine(ctx, t, cps, t.leaves, nil)
+			rep.Machines[i] = e.machine(ctx, t, cps, t.want, nil)
 		}
 		if halts(rep.Machines[i]) {
 			e.stop(ctx, rep.Machines, 0, ReasonHalted)
@@ -726,9 +727,9 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 					}
 				}()
 				if targets[i].last != nil {
-					ended[k] = e.adopt(ctx, targets[i], cps, targets[i].leaves, prev, *targets[i].last, true)
+					ended[k] = e.adopt(ctx, targets[i], cps, targets[i].want, prev, *targets[i].last, true)
 				} else {
-					ended[k] = e.machine(ctx, targets[i], cps, targets[i].leaves, prev)
+					ended[k] = e.machine(ctx, targets[i], cps, targets[i].want, prev)
 				}
 			}()
 		}
@@ -943,7 +944,7 @@ func (e *Engine) plan(ctx context.Context, targets []target, ms []MachineResult)
 		if !tg.chosen || ms[i].State != Pending || tg.last != nil {
 			continue
 		}
-		why := e.judge(ctx, t, tg.addr, tg.leaves)
+		why := e.judge(ctx, t, tg.addr, tg.want)
 		switch why {
 		case "":
 			e.note(tg.addr, LogStep{Kind: StepPlanned, Outcome: OutcomeDone})
@@ -969,8 +970,8 @@ func (e *Engine) planRefused(ctx context.Context, m MachineResult, why Reason) M
 	return e.end(ctx, m, Refused, why)
 }
 
-// reach tells, for each chosen machine, the leaves that reach it
-// (targets[i].leaves). A machine no part reaches ends Refused with
+// reach tells, for each chosen machine, what it is to hold
+// (targets[i].want). A machine no part reaches ends Refused with
 // ReasonNoChange and is not read; it returns false, with that machine
 // refused, at the first one for which it cannot be told: nothing is changed
 // then.
@@ -1015,7 +1016,7 @@ func (e *Engine) reach(ctx context.Context, targets []target, parts []compare.Pa
 		if !tg.chosen {
 			continue
 		}
-		leaves, _, err := compare.Effective(parts, facts[i])
+		w, err := wantOf(parts, facts[i])
 		switch {
 		case errors.Is(err, compare.ErrUnknownFacts):
 			ms[i] = e.planRefused(ctx, ms[i], ReasonLabels)
@@ -1023,17 +1024,17 @@ func (e *Engine) reach(ctx context.Context, targets []target, parts []compare.Pa
 		case err != nil:
 			ms[i] = e.planRefused(ctx, ms[i], ReasonNotJudged)
 			return false
-		case len(leaves) == 0 && ms[i].State == Pending:
+		case w.empty() && ms[i].State == Pending:
 			ms[i] = e.planRefused(ctx, ms[i], ReasonNoChange)
 		}
-		targets[i].leaves = leaves
+		targets[i].want = w
 	}
 	return true
 }
 
 // judge is the plan of one machine: what Build would say, after the
 // machine was seen to keep what it runs. The configuration is not kept.
-func (e *Engine) judge(ctx context.Context, t Talos, node string, leaves []intent.Leaf) (why Reason) {
+func (e *Engine) judge(ctx context.Context, t Talos, node string, w want) (why Reason) {
 	defer func() {
 		if recover() != nil {
 			why = ReasonUnexpected
@@ -1050,7 +1051,7 @@ func (e *Engine) judge(ctx context.Context, t Talos, node string, leaves []inten
 	if why != "" {
 		return why
 	}
-	_, why = Build(raw, tag, leaves, e.ack)
+	_, why = w.build(raw, tag, e.ack)
 	return why
 }
 
@@ -1125,7 +1126,7 @@ func (e *Engine) lock(node string) func() {
 }
 
 // machine is one machine's step.
-func (e *Engine) machine(ctx context.Context, tg target, cps []target, leaves []intent.Leaf, prev *prevCheck) (r MachineResult) {
+func (e *Engine) machine(ctx context.Context, tg target, cps []target, w want, prev *prevCheck) (r MachineResult) {
 	defer e.lock(tg.addr)()
 	r = MachineResult{Machine: tg.addr, ControlPlane: tg.controlPlane, State: Pending, Started: e.cfg.Now()}
 	defer func() {
@@ -1202,10 +1203,10 @@ func (e *Engine) machine(ctx context.Context, tg target, cps []target, leaves []
 			return refuse(StepReadConfig, why)
 		}
 		e.note(tg.addr, LogStep{Kind: StepReadConfig, Outcome: OutcomeDone})
-		if sent, why = Build(before, tag, leaves, e.ack); why != "" {
+		if sent, why = w.build(before, tag, e.ack); why != "" {
 			return refuse(StepBuilt, why)
 		}
-		e.note(tg.addr, LogStep{Kind: StepBuilt, Outcome: OutcomeDone, Paths: touched(before, tag, leaves)})
+		e.note(tg.addr, LogStep{Kind: StepBuilt, Outcome: OutcomeDone, Paths: w.touched(before, tag)})
 		// A change of node labels, annotations and taints alone waits for the
 		// Node; any other waits the settling time, which is read before the
 		// last read of the machine, so that its reads do not lengthen the

@@ -74,12 +74,13 @@ func (r *Requests) ApplyTakeover(ctx context.Context, in linkclient.Intent, chos
 		return nil, string(ReasonBusy)
 	}
 	defer r.one.Unlock()
-	// An intent of the whole form is not applied by this agent: its text
-	// is a configuration, not patches over the machine's.
+	// An intent of the whole form is the machines' configuration: each
+	// machine gets the rendering of the parts that reach it (BuildWhole).
+	read := compare.Parts
 	if in.Whole {
-		return nil, refusedIntentUnreadable
+		read = compare.WholeParts
 	}
-	parts, err := compare.Parts(in)
+	parts, err := read(in)
 	if err != nil {
 		return nil, refusedIntentUnreadable
 	}

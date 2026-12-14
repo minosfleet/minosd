@@ -119,17 +119,41 @@ func Build(raw []byte, tag string, leaves []intent.Leaf, ack []livelist.Word) (o
 		return nil, ReasonRedaction
 	}
 
+	if why := checkChanges(l, classes, before, after, ack); why != "" {
+		return nil, why
+	}
+
+	result, err := judge(out, tag, leaves)
+	if err != nil || len(result) != len(leaves) {
+		return nil, ReasonNotMatched
+	}
+	for _, r := range result {
+		if r.State != linkclient.Matches {
+			return nil, ReasonNotMatched
+		}
+	}
+	return out, ""
+}
+
+// checkChanges judges what a result changes on a machine, from the
+// configuration before to the one after: nothing changed is no change;
+// every changed leaf is judged by its class on the machine's line (a field
+// refused there refuses, a word the request did not acknowledge refuses); a
+// taint put on a machine not proven a control plane, and a secret changed,
+// added or removed, refuse. Build and BuildWhole hold their results to it
+// alike.
+func checkChanges(l live, classes livelist.Line, before, after config.Provider, ack []livelist.Word) Reason {
 	fb, err := flatten(before)
 	if err != nil {
-		return nil, ReasonUnreadable
+		return ReasonUnreadable
 	}
 	fa, err := flatten(after)
 	if err != nil {
-		return nil, ReasonInvalid
+		return ReasonInvalid
 	}
 	changed := changes(fb, fa)
 	if len(changed) == 0 {
-		return nil, ReasonNoChange
+		return ReasonNoChange
 	}
 	// Every changed leaf is judged by its class (livelist.Classify): the
 	// refused set refuses the machine, with the finer word where there is
@@ -148,41 +172,31 @@ func Build(raw []byte, tag string, leaves []intent.Leaf, ack []livelist.Word) (o
 		if c.Refused {
 			switch {
 			case l.deniedBy(e.kind, e.path) || deniedAsLegacy(l, e.kind, path):
-				return nil, ReasonDeniedByTalos
+				return ReasonDeniedByTalos
 			case locksOut(e.kind, e.path) || locksOutAsLegacy(e.kind, path):
-				return nil, ReasonLocksOut
+				return ReasonLocksOut
 			}
-			return nil, ReasonNotLive
+			return ReasonNotLive
 		}
 		// A control plane renamed leaves a second Node at its address,
 		// which the gates read as no API server there: never tried on a
 		// stand, so refused until it is.
 		if slices.Contains(c.Words, livelist.RenamesNode) && controlPlane(fb) {
-			return nil, ReasonNotLive
+			return ReasonNotLive
 		}
 		for _, w := range c.Words {
 			if !slices.Contains(ack, w) {
-				return nil, ReasonNotAcknowledged
+				return ReasonNotAcknowledged
 			}
 		}
 	}
 	if !provenControlPlane(fb) && workerTaint(fb, fa) {
-		return nil, ReasonWorkerTaint
+		return ReasonWorkerTaint
 	}
 	if same, err := sameSecrets(before, after, fb, fa); err != nil || !same {
-		return nil, ReasonSecret
+		return ReasonSecret
 	}
-
-	result, err := judge(out, tag, leaves)
-	if err != nil || len(result) != len(leaves) {
-		return nil, ReasonNotMatched
-	}
-	for _, r := range result {
-		if r.State != linkclient.Matches {
-			return nil, ReasonNotMatched
-		}
-	}
-	return out, ""
+	return ""
 }
 
 // holdsMarker says whether text holds the redaction marker, as it is or

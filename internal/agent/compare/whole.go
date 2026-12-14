@@ -23,23 +23,19 @@ import (
 // owner allows config imports (Pass.NamesExtra), since it is a name of the
 // machine's own configuration, and counted otherwise.
 
-// wholePart is a part of an intent of the whole form: the text (Layer "")
-// or a layer, with its target.
-type wholePart struct {
-	Layer  string
-	Text   string
-	target linkclient.Layer
-}
-
-// wholeParts reads an intent of the whole form. A text this program's
-// checks refuse refuses the whole intent, as Parts does.
-func wholeParts(in linkclient.Intent) ([]wholePart, error) {
-	var out []wholePart
+// WholeParts reads an intent of the whole form: its text and its layers,
+// in the order they take effect. A text this program's checks refuse
+// refuses the whole intent, as Parts does.
+func WholeParts(in linkclient.Intent) ([]Part, error) {
+	if !in.Whole {
+		return nil, ErrParts
+	}
+	var out []Part
 	if in.Patches != "" {
 		if _, refused := intent.CheckWholeDetailedWith(in.Patches, intent.TalosRedaction); len(refused) > 0 {
 			return nil, ErrParts
 		}
-		out = append(out, wholePart{Text: in.Patches})
+		out = append(out, Part{Whole: true, Text: in.Patches})
 	}
 	layers := slices.Clone(in.Layers)
 	slices.SortStableFunc(layers, func(a, b linkclient.Layer) int {
@@ -52,7 +48,7 @@ func wholeParts(in linkclient.Intent) ([]wholePart, error) {
 		if _, refused := intent.CheckWholeLayerDetailedWith(l.Patches, intent.TalosRedaction); len(refused) > 0 {
 			return nil, ErrParts
 		}
-		out = append(out, wholePart{Layer: l.ID, Text: l.Patches, target: l})
+		out = append(out, Part{Layer: l.ID, Whole: true, Text: l.Patches, target: l})
 	}
 	if len(out) == 0 {
 		return nil, ErrParts
@@ -60,12 +56,47 @@ func wholeParts(in linkclient.Intent) ([]wholePart, error) {
 	return out, nil
 }
 
-// asPart is the part as the selection of Parts reads it.
-func (w wholePart) asPart() Part { return Part{Layer: w.Layer, target: w.target} }
+// ErrNothingReaches says that no part of an intent reaches a machine.
+var ErrNothingReaches = errors.New("compare: no part of the intent reaches the machine")
+
+// Render is a machine's configuration as the parts of an intent of the
+// whole form that reach it render it, with the role and label layers among
+// them. ErrUnknownFacts: which parts reach it cannot be told;
+// ErrNothingReaches: none does.
+func Render(parts []Part, f Facts) (wholeimport.Rendering, []string, error) {
+	var (
+		layers  []wholeimport.Layer
+		reached []string
+	)
+	for _, w := range parts {
+		if !w.Whole {
+			return wholeimport.Rendering{}, nil, ErrParts
+		}
+		ok, err := w.reaches(f)
+		if err != nil {
+			return wholeimport.Rendering{}, nil, err
+		}
+		if !ok {
+			continue
+		}
+		layers = append(layers, wholeimport.Layer{Name: w.Layer, Text: w.Text})
+		if w.Layer != "" && w.target.Rank != linkclient.RankMachine {
+			reached = append(reached, w.Layer)
+		}
+	}
+	if len(layers) == 0 {
+		return wholeimport.Rendering{}, nil, ErrNothingReaches
+	}
+	r, err := wholeimport.Render(layers)
+	if err != nil {
+		return wholeimport.Rendering{}, nil, err
+	}
+	return r, reached, nil
+}
 
 // compareWhole is Compare for an intent of the whole form.
 func (p *Pass) compareWhole(ctx context.Context, in linkclient.Intent, machines []string) []linkclient.IntentReport {
-	parts, err := wholeParts(in)
+	parts, err := WholeParts(in)
 	if err != nil {
 		p.Log.Warn("agent: this agent's checks refuse the intent (its version may be older than the hub's); nothing is compared", "version", in.Version)
 		return nil
@@ -100,15 +131,11 @@ func (p *Pass) compareWhole(ctx context.Context, in linkclient.Intent, machines 
 	return out
 }
 
-func (p *Pass) wholeMachine(ctx context.Context, r observe.TalosReader, addr string, timeout time.Duration, parts []wholePart) (linkclient.IntentReport, string) {
+func (p *Pass) wholeMachine(ctx context.Context, r observe.TalosReader, addr string, timeout time.Duration, parts []Part) (linkclient.IntentReport, string) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	f := Facts{Address: addr}
-	selection := make([]Part, len(parts))
-	for i, w := range parts {
-		selection[i] = w.asPart()
-	}
-	if NeedsLabels(selection) {
+	if NeedsLabels(parts) {
 		lr, ok := r.(observe.LabelReader)
 		if !ok {
 			return linkclient.IntentReport{}, "its node labels cannot be read by this agent"
@@ -134,28 +161,13 @@ func (p *Pass) wholeMachine(ctx context.Context, r observe.TalosReader, addr str
 		return linkclient.IntentReport{}, "its configuration is larger than the agent reads"
 	}
 	f.ControlPlane, f.RoleKnown = Role(raw)
-	var (
-		layers  []wholeimport.Layer
-		reached []string
-	)
-	for i, w := range parts {
-		ok, err := selection[i].reaches(f)
-		if err != nil {
-			return linkclient.IntentReport{}, "which parts of the intent reach it cannot be told"
-		}
-		if !ok {
-			continue
-		}
-		layers = append(layers, wholeimport.Layer{Name: w.Layer, Text: w.Text})
-		if w.Layer != "" && w.target.Rank != linkclient.RankMachine {
-			reached = append(reached, w.Layer)
-		}
-	}
-	if len(layers) == 0 {
+	rendered, reached, err := Render(parts, f)
+	switch {
+	case errors.Is(err, ErrNothingReaches):
 		return linkclient.IntentReport{}, "no part of the intent reaches it"
-	}
-	rendered, err := wholeimport.Render(layers)
-	if err != nil {
+	case errors.Is(err, ErrUnknownFacts):
+		return linkclient.IntentReport{}, "which parts of the intent reach it cannot be told"
+	case err != nil:
 		return linkclient.IntentReport{}, "the parts of the intent that reach it cannot be rendered"
 	}
 	if len(rendered.Sources) > intent.MaxPaths {

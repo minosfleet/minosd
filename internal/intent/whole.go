@@ -35,6 +35,18 @@ var upgradeOwned = map[string][][]string{
 	"KubeletConfig":               {{"image"}},
 }
 
+// UpgradeOwned are the image fields upgrades own in a document of a kind
+// ("" for the machine configuration), as field names from the document's
+// top: the text of the whole form never holds them, and an apply takes
+// them from the machine.
+func UpgradeOwned(kind string) [][]string {
+	var out [][]string
+	for _, f := range upgradeOwned[docKind(kind)] {
+		out = append(out, slices.Clone(f))
+	}
+	return out
+}
+
 // docKind is the key of the lists above for a document's kind.
 func docKind(kind string) string {
 	if kind == "" {

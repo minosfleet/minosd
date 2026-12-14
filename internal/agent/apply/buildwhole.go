@@ -1,0 +1,447 @@
+package apply
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"slices"
+
+	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
+	"go.yaml.in/yaml/v3"
+
+	"github.com/minosfleet/minosd/internal/agent/compare"
+	"github.com/minosfleet/minosd/internal/agent/livelist"
+	"github.com/minosfleet/minosd/internal/intent"
+	"github.com/minosfleet/minosd/internal/intent/wholeimport"
+)
+
+// BuildWhole makes the configuration a machine is to run from an intent of
+// the whole form: the rendering of the parts that reach the machine, which
+// is the configuration itself, with each value marked `!kept` taken from
+// the machine's active configuration (raw, secrets included) at the same
+// path, and left out where the machine has none, and the image fields
+// upgrades own taken from the machine likewise. A document the rendering
+// does not hold is not in the result: the machine stops running it.
+//
+// It refuses, in this order: a line the engine does not manage; a
+// configuration the machinery cannot read or that holds the redaction
+// marker; a machine whose configuration cannot be compared with the
+// rendering, and one that already matches it (no change); a `!kept` value
+// inside a list element the machine holds as another element (the value
+// would move to it); an upgrade-owned field written in the rendering; then
+// every check of Build's result (checkChanges); and a result that the
+// comparison of the whole form does not find equal to the rendering.
+//
+// Neither the configuration nor anything the machinery says about it leaves
+// this function: an error of the machinery may quote it.
+func BuildWhole(raw []byte, tag string, r wholeimport.Rendering, ack []livelist.Word) (out []byte, why Reason) {
+	defer func() {
+		if recover() != nil {
+			out, why = nil, ReasonUnexpected
+		}
+	}()
+	l, ok := liveFor(tag)
+	if !ok {
+		return nil, ReasonLine
+	}
+	classes, _ := livelist.For(tag)
+	if r.Text == "" {
+		return nil, ReasonNoChange
+	}
+	if holdsMarker(raw) {
+		return nil, ReasonRedaction
+	}
+	before, err := configloader.NewFromBytes(raw, configloader.WithNoValidation())
+	if err != nil {
+		return nil, ReasonUnreadable
+	}
+	if leafHoldsMarker(before) {
+		return nil, ReasonRedaction
+	}
+	switch diffs, err := wholeDifferences(raw, r); {
+	case err != nil:
+		return nil, ReasonNotJudged
+	case len(diffs) == 0:
+		return nil, ReasonNoChange
+	}
+	out, why = fillWhole(r.Text, raw)
+	if why != "" {
+		return nil, why
+	}
+	if holdsMarker(out) {
+		return nil, ReasonRedaction
+	}
+	after, err := configloader.NewFromBytes(out, configloader.WithNoValidation())
+	if err != nil {
+		return nil, ReasonInvalid
+	}
+	if leafHoldsMarker(after) {
+		return nil, ReasonRedaction
+	}
+	if why := checkChanges(l, classes, before, after, ack); why != "" {
+		return nil, why
+	}
+	if diffs, err := wholeDifferences(out, r); err != nil || len(diffs) > 0 {
+		return nil, ReasonNotMatched
+	}
+	return out, ""
+}
+
+// wholeDifferences compares a configuration with a rendering as the
+// comparison of the whole form does: the configuration read as an import
+// reads it, Talos's redaction first.
+func wholeDifferences(raw []byte, r wholeimport.Rendering) ([]wholeimport.Difference, error) {
+	text, _, err := intent.ReadWhole(raw)
+	if err != nil {
+		return nil, err
+	}
+	return wholeimport.Compare(r, text)
+}
+
+// errKeptMoved says that a `!kept` value lies in a list element the
+// machine holds as another element.
+var errKeptMoved = errors.New("apply: a kept value would move to another list element")
+
+// fillWhole is the rendering's text with its `!kept` values and the
+// upgrade-owned fields taken from the machine's configuration raw.
+func fillWhole(text string, raw []byte) ([]byte, Reason) {
+	machine, err := documentsOf(raw)
+	if err != nil {
+		return nil, ReasonUnreadable
+	}
+	docs, err := documentList([]byte(text))
+	if err != nil {
+		return nil, ReasonInvalid
+	}
+	var out bytes.Buffer
+	for i, d := range docs {
+		m := machine[d.key]
+		var from *yaml.Node
+		if m != nil {
+			from = m.root
+		}
+		// A kept value that would move to another list element has no
+		// word of its own yet: the intent cannot be applied as it is.
+		if err := fillKept(d.root, from); err != nil {
+			return nil, ReasonInvalid
+		}
+		for _, f := range intent.UpgradeOwned(d.kind) {
+			if nodeAt(d.root, f) != nil {
+				return nil, ReasonInvalid
+			}
+			if from == nil {
+				continue
+			}
+			if v := nodeAt(from, f); v != nil {
+				setAt(d.root, f, deepCopy(v))
+			}
+		}
+		if i > 0 {
+			out.WriteString("---\n")
+		}
+		enc := yaml.NewEncoder(&out)
+		enc.SetIndent(2)
+		if err := enc.Encode(d.root); err != nil {
+			return nil, ReasonInvalid
+		}
+		if err := enc.Close(); err != nil {
+			return nil, ReasonInvalid
+		}
+	}
+	return out.Bytes(), ""
+}
+
+type document struct {
+	key, kind string
+	root      *yaml.Node
+}
+
+// documentsOf are the documents of a configuration in order, keyed by
+// kind and name; the machine configuration's kind is "". A document that
+// is not a mapping, or two with one key, make it unreadable.
+func documentsOf(b []byte) (map[string]*document, error) {
+	list, err := documentList(b)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]*document{}
+	for _, d := range list {
+		out[d.key] = d
+	}
+	return out, nil
+}
+
+func documentList(b []byte) ([]*document, error) {
+	var out []*document
+	seen := map[string]bool{}
+	dec := yaml.NewDecoder(bytes.NewReader(b))
+	for {
+		var doc yaml.Node
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil || doc.Kind != yaml.DocumentNode || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
+			return nil, errors.New("apply: a document cannot be read")
+		}
+		root := doc.Content[0]
+		kind, name := scalar(root, "kind"), scalar(root, "name")
+		key := kind + "\x00" + name
+		if seen[key] {
+			return nil, errors.New("apply: two documents of one kind and name")
+		}
+		seen[key] = true
+		out = append(out, &document{key: key, kind: kind, root: root})
+	}
+	return out, nil
+}
+
+// scalar is the value of a mapping's scalar key, or "".
+func scalar(m *yaml.Node, key string) string {
+	if v := child(m, key); v != nil && v.Kind == yaml.ScalarNode {
+		return v.Value
+	}
+	return ""
+}
+
+// child is a mapping's value at a key, or nil.
+func child(m *yaml.Node, key string) *yaml.Node {
+	if m == nil || m.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			return m.Content[i+1]
+		}
+	}
+	return nil
+}
+
+// nodeAt is the value at a path of field names, or nil.
+func nodeAt(n *yaml.Node, path []string) *yaml.Node {
+	for _, k := range path {
+		if n = child(n, k); n == nil {
+			return nil
+		}
+	}
+	return n
+}
+
+// setAt puts v at a path of field names, making the mappings on the way.
+func setAt(n *yaml.Node, path []string, v *yaml.Node) {
+	for i, k := range path {
+		next := child(n, k)
+		if i == len(path)-1 {
+			if next != nil {
+				*next = *v
+				return
+			}
+			n.Content = append(n.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: k}, v)
+			return
+		}
+		if next == nil || next.Kind != yaml.MappingNode {
+			next = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+			if old := child(n, k); old != nil {
+				*old = *next
+				next = old
+			} else {
+				n.Content = append(n.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: k}, next)
+			}
+		}
+		n = next
+	}
+}
+
+func deepCopy(n *yaml.Node) *yaml.Node {
+	c := *n
+	c.Content = nil
+	for _, x := range n.Content {
+		c.Content = append(c.Content, deepCopy(x))
+	}
+	return &c
+}
+
+// fillKept replaces each `!kept` value under n with a copy of the
+// machine's value m at the same place, or takes the key out where the
+// machine has none. A list element that holds a `!kept` value is matched
+// with the machine's element at its index only when the two are the same
+// element (sameElement).
+func fillKept(n, m *yaml.Node) error {
+	switch n.Kind {
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(n.Content); {
+			k, v := n.Content[i], n.Content[i+1]
+			mv := child(m, k.Value)
+			if isKept(v) {
+				if mv == nil {
+					n.Content = slices.Delete(n.Content, i, i+2)
+					continue
+				}
+				n.Content[i+1] = deepCopy(mv)
+				i += 2
+				continue
+			}
+			if err := fillKept(v, mv); err != nil {
+				return err
+			}
+			i += 2
+		}
+	case yaml.SequenceNode:
+		for i, e := range n.Content {
+			if !holdsKept(e) {
+				continue
+			}
+			var me *yaml.Node
+			if m != nil && m.Kind == yaml.SequenceNode && i < len(m.Content) {
+				me = m.Content[i]
+			}
+			if me != nil && !sameElement(e, me) {
+				return errKeptMoved
+			}
+			if isKept(e) {
+				if me == nil {
+					return errKeptMoved
+				}
+				n.Content[i] = deepCopy(me)
+				continue
+			}
+			if err := fillKept(e, me); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func isKept(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.Tag == intent.KeptTag }
+
+func holdsKept(n *yaml.Node) bool {
+	return isKept(n) || slices.ContainsFunc(n.Content, holdsKept)
+}
+
+// elementKeys name the element of a list Talos keeps secrets in: a link by
+// its name or its selector, a VLAN by its id, a WireGuard peer by its
+// public key.
+var elementKeys = []string{"interface", "deviceSelector", "vlanId", "publicKey"}
+
+// sameElement says whether a list element of the rendering is the
+// machine's element at its index: equal at every key of elementKeys either
+// holds, with at least one such key; for elements without one, equal at
+// every value but the `!kept` ones.
+func sameElement(e, m *yaml.Node) bool {
+	if e.Kind != yaml.MappingNode || m.Kind != yaml.MappingNode {
+		return isKept(e) || equalNodes(e, m)
+	}
+	named := false
+	for _, k := range elementKeys {
+		a, b := child(e, k), child(m, k)
+		if a == nil && b == nil {
+			continue
+		}
+		if a == nil || b == nil || isKept(a) || !equalNodes(a, b) {
+			return false
+		}
+		named = true
+	}
+	return named || equalNodes(e, m)
+}
+
+// equalNodes compares two values, a `!kept` value on the rendering's side
+// equal to anything.
+func equalNodes(a, b *yaml.Node) bool {
+	if isKept(a) {
+		return true
+	}
+	if a.Kind == yaml.AliasNode || b.Kind == yaml.AliasNode {
+		return false
+	}
+	if a.Kind != b.Kind {
+		return false
+	}
+	switch a.Kind {
+	case yaml.ScalarNode:
+		return a.Value == b.Value
+	case yaml.SequenceNode:
+		if len(a.Content) != len(b.Content) {
+			return false
+		}
+		for i := range a.Content {
+			if !equalNodes(a.Content[i], b.Content[i]) {
+				return false
+			}
+		}
+		return true
+	case yaml.MappingNode:
+		if len(a.Content) != len(b.Content) {
+			return false
+		}
+		for i := 0; i+1 < len(a.Content); i += 2 {
+			if v := child(b, a.Content[i].Value); v == nil || !equalNodes(a.Content[i+1], v) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// want is what a machine is to hold: the leaves of an intent of patches,
+// or the rendering of an intent of the whole form.
+type want struct {
+	leaves []intent.Leaf
+	whole  *wholeimport.Rendering
+}
+
+// wantOf is what the parts that reach a machine of facts f hold it to.
+// Nothing reaches it: an empty want.
+func wantOf(parts []compare.Part, f compare.Facts) (want, error) {
+	if len(parts) > 0 && parts[0].Whole {
+		r, _, err := compare.Render(parts, f)
+		switch {
+		case errors.Is(err, compare.ErrNothingReaches):
+			return want{}, nil
+		case err != nil:
+			return want{}, err
+		}
+		return want{whole: &r}, nil
+	}
+	leaves, _, err := compare.Effective(parts, f)
+	if err != nil {
+		return want{}, err
+	}
+	return want{leaves: leaves}, nil
+}
+
+func (w want) empty() bool { return w.whole == nil && len(w.leaves) == 0 }
+
+// build is Build or BuildWhole, as the intent's form is.
+func (w want) build(raw []byte, tag string, ack []livelist.Word) ([]byte, Reason) {
+	if w.whole != nil {
+		return BuildWhole(raw, tag, *w.whole, ack)
+	}
+	return Build(raw, tag, w.leaves, ack)
+}
+
+// touched is the paths a change built on raw touches: for the whole form,
+// the rendering's paths the machine does not hold as rendered (a path only
+// the machine holds is not named: it is a name of the machine's own
+// configuration).
+func (w want) touched(raw []byte, tag string) []PathName {
+	if w.whole == nil {
+		return touched(raw, tag, w.leaves)
+	}
+	diffs, err := wholeDifferences(raw, *w.whole)
+	out := []PathName{}
+	if err != nil {
+		for _, s := range w.whole.Sources {
+			out = append(out, PathName{Document: s.Path.Document, Path: s.Path.Path})
+		}
+		return out
+	}
+	for _, d := range diffs {
+		if d.State != wholeimport.Extra {
+			out = append(out, PathName{Document: d.Path.Document, Path: d.Path.Path})
+		}
+	}
+	return out
+}
