@@ -525,3 +525,28 @@ func TestAttachLinkFetchDetails(t *testing.T) {
 		t.Errorf("the link after the store came back: %d", r.status)
 	}
 }
+
+// TestAttachLinkKeepsAForbiddenImport: the manifest served for a cluster
+// whose agent said its owner forbids config imports says forbidden, so
+// that an attach again by the link keeps it.
+func TestAttachLinkKeepsAForbiddenImport(t *testing.T) {
+	ctx := context.Background()
+	h := newHarnessOf(t, stored)
+	for _, c := range []struct{ name, said, want string }{
+		{"import-forbidden", store.ConfigImportForbidden, `"--config-import=forbidden"`},
+		{"import-allowed", store.ConfigImportAllowed, `"--config-import=allowed"`},
+	} {
+		cl := createCluster(t, h, c.name)
+		if err := h.hub.store.Write(ctx, func(q store.Queries) error {
+			_, err := q.SetClusterAgentConfigImport(ctx, cl.Id, 1, c.said)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		_, path := newLink(t, h, cl.Id)
+		r := fetch(t, h, http.MethodGet, path)
+		if r.status != http.StatusOK || !strings.Contains(string(r.body), c.want) {
+			t.Errorf("%s: %d, the manifest does not say %s", c.name, r.status, c.want)
+		}
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -77,10 +78,7 @@ func redactedValues(plain, red []byte, marker string) ([]string, error) {
 				taken = v[len(pre) : len(v)-len(suf)]
 			}
 		}
-		add(taken)
-		if d, err := base64.StdEncoding.DecodeString(squeeze(taken)); err == nil {
-			add(string(d))
-		}
+		addForms(add, taken)
 		for _, w := range strings.Fields(taken) {
 			w = strings.Trim(w, `"',;:`)
 			if len(w) >= 16 && keyLike(w) {
@@ -89,6 +87,104 @@ func redactedValues(plain, red []byte, marker string) ([]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// addForms adds a taken value in the forms it could be written in
+// elsewhere: whole, base64-encoded, base64-decoded, its parts between
+// '.', ':', '&' and '=' (a bootstrap token's id and secret, a user and a
+// password), and the values of a URL's query (a join token).
+func addForms(add func(string), v string) {
+	var parts func(s string, depth int)
+	parts = func(s string, depth int) {
+		add(s)
+		add(base64.StdEncoding.EncodeToString([]byte(s)))
+		if depth == 0 {
+			if d, err := base64.StdEncoding.DecodeString(squeeze(s)); err == nil {
+				parts(string(d), depth+1)
+			}
+		}
+		if u, err := url.Parse(s); err == nil && u.Scheme != "" && u.Host != "" {
+			// A URL: its query's values, not its host's words.
+			for _, vs := range u.Query() {
+				for _, q := range vs {
+					if depth == 0 {
+						parts(q, depth+1)
+					}
+				}
+			}
+			return
+		}
+		for _, w := range strings.FieldsFunc(s, func(r rune) bool { return r == '.' || r == ':' || r == '&' || r == '=' }) {
+			if w != s {
+				add(w)
+			}
+		}
+	}
+	parts(v, 0)
+}
+
+// secretElsewhere says whether a value of the text (a scalar's value as
+// YAML reads it, never a key's name, also inside the base64 it may hold)
+// holds a taken value, case ignored and also with whitespace removed.
+func secretElsewhere(text string, taken []string) (bool, error) {
+	if len(taken) == 0 {
+		return false, nil
+	}
+	lower := make([]string, len(taken))
+	for i, v := range taken {
+		lower[i] = strings.ToLower(v)
+	}
+	holds := func(s string) bool {
+		l := strings.ToLower(s)
+		sq := squeeze(l)
+		for _, v := range lower {
+			if strings.Contains(l, v) {
+				return true
+			}
+			if q := squeeze(v); len(q) >= minTakenValue && strings.Contains(sq, q) {
+				return true
+			}
+		}
+		return false
+	}
+	found := false
+	var walk func(n *yaml.Node)
+	walk = func(n *yaml.Node) {
+		switch n.Kind {
+		case yaml.DocumentNode, yaml.SequenceNode:
+			for _, c := range n.Content {
+				walk(c)
+			}
+		case yaml.MappingNode:
+			for i := 0; i+1 < len(n.Content); i += 2 {
+				walk(n.Content[i+1])
+			}
+		case yaml.ScalarNode:
+			if n.Tag == KeptTag {
+				return
+			}
+			if holds(n.Value) {
+				found = true
+				return
+			}
+			if d, err := base64.StdEncoding.DecodeString(squeeze(n.Value)); err == nil && holds(string(d)) {
+				found = true
+			}
+		}
+	}
+	dec := yaml.NewDecoder(strings.NewReader(text))
+	for !found {
+		var doc yaml.Node
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return false, err
+		}
+		walk(&doc)
+	}
+	return found, nil
 }
 
 // keyLike says whether a word has the alphabet of a key or a token:
@@ -239,11 +335,11 @@ func readWholeWith(raw []byte, redact Redaction) (text string, owned []Path, err
 	// A value the redaction took may also stand where Talos does not
 	// redact (a token copied into an environment variable, a YAML alias):
 	// that would leave in clear.
-	sq := squeeze(text)
-	for _, v := range taken {
-		if strings.Contains(text, v) || strings.Contains(sq, squeeze(v)) {
-			return "", nil, ErrWholeSecretElsewhere
-		}
+	switch elsewhere, err := secretElsewhere(text, taken); {
+	case err != nil:
+		return "", nil, ErrWholeUnreadable
+	case elsewhere:
+		return "", nil, ErrWholeSecretElsewhere
 	}
 	if _, refused := CheckWholeDetailedWith(text, redact); refused != nil {
 		for _, rf := range refused {

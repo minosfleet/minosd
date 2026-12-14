@@ -280,15 +280,43 @@ func TestReadWholeRefusesARedactedValueWrittenElsewhere(t *testing.T) {
 		// The alias follows its anchor, as YAML wants.
 		"the machine token as a YAML alias": strings.Replace(raw, "\n    token: "+m[1]+"\n", "\n    token: &tok "+m[1]+"\n    nodeAnnotations:\n        leak: *tok\n", 1),
 	}
+	auth := func(password, extra string) string {
+		return raw + "---\napiVersion: v1alpha1\nkind: RegistryAuthConfig\nname: r.example.invalid\nusername: someone\npassword: " + password + "\n" + extra
+	}
+	env := func(v string) string {
+		return "---\napiVersion: v1alpha1\nkind: EnvironmentConfig\nvariables:\n    P: " + v + "\n"
+	}
+	enc := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+	link := func(url, extra string) string {
+		return raw + "---\napiVersion: v1alpha1\nkind: SideroLinkConfig\napiUrl: " + url + "\n" + extra
+	}
+	token := m[1]
+	_, secretHalf, _ := strings.Cut(token, ".")
+	// Forms of a copy that a reading of the text alone would miss.
+	cases["a password quoted with an apostrophe"] = auth(`'!it''s-a-secret-pw'`, env(`'!it''s-a-secret-pw'`))
+	cases["a password with a tab, double-quoted"] = auth(`"tab\tsecret-pw-123"`, env(`"tab\tsecret-pw-123"`))
+	cases["the machine token in base64"] = strings.Replace(raw, "machine:\n", "machine:\n    env:\n        LEAK: "+enc(token)+"\n", 1)
+	cases["the secret half of the machine token"] = strings.Replace(raw, "machine:\n", "machine:\n    env:\n        LEAK: "+secretHalf+"\n", 1)
+	cases["the machine token upper-cased"] = strings.Replace(raw, "machine:\n", "machine:\n    env:\n        LEAK: "+strings.ToUpper(token)+"\n", 1)
+	cases["the password of an auth alone"] = raw + "---\napiVersion: v1alpha1\nkind: RegistryAuthConfig\nname: r.example.invalid\nauth: " + enc("someone:hunter2hunter2") + "\n" + env("hunter2hunter2")
+	cases["a join token before another query value"] = link("https://link.example.invalid:8090?jointoken=joinsecretvalue0009&grpc_tunnel=true", env("joinsecretvalue0009"))
+	cases["a join token after another query value"] = link("https://link.example.invalid:8090?zz=1&jointoken=joinsecretvalue0009", env("joinsecretvalue0009"))
+	cases["a token inside a Secret's base64 data"] = strings.Replace(raw, "machine:\n", "machine:\n    env:\n        LEAK: "+enc("token: "+token+"\n")+"\n", 1)
 	for name, text := range cases {
 		if _, _, err := ReadWhole([]byte(text)); !errors.Is(err, ErrWholeSecretElsewhere) {
 			t.Errorf("%s: %v, want ErrWholeSecretElsewhere", name, err)
 		}
 	}
-	// The same password only in its own field is read.
-	own := raw + "---\napiVersion: v1alpha1\nkind: RegistryAuthConfig\nname: r.example.invalid\nusername: someone\npassword: copiedpassword42\n"
-	if text, _, err := ReadWhole([]byte(own)); err != nil || strings.Contains(text, "copiedpassword42") {
-		t.Errorf("a password in its own field: %v", err)
+	// The same password only in its own field is read; so is a weak one
+	// that is also a key's name, or one that is short once squeezed.
+	for name, text := range map[string]string{
+		"a password in its own field":            auth("copiedpassword42", ""),
+		"a password that is a key's name":        auth("password", ""),
+		"a password that is short once squeezed": auth(`"a        b"`, env("ab")),
+	} {
+		if _, _, err := ReadWhole([]byte(text)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 

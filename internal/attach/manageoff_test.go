@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -379,11 +381,20 @@ func TestAttachAgainKeepsTheConfigImportSetting(t *testing.T) {
 		}
 	})
 	f.beforeStore = nil
-	if out, err := applyAgain(t, f, a, m); err != nil {
-		t.Fatalf("attach again: %v\n%s", err, out)
+	dir := filepath.Join(t.TempDir(), "again")
+	if err := m.Write(dir); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := a.Apply(context.Background(), m, dir, &out); err != nil {
+		t.Fatalf("attach again: %v\n%s", err, out.String())
 	}
 	if d := deployment(f); !strings.Contains(d, "--config-import=forbidden") || strings.Contains(d, "--config-import=allowed") {
 		t.Errorf("attach again lifted the owner's forbidden:\n%s", d)
+	}
+	// The file the owner may apply by hand says what was applied.
+	if file, err := os.ReadFile(filepath.Join(dir, FileAgent)); err != nil || !bytes.Contains(file, []byte(`"--config-import=forbidden"`)) {
+		t.Errorf("%s does not say forbidden: %v", FileAgent, err)
 	}
 	a.ConfigImport = ConfigImportAllowed
 	if out, err := applyAgain(t, f, a, m); err != nil {

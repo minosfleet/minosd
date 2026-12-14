@@ -105,3 +105,30 @@ func TestFetchLinkChecksThePinAndFollowsNoRedirect(t *testing.T) {
 		}
 	}
 }
+
+// A served manifest of an agent whose owner forbids config imports says
+// so, and reads back with the setting; a setting the hub does not write
+// is refused.
+func TestAServedManifestKeepsAForbiddenImport(t *testing.T) {
+	s := servedParams(t)
+	s.ConfigImport = ConfigImportForbidden
+	body, err := RenderServed(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), `"--config-import=forbidden"`) {
+		t.Fatal("the served manifest does not say forbidden")
+	}
+	got, _, err := ReadServed(body)
+	if err != nil || got.ConfigImport != ConfigImportForbidden {
+		t.Errorf("read %q, %v", got.ConfigImport, err)
+	}
+	bad := strings.Replace(string(body), `"--config-import=forbidden"`, `"--config-import=sometimes"`, 1)
+	if _, _, err := ReadServed([]byte(bad)); err == nil {
+		t.Error("a setting the hub does not write was taken")
+	}
+	s.ConfigImport = "sometimes"
+	if _, err := RenderServed(s); err == nil {
+		t.Error("a setting attach does not write was rendered")
+	}
+}

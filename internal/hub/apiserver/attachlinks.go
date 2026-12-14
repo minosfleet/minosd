@@ -497,7 +497,8 @@ func (s *Server) FetchAttachLink(ctx context.Context, value string, who Fetcher)
 		case !now.Before(expiresAt):
 			return deny("the link has expired")
 		}
-		if _, err := q.GetCluster(ctx, l.ClusterID); err != nil {
+		cluster, err := q.GetCluster(ctx, l.ClusterID)
+		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				refused = true
 				return nil
@@ -526,8 +527,14 @@ func (s *Server) FetchAttachLink(ctx context.Context, value string, who Fetcher)
 			refused = true
 			return errAttachLinkRace
 		}
+		// An agent that said its owner forbids imports keeps that through
+		// an attach again by the link.
+		importSetting := ""
+		if cluster.AgentConfigImport == store.ConfigImportForbidden {
+			importSetting = attach.ConfigImportForbidden
+		}
 		m, err := attach.RenderServed(attach.Served{ClusterID: l.ClusterID, HubURL: s.attach.LinkURL, HubCAPEM: caPEM,
-			AgentImage: img.Observe, JoinToken: token})
+			AgentImage: img.Observe, JoinToken: token, ConfigImport: importSetting})
 		if err != nil {
 			// The words of a refusal never quote the token.
 			return fmt.Errorf("the manifest of attach link %s cannot be rendered: %w", l.ID, err)

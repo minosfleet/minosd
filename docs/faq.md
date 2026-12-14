@@ -98,8 +98,8 @@ it back, also when the hub is gone.
 
 No. Secrets that Talos defines are withheld in the cluster; other values
 leave as keyed digests unless they are on a reviewed allow-list. A config
-import sends the rest of the machines' configuration in clear, kept an
-hour; you may forbid imports. The hub refuses a report that holds key
+import sends the rest of the machines' configuration in clear: kept an
+hour, and as the intent once saved. You may forbid imports. The hub refuses a report that holds key
 material. See [limits](limits.md).
 
 ## Someone copied the agent's Talos certificate.

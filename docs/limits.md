@@ -25,16 +25,14 @@ Do not switch it on in production yet. It has run on stands of up to
 five virtual machines (three control planes, two workers).
 
 - **Whoever controls the hub can change a cluster in the manage mode**:
-  its configuration (whatever Talos accepts but its secrets and
-  identity), its Talos
-  version, and its Kubernetes version (same or next minor). That is what
-  you grant by switching it on.
+  its configuration (but secrets and identity), its Talos version, and
+  its Kubernetes version (same or next minor).
 - **It holds rights close to cluster-admin** (ClusterRoles and their
   bindings, for the manifests sync), held to that use by its code, not by
   the cluster.
 - **In the manage mode the hub manages the cluster in full**: an apply may
-  set images, static pods, manifests, files and arguments. Give access to
-  such a hub as you give cluster-admin. The agent's own updates must still be this project's
+  set images, static pods, manifests, files and arguments: give access to
+  it as to cluster-admin. The agent's own updates must still be this project's
   signed release, and an upgrade request's Kubernetes images must come
   from `registry.k8s.io` or `ghcr.io/siderolabs/kubelet` with a valid
   signature; an apply is not held to that.
@@ -50,15 +48,12 @@ five virtual machines (three control planes, two workers).
   is rolled back by Talos after ten minutes, not early. On Talos 1.13 and
   1.14.0 an early rollback can be refused and leave the failed image
   change on the machine: set it back with `talosctl patch machineconfig`.
-- On amd64 a self-built image without extensions looks stock and would
-  get the plain factory installer: upgrade such machines with `talosctl`.
-- The gates ask each control plane's API server at its node address. A
-  firewall or an egress policy in the way makes every gate fail, and
-  nothing changes.
-- Your own `talosctl apply-config` can overwrite an apply, or be
-  overwritten: the last one wins.
-- The agent holds the machines' secrets in memory while it applies,
-  inside the cluster.
+- A self-built amd64 image without extensions gets the plain factory
+  installer: upgrade such machines with `talosctl`.
+- The gates ask each control plane's API server at its node address: a
+  firewall in the way fails every gate, and nothing changes.
+- Your own `talosctl apply-config` and an apply: the last one wins.
+- The agent holds the machines' secrets in memory while it applies.
 - An apply changes whatever Talos accepts, with warnings you
   acknowledge. The gates read health and fresh connections, not every
   path: a firewall rule against other traffic, or a change Talos makes
@@ -82,7 +77,10 @@ five virtual machines (three control planes, two workers).
   unless they are on a reviewed allow-list. A digest tells equal from
   different, nothing else.
 - **A config import sends the machines' configuration in clear**, after
-  Talos's redaction; `--config-import=forbidden` on attach stops it.
+  Talos's redaction; `--config-import=forbidden` on attach stops it. A
+  redacted value you also wrote elsewhere refuses the machine when found
+  whole, in base64 or as a token's part; one under 8 characters,
+  otherwise encoded, or redacted only on another machine leaves.
 - A secret Talos does not treat as one (a registry mirror URL) leaves as
   a digest. Text you write in an allowed form (an image tag, a document
   name, a workload's name, a sysctl's name, a registry host) leaves in
