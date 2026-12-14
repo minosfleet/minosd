@@ -6887,8 +6887,8 @@ type ConfigImportMachine struct {
 	Text string `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
 	// The image fields left out of text.
 	OwnedByUpgrades []*ConfigImportPath `protobuf:"bytes,4,rep,name=owned_by_upgrades,json=ownedByUpgrades,proto3" json:"owned_by_upgrades,omitempty"`
-	// Set when the machine is not read: unreachable, unreadable or
-	// privateKey. text is then empty.
+	// Set when the machine is not read: unreachable, unreadable,
+	// privateKey or secretCopied. text is then empty.
 	Reason        string `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

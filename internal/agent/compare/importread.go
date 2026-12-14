@@ -95,7 +95,7 @@ func (p *Pass) importMachine(ctx context.Context, r observe.TalosReader, addr st
 	case errors.Is(err, intent.ErrWholeSecretElsewhere):
 		// The owner's to fix; which value is never said.
 		p.Log.Warn("agent: a value Talos redacts is also written where Talos does not redact it; the machine is not read for the config import", "machine", addr)
-		out.Reason = linkclient.ImportUnreadable
+		out.Reason = linkclient.ImportSecretCopied
 		return out
 	case err != nil:
 		out.Reason = linkclient.ImportUnreadable

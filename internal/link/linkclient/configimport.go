@@ -27,9 +27,10 @@ const (
 
 // The reasons a machine is not read, of the closed list.
 const (
-	ImportUnreachable = "unreachable"
-	ImportUnreadable  = "unreadable"
-	ImportPrivateKey  = "privateKey"
+	ImportUnreachable  = "unreachable"
+	ImportUnreadable   = "unreadable"
+	ImportPrivateKey   = "privateKey"
+	ImportSecretCopied = "secretCopied"
 )
 
 // ErrImportUnknown says that the hub has no such import offered in this

@@ -235,7 +235,7 @@ func (l *ImportLink) Result(ctx context.Context, q store.Queries, clusterID stri
 		seen[m.GetMachine()] = true
 		if m.Reason != "" {
 			switch server.ConfigImportMachineReason(m.Reason) {
-			case server.ConfigImportMachineReasonUnreachable, server.ConfigImportMachineReasonUnreadable, server.ConfigImportMachineReasonPrivateKey:
+			case server.ConfigImportMachineReasonUnreachable, server.ConfigImportMachineReasonUnreadable, server.ConfigImportMachineReasonPrivateKey, server.ConfigImportMachineReasonSecretCopied:
 			default:
 				return false, nil, fmt.Errorf("%w: a reason not of the closed list", ErrImportRead)
 			}

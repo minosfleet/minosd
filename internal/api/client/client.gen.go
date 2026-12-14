@@ -1031,15 +1031,18 @@ func (e ConfigImportKeptReason) Valid() bool {
 
 // Defines values for ConfigImportMachineReason.
 const (
-	ConfigImportMachineReasonPrivateKey  ConfigImportMachineReason = "privateKey"
-	ConfigImportMachineReasonUnreachable ConfigImportMachineReason = "unreachable"
-	ConfigImportMachineReasonUnreadable  ConfigImportMachineReason = "unreadable"
+	ConfigImportMachineReasonPrivateKey   ConfigImportMachineReason = "privateKey"
+	ConfigImportMachineReasonSecretCopied ConfigImportMachineReason = "secretCopied"
+	ConfigImportMachineReasonUnreachable  ConfigImportMachineReason = "unreachable"
+	ConfigImportMachineReasonUnreadable   ConfigImportMachineReason = "unreadable"
 )
 
 // Valid indicates whether the value is a known member of the ConfigImportMachineReason enum.
 func (e ConfigImportMachineReason) Valid() bool {
 	switch e {
 	case ConfigImportMachineReasonPrivateKey:
+		return true
+	case ConfigImportMachineReasonSecretCopied:
 		return true
 	case ConfigImportMachineReasonUnreachable:
 		return true

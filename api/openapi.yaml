@@ -9099,11 +9099,13 @@ components:
         - unreachable
         - unreadable
         - privateKey
+        - secretCopied
       description: Why one machine was not read. New values may be added.
       x-enum-varnames:
         - ConfigImportMachineReasonUnreachable
         - ConfigImportMachineReasonUnreadable
         - ConfigImportMachineReasonPrivateKey
+        - ConfigImportMachineReasonSecretCopied
     ConfigImportPage:
       type: object
       required:
