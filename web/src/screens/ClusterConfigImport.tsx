@@ -15,7 +15,7 @@ import { Link, useNavigate } from "react-router";
 
 import { ApiError } from "../api/fetcher";
 import { createConfigImport, deleteConfigImport, getGetConfigImportProposalQueryOptions, getGetConfigImportQueryOptions, listMachines, saveConfigImport } from "../api/gen/minosd";
-import type { Cluster, ConfigImport, ConfigImportFailure, ConfigImportKeptReason, ConfigImportMachineReason, ConfigImportProposal, IntentImportPart, Machine } from "../api/gen/minosd.schemas";
+import type { Cluster, ConfigImport, ConfigImportFailure, ConfigImportKeptReason, ConfigImportMachineReason, ConfigImportPart, ConfigImportProposal, Machine } from "../api/gen/minosd.schemas";
 import { canOperate, failure } from "../lib/applyStart";
 import { ago, count, plural } from "../lib/format";
 import { useNow } from "../lib/useNow";
@@ -172,7 +172,13 @@ function Following({ c, id, back, again }: { c: Cluster; id: string; back: strin
   return <Proposal c={c} i={i} p={proposal.data} name={(m) => names.get(m) ?? m} back={back} />;
 }
 
-function partName(p: IntentImportPart, name: (id: string) => string): string {
+// pathsOf says what a part names: its paths, or, for a part that only keeps
+// documents its machines hold with no field of their own, that.
+function pathsOf(p: ConfigImportPart): string {
+  return p.paths > 0 ? plural(p.paths, "path") : "documents only";
+}
+
+function partName(p: ConfigImportPart, name: (id: string) => string): string {
   if (!p.target) {
     return "Base · all machines";
   }
@@ -245,7 +251,7 @@ function Proposal({ c, i, p, name, back }: { c: Cluster; i: ConfigImport; p: Con
       )}
       {p.replacesVersion !== undefined && <p className="note">Saving replaces version {p.replacesVersion}: its text and every layer.</p>}
       <div className="cm">
-        <Card title={part ? partName(part, name) : "Text"} actions={part && <span className="dim small">{plural(part.machines, "machine")} · {plural(part.paths, "path")}</span>}>
+        <Card title={part ? partName(part, name) : "Text"} actions={part && <span className="dim small">{plural(part.machines, "machine")} · {pathsOf(part)}</span>}>
           {part && <CodeLines text={part.patches} label={partName(part, name)} />}
         </Card>
         <div>
@@ -260,7 +266,7 @@ function Proposal({ c, i, p, name, back }: { c: Cluster; i: ConfigImport; p: Con
                       </button>
                     </td>
                     <td className="num" data-row>
-                      {x.paths}
+                      {x.paths > 0 ? x.paths : "documents"}
                     </td>
                   </tr>
                 ))}

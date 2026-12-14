@@ -213,8 +213,7 @@ func TestADocumentOfItsHeaderAloneIsKept(t *testing.T) {
 	}
 }
 
-// Two spellings of one document across machines: with no name, and with
-// an empty one. Both are the kind's document; the machines' ids agree.
+// A document with an empty name is the kind's document.
 func TestAnEmptyNameIsTheKindsDocument(t *testing.T) {
 	ms := []Machine{
 		{ID: "a", Role: Worker, Text: "version: v1alpha1\nmachine:\n  type: worker\n---\napiVersion: v1alpha1\nkind: LinkConfig\nname: \"\"\nmtu: 1500\n"},
@@ -230,6 +229,23 @@ func TestAnEmptyNameIsTheKindsDocument(t *testing.T) {
 	for _, s := range r.Sources {
 		if s.Path.Document != "v1alpha1" && s.Path.Document != "LinkConfig" {
 			t.Errorf("a path of document %q, want LinkConfig", s.Path.Document)
+		}
+	}
+}
+
+// One document written with another header on another machine (another
+// apiVersion, or a name spelled empty on one and left out on the other):
+// the import refuses it, whichever machine comes first.
+func TestADocumentWithAnotherHeaderIsRefused(t *testing.T) {
+	one := "version: v1alpha1\nmachine:\n  type: worker\n---\n"
+	for _, pair := range [][2]string{
+		{"apiVersion: v1alpha1\nkind: LinkConfig\nmtu: 1500\n", "apiVersion: v1alpha1\nkind: LinkConfig\nname: \"\"\nmtu: 1500\n"},
+		{"apiVersion: v1alpha1\nkind: LinkConfig\nname: \"\"\nmtu: 1500\n", "apiVersion: v1alpha1\nkind: LinkConfig\nmtu: 1500\n"},
+		{"apiVersion: v1alpha1\nkind: TimeSyncConfig\n", "apiVersion: v1beta1\nkind: TimeSyncConfig\n"},
+	} {
+		ms := []Machine{{ID: "a", Role: Worker, Text: one + pair[0]}, {ID: "b", Role: Worker, Text: one + pair[1]}}
+		if _, err := Propose(ms, identity); err == nil || !strings.Contains(err.Error(), "another header") {
+			t.Errorf("%q beside %q: %v", pair[0], pair[1], err)
 		}
 	}
 }

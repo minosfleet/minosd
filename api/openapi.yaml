@@ -9202,6 +9202,37 @@ components:
       unevaluatedProperties:
         not: {}
       description: One page of a list.
+    ConfigImportPart:
+      type: object
+      required:
+        - patches
+        - paths
+        - machines
+      properties:
+        target:
+          $ref: '#/components/schemas/IntentLayerTarget'
+          description: "The machines the part reaches: absent for the intent's text, which reaches every machine."
+        patches:
+          type: string
+          minLength: 1
+          maxLength: 262144
+          description: The part as YAML text of the whole form; a save would keep it.
+        paths:
+          type: integer
+          format: int32
+          minimum: 0
+          description: |-
+            The field paths the text names: 0 for a part that only keeps documents
+            its machines hold with no field the text writes (a document of its
+            header alone).
+        machines:
+          type: integer
+          format: int32
+          minimum: 1
+          description: The machines the part reaches.
+      unevaluatedProperties:
+        not: {}
+      description: "One part of a config import's proposal: the intent's text, or one targeted layer, of the whole form."
     ConfigImportPermission:
       type: string
       enum:
@@ -9263,7 +9294,7 @@ components:
         parts:
           type: array
           items:
-            $ref: '#/components/schemas/IntentImportPart'
+            $ref: '#/components/schemas/ConfigImportPart'
           maxItems: 101
           description: "The parts, in the order they take effect: the text, then the role layers, then the machines' layers by machine id."
         refusedParts:
@@ -10276,11 +10307,8 @@ components:
         paths:
           type: integer
           format: int32
-          minimum: 0
-          description: |-
-            The field paths the text names: 0 for a part that only keeps
-            documents its machines hold with no field of their own (a document
-            of its header alone).
+          minimum: 1
+          description: The field paths the text names.
         machines:
           type: integer
           format: int32

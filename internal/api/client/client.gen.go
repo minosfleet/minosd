@@ -4537,6 +4537,23 @@ type ConfigImportPage struct {
 	NextCursor *string `json:"nextCursor,omitempty"`
 }
 
+// ConfigImportPart One part of a config import's proposal: the intent's text, or one targeted layer, of the whole form.
+type ConfigImportPart struct {
+	// Machines The machines the part reaches.
+	Machines int32 `json:"machines"`
+
+	// Patches The part as YAML text of the whole form; a save would keep it.
+	Patches string `json:"patches"`
+
+	// Paths The field paths the text names: 0 for a part that only keeps documents
+	// its machines hold with no field the text writes (a document of its
+	// header alone).
+	Paths int32 `json:"paths"`
+
+	// Target The machines the part reaches: absent for the intent's text, which reaches every machine.
+	Target *IntentLayerTarget `json:"target,omitempty"`
+}
+
 // ConfigImportPermission The owner's setting for config imports, as the agent says it. New values may be added.
 type ConfigImportPermission string
 
@@ -4574,7 +4591,7 @@ type ConfigImportProposal struct {
 	MachineIds []string `json:"machineIds"`
 
 	// Parts The parts, in the order they take effect: the text, then the role layers, then the machines' layers by machine id.
-	Parts  []IntentImportPart `json:"parts"`
+	Parts  []ConfigImportPart `json:"parts"`
 	ReadAt time.Time          `json:"readAt"`
 
 	// RefusedParts Parts a save would refuse, with why; a proposal with any cannot be saved.
@@ -5118,9 +5135,7 @@ type IntentImportPart struct {
 	// Patches The part as YAML text in the strategic-merge form of Talos; a save would keep it.
 	Patches string `json:"patches"`
 
-	// Paths The field paths the text names: 0 for a part that only keeps
-	// documents its machines hold with no field of their own (a document
-	// of its header alone).
+	// Paths The field paths the text names.
 	Paths int32 `json:"paths"`
 
 	// Target The machines the part reaches: absent for the intent's text, which reaches every machine.

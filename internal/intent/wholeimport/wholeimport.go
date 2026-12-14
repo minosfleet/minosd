@@ -450,6 +450,18 @@ func (t *table) read(i int, text string) error {
 	}
 }
 
+func sameHeader(a, b []*yaml.Node) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Value != b[i].Value {
+			return false
+		}
+	}
+	return true
+}
+
 func isHeader(d *doc, k string) bool {
 	for j := 0; j+1 < len(d.header); j += 2 {
 		if d.header[j].Value == k {
@@ -499,6 +511,11 @@ func (t *table) docOf(m *yaml.Node) (*doc, error) {
 		d = &doc{id: id, header: header, on: make([]bool, t.n)}
 		t.docs[id] = d
 		t.dorder = append(t.dorder, id)
+	} else if !sameHeader(d.header, header) {
+		// One document written with another apiVersion, version or name
+		// spelling on another machine: the parts could give only one of
+		// them back.
+		return nil, fmt.Errorf("document %s with another header", id)
 	}
 	return d, nil
 }

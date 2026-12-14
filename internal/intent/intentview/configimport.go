@@ -53,7 +53,7 @@ func ProposeImport(importID, clusterID string, readAt time.Time, r ImportReading
 		ImportId:     importID,
 		ClusterId:    clusterID,
 		ReadAt:       readAt,
-		Parts:        make([]server.IntentImportPart, 0, len(prop.Parts)),
+		Parts:        make([]server.ConfigImportPart, 0, len(prop.Parts)),
 		RefusedParts: []server.IntentImportRefusedPart{},
 		Kept:         make([]server.ConfigImportKept, 0, len(prop.Kept)),
 		MachineIds:   append([]string{}, prop.MachineIDs...),
@@ -63,7 +63,7 @@ func ProposeImport(importID, clusterID string, readAt time.Time, r ImportReading
 		if err != nil {
 			return server.ConfigImportProposal{}, nil, err
 		}
-		view.Parts = append(view.Parts, server.IntentImportPart{Target: target, Patches: p.Text, Paths: int32(p.Paths), Machines: int32(p.Machines)})
+		view.Parts = append(view.Parts, server.ConfigImportPart{Target: target, Patches: p.Text, Paths: int32(p.Paths), Machines: int32(p.Machines)})
 		// A layer is checked as a layer, as its save and its reads check it.
 		check := CheckWholeLayer
 		if p.Target.Kind == wholeimport.All {
