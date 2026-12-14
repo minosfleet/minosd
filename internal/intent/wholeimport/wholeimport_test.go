@@ -1,0 +1,179 @@
+package wholeimport
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/minosfleet/minosd/internal/intent"
+)
+
+func cfg(hostname, servers, role string, extra string) string {
+	return `version: v1alpha1
+machine:
+  type: !kept
+  token: !kept
+  network:
+    hostname: ` + hostname + `
+  certSANs: [` + role + `]
+cluster:
+  clusterName: !kept
+---
+apiVersion: v1alpha1
+kind: TimeSyncConfig
+ntp:
+  servers: [` + servers + `]
+` + extra
+}
+
+func identity(doc string, names []string) bool {
+	p := strings.Join(names, ".")
+	return doc == "v1alpha1" && (p == "machine.type" || p == "cluster.clusterName")
+}
+
+func machines() []Machine {
+	return []Machine{
+		{ID: "w-1", Role: Worker, Text: cfg("w-1", "a, b", "w", "---\napiVersion: v1alpha1\nkind: ExtensionServiceConfig\nname: nut\nenvironment: [X=1]\n")},
+		{ID: "cp-1", Role: ControlPlane, Text: cfg("cp-1", "a, b", "cp", "")},
+		{ID: "cp-2", Role: ControlPlane, Text: cfg("cp-2", "a, b", "cp", "")},
+		{ID: "w-2", Role: Worker, Text: cfg("w-2", "a, c", "w", ""),
+			OwnedByUpgrades: []intent.Path{{Document: "v1alpha1", Path: "machine.kubelet.image"}}},
+	}
+}
+
+func find(t *testing.T, p Proposal, k TargetKind, who string) Part {
+	t.Helper()
+	for _, part := range p.Parts {
+		if part.Target.Kind == k && (k == All || string(part.Target.Role) == who || part.Target.MachineID == who) {
+			return part
+		}
+	}
+	t.Fatalf("no part %v %q in %+v", k, who, p.Parts)
+	return Part{}
+}
+
+func TestEachValueGoesToOnePlace(t *testing.T) {
+	p, err := Propose(machines(), identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := find(t, p, All, "")
+	for _, want := range []string{"token: !kept", "type: !kept", "clusterName: !kept", "version: v1alpha1"} {
+		if !strings.Contains(base.Text, want) {
+			t.Errorf("base lacks %q:\n%s", want, base.Text)
+		}
+	}
+	if strings.Contains(base.Text, "hostname") || strings.Contains(base.Text, "servers") || strings.Contains(base.Text, "certSANs") {
+		t.Errorf("base holds a value that differs between machines:\n%s", base.Text)
+	}
+	cp := find(t, p, OfRole, "controlplane")
+	if !strings.Contains(cp.Text, "- cp") || !strings.Contains(cp.Text, "servers") {
+		t.Errorf("controlplane layer:\n%s", cp.Text)
+	}
+	// Workers differ on the servers: no worker layer holds them; each worker's own does.
+	w := find(t, p, OfRole, "worker")
+	if strings.Contains(w.Text, "servers") || !strings.Contains(w.Text, "- w") {
+		t.Errorf("worker layer:\n%s", w.Text)
+	}
+	w2 := find(t, p, OneMachine, "w-2")
+	if !strings.Contains(w2.Text, "- c") || !strings.Contains(w2.Text, "- a") {
+		t.Errorf("a list is placed whole: w-2:\n%s", w2.Text)
+	}
+	w1 := find(t, p, OneMachine, "w-1")
+	if !strings.Contains(w1.Text, "name: nut") || !strings.Contains(w1.Text, "X=1") {
+		t.Errorf("a document of one machine goes to its layer:\n%s", w1.Text)
+	}
+	if got := strings.Join(p.MachineIDs, ","); got != "cp-1,cp-2,w-1,w-2" {
+		t.Errorf("machines %s", got)
+	}
+}
+
+func TestKeptSaysWhy(t *testing.T) {
+	p, err := Propose(machines(), identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]Kept{}
+	for _, k := range p.Kept {
+		got[k.Path.Document+" "+k.Path.Path] = k
+	}
+	for path, want := range map[string]KeptReason{
+		"v1alpha1 machine.token":         Secret,
+		"v1alpha1 machine.type":          Identity,
+		"v1alpha1 cluster.clusterName":   Identity,
+		"v1alpha1 machine.kubelet.image": OwnedByUpgrades,
+	} {
+		k, ok := got[path]
+		if !ok || k.Reason != want {
+			t.Errorf("%s: %+v, want %s", path, k, want)
+		}
+	}
+	if got["v1alpha1 machine.token"].Machines != 4 || got["v1alpha1 machine.kubelet.image"].Machines != 1 {
+		t.Errorf("counts: %+v", p.Kept)
+	}
+}
+
+func TestEveryMachineGetsItsConfigurationBack(t *testing.T) {
+	ms := machines()
+	p, err := Propose(ms, identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range ms {
+		var reach []string
+		for _, part := range p.Parts {
+			if part.Target.Kind == All || part.Target.Role == m.Role || part.Target.MachineID == m.ID {
+				reach = append(reach, part.Text)
+			}
+		}
+		got, err := leavesOf(reach)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := leavesOf([]string{m.Text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !mapsEqual(got, want) {
+			t.Errorf("%s: got %v\nwant %v", m.ID, got, want)
+		}
+	}
+}
+
+func TestOneMachineIsAllBase(t *testing.T) {
+	p, err := Propose(machines()[:1], identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Parts) != 1 || p.Parts[0].Target.Kind != All {
+		t.Fatalf("parts %+v", p.Parts)
+	}
+}
+
+func TestRefusals(t *testing.T) {
+	if _, err := Propose(nil, identity); !errors.Is(err, ErrNoMachine) {
+		t.Errorf("no machine: %v", err)
+	}
+	two := []Machine{{ID: "a", Role: Worker, Text: "version: v1alpha1\n"}, {ID: "a", Role: Worker, Text: "version: v1alpha1\n"}}
+	if _, err := Propose(two, identity); err == nil {
+		t.Error("a machine twice was taken")
+	}
+	for name, text := range map[string]string{
+		"alias":     "version: v1alpha1\nmachine: &a {x: 1}\ncluster: *a\n",
+		"twice":     "version: v1alpha1\n---\nversion: v1alpha1\n",
+		"no kind":   "foo: 1\n",
+		"not a map": "- 1\n",
+	} {
+		if _, err := Propose([]Machine{{ID: "m", Role: Worker, Text: text}}, identity); err == nil {
+			t.Errorf("%s was taken", name)
+		}
+	}
+	var many []Machine
+	for i := 0; i < MaxLayers+1; i++ {
+		id := string(rune('A'+i/26)) + string(rune('a'+i%26))
+		many = append(many, Machine{ID: id, Role: Worker, Text: "version: v1alpha1\nmachine:\n  network:\n    hostname: " + id + "\n"})
+	}
+	if _, err := Propose(many, identity); !errors.Is(err, ErrTooManyLayers) {
+		t.Errorf("101 machine layers: %v", err)
+	}
+}
