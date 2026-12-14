@@ -253,7 +253,7 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 				// Config imports are a word of either mode, said again at
 				// every Hello.
 				reads, setting := configImportSetting(req.GetConfigImport())
-				if importSaid, err = s.configImport.Hello(ctx, q, id.ClusterID, epoch, reads, setting); err != nil {
+				if importSaid, err = s.configImport.Hello(ctx, q, id.ClusterID, epoch, reads, setting, req.GetIntentWhole()); err != nil {
 					return err
 				}
 			}

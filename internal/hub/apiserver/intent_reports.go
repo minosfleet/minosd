@@ -32,6 +32,7 @@ var protoStates = map[linkv1alpha1.IntentPathState]server.IntentPathState{
 	linkv1alpha1.IntentPathState_INTENT_PATH_STATE_DIFFERS: server.IntentDiffers,
 	linkv1alpha1.IntentPathState_INTENT_PATH_STATE_ABSENT:  server.IntentAbsent,
 	linkv1alpha1.IntentPathState_INTENT_PATH_STATE_INVALID: server.IntentInvalid,
+	linkv1alpha1.IntentPathState_INTENT_PATH_STATE_EXTRA:   server.IntentExtra,
 }
 
 func reportRefused(rule string) error {
@@ -69,9 +70,19 @@ func (r *IntentReports) Prepare(ctx context.Context, clusterID string, req *link
 		cur   intentSet
 		found bool
 	)
+	// An extra path is named only while the cluster allows config imports,
+	// as its agent said in its Hello.
+	var namesExtra bool
 	if err := r.Store.Read(ctx, func(q store.Queries) (err error) {
-		cur, found, err = readIntentSet(ctx, q, clusterID)
-		return err
+		if cur, found, err = readIntentSet(ctx, q, clusterID); err != nil || !found {
+			return err
+		}
+		c, err := q.GetCluster(ctx, clusterID)
+		if err != nil {
+			return err
+		}
+		namesExtra = c.AgentConfigImport == store.ConfigImportAllowed
+		return nil
 	}); err != nil {
 		return nil, err
 	}
@@ -83,6 +94,22 @@ func (r *IntentReports) Prepare(ctx context.Context, clusterID string, req *link
 		return nil, reportRefused("a version of the intent the hub never gave")
 	case in.digest != cur.digest:
 		return nil, reportRefused("the digest is not that of the version it names")
+	case in.whole != (cur.Form == string(server.IntentFormWhole)) && !in.notCompared:
+		return nil, reportRefused("a report of another form than the intent's")
+	case !in.notCompared && in.whole:
+		parts, err := cur.wholeParts()
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", content.ErrRefused, err)
+		}
+		ordered, err := intent.CheckWholeReport(parts, in.machineID, in.reached, in.entries, namesExtra)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", content.ErrRefused, err)
+		}
+		b, err := json.Marshal(ordered)
+		if err != nil {
+			return nil, err
+		}
+		paths = string(b)
 	case !in.notCompared:
 		sources, err := cur.reportSources()
 		if err != nil {
@@ -114,10 +141,15 @@ type reportIn struct {
 	digest, talos        string
 	notCompared          bool
 	entries              []server.IntentPathResult
+	// whole: a report of the whole form, with the layers it says reached
+	// the machine.
+	whole   bool
+	reached []string
 }
 
 func reportInput(clusterID string, r *linkv1alpha1.IntentReportRequest) (reportIn, error) {
-	in := reportIn{clusterID: clusterID, digest: r.GetIntentDigest(), talos: r.GetTalosVersion(), notCompared: r.GetNotCompared()}
+	in := reportIn{clusterID: clusterID, digest: r.GetIntentDigest(), talos: r.GetTalosVersion(), notCompared: r.GetNotCompared(),
+		whole: r.GetWhole(), reached: r.GetReachedLayers()}
 	if r.GetIntentVersion() == 0 || r.GetIntentVersion() > math.MaxInt64 {
 		return in, reportRefused("a version out of range")
 	}
@@ -141,8 +173,8 @@ func reportInput(clusterID string, r *linkv1alpha1.IntentReportRequest) (reportI
 	}
 	for _, e := range r.GetPaths() {
 		st, ok := protoStates[e.GetState()]
-		if !ok {
-			return in, reportRefused("a state that is not one of the four")
+		if !ok || (st == server.IntentExtra) != (in.whole && st == server.IntentExtra) {
+			return in, reportRefused("a state that is not one of the report's form")
 		}
 		out := server.IntentPathResult{Document: e.GetDocument(), Path: e.GetPath(), State: st}
 		if e.GetMessage() != "" {

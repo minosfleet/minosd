@@ -119,6 +119,7 @@ type Cluster struct {
 	AgentUpgradeDrainHoldsEpoch int64
 	AgentConfigImportEpoch      int64
 	AgentConfigImport           string
+	AgentIntentWholeEpoch       int64
 }
 
 type ClusterComponent struct {

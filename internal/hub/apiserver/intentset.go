@@ -175,6 +175,58 @@ func takesRemovals(ctx context.Context, q store.Queries, c store.Cluster) (bool,
 	return sess.Epoch == c.AgentRemovalsEpoch, nil
 }
 
+// wholeParts are the parts a report of the whole form is held to, in the
+// order they take effect; an error when this hub cannot read a target.
+func (s intentSet) wholeParts() ([]intent.WholePart, error) {
+	out := []intent.WholePart{{Text: s.Patches}}
+	for _, l := range s.layers {
+		m, err := machineOf(l)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, intent.WholePart{ID: l.ID, Text: l.Patches, Machine: m, ForMachine: m != ""})
+	}
+	return out, nil
+}
+
+// takesWhole says whether the cluster's agent compares an intent of the
+// whole form now, as takesRemovals says it of removals.
+func takesWhole(ctx context.Context, q store.Queries, c store.Cluster) (bool, error) {
+	if c.AgentIntentWholeEpoch == 0 {
+		return false, nil
+	}
+	sess, err := q.GetLinkSession(ctx, c.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return sess.Epoch == c.AgentIntentWholeEpoch, nil
+}
+
+// wholeServed says whether this hub takes every text of a set of the
+// whole form, by the checks of that form; a set with removals is not one.
+func (s intentSet) wholeServed() bool {
+	if len(s.removals) > 0 {
+		return false
+	}
+	if s.Patches != "" {
+		if _, refused := intent.CheckWhole(s.Patches); len(refused) > 0 {
+			return false
+		}
+	}
+	for i, l := range s.layers {
+		if len(s.kept[i].Removals) > 0 {
+			return false
+		}
+		if _, refused := intent.CheckWholeLayer(l.Patches); len(refused) > 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // takesBatches says whether the cluster's agent takes an apply request's
 // workers in batches now, as takesLayers says it of layers.
 func takesBatches(ctx context.Context, q store.Queries, c store.Cluster) (bool, error) {
@@ -300,9 +352,23 @@ func LinkIntent(ctx context.Context, q store.Queries, clusterID string) (*linkv1
 			return nil, nil, false, err
 		}
 	}
+	whole := set.Form == string(server.IntentFormWhole)
+	if whole {
+		// An intent of the whole form goes only to an agent that said in
+		// this session that it compares that form, and only when this hub
+		// takes every one of its texts; it is judged here, with the checks
+		// of that form, not by the link's checks of patches.
+		takes, err := takesWhole(ctx, q, c)
+		if err != nil || !takes || !set.wholeServed() {
+			return nil, nil, false, err
+		}
+	}
 	out := &linkv1alpha1.ClusterIntent{Patches: set.Patches, Version: uint64(set.Version), Digest: set.digest, Removals: linkRemovals(set.removals)}
+	if whole {
+		out.Form = string(server.IntentFormWhole)
+	}
 	var texts []string
-	if set.Patches != "" {
+	if set.Patches != "" && !whole {
 		texts = append(texts, set.Patches)
 	}
 	if len(set.layers) > 0 {
@@ -316,7 +382,7 @@ func LinkIntent(ctx context.Context, q store.Queries, clusterID string) (*linkv1
 				return nil, nil, false, err
 			}
 			out.Layers = append(out.Layers, ll)
-			if l.Patches != "" {
+			if l.Patches != "" && !whole {
 				texts = append(texts, l.Patches)
 			}
 		}
@@ -366,12 +432,18 @@ func (s intentSet) reportSources() ([]intent.Source, error) {
 // may reach (intent.SetReach).
 func (s intentSet) pathSummaries(reports []server.IntentReport, machines []server.Machine) []server.IntentPathSummary {
 	reach := intent.NewSetReach(s.kept, machines)
-	sums := intent.SetSummaries(s.Patches, s.removals, s.kept, func(i int) int {
+	notCompared := func(i int) int {
 		if i < 0 {
 			return reach.Count("")
 		}
 		return reach.Count(s.kept[i].ID)
-	})
+	}
+	var sums []server.IntentPathSummary
+	if s.Form == string(server.IntentFormWhole) {
+		sums = intent.WholeSetSummaries(s.Patches, s.kept, notCompared)
+	} else {
+		sums = intent.SetSummaries(s.Patches, s.removals, s.kept, notCompared)
+	}
 	intent.CountSet(sums, reports, func(i int, machineID string) bool {
 		id := ""
 		if sums[i].LayerId != nil {

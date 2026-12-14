@@ -311,12 +311,18 @@ func (s *Server) setSummaries(in *server.ClusterIntent) []server.IntentPathSumma
 		reports = append(reports, s.reportOf(m))
 	}
 	reach := intent.NewSetReach(layers, machines)
-	sums := intent.SetSummaries(textOf(in), nil, layers, func(i int) int {
+	notCompared := func(i int) int {
 		if i < 0 {
 			return reach.Count("")
 		}
 		return reach.Count(layers[i].ID)
-	})
+	}
+	var sums []server.IntentPathSummary
+	if in.Form == server.IntentFormWhole {
+		sums = intent.WholeSetSummaries(textOf(in), layers, notCompared)
+	} else {
+		sums = intent.SetSummaries(textOf(in), nil, layers, notCompared)
+	}
 	intent.CountSet(sums, reports, func(i int, machineID string) bool {
 		id := ""
 		if sums[i].LayerId != nil {

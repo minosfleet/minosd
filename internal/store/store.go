@@ -230,6 +230,11 @@ type Cluster struct {
 	// Hello said it: ConfigImportAllowed or ConfigImportForbidden; "" when
 	// it said none. Written with AgentConfigImportEpoch.
 	AgentConfigImport string
+	// AgentIntentWholeEpoch is the session epoch in whose Hello the agent
+	// said it compares an intent of the whole form; 0 when its last Hello
+	// did not. Written by the link at every Hello
+	// (SetClusterAgentIntentWhole).
+	AgentIntentWholeEpoch int64
 }
 
 // The values of Cluster.ApplySetting and Cluster.AgentMode.
@@ -979,6 +984,9 @@ type Queries interface {
 	// imports: the session's epoch when it said the agent reads them (0
 	// otherwise) and the owner's setting it said ("" for none).
 	SetClusterAgentConfigImport(ctx context.Context, id string, epoch int64, setting string) (bool, error)
+	// SetClusterAgentIntentWhole writes the session's epoch when a Hello
+	// said the agent compares the whole form, 0 otherwise.
+	SetClusterAgentIntentWhole(ctx context.Context, id string, epoch int64) (bool, error)
 
 	InsertAgentUpdate(ctx context.Context, u AgentUpdate) error
 	GetAgentUpdate(ctx context.Context, id string) (AgentUpdate, error)
