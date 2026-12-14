@@ -4106,6 +4106,7 @@ export const IntentPathState = {
   IntentDiffers: 'differs',
   IntentAbsent: 'absent',
   IntentInvalid: 'invalid',
+  IntentExtra: 'extra',
 } as const;
 
 /**

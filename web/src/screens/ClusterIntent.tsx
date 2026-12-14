@@ -165,7 +165,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
   const parts: Part[] = [{ key: "", name: "Base", rank: 1 }, ...ordered.map((l) => ({ key: l.id, layer: l, name: `Layer · ${targetWords(l.target, name)}`, rank: rankOf(l.target) + 1 }))];
   // A node no part reaches is never compared: it is counted apart, as nothing declared for it.
   const nodes = (() => {
-    const by = { differs: 0, invalid: 0, absent: 0, matches: 0, notCompared: 0, nothing: 0 } as Record<string, number>;
+    const by = { differs: 0, extra: 0, invalid: 0, absent: 0, matches: 0, notCompared: 0, nothing: 0 } as Record<string, number>;
     const ms = new Map((machines.data?.items ?? []).map((m) => [m.id, m]));
     for (const r of reports.data?.items ?? []) {
       const w = worstOf(r);
