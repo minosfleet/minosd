@@ -236,6 +236,10 @@ func (c *checker) document(root *yaml.Node) {
 		c.refuse(root.Line, "", ReasonKeyMaterial)
 		return
 	}
+	if c.whole && (hasControl(kind) || hasControl(name)) {
+		c.refuse(root.Line, "", ReasonNotYaml)
+		return
+	}
 	identity := map[string]bool{"version": true}
 	doc := "v1alpha1"
 	if kind != "" {
@@ -326,20 +330,6 @@ func (c *checker) document(root *yaml.Node) {
 				c.refuse(l.line, render(l.segs), ReasonIdentityValue)
 			case upgradeOwnedAt(kind, l.segs):
 				c.refuse(l.line, render(l.segs), ReasonOwnedByUpgrades)
-			case c.layer && atRedacted(kind, l.segs):
-				// A layer's value at or under a field Talos redacts would
-				// replace what the machine keeps there (an untyped one,
-				// which the machinery's redaction does not show).
-				c.refuse(l.line, render(l.segs), ReasonRedactedPath)
-			case c.layer && l.node != nil && l.node.Kind == yaml.ScalarNode && l.node.Tag != "!!null":
-				// A layer's scalar where a protected field lies under it
-				// would replace that field in what broader parts set. An
-				// empty map or a null leaves what the machine keeps under
-				// it (the rendering), and a list is written whole, its
-				// elements `!kept` where the machine keeps them.
-				if why, above := aboveProtected(kind, l.segs); above {
-					c.refuse(l.line, render(l.segs), why)
-				}
 			}
 		}
 	}
@@ -499,6 +489,11 @@ func (w *walker) walk(n *yaml.Node, segs []seg) {
 				// A key that holds a private key is never named: the path
 				// stops at its parent.
 				w.c.refuse(k.Line, render(segs), ReasonKeyMaterial)
+				continue
+			}
+			if w.c.whole && hasControl(k.Value) {
+				w.c.refuse(k.Line, render(segs), ReasonNotYaml)
+				w.stop = true
 				continue
 			}
 			if k.Tag == "!!merge" || strings.HasPrefix(k.Value, "$") {

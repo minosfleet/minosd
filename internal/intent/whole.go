@@ -170,7 +170,7 @@ func wholeDeletable(kind string, segs []seg) bool {
 			return false
 		}
 	}
-	if len(segs) == 1 && (header(kind)[segs[0].name] || header("x")[segs[0].name]) {
+	if len(segs) == 1 && (header("")[segs[0].name] || header("x")[segs[0].name]) {
 		// No document's header is removed, the machine configuration's
 		// own included: what reads as a document would change.
 		return false
@@ -203,36 +203,6 @@ func protected(kind string) [][]string {
 	out := slices.Clone(redactedFields[k])
 	out = append(out, identityFields[k]...)
 	return append(out, upgradeOwned[k]...)
-}
-
-// aboveProtected says whether a value at segs would replace a protected
-// field under it: the field lies strictly under the path.
-func aboveProtected(kind string, segs []seg) (Reason, bool) {
-	n := names(segs)
-	k := docKind(kind)
-	for _, l := range []struct {
-		fields [][]string
-		why    Reason
-	}{{identityFields[k], ReasonIdentityValue}, {upgradeOwned[k], ReasonOwnedByUpgrades}, {redactedFields[k], ReasonRedactedPath}} {
-		for _, want := range l.fields {
-			if len(want) > len(n) && match(want[:len(n)], n) {
-				return l.why, true
-			}
-		}
-	}
-	return "", false
-}
-
-// atRedacted says whether a path is a field Talos redacts or lies under
-// one.
-func atRedacted(kind string, segs []seg) bool {
-	n := names(segs)
-	for _, want := range redactedFields[docKind(kind)] {
-		if len(n) >= len(want) && match(want, n[:len(want)]) {
-			return true
-		}
-	}
-	return false
 }
 
 // documentRemoval checks a document of the whole form that holds the
@@ -322,4 +292,16 @@ func dropKey(m *yaml.Node, key string) {
 			return
 		}
 	}
+}
+
+// hasControl says whether a name holds a control character: a map key, a
+// kind or a name of the whole form holds none, so that no path a part
+// names is read as another (the rendering joins names with NUL).
+func hasControl(s string) bool {
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return true
+		}
+	}
+	return false
 }

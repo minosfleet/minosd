@@ -112,3 +112,53 @@ func TestTheProposalOfAClusterWithAnEmptyNetworkIsSaved(t *testing.T) {
 		t.Errorf("a refused part: %+v", rp)
 	}
 }
+
+// A worker that encrypts etcd with KMS holds the document with no secret
+// in it, and the control plane does not hold it: the worker's layer holds
+// it in clear, and the proposal is one a save takes.
+func TestTheProposalOfAWorkerWithKMSIsSaved(t *testing.T) {
+	enc := "apiVersion: v1alpha1\nkind: KubeEtcdEncryptionConfig\nconfig:\n  apiVersion: apiserver.config.k8s.io/v1\n  kind: EncryptionConfiguration\n  resources:\n    - resources: [secrets]\n      providers:\n        - kms:\n            apiVersion: v2\n            name: kms1\n            endpoint: unix:///var/run/kms.sock\n        - identity: {}\n"
+	in, err := generate.NewInput("minosd-proposal", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r ImportReading
+	for i, mt := range []machine.Type{machine.TypeControlPlane, machine.TypeWorker} {
+		p, err := in.Config(mt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := p.EncodeBytes(encoder.WithComments(encoder.CommentsDisabled))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 1 {
+			raw = append(raw, []byte("---\n"+enc)...)
+		}
+		text, owned, err := intent.ReadWhole(raw)
+		if err != nil {
+			t.Fatalf("%s: %v", mt, err)
+		}
+		m := ImportMachine{ID: []string{"cp-1", "w-1"}[i], Role: []string{"controlplane", "worker"}[i], Text: text}
+		for _, o := range owned {
+			m.OwnedByUpgrades = append(m.OwnedByUpgrades, ImportPath{Document: o.Document, Path: o.Path})
+		}
+		r.Machines = append(r.Machines, m)
+	}
+	view, parts, err := ProposeImport("ci-000000000000000000000003", "cl-1", time.Unix(1_800_000_000, 0), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inLayer := false
+	for _, p := range parts {
+		if p.Target.Kind != wholeimport.All && strings.Contains(p.Text, "kms1") {
+			inLayer = true
+		}
+	}
+	if !inLayer {
+		t.Errorf("no layer holds the encryption configuration, so the case is not tried: %+v", parts)
+	}
+	for _, rp := range view.RefusedParts {
+		t.Errorf("a refused part: %+v", rp)
+	}
+}

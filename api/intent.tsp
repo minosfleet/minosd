@@ -201,8 +201,7 @@ enum IntentRefusalReason {
    * too: Talos's merge skips an empty value, so it says nothing, and redaction skips it, so the
    * field is found by the hub filling it in. Which fields Talos redacts is what the Talos version
    * the hub is built with redacts: a hub built with a later one may refuse a text an earlier hub
-   * kept (see the refused paths of listIntentPaths). In an intent of the whole form, also a
-   * layer's value at or under such a field, or its scalar above one, which would replace it.
+   * kept (see the refused paths of listIntentPaths).
    */
   redactedPath,
 
@@ -212,7 +211,8 @@ enum IntentRefusalReason {
   /**
    * The text, or this document of it, is not YAML, or is YAML the hub does not take: an anchor or
    * alias, a key given twice in one mapping, or a tag other than YAML's standard ones (!!str,
-   * !!int, !!float, !!bool, !!null, !!timestamp, !!map, !!seq; !!binary is key material).
+   * !!int, !!float, !!bool, !!null, !!timestamp, !!map, !!seq; !!binary is key material). In an
+   * intent of the whole form, also a key, kind or name that holds a control character.
    */
   notYaml,
 
@@ -270,13 +270,11 @@ enum IntentRefusalReason {
   /**
    * In an intent of the whole form: the cluster's identity (its certificate authorities, id, name
    * and endpoint, a machine's type) is written as a value; it stays on the machine, written `!kept`.
-   * Also a layer's scalar above it, which would replace it.
    */
   identityValue,
 
   /**
-   * In an intent of the whole form: an image the Talos and Kubernetes upgrades own is written, or a
-   * layer's scalar above one.
+   * In an intent of the whole form: an image the Talos and Kubernetes upgrades own is written.
    */
   ownedByUpgrades,
 }

@@ -108,3 +108,26 @@ func TestRenderKeepsWhatTheMachineKeepsUnderAnEmptyValue(t *testing.T) {
 		})
 	}
 }
+
+// TestRenderNeverReplacesWhatTheMachineKeeps: a narrower value at or under
+// a kept value says nothing, whatever it is.
+func TestRenderNeverReplacesWhatTheMachineKeeps(t *testing.T) {
+	base := "version: v1alpha1\nmachine:\n  token: !kept\n---\napiVersion: v1alpha1\nkind: KubeEtcdEncryptionConfig\nconfig: !kept\n"
+	want := base
+	for name, layer := range map[string]string{
+		"an empty map at it": "apiVersion: v1alpha1\nkind: KubeEtcdEncryptionConfig\nconfig: {}\n",
+		"a value under it":   "apiVersion: v1alpha1\nkind: KubeEtcdEncryptionConfig\nconfig:\n  foo: bar\n",
+		"a null at it":       "version: v1alpha1\nmachine:\n  token:\n",
+		"a removal under it": "apiVersion: v1alpha1\nkind: KubeEtcdEncryptionConfig\nconfig:\n  foo:\n    $patch: delete\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, err := Render([]Layer{{"base", base}, {"one", layer}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.Text != want {
+				t.Errorf("text:\n%s\nwant:\n%s", r.Text, want)
+			}
+		})
+	}
+}

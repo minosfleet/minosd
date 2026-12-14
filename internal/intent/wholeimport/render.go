@@ -38,9 +38,10 @@ var ErrNotRendered = errors.New("wholeimport: a part cannot be rendered")
 
 // Render renders the parts that reach a machine, broader first: a
 // narrower part's value replaces what the broader ones held at the path,
-// under it, or above it (a list whole); a narrower part's `$patch: delete`
-// removes the field, or the named document, the broader ones set. It is
-// the rule Propose checks its proposal by.
+// under it, or above it (a list whole), but never a value the machine
+// keeps; a narrower part's `$patch: delete` removes the field, or the
+// named document, the broader ones set. For a proposal's own parts it
+// agrees with the rule Propose checks its proposal by.
 func Render(layers []Layer) (Rendering, error) {
 	out := newTable(1)
 	docs := map[string]bool{}
@@ -52,6 +53,16 @@ func Render(layers []Layer) (Rendering, error) {
 	at := map[string]*set{}
 	var order []string
 	ordered := map[string]bool{}
+	// keptAtOrAbove says whether a value the machine keeps is set at the
+	// key or at a path above it.
+	keptAtOrAbove := func(key string) bool {
+		for k, s := range at {
+			if (k == key || strings.HasPrefix(key, k+"\x00")) && s.v.kept {
+				return true
+			}
+		}
+		return false
+	}
 	drop := func(match func(k string) bool) {
 		for k := range at {
 			if match(k) {
@@ -89,25 +100,34 @@ func Render(layers []Layer) (Rendering, error) {
 					return Rendering{}, fmt.Errorf("%w: %s: a directive other than a removal", ErrNotRendered, layer.Name)
 				}
 				parent := l.doc.id + "\x00" + strings.Join(names[:len(names)-1], "\x00")
-				drop(func(k string) bool { return k == parent || strings.HasPrefix(k, parent+"\x00") })
+				// The check refuses a removal at, under or above a kept
+				// value; the rendering keeps one all the same.
+				drop(func(k string) bool { return (k == parent || strings.HasPrefix(k, parent+"\x00")) && !at[k].v.kept })
 				continue
 			}
-			// A narrower value replaces what a broader part held at the
-			// path, under it, or above it; a value the machine keeps stays
-			// under an empty one (a map or a null), which then says
-			// nothing more.
-			kept := false
+			// A value the machine keeps is never replaced: a narrower
+			// value at or under it says nothing. Else a narrower value
+			// replaces what a broader part held at the path, under it, or
+			// above it, but the kept values under it, which an empty one
+			// (a map or a null) or a kept one then leaves as they are.
+			if keptAtOrAbove(key) {
+				continue
+			}
+			keptUnder := false
 			drop(func(k string) bool {
 				if k == key || !(strings.HasPrefix(k, key+"\x00") || strings.HasPrefix(key, k+"\x00")) {
 					return false
 				}
-				if strings.HasPrefix(k, key+"\x00") && at[k].v.kept && empty(v.node) {
-					kept = true
+				if at[k].v.kept {
+					keptUnder = true
 					return false
 				}
 				return true
 			})
-			if kept {
+			if keptUnder {
+				if !empty(v.node) && !v.kept {
+					return Rendering{}, fmt.Errorf("%w: %s: a value over what the machine keeps", ErrNotRendered, layer.Name)
+				}
 				delete(at, key)
 				continue
 			}
