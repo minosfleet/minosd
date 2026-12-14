@@ -18,8 +18,10 @@ import (
 // only the machine holds, which the apply takes away. Those are the paths
 // a request is judged by; the rest of the text is what the machine runs
 // already. The agent judges every changed leaf again on the configuration
-// it builds and refuses a word the request did not acknowledge, so a
-// comparison that has gone stale can only make a machine refuse.
+// it builds and refuses a word the request did not acknowledge. A field
+// changed by hand after the comparison, with no word or with one the
+// request acknowledged, is not refused: the apply puts the text back over
+// it without its path having been shown.
 
 // wholeChanging are the leaves an apply of a set of the whole form changes
 // on the machines of ids (nil: every machine), from their current reports

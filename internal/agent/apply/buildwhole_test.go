@@ -240,3 +240,52 @@ func TestBuildWholeTakesTheImagesUpgradesOwnFromTheMachine(t *testing.T) {
 		t.Errorf("an upgrade-owned field in the text gives %q, want %q", why, ReasonInvalid)
 	}
 }
+
+// A document the comparison cannot see (its fields empty, or images
+// upgrades own) is neither removed nor added unseen: one that holds an
+// image upgrades own on the machine is never removed, and one no path of
+// the comparison names is refused, whatever else the text changes.
+func TestBuildWholeChangesNoDocumentUnseen(t *testing.T) {
+	raw := node(t, "1.14", machine.TypeControlPlane, ownLabel["1.14"])
+	text := imported(t, raw)
+	edited := replaceOnce(t, text, "minosd.io/own: x", "minosd.io/own: \"y\"")
+	var docs []string
+	for _, d := range strings.Split(edited, "---\n") {
+		if !strings.Contains(d, "kind: KubeSchedulerConfig\n") {
+			docs = append(docs, d)
+		}
+	}
+	if len(docs) == len(strings.Split(edited, "---\n")) {
+		t.Fatal("the control plane's import has no KubeSchedulerConfig")
+	}
+	if _, why := BuildWhole(raw, tags["1.14"], rendered(t, strings.Join(docs, "---\n")), livelist.Words); why != ReasonNotLive {
+		t.Errorf("a document that holds the scheduler's image, removed: %q, want %q", why, ReasonNotLive)
+	}
+	added := edited + "---\napiVersion: v1alpha1\nkind: TimeSyncConfig\n"
+	if _, why := BuildWhole(raw, tags["1.14"], rendered(t, added), livelist.Words); why != ReasonInvalid {
+		t.Errorf("a document of its header alone, added: %q, want %q", why, ReasonInvalid)
+	}
+}
+
+// A result the comparison does not find equal to the rendering is not
+// sent: a document written without a field Talos fills in.
+func TestBuildWholeRefusesAResultThatDoesNotMatch(t *testing.T) {
+	raw := node(t, "1.14", machine.TypeWorker, "")
+	text := imported(t, raw) + "---\napiVersion: v1alpha1\nkind: EtcFileConfig\nname: app.conf\ncontents: x\n"
+	if _, why := BuildWhole(raw, tags["1.14"], rendered(t, text), livelist.Words); why != ReasonNotMatched {
+		t.Errorf("a document Talos fills in: %q, want %q", why, ReasonNotMatched)
+	}
+}
+
+// A secret the machine holds is never taken away by a text that leaves
+// out its `!kept` line.
+func TestBuildWholeRemovesNoSecret(t *testing.T) {
+	raw := node(t, "1.13", machine.TypeWorker, "machine:\n  registries:\n    config:\n      r.example:\n        auth:\n          username: u\n          password: p\n")
+	text := imported(t, raw)
+	if !strings.Contains(text, "password: "+intent.KeptTag) {
+		t.Fatalf("the import does not keep the password:\n%s", text)
+	}
+	if _, why := BuildWhole(raw, tags["1.13"], rendered(t, dropLine(t, text, "password: "+intent.KeptTag)), livelist.Words); why != ReasonSecret {
+		t.Errorf("the password left out: %q, want %q", why, ReasonSecret)
+	}
+}
