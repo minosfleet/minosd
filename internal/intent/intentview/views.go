@@ -51,6 +51,20 @@ func CheckWhole(text string) ([]Path, []server.IntentRefusedPart) {
 	return nil, parts
 }
 
+// CheckWholeLayer is CheckWhole for a layer of an intent of the whole
+// form: it may also remove what broader parts set.
+func CheckWholeLayer(text string) ([]Path, []server.IntentRefusedPart) {
+	paths, refused := core.CheckWholeLayerDetailedWith(text, redaction)
+	if refused == nil {
+		return paths, nil
+	}
+	parts := make([]server.IntentRefusedPart, len(refused))
+	for i, r := range refused {
+		parts[i] = server.IntentRefusedPart{Line: r.Part.Line, Path: r.Part.Path, Reason: server.IntentRefusalReason(r.Part.Reason)}
+	}
+	return nil, parts
+}
+
 // RefusedDetail is the detail of a 422 for a refused text. It says nothing
 // of the text: the parts are in refused.
 const RefusedDetail = "the intent's text was refused; refused lists the parts by line, path and reason"

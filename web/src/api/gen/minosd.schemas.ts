@@ -4242,6 +4242,60 @@ export interface IntentProblem {
 }
 
 /**
+ * Where a field of a rendering comes from.
+ */
+export interface IntentRenderedField {
+  /**
+     * The document: "v1alpha1" for the machine configuration, else its kind, and "/" and its name for a named one.
+     * @maxLength 512
+     */
+  document: string;
+  /**
+     * The field's path in the document, as a path of the intent names it.
+     * @maxLength 4096
+     */
+  path: string;
+  /**
+     * The layer that set it; absent when the intent's text did.
+     * @maxLength 128
+     */
+  layerId?: string;
+  /** True when the value stays on the machine (written `!kept`): the machine's own fills it. */
+  kept: boolean;
+  [key: string]: unknown;
+}
+
+/**
+ * A machine's configuration as an intent of the whole form gives it: the intent's text and the
+ * layers that reach the machine, narrower over broader. Computed by the hub from the texts alone,
+ * no value read from the cluster: a value the machine keeps is written `!kept`, and the images
+ * upgrades own, which are never in the texts, are the machine's.
+ */
+export interface IntentRendering {
+  /** The machine. */
+  machineId: string;
+  /** The intent's version rendered. */
+  version: number;
+  /**
+     * The configuration documents, YAML, `!kept` where the machine's own value stays.
+     * @maxLength 4194304
+     */
+  text: string;
+  /**
+     * Each field of text, in its order, with the part that set it. At most 10000.
+     * @maxItems 10000
+     */
+  fields: IntentRenderedField[];
+  /**
+     * Layers targeted by node labels: whether one reaches the machine is decided by its Node's labels,
+     * which the hub does not hold, so they are not in text. At most 100.
+     * @maxItems 100
+     */
+  labelLayerIds: string[];
+  [key: string]: unknown;
+}
+
+/**
  * How a machine stands against its cluster's intent, as the agent last reported it. A cache: it is
  * rebuilt from the cluster. It names only the field paths of the intent and a state for each, never
  * a value of the machine's configuration and never a path the intent does not name.
@@ -6195,6 +6249,15 @@ export type ListIntentPathsParams = {
   pathPrefix?: string;
   /** Paths with at least one machine in one of these states. */
   state?: IntentPathState[];
+};
+
+export type RenderClusterIntentParams = {
+  /**
+   * The machine, by its id.
+   * @minLength 1
+   * @maxLength 128
+   */
+  machineId: string;
 };
 
 export type ListIntentReportsParams = {

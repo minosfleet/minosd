@@ -5470,6 +5470,43 @@ type IntentRemoval struct {
 	Path string `json:"path"`
 }
 
+// IntentRenderedField Where a field of a rendering comes from.
+type IntentRenderedField struct {
+	// Document The document: "v1alpha1" for the machine configuration, else its kind, and "/" and its name for a named one.
+	Document string `json:"document"`
+
+	// Kept True when the value stays on the machine (written `!kept`): the machine's own fills it.
+	Kept bool `json:"kept"`
+
+	// LayerId The layer that set it; absent when the intent's text did.
+	LayerId *string `json:"layerId,omitempty"`
+
+	// Path The field's path in the document, as a path of the intent names it.
+	Path string `json:"path"`
+}
+
+// IntentRendering A machine's configuration as an intent of the whole form gives it: the intent's text and the
+// layers that reach the machine, narrower over broader. Computed by the hub from the texts alone,
+// no value read from the cluster: a value the machine keeps is written `!kept`, and the images
+// upgrades own, which are never in the texts, are the machine's.
+type IntentRendering struct {
+	// Fields Each field of text, in its order, with the part that set it. At most 10000.
+	Fields []IntentRenderedField `json:"fields"`
+
+	// LabelLayerIds Layers targeted by node labels: whether one reaches the machine is decided by its Node's labels,
+	// which the hub does not hold, so they are not in text. At most 100.
+	LabelLayerIds []string `json:"labelLayerIds"`
+
+	// MachineId The machine.
+	MachineId string `json:"machineId"`
+
+	// Text The configuration documents, YAML, `!kept` where the machine's own value stays.
+	Text string `json:"text"`
+
+	// Version The intent's version rendered.
+	Version int64 `json:"version"`
+}
+
 // IntentReport How a machine stands against its cluster's intent, as the agent last reported it. A cache: it is
 // rebuilt from the cluster. It names only the field paths of the intent and a state for each, never
 // a value of the machine's configuration and never a path the intent does not name.
@@ -7449,6 +7486,12 @@ type ListIntentPathsParams struct {
 	State *[]IntentPathState `form:"state,omitempty" json:"state,omitempty"`
 }
 
+// RenderClusterIntentParams defines parameters for RenderClusterIntent.
+type RenderClusterIntentParams struct {
+	// MachineId The machine, by its id.
+	MachineId string `form:"machineId" json:"machineId"`
+}
+
 // ListIntentReportsParams defines parameters for ListIntentReports.
 type ListIntentReportsParams struct {
 	// PageSize Maximum number of items on the page.
@@ -8601,6 +8644,7 @@ type ClientInterface interface {
 	// Replace the text. If-Match must carry the current etag. A text equal to the current one (or
 	// none, when there is none) keeps the version; a different one gets the next version. A text this
 	// hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are.
+	// The intent keeps its form: on one of the whole form the text is read in the whole form.
 	ReplaceClusterIntentWithBody(ctx context.Context, clusterId string, params *ReplaceClusterIntentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReplaceClusterIntent performs a PUT /api/v1alpha1/clusters/{clusterId}/intent (the `ReplaceClusterIntent` operationId) request.
@@ -8609,6 +8653,7 @@ type ClientInterface interface {
 	// Replace the text. If-Match must carry the current etag. A text equal to the current one (or
 	// none, when there is none) keeps the version; a different one gets the next version. A text this
 	// hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are.
+	// The intent keeps its form: on one of the whole form the text is read in the whole form.
 	ReplaceClusterIntent(ctx context.Context, clusterId string, params *ReplaceClusterIntentParams, body ReplaceClusterIntentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// EditClusterIntentWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/intent/edits (the `EditClusterIntent` operationId) request,
@@ -8710,7 +8755,9 @@ type ClientInterface interface {
 	// Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
 	// next version. A text that is refused gets 422 with the refused parts; a machine target that names
 	// no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
-	// that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409.
+	// that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409. On an intent
+	// of the whole form the text is read in the whole form, and may remove what broader parts set
+	// (patchDirective).
 	CreateIntentLayerWithBody(ctx context.Context, clusterId string, params *CreateIntentLayerParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateIntentLayer performs a POST /api/v1alpha1/clusters/{clusterId}/intent/layers (the `CreateIntentLayer` operationId) request.
@@ -8719,7 +8766,9 @@ type ClientInterface interface {
 	// Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
 	// next version. A text that is refused gets 422 with the refused parts; a machine target that names
 	// no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
-	// that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409.
+	// that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409. On an intent
+	// of the whole form the text is read in the whole form, and may remove what broader parts set
+	// (patchDirective).
 	CreateIntentLayer(ctx context.Context, clusterId string, params *CreateIntentLayerParams, body CreateIntentLayerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteIntentLayer performs a DELETE /api/v1alpha1/clusters/{clusterId}/intent/layers/{layerId} (the `DeleteIntentLayer` operationId) request.
@@ -8765,6 +8814,15 @@ type ClientInterface interface {
 	// List the field paths of the cluster's intent with the number of machines in each state. A
 	// cluster without an intent has none. Ties of a sort are broken by position.
 	ListIntentPaths(ctx context.Context, clusterId string, params *ListIntentPathsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RenderClusterIntent performs a GET /api/v1alpha1/clusters/{clusterId}/intent/render (the `RenderClusterIntent` operationId) request.
+	//
+	// Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
+	// the cluster. It answers the intent's texts, as reading the intent does: only operators and
+	// admins of the cluster read it. A cluster without an intent, or a machine that is not the
+	// cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
+	// configuration of more than 10000 fields gets 409.
+	RenderClusterIntent(ctx context.Context, clusterId string, params *RenderClusterIntentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListIntentReports performs a GET /api/v1alpha1/clusters/{clusterId}/intent/reports (the `ListIntentReports` operationId) request.
 	//
@@ -9939,6 +9997,7 @@ func (c *Client) CreateClusterIntent(ctx context.Context, clusterId string, para
 // Replace the text. If-Match must carry the current etag. A text equal to the current one (or
 // none, when there is none) keeps the version; a different one gets the next version. A text this
 // hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are.
+// The intent keeps its form: on one of the whole form the text is read in the whole form.
 func (c *Client) ReplaceClusterIntentWithBody(ctx context.Context, clusterId string, params *ReplaceClusterIntentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReplaceClusterIntentRequestWithBody(c.Server, clusterId, params, contentType, body)
 	if err != nil {
@@ -9957,6 +10016,7 @@ func (c *Client) ReplaceClusterIntentWithBody(ctx context.Context, clusterId str
 // Replace the text. If-Match must carry the current etag. A text equal to the current one (or
 // none, when there is none) keeps the version; a different one gets the next version. A text this
 // hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are.
+// The intent keeps its form: on one of the whole form the text is read in the whole form.
 func (c *Client) ReplaceClusterIntent(ctx context.Context, clusterId string, params *ReplaceClusterIntentParams, body ReplaceClusterIntentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReplaceClusterIntentRequest(c.Server, clusterId, params, body)
 	if err != nil {
@@ -10128,7 +10188,9 @@ func (c *Client) ListIntentLayers(ctx context.Context, clusterId string, params 
 // Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
 // next version. A text that is refused gets 422 with the refused parts; a machine target that names
 // no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
-// that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409.
+// that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409. On an intent
+// of the whole form the text is read in the whole form, and may remove what broader parts set
+// (patchDirective).
 func (c *Client) CreateIntentLayerWithBody(ctx context.Context, clusterId string, params *CreateIntentLayerParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateIntentLayerRequestWithBody(c.Server, clusterId, params, contentType, body)
 	if err != nil {
@@ -10147,7 +10209,9 @@ func (c *Client) CreateIntentLayerWithBody(ctx context.Context, clusterId string
 // Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
 // next version. A text that is refused gets 422 with the refused parts; a machine target that names
 // no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
-// that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409.
+// that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409. On an intent
+// of the whole form the text is read in the whole form, and may remove what broader parts set
+// (patchDirective).
 func (c *Client) CreateIntentLayer(ctx context.Context, clusterId string, params *CreateIntentLayerParams, body CreateIntentLayerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateIntentLayerRequest(c.Server, clusterId, params, body)
 	if err != nil {
@@ -10264,6 +10328,25 @@ func (c *Client) EditIntentLayer(ctx context.Context, clusterId string, layerId 
 // cluster without an intent has none. Ties of a sort are broken by position.
 func (c *Client) ListIntentPaths(ctx context.Context, clusterId string, params *ListIntentPathsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListIntentPathsRequest(c.Server, clusterId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RenderClusterIntent performs a GET /api/v1alpha1/clusters/{clusterId}/intent/render (the `RenderClusterIntent` operationId) request.
+//
+// Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
+// the cluster. It answers the intent's texts, as reading the intent does: only operators and
+// admins of the cluster read it. A cluster without an intent, or a machine that is not the
+// cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
+// configuration of more than 10000 fields gets 409.
+func (c *Client) RenderClusterIntent(ctx context.Context, clusterId string, params *RenderClusterIntentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRenderClusterIntentRequest(c.Server, clusterId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -14255,6 +14338,63 @@ func NewListIntentPathsRequest(server string, clusterId string, params *ListInte
 	return req, nil
 }
 
+// NewRenderClusterIntentRequest constructs an http.Request for the RenderClusterIntent method
+func NewRenderClusterIntentRequest(server string, clusterId string, params *RenderClusterIntentParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/intent/render", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", false, "machineId", params.MachineId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListIntentReportsRequest constructs an http.Request for the ListIntentReports method
 func NewListIntentReportsRequest(server string, clusterId string, params *ListIntentReportsParams) (*http.Request, error) {
 	var err error
@@ -17758,6 +17898,7 @@ type ClientWithResponsesInterface interface {
 	// Replace the text. If-Match must carry the current etag. A text equal to the current one (or
 	// none, when there is none) keeps the version; a different one gets the next version. A text this
 	// hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are.
+	// The intent keeps its form: on one of the whole form the text is read in the whole form.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ReplaceClusterIntentWithBodyWithResponse(ctx context.Context, clusterId string, params *ReplaceClusterIntentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceClusterIntentResponse, error)
@@ -17768,6 +17909,7 @@ type ClientWithResponsesInterface interface {
 	// Replace the text. If-Match must carry the current etag. A text equal to the current one (or
 	// none, when there is none) keeps the version; a different one gets the next version. A text this
 	// hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are.
+	// The intent keeps its form: on one of the whole form the text is read in the whole form.
 	ReplaceClusterIntentWithResponse(ctx context.Context, clusterId string, params *ReplaceClusterIntentParams, body ReplaceClusterIntentJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceClusterIntentResponse, error)
 
 	// EditClusterIntentWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/intent/edits (the `EditClusterIntent` operationId) request,
@@ -17877,7 +18019,9 @@ type ClientWithResponsesInterface interface {
 	// Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
 	// next version. A text that is refused gets 422 with the refused parts; a machine target that names
 	// no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
-	// that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409.
+	// that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409. On an intent
+	// of the whole form the text is read in the whole form, and may remove what broader parts set
+	// (patchDirective).
 	//
 	// Returns a wrapper object for the known response body format(s).
 	CreateIntentLayerWithBodyWithResponse(ctx context.Context, clusterId string, params *CreateIntentLayerParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateIntentLayerResponse, error)
@@ -17888,7 +18032,9 @@ type ClientWithResponsesInterface interface {
 	// Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
 	// next version. A text that is refused gets 422 with the refused parts; a machine target that names
 	// no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
-	// that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409.
+	// that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409. On an intent
+	// of the whole form the text is read in the whole form, and may remove what broader parts set
+	// (patchDirective).
 	CreateIntentLayerWithResponse(ctx context.Context, clusterId string, params *CreateIntentLayerParams, body CreateIntentLayerJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateIntentLayerResponse, error)
 
 	// DeleteIntentLayerWithResponse performs a DELETE /api/v1alpha1/clusters/{clusterId}/intent/layers/{layerId} (the `DeleteIntentLayer` operationId) request.
@@ -17944,6 +18090,17 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ListIntentPathsWithResponse(ctx context.Context, clusterId string, params *ListIntentPathsParams, reqEditors ...RequestEditorFn) (*ListIntentPathsResponse, error)
+
+	// RenderClusterIntentWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent/render (the `RenderClusterIntent` operationId) request.
+	//
+	// Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
+	// the cluster. It answers the intent's texts, as reading the intent does: only operators and
+	// admins of the cluster read it. A cluster without an intent, or a machine that is not the
+	// cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
+	// configuration of more than 10000 fields gets 409.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	RenderClusterIntentWithResponse(ctx context.Context, clusterId string, params *RenderClusterIntentParams, reqEditors ...RequestEditorFn) (*RenderClusterIntentResponse, error)
 
 	// ListIntentReportsWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent/reports (the `ListIntentReports` operationId) request.
 	//
@@ -22368,6 +22525,96 @@ func (r ListIntentPathsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ListIntentPathsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RenderClusterIntentResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *IntentRendering
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Problem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RenderClusterIntentResponse) GetJSON200() *IntentRendering {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r RenderClusterIntentResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r RenderClusterIntentResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r RenderClusterIntentResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r RenderClusterIntentResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r RenderClusterIntentResponse) GetApplicationproblemJSON409() *Problem {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r RenderClusterIntentResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r RenderClusterIntentResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r RenderClusterIntentResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RenderClusterIntentResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RenderClusterIntentResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RenderClusterIntentResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -27405,6 +27652,7 @@ func (c *ClientWithResponses) CreateClusterIntentWithResponse(ctx context.Contex
 // Replace the text. If-Match must carry the current etag. A text equal to the current one (or
 // none, when there is none) keeps the version; a different one gets the next version. A text this
 // hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are.
+// The intent keeps its form: on one of the whole form the text is read in the whole form.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) ReplaceClusterIntentWithBodyWithResponse(ctx context.Context, clusterId string, params *ReplaceClusterIntentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceClusterIntentResponse, error) {
@@ -27421,6 +27669,7 @@ func (c *ClientWithResponses) ReplaceClusterIntentWithBodyWithResponse(ctx conte
 // Replace the text. If-Match must carry the current etag. A text equal to the current one (or
 // none, when there is none) keeps the version; a different one gets the next version. A text this
 // hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are.
+// The intent keeps its form: on one of the whole form the text is read in the whole form.
 func (c *ClientWithResponses) ReplaceClusterIntentWithResponse(ctx context.Context, clusterId string, params *ReplaceClusterIntentParams, body ReplaceClusterIntentJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceClusterIntentResponse, error) {
 	rsp, err := c.ReplaceClusterIntent(ctx, clusterId, params, body, reqEditors...)
 	if err != nil {
@@ -27572,7 +27821,9 @@ func (c *ClientWithResponses) ListIntentLayersWithResponse(ctx context.Context, 
 // Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
 // next version. A text that is refused gets 422 with the refused parts; a machine target that names
 // no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
-// that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409.
+// that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409. On an intent
+// of the whole form the text is read in the whole form, and may remove what broader parts set
+// (patchDirective).
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) CreateIntentLayerWithBodyWithResponse(ctx context.Context, clusterId string, params *CreateIntentLayerParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateIntentLayerResponse, error) {
@@ -27589,7 +27840,9 @@ func (c *ClientWithResponses) CreateIntentLayerWithBodyWithResponse(ctx context.
 // Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
 // next version. A text that is refused gets 422 with the refused parts; a machine target that names
 // no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
-// that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409.
+// that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409. On an intent
+// of the whole form the text is read in the whole form, and may remove what broader parts set
+// (patchDirective).
 func (c *ClientWithResponses) CreateIntentLayerWithResponse(ctx context.Context, clusterId string, params *CreateIntentLayerParams, body CreateIntentLayerJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateIntentLayerResponse, error) {
 	rsp, err := c.CreateIntentLayer(ctx, clusterId, params, body, reqEditors...)
 	if err != nil {
@@ -27692,6 +27945,23 @@ func (c *ClientWithResponses) ListIntentPathsWithResponse(ctx context.Context, c
 		return nil, err
 	}
 	return ParseListIntentPathsResponse(rsp)
+}
+
+// RenderClusterIntentWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent/render (the `RenderClusterIntent` operationId) request.
+//
+// Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
+// the cluster. It answers the intent's texts, as reading the intent does: only operators and
+// admins of the cluster read it. A cluster without an intent, or a machine that is not the
+// cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
+// configuration of more than 10000 fields gets 409.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) RenderClusterIntentWithResponse(ctx context.Context, clusterId string, params *RenderClusterIntentParams, reqEditors ...RequestEditorFn) (*RenderClusterIntentResponse, error) {
+	rsp, err := c.RenderClusterIntent(ctx, clusterId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRenderClusterIntentResponse(rsp)
 }
 
 // ListIntentReportsWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent/reports (the `ListIntentReports` operationId) request.
@@ -31967,6 +32237,81 @@ func ParseListIntentPathsResponse(rsp *http.Response) (*ListIntentPathsResponse,
 			return nil, err
 		}
 		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRenderClusterIntentResponse parses an HTTP response from a RenderClusterIntentWithResponse call
+func ParseRenderClusterIntentResponse(rsp *http.Response) (*RenderClusterIntentResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RenderClusterIntentResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest IntentRendering
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest Problem

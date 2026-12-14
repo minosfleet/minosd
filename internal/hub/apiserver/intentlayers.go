@@ -60,7 +60,7 @@ func textPtr(text string) *string {
 // judgeLayer takes the text out of a layer this hub refuses, and gives the
 // refused parts instead, as the intent's read does.
 func judgeLayer(v *server.IntentLayer, form server.IntentForm) {
-	if refused := checkTextAs(form, textOf(v.Patches)); refused != nil {
+	if refused := checkLayerAs(form, textOf(v.Patches)); refused != nil {
 		v.Patches, v.Refused = nil, &refused
 	}
 }
@@ -96,6 +96,16 @@ func layerProblem(ctx context.Context, q store.Queries, clusterID string, target
 		return 409, "the texts of the intent's layers would pass 1 MiB together", nil
 	}
 	return 0, "", nil
+}
+
+// formOf is the form of a cluster's intent: the patches form when it has
+// none, as a layer creates it.
+func formOf(ctx context.Context, q store.Queries, clusterID string) (server.IntentForm, error) {
+	cur, found, err := getIntent(ctx, q, clusterID)
+	if err != nil || !found {
+		return server.IntentFormPatches, err
+	}
+	return intentForm(cur.Form), nil
 }
 
 // saveLayer writes a layer and gives the intent its next version with it,
@@ -189,14 +199,20 @@ func (s *Server) ListIntentLayers(ctx context.Context, req server.ListIntentLaye
 func (s *Server) CreateIntentLayer(ctx context.Context, req server.CreateIntentLayerRequestObject) (resp server.CreateIntentLayerResponseObject, err error) {
 	body := *req.Body
 	scope := idemScope(ctx, "createIntentLayer/"+req.ClusterId)
-	// Judged before the transaction, as the intent's text is.
+	// Judged before the transaction, as the intent's text is, in both
+	// forms: the transaction reads the intent's.
 	target, bad := intent.ReadTarget(body.Target)
-	refused := checkText(body.Patches)
+	both := judgeBoth(body.Patches, true)
 	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
 		if found, err := clusterExists(ctx, q, req.ClusterId); err != nil || !found {
 			resp = server.CreateIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
 			return err
 		}
+		form, err := formOf(ctx, q, req.ClusterId)
+		if err != nil {
+			return err
+		}
+		refused := both.as(form)
 		prev, reqHash, mismatch, err := s.replay(ctx, q, scope, req.Params.IdempotencyKey, body)
 		if err != nil {
 			return err
@@ -263,9 +279,6 @@ func (s *Server) CreateIntentLayer(ctx context.Context, req server.CreateIntentL
 		resp = server.CreateIntentLayer201JSONResponse{Body: view, Headers: server.CreateIntentLayer201ResponseHeaders{ETag: quoteETag(view.Etag), Location: layerLocation(req.ClusterId, row.ID)}}
 		return s.remember(ctx, q, scope, req.Params.IdempotencyKey, reqHash, kept, row.ID)
 	})
-	if errors.Is(err, errWholeHeld) {
-		return server.CreateIntentLayer409ApplicationProblemPlusJSONResponse(problem(409, wholeHeld)), nil
-	}
 	return resp, err
 }
 
@@ -322,13 +335,18 @@ func (s *Server) GetIntentLayer(ctx context.Context, req server.GetIntentLayerRe
 func (s *Server) ReplaceIntentLayer(ctx context.Context, req server.ReplaceIntentLayerRequestObject) (resp server.ReplaceIntentLayerResponseObject, err error) {
 	body := *req.Body
 	target, bad := intent.ReadTarget(body.Target)
-	refused := checkText(body.Patches)
+	both := judgeBoth(body.Patches, true)
 	position := int64(deref(body.Position))
 	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
 		if found, err := clusterExists(ctx, q, req.ClusterId); err != nil || !found {
 			resp = server.ReplaceIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
 			return err
 		}
+		form, err := formOf(ctx, q, req.ClusterId)
+		if err != nil {
+			return err
+		}
+		refused := both.as(form)
 		row, found, err := getLayer(ctx, q, req.ClusterId, req.LayerId)
 		if err != nil {
 			return err
@@ -390,9 +408,6 @@ func (s *Server) ReplaceIntentLayer(ctx context.Context, req server.ReplaceInten
 		resp = server.ReplaceIntentLayer200JSONResponse{Body: view, Headers: server.ReplaceIntentLayer200ResponseHeaders{ETag: quoteETag(view.Etag)}}
 		return nil
 	})
-	if errors.Is(err, errWholeHeld) {
-		return server.ReplaceIntentLayer409ApplicationProblemPlusJSONResponse(problem(409, wholeHeld)), nil
-	}
 	return resp, err
 }
 
