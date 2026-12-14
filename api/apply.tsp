@@ -841,7 +841,9 @@ model ApplyCreateRefusedResponse {
     "ApplyConflictAgentUpdateOpen",
     "ApplyConflictUpgradeOpen",
     "ApplyConflictWarningsNotAcknowledged",
-    "ApplyConflictIntentNotApplied"
+    "ApplyConflictIntentNotApplied",
+    "ApplyConflictAgentCannotApplyWhole",
+    "ApplyConflictIntentNotCompared"
   ]
 )
 enum ApplyConflict {
@@ -914,6 +916,19 @@ enum ApplyConflict {
    * out of the intent, or changes them with talosctl where Talos allows it.
    */
   intentNotApplied,
+
+  /**
+   * The intent is the machines' whole configuration and the cluster's agent has not said in its
+   * session that it applies that form: update the agent, or restart its pod after this hub's upgrade.
+   */
+  agentCannotApplyWhole,
+
+  /**
+   * The intent is the machines' whole configuration and a chosen machine has no comparison of this
+   * version yet, or its comparison counted paths it did not name: what the apply would change there
+   * cannot be told. Wait for the agent's next comparison, or choose the compared machines.
+   */
+  intentNotCompared,
 }
 
 /** Problem details of a refused apply request or cancel (409): conflict says which rule refused it. */

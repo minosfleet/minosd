@@ -266,6 +266,7 @@ func (e AgentUpdateState) Valid() bool {
 
 // Defines values for ApplyConflict.
 const (
+	ApplyConflictAgentCannotApplyWhole   ApplyConflict = "agentCannotApplyWhole"
 	ApplyConflictAgentCannotBatch        ApplyConflict = "agentCannotBatch"
 	ApplyConflictAgentCannotChoose       ApplyConflict = "agentCannotChoose"
 	ApplyConflictAgentCannotLayer        ApplyConflict = "agentCannotLayer"
@@ -275,6 +276,7 @@ const (
 	ApplyConflictApplyOff                ApplyConflict = "applyOff"
 	ApplyConflictEnded                   ApplyConflict = "ended"
 	ApplyConflictIntentNotApplied        ApplyConflict = "intentNotApplied"
+	ApplyConflictIntentNotCompared       ApplyConflict = "intentNotCompared"
 	ApplyConflictIntentNotCurrent        ApplyConflict = "intentNotCurrent"
 	ApplyConflictIntentRefused           ApplyConflict = "intentRefused"
 	ApplyConflictMachineLayerUnresolved  ApplyConflict = "machineLayerUnresolved"
@@ -286,6 +288,8 @@ const (
 // Valid indicates whether the value is a known member of the ApplyConflict enum.
 func (e ApplyConflict) Valid() bool {
 	switch e {
+	case ApplyConflictAgentCannotApplyWhole:
+		return true
 	case ApplyConflictAgentCannotBatch:
 		return true
 	case ApplyConflictAgentCannotChoose:
@@ -303,6 +307,8 @@ func (e ApplyConflict) Valid() bool {
 	case ApplyConflictEnded:
 		return true
 	case ApplyConflictIntentNotApplied:
+		return true
+	case ApplyConflictIntentNotCompared:
 		return true
 	case ApplyConflictIntentNotCurrent:
 		return true

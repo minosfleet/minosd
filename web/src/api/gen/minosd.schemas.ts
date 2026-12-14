@@ -286,6 +286,8 @@ export const ApplyConflict = {
   ApplyConflictUpgradeOpen: 'upgradeOpen',
   ApplyConflictWarningsNotAcknowledged: 'warningsNotAcknowledged',
   ApplyConflictIntentNotApplied: 'intentNotApplied',
+  ApplyConflictAgentCannotApplyWhole: 'agentCannotApplyWhole',
+  ApplyConflictIntentNotCompared: 'intentNotCompared',
 } as const;
 
 /**

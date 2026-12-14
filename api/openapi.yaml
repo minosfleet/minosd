@@ -7196,6 +7196,8 @@ components:
         - upgradeOpen
         - warningsNotAcknowledged
         - intentNotApplied
+        - agentCannotApplyWhole
+        - intentNotCompared
       description: Why an apply request was not made, or not canceled (409).
       x-enum-varnames:
         - ApplyConflictApplyOff
@@ -7213,6 +7215,8 @@ components:
         - ApplyConflictUpgradeOpen
         - ApplyConflictWarningsNotAcknowledged
         - ApplyConflictIntentNotApplied
+        - ApplyConflictAgentCannotApplyWhole
+        - ApplyConflictIntentNotCompared
     ApplyCreateProblem:
       type: object
       required:
