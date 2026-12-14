@@ -37,16 +37,15 @@ namespace as whole objects (environment values included, kept in memory
 only), PersistentVolumes and PersistentVolumeClaims (likewise), and the objects and Secrets of `kube-system` that Talos's
 bootstrap manifests name.
 
-**What leaves the cluster**, only to the pinned hub: the snapshot
+**What leaves the cluster**, to the pinned hub only: the snapshot
 (allowed values in clear, the rest as keyed digests), the comparison with
-your intent as path states, never values, the machines' host names, the
-reports of apply and upgrade requests (steps and paths per machine), in
+your intent as path states (no values), the machines' host names, the
+reports of apply and upgrade requests (steps, paths), in
 the manage mode the names of pods disruption budgets hold with their
-budgets and counts, and of pods a drain cannot move with their claim, the
-agent's version, its certificate request and the join token; and, in a
-config import an operator asks for, each machine's configuration without
-what Talos redacts, unless you forbid imports. The Talos certificate and
-the agent's keys never leave the pod. The agent
+budgets and counts, and of pods a drain cannot move, the
+agent's version, its certificate request and the join token; in a
+config import, the machines' configuration without what Talos redacts.
+The Talos certificate and the agent's keys never leave the pod. The agent
 listens on nothing and writes no file. What attach creates is listed in
 [the attach inventory](attach.md).
 
