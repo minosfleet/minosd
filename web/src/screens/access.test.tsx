@@ -545,6 +545,21 @@ describe("what the review asked to hold", () => {
     await waitFor(() => expect(form.textContent).toContain("Person viewer (viewer@example.org) gets viewer (reading)"));
   });
 
+  it("says the person an exact name finds, with the address, as the list hides the one option equal to the text", async () => {
+    users = [{ ...user("us-1", "reader", []), email: "reader@example.org" } as ReturnType<typeof user>, user("us-2", "Alex Morgan", [])];
+    hub();
+    show("/access/bindings");
+    fireEvent.click(await screen.findByRole("button", { name: /Add access/ }));
+    const form = await screen.findByRole("form", { name: "Give access" });
+    fireEvent.click(within(form).getByRole("radio", { name: "Person" }));
+    const box = within(form).getByRole("combobox");
+    fireEvent.change(box, { target: { value: "rea" } });
+    expect(await within(form).findByRole("option", { name: /reader/ })).toBeTruthy();
+    expect(within(form).queryByText(/^Found:/)).toBeNull();
+    fireEvent.change(box, { target: { value: "reader" } });
+    expect((await within(form).findByText(/^Found:/)).textContent).toBe("Found: reader · reader@example.org");
+  });
+
   it("marks a card of admin on chosen clusters as not in effect, and gives admin on all clusters only", async () => {
     bindings = [...startBindings(), binding("rb-8", "user", "us-1", "admin", ["cl-b"])];
     hub();
