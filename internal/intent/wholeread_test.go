@@ -1,0 +1,265 @@
+package intent
+
+import (
+	"encoding/base64"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/siderolabs/talos/pkg/machinery/config"
+	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
+	"github.com/siderolabs/talos/pkg/machinery/config/encoder"
+	"github.com/siderolabs/talos/pkg/machinery/config/generate"
+	"github.com/siderolabs/talos/pkg/machinery/config/machine"
+	"github.com/siderolabs/talos/pkg/machinery/constants"
+	"go.yaml.in/yaml/v3"
+)
+
+// Documents with secrets beside the generated configuration: Talos redacts
+// a value inside a URL, inside an untyped tree and inside list elements.
+const secretDocs = `apiVersion: v1alpha1
+kind: SideroLinkConfig
+apiUrl: https://link.example.invalid:8090?jointoken=joinsecretvalue0001
+uniqueToken: uniquesecretvalue0002
+---
+apiVersion: v1alpha1
+kind: KubeEtcdEncryptionConfig
+config:
+  apiVersion: apiserver.config.k8s.io/v1
+  kind: EncryptionConfiguration
+  resources:
+    - resources: [secrets]
+      providers:
+        - secretbox:
+            keys:
+              - name: key1
+                secret: etcdsecretvalue0003
+---
+apiVersion: v1alpha1
+kind: WireguardConfig
+name: wg0
+privateKey: wgprivatesecret0004
+peers:
+  - publicKey: wgpublicvalue0005
+    presharedKey: wgpresharedsecret0006
+    allowedIPs: [10.9.0.0/24]
+---
+apiVersion: v1alpha1
+kind: RegistryAuthConfig
+name: registry.example.invalid
+username: someone
+password: registrysecret0007
+`
+
+// generatedConfig is a configuration of a machine type as Talos generates
+// it, with secretDocs after it.
+func generatedConfig(t *testing.T, mt machine.Type) []byte {
+	t.Helper()
+	in, err := generate.NewInput("minosd-whole", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := in.Config(mt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := p.EncodeBytes(encoder.WithComments(encoder.CommentsDisabled))
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs := strings.Split(secretDocs, "---\n")
+	if mt == machine.TypeControlPlane {
+		// The generated control plane keeps its encryption secret in
+		// v1alpha1, which a KubeEtcdEncryptionConfig conflicts with.
+		docs = slices.DeleteFunc(docs, func(d string) bool { return strings.Contains(d, "KubeEtcdEncryptionConfig") })
+	}
+	return append(raw, []byte("---\n"+strings.Join(docs, "---\n"))...)
+}
+
+// secretsOf are the values Talos's redaction changes in a configuration,
+// found without this package: every scalar of the encoded configuration
+// that is not in the same configuration redacted, compared by path.
+func secretsOf(t *testing.T, raw []byte) []string {
+	t.Helper()
+	loaded, err := configloader.NewFromBytes(raw, configloader.WithNoValidation())
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := loaded.EncodeBytes(encoder.WithComments(encoder.CommentsDisabled))
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := loaded.RedactSecrets("X").EncodeBytes(encoder.WithComments(encoder.CommentsDisabled))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, a := scalars(t, before), scalars(t, after)
+	var out []string
+	for path, v := range b {
+		if a[path] != v && v != "" {
+			out = append(out, v)
+			if d, err := base64.StdEncoding.DecodeString(v); err == nil && len(d) > 8 {
+				out = append(out, string(d))
+			}
+		}
+	}
+	return out
+}
+
+func scalars(t *testing.T, text []byte) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	dec := yaml.NewDecoder(strings.NewReader(string(text)))
+	for i := 0; ; i++ {
+		var n yaml.Node
+		if err := dec.Decode(&n); err != nil {
+			break
+		}
+		var walk func(n *yaml.Node, p string)
+		walk = func(n *yaml.Node, p string) {
+			switch n.Kind {
+			case yaml.DocumentNode, yaml.SequenceNode:
+				for j, c := range n.Content {
+					walk(c, p+"/"+string(rune('0'+j)))
+				}
+			case yaml.MappingNode:
+				for j := 0; j+1 < len(n.Content); j += 2 {
+					walk(n.Content[j+1], p+"/"+n.Content[j].Value)
+				}
+			case yaml.ScalarNode:
+				out[p] = n.Value
+			}
+		}
+		walk(&n, string(rune('a'+i)))
+	}
+	return out
+}
+
+func TestReadWholeLeavesNoSecret(t *testing.T) {
+	for _, mt := range []machine.Type{machine.TypeControlPlane, machine.TypeWorker} {
+		t.Run(mt.String(), func(t *testing.T) {
+			raw := generatedConfig(t, mt)
+			secrets := secretsOf(t, raw)
+			if len(secrets) < 8 {
+				t.Fatalf("only %d secrets found in the generated configuration: the check would prove little", len(secrets))
+			}
+			text, owned, err := ReadWhole(raw)
+			if err != nil {
+				t.Fatalf("ReadWhole: %v", err)
+			}
+			for _, s := range secrets {
+				if strings.Contains(text, s) {
+					t.Errorf("a value Talos redacts is in the read (%d bytes)", len(s))
+				}
+			}
+			for _, s := range []string{"joinsecretvalue0001", "uniquesecretvalue0002", "etcdsecretvalue0003", "wgprivatesecret0004", "wgpresharedsecret0006", "registrysecret0007"} {
+				if strings.Contains(text, s) {
+					t.Errorf("the planted secret %s is in the read", s)
+				}
+			}
+			for _, s := range []string{"wgpublicvalue0005", "someone", "registry.example.invalid"} {
+				if !strings.Contains(text, s) {
+					t.Errorf("%s, which is no secret, is not in the read", s)
+				}
+			}
+			if _, refused := CheckWholeDetailedWith(text, TalosRedaction); refused != nil {
+				t.Errorf("the hub would refuse the read: %+v", refused)
+			}
+			// The identity is kept, never written.
+			for _, s := range []string{"minosd-whole", "https://10.255.0.1:6443", "clusterName"} {
+				if s == "clusterName" {
+					if !strings.Contains(text, "clusterName: !kept") {
+						t.Errorf("cluster.clusterName is not written !kept:\n%s", text)
+					}
+					continue
+				}
+				if strings.Contains(text, s) {
+					t.Errorf("the identity value %s is in the read", s)
+				}
+			}
+			// The images upgrades own are left out and listed.
+			paths := map[string]bool{}
+			for _, p := range owned {
+				paths[p.Document+" "+p.Path] = true
+			}
+			// Talos 1.14 writes the images in their own documents.
+			if !paths["KubeletConfig image"] {
+				t.Errorf("the upgrade-owned images listed are %v", owned)
+			}
+			if mt == machine.TypeControlPlane && !paths["KubeAPIServerConfig image"] {
+				t.Errorf("the control plane's apiServer image is not listed: %v", owned)
+			}
+			if strings.Contains(text, "ghcr.io/siderolabs/kubelet") || strings.Contains(text, "registry.k8s.io/kube-apiserver") {
+				t.Errorf("an upgrade-owned image is in the read")
+			}
+		})
+	}
+}
+
+// A redaction that changes a field the package does not list (here a
+// registry's user name, which no Talos redacts) stands for a later
+// machinery that redacts more: the read refuses rather than send that
+// field in clear.
+func TestReadWholeRefusesAMarkerOutsideTheList(t *testing.T) {
+	raw := generatedConfig(t, machine.TypeWorker)
+	more := func(cfg config.Provider, replacement string) config.Provider {
+		b, err := cfg.RedactSecrets(replacement).EncodeBytes(encoder.WithComments(encoder.CommentsDisabled))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b = append(b, []byte("---\napiVersion: v1alpha1\nkind: RegistryAuthConfig\nname: planted.invalid\nusername: "+replacement+"\n")...)
+		red, err := configloader.NewFromBytes(b, configloader.WithNoValidation())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return red
+	}
+	if _, _, err := readWholeWith(raw, more); !errors.Is(err, ErrWholeUnreadable) {
+		t.Fatalf("a redacted field the package does not list: %v, want ErrWholeUnreadable", err)
+	}
+}
+
+func TestReadWholeRefusesAPrivateKeyInAFile(t *testing.T) {
+	raw := generatedConfig(t, machine.TypeWorker)
+	// The generated configuration is indented by four.
+	file := "machine:\n    files:\n        - path: /var/k.pem\n          op: create\n          permissions: 0o600\n          content: |\n" +
+		"            -----BEGIN EC PRIVATE KEY-----\n            MHcCAQEEIOg=\n            -----END EC PRIVATE KEY-----\n"
+	if !strings.Contains(string(raw), "\nmachine:\n    type: worker\n") {
+		t.Fatal("the generated configuration is not laid out as this test expects")
+	}
+	raw = []byte(strings.Replace(string(raw), "machine:\n", file, 1))
+	if _, _, err := ReadWhole(raw); !errors.Is(err, ErrWholeKeyMaterial) {
+		t.Fatalf("a private key in a file: %v, want ErrWholeKeyMaterial", err)
+	}
+}
+
+func TestReadWholeNamesNoValueInItsErrors(t *testing.T) {
+	for _, raw := range []string{"machine: [unclosed\n", "not: a config\n", ""} {
+		_, _, err := ReadWhole([]byte(raw))
+		if err == nil {
+			t.Errorf("%q was read", raw)
+			continue
+		}
+		if !slices.Contains([]error{ErrWholeUnreadable, ErrWholeKeyMaterial}, err) {
+			t.Errorf("%q: the error is not one of the package's: %v", raw, err)
+		}
+	}
+}
+
+// In the whole form a registry's credentials document is the machine's own,
+// read back with its password `!kept`; a written password is still refused,
+// and the patches form refuses the document whole.
+func TestWholeFormTakesARegistryAuthOnlyWithItsSecretKept(t *testing.T) {
+	keptText := "apiVersion: v1alpha1\nkind: RegistryAuthConfig\nname: r.example.invalid\nusername: someone\npassword: !kept\n"
+	if _, refused := CheckWholeDetailedWith(keptText, TalosRedaction); refused != nil {
+		t.Errorf("the whole form refuses a kept password: %+v", refused)
+	}
+	written := strings.Replace(keptText, "password: !kept", "password: written", 1)
+	if _, refused := CheckWholeDetailedWith(written, TalosRedaction); refused == nil {
+		t.Error("the whole form takes a written password")
+	}
+	if _, refused := CheckDetailed("apiVersion: v1alpha1\nkind: RegistryAuthConfig\nname: r.example.invalid\nusername: someone\n"); refused == nil {
+		t.Error("the patches form takes a registry's credentials document")
+	}
+}

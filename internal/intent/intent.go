@@ -231,7 +231,10 @@ func (c *checker) document(root *yaml.Node) {
 	defer func() { c.doc = "" }()
 
 	before := len(c.refused)
-	if secretDocuments[kind] {
+	if secretDocuments[kind] && !c.whole {
+		// In the whole form such a document is the machine's own, read
+		// back with its secrets `!kept`: a value written where Talos
+		// redacts is refused below, as in any document.
 		c.refuse(root.Line, "", ReasonSecretField)
 		return
 	}
