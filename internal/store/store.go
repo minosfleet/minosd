@@ -296,9 +296,6 @@ type AgentImage struct {
 	SaidAt       int64
 }
 
-// AgentUpdate is an owner's request that a cluster's agent change the
-// image of its own container to the hub's manage image. States and reasons
-// are words of closed lists; the images are public.
 // ConfigImport is a config import of a cluster (cache): the machines'
 // configurations its agent read on an operator's request, after Talos's
 // own redaction. Reading holds the values (JSON) only while the import is
@@ -333,6 +330,9 @@ const (
 	ConfigImportForbidden = "forbidden"
 )
 
+// AgentUpdate is an owner's request that a cluster's agent change the
+// image of its own container to the hub's manage image. States and reasons
+// are words of closed lists; the images are public.
 type AgentUpdate struct {
 	ID              string
 	ClusterID       string
