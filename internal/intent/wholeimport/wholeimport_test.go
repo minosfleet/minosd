@@ -177,3 +177,34 @@ func TestRefusals(t *testing.T) {
 		t.Errorf("101 machine layers: %v", err)
 	}
 }
+
+func TestADocumentOfItsHeaderAloneIsKept(t *testing.T) {
+	head := "apiVersion: v1alpha1\nkind: KubeAPIServerConfig\n"
+	ms := []Machine{
+		{ID: "a", Role: ControlPlane, Text: "version: v1alpha1\nmachine:\n  type: controlplane\n---\n" + head},
+		{ID: "b", Role: ControlPlane, Text: "version: v1alpha1\nmachine:\n  type: controlplane\n---\n" + head},
+		{ID: "c", Role: Worker, Text: "version: v1alpha1\nmachine:\n  type: worker\n---\napiVersion: v1alpha1\nkind: TimeSyncConfig\n"},
+		{ID: "d", Role: Worker, Text: "version: v1alpha1\nmachine:\n  type: worker\n"},
+	}
+	p, err := Propose(ms, identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	where := map[string]Target{}
+	for _, part := range p.Parts {
+		for _, kind := range []string{"KubeAPIServerConfig", "TimeSyncConfig"} {
+			if strings.Contains(part.Text, "kind: "+kind+"\n") {
+				if _, twice := where[kind]; twice {
+					t.Errorf("%s written twice", kind)
+				}
+				where[kind] = part.Target
+			}
+		}
+	}
+	if got := where["KubeAPIServerConfig"]; got != (Target{Kind: OfRole, Role: ControlPlane}) {
+		t.Errorf("the control planes' document of its header alone is in %+v, want their role's part", got)
+	}
+	if got := where["TimeSyncConfig"]; got != (Target{Kind: OneMachine, MachineID: "c"}) {
+		t.Errorf("one worker's document of its header alone is in %+v, want that machine's part", got)
+	}
+}
