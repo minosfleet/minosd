@@ -41,4 +41,4 @@ digests and allow-listed values.
   whose redaction it does not know.
 - An older agent says nothing: its imports fail `agentTooOld`.
 
-Later: 2026-12-14, ADR 0156: the whole form is edited in the hub; only the revert of an apply is still refused on it.
+Later: 2026-12-14, ADR 0156: the whole form is edited.
