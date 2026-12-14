@@ -102,7 +102,19 @@ func TalosRedaction(cfg config.Provider, replacement string) config.Provider {
 // CheckDetailedWith is CheckDetailed with the given redaction in place of
 // the machinery's own.
 func CheckDetailedWith(text string, redact Redaction) ([]Path, []Refusal) {
-	c := checker{redact: redact}
+	return checkDetailed(text, redact, false)
+}
+
+// CheckWholeDetailedWith is CheckDetailedWith for a text of the whole
+// form (whole.go): a value that stays on the machine is written `!kept`,
+// and the cluster's identity and the images upgrades own are never written
+// as values.
+func CheckWholeDetailedWith(text string, redact Redaction) ([]Path, []Refusal) {
+	return checkDetailed(text, redact, true)
+}
+
+func checkDetailed(text string, redact Redaction, whole bool) ([]Path, []Refusal) {
+	c := checker{redact: redact, whole: whole}
 	c.scanRaw(text)
 	if len(c.refused) == 0 {
 		c.run(text)
@@ -137,6 +149,8 @@ type checker struct {
 	// whole text (maxProbes); halt stops the reading at the first limit.
 	probes int
 	halt   bool
+	// whole: the text is of the whole form (whole.go).
+	whole bool
 }
 
 func (c *checker) refuse(line int, path string, reason Reason) {
@@ -245,6 +259,11 @@ func (c *checker) document(root *yaml.Node) {
 	// Talos's loader refuses the directive outside a patch: what it is
 	// given is the document without the removals (delete.go).
 	loadRoot, _ := withoutDeletes(root, kind)
+	if len(w.kept) > 0 {
+		// Talos's loader is given the document without its `!kept`
+		// values: they hold none.
+		loadRoot = withoutKept(loadRoot)
+	}
 	redacted, outcome := redactedPaths(loadRoot, c.redact, &c.probes)
 	switch outcome {
 	case probeRefused:
@@ -257,6 +276,22 @@ func (c *checker) document(root *yaml.Node) {
 	}
 	for _, segs := range redacted {
 		c.refuse(lineAt(root, segs), render(segs), ReasonRedactedPath)
+	}
+	for _, k := range w.kept {
+		if !keptAt(kind, k.segs) {
+			c.refuse(k.line, render(k.segs), ReasonKeptMisplaced)
+		}
+	}
+	if c.whole {
+		for _, l := range w.leaves {
+			switch {
+			case l.remove:
+			case identityAt(kind, l.segs):
+				c.refuse(l.line, render(l.segs), ReasonIdentityValue)
+			case upgradeOwnedAt(kind, l.segs):
+				c.refuse(l.line, render(l.segs), ReasonOwnedByUpgrades)
+			}
+		}
 	}
 	if len(c.refused) > before {
 		return
@@ -328,6 +363,9 @@ type walker struct {
 	kind   string
 	leaves []leaf
 	stop   bool
+	// kept are the values written `!kept` in a text of the whole form,
+	// list elements' included.
+	kept []leaf
 }
 
 func (w *walker) walk(n *yaml.Node, segs []seg) {
@@ -336,6 +374,22 @@ func (w *walker) walk(n *yaml.Node, segs []seg) {
 		// paths and lines would not be those written.
 		w.c.refuse(n.Line, render(segs), ReasonNotYaml)
 		w.stop = true
+		return
+	}
+	if w.c.whole && n.Kind == yaml.ScalarNode && n.Tag == KeptTag {
+		if n.Value != "" {
+			// `!kept` holds no value: one written beside it would be
+			// neither kept nor applied.
+			w.c.refuse(n.Line, render(segs), ReasonNotYaml)
+			w.stop = true
+			return
+		}
+		if len(segs) == 0 || segs[len(segs)-1].list {
+			// A list element is no field a machine keeps.
+			w.c.refuse(n.Line, render(segs), ReasonKeptMisplaced)
+			return
+		}
+		w.kept = append(w.kept, leaf{segs: slices.Clone(segs), line: n.Line, node: n})
 		return
 	}
 	if !standardTag(n) {

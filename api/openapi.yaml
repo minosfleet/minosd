@@ -10812,6 +10812,9 @@ components:
         - patchDirective
         - limit
         - secretField
+        - keptMisplaced
+        - identityValue
+        - ownedByUpgrades
       description: Why a part of an intent's text was refused.
     IntentRefusedPart:
       type: object

@@ -250,6 +250,21 @@ enum IntentRefusalReason {
    * owner's text now and are not refused.
    */
   secretField,
+
+  /**
+   * In an intent of the whole form: a value is written `!kept` where no value stays on the
+   * machine. Only a field Talos's own redaction changes and the cluster's identity are kept.
+   */
+  keptMisplaced,
+
+  /**
+   * In an intent of the whole form: the cluster's identity (its certificate authorities, id, name
+   * and endpoint, a machine's type) is written as a value; it stays on the machine, written `!kept`.
+   */
+  identityValue,
+
+  /** In an intent of the whole form: an image the Talos and Kubernetes upgrades own is written. */
+  ownedByUpgrades,
 }
 
 /** One refused part of an intent's text. Never carries the refused value. */
