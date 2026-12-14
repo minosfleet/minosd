@@ -3,6 +3,52 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
+## 0.2.0-alpha.13
+
+A pre-release that fixes what a user review of alpha.12 found: times in
+UTC everywhere, a fleet that says when a cluster's configuration needs
+attention, a console that says when it lost the hub or the agent, and
+screens that hold on a laptop and on a phone. The contract gains one
+optional field; its breaking-change check against 0.2.0-alpha.12 finds
+no breaking change. The hub's database is unchanged.
+
+### Changes
+
+- Every time the console shows and the API returns is in UTC; a change
+  the agent observed in another zone was shown with a wrong hour.
+- A cluster read (`getCluster`, `listClusters`) carries
+  `observed.intent`: how many machines match the cluster's intent,
+  differ, lack a declared path, are invalid or are not compared yet,
+  each machine counted by its worst path. Overview and the cluster's
+  summary show "Configuration invalid" or "Differs from the intent" in
+  Needs attention, linked to the configuration. A cluster whose intent
+  cannot be read is logged and left without counts.
+- A cluster whose agent is away says so on every tab; the Configuration
+  page says "at the last comparison" and when that was, not "matches".
+- A tab that lost the network stops saying live.
+- A filter that is not valid shows no rows and no count, instead of the
+  last list.
+- One Enter right after typing in the command palette opens the first
+  result.
+- The remove wizard says the agent's goodbye apart from the clean-up,
+  and that the namespace goes last.
+- A viewer who opens the configuration's edit page is told the role that
+  edits it; no empty editor, no Delete.
+- A long cluster name gives way at its start and keeps its end in sight.
+- Changes keep their path readable on a laptop: Path at least 220 px, a
+  short date, old and new values in one cell, a copy button for the path.
+- On a phone a cluster's Remove is in its actions menu, away from the
+  management switch, and Details is one column.
+- A revert's panel opens with what the machines end with, the layers
+  joined: a key only a layer set stays on that layer's machines.
+- Give access says "Found: name · address" when the typed text names
+  exactly one person.
+- The search button keeps its accessible name on a narrow window.
+
+### Upgrade notes
+
+None.
+
 ## 0.2.0-alpha.12
 
 A pre-release that fixes what a hand test of alpha.11 found and makes
