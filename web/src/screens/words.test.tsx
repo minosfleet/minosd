@@ -37,6 +37,7 @@ import ClusterUpgradeNew from "./ClusterUpgradeNew";
 import ClusterUpgrades from "./ClusterUpgrades";
 import ClusterIntentEdit from "./ClusterIntentEdit";
 import ClusterIntentImport from "./ClusterIntentImport";
+import ClusterConfigImport from "./ClusterConfigImport";
 import ClusterMachines from "./ClusterMachines";
 import ClusterSummary from "./ClusterSummary";
 import Clusters from "./Clusters";
@@ -72,8 +73,9 @@ const CAPS: Record<string, number> = {
   // The Mode and Agent cards, what attach created (its rows are data, its
   // group headings are not), Detach, the page's own header, the agent's
   // Update row, and the manage mode's group on a cluster that observes. The
-  // by-hand inventory is in the remove wizard; a line points there.
-  "/clusters/cl-a/attachment": 145,
+  // by-hand inventory is in the remove wizard; a line points there. Then the
+  // Config import row (variant 7A of the whole-configuration mock-ups).
+  "/clusters/cl-a/attachment": 152,
   // The tab with applying in its observe state (the owner's step to the
   // manage mode, the setting with its line that Report only cancels an open
   // request, the Apply button), and the page's own header.
@@ -86,6 +88,9 @@ const CAPS: Record<string, number> = {
   // part's name and reach, what is left out, and the line that only fields
   // the manage mode may change are listed.
   "/clusters/cl-a/intent/import": 64,
+  // Import the whole configuration, before the read: what is read and what
+  // stays on the machines, and why an agent cannot be asked.
+  "/clusters/cl-a/intent/config-import": 60,
   "/clusters/cl-a/history": 67, // the stand-in feed, with the page's line of facts
   "/clusters/cl-a/access": 30, // the Access tab (by labels): who reaches it, from where
   // The stand-in settings, with the filter, field count, column headings
@@ -500,6 +505,7 @@ function show(path: string) {
           <Route path="/clusters/:id/intent" element={<ClusterIntent />} />
           <Route path="/clusters/:id/intent/edit" element={<ClusterIntentEdit />} />
           <Route path="/clusters/:id/intent/import" element={<ClusterIntentImport />} />
+          <Route path="/clusters/:id/intent/config-import" element={<ClusterConfigImport />} />
           <Route path="/clusters/:id/intent/requests" element={<ClusterApply />} />
           <Route path="/clusters/:id/intent/requests/:rid" element={<ClusterApply />} />
           <Route path="/clusters/:id/upgrades" element={<ClusterUpgrades />} />

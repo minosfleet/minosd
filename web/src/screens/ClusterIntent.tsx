@@ -109,7 +109,9 @@ function Empty({ c, onLayer }: { c: Cluster; onLayer(id: string): void }) {
               <Gated why={ROLE_WHY.declare}>Declare patches</Gated>
             )}
             {operator && (
-              <Link className="btn" to={`/clusters/${c.id}/intent/import`}>
+              // An agent that reads imports gives the whole configuration;
+              // another, the fields of the Settings tab.
+              <Link className="btn" to={`/clusters/${c.id}/intent/${c.attachment.configImport === "allowed" ? "config-import" : "import"}`}>
                 Import from the cluster
               </Link>
             )}
