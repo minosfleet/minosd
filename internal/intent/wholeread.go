@@ -90,20 +90,15 @@ func redactedValues(plain, red []byte, marker string) ([]string, error) {
 }
 
 // addForms adds a taken value in the forms it could be written in
-// elsewhere (secretElsewhere also decodes the base64 of the text):
-// whole, base64-encoded, base64-decoded, the password of a
-// decoded "user:password", the token-like parts between '.', ':', '&'
-// and '=' (a bootstrap token's secret), and the values of a URL's query
-// (a join token).
+// elsewhere (secretElsewhere decodes the base64 of the text from each
+// of four starts, so no encoded form is needed): whole, base64-decoded,
+// the password of a decoded "user:password", the token-like parts
+// between '.', ':', '&' and '=' (a bootstrap token's secret), and the
+// values of a URL's query (a join token).
 func addForms(add func(string), v string) {
 	var parts func(s string, depth int)
 	parts = func(s string, depth int) {
 		add(s)
-		// Also as base64 (without its padding, so that it is found
-		// either way): decodedRuns reads a run only from where it
-		// starts, and one glued to other base64 letters (after a URL's
-		// "/") is not.
-		add(base64.RawStdEncoding.EncodeToString([]byte(s)))
 		if depth == 0 {
 			if d, err := base64.StdEncoding.DecodeString(squeeze(s)); err == nil {
 				parts(string(d), depth+1)
@@ -131,7 +126,6 @@ func addForms(add func(string), v string) {
 			// name would match the configuration's own names.
 			if w != s && len(w) >= 16 && keyLike(w) {
 				add(w)
-				add(base64.RawStdEncoding.EncodeToString([]byte(w)))
 			}
 		}
 	}
@@ -143,7 +137,7 @@ func addForms(add func(string), v string) {
 const minTakenRun = 12
 
 // decodedRuns are the base64 runs of s of at least minTakenRun
-// characters, decoded from where each starts; s is read as written and
+// characters, decoded from each of four starts; s is read as written and
 // with its whitespace removed (base64 wrapped over lines).
 func decodedRuns(s string) []string {
 	var out []string
@@ -157,8 +151,11 @@ func decodedRuns(s string) []string {
 			for end < len(t) && base64Char(t[end]) {
 				end++
 			}
-			if end-start >= minTakenRun {
-				run := t[start:end]
+			// From each of the four starts: a value's base64 glued
+			// after other base64 letters (a URL's path) starts inside
+			// the run.
+			for a := 0; a < 4 && end-start-a >= minTakenRun; a++ {
+				run := t[start+a : end]
 				if len(run)%4 == 1 {
 					run = run[:len(run)-1]
 				}
@@ -178,7 +175,8 @@ func decodedRuns(s string) []string {
 // secretElsewhere says whether a value of the text (a scalar's value as
 // YAML reads it, never a key's name, also inside the base64 runs it
 // holds, two layers deep)
-// holds a taken value, case ignored and also with whitespace removed.
+// holds a taken value, ASCII case ignored and also with whitespace
+// removed.
 func secretElsewhere(text string, taken []string) (bool, error) {
 	if len(taken) == 0 {
 		return false, nil
