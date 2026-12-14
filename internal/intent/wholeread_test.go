@@ -3,6 +3,7 @@ package intent
 import (
 	"encoding/base64"
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -241,7 +242,7 @@ func TestReadWholeNamesNoValueInItsErrors(t *testing.T) {
 			t.Errorf("%q was read", raw)
 			continue
 		}
-		if !slices.Contains([]error{ErrWholeUnreadable, ErrWholeKeyMaterial}, err) {
+		if !slices.Contains([]error{ErrWholeUnreadable, ErrWholeKeyMaterial, ErrWholeSecretElsewhere}, err) {
 			t.Errorf("%q: the error is not one of the package's: %v", raw, err)
 		}
 	}
@@ -261,5 +262,55 @@ func TestWholeFormTakesARegistryAuthOnlyWithItsSecretKept(t *testing.T) {
 	}
 	if _, refused := CheckDetailed("apiVersion: v1alpha1\nkind: RegistryAuthConfig\nname: r.example.invalid\nusername: someone\n"); refused == nil {
 		t.Error("the patches form takes a registry's credentials document")
+	}
+}
+
+// A value Talos redacts in its own field and also written where Talos does
+// not redact it would leave in clear: the read is refused.
+func TestReadWholeRefusesARedactedValueWrittenElsewhere(t *testing.T) {
+	raw := string(generatedConfig(t, machine.TypeWorker))
+	m := regexp.MustCompile(`\n    token: (\S+)\n`).FindStringSubmatch(raw)
+	if m == nil {
+		t.Fatal("the generated configuration has no machine token where this test expects it")
+	}
+	cases := map[string]string{
+		"the machine token in an environment variable": strings.Replace(raw, "machine:\n", "machine:\n    env:\n        LEAK: "+m[1]+"\n", 1),
+		"a registry password in an environment document": raw + "---\napiVersion: v1alpha1\nkind: RegistryAuthConfig\nname: r.example.invalid\nusername: someone\npassword: copiedpassword42\n" +
+			"---\napiVersion: v1alpha1\nkind: EnvironmentConfig\nvariables:\n    P: copiedpassword42\n",
+		// The alias follows its anchor, as YAML wants.
+		"the machine token as a YAML alias": strings.Replace(raw, "\n    token: "+m[1]+"\n", "\n    token: &tok "+m[1]+"\n    nodeAnnotations:\n        leak: *tok\n", 1),
+	}
+	for name, text := range cases {
+		if _, _, err := ReadWhole([]byte(text)); !errors.Is(err, ErrWholeSecretElsewhere) {
+			t.Errorf("%s: %v, want ErrWholeSecretElsewhere", name, err)
+		}
+	}
+	// The same password only in its own field is read.
+	own := raw + "---\napiVersion: v1alpha1\nkind: RegistryAuthConfig\nname: r.example.invalid\nusername: someone\npassword: copiedpassword42\n"
+	if text, _, err := ReadWhole([]byte(own)); err != nil || strings.Contains(text, "copiedpassword42") {
+		t.Errorf("a password in its own field: %v", err)
+	}
+}
+
+// A private key under two layers of base64 (a kubeconfig's client-key-data
+// in a Secret's data) is key material; a certificate so encoded is not.
+func TestAKeyUnderTwoLayersOfBase64(t *testing.T) {
+	enc := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+	kubeconfig := func(pem string) string {
+		return "apiVersion: v1\nkind: Config\nusers:\n- name: u\n  user:\n    client-key-data: " + enc(pem) + "\n"
+	}
+	key := "-----BEGIN EC PRIVATE KEY-----\nMHcCAQEEIOg=\n-----END EC PRIVATE KEY-----\n"
+	cert := "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIQ\n-----END CERTIFICATE-----\n"
+	if !hasPrivateKey("data:\n  kubeconfig: " + enc(kubeconfig(key)) + "\n") {
+		t.Error("a key under two layers of base64 is not found")
+	}
+	if hasPrivateKey("data:\n  kubeconfig: " + enc(kubeconfig(cert)) + "\n") {
+		t.Error("a certificate under two layers of base64 is taken for a key")
+	}
+	raw := string(generatedConfig(t, machine.TypeWorker))
+	file := "machine:\n    files:\n        - path: /var/s.yaml\n          op: create\n          permissions: 0o600\n          content: |\n" +
+		"            kubeconfig: " + enc(kubeconfig(key)) + "\n"
+	if _, _, err := ReadWhole([]byte(strings.Replace(raw, "machine:\n", file, 1))); !errors.Is(err, ErrWholeKeyMaterial) {
+		t.Fatalf("a key under two layers of base64 in a file: %v, want ErrWholeKeyMaterial", err)
 	}
 }

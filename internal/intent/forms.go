@@ -95,9 +95,46 @@ func squeeze(s string) string {
 
 // privateKeyAt returns the offsets in a squeezed text where a private key
 // starts: a PEM block whose type is not public (publicPEM), or the base64 of
-// one in any alignment. A base64 run that has the form of pemStart and that
-// the hub cannot decode to a public header counts as a key.
+// one in any alignment, or a base64 run whose decoding holds either (a
+// kubeconfig's client-key-data in a Secret's data). A base64 run that has
+// the form of pemStart and that the hub cannot decode to a public header
+// counts as a key.
 func privateKeyAt(q string) []int {
+	out := privateKeyAtOnce(q)
+	for start := 0; start < len(q); {
+		if !base64Char(q[start]) {
+			start++
+			continue
+		}
+		end := start
+		for end < len(q) && base64Char(q[end]) {
+			end++
+		}
+		for end < len(q) && q[end] == '=' {
+			end++
+		}
+		if end-start >= minNestedRun {
+			for a := range 4 {
+				run := q[start+a : end]
+				run = run[:len(run)/4*4]
+				if b, err := base64.StdEncoding.DecodeString(run); err == nil && len(privateKeyAtOnce(squeeze(string(b)))) > 0 {
+					out = append(out, start)
+					break
+				}
+			}
+		}
+		start = end
+	}
+	return out
+}
+
+// minNestedRun is the shortest base64 run decoded once more: shorter runs
+// cannot hold the base64 of the base64 of pemStart (16 characters, 24
+// encoded again).
+const minNestedRun = 24
+
+// privateKeyAtOnce is privateKeyAt without decoding base64 runs.
+func privateKeyAtOnce(q string) []int {
 	var out []int
 	for from := 0; ; {
 		i := strings.Index(q[from:], pemStart)

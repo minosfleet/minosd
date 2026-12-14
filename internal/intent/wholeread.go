@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
@@ -23,7 +24,117 @@ var (
 	// ErrWholeKeyMaterial: the configuration holds a private key where
 	// Talos does not redact it (a file, a manifest, a free-form field).
 	ErrWholeKeyMaterial = errors.New("intent: the configuration holds a private key Talos does not redact")
+	// ErrWholeSecretElsewhere: a value Talos redacts in its own field is
+	// also written in a field Talos does not redact.
+	ErrWholeSecretElsewhere = errors.New("intent: a value Talos redacts is also written where Talos does not redact it")
 )
+
+// minTakenValue is the shortest value redactedValues looks for elsewhere:
+// a shorter one (a user name, a flag) would match by chance.
+const minTakenValue = 8
+
+// redactedValues are the values the redaction took from the configuration
+// (plain, encoded unredacted; red, the same redacted with marker), as
+// they could be written elsewhere: each whole, the part a marker replaced
+// inside a longer value (a token in a URL), its base64 decoding, and its
+// key-like words (a key inside a configuration held as one text). Each is
+// at least minTakenValue bytes.
+func redactedValues(plain, red []byte, marker string) ([]string, error) {
+	p, err := flatScalars(plain)
+	if err != nil {
+		return nil, err
+	}
+	r, err := flatScalars(red)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var out []string
+	add := func(v string) {
+		if len(v) >= minTakenValue && !seen[v] {
+			seen[v] = true
+			out = append(out, v)
+		}
+	}
+	for path, v := range p {
+		rv, ok := r[path]
+		if v == "" || (ok && rv == v) {
+			continue
+		}
+		if !ok {
+			// A scalar of a subtree the redaction replaced whole (an
+			// encryption configuration): only its key-like words, not
+			// the names and versions beside them.
+			if len(v) >= 16 && keyLike(v) {
+				add(v)
+			}
+			continue
+		}
+		taken := v
+		if i := strings.Index(rv, marker); i >= 0 {
+			pre, suf := rv[:i], rv[i+len(marker):]
+			if len(v) >= len(pre)+len(suf) && strings.HasPrefix(v, pre) && strings.HasSuffix(v, suf) {
+				taken = v[len(pre) : len(v)-len(suf)]
+			}
+		}
+		add(taken)
+		if d, err := base64.StdEncoding.DecodeString(squeeze(taken)); err == nil {
+			add(string(d))
+		}
+		for _, w := range strings.Fields(taken) {
+			w = strings.Trim(w, `"',;:`)
+			if len(w) >= 16 && keyLike(w) {
+				add(w)
+			}
+		}
+	}
+	return out, nil
+}
+
+// keyLike says whether a word has the alphabet of a key or a token:
+// base64 (standard or URL) or hex, with no dot, so that a name such as
+// apiserver.config.k8s.io/v1 is not taken for one.
+func keyLike(w string) bool {
+	for i := 0; i < len(w); i++ {
+		if c := w[i]; !base64Char(c) && c != '=' && c != '-' && c != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+// flatScalars maps each scalar of a stream of YAML documents to its value,
+// keyed by the document's index and the scalar's path.
+func flatScalars(text []byte) (map[string]string, error) {
+	out := map[string]string{}
+	dec := yaml.NewDecoder(bytes.NewReader(text))
+	var walk func(n *yaml.Node, at string)
+	walk = func(n *yaml.Node, at string) {
+		switch n.Kind {
+		case yaml.DocumentNode, yaml.SequenceNode:
+			for i, c := range n.Content {
+				walk(c, at+"/"+strconv.Itoa(i))
+			}
+		case yaml.MappingNode:
+			for i := 0; i+1 < len(n.Content); i += 2 {
+				walk(n.Content[i+1], at+"/"+strconv.Quote(n.Content[i].Value))
+			}
+		case yaml.ScalarNode:
+			out[at] = n.Value
+		}
+	}
+	for i := 0; ; i++ {
+		var doc yaml.Node
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			return out, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		walk(&doc, strconv.Itoa(i))
+	}
+}
 
 // ReadWhole is a machine's configuration (raw, as the machine holds it,
 // secrets included) in the whole form, as a config import sends it: the
@@ -59,11 +170,20 @@ func readWholeWith(raw []byte, redact Redaction) (text string, owned []Path, err
 		// The loader's error quotes the lines it could not read.
 		return "", nil, ErrWholeUnreadable
 	}
-	// Redacted at once; nothing below sees the configuration otherwise.
+	// Redacted at once. The unredacted copy is read once more below, only
+	// to learn which values the redaction took, never to build the text.
 	red := redact(loaded, marker)
+	plain, err := loaded.EncodeBytes(encoder.WithComments(encoder.CommentsDisabled))
+	if err != nil {
+		return "", nil, ErrWholeUnreadable
+	}
 	loaded = nil //nolint:ineffassign,wastedassign // the unredacted copy is not used again
 	_ = loaded
 	encoded, err := red.EncodeBytes(encoder.WithComments(encoder.CommentsDisabled))
+	if err != nil {
+		return "", nil, ErrWholeUnreadable
+	}
+	taken, err := redactedValues(plain, encoded, marker)
 	if err != nil {
 		return "", nil, ErrWholeUnreadable
 	}
@@ -114,6 +234,15 @@ func readWholeWith(raw []byte, redact Redaction) (text string, owned []Path, err
 			// The machinery redacted a field this package does not know:
 			// it would leave as written.
 			return "", nil, ErrWholeUnreadable
+		}
+	}
+	// A value the redaction took may also stand where Talos does not
+	// redact (a token copied into an environment variable, a YAML alias):
+	// that would leave in clear.
+	sq := squeeze(text)
+	for _, v := range taken {
+		if strings.Contains(text, v) || strings.Contains(sq, squeeze(v)) {
+			return "", nil, ErrWholeSecretElsewhere
 		}
 	}
 	if _, refused := CheckWholeDetailedWith(text, redact); refused != nil {
