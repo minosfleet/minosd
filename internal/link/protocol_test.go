@@ -74,7 +74,7 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// The layers are data to compare and to apply on the owner's
 		// request, as the text is: each with its target, which machines it
 		// reaches, and nothing the agent is asked to do.
-		"AgentLink.Intent": "fenced intent.digest intent.layers.digest intent.layers.id intent.layers.labels.labels.key intent.layers.labels.labels.value intent.layers.machine.address intent.layers.patches intent.layers.position intent.layers.rank intent.layers.removals.api_version intent.layers.removals.kind intent.layers.removals.name intent.layers.removals.names intent.layers.role.role intent.patches intent.removals.api_version intent.removals.kind intent.removals.name intent.removals.names intent.version none",
+		"AgentLink.Intent": "fenced intent.digest intent.form intent.layers.digest intent.layers.id intent.layers.labels.labels.key intent.layers.labels.labels.value intent.layers.machine.address intent.layers.patches intent.layers.position intent.layers.rank intent.layers.removals.api_version intent.layers.removals.kind intent.layers.removals.name intent.layers.removals.names intent.layers.role.role intent.patches intent.removals.api_version intent.removals.kind intent.removals.name intent.removals.names intent.version none",
 		// The receipt of a comparison, "the intent changed" (read it again
 		// in the next period, which the agent does anyway), or "fenced".
 		"AgentLink.IntentReport": "changed fenced taken",
