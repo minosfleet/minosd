@@ -21,13 +21,14 @@ broader.
   `$patch: delete` alone. Never a field Talos redacts, the identity or an
   image upgrades own, nor anything above them; never a header key, an
   item of a list, the `v1alpha1` document or a kind that holds such a
-  field. A layer's value at or under a field Talos redacts, and its
-  scalar above any such field, are refused too. The intent's own text
-  removes nothing, and its machine configuration names its `version`.
+  field. No key, kind or name holds a control character. The intent's
+  own text removes nothing, and its machine configuration names its
+  `version`.
 - A narrower part replaces the broader value at the same path, the value
-  under it and the value above it, but an empty map or null leaves the
-  `!kept` values under it. A list is replaced whole: a value the machine
-  keeps inside it is the layer's to write `!kept`.
+  under it and the value above it, but never a `!kept` value: a narrower
+  value at or under one says nothing, and an empty map or null above one
+  leaves it. A list is replaced whole: a value the machine keeps inside
+  it is the layer's to write `!kept`.
 - `GET /clusters/{id}/intent/machines/{machineId}/rendering` gives one machine's
   configuration from the intent of the whole form and, for each field,
   the layer that set it and whether it is `!kept`. Layers targeted by

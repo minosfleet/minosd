@@ -192,9 +192,10 @@ func TestWholeLayerKeepsWhatItMayNotTouch(t *testing.T) {
 		"a secret field":                           {layer("version: v1alpha1\nmachine:\n  token:\n    $patch: delete\n"), ReasonPatchDirective},
 		"a field above secrets":                    {layer("version: v1alpha1\nmachine:\n  registries:\n    $patch: delete\n"), ReasonPatchDirective},
 		"a header key":                             {layer("apiVersion: v1alpha1\nkind: ExtensionServiceConfig\nname:\n  $patch: delete\n"), ReasonPatchDirective},
-		"a value at an untyped secret":             {layer("apiVersion: v1alpha1\nkind: KubeEtcdEncryptionConfig\nconfig: {}\n"), ReasonRedactedPath},
-		"a value under an untyped secret":          {layer("apiVersion: v1alpha1\nkind: KubeEtcdEncryptionConfig\nconfig:\n  foo: bar\n"), ReasonRedactedPath},
 		"the machine configuration's kind removed": {layer("version: v1alpha1\nkind:\n  $patch: delete\nmachine:\n  sysctls:\n    a: b\n"), ReasonPatchDirective},
+		"a NUL in a key":                           {layer("version: v1alpha1\nmachine:\n  registries:\n    config:\n      \"ghcr.io\\0auth\\0password\": {}\n"), ReasonNotYaml},
+		"a NUL in a name":                          {layer("apiVersion: v1alpha1\nkind: RegistryAuthConfig\nname: \"ghcr.io\\0password\"\nusername: x\n"), ReasonNotYaml},
+		"a named document's version":               {layer("apiVersion: v1alpha1\nkind: ExtensionServiceConfig\nname: a\nversion:\n  $patch: delete\n"), ReasonPatchDirective},
 		"a text without its version":               {base("machine:\n  network:\n    hostname: x\n"), ReasonNotConfigDocument},
 		"a layer without its version":              {layer("machine:\n  network:\n    hostname: x\n"), ReasonNotConfigDocument},
 	} {
