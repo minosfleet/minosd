@@ -150,4 +150,30 @@ func TestNodeCountsTakeEachMachinesWorstPath(t *testing.T) {
 	if intent.NodeCounts(nil) != nil {
 		t.Error("no machine counted gives counts")
 	}
+	// A machine of an intent of the whole form that holds fields the
+	// intent does not, named or only counted, differs: an apply would
+	// change it.
+	counted := current(at(4), server.IntentMatches)
+	counted.UnnamedExtra = ptr(int32(40))
+	got = intent.NodeCounts([]server.IntentReport{
+		current(at(4), server.IntentMatches, server.IntentExtra),
+		counted,
+		current(at(4), server.IntentAbsent, server.IntentExtra),
+		current(at(4), server.IntentMatches),
+	})
+	if got == nil || got.Matches != 1 || got.Differs != 3 || got.Absent != 0 {
+		t.Errorf("counts of extra fields %+v", got)
+	}
+}
+
+// The views judge a set by its form: a whole text with `!kept` is not
+// refused, so its reports are shown.
+func TestTheCurrentSetCarriesItsForm(t *testing.T) {
+	text := "version: v1alpha1\nmachine:\n  token: !kept\n"
+	s := intentSet{ClusterIntent: store.ClusterIntent{Patches: text, Version: 2, Form: "whole"}, digest: intent.Digest(text)}
+	cur := s.current()
+	judge(cur)
+	if cur == nil || !cur.Whole || cur.Refused {
+		t.Fatalf("the current set of a whole intent: %+v", cur)
+	}
 }

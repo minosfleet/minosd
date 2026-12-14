@@ -157,3 +157,13 @@ func TestCompareNothingOverValuesDiffers(t *testing.T) {
 		t.Errorf("an empty map in a machine's list item: %q", got)
 	}
 }
+
+// A kept item key matches a machine item without the key: the machine's
+// own (absent) value is the one an apply keeps.
+func TestCompareKeptMatchesAnAbsentKeyInAList(t *testing.T) {
+	text := "version: v1alpha1\nmachine:\n  network:\n    interfaces:\n      - interface: wg0\n        wireguard:\n          privateKey: !kept\n"
+	machine := "version: v1alpha1\nmachine:\n  network:\n    interfaces:\n      - interface: wg0\n        wireguard: {}\n"
+	if got := diffs(t, []Layer{{Text: text}}, machine); len(got) != 0 {
+		t.Fatalf("got %q", got)
+	}
+}
