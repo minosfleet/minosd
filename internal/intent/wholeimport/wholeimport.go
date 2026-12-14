@@ -493,7 +493,7 @@ type placed struct {
 }
 
 func (p *part) add(l *leaf, v *value) { p.leaves = append(p.leaves, placed{l, v}) }
-func (p *part) empty() bool          { return len(p.leaves) == 0 }
+func (p *part) empty() bool           { return len(p.leaves) == 0 }
 
 // text writes the part's leaves, documents in the order the machines
 // first held them, fields in the order they were first read.
