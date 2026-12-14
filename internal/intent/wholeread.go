@@ -1,0 +1,222 @@
+package intent
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"io"
+	"slices"
+	"strings"
+
+	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
+	"github.com/siderolabs/talos/pkg/machinery/config/encoder"
+	"go.yaml.in/yaml/v3"
+)
+
+// Errors of ReadWhole. None of them names a value of the configuration.
+var (
+	// ErrWholeUnreadable: the configuration cannot be read, or what the
+	// read gives is not a text the hub would keep.
+	ErrWholeUnreadable = errors.New("intent: the configuration cannot be read in the whole form")
+	// ErrWholeKeyMaterial: the configuration holds a private key where
+	// Talos does not redact it (a file, a manifest, a free-form field).
+	ErrWholeKeyMaterial = errors.New("intent: the configuration holds a private key Talos does not redact")
+)
+
+// ReadWhole is a machine's configuration (raw, as the machine holds it,
+// secrets included) in the whole form, as a config import sends it: the
+// configuration redacted by the Talos machinery's own RedactSecrets, every
+// field the redaction changed and every field of the cluster's identity
+// written `!kept`, and the image fields upgrades own left out and listed.
+//
+// The redaction puts a fresh random marker in place of each secret, and
+// what is sent is built from the redacted copy only. A field holding the
+// marker is written `!kept` where the field Talos redacts is listed
+// (redactedFields); a marker anywhere else (a field the machinery redacts
+// and the list does not know) refuses the whole read, so nothing a later
+// machinery redacts can leave in clear. The result is then checked as the
+// hub checks a saved text of the whole form, with the same redaction.
+func ReadWhole(raw []byte) (text string, owned []Path, err error) {
+	return readWholeWith(raw, TalosRedaction)
+}
+
+func readWholeWith(raw []byte, redact Redaction) (text string, owned []Path, err error) {
+	defer func() {
+		// A machinery that behaves in a way this code did not foresee
+		// decides nothing; its panic may quote the configuration.
+		if recover() != nil {
+			text, owned, err = "", nil, ErrWholeUnreadable
+		}
+	}()
+	marker, err := newMarker(raw)
+	if err != nil {
+		return "", nil, ErrWholeUnreadable
+	}
+	loaded, err := configloader.NewFromBytes(raw, configloader.WithNoValidation())
+	if err != nil {
+		// The loader's error quotes the lines it could not read.
+		return "", nil, ErrWholeUnreadable
+	}
+	// Redacted at once; nothing below sees the configuration otherwise.
+	red := redact(loaded, marker)
+	loaded = nil //nolint:ineffassign,wastedassign // the unredacted copy is not used again
+	_ = loaded
+	encoded, err := red.EncodeBytes(encoder.WithComments(encoder.CommentsDisabled))
+	if err != nil {
+		return "", nil, ErrWholeUnreadable
+	}
+
+	r := wholeReader{markers: []string{marker, base64.StdEncoding.EncodeToString([]byte(marker))}}
+	var out bytes.Buffer
+	dec := yaml.NewDecoder(bytes.NewReader(encoded))
+	first := true
+	for {
+		var doc yaml.Node
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil || doc.Kind != yaml.DocumentNode || len(doc.Content) != 1 {
+			return "", nil, ErrWholeUnreadable
+		}
+		root := doc.Content[0]
+		if root.Kind != yaml.MappingNode {
+			return "", nil, ErrWholeUnreadable
+		}
+		kind := scalarAt(root, "kind")
+		id := "v1alpha1"
+		if kind != "" {
+			id = kind
+			if name := scalarAt(root, "name"); name != "" {
+				id += "/" + name
+			}
+		}
+		r.kind, r.doc = kind, id
+		r.mapping(root, nil)
+		if !first {
+			out.WriteString("---\n")
+		}
+		first = false
+		enc := yaml.NewEncoder(&out)
+		enc.SetIndent(2)
+		if err := enc.Encode(root); err != nil {
+			return "", nil, ErrWholeUnreadable
+		}
+		if err := enc.Close(); err != nil {
+			return "", nil, ErrWholeUnreadable
+		}
+	}
+	text = out.String()
+	for _, m := range r.markers {
+		if strings.Contains(text, m) {
+			// The machinery redacted a field this package does not know:
+			// it would leave as written.
+			return "", nil, ErrWholeUnreadable
+		}
+	}
+	if _, refused := CheckWholeDetailedWith(text, redact); refused != nil {
+		for _, rf := range refused {
+			if rf.Part.Reason == ReasonKeyMaterial {
+				return "", nil, ErrWholeKeyMaterial
+			}
+		}
+		return "", nil, ErrWholeUnreadable
+	}
+	return text, r.owned, nil
+}
+
+// newMarker is a random marker the raw configuration does not hold, in hex,
+// which a URL's query keeps as it is.
+func newMarker(raw []byte) (string, error) {
+	for range 4 {
+		b := make([]byte, 24)
+		if _, err := rand.Read(b); err != nil {
+			return "", err
+		}
+		m := "minosd" + hex.EncodeToString(b)
+		if !bytes.Contains(raw, []byte(m)) && !bytes.Contains(raw, []byte(base64.StdEncoding.EncodeToString([]byte(m)))) {
+			return m, nil
+		}
+	}
+	return "", ErrWholeUnreadable
+}
+
+type wholeReader struct {
+	markers []string
+	// kind and doc are the document being read: its kind ("" for the
+	// machine configuration) and its id as a Path names it.
+	kind, doc string
+	owned     []Path
+}
+
+// kept is a scalar tagged KeptTag, holding nothing.
+func kept() *yaml.Node {
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: KeptTag}
+}
+
+// mapping rewrites a mapping of a document in place: identity and redacted
+// fields to `!kept`, upgrade-owned images out. A mapping that held entries
+// and is left with none goes with them.
+func (r *wholeReader) mapping(n *yaml.Node, segs []seg) {
+	for i := 0; i+1 < len(n.Content); {
+		k, v := n.Content[i], n.Content[i+1]
+		at := append(slices.Clone(segs), seg{name: k.Value})
+		switch {
+		case identityAt(r.kind, at):
+			n.Content[i+1] = kept()
+		case upgradeOwnedAt(r.kind, at):
+			r.owned = append(r.owned, Path{Document: r.doc, Path: render(at)})
+			n.Content = slices.Delete(n.Content, i, i+2)
+			continue
+		case r.redactedAt(at) && r.holdsMarker(v):
+			n.Content[i+1] = kept()
+		default:
+			if r.value(v, at) {
+				n.Content = slices.Delete(n.Content, i, i+2)
+				continue
+			}
+		}
+		i += 2
+	}
+}
+
+// value goes into a value; it says whether the value was a mapping that
+// is now empty.
+func (r *wholeReader) value(v *yaml.Node, segs []seg) bool {
+	switch v.Kind {
+	case yaml.MappingNode:
+		had := len(v.Content) > 0
+		r.mapping(v, segs)
+		return had && len(v.Content) == 0
+	case yaml.SequenceNode:
+		for i, e := range v.Content {
+			r.value(e, append(slices.Clone(segs), seg{index: i, list: true}))
+		}
+	}
+	return false
+}
+
+// redactedAt says whether a path is one of the fields Talos redacts.
+func (r *wholeReader) redactedAt(segs []seg) bool {
+	for _, want := range redactedFields[docKind(r.kind)] {
+		if match(want, names(segs)) {
+			return true
+		}
+	}
+	return false
+}
+
+// holdsMarker says whether a value holds the redaction's marker anywhere.
+func (r *wholeReader) holdsMarker(n *yaml.Node) bool {
+	if n.Kind == yaml.ScalarNode {
+		for _, m := range r.markers {
+			if strings.Contains(n.Value, m) {
+				return true
+			}
+		}
+		return false
+	}
+	return slices.ContainsFunc(n.Content, r.holdsMarker)
+}
