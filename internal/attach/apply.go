@@ -655,15 +655,10 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 	if err != nil {
 		return fmt.Errorf("%s cannot be read", filepath.Join(dir, FileAgent))
 	}
-	bounds, rest, deployment, err := splitAgentManifest(agentFile)
-	if err != nil {
-		return err
-	}
-	if len(bounds) == 0 || len(rest) == 0 || len(deployment) == 0 {
-		return fmt.Errorf("%s does not hold the agent's Roles, what the agent keeps, and the agent", FileAgent)
-	}
 	// The owner's setting of config imports: given, or the one of the
 	// agent already there; attaching again never lifts a "forbidden".
+	// agent.yaml in the directory is written with it, so that the file
+	// the owner may apply by hand says what was applied.
 	importSetting := a.ConfigImport
 	if importSetting == "" && agentIn(ns.Entries) {
 		running, err := a.readRunningAgent(ctx)
@@ -673,10 +668,29 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 		importSetting = running.configImport
 	}
 	if importSetting != "" {
-		if deployment, err = withImportSetting(deployment, importSetting); err != nil {
+		set, err := withImportSetting(agentFile, importSetting)
+		if err != nil {
 			return fmt.Errorf("%s: %w. Nothing in the cluster was changed", FileAgent, err)
 		}
+		if !bytes.Equal(set, agentFile) {
+			path := filepath.Join(dir, FileAgent)
+			info, err := os.Stat(path)
+			if err != nil {
+				return fmt.Errorf("%s cannot be read", path)
+			}
+			if err := os.WriteFile(path, set, info.Mode().Perm()); err != nil {
+				return fmt.Errorf("%s cannot be written with the setting of config imports: %w. Nothing in the cluster was changed", path, err)
+			}
+			agentFile = set
+		}
 		fmt.Fprintf(w, "the agent's Deployment says config imports are %s\n", importSetting)
+	}
+	bounds, rest, deployment, err := splitAgentManifest(agentFile)
+	if err != nil {
+		return err
+	}
+	if len(bounds) == 0 || len(rest) == 0 || len(deployment) == 0 {
+		return fmt.Errorf("%s does not hold the agent's Roles, what the agent keeps, and the agent", FileAgent)
 	}
 	if m.token == nil {
 		return errors.New("attach: the material names no join token")

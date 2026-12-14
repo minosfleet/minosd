@@ -53,7 +53,11 @@ func (p *Pass) ReadImport(ctx context.Context, machines []string) (out []linkcli
 			// The address and a fixed reason; never what Talos answered.
 			p.Log.Info("agent: a machine was not read for the config import", "machine", m, "why", rm.Reason)
 		}
-		total += len(rm.Text)
+		// Counted as the hub's link counts it: every field of the machine.
+		total += len(rm.Text) + len(rm.Machine) + len(rm.Role) + len(rm.Reason)
+		for _, o := range rm.OwnedByUpgrades {
+			total += len(o.Document) + len(o.Path)
+		}
 		if len(rm.Text) > linkclient.MaxConfigImportText || total > linkclient.MaxConfigImportRead {
 			p.Log.Warn("agent: the config import is larger than the agent sends; nothing of it is sent")
 			return nil, true
@@ -87,6 +91,11 @@ func (p *Pass) importMachine(ctx context.Context, r observe.TalosReader, addr st
 	switch {
 	case errors.Is(err, intent.ErrWholeKeyMaterial):
 		out.Reason = linkclient.ImportPrivateKey
+		return out
+	case errors.Is(err, intent.ErrWholeSecretElsewhere):
+		// The owner's to fix; which value is never said.
+		p.Log.Warn("agent: a value Talos redacts is also written where Talos does not redact it; the machine is not read for the config import", "machine", addr)
+		out.Reason = linkclient.ImportUnreadable
 		return out
 	case err != nil:
 		out.Reason = linkclient.ImportUnreadable

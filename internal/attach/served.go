@@ -29,6 +29,9 @@ type Served struct {
 	// in the Secret of the manifest and nowhere else, and no error of this
 	// file quotes it.
 	JoinToken string
+	// ConfigImport is the setting of config imports the Deployment says:
+	// ConfigImportForbidden, or empty for allowed.
+	ConfigImport string
 }
 
 // tokenValueRE is what a join token value may hold to be placed in a
@@ -92,7 +95,10 @@ func renderServed(s Served, now time.Time) ([]byte, error) {
 	if len(s.JoinToken) > maxTokenFileBytes || !tokenValueRE.MatchString(s.JoinToken) {
 		return nil, errors.New("the join token is not of a form that can be placed in a manifest")
 	}
-	m := &material{ClusterID: s.ClusterID, HubURL: hubURL, HubCAPEM: ca, AgentImage: s.AgentImage, Line: Lines[len(Lines)-1]}
+	if s.ConfigImport != "" && s.ConfigImport != ConfigImportAllowed && s.ConfigImport != ConfigImportForbidden {
+		return nil, errors.New("the setting of config imports is allowed or forbidden")
+	}
+	m := &material{ClusterID: s.ClusterID, HubURL: hubURL, HubCAPEM: ca, AgentImage: s.AgentImage, Line: Lines[len(Lines)-1], ConfigImport: s.ConfigImport}
 	namespace, err := renderTemplate("namespace.yaml.tmpl", m)
 	if err != nil {
 		return nil, err

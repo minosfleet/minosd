@@ -229,6 +229,9 @@ func ReadServed(body []byte) (Served, *JoinToken, error) {
 				if v, ok := strings.CutPrefix(a, "--cluster-id="); ok {
 					s.ClusterID = v
 				}
+				if v, ok := strings.CutPrefix(a, "--config-import="); ok && v == ConfigImportForbidden {
+					s.ConfigImport = v
+				}
 			}
 		}
 	}

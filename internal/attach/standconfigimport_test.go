@@ -4,6 +4,7 @@ package attach
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -71,7 +72,12 @@ func e2eConfigImport(t *testing.T, hub *e2eHub, clusterID string, machines int, 
 		t.Errorf("the proposal covers %d machines, want %d", len(p.MachineIds), machines)
 	}
 	for _, r := range p.RefusedParts {
-		t.Errorf("a save would refuse a part of the proposal: %s", r.Reason)
+		// Paths and reasons, never a value.
+		var why []string
+		for _, f := range r.Refused {
+			why = append(why, fmt.Sprintf("line %d %s: %s", f.Line, deref(f.Path), f.Reason))
+		}
+		t.Errorf("a save would refuse a part of the proposal (%s, target %v): %s", r.Reason, r.Target != nil, strings.Join(why, "; "))
 	}
 	reasons := map[client.ConfigImportKeptReason]int{}
 	for _, k := range p.Kept {

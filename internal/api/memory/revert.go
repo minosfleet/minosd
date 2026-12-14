@@ -42,9 +42,6 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 	conflict := func(detail string, err error) server.RevertClusterIntentResponseObject {
 		return server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(409, detail), err))
 	}
-	if s.wholeIntent(req.ClusterId) {
-		return conflict(wholeHeld, nil), nil
-	}
 	if _, ok := s.clusters[req.ClusterId]; !ok {
 		return server.RevertClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
 	}
@@ -140,6 +137,11 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 	}
 	if dryRun {
 		return server.RevertClusterIntent200JSONResponse{Body: out, Headers: server.RevertClusterIntent200ResponseHeaders{ETag: quoteETag(in.Etag)}}, nil
+	}
+	// As the hub: the plan is judged, and only the write over a whole
+	// intent is refused.
+	if s.wholeIntent(req.ClusterId) {
+		return conflict(wholeHeld, nil), nil
 	}
 	for id := range s.intentLayers[req.ClusterId] {
 		if _, ok := keep[id]; !ok {
