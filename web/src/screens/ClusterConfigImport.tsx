@@ -1,0 +1,292 @@
+// Import the whole configuration: the agent reads every machine after
+// Talos's own redaction (createConfigImport), the page follows the import
+// until it is ready, then shows the hub's proposal: the base, the role
+// layers and the machines' own layers, with what stays on the machines.
+// Save makes it the cluster's intent in the whole form (saveConfigImport),
+// replacing the intent the proposal names. Cancel drops the read values at
+// once (deleteConfigImport); otherwise the hub drops them an hour after
+// the read.
+
+import "../styles/config.css";
+
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+import { Link, useNavigate } from "react-router";
+
+import { ApiError } from "../api/fetcher";
+import { createConfigImport, deleteConfigImport, getGetConfigImportProposalQueryOptions, getGetConfigImportQueryOptions, listMachines, saveConfigImport } from "../api/gen/minosd";
+import type { Cluster, ConfigImport, ConfigImportFailure, ConfigImportKeptReason, ConfigImportMachineReason, ConfigImportProposal, IntentImportPart, Machine } from "../api/gen/minosd.schemas";
+import { canOperate, failure } from "../lib/applyStart";
+import { ago, count, plural } from "../lib/format";
+import { useNow } from "../lib/useNow";
+import { meQuery } from "../shell/session";
+import { ClusterFrame } from "../ui/ClusterFrame";
+import { CodeLines } from "../ui/code";
+import { PageHead } from "../ui/head";
+import { Alert, Card } from "../ui/parts";
+
+/** The most machines a cluster's view holds: their names are read up to it. */
+const MAX_MACHINES = 256;
+
+/** How often a pending or reading import is read again. */
+const POLL_MS = 2000;
+
+export default function ClusterConfigImport() {
+  return <ClusterFrame>{(c) => <Import c={c} />}</ClusterFrame>;
+}
+
+async function machinesOf(clusterId: string): Promise<Machine[]> {
+  const out: Machine[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await listMachines({ clusterId: [clusterId], pageSize: 200, ...(cursor ? { cursor } : {}) });
+    out.push(...page.items);
+    cursor = page.nextCursor;
+  } while (cursor && out.length < MAX_MACHINES);
+  return out;
+}
+
+export const failureWords: Record<ConfigImportFailure, string> = {
+  importForbidden: "The cluster's owner forbade imports on the agent.",
+  agentTooOld: "The agent is older than this hub and reads no configuration.",
+  agentLost: "The agent stopped answering before it sent the read.",
+  noMachineRead: "No machine could be read.",
+  tooLarge: "The configuration is larger than the hub takes.",
+};
+
+const reasonWords: Record<ConfigImportMachineReason, string> = {
+  unreachable: "not reached",
+  unreadable: "not readable by the agent",
+  privateKey: "holds a private key outside Talos's secrets: nothing sent",
+};
+
+const keptWords: Record<ConfigImportKeptReason, string> = {
+  secret: "Talos's secrets",
+  identity: "The cluster's identity",
+  ownedByUpgrades: "Images owned by upgrades",
+};
+
+function Import({ c }: { c: Cluster }) {
+  const me = useQuery(meQuery());
+  const operator = canOperate(me.data, c.id);
+  const back = `/clusters/${c.id}/intent`;
+  const [id, setId] = useState<string | undefined>(undefined);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const key = useRef<string>("");
+
+  const start = async () => {
+    if (busy) {
+      return;
+    }
+    setBusy(true);
+    setError("");
+    key.current ||= crypto.randomUUID();
+    try {
+      const made = await createConfigImport(c.id, {}, { headers: { "Idempotency-Key": key.current } });
+      key.current = "";
+      setId(made.id);
+    } catch (e) {
+      setError(failure(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  let body;
+  if (me.data && !operator) {
+    body = <Alert tone="info" title="Only operators import">The read holds the cluster's configuration in clear.</Alert>;
+  } else if (!id) {
+    const setting = c.attachment.configImport;
+    body = (
+      <Card title="Read the machines">
+        <div className="cbody">
+          <p>The agent reads each machine's configuration. Talos's secrets and the cluster's identity stay on the machines.</p>
+          <p className="dim">Nothing is saved until you save. The hub drops the values within an hour.</p>
+          {setting === "forbidden" && <p className="note stale">{failureWords.importForbidden}</p>}
+          {setting === undefined && <p className="note stale">{failureWords.agentTooOld}</p>}
+          {error && (
+            <p className="note stale" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+        <div className="acts body">
+          <button type="button" className="btn primary" disabled={busy || setting !== "allowed"} onClick={() => void start()}>
+            Read the machines
+          </button>
+          <Link className="btn" to={back}>
+            Cancel
+          </Link>
+        </div>
+      </Card>
+    );
+  } else {
+    body = <Following c={c} id={id} back={back} again={() => setId(undefined)} />;
+  }
+  return (
+    <>
+      <PageHead title="Import from the cluster" trail={[{ label: "Base and layers", to: back }, { label: "Import from the cluster" }]} />
+      {body}
+    </>
+  );
+}
+
+/** The import as it goes: read again until it is ready or ended. */
+function Following({ c, id, back, again }: { c: Cluster; id: string; back: string; again(): void }) {
+  const imp = useQuery({
+    ...getGetConfigImportQueryOptions(c.id, id),
+    refetchInterval: (q) => (q.state.data && (q.state.data.state === "pending" || q.state.data.state === "reading") ? POLL_MS : false),
+  });
+  const ready = imp.data?.state === "ready";
+  const proposal = useQuery({ ...getGetConfigImportProposalQueryOptions(c.id, id), enabled: ready, retry: false, staleTime: Infinity });
+  const machines = useQuery({ queryKey: ["import-machines", c.id], queryFn: () => machinesOf(c.id), enabled: ready });
+
+  if (imp.isError) {
+    return <Alert tone="err" title="The import cannot be read">{failure(imp.error)}</Alert>;
+  }
+  const i = imp.data;
+  if (!i || i.state === "pending" || i.state === "reading") {
+    return <p className="note dim">{i?.state === "reading" ? "The agent is reading the machines…" : "Waiting for the agent…"}</p>;
+  }
+  if (i.state === "failed" || i.state === "expired") {
+    return (
+      <Alert tone="err" title={i.state === "expired" ? "The values were dropped" : "The import failed"} action={<button type="button" className="btn" onClick={again}>Read again</button>}>
+        <p>{i.state === "expired" ? "An import is kept for an hour after the read." : (i.failure && failureWords[i.failure]) || i.failure}</p>
+      </Alert>
+    );
+  }
+  if (proposal.isError) {
+    const e = proposal.error;
+    return (
+      <Alert tone="err" title="No proposal" action={<button type="button" className="btn" onClick={again}>Read again</button>}>
+        <p>{e instanceof ApiError ? e.message : failure(e)}</p>
+      </Alert>
+    );
+  }
+  if (!proposal.data || (!machines.data && !machines.isError)) {
+    return <p className="note dim">Loading…</p>;
+  }
+  const names = new Map((machines.data ?? []).map((m) => [m.id, m.hostname || m.id]));
+  return <Proposal c={c} i={i} p={proposal.data} name={(m) => names.get(m) ?? m} back={back} />;
+}
+
+function partName(p: IntentImportPart, name: (id: string) => string): string {
+  if (!p.target) {
+    return "Base · all machines";
+  }
+  if (p.target.kind === "role") {
+    return p.target.role === "controlplane" ? "Role · control planes" : "Role · workers";
+  }
+  return p.target.kind === "machine" ? name(p.target.machineId) : "Labels";
+}
+
+function Proposal({ c, i, p, name, back }: { c: Cluster; i: ConfigImport; p: ConfigImportProposal; name(id: string): string; back: string }) {
+  const now = useNow();
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  const [shown, setShown] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [outcome, setOutcome] = useState("");
+  const key = useRef(crypto.randomUUID());
+  const unread = i.machines.filter((m) => !m.read);
+  const paths = p.parts.reduce((n, x) => n + x.paths, 0);
+  const kept = new Map<ConfigImportKeptReason, number>();
+  for (const k of p.kept) {
+    kept.set(k.reason, (kept.get(k.reason) ?? 0) + 1);
+  }
+  const next = (p.replacesVersion ?? 0) + 1;
+  const refused = p.refusedParts.length > 0;
+  const part = p.parts[shown];
+
+  const save = async () => {
+    if (busy || refused) {
+      return;
+    }
+    setBusy(true);
+    setOutcome("");
+    try {
+      await saveConfigImport(c.id, i.id, p.replacesVersion ? { intentVersion: p.replacesVersion } : {}, { headers: { "Idempotency-Key": key.current } });
+      const prefix = `/api/v1alpha1/clusters/${c.id}/intent`;
+      await client.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith(prefix) });
+      navigate(back);
+    } catch (e) {
+      setOutcome(e instanceof ApiError ? e.message : failure(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const cancel = async () => {
+    // The values are dropped now rather than in an hour; a failure here
+    // changes nothing of the cluster, and the hub drops them anyway.
+    await deleteConfigImport(c.id, i.id).catch(() => undefined);
+    navigate(back);
+  };
+
+  return (
+    <div className="cfg imp">
+      <div className="imp-bar">
+        <span className="dim">
+          Read from {count(p.machineIds.length)} of {plural(i.machines.length, "machine")} {ago(p.readAt, now)} ago · {plural(paths, "path")} · nothing is saved until you save
+        </span>
+        <span className="sp" />
+        <button type="button" className="btn" disabled={busy} onClick={() => void cancel()}>
+          Cancel
+        </button>
+        <button type="button" className="btn primary" disabled={busy || refused} onClick={() => void save()}>
+          Save as version {next}
+        </button>
+      </div>
+      {outcome && (
+        <p className="note stale" role="alert">
+          {outcome}
+        </p>
+      )}
+      {p.replacesVersion !== undefined && <p className="note">Saving replaces version {p.replacesVersion}: its text and every layer.</p>}
+      <div className="cm">
+        <Card title={part ? partName(part, name) : "Text"} actions={part && <span className="dim small">{plural(part.machines, "machine")} · {plural(part.paths, "path")}</span>}>
+          {part && <CodeLines text={part.patches} label={partName(part, name)} />}
+        </Card>
+        <div>
+          <Card title="Layers proposed">
+            <table className="t parts">
+              <tbody>
+                {p.parts.map((x, n) => (
+                  <tr key={n} className={n === shown ? "on" : ""} onClick={() => setShown(n)}>
+                    <td>
+                      <button type="button" className="lnk pn" aria-pressed={n === shown} onClick={() => setShown(n)}>
+                        {partName(x, name)}
+                      </button>
+                    </td>
+                    <td className="num" data-row>
+                      {x.paths}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+          <Card title="Not in the text">
+            <ul className="imp-left" data-row>
+              {[...kept].map(([reason, n]) => (
+                <li key={reason}>
+                  {keptWords[reason] ?? reason}: {plural(n, "path")}
+                </li>
+              ))}
+              {unread.map((m) => (
+                <li key={m.machineId}>
+                  {name(m.machineId)}: {(m.reason && reasonWords[m.reason]) || "not read"}
+                </li>
+              ))}
+              {p.refusedParts.map((r, n) => (
+                <li key={`r${n}`}>
+                  {r.target ? partName({ target: r.target, patches: "", paths: 1, machines: 1 }, name) : "Base"}: refused as a save would refuse it
+                </li>
+              ))}
+            </ul>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}

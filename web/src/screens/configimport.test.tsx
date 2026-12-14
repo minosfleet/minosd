@@ -1,0 +1,164 @@
+// Import the whole configuration: Read the machines makes an import, the
+// page follows it until ready, shows the proposal's parts and what stays on
+// the machines, and Save sends the intent version it replaces; Cancel drops
+// the import; a forbidden or older agent is said and nothing is made; a
+// failed import offers to read again.
+
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import ClusterConfigImport from "./ClusterConfigImport";
+
+const api = "/api/v1alpha1";
+const now = "2026-12-14T10:00:00Z";
+
+function clusterWith(configImport?: string) {
+  return {
+    id: "cl-a", name: "alpha", labels: {}, etag: "1", createdAt: now, updatedAt: now,
+    attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now, ...(configImport ? { configImport } : {}) },
+    observed: { observedAt: now, talosVersions: ["v1.14.5"], kubernetesVersion: "v1.35.1", health: "healthy", machines: { total: 2, controlPlane: 1, worker: 1, ready: 2 } },
+  };
+}
+const machines = [
+  { id: "mc-1", clusterId: "cl-a", hostname: "alpha-cp-1", addresses: [], role: "controlplane", stage: "running", ready: true, lastSeenAt: now, versions: { talos: "v1.14.5", extensions: [] } },
+  { id: "mc-2", clusterId: "cl-a", hostname: "alpha-w-1", addresses: [], role: "worker", stage: "running", ready: true, lastSeenAt: now, versions: { talos: "v1.14.5", extensions: [] } },
+];
+const admin = { kind: "user", userId: "us-1", grants: [{ role: "admin", scope: "fleet", clusterIds: [] }], expiresAt: now };
+
+const base = "version: v1alpha1\nmachine:\n  token: !kept\n  type: !kept\n";
+const proposal = {
+  importId: "ci-1", clusterId: "cl-a", readAt: now, replacesVersion: 3,
+  parts: [
+    { patches: base, paths: 4, machines: 2 },
+    { target: { kind: "role", role: "controlplane" }, patches: "cluster:\n  apiServer:\n    certSANs: [a]\n", paths: 1, machines: 1 },
+  ],
+  refusedParts: [],
+  kept: [
+    { document: "v1alpha1", path: "machine.token", reason: "secret", machines: 2 },
+    { document: "v1alpha1", path: "machine.type", reason: "identity", machines: 2 },
+    { document: "KubeletConfig", path: "image", reason: "ownedByUpgrades", machines: 2 },
+  ],
+  machineIds: ["mc-1"],
+};
+
+let cluster = clusterWith("allowed");
+let states: string[] = [];
+let failureWord = "";
+let sent: { method: string; path: string; body: unknown; key: string | null }[] = [];
+
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" } });
+}
+
+function importAt(state: string) {
+  return {
+    id: "ci-1", clusterId: "cl-a", state, createdAt: now, requestedBy: { kind: "user", id: "us-1" },
+    machines: state === "ready" ? [{ machineId: "mc-1", read: true }, { machineId: "mc-2", read: false, reason: "privateKey" }] : [],
+    ...(state === "failed" ? { failure: failureWord } : {}),
+  };
+}
+
+function hub() {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const path = new URL(String(url), location.origin).pathname;
+      const method = init?.method ?? "GET";
+      if (method !== "GET") {
+        sent.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined, key: new Headers(init?.headers).get("Idempotency-Key") });
+        if (method === "DELETE") return new Response(null, { status: 204 });
+        if (path.endsWith("/save")) return json(201, { patches: base, version: 4 });
+        return json(201, importAt("pending"));
+      }
+      if (path === `${api}/clusters/cl-a`) return json(200, cluster);
+      if (path === `${api}/me`) return json(200, admin);
+      if (path === `${api}/machines`) return json(200, { items: machines });
+      if (path === `${api}/clusters/cl-a/config-imports/ci-1`) return json(200, importAt(states.length > 1 ? (states.shift() ?? "ready") : (states[0] ?? "ready")));
+      if (path === `${api}/clusters/cl-a/config-imports/ci-1/proposal`) return json(200, proposal);
+      return json(200, { items: [] });
+    }),
+  );
+}
+
+function show() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/clusters/cl-a/intent/config-import"]}>
+        <Routes>
+          <Route path="/clusters/:id/intent/config-import" element={<ClusterConfigImport />} />
+          <Route path="/clusters/:id/intent" element={<p>the intent</p>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  cluster = clusterWith("allowed");
+  states = [];
+  failureWord = "";
+  sent = [];
+});
+
+describe("import the whole configuration", () => {
+  it("makes an import, follows it to ready, and saves the version it replaces", async () => {
+    states = ["reading", "ready"];
+    hub();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
+    const save = await screen.findByRole("button", { name: "Save as version 4" }, { timeout: 6000 });
+    expect(sent[0]).toMatchObject({ method: "POST", path: `${api}/clusters/cl-a/config-imports`, body: {} });
+    expect(sent[0]?.key).toBeTruthy();
+    // The base's text, the parts, what stays on the machines, the machine not read.
+    expect(screen.getByRole("group", { name: "Base · all machines" }).textContent).toContain("token: !kept");
+    expect(screen.getByText("Talos's secrets: 1 path")).toBeTruthy();
+    expect(screen.getByText("Images owned by upgrades: 1 path")).toBeTruthy();
+    expect(screen.getByText(/alpha-w-1: holds a private key/)).toBeTruthy();
+    expect(screen.getByText(/replaces version 3/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Role · control planes" }));
+    expect(screen.getByRole("group", { name: "Role · control planes" }).textContent).toContain("certSANs");
+    fireEvent.click(save);
+    await screen.findByText("the intent");
+    expect(sent[1]).toMatchObject({ method: "POST", path: `${api}/clusters/cl-a/config-imports/ci-1/save`, body: { intentVersion: 3 } });
+    expect(sent[1]?.key).toBeTruthy();
+  });
+
+  it("drops the import on Cancel", async () => {
+    states = ["ready"];
+    hub();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }, { timeout: 3000 }));
+    await screen.findByText("the intent");
+    expect(sent[1]).toMatchObject({ method: "DELETE", path: `${api}/clusters/cl-a/config-imports/ci-1` });
+  });
+
+  it("says a forbidden or older agent and makes nothing", async () => {
+    for (const setting of ["forbidden", undefined]) {
+      cluster = clusterWith(setting);
+      hub();
+      const { unmount } = show();
+      const read = await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 });
+      expect((read as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getByText(setting ? /forbade imports/ : /older than this hub/)).toBeTruthy();
+      unmount();
+      vi.unstubAllGlobals();
+    }
+    expect(sent).toEqual([]);
+  });
+
+  it("says why an import failed and offers to read again", async () => {
+    states = ["failed"];
+    failureWord = "agentLost";
+    hub();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
+    expect(await screen.findByText(/stopped answering/, {}, { timeout: 3000 })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Read the machines" })).toBeTruthy());
+  });
+});

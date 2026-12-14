@@ -173,6 +173,18 @@ export default function ClusterAttachment() {
   return <ClusterFrame>{(c) => <Attachment c={c} />}</ClusterFrame>;
 }
 
+/** What the agent said of config imports, and where the owner's switch is. */
+function importLine(setting: Cluster["attachment"]["configImport"]): string {
+  switch (setting) {
+    case "allowed":
+      return "allowed · on request, without Talos's secrets";
+    case "forbidden":
+      return "forbidden by the owner";
+    default:
+      return setting ?? "not said · an older agent";
+  }
+}
+
 function Attachment({ c }: { c: Cluster }) {
   const now = useNow();
   const client = useQueryClient();
@@ -227,6 +239,7 @@ function Attachment({ c }: { c: Cluster }) {
               ["Last report", c.attachment.lastSeenAt ? <span>{ago(c.attachment.lastSeenAt, now)} ago · <span className="mono">{utc(c.attachment.lastSeenAt)}</span></span> : "—"],
               ["Attached", c.attachment.attachedAt ? <span className="mono">{utc(c.attachment.attachedAt)}</span> : "not yet"],
               ["Talos access", "os:admin, issued by the cluster for 6 hours"],
+              ["Config import", importLine(c.attachment.configImport)],
             ]}
           />
         </Card>
