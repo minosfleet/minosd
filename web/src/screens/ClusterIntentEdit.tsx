@@ -8,7 +8,7 @@
 import "../styles/config.css";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { ApiError } from "../api/fetcher";
@@ -25,7 +25,8 @@ import { ClusterFrame } from "../ui/ClusterFrame";
 import { PageHead } from "../ui/head";
 import { Confirm } from "../ui/Dialog";
 import { useFormat } from "../ui/format";
-import { useIntent } from "../ui/intent";
+import { useIntent, useIntentLayers } from "../ui/intent";
+import { isWhole, keptLines, Rendering } from "../ui/rendering";
 import { PatchText, ProblemTable, selectLine, useValidation, ValidationLine } from "../ui/validation";
 import { Who } from "../ui/who";
 import { Counts, DiffLines, diffCounts, useDiff } from "../ui/code";
@@ -107,7 +108,11 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
   // The text, or what it changes against the saved version.
   const [changes, setChanges] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
-  const { v, check } = useValidation(c.id, text);
+  // The whole form is checked at save; the hub's validators read the patches form only.
+  const whole = isWhole(base);
+  const { v, check } = useValidation(c.id, whole ? "" : text);
+  const layers = useIntentLayers(c.id);
+  const kept = useMemo(() => (whole ? keptLines(text) : undefined), [whole, text]);
   // Format and Rewrite answer a new text; it replaces this one only on the person's word.
   const fmt = useFormat({
     clusterId: c.id,
@@ -260,7 +265,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
             <Link className="btn" to={back} aria-keyshortcuts="Escape">
               Cancel <kbd aria-hidden="true">Esc</kbd>
             </Link>
-            {fmt.buttons}
+            {!whole && fmt.buttons}
             <button type="button" className="btn primary" disabled={busy || !text.trim()} onClick={() => void save()} aria-keyshortcuts="Control+Enter Meta+Enter">
               {base ? `Save as version ${base.version + 1}` : "Declare"} <kbd aria-hidden="true">{mac ? "⌘ Enter" : "Ctrl Enter"}</kbd>
             </button>
@@ -268,7 +273,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
         }
       />
       <Result outcome={outcome} base={base} onLine={goTo} onReload={() => void reload()} />
-      {base && dropsAValue(diff) && (
+      {base && !whole && dropsAValue(diff) && (
         <p className="note dim" role="note">
           Deleting a line removes nothing from the machines. To take a value back, revert the apply that set it (Activity, or the apply&apos;s page), or remove it with talosctl.
         </p>
@@ -292,7 +297,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
         <div className="col">
           <section className="panel" aria-labelledby="pe-h">
             <div className="ph">
-              <h2 id="pe-h">Patches</h2>
+              <h2 id="pe-h">{whole ? "Configuration" : "Patches"}</h2>
               {base && <Counts add={add} del={del} />}
               <div className="r">
                 <div className="seg" role="group" aria-label="Show">
@@ -326,24 +331,26 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
                 <p className="body dim">The texts are too long to compare here.</p>
               )
             ) : (
-              <PatchText area={area} value={text} onChange={setText} onKeyDown={onKey} v={v} />
+              <PatchText area={area} value={text} onChange={setText} onKeyDown={onKey} v={v} kept={kept} label={whole ? "Configuration, YAML" : "Patches, YAML"} />
             )}
             <div className="pf">
-              <ValidationLine v={v} />
+              {whole ? <span className="dim">checked when saved</span> : <ValidationLine v={v} />}
               <span className="sp" />
               <span data-row>{plural(lines, "line")} · YAML</span>
             </div>
           </section>
-          <section className="panel" aria-labelledby="pr-h">
-            <div className="ph">
-              <h2 id="pr-h">Problems</h2>
-              <span className="dim">from the hub&apos;s validators</span>
-            </div>
-            {/* Below the text, so that nothing above moves when the hub's answer arrives. */}
-            <div className="body">
-              <ProblemTable v={v} onLine={goTo} />
-            </div>
-          </section>
+          {!whole && (
+            <section className="panel" aria-labelledby="pr-h">
+              <div className="ph">
+                <h2 id="pr-h">Problems</h2>
+                <span className="dim">from the hub&apos;s validators</span>
+              </div>
+              {/* Below the text, so that nothing above moves when the hub's answer arrives. */}
+              <div className="body">
+                <ProblemTable v={v} onLine={goTo} />
+              </div>
+            </section>
+          )}
         </div>
         <div className="col">
           <Card title="Draft">
@@ -354,10 +361,18 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
                 ...(base ? [["Lines", <span data-row>+{add} −{del}</span>] as [ReactNode, ReactNode]] : []),
               ]}
             />
-            <p className="body rules">
-              Strategic-merge patches, as <span className="mono">talosctl patch</span> takes them. No secrets or fields Talos hides. Saving changes no node.
-            </p>
+            {whole ? (
+              <p className="body rules">
+                The machines&apos; whole configuration, as the import read it. A line marked in the gutter stays on the machine (<span className="mono">!kept</span>). A layer may remove a field with{" "}
+                <span className="mono">$patch: delete</span>; this text removes nothing. Saving changes no node.
+              </p>
+            ) : (
+              <p className="body rules">
+                Strategic-merge patches, as <span className="mono">talosctl patch</span> takes them. No secrets or fields Talos hides. Saving changes no node.
+              </p>
+            )}
           </Card>
+          {whole && base && <Rendering clusterId={c.id} intent={base} layers={layers.data?.items ?? []} />}
         </div>
       </div>
       {fmt.dialog}
