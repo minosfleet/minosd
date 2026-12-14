@@ -662,6 +662,22 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 	if len(bounds) == 0 || len(rest) == 0 || len(deployment) == 0 {
 		return fmt.Errorf("%s does not hold the agent's Roles, what the agent keeps, and the agent", FileAgent)
 	}
+	// The owner's setting of config imports: given, or the one of the
+	// agent already there; attaching again never lifts a "forbidden".
+	importSetting := a.ConfigImport
+	if importSetting == "" && agentIn(ns.Entries) {
+		running, err := a.readRunningAgent(ctx)
+		if err != nil {
+			return fmt.Errorf("the setting of config imports of the agent already in the cluster cannot be read (%w). Give it with --config-import. Nothing in the cluster was changed", err)
+		}
+		importSetting = running.configImport
+	}
+	if importSetting != "" {
+		if deployment, err = withImportSetting(deployment, importSetting); err != nil {
+			return fmt.Errorf("%s: %w. Nothing in the cluster was changed", FileAgent, err)
+		}
+		fmt.Fprintf(w, "the agent's Deployment says config imports are %s\n", importSetting)
+	}
 	if m.token == nil {
 		return errors.New("attach: the material names no join token")
 	}
@@ -891,4 +907,26 @@ func (a *Access) agentsObjects(ctx context.Context, entries []Entry, recorded, a
 		kept = append(kept, fmt.Sprintf("kept %s as it is: %s, the record says that this cluster was attached before, and attach does not write over what the agent wrote", o.ref(), what))
 	}
 	return kept, nil
+}
+
+// withImportSetting is the agent's Deployment with its one setting of
+// config imports, as attach writes it, set to setting.
+func withImportSetting(deployment []byte, setting string) ([]byte, error) {
+	if setting != ConfigImportAllowed && setting != ConfigImportForbidden {
+		return nil, fmt.Errorf("%q is not a setting of config imports (%s or %s)", setting, ConfigImportAllowed, ConfigImportForbidden)
+	}
+	var found [][]byte
+	for _, v := range []string{ConfigImportAllowed, ConfigImportForbidden} {
+		arg := []byte(`- "--config-import=` + v + `"`)
+		if n := bytes.Count(deployment, arg); n > 0 {
+			found = append(found, arg)
+			if n > 1 {
+				found = append(found, arg)
+			}
+		}
+	}
+	if len(found) != 1 {
+		return nil, errors.New("the agent's Deployment does not name its setting of config imports once, as attach writes it")
+	}
+	return bytes.Replace(deployment, found[0], []byte(`- "--config-import=`+setting+`"`), 1), nil
 }

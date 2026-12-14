@@ -45,6 +45,10 @@ type Params struct {
 	AgentManageImage string
 	// Line is the Talos line of the cluster's control plane.
 	Line Line
+	// ConfigImport is the owner's setting of config imports written into
+	// agent.yaml: ConfigImportAllowed, ConfigImportForbidden, or empty
+	// for allowed.
+	ConfigImport string
 }
 
 const (
@@ -145,6 +149,9 @@ func (p Params) validate(now time.Time) (*material, error) {
 	if err2 != nil {
 		return nil, err2
 	}
+	if p.ConfigImport != "" && p.ConfigImport != ConfigImportAllowed && p.ConfigImport != ConfigImportForbidden {
+		return nil, fmt.Errorf("%q is not a setting of config imports (%s or %s)", p.ConfigImport, ConfigImportAllowed, ConfigImportForbidden)
+	}
 	token := ""
 	switch {
 	case p.JoinToken != nil && p.JoinTokenFile != "":
@@ -161,7 +168,7 @@ func (p Params) validate(now time.Time) (*material, error) {
 	return &material{
 		ClusterID: p.ClusterID, HubURL: hubURL, HubCAPEM: ca,
 		JoinTokenFile: token, AgentImage: p.AgentImage, Line: p.Line,
-		AgentManageImage: p.AgentManageImage,
+		AgentManageImage: p.AgentManageImage, ConfigImport: p.ConfigImport,
 	}, nil
 }
 

@@ -76,6 +76,13 @@ type Access struct {
 	OffImage string
 	// An error from it stops the switch before anything is changed.
 	OffReady func(manageOff []byte) error
+
+	// ConfigImport, when set (ConfigImportAllowed or ConfigImportForbidden),
+	// is the owner's setting of config imports attach writes into the
+	// agent's Deployment. When empty, attach keeps the setting of the
+	// agent's Deployment already in the cluster, and writes the
+	// material's only where there is none.
+	ConfigImport string
 }
 
 // notices returns where Apply writes what must be seen.
