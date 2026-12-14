@@ -1592,6 +1592,9 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 	e2eComponents(t, a, hub, cluster.Id, truth.kubernetes, 4*time.Minute)
 	// The settings the manage mode may change, and no secret on the way.
 	e2eSettings(t, hub, cluster.Id, len(machines.Items), 4*time.Minute)
+	// The whole configuration read through a config import, and no key
+	// of the cluster in the hub's answers or files.
+	e2eConfigImport(t, hub, cluster.Id, len(machines.Items), 4*time.Minute)
 	// The cluster's DNS down (make stand-e2e-dns).
 	if dns {
 		e2eDNS(t, &e2eDNSRun{a: a, facts: plan.Facts, hub: hub, clusterID: cluster.Id, cleanup: cl, pods: pods, agentLog: agentLog, show: show})
