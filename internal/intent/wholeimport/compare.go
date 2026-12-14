@@ -149,15 +149,28 @@ func nothing(n *yaml.Node) bool {
 
 // sameValue compares two values as a typed configuration reads them.
 func sameValue(a, b *yaml.Node) bool {
-	if nothing(a) || nothing(b) {
-		return nothing(a) == nothing(b)
-	}
 	// a is the rendering's: a value it keeps matches whatever the machine
-	// holds there, in a list too; a value the machine keeps matches only
-	// one the rendering keeps.
-	if a.Kind == yaml.ScalarNode && a.Tag == intent.KeptTag {
+	// holds there, nothing included, in a list too.
+	if a != nil && a.Kind == yaml.ScalarNode && a.Tag == intent.KeptTag {
 		return true
 	}
+	if nothing(a) || nothing(b) {
+		if nothing(a) == nothing(b) {
+			return true
+		}
+		// A map of the rendering against nothing on the machine matches
+		// when each of its values does: values it keeps, or nothing.
+		if !nothing(a) && a.Kind == yaml.MappingNode {
+			for i := 0; i+1 < len(a.Content); i += 2 {
+				if !sameValue(a.Content[i+1], nil) {
+					return false
+				}
+			}
+			return true
+		}
+		return false
+	}
+	// A value the machine keeps matches only one the rendering keeps.
 	if b.Kind == yaml.ScalarNode && b.Tag == intent.KeptTag {
 		return false
 	}
