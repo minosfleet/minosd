@@ -77,19 +77,19 @@ five virtual machines (three control planes, two workers).
   unless they are on a reviewed allow-list. A digest tells equal from
   different, nothing else.
 - **A config import sends the machines' configuration in clear**, after
-  Talos's redaction; `--config-import=forbidden` on attach stops it. A
-  redacted value you also wrote elsewhere refuses the machine when found
-  whole, in base64 or as a token's part; one under 8 characters,
-  otherwise encoded, or redacted only on another machine leaves.
+  Talos's redaction; `--config-import=forbidden` stops it (an attach link
+  carries what the hub last heard). A redacted value copied elsewhere
+  refuses the machine if found whole, in base64 (two layers) or as a
+  token's part; else (under 8 characters, a key's name, redacted on
+  another machine) it leaves.
 - A secret Talos does not treat as one (a registry mirror URL) leaves as
   a digest. Text you write in an allowed form (an image tag, a document
   name, a workload's name, a sysctl's name, a registry host) leaves in
   clear.
 - The hub sees structure: which paths are set, that a value changed,
   which machines hold equal values.
-- The agent may list `kube-system`'s Deployments and DaemonSets whole. It
-  asks only for names and images, but whoever holds its token can read
-  their environment.
+- The agent may list `kube-system`'s Deployments and DaemonSets whole:
+  whoever holds its token can read their environment.
 - **An intent's free-form fields are stored as written**, and read back
   by the cluster's operators and admins. The hub refuses only fields Talos
   redacts, registry credentials (also in a CRI fragment) and a private

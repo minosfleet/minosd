@@ -381,20 +381,30 @@ func TestAttachAgainKeepsTheConfigImportSetting(t *testing.T) {
 		}
 	})
 	f.beforeStore = nil
+	// Again with a manage image: the directory also holds the owner's
+	// two switches of the mode.
+	p := testParams(t, Line114)
+	p.AgentManageImage = "registry.example/minosd/minosd-agent-manage:v1@sha256:" + strings.Repeat("b", 64)
+	withManage, err := render(p, testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
 	dir := filepath.Join(t.TempDir(), "again")
-	if err := m.Write(dir); err != nil {
+	if err := withManage.Write(dir); err != nil {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if err := a.Apply(context.Background(), m, dir, &out); err != nil {
+	if err := a.Apply(context.Background(), withManage, dir, &out); err != nil {
 		t.Fatalf("attach again: %v\n%s", err, out.String())
 	}
 	if d := deployment(f); !strings.Contains(d, "--config-import=forbidden") || strings.Contains(d, "--config-import=allowed") {
 		t.Errorf("attach again lifted the owner's forbidden:\n%s", d)
 	}
-	// The file the owner may apply by hand says what was applied.
-	if file, err := os.ReadFile(filepath.Join(dir, FileAgent)); err != nil || !bytes.Contains(file, []byte(`"--config-import=forbidden"`)) {
-		t.Errorf("%s does not say forbidden: %v", FileAgent, err)
+	// The files the owner may apply by hand say what was applied.
+	for _, name := range []string{FileAgent, FileManage, FileManageOff} {
+		if file, err := os.ReadFile(filepath.Join(dir, name)); err != nil || !bytes.Contains(file, []byte(`"--config-import=forbidden"`)) || bytes.Contains(file, []byte(`"--config-import=allowed"`)) {
+			t.Errorf("%s does not say forbidden: %v", name, err)
+		}
 	}
 	a.ConfigImport = ConfigImportAllowed
 	if out, err := applyAgain(t, f, a, m); err != nil {
