@@ -65,6 +65,8 @@ var refusedBodies = map[string]string{
 	"validateIntentText":  `{"patches":"machine:\n  sysctls:\n    vm.refused: \"5\"\n","talosLines":["1.14"]}`,
 	"formatIntentText":    `{"patches":"machine:\n  sysctls:\n    vm.refused: \"5\"\n","action":"layout"}`,
 	"revertClusterIntent": `{"applyRequestId":"apl-none","dryRun":true}`,
+	"createConfigImport":  `{}`,
+	"saveConfigImport":    `{}`,
 }
 
 // TestNoCredentialNoAccess serves the API with an authenticator that refuses
@@ -263,6 +265,10 @@ func TestNoCredentialNoAccess(t *testing.T) {
 		for id, read := range before {
 			// The import is for a cluster without an intent; this one has one.
 			if id == "getIntentImportProposal" && strings.HasPrefix(read, "409 ") {
+				continue
+			}
+			// The config import failed at once: it has no proposal.
+			if id == "getConfigImportProposal" && strings.HasPrefix(read, "409 ") {
 				continue
 			}
 			if !strings.HasPrefix(read, "200 ") {
