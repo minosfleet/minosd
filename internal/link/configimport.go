@@ -45,6 +45,12 @@ const (
 	// maxConfigImportPending bounds what the hub holds of reads it has
 	// not all of, over every cluster.
 	maxConfigImportPending = 64 << 20
+	// maxConfigImportPendingRead bounds one cluster's read, as the API
+	// keeps it whole: no cluster takes the pool alone.
+	maxConfigImportPendingRead = 16 << 20
+	// configImportPendingFor is how long a read not yet whole is held: an
+	// import nobody finishes ends agentLost in this time on the API's side.
+	configImportPendingFor = 10 * time.Minute
 )
 
 // importReads holds the machines of reads that have not all come yet, by
@@ -57,6 +63,7 @@ type importReads struct {
 }
 
 type importRead struct {
+	started  time.Time
 	epoch    int64
 	request  string
 	total    int
@@ -73,26 +80,56 @@ func (r *importReads) drop(clusterID string) {
 	}
 }
 
+// dropOf drops the cluster's read only when it is the session of epoch's:
+// a refused or fenced call of another session leaves the live one's.
+func (r *importReads) dropOf(clusterID string, epoch int64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if p, ok := r.by[clusterID]; ok && p.epoch == epoch {
+		r.bytes -= p.bytes
+		delete(r.by, clusterID)
+	}
+}
+
+// size is what one machine of a read holds in the pool.
+func importMachineSize(m *linkv1alpha1.ConfigImportMachine) int {
+	n := len(m.GetText()) + len(m.GetMachine()) + len(m.GetRole()) + len(m.GetReason())
+	for _, p := range m.GetOwnedByUpgrades() {
+		n += len(p.GetDocument()) + len(p.GetPath())
+	}
+	return n
+}
+
 // add keeps one machine of a read; it returns the read whole when it is
 // the last, and an error for a machine that does not fit what came before.
-func (r *importReads) add(clusterID string, epoch int64, request string, total int, m *linkv1alpha1.ConfigImportMachine) ([]*linkv1alpha1.ConfigImportMachine, error) {
+func (r *importReads) add(clusterID string, epoch int64, request string, total int, m *linkv1alpha1.ConfigImportMachine, now time.Time) ([]*linkv1alpha1.ConfigImportMachine, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.by == nil {
 		r.by = map[string]*importRead{}
+	}
+	// A read nobody finished in time is gone: its import has ended.
+	for c, old := range r.by {
+		if now.Sub(old.started) > configImportPendingFor {
+			r.bytes -= old.bytes
+			delete(r.by, c)
+		}
 	}
 	p, ok := r.by[clusterID]
 	if !ok || p.epoch != epoch || p.request != request {
 		if ok {
 			r.bytes -= p.bytes
 		}
-		p = &importRead{epoch: epoch, request: request, total: total}
+		p = &importRead{started: now, epoch: epoch, request: request, total: total}
 		r.by[clusterID] = p
 	}
 	if p.total != total {
 		return nil, errors.New("a read whose total changed")
 	}
-	size := len(m.GetText()) + len(m.GetMachine())
+	size := importMachineSize(m)
+	if p.bytes+size > maxConfigImportPendingRead {
+		return nil, errors.New("a read larger than the hub keeps")
+	}
 	if r.bytes+size > maxConfigImportPending {
 		return nil, errors.New("the hub holds too much of reads not yet whole")
 	}
@@ -209,10 +246,31 @@ func (s *Server) configImportRead(ctx context.Context, id pki.AgentIdentity, req
 	defer unlock()
 	now := s.now()
 	epoch := int64(req.GetEpoch())
+	// The session first: a call of another session, or of none, never
+	// touches what the live one has sent.
+	var (
+		refusal Refusal
+		fenced  bool
+		over    bool
+	)
+	err = s.store.Write(ctx, func(q store.Queries) error {
+		var err error
+		refusal, fenced, over, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream())
+		return err
+	})
+	switch {
+	case err != nil:
+		return nil, s.unavailable(ctx, "a config import read could not be checked", id.ClusterID, remote, err)
+	case refusal != "":
+		return nil, s.refusedError(ctx, refusal, id.ClusterID, remote)
+	case fenced:
+		s.fencedIntent(ctx, "a config import read", id.ClusterID, remote, over)
+		return &linkv1alpha1.ConfigImportReadResponse{Reply: &linkv1alpha1.ConfigImportReadResponse_Fenced{Fenced: &linkv1alpha1.Fenced{}}}, nil
+	}
 	var whole []*linkv1alpha1.ConfigImportMachine
 	if !req.GetTooLarge() {
-		if whole, err = s.importReads.add(id.ClusterID, epoch, req.GetRequest(), int(req.GetTotal()), req.GetMachine()); err != nil {
-			s.importReads.drop(id.ClusterID)
+		if whole, err = s.importReads.add(id.ClusterID, epoch, req.GetRequest(), int(req.GetTotal()), req.GetMachine(), now); err != nil {
+			s.importReads.dropOf(id.ClusterID, epoch)
 			s.refused(RefusedReport)
 			s.log.WarnContext(ctx, "link: a config import read was refused", "reason", string(RefusedReport), "cluster", id.ClusterID, "remote", remote, "rule", err.Error())
 			cerr := connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s", RefusedReport))
@@ -221,9 +279,6 @@ func (s *Server) configImportRead(ctx context.Context, id pki.AgentIdentity, req
 		}
 	}
 	var (
-		refusal  Refusal
-		fenced   bool
-		over     bool
 		known    = true
 		announce func()
 	)
@@ -242,20 +297,20 @@ func (s *Server) configImportRead(ctx context.Context, id pki.AgentIdentity, req
 	})
 	switch {
 	case isReadRefusal(err):
-		s.importReads.drop(id.ClusterID)
+		s.importReads.dropOf(id.ClusterID, epoch)
 		s.refused(RefusedReport)
 		s.log.WarnContext(ctx, "link: a config import read was refused", "reason", string(RefusedReport), "cluster", id.ClusterID, "remote", remote, "rule", err.Error())
 		cerr := connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s", RefusedReport))
 		cerr.Meta().Set(RefusedHeader, string(RefusedReport))
 		return nil, cerr
 	case err != nil:
-		s.importReads.drop(id.ClusterID)
+		s.importReads.dropOf(id.ClusterID, epoch)
 		return nil, s.unavailable(ctx, "a config import read could not be kept", id.ClusterID, remote, err)
 	case refusal != "":
-		s.importReads.drop(id.ClusterID)
+		s.importReads.dropOf(id.ClusterID, epoch)
 		return nil, s.refusedError(ctx, refusal, id.ClusterID, remote)
 	case fenced:
-		s.importReads.drop(id.ClusterID)
+		s.importReads.dropOf(id.ClusterID, epoch)
 		s.fencedIntent(ctx, "a config import read", id.ClusterID, remote, over)
 		return &linkv1alpha1.ConfigImportReadResponse{Reply: &linkv1alpha1.ConfigImportReadResponse_Fenced{Fenced: &linkv1alpha1.Fenced{}}}, nil
 	}

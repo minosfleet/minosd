@@ -1,0 +1,116 @@
+package link
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
+	"github.com/minosfleet/minosd/internal/pki"
+	"github.com/minosfleet/minosd/internal/store"
+)
+
+const importID = "ci-000000000000000000000001"
+
+// fakeImports keeps what the link hands the API's hooks.
+type fakeImports struct {
+	results [][]*linkv1alpha1.ConfigImportMachine
+}
+
+func (f *fakeImports) Hello(context.Context, store.Queries, string, int64, bool, string) (func(), error) {
+	return nil, nil
+}
+
+func (f *fakeImports) Offer(context.Context, store.Queries, string, int64, time.Time) (*linkv1alpha1.ConfigImportOffer, func(), error) {
+	return nil, nil, nil
+}
+
+func (f *fakeImports) Result(_ context.Context, _ store.Queries, _ string, _ int64, _ string, machines []*linkv1alpha1.ConfigImportMachine, _ bool, _ time.Time) (bool, func(), error) {
+	f.results = append(f.results, machines)
+	return true, nil, nil
+}
+
+func (s *stand) importRead(id pki.AgentIdentity, epoch uint64, stream, machine string, total uint32) (*linkv1alpha1.ConfigImportReadResponse, error) {
+	s.t.Helper()
+	return s.server.configImportRead(context.Background(), id, &linkv1alpha1.ConfigImportReadRequest{
+		Epoch: epoch, Stream: stream, Request: importID, Total: total,
+		Machine: &linkv1alpha1.ConfigImportMachine{Machine: machine, Role: "worker", Text: "version: v1alpha1\n"},
+	}, "test")
+}
+
+// A read is handed on whole, and only of one session: a late call of an
+// older session is fenced and leaves what the live session has sent.
+func TestAReadIsTakenWholeOnlyFromTheLiveSession(t *testing.T) {
+	s := newStand(t)
+	f := &fakeImports{}
+	s.server.configImport = f
+	a, old := s.joined("cl-1", "s1")
+	if resp, err := s.importRead(a.id, old, "s1", "10.0.0.9", 2); err != nil || resp.GetTaken() == nil {
+		t.Fatalf("the older session's first machine: %v, %v", resp, err)
+	}
+	live := s.granted("a new session", a.id, "s1")
+	if live == old {
+		t.Fatal("the second Hello gave the same session")
+	}
+	if resp, err := s.importRead(a.id, live, "s1", "10.0.0.1", 2); err != nil || resp.GetTaken() == nil {
+		t.Fatalf("the live session's first machine: %v, %v", resp, err)
+	}
+	if resp, err := s.importRead(a.id, old, "s1", "10.0.0.9", 2); err != nil || resp.GetFenced() == nil {
+		t.Fatalf("the older session's late call: %v, %v; want fenced", resp, err)
+	}
+	if len(f.results) != 0 {
+		t.Fatalf("a read was handed on before it was whole: %d", len(f.results))
+	}
+	if resp, err := s.importRead(a.id, live, "s1", "10.0.0.2", 2); err != nil || resp.GetTaken() == nil {
+		t.Fatalf("the live session's second machine: %v, %v", resp, err)
+	}
+	if len(f.results) != 1 || len(f.results[0]) != 2 || f.results[0][0].GetMachine() != "10.0.0.1" || f.results[0][1].GetMachine() != "10.0.0.2" {
+		t.Fatalf("handed on: %v", f.results)
+	}
+}
+
+// A hub without the import hooks answers "unimplemented".
+func TestAHubWithoutImportsAnswersUnimplemented(t *testing.T) {
+	s := newStand(t)
+	a, e := s.joined("cl-1", "s1")
+	if _, err := s.importRead(a.id, e, "s1", "10.0.0.1", 1); connect.CodeOf(err) != connect.CodeUnimplemented {
+		t.Errorf("a read: %v; want unimplemented", err)
+	}
+}
+
+// The pool of reads not yet whole: one cluster's read is bounded, and a
+// read nobody finishes is gone after the import's time.
+func TestThePendingReadsAreBounded(t *testing.T) {
+	var r importReads
+	now := time.Unix(1_800_000_000, 0)
+	big := &linkv1alpha1.ConfigImportMachine{Machine: "10.0.0.1", Text: strings.Repeat("a", maxConfigImportText)}
+	var err error
+	for i := 0; err == nil && i < 32; i++ {
+		_, err = r.add("cl-1", 1, importID, 64, big, now)
+	}
+	if err == nil || r.by["cl-1"] == nil || r.by["cl-1"].bytes > maxConfigImportPendingRead {
+		t.Fatalf("one cluster's read past its bound: %v", err)
+	}
+	r.dropOf("cl-1", 2)
+	if r.by["cl-1"] == nil {
+		t.Error("a call of another session dropped the cluster's read")
+	}
+	r.dropOf("cl-1", 1)
+	if r.bytes != 0 || len(r.by) != 0 {
+		t.Errorf("after the drop: %d bytes, %d reads", r.bytes, len(r.by))
+	}
+
+	small := &linkv1alpha1.ConfigImportMachine{Machine: "10.0.0.1", Text: "x", OwnedByUpgrades: []*linkv1alpha1.ConfigImportPath{{Document: "v1alpha1", Path: "machine.install.image"}}}
+	if whole, err := r.add("cl-2", 1, importID, 2, small, now); err != nil || whole != nil {
+		t.Fatalf("the first machine: %v, %v", whole, err)
+	}
+	if r.bytes != importMachineSize(small) || importMachineSize(small) <= len("x")+len("10.0.0.1") {
+		t.Errorf("the owned paths are not counted: %d", r.bytes)
+	}
+	if whole, err := r.add("cl-2", 1, importID, 2, small, now.Add(configImportPendingFor+time.Second)); err != nil || whole != nil {
+		t.Errorf("a read was made whole across its time: %v, %v", whole, err)
+	}
+}
