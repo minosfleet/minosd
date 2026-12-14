@@ -338,7 +338,12 @@ export function PersonField(p: { text: string; onText(t: string): void; onPick(i
       .slice(0, 8)
       .map((u) => ({ value: u.id, label: userName(u, u.id), hint: u.email ?? u.subject }));
   }, [users, t]);
+  // The text names exactly one person: said with the address, so a typed
+  // name is seen to be that person before access is given (the list hides
+  // an option equal to the text).
+  const found = options.filter((o) => o.label === p.text.trim());
   return (
+    <>
     <Combo
       label="Person, by name or e-mail"
       text={p.text}
@@ -353,6 +358,13 @@ export function PersonField(p: { text: string; onText(t: string): void; onPick(i
         p.onPick(o.value);
       }}
     />
+    {found.length === 1 && found[0] && (
+      <p className="fhint" role="status">
+        Found: {found[0].label}
+        {found[0].hint && found[0].hint !== found[0].label ? ` · ${found[0].hint}` : ""}
+      </p>
+    )}
+    </>
   );
 }
 
