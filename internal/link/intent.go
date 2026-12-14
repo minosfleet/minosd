@@ -36,10 +36,10 @@ import (
 // (the API's bound on the paths of an intent), each with a document, a path
 // a message and a layer within the API's lengths.
 const (
-	maxIntentPaths        = 1000
+	maxIntentPaths = 1000
 	// maxWholeUnnamed bounds the extra paths a report of the whole form
 	// counts and does not name: a machine's configuration has fewer leaves.
-	maxWholeUnnamed = 1 << 20
+	maxWholeUnnamed       = 1 << 20
 	maxIntentDocument     = 256
 	maxIntentPath         = 1024
 	maxIntentMessage      = 512
