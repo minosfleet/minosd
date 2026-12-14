@@ -443,7 +443,7 @@ func Run(t *testing.T, d Dialect) {
 	t.Run("an intent's version is never given twice, and goes with its cluster", func(t *testing.T) {
 		s := d.Open(t)
 		intent := func(id string, version int64) store.ClusterIntent {
-			return store.ClusterIntent{ClusterID: "cl-i", ID: id, Patches: "machine: {}", Version: version, Digest: "sha256:x", SavedByKind: "user", Etag: "e" + id}
+			return store.ClusterIntent{ClusterID: "cl-i", ID: id, Patches: "machine: {}", Version: version, Digest: "sha256:x", SavedByKind: "user", Etag: "e" + id, Form: "patches"}
 		}
 		next := func(q store.Queries, want int64) {
 			if v, err := q.NextClusterIntentVersion(ctx, "cl-i"); err != nil || v != want {
@@ -495,12 +495,132 @@ func Run(t *testing.T, d Dialect) {
 		})
 	})
 
+	t.Run("an intent's form is kept with it and with each version; none written reads patches", func(t *testing.T) {
+		s := d.Open(t)
+		row := func(version int64, form string) store.ClusterIntent {
+			return store.ClusterIntent{ClusterID: "cl-f", ID: "in-f", Patches: "machine: {}", Version: version, Digest: "sha256:x", SavedByKind: "user", Etag: "e", Form: form}
+		}
+		write(t, s, func(q store.Queries) error {
+			if err := q.InsertCluster(ctx, cluster("cl-f", "cl-f")); err != nil {
+				return err
+			}
+			if err := q.PutClusterIntent(ctx, row(1, "")); err != nil {
+				return err
+			}
+			return q.PutClusterIntent(ctx, row(2, "whole"))
+		})
+		read(t, s, func(q store.Queries) error {
+			if got, err := q.GetClusterIntent(ctx, "cl-f"); err != nil || got.Form != "whole" {
+				t.Errorf("intent: %q, %v", got.Form, err)
+			}
+			for v, want := range map[int64]string{1: "patches", 2: "whole"} {
+				if got, err := q.GetIntentVersion(ctx, "cl-f", v); err != nil || got.Form != want {
+					t.Errorf("version %d: %q, %v; want %s", v, got.Form, err, want)
+				}
+			}
+			list, err := q.ListIntentVersions(ctx, "cl-f")
+			if err != nil || len(list) != 2 || list[0].Form != "patches" || list[1].Form != "whole" {
+				t.Errorf("list: %+v, %v", list, err)
+			}
+			return nil
+		})
+		write(t, s, func(q store.Queries) error {
+			if err := q.PutClusterIntent(ctx, row(3, "neither")); err == nil {
+				t.Error("a form of neither kind was written")
+			}
+			return nil
+		})
+	})
+
+	t.Run("config imports read back as written, keep their values only while ready, and the newest 20 of a cluster", func(t *testing.T) {
+		s := d.Open(t)
+		imp := func(id string, at int64) store.ConfigImport {
+			return store.ConfigImport{ID: id, ClusterID: "cl-c", State: "pending", Machines: "[]", RequestedByKind: "user",
+				RequestedByID: sql.NullString{String: "u-1", Valid: true}, CreatedAt: at}
+		}
+		write(t, s, func(q store.Queries) error {
+			if err := q.InsertCluster(ctx, cluster("cl-c", "cl-c")); err != nil {
+				return err
+			}
+			for i := range store.ConfigImportsKept + 2 {
+				if err := q.InsertConfigImport(ctx, imp(fmt.Sprintf("ci-%02d", i), int64(100+i))); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		read(t, s, func(q store.Queries) error {
+			list, err := q.ListConfigImports(ctx, "cl-c")
+			if err != nil || len(list) != store.ConfigImportsKept || list[0].ID != "ci-02" {
+				t.Errorf("kept: %d, first %v, %v", len(list), list, err)
+			}
+			open, err := q.ListOpenConfigImports(ctx)
+			if err != nil || len(open) != store.ConfigImportsKept {
+				t.Errorf("open: %d, %v", len(open), err)
+			}
+			return nil
+		})
+		ready := imp("ci-21", 121)
+		ready.State, ready.Machines = "ready", `[{"machineId":"m-1","read":true}]`
+		ready.ReadAt = sql.NullInt64{Int64: 200, Valid: true}
+		ready.ExpiresAt = sql.NullInt64{Int64: 200 + store.ConfigImportValuesFor, Valid: true}
+		ready.Reading = sql.NullString{String: `{"m-1":"version: v1alpha1"}`, Valid: true}
+		ready.SentEpoch = 3
+		write(t, s, func(q store.Queries) error {
+			if ok, err := q.UpdateConfigImport(ctx, ready); err != nil || !ok {
+				t.Errorf("update: %v, %v", ok, err)
+			}
+			failed := imp("ci-20", 120)
+			failed.State = "failed"
+			if _, err := q.UpdateConfigImport(ctx, failed); err == nil {
+				t.Error("failed without a failure was written")
+			}
+			pending := imp("ci-19", 119)
+			pending.Reading = sql.NullString{String: "x", Valid: true}
+			if _, err := q.UpdateConfigImport(ctx, pending); err == nil {
+				t.Error("values on a pending import were written")
+			}
+			return nil
+		})
+		read(t, s, func(q store.Queries) error {
+			if got, err := q.GetConfigImport(ctx, "cl-c", "ci-21"); err != nil || got != ready {
+				t.Errorf("read back %+v, %v", got, err)
+			}
+			if _, err := q.GetConfigImport(ctx, "cl-other", "ci-21"); !errors.Is(err, store.ErrNotFound) {
+				t.Errorf("another cluster's import: %v", err)
+			}
+			return nil
+		})
+		write(t, s, func(q store.Queries) error {
+			if n, err := q.ExpireConfigImports(ctx, 200+store.ConfigImportValuesFor-1); err != nil || n != 0 {
+				t.Errorf("expired early: %d, %v", n, err)
+			}
+			if n, err := q.ExpireConfigImports(ctx, 200+store.ConfigImportValuesFor); err != nil || n != 1 {
+				t.Errorf("expire: %d, %v", n, err)
+			}
+			got, err := q.GetConfigImport(ctx, "cl-c", "ci-21")
+			if err != nil || got.State != "expired" || got.Reading.Valid {
+				t.Errorf("after expiry: %+v, %v", got, err)
+			}
+			if ok, err := q.DeleteConfigImport(ctx, "cl-c", "ci-21"); err != nil || !ok {
+				t.Errorf("delete: %v, %v", ok, err)
+			}
+			if _, err := q.DeleteCluster(ctx, "cl-c"); err != nil {
+				return err
+			}
+			if list, err := q.ListConfigImports(ctx, "cl-c"); err != nil || len(list) != 0 {
+				t.Errorf("imports of a deleted cluster: %d, %v", len(list), err)
+			}
+			return nil
+		})
+	})
+
 	t.Run("the layers of an intent are kept with each version, go with the intent and with the cluster", func(t *testing.T) {
 		s := d.Open(t)
 		const cl = "cl-l"
 		intent := func(version int64) store.ClusterIntent {
 			// The intent of a version that holds only layers has no text.
-			return store.ClusterIntent{ClusterID: cl, ID: "in-l", Version: version, SavedByKind: "user", SavedAt: 2000 + version, CreatedAt: 2000, Etag: fmt.Sprint("e", version)}
+			return store.ClusterIntent{ClusterID: cl, ID: "in-l", Version: version, SavedByKind: "user", SavedAt: 2000 + version, CreatedAt: 2000, Etag: fmt.Sprint("e", version), Form: "patches"}
 		}
 		layer := func(id, target string, position int64) store.IntentLayer {
 			return store.IntentLayer{ID: id, ClusterID: cl, Target: target, Patches: "machine:\n  sysctls:\n    " + id + ": \"1\"\n", Position: position,
@@ -657,11 +777,11 @@ func Run(t *testing.T, d Dialect) {
 		const cl = "cl-h"
 		intent := func(version int64) store.ClusterIntent {
 			return store.ClusterIntent{ClusterID: cl, ID: "in-h", Patches: fmt.Sprintf("# %d\nmachine: {}\n", version), Version: version,
-				Digest: fmt.Sprintf("sha256:%d", version), SavedByKind: "user", SavedByID: ns("us-1"), SavedAt: 1000 + version, CreatedAt: 1000, Etag: fmt.Sprint("e", version)}
+				Digest: fmt.Sprintf("sha256:%d", version), SavedByKind: "user", SavedByID: ns("us-1"), SavedAt: 1000 + version, CreatedAt: 1000, Etag: fmt.Sprint("e", version), Form: "patches"}
 		}
 		kept := func(intent store.ClusterIntent) store.IntentVersion {
 			return store.IntentVersion{ClusterID: intent.ClusterID, Version: intent.Version, Patches: intent.Patches, Digest: intent.Digest,
-				SavedByKind: intent.SavedByKind, SavedByID: intent.SavedByID, SavedAt: intent.SavedAt, Layers: []store.IntentLayer{}}
+				SavedByKind: intent.SavedByKind, SavedByID: intent.SavedByID, SavedAt: intent.SavedAt, Layers: []store.IntentLayer{}, Form: intent.Form}
 		}
 		versions := func(q store.Queries) []int64 {
 			t.Helper()

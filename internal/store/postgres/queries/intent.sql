@@ -2,12 +2,12 @@
 SELECT * FROM cluster_intents WHERE cluster_id = $1;
 
 -- name: PutClusterIntent :exec
-INSERT INTO cluster_intents (cluster_id, id, patches, version, digest, saved_by_kind, saved_by_id, saved_at, created_at, etag, removals)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+INSERT INTO cluster_intents (cluster_id, id, patches, version, digest, saved_by_kind, saved_by_id, saved_at, created_at, etag, removals, form)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, coalesce(nullif(sqlc.arg(form)::text, ''), 'patches'))
 ON CONFLICT (cluster_id) DO UPDATE SET
     id = excluded.id, patches = excluded.patches, version = excluded.version, digest = excluded.digest,
     saved_by_kind = excluded.saved_by_kind, saved_by_id = excluded.saved_by_id, saved_at = excluded.saved_at,
-    created_at = excluded.created_at, etag = excluded.etag, removals = excluded.removals;
+    created_at = excluded.created_at, etag = excluded.etag, removals = excluded.removals, form = excluded.form;
 
 -- name: DeleteClusterIntent :execrows
 DELETE FROM cluster_intents WHERE cluster_id = $1;
@@ -18,8 +18,8 @@ ON CONFLICT (cluster_id) DO UPDATE SET last_version = cluster_intent_versions.la
 RETURNING last_version;
 
 -- name: InsertClusterIntentHistory :exec
-INSERT INTO cluster_intent_history (cluster_id, version, patches, digest, saved_by_kind, saved_by_id, saved_at, layers, removals)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO cluster_intent_history (cluster_id, version, patches, digest, saved_by_kind, saved_by_id, saved_at, layers, removals, form)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, coalesce(nullif(sqlc.arg(form)::text, ''), 'patches'))
 ON CONFLICT (cluster_id, version) DO NOTHING;
 
 -- name: DeleteClusterIntentHistoryBeyond :execrows
@@ -32,7 +32,7 @@ WHERE cluster_intent_history.cluster_id = sqlc.arg(cluster_id) AND cluster_inten
 SELECT * FROM cluster_intent_history WHERE cluster_id = $1 AND version = $2;
 
 -- name: ListClusterIntentHistory :many
-SELECT cluster_id, version, digest, saved_by_kind, saved_by_id, saved_at
+SELECT cluster_id, version, digest, saved_by_kind, saved_by_id, saved_at, form
 FROM cluster_intent_history WHERE cluster_id = $1 ORDER BY version;
 
 -- name: PutClusterIntentLayer :exec
