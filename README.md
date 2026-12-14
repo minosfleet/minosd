@@ -38,7 +38,9 @@ also when the hub is gone. Do not use the manage mode in production yet.
   (`os:admin`, six hours, renewed). It never leaves the cluster. A leaked
   copy is a compromise of the cluster.
 - Before anything leaves, secrets are withheld. Values on a reviewed
-  allow-list leave in clear; all others as keyed digests.
+  allow-list leave in clear; all others as keyed digests. A config import
+  an operator asks for sends the machines' configuration, without what
+  Talos redacts; the owner may forbid imports.
 - The hub keeps a small store (SQLite or PostgreSQL): users, access,
   intents, history, the audit log. Cluster reports are read again by a
   new hub.

@@ -43,8 +43,10 @@ your intent as path states, never values, the machines' host names, the
 reports of apply and upgrade requests (steps and paths per machine), in
 the manage mode the names of pods disruption budgets hold with their
 budgets and counts, and of pods a drain cannot move with their claim, the
-agent's version, its certificate request and the join token. The Talos certificate, the machine
-configurations and the agent's keys never leave the pod. The agent
+agent's version, its certificate request and the join token; and, in a
+config import an operator asks for, each machine's configuration without
+what Talos redacts, unless you forbid imports. The Talos certificate and
+the agent's keys never leave the pod. The agent
 listens on nothing and writes no file. What attach creates is listed in
 [the attach inventory](attach.md).
 

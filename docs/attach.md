@@ -336,8 +336,9 @@ Detach cannot undo two things:
 
 The agent sends a snapshot: versions, health, settings. A value not safe
 by type leaves only as a digest under a key that never leaves the cluster.
-The CAs, keys, tokens, machine configuration and the agent's certificate
-never leave. See [the agent](manage.md).
+The CAs, keys, tokens and the agent's certificate never leave. The machine
+configuration leaves only in a config import an operator asks for, after
+Talos's own redaction, unless you forbid imports. See [the agent](manage.md).
 
 ## The manage mode's rights
 
