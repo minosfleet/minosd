@@ -86,3 +86,19 @@ func TestRenderRules(t *testing.T) {
 		t.Errorf("another directive: %v", err)
 	}
 }
+
+// TestRenderADocumentRemovedAndWrittenAgain: a narrower part writes a
+// document a broader one removed; it holds only what that part sets.
+func TestRenderADocumentRemovedAndWrittenAgain(t *testing.T) {
+	base := "version: v1alpha1\nmachine:\n  network:\n    hostname: a\n---\napiVersion: v1alpha1\nkind: ExtensionServiceConfig\nname: nut\nenvironment:\n  - A=1\n"
+	role := "apiVersion: v1alpha1\nkind: ExtensionServiceConfig\nname: nut\n$patch: delete\n"
+	one := "apiVersion: v1alpha1\nkind: ExtensionServiceConfig\nname: nut\nenvironment:\n  - B=2\n"
+	r, err := Render([]Layer{{"base", base}, {"role", role}, {"one", one}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "version: v1alpha1\nmachine:\n  network:\n    hostname: a\n---\napiVersion: v1alpha1\nkind: ExtensionServiceConfig\nname: nut\nenvironment:\n  - B=2\n"
+	if r.Text != want {
+		t.Errorf("text:\n%s\nwant:\n%s", r.Text, want)
+	}
+}

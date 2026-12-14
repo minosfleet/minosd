@@ -6251,15 +6251,6 @@ export type ListIntentPathsParams = {
   state?: IntentPathState[];
 };
 
-export type RenderClusterIntentParams = {
-  /**
-   * The machine, by its id.
-   * @minLength 1
-   * @maxLength 128
-   */
-  machineId: string;
-};
-
 export type ListIntentReportsParams = {
   /**
    * Maximum number of items on the page.

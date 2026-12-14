@@ -254,6 +254,12 @@ func (c *checker) document(root *yaml.Node) {
 		c.documentRemoval(root, kind, doc)
 		return
 	}
+	if c.whole && kind == "" && scalarAt(root, "version") != "v1alpha1" {
+		// The whole form writes the machine configuration as Talos keeps
+		// it: with its version, as the rendering reads it.
+		c.refuse(root.Line, "", ReasonNotConfigDocument)
+		return
+	}
 	before := len(c.refused)
 	if secretDocuments[kind] && !c.whole {
 		// In the whole form such a document is the machine's own, read
@@ -320,6 +326,15 @@ func (c *checker) document(root *yaml.Node) {
 				c.refuse(l.line, render(l.segs), ReasonIdentityValue)
 			case upgradeOwnedAt(kind, l.segs):
 				c.refuse(l.line, render(l.segs), ReasonOwnedByUpgrades)
+			case c.layer && l.node != nil && l.node.Kind != yaml.SequenceNode:
+				// A layer's value that holds nothing, or a scalar, where a
+				// protected field lies under it: it would replace that
+				// field in what broader parts set (a list is written
+				// whole, its elements `!kept` where the machine keeps
+				// them). In the text it replaces nothing.
+				if why, above := aboveProtected(kind, l.segs); above {
+					c.refuse(l.line, render(l.segs), why)
+				}
 			}
 		}
 	}

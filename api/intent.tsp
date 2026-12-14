@@ -201,7 +201,8 @@ enum IntentRefusalReason {
    * too: Talos's merge skips an empty value, so it says nothing, and redaction skips it, so the
    * field is found by the hub filling it in. Which fields Talos redacts is what the Talos version
    * the hub is built with redacts: a hub built with a later one may refuse a text an earlier hub
-   * kept (see the refused paths of listIntentPaths).
+   * kept (see the refused paths of listIntentPaths). In an intent of the whole form, also a
+   * layer's empty value or scalar above such a field, which would replace it.
    */
   redactedPath,
 
@@ -215,7 +216,11 @@ enum IntentRefusalReason {
    */
   notYaml,
 
-  /** A YAML document that is not a Talos configuration document (no apiVersion and kind, or v1alpha1 that is not a machine configuration). */
+  /**
+   * A YAML document that is not a Talos configuration document (no apiVersion and kind, or v1alpha1
+   * that is not a machine configuration; in an intent of the whole form, a machine configuration
+   * without "version: v1alpha1", or a document removal of a kind Talos does not know).
+   */
   notConfigDocument,
 
   /**
@@ -234,9 +239,10 @@ enum IntentRefusalReason {
    * KubeNodeConfig document's labels and taints, the machine configuration's machine.nodeLabels and
    * machine.nodeTaints), which removes that key. In an intent of the whole form the text takes
    * none (a line left out is removed), and a layer takes "$patch: delete" alone as the value of a
-   * field, or beside a named document's apiVersion, kind and name alone, which removes what a
-   * broader part sets there; never at or above the cluster's identity or an image upgrades own,
-   * inside a list, or for the machine configuration's document.
+   * field, or beside a document's header alone (apiVersion v1alpha1, a kind Talos knows, its name if
+   * it has one), which removes what a broader part sets there; never at, under or above a field
+   * Talos redacts, the cluster's identity or an image upgrades own, at a header key, inside a
+   * list, for the machine configuration's document or for a kind that holds such a field.
    */
   patchDirective,
 
@@ -264,10 +270,14 @@ enum IntentRefusalReason {
   /**
    * In an intent of the whole form: the cluster's identity (its certificate authorities, id, name
    * and endpoint, a machine's type) is written as a value; it stays on the machine, written `!kept`.
+   * Also a layer's empty value or scalar above it, which would replace it.
    */
   identityValue,
 
-  /** In an intent of the whole form: an image the Talos and Kubernetes upgrades own is written. */
+  /**
+   * In an intent of the whole form: an image the Talos and Kubernetes upgrades own is written, or a
+   * layer's empty value or scalar above one.
+   */
   ownedByUpgrades,
 }
 
@@ -2027,7 +2037,7 @@ model IntentRendering {
   labelLayerIds: string[];
 }
 
-@route("/clusters/{clusterId}/intent/render")
+@route("/clusters/{clusterId}/intent/machines/{machineId}/rendering")
 @tag("Intent")
 interface IntentRenders {
   /**
@@ -2043,7 +2053,7 @@ interface IntentRenders {
     ...ClusterPath,
 
     /** The machine, by its id. */
-    @query
+    @path
     @minLength(1)
     @maxLength(128)
     machineId: string,

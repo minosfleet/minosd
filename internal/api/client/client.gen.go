@@ -7486,12 +7486,6 @@ type ListIntentPathsParams struct {
 	State *[]IntentPathState `form:"state,omitempty" json:"state,omitempty"`
 }
 
-// RenderClusterIntentParams defines parameters for RenderClusterIntent.
-type RenderClusterIntentParams struct {
-	// MachineId The machine, by its id.
-	MachineId string `form:"machineId" json:"machineId"`
-}
-
 // ListIntentReportsParams defines parameters for ListIntentReports.
 type ListIntentReportsParams struct {
 	// PageSize Maximum number of items on the page.
@@ -8809,20 +8803,20 @@ type ClientInterface interface {
 	// Set fields of a layer's text, as editClusterIntent does for the cluster's text. If-Match must carry the layer's etag.
 	EditIntentLayer(ctx context.Context, clusterId string, layerId IntentLayerPath, params *EditIntentLayerParams, body EditIntentLayerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ListIntentPaths performs a GET /api/v1alpha1/clusters/{clusterId}/intent/paths (the `ListIntentPaths` operationId) request.
-	//
-	// List the field paths of the cluster's intent with the number of machines in each state. A
-	// cluster without an intent has none. Ties of a sort are broken by position.
-	ListIntentPaths(ctx context.Context, clusterId string, params *ListIntentPathsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// RenderClusterIntent performs a GET /api/v1alpha1/clusters/{clusterId}/intent/render (the `RenderClusterIntent` operationId) request.
+	// RenderClusterIntent performs a GET /api/v1alpha1/clusters/{clusterId}/intent/machines/{machineId}/rendering (the `RenderClusterIntent` operationId) request.
 	//
 	// Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
 	// the cluster. It answers the intent's texts, as reading the intent does: only operators and
 	// admins of the cluster read it. A cluster without an intent, or a machine that is not the
 	// cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
 	// configuration of more than 10000 fields gets 409.
-	RenderClusterIntent(ctx context.Context, clusterId string, params *RenderClusterIntentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+	RenderClusterIntent(ctx context.Context, clusterId string, machineId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListIntentPaths performs a GET /api/v1alpha1/clusters/{clusterId}/intent/paths (the `ListIntentPaths` operationId) request.
+	//
+	// List the field paths of the cluster's intent with the number of machines in each state. A
+	// cluster without an intent has none. Ties of a sort are broken by position.
+	ListIntentPaths(ctx context.Context, clusterId string, params *ListIntentPathsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListIntentReports performs a GET /api/v1alpha1/clusters/{clusterId}/intent/reports (the `ListIntentReports` operationId) request.
 	//
@@ -10322,12 +10316,15 @@ func (c *Client) EditIntentLayer(ctx context.Context, clusterId string, layerId 
 	return c.Client.Do(req)
 }
 
-// ListIntentPaths performs a GET /api/v1alpha1/clusters/{clusterId}/intent/paths (the `ListIntentPaths` operationId) request.
+// RenderClusterIntent performs a GET /api/v1alpha1/clusters/{clusterId}/intent/machines/{machineId}/rendering (the `RenderClusterIntent` operationId) request.
 //
-// List the field paths of the cluster's intent with the number of machines in each state. A
-// cluster without an intent has none. Ties of a sort are broken by position.
-func (c *Client) ListIntentPaths(ctx context.Context, clusterId string, params *ListIntentPathsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewListIntentPathsRequest(c.Server, clusterId, params)
+// Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
+// the cluster. It answers the intent's texts, as reading the intent does: only operators and
+// admins of the cluster read it. A cluster without an intent, or a machine that is not the
+// cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
+// configuration of more than 10000 fields gets 409.
+func (c *Client) RenderClusterIntent(ctx context.Context, clusterId string, machineId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRenderClusterIntentRequest(c.Server, clusterId, machineId)
 	if err != nil {
 		return nil, err
 	}
@@ -10338,15 +10335,12 @@ func (c *Client) ListIntentPaths(ctx context.Context, clusterId string, params *
 	return c.Client.Do(req)
 }
 
-// RenderClusterIntent performs a GET /api/v1alpha1/clusters/{clusterId}/intent/render (the `RenderClusterIntent` operationId) request.
+// ListIntentPaths performs a GET /api/v1alpha1/clusters/{clusterId}/intent/paths (the `ListIntentPaths` operationId) request.
 //
-// Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
-// the cluster. It answers the intent's texts, as reading the intent does: only operators and
-// admins of the cluster read it. A cluster without an intent, or a machine that is not the
-// cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
-// configuration of more than 10000 fields gets 409.
-func (c *Client) RenderClusterIntent(ctx context.Context, clusterId string, params *RenderClusterIntentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewRenderClusterIntentRequest(c.Server, clusterId, params)
+// List the field paths of the cluster's intent with the number of machines in each state. A
+// cluster without an intent has none. Ties of a sort are broken by position.
+func (c *Client) ListIntentPaths(ctx context.Context, clusterId string, params *ListIntentPathsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListIntentPathsRequest(c.Server, clusterId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -14217,6 +14211,47 @@ func NewEditIntentLayerRequestWithBody(server string, clusterId string, layerId 
 	return req, nil
 }
 
+// NewRenderClusterIntentRequest constructs an http.Request for the RenderClusterIntent method
+func NewRenderClusterIntentRequest(server string, clusterId string, machineId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "machineId", machineId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/intent/machines/%s/rendering", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListIntentPathsRequest constructs an http.Request for the ListIntentPaths method
 func NewListIntentPathsRequest(server string, clusterId string, params *ListIntentPathsParams) (*http.Request, error) {
 	var err error
@@ -14322,63 +14357,6 @@ func NewListIntentPathsRequest(server string, clusterId string, params *ListInte
 				}
 			}
 
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewRenderClusterIntentRequest constructs an http.Request for the RenderClusterIntent method
-func NewRenderClusterIntentRequest(server string, clusterId string, params *RenderClusterIntentParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/intent/render", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", false, "machineId", params.MachineId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else {
-			for _, qp := range strings.Split(queryFrag, "&") {
-				rawQueryFragments = append(rawQueryFragments, qp)
-			}
 		}
 
 		if encoded := queryValues.Encode(); encoded != "" {
@@ -18083,15 +18061,7 @@ type ClientWithResponsesInterface interface {
 	// Set fields of a layer's text, as editClusterIntent does for the cluster's text. If-Match must carry the layer's etag.
 	EditIntentLayerWithResponse(ctx context.Context, clusterId string, layerId IntentLayerPath, params *EditIntentLayerParams, body EditIntentLayerJSONRequestBody, reqEditors ...RequestEditorFn) (*EditIntentLayerResponse, error)
 
-	// ListIntentPathsWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent/paths (the `ListIntentPaths` operationId) request.
-	//
-	// List the field paths of the cluster's intent with the number of machines in each state. A
-	// cluster without an intent has none. Ties of a sort are broken by position.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	ListIntentPathsWithResponse(ctx context.Context, clusterId string, params *ListIntentPathsParams, reqEditors ...RequestEditorFn) (*ListIntentPathsResponse, error)
-
-	// RenderClusterIntentWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent/render (the `RenderClusterIntent` operationId) request.
+	// RenderClusterIntentWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent/machines/{machineId}/rendering (the `RenderClusterIntent` operationId) request.
 	//
 	// Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
 	// the cluster. It answers the intent's texts, as reading the intent does: only operators and
@@ -18100,7 +18070,15 @@ type ClientWithResponsesInterface interface {
 	// configuration of more than 10000 fields gets 409.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	RenderClusterIntentWithResponse(ctx context.Context, clusterId string, params *RenderClusterIntentParams, reqEditors ...RequestEditorFn) (*RenderClusterIntentResponse, error)
+	RenderClusterIntentWithResponse(ctx context.Context, clusterId string, machineId string, reqEditors ...RequestEditorFn) (*RenderClusterIntentResponse, error)
+
+	// ListIntentPathsWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent/paths (the `ListIntentPaths` operationId) request.
+	//
+	// List the field paths of the cluster's intent with the number of machines in each state. A
+	// cluster without an intent has none. Ties of a sort are broken by position.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListIntentPathsWithResponse(ctx context.Context, clusterId string, params *ListIntentPathsParams, reqEditors ...RequestEditorFn) (*ListIntentPathsResponse, error)
 
 	// ListIntentReportsWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent/reports (the `ListIntentReports` operationId) request.
 	//
@@ -22448,89 +22426,6 @@ func (r EditIntentLayerResponse) ContentType() string {
 	return ""
 }
 
-type ListIntentPathsResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *IntentPathSummaryPage
-	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
-	ApplicationproblemJSON400 *Problem
-	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
-	ApplicationproblemJSON401 *Problem
-	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
-	ApplicationproblemJSON403 *Problem
-	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
-	ApplicationproblemJSON404 *Problem
-	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
-	ApplicationproblemJSON500 *Problem
-	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
-	ApplicationproblemJSON503 *Problem
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r ListIntentPathsResponse) GetJSON200() *IntentPathSummaryPage {
-	return r.JSON200
-}
-
-// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
-func (r ListIntentPathsResponse) GetApplicationproblemJSON400() *Problem {
-	return r.ApplicationproblemJSON400
-}
-
-// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
-func (r ListIntentPathsResponse) GetApplicationproblemJSON401() *Problem {
-	return r.ApplicationproblemJSON401
-}
-
-// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
-func (r ListIntentPathsResponse) GetApplicationproblemJSON403() *Problem {
-	return r.ApplicationproblemJSON403
-}
-
-// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
-func (r ListIntentPathsResponse) GetApplicationproblemJSON404() *Problem {
-	return r.ApplicationproblemJSON404
-}
-
-// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
-func (r ListIntentPathsResponse) GetApplicationproblemJSON500() *Problem {
-	return r.ApplicationproblemJSON500
-}
-
-// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
-func (r ListIntentPathsResponse) GetApplicationproblemJSON503() *Problem {
-	return r.ApplicationproblemJSON503
-}
-
-// GetBody returns the raw response body bytes
-func (r ListIntentPathsResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r ListIntentPathsResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ListIntentPathsResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r ListIntentPathsResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
 type RenderClusterIntentResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -22615,6 +22510,89 @@ func (r RenderClusterIntentResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r RenderClusterIntentResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListIntentPathsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *IntentPathSummaryPage
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListIntentPathsResponse) GetJSON200() *IntentPathSummaryPage {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ListIntentPathsResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ListIntentPathsResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ListIntentPathsResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r ListIntentPathsResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r ListIntentPathsResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r ListIntentPathsResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ListIntentPathsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListIntentPathsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListIntentPathsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListIntentPathsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -27933,6 +27911,23 @@ func (c *ClientWithResponses) EditIntentLayerWithResponse(ctx context.Context, c
 	return ParseEditIntentLayerResponse(rsp)
 }
 
+// RenderClusterIntentWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent/machines/{machineId}/rendering (the `RenderClusterIntent` operationId) request.
+//
+// Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
+// the cluster. It answers the intent's texts, as reading the intent does: only operators and
+// admins of the cluster read it. A cluster without an intent, or a machine that is not the
+// cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
+// configuration of more than 10000 fields gets 409.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) RenderClusterIntentWithResponse(ctx context.Context, clusterId string, machineId string, reqEditors ...RequestEditorFn) (*RenderClusterIntentResponse, error) {
+	rsp, err := c.RenderClusterIntent(ctx, clusterId, machineId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRenderClusterIntentResponse(rsp)
+}
+
 // ListIntentPathsWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent/paths (the `ListIntentPaths` operationId) request.
 //
 // List the field paths of the cluster's intent with the number of machines in each state. A
@@ -27945,23 +27940,6 @@ func (c *ClientWithResponses) ListIntentPathsWithResponse(ctx context.Context, c
 		return nil, err
 	}
 	return ParseListIntentPathsResponse(rsp)
-}
-
-// RenderClusterIntentWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent/render (the `RenderClusterIntent` operationId) request.
-//
-// Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
-// the cluster. It answers the intent's texts, as reading the intent does: only operators and
-// admins of the cluster read it. A cluster without an intent, or a machine that is not the
-// cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
-// configuration of more than 10000 fields gets 409.
-//
-// Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) RenderClusterIntentWithResponse(ctx context.Context, clusterId string, params *RenderClusterIntentParams, reqEditors ...RequestEditorFn) (*RenderClusterIntentResponse, error) {
-	rsp, err := c.RenderClusterIntent(ctx, clusterId, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseRenderClusterIntentResponse(rsp)
 }
 
 // ListIntentReportsWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent/reports (the `ListIntentReports` operationId) request.
@@ -32189,74 +32167,6 @@ func ParseEditIntentLayerResponse(rsp *http.Response) (*EditIntentLayerResponse,
 	return response, nil
 }
 
-// ParseListIntentPathsResponse parses an HTTP response from a ListIntentPathsWithResponse call
-func ParseListIntentPathsResponse(rsp *http.Response) (*ListIntentPathsResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ListIntentPathsResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest IntentPathSummaryPage
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest Problem
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationproblemJSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest Problem
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationproblemJSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest Problem
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationproblemJSON403 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest Problem
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationproblemJSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest Problem
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationproblemJSON500 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest Problem
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationproblemJSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
 // ParseRenderClusterIntentResponse parses an HTTP response from a RenderClusterIntentWithResponse call
 func ParseRenderClusterIntentResponse(rsp *http.Response) (*RenderClusterIntentResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -32312,6 +32222,74 @@ func ParseRenderClusterIntentResponse(rsp *http.Response) (*RenderClusterIntentR
 			return nil, err
 		}
 		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListIntentPathsResponse parses an HTTP response from a ListIntentPathsWithResponse call
+func ParseListIntentPathsResponse(rsp *http.Response) (*ListIntentPathsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListIntentPathsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest IntentPathSummaryPage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest Problem

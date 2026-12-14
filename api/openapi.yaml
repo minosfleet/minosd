@@ -3084,6 +3084,80 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/IntentFieldEdits'
+  /api/v1alpha1/clusters/{clusterId}/intent/machines/{machineId}/rendering:
+    get:
+      operationId: renderClusterIntent
+      description: |-
+        Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
+        the cluster. It answers the intent's texts, as reading the intent does: only operators and
+        admins of the cluster read it. A cluster without an intent, or a machine that is not the
+        cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
+        configuration of more than 10000 fields gets 409.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: machineId
+          in: path
+          required: true
+          description: The machine, by its id.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntentRendering'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Intent
   /api/v1alpha1/clusters/{clusterId}/intent/paths:
     get:
       operationId: listIntentPaths
@@ -3154,81 +3228,6 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '404':
           description: The server cannot find the requested resource.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '500':
-          description: Server error
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '503':
-          description: Service unavailable.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      tags:
-        - Intent
-  /api/v1alpha1/clusters/{clusterId}/intent/render:
-    get:
-      operationId: renderClusterIntent
-      description: |-
-        Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
-        the cluster. It answers the intent's texts, as reading the intent does: only operators and
-        admins of the cluster read it. A cluster without an intent, or a machine that is not the
-        cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
-        configuration of more than 10000 fields gets 409.
-      parameters:
-        - name: clusterId
-          in: path
-          required: true
-          schema:
-            type: string
-        - name: machineId
-          in: query
-          required: true
-          description: The machine, by its id.
-          schema:
-            type: string
-            minLength: 1
-            maxLength: 128
-          explode: false
-      responses:
-        '200':
-          description: The request has succeeded.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/IntentRendering'
-        '400':
-          description: The server could not understand the request due to invalid syntax.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: Access is unauthorized.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '404':
-          description: The server cannot find the requested resource.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '409':
-          description: The request conflicts with the current state of the server.
           content:
             application/problem+json:
               schema:

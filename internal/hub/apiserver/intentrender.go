@@ -6,6 +6,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
+	"github.com/minosfleet/minosd/internal/intent/wholeimport"
 	"github.com/minosfleet/minosd/internal/store"
 )
 
@@ -52,10 +53,14 @@ func (s *Server) RenderClusterIntent(ctx context.Context, req server.RenderClust
 			return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "layer "+l.ID+" holds a text this hub refuses; save it again")), nil
 		}
 	}
-	out, ok, err := intent.RenderFor(set.Patches, set.kept, machines, req.Params.MachineId, set.Version)
+	out, ok, err := intent.RenderFor(set.Patches, set.kept, machines, req.MachineId, set.Version)
 	switch {
 	case errors.Is(err, intent.ErrRenderTooLarge):
 		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "the machine's configuration holds more fields than a rendering answers")), nil
+	case errors.Is(err, wholeimport.ErrNotRendered):
+		// The parts were checked when they were saved; one this hub's
+		// checks took and its rendering cannot read is not answered.
+		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "the intent holds a part the hub cannot render; save it again")), nil
 	case err != nil:
 		return nil, err
 	case !ok:

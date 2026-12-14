@@ -16,13 +16,17 @@ broader.
   the whole form is checked in that form, `!kept` included, and saved in
   it; only an import makes an intent of the whole form.
 - In the whole form a layer may remove what broader parts set:
-  `$patch: delete` as a field's value, or a named document written as its
-  header and `$patch: delete` alone. Never the identity, an image upgrades
-  own, anything above them, an item of a list or the `v1alpha1`
-  document. The intent's own text removes nothing.
+  `$patch: delete` as a field's value, or a document of a kind Talos
+  knows written as its header (`apiVersion: v1alpha1`) and
+  `$patch: delete` alone. Never a field Talos redacts, the identity or an
+  image upgrades own, nor anything above them; never a header key, an
+  item of a list, the `v1alpha1` document or a kind that holds such a
+  field. A layer's empty value or scalar above such a field is refused
+  too. The intent's own text removes nothing, and its machine
+  configuration names its `version`.
 - A narrower part replaces the broader value at the same path, the value
   under it and the value above it; a list is replaced whole.
-- `GET /clusters/{id}/intent/render?machineId=` gives one machine's
+- `GET /clusters/{id}/intent/machines/{machineId}/rendering` gives one machine's
   configuration from the intent of the whole form and, for each field,
   the layer that set it and whether it is `!kept`. Layers targeted by
   node labels are not rendered (the hub does not hold the labels); they
@@ -33,5 +37,5 @@ broader.
 
 - The hub still sends a whole intent to no agent and applies none: the
   rendering is the hub's view, not what a machine holds.
-- A rendering of more than 10,000 fields, or of a text the hub now
-  refuses, answers 409.
+- A rendering of more than 10,000 fields, of a text the hub now
+  refuses or of a part it cannot render, answers 409.
