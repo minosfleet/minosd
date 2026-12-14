@@ -18,6 +18,8 @@ ever holding a secret.
   not hold is not sent.
 - A `!kept` value inside a list element is taken only from the element
   with the same name, VLAN id or peer key; a moved element is refused.
+- A document the comparison names no path of is neither added nor
+  removed, and one holding an image upgrades own is never removed.
 - The result passes the checks of every apply: the classes of each
   changed field, the acknowledged warnings, no secret changed, added or
   removed. Compared again, it must match the rendering.
@@ -32,3 +34,5 @@ ever holding a secret.
   machines.
 - A request waits until each chosen machine has been compared.
 - Removing a secret, a registry password included, is refused.
+- The Hello that says an agent compares the whole form also says it
+  applies it: the two are released together.

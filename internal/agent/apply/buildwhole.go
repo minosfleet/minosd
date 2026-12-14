@@ -58,7 +58,8 @@ func BuildWhole(raw []byte, tag string, r wholeimport.Rendering, ack []livelist.
 	if leafHoldsMarker(before) {
 		return nil, ReasonRedaction
 	}
-	switch diffs, err := wholeDifferences(raw, r); {
+	diffs, err := wholeDifferences(raw, r)
+	switch {
 	case err != nil:
 		return nil, ReasonNotJudged
 	case len(diffs) == 0:
@@ -66,6 +67,9 @@ func BuildWhole(raw []byte, tag string, r wholeimport.Rendering, ack []livelist.
 	}
 	out, why = fillWhole(r.Text, raw)
 	if why != "" {
+		return nil, why
+	}
+	if why := documentsShown(raw, out, diffs); why != "" {
 		return nil, why
 	}
 	if holdsMarker(out) {
@@ -85,6 +89,60 @@ func BuildWhole(raw []byte, tag string, r wholeimport.Rendering, ack []livelist.
 		return nil, ReasonNotMatched
 	}
 	return out, ""
+}
+
+// documentsShown refuses a result that adds or removes a document the
+// comparison names no path of: a document whose fields are all empty, or
+// all images upgrades own, is not seen by the comparison, so its going or
+// coming would be shown to nobody and judged by no warning. A document
+// that holds an image upgrades own on the machine is never removed: the
+// machine would fall back to its release's default image.
+func documentsShown(raw, out []byte, diffs []wholeimport.Difference) Reason {
+	before, err := documentList(raw)
+	if err != nil {
+		return ReasonUnreadable
+	}
+	after, err := documentList(out)
+	if err != nil {
+		return ReasonInvalid
+	}
+	named := map[string]bool{}
+	for _, d := range diffs {
+		named[d.Path.Document] = true
+	}
+	in := func(ds []*document, key string) bool {
+		return slices.ContainsFunc(ds, func(d *document) bool { return d.key == key })
+	}
+	for _, d := range before {
+		if in(after, d.key) {
+			continue
+		}
+		for _, f := range intent.UpgradeOwned(d.kind) {
+			if nodeAt(d.root, f) != nil {
+				return ReasonNotLive
+			}
+		}
+		if !named[d.id()] {
+			return ReasonInvalid
+		}
+	}
+	for _, d := range after {
+		if !in(before, d.key) && !named[d.id()] {
+			return ReasonInvalid
+		}
+	}
+	return ""
+}
+
+// id is the document's id as a path of the comparison names it.
+func (d *document) id() string {
+	if d.kind == "" {
+		return "v1alpha1"
+	}
+	if name := scalar(d.root, "name"); name != "" {
+		return d.kind + "/" + name
+	}
+	return d.kind
 }
 
 // wholeDifferences compares a configuration with a rendering as the

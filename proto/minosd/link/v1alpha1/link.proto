@@ -316,11 +316,12 @@ message HelloRequest {
   // The agent compares an intent of the whole form (ClusterIntent.form):
   // it renders each machine's configuration from the parts that reach it
   // and reports only the paths that do not match
-  // (IntentReportRequest.whole). A hub gives an intent of the whole form
-  // only to the session whose Hello said so (it keeps the epoch, as for
-  // intent_layers), and to any other answers NoIntent, so that an agent of
-  // an earlier version never compares it as patches. A hub that does not
-  // know the field ignores it.
+  // (IntentReportRequest.whole); in the manage mode it also applies it.
+  // A hub gives an intent of the whole form, and offers an apply request
+  // of it, only to the session whose Hello said so (it keeps the epoch, as
+  // for intent_layers), and to any other answers NoIntent, so that an
+  // agent of an earlier version never compares it as patches. A hub that
+  // does not know the field ignores it.
   bool intent_whole = 19;
 }
 
