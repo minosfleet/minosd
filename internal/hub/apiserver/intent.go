@@ -333,7 +333,11 @@ func (s *Server) GetClusterIntent(ctx context.Context, req server.GetClusterInte
 			if set, found, err := readIntentSet(ctx, q, req.ClusterId); err != nil {
 				return err
 			} else if found && set.served() {
-				w, err := setWarnings(ctx, q, set, s.now())
+				warnings := setWarnings
+				if set.Form == string(server.IntentFormWhole) {
+					warnings = wholeSetWarnings
+				}
+				w, err := warnings(ctx, q, set, s.now())
 				if err != nil {
 					return err
 				}

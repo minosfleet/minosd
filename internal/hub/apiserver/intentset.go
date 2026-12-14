@@ -93,11 +93,9 @@ func (s intentSet) hasRemovals() bool {
 // refuses (an earlier hub kept it) makes the whole set one that no agent
 // is given and no request applies.
 func (s intentSet) served() bool {
-	// An intent of the whole form is applied by no request until agents
-	// apply that form; the link gives it to agents that compare it
-	// (LinkIntent, wholeServed).
+	// An intent of the whole form is judged by the checks of that form.
 	if s.Form == string(server.IntentFormWhole) {
-		return false
+		return s.wholeServed()
 	}
 	if s.Patches != "" && !intent.Serves(s.Patches) {
 		return false
