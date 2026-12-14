@@ -104,6 +104,16 @@ model ClusterIntent {
   removals?: IntentRemoval[];
 
   /**
+   * How the text and layers are read. patches: strategic-merge patches over each machine's own
+   * configuration, as before config imports. whole: the machines' whole configuration, saved from a
+   * config import: a line removed is removed from the machines, a narrower layer replaces a
+   * broader one's value, and `!kept` marks a value that stays on the machine. Clients must accept
+   * values not listed here.
+   */
+  @visibility(Lifecycle.Read)
+  form: IntentForm;
+
+  /**
    * The number of this version among the cluster's intents: 1 for the first save, one more for each
    * save that changes the text and for each write of a targeted layer. Never used twice for one
    * cluster, also after a delete, so a report that names a version names one text and one set of
@@ -143,6 +153,13 @@ model ClusterIntent {
   @visibility(Lifecycle.Read)
   @minLength(1)
   etag: string;
+}
+
+/** How an intent's text and layers are read (see ClusterIntent.form). */
+@extension("x-enum-varnames", #["IntentFormPatches", "IntentFormWhole"])
+enum IntentForm {
+  patches,
+  whole,
 }
 
 /** The fields a client sends to create an intent. */
@@ -557,6 +574,10 @@ model ClusterIntentVersion {
   @visibility(Lifecycle.Read)
   @minValue(1)
   version: int64;
+
+  /** How this version's text and layers are read, as the intent's form gave it. */
+  @visibility(Lifecycle.Read)
+  form: IntentForm;
 
   /**
    * The text as it was saved. Only in the read of one version, never in the list; absent when this

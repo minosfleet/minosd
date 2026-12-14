@@ -34,6 +34,7 @@ tags:
   - name: Changes
   - name: Access
   - name: Intent
+  - name: Config imports
   - name: Apply requests
   - name: Agent updates
   - name: Upgrade requests
@@ -1568,6 +1569,415 @@ paths:
                 $ref: '#/components/schemas/Problem'
       tags:
         - Clusters
+  /api/v1alpha1/clusters/{clusterId}/config-imports:
+    post:
+      operationId: createConfigImport
+      description: |-
+        Ask the cluster's agent to read the machines' configurations for an import. Returns at once,
+        pending; poll it until ready or failed. Operators and admins of the cluster. Nothing changes in
+        the cluster.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          headers:
+            Location:
+              required: true
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigImport'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Config imports
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfigImportCreate'
+    get:
+      operationId: listConfigImports
+      description: List the cluster's imports, newest first.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/PageParams.pageSize'
+        - $ref: '#/components/parameters/PageParams.cursor'
+        - name: sort
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ConfigImportSort'
+            default: -createdAt
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigImportPage'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Config imports
+  /api/v1alpha1/clusters/{clusterId}/config-imports/{id}:
+    get:
+      operationId: getConfigImport
+      description: Read one import.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigImport'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Config imports
+    delete:
+      operationId: deleteConfigImport
+      description: Drop an import and its values at once. Deleting a deleted import is 404.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: 'There is no content to send for this request, but the headers may be useful. '
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Config imports
+  /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/proposal:
+    get:
+      operationId: getConfigImportProposal
+      description: |-
+        The intent the import proposes. Operators and admins of the cluster: it holds the cluster's
+        configuration in clear, Talos's secrets excepted.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigImportProposal'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ConfigImportProblem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Config imports
+  /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/save:
+    post:
+      operationId: saveConfigImport
+      description: |-
+        Save the proposal as the cluster's intent in the whole form: one new version holding its text
+        and every layer, replacing the intent's text and layers when the cluster has one
+        (intentVersion must name it). Operators and admins of the cluster.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          headers:
+            Location:
+              required: true
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClusterIntent'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ConfigImportProblem'
+        '422':
+          description: A refused save of an intent.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/IntentProblem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Config imports
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfigImportSave'
   /api/v1alpha1/clusters/{clusterId}/health:
     get:
       operationId: getClusterHealth
@@ -7447,6 +7857,11 @@ components:
           type: string
           format: date-time
           description: When the agent last reported.
+        configImport:
+          $ref: '#/components/schemas/ConfigImportPermission'
+          description: |-
+            Whether the agent reads the machines' configurations for a config import: the owner's setting
+            in the cluster (the agent's `--config-import`). Absent from an agent older than this field.
       unevaluatedProperties:
         not: {}
       description: How the cluster is attached to the hub. Set by the server.
@@ -7971,6 +8386,7 @@ components:
       required:
         - id
         - clusterId
+        - form
         - version
         - savedBy
         - savedAt
@@ -8033,6 +8449,15 @@ components:
             label or taint itself with the same directive, kept in the text; any other strategic-merge
             directive is refused (patchDirective). A write of this part's text drops them.
             Absent for none.
+          readOnly: true
+        form:
+          $ref: '#/components/schemas/IntentForm'
+          description: |-
+            How the text and layers are read. patches: strategic-merge patches over each machine's own
+            configuration, as before config imports. whole: the machines' whole configuration, saved from a
+            config import: a line removed is removed from the machines, a narrower layer replaces a
+            broader one's value, and `!kept` marks a value that stays on the machine. Clients must accept
+            values not listed here.
           readOnly: true
         version:
           type: integer
@@ -8140,6 +8565,7 @@ components:
         - id
         - clusterId
         - version
+        - form
         - savedBy
         - savedAt
       properties:
@@ -8160,6 +8586,10 @@ components:
           format: int64
           minimum: 1
           description: The number of this version among the cluster's intents, as the intent's version gave it.
+          readOnly: true
+        form:
+          $ref: '#/components/schemas/IntentForm'
+          description: How this version's text and layers are read, as the intent's form gave it.
           readOnly: true
         patches:
           type: string
@@ -8494,6 +8924,325 @@ components:
         - 'true'
         - 'false'
         - unknown
+    ConfigImport:
+      type: object
+      required:
+        - id
+        - clusterId
+        - state
+        - machines
+        - requestedBy
+        - createdAt
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Identifier assigned by the server; never given to another object.
+          readOnly: true
+        clusterId:
+          type: string
+          description: The cluster read.
+          readOnly: true
+        state:
+          $ref: '#/components/schemas/ConfigImportState'
+          readOnly: true
+        failure:
+          $ref: '#/components/schemas/ConfigImportFailure'
+          description: Why the import failed, when state is failed.
+          readOnly: true
+        machineIds:
+          type: array
+          items:
+            type: string
+          maxItems: 256
+          description: The machines asked for, by id; absent when every machine of the cluster was.
+          readOnly: true
+        machines:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigImportMachine'
+          maxItems: 256
+          description: Each machine asked for and whether it was read; empty until the agent sent the read.
+          readOnly: true
+        requestedBy:
+          $ref: '#/components/schemas/Actor'
+          description: Who made the import.
+          readOnly: true
+        createdAt:
+          type: string
+          format: date-time
+          readOnly: true
+        readAt:
+          type: string
+          format: date-time
+          description: When the hub received the read.
+          readOnly: true
+        expiresAt:
+          type: string
+          format: date-time
+          description: 'When the values are dropped: an hour after the read. Absent before the read.'
+          readOnly: true
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        The cluster's whole configuration read on an operator's request. The agent reads every machine
+        asked for, removes every value Talos's own redaction removes and every value the cluster's
+        identity is made of, leaves out the image fields that upgrades own, and sends the rest. The
+        owner's free text (files, environments, manifests, extension configuration) is sent as written:
+        a secret the owner wrote there is the owner's text, as in the intent. A machine whose
+        configuration holds a private key outside a redacted field is not sent at all. The hub keeps
+        the values for one hour after the read, then drops them (expired); only operators and admins of
+        the cluster read them. A cluster keeps its newest 20 imports.
+    ConfigImportConflict:
+      type: string
+      enum:
+        - notReady
+        - notAvailable
+        - refusedParts
+        - intentChanged
+      description: Why a config import cannot be read as a proposal or saved (409). New values may be added.
+      x-enum-varnames:
+        - ConfigImportConflictNotReady
+        - ConfigImportConflictNotAvailable
+        - ConfigImportConflictRefusedParts
+        - ConfigImportConflictIntentChanged
+    ConfigImportCreate:
+      type: object
+      properties:
+        machineIds:
+          type: array
+          items:
+            type: string
+          minItems: 1
+          maxItems: 256
+          description: |-
+            The machines to read, by id, each once; each a machine of the cluster when the import is made.
+            Absent: every machine of the cluster.
+      unevaluatedProperties:
+        not: {}
+      description: The fields a client sends to make an import.
+    ConfigImportFailure:
+      type: string
+      enum:
+        - importForbidden
+        - agentTooOld
+        - agentLost
+        - noMachineRead
+        - tooLarge
+      description: Why a config import failed. New values may be added; a client shows the detail for one it does not know.
+      x-enum-varnames:
+        - ConfigImportFailureImportForbidden
+        - ConfigImportFailureAgentTooOld
+        - ConfigImportFailureAgentLost
+        - ConfigImportFailureNoMachineRead
+        - ConfigImportFailureTooLarge
+    ConfigImportKept:
+      type: object
+      required:
+        - document
+        - path
+        - reason
+        - machines
+      properties:
+        document:
+          type: string
+          maxLength: 256
+          description: |-
+            The document, as the intent's paths name it: its kind, "kind/name" for a named document,
+            "v1alpha1" for the machine configuration.
+        path:
+          type: string
+          maxLength: 1024
+          description: The field path in the document, as the intent's paths are written.
+        reason:
+          $ref: '#/components/schemas/ConfigImportKeptReason'
+        machines:
+          type: integer
+          format: int32
+          minimum: 1
+          description: On how many of the machines read.
+      unevaluatedProperties:
+        not: {}
+      description: A path whose value stays on the machines.
+    ConfigImportKeptReason:
+      type: string
+      enum:
+        - secret
+        - identity
+        - ownedByUpgrades
+      description: Why a value of a machine's configuration is not in the proposal's text as a value.
+      x-enum-varnames:
+        - ConfigImportKeptReasonSecret
+        - ConfigImportKeptReasonIdentity
+        - ConfigImportKeptReasonOwnedByUpgrades
+    ConfigImportMachine:
+      type: object
+      required:
+        - machineId
+        - read
+      properties:
+        machineId:
+          type: string
+          description: The machine, by its id among the cluster's machines.
+        read:
+          type: boolean
+          description: True when its configuration was read and is in the proposal.
+        reason:
+          $ref: '#/components/schemas/ConfigImportMachineReason'
+          description: Why it was not read, when read is false.
+      unevaluatedProperties:
+        not: {}
+      description: One machine of a config import.
+    ConfigImportMachineReason:
+      type: string
+      enum:
+        - unreachable
+        - unreadable
+        - privateKey
+      description: Why one machine was not read. New values may be added.
+      x-enum-varnames:
+        - ConfigImportMachineReasonUnreachable
+        - ConfigImportMachineReasonUnreadable
+        - ConfigImportMachineReasonPrivateKey
+    ConfigImportPage:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigImport'
+        nextCursor:
+          type: string
+          description: Opaque cursor for the next page; absent on the last page.
+      unevaluatedProperties:
+        not: {}
+      description: One page of a list.
+    ConfigImportPermission:
+      type: string
+      enum:
+        - allowed
+        - forbidden
+      description: The owner's setting for config imports, as the agent says it. New values may be added.
+      x-enum-varnames:
+        - ConfigImportPermissionAllowed
+        - ConfigImportPermissionForbidden
+    ConfigImportProblem:
+      type: object
+      required:
+        - title
+        - status
+        - conflict
+      properties:
+        type:
+          type: string
+          description: A URI reference that identifies the problem type.
+          default: about:blank
+        title:
+          type: string
+          description: A short summary of the problem type.
+        status:
+          type: integer
+          format: int32
+          minimum: 100
+          maximum: 599
+          description: The HTTP status code.
+        detail:
+          type: string
+          description: An explanation specific to this occurrence.
+        conflict:
+          $ref: '#/components/schemas/ConfigImportConflict'
+      unevaluatedProperties:
+        not: {}
+    ConfigImportProposal:
+      type: object
+      required:
+        - importId
+        - clusterId
+        - readAt
+        - parts
+        - refusedParts
+        - kept
+        - machineIds
+      properties:
+        importId:
+          type: string
+        clusterId:
+          type: string
+        readAt:
+          type: string
+          format: date-time
+        replacesVersion:
+          type: integer
+          format: int64
+          description: The intent version the save would replace; absent when the cluster has no intent.
+        parts:
+          type: array
+          items:
+            $ref: '#/components/schemas/IntentImportPart'
+          maxItems: 101
+          description: "The parts, in the order they take effect: the text, then the role layers, then the machines' layers by machine id."
+        refusedParts:
+          type: array
+          items:
+            $ref: '#/components/schemas/IntentImportRefusedPart'
+          maxItems: 101
+          description: Parts a save would refuse, with why; a proposal with any cannot be saved.
+        kept:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigImportKept'
+          maxItems: 4096
+          description: The paths whose values stay on the machines, by document and path. At most 4096.
+        machineIds:
+          type: array
+          items:
+            type: string
+          minItems: 1
+          maxItems: 256
+          description: 'The machines read: the version the save makes covers them (a machine not covered is left by Apply).'
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        The intent the import proposes, in the whole form: the text and layers that together give every
+        machine read its own configuration back, with `!kept` where a value stays on the machine. A
+        value equal on every machine read goes to the text; equal on every machine of a role but not on
+        all, to that role's layer; the rest to the machine's own layer. A list is placed whole. Each
+        part is checked as a save would check it.
+    ConfigImportSave:
+      type: object
+      properties:
+        intentVersion:
+          type: integer
+          format: int64
+          minimum: 1
+          description: |-
+            The cluster's current intent version, when it has one: the save replaces that intent whole
+            (its text and every layer). Absent when the cluster has no intent.
+      unevaluatedProperties:
+        not: {}
+      description: The fields a client sends to save an import.
+    ConfigImportSort:
+      type: string
+      enum:
+        - createdAt
+        - -createdAt
+    ConfigImportState:
+      type: string
+      enum:
+        - pending
+        - reading
+        - ready
+        - failed
+        - expired
+      description: Where a config import is. New values may be added; a client shows the state's name for one it does not know.
+      x-enum-varnames:
+        - ConfigImportStatePending
+        - ConfigImportStateReading
+        - ConfigImportStateReady
+        - ConfigImportStateFailed
+        - ConfigImportStateExpired
     Digest:
       type: object
       required:
@@ -9182,6 +9931,15 @@ components:
         - number
         - string
       description: How an edited value is written in the text.
+    IntentForm:
+      type: string
+      enum:
+        - patches
+        - whole
+      description: How an intent's text and layers are read (see ClusterIntent.form).
+      x-enum-varnames:
+        - IntentFormPatches
+        - IntentFormWhole
     IntentFormat:
       type: object
       required:

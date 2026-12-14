@@ -77,6 +77,22 @@ model Attachment {
 
   /** When the agent last reported. */
   lastSeenAt?: utcDateTime;
+
+  /**
+   * Whether the agent reads the machines' configurations for a config import: the owner's setting
+   * in the cluster (the agent's `--config-import`). Absent from an agent older than this field.
+   */
+  configImport?: ConfigImportPermission;
+}
+
+/** The owner's setting for config imports, as the agent says it. New values may be added. */
+@extension("x-enum-varnames", #["ConfigImportPermissionAllowed", "ConfigImportPermissionForbidden"])
+enum ConfigImportPermission {
+  /** The agent reads the configurations on an operator's request. */
+  allowed,
+
+  /** The owner forbade it: the hub gets the field paths and keyed digests only. */
+  forbidden,
 }
 
 /** Number of machines by role and readiness. */

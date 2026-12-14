@@ -510,6 +510,8 @@ const NOT_A_LIST = [
   // A proposal for a cluster's first intent: one object per cluster, made
   // at each read.
   'getIntentImportProposal',
+  // The intent a config import proposes: one object per import.
+  'getConfigImportProposal',
   // The Talos versions an upgrade request may name for one cluster, with
   // the hub's checks of each: one object per cluster, made at each read.
   'getUpgradeTargets',
@@ -680,6 +682,9 @@ const PROBLEM_EXTENSIONS = [
   // A refused import proposal names why (one word of a closed list), never
   // a value of the cluster.
   'IntentImportProblem',
+  // A config import that cannot be read or saved names why (one word of a
+  // closed list), never a value of the cluster.
+  'ConfigImportProblem',
   // A read of upgrade targets without a list of Talos versions says why
   // (one word of a closed list), so that it is told from a proxy's 502.
   'UpgradeTargetsProblem',

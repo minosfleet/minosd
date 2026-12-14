@@ -1,0 +1,331 @@
+// Config imports: the cluster's whole configuration read on an operator's request, after Talos's
+// own redaction, and saved as the cluster's intent in the whole form.
+
+import "@typespec/http";
+import "@typespec/openapi";
+
+using Http;
+using OpenAPI;
+
+namespace Minosd;
+
+/** Where a config import is. New values may be added; a client shows the state's name for one it does not know. */
+@extension("x-enum-varnames", #["ConfigImportStatePending", "ConfigImportStateReading", "ConfigImportStateReady", "ConfigImportStateFailed", "ConfigImportStateExpired"])
+enum ConfigImportState {
+  /** Made; the agent has not taken it yet. */
+  pending,
+
+  /** The agent is reading the machines. */
+  reading,
+
+  /** Every machine asked for was read, or said why not: the proposal can be read and saved. */
+  ready,
+
+  /** The import ended without a proposal: failure says why. */
+  failed,
+
+  /** The values were dropped (an hour after the read): the import can no longer be read or saved. */
+  expired,
+}
+
+/** Why a config import failed. New values may be added; a client shows the detail for one it does not know. */
+@extension("x-enum-varnames", #["ConfigImportFailureImportForbidden", "ConfigImportFailureAgentTooOld", "ConfigImportFailureAgentLost", "ConfigImportFailureNoMachineRead", "ConfigImportFailureTooLarge"])
+enum ConfigImportFailure {
+  /** The cluster's owner forbade imports in the cluster (the agent's setting): nothing was read. */
+  importForbidden,
+
+  /** The cluster's agent does not read configurations for imports: it is older than this hub. */
+  agentTooOld,
+
+  /** The agent was not connected, or stopped answering, before it sent the read. */
+  agentLost,
+
+  /** No machine asked for could be read. */
+  noMachineRead,
+
+  /** The read is larger than the hub takes (the detail gives the bound). */
+  tooLarge,
+}
+
+/** Why one machine was not read. New values may be added. */
+@extension("x-enum-varnames", #["ConfigImportMachineReasonUnreachable", "ConfigImportMachineReasonUnreadable", "ConfigImportMachineReasonPrivateKey"])
+enum ConfigImportMachineReason {
+  /** The agent could not reach the machine's Talos API. */
+  unreachable,
+
+  /** The machine's configuration could not be read or parsed by the agent's Talos library. */
+  unreadable,
+
+  /** The machine's configuration holds a private key outside a field Talos redacts: nothing of it was sent. */
+  privateKey,
+}
+
+/** One machine of a config import. */
+model ConfigImportMachine {
+  /** The machine, by its id among the cluster's machines. */
+  machineId: string;
+
+  /** True when its configuration was read and is in the proposal. */
+  read: boolean;
+
+  /** Why it was not read, when read is false. */
+  reason?: ConfigImportMachineReason;
+}
+
+/**
+ * The cluster's whole configuration read on an operator's request. The agent reads every machine
+ * asked for, removes every value Talos's own redaction removes and every value the cluster's
+ * identity is made of, leaves out the image fields that upgrades own, and sends the rest. The
+ * owner's free text (files, environments, manifests, extension configuration) is sent as written:
+ * a secret the owner wrote there is the owner's text, as in the intent. A machine whose
+ * configuration holds a private key outside a redacted field is not sent at all. The hub keeps
+ * the values for one hour after the read, then drops them (expired); only operators and admins of
+ * the cluster read them. A cluster keeps its newest 20 imports.
+ */
+model ConfigImport {
+  /** Identifier assigned by the server; never given to another object. */
+  @visibility(Lifecycle.Read)
+  @minLength(1)
+  id: string;
+
+  /** The cluster read. */
+  @visibility(Lifecycle.Read)
+  clusterId: string;
+
+  @visibility(Lifecycle.Read)
+  state: ConfigImportState;
+
+  /** Why the import failed, when state is failed. */
+  @visibility(Lifecycle.Read)
+  failure?: ConfigImportFailure;
+
+  /** The machines asked for, by id; absent when every machine of the cluster was. */
+  @visibility(Lifecycle.Read)
+  @maxItems(256)
+  machineIds?: string[];
+
+  /** Each machine asked for and whether it was read; empty until the agent sent the read. */
+  @visibility(Lifecycle.Read)
+  @maxItems(256)
+  machines: ConfigImportMachine[];
+
+  /** Who made the import. */
+  @visibility(Lifecycle.Read)
+  requestedBy: Actor;
+
+  @visibility(Lifecycle.Read)
+  createdAt: utcDateTime;
+
+  /** When the hub received the read. */
+  @visibility(Lifecycle.Read)
+  readAt?: utcDateTime;
+
+  /** When the values are dropped: an hour after the read. Absent before the read. */
+  @visibility(Lifecycle.Read)
+  expiresAt?: utcDateTime;
+}
+
+/** The fields a client sends to make an import. */
+model ConfigImportCreate {
+  /**
+   * The machines to read, by id, each once; each a machine of the cluster when the import is made.
+   * Absent: every machine of the cluster.
+   */
+  @minItems(1)
+  @maxItems(256)
+  machineIds?: string[];
+}
+
+/** Why a value of a machine's configuration is not in the proposal's text as a value. */
+@extension("x-enum-varnames", #["ConfigImportKeptReasonSecret", "ConfigImportKeptReasonIdentity", "ConfigImportKeptReasonOwnedByUpgrades"])
+enum ConfigImportKeptReason {
+  /** Talos's own redaction removes it: it stays on the machine and the text marks it `!kept`. */
+  secret,
+
+  /** The cluster's identity (its id, name and endpoint, a machine's type): it stays on the machine and the text marks it `!kept`. */
+  identity,
+
+  /** An image the Kubernetes or Talos upgrades own: not in the text at all, taken from the machine at every apply. */
+  ownedByUpgrades,
+}
+
+/** A path whose value stays on the machines. */
+model ConfigImportKept {
+  /**
+   * The document, as the intent's paths name it: its kind, "kind/name" for a named document,
+   * "v1alpha1" for the machine configuration.
+   */
+  @maxLength(256)
+  document: string;
+
+  /** The field path in the document, as the intent's paths are written. */
+  @maxLength(1024)
+  path: string;
+
+  reason: ConfigImportKeptReason;
+
+  /** On how many of the machines read. */
+  @minValue(1)
+  machines: int32;
+}
+
+/**
+ * The intent the import proposes, in the whole form: the text and layers that together give every
+ * machine read its own configuration back, with `!kept` where a value stays on the machine. A
+ * value equal on every machine read goes to the text; equal on every machine of a role but not on
+ * all, to that role's layer; the rest to the machine's own layer. A list is placed whole. Each
+ * part is checked as a save would check it.
+ */
+model ConfigImportProposal {
+  importId: string;
+  clusterId: string;
+  readAt: utcDateTime;
+
+  /** The intent version the save would replace; absent when the cluster has no intent. */
+  replacesVersion?: int64;
+
+  /** The parts, in the order they take effect: the text, then the role layers, then the machines' layers by machine id. */
+  @maxItems(101)
+  parts: IntentImportPart[];
+
+  /** Parts a save would refuse, with why; a proposal with any cannot be saved. */
+  @maxItems(101)
+  refusedParts: IntentImportRefusedPart[];
+
+  /** The paths whose values stay on the machines, by document and path. At most 4096. */
+  @maxItems(4096)
+  kept: ConfigImportKept[];
+
+  /** The machines read: the version the save makes covers them (a machine not covered is left by Apply). */
+  @minItems(1)
+  @maxItems(256)
+  machineIds: string[];
+}
+
+/** Why a config import cannot be read as a proposal or saved (409). New values may be added. */
+@extension("x-enum-varnames", #["ConfigImportConflictNotReady", "ConfigImportConflictNotAvailable", "ConfigImportConflictRefusedParts", "ConfigImportConflictIntentChanged"])
+enum ConfigImportConflict {
+  /** The import is not ready yet. */
+  notReady,
+
+  /** The import failed or its values were dropped. */
+  notAvailable,
+
+  /** Some part would be refused at save: refusedParts lists them. */
+  refusedParts,
+
+  /** The cluster's intent changed after the import was read: import again. */
+  intentChanged,
+}
+
+model ConfigImportProblem {
+  ...Problem;
+  conflict: ConfigImportConflict;
+}
+
+@error
+model ConfigImportConflictResponse {
+  @statusCode statusCode: 409;
+  @header contentType: "application/problem+json";
+  @body body: ConfigImportProblem;
+}
+
+/** The fields a client sends to save an import. */
+model ConfigImportSave {
+  /**
+   * The cluster's current intent version, when it has one: the save replaces that intent whole
+   * (its text and every layer). Absent when the cluster has no intent.
+   */
+  @minValue(1)
+  intentVersion?: int64;
+}
+
+enum ConfigImportSort {
+  createdAt: "createdAt",
+  createdAtDesc: "-createdAt",
+}
+
+@route("/clusters/{clusterId}/config-imports")
+@tag("Config imports")
+interface ConfigImports {
+  /**
+   * Ask the cluster's agent to read the machines' configurations for an import. Returns at once,
+   * pending; poll it until ready or failed. Operators and admins of the cluster. Nothing changes in
+   * the cluster.
+   */
+  @operationId("createConfigImport")
+  @post
+  create(...ClusterPath, ...IdempotencyKeyHeader, @bodyRoot request: ConfigImportCreate):
+    | {
+        @statusCode statusCode: 201;
+        @header("Location") location: string;
+        @body body: ConfigImport;
+      }
+    | CommonErrors
+    | ProblemResponse<404>
+    | ProblemResponse<422>;
+
+  /** List the cluster's imports, newest first. */
+  @operationId("listConfigImports")
+  @get
+  list(
+    ...ClusterPath,
+    ...PageParams,
+    @query sort?: ConfigImportSort = ConfigImportSort.createdAtDesc,
+  ): PageResponse<ConfigImport> | CommonErrors | ProblemResponse<404>;
+
+  /** Read one import. */
+  @operationId("getConfigImport")
+  @get
+  @route("/{id}")
+  get(...ClusterPath, @path id: string):
+    | {
+        @statusCode statusCode: 200;
+        @body body: ConfigImport;
+      }
+    | CommonErrors
+    | ProblemResponse<404>;
+
+  /** Drop an import and its values at once. Deleting a deleted import is 404. */
+  @operationId("deleteConfigImport")
+  @delete
+  @route("/{id}")
+  delete(...ClusterPath, @path id: string): {
+    @statusCode statusCode: 204;
+  } | CommonErrors | ProblemResponse<404>;
+
+  /**
+   * The intent the import proposes. Operators and admins of the cluster: it holds the cluster's
+   * configuration in clear, Talos's secrets excepted.
+   */
+  @operationId("getConfigImportProposal")
+  @get
+  @route("/{id}/proposal")
+  proposal(...ClusterPath, @path id: string):
+    | {
+        @statusCode statusCode: 200;
+        @body body: ConfigImportProposal;
+      }
+    | CommonErrors
+    | ProblemResponse<404>
+    | ConfigImportConflictResponse;
+
+  /**
+   * Save the proposal as the cluster's intent in the whole form: one new version holding its text
+   * and every layer, replacing the intent's text and layers when the cluster has one
+   * (intentVersion must name it). Operators and admins of the cluster.
+   */
+  @operationId("saveConfigImport")
+  @post
+  @route("/{id}/save")
+  save(...ClusterPath, @path id: string, ...IdempotencyKeyHeader, @bodyRoot request: ConfigImportSave):
+    | {
+        @statusCode statusCode: 201;
+        @header("Location") location: string;
+        @body body: ClusterIntent;
+      }
+    | CommonErrors
+    | ProblemResponse<404>
+    | ConfigImportConflictResponse
+    | IntentRefusedResponse;
+}
