@@ -364,6 +364,7 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	fs.StringVar(&line, "talos-line", "", "the Talos `line` of the control plane, 1.13 or 1.14; read from the nodes when your cluster files are given")
 	fs.StringVar(&out, "out", "", "`directory` to write into; it must be empty or not exist (default: a new one under ~/.local/state/minosd/attach/CLUSTER-ID/)")
 	fs.BoolVar(&apply, "apply", false, "apply what was written, with your cluster files")
+	fs.StringVar(&p.ConfigImport, "config-import", "", "the `setting` of config imports written into the agent's Deployment: allowed (the hub may read the machines' configuration, without Talos's secrets, when an operator asks) or forbidden. Default: what the agent already in the cluster says, else allowed")
 	fs.BoolVar(&verbose, "verbose", false, "print every step on standard error")
 	c.register(fs)
 	ask.register(fs)
@@ -394,6 +395,9 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 	if err := ask.check(); err != nil {
 		return fail(2, err, "")
+	}
+	if set["config-import"] && p.ConfigImport != attach.ConfigImportAllowed && p.ConfigImport != attach.ConfigImportForbidden {
+		return fail(2, fmt.Errorf("--config-import %s is not a setting: %s or %s", shownArg(p.ConfigImport), attach.ConfigImportAllowed, attach.ConfigImportForbidden), "")
 	}
 	if err := trustImage.check(); err != nil {
 		return fail(2, err, "")
@@ -576,6 +580,7 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		w = stderr
 	}
 	access.Notices = stderr
+	access.ConfigImport = p.ConfigImport
 	more := func(w io.Writer) {
 		if byLink {
 			fmt.Fprintln(w, "\nThe manifests are not shown: their values (the hub's address and link CA, the agent's image and the join token) come with the link, and fetching it spends it, so a dry run does not fetch it. What --link applies is this minosctl's own namespace.yaml and agent.yaml for those values (minosctl attach writes them), with the join token Secret; after the fetch minosctl shows the values and asks again before it changes anything.")

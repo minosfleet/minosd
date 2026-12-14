@@ -349,3 +349,67 @@ func TestTheSwitchKeepsTheConfigImportSetting(t *testing.T) {
 		t.Errorf("a setting attach does not write: %v", err)
 	}
 }
+
+// Attaching again keeps the owner's setting of config imports: a
+// "forbidden" written by hand is not lifted by agent.yaml's default; a
+// setting given to attach is written as given.
+func TestAttachAgainKeepsTheConfigImportSetting(t *testing.T) {
+	deployment := func(f *fakeCluster) string {
+		d := f.find("apps/v1", "Deployment", AgentName)
+		if d == nil {
+			t.Fatal("no Deployment in the fake cluster")
+		}
+		b, err := json.Marshal(d.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	f, a, m, _ := attachedWith(t, "v1.14.5", func(f *fakeCluster) {
+		f.beforeStore = func(key string, doc map[string]any) {
+			if key != "Deployment/"+AgentName {
+				return
+			}
+			c := doc["spec"].(map[string]any)["template"].(map[string]any)["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)
+			for i, arg := range c["args"].([]any) {
+				if strings.HasPrefix(arg.(string), "--config-import=") {
+					c["args"].([]any)[i] = "--config-import=" + ConfigImportForbidden
+				}
+			}
+		}
+	})
+	f.beforeStore = nil
+	if out, err := applyAgain(t, f, a, m); err != nil {
+		t.Fatalf("attach again: %v\n%s", err, out)
+	}
+	if d := deployment(f); !strings.Contains(d, "--config-import=forbidden") || strings.Contains(d, "--config-import=allowed") {
+		t.Errorf("attach again lifted the owner's forbidden:\n%s", d)
+	}
+	a.ConfigImport = ConfigImportAllowed
+	if out, err := applyAgain(t, f, a, m); err != nil {
+		t.Fatalf("attach again with a setting: %v\n%s", err, out)
+	}
+	if d := deployment(f); !strings.Contains(d, "--config-import=allowed") {
+		t.Errorf("attach again did not write the setting it was given:\n%s", d)
+	}
+}
+
+func TestWithImportSetting(t *testing.T) {
+	one := []byte("args:\n  - \"--mode=observe\"\n  - \"--config-import=allowed\"\n")
+	got, err := withImportSetting(one, ConfigImportForbidden)
+	if err != nil || !bytes.Contains(got, []byte(`- "--config-import=forbidden"`)) || bytes.Contains(got, []byte("allowed")) {
+		t.Errorf("one setting: %s, %v", got, err)
+	}
+	for name, c := range map[string]struct {
+		text, setting string
+	}{
+		"none":            {"args:\n  - \"--mode=observe\"\n", ConfigImportForbidden},
+		"twice":           {string(one) + "  - \"--config-import=forbidden\"\n", ConfigImportForbidden},
+		"twice the same":  {string(one) + "  - \"--config-import=allowed\"\n", ConfigImportForbidden},
+		"an unknown word": {string(one), "sometimes"},
+	} {
+		if _, err := withImportSetting([]byte(c.text), c.setting); err == nil {
+			t.Errorf("%s: taken", name)
+		}
+	}
+}
