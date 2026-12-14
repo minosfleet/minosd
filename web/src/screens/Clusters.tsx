@@ -25,6 +25,7 @@ import { NoMatch } from "../ui/bits";
 import { clusterTint, KubernetesCell, LabelChips, ModeBox, ReadyCell, Reported, StateCell, TalosCell } from "../ui/clusterCells";
 import { PageHeader } from "../ui/page";
 import { RowMenu } from "../ui/menu";
+import { MidName } from "../ui/names";
 
 // The wizards are parts of this screen with addresses of their own, each loaded when first opened.
 const AddPanel = lazy(() => import("./ClustersAdd"));
@@ -224,7 +225,7 @@ export default function Clusters() {
   // optional columns are wider than that, and shown the table scrolls.
   const columns = useMemo<Column<Cluster>[]>(
     () => [
-      { id: "name", header: "Name", width: narrow ? "144px" : "160px", sort: "name", cell: (c) => c.name },
+      { id: "name", header: "Name", width: narrow ? "144px" : "160px", sort: "name", cell: (c) => <MidName name={c.name} /> },
       { id: "state", header: "State", width: narrow ? undefined : "210px", cell: (c) => <StateCell c={c} now={now} /> },
       { id: "mode", header: "Mode", width: "92px", cell: (c) => <ModeBox c={c} /> },
       { id: "talos", header: "Talos", width: narrow ? "88px" : "100px", cell: (c) => <TalosCell c={c} now={now} /> },

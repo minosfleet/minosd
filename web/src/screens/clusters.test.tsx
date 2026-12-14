@@ -134,3 +134,26 @@ describe("what a role cannot do", () => {
     expect(((await screen.findByRole("button", { name: /Attach cluster/ })) as HTMLButtonElement).disabled).toBe(false);
   });
 });
+
+describe("long names with one prefix", () => {
+  it("keep their ends in sight: the start gives way, the full name is the link's name and the title", async () => {
+    const names = ["01", "02", "03"].map((n) => `lab-eu-central-staging-observability-workers-${n}`);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const body = new URL(String(input), location.origin).pathname.endsWith("/me") ? me : { items: names.map((n, i) => ({ ...cluster(`cl-${i}`, "connected", "observe"), name: n })) };
+        return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+      }),
+    );
+    setup();
+    const tails = [];
+    for (const n of names) {
+      await screen.findByRole("link", { name: n });
+      const shown = cell(n, "Name").querySelector(".mid");
+      expect(shown?.getAttribute("title")).toBe(n);
+      expect(shown?.textContent).toBe(n);
+      tails.push(shown?.querySelector(".tail")?.textContent);
+    }
+    expect(tails).toEqual(["y-workers-01", "y-workers-02", "y-workers-03"]);
+  });
+});

@@ -27,6 +27,7 @@ import { PageHeader, StateBadge } from "../ui/page";
 import { Card } from "../ui/parts";
 import { Gated } from "../ui/gated";
 import { canAttach, ROLE_WHY } from "../lib/roles";
+import { MidName } from "../ui/names";
 
 const FLEET_PAGE = 200;
 /** The alerts shown, and a row that says how many more. */
@@ -371,7 +372,7 @@ function ClusterTable({ clusters, partial, now }: { clusters: Cluster[]; partial
               <tr key={c.id} className={clusterTint(c)}>
                 <td>
                   <Link className="cl" to={`/clusters/${c.id}`}>
-                    {c.name}
+                    <MidName name={c.name} />
                   </Link>
                 </td>
                 <td>

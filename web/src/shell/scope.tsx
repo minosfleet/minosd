@@ -9,6 +9,7 @@ import { Link } from "react-router";
 import { getListClustersQueryOptions } from "../api/gen/minosd";
 import { healthTone } from "../lib/tone";
 import { StateBadge } from "../ui/page";
+import { MidName } from "../ui/names";
 
 const SHOWN = 12;
 
@@ -36,7 +37,7 @@ export default function ScopeList({ current, onPick }: { current?: string; onPic
       />
       {list.data?.items.map((c) => (
         <Link key={c.id} to={`/clusters/${c.id}`} aria-current={c.id === current ? "true" : undefined} onClick={onPick}>
-          <span>{c.name}</span>
+          <MidName name={c.name} />
           <StateBadge tone={c.observed ? healthTone(c.observed.health) : "off"} word={c.observed?.health ?? c.attachment.state} />
         </Link>
       ))}
