@@ -44,6 +44,37 @@ type Choice = { action: IntentRevertChoiceAction; value: string };
 
 const keyOf = (p: { layerId?: string; document: string; path: string }) => `${p.layerId ?? ""}\u0000${p.document}\u0000${p.path}`;
 
+/**
+ * What the machines end with, a line per path, the layers joined: a path the
+ * base restores is back where a layer stops naming it too, and a path only
+ * a layer named stays on that layer's machines, since nothing removes it.
+ * The groups above list the paths per text; this says the sum of them.
+ */
+export function onMachines(paths: readonly IntentRevertPath[], earlier: number): string[] {
+  const where = (x: IntentRevertPath) => `${x.document} ${x.path}`;
+  const same = (a: IntentRevertPath, b: IntentRevertPath) => a.document === b.document && a.path === b.path;
+  const out: string[] = [];
+  for (const x of paths) {
+    const layersUnnamed = paths.filter((y) => y.layerId && y.action === "unnamed" && same(x, y)).map((y) => y.layerId as string);
+    if (!x.layerId && x.action === "restore") {
+      out.push(`${where(x)}: back to version ${earlier}'s value on every machine${layersUnnamed.length ? `, the machines of layer ${layersUnnamed.join(", ")} too` : ""}.`);
+    } else if (x.action === "remove") {
+      out.push(`${where(x)}: removed from the machines${x.layerId ? ` of layer ${x.layerId}` : ""}.`);
+    } else if (x.layerId && x.action === "restore") {
+      out.push(`${where(x)}: back to version ${earlier}'s value on the machines of layer ${x.layerId}.`);
+    } else if (x.action === "unnamed") {
+      const base = paths.find((y) => !y.layerId && same(x, y) && (y.action === "restore" || y.action === "remove"));
+      if (x.layerId && base) {
+        continue; // said with the base's line
+      }
+      out.push(`${where(x)}: stays as it is on ${x.layerId ? `the machines of layer ${x.layerId}` : "every machine"}; nothing removes it.`);
+    } else if (x.action === "documentAdded") {
+      out.push(`${x.document}: stays on the machines.`);
+    }
+  }
+  return out;
+}
+
 /** A refused revert in plain words, with the path it is about. */
 export function refusalText(e: unknown): string {
   if (!(e instanceof ApiError)) {
@@ -133,6 +164,16 @@ function Body({ c, requestId, onClose, choices, onChoices }: { c: Cluster; reque
               Makes the new version from version {r.earlierVersion}, the last one applied before, then you apply it as usual.{" "}
               {r.paths.length === 0 && "Nothing else differs."}
             </p>
+          )}
+          {r && onMachines(r.paths, r.earlierVersion).length > 0 && (
+            <div className="wcmd">
+              <h3>On the machines</h3>
+              <ul className="how">
+                {onMachines(r.paths, r.earlierVersion).map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </div>
           )}
           {r &&
             groups.map(([action, word, hint]) => {
