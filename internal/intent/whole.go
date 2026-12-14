@@ -161,34 +161,74 @@ func dropKept(n *yaml.Node) {
 // intent removes nothing: a line left out of it is removed.
 
 // wholeDeletable says whether a layer may remove the field at segs: not in
-// a list element, and neither the identity nor an image upgrades own lies
-// at or under it.
+// a list element, not a key of the document's header, and no field Talos
+// redacts, no identity and no image upgrades own lies at, under or above
+// it.
 func wholeDeletable(kind string, segs []seg) bool {
 	for _, s := range segs {
 		if s.list {
 			return false
 		}
 	}
-	n := names(segs)
-	holds := func(lists [][]string) bool {
-		for _, want := range lists {
-			if len(want) >= len(n) && match(want[:len(n)], n) {
-				return true
-			}
-			if len(n) > len(want) && match(want, n[:len(want)]) {
-				return true
-			}
-		}
+	if len(segs) == 1 && header(kind)[segs[0].name] {
 		return false
 	}
-	return !holds(identityFields[docKind(kind)]) && !holds(upgradeOwned[docKind(kind)])
+	n := names(segs)
+	for _, want := range protected(kind) {
+		if len(want) >= len(n) && match(want[:len(n)], n) {
+			return false
+		}
+		if len(n) > len(want) && match(want, n[:len(want)]) {
+			return false
+		}
+	}
+	return true
+}
+
+// header are the keys of a document's header: what names it.
+func header(kind string) map[string]bool {
+	if kind == "" {
+		return map[string]bool{"version": true}
+	}
+	return map[string]bool{"apiVersion": true, "kind": true, "name": true}
+}
+
+// protected are the fields of a kind a layer never removes nor replaces
+// from above: those Talos redacts, the identity and the images upgrades
+// own.
+func protected(kind string) [][]string {
+	k := docKind(kind)
+	out := slices.Clone(redactedFields[k])
+	out = append(out, identityFields[k]...)
+	return append(out, upgradeOwned[k]...)
+}
+
+// aboveProtected says whether a value at segs would replace a protected
+// field under it: the field lies strictly under the path.
+func aboveProtected(kind string, segs []seg) (Reason, bool) {
+	n := names(segs)
+	k := docKind(kind)
+	for _, l := range []struct {
+		fields [][]string
+		why    Reason
+	}{{identityFields[k], ReasonIdentityValue}, {upgradeOwned[k], ReasonOwnedByUpgrades}, {redactedFields[k], ReasonRedactedPath}} {
+		for _, want := range l.fields {
+			if len(want) > len(n) && match(want[:len(n)], n) {
+				return l.why, true
+			}
+		}
+	}
+	return "", false
 }
 
 // documentRemoval checks a document of the whole form that holds the
-// directive at its top: in a layer, a named document's removal written
-// with its header and the directive alone; anything else is refused.
+// directive at its top: in a layer, a document's removal written with its
+// header (apiVersion v1alpha1, a kind Talos knows) and the directive
+// alone. The machine configuration, and a kind that holds a field Talos
+// redacts, the identity or an image upgrades own, are never removed;
+// anything else is refused.
 func (c *checker) documentRemoval(root *yaml.Node, kind, doc string) {
-	ok := c.layer && kind != ""
+	ok := c.layer && kind != "" && kind != "v1alpha1" && len(protected(kind)) == 0 && scalarAt(root, "apiVersion") == "v1alpha1"
 	for i := 0; ok && i+1 < len(root.Content); i += 2 {
 		k, v := root.Content[i], root.Content[i+1]
 		switch {
@@ -197,13 +237,24 @@ func (c *checker) documentRemoval(root *yaml.Node, kind, doc string) {
 		case k.Value == "$patch":
 			ok = v.Kind == yaml.ScalarNode && v.Tag == "!!str" && v.Value == "delete"
 		case k.Value == "apiVersion" || k.Value == "kind" || k.Value == "name":
-			ok = v.Kind == yaml.ScalarNode && v.ShortTag() == "!!str"
+			ok = v.Kind == yaml.ScalarNode && v.ShortTag() == "!!str" && echoable(v.Value)
 		default:
 			ok = false
 		}
 	}
 	if !ok {
 		c.refuse(root.Line, "$patch", ReasonPatchDirective)
+		return
+	}
+	if len(doc) > maxDocumentBytes {
+		c.refuse(root.Line, "", ReasonNotConfigDocument)
+		return
+	}
+	// A kind Talos's loader knows: the header alone is loaded.
+	head := clone(root)
+	dropKey(head, "$patch")
+	if _, outcome := redactedPaths(head, c.redact, &c.probes); outcome != probeOK {
+		c.refuse(root.Line, "", ReasonNotConfigDocument)
 		return
 	}
 	if c.docs[doc] {
@@ -246,5 +297,15 @@ func dropMarkers(n *yaml.Node) {
 		}
 		dropMarkers(n.Content[i+1])
 		i += 2
+	}
+}
+
+// dropKey removes a key from a mapping.
+func dropKey(m *yaml.Node, key string) {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			m.Content = slices.Delete(m.Content, i, i+2)
+			return
+		}
 	}
 }

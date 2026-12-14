@@ -167,3 +167,62 @@ func deref(s *string) string {
 	}
 	return *s
 }
+
+// TestWholeLayerKeepsWhatItMayNotTouch: a layer of the whole form reaches
+// no secret, identity, image or header by a document's removal, a field's
+// removal or a value above them, and a text names its machine
+// configuration's version, as the rendering reads it.
+func TestWholeLayerKeepsWhatItMayNotTouch(t *testing.T) {
+	layer := func(text string) []Refusal { _, r := CheckWholeLayerDetailedWith(text, TalosRedaction); return r }
+	base := func(text string) []Refusal { _, r := CheckWholeDetailedWith(text, TalosRedaction); return r }
+	const pem = `"\x2d----BEGIN EC PRIVATE KEY-----\nMHcCAQEEIOg=\n-----END EC PRIVATE KEY-----\n"`
+	for name, tc := range map[string]struct {
+		refused []Refusal
+		reason  Reason
+	}{
+		"a key in a removal's apiVersion":   {layer("apiVersion: " + pem + "\nkind: ExtensionServiceConfig\nname: a\n$patch: delete\n"), ReasonPatchDirective},
+		"a key in a removal's name":         {layer("apiVersion: v1alpha1\nkind: ExtensionServiceConfig\nname: " + pem + "\n$patch: delete\n"), ReasonKeyMaterial},
+		"a removal without apiVersion":      {layer("kind: ExtensionServiceConfig\nname: a\n$patch: delete\n"), ReasonPatchDirective},
+		"the machine configuration by kind": {layer("apiVersion: v1alpha1\nkind: v1alpha1\n$patch: delete\n"), ReasonPatchDirective},
+		"a kind with the identity":          {layer("apiVersion: v1alpha1\nkind: KubeClusterConfig\n$patch: delete\n"), ReasonPatchDirective},
+		"a kind with a CA":                  {layer("apiVersion: v1alpha1\nkind: KubeAPIServerCAConfig\n$patch: delete\n"), ReasonPatchDirective},
+		"a kind with an image":              {layer("apiVersion: v1alpha1\nkind: KubeletConfig\n$patch: delete\n"), ReasonPatchDirective},
+		"a kind with a secret":              {layer("apiVersion: v1alpha1\nkind: RegistryAuthConfig\nname: ghcr.io\n$patch: delete\n"), ReasonPatchDirective},
+		"a kind Talos does not know":        {layer("apiVersion: v1alpha1\nkind: NoSuchConfig\nname: a\n$patch: delete\n"), ReasonNotConfigDocument},
+		"a secret field":                    {layer("version: v1alpha1\nmachine:\n  token:\n    $patch: delete\n"), ReasonPatchDirective},
+		"a field above secrets":             {layer("version: v1alpha1\nmachine:\n  registries:\n    $patch: delete\n"), ReasonPatchDirective},
+		"a header key":                      {layer("apiVersion: v1alpha1\nkind: ExtensionServiceConfig\nname:\n  $patch: delete\n"), ReasonPatchDirective},
+		"an empty map above the identity":   {layer("version: v1alpha1\ncluster: {}\n"), ReasonIdentityValue},
+		"a null above the identity":         {layer("version: v1alpha1\nmachine:\n"), ReasonIdentityValue},
+		"an empty map above the etcd CA":    {layer("version: v1alpha1\ncluster:\n  etcd: {}\n"), ReasonIdentityValue},
+		"an empty map above an image":       {layer("version: v1alpha1\nmachine:\n  kubelet: {}\n"), ReasonOwnedByUpgrades},
+		"an empty map above a secret":       {layer("version: v1alpha1\nmachine:\n  registries: {}\n"), ReasonRedactedPath},
+		"a text without its version":        {base("machine:\n  network:\n    hostname: x\n"), ReasonNotConfigDocument},
+		"a layer without its version":       {layer("machine:\n  network:\n    hostname: x\n"), ReasonNotConfigDocument},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if len(tc.refused) == 0 {
+				t.Fatal("taken")
+			}
+			if r := tc.refused[0]; r.Part.Reason != tc.reason {
+				t.Errorf("got %+v (path %v), want %s", r.Part, deref(r.Part.Path), tc.reason)
+			}
+		})
+	}
+	// Taken: a removal of a document of a known kind with nothing
+	// protected, named or not, and an empty value where nothing protected
+	// lies under it; in the text an empty map above secrets is the
+	// machine's own.
+	for _, text := range []string{
+		"apiVersion: v1alpha1\nkind: ExtensionServiceConfig\nname: nut-client\n$patch: delete\n",
+		"apiVersion: v1alpha1\nkind: KubeSpanConfig\n$patch: delete\n",
+		"version: v1alpha1\nmachine:\n  sysctls: {}\n",
+	} {
+		if r := layer(text); len(r) != 0 {
+			t.Errorf("%q refused: %+v", text, r[0].Part)
+		}
+	}
+	if r := base("version: v1alpha1\nmachine:\n  registries: {}\n"); len(r) != 0 {
+		t.Errorf("the text's empty registries refused: %+v", r[0].Part)
+	}
+}

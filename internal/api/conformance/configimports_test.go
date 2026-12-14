@@ -318,7 +318,7 @@ func testConfigImports(t *testing.T, h *harness) {
 		// Each machine's configuration, rendered from the parts that reach
 		// it, each field with its part.
 		render := func(machineID string) *client.RenderClusterIntentResponse {
-			r, err := h.c.RenderClusterIntentWithResponse(ctx, cl.Id, &client.RenderClusterIntentParams{MachineId: machineID})
+			r, err := h.c.RenderClusterIntentWithResponse(ctx, cl.Id, machineID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -354,7 +354,7 @@ func testConfigImports(t *testing.T, h *harness) {
 			t.Fatal(err)
 		}
 		wantStatus(t, "an intent of the patches form", pc.StatusCode(), http.StatusCreated, pc.Body)
-		pr, err := h.c.RenderClusterIntentWithResponse(ctx, plain.Id, &client.RenderClusterIntentParams{MachineId: cp1})
+		pr, err := h.c.RenderClusterIntentWithResponse(ctx, plain.Id, cp1)
 		if err != nil {
 			t.Fatal(err)
 		}

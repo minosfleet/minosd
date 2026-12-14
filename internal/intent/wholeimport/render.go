@@ -43,6 +43,7 @@ var ErrNotRendered = errors.New("wholeimport: a part cannot be rendered")
 func Render(layers []Layer) (Rendering, error) {
 	out := newTable(1)
 	docs := map[string]bool{}
+	placed := map[string]bool{}
 	type set struct {
 		l     *leaf
 		v     *value
@@ -68,11 +69,17 @@ func Render(layers []Layer) (Rendering, error) {
 			if removesDocument(t, id) {
 				drop(func(k string) bool { return strings.HasPrefix(k, id+"\x00") })
 				delete(docs, id)
+				// Written again by a narrower part, it takes that part's
+				// header.
+				delete(out.docs, id)
 				continue
 			}
 			if out.docs[id] == nil {
 				out.docs[id] = &doc{id: id, header: d.header}
-				out.dorder = append(out.dorder, id)
+				if !placed[id] {
+					placed[id] = true
+					out.dorder = append(out.dorder, id)
+				}
 			}
 			docs[id] = true
 		}

@@ -140,7 +140,6 @@ import type {
   Operation,
   OperationPage,
   Problem,
-  RenderClusterIntentParams,
   RoleBinding,
   RoleBindingCreate,
   RoleBindingPage,
@@ -4673,6 +4672,143 @@ export const useEditIntentLayer = <TError = Problem | IntentProblem,
       return useMutation(getEditIntentLayerMutationOptions(options), queryClient);
     }
 
+export const getRenderClusterIntentUrl = (clusterId: string,
+    machineId: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/intent/machines/${machineId}/rendering`
+}
+
+/**
+ * Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
+ * the cluster. It answers the intent's texts, as reading the intent does: only operators and
+ * admins of the cluster read it. A cluster without an intent, or a machine that is not the
+ * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
+ * configuration of more than 10000 fields gets 409.
+ */
+export const renderClusterIntent = async (clusterId: string,
+    machineId: string, options?: Parameters<typeof apiFetch>[1]): Promise<IntentRendering> => {
+
+  return apiFetch<IntentRendering>(getRenderClusterIntentUrl(clusterId,machineId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getRenderClusterIntentQueryKey = (clusterId: string,
+    machineId: string,) => {
+    return [
+    `/api/v1alpha1/clusters/${clusterId}/intent/machines/${machineId}/rendering`
+    ] as const;
+    }
+
+
+export const getRenderClusterIntentQueryOptions = <TData = Awaited<ReturnType<typeof renderClusterIntent>>, TError = Problem>(clusterId: string,
+    machineId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof renderClusterIntent>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getRenderClusterIntentQueryKey(clusterId,machineId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof renderClusterIntent>>> = ({ signal }) => renderClusterIntent(clusterId,machineId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: clusterId !== null && clusterId !== undefined && machineId !== null && machineId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof renderClusterIntent>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type RenderClusterIntentQueryResult = NonNullable<Awaited<ReturnType<typeof renderClusterIntent>>>
+export type RenderClusterIntentQueryError = Problem
+
+
+/**
+ * Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
+ * the cluster. It answers the intent's texts, as reading the intent does: only operators and
+ * admins of the cluster read it. A cluster without an intent, or a machine that is not the
+ * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
+ * configuration of more than 10000 fields gets 409.
+ */
+export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderClusterIntent>>, TError = Problem>(
+ clusterId: string,
+    machineId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof renderClusterIntent>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof renderClusterIntent>>,
+          TError,
+          Awaited<ReturnType<typeof renderClusterIntent>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
+ * the cluster. It answers the intent's texts, as reading the intent does: only operators and
+ * admins of the cluster read it. A cluster without an intent, or a machine that is not the
+ * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
+ * configuration of more than 10000 fields gets 409.
+ */
+export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderClusterIntent>>, TError = Problem>(
+ clusterId: string,
+    machineId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof renderClusterIntent>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof renderClusterIntent>>,
+          TError,
+          Awaited<ReturnType<typeof renderClusterIntent>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
+ * the cluster. It answers the intent's texts, as reading the intent does: only operators and
+ * admins of the cluster read it. A cluster without an intent, or a machine that is not the
+ * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
+ * configuration of more than 10000 fields gets 409.
+ */
+export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderClusterIntent>>, TError = Problem>(
+ clusterId: string,
+    machineId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof renderClusterIntent>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
+ * the cluster. It answers the intent's texts, as reading the intent does: only operators and
+ * admins of the cluster read it. A cluster without an intent, or a machine that is not the
+ * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
+ * configuration of more than 10000 fields gets 409.
+ */
+export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderClusterIntent>>, TError = Problem>(
+ clusterId: string,
+    machineId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof renderClusterIntent>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getRenderClusterIntentQueryOptions(clusterId,machineId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export const getListIntentPathsUrl = (clusterId: string,
     params?: ListIntentPathsParams,) => {
   const normalizedParams = new URLSearchParams();
@@ -4798,150 +4934,6 @@ export function useListIntentPaths<TData = Awaited<ReturnType<typeof listIntentP
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getListIntentPathsQueryOptions(clusterId,params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
-
-export const getRenderClusterIntentUrl = (clusterId: string,
-    params: RenderClusterIntentParams,) => {
-  const normalizedParams = new URLSearchParams();
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : String(value))
-    }
-  });
-
-  const stringifiedParams = normalizedParams.toString();
-
-  return stringifiedParams.length > 0 ? `/api/v1alpha1/clusters/${clusterId}/intent/render?${stringifiedParams}` : `/api/v1alpha1/clusters/${clusterId}/intent/render`
-}
-
-/**
- * Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
- * the cluster. It answers the intent's texts, as reading the intent does: only operators and
- * admins of the cluster read it. A cluster without an intent, or a machine that is not the
- * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
- * configuration of more than 10000 fields gets 409.
- */
-export const renderClusterIntent = async (clusterId: string,
-    params: RenderClusterIntentParams, options?: Parameters<typeof apiFetch>[1]): Promise<IntentRendering> => {
-
-  return apiFetch<IntentRendering>(getRenderClusterIntentUrl(clusterId,params),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-
-
-export const getRenderClusterIntentQueryKey = (clusterId: string,
-    params?: RenderClusterIntentParams,) => {
-    return [
-    `/api/v1alpha1/clusters/${clusterId}/intent/render`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getRenderClusterIntentQueryOptions = <TData = Awaited<ReturnType<typeof renderClusterIntent>>, TError = Problem>(clusterId: string,
-    params: RenderClusterIntentParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof renderClusterIntent>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getRenderClusterIntentQueryKey(clusterId,params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof renderClusterIntent>>> = ({ signal }) => renderClusterIntent(clusterId,params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: clusterId !== null && clusterId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof renderClusterIntent>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type RenderClusterIntentQueryResult = NonNullable<Awaited<ReturnType<typeof renderClusterIntent>>>
-export type RenderClusterIntentQueryError = Problem
-
-
-/**
- * Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
- * the cluster. It answers the intent's texts, as reading the intent does: only operators and
- * admins of the cluster read it. A cluster without an intent, or a machine that is not the
- * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
- * configuration of more than 10000 fields gets 409.
- */
-export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderClusterIntent>>, TError = Problem>(
- clusterId: string,
-    params: RenderClusterIntentParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof renderClusterIntent>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof renderClusterIntent>>,
-          TError,
-          Awaited<ReturnType<typeof renderClusterIntent>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof apiFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
- * the cluster. It answers the intent's texts, as reading the intent does: only operators and
- * admins of the cluster read it. A cluster without an intent, or a machine that is not the
- * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
- * configuration of more than 10000 fields gets 409.
- */
-export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderClusterIntent>>, TError = Problem>(
- clusterId: string,
-    params: RenderClusterIntentParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof renderClusterIntent>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof renderClusterIntent>>,
-          TError,
-          Awaited<ReturnType<typeof renderClusterIntent>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof apiFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
- * the cluster. It answers the intent's texts, as reading the intent does: only operators and
- * admins of the cluster read it. A cluster without an intent, or a machine that is not the
- * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
- * configuration of more than 10000 fields gets 409.
- */
-export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderClusterIntent>>, TError = Problem>(
- clusterId: string,
-    params: RenderClusterIntentParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof renderClusterIntent>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
- * the cluster. It answers the intent's texts, as reading the intent does: only operators and
- * admins of the cluster read it. A cluster without an intent, or a machine that is not the
- * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
- * configuration of more than 10000 fields gets 409.
- */
-export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderClusterIntent>>, TError = Problem>(
- clusterId: string,
-    params: RenderClusterIntentParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof renderClusterIntent>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getRenderClusterIntentQueryOptions(clusterId,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
