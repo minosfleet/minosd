@@ -1039,6 +1039,14 @@ func (q queries) SetClusterAgentConfigImport(a0 context.Context, a1 string, a2 i
 	return q.q.SetClusterAgentConfigImport(a0, a1, a2, a3)
 }
 
+func (q queries) SetClusterAgentIntentWhole(a0 context.Context, a1 string, a2 int64) (bool, error) {
+	if err := q.s.step(Statement, "SetClusterAgentIntentWhole"); err != nil {
+		var zero bool
+		return zero, err
+	}
+	return q.q.SetClusterAgentIntentWhole(a0, a1, a2)
+}
+
 func (q queries) SetClusterAgentMode(a0 context.Context, a1 string, a2 string, a3 bool, a4 int64, a5 int64, a6 int64) (bool, error) {
 	if err := q.s.step(Statement, "SetClusterAgentMode"); err != nil {
 		var zero bool

@@ -733,7 +733,7 @@ interface ClusterIntentVersions {
 
 /** How one field path of the intent stands on one machine. */
 // The Go names say whose values they are: "absent" is also a groups-claim state.
-@extension("x-enum-varnames", #["IntentMatches", "IntentDiffers", "IntentAbsent", "IntentInvalid"])
+@extension("x-enum-varnames", #["IntentMatches", "IntentDiffers", "IntentAbsent", "IntentInvalid", "IntentExtra"])
 enum IntentPathState {
   /**
    * The machine's configuration has what the intent sets; for a field the intent removes, the
@@ -759,6 +759,14 @@ enum IntentPathState {
    * the machine's Talos version does not know the document. The message says which.
    */
   invalid,
+
+  /**
+   * Only for an intent of the whole form: the machine's configuration has the field and the
+   * configuration the intent gives the machine does not, so an apply would remove it. Named only
+   * while the cluster allows config imports (the name is the machine's own); the path is the
+   * machine's, the layer none.
+   */
+  extra,
 }
 
 /** The state of one field path the intent names, on one machine. */

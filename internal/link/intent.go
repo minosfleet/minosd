@@ -37,6 +37,9 @@ import (
 // a message and a layer within the API's lengths.
 const (
 	maxIntentPaths        = 1000
+	// maxWholeUnnamed bounds the extra paths a report of the whole form
+	// counts and does not name: a machine's configuration has fewer leaves.
+	maxWholeUnnamed = 1 << 20
 	maxIntentDocument     = 256
 	maxIntentPath         = 1024
 	maxIntentMessage      = 512
@@ -195,8 +198,24 @@ func intentReportForm(req *linkv1alpha1.IntentReportRequest) bool {
 		req.GetIntentVersion() == 0 || req.GetIntentVersion() > math.MaxInt64 || !digestRE.MatchString(req.GetIntentDigest()) ||
 		req.GetMachine() == "" || len(req.GetMachine()) > maxIntentMachine ||
 		len(req.GetTalosVersion()) > maxIntentTalosVersion || (req.GetTalosVersion() == "" && !req.GetNotCompared()) ||
-		(len(req.GetPaths()) == 0) != req.GetNotCompared() || len(req.GetPaths()) > maxIntentPaths {
+		len(req.GetPaths()) > maxIntentPaths || (req.GetNotCompared() && len(req.GetPaths()) > 0) {
 		return false
+	}
+	// A report of the whole form names only what does not match, so it
+	// may name nothing; any other names every path of the intent.
+	if !req.GetWhole() && (len(req.GetPaths()) == 0) != req.GetNotCompared() {
+		return false
+	}
+	if !req.GetWhole() && (len(req.GetReachedLayers()) > 0 || req.GetUnnamed() > 0) {
+		return false
+	}
+	if len(req.GetReachedLayers()) > maxIntentPaths || req.GetUnnamed() > maxWholeUnnamed {
+		return false
+	}
+	for _, id := range req.GetReachedLayers() {
+		if id == "" || len(id) > maxIntentLayer {
+			return false
+		}
 	}
 	for _, e := range req.GetPaths() {
 		if e.GetDocument() == "" || len(e.GetDocument()) > maxIntentDocument || len(e.GetPath()) > maxIntentPath || len(e.GetMessage()) > maxIntentMessage ||

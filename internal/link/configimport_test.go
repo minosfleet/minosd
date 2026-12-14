@@ -20,7 +20,7 @@ type fakeImports struct {
 	results [][]*linkv1alpha1.ConfigImportMachine
 }
 
-func (f *fakeImports) Hello(context.Context, store.Queries, string, int64, bool, string) (func(), error) {
+func (f *fakeImports) Hello(context.Context, store.Queries, string, int64, bool, string, bool) (func(), error) {
 	return nil, nil
 }
 

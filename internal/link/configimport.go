@@ -21,8 +21,10 @@ import (
 // Each call runs in the store transaction of the link's call.
 type ConfigImportHooks interface {
 	// Hello records what the Hello of the session of epoch said of
-	// imports: reads, and the owner's setting ("allowed", "forbidden").
-	Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, reads bool, setting string) (announce func(), err error)
+	// imports: reads, and the owner's setting ("allowed", "forbidden");
+	// and whether it compares an intent of the whole form (whole), which
+	// only an import saves.
+	Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, reads bool, setting string, whole bool) (announce func(), err error)
 	// Offer returns the import to give the cluster's agent in the session
 	// of epoch, marked reading, or nil for none.
 	Offer(ctx context.Context, q store.Queries, clusterID string, epoch int64, now time.Time) (offer *linkv1alpha1.ConfigImportOffer, announce func(), err error)

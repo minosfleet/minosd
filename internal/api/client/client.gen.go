@@ -1702,6 +1702,7 @@ func (e IntentPathSort) Valid() bool {
 const (
 	IntentAbsent  IntentPathState = "absent"
 	IntentDiffers IntentPathState = "differs"
+	IntentExtra   IntentPathState = "extra"
 	IntentInvalid IntentPathState = "invalid"
 	IntentMatches IntentPathState = "matches"
 )
@@ -1712,6 +1713,8 @@ func (e IntentPathState) Valid() bool {
 	case IntentAbsent:
 		return true
 	case IntentDiffers:
+		return true
+	case IntentExtra:
 		return true
 	case IntentInvalid:
 		return true

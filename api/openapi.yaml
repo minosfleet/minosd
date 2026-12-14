@@ -10749,12 +10749,14 @@ components:
         - differs
         - absent
         - invalid
+        - extra
       description: How one field path of the intent stands on one machine.
       x-enum-varnames:
         - IntentMatches
         - IntentDiffers
         - IntentAbsent
         - IntentInvalid
+        - IntentExtra
     IntentPathSummary:
       type: object
       required:

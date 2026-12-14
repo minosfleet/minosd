@@ -263,6 +263,23 @@ func (q *Queries) SetClusterAgentConfigImport(ctx context.Context, arg SetCluste
 	return result.RowsAffected()
 }
 
+const setClusterAgentIntentWhole = `-- name: SetClusterAgentIntentWhole :execrows
+UPDATE clusters SET agent_intent_whole_epoch = ? WHERE id = ?
+`
+
+type SetClusterAgentIntentWholeParams struct {
+	AgentIntentWholeEpoch int64
+	ID                    string
+}
+
+func (q *Queries) SetClusterAgentIntentWhole(ctx context.Context, arg SetClusterAgentIntentWholeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setClusterAgentIntentWhole, arg.AgentIntentWholeEpoch, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateConfigImport = `-- name: UpdateConfigImport :execrows
 UPDATE config_imports SET state = ?, failure = ?, machines = ?, read_at = ?, expires_at = ?, reading = ?, sent_epoch = ?
 WHERE cluster_id = ? AND id = ?

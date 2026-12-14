@@ -1,0 +1,183 @@
+package intentview
+
+import (
+	"fmt"
+
+	"github.com/minosfleet/minosd/internal/api/server"
+	core "github.com/minosfleet/minosd/internal/intent"
+	"github.com/minosfleet/minosd/internal/intent/wholeimport"
+)
+
+// A report of the whole form names only what does not match. The hub holds
+// it to the configuration it renders for the machine from the texts it
+// keeps, with the role and label layers the agent says reached the machine
+// (the hub cannot see a machine's labels) and the layer for that machine
+// (the hub's own to tell), and stores it whole: each path of that
+// rendering, matches where the agent named nothing, then the extra paths.
+
+// WholePart is a part of a set of the whole form: the text (ID "") or a
+// layer, in the order they take effect. Machine is the machine id a layer
+// for one machine reaches.
+type WholePart struct {
+	ID         string
+	Text       string
+	Machine    string
+	ForMachine bool
+}
+
+// CheckWholeReport holds an agent's report of the whole form for one
+// machine against the parts of the set, and returns it whole, in the order
+// of the rendering. reached are the ids of the role and label layers the
+// agent says reached the machine; namesExtra says that the cluster allows
+// config imports, without which an extra path may not be named.
+func CheckWholeReport(parts []WholePart, machineID string, reached []string, entries []server.IntentPathResult, namesExtra bool) ([]server.IntentPathResult, error) {
+	said := map[string]bool{}
+	for _, id := range reached {
+		if id == "" || said[id] {
+			return nil, fmt.Errorf("%w: a layer said to reach the machine twice, or empty", ErrReport)
+		}
+		said[id] = true
+	}
+	var layers []wholeimport.Layer
+	for _, p := range parts {
+		switch {
+		case p.ID == "":
+			if p.Text != "" {
+				layers = append(layers, wholeimport.Layer{Text: p.Text})
+			}
+		case p.ForMachine:
+			if said[p.ID] {
+				return nil, fmt.Errorf("%w: a layer for one machine said to reach it", ErrReport)
+			}
+			if p.Machine == machineID {
+				layers = append(layers, wholeimport.Layer{Name: p.ID, Text: p.Text})
+			}
+		case said[p.ID]:
+			delete(said, p.ID)
+			layers = append(layers, wholeimport.Layer{Name: p.ID, Text: p.Text})
+		}
+	}
+	if len(said) > 0 {
+		return nil, fmt.Errorf("%w: it names a layer the intent does not hold", ErrReport)
+	}
+	if len(layers) == 0 {
+		return nil, fmt.Errorf("%w: no part of the intent reaches the machine", ErrReport)
+	}
+	r, err := wholeimport.Render(layers)
+	if err != nil {
+		return nil, fmt.Errorf("%w: the parts that reach the machine cannot be rendered", ErrReport)
+	}
+	if len(r.Sources) > MaxPaths {
+		return nil, fmt.Errorf("%w: the rendering has more paths than a report holds", ErrReport)
+	}
+	type source struct {
+		layer string
+		kept  bool
+	}
+	at := make(map[Path]source, len(r.Sources))
+	for _, s := range r.Sources {
+		at[s.Path] = source{layer: s.Layer, kept: s.Kept}
+	}
+	got := map[Path]server.IntentPathResult{}
+	var extra []server.IntentPathResult
+	for _, e := range entries {
+		p := Path{Document: e.Document, Path: e.Path}
+		if _, twice := got[p]; twice || e.Document == "" || e.Path == "" || e.Message != nil {
+			return nil, fmt.Errorf("%w: a path reported twice, unnamed, or with a message", ErrReport)
+		}
+		got[p] = e
+		s, ok := at[p]
+		switch e.State {
+		case server.IntentDiffers, server.IntentAbsent:
+			if !ok || s.kept {
+				return nil, fmt.Errorf("%w: a difference at a path the rendering does not set", ErrReport)
+			}
+			if deref(e.LayerId) != s.layer || (e.LayerId != nil && *e.LayerId == "") {
+				return nil, fmt.Errorf("%w: a path named under a part whose value does not take effect", ErrReport)
+			}
+		case server.IntentExtra:
+			if !namesExtra {
+				return nil, fmt.Errorf("%w: an extra path named where the cluster does not allow config imports", ErrReport)
+			}
+			if ok || e.LayerId != nil {
+				return nil, fmt.Errorf("%w: an extra path the rendering sets, or under a layer", ErrReport)
+			}
+			extra = append(extra, e)
+		default:
+			return nil, fmt.Errorf("%w: a state a report of the whole form does not hold", ErrReport)
+		}
+	}
+	if len(r.Sources)+len(extra) > MaxPaths {
+		return nil, fmt.Errorf("%w: more paths than a report holds", ErrReport)
+	}
+	out := make([]server.IntentPathResult, 0, len(r.Sources)+len(extra))
+	for _, s := range r.Sources {
+		e, ok := got[s.Path]
+		if !ok {
+			e = server.IntentPathResult{Document: s.Path.Document, Path: s.Path.Path, State: server.IntentMatches}
+			if s.Layer != "" {
+				e.LayerId = ptrTo(s.Layer)
+			}
+		}
+		out = append(out, e)
+	}
+	return append(out, extra...), nil
+}
+
+// WholeSetSummaries is SetSummaries for a set of the whole form: each part's
+// paths as a rendering of that part alone gives them (lists whole, `!kept`
+// included, removals none), so that they are the paths a report of the
+// whole form names, under the part whose value takes effect.
+func WholeSetSummaries(text string, layers []SetLayer, notCompared func(i int) int) []server.IntentPathSummary {
+	var out []server.IntentPathSummary
+	add := func(sums []server.IntentPathSummary, layer *string, n int) {
+		for _, s := range sums {
+			s.Position = int32(len(out) + 1)
+			s.LayerId = layer
+			s.NotCompared = int32(n)
+			out = append(out, s)
+		}
+	}
+	if text != "" {
+		add(wholeSummaries(text, false), nil, notCompared(-1))
+	}
+	for i, l := range layers {
+		id := l.ID
+		add(wholeSummaries(l.Patches, true), &id, notCompared(i))
+	}
+	if out == nil {
+		out = []server.IntentPathSummary{}
+	}
+	return out
+}
+
+// wholeSummaries are the summaries of one part of the whole form, or its
+// refused parts as StoredSummaries gives them.
+func wholeSummaries(text string, layer bool) []server.IntentPathSummary {
+	check := core.CheckWholeDetailedWith
+	if layer {
+		check = core.CheckWholeLayerDetailedWith
+	}
+	if _, refused := check(text, redaction); refused != nil {
+		out := make([]server.IntentPathSummary, 0, len(refused))
+		for i, r := range refused {
+			reason := server.IntentRefusalReason(r.Part.Reason)
+			path := ""
+			if r.Part.Path != nil {
+				path = *r.Part.Path
+			}
+			out = append(out, server.IntentPathSummary{Position: int32(i + 1), Document: r.Document, Path: path, Refused: &reason})
+		}
+		return out
+	}
+	r, err := wholeimport.Render([]wholeimport.Layer{{Text: text}})
+	if err != nil {
+		reason := server.NotYaml
+		return []server.IntentPathSummary{{Position: 1, Document: "v1alpha1", Refused: &reason}}
+	}
+	paths := make([]Path, 0, len(r.Sources))
+	for _, s := range r.Sources {
+		paths = append(paths, s.Path)
+	}
+	return Summaries(paths, 0)
+}
