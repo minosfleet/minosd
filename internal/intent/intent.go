@@ -119,7 +119,7 @@ func checkDetailed(text string, redact Redaction, whole bool) ([]Path, []Refusal
 	if len(c.refused) == 0 {
 		c.run(text)
 	}
-	if len(c.refused) == 0 && len(c.paths) == 0 {
+	if len(c.refused) == 0 && len(c.paths) == 0 && c.kept == 0 {
 		c.refuse(1, "", ReasonEmpty)
 	}
 	if len(c.refused) == 0 && len(c.paths) > MaxPaths {
@@ -136,6 +136,10 @@ func checkDetailed(text string, redact Redaction, whole bool) ([]Path, []Refusal
 }
 
 type checker struct {
+	// kept counts the values written `!kept` (whole form): a text of
+	// them alone says that those fields stay on the machine, and is not
+	// empty.
+	kept    int
 	paths   []Path
 	leaves  []Leaf
 	seen    map[Path]bool
@@ -393,6 +397,7 @@ func (w *walker) walk(n *yaml.Node, segs []seg) {
 			return
 		}
 		w.kept = append(w.kept, leaf{segs: slices.Clone(segs), line: n.Line, node: n})
+		w.c.kept++
 		return
 	}
 	if !standardTag(n) {

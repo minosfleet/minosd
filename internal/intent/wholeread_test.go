@@ -342,3 +342,15 @@ func TestAKeyUnderTwoLayersOfBase64(t *testing.T) {
 		t.Fatalf("a key under two layers of base64 in a file: %v, want ErrWholeKeyMaterial", err)
 	}
 }
+
+// A text of the whole form that only keeps fields on the machine (a
+// worker's role layer when everything else is shared) is not empty; the
+// same text with nothing in it is.
+func TestAWholeTextOfKeptValuesIsNotEmpty(t *testing.T) {
+	if _, refused := CheckWholeDetailedWith("version: v1alpha1\nmachine:\n  type: !kept\n  token: !kept\n", TalosRedaction); refused != nil {
+		t.Errorf("kept values alone: %+v", refused)
+	}
+	if _, refused := CheckWholeDetailedWith("", TalosRedaction); len(refused) != 1 || refused[0].Part.Reason != ReasonEmpty {
+		t.Errorf("nothing: %+v", refused)
+	}
+}
