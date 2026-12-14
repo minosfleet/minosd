@@ -634,7 +634,8 @@ test("removing a cluster: one minosctl detach command, the goodbye, then removal
   const w = watch(page, WRITE);
   const id = await joined(request, "e2e-remove");
   await page.goto(`${WRITE}/clusters/${id}`);
-  await page.getByRole("link", { name: "Remove…" }).first().click();
+  await page.getByRole("button", { name: "Actions for e2e-remove" }).click();
+  await page.getByRole("link", { name: "Remove…" }).click();
   await expect(page).toHaveURL(`${WRITE}/clusters?wizard=remove&cluster=${id}`);
   const panel = page.getByRole("dialog", { name: "Remove e2e-remove" });
   const cmd = panel.getByRole("group", { name: "the command", exact: true }).locator("pre");

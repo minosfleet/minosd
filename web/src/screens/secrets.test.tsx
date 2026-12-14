@@ -392,7 +392,8 @@ describe("a cluster's attachment tab", () => {
     expect(screen.getByRole("link", { name: "Detach alpha…" }).getAttribute("href")).toBe("/clusters?wizard=remove&cluster=cl-a");
     expect(screen.queryByRole("button", { name: "Detach alpha…" })).toBeNull();
     expect(document.body.textContent).not.toContain("delete namespace");
-    const links = screen.getAllByRole("link", { name: "Remove…" }).map((a) => a.getAttribute("href"));
+    // The frame's Remove… is in the cluster's menu, closed until it is opened.
+    const links = screen.getAllByRole("link", { name: "Remove…", hidden: true }).map((a) => a.getAttribute("href"));
     expect(links).toEqual(["/clusters?wizard=remove&cluster=cl-a"]);
   });
 });

@@ -422,6 +422,15 @@ input.filter.plain { padding-left: 10px; }
   header.top { gap: 6px; }
   main { padding: 0 16px 24px; }
   .phead { margin: 0 -16px 16px; padding: 10px 16px 12px; }
+  /* A cluster's header on a phone: name, state and menu on the first line, the switch on its own below. */
+  .ptitle { flex-wrap: wrap; row-gap: 8px; }
+  .ptitle h1 { max-width: 100%; flex-shrink: 1; }
+  .ptitle .mgmt { order: 10; flex: 1 0 100%; }
+  .ptitle .kebab { flex: none; }
+  /* Details in one column, the label narrower, so a value keeps its words. */
+  .dls.cols { grid-template-columns: minmax(0, 1fr); }
+  .dls > div { grid-template-columns: 104px minmax(0, 1fr); }
+  .dls.cols > div:nth-last-child(2):nth-child(odd) { border-bottom: 1px solid var(--line); }
 }
 
 /* Short text: label-value rows, and one fold per section for the reference. */
