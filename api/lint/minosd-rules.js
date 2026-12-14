@@ -512,6 +512,9 @@ const NOT_A_LIST = [
   'getIntentImportProposal',
   // The intent a config import proposes: one object per import.
   'getConfigImportProposal',
+  // One machine's configuration rendered from an intent of the whole form:
+  // one object per machine, made at each read.
+  'renderClusterIntent',
   // The Talos versions an upgrade request may name for one cluster, with
   // the hub's checks of each: one object per cluster, made at each read.
   'getUpgradeTargets',
