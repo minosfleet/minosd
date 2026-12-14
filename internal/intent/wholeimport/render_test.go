@@ -131,3 +131,37 @@ func TestRenderNeverReplacesWhatTheMachineKeeps(t *testing.T) {
 		})
 	}
 }
+
+// TestRenderKeepsAKeptValueInAList: an empty value above a list that holds
+// a kept value, or over it, leaves the list; a removal leaves a kept
+// value; a value other than an empty one above a kept value is not
+// rendered.
+func TestRenderKeepsAKeptValueInAList(t *testing.T) {
+	base := "version: v1alpha1\nmachine:\n  token: !kept\n  network:\n    interfaces:\n      - interface: wg0\n        wireguard:\n          privateKey: !kept\n" +
+		"---\napiVersion: v1alpha1\nkind: KubeEtcdEncryptionConfig\nconfig: !kept\n"
+	for name, layer := range map[string]string{
+		"an empty machine":          "version: v1alpha1\nmachine: {}\n",
+		"a null network":            "version: v1alpha1\nmachine:\n  network:\n",
+		"an empty network":          "version: v1alpha1\nmachine:\n  network: {}\n",
+		"a null list":               "version: v1alpha1\nmachine:\n  network:\n    interfaces:\n",
+		"an empty list":             "version: v1alpha1\nmachine:\n  network:\n    interfaces: []\n",
+		"a removal of the field":    "apiVersion: v1alpha1\nkind: KubeEtcdEncryptionConfig\nconfig:\n  $patch: delete\n",
+		"a removal of the document": "apiVersion: v1alpha1\nkind: KubeEtcdEncryptionConfig\n$patch: delete\n",
+		"a removal above the list":  "version: v1alpha1\nmachine:\n  network:\n    $patch: delete\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, err := Render([]Layer{{"base", base}, {"one", layer}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{"privateKey: !kept", "token: !kept", "config: !kept"} {
+				if !strings.Contains(r.Text, want) {
+					t.Errorf("%s is gone:\n%s", want, r.Text)
+				}
+			}
+		})
+	}
+	if _, err := Render([]Layer{{"base", base}, {"one", "version: v1alpha1\nmachine: x\n"}}); !errors.Is(err, ErrNotRendered) {
+		t.Errorf("a scalar over kept values: %v", err)
+	}
+}

@@ -54,10 +54,10 @@ func Render(layers []Layer) (Rendering, error) {
 	var order []string
 	ordered := map[string]bool{}
 	// keptAtOrAbove says whether a value the machine keeps is set at the
-	// key or at a path above it.
+	// key, or a value that holds one at a path above it.
 	keptAtOrAbove := func(key string) bool {
 		for k, s := range at {
-			if (k == key || strings.HasPrefix(key, k+"\x00")) && s.v.kept {
+			if (k == key && s.v.kept) || (strings.HasPrefix(key, k+"\x00") && holdsKept(s.v)) {
 				return true
 			}
 		}
@@ -78,8 +78,22 @@ func Render(layers []Layer) (Rendering, error) {
 		for _, id := range t.dorder {
 			d := t.docs[id]
 			if removesDocument(t, id) {
-				drop(func(k string) bool { return strings.HasPrefix(k, id+"\x00") })
-				delete(docs, id)
+				// The check refuses the removal of a document that holds a
+				// kept value; the rendering keeps one all the same.
+				left := false
+				drop(func(k string) bool {
+					if !strings.HasPrefix(k, id+"\x00") {
+						return false
+					}
+					if holdsKept(at[k].v) {
+						left = true
+						return false
+					}
+					return true
+				})
+				if !left {
+					delete(docs, id)
+				}
 				continue
 			}
 			if out.docs[id] == nil {
@@ -102,7 +116,9 @@ func Render(layers []Layer) (Rendering, error) {
 				parent := l.doc.id + "\x00" + strings.Join(names[:len(names)-1], "\x00")
 				// The check refuses a removal at, under or above a kept
 				// value; the rendering keeps one all the same.
-				drop(func(k string) bool { return (k == parent || strings.HasPrefix(k, parent+"\x00")) && !at[k].v.kept })
+				drop(func(k string) bool {
+					return (k == parent || strings.HasPrefix(k, parent+"\x00")) && !holdsKept(at[k].v)
+				})
 				continue
 			}
 			// A value the machine keeps is never replaced: a narrower
@@ -113,12 +129,18 @@ func Render(layers []Layer) (Rendering, error) {
 			if keptAtOrAbove(key) {
 				continue
 			}
+			if s := at[key]; s != nil && holdsKept(s.v) && (empty(v.node) || (v.node != nil && v.node.Kind == yaml.SequenceNode && len(v.node.Content) == 0)) {
+				// An empty value or list over a list that holds a kept
+				// value: the list stays (a list written whole, with its
+				// own kept values, replaces it).
+				continue
+			}
 			keptUnder := false
 			drop(func(k string) bool {
 				if k == key || !(strings.HasPrefix(k, key+"\x00") || strings.HasPrefix(key, k+"\x00")) {
 					return false
 				}
-				if at[k].v.kept {
+				if strings.HasPrefix(k, key+"\x00") && holdsKept(at[k].v) {
 					keptUnder = true
 					return false
 				}
@@ -172,4 +194,25 @@ func removesDocument(t *table, id string) bool {
 // empty says whether a value holds nothing: an empty map or a null.
 func empty(n *yaml.Node) bool {
 	return n != nil && ((n.Kind == yaml.MappingNode && len(n.Content) == 0) || (n.Kind == yaml.ScalarNode && n.Tag == "!!null"))
+}
+
+// holdsKept says whether a value is kept or is a list that holds a kept
+// value.
+func holdsKept(v *value) bool {
+	return v.kept || nodeHoldsKept(v.node)
+}
+
+func nodeHoldsKept(n *yaml.Node) bool {
+	if n == nil {
+		return false
+	}
+	if n.Kind == yaml.ScalarNode && n.Tag == intent.KeptTag {
+		return true
+	}
+	for _, c := range n.Content {
+		if nodeHoldsKept(c) {
+			return true
+		}
+	}
+	return false
 }
