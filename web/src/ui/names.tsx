@@ -73,3 +73,22 @@ export function MachineLink({ id, hostnames }: { id: string; hostnames?: Map<str
     </Link>
   );
 }
+
+/** How many characters of a name's end stay in sight however narrow its cell. */
+export const NAME_TAIL = 12;
+
+/**
+ * A name that is cut in the middle when its cell is too narrow: the start
+ * gives way first, the last characters stay, so names that share a long
+ * prefix stay apart. The text is the whole name, so its accessible name is
+ * too; the whole name shows on hover and, for a long one, on focus.
+ */
+export function MidName({ name }: { name: string }) {
+  const cut = name.length > NAME_TAIL ? name.length - NAME_TAIL : 0;
+  return (
+    <span className="mid" title={name} data-full={name.length > 20 ? name : undefined}>
+      <span className="head">{name.slice(0, cut)}</span>
+      <span className="tail">{name.slice(cut)}</span>
+    </span>
+  );
+}

@@ -671,3 +671,8 @@ pre.diff .del { color: var(--crit); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; }
 .chips .x { background: none; border: 0; padding: 0 0 0 4px; color: inherit; cursor: pointer; }
 .bell-head .lnk:disabled { color: var(--fg-3); cursor: default; text-decoration: none; }
+/* A name cut in the middle: the head takes the ellipsis, the tail stays. */
+.mid { display: inline-flex; max-width: 100%; min-width: 0; vertical-align: bottom; position: relative; }
+.mid > .head { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 1ch; }
+.mid > .tail { flex-shrink: 0; white-space: pre; }
+:focus-visible .mid[data-full]::after, .mid[data-full]:focus-visible::after { content: attr(data-full); position: absolute; left: 0; top: 100%; z-index: 30; padding: 2px 6px; white-space: nowrap; background: var(--surface); color: var(--fg); border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 2px 6px rgb(0 0 0 / 0.15); font-weight: 400; pointer-events: none; }
