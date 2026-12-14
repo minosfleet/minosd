@@ -485,6 +485,9 @@ func canonical(n *yaml.Node) (string, error) {
 
 type part struct {
 	leaves []placed
+	// docs are documents written even when they hold no leaf (Render: a
+	// document of its header alone).
+	docs map[string]bool
 }
 
 type placed struct {
@@ -505,7 +508,7 @@ func (p *part) text(t *table) (string, error) {
 	var docs []string
 	for _, id := range t.dorder {
 		ls := byDoc[id]
-		if len(ls) == 0 {
+		if len(ls) == 0 && !p.docs[id] {
 			continue
 		}
 		d := t.docs[id]

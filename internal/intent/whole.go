@@ -145,3 +145,106 @@ func dropKept(n *yaml.Node) {
 		}
 	}
 }
+
+// A layer of the whole form may remove what a broader part sets, with
+// Talos's own directive: a field,
+//
+//	machine:
+//	  network:
+//	    kubespan:
+//	      $patch: delete
+//
+// or a named document, written with its apiVersion, kind and name and the
+// directive alone. The machine configuration itself (v1alpha1), the
+// cluster's identity and the images upgrades own are never removed, and
+// nothing in a list element is (a list is written whole). The text of the
+// intent removes nothing: a line left out of it is removed.
+
+// wholeDeletable says whether a layer may remove the field at segs: not in
+// a list element, and neither the identity nor an image upgrades own lies
+// at or under it.
+func wholeDeletable(kind string, segs []seg) bool {
+	for _, s := range segs {
+		if s.list {
+			return false
+		}
+	}
+	n := names(segs)
+	holds := func(lists [][]string) bool {
+		for _, want := range lists {
+			if len(want) >= len(n) && match(want[:len(n)], n) {
+				return true
+			}
+			if len(n) > len(want) && match(want, n[:len(want)]) {
+				return true
+			}
+		}
+		return false
+	}
+	return !holds(identityFields[docKind(kind)]) && !holds(upgradeOwned[docKind(kind)])
+}
+
+// documentRemoval checks a document of the whole form that holds the
+// directive at its top: in a layer, a named document's removal written
+// with its header and the directive alone; anything else is refused.
+func (c *checker) documentRemoval(root *yaml.Node, kind, doc string) {
+	ok := c.layer && kind != ""
+	for i := 0; ok && i+1 < len(root.Content); i += 2 {
+		k, v := root.Content[i], root.Content[i+1]
+		switch {
+		case k.Kind != yaml.ScalarNode || k.Tag != "!!str" || k.Anchor != "" || v.Anchor != "" || v.Kind == yaml.AliasNode:
+			ok = false
+		case k.Value == "$patch":
+			ok = v.Kind == yaml.ScalarNode && v.Tag == "!!str" && v.Value == "delete"
+		case k.Value == "apiVersion" || k.Value == "kind" || k.Value == "name":
+			ok = v.Kind == yaml.ScalarNode && v.ShortTag() == "!!str"
+		default:
+			ok = false
+		}
+	}
+	if !ok {
+		c.refuse(root.Line, "$patch", ReasonPatchDirective)
+		return
+	}
+	if c.docs[doc] {
+		c.refuse(root.Line, "", ReasonDuplicateDocument)
+		return
+	}
+	c.docs[doc] = true
+	c.deletes++
+}
+
+// hasKey says whether a mapping holds the key.
+func hasKey(m *yaml.Node, key string) bool {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			return true
+		}
+	}
+	return false
+}
+
+// withoutMarkers is a copy of a document without the entries whose value
+// is the delete directive: what Talos's loader is given of a layer.
+func withoutMarkers(root *yaml.Node) *yaml.Node {
+	c := clone(root)
+	dropMarkers(c)
+	return c
+}
+
+func dropMarkers(n *yaml.Node) {
+	if n.Kind != yaml.MappingNode {
+		for _, e := range n.Content {
+			dropMarkers(e)
+		}
+		return
+	}
+	for i := 0; i+1 < len(n.Content); {
+		if deleteMarker(n.Content[i+1]) {
+			n.Content = slices.Delete(n.Content, i, i+2)
+			continue
+		}
+		dropMarkers(n.Content[i+1])
+		i += 2
+	}
+}

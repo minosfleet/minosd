@@ -1,0 +1,135 @@
+package wholeimport
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/minosfleet/minosd/internal/intent"
+)
+
+// Layer is one part of an intent of the whole form that reaches a machine:
+// the intent's text, or a layer, named as its source.
+type Layer struct {
+	Name string
+	Text string
+}
+
+// Source says which part set a field of a rendering, and whether the value
+// is one the machine keeps (written KeptTag).
+type Source struct {
+	Path  intent.Path
+	Layer string
+	Kept  bool
+}
+
+// Rendering is the configuration a machine is given from the parts that
+// reach it: its documents, and the part that set each field.
+type Rendering struct {
+	Text    string
+	Sources []Source
+}
+
+// ErrNotRendered says that a part is not one the hub keeps (a directive
+// other than a removal, a document twice): the parts were checked when
+// they were saved, so it is a fault, never the owner's text.
+var ErrNotRendered = errors.New("wholeimport: a part cannot be rendered")
+
+// Render renders the parts that reach a machine, broader first: a
+// narrower part's value replaces what the broader ones held at the path,
+// under it, or above it (a list whole); a narrower part's `$patch: delete`
+// removes the field, or the named document, the broader ones set. It is
+// the rule Propose checks its proposal by.
+func Render(layers []Layer) (Rendering, error) {
+	out := newTable(1)
+	docs := map[string]bool{}
+	type set struct {
+		l     *leaf
+		v     *value
+		layer string
+	}
+	at := map[string]*set{}
+	var order []string
+	ordered := map[string]bool{}
+	drop := func(match func(k string) bool) {
+		for k := range at {
+			if match(k) {
+				delete(at, k)
+			}
+		}
+	}
+	for _, layer := range layers {
+		t := newTable(1)
+		if err := t.read(0, layer.Text); err != nil {
+			return Rendering{}, fmt.Errorf("%w: %s: %v", ErrNotRendered, layer.Name, err)
+		}
+		for _, id := range t.dorder {
+			d := t.docs[id]
+			if removesDocument(t, id) {
+				drop(func(k string) bool { return strings.HasPrefix(k, id+"\x00") })
+				delete(docs, id)
+				continue
+			}
+			if out.docs[id] == nil {
+				out.docs[id] = &doc{id: id, header: d.header}
+				out.dorder = append(out.dorder, id)
+			}
+			docs[id] = true
+		}
+		for _, key := range t.order {
+			l := t.leaves[key]
+			if removesDocument(t, l.doc.id) {
+				continue
+			}
+			v := l.values[0]
+			names := l.names
+			if names[len(names)-1] == "$patch" {
+				if strings.TrimSpace(v.canon) != "delete" || len(names) < 2 {
+					return Rendering{}, fmt.Errorf("%w: %s: a directive other than a removal", ErrNotRendered, layer.Name)
+				}
+				parent := l.doc.id + "\x00" + strings.Join(names[:len(names)-1], "\x00")
+				drop(func(k string) bool { return k == parent || strings.HasPrefix(k, parent+"\x00") })
+				continue
+			}
+			// A narrower value replaces what a broader part held at the
+			// path, under it, or above it.
+			drop(func(k string) bool {
+				return k != key && (strings.HasPrefix(k, key+"\x00") || strings.HasPrefix(key, k+"\x00"))
+			})
+			if !ordered[key] {
+				ordered[key] = true
+				order = append(order, key)
+			}
+			ol := &leaf{key: key, doc: out.docs[l.doc.id], names: names}
+			at[key] = &set{l: ol, v: v, layer: layer.Name}
+		}
+	}
+	// Sources in the order of the text: documents in the order they first
+	// came, fields in the order they were first set.
+	p := &part{docs: docs}
+	byDoc := map[string][]*set{}
+	for _, key := range order {
+		if s := at[key]; s != nil && docs[s.l.doc.id] {
+			byDoc[s.l.doc.id] = append(byDoc[s.l.doc.id], s)
+		}
+	}
+	var sources []Source
+	for _, id := range out.dorder {
+		for _, s := range byDoc[id] {
+			p.add(s.l, s.v)
+			sources = append(sources, Source{Path: intent.Path{Document: id, Path: intent.RenderNames(s.l.names)}, Layer: s.layer, Kept: s.v.kept})
+		}
+	}
+	text, err := p.text(out)
+	if err != nil {
+		return Rendering{}, fmt.Errorf("%w: %v", ErrNotRendered, err)
+	}
+	return Rendering{Text: text, Sources: sources}, nil
+}
+
+// removesDocument says whether a part's document is a named document's
+// removal: its header and `$patch: delete` alone.
+func removesDocument(t *table, id string) bool {
+	l := t.leaves[id+"\x00$patch"]
+	return l != nil && strings.TrimSpace(l.values[0].canon) == "delete"
+}
