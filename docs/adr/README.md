@@ -115,7 +115,7 @@ earlier one's final "Later" paragraph and in the status below.
 | [0107](0107-upgrade-wiring.md) | The agent runs upgrade requests: said only with its rights, a reboot only after its report was taken, fenced before the hub's takeover | 2026-12-04 | accepted, amended by 0120 |
 | [0108](0108-upgrade-schematic.md) | The installer's schematic: the machine's own by default, the empty schematic for a stock amd64 machine, and an override of official extensions only that the owner acknowledges | 2026-12-04 | accepted |
 | [0109](0109-upgrade-reports-revision-and-node-uid.md) | Upgrade reports carry a number, a whole request's refusal word and the UID of the Node the run cordoned; the fence's timer has a generation | 2026-12-06 | accepted |
-| [0110](0110-agent-images-from-the-hubs-version.md) | The hub's agent images follow the hub's version: the tag is the hub's, the digest is resolved and its signature checked by the hub; the settings override | 2026-12-06 | accepted |
+| [0110](0110-agent-images-from-the-hubs-version.md) | The hub's agent images follow its version: its tag, the digest resolved and its signature checked by the hub | 2026-12-06 | accepted |
 | [0111](0111-kubernetes-upgrade-requests.md) | Upgrade requests of kind kubernetes: the contract, the hub's rules and its targets; image fields only, the manifests left to talosctl | 2026-12-06 | accepted, amended by 0115 |
 | [0112](0112-the-session-goes-with-the-lease.md) | The session goes with the Lease: a pod that gives up the agent's Lease hands its hub session over | 2026-12-06 | accepted, amended by 0119 |
 | [0113](0113-kubernetes-upgrade-engine.md) | The agent's engine for Kubernetes upgrades: image fields tried and kept one by one, the skew held, a pending try confirmed by the same pod | 2026-12-06 | accepted, amended by 0115, 0116, 0117 and 0118 |
@@ -123,7 +123,7 @@ earlier one's final "Later" paragraph and in the status below.
 | [0115](0115-kubernetes-manifests-sync.md) | A Kubernetes upgrade request ends with the sync of the bootstrap manifests, done by the manage agent as `talosctl upgrade-k8s` does it | 2026-12-07 | accepted |
 | [0116](0116-kubernetes-image-signatures.md) | The agent checks the signatures of the Kubernetes images an upgrade sets, before any machine changes; an image it cannot check is refused | 2026-12-07 | accepted |
 | [0117](0117-kubernetes-early-rollback.md) | A Kubernetes upgrade's try that clearly cannot run is taken back early where the agent can act, on a closed list of signals read from Talos | 2026-12-07 | accepted |
-| [0118](0118-apiserver-gate-readyz.md) | The upgrade gates ask a control plane's API server for /readyz where it runs, sending the token only to an API server; Talos's static pod status can only refuse | 2026-12-07 | accepted |
+| [0118](0118-apiserver-gate-readyz.md) | The upgrade gates ask an API server for /readyz where it runs, the token sent only to an API server | 2026-12-07 | accepted |
 | [0119](0119-talos-without-cluster-dns.md) | The agent reaches Talos through the API servers' addresses it learned, beside the name the credential gives | 2026-12-07 | accepted |
 | [0120](0120-two-agent-pods.md) | The agent runs as two pods on one Lease, placed apart and on control planes first, with a rolling update and no disruption budget | 2026-12-07 | accepted, amended by 0121 and 0132 |
 | [0121](0121-own-machine-handed-to-the-standby.md) | Before a step on its own machine the agent hands the upgrade request to its standby pod | 2026-12-07 | accepted |
@@ -159,5 +159,6 @@ earlier one's final "Later" paragraph and in the status below.
 | [0155](0155-config-imports.md) | Config imports: the whole configuration, read on an operator's request | 2026-12-14 | accepted |
 | [0156](0156-the-whole-form-is-edited-and-rendered.md) | The whole form is edited | 2026-12-14 | accepted |
 | [0157](0157-the-whole-form-is-compared.md) | The whole form is compared | 2026-12-15 | accepted |
+| [0158](0158-the-whole-form-is-applied.md) | The whole form is applied | 2026-12-15 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |

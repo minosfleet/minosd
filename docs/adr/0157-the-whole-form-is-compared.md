@@ -32,3 +32,5 @@ not what the configuration says.
 - The Intent tab and the cluster's counts show whole intents.
 - A scalar spelled otherwise than Talos writes it (`0o644` and `420`)
   differs until the owner writes Talos's form.
+
+Later: the agent applies the whole form ([0158](0158-the-whole-form-is-applied.md)).
