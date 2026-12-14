@@ -81,6 +81,11 @@ five virtual machines (three control planes, two workers).
 - Secrets Talos defines are withheld. Other values leave as keyed digests
   unless they are on a reviewed allow-list. A digest tells equal from
   different, nothing else.
+- **A config import sends each machine's configuration in clear**, after
+  Talos's redaction, when an operator asks: the hub keeps it an hour, and
+  a saved import is the intent. The agent refuses a machine whose
+  configuration holds a private key or a redacted value written elsewhere.
+  `minosctl attach --config-import=forbidden` stops imports.
 - A secret Talos does not treat as one (a registry mirror URL) leaves as
   a digest. A secret written into an allowed form (an image tag, a
   document name, a `kube-system` workload's name, a sysctl's or sysfs
