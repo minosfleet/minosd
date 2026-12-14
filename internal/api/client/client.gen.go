@@ -5118,7 +5118,9 @@ type IntentImportPart struct {
 	// Patches The part as YAML text in the strategic-merge form of Talos; a save would keep it.
 	Patches string `json:"patches"`
 
-	// Paths The field paths the text names.
+	// Paths The field paths the text names: 0 for a part that only keeps
+	// documents its machines hold with no field of their own (a document
+	// of its header alone).
 	Paths int32 `json:"paths"`
 
 	// Target The machines the part reaches: absent for the intent's text, which reaches every machine.

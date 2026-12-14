@@ -25,11 +25,11 @@ func TestRenderGivesEachMachineItsConfiguration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := leavesOf([]string{r.Text})
+		got, _, err := leavesOf([]string{r.Text})
 		if err != nil {
 			t.Fatal(err)
 		}
-		want, err := leavesOf([]string{m.Text})
+		want, _, err := leavesOf([]string{m.Text})
 		if err != nil {
 			t.Fatal(err)
 		}

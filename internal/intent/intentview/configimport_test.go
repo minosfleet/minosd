@@ -56,6 +56,62 @@ func TestTheProposalOfAGeneratedClusterIsSaved(t *testing.T) {
 	}
 }
 
+// Two control planes, one with an argument of its API server, and a
+// worker: the other control plane holds the API server's document with no
+// field the text writes, and its own part is that document's header alone.
+// The proposal is one a save takes, with that part of no path.
+func TestTheProposalOfADocumentHeaderAloneIsSaved(t *testing.T) {
+	in, err := generate.NewInput("minosd-proposal", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r ImportReading
+	for i, mt := range []machine.Type{machine.TypeControlPlane, machine.TypeControlPlane, machine.TypeWorker} {
+		p, err := in.Config(mt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := p.EncodeBytes(encoder.WithComments(encoder.CommentsDisabled))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			if !strings.Contains(string(raw), "kind: KubeAPIServerConfig\n") {
+				t.Skip("the generated control plane has no KubeAPIServerConfig (1.13 form)")
+			}
+			raw = []byte(strings.Replace(string(raw), "kind: KubeAPIServerConfig\n", "kind: KubeAPIServerConfig\nextraArgs:\n  v: \"2\"\n", 1))
+		}
+		text, owned, err := intent.ReadWhole(raw)
+		if err != nil {
+			t.Fatalf("%s: %v", mt, err)
+		}
+		m := ImportMachine{ID: []string{"cp-1", "cp-2", "w-1"}[i], Role: []string{"controlplane", "controlplane", "worker"}[i], Text: text}
+		for _, o := range owned {
+			m.OwnedByUpgrades = append(m.OwnedByUpgrades, ImportPath{Document: o.Document, Path: o.Path})
+		}
+		r.Machines = append(r.Machines, m)
+	}
+	view, parts, err := ProposeImport("ci-000000000000000000000001", "cl-1", time.Unix(1_800_000_000, 0), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rp := range view.RefusedParts {
+		t.Errorf("a refused part: %+v", rp)
+	}
+	bare := false
+	for _, p := range parts {
+		if p.Paths == 0 {
+			bare = true
+			if p.Target.MachineID != "cp-2" || !strings.Contains(p.Text, "kind: KubeAPIServerConfig\n") {
+				t.Errorf("a part of no path: %+v", p)
+			}
+		}
+	}
+	if !bare {
+		t.Error("no part of the API server's header alone")
+	}
+}
+
 // A cluster of the 1.13 form, where a machine without a setting of its
 // network holds `network: {}`: one worker names its host, so the empty
 // map lands in a layer; the proposal is still one a save takes.

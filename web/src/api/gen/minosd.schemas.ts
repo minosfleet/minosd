@@ -2556,8 +2556,10 @@ export interface IntentImportPart {
      */
   patches: string;
   /**
-     * The field paths the text names.
-     * @minimum 1
+     * The field paths the text names: 0 for a part that only keeps
+     * documents its machines hold with no field of their own (a document
+     * of its header alone).
+     * @minimum 0
      */
   paths: number;
   /**
