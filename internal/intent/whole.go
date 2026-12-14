@@ -170,7 +170,9 @@ func wholeDeletable(kind string, segs []seg) bool {
 			return false
 		}
 	}
-	if len(segs) == 1 && header(kind)[segs[0].name] {
+	if len(segs) == 1 && (header(kind)[segs[0].name] || header("x")[segs[0].name]) {
+		// No document's header is removed, the machine configuration's
+		// own included: what reads as a document would change.
 		return false
 	}
 	n := names(segs)
@@ -219,6 +221,18 @@ func aboveProtected(kind string, segs []seg) (Reason, bool) {
 		}
 	}
 	return "", false
+}
+
+// atRedacted says whether a path is a field Talos redacts or lies under
+// one.
+func atRedacted(kind string, segs []seg) bool {
+	n := names(segs)
+	for _, want := range redactedFields[docKind(kind)] {
+		if len(n) >= len(want) && match(want, n[:len(want)]) {
+			return true
+		}
+	}
+	return false
 }
 
 // documentRemoval checks a document of the whole form that holds the

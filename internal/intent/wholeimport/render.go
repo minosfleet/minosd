@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/minosfleet/minosd/internal/intent"
+	"go.yaml.in/yaml/v3"
 )
 
 // Layer is one part of an intent of the whole form that reaches a machine:
@@ -43,7 +44,6 @@ var ErrNotRendered = errors.New("wholeimport: a part cannot be rendered")
 func Render(layers []Layer) (Rendering, error) {
 	out := newTable(1)
 	docs := map[string]bool{}
-	placed := map[string]bool{}
 	type set struct {
 		l     *leaf
 		v     *value
@@ -69,17 +69,11 @@ func Render(layers []Layer) (Rendering, error) {
 			if removesDocument(t, id) {
 				drop(func(k string) bool { return strings.HasPrefix(k, id+"\x00") })
 				delete(docs, id)
-				// Written again by a narrower part, it takes that part's
-				// header.
-				delete(out.docs, id)
 				continue
 			}
 			if out.docs[id] == nil {
 				out.docs[id] = &doc{id: id, header: d.header}
-				if !placed[id] {
-					placed[id] = true
-					out.dorder = append(out.dorder, id)
-				}
+				out.dorder = append(out.dorder, id)
 			}
 			docs[id] = true
 		}
@@ -99,10 +93,24 @@ func Render(layers []Layer) (Rendering, error) {
 				continue
 			}
 			// A narrower value replaces what a broader part held at the
-			// path, under it, or above it.
+			// path, under it, or above it; a value the machine keeps stays
+			// under an empty one (a map or a null), which then says
+			// nothing more.
+			kept := false
 			drop(func(k string) bool {
-				return k != key && (strings.HasPrefix(k, key+"\x00") || strings.HasPrefix(key, k+"\x00"))
+				if k == key || !(strings.HasPrefix(k, key+"\x00") || strings.HasPrefix(key, k+"\x00")) {
+					return false
+				}
+				if strings.HasPrefix(k, key+"\x00") && at[k].v.kept && empty(v.node) {
+					kept = true
+					return false
+				}
+				return true
 			})
+			if kept {
+				delete(at, key)
+				continue
+			}
 			if !ordered[key] {
 				ordered[key] = true
 				order = append(order, key)
@@ -139,4 +147,9 @@ func Render(layers []Layer) (Rendering, error) {
 func removesDocument(t *table, id string) bool {
 	l := t.leaves[id+"\x00$patch"]
 	return l != nil && strings.TrimSpace(l.values[0].canon) == "delete"
+}
+
+// empty says whether a value holds nothing: an empty map or a null.
+func empty(n *yaml.Node) bool {
+	return n != nil && ((n.Kind == yaml.MappingNode && len(n.Content) == 0) || (n.Kind == yaml.ScalarNode && n.Tag == "!!null"))
 }
