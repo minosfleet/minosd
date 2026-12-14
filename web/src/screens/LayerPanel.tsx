@@ -214,7 +214,7 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
   const ids = useId();
   const target = targetOf(form);
   const intent = useQuery({ ...getGetClusterIntentQueryOptions(c.id), retry: false });
-  // The whole form is checked at save and not applied yet; the hub's validators read the patches form only.
+  // The whole form is checked at save by its own checks; the hub's validators read the patches form only.
   const whole = isWhole(intent.data);
   const { v, check } = useValidation(c.id, whole ? "" : text, target ?? undefined);
   const kept = useMemo(() => (whole ? keptLines(text) : undefined), [whole, text]);

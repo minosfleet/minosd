@@ -57,6 +57,10 @@ export function conflictWords(conflict: ApplyConflict | string | undefined, aske
       return "The version's warnings changed: read them below, then apply.";
     case "intentNotApplied":
       return "The version changes a path the manage mode never changes: take it out of the intent.";
+    case "agentCannotApplyWhole":
+      return "The agent has not said it applies a whole configuration: update it, or restart its pod after a hub upgrade.";
+    case "intentNotCompared":
+      return "A machine has not been compared with this version yet: wait for the next comparison, or choose compared machines.";
     default:
       return conflict ? `The hub refused it (${conflict}).` : "The hub refused it.";
   }
