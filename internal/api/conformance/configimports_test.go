@@ -269,33 +269,97 @@ func testConfigImports(t *testing.T, h *harness) {
 			t.Errorf("the second save is version %d, want %d", s2.JSON201.Version, s.JSON201.Version+1)
 		}
 
-		// The whole form is changed only by a new import or a delete, until
-		// it can be edited: a text or a layer of the patches form written
-		// over it is refused, and nothing is saved.
-		patches := "machine:\n  nodeLabels:\n    team: other\n"
-		rep, err := h.c.ReplaceClusterIntentWithResponse(ctx, cl.Id, &client.ReplaceClusterIntentParams{IfMatch: quoted(s2.JSON201.Etag)}, client.ClusterIntentReplace{Patches: &patches})
+		// The whole form is edited in it: a text and a layer are read as the
+		// whole form, and the intent keeps it.
+		text := strings.Replace(prop.Parts[0].Patches, "team: payments", "team: other", 1)
+		rep, err := h.c.ReplaceClusterIntentWithResponse(ctx, cl.Id, &client.ReplaceClusterIntentParams{IfMatch: quoted(s2.JSON201.Etag)}, client.ClusterIntentReplace{Patches: &text})
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantStatus(t, "a text written over the whole form", rep.StatusCode(), http.StatusUnprocessableEntity, rep.Body)
+		wantStatus(t, "a text of the whole form edited", rep.StatusCode(), http.StatusOK, rep.Body)
+		if rep.JSON200.Version != s2.JSON201.Version+1 || rep.JSON200.Form != client.IntentFormWhole {
+			t.Errorf("the edited intent: %s", rep.Body)
+		}
+		// The text itself removes nothing: only a layer removes.
+		removes := text + "---\napiVersion: v1alpha1\nkind: HostnameConfig\n$patch: delete\n"
+		bad, err := h.c.ReplaceClusterIntentWithResponse(ctx, cl.Id, &client.ReplaceClusterIntentParams{IfMatch: quoted(rep.JSON200.Etag)}, client.ClusterIntentReplace{Patches: &removes})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "a removal in the text of the whole form", bad.StatusCode(), http.StatusUnprocessableEntity, bad.Body)
 		layers, err = h.c.ListIntentLayersWithResponse(ctx, cl.Id, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		first := layers.JSON200.Items[0]
+		var first client.IntentLayer
+		for _, l := range layers.JSON200.Items {
+			if l.Patches != nil && strings.Contains(*l.Patches, "hostname: cp-1") {
+				first = l
+			}
+		}
+		if first.Id == "" {
+			t.Fatalf("no layer of cp-1: %s", layers.Body)
+		}
+		removal := strings.Replace(*first.Patches, "machine:\n", "machine:\n  nodeLabels:\n    team:\n      $patch: delete\n", 1)
 		lr, err := h.c.ReplaceIntentLayerWithResponse(ctx, cl.Id, first.Id, &client.ReplaceIntentLayerParams{IfMatch: quoted(first.Etag)},
-			client.IntentLayerWrite{Target: first.Target, Patches: patches})
+			client.IntentLayerWrite{Target: first.Target, Patches: removal})
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantStatus(t, "a layer written over the whole form", lr.StatusCode(), http.StatusConflict, lr.Body)
+		wantStatus(t, "a layer of the whole form that removes", lr.StatusCode(), http.StatusOK, lr.Body)
 		in, err = h.c.GetClusterIntentWithResponse(ctx, cl.Id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if in.JSON200.Version != s2.JSON201.Version || in.JSON200.Form != client.IntentFormWhole {
-			t.Errorf("a refused write changed the intent: %s", in.Body)
+		if in.JSON200.Version != rep.JSON200.Version+1 || in.JSON200.Form != client.IntentFormWhole {
+			t.Errorf("the intent after a layer's edit: %s", in.Body)
 		}
+
+		// Each machine's configuration, rendered from the parts that reach
+		// it, each field with its part.
+		render := func(machineID string) *client.RenderClusterIntentResponse {
+			r, err := h.c.RenderClusterIntentWithResponse(ctx, cl.Id, &client.RenderClusterIntentParams{MachineId: machineID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return r
+		}
+		r1 := render(cp1)
+		wantStatus(t, "the rendering of cp-1", r1.StatusCode(), http.StatusOK, r1.Body)
+		got1 := *r1.JSON200
+		if got1.MachineId != cp1 || got1.Version != in.JSON200.Version || !strings.Contains(got1.Text, "hostname: cp-1") ||
+			strings.Contains(got1.Text, "team:") || len(got1.LabelLayerIds) != 0 {
+			t.Errorf("the rendering of cp-1: %s", r1.Body)
+		}
+		from := map[string]string{}
+		for _, f := range got1.Fields {
+			from[f.Path] = ""
+			if f.LayerId != nil {
+				from[f.Path] = *f.LayerId
+			}
+		}
+		if host, ok := from["machine.network.hostname"]; !ok || host != first.Id {
+			t.Errorf("the hostname's part: %q (fields %+v)", host, got1.Fields)
+		}
+		r2 := render(cp2)
+		wantStatus(t, "the rendering of cp-2", r2.StatusCode(), http.StatusOK, r2.Body)
+		if !strings.Contains(r2.JSON200.Text, "team: other") || strings.Contains(r2.JSON200.Text, "cp-1") {
+			t.Errorf("the rendering of cp-2: %s", r2.Body)
+		}
+		wantStatus(t, "the rendering of no machine of the cluster", render("m-nowhere").StatusCode(), http.StatusNotFound, nil)
+		plain := observed(t, "cfgimport-patches", "allowed")
+		pt := "machine:\n  nodeLabels:\n    team: a\n"
+		pc, err := h.c.CreateClusterIntentWithResponse(ctx, plain.Id, nil, client.ClusterIntentCreate{Patches: &pt})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "an intent of the patches form", pc.StatusCode(), http.StatusCreated, pc.Body)
+		pr, err := h.c.RenderClusterIntentWithResponse(ctx, plain.Id, &client.RenderClusterIntentParams{MachineId: cp1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "the rendering of the patches form", pr.StatusCode(), http.StatusConflict, pr.Body)
+
 		// A layer may go; what is left is still the whole form.
 		dl, err := h.c.DeleteIntentLayerWithResponse(ctx, cl.Id, first.Id)
 		if err != nil {
@@ -306,7 +370,7 @@ func testConfigImports(t *testing.T, h *harness) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if in.JSON200.Version != s2.JSON201.Version+1 || in.JSON200.Form != client.IntentFormWhole {
+		if in.JSON200.Version != rep.JSON200.Version+2 || in.JSON200.Form != client.IntentFormWhole {
 			t.Errorf("the intent after a layer's delete: %s", in.Body)
 		}
 	})

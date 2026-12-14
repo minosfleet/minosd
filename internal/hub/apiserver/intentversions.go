@@ -78,7 +78,7 @@ func intentVersionLayers(kept []store.IntentLayer) ([]server.ClusterIntentVersio
 // judgeVersionLayers takes the text out of a kept layer this hub refuses.
 func judgeVersionLayers(layers []server.ClusterIntentVersionLayer, form server.IntentForm) {
 	for i := range layers {
-		if refused := checkTextAs(form, textOf(layers[i].Patches)); refused != nil {
+		if refused := checkLayerAs(form, textOf(layers[i].Patches)); refused != nil {
 			layers[i].Patches, layers[i].Refused = nil, &refused
 		}
 	}

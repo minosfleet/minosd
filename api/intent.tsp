@@ -232,7 +232,11 @@ enum IntentRefusalReason {
    * says what a machine's configuration has; a directive says what to remove or how to merge. The
    * one taken: "$patch: delete" alone as the value of one key of a node's labels or taints (the
    * KubeNodeConfig document's labels and taints, the machine configuration's machine.nodeLabels and
-   * machine.nodeTaints), which removes that key.
+   * machine.nodeTaints), which removes that key. In an intent of the whole form the text takes
+   * none (a line left out is removed), and a layer takes "$patch: delete" alone as the value of a
+   * field, or beside a named document's apiVersion, kind and name alone, which removes what a
+   * broader part sets there; never at or above the cluster's identity or an image upgrades own,
+   * inside a list, or for the machine configuration's document.
    */
   patchDirective,
 
@@ -337,6 +341,7 @@ interface ClusterIntents {
    * Replace the text. If-Match must carry the current etag. A text equal to the current one (or
    * none, when there is none) keeps the version; a different one gets the next version. A text this
    * hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are.
+   * The intent keeps its form: on one of the whole form the text is read in the whole form.
    */
   @operationId("replaceClusterIntent")
   @put
@@ -516,7 +521,9 @@ interface IntentLayers {
    * Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
    * next version. A text that is refused gets 422 with the refused parts; a machine target that names
    * no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
-   * that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409.
+   * that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409. On an intent
+   * of the whole form the text is read in the whole form, and may remove what broader parts set
+   * (patchDirective).
    */
   @operationId("createIntentLayer")
   @post
@@ -1968,4 +1975,77 @@ interface IntentImports {
   @operationId("getIntentImportProposal")
   @get
   get(...ClusterPath): IntentImportProposal | CommonErrors | ProblemResponse<404> | IntentImportConflictResponse;
+}
+
+// ---------------------------------------------------------------------------
+// The whole form rendered for one machine
+
+/** Where a field of a rendering comes from. */
+model IntentRenderedField {
+  /** The document: "v1alpha1" for the machine configuration, else its kind, and "/" and its name for a named one. */
+  @maxLength(512)
+  document: string;
+
+  /** The field's path in the document, as a path of the intent names it. */
+  @maxLength(4096)
+  path: string;
+
+  /** The layer that set it; absent when the intent's text did. */
+  @maxLength(128)
+  layerId?: string;
+
+  /** True when the value stays on the machine (written `!kept`): the machine's own fills it. */
+  kept: boolean;
+}
+
+/**
+ * A machine's configuration as an intent of the whole form gives it: the intent's text and the
+ * layers that reach the machine, narrower over broader. Computed by the hub from the texts alone,
+ * no value read from the cluster: a value the machine keeps is written `!kept`, and the images
+ * upgrades own, which are never in the texts, are the machine's.
+ */
+model IntentRendering {
+  /** The machine. */
+  machineId: string;
+
+  /** The intent's version rendered. */
+  version: int64;
+
+  /** The configuration documents, YAML, `!kept` where the machine's own value stays. */
+  @maxLength(4194304)
+  text: string;
+
+  /** Each field of text, in its order, with the part that set it. At most 10000. */
+  @maxItems(10000)
+  fields: IntentRenderedField[];
+
+  /**
+   * Layers targeted by node labels: whether one reaches the machine is decided by its Node's labels,
+   * which the hub does not hold, so they are not in text. At most 100.
+   */
+  @maxItems(100)
+  labelLayerIds: string[];
+}
+
+@route("/clusters/{clusterId}/intent/render")
+@tag("Intent")
+interface IntentRenders {
+  /**
+   * Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
+   * the cluster. It answers the intent's texts, as reading the intent does: only operators and
+   * admins of the cluster read it. A cluster without an intent, or a machine that is not the
+   * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
+   * configuration of more than 10000 fields gets 409.
+   */
+  @operationId("renderClusterIntent")
+  @get
+  render(
+    ...ClusterPath,
+
+    /** The machine, by its id. */
+    @query
+    @minLength(1)
+    @maxLength(128)
+    machineId: string,
+  ): IntentRendering | CommonErrors | ProblemResponse<404> | ProblemResponse<409>;
 }

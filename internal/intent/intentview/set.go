@@ -312,6 +312,14 @@ func (r SetReach) Reaches(layerID string, m server.Machine) bool {
 	}
 }
 
+// ByLabels says whether a layer is targeted by node labels (or by a
+// target the hub cannot read): whether it reaches a machine is decided in
+// the cluster.
+func (r SetReach) ByLabels(layerID string) bool {
+	l, ok := r.layers[layerID]
+	return layerID != "" && (!ok || l.labels)
+}
+
 // Count is how many of the cluster's machines the source may reach.
 func (r SetReach) Count(layerID string) int {
 	n := 0

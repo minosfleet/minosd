@@ -62,7 +62,7 @@ func (s *Server) readableLayer(l *server.IntentLayer) server.IntentLayer {
 	if in, ok := s.intents[l.ClusterId]; ok {
 		form = in.Form
 	}
-	if refused := checkTextAs(form, textOfBody(l.Patches)); refused != nil {
+	if refused := checkLayerAs(form, textOfBody(l.Patches)); refused != nil {
 		out.Patches, out.Refused = nil, &refused
 	}
 	return out
@@ -143,9 +143,6 @@ func (s *Server) CreateIntentLayer(_ context.Context, req server.CreateIntentLay
 	if _, ok := s.clusters[req.ClusterId]; !ok {
 		return server.CreateIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
 	}
-	if s.wholeIntent(req.ClusterId) {
-		return server.CreateIntentLayer409ApplicationProblemPlusJSONResponse(problem(409, wholeHeld)), nil
-	}
 	body := *req.Body
 	scope := "createIntentLayer/" + req.ClusterId
 	prev, reqHash, mismatch := s.replay(scope, req.Params.IdempotencyKey, req.Body)
@@ -159,7 +156,7 @@ func (s *Server) CreateIntentLayer(_ context.Context, req server.CreateIntentLay
 	if bad != "" {
 		return server.CreateIntentLayer422ApplicationProblemPlusJSONResponse(intentProblem(422, bad)), nil
 	}
-	if refused := checkText(body.Patches); refused != nil {
+	if refused := checkLayerAs(s.formOf(req.ClusterId), body.Patches); refused != nil {
 		return server.CreateIntentLayer422ApplicationProblemPlusJSONResponse(intent.Refused(refused)), nil
 	}
 	switch status, detail := s.layerProblem(req.ClusterId, target, body.Patches, nil); status {
@@ -214,12 +211,9 @@ func (s *Server) ReplaceIntentLayer(_ context.Context, req server.ReplaceIntentL
 	if !ok {
 		return server.ReplaceIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "the intent has no such layer")), nil
 	}
-	if s.wholeIntent(req.ClusterId) {
-		return server.ReplaceIntentLayer409ApplicationProblemPlusJSONResponse(problem(409, wholeHeld)), nil
-	}
 	body := *req.Body
 	target, bad := intent.ReadTarget(body.Target)
-	refused := checkText(body.Patches)
+	refused := checkLayerAs(s.formOf(req.ClusterId), body.Patches)
 	position := derefInt32(body.Position)
 	kept, _ := intent.ReadTarget(l.Target)
 	same := bad == "" && kept.JSON == target.JSON && textOfBody(l.Patches) == body.Patches && l.Position == position

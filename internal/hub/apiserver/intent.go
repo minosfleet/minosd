@@ -97,11 +97,47 @@ func checkTextAs(form server.IntentForm, text string) []server.IntentRefusedPart
 	if form != server.IntentFormWhole {
 		return checkText(text)
 	}
+	return checkWhole(text, false)
+}
+
+// checkLayerAs is checkTextAs for a layer's text: a layer of the whole form
+// may also remove what broader parts set.
+func checkLayerAs(form server.IntentForm, text string) []server.IntentRefusedPart {
+	if form != server.IntentFormWhole {
+		return checkText(text)
+	}
+	return checkWhole(text, true)
+}
+
+// checkWhole judges a text of the whole form, the intent's own or a
+// layer's; no text is not refused.
+func checkWhole(text string, layer bool) []server.IntentRefusedPart {
 	if text == "" {
 		return nil
 	}
+	if layer {
+		_, refused := intent.CheckWholeLayer(text)
+		return refused
+	}
 	_, refused := intent.CheckWhole(text)
 	return refused
+}
+
+// judged is a text a write sends, judged in both forms before the write's
+// transaction (which reads the intent's form): the check loads Talos's
+// machinery, which is not done inside a transaction.
+type judged struct{ patches, whole []server.IntentRefusedPart }
+
+func judgeBoth(text string, layer bool) judged {
+	return judged{patches: checkText(text), whole: checkWhole(text, layer)}
+}
+
+// as is the judgement for an intent of the form.
+func (j judged) as(form server.IntentForm) []server.IntentRefusedPart {
+	if form == server.IntentFormWhole {
+		return j.whole
+	}
+	return j.patches
 }
 
 // formNow is the form of a cluster's intent: the patches form when it has
@@ -150,16 +186,21 @@ func (s *Server) saveIntent(ctx context.Context, q store.Queries, clusterID, tex
 	if prev != nil && prev.Patches == text {
 		removals = prev.Removals
 	}
-	return s.saveIntentWith(ctx, q, clusterID, text, removals, string(server.IntentFormPatches), prev)
+	// The intent keeps its form: a text or a layer written over an intent
+	// of the whole form was judged in it.
+	form := string(server.IntentFormPatches)
+	if isWhole(prev) {
+		form = string(server.IntentFormWhole)
+	}
+	return s.saveIntentWith(ctx, q, clusterID, text, removals, form, prev)
 }
 
 // errWholeHeld: a write of the patches form over an intent of the whole
-// form. Only a config import writes the whole form; until the whole form
-// can be edited, such an intent is replaced by a new import or deleted.
-var errWholeHeld = errors.New("apiserver: a write over an intent of the whole form")
+// form (the revert of an apply, which the whole form does not have yet).
+var errWholeHeld = errors.New("apiserver: a write of the patches form over an intent of the whole form")
 
 // wholeHeld is what the API says of errWholeHeld.
-const wholeHeld = "the intent is the machines' whole configuration, saved from a config import: it is not edited yet. Save a new import over it, or delete it"
+const wholeHeld = "the intent is the machines' whole configuration, saved from a config import: an apply is not reverted in it yet. Edit the text or a layer, or save a new import"
 
 // isWhole says whether an intent is of the whole form.
 func isWhole(in *store.ClusterIntent) bool {
@@ -321,10 +362,12 @@ func (s *Server) GetClusterIntent(ctx context.Context, req server.GetClusterInte
 // and answers 200 whatever If-Match says (RFC 9110, section 13.1.1).
 func (s *Server) ReplaceClusterIntent(ctx context.Context, req server.ReplaceClusterIntentRequestObject) (resp server.ReplaceClusterIntentResponseObject, err error) {
 	text := textOf(req.Body.Patches)
-	// Read before the transaction, as on create; and the stored text too,
-	// so that the transaction knows whether the reports kept against it
-	// stand (a report against a text this hub refuses goes with it).
-	refused := checkText(text)
+	// Read before the transaction, as on create, in both forms (the
+	// intent's form is read in it); and the stored text too, so that the
+	// transaction knows whether the reports kept against it stand (a
+	// report against a text this hub refuses goes with it).
+	both := judgeBoth(text, false)
+	var refused []server.IntentRefusedPart
 	var stored string
 	if err := s.store.Read(ctx, func(q store.Queries) error {
 		row, found, err := getIntent(ctx, q, req.ClusterId)
@@ -349,6 +392,7 @@ func (s *Server) ReplaceClusterIntent(ctx context.Context, req server.ReplaceClu
 			resp = server.ReplaceClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent"))
 			return nil
 		}
+		refused = both.as(intentForm(row.Form))
 		if row.Patches != text {
 			if !matchesIfMatch(req.Params.IfMatch, row.Etag) {
 				resp = server.ReplaceClusterIntent412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag; read the intent again"))
@@ -382,9 +426,6 @@ func (s *Server) ReplaceClusterIntent(ctx context.Context, req server.ReplaceClu
 		resp = server.ReplaceClusterIntent200JSONResponse{Body: view, Headers: server.ReplaceClusterIntent200ResponseHeaders{ETag: quoteETag(row.Etag)}}
 		return nil
 	})
-	if errors.Is(err, errWholeHeld) {
-		return server.ReplaceClusterIntent422ApplicationProblemPlusJSONResponse(intentProblem(422, wholeHeld)), nil
-	}
 	return resp, err
 }
 

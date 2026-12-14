@@ -2268,6 +2268,7 @@ paths:
         Replace the text. If-Match must carry the current etag. A text equal to the current one (or
         none, when there is none) keeps the version; a different one gets the next version. A text this
         hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are.
+        The intent keeps its form: on one of the whole form the text is read in the whole form.
       parameters:
         - name: clusterId
           in: path
@@ -2710,7 +2711,9 @@ paths:
         Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
         next version. A text that is refused gets 422 with the refused parts; a machine target that names
         no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
-        that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409.
+        that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409. On an intent
+        of the whole form the text is read in the whole form, and may remove what broader parts set
+        (patchDirective).
       parameters:
         - name: clusterId
           in: path
@@ -3151,6 +3154,81 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '404':
           description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Intent
+  /api/v1alpha1/clusters/{clusterId}/intent/render:
+    get:
+      operationId: renderClusterIntent
+      description: |-
+        Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
+        the cluster. It answers the intent's texts, as reading the intent does: only operators and
+        admins of the cluster read it. A cluster without an intent, or a machine that is not the
+        cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
+        configuration of more than 10000 fields gets 409.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: machineId
+          in: query
+          required: true
+          description: The machine, by its id.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntentRendering'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The request conflicts with the current state of the server.
           content:
             application/problem+json:
               schema:
@@ -10862,6 +10940,72 @@ components:
       description: |-
         A field an intent removes: a machine is held to not having it. Never a document whole, never the
         machine configuration (v1alpha1) itself, never a field inside a list element.
+    IntentRenderedField:
+      type: object
+      required:
+        - document
+        - path
+        - kept
+      properties:
+        document:
+          type: string
+          maxLength: 512
+          description: 'The document: "v1alpha1" for the machine configuration, else its kind, and "/" and its name for a named one.'
+        path:
+          type: string
+          maxLength: 4096
+          description: The field's path in the document, as a path of the intent names it.
+        layerId:
+          type: string
+          maxLength: 128
+          description: The layer that set it; absent when the intent's text did.
+        kept:
+          type: boolean
+          description: "True when the value stays on the machine (written `!kept`): the machine's own fills it."
+      unevaluatedProperties:
+        not: {}
+      description: Where a field of a rendering comes from.
+    IntentRendering:
+      type: object
+      required:
+        - machineId
+        - version
+        - text
+        - fields
+        - labelLayerIds
+      properties:
+        machineId:
+          type: string
+          description: The machine.
+        version:
+          type: integer
+          format: int64
+          description: The intent's version rendered.
+        text:
+          type: string
+          maxLength: 4194304
+          description: The configuration documents, YAML, `!kept` where the machine's own value stays.
+        fields:
+          type: array
+          items:
+            $ref: '#/components/schemas/IntentRenderedField'
+          maxItems: 10000
+          description: Each field of text, in its order, with the part that set it. At most 10000.
+        labelLayerIds:
+          type: array
+          items:
+            type: string
+          maxItems: 100
+          description: |-
+            Layers targeted by node labels: whether one reaches the machine is decided by its Node's labels,
+            which the hub does not hold, so they are not in text. At most 100.
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        A machine's configuration as an intent of the whole form gives it: the intent's text and the
+        layers that reach the machine, narrower over broader. Computed by the hub from the texts alone,
+        no value read from the cluster: a value the machine keeps is written `!kept`, and the images
+        upgrades own, which are never in the texts, are the machine's.
     IntentReport:
       type: object
       required:

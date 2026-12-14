@@ -29,9 +29,9 @@ func intentLocation(clusterID string) string { return apiPrefix + "/clusters/" +
 // saveIntent makes the next version of a cluster's intent from an accepted
 // text. The version is one more than the last one given to the cluster,
 // also when that intent was deleted.
-// wholeHeld is the hub's answer to a write of the patches form over an
-// intent of the whole form: only a new import or a delete changes it.
-const wholeHeld = "the intent is the machines' whole configuration, saved from a config import: it is not edited yet. Save a new import over it, or delete it"
+// wholeHeld is the hub's answer to the revert of an apply over an intent of
+// the whole form, which does not have it yet.
+const wholeHeld = "the intent is the machines' whole configuration, saved from a config import: an apply is not reverted in it yet. Edit the text or a layer, or save a new import"
 
 // wholeIntent says whether the cluster's intent is of the whole form.
 func (s *Server) wholeIntent(clusterID string) bool {
@@ -156,6 +156,28 @@ func checkTextAs(form server.IntentForm, text string) []server.IntentRefusedPart
 	return refused
 }
 
+// checkLayerAs is checkTextAs for a layer's text: a layer of the whole form
+// may also remove what broader parts set.
+func checkLayerAs(form server.IntentForm, text string) []server.IntentRefusedPart {
+	if form != server.IntentFormWhole {
+		return checkText(text)
+	}
+	if text == "" {
+		return nil
+	}
+	_, refused := intent.CheckWholeLayer(text)
+	return refused
+}
+
+// formOf is the form of a cluster's intent: the patches form when it has
+// none, as a layer creates it.
+func (s *Server) formOf(clusterID string) server.IntentForm {
+	if in, ok := s.intents[clusterID]; ok && in.Form != "" {
+		return in.Form
+	}
+	return server.IntentFormPatches
+}
+
 // readable is an intent as a read shows it: a stored text this hub refuses
 // is shown with its refused parts and without its text, as the hub does.
 func readable(in *server.ClusterIntent) server.ClusterIntent {
@@ -195,7 +217,7 @@ func (s *Server) ReplaceClusterIntent(_ context.Context, req server.ReplaceClust
 		return server.ReplaceClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent")), nil
 	}
 	text := textOfBody(req.Body.Patches)
-	refused := checkText(text)
+	refused := checkTextAs(s.formOf(req.ClusterId), text)
 	if textOf(in) != text {
 		if !matchesIfMatch(req.Params.IfMatch, in.Etag) {
 			return server.ReplaceClusterIntent412ApplicationProblemPlusJSONResponse(problem(412,
@@ -203,9 +225,6 @@ func (s *Server) ReplaceClusterIntent(_ context.Context, req server.ReplaceClust
 		}
 		if refused != nil {
 			return server.ReplaceClusterIntent422ApplicationProblemPlusJSONResponse(intent.Refused(refused)), nil
-		}
-		if in.Form == server.IntentFormWhole {
-			return server.ReplaceClusterIntent422ApplicationProblemPlusJSONResponse(intentProblem(422, wholeHeld)), nil
 		}
 		// Reports against a text this hub refuses go with it, as the hub's.
 		if !intent.Serves(textOf(in)) {
@@ -341,7 +360,7 @@ func readableVersion(v server.ClusterIntentVersion, withText bool) server.Cluste
 	if out.Layers != nil {
 		for i := range *out.Layers {
 			l := &(*out.Layers)[i]
-			if refused := checkTextAs(v.Form, textOfBody(l.Patches)); refused != nil {
+			if refused := checkLayerAs(v.Form, textOfBody(l.Patches)); refused != nil {
 				l.Patches, l.Refused = nil, &refused
 			}
 		}

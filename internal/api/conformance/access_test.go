@@ -173,6 +173,7 @@ var needs = map[string]need{
 	"formatIntentText":   {1, "cluster", false},
 	// An import proposal holds values in clear: read like the text.
 	"getIntentImportProposal": {2, "cluster", false},
+	"renderClusterIntent":     {2, "cluster", false},
 	// The revert of an apply makes a version: like a save.
 	"revertClusterIntent": {2, "cluster", false},
 
