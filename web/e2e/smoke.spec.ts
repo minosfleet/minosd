@@ -70,6 +70,43 @@ for (const width of [760, 390]) {
   });
 }
 
+// A cluster's header on a phone: Remove was drawn over the management
+// switch at every width from 375 to 480 px, and Details put the name one
+// letter a line (the alpha.12 review).
+for (const width of [375, 390, 430, 480]) {
+  test(`a cluster's header and details keep apart on a ${width} px phone`, async ({ page, request }) => {
+    const res = await request.get(`${DEMO}/api/v1alpha1/clusters?name=prod-us-gw`);
+    const id = ((await res.json()) as { items: { id: string }[] }).items[0]?.id ?? "";
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`${DEMO}/clusters/${id}`);
+    const head = page.locator("main .phead");
+    const toggle = head.locator(".mgmt");
+    const menu = head.getByRole("button", { name: "Actions for prod-us-gw" });
+    await expect(toggle).toBeVisible();
+    await expect(menu).toBeVisible();
+    // No Remove beside the switch: it is in the menu.
+    await expect(head.getByRole("link", { name: "Remove…" })).toBeHidden();
+    const a = await toggle.boundingBox();
+    const b = await menu.boundingBox();
+    if (!a || !b) {
+      throw new Error("the switch or the menu is not on the screen");
+    }
+    const overlap = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+    expect(overlap, `switch ${JSON.stringify(a)} and menu ${JSON.stringify(b)}`).toBe(false);
+    // The switch's centre is the switch's own.
+    expect(await toggle.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    })).toBe(true);
+    // The name in Details keeps its letters on one line.
+    const name = page.locator(".dls dt", { hasText: /^Name$/ }).locator("xpath=following-sibling::dd");
+    await expect(name).toHaveText("prod-us-gw");
+    expect(await name.evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(150);
+    await menu.click();
+    await expect(page.getByRole("link", { name: "Remove…" })).toBeVisible();
+  });
+}
+
 test("nothing on the page moves when data arrives", async ({ page }) => {
   await page.addInitScript(() => {
     const w = window as unknown as { shift: number; moved: string[] };

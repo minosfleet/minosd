@@ -24,15 +24,14 @@ import { agentTone, healthTone, lastKnown } from "../lib/tone";
 import { streamLostAt } from "../lib/stream";
 import { ago, count, plural, utc } from "../lib/format";
 import { useNow } from "../lib/useNow";
-import { Icon } from "../shell/icons";
 import { clusterTree } from "../shell/clusterTree";
 import { useTabKeys } from "../shell/keys";
 import { meQuery } from "../shell/session";
 import { canOperate, ROLE_WHY } from "../lib/roles";
-import { Gated } from "./gated";
 import { Known, KnownStatus, Status } from "./bits";
 import { clusterState, kubernetesVersions } from "./clusterCells";
 import { ManageSwitch, switchable } from "./ManageSwitch";
+import { RowMenu } from "./menu";
 import { HeadSlots, type Head, type TrailCrumb } from "./head";
 import { PageHeader, StateBadge, type Crumb } from "./page";
 
@@ -148,17 +147,16 @@ export function ClusterFrame({ children }: { children(c: Cluster): ReactNode }) 
             {own && (
               <>
                 {c && <ManageSwitch c={c} onOpen={setTowards} />}
-                {/* The remove wizard is on the Clusters screen, where the cluster's row changes beside it. */}
-                {me.isPending ? null : canOperate(me.data, id) ? (
-                  <Link className="btn danger" to={`/clusters?wizard=remove&cluster=${encodeURIComponent(id)}`}>
-                    <Icon name="log-out" />
-                    Remove…
-                  </Link>
-                ) : (
-                  <Gated why={ROLE_WHY.remove}>
-                    <Icon name="log-out" />
-                    Remove…
-                  </Gated>
+                {/* Remove is in the cluster's menu, as in the clusters list, away from the switch; its wizard is on the Clusters screen. */}
+                {!me.isPending && c && (
+                  <RowMenu
+                    label={`Actions for ${c.name}`}
+                    items={[
+                      canOperate(me.data, id)
+                        ? { label: "Remove…", danger: true, to: `/clusters?wizard=remove&cluster=${encodeURIComponent(id)}` }
+                        : { label: "Remove…", why: ROLE_WHY.remove },
+                    ]}
+                  />
                 )}
               </>
             )}
