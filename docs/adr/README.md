@@ -93,7 +93,7 @@ earlier one's final "Later" paragraph and in the status below.
 | [0085](0085-rollout-speed.md) | Rollout speed: node metadata waits for the Node, workers go in batches after the first | 2026-11-29 | accepted |
 | [0086](0086-apply-word.md) | The hub's word: a held call that tells the agent an apply request was made or canceled | 2026-11-29 | accepted |
 | [0087](0087-intent-format-and-rewrite.md) | A text is formatted and rewritten for Talos 1.14 by the hub on its YAML node tree, checked against itself, and only proposed | 2026-11-30 | accepted |
-| [0088](0088-console-admin-look.md) | The console takes the look and frame of an admin console: a dark top bar with the scope, a left navigation that becomes a cluster's tree, and page headers | 2026-12-01 | accepted |
+| [0088](0088-console-admin-look.md) | The console takes an admin console's frame: a dark top bar with the scope, a left navigation that becomes a cluster's tree, page headers | 2026-12-01 | accepted |
 | [0089](0089-published-images-and-chart.md) | A release publishes the three images and the chart, each checked before it is pushed and pinned by digest | 2026-12-01 | accepted, refined by 0090 |
 | [0090](0090-chart-installs-by-digest-only.md) | The chart installs images only by digest, and says what it installed | 2026-12-01 | accepted |
 | [0091](0091-link-ca-read.md) | The link CA certificate is an API read | 2026-12-02 | accepted |
@@ -101,7 +101,7 @@ earlier one's final "Later" paragraph and in the status below.
 | [0093](0093-fleet-apply-requests.md) | The apply requests of the whole fleet | 2026-12-02 | accepted |
 | [0095](0095-notifications.md) | Notifications: a closed list of events, stored by the hub, filtered by access at read, one read mark per caller | 2026-12-02 | accepted |
 | [0094](0094-member-host-names-in-clear.md) | A machine's host name leaves the cluster in clear when it has the form of a DNS name | 2026-12-02 | accepted |
-| [0096](0096-agent-update.md) | The agent of a manage cluster changes its own image to the hub's manage image, only to a signed release of a higher version, on a right the owner's switch grants | 2026-12-03 | accepted, amended by 0120 |
+| [0096](0096-agent-update.md) | A manage agent changes its own image to the hub's manage image, only to a newer signed release, on a right the owner grants | 2026-12-03 | accepted, amended by 0120 |
 | [0097](0097-audit-names-and-checks.md) | The audit log names its users and leaves out calls that change nothing | 2026-12-03 | accepted |
 | [0098](0098-kernel-and-boot-time.md) | The agent reads a machine's kernel release and boot time from Talos | 2026-12-03 | accepted |
 | [0099](0099-cri-fragment-keys.md) | A CRI configuration fragment is admitted by its keys, not as text | 2026-12-03 | accepted |
@@ -158,5 +158,6 @@ earlier one's final "Later" paragraph and in the status below.
 | [0154](0154-the-fleet-counts-each-cluster-against-its-intent.md) | The fleet counts each cluster against its intent | 2026-12-14 | accepted |
 | [0155](0155-config-imports.md) | Config imports: the whole configuration, read on an operator's request | 2026-12-14 | accepted |
 | [0156](0156-the-whole-form-is-edited-and-rendered.md) | The whole form is edited | 2026-12-14 | accepted |
+| [0157](0157-the-whole-form-is-compared.md) | The whole form is compared | 2026-12-15 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |
