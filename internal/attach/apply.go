@@ -950,12 +950,16 @@ func (a *Access) agentsObjects(ctx context.Context, entries []Entry, recorded, a
 // withImportSetting is the agent's Deployment with its one setting of
 // config imports, as attach writes it, set to setting.
 func withImportSetting(deployment []byte, setting string) ([]byte, error) {
-	if setting != ConfigImportAllowed && setting != ConfigImportForbidden {
+	args := map[string][]byte{
+		ConfigImportAllowed:   []byte(`- "--config-import=allowed"`),
+		ConfigImportForbidden: []byte(`- "--config-import=forbidden"`),
+	}
+	want, ok := args[setting]
+	if !ok {
 		return nil, fmt.Errorf("%q is not a setting of config imports (%s or %s)", setting, ConfigImportAllowed, ConfigImportForbidden)
 	}
 	var found [][]byte
-	for _, v := range []string{ConfigImportAllowed, ConfigImportForbidden} {
-		arg := []byte(`- "--config-import=` + v + `"`)
+	for _, arg := range [][]byte{args[ConfigImportAllowed], args[ConfigImportForbidden]} {
 		if n := bytes.Count(deployment, arg); n > 0 {
 			found = append(found, arg)
 			if n > 1 {
@@ -966,5 +970,7 @@ func withImportSetting(deployment []byte, setting string) ([]byte, error) {
 	if len(found) != 1 {
 		return nil, errors.New("the agent's Deployment does not name its setting of config imports once, as attach writes it")
 	}
-	return bytes.Replace(deployment, found[0], []byte(`- "--config-import=`+setting+`"`), 1), nil
+	// The argument is one of the two written above, never the caller's
+	// text.
+	return bytes.Replace(deployment, found[0], want, 1), nil
 }
