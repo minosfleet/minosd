@@ -167,3 +167,13 @@ func TestCompareKeptMatchesAnAbsentKeyInAList(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// A machine item holding a key whose value is nothing matches a rendering
+// item without the key.
+func TestCompareAnEmptyMachineMapMatches(t *testing.T) {
+	text := "version: v1alpha1\nmachine:\n  network:\n    interfaces:\n      - interface: wg0\n"
+	machine := "version: v1alpha1\nmachine:\n  network:\n    interfaces:\n      - interface: wg0\n        wireguard:\n          peers: []\n"
+	if got := diffs(t, []Layer{{Text: text}}, machine); len(got) != 0 {
+		t.Fatalf("got %q", got)
+	}
+}
