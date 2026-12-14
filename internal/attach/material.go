@@ -46,6 +46,10 @@ type Material struct {
 	Files         []File
 	// token is the join token given by value; only Apply uses it.
 	token *JoinToken
+	// configImport is the setting of config imports the owner gave
+	// (Params.ConfigImport), empty when none was; Apply writes it over
+	// the running agent's.
+	configImport string
 }
 
 var funcs = template.FuncMap{
@@ -74,7 +78,7 @@ func render(p Params, now time.Time) (*Material, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &Material{Line: m.Line, JoinTokenFile: m.JoinTokenFile, token: p.JoinToken}
+	out := &Material{Line: m.Line, JoinTokenFile: m.JoinTokenFile, token: p.JoinToken, configImport: p.ConfigImport}
 	files := []struct{ name, source string }{
 		{FileSteps, "STEPS.md.tmpl"},
 		{FileAttachPatch, "talos-attach-patch-" + string(m.Line) + ".yaml"},

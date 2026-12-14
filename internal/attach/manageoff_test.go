@@ -434,3 +434,45 @@ func TestWithImportSetting(t *testing.T) {
 		}
 	}
 }
+
+// The setting the owner gave with the material (minosctl's flag, or a
+// link's forbidden) is written over the running agent's; a running agent
+// that names it in a form attach does not write stops attach before any
+// change, since read as unset it would be written over with allowed.
+func TestAttachAgainTakesTheMaterialsSettingAndRefusesOtherForms(t *testing.T) {
+	f, a, _, _ := attached(t, "v1.14.5")
+	p := testParams(t, Line114)
+	p.ConfigImport = ConfigImportForbidden
+	m, err := render(p, testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := applyAgain(t, f, a, m); err != nil {
+		t.Fatalf("attach again: %v\n%s", err, out)
+	}
+	d := f.find("apps/v1", "Deployment", AgentName)
+	b, _ := json.Marshal(d.Body)
+	if !strings.Contains(string(b), "--config-import=forbidden") {
+		t.Errorf("the material's forbidden was not written:\n%s", b)
+	}
+	for _, form := range [][]string{{"--config-import", "forbidden"}, {"-config-import=forbidden"}} {
+		c := d.Body["spec"].(map[string]any)["template"].(map[string]any)["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)
+		var args []any
+		for _, arg := range c["args"].([]any) {
+			if !strings.HasPrefix(arg.(string), "--config-import") && !strings.HasPrefix(arg.(string), "-config-import") && arg != "forbidden" {
+				args = append(args, arg)
+			}
+		}
+		for _, s := range form {
+			args = append(args, s)
+		}
+		c["args"] = args
+		m0, err := render(testParams(t, Line114), testNow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, err := applyAgain(t, f, a, m0); err == nil || !strings.Contains(err.Error(), "in a form attach does not write") {
+			t.Errorf("%v: attach again went on: %v\n%s", form, err, out)
+		}
+	}
+}

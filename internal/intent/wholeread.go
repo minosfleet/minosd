@@ -90,8 +90,8 @@ func redactedValues(plain, red []byte, marker string) ([]string, error) {
 }
 
 // addForms adds a taken value in the forms it could be written in
-// elsewhere (secretElsewhere decodes the base64 of the text): whole,
-// base64-decoded, the password of a
+// elsewhere (secretElsewhere also decodes the base64 of the text):
+// whole, base64-encoded, base64-decoded, the password of a
 // decoded "user:password", the token-like parts between '.', ':', '&'
 // and '=' (a bootstrap token's secret), and the values of a URL's query
 // (a join token).
@@ -99,6 +99,11 @@ func addForms(add func(string), v string) {
 	var parts func(s string, depth int)
 	parts = func(s string, depth int) {
 		add(s)
+		// Also as base64 (without its padding, so that it is found
+		// either way): decodedRuns reads a run only from where it
+		// starts, and one glued to other base64 letters (after a URL's
+		// "/") is not.
+		add(base64.RawStdEncoding.EncodeToString([]byte(s)))
 		if depth == 0 {
 			if d, err := base64.StdEncoding.DecodeString(squeeze(s)); err == nil {
 				parts(string(d), depth+1)
@@ -126,6 +131,7 @@ func addForms(add func(string), v string) {
 			// name would match the configuration's own names.
 			if w != s && len(w) >= 16 && keyLike(w) {
 				add(w)
+				add(base64.RawStdEncoding.EncodeToString([]byte(w)))
 			}
 		}
 	}
@@ -177,18 +183,23 @@ func secretElsewhere(text string, taken []string) (bool, error) {
 	if len(taken) == 0 {
 		return false, nil
 	}
-	lower := make([]string, len(taken))
+	// Lowered by ASCII only: strings.ToLower maps every byte that is not
+	// UTF-8 to one rune, so that two unrelated binaries (a decoded value,
+	// a certificate's DER) would match.
+	type form struct{ whole, squeezed string }
+	forms := make([]form, len(taken))
 	for i, v := range taken {
-		lower[i] = strings.ToLower(v)
+		l := asciiLower(v)
+		forms[i].whole = l
+		if q := squeeze(l); len(q) >= minTakenValue {
+			forms[i].squeezed = q
+		}
 	}
 	holds := func(s string) bool {
-		l := strings.ToLower(s)
+		l := asciiLower(s)
 		sq := squeeze(l)
-		for _, v := range lower {
-			if strings.Contains(l, v) {
-				return true
-			}
-			if q := squeeze(v); len(q) >= minTakenValue && strings.Contains(sq, q) {
+		for _, f := range forms {
+			if strings.Contains(l, f.whole) || (f.squeezed != "" && strings.Contains(sq, f.squeezed)) {
 				return true
 			}
 		}
@@ -243,6 +254,17 @@ func secretElsewhere(text string, taken []string) (bool, error) {
 		walk(&doc)
 	}
 	return found, nil
+}
+
+// asciiLower lowers the ASCII letters of s and keeps every other byte.
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
 }
 
 // keyLike says whether a word has the alphabet of a key or a token:

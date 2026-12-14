@@ -137,6 +137,11 @@ func (a *Access) readRunningAgent(ctx context.Context) (*runningAgent, error) {
 			r.hubURL = strings.TrimPrefix(arg, "--hub-url=")
 		case arg == "--mode=manage":
 			r.manage = true
+		case strings.TrimLeft(arg, "-") == "config-import" || (strings.HasPrefix(strings.TrimLeft(arg, "-"), "config-import=") && !strings.HasPrefix(arg, "--config-import=")):
+			// A form the agent's flags take and attach does not write
+			// ("-config-import=x", or the value as the next argument):
+			// read as unset it would be written over with allowed.
+			return nil, errors.New("the agent's Deployment names its setting of config imports in a form attach does not write (write --config-import=allowed or --config-import=forbidden)")
 		case strings.HasPrefix(arg, "--config-import="):
 			v := strings.TrimPrefix(arg, "--config-import=")
 			if r.configImport != "" || (v != ConfigImportAllowed && v != ConfigImportForbidden) {

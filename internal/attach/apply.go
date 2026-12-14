@@ -662,6 +662,9 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 	// written with it, so that a file the owner may apply by hand says
 	// what was applied.
 	importSetting := a.ConfigImport
+	if importSetting == "" {
+		importSetting = m.configImport
+	}
 	if importSetting == "" && agentIn(ns.Entries) {
 		running, err := a.readRunningAgent(ctx)
 		if err != nil {
