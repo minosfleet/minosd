@@ -87,18 +87,24 @@ func TestRenderRules(t *testing.T) {
 	}
 }
 
-// TestRenderADocumentRemovedAndWrittenAgain: a narrower part writes a
-// document a broader one removed; it holds only what that part sets.
-func TestRenderADocumentRemovedAndWrittenAgain(t *testing.T) {
-	base := "version: v1alpha1\nmachine:\n  network:\n    hostname: a\n---\napiVersion: v1alpha1\nkind: ExtensionServiceConfig\nname: nut\nenvironment:\n  - A=1\n"
-	role := "apiVersion: v1alpha1\nkind: ExtensionServiceConfig\nname: nut\n$patch: delete\n"
-	one := "apiVersion: v1alpha1\nkind: ExtensionServiceConfig\nname: nut\nenvironment:\n  - B=2\n"
-	r, err := Render([]Layer{{"base", base}, {"role", role}, {"one", one}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "version: v1alpha1\nmachine:\n  network:\n    hostname: a\n---\napiVersion: v1alpha1\nkind: ExtensionServiceConfig\nname: nut\nenvironment:\n  - B=2\n"
-	if r.Text != want {
-		t.Errorf("text:\n%s\nwant:\n%s", r.Text, want)
+// TestRenderKeepsWhatTheMachineKeepsUnderAnEmptyValue: a narrower part's
+// empty map or null replaces the broader values under it but those the
+// machine keeps, and then says nothing more.
+func TestRenderKeepsWhatTheMachineKeepsUnderAnEmptyValue(t *testing.T) {
+	base := "version: v1alpha1\nmachine:\n  type: !kept\n  token: !kept\n  network:\n    hostname: a\n  sysctls:\n    x: \"1\"\n"
+	for name, tc := range map[string]struct{ layer, want string }{
+		"an empty map":       {"version: v1alpha1\nmachine: {}\n", "version: v1alpha1\nmachine:\n  type: !kept\n  token: !kept\n"},
+		"a null":             {"version: v1alpha1\nmachine:\n", "version: v1alpha1\nmachine:\n  type: !kept\n  token: !kept\n"},
+		"nothing kept under": {"version: v1alpha1\nmachine:\n  network: {}\n", "version: v1alpha1\nmachine:\n  type: !kept\n  token: !kept\n  sysctls:\n    x: \"1\"\n  network: {}\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, err := Render([]Layer{{"base", base}, {"one", tc.layer}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.Text != tc.want {
+				t.Errorf("text:\n%s\nwant:\n%s", r.Text, tc.want)
+			}
+		})
 	}
 }
