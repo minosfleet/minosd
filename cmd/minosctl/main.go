@@ -546,6 +546,13 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			if p.AgentManageImage != "" {
 				fmt.Fprintf(stderr, "  the manage mode's image (yours, for manage.yaml): %s\n", p.AgentManageImage)
 			}
+			// The owner's forbidden the hub's record holds is kept when
+			// no setting is given, as kubectl apply of the link keeps it.
+			if !set["config-import"] && s.ConfigImport == attach.ConfigImportForbidden {
+				p.ConfigImport = attach.ConfigImportForbidden
+				access.ConfigImport = p.ConfigImport
+				fmt.Fprintln(stderr, "  config imports: forbidden, as the hub last heard from the agent")
+			}
 			fmt.Fprintln(stderr, "  a single-use join token (not shown)")
 			if err := ask.ask(stderr, "Apply with these? [y/N] "); err != nil {
 				return nil, "", fmt.Errorf("%w: %s", errSecondNo, attach.LinkSpent)

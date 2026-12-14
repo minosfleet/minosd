@@ -59,8 +59,9 @@ type Path struct {
 
 // Check reads an intent's text. It returns the field paths the text names
 // when the hub may keep it, and the refused parts, in the order of the text
-// and at most MaxRefused, when it may not. Exactly one of the two is
-// non-empty.
+// and at most MaxRefused, when it may not. At most one of the two is
+// non-empty: a text of the whole form that only keeps values on the
+// machine names no path and is not refused.
 func Check(text string) ([]Path, []Part) {
 	paths, refused := CheckDetailed(text)
 	if refused == nil {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -657,8 +658,9 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 	}
 	// The owner's setting of config imports: given, or the one of the
 	// agent already there; attaching again never lifts a "forbidden".
-	// agent.yaml in the directory is written with it, so that the file
-	// the owner may apply by hand says what was applied.
+	// agent.yaml, manage.yaml and manage-off.yaml in the directory are
+	// written with it, so that a file the owner may apply by hand says
+	// what was applied.
 	importSetting := a.ConfigImport
 	if importSetting == "" && agentIn(ns.Entries) {
 		running, err := a.readRunningAgent(ctx)
@@ -668,12 +670,29 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 		importSetting = running.configImport
 	}
 	if importSetting != "" {
-		set, err := withImportSetting(agentFile, importSetting)
-		if err != nil {
-			return fmt.Errorf("%s: %w. Nothing in the cluster was changed", FileAgent, err)
-		}
-		if !bytes.Equal(set, agentFile) {
-			path := filepath.Join(dir, FileAgent)
+		// Every file of the directory that carries the Deployment:
+		// manage.yaml and manage-off.yaml are the owner's switches, and
+		// applying either must not lift the setting.
+		for _, name := range []string{FileAgent, FileManage, FileManageOff} {
+			path := filepath.Join(dir, name)
+			content := agentFile
+			if name != FileAgent {
+				c, err := os.ReadFile(path)
+				if errors.Is(err, fs.ErrNotExist) {
+					continue
+				}
+				if err != nil {
+					return fmt.Errorf("%s cannot be read", path)
+				}
+				content = c
+			}
+			set, err := withImportSetting(content, importSetting)
+			if err != nil {
+				return fmt.Errorf("%s: %w. Nothing in the cluster was changed", name, err)
+			}
+			if bytes.Equal(set, content) {
+				continue
+			}
 			info, err := os.Stat(path)
 			if err != nil {
 				return fmt.Errorf("%s cannot be read", path)
@@ -681,7 +700,9 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 			if err := os.WriteFile(path, set, info.Mode().Perm()); err != nil {
 				return fmt.Errorf("%s cannot be written with the setting of config imports: %w. Nothing in the cluster was changed", path, err)
 			}
-			agentFile = set
+			if name == FileAgent {
+				agentFile = set
+			}
 		}
 		fmt.Fprintf(w, "the agent's Deployment says config imports are %s\n", importSetting)
 	}

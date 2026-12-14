@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -402,5 +403,53 @@ func TestWhatFollowsAHiddenValueIsDropped(t *testing.T) {
 	t.Cleanup(func() { readHidden, discardTyped = oldR, oldD })
 	if _, err := askHidden(f, io.Discard, "token"); err != nil || !slices.Equal(order, []string{"read", "drop"}) {
 		t.Errorf("%v %v", order, err)
+	}
+}
+
+// A link whose manifest says the owner forbade config imports: with no
+// --config-import, the second question names the setting kept; given
+// one, the owner's flag stands and nothing is said of the hub's.
+func TestAttachByLinkKeepsAForbiddenImport(t *testing.T) {
+	ca, err := os.ReadFile("../../internal/attach/testdata/hub-ca.pem")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := "cl-7f7f7f7f7f7f7f7f7f7f7f7f"
+	image := "registry.example/minosd-agent@sha256:" + strings.Repeat("cd", 32)
+	served, err := attach.RenderServed(attach.Served{ClusterID: id, HubURL: "https://hub.example:8443", HubCAPEM: ca, AgentImage: image,
+		JoinToken: "minosd_join_" + strings.Repeat("T", 43), ConfigImport: attach.ConfigImportForbidden})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(served) }))
+	defer srv.Close()
+	sum := sha256.Sum256(srv.Certificate().RawSubjectPublicKeyInfo)
+	for _, flagGiven := range []bool{false, true} {
+		_, detachArgs := withScript(t, "v1.14.5", false)
+		files := withoutFlag(withoutFlag(detachArgs[1:], "--record-file"), "--yes")
+		t.Setenv(attach.StateHomeEnv, t.TempDir())
+		asTerminal(t, "y\ny\n")
+		out := filepath.Join(t.TempDir(), "material")
+		args := []string{"attach", "--cluster-id", id, "--link", srv.URL + "/attach/minosd_attach_" + strings.Repeat("A", 43),
+			"--pin", "sha256//" + base64.StdEncoding.EncodeToString(sum[:]), "--trust-agent-image", image, "--out", out}
+		if flagGiven {
+			args = append(args, "--config-import", attach.ConfigImportAllowed)
+		}
+		// The scripted runner is no Feeder: attach stops at its first
+		// change, after the material is written.
+		code, stdout, stderr := minosctl(append(args, files...)...)
+		if code == 0 {
+			t.Fatalf("attached\n%s\n%s", stdout, stderr)
+		}
+		want := `"--config-import=forbidden"`
+		if flagGiven {
+			want = `"--config-import=allowed"`
+		}
+		if file, err := os.ReadFile(filepath.Join(out, attach.FileAgent)); err != nil || !bytes.Contains(file, []byte(want)) {
+			t.Errorf("flag given %v: agent.yaml does not say %s: %v\n%s", flagGiven, want, err, stderr)
+		}
+		if says := strings.Contains(stderr, "config imports: forbidden"); says == flagGiven {
+			t.Errorf("flag given %v: the setting said %v\n%s", flagGiven, says, stderr)
+		}
 	}
 }
