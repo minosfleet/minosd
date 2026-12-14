@@ -143,6 +143,9 @@ func (s *Server) CreateIntentLayer(_ context.Context, req server.CreateIntentLay
 	if _, ok := s.clusters[req.ClusterId]; !ok {
 		return server.CreateIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
 	}
+	if s.wholeIntent(req.ClusterId) {
+		return server.CreateIntentLayer409ApplicationProblemPlusJSONResponse(problem(409, wholeHeld)), nil
+	}
 	body := *req.Body
 	scope := "createIntentLayer/" + req.ClusterId
 	prev, reqHash, mismatch := s.replay(scope, req.Params.IdempotencyKey, req.Body)
@@ -210,6 +213,9 @@ func (s *Server) ReplaceIntentLayer(_ context.Context, req server.ReplaceIntentL
 	l, ok := s.intentLayers[req.ClusterId][req.LayerId]
 	if !ok {
 		return server.ReplaceIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "the intent has no such layer")), nil
+	}
+	if s.wholeIntent(req.ClusterId) {
+		return server.ReplaceIntentLayer409ApplicationProblemPlusJSONResponse(problem(409, wholeHeld)), nil
 	}
 	body := *req.Body
 	target, bad := intent.ReadTarget(body.Target)
