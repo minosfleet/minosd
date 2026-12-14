@@ -40,7 +40,8 @@ type Difference struct {
 // and then the machine's.
 //
 //   - A value the rendering keeps matches whatever the machine holds there,
-//     in a list item too: the machine's own value is the one an apply keeps.
+//     nothing included, in a list item too: the machine's own value is the
+//     one an apply keeps.
 //   - A rendering path that holds nothing (an empty map, a null) where the
 //     machine holds values under it differs: an apply would remove them.
 //   - Scalars are compared by their text, not their YAML tag (8080 and
@@ -147,6 +148,23 @@ func nothing(n *yaml.Node) bool {
 	return n == nil || empty(n) || emptyList(n)
 }
 
+// void says whether a value is the same as no value all through: nothing,
+// or a map whose every value is void.
+func void(n *yaml.Node) bool {
+	if nothing(n) {
+		return true
+	}
+	if n.Kind != yaml.MappingNode {
+		return false
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if !void(n.Content[i+1]) {
+			return false
+		}
+	}
+	return true
+}
+
 // sameValue compares two values as a typed configuration reads them.
 func sameValue(a, b *yaml.Node) bool {
 	// a is the rendering's: a value it keeps matches whatever the machine
@@ -154,13 +172,13 @@ func sameValue(a, b *yaml.Node) bool {
 	if a != nil && a.Kind == yaml.ScalarNode && a.Tag == intent.KeptTag {
 		return true
 	}
-	if nothing(a) || nothing(b) {
-		if nothing(a) == nothing(b) {
+	if void(a) || void(b) {
+		if void(a) && void(b) {
 			return true
 		}
 		// A map of the rendering against nothing on the machine matches
 		// when each of its values does: values it keeps, or nothing.
-		if !nothing(a) && a.Kind == yaml.MappingNode {
+		if !void(a) && a.Kind == yaml.MappingNode {
 			for i := 0; i+1 < len(a.Content); i += 2 {
 				if !sameValue(a.Content[i+1], nil) {
 					return false
@@ -190,7 +208,7 @@ func sameValue(a, b *yaml.Node) bool {
 			}
 		}
 		for i := 0; i+1 < len(b.Content); i += 2 {
-			if valueAt(a, b.Content[i].Value) == nil && !nothing(b.Content[i+1]) {
+			if valueAt(a, b.Content[i].Value) == nil && !void(b.Content[i+1]) {
 				return false
 			}
 		}

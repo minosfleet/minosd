@@ -164,6 +164,15 @@ func TestNodeCountsTakeEachMachinesWorstPath(t *testing.T) {
 	if got == nil || got.Matches != 1 || got.Differs != 3 || got.Absent != 0 {
 		t.Errorf("counts of extra fields %+v", got)
 	}
+	absentCounted := current(at(5), server.IntentAbsent)
+	absentCounted.UnnamedExtra = ptr(int32(1))
+	invalidCounted := current(at(5), server.IntentInvalid)
+	invalidCounted.UnnamedExtra = ptr(int32(1))
+	onlyCounted := server.IntentReport{Comparison: server.Current, ReportedAt: at(5), UnnamedExtra: ptr(int32(2))}
+	got = intent.NodeCounts([]server.IntentReport{absentCounted, invalidCounted, onlyCounted})
+	if got == nil || got.Differs != 2 || got.Invalid != 1 || got.Absent != 0 {
+		t.Errorf("counts of counted extra fields %+v", got)
+	}
 }
 
 // The views judge a set by its form: a whole text with `!kept` is not

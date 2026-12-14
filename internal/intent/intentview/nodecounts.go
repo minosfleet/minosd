@@ -20,7 +20,8 @@ func NodeCounts(reports []server.IntentReport) *server.IntentNodeCounts {
 			counted = true
 			continue
 		}
-		if len(r.Paths) == 0 {
+		unnamed := r.UnnamedExtra != nil && *r.UnnamedExtra > 0
+		if len(r.Paths) == 0 && !unnamed {
 			continue
 		}
 		counted = true
@@ -29,7 +30,7 @@ func NodeCounts(reports []server.IntentReport) *server.IntentNodeCounts {
 			out.ComparedAt = &at
 		}
 		w := worst(r.Paths)
-		if w != server.IntentInvalid && r.UnnamedExtra != nil && *r.UnnamedExtra > 0 {
+		if w != server.IntentInvalid && unnamed {
 			w = server.IntentDiffers
 		}
 		switch w {
