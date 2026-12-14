@@ -22,6 +22,9 @@ type Pass struct {
 	// observe.DefaultMachineTimeout.
 	MachineTimeout time.Duration
 	Log            *slog.Logger
+	// NamesExtra says that a comparison of the whole form names the paths
+	// only a machine holds: only where the owner allows config imports.
+	NamesExtra bool
 }
 
 // Compare compares each machine, named by the address it was read at in the
@@ -34,6 +37,13 @@ type Pass struct {
 // layer selects by them, before the machine is compared. Log lines name the
 // machine's address and a fixed reason, never what Talos answered.
 func (p *Pass) Compare(ctx context.Context, in linkclient.Intent, machines []string) []linkclient.IntentReport {
+	if in.Whole {
+		if len(in.Layers) == 0 && intent.Digest(in.Patches) != in.Digest {
+			p.Log.Warn("agent: the intent's digest is not that of its text; nothing is compared", "version", in.Version)
+			return nil
+		}
+		return p.compareWhole(ctx, in, machines)
+	}
 	if len(in.Layers) == 0 && len(in.Removals) == 0 && intent.Digest(in.Patches) != in.Digest {
 		p.Log.Warn("agent: the intent's digest is not that of its text; nothing is compared", "version", in.Version)
 		return nil

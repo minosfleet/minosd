@@ -210,7 +210,10 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 	collector.Pinned = pinnedOf(upgrader)
 	// The comparison with the owner's intent reads as the collector does,
 	// with the same credential, and writes nothing.
-	comparison := &compare.Pass{Open: collector.Open, Log: log}
+	// The paths only a machine holds are named in a comparison of the
+	// whole form only where the owner allows config imports: they are
+	// names of the machine's own configuration.
+	comparison := &compare.Pass{Open: collector.Open, Log: log, NamesExtra: o.configImport == linkclient.ConfigImportAllowed}
 	agent, err := run.New(run.Config{
 		Link:    client,
 		Collect: collector.Collect,

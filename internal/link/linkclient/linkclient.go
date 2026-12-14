@@ -757,6 +757,8 @@ func (c *Client) Hello(ctx context.Context, h Hello) (Session, error) {
 		IntentLayers: true,
 		// And the removals that the revert of an apply writes.
 		IntentRemovals: true,
+		// And the whole form, which it renders and compares in either mode.
+		IntentWhole: true,
 		// A manage agent of this version takes an apply request's workers
 		// in batches.
 		ApplyBatches: h.Manage,
