@@ -165,3 +165,46 @@ func TestRenderKeepsAKeptValueInAList(t *testing.T) {
 		t.Errorf("a scalar over kept values: %v", err)
 	}
 }
+
+// TestRenderKeptCases: what a narrower value does at, over and under a
+// kept value or a list that holds one.
+func TestRenderKeptCases(t *testing.T) {
+	base := "version: v1alpha1\nmachine:\n  token: !kept\n  network:\n    interfaces:\n      - interface: wg0\n        wireguard:\n          privateKey: !kept\n" +
+		"---\napiVersion: v1alpha1\nkind: WireguardConfig\nname: wg1\npeers:\n  - publicKey: p\n    presharedKey: !kept\n"
+	for name, tc := range map[string]struct {
+		layer   string
+		keep    []string
+		gone    []string
+		refused bool
+	}{
+		"a value at a kept scalar":       {layer: "version: v1alpha1\nmachine:\n  token: abc\n", keep: []string{"token: !kept"}, gone: []string{"abc"}},
+		"a map under a list":             {layer: "version: v1alpha1\nmachine:\n  network:\n    interfaces:\n      a: b\n", keep: []string{"privateKey: !kept"}},
+		"a document removal over a list": {layer: "apiVersion: v1alpha1\nkind: WireguardConfig\nname: wg1\n$patch: delete\n", keep: []string{"presharedKey: !kept"}},
+		"a list with items replaces":     {layer: "version: v1alpha1\nmachine:\n  network:\n    interfaces:\n      - interface: eth0\n", keep: []string{"interface: eth0"}, gone: []string{"wg0"}},
+		"an empty list above":            {layer: "version: v1alpha1\nmachine:\n  network: []\n", keep: []string{"privateKey: !kept"}},
+		"a scalar at a list":             {layer: "version: v1alpha1\nmachine:\n  network:\n    interfaces: x\n", refused: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, err := Render([]Layer{{"base", base}, {"one", tc.layer}})
+			if tc.refused {
+				if !errors.Is(err, ErrNotRendered) {
+					t.Errorf("rendered: %v\n%s", err, r.Text)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range tc.keep {
+				if !strings.Contains(r.Text, want) {
+					t.Errorf("%s is not there:\n%s", want, r.Text)
+				}
+			}
+			for _, not := range tc.gone {
+				if strings.Contains(r.Text, not) {
+					t.Errorf("%s is still there:\n%s", not, r.Text)
+				}
+			}
+		})
+	}
+}

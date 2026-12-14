@@ -129,11 +129,17 @@ func Render(layers []Layer) (Rendering, error) {
 			if keptAtOrAbove(key) {
 				continue
 			}
-			if s := at[key]; s != nil && holdsKept(s.v) && (empty(v.node) || (v.node != nil && v.node.Kind == yaml.SequenceNode && len(v.node.Content) == 0)) {
-				// An empty value or list over a list that holds a kept
-				// value: the list stays (a list written whole, with its
-				// own kept values, replaces it).
-				continue
+			if s := at[key]; s != nil && holdsKept(s.v) {
+				switch {
+				case emptyOrList(v.node) && (empty(v.node) || len(v.node.Content) == 0):
+					// An empty value or list over a list that holds a
+					// kept value: the list stays.
+					continue
+				case !emptyOrList(v.node):
+					return Rendering{}, fmt.Errorf("%w: %s: a value over what the machine keeps", ErrNotRendered, layer.Name)
+				}
+				// A list written whole, with its own kept values,
+				// replaces it.
 			}
 			keptUnder := false
 			drop(func(k string) bool {
@@ -147,7 +153,7 @@ func Render(layers []Layer) (Rendering, error) {
 				return true
 			})
 			if keptUnder {
-				if !empty(v.node) && !v.kept {
+				if !empty(v.node) && !emptyList(v.node) && !v.kept {
 					return Rendering{}, fmt.Errorf("%w: %s: a value over what the machine keeps", ErrNotRendered, layer.Name)
 				}
 				delete(at, key)
@@ -215,4 +221,14 @@ func nodeHoldsKept(n *yaml.Node) bool {
 		}
 	}
 	return false
+}
+
+// emptyList says whether a value is a list without items.
+func emptyList(n *yaml.Node) bool {
+	return n != nil && n.Kind == yaml.SequenceNode && len(n.Content) == 0
+}
+
+// emptyOrList says whether a value holds nothing or is a list.
+func emptyOrList(n *yaml.Node) bool {
+	return empty(n) || (n != nil && n.Kind == yaml.SequenceNode)
 }
