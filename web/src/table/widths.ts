@@ -22,11 +22,15 @@ export const DATE_WIDTH = "calc(11ch + 24px)";
 export const UTC_WIDTH = "calc(20ch + 24px)";
 /** An instant and how long ago: "2026-11-25 14:32 UTC · 3d 12h". */
 export const UTC_AGO_WIDTH = "calc(27ch + 24px)";
+/** A short instant and how long ago: "11-25 14:32 · 3d 12h". */
+export const SHORT_AGO_WIDTH = "calc(21ch + 24px)";
 
 export interface ColumnSpec {
   id: string;
   /** A CSS width; a column without one takes what the others leave. */
   width?: string | undefined;
+  /** For a column without a width: the least it keeps, so the table scrolls sideways before it is cut further. */
+  min?: string | undefined;
 }
 
 /** Widths the viewer set, in pixels, by column id. */
@@ -113,16 +117,16 @@ export function cssWidth(c: ColumnSpec, widths: Widths): string | undefined {
  * that a wider column makes the table scroll sideways instead of squeezing
  * the others to nothing. Columns in percent follow the table and are left
  * out. Undefined while every width is the default: the table then fits its
- * box as it always did.
+ * box as it always did, unless a column keeps a least width of its own.
  */
 export function minTableWidth(columns: readonly ColumnSpec[], widths: Widths): string | undefined {
-  if (!columns.some((c) => widths[c.id] !== undefined)) {
+  if (!columns.some((c) => widths[c.id] !== undefined || c.min !== undefined)) {
     return undefined;
   }
   const parts = columns.flatMap((c) => {
     const w = cssWidth(c, widths);
     if (w === undefined) {
-      return [`${MIN_AUTO}px`];
+      return [c.min ?? `${MIN_AUTO}px`];
     }
     return w.trim().endsWith("%") ? [] : [w];
   });

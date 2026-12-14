@@ -52,6 +52,12 @@ export function utc(iso: string): string {
   return `${u.slice(0, 10)} ${u.slice(11, 16)} UTC`;
 }
 
+/** An instant as "11-21 14:32", in UTC, for a column where the year and zone are said once. */
+export function utcShort(iso: string): string {
+  const u = utcInstant(iso);
+  return `${u.slice(5, 10)} ${u.slice(11, 16)}`;
+}
+
 /** "v1.14.5" as its minor line, "v1.14"; anything else as it is. */
 export function minorLine(version: string): string {
   const m = /^(v?\d+\.\d+)\./.exec(version);

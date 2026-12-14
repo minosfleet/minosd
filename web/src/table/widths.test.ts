@@ -103,6 +103,11 @@ describe("column widths", () => {
     expect(minTableWidth(columns, { labels: 500 })).toBe("calc(150px + calc(11ch + 24px) + 500px)");
   });
 
+  it("keeps a column's own least width from the start, so the table scrolls sideways before that column is cut", () => {
+    const kept = columns.map((c) => (c.width === undefined ? { ...c, min: "220px" } : c));
+    expect(minTableWidth(kept, {})).toBe("calc(150px + calc(11ch + 24px) + 220px)");
+  });
+
   it("moves with the arrow keys, further with Shift, to the narrowest with Home, and back with Enter", () => {
     expect(keyWidth("ArrowRight", false, 100)).toBe(100 + STEP);
     expect(keyWidth("ArrowLeft", false, 100)).toBe(100 - STEP);

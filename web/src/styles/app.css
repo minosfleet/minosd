@@ -675,4 +675,12 @@ pre.diff .del { color: var(--crit); }
 .mid { display: inline-flex; max-width: 100%; min-width: 0; vertical-align: bottom; position: relative; }
 .mid > .head { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 1ch; }
 .mid > .tail { flex-shrink: 0; white-space: pre; }
-:focus-visible .mid[data-full]::after, .mid[data-full]:focus-visible::after { content: attr(data-full); position: absolute; left: 0; top: 100%; z-index: 30; padding: 2px 6px; white-space: nowrap; background: var(--surface); color: var(--fg); border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 2px 6px rgb(0 0 0 / 0.15); font-weight: 400; pointer-events: none; }
+:focus-visible .mid[data-full]::after, .mid[data-full]:focus-visible::after, :focus-visible > .pathcell > .cut[data-full]::after, .pathcell:focus-within > .cut[data-full]::after { content: attr(data-full); position: absolute; left: 0; top: 100%; z-index: 30; padding: 2px 6px; white-space: nowrap; background: var(--surface); color: var(--fg); border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 2px 6px rgb(0 0 0 / 0.15); font-weight: 400; pointer-events: none; }
+/* A change's path: cut at its end, the whole on focus, a copy button beside. */
+.pathcell { display: flex; align-items: center; gap: 4px; min-width: 0; position: relative; }
+.pathcell > .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; position: relative; }
+.pathcell > .cut[data-full]::after { position: absolute; }
+.pathcell > .copy { flex-shrink: 0; }
+.vals { display: inline-flex; min-width: 0; max-width: 100%; align-items: baseline; overflow: hidden; white-space: nowrap; }
+/* A cut name or path shows whole on keyboard focus: its cell lets the tip out. */
+.t tr:focus-visible td:has([data-full]), .t td:focus-within:has([data-full]) { overflow: visible; }

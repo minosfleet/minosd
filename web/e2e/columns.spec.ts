@@ -23,13 +23,14 @@ test("a column is widened by dragging its header's edge, shows cut text in a too
   const start = await width(header);
   await expect(handle).toHaveAttribute("aria-valuenow", String(start));
 
-  // The narrowest, from the keyboard: the name is cut, and the tooltip has it whole.
+  // The narrowest, from the keyboard: the name is cut (a long one keeps
+  // its end, tested with the list), and the tooltip has it whole.
   await handle.focus();
   await page.keyboard.press("Home");
   await expect.poll(() => width(header)).toBeLessThan(60);
-  expect(await cut(cell)).toBe(true);
+  expect(await cut(cell.locator(".mid > .head"))).toBe(true);
   await cell.hover();
-  await expect(cell).toHaveAttribute("title", name);
+  await expect(cell.locator(".mid")).toHaveAttribute("title", name);
 
   // Dragged to the right: wider, the name whole, no tooltip.
   const box = await handle.boundingBox();
@@ -82,7 +83,8 @@ test("no date in a table is cut at the default widths", async ({ page, request }
     await expect(page.locator("main")).not.toContainText("Loading", { timeout: 10_000 });
     const found = await page.locator("main table.t td").evaluateAll((cells) =>
       cells
-        .filter((c) => /^\d{4}-\d{2}-\d{2}/.test((c.textContent ?? "").trim()))
+        // A full date, or the changes' short "12-13 18:41".
+        .filter((c) => /^(\d{4}-\d{2}-\d{2}|\d{2}-\d{2} \d{2}:\d{2})/.test((c.textContent ?? "").trim()))
         .map((c) => ({ text: (c.textContent ?? "").trim(), cut: c.scrollWidth > c.clientWidth, width: c.clientWidth })),
     );
     seen += found.length;
@@ -148,3 +150,19 @@ test("widening a column stays within the interaction budget on a slow processor"
     }
   }
 });
+
+for (const vw of [1366, 1280, 1024]) {
+  test(`the changes keep their path readable at ${vw} px: Path at least 220 px, a short date, one cell for the values`, async ({ page }) => {
+    const w = watch(page, DEMO);
+    await page.setViewportSize({ width: vw, height: 800 });
+    await page.goto(DEMO + "/changes");
+    await expect(rows(page).first()).toBeVisible();
+    expect(await width(page.getByRole("columnheader", { name: "Path" }))).toBeGreaterThanOrEqual(220);
+    await expect(page.getByRole("columnheader", { name: "Before → After" })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "Before", exact: true })).toHaveCount(0);
+    await expect(rows(page).first().locator("td").first()).toHaveText(/^\d\d-\d\d \d\d:\d\d · /);
+    // The whole path is in reach without a pointer: a copy button with a name.
+    await expect(rows(page).first().getByRole("button", { name: "Copy the path" })).toBeVisible();
+    expect(w.problems).toEqual([]);
+  });
+}

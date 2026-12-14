@@ -41,6 +41,8 @@ export interface Column<T> {
    * takes one of the widths of src/table/widths.ts, which never cut them.
    */
   width?: string;
+  /** For a column without a width: the least it keeps; the table scrolls sideways below it. */
+  min?: string;
   align?: "r";
   /** The API's sort value for this column, ascending; "-" + it is descending. */
   sort?: string;

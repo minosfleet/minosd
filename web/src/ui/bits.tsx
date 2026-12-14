@@ -3,7 +3,7 @@
 // empty state of a filtered list (here, not in ui/filter.tsx, so that the
 // clusters list, which has no filter field of that kind, does not load one).
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import type { ObservedValue } from "../api/gen/minosd.schemas";
 import { hasControl } from "../lib/commands";
@@ -161,5 +161,31 @@ export function NoMatch(p: { things: string; filter: { q: string; setText(text: 
         Clear
       </button>
     </>
+  );
+}
+
+/** A small button that copies text, saying "Copied" for a moment after. */
+export function CopyText({ text, label }: { text: string; label: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      className="btn sm ghost copy"
+      aria-label={label}
+      title={done ? "Copied" : label}
+      onClick={(e) => {
+        // The row opens nothing on a copy.
+        e.stopPropagation();
+        void navigator.clipboard?.writeText(text).then(
+          () => {
+            setDone(true);
+            setTimeout(() => setDone(false), 1500);
+          },
+          () => undefined,
+        );
+      }}
+    >
+      <Icon name={done ? "check" : "copy"} />
+    </button>
   );
 }
