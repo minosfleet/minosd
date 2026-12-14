@@ -1723,11 +1723,14 @@ func (e IntentPathState) Valid() bool {
 const (
 	DuplicateDocument IntentRefusalReason = "duplicateDocument"
 	Empty             IntentRefusalReason = "empty"
+	IdentityValue     IntentRefusalReason = "identityValue"
 	Json6902          IntentRefusalReason = "json6902"
+	KeptMisplaced     IntentRefusalReason = "keptMisplaced"
 	KeyMaterial       IntentRefusalReason = "keyMaterial"
 	Limit             IntentRefusalReason = "limit"
 	NotConfigDocument IntentRefusalReason = "notConfigDocument"
 	NotYaml           IntentRefusalReason = "notYaml"
+	OwnedByUpgrades   IntentRefusalReason = "ownedByUpgrades"
 	PatchDirective    IntentRefusalReason = "patchDirective"
 	RedactedPath      IntentRefusalReason = "redactedPath"
 	SecretField       IntentRefusalReason = "secretField"
@@ -1740,7 +1743,11 @@ func (e IntentRefusalReason) Valid() bool {
 		return true
 	case Empty:
 		return true
+	case IdentityValue:
+		return true
 	case Json6902:
+		return true
+	case KeptMisplaced:
 		return true
 	case KeyMaterial:
 		return true
@@ -1749,6 +1756,8 @@ func (e IntentRefusalReason) Valid() bool {
 	case NotConfigDocument:
 		return true
 	case NotYaml:
+		return true
+	case OwnedByUpgrades:
 		return true
 	case PatchDirective:
 		return true

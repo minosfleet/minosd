@@ -26,7 +26,7 @@ import (
 
 // KeptTag marks a value that stays on the machine: a field Talos's own
 // redaction removes, or the cluster's identity.
-const KeptTag = "!kept"
+const KeptTag = intent.KeptTag
 
 // Role is a machine's role as an intent layer targets it.
 type Role string
