@@ -263,6 +263,9 @@ func (s *Server) CreateIntentLayer(ctx context.Context, req server.CreateIntentL
 		resp = server.CreateIntentLayer201JSONResponse{Body: view, Headers: server.CreateIntentLayer201ResponseHeaders{ETag: quoteETag(view.Etag), Location: layerLocation(req.ClusterId, row.ID)}}
 		return s.remember(ctx, q, scope, req.Params.IdempotencyKey, reqHash, kept, row.ID)
 	})
+	if errors.Is(err, errWholeHeld) {
+		return server.CreateIntentLayer409ApplicationProblemPlusJSONResponse(problem(409, wholeHeld)), nil
+	}
 	return resp, err
 }
 
@@ -387,6 +390,9 @@ func (s *Server) ReplaceIntentLayer(ctx context.Context, req server.ReplaceInten
 		resp = server.ReplaceIntentLayer200JSONResponse{Body: view, Headers: server.ReplaceIntentLayer200ResponseHeaders{ETag: quoteETag(view.Etag)}}
 		return nil
 	})
+	if errors.Is(err, errWholeHeld) {
+		return server.ReplaceIntentLayer409ApplicationProblemPlusJSONResponse(problem(409, wholeHeld)), nil
+	}
 	return resp, err
 }
 
@@ -412,7 +418,13 @@ func (s *Server) DeleteIntentLayer(ctx context.Context, req server.DeleteIntentL
 		if !found {
 			return fmt.Errorf("the layer %s of cluster %s had no intent", req.LayerId, req.ClusterId)
 		}
-		in, err := s.saveIntent(ctx, q, req.ClusterId, cur.Patches, &cur)
+		// A layer of a whole intent may go: what is left is still the
+		// import's text and layers, of the whole form.
+		form := string(server.IntentFormPatches)
+		if isWhole(&cur) {
+			form = string(server.IntentFormWhole)
+		}
+		in, err := s.saveIntentWith(ctx, q, req.ClusterId, cur.Patches, cur.Removals, form, &cur)
 		if err != nil {
 			return err
 		}

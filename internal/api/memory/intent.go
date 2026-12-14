@@ -29,6 +29,16 @@ func intentLocation(clusterID string) string { return apiPrefix + "/clusters/" +
 // saveIntent makes the next version of a cluster's intent from an accepted
 // text. The version is one more than the last one given to the cluster,
 // also when that intent was deleted.
+// wholeHeld is the hub's answer to a write of the patches form over an
+// intent of the whole form: only a new import or a delete changes it.
+const wholeHeld = "the intent is the machines' whole configuration, saved from a config import: it is not edited yet. Save a new import over it, or delete it"
+
+// wholeIntent says whether the cluster's intent is of the whole form.
+func (s *Server) wholeIntent(clusterID string) bool {
+	in, ok := s.intents[clusterID]
+	return ok && in.Form == server.IntentFormWhole
+}
+
 func (s *Server) saveIntent(clusterID, text string, prev *server.ClusterIntent) *server.ClusterIntent {
 	form := server.IntentFormPatches
 	if prev != nil && prev.Form != "" {
@@ -193,6 +203,9 @@ func (s *Server) ReplaceClusterIntent(_ context.Context, req server.ReplaceClust
 		}
 		if refused != nil {
 			return server.ReplaceClusterIntent422ApplicationProblemPlusJSONResponse(intent.Refused(refused)), nil
+		}
+		if in.Form == server.IntentFormWhole {
+			return server.ReplaceClusterIntent422ApplicationProblemPlusJSONResponse(intentProblem(422, wholeHeld)), nil
 		}
 		// Reports against a text this hub refuses go with it, as the hub's.
 		if !intent.Serves(textOf(in)) {

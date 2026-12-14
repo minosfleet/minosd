@@ -150,22 +150,28 @@ func (s *Server) saveIntent(ctx context.Context, q store.Queries, clusterID, tex
 	if prev != nil && prev.Patches == text {
 		removals = prev.Removals
 	}
-	return s.saveIntentWith(ctx, q, clusterID, text, removals, formOf(prev), prev)
+	return s.saveIntentWith(ctx, q, clusterID, text, removals, string(server.IntentFormPatches), prev)
 }
 
-// formOf is the form a version that follows prev keeps: prev's, or the
-// patches form for a new intent. Only the save of a config import writes
-// the whole form.
-func formOf(prev *store.ClusterIntent) string {
-	if prev == nil || prev.Form == "" {
-		return string(server.IntentFormPatches)
-	}
-	return prev.Form
+// errWholeHeld: a write of the patches form over an intent of the whole
+// form. Only a config import writes the whole form; until the whole form
+// can be edited, such an intent is replaced by a new import or deleted.
+var errWholeHeld = errors.New("apiserver: a write over an intent of the whole form")
+
+// wholeHeld is what the API says of errWholeHeld.
+const wholeHeld = "the intent is the machines' whole configuration, saved from a config import: it is not edited yet. Save a new import over it, or delete it"
+
+// isWhole says whether an intent is of the whole form.
+func isWhole(in *store.ClusterIntent) bool {
+	return in != nil && in.Form == string(server.IntentFormWhole)
 }
 
 // saveIntentWith is saveIntent with the text's removals given (stored
 // JSON): only the revert of an apply gives them.
 func (s *Server) saveIntentWith(ctx context.Context, q store.Queries, clusterID, text, removals, form string, prev *store.ClusterIntent) (store.ClusterIntent, error) {
+	if isWhole(prev) && form != string(server.IntentFormWhole) {
+		return store.ClusterIntent{}, errWholeHeld
+	}
 	version, err := q.NextClusterIntentVersion(ctx, clusterID)
 	if err != nil {
 		return store.ClusterIntent{}, err
@@ -376,6 +382,9 @@ func (s *Server) ReplaceClusterIntent(ctx context.Context, req server.ReplaceClu
 		resp = server.ReplaceClusterIntent200JSONResponse{Body: view, Headers: server.ReplaceClusterIntent200ResponseHeaders{ETag: quoteETag(row.Etag)}}
 		return nil
 	})
+	if errors.Is(err, errWholeHeld) {
+		return server.ReplaceClusterIntent422ApplicationProblemPlusJSONResponse(intentProblem(422, wholeHeld)), nil
+	}
 	return resp, err
 }
 

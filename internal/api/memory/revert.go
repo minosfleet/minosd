@@ -42,6 +42,9 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 	conflict := func(detail string, err error) server.RevertClusterIntentResponseObject {
 		return server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(409, detail), err))
 	}
+	if s.wholeIntent(req.ClusterId) {
+		return conflict(wholeHeld, nil), nil
+	}
 	if _, ok := s.clusters[req.ClusterId]; !ok {
 		return server.RevertClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
 	}

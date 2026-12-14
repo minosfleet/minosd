@@ -308,7 +308,7 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 		if err != nil {
 			return err
 		}
-		next, err := s.saveIntentWith(ctx, q, req.ClusterId, text, js, formOf(&row), &row)
+		next, err := s.saveIntentWith(ctx, q, req.ClusterId, text, js, string(server.IntentFormPatches), &row)
 		if err != nil {
 			return err
 		}
@@ -321,5 +321,8 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 		resp = server.RevertClusterIntent200JSONResponse{Body: out, Headers: server.RevertClusterIntent200ResponseHeaders{ETag: quoteETag(next.Etag)}}
 		return nil
 	})
+	if errors.Is(err, errWholeHeld) {
+		return server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(409, wholeHeld), nil)), nil
+	}
 	return resp, err
 }

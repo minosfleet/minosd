@@ -268,6 +268,47 @@ func testConfigImports(t *testing.T, h *harness) {
 		if s2.JSON201.Version != s.JSON201.Version+1 {
 			t.Errorf("the second save is version %d, want %d", s2.JSON201.Version, s.JSON201.Version+1)
 		}
+
+		// The whole form is changed only by a new import or a delete, until
+		// it can be edited: a text or a layer of the patches form written
+		// over it is refused, and nothing is saved.
+		patches := "machine:\n  nodeLabels:\n    team: other\n"
+		rep, err := h.c.ReplaceClusterIntentWithResponse(ctx, cl.Id, &client.ReplaceClusterIntentParams{IfMatch: quoted(s2.JSON201.Etag)}, client.ClusterIntentReplace{Patches: &patches})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "a text written over the whole form", rep.StatusCode(), http.StatusUnprocessableEntity, rep.Body)
+		layers, err = h.c.ListIntentLayersWithResponse(ctx, cl.Id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		first := layers.JSON200.Items[0]
+		lr, err := h.c.ReplaceIntentLayerWithResponse(ctx, cl.Id, first.Id, &client.ReplaceIntentLayerParams{IfMatch: quoted(first.Etag)},
+			client.IntentLayerWrite{Target: first.Target, Patches: patches})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "a layer written over the whole form", lr.StatusCode(), http.StatusConflict, lr.Body)
+		in, err = h.c.GetClusterIntentWithResponse(ctx, cl.Id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if in.JSON200.Version != s2.JSON201.Version || in.JSON200.Form != client.IntentFormWhole {
+			t.Errorf("a refused write changed the intent: %s", in.Body)
+		}
+		// A layer may go; what is left is still the whole form.
+		dl, err := h.c.DeleteIntentLayerWithResponse(ctx, cl.Id, first.Id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "a layer of the whole form deleted", dl.StatusCode(), http.StatusNoContent, dl.Body)
+		in, err = h.c.GetClusterIntentWithResponse(ctx, cl.Id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if in.JSON200.Version != s2.JSON201.Version+1 || in.JSON200.Form != client.IntentFormWhole {
+			t.Errorf("the intent after a layer's delete: %s", in.Body)
+		}
 	})
 
 	t.Run("listed newest first, deleted with its values", func(t *testing.T) {
