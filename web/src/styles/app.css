@@ -170,7 +170,7 @@ button.mgmt:focus-visible { outline: 2px solid var(--accent); outline-offset: 2p
 .s.st::before { content: none; }
 .st .i { width: 15px; height: 15px; }
 .st.acc { color: var(--accent); }
-.panel > .ph { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 16px; background: var(--panel-2); border-bottom: 1px solid var(--line); }
+.panel > .ph { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 44px; padding: 8px 16px; background: var(--panel-2); border-bottom: 1px solid var(--line); }
 .panel > .ph h2 { margin: 0; font-size: 14px; font-weight: 600; }
 .panel > .ph > .i { color: var(--fg-3); }
 .panel > .ph .r { margin-left: auto; display: flex; gap: 8px; align-items: center; }

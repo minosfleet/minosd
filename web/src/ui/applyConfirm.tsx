@@ -76,7 +76,8 @@ const CHOSEN_GONE = "A chosen machine is no longer in the cluster. Choose again.
  * workers at once, the order and the try, the last apply when it failed, and the one button that
  * names the version and the machines. Esc and Cancel close it without a request.
  */
-export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: number; meta: boolean; onClose(refocus: boolean): void; onMade(id: string): void }) {
+/** only: the dialog opens with that machine alone chosen, as "Apply version N to it" on the Configuration page asks. */
+export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: number; meta: boolean; only?: string; onClose(refocus: boolean): void; onMade(id: string): void }) {
   const { c, intent } = p;
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -87,8 +88,8 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
   const keys = useRef(new Map<string, string>());
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<{ conflict: ApplyConflict | ""; asked: number; text: string } | null>(null);
-  const [pick, setPick] = useState(false);
-  const [chosen, setChosen] = useState<string[]>([]);
+  const [pick, setPick] = useState(Boolean(p.only));
+  const [chosen, setChosen] = useState<string[]>(p.only ? [p.only] : []);
   const [atOnce, setAtOnce] = useState<AtOnce>("1");
   const group = useId();
   const batches = useId();

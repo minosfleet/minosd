@@ -62,6 +62,19 @@ pre.cbody { white-space: pre-wrap; }
 .paths .in { padding: 6px 16px 12px 32px; display: grid; gap: 6px; }
 .paths .in > div { display: flex; gap: 10px; flex-wrap: wrap; }
 .paths .load, .paths .empty { margin: 0; padding: 12px 16px; }
+/* Paths grouped by document: the document's line, its paths indented under it; the paths that match fold into one line. */
+.paths .docg > summary { background: var(--panel-2); font-weight: 600; }
+.paths .docg > .pr > summary { padding-left: 28px; }
+.paths .docg > .pr:last-child { border-bottom: 0; }
+.paths .more { margin: 0; padding: 10px 16px; color: var(--fg-2); }
+/* The parts and their text, under one line that can be opened. */
+.tfold { min-width: 0; border: 1px solid var(--line); border-radius: var(--r-l); background: var(--panel); }
+.tfold > summary { display: flex; gap: 12px; align-items: baseline; padding: 12px 16px; cursor: pointer; }
+.tfold > summary .dim { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tfold[open] > summary { border-bottom: 1px solid var(--line); }
+.tfold-b { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 16px; }
+details.inl > summary { cursor: pointer; }
+details.inl[open] > summary { margin-bottom: 4px; }
 @media (max-width: 720px) { .paths .hdr { display: none; } .paths summary { grid-template-columns: minmax(0, 1fr); padding: 6px 12px; } .paths .in { padding: 6px 12px; } }
 
 /* The editor: line numbers marked where the hub found a problem, its problems. */

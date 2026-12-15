@@ -191,19 +191,27 @@ afterEach(() => {
 });
 
 describe("the Intent tab", () => {
-  it("has a row per path with its counts, and opens the rows where a node differs or is invalid", async () => {
+  it("has a row per path with its counts, shows first the rows that do not match, open, and the rest on Show all", async () => {
     hub();
     const { container } = show("/clusters/cl-a/intent");
     await screen.findAllByText("machine.network.nameservers");
-    const rows = [...container.querySelectorAll<HTMLDetailsElement>(".paths details")];
-    expect(rows.map((d) => d.open)).toEqual([false, true, true]);
-    expect(rows[1]?.textContent).toContain("alpha-w-001");
+    let rows = [...container.querySelectorAll<HTMLDetailsElement>(".paths details.pr")];
+    expect(rows.map((d) => d.open)).toEqual([true, true]);
+    expect(rows[0]?.textContent).toContain("alpha-w-001");
     // The invalid row is open, so the agent's message shows under the path, with the node.
-    expect(rows[2]?.querySelector(".msg")?.textContent).toContain("KubeletConfig: extraArgs");
+    expect(rows[1]?.querySelector(".msg")?.textContent).toContain("KubeletConfig: extraArgs");
     // The worst state of a node first: alpha-w-001 differs and is invalid.
     expect(screen.getByText("Invalid on 1 of 3 nodes")).toBeTruthy();
     // Each count is named for a screen reader.
-    expect(rows[1]?.querySelector("summary")?.textContent).toContain(", 1 differ");
+    expect(rows[0]?.querySelector("summary")?.textContent).toContain(", 1 differ");
+    // The path that matches folds into one line, counted; Show all brings it, closed, and the address keeps it.
+    expect(container.querySelector(".paths .more")?.textContent).toContain("1 path: they match on every machine they reach");
+    expect(screen.getByRole("button", { name: /Differences/ }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+    rows = [...container.querySelectorAll<HTMLDetailsElement>(".paths details.pr")];
+    expect(rows.map((d) => d.open)).toEqual([false, true, true]);
+    expect(screen.getByRole("button", { name: "All" }).getAttribute("aria-pressed")).toBe("true");
+    expect(container.querySelector(".paths .more")).toBeNull();
     // The cluster observes: nothing of applying, one quiet line.
     expect(screen.getByRole("table", { name: "Declared" }).textContent).not.toMatch(/Agent|Apply/);
     expect(screen.getByText("Compared only: this cluster is observed, nothing is applied.")).toBeTruthy();
@@ -395,6 +403,34 @@ describe("the edit mode", () => {
   });
 });
 
+describe("the Intent tab's paths, by document", () => {
+  it("groups the paths by document, opens a document with a path that does not match, and folds the documents that match", async () => {
+    allPaths = [
+      sum(1, "machine.time.servers", { matches: 3 }),
+      sum(2, "hostDNS.forwardKubeDNSToHost", { matches: 2, differs: 1 }, "ResolverConfig"),
+      sum(3, "hostDNS.enabled", { matches: 3 }, "ResolverConfig"),
+      sum(4, "enabled", { matches: 3 }, "TimeSyncConfig"),
+    ];
+    hub();
+    const { container } = show("/clusters/cl-a/intent");
+    await screen.findByText("hostDNS.forwardKubeDNSToHost");
+    let groups = [...container.querySelectorAll<HTMLDetailsElement>(".paths details.docg")];
+    expect(groups.map((g) => [g.querySelector("summary .mono")?.textContent, g.open, g.querySelectorAll("details.pr").length])).toEqual([["ResolverConfig", true, 1]]);
+    expect(groups[0]?.querySelector("summary")?.textContent).toContain("1 not matching");
+    expect(container.querySelector(".paths .more")?.textContent).toContain("3 documents, 3 paths: they match on every machine they reach");
+    fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+    groups = [...container.querySelectorAll<HTMLDetailsElement>(".paths details.docg")];
+    expect(groups.map((g) => [g.querySelector("summary .mono")?.textContent, g.open, g.querySelectorAll("details.pr").length])).toEqual([
+      ["v1alpha1", false, 1],
+      ["ResolverConfig", true, 2],
+      ["TimeSyncConfig", false, 1],
+    ]);
+    // Declared counts the documents; their names are one click away.
+    const docs = within(screen.getByRole("table", { name: "Declared" })).getByText("3");
+    expect(docs.closest("details")?.textContent).toContain("v1alpha1, ResolverConfig, TimeSyncConfig");
+  });
+});
+
 describe("the Intent tab, past one page", () => {
   it("reads every page of paths, up to the contract's 1,000", async () => {
     allPaths = Array.from({ length: 250 }, (_, i) => sum(i + 1, `machine.sysctls.k${i + 1}`, { matches: 3 }));
@@ -403,7 +439,10 @@ describe("the Intent tab, past one page", () => {
     const { container } = show("/clusters/cl-a/intent");
     await screen.findAllByText("machine.sysctls.k250");
     expect(container.querySelector("#ip-h .pill")?.textContent).toBe("250");
-    expect(container.querySelectorAll(".paths details")).toHaveLength(250);
+    expect(container.querySelectorAll(".paths details.pr")).toHaveLength(1);
+    expect(container.querySelector(".paths .more")?.textContent).toContain("249 paths");
+    fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+    expect(container.querySelectorAll(".paths details.pr")).toHaveLength(250);
   });
 });
 

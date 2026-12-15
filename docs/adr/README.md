@@ -168,5 +168,6 @@ paragraph and its status.
 | [0164](0164-a-resolution-takes-the-clusters-values-into-the-part-that-set-them.md) | A resolution takes the cluster's values into the part that set them | 2026-12-15 | accepted |
 | [0165](0165-the-console-compares-and-imports-a-machine.md) | The console compares with the cluster and imports a machine | 2026-12-15 | accepted |
 | [0166](0166-a-request-names-the-previews-it-was-shown.md) | A request names the previews it was shown | 2026-12-15 | accepted |
+| [0167](0167-the-configuration-page-shows-differences-first.md) | The Configuration page shows differences first | 2026-12-15 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |
