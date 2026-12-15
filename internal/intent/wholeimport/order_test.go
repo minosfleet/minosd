@@ -89,4 +89,13 @@ func TestOrderLikeMovesOnlyWhereAKeyIsWritten(t *testing.T) {
 	if _, err := OrderLike("- a\n", like); err == nil || !strings.Contains(err.Error(), "not a mapping") {
 		t.Errorf("a list as a document: %v", err)
 	}
+	// An alias could name another value once keys move: refused on either side.
+	for _, tx := range []string{"a: &x 1\nb: *x\n", "a:\n  b: &x {k: 1}\n"} {
+		if _, err := OrderLike(tx, "b: 1\n"); err == nil || !strings.Contains(err.Error(), "anchor or alias") {
+			t.Errorf("%q: %v", tx, err)
+		}
+		if _, err := OrderLike("b: 1\n", tx); err == nil || !strings.Contains(err.Error(), "anchor or alias") {
+			t.Errorf("%q as the model: %v", tx, err)
+		}
+	}
 }

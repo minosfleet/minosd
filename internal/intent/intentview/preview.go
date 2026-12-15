@@ -48,11 +48,13 @@ func Preview(layers []wholeimport.Layer, read, line string) (out server.ConfigIm
 		}
 		return out, nil, nil
 	}
-	// The result in the machine's order, as the agent writes it: only
-	// what changes a value shows as a change.
+	// The result in the order of the machine's read (Talos's own encoding
+	// order; the agent orders by the machine's stored configuration, which
+	// is the same unless it was applied in another order): a document or a
+	// field a layer holds does not show as moved.
 	wantText, err := wholeimport.OrderLike(want.Text, have.Text)
 	if err != nil {
-		return out, nil, errors.New("a part cannot be written in the machine's order")
+		return out, nil, errors.New("a part cannot be written in the order of the machine's read")
 	}
 	haveText, err := wholeimport.OrderLike(have.Text, have.Text)
 	if err != nil {
