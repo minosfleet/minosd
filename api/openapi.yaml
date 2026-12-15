@@ -1823,6 +1823,81 @@ paths:
                 $ref: '#/components/schemas/Problem'
       tags:
         - Config imports
+  /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/preview:
+    get:
+      operationId: getConfigImportPreview
+      description: |-
+        What applying the intent's current version would change on one machine the import read: the
+        diff of its configuration and the warnings to acknowledge. Computed by the hub from the read
+        and the intent's texts at each call; stores nothing. Operators and admins of the cluster.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: machineId
+          in: query
+          required: true
+          schema:
+            type: string
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigImportPreview'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ConfigImportProblem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Config imports
   /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/proposal:
     get:
       operationId: getConfigImportProposal
@@ -9090,12 +9165,18 @@ components:
         - notAvailable
         - refusedParts
         - intentChanged
+        - notWhole
+        - notCompared
+        - machineNotRead
       description: Why a config import cannot be read as a proposal or saved (409). New values may be added.
       x-enum-varnames:
         - ConfigImportConflictNotReady
         - ConfigImportConflictNotAvailable
         - ConfigImportConflictRefusedParts
         - ConfigImportConflictIntentChanged
+        - ConfigImportConflictNotWhole
+        - ConfigImportConflictNotCompared
+        - ConfigImportConflictMachineNotRead
     ConfigImportCreate:
       type: object
       properties:
@@ -9251,6 +9332,72 @@ components:
       x-enum-varnames:
         - ConfigImportPermissionAllowed
         - ConfigImportPermissionForbidden
+    ConfigImportPreview:
+      type: object
+      required:
+        - importId
+        - machineId
+        - intentVersion
+        - readAt
+        - diff
+        - removed
+        - added
+        - warnings
+        - paths
+      properties:
+        importId:
+          type: string
+          maxLength: 64
+        machineId:
+          type: string
+          maxLength: 64
+        intentVersion:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The intent's version the machine's configuration is rendered from.
+        readAt:
+          type: string
+          format: date-time
+          description: When the agent read the machine. A change made on it since is not in the diff.
+        diff:
+          type: string
+          maxLength: 4194304
+          description: |-
+            A unified diff of the machine's configuration as read ("a") and as the intent renders it
+            ("b"), in the same form: values that stay on the machine are written `!kept`, image fields
+            upgrades own are left out. Empty when the two are the same. Talos fills some fields in when
+            it takes a configuration: those are not in it.
+        removed:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Lines the diff removes.
+        added:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Lines the diff adds.
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApplyWarning'
+          maxItems: 32
+          description: The warnings of what changes on the machine's Talos line, as a request acknowledges them.
+        paths:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApplyWarningPath'
+          maxItems: 100
+          description: |-
+            The paths that change and carry a warning or are never applied, those never applied first; a
+            request that changes one of them is refused.
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        What applying the intent's current version would change on one machine, from an import's read
+        of it. Holds the cluster's configuration and the intent's text in clear, Talos's secrets
+        excepted: operators and admins of the cluster read it.
     ConfigImportProblem:
       type: object
       required:

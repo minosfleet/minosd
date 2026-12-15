@@ -616,6 +616,9 @@ type IntentReport struct {
 	// UnnamedExtra counts the paths a comparison of the whole form found
 	// on the machine and not in the intent, and did not name.
 	UnnamedExtra int64
+	// Reached are the ids of the label layers a comparison of the whole
+	// form said reached the machine, as a JSON list; "" otherwise.
+	Reached string
 }
 
 // Machine, ClusterDoc and Change are what an agent reported, kept as the

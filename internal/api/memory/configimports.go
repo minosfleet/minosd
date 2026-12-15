@@ -9,6 +9,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
+	"github.com/minosfleet/minosd/internal/intent/wholeimport"
 )
 
 // Config imports. There is no agent here: SayConfigImport stands in for
@@ -334,4 +335,34 @@ func (s *Server) SaveConfigImport(_ context.Context, req server.SaveConfigImport
 	resp := server.SaveConfigImport201JSONResponse{Body: clone(*in), Headers: server.SaveConfigImport201ResponseHeaders{Location: intentLocation(req.ClusterId)}}
 	s.remember(scope, req.Params.IdempotencyKey, reqHash, resp, in.Id)
 	return resp, nil
+}
+
+// GetConfigImportPreview diffs a machine's read against the intent's text.
+// This server knows no label layers: only the text is rendered.
+func (s *Server) GetConfigImportPreview(_ context.Context, req server.GetConfigImportPreviewRequestObject) (server.GetConfigImportPreviewResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ci, ok := s.configImportOf(req.ClusterId, req.Id)
+	if !ok {
+		return server.GetConfigImportPreview404ApplicationProblemPlusJSONResponse(problem(404, "no such config import")), nil
+	}
+	if c := conflictOf(ci); c != nil {
+		return server.GetConfigImportPreview409ApplicationProblemPlusJSONResponse(*c), nil
+	}
+	in, has := s.intents[req.ClusterId]
+	if !has || in.Form != server.IntentFormWhole || in.Patches == nil {
+		return server.GetConfigImportPreview409ApplicationProblemPlusJSONResponse(configImportProblem("the cluster's intent is not of the whole form", server.ConfigImportConflictNotWhole)), nil
+	}
+	for _, m := range ci.reading.Machines {
+		if m.ID != req.Params.MachineId {
+			continue
+		}
+		out, err := intent.Preview([]wholeimport.Layer{{Text: *in.Patches}}, m.Text, "1.14")
+		if err != nil {
+			return server.GetConfigImportPreview409ApplicationProblemPlusJSONResponse(configImportProblem(err.Error(), server.ConfigImportConflictNotWhole)), nil
+		}
+		out.ImportId, out.MachineId, out.IntentVersion, out.ReadAt = ci.view.Id, m.ID, in.Version, *ci.view.ReadAt
+		return server.GetConfigImportPreview200JSONResponse(out), nil
+	}
+	return server.GetConfigImportPreview409ApplicationProblemPlusJSONResponse(configImportProblem("the import did not read this machine", server.ConfigImportConflictMachineNotRead)), nil
 }

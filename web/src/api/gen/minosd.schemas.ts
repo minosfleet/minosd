@@ -2475,6 +2475,9 @@ export const ConfigImportConflict = {
   ConfigImportConflictNotAvailable: 'notAvailable',
   ConfigImportConflictRefusedParts: 'refusedParts',
   ConfigImportConflictIntentChanged: 'intentChanged',
+  ConfigImportConflictNotWhole: 'notWhole',
+  ConfigImportConflictNotCompared: 'notCompared',
+  ConfigImportConflictMachineNotRead: 'machineNotRead',
 } as const;
 
 /**
@@ -2561,6 +2564,55 @@ export interface ConfigImportPart {
      * @minimum 1
      */
   machines: number;
+  [key: string]: unknown;
+}
+
+/**
+ * What applying the intent's current version would change on one machine, from an import's read
+ * of it. Holds the cluster's configuration and the intent's text in clear, Talos's secrets
+ * excepted: operators and admins of the cluster read it.
+ */
+export interface ConfigImportPreview {
+  /** @maxLength 64 */
+  importId: string;
+  /** @maxLength 64 */
+  machineId: string;
+  /**
+     * The intent's version the machine's configuration is rendered from.
+     * @minimum 1
+     */
+  intentVersion: number;
+  /** When the agent read the machine. A change made on it since is not in the diff. */
+  readAt: string;
+  /**
+     * A unified diff of the machine's configuration as read ("a") and as the intent renders it
+     * ("b"), in the same form: values that stay on the machine are written `!kept`, image fields
+     * upgrades own are left out. Empty when the two are the same. Talos fills some fields in when
+     * it takes a configuration: those are not in it.
+     * @maxLength 4194304
+     */
+  diff: string;
+  /**
+     * Lines the diff removes.
+     * @minimum 0
+     */
+  removed: number;
+  /**
+     * Lines the diff adds.
+     * @minimum 0
+     */
+  added: number;
+  /**
+     * The warnings of what changes on the machine's Talos line, as a request acknowledges them.
+     * @maxItems 32
+     */
+  warnings: ApplyWarning[];
+  /**
+     * The paths that change and carry a warning or are never applied, those never applied first; a
+     * request that changes one of them is refused.
+     * @maxItems 100
+     */
+  paths: ApplyWarningPath[];
   [key: string]: unknown;
 }
 
@@ -6244,6 +6296,10 @@ export type ListConfigImportsParams = {
    */
   cursor?: PageParamsCursorParameter;
   sort?: ConfigImportSort;
+};
+
+export type GetConfigImportPreviewParams = {
+  machineId: string;
 };
 
 export type ListClusterHistoryParams = {

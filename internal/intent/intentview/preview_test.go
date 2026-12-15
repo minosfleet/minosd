@@ -1,0 +1,91 @@
+package intentview
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/siderolabs/talos/pkg/machinery/config/encoder"
+	"github.com/siderolabs/talos/pkg/machinery/config/generate"
+	"github.com/siderolabs/talos/pkg/machinery/config/machine"
+	"github.com/siderolabs/talos/pkg/machinery/constants"
+
+	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/intent"
+	"github.com/minosfleet/minosd/internal/intent/wholeimport"
+)
+
+// previewRead is a generated worker with a TimeSyncConfig, as the agent
+// reads it for an import.
+func previewRead(t *testing.T) string {
+	t.Helper()
+	in, err := generate.NewInput("minosd-preview", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := in.Config(machine.TypeWorker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := p.EncodeBytes(encoder.WithComments(encoder.CommentsDisabled))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw = append(raw, []byte("---\napiVersion: v1alpha1\nkind: TimeSyncConfig\nenabled: false\n")...)
+	text, _, err := intent.ReadWhole(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return text
+}
+
+// A text that removes a document and adds a field: the diff shows both,
+// counts the lines of the document removed (its "---" line included), and
+// the paths that change carry their warnings. The same text again is no
+// diff and no path.
+func TestAPreviewDiffsTheReadAgainstTheText(t *testing.T) {
+	read := previewRead(t)
+	var docs []string
+	for _, d := range strings.Split(read, "---\n") {
+		if !strings.Contains(d, "kind: TimeSyncConfig\n") {
+			docs = append(docs, d)
+		}
+	}
+	edited := strings.Replace(strings.Join(docs, "---\n"), "machine:\n", "machine:\n  sysctls:\n    net.core.somaxconn: \"1024\"\n", 1)
+	if edited == read {
+		t.Fatal("the text was not edited")
+	}
+	out, err := Preview([]wholeimport.Layer{{Text: edited}}, read, "1.14")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"-kind: TimeSyncConfig", "+    net.core.somaxconn: \"1024\""} {
+		if !strings.Contains(out.Diff, want) {
+			t.Errorf("the diff does not show %q:\n%s", want, out.Diff)
+		}
+	}
+	if out.Removed != 4 {
+		t.Errorf("lines removed: %d, want 4 (the document's three and its separator)\n%s", out.Removed, out.Diff)
+	}
+	if out.Added < 1 {
+		t.Errorf("lines added: %d\n%s", out.Added, out.Diff)
+	}
+	// The paths listed are those with a warning: the document removed,
+	// whose kind minosd has no class for; a sysctl carries none.
+	var doc bool
+	for _, p := range out.Paths {
+		if p.Document == "TimeSyncConfig" && p.Path == nil {
+			doc = true
+		}
+	}
+	if !doc || !slices.Contains(out.Warnings, server.ApplyWarningNotTriedByMinosd) {
+		t.Errorf("the document removed is not warned of: %+v, %v", out.Paths, out.Warnings)
+	}
+	same, err := Preview([]wholeimport.Layer{{Text: read}}, read, "1.14")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if same.Diff != "" || same.Removed != 0 || same.Added != 0 || len(same.Paths) != 0 || len(same.Warnings) != 0 {
+		t.Errorf("the same text previews a change: %+v", same)
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/allowlist"
@@ -196,6 +197,21 @@ func reportInput(clusterID string, r *linkv1alpha1.IntentReportRequest) (reportI
 // is, never as younger.
 const reportRefresh = time.Minute
 
+// reachedOf is the record of the label layers a report of the whole form
+// said reached the machine: their ids sorted, as JSON; "" for a report of
+// the patches form.
+func reachedOf(in reportIn) (string, error) {
+	if !in.whole {
+		return "", nil
+	}
+	ids := slices.Sorted(slices.Values(in.reached))
+	if ids == nil {
+		ids = []string{}
+	}
+	b, err := json.Marshal(ids)
+	return string(b), err
+}
+
 // writeReport is the part of a report that runs in the store's
 // transaction: the version is still the one held, the machine is in the
 // cluster's view, and the report is not the one kept. The same report
@@ -223,10 +239,14 @@ func writeReport(ctx context.Context, q store.Queries, in reportIn, paths string
 			return false, nil, err
 		}
 	} else {
+		reached, err := reachedOf(in)
+		if err != nil {
+			return false, nil, err
+		}
 		kept, err := q.GetIntentReport(ctx, in.machineID)
 		switch {
 		case err == nil && kept.ClusterID == in.clusterID && kept.IntentVersion == in.version && kept.IntentDigest == in.digest &&
-			kept.TalosVersion == in.talos && kept.Paths == paths && kept.UnnamedExtra == in.unnamed:
+			kept.TalosVersion == in.talos && kept.Paths == paths && kept.UnnamedExtra == in.unnamed && kept.Reached == reached:
 			// The same comparison again: nothing changed for a reader, so
 			// no event. Its time is the record's age (pathsBefore), so it
 			// moves, but at most once per reportRefresh, so that an agent
@@ -243,7 +263,7 @@ func writeReport(ctx context.Context, q store.Queries, in reportIn, paths string
 		}
 		if err := q.PutIntentReport(ctx, store.IntentReport{
 			MachineID: in.machineID, ClusterID: in.clusterID, IntentVersion: in.version, IntentDigest: in.digest,
-			TalosVersion: in.talos, ReportedAt: store.Micros(now), Paths: paths, UnnamedExtra: in.unnamed,
+			TalosVersion: in.talos, ReportedAt: store.Micros(now), Paths: paths, UnnamedExtra: in.unnamed, Reached: reached,
 		}); err != nil {
 			return false, nil, err
 		}
