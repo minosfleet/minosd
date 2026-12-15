@@ -109,6 +109,9 @@ details.inl[open] > summary { margin-bottom: 4px; }
 @media (max-width: 720px) { .tgc { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* Import from the cluster: the line of facts with its buttons, each part's tick in its heading, what is left out. */
+/* The import: the layers left, the chosen layer's text right. */
+.cm.imp-cm { grid-template-columns: 300px minmax(0, 1fr); }
+@media (max-width: 1279px) { .cm.imp-cm { grid-template-columns: minmax(0, 1fr); } }
 .imp-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .imp-part .ph label { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; }
 .imp-left { margin: 0; padding: 0 16px 12px 32px; color: var(--fg-2); font-size: 12.5px; display: grid; gap: 4px; }
