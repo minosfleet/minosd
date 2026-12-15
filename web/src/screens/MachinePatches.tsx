@@ -25,9 +25,14 @@ import { Status } from "../ui/bits";
 import { First, MachineIntent, shown, useIntent, useIntentLayers } from "../ui/intent";
 import { MachineFrame } from "../ui/MachineFrame";
 import { meQuery } from "../shell/session";
+import { loadPatchText } from "../ui/lazyText";
 import "../styles/cluster.css";
 
-const LayerPanel = lazy(() => import("./LayerPanel"));
+// The panel fetches the editor beside its own code.
+const LayerPanel = lazy(() => {
+  void loadPatchText();
+  return import("./LayerPanel");
+});
 
 export default function MachinePatchesTab() {
   return <MachineFrame tab="patches">{(m, c) => (c ? <Tab m={m} c={c} /> : <p className="note dim">Loading…</p>)}</MachineFrame>;

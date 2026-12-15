@@ -10,7 +10,7 @@
 // shown: saving changes no node.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
 import { ApiError } from "../api/fetcher";
@@ -37,8 +37,9 @@ import { Card } from "../ui/parts";
 import { PageHead } from "../ui/head";
 import { useIntentLayers } from "../ui/intent";
 import { useFormat } from "../ui/format";
-import { isWhole, keptLines } from "../ui/rendering";
-import { errorsOf, PatchText, Problems, selectLine, useValidation, type Validation } from "../ui/validation";
+import { isWhole } from "../ui/rendering";
+import { PatchText, type EditorHandle } from "../ui/lazyText";
+import { errorsOf, Problems, selectLine, useValidation, type Validation } from "../ui/validation";
 
 export interface PanelMachine {
   id: string;
@@ -209,7 +210,7 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
   const [outcome, setOutcome] = useState<Outcome>(null);
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const area = useRef<HTMLTextAreaElement>(null);
+  const area = useRef<EditorHandle>(null);
   const keys = useRef(new Map<string, string>());
   const ids = useId();
   const target = targetOf(form);
@@ -217,7 +218,6 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
   // The whole form is checked at save by its own checks; the hub's validators read the patches form only.
   const whole = isWhole(intent.data);
   const { v, check } = useValidation(c.id, whole ? "" : text, target ?? undefined);
-  const kept = useMemo(() => (whole ? keptLines(text) : undefined), [whole, text]);
   // Format and Rewrite answer a new text; it replaces this one only on the person's word.
   const fmt = useFormat({
     clusterId: c.id,
@@ -329,7 +329,7 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
     }
   };
 
-  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+  const onKey = (e: KeyboardEvent) => {
     if (fmt.onKey(e)) {
       return;
     }
@@ -350,7 +350,7 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
       ) : (
         <Target c={c} form={form} onForm={setForm} machines={machines.data?.items ?? []} ids={ids} />
       )}
-      <PatchText area={area} value={text} onChange={setText} onKeyDown={onKey} v={shown} rows={14} focus kept={kept} />
+      <PatchText area={area} value={text} onChange={setText} onKeyDown={onKey} v={shown} rows={14} focus whole={whole} />
       <Said outcome={outcome} />
       <p className="fhint">
         {dirty

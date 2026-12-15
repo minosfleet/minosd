@@ -23,17 +23,6 @@ export function isWhole(i: ClusterIntent | undefined): boolean {
   return i?.form === "whole";
 }
 
-/** The lines of a text (counted from 1) that hold a value the machine keeps. */
-export function keptLines(text: string): Set<number> {
-  const out = new Set<number>();
-  text.split("\n").forEach((l, i) => {
-    if (/(^|[\s:-])!kept\s*$/.test(l)) {
-      out.add(i + 1);
-    }
-  });
-  return out;
-}
-
 type Row = IntentRenderedField & { n: number };
 
 export function Rendering({ clusterId, intent, layers }: { clusterId: string; intent: ClusterIntent; layers: IntentLayer[] }) {

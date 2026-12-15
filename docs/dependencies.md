@@ -178,12 +178,14 @@ docs/release.md).
 | `@tanstack/react-query` | 5.107.1 | MIT | Server data cache | **One author with most commits** |
 | `@tanstack/react-virtual` | 3.14.26 | MIT | Long lists | 30 authors |
 | `react-aria-components` | 1.22.1 | Apache-2.0 | Palette and dialogs | Adobe, 54 authors |
+| `@codemirror/view`, `state`, `language`, `lang-yaml`, `commands`, `search`, `lint`, `autocomplete`; `@lezer/highlight` | 6.44.2, 6.7.6, 6.13.1, 6.1.3, 6.11.2, 6.7.3, 6.9.8, 6.20.4; 1.2.5 | MIT | The YAML editor of the two screens that edit a text | **One maintainer**, by his own words: a named exception, as the Talos libraries are; used by Grafana, Gitea, Home Assistant and Rancher. `@lezer/yaml` 1.0.4, `@lezer/lr` 1.4.13 and `@lezer/common` 1.5.7 are held by overrides to releases two weeks old |
 
 The icons are the Minos set, drawn for minosd by its author, under the
 project's licence, Apache-2.0; sources in `web/icons/`. No third-party icon is used.
 
-The runtime part of the lock file: 26 packages, MIT 17, Apache-2.0 8 (the
-react-aria family, `@swc/helpers`), 0BSD 1 (`tslib`).
+The runtime part of the lock file: 40 packages, MIT 31 (17 of them the
+CodeMirror family), Apache-2.0 8 (the react-aria family, `@swc/helpers`),
+0BSD 1 (`tslib`).
 
 ### Console build and test tools
 

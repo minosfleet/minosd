@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { marksOf, selectedLine, textOf, typeText } from "../test/editor";
 
 import ClusterIntent from "./ClusterIntent";
 import ClusterIntentEdit from "./ClusterIntentEdit";
@@ -270,10 +271,10 @@ describe("the Intent tab", () => {
     declared = { ...intent, patches: undefined, refused: [{ line: 5, path: "machine.network.hostname", reason: "redactedPath" }] };
     hub();
     openEdit();
-    const area = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Patches, YAML" });
+    const area = await screen.findByRole("textbox", { name: "Patches, YAML" });
     await screen.findByText(/the hub refuses version 4 and does not show it/);
-    expect(area.value).toBe("");
-    fireEvent.change(area, { target: { value: "machine:\n  time:\n    servers: [b.example]\n" } });
+    expect(textOf(area)).toBe("");
+    typeText(area, "machine:\n  time:\n    servers: [b.example]\n");
     fireEvent.click(screen.getByRole("button", { name: /Save as version 5/ }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect([sent[0]?.method, sent[0]?.headers.get("If-Match")]).toEqual(["PUT", '"e-4"']);
@@ -302,8 +303,8 @@ function openEdit() {
 async function editing() {
   hub();
   openEdit();
-  const area = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Patches, YAML" });
-  await waitFor(() => expect(area.value).toBe(intent.patches));
+  const area = await screen.findByRole("textbox", { name: "Patches, YAML" });
+  await waitFor(() => expect(textOf(area)).toBe(intent.patches));
   return area;
 }
 
@@ -339,7 +340,7 @@ describe("the Intent tab of a cluster whose agent is away", () => {
 describe("the edit mode", () => {
   it("saves with the etag it read in If-Match", async () => {
     const area = await editing();
-    fireEvent.change(area, { target: { value: "machine:\n  time:\n    servers: [b.example]\n" } });
+    typeText(area, "machine:\n  time:\n    servers: [b.example]\n");
     fireEvent.click(screen.getByRole("button", { name: /Save as version 5/ }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect([sent[0]?.method, sent[0]?.path, sent[0]?.headers.get("If-Match")]).toEqual(["PUT", `${api}/clusters/cl-a/intent`, '"e-4"']);
@@ -350,8 +351,8 @@ describe("the edit mode", () => {
     declared = null;
     hub();
     openEdit();
-    const area = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Patches, YAML" });
-    fireEvent.change(area, { target: { value: "machine:\n  sysctls: {a: \"1\"}\n" } });
+    const area = await screen.findByRole("textbox", { name: "Patches, YAML" });
+    typeText(area, "machine:\n  sysctls: {a: \"1\"}\n");
     fireEvent.keyDown(area, { key: "Enter", ctrlKey: true });
     await waitFor(() => expect(sent).toHaveLength(1));
     expect([sent[0]?.method, sent[0]?.headers.get("If-Match"), Boolean(sent[0]?.headers.get("Idempotency-Key"))]).toEqual(["POST", null, true]);
@@ -372,7 +373,7 @@ describe("the edit mode", () => {
         extra: echo,
       });
     const area = await editing();
-    fireEvent.change(area, { target: { value: "cluster:\n  x: 1\n" } });
+    typeText(area, "cluster:\n" + Array.from({ length: 30 }, (_, i) => `  x${i}: 1\n`).join(""));
     fireEvent.click(screen.getByRole("button", { name: /Save as version 5/ }));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Not saved.");
@@ -386,19 +387,20 @@ describe("the edit mode", () => {
     expect(document.body.textContent).not.toContain(echo);
     // A line number moves the caret to that line of the text.
     fireEvent.click(screen.getByRole("button", { name: "Go to line 18" }));
-    expect(document.activeElement).toBe(area);
+    // (The focus moves in a browser; jsdom does not focus an editable element: the e2e test sees it.)
+    expect(selectedLine(area)).toBe(18);
   });
 
   it("says another version was saved meanwhile on 412, keeps the text, and loads the new one only when asked", async () => {
     answer = () => json(412, { title: "Precondition Failed", status: 412, detail: "If-Match does not match" });
     const area = await editing();
-    fireEvent.change(area, { target: { value: "mine\n" } });
+    typeText(area, "mine\n");
     fireEvent.click(screen.getByRole("button", { name: /Save as version 5/ }));
     expect((await screen.findByRole("alert")).textContent).toContain("Another version was saved meanwhile");
-    expect(area.value).toBe("mine\n");
+    expect(textOf(area)).toBe("mine\n");
     declared = { ...intent, version: 5, etag: "e-5", patches: "theirs\n" };
     fireEvent.click(screen.getByRole("button", { name: "load the current version" }));
-    await waitFor(() => expect(area.value).toBe("theirs\n"));
+    await waitFor(() => expect(textOf(area)).toBe("theirs\n"));
     expect(screen.getByRole("button", { name: /Save as version 6/ })).toBeTruthy();
   });
 });
@@ -452,8 +454,8 @@ describe("the edit mode, when a save does not go through", () => {
     answer = () => json(409, { title: "Conflict", status: 409, detail: "the cluster has an intent" });
     hub();
     openEdit();
-    const area = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Patches, YAML" });
-    fireEvent.change(area, { target: { value: "machine:\n  sysctls: {a: \"1\"}\n" } });
+    const area = await screen.findByRole("textbox", { name: "Patches, YAML" });
+    typeText(area, "machine:\n  sysctls: {a: \"1\"}\n");
     fireEvent.click(screen.getByRole("button", { name: /^Declare/ }));
     expect((await screen.findByRole("alert")).textContent).toContain("Another version was saved meanwhile");
   });
@@ -461,7 +463,7 @@ describe("the edit mode, when a save does not go through", () => {
   it("says the role does not allow it on 403", async () => {
     answer = () => json(403, { title: "Forbidden", status: 403, detail: "viewer" });
     const area = await editing();
-    fireEvent.change(area, { target: { value: "x: 1\n" } });
+    typeText(area, "x: 1\n");
     fireEvent.click(screen.getByRole("button", { name: /Save as version 5/ }));
     expect((await screen.findByRole("alert")).textContent).toContain("your role does not allow it; version 4 stays");
   });
@@ -471,7 +473,7 @@ describe("the edit mode, when a save does not go through", () => {
       throw new TypeError("network down");
     };
     const area = await editing();
-    fireEvent.change(area, { target: { value: "x: 1\n" } });
+    typeText(area, "x: 1\n");
     fireEvent.click(screen.getByRole("button", { name: /Save as version 5/ }));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Not known if saved");
@@ -486,8 +488,8 @@ describe("the edit mode, when a save does not go through", () => {
     };
     hub();
     openEdit();
-    const area = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Patches, YAML" });
-    fireEvent.change(area, { target: { value: "x: 1\n" } });
+    const area = await screen.findByRole("textbox", { name: "Patches, YAML" });
+    typeText(area, "x: 1\n");
     fireEvent.click(screen.getByRole("button", { name: /^Declare/ }));
     expect((await screen.findByRole("alert")).textContent).toContain("save again to repeat the same request");
     fireEvent.click(screen.getByRole("button", { name: /^Declare/ }));
@@ -498,35 +500,35 @@ describe("the edit mode, when a save does not go through", () => {
   it("keeps the text and the version when the current version cannot be read", async () => {
     answer = () => json(412, { title: "Precondition Failed", status: 412 });
     const area = await editing();
-    fireEvent.change(area, { target: { value: "mine\n" } });
+    typeText(area, "mine\n");
     fireEvent.click(screen.getByRole("button", { name: /Save as version 5/ }));
     await screen.findByRole("alert");
     readsFail = true;
     fireEvent.click(screen.getByRole("button", { name: "load the current version" }));
     expect((await screen.findByRole("alert")).textContent).toContain("could not be read");
-    expect(area.value).toBe("mine\n");
+    expect(textOf(area)).toBe("mine\n");
     expect(screen.getByRole("button", { name: /Save as version 5/ })).toBeTruthy();
   });
 
   it("keeps the editor and its text when a read in the background fails", async () => {
     const area = await editing();
-    fireEvent.change(area, { target: { value: "mine\n" } });
+    typeText(area, "mine\n");
     readsFail = true;
     await act(() => client.invalidateQueries());
     await screen.findByText(/Your text is kept/);
-    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Patches, YAML" }).value).toBe("mine\n");
+    expect(textOf(screen.getByRole("textbox", { name: "Patches, YAML" }))).toBe("mine\n");
   });
 });
 
 describe("leaving the edit mode", () => {
   it("asks before Esc leaves unsaved text, and stays on Cancel", async () => {
     const area = await editing();
-    fireEvent.change(area, { target: { value: "mine\n" } });
+    typeText(area, "mine\n");
     area.blur();
     fireEvent.keyDown(document.body, { key: "Escape" });
     const dialog = await screen.findByRole("alertdialog", { name: "Leave without saving?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Patches, YAML" }).value).toBe("mine\n");
+    expect(textOf(screen.getByRole("textbox", { name: "Patches, YAML" }))).toBe("mine\n");
     fireEvent.click(screen.getByRole("link", { name: /Cancel/ }));
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Leave without saving" }));
     await screen.findByRole("heading", { name: /^Version 4 against the machines/ });
@@ -596,14 +598,14 @@ describe("Format and Rewrite in the editor", () => {
     await within(dialog).findByText(/indentation, quoting and document separators/);
     expect(within(dialog).getByLabelText("The difference").textContent).toContain('+    servers: ["time.example"]');
     expect(sent.map((s) => [s.method, s.path, (s.body as { action: string }).action])).toEqual([["POST", `${api}/clusters/cl-a/intent/format`, "layout"]]);
-    expect(area.value).toBe(intent.patches);
+    expect(textOf(area)).toBe(intent.patches);
 
     fireEvent.click(within(dialog).getByRole("checkbox", { name: /Order fields as Talos does/ }));
     await waitFor(() => expect((sent[1]?.body as { action: string } | undefined)?.action).toBe("schemaOrder"));
 
     fireEvent.click(await within(dialog).findByRole("button", { name: "Replace the text" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(area.value).toBe(laidOut);
+    expect(textOf(area)).toBe(laidOut);
     expect(sent.filter((s) => !s.path.endsWith("/intent/format"))).toEqual([]);
   });
 
@@ -615,7 +617,7 @@ describe("Format and Rewrite in the editor", () => {
     await within(dialog).findByLabelText("The difference");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(area.value).toBe(intent.patches);
+    expect(textOf(area)).toBe(intent.patches);
   });
 
   it("says when there is nothing to change, and offers no replace", async () => {
@@ -638,7 +640,7 @@ describe("Format and Rewrite in the editor", () => {
       ],
     };
     const area = await editing();
-    fireEvent.change(area, { target: { value: "machine:\n  nodeLabels:\n    a: b\n" } });
+    typeText(area, "machine:\n  nodeLabels:\n    a: b\n");
     const rewrite = await screen.findByRole("button", { name: "Rewrite for Talos 1.14" });
     answer = () =>
       json(200, {
@@ -673,7 +675,7 @@ describe("Format and Rewrite in the editor", () => {
     await within(dialog).findByText(/1 change; valid for Talos 1.14/);
     within(dialog).getByText(/Line 2: machine.nodeLabels moves to labels/);
     fireEvent.click(within(dialog).getByRole("button", { name: "Replace the text" }));
-    await waitFor(() => expect(area.value).toBe(next));
+    await waitFor(() => expect(textOf(area)).toBe(next));
   });
 });
 
@@ -712,15 +714,17 @@ describe("the whole form in the editor", () => {
     };
     hub();
     openEdit();
-    const area = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Configuration, YAML" });
-    await waitFor(() => expect(area.value).toBe(whole.patches));
+    const area = await screen.findByRole("textbox", { name: "Configuration, YAML" });
+    await waitFor(() => expect(textOf(area)).toBe(whole.patches));
     expect(screen.getByRole("heading", { name: "Result on" })).toBeTruthy();
     const table = await screen.findByRole("table", { name: "Fields on alpha-w-001" });
     // jsdom lays out no rows of a virtual table: the count says both fields came.
     await waitFor(() => expect(table.getAttribute("aria-rowcount")).toBe("3"));
     // Line 3 holds the kept token, and only it is marked.
-    expect([...document.querySelectorAll(".gut .kept")].map((e) => e.textContent)).toEqual(["3"]);
-    fireEvent.change(area, { target: { value: `${whole.patches}  # more\n` } });
+    expect(marksOf(area)).toEqual(["3:kept"]);
+    // The token is the badge, not the word.
+    expect([...document.querySelectorAll(".cm-kept")].map((e) => e.textContent)).toEqual(["🔒 kept on the machine"]);
+    typeText(area, `${whole.patches}  # more\n`);
     await new Promise((r) => setTimeout(r, 700));
     expect(validations).toBe(0);
   });

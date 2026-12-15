@@ -3,17 +3,14 @@
 // with the call before it called off; asked again before a save and before
 // an apply. Nothing of the schema is in the browser: the hub answers per
 // Talos line, and its answer is advice (each machine's Talos has the last
-// word, in the agent's comparison). And the text field with its line numbers,
-// where a line with a problem is marked.
+// word, in the agent's comparison). The text itself is edited in
+// ui/patchText.tsx.
 
 import "../styles/config.css";
 
-import { useMemo, useRef, type KeyboardEvent, type RefObject } from "react";
-
-import { count, plural } from "../lib/format";
+import { plural } from "../lib/format";
 import { reasonWords } from "../lib/intent";
 import { notAppliedWhy, warningPath } from "../lib/applyWarnings";
-import { marksByLine } from "../lib/layers";
 import { Status } from "./bits";
 import type { Validation } from "./validate";
 
@@ -178,83 +175,12 @@ export function ProblemTable({ v, onLine }: { v: Validation; onLine(line: number
   );
 }
 
-/** Selects a line of a text field, counted from 1, and puts the focus there. */
-export function selectLine(a: HTMLTextAreaElement | null, line: number) {
-  if (!a) {
-    return;
-  }
-  const lines = a.value.split("\n");
-  const start = lines.slice(0, line - 1).reduce((n, l) => n + l.length + 1, 0);
-  a.focus();
-  a.setSelectionRange(start, start + (lines[line - 1]?.length ?? 0));
+/** Selects a line of the editor's text, counted from 1, and puts the focus there. */
+export function selectLine(a: { selectLine(n: number): void } | null, line: number) {
+  a?.selectLine(line);
 }
 
-/** The text field of patches with its line numbers; a line with a problem has its number marked by its worst severity. */
-export function PatchText({
-  area,
-  value,
-  onChange,
-  onKeyDown,
-  v,
-  rows = 22,
-  label = "Patches, YAML",
-  focus = false,
-  kept,
-}: {
-  area: RefObject<HTMLTextAreaElement | null>;
-  value: string;
-  onChange(v: string): void;
-  onKeyDown?(e: KeyboardEvent<HTMLTextAreaElement>): void;
-  v: Validation;
-  rows?: number;
-  label?: string;
-  focus?: boolean;
-  /** Lines that hold a value the machine keeps (the whole form), marked in the gutter. */
-  kept?: Set<number>;
-}) {
-  const gut = useRef<HTMLDivElement>(null);
-  const marks = useMemo(() => {
-    if (v.state === "done") {
-      return marksByLine(v.result.problems);
-    }
-    if (v.state === "refused") {
-      return new Map(v.parts.map((x) => [x.line, "error"]));
-    }
-    return new Map<number, string>();
-  }, [v]);
-  const n = value.split("\n").length;
-  return (
-    <div className="edw">
-      {/* Data, as the text beside it: the line numbers are not words of the screen. */}
-      <div className="gut" aria-hidden="true" data-row>
-        <div ref={gut}>
-          {Array.from({ length: n }, (_, i) => (
-            <span key={i} className={marks.has(i + 1) ? (marks.get(i + 1) === "error" ? "m crit" : "m warn") : kept?.has(i + 1) ? "kept" : undefined}>
-              {count(i + 1)}
-            </span>
-          ))}
-        </div>
-      </div>
-      <textarea
-        ref={area}
-        className="ed"
-        aria-label={label}
-        spellCheck={false}
-        autoCapitalize="off"
-        autoComplete="off"
-        wrap="off"
-        rows={rows}
-        value={value}
-        data-row
-        {...(focus ? { "data-focus": true } : {})}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={onKeyDown}
-        onScroll={(e) => {
-          if (gut.current) {
-            gut.current.style.transform = `translateY(${-e.currentTarget.scrollTop}px)`;
-          }
-        }}
-      />
-    </div>
-  );
+/** The words of a problem's kind. */
+export function kindOf(kind: string): string {
+  return kindWords[kind] ?? kind;
 }

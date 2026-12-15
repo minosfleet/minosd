@@ -93,7 +93,8 @@ export function Dialog(p: { title: string; onClose(): void; children: ReactNode;
       // Esc is answered here, before the browser takes it as its own request to close; a dialog opened
       // from another one closes alone.
       onKeyDown={(e) => {
-        if (e.key === "Escape") {
+        // An Esc something inside took (the editor's search, its extra cursors) is not the dialog's.
+        if (e.key === "Escape" && !e.defaultPrevented) {
           e.preventDefault();
           e.stopPropagation();
           dismiss();

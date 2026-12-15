@@ -9,6 +9,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@te
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { marksOf, textOf, typeText } from "../test/editor";
 
 import { checked, inOrder, marksByLine, parseLabels, partStates, reaches } from "../lib/layers";
 import { machinePartState } from "../lib/machinepart";
@@ -189,7 +190,7 @@ afterEach(() => {
   version = 4;
 });
 
-const area = () => screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Patches, YAML" });
+const area = () => screen.findByRole("textbox", { name: "Patches, YAML" });
 
 describe("the order of layers", () => {
   it("is by rank (roles, labels, a machine), then position, then id", () => {
@@ -361,7 +362,7 @@ describe("the Intent tab", () => {
     fireEvent.click(within(dialog).getByRole("radio", { name: /^Control planes/ }));
     expect(within(dialog).getByRole("radio", { name: /^Control planes/ }).getAttribute("aria-checked")).toBe("true");
     expect(within(dialog).getAllByRole("radio")).toHaveLength(4);
-    fireEvent.change(await area(), { target: { value: "cluster:\n  apiServer: {}\n" } });
+    typeText(await area(), "cluster:\n  apiServer: {}\n");
     fireEvent.click(within(dialog).getByRole("button", { name: /^Save/ }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.body).toEqual({ target: { kind: "role", role: "controlplane" }, patches: "cluster:\n  apiServer: {}\n", position: 0 });
@@ -380,7 +381,7 @@ describe("the Intent tab", () => {
     await screen.findByRole("heading", { level: 1, name: "Add a patch" });
     const dialog = document.querySelector("section.lpc") as HTMLElement;
     fireEvent.click(within(dialog).getByRole("radio", { name: /^Workers/ }));
-    fireEvent.change(await area(), { target: { value: "cluster:\n  apiServer: {}\n" } });
+    typeText(await area(), "cluster:\n  apiServer: {}\n");
     // Pressed before the hub's answer is on the screen.
     fireEvent.click(within(dialog).getByRole("button", { name: /^Save/ }));
     await within(dialog).findByText(/Not saved yet\./);
@@ -397,11 +398,11 @@ describe("the Intent tab", () => {
     await screen.findByRole("heading", { level: 1, name: "Add a patch" });
     const dialog = document.querySelector("section.lpc") as HTMLElement;
     await waitFor(() => expect(within(dialog).getByRole("radio", { name: /^One machine/ }).getAttribute("aria-checked")).toBe("true"));
-    fireEvent.change(await area(), { target: { value: "machine:\n  install: {}\n" } });
+    typeText(await area(), "machine:\n  install: {}\n");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(screen.getAllByTestId("where")[0]?.textContent).toBe("/clusters/cl-a/intent/layers/new");
     expect(within(dialog).getByRole("alert").textContent).toBe("Your text is not saved.");
-    expect((await area()).value).toBe("machine:\n  install: {}\n");
+    expect(textOf(await area())).toBe("machine:\n  install: {}\n");
     fireEvent.click(within(dialog).getByRole("button", { name: "Drop the text" }));
     await waitFor(() => expect(screen.getAllByTestId("where")[0]?.textContent).toBe("/clusters/cl-a/intent"));
   });
@@ -412,8 +413,8 @@ describe("the Intent tab", () => {
     await screen.findByRole("heading", { level: 1, name: "Edit a patch" });
     const dialog = document.querySelector("section.lpc") as HTMLElement;
     const a = await area();
-    await waitFor(() => expect(a.value).toBe("# ly-w1\nmachine: {}\n"));
-    fireEvent.change(a, { target: { value: "machine:\n  install: {}\n" } });
+    await waitFor(() => expect(textOf(a)).toBe("# ly-w1\nmachine: {}\n"));
+    typeText(a, "machine:\n  install: {}\n");
     fireEvent.click(within(dialog).getByRole("button", { name: /^Save/ }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect([sent[0]?.method, sent[0]?.path, sent[0]?.headers.get("If-Match")]).toEqual(["PUT", `${api}/clusters/cl-a/intent/layers/ly-w1`, '"le-ly-w1"']);
@@ -463,9 +464,9 @@ describe("Patch this machine", () => {
     const dialog = await screen.findByRole("dialog", { name: "Patch alpha-w-001" });
     expect(screen.getAllByTestId("where").at(-1)?.textContent).toBe("/machines/mc-2/patches?patch");
     const a = await area();
-    await waitFor(() => expect(a.value).toBe("# ly-m\nmachine: {}\n"));
+    await waitFor(() => expect(textOf(a)).toBe("# ly-m\nmachine: {}\n"));
     expect(dialog.textContent).not.toMatch(/[Aa]ppl/);
-    fireEvent.change(a, { target: { value: "machine:\n  install: {}\n" } });
+    typeText(a, "machine:\n  install: {}\n");
     fireEvent.click(within(dialog).getByRole("button", { name: /^Save/ }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect([sent[0]?.method, sent[0]?.path, sent[0]?.headers.get("If-Match")]).toEqual(["PUT", `${api}/clusters/cl-a/intent/layers/ly-m`, '"le-ly-m"']);
@@ -478,7 +479,7 @@ describe("Patch this machine", () => {
     hub();
     show("/machines/mc-2/patches?patch");
     const dialog = await screen.findByRole("dialog", { name: "Patch alpha-w-001" });
-    fireEvent.change(await area(), { target: { value: "machine:\n  install: {}\n" } });
+    typeText(await area(), "machine:\n  install: {}\n");
     const go = within(dialog).getByRole("button", { name: "Save and apply to alpha-w-001" });
     await waitFor(() => expect((go as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(go);
@@ -494,13 +495,13 @@ describe("Patch this machine", () => {
     cluster = manage;
     validation = { lines: [{ line: "1.14", validated: true, problems: [{ line: 2, document: "v1alpha1", path: "machine.kubelet.nodeIp", severity: "error", kind: "unknownField", message: "unknown field nodeIp", hint: "nodeIP" }] }] };
     hub();
-    const { container } = show("/machines/mc-2/patches?patch");
+    show("/machines/mc-2/patches?patch");
     const dialog = await screen.findByRole("dialog", { name: "Patch alpha-w-001" });
-    fireEvent.change(await area(), { target: { value: "machine:\n  kubelet: {nodeIp: x}\n" } });
+    typeText(await area(), "machine:\n  kubelet: {nodeIp: x}\n");
     await within(dialog).findByText("unknown field nodeIp");
     expect(within(dialog).getByRole("button", { name: "Go to line 2" })).toBeTruthy();
     expect(within(dialog).getByText("nodeIP")).toBeTruthy();
-    expect(container.ownerDocument.querySelector(".gut .m.crit")?.textContent).toBe("2");
+    expect(marksOf(await area())).toEqual(["2:crit"]);
     expect((within(dialog).getByRole("button", { name: "Save and apply to alpha-w-001" }) as HTMLButtonElement).disabled).toBe(true);
     expect(within(dialog).getByText(/The hub finds 1 error/)).toBeTruthy();
     const save = within(dialog).getByRole("button", { name: /^Save only/ }) as HTMLButtonElement;
