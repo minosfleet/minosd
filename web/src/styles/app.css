@@ -143,6 +143,8 @@ main { overflow: auto; padding: 0 28px 32px; min-width: 0; }
 .ptitle .mgmt { min-width: 0; white-space: nowrap; }
 .ptitle .mgmt .dim { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ptitle .sub { white-space: nowrap; }
+/* A row of actions anywhere: apart and on one line, whether each is a link or a button. Narrower rules below shape it per place. */
+.acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 /* The actions are items of the title line itself, pushed right by an empty item: one that arrives late (the management slider) moves no box that was there. */
 .ptitle .acts, .slot { display: contents; }
 .ptitle .push { flex: 1 0 0; }
@@ -501,7 +503,8 @@ input.filter.plain { padding-left: 10px; }
 .gcard li .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gcard li.on { background: var(--sel); }
 .gcard .acts { display: flex; gap: 6px; padding: 8px 14px; border-top: 1px solid var(--line); }
-.gcard .add, .dlg .add { display: grid; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--panel-2); }
+/* The add block of access cards and dialogs; never a diff's added line, which shares the class. */
+.gcard .add, .dlg .add:not(.src > .add) { display: grid; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--panel-2); }
 .gcard.newgrant { margin-bottom: 12px; max-width: 640px; }
 .gcard.newgrant .acts { justify-content: flex-end; }
 .gcard .acts .sp { flex: 1; }

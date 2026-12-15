@@ -100,9 +100,12 @@ pre.cbody { white-space: pre-wrap; }
 
 /* The whole form's changes per machine, in the Apply confirmation. */
 .pv h3 { font-size: 13px; margin: 0 0 6px; }
-.pv-cols { display: grid; grid-template-columns: minmax(150px, 220px) 1fr; gap: 10px; min-height: 0; }
+.pv-cols { display: grid; grid-template-columns: minmax(180px, 280px) 1fr; gap: 10px; min-height: 0; }
 .pv-side { display: flex; flex-direction: column; max-height: 360px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r); }
 .pv-side button { display: flex; justify-content: space-between; gap: 8px; padding: 4px 8px; border: 0; background: none; color: var(--fg); text-align: left; cursor: pointer; font: inherit; }
+/* A machine's name stays on its line beside its counts: cut with an ellipsis, whole in its title. */
+.pv-side button > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-side button > span + span { flex: none; white-space: nowrap; }
 .pv-side button.on { background: var(--panel-2); box-shadow: inset 2px 0 0 var(--accent-solid); }
 .pv-side button:disabled { color: var(--fg-3); cursor: default; }
 .pv-main { min-width: 0; max-height: 360px; overflow: auto; }

@@ -886,6 +886,46 @@ test("an intent is declared, refused by part with nothing of the text shown, sav
   expect(w.problems).toEqual([]);
 });
 
+test("a row of actions keeps links and buttons apart on one line, and a diff's added line in a dialog is as tall as the others", async ({ page, request }) => {
+  const cl = await clusterId(request, WRITE, "sandbox-a");
+  await page.goto(`${WRITE}/clusters/${cl}/intent`);
+  await expect(page.locator("main .alert")).toContainText("No intent declared");
+  const items = await page.locator("main .empty-st .acts > *").evaluateAll((es) => es.map((e) => e.getBoundingClientRect().toJSON() as DOMRect));
+  expect(items.length).toBeGreaterThanOrEqual(3);
+  for (let i = 1; i < items.length; i++) {
+    const [a, b] = [items[i - 1] as DOMRect, items[i] as DOMRect];
+    expect(b.left - a.right, `gap after item ${i}`).toBeGreaterThanOrEqual(6);
+    expect(Math.abs(b.top - a.top), `item ${i + 1} on the line of item ${i}`).toBeLessThanOrEqual(1);
+  }
+  // The Apply preview's diff sits in a dialog, where an access form's add block also lives: the page's own styles, one row of each kind.
+  const h = await page.evaluate(() => {
+    const dlg = document.createElement("div");
+    dlg.className = "dlg";
+    const src = document.createElement("div");
+    src.className = "src";
+    for (const [cls, no, mk, text] of [["", "1", "", "a: 1"], ["add", "2", "+", "b: 2"], ["del", "3", "−", "c: 3"]] as const) {
+      const row = document.createElement("div");
+      if (cls) row.className = cls;
+      for (const [c, t] of [["no", no], ["mk", mk], ["", text]] as const) {
+        const s = document.createElement("span");
+        if (c) s.className = c;
+        s.textContent = t;
+        row.append(s);
+      }
+      src.append(row);
+    }
+    dlg.append(src);
+    document.body.append(dlg);
+    const [ctx, add, del] = [...dlg.querySelectorAll(".src > div")].map((e) => e.getBoundingClientRect());
+    const out = { ctx: ctx?.height ?? 0, add: add?.height ?? 0, del: del?.height ?? 0, noCtx: ctx?.left ?? 0, noAdd: add?.left ?? 0 };
+    dlg.remove();
+    return out;
+  });
+  expect(h.add).toBeCloseTo(h.ctx, 0);
+  expect(h.del).toBeCloseTo(h.ctx, 0);
+  expect(h.noAdd).toBeCloseTo(h.noCtx, 0);
+});
+
 test("a cluster's intent fits a phone: no sideways scroll at 360 px", async ({ page, request }) => {
   const cl = await clusterId(request, DEMO, "prod-us-gw");
   await page.setViewportSize({ width: 360, height: 800 });
