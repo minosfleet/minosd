@@ -76,6 +76,7 @@ import type {
   ClusterSettings,
   ConfigImport,
   ConfigImportCreate,
+  ConfigImportDifferences,
   ConfigImportPage,
   ConfigImportPreview,
   ConfigImportProblem,
@@ -2861,6 +2862,128 @@ export const useDeleteConfigImport = <TError = Problem,
       > => {
       return useMutation(getDeleteConfigImportMutationOptions(options), queryClient);
     }
+
+export const getGetConfigImportDifferencesUrl = (clusterId: string,
+    id: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/differences`
+}
+
+/**
+ * The differences of the import's read against the intent's current version, per path with the
+ * machines that hold it alike and the values on both sides. Operators and admins of the cluster.
+ */
+export const getConfigImportDifferences = async (clusterId: string,
+    id: string, options?: Parameters<typeof apiFetch>[1]): Promise<ConfigImportDifferences> => {
+
+  return apiFetch<ConfigImportDifferences>(getGetConfigImportDifferencesUrl(clusterId,id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetConfigImportDifferencesQueryKey = (clusterId: string,
+    id: string,) => {
+    return [
+    `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/differences`
+    ] as const;
+    }
+
+
+export const getGetConfigImportDifferencesQueryOptions = <TData = Awaited<ReturnType<typeof getConfigImportDifferences>>, TError = Problem | ConfigImportProblem>(clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportDifferences>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetConfigImportDifferencesQueryKey(clusterId,id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getConfigImportDifferences>>> = ({ signal }) => getConfigImportDifferences(clusterId,id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: clusterId !== null && clusterId !== undefined && id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getConfigImportDifferences>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetConfigImportDifferencesQueryResult = NonNullable<Awaited<ReturnType<typeof getConfigImportDifferences>>>
+export type GetConfigImportDifferencesQueryError = Problem | ConfigImportProblem
+
+
+/**
+ * The differences of the import's read against the intent's current version, per path with the
+ * machines that hold it alike and the values on both sides. Operators and admins of the cluster.
+ */
+export function useGetConfigImportDifferences<TData = Awaited<ReturnType<typeof getConfigImportDifferences>>, TError = Problem | ConfigImportProblem>(
+ clusterId: string,
+    id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportDifferences>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getConfigImportDifferences>>,
+          TError,
+          Awaited<ReturnType<typeof getConfigImportDifferences>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The differences of the import's read against the intent's current version, per path with the
+ * machines that hold it alike and the values on both sides. Operators and admins of the cluster.
+ */
+export function useGetConfigImportDifferences<TData = Awaited<ReturnType<typeof getConfigImportDifferences>>, TError = Problem | ConfigImportProblem>(
+ clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportDifferences>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getConfigImportDifferences>>,
+          TError,
+          Awaited<ReturnType<typeof getConfigImportDifferences>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The differences of the import's read against the intent's current version, per path with the
+ * machines that hold it alike and the values on both sides. Operators and admins of the cluster.
+ */
+export function useGetConfigImportDifferences<TData = Awaited<ReturnType<typeof getConfigImportDifferences>>, TError = Problem | ConfigImportProblem>(
+ clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportDifferences>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The differences of the import's read against the intent's current version, per path with the
+ * machines that hold it alike and the values on both sides. Operators and admins of the cluster.
+ */
+export function useGetConfigImportDifferences<TData = Awaited<ReturnType<typeof getConfigImportDifferences>>, TError = Problem | ConfigImportProblem>(
+ clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportDifferences>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetConfigImportDifferencesQueryOptions(clusterId,id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGetConfigImportPreviewUrl = (clusterId: string,
     id: string,

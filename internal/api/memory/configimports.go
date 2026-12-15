@@ -371,3 +371,61 @@ func (s *Server) GetConfigImportPreview(_ context.Context, req server.GetConfigI
 	}
 	return server.GetConfigImportPreview409ApplicationProblemPlusJSONResponse(configImportProblem("the import did not read this machine", server.ConfigImportConflictMachineNotRead)), nil
 }
+
+// GetConfigImportDifferences compares each covered machine's read with the
+// intent's text alone (the stand-in keeps no layers' reach), as the hub
+// does, values on both sides.
+func (s *Server) GetConfigImportDifferences(_ context.Context, req server.GetConfigImportDifferencesRequestObject) (server.GetConfigImportDifferencesResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ci, ok := s.configImportOf(req.ClusterId, req.Id)
+	if !ok {
+		return server.GetConfigImportDifferences404ApplicationProblemPlusJSONResponse(problem(404, "no such config import")), nil
+	}
+	if c := conflictOf(ci); c != nil {
+		return server.GetConfigImportDifferences409ApplicationProblemPlusJSONResponse(*c), nil
+	}
+	in, has := s.intents[req.ClusterId]
+	if !has || in.Form != server.IntentFormWhole || in.Patches == nil {
+		return server.GetConfigImportDifferences409ApplicationProblemPlusJSONResponse(configImportProblem("the cluster's intent is not of the whole form", server.ConfigImportConflictNotWhole)), nil
+	}
+	covered := []string{}
+	if in.MachineIds != nil {
+		covered = *in.MachineIds
+	}
+	out := server.ConfigImportDifferences{ImportId: ci.view.Id, IntentVersion: in.Version, ReadAt: *ci.view.ReadAt,
+		Differences: []server.ConfigImportDifference{}, NotCovered: []string{}, NotRead: []string{}, NotCompared: []string{}}
+	r, err := wholeimport.Render([]wholeimport.Layer{{Text: *in.Patches}})
+	if err != nil {
+		return server.GetConfigImportDifferences409ApplicationProblemPlusJSONResponse(configImportProblem(err.Error(), server.ConfigImportConflictNotPreviewed)), nil
+	}
+	read := map[string]bool{}
+	for _, m := range ci.reading.Machines {
+		read[m.ID] = true
+		if !slices.Contains(covered, m.ID) {
+			out.NotCovered = append(out.NotCovered, m.ID)
+			continue
+		}
+		vs, err := wholeimport.CompareValues(r, m.Text)
+		if err != nil {
+			return server.GetConfigImportDifferences409ApplicationProblemPlusJSONResponse(configImportProblem(err.Error(), server.ConfigImportConflictNotPreviewed)), nil
+		}
+		for _, v := range vs {
+			d := server.ConfigImportDifference{Document: v.Path.Document, Path: v.Path.Path, State: server.IntentPathState(v.State),
+				Machines: []server.ConfigImportDifferenceMachine{{MachineId: m.ID}}}
+			if v.Hub != "" {
+				d.Hub = &v.Hub
+			}
+			if v.Cluster != "" {
+				d.Cluster = &v.Cluster
+			}
+			out.Differences = append(out.Differences, d)
+		}
+	}
+	for _, id := range covered {
+		if !read[id] {
+			out.NotRead = append(out.NotRead, id)
+		}
+	}
+	return server.GetConfigImportDifferences200JSONResponse(out), nil
+}

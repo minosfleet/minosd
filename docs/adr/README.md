@@ -164,5 +164,6 @@ paragraph and its status.
 | [0160](0160-a-whole-form-apply-is-previewed-from-an-import.md) | A whole-form apply is previewed from an import | 2026-12-15 | accepted |
 | [0161](0161-a-whole-form-request-is-bound-to-the-read-it-was-shown.md) | A whole-form request is bound to the read it was shown | 2026-12-15 | accepted |
 | [0162](0162-a-whole-form-version-covers-the-machines-it-was-imported-from.md) | A whole-form version covers the machines it was imported from | 2026-12-15 | accepted |
+| [0163](0163-the-differences-of-an-import-carry-values-and-a-time.md) | The differences of an import carry values and a time | 2026-12-15 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |

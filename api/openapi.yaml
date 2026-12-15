@@ -1823,6 +1823,74 @@ paths:
                 $ref: '#/components/schemas/Problem'
       tags:
         - Config imports
+  /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/differences:
+    get:
+      operationId: getConfigImportDifferences
+      description: |-
+        The differences of the import's read against the intent's current version, per path with the
+        machines that hold it alike and the values on both sides. Operators and admins of the cluster.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigImportDifferences'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ConfigImportProblem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Config imports
   /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/machines/{machineId}/preview:
     get:
       operationId: getConfigImportPreview
@@ -9243,6 +9311,132 @@ components:
       unevaluatedProperties:
         not: {}
       description: The fields a client sends to make an import.
+    ConfigImportDifference:
+      type: object
+      required:
+        - document
+        - path
+        - state
+        - machines
+      properties:
+        document:
+          type: string
+          maxLength: 256
+        path:
+          type: string
+          maxLength: 1024
+          description: The field path, as a comparison names it; empty for a whole document on one side only.
+        state:
+          $ref: '#/components/schemas/IntentPathState'
+          description: differs, absent (the cluster does not hold it) or extra (only the cluster holds it).
+        layerId:
+          type: string
+          maxLength: 128
+          description: The layer whose value the machines are held to; absent for the intent's text, an extra path and a whole document.
+        machines:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigImportDifferenceMachine'
+          minItems: 1
+          maxItems: 256
+        hub:
+          type: string
+          maxLength: 65536
+          description: |-
+            What the intent's version renders at the path, as YAML (the subtree under a field, the whole
+            document for a document); absent where it holds nothing there, or where valuesLeftOut.
+        cluster:
+          type: string
+          maxLength: 65536
+          description: |-
+            What the import read on the machines at the path, as YAML, Talos's secrets written `!kept`;
+            absent where they hold nothing there, or where valuesLeftOut.
+        valuesLeftOut:
+          type: boolean
+          description: 'A value is longer than 64 KiB: neither is given; the preview of a machine shows them.'
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        One difference of the import's read against the intent's current version, on the machines that
+        hold it alike: the same state, layer and values.
+    ConfigImportDifferenceMachine:
+      type: object
+      required:
+        - machineId
+      properties:
+        machineId:
+          type: string
+          maxLength: 64
+        since:
+          type: string
+          format: date-time
+          description: |-
+            Since when the machine's comparisons have named the path in this state (its comparison's
+            since). Absent when its comparison does not name it so, or carries no time.
+      unevaluatedProperties:
+        not: {}
+      description: A machine at a difference of an import's read.
+    ConfigImportDifferences:
+      type: object
+      required:
+        - importId
+        - intentVersion
+        - readAt
+        - differences
+        - leftOut
+        - notCovered
+        - notRead
+        - notCompared
+      properties:
+        importId:
+          type: string
+          maxLength: 64
+        intentVersion:
+          type: integer
+          format: int64
+          minimum: 1
+        readAt:
+          type: string
+          format: date-time
+        differences:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigImportDifference'
+          maxItems: 1000
+          description: In the order of the first machine that holds each, documents first.
+        leftOut:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Differences beyond the list's bound.
+        notCovered:
+          type: array
+          items:
+            type: string
+          maxItems: 256
+          description: Machines the import read that the version does not cover (not in the configuration).
+        notRead:
+          type: array
+          items:
+            type: string
+          maxItems: 256
+          description: Machines the version covers that the import did not read.
+        notCompared:
+          type: array
+          items:
+            type: string
+          maxItems: 256
+          description: |-
+            Machines read and covered without a comparison of the current version (or one that counted
+            paths it did not name): the hub cannot tell which label layers reach them, so their
+            differences are not given.
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        The differences of an import's read against the intent's current version of the whole form,
+        computed by the hub from the read and the intent's texts at each call; stores nothing. Holds the
+        cluster's configuration in clear, Talos's secrets excepted: operators and admins of the cluster
+        read it.
     ConfigImportFailure:
       type: string
       enum:
@@ -10978,6 +11172,14 @@ components:
             The targeted layer the path came from: of the layers that reach the machine and name the path,
             the last in the order they take effect, whose value the machine is held to. Absent for the
             intent's own text, a path only the machine holds and a whole document.
+        since:
+          type: string
+          format: date-time
+          description: |-
+            Since when the machine's comparisons have named the path in this state, as the hub received
+            them (across versions of the intent: a difference a version was saved over keeps its time).
+            Absent for a path that matches, and in reports kept before the hub kept the time.
+          readOnly: true
       unevaluatedProperties:
         not: {}
       description: The state of one field path the intent names, on one machine.

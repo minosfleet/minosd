@@ -2533,6 +2533,117 @@ export interface ConfigImportCreate {
 }
 
 /**
+ * How one field path of the intent stands on one machine.
+ */
+export type IntentPathState = typeof IntentPathState[keyof typeof IntentPathState];
+
+
+export const IntentPathState = {
+  IntentMatches: 'matches',
+  IntentDiffers: 'differs',
+  IntentAbsent: 'absent',
+  IntentInvalid: 'invalid',
+  IntentExtra: 'extra',
+} as const;
+
+/**
+ * A machine at a difference of an import's read.
+ */
+export interface ConfigImportDifferenceMachine {
+  /** @maxLength 64 */
+  machineId: string;
+  /**
+     * Since when the machine's comparisons have named the path in this state (its comparison's
+     * since). Absent when its comparison does not name it so, or carries no time.
+     */
+  since?: string;
+  [key: string]: unknown;
+}
+
+/**
+ * One difference of the import's read against the intent's current version, on the machines that
+ * hold it alike: the same state, layer and values.
+ */
+export interface ConfigImportDifference {
+  /** @maxLength 256 */
+  document: string;
+  /**
+     * The field path, as a comparison names it; empty for a whole document on one side only.
+     * @maxLength 1024
+     */
+  path: string;
+  /** differs, absent (the cluster does not hold it) or extra (only the cluster holds it). */
+  state: IntentPathState;
+  /**
+     * The layer whose value the machines are held to; absent for the intent's text, an extra path and a whole document.
+     * @maxLength 128
+     */
+  layerId?: string;
+  /**
+     * @minItems 1
+     * @maxItems 256
+     */
+  machines: ConfigImportDifferenceMachine[];
+  /**
+     * What the intent's version renders at the path, as YAML (the subtree under a field, the whole
+     * document for a document); absent where it holds nothing there, or where valuesLeftOut.
+     * @maxLength 65536
+     */
+  hub?: string;
+  /**
+     * What the import read on the machines at the path, as YAML, Talos's secrets written `!kept`;
+     * absent where they hold nothing there, or where valuesLeftOut.
+     * @maxLength 65536
+     */
+  cluster?: string;
+  /** A value is longer than 64 KiB: neither is given; the preview of a machine shows them. */
+  valuesLeftOut?: boolean;
+  [key: string]: unknown;
+}
+
+/**
+ * The differences of an import's read against the intent's current version of the whole form,
+ * computed by the hub from the read and the intent's texts at each call; stores nothing. Holds the
+ * cluster's configuration in clear, Talos's secrets excepted: operators and admins of the cluster
+ * read it.
+ */
+export interface ConfigImportDifferences {
+  /** @maxLength 64 */
+  importId: string;
+  /** @minimum 1 */
+  intentVersion: number;
+  readAt: string;
+  /**
+     * In the order of the first machine that holds each, documents first.
+     * @maxItems 1000
+     */
+  differences: ConfigImportDifference[];
+  /**
+     * Differences beyond the list's bound.
+     * @minimum 0
+     */
+  leftOut: number;
+  /**
+     * Machines the import read that the version does not cover (not in the configuration).
+     * @maxItems 256
+     */
+  notCovered: string[];
+  /**
+     * Machines the version covers that the import did not read.
+     * @maxItems 256
+     */
+  notRead: string[];
+  /**
+     * Machines read and covered without a comparison of the current version (or one that counted
+     * paths it did not name): the hub cannot tell which label layers reach them, so their
+     * differences are not given.
+     * @maxItems 256
+     */
+  notCompared: string[];
+  [key: string]: unknown;
+}
+
+/**
  * Why a value of a machine's configuration is not in the proposal's text as a value.
  */
 export type ConfigImportKeptReason = typeof ConfigImportKeptReason[keyof typeof ConfigImportKeptReason];
@@ -4229,20 +4340,6 @@ export interface IntentLayerWrite {
 }
 
 /**
- * How one field path of the intent stands on one machine.
- */
-export type IntentPathState = typeof IntentPathState[keyof typeof IntentPathState];
-
-
-export const IntentPathState = {
-  IntentMatches: 'matches',
-  IntentDiffers: 'differs',
-  IntentAbsent: 'absent',
-  IntentInvalid: 'invalid',
-  IntentExtra: 'extra',
-} as const;
-
-/**
  * The state of one field path the intent names, on one machine.
  */
 export interface IntentPathResult {
@@ -4272,6 +4369,12 @@ export interface IntentPathResult {
      * @maxLength 128
      */
   layerId?: string;
+  /**
+     * Since when the machine's comparisons have named the path in this state, as the hub received
+     * them (across versions of the intent: a difference a version was saved over keeps its time).
+     * Absent for a path that matches, and in reports kept before the hub kept the time.
+     */
+  readonly since?: string;
   [key: string]: unknown;
 }
 

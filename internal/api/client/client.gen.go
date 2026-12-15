@@ -4568,6 +4568,67 @@ type ConfigImportCreate struct {
 	MachineIds *[]string `json:"machineIds,omitempty"`
 }
 
+// ConfigImportDifference One difference of the import's read against the intent's current version, on the machines that
+// hold it alike: the same state, layer and values.
+type ConfigImportDifference struct {
+	// Cluster What the import read on the machines at the path, as YAML, Talos's secrets written `!kept`;
+	// absent where they hold nothing there, or where valuesLeftOut.
+	Cluster  *string `json:"cluster,omitempty"`
+	Document string  `json:"document"`
+
+	// Hub What the intent's version renders at the path, as YAML (the subtree under a field, the whole
+	// document for a document); absent where it holds nothing there, or where valuesLeftOut.
+	Hub *string `json:"hub,omitempty"`
+
+	// LayerId The layer whose value the machines are held to; absent for the intent's text, an extra path and a whole document.
+	LayerId  *string                         `json:"layerId,omitempty"`
+	Machines []ConfigImportDifferenceMachine `json:"machines"`
+
+	// Path The field path, as a comparison names it; empty for a whole document on one side only.
+	Path string `json:"path"`
+
+	// State differs, absent (the cluster does not hold it) or extra (only the cluster holds it).
+	State IntentPathState `json:"state"`
+
+	// ValuesLeftOut A value is longer than 64 KiB: neither is given; the preview of a machine shows them.
+	ValuesLeftOut *bool `json:"valuesLeftOut,omitempty"`
+}
+
+// ConfigImportDifferenceMachine A machine at a difference of an import's read.
+type ConfigImportDifferenceMachine struct {
+	MachineId string `json:"machineId"`
+
+	// Since Since when the machine's comparisons have named the path in this state (its comparison's
+	// since). Absent when its comparison does not name it so, or carries no time.
+	Since *time.Time `json:"since,omitempty"`
+}
+
+// ConfigImportDifferences The differences of an import's read against the intent's current version of the whole form,
+// computed by the hub from the read and the intent's texts at each call; stores nothing. Holds the
+// cluster's configuration in clear, Talos's secrets excepted: operators and admins of the cluster
+// read it.
+type ConfigImportDifferences struct {
+	// Differences In the order of the first machine that holds each, documents first.
+	Differences   []ConfigImportDifference `json:"differences"`
+	ImportId      string                   `json:"importId"`
+	IntentVersion int64                    `json:"intentVersion"`
+
+	// LeftOut Differences beyond the list's bound.
+	LeftOut int32 `json:"leftOut"`
+
+	// NotCompared Machines read and covered without a comparison of the current version (or one that counted
+	// paths it did not name): the hub cannot tell which label layers reach them, so their
+	// differences are not given.
+	NotCompared []string `json:"notCompared"`
+
+	// NotCovered Machines the import read that the version does not cover (not in the configuration).
+	NotCovered []string `json:"notCovered"`
+
+	// NotRead Machines the version covers that the import did not read.
+	NotRead []string  `json:"notRead"`
+	ReadAt  time.Time `json:"readAt"`
+}
+
 // ConfigImportFailure Why a config import failed. New values may be added; a client shows the detail for one it does not know.
 type ConfigImportFailure string
 
@@ -5501,6 +5562,11 @@ type IntentPathResult struct {
 	// document of the whole form that is on one side only: absent when the text adds it, extra when
 	// the text removes it.
 	Path string `json:"path"`
+
+	// Since Since when the machine's comparisons have named the path in this state, as the hub received
+	// them (across versions of the intent: a difference a version was saved over keeps its time).
+	// Absent for a path that matches, and in reports kept before the hub kept the time.
+	Since *time.Time `json:"since,omitempty"`
 
 	// State How one field path of the intent stands on one machine.
 	State IntentPathState `json:"state"`
@@ -8707,6 +8773,12 @@ type ClientInterface interface {
 	// Read one import.
 	GetConfigImport(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetConfigImportDifferences performs a GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/differences (the `GetConfigImportDifferences` operationId) request.
+	//
+	// The differences of the import's read against the intent's current version, per path with the
+	// machines that hold it alike and the values on both sides. Operators and admins of the cluster.
+	GetConfigImportDifferences(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetConfigImportPreview performs a GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/machines/{machineId}/preview (the `GetConfigImportPreview` operationId) request.
 	//
 	// What applying the intent's current version would change on one machine the import read: the
@@ -9967,6 +10039,22 @@ func (c *Client) DeleteConfigImport(ctx context.Context, clusterId string, id st
 // Read one import.
 func (c *Client) GetConfigImport(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetConfigImportRequest(c.Server, clusterId, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetConfigImportDifferences performs a GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/differences (the `GetConfigImportDifferences` operationId) request.
+//
+// The differences of the import's read against the intent's current version, per path with the
+// machines that hold it alike and the values on both sides. Operators and admins of the cluster.
+func (c *Client) GetConfigImportDifferences(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetConfigImportDifferencesRequest(c.Server, clusterId, id)
 	if err != nil {
 		return nil, err
 	}
@@ -13425,6 +13513,47 @@ func NewGetConfigImportRequest(server string, clusterId string, id string) (*htt
 	}
 
 	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/config-imports/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetConfigImportDifferencesRequest constructs an http.Request for the GetConfigImportDifferences method
+func NewGetConfigImportDifferencesRequest(server string, clusterId string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/config-imports/%s/differences", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -18003,6 +18132,14 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetConfigImportWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*GetConfigImportResponse, error)
 
+	// GetConfigImportDifferencesWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/differences (the `GetConfigImportDifferences` operationId) request.
+	//
+	// The differences of the import's read against the intent's current version, per path with the
+	// machines that hold it alike and the values on both sides. Operators and admins of the cluster.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetConfigImportDifferencesWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*GetConfigImportDifferencesResponse, error)
+
 	// GetConfigImportPreviewWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/machines/{machineId}/preview (the `GetConfigImportPreview` operationId) request.
 	//
 	// What applying the intent's current version would change on one machine the import read: the
@@ -21048,6 +21185,96 @@ func (r GetConfigImportResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetConfigImportResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetConfigImportDifferencesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ConfigImportDifferences
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *ConfigImportProblem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetConfigImportDifferencesResponse) GetJSON200() *ConfigImportDifferences {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r GetConfigImportDifferencesResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetConfigImportDifferencesResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r GetConfigImportDifferencesResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r GetConfigImportDifferencesResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r GetConfigImportDifferencesResponse) GetApplicationproblemJSON409() *ConfigImportProblem {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r GetConfigImportDifferencesResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r GetConfigImportDifferencesResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetConfigImportDifferencesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetConfigImportDifferencesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetConfigImportDifferencesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetConfigImportDifferencesResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -27802,6 +28029,20 @@ func (c *ClientWithResponses) GetConfigImportWithResponse(ctx context.Context, c
 	return ParseGetConfigImportResponse(rsp)
 }
 
+// GetConfigImportDifferencesWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/differences (the `GetConfigImportDifferences` operationId) request.
+//
+// The differences of the import's read against the intent's current version, per path with the
+// machines that hold it alike and the values on both sides. Operators and admins of the cluster.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetConfigImportDifferencesWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*GetConfigImportDifferencesResponse, error) {
+	rsp, err := c.GetConfigImportDifferences(ctx, clusterId, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetConfigImportDifferencesResponse(rsp)
+}
+
 // GetConfigImportPreviewWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/machines/{machineId}/preview (the `GetConfigImportPreview` operationId) request.
 //
 // What applying the intent's current version would change on one machine the import read: the
@@ -31063,6 +31304,81 @@ func ParseGetConfigImportResponse(rsp *http.Response) (*GetConfigImportResponse,
 			return nil, err
 		}
 		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetConfigImportDifferencesResponse parses an HTTP response from a GetConfigImportDifferencesWithResponse call
+func ParseGetConfigImportDifferencesResponse(rsp *http.Response) (*GetConfigImportDifferencesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetConfigImportDifferencesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ConfigImportDifferences
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ConfigImportProblem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest Problem

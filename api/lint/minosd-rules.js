@@ -515,6 +515,9 @@ const NOT_A_LIST = [
   // What an apply would change on one machine an import read: one object
   // per import and machine, made at each read.
   'getConfigImportPreview',
+  // The differences of an import's read against the intent: one object per
+  // import, made at each read.
+  'getConfigImportDifferences',
   // One machine's configuration rendered from an intent of the whole form:
   // one object per machine, made at each read.
   'renderClusterIntent',

@@ -244,9 +244,32 @@ func writeReport(ctx context.Context, q store.Queries, in reportIn, paths string
 			return false, nil, err
 		}
 		kept, err := q.GetIntentReport(ctx, in.machineID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return false, nil, err
+		}
+		has := err == nil
+		var before string
+		if has && kept.ClusterID == in.clusterID {
+			before = kept.Paths
+		}
+		// The same comparison is judged without the times: a report kept
+		// before the hub kept them is the same report.
+		bare, err := withSince(paths, "", time.Time{})
+		if err != nil {
+			return false, nil, err
+		}
+		keptBare := ""
+		if has {
+			if keptBare, err = withSince(kept.Paths, "", time.Time{}); err != nil {
+				keptBare = ""
+			}
+		}
+		if paths, err = withSince(paths, before, now); err != nil {
+			return false, nil, err
+		}
 		switch {
-		case err == nil && kept.ClusterID == in.clusterID && kept.IntentVersion == in.version && kept.IntentDigest == in.digest &&
-			kept.TalosVersion == in.talos && kept.Paths == paths && kept.UnnamedExtra == in.unnamed && kept.Reached == reached:
+		case has && kept.ClusterID == in.clusterID && kept.IntentVersion == in.version && kept.IntentDigest == in.digest &&
+			kept.TalosVersion == in.talos && keptBare == bare && kept.UnnamedExtra == in.unnamed && kept.Reached == reached:
 			// The same comparison again: nothing changed for a reader, so
 			// no event. Its time is the record's age (pathsBefore), so it
 			// moves, but at most once per reportRefresh, so that an agent
@@ -258,8 +281,6 @@ func writeReport(ctx context.Context, q store.Queries, in reportIn, paths string
 			}
 			kept.ReportedAt = store.Micros(now)
 			return false, nil, q.PutIntentReport(ctx, kept)
-		case err != nil && !errors.Is(err, store.ErrNotFound):
-			return false, nil, err
 		}
 		if err := q.PutIntentReport(ctx, store.IntentReport{
 			MachineID: in.machineID, ClusterID: in.clusterID, IntentVersion: in.version, IntentDigest: in.digest,
@@ -427,4 +448,52 @@ func judge(cur *intent.Current) {
 	if cur != nil {
 		cur.Judge()
 	}
+}
+
+// withSince gives each path of a report that does not match the time since
+// when the machine's comparisons have named it in that state: the kept
+// report's time for the same document, path and state (of any version: a
+// difference the owner saved a version over is not new), else now. A path
+// that matches has none; a zero now gives none at all. The times the agent
+// sent, if any, are not taken.
+func withSince(paths, before string, now time.Time) (string, error) {
+	var entries []server.IntentPathResult
+	if err := json.Unmarshal([]byte(paths), &entries); err != nil {
+		return "", err
+	}
+	if len(entries) == 0 {
+		return paths, nil
+	}
+	type at struct {
+		doc, path string
+		state     server.IntentPathState
+	}
+	was := map[at]time.Time{}
+	if before != "" {
+		var old []server.IntentPathResult
+		// A kept report the hub cannot read carries nothing over.
+		if json.Unmarshal([]byte(before), &old) == nil {
+			for _, e := range old {
+				if e.Since != nil {
+					was[at{e.Document, e.Path, e.State}] = *e.Since
+				}
+			}
+		}
+	}
+	stamp := now.UTC().Truncate(time.Second)
+	for i := range entries {
+		e := &entries[i]
+		e.Since = nil
+		// A zero now strips the times: the comparison alone.
+		if e.State == server.IntentMatches || now.IsZero() {
+			continue
+		}
+		t, ok := was[at{e.Document, e.Path, e.State}]
+		if !ok {
+			t = stamp
+		}
+		e.Since = &t
+	}
+	b, err := json.Marshal(entries)
+	return string(b), err
 }
