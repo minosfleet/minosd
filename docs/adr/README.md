@@ -1,9 +1,9 @@
 # Architecture decision records
 
 Short records of the decisions that shape minosd: context, decision,
-consequences. Dates are when the decision was taken. A record says
-"decided, not built yet" where nothing of it is implemented. A later record that amends or refines an earlier one is named in the
-earlier one's final "Later" paragraph and in the status below.
+consequences, dated when decided. A record not built yet says so. A
+later record that amends an earlier one is named in its "Later"
+paragraph and its status.
 
 | ADR | Decision | Date | Status |
 |---|---|---|---|
