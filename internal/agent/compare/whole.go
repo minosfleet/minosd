@@ -200,6 +200,14 @@ func (p *Pass) wholeMachine(ctx context.Context, r observe.TalosReader, addr str
 			res.State = linkclient.Differs
 		case wholeimport.Absent:
 			res.State = linkclient.Absent
+			if d.Path.Path == "" {
+				// A document the rendering adds: a path of the report
+				// besides the rendering's own.
+				if room == 0 {
+					return linkclient.IntentReport{}, "its rendering has more paths than a report holds"
+				}
+				room--
+			}
 		case wholeimport.Extra:
 			if !p.NamesExtra || room == 0 {
 				rep.Unnamed++

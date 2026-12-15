@@ -32,7 +32,11 @@ func TestWholeLeafReadsWhatRenderWrites(t *testing.T) {
 	if l, ok := WholeLeaf(Path{Document: "v1alpha1", Path: "machine.sysctls"}, false); !ok || l.Kind != "" || len(l.Names) != 2 {
 		t.Errorf("the machine configuration's path: %+v %v", l, ok)
 	}
-	for _, bad := range []string{"", ".a", "a..b", "a.", "a[x]", `"open`, "a[]", "[0]"} {
+	// The document alone: the kind's leaf, with no field names.
+	if l, ok := WholeLeaf(Path{Document: "ExtensionServiceConfig/e"}, true); !ok || l.Kind != "ExtensionServiceConfig" || l.Name != "e" || len(l.Names) != 0 || !l.Remove {
+		t.Errorf("a document alone: %+v %v", l, ok)
+	}
+	for _, bad := range []string{".a", "a..b", "a.", "a[x]", `"open`, "a[]", "[0]"} {
 		if _, ok := WholeLeaf(Path{Document: "v1alpha1", Path: bad}, false); ok {
 			t.Errorf("%q was read", bad)
 		}

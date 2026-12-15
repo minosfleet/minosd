@@ -7745,6 +7745,15 @@ components:
           description: |-
             The paths that carry a warning or are not applied, in the order of the text (the intent's text,
             then its layers), at most the first 100; the paths applied without a word are not listed.
+        notCompared:
+          type: integer
+          format: int32
+          minimum: 1
+          description: |-
+            Only for an intent of the whole form: the machines of this line that have no current comparison
+            of the version (or one that counted paths it did not name). What an apply would change on them
+            is not in these warnings, and a request that chooses them is refused until they are compared.
+            Absent when every machine of the line is compared.
       unevaluatedProperties:
         not: {}
       description: What applying a text means on one Talos line.
@@ -11832,6 +11841,9 @@ components:
         - labelsUnknown
         - warningNotAcknowledged
         - taintOnWorker
+        - documentNotShown
+        - keptValueMoved
+        - changedSinceCompared
       description: 'Why a machine is in its state: one of a fixed list, never a text of Talos.'
       x-enum-varnames:
         - MachineApplyReasonLineNotManaged
@@ -11869,6 +11881,9 @@ components:
         - MachineApplyReasonLabelsUnknown
         - MachineApplyReasonWarningNotAcknowledged
         - MachineApplyReasonTaintOnWorker
+        - MachineApplyReasonDocumentNotShown
+        - MachineApplyReasonKeptValueMoved
+        - MachineApplyReasonChangedSinceCompared
     MachineApplyState:
       type: string
       enum:

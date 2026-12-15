@@ -35,6 +35,8 @@ export interface Needed {
   paths: Map<ApplyWarning, string[]>;
   /** The paths the manage mode never changes on those lines. */
   notApplied: ApplyWarningPath[];
+  /** Whole form: the machines of those lines with no current comparison, left out of the warnings. */
+  notCompared: number;
 }
 
 const ORDER = Object.keys(WARNING_WORDS) as ApplyWarning[];
@@ -49,10 +51,12 @@ export function needed(read: readonly ApplyWarningsLine[] | undefined, lines: re
   const paths = new Map<ApplyWarning, string[]>();
   const notApplied: ApplyWarningPath[] = [];
   const seen = new Set<string>();
+  let notCompared = 0;
   for (const l of read ?? []) {
     if (lines && !lines.includes(l.line)) {
       continue;
     }
+    notCompared += l.notCompared ?? 0;
     l.warnings.forEach((w) => words.add(w));
     for (const p of l.paths) {
       const at = where(p);
@@ -72,12 +76,12 @@ export function needed(read: readonly ApplyWarningsLine[] | undefined, lines: re
       }
     }
   }
-  return { words: ORDER.filter((w) => words.has(w)), paths, notApplied };
+  return { words: ORDER.filter((w) => words.has(w)), paths, notApplied, notCompared };
 }
 
 /** The words a 409 named, in the hub's order, as what to acknowledge. */
 export function fromProblem(words: readonly ApplyWarning[] | undefined): Needed {
-  return { words: ORDER.filter((w) => words?.includes(w)), paths: new Map(), notApplied: [] };
+  return { words: ORDER.filter((w) => words?.includes(w)), paths: new Map(), notApplied: [], notCompared: 0 };
 }
 
 export { where as warningPath };

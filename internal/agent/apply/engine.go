@@ -43,6 +43,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/netip"
 	"slices"
 	"sort"
@@ -129,7 +130,14 @@ const (
 	ReasonWorkerTaint Reason = "taintOnWorker"
 	ReasonSecret      Reason = "secretField"
 	ReasonNotMatched  Reason = "resultNotMatched"
-	ReasonUnexpected  Reason = "unexpected"
+	// An intent of the whole form: a document would come or go that the
+	// comparison did not name; a kept value is inside a list item the text
+	// moves; the machine no longer differs as the comparison the request
+	// was judged on said.
+	ReasonDocumentNotShown Reason = "documentNotShown"
+	ReasonKeptMoved        Reason = "keptValueMoved"
+	ReasonChangedCompared  Reason = "changedSinceCompared"
+	ReasonUnexpected       Reason = "unexpected"
 	// Refusals before the write.
 	ReasonUnreachable Reason = "unreachable"
 	ReasonNotHealthy  Reason = "notHealthyBefore"
@@ -309,6 +317,9 @@ type Engine struct {
 	// ack are the words the rollout that runs acknowledged (Batch); set
 	// before its first machine is judged, read by its machines only.
 	ack []livelist.Word
+	// shown is what the rollout that runs was judged on (Batch.Shown); set
+	// and read as ack is.
+	shown map[string]string
 	// apiSaid is the last class the log said of each control plane's API
 	// server, so that a gate read every few seconds logs a change, not
 	// every read.
@@ -592,7 +603,8 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 	}
 	defer e.running.Store(false)
 	e.ack = slices.Clone(batch.Acknowledged)
-	defer func() { e.ack = nil }()
+	e.shown = maps.Clone(batch.Shown)
+	defer func() { e.ack, e.shown = nil, nil }()
 	log := newStepLog(e.cfg.Steps)
 	e.steps.Store(log)
 	defer func() {
@@ -1026,6 +1038,11 @@ func (e *Engine) reach(ctx context.Context, targets []target, parts []compare.Pa
 			return false
 		case w.empty() && ms[i].State == Pending:
 			ms[i] = e.planRefused(ctx, ms[i], ReasonNoChange)
+		}
+		if w.whole != nil {
+			// Bound to what the request was judged on for this machine:
+			// "" (no entry) matches no digest.
+			w.bound, w.shown = true, e.shown[tg.addr]
 		}
 		targets[i].want = w
 	}

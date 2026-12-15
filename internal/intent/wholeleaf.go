@@ -7,8 +7,9 @@ import (
 // WholeLeaf is the leaf a path of a comparison of the whole form names,
 // for the classes of what an apply changes: its document's kind and name,
 // and the field names to it without its list elements. Remove says the
-// apply takes the path away. ok is false when the path is not in the form
-// render gives a path.
+// apply takes the path away. A path of the document alone (Path "") is the
+// document's coming or going, a leaf with no field names: its class is the
+// kind's. ok is false when the path is not in the form render gives a path.
 func WholeLeaf(p Path, remove bool) (Leaf, bool) {
 	l := Leaf{Path: p, Remove: remove}
 	switch kind, name, _ := strings.Cut(p.Document, "/"); {
@@ -17,6 +18,9 @@ func WholeLeaf(p Path, remove bool) (Leaf, bool) {
 		return Leaf{}, false
 	default:
 		l.Kind, l.Name = kind, name
+	}
+	if p.Path == "" {
+		return l, true
 	}
 	names, ok := pathNames(p.Path)
 	if !ok {

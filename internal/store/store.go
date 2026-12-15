@@ -284,6 +284,10 @@ type ApplyRequest struct {
 	// AcknowledgedWarnings is JSON of the warnings the request
 	// acknowledged, words of livelist's closed list; NULL for none.
 	AcknowledgedWarnings sql.NullString
+	// Shown is JSON of what a request of the whole form was judged on: each
+	// machine's address to the digest of the differences its comparison
+	// named (intent.ShownDigest); NULL for the patches form.
+	Shown sql.NullString
 }
 
 // ApplyRequestsKept is how many requests of a cluster the store keeps: a

@@ -206,13 +206,13 @@ func TestARequestTakenOverGoesOnFromItsLastReport(t *testing.T) {
 	defer cancel(nil)
 	c.abandon, c.cancelAt = cancel, 1
 	var last []linkclient.MachineStep
-	r.ApplyBatched(ctx, linkclient.Intent{Patches: sysctl}, nil, 0, 0, nil, func(ms []linkclient.MachineStep) { last = ms }, nil)
+	r.ApplyBatched(ctx, linkclient.Intent{Patches: sysctl}, nil, 0, 0, nil, nil, func(ms []linkclient.MachineStep) { last = ms }, nil)
 	c.abandon, c.cancelAt = nil, 0
 	if len(last) != 2 || last[0].State != string(Applying) || len(last[0].Steps) == 0 {
 		t.Fatalf("the last report the hub took: %+v", last)
 	}
 	var first []linkclient.MachineStep
-	ms, refused := r.ApplyTakeover(context.Background(), linkclient.Intent{Patches: sysctl}, nil, 0, 0, nil, last, func(ms []linkclient.MachineStep) {
+	ms, refused := r.ApplyTakeover(context.Background(), linkclient.Intent{Patches: sysctl}, nil, 0, 0, nil, nil, last, func(ms []linkclient.MachineStep) {
 		if first == nil {
 			first = ms
 		}

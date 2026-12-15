@@ -1125,6 +1125,24 @@ message ApplyOffer {
   // poll that said takes_takeover.
   bool takeover = 8;
   repeated MachineStep last = 9;
+  // Only for an intent of the whole form: what the request was judged on,
+  // one entry per machine the hub judged, at most 256: the digest of the
+  // differences the machine's comparison named then (paths and states, in
+  // the form the hub computes it, never a value). The agent computes it
+  // again from the machine before it changes anything, and refuses a
+  // machine whose digest is another, or that has no entry
+  // (changedSinceCompared): nothing changed since the owner was shown it
+  // is overwritten unshown. An agent before this field takes no request of
+  // the whole form (it did not say intent_whole for apply).
+  repeated MachineShown shown = 10;
+}
+
+// What an apply request of the whole form was judged on, for one machine.
+message MachineShown {
+  // The machine, by the address a snapshot names it by.
+  string machine = 1;
+  // The digest: 64 lowercase hex digits.
+  string digest = 2;
 }
 
 // No request waits for the cluster.
