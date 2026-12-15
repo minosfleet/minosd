@@ -16,6 +16,7 @@ import { ApiError } from "../api/fetcher";
 import { createConfigImport, getGetConfigImportPreviewQueryOptions, getListConfigImportsQueryKey, getListConfigImportsQueryOptions } from "../api/gen/minosd";
 import type { ApplyPreviewed, Cluster, ConfigImport, ConfigImportConflict, ConfigImportPreview, ConfigImportProblem, Machine } from "../api/gen/minosd.schemas";
 import { failure } from "../lib/applyStart";
+import { warningPath } from "../lib/applyWarnings";
 import { failureWords } from "../lib/configImport";
 import { ago, plural } from "../lib/format";
 import { unifiedRows } from "../lib/unified";
@@ -252,6 +253,25 @@ function Diff({ p, version }: { p: ConfigImportPreview; version: number }) {
       <p className="fhint">
         {plural(p.removed, "line")} removed, {plural(p.added, "line")} added. Talos&apos;s secrets are not shown.
       </p>
+      {p.warnings.length > 0 && (
+        <ul className="pv-warn" aria-label="The warnings of this machine">
+          {p.warnings.map((w) => {
+            const at = p.paths.filter((x) => x.warnings.includes(w)).map(warningPath);
+            return (
+              <li key={w}>
+                ⚠ <code>{w}</code>
+                {at.length > 0 && (
+                  <span className="mono dim">
+                    {" "}
+                    {at.slice(0, 3).join(", ")}
+                    {at.length > 3 && ` and ${at.length - 3} more`}
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
       <div className="src" role="group" aria-label="The machine's configuration against the result" tabIndex={0} data-row>
         {rows.map((r, i) =>
           r.op === "@" ? (

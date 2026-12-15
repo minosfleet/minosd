@@ -49,3 +49,7 @@ agent refuses a machine changed since
 ([0161](0161-a-whole-form-request-is-bound-to-the-read-it-was-shown.md));
 the preview keeps the machine's order
 ([0168](0168-a-whole-form-result-keeps-the-machines-order.md)).
+
+Later: the chosen machine's own warnings stand by its diff with their
+paths, and `overwritesChange` links to the import's comparison ("Import
+it instead"), as the chosen mock-up drew them (2026-12-15).

@@ -321,7 +321,8 @@ describe("applying the intent", () => {
     expect(sent[0]?.headers.get("Idempotency-Key")).toMatch(/^[0-9a-f-]{36}$/);
     const ready = { ...imports[0], state: "ready", readAt: now, expiresAt: "2999-01-01T00:00:00Z", machines: [{ machineId: "mc-1", read: true }, { machineId: "mc-2", read: true }, { machineId: "mc-3", read: false, reason: "unreachable" }] };
     imports = [ready];
-    const pv = (id: string, diff: string, removed: number, added: number, warnings: string[]) => [200, { importId: "ci-1", machineId: id, intentVersion: 4, readAt: now, diff, removed, added, warnings, paths: [] }] as [number, unknown];
+    const pv = (id: string, diff: string, removed: number, added: number, warnings: string[]) =>
+      [200, { importId: "ci-1", machineId: id, intentVersion: 4, readAt: now, diff, removed, added, warnings, paths: warnings.map((w) => ({ document: "KubeletConfig", path: "extraArgs", warnings: [w], notApplied: false })) }] as [number, unknown];
     previews = {
       "mc-1": pv("mc-1", "", 0, 0, []),
       "mc-2": pv("mc-2", "--- a\n+++ b\n@@ -3,2 +3,2 @@\n   servers:\n-    - time.cloudflare.com\n+    - ntp1.example.net\n", 1, 1, ["restartsKubelet"]),
@@ -334,11 +335,41 @@ describe("applying the intent", () => {
     expect((opts[2] as HTMLButtonElement).disabled).toBe(true);
     // The first read machine is shown; it changes nothing.
     expect(screen.getByText("Nothing changes on this machine: it is passed over.")).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "The warnings of this machine" })).toBeNull();
     fireEvent.click(opts[1] as HTMLElement);
+    // Its own warnings stand by its diff, with the paths that raise them.
+    expect((await screen.findByRole("list", { name: "The warnings of this machine" })).textContent).toBe("⚠ restartsKubelet KubeletConfig · extraArgs");
     const diff = await screen.findByRole("group", { name: "The machine's configuration against the result" });
     expect([...diff.querySelectorAll(".del")].map((r) => r.textContent)).toEqual(["4−    - time.cloudflare.com"]);
     expect([...diff.querySelectorAll(".add")].map((r) => r.textContent)).toEqual(["4+    - ntp1.example.net"]);
     expect(screen.getByText("1 line removed, 1 line added. Talos's secrets are not shown.")).toBeTruthy();
+  });
+
+  it("offers to import a change made past the hub instead of overwriting it, in the whole form only", async () => {
+    const warned = (form: string) =>
+      ({
+        ...intent,
+        form,
+        machineIds: ["mc-1", "mc-2", "mc-3"],
+        applyWarnings: [{ line: "1.14", managed: true, warnings: ["overwritesChange"], paths: [{ document: "TimeSyncConfig", path: "ntp.servers", warnings: ["overwritesChange"], notApplied: false }] }],
+      }) as typeof intent;
+    current = warned("whole");
+    cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "forbidden" } };
+    hub();
+    show("/clusters/cl-a/intent");
+    fireEvent.click(await applyButton());
+    const link = await screen.findByRole("link", { name: "Import it instead" });
+    expect(link.getAttribute("href")).toBe("/clusters/cl-a/intent/config-import");
+    expect(link.closest("li")?.textContent).toContain("overwritesChange");
+    fireEvent.click(link);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    cleanup();
+    current = warned("patches");
+    hub();
+    show("/clusters/cl-a/intent");
+    fireEvent.click(await applyButton());
+    await screen.findByRole("checkbox", { name: /^overwritesChange/ });
+    expect(screen.queryByRole("link", { name: "Import it instead" })).toBeNull();
   });
 
   it("binds a whole form's apply to the read shown, and waits for one where the cluster allows reads", async () => {
