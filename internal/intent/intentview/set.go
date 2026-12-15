@@ -439,3 +439,17 @@ func RemovalViews(rs []core.Removal) *[]server.IntentRemoval {
 	}
 	return &out
 }
+
+// RoleReached are the ids of the role layers that reach a machine, as an
+// agent names them in a report of the whole form beside the label layers
+// it finds; for a caller that stands in for the agent.
+func RoleReached(layers []SetLayer, machines []server.Machine, m server.Machine) []string {
+	r := NewSetReach(layers, machines)
+	out := []string{}
+	for _, l := range layers {
+		if rl := r.layers[l.ID]; !rl.labels && rl.machine == "" && r.Reaches(l.ID, m) {
+			out = append(out, l.ID)
+		}
+	}
+	return out
+}

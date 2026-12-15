@@ -272,7 +272,7 @@ func TestNoCredentialNoAccess(t *testing.T) {
 				continue
 			}
 			// The config import failed at once: it has no proposal.
-			if id == "getConfigImportProposal" && strings.HasPrefix(read, "409 ") {
+			if (id == "getConfigImportProposal" || id == "getConfigImportPreview") && strings.HasPrefix(read, "409 ") {
 				continue
 			}
 			if !strings.HasPrefix(read, "200 ") {

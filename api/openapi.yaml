@@ -1823,7 +1823,7 @@ paths:
                 $ref: '#/components/schemas/Problem'
       tags:
         - Config imports
-  /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/preview:
+  /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/machines/{machineId}/preview:
     get:
       operationId: getConfigImportPreview
       description: |-
@@ -1842,11 +1842,10 @@ paths:
           schema:
             type: string
         - name: machineId
-          in: query
+          in: path
           required: true
           schema:
             type: string
-          explode: false
       responses:
         '200':
           description: The request has succeeded.
@@ -9168,6 +9167,9 @@ components:
         - notWhole
         - notCompared
         - machineNotRead
+        - machineChanged
+        - lineNotManaged
+        - notPreviewed
       description: Why a config import cannot be read as a proposal or saved (409). New values may be added.
       x-enum-varnames:
         - ConfigImportConflictNotReady
@@ -9177,6 +9179,9 @@ components:
         - ConfigImportConflictNotWhole
         - ConfigImportConflictNotCompared
         - ConfigImportConflictMachineNotRead
+        - ConfigImportConflictMachineChanged
+        - ConfigImportConflictLineNotManaged
+        - ConfigImportConflictNotPreviewed
     ConfigImportCreate:
       type: object
       properties:
@@ -9359,7 +9364,9 @@ components:
         readAt:
           type: string
           format: date-time
-          description: When the agent read the machine. A change made on it since is not in the diff.
+          description: |-
+            When the agent read the machine. A preview is given only while the machine's current comparison
+            names the same differences as the read.
         diff:
           type: string
           maxLength: 4194304

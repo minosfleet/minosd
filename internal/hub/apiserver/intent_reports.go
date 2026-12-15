@@ -197,7 +197,7 @@ func reportInput(clusterID string, r *linkv1alpha1.IntentReportRequest) (reportI
 // is, never as younger.
 const reportRefresh = time.Minute
 
-// reachedOf is the record of the label layers a report of the whole form
+// reachedOf is the record of the role and label layers a report of the whole form
 // said reached the machine: their ids sorted, as JSON; "" for a report of
 // the patches form.
 func reachedOf(in reportIn) (string, error) {
@@ -321,7 +321,38 @@ func (s *Server) ReportIntent(machineID string, r server.IntentReport) error {
 		paths := ""
 		if found {
 			in.digest = cur.digest
-			if !in.notCompared && in.version == cur.Version {
+			if !in.notCompared && in.version == cur.Version && cur.Form == string(server.IntentFormWhole) {
+				// A report of the whole form names only what does not
+				// match, and the role layers that reach the machine; here
+				// no label layer does.
+				parts, err := cur.wholeParts()
+				if err != nil {
+					return fmt.Errorf("%w: %w", content.ErrRefused, err)
+				}
+				var named []server.IntentPathResult
+				for _, e := range r.Paths {
+					if e.State != server.IntentMatches {
+						named = append(named, e)
+					}
+				}
+				machines, err := clusterMachines(ctx, q, m.ClusterID)
+				if err != nil {
+					return err
+				}
+				var self server.Machine
+				for _, x := range machines {
+					if x.Id == machineID {
+						self = x
+					}
+				}
+				reached := intent.RoleReached(cur.kept, machines, self)
+				ordered, err := intent.CheckWholeReport(parts, machineID, reached, named, true)
+				if err != nil {
+					return fmt.Errorf("%w: %w", content.ErrRefused, err)
+				}
+				b, _ := json.Marshal(ordered)
+				paths, in.whole, in.reached = string(b), true, reached
+			} else if !in.notCompared && in.version == cur.Version {
 				sources, err := cur.reportSources()
 				if err != nil {
 					return fmt.Errorf("%w: %w", content.ErrRefused, err)

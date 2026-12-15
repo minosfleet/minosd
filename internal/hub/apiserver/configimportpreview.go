@@ -8,19 +8,22 @@ import (
 	"time"
 
 	"github.com/minosfleet/minosd/internal/api/server"
+	core "github.com/minosfleet/minosd/internal/intent"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/store"
 )
 
 // A preview is what applying the intent's current version would change on
 // one machine an import read. The hub renders the machine's read and the
-// intent's parts that reach the machine (with the label layers the
-// machine's current report said reached it: the hub cannot see labels)
+// intent's parts that reach the machine (with the role and label layers
+// the machine's current report said reached it: the hub cannot see labels)
 // through the same writer, and diffs the two with Talos's own textdiff, the
 // one talosctl shows. The values are the import's: nothing more leaves the
-// cluster, and only those who read the import read the preview. The agent
-// applies what the hub renders (it refuses a machine whose result it cannot
-// compare as equal), so the diff is what changes, except the fields Talos
+// cluster, and only those who read the import read the preview. A preview
+// is given only while the read and the machine's current comparison name
+// the same differences (paths, states, layers), the ones a request is bound
+// to (ADR 0159): an apply then changes what the diff shows, except values
+// changed since at a path already shown as differing and the fields Talos
 // fills in when it takes a configuration.
 
 // GetConfigImportPreview reads what an apply would change on one machine of
@@ -47,7 +50,7 @@ func (s *Server) GetConfigImportPreview(ctx context.Context, req server.GetConfi
 		if set, hasIntent, err = readIntentSet(ctx, q, req.ClusterId); err != nil || !hasIntent {
 			return err
 		}
-		report, err = q.GetIntentReport(ctx, req.Params.MachineId)
+		report, err = q.GetIntentReport(ctx, req.MachineId)
 		switch {
 		case errors.Is(err, store.ErrNotFound):
 			return nil
@@ -78,7 +81,7 @@ func (s *Server) GetConfigImportPreview(ctx context.Context, req server.GetConfi
 	}
 	var read *intent.ImportMachine
 	for i := range reading.Machines {
-		if reading.Machines[i].ID == req.Params.MachineId {
+		if reading.Machines[i].ID == req.MachineId {
 			read = &reading.Machines[i]
 		}
 	}
@@ -91,11 +94,11 @@ func (s *Server) GetConfigImportPreview(ctx context.Context, req server.GetConfi
 	}
 	// Judged after the read's transaction, as a save judges a text.
 	if checkTextAs(server.IntentFormWhole, set.Patches) != nil {
-		return notWhole("the intent's text is one this hub refuses; save it again", server.ConfigImportConflictNotWhole), nil
+		return notWhole("the intent's text is one this hub refuses; save it again", server.ConfigImportConflictNotPreviewed), nil
 	}
 	for _, l := range set.kept {
 		if checkLayerAs(server.IntentFormWhole, l.Patches) != nil {
-			return notWhole("layer "+l.ID+" holds a text this hub refuses; save it again", server.ConfigImportConflictNotWhole), nil
+			return notWhole("layer "+l.ID+" holds a text this hub refuses; save it again", server.ConfigImportConflictNotPreviewed), nil
 		}
 	}
 	parts, err := set.wholeParts()
@@ -107,9 +110,19 @@ func (s *Server) GetConfigImportPreview(ctx context.Context, req server.GetConfi
 		// The report was held to these parts when it was taken.
 		return notWhole("the machine's comparison does not fit the intent's layers: wait for the agent's next comparison", server.ConfigImportConflictNotCompared), nil
 	}
-	out, err := intent.Preview(layers, read.Text, talosLineOf(report.TalosVersion))
-	if err != nil {
-		return notWhole("the machine's configuration cannot be rendered from the intent: "+err.Error(), server.ConfigImportConflictNotWhole), nil
+	out, shown, err := intent.Preview(layers, read.Text, talosLineOf(report.TalosVersion))
+	switch {
+	case errors.Is(err, intent.ErrLineNotManaged):
+		return notWhole("the machine runs a Talos line the manage mode does not change: an apply leaves it", server.ConfigImportConflictLineNotManaged), nil
+	case err != nil:
+		return notWhole("no preview of this machine: "+err.Error(), server.ConfigImportConflictNotPreviewed), nil
+	}
+	// The read may be older than the comparison a request is judged on: a
+	// preview is given only while both name the same differences, so that
+	// an apply changes no more than the diff shows, values Talos fills in
+	// and values changed at a path already shown as differing excepted.
+	if now, ok := reportShown(report); !ok || core.ShownDigest(now) != core.ShownDigest(shown) {
+		return notWhole("the machine's current comparison names other differences than the import's read: the machine changed since; import again", server.ConfigImportConflictMachineChanged), nil
 	}
 	out.ImportId, out.MachineId, out.IntentVersion, out.ReadAt = row.ID, read.ID, set.Version, store.Time(row.ReadAt.Int64)
 	return server.GetConfigImportPreview200JSONResponse(out), nil
@@ -128,4 +141,32 @@ func currentReached(r store.IntentReport, has bool, clusterID string, s intentSe
 		return nil, false
 	}
 	return reached, true
+}
+
+// reportShown are the differences a stored report of the whole form names,
+// as a request is bound to them; ok is false for a report that counted
+// paths it did not name, or one the hub cannot read.
+func reportShown(r store.IntentReport) (shown []core.Shown, ok bool) {
+	if r.UnnamedExtra > 0 {
+		return nil, false
+	}
+	var entries []server.IntentPathResult
+	if err := json.Unmarshal([]byte(r.Paths), &entries); err != nil {
+		return nil, false
+	}
+	for _, e := range entries {
+		switch e.State {
+		case server.IntentMatches:
+			continue
+		case server.IntentDiffers, server.IntentAbsent, server.IntentExtra:
+		default:
+			return nil, false
+		}
+		layer := ""
+		if e.LayerId != nil {
+			layer = *e.LayerId
+		}
+		shown = append(shown, core.Shown{Document: e.Document, Path: e.Path, State: string(e.State), Layer: layer})
+	}
+	return shown, true
 }

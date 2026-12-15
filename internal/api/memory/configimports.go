@@ -354,10 +354,10 @@ func (s *Server) GetConfigImportPreview(_ context.Context, req server.GetConfigI
 		return server.GetConfigImportPreview409ApplicationProblemPlusJSONResponse(configImportProblem("the cluster's intent is not of the whole form", server.ConfigImportConflictNotWhole)), nil
 	}
 	for _, m := range ci.reading.Machines {
-		if m.ID != req.Params.MachineId {
+		if m.ID != req.MachineId {
 			continue
 		}
-		out, err := intent.Preview([]wholeimport.Layer{{Text: *in.Patches}}, m.Text, "1.14")
+		out, _, err := intent.Preview([]wholeimport.Layer{{Text: *in.Patches}}, m.Text, "1.14")
 		if err != nil {
 			return server.GetConfigImportPreview409ApplicationProblemPlusJSONResponse(configImportProblem(err.Error(), server.ConfigImportConflictNotWhole)), nil
 		}

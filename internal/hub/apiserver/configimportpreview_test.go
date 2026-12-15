@@ -12,6 +12,7 @@ import (
 	"github.com/minosfleet/minosd/internal/auth"
 	core "github.com/minosfleet/minosd/internal/intent"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
+	"github.com/minosfleet/minosd/internal/intent/wholeimport"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/store"
 )
@@ -42,22 +43,65 @@ func TestAPreviewDiffsAMachineAgainstWhatReachesIt(t *testing.T) {
 			ExpiresAt: sql.NullInt64{Int64: store.Micros(h.clock.Add(time.Hour)), Valid: true}, Reading: sql.NullString{String: string(reading), Valid: true}}); err != nil {
 			return err
 		}
+		if err := q.InsertCluster(h.ctx, store.Cluster{ID: "cl-2", Name: "two", Etag: "e", CreatedAt: store.Micros(h.clock), AttachmentState: "connected"}); err != nil {
+			return err
+		}
 		set, _, err = readIntentSet(h.ctx, q, "cl-1")
 		return err
 	})
-	reached := func(machine, ids string, age time.Duration) {
+	// A report as an honest agent makes it from the same read: the
+	// differences of the read against what reaches the machine.
+	honest := func(ids string) string {
 		t.Helper()
-		h.write(func(q store.Queries) error {
-			return q.PutIntentReport(h.ctx, store.IntentReport{MachineID: machine, ClusterID: "cl-1", IntentVersion: 1, IntentDigest: set.digest,
-				TalosVersion: "v1.14.5", ReportedAt: store.Micros(h.clock.Add(-age)), Paths: "[]", Reached: ids})
-		})
+		var layers []string
+		if err := json.Unmarshal([]byte(ids), &layers); err != nil {
+			t.Fatal(err)
+		}
+		parts, err := set.wholeParts()
+		if err != nil {
+			t.Fatal(err)
+		}
+		reach, err := intent.ReachedLayers(parts, worker, layers)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := wholeimport.Render(reach)
+		if err != nil {
+			t.Fatal(err)
+		}
+		diffs, err := wholeimport.Compare(r, read)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entries := []server.IntentPathResult{}
+		for _, d := range diffs {
+			e := server.IntentPathResult{Document: d.Path.Document, Path: d.Path.Path, State: server.IntentPathState(d.State)}
+			if d.Layer != "" {
+				e.LayerId = ptr(d.Layer)
+			}
+			entries = append(entries, e)
+		}
+		b, err := json.Marshal(entries)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
 	}
+	put := func(r store.IntentReport) {
+		t.Helper()
+		h.write(func(q store.Queries) error { return q.PutIntentReport(h.ctx, r) })
+	}
+	reportOf := func(machine, ids string, age time.Duration) store.IntentReport {
+		return store.IntentReport{MachineID: machine, ClusterID: "cl-1", IntentVersion: 1, IntentDigest: set.digest,
+			TalosVersion: "v1.14.5", ReportedAt: store.Micros(h.clock.Add(-age)), Paths: honest(ids), Reached: ids}
+	}
+	reached := func(machine, ids string, age time.Duration) { t.Helper(); put(reportOf(machine, ids, age)) }
 	as := func(role auth.Role) context.Context {
 		return auth.WithPrincipal(h.ctx, &auth.Principal{Kind: auth.KindUser, UserID: "us-1", Grants: []auth.Grant{{Role: role, Clusters: []string{"cl-1"}}}})
 	}
 	preview := func(ctx context.Context, machine string) server.GetConfigImportPreviewResponseObject {
 		t.Helper()
-		resp, err := h.s.GetConfigImportPreview(ctx, server.GetConfigImportPreviewRequestObject{ClusterId: "cl-1", Id: "ci-1", Params: server.GetConfigImportPreviewParams{MachineId: machine}})
+		resp, err := h.s.GetConfigImportPreview(ctx, server.GetConfigImportPreviewRequestObject{ClusterId: "cl-1", Id: "ci-1", MachineId: machine})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -102,6 +146,40 @@ func TestAPreviewDiffsAMachineAgainstWhatReachesIt(t *testing.T) {
 	// A comparison too old for a request.
 	reached(worker, `["ly-l"]`, recordAge+time.Second)
 	refused(preview(op, worker), server.ConfigImportConflictNotCompared)
+
+	// A report that is not of the intent's current version and digest, of
+	// the whole form, of this cluster, or that is from the future.
+	for name, change := range map[string]func(*store.IntentReport){
+		"another version":     func(r *store.IntentReport) { r.IntentVersion = 2 },
+		"another digest":      func(r *store.IntentReport) { r.IntentDigest = "sha256:0" },
+		"of the patches form": func(r *store.IntentReport) { r.Reached = "" },
+		"of another cluster":  func(r *store.IntentReport) { r.ClusterID = "cl-2" },
+		"from a clock ahead":  func(r *store.IntentReport) { r.ReportedAt = store.Micros(h.clock.Add(time.Minute)) },
+		"with unnamed extras": func(r *store.IntentReport) { r.UnnamedExtra = 1 },
+	} {
+		r := reportOf(worker, `["ly-l"]`, 0)
+		change(&r)
+		put(r)
+		resp := preview(op, worker)
+		want := server.ConfigImportConflictNotCompared
+		if name == "with unnamed extras" {
+			want = server.ConfigImportConflictMachineChanged
+		}
+		if got, ok := resp.(server.GetConfigImportPreview409ApplicationProblemPlusJSONResponse); !ok || got.Conflict != want {
+			t.Errorf("%s: %#v, want refused %s", name, resp, want)
+		}
+	}
+	// A comparison that names other differences than the read: the
+	// machine changed since the import, as when a path was added by hand.
+	r := reportOf(worker, `["ly-l"]`, 0)
+	r.Paths = `[]`
+	put(r)
+	refused(preview(op, worker), server.ConfigImportConflictMachineChanged)
+	// A machine on a line the manage mode does not change.
+	r = reportOf(worker, `["ly-l"]`, 0)
+	r.TalosVersion = "v1.99.0"
+	put(r)
+	refused(preview(op, worker), server.ConfigImportConflictLineNotManaged)
 
 	reached(worker, `["ly-l"]`, 0)
 	resp := preview(op, worker)

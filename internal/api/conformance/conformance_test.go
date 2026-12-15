@@ -2255,6 +2255,12 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 		t.Fatal(err)
 	}
 	wantStatus(t, "the saved import's proposal", ciProposal.StatusCode(), http.StatusOK, ciProposal.Body)
+	// The agent's comparison of the saved import on its first machine: the
+	// read is the text, nothing differs. A preview of that machine is read.
+	if err := h.srv.ReportIntent(ciProposal.JSON200.MachineIds[0], server.IntentReport{Comparison: server.Current, IntentVersion: ptr(ciSaved.JSON201.Version),
+		TalosVersion: ptr("v1.14.5"), ReportedAt: ptr(time.Now()), Paths: []server.IntentPathResult{}}); err != nil {
+		t.Fatalf("the comparison of the saved import: %v", err)
+	}
 	// A layer of the intent, made after the apply request at version 1.
 	layer := newLayer(t, h, cl.Id, client.IntentLayerWrite{Target: roleTarget(t, client.Worker), Patches: layerText("secrets")})
 	// A stream that is open while the secrets are issued, so that the events
@@ -2456,6 +2462,10 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 		},
 		func() (int, []byte, error) {
 			r, err := h.c.RenderClusterIntentWithResponse(ctx, ci.ClusterId, ciProposal.JSON200.MachineIds[0])
+			return code(r, err)
+		},
+		func() (int, []byte, error) {
+			r, err := h.c.GetConfigImportPreviewWithResponse(ctx, ci.ClusterId, ci.Id, ciProposal.JSON200.MachineIds[0])
 			return code(r, err)
 		},
 		func() (int, []byte, error) {

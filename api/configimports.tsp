@@ -229,7 +229,7 @@ model ConfigImportProposal {
 }
 
 /** Why a config import cannot be read as a proposal or saved (409). New values may be added. */
-@extension("x-enum-varnames", #["ConfigImportConflictNotReady", "ConfigImportConflictNotAvailable", "ConfigImportConflictRefusedParts", "ConfigImportConflictIntentChanged", "ConfigImportConflictNotWhole", "ConfigImportConflictNotCompared", "ConfigImportConflictMachineNotRead"])
+@extension("x-enum-varnames", #["ConfigImportConflictNotReady", "ConfigImportConflictNotAvailable", "ConfigImportConflictRefusedParts", "ConfigImportConflictIntentChanged", "ConfigImportConflictNotWhole", "ConfigImportConflictNotCompared", "ConfigImportConflictMachineNotRead", "ConfigImportConflictMachineChanged", "ConfigImportConflictLineNotManaged", "ConfigImportConflictNotPreviewed"])
 enum ConfigImportConflict {
   /** The import is not ready yet. */
   notReady,
@@ -251,6 +251,20 @@ enum ConfigImportConflict {
 
   /** A preview: the import did not read the machine. */
   machineNotRead,
+
+  /**
+   * A preview: the machine's current comparison names other differences than its read gives (a
+   * change made since the read): import again.
+   */
+  machineChanged,
+
+  /** A preview: the machine runs a Talos line the manage mode does not change. */
+  lineNotManaged,
+
+  /**
+   * A preview the hub cannot make: the diff is too large, or the read or a path cannot be judged.
+   */
+  notPreviewed,
 }
 
 /**
@@ -269,7 +283,10 @@ model ConfigImportPreview {
   @minValue(1)
   intentVersion: int64;
 
-  /** When the agent read the machine. A change made on it since is not in the diff. */
+  /**
+   * When the agent read the machine. A preview is given only while the machine's current comparison
+   * names the same differences as the read.
+   */
   readAt: utcDateTime;
 
   /**
@@ -400,8 +417,8 @@ interface ConfigImports {
    */
   @operationId("getConfigImportPreview")
   @get
-  @route("/{id}/preview")
-  preview(...ClusterPath, @path id: string, @query machineId: string):
+  @route("/{id}/machines/{machineId}/preview")
+  preview(...ClusterPath, @path id: string, @path machineId: string):
     | {
         @statusCode statusCode: 200;
         @body body: ConfigImportPreview;

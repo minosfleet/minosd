@@ -966,9 +966,12 @@ func (e ConditionStatus) Valid() bool {
 // Defines values for ConfigImportConflict.
 const (
 	ConfigImportConflictIntentChanged  ConfigImportConflict = "intentChanged"
+	ConfigImportConflictLineNotManaged ConfigImportConflict = "lineNotManaged"
+	ConfigImportConflictMachineChanged ConfigImportConflict = "machineChanged"
 	ConfigImportConflictMachineNotRead ConfigImportConflict = "machineNotRead"
 	ConfigImportConflictNotAvailable   ConfigImportConflict = "notAvailable"
 	ConfigImportConflictNotCompared    ConfigImportConflict = "notCompared"
+	ConfigImportConflictNotPreviewed   ConfigImportConflict = "notPreviewed"
 	ConfigImportConflictNotReady       ConfigImportConflict = "notReady"
 	ConfigImportConflictNotWhole       ConfigImportConflict = "notWhole"
 	ConfigImportConflictRefusedParts   ConfigImportConflict = "refusedParts"
@@ -979,11 +982,17 @@ func (e ConfigImportConflict) Valid() bool {
 	switch e {
 	case ConfigImportConflictIntentChanged:
 		return true
+	case ConfigImportConflictLineNotManaged:
+		return true
+	case ConfigImportConflictMachineChanged:
+		return true
 	case ConfigImportConflictMachineNotRead:
 		return true
 	case ConfigImportConflictNotAvailable:
 		return true
 	case ConfigImportConflictNotCompared:
+		return true
+	case ConfigImportConflictNotPreviewed:
 		return true
 	case ConfigImportConflictNotReady:
 		return true
@@ -4603,7 +4612,8 @@ type ConfigImportPreview struct {
 	// request that changes one of them is refused.
 	Paths []ApplyWarningPath `json:"paths"`
 
-	// ReadAt When the agent read the machine. A change made on it since is not in the diff.
+	// ReadAt When the agent read the machine. A preview is given only while the machine's current comparison
+	// names the same differences as the read.
 	ReadAt time.Time `json:"readAt"`
 
 	// Removed Lines the diff removes.
@@ -7461,11 +7471,6 @@ type CreateConfigImportParams struct {
 	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
 }
 
-// GetConfigImportPreviewParams defines parameters for GetConfigImportPreview.
-type GetConfigImportPreviewParams struct {
-	MachineId string `form:"machineId" json:"machineId"`
-}
-
 // SaveConfigImportParams defines parameters for SaveConfigImport.
 type SaveConfigImportParams struct {
 	// IdempotencyKey Makes a create safe to retry. The same key with the same body, within 24 hours, returns the
@@ -8659,12 +8664,12 @@ type ClientInterface interface {
 	// Read one import.
 	GetConfigImport(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetConfigImportPreview performs a GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/preview (the `GetConfigImportPreview` operationId) request.
+	// GetConfigImportPreview performs a GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/machines/{machineId}/preview (the `GetConfigImportPreview` operationId) request.
 	//
 	// What applying the intent's current version would change on one machine the import read: the
 	// diff of its configuration and the warnings to acknowledge. Computed by the hub from the read
 	// and the intent's texts at each call; stores nothing. Operators and admins of the cluster.
-	GetConfigImportPreview(ctx context.Context, clusterId string, id string, params *GetConfigImportPreviewParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+	GetConfigImportPreview(ctx context.Context, clusterId string, id string, machineId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetConfigImportProposal performs a GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/proposal (the `GetConfigImportProposal` operationId) request.
 	//
@@ -9929,13 +9934,13 @@ func (c *Client) GetConfigImport(ctx context.Context, clusterId string, id strin
 	return c.Client.Do(req)
 }
 
-// GetConfigImportPreview performs a GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/preview (the `GetConfigImportPreview` operationId) request.
+// GetConfigImportPreview performs a GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/machines/{machineId}/preview (the `GetConfigImportPreview` operationId) request.
 //
 // What applying the intent's current version would change on one machine the import read: the
 // diff of its configuration and the warnings to acknowledge. Computed by the hub from the read
 // and the intent's texts at each call; stores nothing. Operators and admins of the cluster.
-func (c *Client) GetConfigImportPreview(ctx context.Context, clusterId string, id string, params *GetConfigImportPreviewParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetConfigImportPreviewRequest(c.Server, clusterId, id, params)
+func (c *Client) GetConfigImportPreview(ctx context.Context, clusterId string, id string, machineId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetConfigImportPreviewRequest(c.Server, clusterId, id, machineId)
 	if err != nil {
 		return nil, err
 	}
@@ -13395,7 +13400,7 @@ func NewGetConfigImportRequest(server string, clusterId string, id string) (*htt
 }
 
 // NewGetConfigImportPreviewRequest constructs an http.Request for the GetConfigImportPreview method
-func NewGetConfigImportPreviewRequest(server string, clusterId string, id string, params *GetConfigImportPreviewParams) (*http.Request, error) {
+func NewGetConfigImportPreviewRequest(server string, clusterId string, id string, machineId string) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -13412,12 +13417,19 @@ func NewGetConfigImportPreviewRequest(server string, clusterId string, id string
 		return nil, err
 	}
 
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "machineId", machineId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
 	serverURL, err := url.Parse(server)
 	if err != nil {
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/config-imports/%s/preview", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/config-imports/%s/machines/%s/preview", pathParam0, pathParam1, pathParam2)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -13425,29 +13437,6 @@ func NewGetConfigImportPreviewRequest(server string, clusterId string, id string
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", false, "machineId", params.MachineId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else {
-			for _, qp := range strings.Split(queryFrag, "&") {
-				rawQueryFragments = append(rawQueryFragments, qp)
-			}
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -17971,14 +17960,14 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetConfigImportWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*GetConfigImportResponse, error)
 
-	// GetConfigImportPreviewWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/preview (the `GetConfigImportPreview` operationId) request.
+	// GetConfigImportPreviewWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/machines/{machineId}/preview (the `GetConfigImportPreview` operationId) request.
 	//
 	// What applying the intent's current version would change on one machine the import read: the
 	// diff of its configuration and the warnings to acknowledge. Computed by the hub from the read
 	// and the intent's texts at each call; stores nothing. Operators and admins of the cluster.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	GetConfigImportPreviewWithResponse(ctx context.Context, clusterId string, id string, params *GetConfigImportPreviewParams, reqEditors ...RequestEditorFn) (*GetConfigImportPreviewResponse, error)
+	GetConfigImportPreviewWithResponse(ctx context.Context, clusterId string, id string, machineId string, reqEditors ...RequestEditorFn) (*GetConfigImportPreviewResponse, error)
 
 	// GetConfigImportProposalWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/proposal (the `GetConfigImportProposal` operationId) request.
 	//
@@ -27770,15 +27759,15 @@ func (c *ClientWithResponses) GetConfigImportWithResponse(ctx context.Context, c
 	return ParseGetConfigImportResponse(rsp)
 }
 
-// GetConfigImportPreviewWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/preview (the `GetConfigImportPreview` operationId) request.
+// GetConfigImportPreviewWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/machines/{machineId}/preview (the `GetConfigImportPreview` operationId) request.
 //
 // What applying the intent's current version would change on one machine the import read: the
 // diff of its configuration and the warnings to acknowledge. Computed by the hub from the read
 // and the intent's texts at each call; stores nothing. Operators and admins of the cluster.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) GetConfigImportPreviewWithResponse(ctx context.Context, clusterId string, id string, params *GetConfigImportPreviewParams, reqEditors ...RequestEditorFn) (*GetConfigImportPreviewResponse, error) {
-	rsp, err := c.GetConfigImportPreview(ctx, clusterId, id, params, reqEditors...)
+func (c *ClientWithResponses) GetConfigImportPreviewWithResponse(ctx context.Context, clusterId string, id string, machineId string, reqEditors ...RequestEditorFn) (*GetConfigImportPreviewResponse, error) {
+	rsp, err := c.GetConfigImportPreview(ctx, clusterId, id, machineId, reqEditors...)
 	if err != nil {
 		return nil, err
 	}

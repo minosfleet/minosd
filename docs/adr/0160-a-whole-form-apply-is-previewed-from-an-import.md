@@ -13,25 +13,31 @@ operator's request, under the cluster's switch.
 ## Decision
 
 - A preview is a read of a ready import:
-  `GET /clusters/{id}/config-imports/{importId}/preview?machineId=`.
+  `GET /clusters/{id}/config-imports/{importId}/machines/{machineId}/preview`.
 - The hub renders the machine's read and the intent's parts that reach
   the machine through the same writer, and diffs them with Talos's
-  `textdiff`, the diff `talosctl` shows. Label layers are those the
-  machine's current comparison said reached it; the hub keeps them with
-  the report.
+  `textdiff`, the diff `talosctl` shows. Role and label layers are those
+  the machine's current comparison said reached it; the hub keeps them
+  with the report.
+- A preview is given only while the read and the machine's current
+  comparison name the same differences (paths, states, layers): the
+  differences a request is bound to (ADR 0159). A machine changed since
+  the read answers `machineChanged`: import again.
 - The preview gives the warnings and the paths never applied of what
   changes on the machine's Talos line, as a request judges them.
 - It is refused when the intent is not of the whole form, when the
-  machine has no current comparison, and when the import did not read
-  the machine.
+  machine has no current comparison, when the import did not read the
+  machine, when its Talos line is one the manage mode does not change,
+  and when the diff is too large.
 - Operators and admins of the cluster read it; it stores nothing.
 
 ## Consequences
 
 - Nothing new leaves a cluster: the values are the import's, for the
-  import's hour. Where imports are forbidden there is no preview.
-- A change made on the machine after the read is not in the diff; the
-  request's binding to the comparison (ADR 0159) still refuses it.
+  import's hour. Where imports are forbidden no new import is made, so
+  no new preview; a ready import keeps serving for its hour.
+- A value changed by hand at a path the read already shows as differing
+  is not in the diff, and the apply overwrites it (ADR 0159).
 - Fields Talos fills in when it takes a configuration are not in the
   diff.
 - `neticdk/go-stdlib` is linked through `textdiff`, under the Talos
