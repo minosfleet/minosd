@@ -40,3 +40,6 @@ ever holding a secret.
 Later: a request is bound to the differences it was judged on, and
 documents on one side only are named
 ([0159](0159-a-whole-form-apply-is-bound-to-what-was-shown.md)).
+
+Later (2026-12-15): a document removed carries its own warning,
+`removesDocument`, raised by the hub and checked by the agent.

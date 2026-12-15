@@ -39,6 +39,11 @@ const (
 	// NotUndone: Talos's rollback does not undo what the change did (a
 	// volume made, a module loaded, a device rebound).
 	NotUndone Word = "notUndone"
+	// RemovesDocument: a whole document of the machine's configuration
+	// goes. Raised by a removal, not by a class: what the document did
+	// stops (a link, a volume's settings, a static pod), and a revert can
+	// bring back only what a version of the intent wrote.
+	RemovesDocument Word = "removesDocument"
 	// MayBlockImages: the change can stop images from being pulled or
 	// trusted.
 	MayBlockImages Word = "mayBlockImages"
@@ -54,7 +59,7 @@ const (
 // Words are every word, in the order they are shown.
 var Words = []Word{
 	MayCutNetwork, RenamesNode, RestartsKubelet, RestartsContainerd, RestartsControlPlanePods,
-	NextBoot, NextUpgrade, NextEtcdStart, NotUndone, MayBlockImages, CreatedOnlyIfMissing, NoEffect, NotTried,
+	NextBoot, NextUpgrade, NextEtcdStart, NotUndone, RemovesDocument, MayBlockImages, CreatedOnlyIfMissing, NoEffect, NotTried,
 }
 
 // rule classes a document kind, or a field and everything under it. The

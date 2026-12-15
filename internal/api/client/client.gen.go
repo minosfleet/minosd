@@ -644,6 +644,7 @@ const (
 	ApplyWarningNoEffect                 ApplyWarning = "noEffect"
 	ApplyWarningNotTriedByMinosd         ApplyWarning = "notTriedByMinosd"
 	ApplyWarningNotUndone                ApplyWarning = "notUndone"
+	ApplyWarningRemovesDocument          ApplyWarning = "removesDocument"
 	ApplyWarningRenamesNode              ApplyWarning = "renamesNode"
 	ApplyWarningRestartsContainerd       ApplyWarning = "restartsContainerd"
 	ApplyWarningRestartsControlPlanePods ApplyWarning = "restartsControlPlanePods"
@@ -670,6 +671,8 @@ func (e ApplyWarning) Valid() bool {
 	case ApplyWarningNotTriedByMinosd:
 		return true
 	case ApplyWarningNotUndone:
+		return true
+	case ApplyWarningRemovesDocument:
 		return true
 	case ApplyWarningRenamesNode:
 		return true

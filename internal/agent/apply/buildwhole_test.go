@@ -2,6 +2,7 @@ package apply
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 
@@ -137,6 +138,12 @@ func TestBuildWholeRemovesADocumentTheTextDoesNotHold(t *testing.T) {
 	r := rendered(t, strings.Join(kept, "---\n"))
 	if _, why := BuildWhole(raw, tags["1.14"], r, nil); why != ReasonNotAcknowledged {
 		t.Fatalf("without its warnings acknowledged: %q, want %q", why, ReasonNotAcknowledged)
+	}
+	// The removal is a word of its own: every other word acknowledged is
+	// not enough.
+	others := slices.DeleteFunc(slices.Clone(livelist.Words), func(w livelist.Word) bool { return w == livelist.RemovesDocument })
+	if _, why := BuildWhole(raw, tags["1.14"], r, others); why != ReasonNotAcknowledged {
+		t.Fatalf("without removesDocument acknowledged: %q, want %q", why, ReasonNotAcknowledged)
 	}
 	out, why := BuildWhole(raw, tags["1.14"], r, livelist.Words)
 	if why != "" {
