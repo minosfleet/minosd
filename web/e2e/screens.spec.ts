@@ -801,8 +801,12 @@ test("a cluster's intent: rows by path from the keyboard, the nodes that differ 
   await expect(band).toContainText("Invalid on 2 of 24 nodes");
   await expect(band).toContainText("1 differs");
   await expect(band).toContainText("1 not compared");
-  // The text's five paths and one of each demo layer (prod-us-gw has two).
-  const rows = page.locator("main .paths details");
+  // Only the paths that differ or are invalid first, the rest (matching or not compared) folded; All lists the text's five paths and one of each demo layer (prod-us-gw has two).
+  const rows = page.locator("main .paths details.pr");
+  await expect(rows).toHaveCount(4);
+  await expect(page.locator("main .paths .more")).toContainText("3 paths");
+  await page.getByRole("button", { name: "All", exact: true }).click();
+  await expect(page).toHaveURL(`${DEMO}/clusters/${cl}/intent?paths=all`);
   await expect(rows).toHaveCount(7);
   // Each part says how its paths stand on the machines it reaches: the workers' layer differs on one, the machine's own matches.
   const partLines = page.locator("main .parts .lst");
@@ -814,10 +818,10 @@ test("a cluster's intent: rows by path from the keyboard, the nodes that differ 
   await expect(nameservers).toHaveAttribute("open", "");
   await expect(nameservers.locator(".in")).toContainText("prod-us-gw-w-007, prod-us-gw-w-019");
   // The invalid row is open from the start, so its message shows under the path; the keyboard closes and opens it.
-  const kubelet = rows.filter({ hasText: "KubeletConfig" });
+  const kubelet = page.locator("main .paths details.docg", { hasText: "KubeletConfig" }).locator("details.pr");
   await expect(kubelet).toHaveAttribute("open", "");
   await page.keyboard.press("j");
-  for (let i = 0; i < 4 && !(await kubelet.locator("summary").evaluate((e) => e === document.activeElement)); i++) {
+  for (let i = 0; i < 12 && !(await kubelet.locator("summary").evaluate((e) => e === document.activeElement)); i++) {
     await page.keyboard.press("j");
   }
   await expect(kubelet.locator("summary")).toBeFocused();
@@ -833,7 +837,7 @@ test("a cluster's intent: rows by path from the keyboard, the nodes that differ 
   await expect(block).toContainText("fails Talos validation at extraArgs");
   // E opens the edit mode from the tab, Esc leaves it.
   await page.goto(`${DEMO}/clusters/${cl}/intent`);
-  await expect(rows).toHaveCount(7);
+  await expect(rows).toHaveCount(4);
   await page.keyboard.press("e");
   await expect(page).toHaveURL(`${DEMO}/clusters/${cl}/intent/edit`);
   const area = page.getByRole("textbox", { name: "Patches, YAML" });
@@ -876,7 +880,9 @@ test("an intent is declared, refused by part with nothing of the text shown, sav
   await area.fill("machine:\n  time:\n    servers: [time.example]\n");
   await page.getByRole("button", { name: /Declare/ }).click();
   await expect(page).toHaveURL(`${WRITE}/clusters/${cl}/intent`);
-  await expect(page.locator("main .paths details")).toHaveCount(1);
+  // Not compared yet, so not a difference: folded, one click away.
+  await page.getByRole("button", { name: "Show all" }).click();
+  await expect(page.locator("main .paths details.pr")).toHaveCount(1);
   await expect(page.getByRole("table", { name: "Declared" })).toContainText("1,");
   await page.keyboard.press("e");
   await page.getByRole("button", { name: "Delete…" }).click();
@@ -929,8 +935,8 @@ test("a row of actions keeps links and buttons apart on one line, and a diff's a
 test("a cluster's intent fits a phone: no sideways scroll at 360 px", async ({ page, request }) => {
   const cl = await clusterId(request, DEMO, "prod-us-gw");
   await page.setViewportSize({ width: 360, height: 800 });
-  await page.goto(`${DEMO}/clusters/${cl}/intent`);
-  await expect(page.locator("main .paths details")).toHaveCount(7);
+  await page.goto(`${DEMO}/clusters/${cl}/intent?paths=all`);
+  await expect(page.locator("main .paths details.pr")).toHaveCount(7);
   const wide = await page.evaluate(() =>
     [...document.querySelectorAll("main .paths summary, main .paths .hdr")].filter((e) => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > window.innerWidth).length,
   );

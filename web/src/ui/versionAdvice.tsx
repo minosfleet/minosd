@@ -20,12 +20,16 @@ interface PartAdvice {
   problems: LineProblem[];
 }
 
-export type Advice = { state: "checking" } | { state: "failed" } | { state: "tooMany" } | { state: "done"; errors: number; warnings: number; parts: PartAdvice[] };
+export type Advice = { state: "checking" } | { state: "failed" } | { state: "tooMany" } | { state: "whole" } | { state: "done"; errors: number; warnings: number; parts: PartAdvice[] };
 
 /** The hub's validation of the parts of the intent's current version. */
 export function useVersionAdvice(clusterId: string, intent: ClusterIntent): Advice {
+  // A text of the whole form is the machine's configuration with `!kept` values: the hub's
+  // validation reads patches, and would refuse it. The hub checked its rules when it was saved.
+  const whole = intent.form === "whole";
   const q = useQuery({
     queryKey: ["version-advice", clusterId, intent.version, intent.digest ?? ""],
+    enabled: !whole,
     staleTime: 0,
     retry: false,
     queryFn: async ({ signal }) => {
@@ -46,6 +50,9 @@ export function useVersionAdvice(clusterId: string, intent: ClusterIntent): Advi
       return parts.map((p, i) => ({ part: p.part, problems: checked(answers[i]!).problems }));
     },
   });
+  if (whole) {
+    return { state: "whole" };
+  }
   if (q.isPending) {
     return { state: "checking" };
   }
@@ -63,6 +70,9 @@ export function useVersionAdvice(clusterId: string, intent: ClusterIntent): Advi
 export function VersionAdvice({ advice, version }: { advice: Advice; version: number }) {
   if (advice.state === "checking") {
     return <p className="fhint dim">The hub is checking version {version}…</p>;
+  }
+  if (advice.state === "whole") {
+    return <p className="fhint dim">Version {version} is of the whole form: the hub checked its text when it was saved, and each machine&apos;s Talos judges what it gets.</p>;
   }
   if (advice.state === "failed") {
     return <p className="fhint stale">The hub&apos;s check of version {version} did not answer; each machine&apos;s Talos still judges it.</p>;

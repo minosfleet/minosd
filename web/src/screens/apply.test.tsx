@@ -72,6 +72,8 @@ let machinesAsked: URLSearchParams[] = [];
 let ofCluster: ReturnType<typeof machine>[] = [];
 /** The problems the stand-in's validation finds in any text. */
 let validated: Record<string, unknown>[] = [];
+/** How many times the hub's validation was asked. */
+let validations = 0;
 /** The cluster's config imports, newest first, and the preview of each machine (a status and a body). */
 let imports: Record<string, unknown>[] = [];
 let previews: Record<string, [number, unknown]> = {};
@@ -91,6 +93,7 @@ function hub() {
       const method = init?.method ?? "GET";
       // The hub's validation of the shown text is advice, asked on its own: not a write.
       if (u.pathname.endsWith("/intent/validation")) {
+        validations++;
         return json(200, { lines: [{ line: "1.14", validated: true, problems: validated }] });
       }
       if (method !== "GET") {
@@ -180,6 +183,7 @@ afterEach(() => {
   machinesAsked = [];
   ofCluster = [];
   validated = [];
+  validations = 0;
   imports = [];
   previews = {};
   answer = () => json(500, { title: "Internal Server Error", status: 500 });
@@ -269,6 +273,35 @@ describe("applying the intent", () => {
     fireEvent.click(await applyButton());
     expect(await screen.findByText("1 machine not in the configuration: Apply leaves it; an import of the cluster takes it in.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Apply version 4 to 2 machines" })).toBeTruthy();
+    // A text of the whole form is not validated as patches, which would refuse its `!kept`: the dialog says what holds.
+    expect(screen.getByText(/Version 4 is of the whole form: the hub checked its text when it was saved/)).toBeTruthy();
+    expect(screen.getAllByText("checked when saved").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/did not answer/)).toBeNull();
+    expect(validations).toBe(0);
+  });
+
+  it("gives a machine that differs a band of its own: take it into the text, or apply the version to it alone", async () => {
+    current = { ...intent, form: "whole", machineIds: ["mc-1", "mc-2", "mc-3"] } as typeof intent;
+    cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "allowed" } };
+    hub();
+    const { container } = show("/clusters/cl-a/intent");
+    await waitFor(() => expect([...container.querySelectorAll(".alert")].some((a) => a.textContent?.includes("differs from version 4"))).toBe(true));
+    const bands = [...container.querySelectorAll<HTMLElement>(".alert")].filter((a) => a.textContent?.includes("differs from version 4"));
+    expect(bands).toHaveLength(1);
+    const band = bands[0] as HTMLElement;
+    expect(band.textContent).toContain("alpha-w-001 differs from version 4");
+    expect(within(band).getByRole("link", { name: "Take it into the text…" }).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import");
+    fireEvent.click(within(band).getByRole("button", { name: "Apply to alpha-w-001 alone…" }));
+    // The confirmation opens with that machine alone chosen.
+    expect(await screen.findByRole("button", { name: /^Apply version 4 to 1 machine/ })).toBeTruthy();
+  });
+
+  it("gives no band where nothing can be done about a machine that differs: an observed cluster", async () => {
+    cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, mode: "observe" } };
+    hub();
+    const { container } = show("/clusters/cl-a/intent");
+    await screen.findByRole("table", { name: "Declared" });
+    expect([...container.querySelectorAll(".alert")].some((a) => a.textContent?.includes("differs from version"))).toBe(false);
   });
 
   it("shows a whole form's change on each machine from a ready read, and offers to read the machines without one", async () => {
@@ -1004,7 +1037,7 @@ describe("before applying", () => {
     try {
       hub();
       show("/clusters/cl-a/intent");
-      await screen.findByText("alpha-w-002");
+      await screen.findAllByText("alpha-w-002");
       expect(((await applyButton()) as HTMLButtonElement).disabled).toBe(false);
       expect(screen.queryByText(/nothing would be applied/)).toBeNull();
     } finally {

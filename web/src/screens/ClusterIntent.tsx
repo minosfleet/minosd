@@ -147,12 +147,15 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
   const [search, setSearch] = useSearchParams();
   const operator = canOperate(useQuery(meQuery()).data, c.id);
   const [confirming, setConfirming] = useState(false);
+  // The machine "Apply version N to it" chose, when the confirmation was opened from its band.
+  const [only, setOnly] = useState<string | undefined>(undefined);
   const applyBtn = useRef<HTMLButtonElement>(null);
   const hosts = useMemo(() => new Map((reports.data?.items ?? []).map((r) => [r.machineId, r.hostname])), [reports.data]);
   const last = newest.data?.items[0];
   const openReq = Boolean(last && isOpen(last));
   const closeConfirm = (refocus: boolean) => {
     setConfirming(false);
+    setOnly(undefined);
     if (refocus) {
       setTimeout(() => applyBtn.current?.focus(), 0);
     }
@@ -227,6 +230,29 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
       { replace: true },
     );
   const pstates = paths.data && reports.data ? partStates(items, reports.data.items) : undefined;
+  // Paths: only those that do not match by default, every path under "all" (the address keeps it).
+  const allPaths = search.get("paths") === "all";
+  const showAll = (on: boolean) =>
+    setSearch(
+      (cur) => {
+        const n = new URLSearchParams(cur);
+        if (on) {
+          n.set("paths", "all");
+        } else {
+          n.delete("paths");
+        }
+        return n;
+      },
+      { replace: true },
+    );
+  const offCount = items.filter(isOff).length;
+  // The machines of the version that differ from it now: each gets a band with what can be done
+  // about it, when something can (the table below says the rest).
+  const takeIn = Boolean(covers && operator && c.attachment.configImport === "allowed");
+  const differing =
+    live && (takeIn || canStart)
+      ? (reports.data?.items ?? []).filter((r) => r.comparison === "current" && !notCovered(r.machineId) && ["differs", "absent", "extra", "invalid"].includes(worstOf(r)))
+      : [];
 
   if (!ready) {
     return <p className="note dim">Loading…</p>;
@@ -336,15 +362,69 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
           {reports.data?.partial && <span>of the first 1,000 nodes</span>}
         </p>
       </Alert>
+      {differing.slice(0, BANDS).map((r) => {
+        const off = r.paths.filter((x) => x.state !== "matches");
+        const changed = off.some((x) => x.changedOnMachine);
+        return (
+          <Alert
+            key={r.machineId}
+            tone={worstOf(r) === "invalid" ? "err" : "warn"}
+            title={
+              <>
+                <span data-row>{r.hostname}</span> differs from version {intent.version}
+              </>
+            }
+            action={
+              <>
+                {takeIn && (
+                  <Link className="btn" to={`/clusters/${c.id}/intent/config-import`}>
+                    Take it into the text…
+                  </Link>
+                )}
+                {canStart && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      setOnly(r.machineId);
+                      setConfirming(true);
+                    }}
+                  >
+                    Apply to <span data-row>{r.hostname}</span> alone…
+                  </button>
+                )}
+              </>
+            }
+          >
+            <p>
+              {plural(off.length, "path")}
+              {changed ? ", changed on the machine" : ""}
+              {off[0] && (
+                <>
+                  : <span className="mono" data-row>{off[0].path || off[0].document}</span>
+                </>
+              )}
+            </p>
+          </Alert>
+        );
+      })}
+      {differing.length > BANDS && <p className="fhint">and {plural(differing.length - BANDS, "more machine")} that differ: in the table below.</p>}
       <div className="cm">
         <div className="col">
-          <Parts c={c} intent={intent} parts={parts} chosen={chosen} items={items} pstates={pstates} machines={machines.data?.items ?? []} onChoose={choose} onLayer={onLayer} />
-          <PartText c={c} intent={intent} part={chosen} onLayer={onLayer} hidden={!operator} />
+          <Reach parts={parts} items={items} machines={machines.data} reports={reports.data?.items ?? []} version={intent.version} notCovered={notCovered} importTo={operator && c.attachment.configImport === "allowed" ? (id) => `/clusters/${c.id}/intent/config-import?add=${encodeURIComponent(id)}` : undefined} />
           <section className="panel" aria-labelledby="ip-h">
             <div className="ph">
               <h2 id="ip-h">
-                Version {intent.version} against the machines<span className="pill">{paths.data ? `${count(items.length)}${paths.data.partial ? "+" : ""}` : " "}</span>
+                Version {intent.version} against the machines<span className="pill">{paths.data ? `${count(items.length)}${paths.data.partial ? "+" : ""}` : " "}</span>
               </h2>
+              <div className="r seg" role="group" aria-label="Which paths">
+                <button type="button" className="chip" aria-pressed={!allPaths} onClick={() => showAll(false)}>
+                  Differences <span data-row>({count(offCount)})</span>
+                </button>
+                <button type="button" className="chip" aria-pressed={allPaths} onClick={() => showAll(true)}>
+                  All
+                </button>
+              </div>
             </div>
             <div className="paths">
               <div className="hdr" aria-hidden="true">
@@ -355,11 +435,14 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
               {!paths.data || !reports.data ? (
                 <p className="load">The hub did not answer.</p>
               ) : (
-                <PathRows items={items} reports={reports.data.items} patches={intent.patches ?? ""} total={total} partName={(k) => parts.find((p) => p.key === k)?.name ?? k} live={live} />
+                <PathRows items={items} reports={reports.data.items} patches={intent.patches ?? ""} total={total} partName={(k) => parts.find((p) => p.key === k)?.name ?? k} live={live} all={allPaths} onAll={() => showAll(true)} />
               )}
             </div>
           </section>
-          <Reach parts={parts} items={items} machines={machines.data} reports={reports.data?.items ?? []} version={intent.version} notCovered={notCovered} importTo={operator && c.attachment.configImport === "allowed" ? (id) => `/clusters/${c.id}/intent/config-import?add=${encodeURIComponent(id)}` : undefined} />
+          <TextFold intent={intent} parts={parts} open={Boolean(search.get("part")) || intent.form !== "whole"}>
+            <Parts c={c} intent={intent} parts={parts} chosen={chosen} items={items} pstates={pstates} machines={machines.data?.items ?? []} onChoose={choose} onLayer={onLayer} />
+            <PartText c={c} intent={intent} part={chosen} onLayer={onLayer} hidden={!operator} />
+          </TextFold>
         </div>
         <div className="col">
           {chosen.layer && <LayerDetails l={chosen.layer} part={chosen} items={items} name={name} machines={machines.data?.items ?? []} onLayer={onLayer} />}
@@ -372,7 +455,17 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
               rows={[
                 ["Version", `${intent.version}, ${utc(intent.savedAt)}`],
                 ["By", <Who a={intent.savedBy} />],
-                ["Documents", documents.length ? <span className="mono">{documents.join(", ")}</span> : "—"],
+                [
+                  "Documents",
+                  documents.length ? (
+                    <details className="inl">
+                      <summary data-row>{count(documents.length)}</summary>
+                      <span className="mono">{documents.join(", ")}</span>
+                    </details>
+                  ) : (
+                    "—"
+                  ),
+                ],
                 ...(manage ? [applyingRow(c)] : []),
               ]}
             />
@@ -395,7 +488,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
           <Terminal c={c} part={chosen} machines={machines.data?.items ?? []} />
         </div>
       </div>
-      {confirming && <ConfirmApply c={c} intent={intent} matching={nodes.matches ?? 0} meta={meta} onClose={closeConfirm} onMade={() => undefined} />}
+      {confirming && <ConfirmApply c={c} intent={intent} matching={nodes.matches ?? 0} meta={meta} only={only} onClose={closeConfirm} onMade={() => undefined} />}
     </div>
   );
 }
@@ -511,7 +604,9 @@ function Parts(p: {
 function PartText({ c, intent, part, onLayer, hidden }: { c: Cluster; intent: ClusterIntent; part: Part; onLayer(id: string): void; hidden: boolean }) {
   const l = part.layer;
   const text = (l ? l.patches : intent.patches) ?? "";
-  const { v } = useValidation(c.id, text, l?.target);
+  // A text of the whole form is not validated as patches: the hub checked it when it was saved.
+  const whole = intent.form === "whole";
+  const { v } = useValidation(c.id, whole ? "" : text, l?.target);
   const lines = text ? text.replace(/\n$/, "").split("\n").length : 0;
   return (
     <Card
@@ -533,7 +628,7 @@ function PartText({ c, intent, part, onLayer, hidden }: { c: Cluster; intent: Cl
       }
       footer={
         <>
-          <ValidationLine v={v} />
+          {whole ? <span className="dim">checked when saved</span> : <ValidationLine v={v} />}
           <span className="sp" />
           <span data-row>{plural(lines, "line")} · YAML</span>
         </>
@@ -780,23 +875,45 @@ function PathState({ p, total, live }: { p: IntentPathSummary; total: number; li
   );
 }
 
-function PathRows({ items, reports, patches, total, partName, live }: { items: IntentPathSummary[]; reports: IntentReport[]; patches: string; total: number; partName(key: string): string; live: boolean }) {
+/** A path some machine does not match, or the hub refuses: shown without asking. */
+function isOff(p: IntentPathSummary): boolean {
+  return Boolean(p.refused || p.invalid || p.differs || p.absent);
+}
+
+/** How many machines that differ get a band of their own above the page. */
+const BANDS = 3;
+
+/**
+ * The paths grouped by document, in the order they come. By default only those that do not match:
+ * the rest fold into one line with "Show all" (all). A document with a path that does not match is
+ * open; with one document there is no group.
+ */
+function PathRows(p: { items: IntentPathSummary[]; reports: IntentReport[]; patches: string; total: number; partName(key: string): string; live: boolean; all: boolean; onAll(): void }) {
+  const { items, reports, patches, total, partName, live, all } = p;
   // Rows with a node that differs or cannot take the path are open from the start, so that the
   // agent's message shows under the path; the person opens and closes the rest.
-  const [open, setOpen] = useState<Set<number>>(() => new Set(items.filter((p) => p.differs > 0 || p.invalid > 0).map((p) => p.position)));
+  const [open, setOpen] = useState<Set<number>>(() => new Set(items.filter((x) => x.differs > 0 || x.invalid > 0).map((x) => x.position)));
+  const [docOpen, setDocOpen] = useState<Map<string, boolean>>(() => new Map());
   const box = useRef<HTMLDivElement>(null);
   const summaries = () => [...(box.current?.querySelectorAll<HTMLElement>("summary") ?? [])];
   useListKeys({
     move(d) {
-      const all = summaries();
-      const at = all.indexOf(document.activeElement as HTMLElement);
-      all[Math.min(all.length - 1, Math.max(0, at < 0 ? 0 : at + d))]?.focus();
+      const list = summaries();
+      const at = list.indexOf(document.activeElement as HTMLElement);
+      list[Math.min(list.length - 1, Math.max(0, at < 0 ? 0 : at + d))]?.focus();
     },
     open() {
       const s = summaries().find((x) => x === document.activeElement);
       s?.click();
     },
   });
+  const docs = useMemo(() => {
+    const by = new Map<string, IntentPathSummary[]>();
+    for (const x of items) {
+      by.set(x.document, [...(by.get(x.document) ?? []), x]);
+    }
+    return [...by];
+  }, [items]);
   if (!items.length) {
     return <p className="empty">The intent names no path.</p>;
   }
@@ -810,22 +927,82 @@ function PathRows({ items, reports, patches, total, partName, live }: { items: I
       }
       return n;
     });
+  const grouped = docs.length > 1;
+  const row = (x: IntentPathSummary) => (
+    <details key={x.position} open={open.has(x.position)} onToggle={(e) => toggle(x.position, e.currentTarget.open)} className={`pr${x.refused || x.invalid ? " bad" : x.differs ? " warnr" : ""}`}>
+      <summary>
+        <span className="mono pth" title={x.path}>
+          {!grouped && x.document !== "v1alpha1" && <span className="dim doc">{x.document} </span>}
+          {x.path || "—"}
+        </span>
+        <span className="part">{partName(partKey(x)).replace(/^Layer · /, "")}</span>
+        {x.refused ? <span className="wy">{reasonWords(x.refused)}</span> : <PathState p={x} total={total} live={live} />}
+      </summary>
+      <Nodes p={x} reports={reports} patches={patches} />
+    </details>
+  );
+  const hidden = all ? [] : items.filter((x) => !isOff(x));
+  const hiddenDocs = new Set(hidden.map((x) => x.document)).size;
+  const matching = hidden.filter((x) => !x.notCompared && x.matches > 0).length;
   return (
     <div ref={box} data-row>
-      {items.map((p) => (
-        <details key={p.position} open={open.has(p.position)} onToggle={(e) => toggle(p.position, e.currentTarget.open)} className={p.refused || p.invalid ? "bad" : p.differs ? "warnr" : undefined}>
-          <summary>
-            <span className="mono pth" title={p.path}>
-              {p.document !== "v1alpha1" && <span className="dim doc">{p.document} </span>}
-              {p.path || "—"}
-            </span>
-            <span className="part">{partName(partKey(p)).replace(/^Layer · /, "")}</span>
-            {p.refused ? <span className="wy">{reasonWords(p.refused)}</span> : <PathState p={p} total={total} live={live} />}
-          </summary>
-          <Nodes p={p} reports={reports} patches={patches} />
-        </details>
-      ))}
+      {docs.map(([doc, ps]) => {
+        const off = ps.filter(isOff);
+        const shown = all ? ps : off;
+        if (!shown.length) {
+          return null;
+        }
+        if (!grouped) {
+          return shown.map(row);
+        }
+        const isOpen = docOpen.get(doc) ?? off.length > 0;
+        return (
+          <details
+            key={doc}
+            className="docg"
+            open={isOpen}
+            onToggle={(e) => {
+              const on = e.currentTarget.open;
+              setDocOpen((cur) => new Map(cur).set(doc, on));
+            }}
+          >
+            <summary>
+              <span className="mono">{doc}</span>
+              <span className="dim">{plural(ps.length, "path")}</span>
+              <span className={off.length ? "wy" : "dim"}>{off.length ? `${count(off.length)} not matching` : "no difference"}</span>
+            </summary>
+            {shown.map(row)}
+          </details>
+        );
+      })}
+      {hidden.length > 0 && (
+        <p className="more">
+          {grouped ? `${plural(hiddenDocs, "document")}, ` : ""}
+          {plural(hidden.length, "path")}: {matching === hidden.length ? "they match on every machine they reach" : `${count(matching)} match, ${count(hidden.length - matching)} not compared yet`}.{" "}
+          <button type="button" className="lk" onClick={p.onAll}>
+            Show all
+          </button>
+        </p>
+      )}
     </div>
+  );
+}
+
+/** The parts and the chosen part's text, folded under one line that counts each part's lines. */
+function TextFold({ intent, parts, open, children }: { intent: ClusterIntent; parts: Part[]; open: boolean; children: ReactNode }) {
+  const [on, setOn] = useState(open);
+  const lines = (t: string | undefined) => (t ? t.replace(/\n$/, "").split("\n").length : 0);
+  const counts = parts.map((x) => `${x.layer ? x.name.replace(/^Layer · /, "") : "Base"} ${count(lines(x.layer ? x.layer.patches : intent.patches))}`).join(" · ");
+  return (
+    <details className="tfold" open={on} onToggle={(e) => setOn(e.currentTarget.open)}>
+      <summary>
+        <b>Text of the parts</b>
+        <span className="dim" data-row>
+          {counts} lines
+        </span>
+      </summary>
+      <div className="tfold-b">{children}</div>
+    </details>
   );
 }
 
