@@ -22,16 +22,21 @@ const (
 	e2ePlantStale  = "stale"
 	e2ePlantNoop   = "noop"
 	e2ePlantReady  = "ready"
+	// The whole form's walk (standwhole_test.go): hand skips putting the
+	// parts back after the resolution, resolve applies the version from
+	// before it; each must be caught by the walk's checks.
+	e2ePlantHand    = "hand"
+	e2ePlantResolve = "resolve"
 )
 
 // e2eScenarioPlants are the plants of the scenario suite. Each is caught
 // by its own watcher or check, so they may be given together.
-var e2eScenarioPlants = []string{e2ePlantSkew, e2ePlantBudget, e2ePlantStale, e2ePlantNoop, e2ePlantReady}
+var e2eScenarioPlants = []string{e2ePlantSkew, e2ePlantBudget, e2ePlantStale, e2ePlantNoop, e2ePlantReady, e2ePlantHand}
 
 // e2ePlants reads MINOSD_E2E_PLANT: no plant, one plant, or several of
 // the scenario suite's, separated by commas.
 func e2ePlants(v string) ([]string, error) {
-	all := []string{e2ePlantView, e2ePlantMirror, e2ePlantLog, e2ePlantKeys, e2ePlantWipe, e2ePlantSkew, e2ePlantBudget, e2ePlantStale, e2ePlantNoop, e2ePlantReady}
+	all := []string{e2ePlantView, e2ePlantMirror, e2ePlantLog, e2ePlantKeys, e2ePlantWipe, e2ePlantSkew, e2ePlantBudget, e2ePlantStale, e2ePlantNoop, e2ePlantReady, e2ePlantHand, e2ePlantResolve}
 	var out []string
 	for _, p := range strings.Split(v, ",") {
 		p = strings.TrimSpace(p)
@@ -70,6 +75,9 @@ func TestE2EPlants(t *testing.T) {
 		"nothing":                "error",
 		"skew,":                  "[skew]",
 		"stale,ready":            "[stale ready]",
+		"noop,hand":              "[noop hand]",
+		"resolve":                "[resolve]",
+		"hand,resolve":           "error",
 	} {
 		got, err := e2ePlants(v)
 		s := fmt.Sprint(got)

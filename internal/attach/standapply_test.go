@@ -91,7 +91,10 @@ type e2eApplyRun struct {
 	// request that ends done and changes nothing, which the revert's
 	// checks must refuse; caught is then said to be caught.
 	plantNoop bool
-	caught    map[string]string
+	// plantHand and plantResolve are the whole form walk's plants
+	// (e2ePlantHand, e2ePlantResolve).
+	plantHand, plantResolve bool
+	caught                  map[string]string
 }
 
 // e2eLabelIntent is the label intent of a Talos line, as the engine's
@@ -930,7 +933,8 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 
 	// 3. The whole form (standwhole_test.go): an import saved, a label
 	// applied and taken out through its text.
-	e2eWhole(t, e2eWholeRun{hub: hub, a: a, facts: r.facts, base: base, talos: cp.Talos, request: request})
+	e2eWhole(t, e2eWholeRun{hub: hub, a: a, facts: r.facts, base: base, talos: cp.Talos, request: request,
+		plantHand: r.plantHand, plantResolve: r.plantResolve, caught: r.caught})
 
 	// Back to the observe mode in one command, as the owner without
 	// minosctl: manage-off.yaml empties the six objects and applies the
