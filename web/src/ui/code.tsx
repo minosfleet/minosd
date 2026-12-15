@@ -9,12 +9,15 @@ import { useMemo, type ReactNode } from "react";
 import { lineDiff, type DiffLine } from "../lib/linediff";
 import { diffPieces, YamlLine, yamlLines } from "./yaml";
 
-/** A text's lines, numbered from 1; kept: a text of the whole form, where a value may be kept. */
-export function CodeLines({ text, label, kept = false }: { text: string; label: string; kept?: boolean }) {
+/**
+ * A text's lines, numbered from 1; kept: a text of the whole form, where a
+ * value may be kept; note: what to say at the end of a line (by its number).
+ */
+export function CodeLines({ text, label, kept = false, note, className }: { text: string; label: string; kept?: boolean; note?(line: number): ReactNode; className?: string }) {
   const lines = useMemo(() => yamlLines(text.replace(/\n$/, "")), [text]);
   return (
     // Focusable, so that a long line can be scrolled to from the keyboard.
-    <div className="src" role="group" aria-label={label} tabIndex={0} data-row>
+    <div className={["src", note && "noted", className].filter(Boolean).join(" ")} role="group" aria-label={label} tabIndex={0} data-row>
       {lines.map((l, i) => (
         <div key={i}>
           <span className="no">{i + 1}</span>
@@ -22,6 +25,7 @@ export function CodeLines({ text, label, kept = false }: { text: string; label: 
           <span>
             <YamlLine pieces={l} kept={kept} />
           </span>
+          {note && <span className="note-at">{note(i + 1)}</span>}
         </div>
       ))}
     </div>

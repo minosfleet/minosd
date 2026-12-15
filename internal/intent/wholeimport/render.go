@@ -3,6 +3,7 @@ package wholeimport
 import (
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/minosfleet/minosd/internal/intent"
@@ -22,6 +23,9 @@ type Source struct {
 	Path  intent.Path
 	Layer string
 	Kept  bool
+	// Line is the line of the text, from 1, that holds the field's key; 0
+	// when the text written could not be read back to find it.
+	Line int
 }
 
 // Rendering is the configuration a machine is given from the parts that
@@ -225,6 +229,7 @@ func Render(layers []Layer) (Rendering, error) {
 	}
 	var (
 		sources   []Source
+		names     [][]string
 		documents []string
 	)
 	for _, id := range out.dorder {
@@ -234,13 +239,66 @@ func Render(layers []Layer) (Rendering, error) {
 		for _, s := range byDoc[id] {
 			p.add(s.l, s.v)
 			sources = append(sources, Source{Path: intent.Path{Document: id, Path: intent.RenderNames(s.l.names)}, Layer: s.layer, Kept: s.v.kept})
+			names = append(names, s.l.names)
 		}
 	}
 	text, err := p.text(out)
 	if err != nil {
 		return Rendering{}, fmt.Errorf("%w: %v", ErrNotRendered, err)
 	}
+	keyLines(text, documents, sources, names)
 	return Rendering{Text: text, Sources: sources, Documents: documents}, nil
+}
+
+// keyLines sets the line of each source's key, read back from the text
+// written: its documents in the order of documents, each key found by name
+// from its document's root. A text that does not read back as many
+// documents leaves every line 0, as does a key not found.
+func keyLines(text string, documents []string, sources []Source, names [][]string) {
+	dec := yaml.NewDecoder(strings.NewReader(text))
+	var roots []*yaml.Node
+	for {
+		var n yaml.Node
+		if err := dec.Decode(&n); err != nil {
+			if !errors.Is(err, io.EOF) {
+				return
+			}
+			break
+		}
+		if len(n.Content) != 1 {
+			return
+		}
+		roots = append(roots, n.Content[0])
+	}
+	if len(roots) != len(documents) {
+		return
+	}
+	byID := make(map[string]*yaml.Node, len(documents))
+	for i, id := range documents {
+		byID[id] = roots[i]
+	}
+	for i := range sources {
+		at, line := byID[sources[i].Path.Document], 0
+		for _, name := range names[i] {
+			if at == nil || at.Kind != yaml.MappingNode {
+				line = 0
+				break
+			}
+			var next *yaml.Node
+			for j := 0; j+1 < len(at.Content); j += 2 {
+				if at.Content[j].Value == name {
+					next, line = at.Content[j+1], at.Content[j].Line
+					break
+				}
+			}
+			if next == nil {
+				line = 0
+				break
+			}
+			at = next
+		}
+		sources[i].Line = line
+	}
 }
 
 // removesDocument says whether a part's document is a named document's

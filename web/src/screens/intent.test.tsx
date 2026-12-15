@@ -706,10 +706,10 @@ describe("the whole form in the editor", () => {
     rendered = {
       machineId: "mc-2",
       version: 4,
-      text: "",
+      text: "version: v1alpha1\nmachine:\n  token: !kept\n  type: worker\n",
       fields: [
-        { document: "v1alpha1", path: "machine.token", kept: true },
-        { document: "v1alpha1", path: "machine.type", kept: false },
+        { document: "v1alpha1", path: "machine.token", kept: true, line: 3 },
+        { document: "v1alpha1", path: "machine.type", kept: false, line: 4 },
       ],
       labelLayerIds: [],
     };
@@ -718,9 +718,10 @@ describe("the whole form in the editor", () => {
     const area = await screen.findByRole("textbox", { name: "Configuration, YAML" });
     await waitFor(() => expect(textOf(area)).toBe(whole.patches));
     expect(screen.getByRole("heading", { name: "Result on" })).toBeTruthy();
-    const table = await screen.findByRole("table", { name: "Fields on alpha-w-001" });
-    // jsdom lays out no rows of a virtual table: the count says both fields came.
-    await waitFor(() => expect(table.getAttribute("aria-rowcount")).toBe("3"));
+    // The machine's configuration as YAML, each field's line saying which part set it.
+    const result = await screen.findByRole("group", { name: "Result on alpha-w-001" });
+    expect([...result.children].map((l) => l.querySelector(".note-at")?.textContent ?? "")).toEqual(["", "", "kept", "Base"]);
+    expect(result.textContent).toContain("🔒 kept on the machine");
     // Line 3 holds the kept token, and only it is marked.
     expect(marksOf(area)).toEqual(["3:kept"]);
     // The token is the badge, not the word.

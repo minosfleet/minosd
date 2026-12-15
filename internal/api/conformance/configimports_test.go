@@ -395,6 +395,15 @@ func testConfigImports(t *testing.T, h *harness) {
 		if host, ok := from["machine.network.hostname"]; !ok || host != first.Id {
 			t.Errorf("the hostname's part: %q (fields %+v)", host, got1.Fields)
 		}
+		// Each field names the line of the text that holds its key.
+		textLines := strings.Split(got1.Text, "\n")
+		for _, f := range got1.Fields {
+			if f.Line == nil || int(*f.Line) > len(textLines) || !strings.Contains(textLines[*f.Line-1], ":") {
+				t.Errorf("the line of %s %s: %v", f.Document, f.Path, f.Line)
+			} else if f.Path == "machine.network.hostname" && strings.TrimSpace(textLines[*f.Line-1]) != "hostname: cp-1" {
+				t.Errorf("the hostname is on line %d: %q", *f.Line, textLines[*f.Line-1])
+			}
+		}
 		r2 := render(cp2)
 		wantStatus(t, "the rendering of cp-2", r2.StatusCode(), http.StatusOK, r2.Body)
 		if !strings.Contains(r2.JSON200.Text, "team: other") || strings.Contains(r2.JSON200.Text, "cp-1") {

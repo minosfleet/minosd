@@ -2056,6 +2056,10 @@ model IntentRenderedField {
 
   /** True when the value stays on the machine (written `!kept`): the machine's own fills it. */
   kept: boolean;
+
+  /** The line of text, from 1, that holds the field's key; absent when the hub could not place it. */
+  @minValue(1)
+  line?: int32;
 }
 
 /**
