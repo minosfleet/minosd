@@ -150,6 +150,16 @@ func TestAWholeApplyIsBoundToTheReadItWasShown(t *testing.T) {
 	// Of another import, or another version.
 	previewed = &[]server.ApplyPreviewed{{MachineId: h.ids[0], PreviewDigest: previewDigest("ci-2", 1, set.digest, intent.ShownDigest([]intent.Shown{{Document: sysctl.Document, Path: sysctl.Path, State: string(sysctl.State)}}))}}
 	conflict(create("ci-1", ack), server.ApplyConflictPreviewChanged, "compared otherwise")
+	shownNow := intent.ShownDigest([]intent.Shown{{Document: sysctl.Document, Path: sysctl.Path, State: string(sysctl.State)}})
+	for name, d := range map[string]string{
+		"another version":         previewDigest("ci-1", 2, set.digest, shownNow),
+		"another intent's digest": previewDigest("ci-1", 1, "sha256:0", shownNow),
+	} {
+		previewed = &[]server.ApplyPreviewed{{MachineId: h.ids[0], PreviewDigest: d}}
+		if p, ok := create("ci-1", ack).(server.CreateApplyRequest409ApplicationProblemPlusJSONResponse); !ok || p.Conflict != server.ApplyConflictPreviewChanged {
+			t.Errorf("a preview of %s was taken", name)
+		}
+	}
 	previewed = &[]server.ApplyPreviewed{{MachineId: h.ids[0], PreviewDigest: asShown}, {MachineId: h.ids[1], PreviewDigest: asShown}}
 	r := h.made(create("ci-1", ack))
 	if r.ConfigImportId == nil || *r.ConfigImportId != "ci-1" {

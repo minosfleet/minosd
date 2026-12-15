@@ -78,11 +78,11 @@ five virtual machines (three control planes, two workers).
   from different.
 - **A config import sends the machines' configuration in clear**, after
   Talos's redaction; `--config-import=forbidden` stops it (an attach link
-  carries the hub's last word). A redacted value copied elsewhere,
+  carries what the hub last heard). A redacted value copied elsewhere,
   whole, in base64 (two layers) or as a token's part, refuses the
   machine; else (under 8 characters, a key's name, hex, URL-safe base64,
-  URL-escaped, redacted on another machine) it leaves. Free-form text
-  leaves as written, a kernel argument's join token too.
+  URL-escaped, redacted on another machine) it leaves. Free text leaves
+  as written, a kernel argument's join token too.
 - A secret Talos does not treat as one (a registry mirror URL) leaves as
   a digest. Text in an allowed form (an image tag, a name, a
   registry host) leaves in clear.

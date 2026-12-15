@@ -173,10 +173,12 @@ function Machines({
     })),
   });
   // The previews shown, as the request echoes them: the hub refuses it when
-  // a machine is no longer compared as its preview was given on. As a
-  // string, so that a refetch giving the same previews changes nothing.
+  // a machine is no longer compared as its preview was given on. The data
+  // on screen counts whatever the last refetch did: a failed one keeps the
+  // old preview shown, and its digest goes, to be refused. As a string, so
+  // that a refetch giving the same previews changes nothing.
   const seenKey = previews
-    .flatMap((q) => (q.isSuccess && q.data.importId === imp.id && q.data.intentVersion === version ? [`${q.data.machineId}=${q.data.previewDigest}`] : []))
+    .flatMap((q) => (q.data && q.data.importId === imp.id && q.data.intentVersion === version ? [`${q.data.machineId}=${q.data.previewDigest}`] : []))
     .join(",");
   useEffect(
     () =>
