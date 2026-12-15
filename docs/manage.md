@@ -148,13 +148,12 @@ setting `apply` at `onRequest`. The console shows both as the
 5. If the gates pass, the configuration is kept (no-reboot mode). If not,
    Talos rolls the try back and the rollout stops.
 
-An apply never reboots; it may be limited to chosen machines.
+An apply never reboots; it may name machines.
 
-**What it may change.** Every patch Talos accepts (images, static pods,
-manifests, files) except secrets, the cluster's identity
-(CAs, tokens, `machine.type`, the agent's access), arguments Talos sets
-and arguments that would cut you off; on 1.13 also boot-only fields. A
-control plane is never renamed. A path left out says why
+**What it may change.** Every patch Talos accepts except secrets, the cluster's identity
+(CAs, tokens, `machine.type`, the agent's access) and arguments
+Talos sets or that would cut you off; on 1.13 also boot-only fields. A
+control plane is never renamed. Left-out paths say why
 (`notAppliedFor`). Warnings of the paths that change must be
 acknowledged (`acknowledgedWarnings`), or the hub answers 409.
 
@@ -166,6 +165,7 @@ acknowledged (`acknowledgedWarnings`), or the hub answers 409.
 | `nextBoot`, `nextUpgrade`, `nextEtcdStart` | in effect only then |
 | `notUndone` | a revert does not take it back |
 | `removesDocument` | a whole document goes |
+| `overwritesChange` | a hand change is undone |
 | `mayBlockImages` | pulls may fail |
 | `createdOnlyIfMissing` | existing objects stay |
 | `noEffect` | ignored once installed |

@@ -204,6 +204,8 @@ var needs = map[string]need{
 	"getConfigImportPreview":     {2, "cluster", false},
 	"getConfigImportDifferences": {2, "cluster", false},
 	"saveConfigImport":           {2, "cluster", false},
+	"planConfigImportResolution": {2, "cluster", false},
+	"resolveConfigImport":        {2, "cluster", false},
 
 	// Upgrade requests: viewers read them, operators make, cancel and
 	// resume them, like an apply request. Cluster a's agent observes: let
@@ -369,8 +371,10 @@ func TestPermissions(t *testing.T) {
 		// Cluster a takes no upgrade request either: let through, 409.
 		"createUpgradeRequest": `{"kind":"talos","toVersion":"v1.14.7"}`,
 		// No import of that id: let through, 404.
-		"saveConfigImport":   `{}`,
-		"createConfigImport": `{}`,
+		"saveConfigImport":           `{}`,
+		"createConfigImport":         `{}`,
+		"planConfigImportResolution": `{"intentVersion":1}`,
+		"resolveConfigImport":        `{"intentVersion":1}`,
 
 		// A validation stores nothing; the line is named, as cluster a has
 		// no machines.

@@ -62,11 +62,13 @@ var refusedBodies = map[string]string{
 	"createToken":                 `{"description":"refused","role":"admin","scope":"fleet","clusterIds":[],"expiresAt":"%LATER%"}`,
 
 	// It stores nothing: a refusal shows only in the status.
-	"validateIntentText":  `{"patches":"machine:\n  sysctls:\n    vm.refused: \"5\"\n","talosLines":["1.14"]}`,
-	"formatIntentText":    `{"patches":"machine:\n  sysctls:\n    vm.refused: \"5\"\n","action":"layout"}`,
-	"revertClusterIntent": `{"applyRequestId":"apl-none","dryRun":true}`,
-	"createConfigImport":  `{}`,
-	"saveConfigImport":    `{}`,
+	"validateIntentText":         `{"patches":"machine:\n  sysctls:\n    vm.refused: \"5\"\n","talosLines":["1.14"]}`,
+	"formatIntentText":           `{"patches":"machine:\n  sysctls:\n    vm.refused: \"5\"\n","action":"layout"}`,
+	"revertClusterIntent":        `{"applyRequestId":"apl-none","dryRun":true}`,
+	"createConfigImport":         `{}`,
+	"saveConfigImport":           `{}`,
+	"planConfigImportResolution": `{"intentVersion":1}`,
+	"resolveConfigImport":        `{"intentVersion":1}`,
 }
 
 // TestNoCredentialNoAccess serves the API with an authenticator that refuses

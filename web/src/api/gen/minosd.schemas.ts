@@ -367,6 +367,7 @@ export const ApplyWarning = {
   ApplyWarningNextEtcdStart: 'nextEtcdStart',
   ApplyWarningNotUndone: 'notUndone',
   ApplyWarningRemovesDocument: 'removesDocument',
+  ApplyWarningOverwritesChange: 'overwritesChange',
   ApplyWarningMayBlockImages: 'mayBlockImages',
   ApplyWarningCreatedOnlyIfMissing: 'createdOnlyIfMissing',
   ApplyWarningNoEffect: 'noEffect',
@@ -2516,6 +2517,9 @@ export const ConfigImportConflict = {
   ConfigImportConflictMachineChanged: 'machineChanged',
   ConfigImportConflictLineNotManaged: 'lineNotManaged',
   ConfigImportConflictNotPreviewed: 'notPreviewed',
+  ConfigImportConflictNotADifference: 'notADifference',
+  ConfigImportConflictNotResolved: 'notResolved',
+  ConfigImportConflictMachineCovered: 'machineCovered',
 } as const;
 
 /**
@@ -2856,6 +2860,86 @@ export interface ConfigImportProposal {
      * @maxItems 256
      */
   machineIds: string[];
+  [key: string]: unknown;
+}
+
+/**
+ * The cluster's value at one difference, to take into the intent for the machines named.
+ */
+export interface ConfigImportTake {
+  /** @maxLength 256 */
+  document: string;
+  /**
+     * As the differences name it; empty for a whole document.
+     * @maxLength 1024
+     */
+  path: string;
+  /**
+     * Machines that hold the difference alike (one entry of the differences, or part of one).
+     * @minItems 1
+     * @maxItems 256
+     */
+  machineIds: string[];
+  [key: string]: unknown;
+}
+
+/**
+ * What to take from an import's read into the intent. A difference not taken keeps the hub's
+ * value: the next apply puts it back on the machine.
+ */
+export interface ConfigImportResolution {
+  /**
+     * The cluster's current intent version; the resolution makes the next one.
+     * @minimum 1
+     */
+  intentVersion: number;
+  /**
+     * Each value goes into the part that set it, when every machine that part reaches is among the
+     * machines named and was read and compared; else into each named machine's own layer (made
+     * when it has none).
+     * @maxItems 500
+     */
+  take?: ConfigImportTake[];
+  /**
+     * Machines the import read that the version does not cover: each one's values that differ from
+     * what reaches it go into its own layer, and the version covers it.
+     * @maxItems 256
+     */
+  addMachines?: string[];
+  [key: string]: unknown;
+}
+
+/**
+ * One part of the intent a resolution changes or makes.
+ */
+export interface ConfigImportResolutionPart {
+  /**
+     * The layer changed; absent for the intent's text and for a layer made.
+     * @maxLength 64
+     */
+  layerId?: string;
+  /**
+     * For a layer made: the machine it is for.
+     * @maxLength 64
+     */
+  machineId?: string;
+  /**
+     * The part's text after the resolution; empty where the part is left with nothing.
+     * @maxLength 1048576
+     */
+  text: string;
+  [key: string]: unknown;
+}
+
+/**
+ * The parts a resolution would change, computed and checked as a resolution is, and not saved.
+ * Holds the cluster's configuration in clear, Talos's secrets excepted.
+ */
+export interface ConfigImportResolutionPlan {
+  /** @minimum 1 */
+  intentVersion: number;
+  /** @maxItems 101 */
+  parts: ConfigImportResolutionPart[];
   [key: string]: unknown;
 }
 
@@ -4386,6 +4470,12 @@ export interface IntentPathResult {
      * older. Absent for a path that matches, and in reports kept before the hub kept the time.
      */
   readonly since?: string;
+  /**
+     * True when the comparison came to name the path in this state while the intent stayed at the
+     * version compared: the machine changed (talosctl, a person), not a save of the intent. Kept while
+     * the state stays; an apply puts the intent's value over that change.
+     */
+  readonly changedOnMachine?: boolean;
   [key: string]: unknown;
 }
 

@@ -2033,6 +2033,172 @@ paths:
                 $ref: '#/components/schemas/Problem'
       tags:
         - Config imports
+  /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/resolution:
+    post:
+      operationId: resolveConfigImport
+      description: |-
+        Take values of the import's read into the intent and machines into its configuration, as the
+        next version. The hub renders every machine read and compared before and after: the chosen
+        paths of the chosen machines now give the cluster's value, and nothing else changes on any
+        machine. Operators and admins of the cluster.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          headers:
+            Location:
+              required: true
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClusterIntent'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ConfigImportProblem'
+        '422':
+          description: A refused save of an intent.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/IntentProblem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Config imports
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfigImportResolution'
+  /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/resolution-plan:
+    post:
+      operationId: planConfigImportResolution
+      description: What a resolution would change, without saving it. Operators and admins of the cluster.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigImportResolutionPlan'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ConfigImportProblem'
+        '422':
+          description: A refused save of an intent.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/IntentProblem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Config imports
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfigImportResolution'
   /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/save:
     post:
       operationId: saveConfigImport
@@ -7835,6 +8001,7 @@ components:
         - nextEtcdStart
         - notUndone
         - removesDocument
+        - overwritesChange
         - mayBlockImages
         - createdOnlyIfMissing
         - noEffect
@@ -7853,6 +8020,7 @@ components:
         - ApplyWarningNextEtcdStart
         - ApplyWarningNotUndone
         - ApplyWarningRemovesDocument
+        - ApplyWarningOverwritesChange
         - ApplyWarningMayBlockImages
         - ApplyWarningCreatedOnlyIfMissing
         - ApplyWarningNoEffect
@@ -9284,6 +9452,9 @@ components:
         - machineChanged
         - lineNotManaged
         - notPreviewed
+        - notADifference
+        - notResolved
+        - machineCovered
       description: Why a config import cannot be read as a proposal or saved (409). New values may be added.
       x-enum-varnames:
         - ConfigImportConflictNotReady
@@ -9296,6 +9467,9 @@ components:
         - ConfigImportConflictMachineChanged
         - ConfigImportConflictLineNotManaged
         - ConfigImportConflictNotPreviewed
+        - ConfigImportConflictNotADifference
+        - ConfigImportConflictNotResolved
+        - ConfigImportConflictMachineCovered
     ConfigImportCreate:
       type: object
       properties:
@@ -9736,6 +9910,78 @@ components:
         value equal on every machine read goes to the text; equal on every machine of a role but not on
         all, to that role's layer; the rest to the machine's own layer. A list is placed whole. Each
         part is checked as a save would check it.
+    ConfigImportResolution:
+      type: object
+      required:
+        - intentVersion
+      properties:
+        intentVersion:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The cluster's current intent version; the resolution makes the next one.
+        take:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigImportTake'
+          maxItems: 500
+          description: |-
+            Each value goes into the part that set it, when every machine that part reaches is among the
+            machines named and was read and compared; else into each named machine's own layer (made
+            when it has none).
+        addMachines:
+          type: array
+          items:
+            type: string
+          maxItems: 256
+          description: |-
+            Machines the import read that the version does not cover: each one's values that differ from
+            what reaches it go into its own layer, and the version covers it.
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        What to take from an import's read into the intent. A difference not taken keeps the hub's
+        value: the next apply puts it back on the machine.
+    ConfigImportResolutionPart:
+      type: object
+      required:
+        - text
+      properties:
+        layerId:
+          type: string
+          maxLength: 64
+          description: The layer changed; absent for the intent's text and for a layer made.
+        machineId:
+          type: string
+          maxLength: 64
+          description: 'For a layer made: the machine it is for.'
+        text:
+          type: string
+          maxLength: 1048576
+          description: The part's text after the resolution; empty where the part is left with nothing.
+      unevaluatedProperties:
+        not: {}
+      description: One part of the intent a resolution changes or makes.
+    ConfigImportResolutionPlan:
+      type: object
+      required:
+        - intentVersion
+        - parts
+      properties:
+        intentVersion:
+          type: integer
+          format: int64
+          minimum: 1
+        parts:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigImportResolutionPart'
+          maxItems: 101
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        The parts a resolution would change, computed and checked as a resolution is, and not saved.
+        Holds the cluster's configuration in clear, Talos's secrets excepted.
     ConfigImportSave:
       type: object
       properties:
@@ -9769,6 +10015,30 @@ components:
         - ConfigImportStateReady
         - ConfigImportStateFailed
         - ConfigImportStateExpired
+    ConfigImportTake:
+      type: object
+      required:
+        - document
+        - path
+        - machineIds
+      properties:
+        document:
+          type: string
+          maxLength: 256
+        path:
+          type: string
+          maxLength: 1024
+          description: As the differences name it; empty for a whole document.
+        machineIds:
+          type: array
+          items:
+            type: string
+          minItems: 1
+          maxItems: 256
+          description: Machines that hold the difference alike (one entry of the differences, or part of one).
+      unevaluatedProperties:
+        not: {}
+      description: The cluster's value at one difference, to take into the intent for the machines named.
     Digest:
       type: object
       required:
@@ -11189,6 +11459,13 @@ components:
             them, across versions of the intent, for as long as the machine is compared without a break: a
             machine not compared (a read that failed, a reboot) starts again, so the difference may be
             older. Absent for a path that matches, and in reports kept before the hub kept the time.
+          readOnly: true
+        changedOnMachine:
+          type: boolean
+          description: |-
+            True when the comparison came to name the path in this state while the intent stayed at the
+            version compared: the machine changed (talosctl, a person), not a save of the intent. Kept while
+            the state stays; an apply puts the intent's value over that change.
           readOnly: true
       unevaluatedProperties:
         not: {}

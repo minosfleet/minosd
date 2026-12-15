@@ -1,0 +1,235 @@
+package apiserver
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/auth"
+	core "github.com/minosfleet/minosd/internal/intent"
+	intent "github.com/minosfleet/minosd/internal/intent/intentview"
+	"github.com/minosfleet/minosd/internal/store"
+)
+
+// resolveStand is a cluster of four machines whose intent of the whole
+// form covers the first three, an import that read all four, and a
+// current comparison of each.
+type resolveStand struct {
+	*chosenHub
+	set intentSet
+}
+
+const resolveHead = "version: v1alpha1\nmachine:\n  type: !kept\n  token: !kept\n"
+
+func newResolveStand(t *testing.T, text string, reads [4]string, reported ...int) *resolveStand {
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3", "10.5.0.4", "10.5.0.5")
+	st := &resolveStand{chosenHub: h}
+	covers, err := json.Marshal(h.ids[:3])
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.write(func(q store.Queries) (err error) {
+		if err := q.PutClusterIntent(h.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: 1, Digest: core.Digest(text), Form: "whole",
+			SavedByKind: "anonymous", Etag: "e2", MachineIds: sql.NullString{String: string(covers), Valid: true}}); err != nil {
+			return err
+		}
+		var ms []intent.ImportMachine
+		for i, r := range reads {
+			ms = append(ms, intent.ImportMachine{ID: h.ids[i], Role: "worker", Text: r})
+		}
+		reading, err := json.Marshal(intent.ImportReading{Machines: ms})
+		if err != nil {
+			return err
+		}
+		if err := q.InsertConfigImport(h.ctx, store.ConfigImport{ID: "ci-1", ClusterID: "cl-1", State: string(server.ConfigImportStateReady), Machines: "[]",
+			RequestedByKind: "anonymous", CreatedAt: store.Micros(h.clock), ReadAt: sql.NullInt64{Int64: store.Micros(h.clock), Valid: true},
+			ExpiresAt: sql.NullInt64{Int64: store.Micros(h.clock.Add(time.Hour)), Valid: true}, Reading: sql.NullString{String: string(reading), Valid: true}}); err != nil {
+			return err
+		}
+		st.set, _, err = readIntentSet(h.ctx, q, "cl-1")
+		return err
+	})
+	if reported == nil {
+		reported = []int{0, 1, 2, 3}
+	}
+	for _, i := range reported {
+		h.write(func(q store.Queries) error {
+			in := reportIn{clusterID: "cl-1", machineID: h.ids[i], version: 1, digest: st.set.digest, talos: "v1.14.5", whole: true}
+			_, _, err := writeReport(h.ctx, q, in, "[]", h.clock)
+			return err
+		})
+	}
+	return st
+}
+
+func (st *resolveStand) op() context.Context {
+	return auth.WithPrincipal(st.ctx, &auth.Principal{Kind: auth.KindUser, UserID: "us-1", Grants: []auth.Grant{{Role: auth.Operator, Clusters: []string{"cl-1"}}}})
+}
+
+func (st *resolveStand) resolve(ctx context.Context, body server.ConfigImportResolution) server.ResolveConfigImportResponseObject {
+	st.t.Helper()
+	key := "k-" + time.Now().Format("150405.000000000")
+	resp, err := st.s.ResolveConfigImport(ctx, server.ResolveConfigImportRequestObject{ClusterId: "cl-1", Id: "ci-1", Body: &body,
+		Params: server.ResolveConfigImportParams{IdempotencyKey: &key}})
+	if err != nil {
+		st.t.Fatal(err)
+	}
+	return resp
+}
+
+// parts are the intent's text and its layers' texts by the machine they
+// are for ("" for the text), after a resolution.
+func (st *resolveStand) parts() (map[string]string, []string) {
+	st.t.Helper()
+	out := map[string]string{}
+	var covers []string
+	st.write(func(q store.Queries) error {
+		set, _, err := readIntentSet(st.ctx, q, "cl-1")
+		if err != nil {
+			return err
+		}
+		out[""] = set.Patches
+		for _, l := range set.layers {
+			m, err := machineOf(l)
+			if err != nil {
+				return err
+			}
+			out[m] = l.Patches
+		}
+		covers = coveredMachines(set.MachineIds)
+		return nil
+	})
+	return out, covers
+}
+
+func take(doc, path string, ids ...string) server.ConfigImportTake {
+	return server.ConfigImportTake{Document: doc, Path: path, MachineIds: ids}
+}
+
+func refusedAs(t *testing.T, resp server.ResolveConfigImportResponseObject, want server.ConfigImportConflict) {
+	t.Helper()
+	p, ok := resp.(server.ResolveConfigImport409ApplicationProblemPlusJSONResponse)
+	if !ok || p.Conflict != want {
+		t.Errorf("want 409 %s, got %#v", want, resp)
+	}
+}
+
+func TestAResolutionTakesAValueIntoThePartThatSetIt(t *testing.T) {
+	text := resolveHead + "  sysctls:\n    a: \"2\"\n    gone: \"5\"\n"
+	same := resolveHead + "  sysctls:\n    a: \"1\"\n"
+	st := newResolveStand(t, text, [4]string{same, same, same, same})
+	a, b, c := st.ids[0], st.ids[1], st.ids[2]
+	if _, ok := st.resolve(auth.WithPrincipal(st.ctx, &auth.Principal{Kind: auth.KindUser, UserID: "us-1", Grants: []auth.Grant{{Role: auth.Viewer, Clusters: []string{"cl-1"}}}}),
+		server.ConfigImportResolution{IntentVersion: 1, Take: &[]server.ConfigImportTake{take("v1alpha1", "machine.sysctls.a", a)}}).(server.ResolveConfigImport403ApplicationProblemPlusJSONResponse); !ok {
+		t.Error("a viewer resolves")
+	}
+	refusedAs(t, st.resolve(st.op(), server.ConfigImportResolution{IntentVersion: 7, Take: &[]server.ConfigImportTake{take("v1alpha1", "machine.sysctls.a", a)}}), server.ConfigImportConflictIntentChanged)
+	refusedAs(t, st.resolve(st.op(), server.ConfigImportResolution{IntentVersion: 1, Take: &[]server.ConfigImportTake{take("v1alpha1", "machine.sysctls.nope", a)}}), server.ConfigImportConflictNotADifference)
+	// The value every covered machine holds goes into the text that set
+	// it; a field none holds goes from it.
+	resp := st.resolve(st.op(), server.ConfigImportResolution{IntentVersion: 1, Take: &[]server.ConfigImportTake{
+		take("v1alpha1", "machine.sysctls.a", a, b, c), take("v1alpha1", "machine.sysctls.gone", a, b, c)}})
+	if _, ok := resp.(server.ResolveConfigImport201JSONResponse); !ok {
+		t.Fatalf("not resolved: %#v", resp)
+	}
+	parts, covers := st.parts()
+	if parts[""] != same || len(parts) != 1 || len(covers) != 3 {
+		t.Errorf("the text after: %q, parts %v, covers %v", parts[""], parts, covers)
+	}
+}
+
+func TestAResolutionForSomeMachinesUsesTheirOwnLayers(t *testing.T) {
+	text := resolveHead + "  sysctls:\n    a: \"2\"\n"
+	changed := resolveHead + "  sysctls:\n    a: \"1\"\n"
+	doc := "---\napiVersion: v1alpha1\nkind: TimeSyncConfig\nenabled: false\n"
+	st := newResolveStand(t, text, [4]string{changed, text, changed + doc, text})
+	a, c := st.ids[0], st.ids[2]
+	resp := st.resolve(st.op(), server.ConfigImportResolution{IntentVersion: 1, Take: &[]server.ConfigImportTake{
+		take("v1alpha1", "machine.sysctls.a", a), take("TimeSyncConfig", "", c)}})
+	if _, ok := resp.(server.ResolveConfigImport201JSONResponse); !ok {
+		t.Fatalf("not resolved: %#v", resp)
+	}
+	parts, _ := st.parts()
+	if parts[""] != text {
+		t.Errorf("the text changed: %q", parts[""])
+	}
+	if parts[a] != "version: v1alpha1\nmachine:\n  sysctls:\n    a: \"1\"\n" {
+		t.Errorf("machine a's layer: %q", parts[a])
+	}
+	if parts[c] != strings.TrimPrefix(doc, "---\n") {
+		t.Errorf("machine c's layer: %q", parts[c])
+	}
+}
+
+func TestAResolutionLeavesBroadPartsWhenAMachineIsNotCompared(t *testing.T) {
+	text := resolveHead + "  sysctls:\n    a: \"2\"\n"
+	changed := resolveHead + "  sysctls:\n    a: \"1\"\n"
+	// The third covered machine has no comparison: the text may reach it
+	// as the hub cannot see, so it is not edited for the others.
+	st := newResolveStand(t, text, [4]string{changed, changed, changed, text}, 0, 1, 3)
+	a, b, c := st.ids[0], st.ids[1], st.ids[2]
+	refusedAs(t, st.resolve(st.op(), server.ConfigImportResolution{IntentVersion: 1, Take: &[]server.ConfigImportTake{take("v1alpha1", "machine.sysctls.a", a, b, c)}}), server.ConfigImportConflictNotADifference)
+	resp := st.resolve(st.op(), server.ConfigImportResolution{IntentVersion: 1, Take: &[]server.ConfigImportTake{take("v1alpha1", "machine.sysctls.a", a, b)}})
+	if _, ok := resp.(server.ResolveConfigImport201JSONResponse); !ok {
+		t.Fatalf("not resolved: %#v", resp)
+	}
+	parts, _ := st.parts()
+	if parts[""] != text || parts[a] == "" || parts[b] == "" || parts[c] != "" {
+		t.Errorf("parts: %v", parts)
+	}
+}
+
+func TestAResolutionAddsAMachineWithItsOwnValues(t *testing.T) {
+	text := resolveHead + "  sysctls:\n    a: \"2\"\n"
+	own := resolveHead + "  sysctls:\n    a: \"2\"\n    mine: \"1\"\n  network:\n    hostname: w-3\n"
+	st := newResolveStand(t, text, [4]string{text, text, text, own})
+	joined := st.ids[3]
+	refusedAs(t, st.resolve(st.op(), server.ConfigImportResolution{IntentVersion: 1, AddMachines: &[]string{st.ids[0]}}), server.ConfigImportConflictMachineCovered)
+	resp := st.resolve(st.op(), server.ConfigImportResolution{IntentVersion: 1, AddMachines: &[]string{joined}})
+	if _, ok := resp.(server.ResolveConfigImport201JSONResponse); !ok {
+		t.Fatalf("not resolved: %#v", resp)
+	}
+	parts, covers := st.parts()
+	if parts[""] != text || !slices.Contains(covers, joined) || len(covers) != 4 {
+		t.Errorf("the text %q, covers %v", parts[""], covers)
+	}
+	if !strings.Contains(parts[joined], "mine: \"1\"") || !strings.Contains(parts[joined], "hostname: w-3") || strings.Contains(parts[joined], "a: \"2\"") {
+		t.Errorf("the new machine's layer holds its own values only: %q", parts[joined])
+	}
+}
+
+// A field a machine no longer holds, set by its own layer over the text:
+// taking it out of the layer would show the text's value, so the layer
+// writes the removal instead. Every edit is judged by rendering.
+func TestAResolutionJudgesAnEditByRendering(t *testing.T) {
+	text := resolveHead + "  sysctls:\n    x: \"1\"\n"
+	without := resolveHead + "  sysctls: {}\n"
+	st := newResolveStand(t, text, [4]string{without, text, text, text})
+	a := st.ids[0]
+	st.write(func(q store.Queries) error {
+		return q.PutIntentLayer(st.ctx, store.IntentLayer{ID: "ly-a", ClusterID: "cl-1", Target: `{"kind":"machine","machineId":"` + a + `"}`,
+			Patches: "version: v1alpha1\nmachine:\n  sysctls:\n    x: \"2\"\n", SavedByKind: "anonymous", Etag: "e"})
+	})
+	// The layer is part of the version now: compared again.
+	st.write(func(q store.Queries) (err error) { st.set, _, err = readIntentSet(st.ctx, q, "cl-1"); return err })
+	for _, id := range st.ids {
+		st.write(func(q store.Queries) error {
+			in := reportIn{clusterID: "cl-1", machineID: id, version: 1, digest: st.set.digest, talos: "v1.14.5", whole: true}
+			_, _, err := writeReport(st.ctx, q, in, "[]", st.clock)
+			return err
+		})
+	}
+	resp := st.resolve(st.op(), server.ConfigImportResolution{IntentVersion: 1, Take: &[]server.ConfigImportTake{take("v1alpha1", "machine.sysctls.x", a)}})
+	if _, ok := resp.(server.ResolveConfigImport201JSONResponse); !ok {
+		t.Fatalf("not resolved: %#v", resp)
+	}
+	parts, _ := st.parts()
+	if parts[""] != text || parts[a] != "version: v1alpha1\nmachine:\n  sysctls:\n    x:\n      $patch: delete\n" {
+		t.Errorf("parts: %v", parts)
+	}
+}

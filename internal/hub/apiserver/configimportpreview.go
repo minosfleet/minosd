@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/api/server"
@@ -130,6 +131,10 @@ func (s *Server) GetConfigImportPreview(ctx context.Context, req server.GetConfi
 	if now, ok := reportShown(report); !ok || core.ShownDigest(now) != core.ShownDigest(shown) {
 		return notWhole("the machine's current comparison names other differences than the import's read: the machine changed since the read, or was compared before it; import again, or wait for the agent's next comparison", server.ConfigImportConflictMachineChanged), nil
 	}
+	// The hub's own word: its reports say a path changed on the machine.
+	if changedOnMachine(report) && !slices.Contains(out.Warnings, server.ApplyWarningOverwritesChange) {
+		out.Warnings = append(out.Warnings, server.ApplyWarningOverwritesChange)
+	}
 	out.ImportId, out.MachineId, out.IntentVersion, out.ReadAt = row.ID, read.ID, set.Version, store.Time(row.ReadAt.Int64)
 	return server.GetConfigImportPreview200JSONResponse(out), nil
 }
@@ -175,4 +180,19 @@ func reportShown(r store.IntentReport) (shown []core.Shown, ok bool) {
 		shown = append(shown, core.Shown{Document: e.Document, Path: e.Path, State: string(e.State), Layer: layer})
 	}
 	return shown, true
+}
+
+// changedOnMachine says whether a report names a path that changed on the
+// machine and not by a save (overwritesChange).
+func changedOnMachine(r store.IntentReport) bool {
+	var entries []server.IntentPathResult
+	if json.Unmarshal([]byte(r.Paths), &entries) != nil {
+		return false
+	}
+	for _, e := range entries {
+		if e.State != server.IntentMatches && e.ChangedOnMachine != nil && *e.ChangedOnMachine {
+			return true
+		}
+	}
+	return false
 }
