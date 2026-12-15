@@ -4,14 +4,12 @@ Date: 2026-12-15
 
 ## Context
 
-A whole-form intent names every field of the machines' configuration:
-on a four-machine cluster, 62 paths in 30 documents. The Configuration
-page listed every path, all "matches", above the parts' text written
-out in full, and Declared listed every document: a wall in which a
-difference had to be searched for. It also validated a whole-form text
-as patches, which refuse its `!kept` values: it said "a save would be
-refused" of a saved version, and the Apply dialog said the hub's check
-"did not answer".
+A whole-form intent names every field of the configuration: 62 paths
+in 30 documents on four machines. The page listed every path, all
+"matches", above the parts' text in full: a difference had to be
+searched for. It also validated a whole-form text as patches, which
+refuse `!kept`: "a save would be refused" of a saved version, and "did
+not answer" in the Apply dialog.
 
 Terraform's plan hides unchanged attributes and blocks behind a count
 per scope ("# (12 unchanged attributes hidden)", since 0.14); Argo CD's
