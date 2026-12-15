@@ -460,8 +460,9 @@ model ConfigImportTake {
 /**
  * What to take from an import's read into the intent. A difference not taken keeps the hub's
  * value: the next apply puts it back on the machine. A part the resolution edits is written anew:
- * its comments are not kept. A machine whose current comparison names other differences than the
- * read is refused (machineChanged).
+ * its comments are not kept. A machine named whose current comparison names other differences than
+ * the read is refused (machineChanged); a covered machine not named in that state keeps the parts
+ * that reach it unedited, so values go to the named machines' own layers.
  */
 model ConfigImportResolution {
   /** The cluster's current intent version; the resolution makes the next one. */

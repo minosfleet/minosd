@@ -317,7 +317,7 @@ func TestAResolutionIsPlannedBoundAndReplayed(t *testing.T) {
 		return resp
 	}
 	first, ok := send().(server.ResolveConfigImport201JSONResponse)
-	if !ok || first.Body.Version <= 1 {
+	if !ok || first.Body.Version != 2 {
 		t.Fatalf("not resolved to a new version: %#v", first)
 	}
 	again, ok := send().(server.ResolveConfigImport201JSONResponse)
@@ -326,5 +326,23 @@ func TestAResolutionIsPlannedBoundAndReplayed(t *testing.T) {
 	}
 	if parts, _ := st.parts(); parts[""] != same {
 		t.Errorf("the text after the resolution: %q", parts[""])
+	}
+}
+
+// A take for every covered machine and an added machine in one request:
+// the added machine is held to its read against the text as saved, not
+// the text the take edited.
+func TestAResolutionTakesAndAddsInOneRequest(t *testing.T) {
+	text := resolveHead + "  sysctls:\n    a: \"2\"\n"
+	same := resolveHead + "  sysctls:\n    a: \"1\"\n"
+	st := newResolveStand(t, text, [4]string{same, same, same, same})
+	resp := st.resolve(st.op(), server.ConfigImportResolution{IntentVersion: 1,
+		Take: &[]server.ConfigImportTake{take("v1alpha1", "machine.sysctls.a", st.ids[:3]...)}, AddMachines: &[]string{st.ids[3]}})
+	if _, ok := resp.(server.ResolveConfigImport201JSONResponse); !ok {
+		t.Fatalf("not resolved: %#v", resp)
+	}
+	parts, covers := st.parts()
+	if parts[""] != same || len(covers) != 4 {
+		t.Errorf("text %q, covers %v", parts[""], covers)
 	}
 }

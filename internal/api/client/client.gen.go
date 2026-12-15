@@ -4791,8 +4791,9 @@ type ConfigImportProposal struct {
 
 // ConfigImportResolution What to take from an import's read into the intent. A difference not taken keeps the hub's
 // value: the next apply puts it back on the machine. A part the resolution edits is written anew:
-// its comments are not kept. A machine whose current comparison names other differences than the
-// read is refused (machineChanged).
+// its comments are not kept. A machine named whose current comparison names other differences than
+// the read is refused (machineChanged); a covered machine not named in that state keeps the parts
+// that reach it unedited, so values go to the named machines' own layers.
 type ConfigImportResolution struct {
 	// AddMachines Machines the import read that the version does not cover: each one's values that differ from
 	// what reaches it go into its own layer, and the version covers it.
@@ -5639,7 +5640,8 @@ type IntentPathResult struct {
 	// Since Since when the machine's comparisons have named the path in this state, as the hub received
 	// them, across versions of the intent, for as long as the machine is compared without a break: a
 	// machine not compared (a read that failed, a reboot) starts again, so the difference may be
-	// older. Absent for a path that matches, and in reports kept before the hub kept the time.
+	// older. Absent for a path that matches, and for a difference a report kept before the hub kept
+	// the time already named, for as long as its state stays.
 	Since *time.Time `json:"since,omitempty"`
 
 	// State How one field path of the intent stands on one machine.
