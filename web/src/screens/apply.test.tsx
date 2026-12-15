@@ -268,7 +268,7 @@ describe("applying the intent", () => {
     show("/clusters/cl-a/intent");
     fireEvent.click(await applyButton());
     const read = await screen.findByRole("button", { name: "Read the machines" });
-    answer = (s) => {
+    answer = () => {
       imports = [{ id: "ci-1", clusterId: "cl-a", state: "reading", machines: [], requestedBy: { kind: "user", id: "us-2" }, createdAt: now }];
       return json(202, imports[0]);
     };
