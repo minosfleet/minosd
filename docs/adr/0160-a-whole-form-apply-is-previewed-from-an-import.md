@@ -40,7 +40,8 @@ operator's request, under the cluster's switch.
 - Nothing binds a request to the preview the owner read: a change the
   agent compares after the preview is applied without being shown, and
   so is a value changed at a path the read already shows as differing
-  or extra (ADR 0159). The preview is read again right before a request.
+  or extra (ADR 0159). Until a request carries the preview it was
+  made after, the owner reads the preview again right before a request.
 - A machine whose comparison counted paths it did not name (imports
   forbidden, or a full report) has no preview.
 - Fields Talos fills in when it takes a configuration are not in the
