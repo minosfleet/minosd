@@ -21,6 +21,8 @@ import { ago, plural } from "../lib/format";
 import { unifiedRows } from "../lib/unified";
 import { useNow } from "../lib/useNow";
 
+import { diffPieces, YamlLine } from "./yaml";
+
 /** How often an import being read is read again. */
 const POLL_MS = 2000;
 
@@ -244,6 +246,7 @@ function Diff({ p, version }: { p: ConfigImportPreview; version: number }) {
     return <p className="note dim">Nothing changes on this machine: it is passed over.</p>;
   }
   const rows = unifiedRows(p.diff);
+  const pieces = diffPieces(rows);
   return (
     <>
       <p className="fhint">
@@ -261,7 +264,9 @@ function Diff({ p, version }: { p: ConfigImportPreview; version: number }) {
             <div key={i} className={r.op === "-" ? "del" : r.op === "+" ? "add" : undefined}>
               <span className="no">{r.no}</span>
               <span className="mk">{r.op === "-" ? "−" : r.op === "+" ? "+" : ""}</span>
-              <span>{r.text}</span>
+              <span>
+                <YamlLine pieces={pieces[i] ?? []} />
+              </span>
             </div>
           ),
         )}

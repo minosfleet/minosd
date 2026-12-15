@@ -324,7 +324,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
             </div>
             {changes && base ? (
               diff ? (
-                <DiffLines diff={diff} label={`Version ${base.version} to the draft`} />
+                <DiffLines diff={diff} label={`Version ${base.version} to the draft`} kept={whole} />
               ) : (
                 <p className="body dim">The texts are too long to compare here.</p>
               )

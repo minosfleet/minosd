@@ -299,7 +299,7 @@ function Proposal({ c, i, p, name, back }: { c: Cluster; i: ConfigImport; p: Con
       {p.replacesVersion !== undefined && <p className="note">Saving replaces version {p.replacesVersion}: its text and every layer.</p>}
       <div className="cm">
         <Card title={part ? partName(part, name) : "Text"} actions={part && <span className="dim small">{plural(part.machines, "machine")} · {pathsOf(part)}</span>}>
-          {part && <CodeLines text={part.patches} label={partName(part, name)} />}
+          {part && <CodeLines text={part.patches} label={partName(part, name)} kept />}
         </Card>
         <div>
           <Card title="Layers proposed">

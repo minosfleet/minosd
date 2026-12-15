@@ -263,7 +263,8 @@ describe("the Intent tab", () => {
     show("/clusters/cl-a/intent");
     await screen.findAllByText("machine.network.nameservers");
     expect(screen.queryByText(/Only operators and admins/)).toBeNull();
-    expect(await screen.findByText(/servers: \[time.example\]/)).toBeTruthy();
+    // The text is in colour: one line is several elements.
+    await waitFor(() => expect(document.body.textContent).toMatch(/servers: \[time.example\]/));
   });
 
   it("offers an empty editor and a replace with the etag for a stored text the hub refuses", async () => {

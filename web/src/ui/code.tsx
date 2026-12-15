@@ -1,16 +1,17 @@
 // A patch text as the configuration pages show it: numbered lines, read
-// only, and the difference between two texts with the removed lines red,
-// the added green and the changed part of a changed line marked. The lines
-// are data (data-row), not words of the screen. Plain markup over the styles
-// in src/styles/config.css.
+// only, in colour, and the difference between two texts with the removed
+// lines red, the added green and the changed part of a changed line marked.
+// The lines are data (data-row), not words of the screen. Plain markup over
+// the styles in src/styles/config.css.
 
 import { useMemo, type ReactNode } from "react";
 
 import { lineDiff, type DiffLine } from "../lib/linediff";
+import { diffPieces, YamlLine, yamlLines } from "./yaml";
 
-/** A text's lines, numbered from 1. */
-export function CodeLines({ text, label }: { text: string; label: string }) {
-  const lines = text.replace(/\n$/, "").split("\n");
+/** A text's lines, numbered from 1; kept: a text of the whole form, where a value may be kept. */
+export function CodeLines({ text, label, kept = false }: { text: string; label: string; kept?: boolean }) {
+  const lines = useMemo(() => yamlLines(text.replace(/\n$/, "")), [text]);
   return (
     // Focusable, so that a long line can be scrolled to from the keyboard.
     <div className="src" role="group" aria-label={label} tabIndex={0} data-row>
@@ -18,7 +19,9 @@ export function CodeLines({ text, label }: { text: string; label: string }) {
         <div key={i}>
           <span className="no">{i + 1}</span>
           <span className="mk" />
-          <span>{l}</span>
+          <span>
+            <YamlLine pieces={l} kept={kept} />
+          </span>
         </div>
       ))}
     </div>
@@ -50,26 +53,14 @@ function ends(a: string, b: string): [number, number, number] {
   return [p, i, j];
 }
 
-function marked(text: string, from: number, to: number, cls: string): ReactNode {
-  if (from >= to) {
-    return text;
-  }
-  return (
-    <>
-      {text.slice(0, from)}
-      <mark className={cls}>{text.slice(from, to)}</mark>
-      {text.slice(to)}
-    </>
-  );
-}
-
 /**
  * The difference of two texts as lines: the number of the line in the text it
  * belongs to (the old text for a removed line), a mark, the line. A removed
  * line followed by an added one is a changed line: the part that differs is
  * marked in both.
  */
-export function DiffLines({ diff, label }: { diff: readonly DiffLine[]; label: string }) {
+export function DiffLines({ diff, label, kept = false }: { diff: readonly DiffLine[]; label: string; kept?: boolean }) {
+  const pieces = useMemo(() => diffPieces(diff), [diff]);
   const rows: ReactNode[] = [];
   let a = 0;
   let b = 0;
@@ -82,7 +73,9 @@ export function DiffLines({ diff, label }: { diff: readonly DiffLine[]; label: s
         <div key={k}>
           <span className="no">{b}</span>
           <span className="mk" />
-          <span>{l.text}</span>
+          <span>
+            <YamlLine pieces={pieces[k] ?? []} kept={kept} />
+          </span>
         </div>,
       );
       continue;
@@ -106,7 +99,9 @@ export function DiffLines({ diff, label }: { diff: readonly DiffLine[]; label: s
         <div key={`${k}-${i}`} className="del">
           <span className="no">{a}</span>
           <span className="mk">−</span>
-          <span>{pair ? marked(d.text, p, x, "td") : d.text}</span>
+          <span>
+            <YamlLine pieces={pieces[k + i] ?? []} mark={pair ? { from: p, to: x, cls: "td" } : undefined} kept={kept} />
+          </span>
         </div>,
       );
     });
@@ -117,7 +112,9 @@ export function DiffLines({ diff, label }: { diff: readonly DiffLine[]; label: s
         <div key={`${k}+${i}`} className="add">
           <span className="no">{b}</span>
           <span className="mk">+</span>
-          <span>{pair ? marked(d.text, p, y, "ta") : d.text}</span>
+          <span>
+            <YamlLine pieces={pieces[dEnd + i] ?? []} mark={pair ? { from: p, to: y, cls: "ta" } : undefined} kept={kept} />
+          </span>
         </div>,
       );
     });
