@@ -150,6 +150,8 @@ import type {
   RoleBindingReplace,
   StreamEventsParams,
   TalosAccessPatches,
+  TalosLine,
+  TalosLineFields,
   Token,
   TokenCreate,
   TokenIssued,
@@ -10026,6 +10028,125 @@ export function useGetTalosAccessPatches<TData = Awaited<ReturnType<typeof getTa
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetTalosAccessPatchesQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetTalosLineFieldsUrl = (line: TalosLine,) => {
+
+
+
+
+  return `/api/v1alpha1/talos-lines/${line}/fields`
+}
+
+/**
+ * Read the fields of a Talos line's configuration, from the schema Talos publishes for that line,
+ * which the hub carries: the console offers them while a text is typed. It is the same for every
+ * caller and holds nothing of any cluster. A line the hub carries no schema for gets 404.
+ */
+export const getTalosLineFields = async (line: TalosLine, options?: Parameters<typeof apiFetch>[1]): Promise<TalosLineFields> => {
+
+  return apiFetch<TalosLineFields>(getGetTalosLineFieldsUrl(line),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetTalosLineFieldsQueryKey = (line: TalosLine,) => {
+    return [
+    `/api/v1alpha1/talos-lines/${line}/fields`
+    ] as const;
+    }
+
+
+export const getGetTalosLineFieldsQueryOptions = <TData = Awaited<ReturnType<typeof getTalosLineFields>>, TError = Problem>(line: TalosLine, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTalosLineFields>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetTalosLineFieldsQueryKey(line);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getTalosLineFields>>> = ({ signal }) => getTalosLineFields(line, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: line !== null && line !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTalosLineFields>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetTalosLineFieldsQueryResult = NonNullable<Awaited<ReturnType<typeof getTalosLineFields>>>
+export type GetTalosLineFieldsQueryError = Problem
+
+
+/**
+ * Read the fields of a Talos line's configuration, from the schema Talos publishes for that line,
+ * which the hub carries: the console offers them while a text is typed. It is the same for every
+ * caller and holds nothing of any cluster. A line the hub carries no schema for gets 404.
+ */
+export function useGetTalosLineFields<TData = Awaited<ReturnType<typeof getTalosLineFields>>, TError = Problem>(
+ line: TalosLine, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTalosLineFields>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getTalosLineFields>>,
+          TError,
+          Awaited<ReturnType<typeof getTalosLineFields>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Read the fields of a Talos line's configuration, from the schema Talos publishes for that line,
+ * which the hub carries: the console offers them while a text is typed. It is the same for every
+ * caller and holds nothing of any cluster. A line the hub carries no schema for gets 404.
+ */
+export function useGetTalosLineFields<TData = Awaited<ReturnType<typeof getTalosLineFields>>, TError = Problem>(
+ line: TalosLine, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTalosLineFields>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getTalosLineFields>>,
+          TError,
+          Awaited<ReturnType<typeof getTalosLineFields>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Read the fields of a Talos line's configuration, from the schema Talos publishes for that line,
+ * which the hub carries: the console offers them while a text is typed. It is the same for every
+ * caller and holds nothing of any cluster. A line the hub carries no schema for gets 404.
+ */
+export function useGetTalosLineFields<TData = Awaited<ReturnType<typeof getTalosLineFields>>, TError = Problem>(
+ line: TalosLine, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTalosLineFields>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Read the fields of a Talos line's configuration, from the schema Talos publishes for that line,
+ * which the hub carries: the console offers them while a text is typed. It is the same for every
+ * caller and holds nothing of any cluster. A line the hub carries no schema for gets 404.
+ */
+export function useGetTalosLineFields<TData = Awaited<ReturnType<typeof getTalosLineFields>>, TError = Problem>(
+ line: TalosLine, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTalosLineFields>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetTalosLineFieldsQueryOptions(line,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

@@ -223,6 +223,9 @@ var rules = map[string]rule{
 
 	// The hub's own version, for the console's status line.
 	"getHub": {role: Viewer, where: anywhere},
+
+	// The fields of a Talos line's published schema, for the console's completion.
+	"getTalosLineFields": {role: Viewer, where: anywhere},
 }
 
 // Allowed reports whether the principal may call an operation; clusterOf

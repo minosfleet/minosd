@@ -2120,6 +2120,31 @@ func testAttachLinks(t *testing.T, h *harness) {
 		}
 	})
 
+	t.Run("the fields of a Talos line the hub carries, and a 404 for one it does not", func(t *testing.T) {
+		resp, err := h.c.GetTalosLineFieldsWithResponse(ctx, "1.14")
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "read", resp.StatusCode(), http.StatusOK, resp.Body)
+		if resp.JSON200.Line != "1.14" {
+			t.Errorf("line %q", resp.JSON200.Line)
+		}
+		var config *client.TalosDocumentFields
+		for i, d := range resp.JSON200.Documents {
+			if d.Kind == "v1alpha1" {
+				config = &resp.JSON200.Documents[i]
+			}
+		}
+		if config == nil || !slices.ContainsFunc(config.Fields, func(f client.TalosField) bool { return f.Path == "machine.type" }) {
+			t.Errorf("no machine.type among the fields of the machine configuration: %d documents", len(resp.JSON200.Documents))
+		}
+		none, err := h.c.GetTalosLineFieldsWithResponse(ctx, "1.2")
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "a line the hub has no schema for", none.StatusCode(), http.StatusNotFound, none.Body)
+	})
+
 	t.Run("the link CA read is one CA certificate with its fingerprint, and no key", func(t *testing.T) {
 		resp, err := h.c.GetLinkCAWithResponse(ctx)
 		if err != nil {
@@ -2352,6 +2377,10 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 		func() (int, []byte, error) { r, err := h.c.GetAgentImagesWithResponse(ctx); return code(r, err) },
 		func() (int, []byte, error) { r, err := h.c.GetLinkCAWithResponse(ctx); return code(r, err) },
 		func() (int, []byte, error) { r, err := h.c.GetHubWithResponse(ctx); return code(r, err) },
+		func() (int, []byte, error) {
+			r, err := h.c.GetTalosLineFieldsWithResponse(ctx, "1.14")
+			return code(r, err)
+		},
 		func() (int, []byte, error) {
 			r, err := h.c.GetAttachLinkWithResponse(ctx, cl.Id, al.JSON201.Id)
 			return code(r, err)

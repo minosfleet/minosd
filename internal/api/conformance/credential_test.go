@@ -178,6 +178,7 @@ func TestNoCredentialNoAccess(t *testing.T) {
 			"upgrade-requests": up.Id,
 			"versions":         "1",
 			"layers":           layer.Id,
+			"talos-lines":      "1.14",
 		}
 		fill := strings.NewReplacer("%LATER%", later(time.Hour).Format(time.RFC3339), "%USER%", user.Id)
 

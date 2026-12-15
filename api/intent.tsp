@@ -1113,6 +1113,68 @@ model IntentValidationRequest {
 @pattern("^[0-9]{1,3}\\.[0-9]{1,3}$")
 scalar TalosLine extends string;
 
+/** One field of a document kind, as the configuration schema Talos publishes for a line describes it. */
+model TalosField {
+  /**
+   * The field's path in its document, its keys joined by dots, with "[]" for the items of a list:
+   * "machine.certSANs", "machine.network.interfaces[].addresses".
+   */
+  @maxLength(512)
+  path: string;
+
+  /** The type the schema gives the field: object, array, string, integer, number or boolean. Absent when it gives none. */
+  @maxLength(16)
+  type?: string;
+
+  /** The values the schema allows, when it lists them, as text. */
+  @maxItems(64)
+  values?: string[];
+
+  /** The first sentence of the schema's description of the field. */
+  @maxLength(300)
+  description?: string;
+}
+
+/** The fields of one document kind of a Talos line. */
+model TalosDocumentFields {
+  /** The document kind, as the intent's paths name it: "v1alpha1" for the machine configuration, otherwise its kind. */
+  @maxLength(128)
+  kind: string;
+
+  /** The apiVersion a document of this kind is written with. Absent for the machine configuration. */
+  @maxLength(128)
+  apiVersion?: string;
+
+  /** Every field of the kind, a parent before its children. */
+  @maxItems(5000)
+  fields: TalosField[];
+}
+
+/** The fields of every document kind a Talos line's configuration schema knows. */
+model TalosLineFields {
+  line: TalosLine;
+
+  /** The document kinds, by kind. */
+  @maxItems(256)
+  documents: TalosDocumentFields[];
+}
+
+@route("/talos-lines/{line}/fields")
+@tag("Intent")
+interface TalosLineFieldsRead {
+  /**
+   * Read the fields of a Talos line's configuration, from the schema Talos publishes for that line,
+   * which the hub carries: the console offers them while a text is typed. It is the same for every
+   * caller and holds nothing of any cluster. A line the hub carries no schema for gets 404.
+   */
+  @operationId("getTalosLineFields")
+  @get
+  get(@path line: TalosLine): {
+    @statusCode statusCode: 200;
+    @body body: TalosLineFields;
+  } | CommonErrors | ProblemResponse<404>;
+}
+
 /** One problem the hub found in a text for one Talos line. */
 model IntentValidationProblem {
   /**

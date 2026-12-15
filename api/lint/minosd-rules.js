@@ -505,6 +505,8 @@ const NOT_A_LIST = [
   'getLinkCA',
   // The hub itself, its version: one fixed object.
   'getHub',
+  // The fields of one Talos line's published schema: one fixed object per line.
+  'getTalosLineFields',
   // The caller's read mark of the notifications: one object per caller.
   'getNotificationReadMark',
   // A proposal for a cluster's first intent: one object per cluster, made

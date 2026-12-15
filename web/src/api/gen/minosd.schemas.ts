@@ -5617,6 +5617,69 @@ export interface TalosAccessPatches {
 }
 
 /**
+ * One field of a document kind, as the configuration schema Talos publishes for a line describes it.
+ */
+export interface TalosField {
+  /**
+     * The field's path in its document, its keys joined by dots, with "[]" for the items of a list:
+     * "machine.certSANs", "machine.network.interfaces[].addresses".
+     * @maxLength 512
+     */
+  path: string;
+  /**
+     * The type the schema gives the field: object, array, string, integer, number or boolean. Absent when it gives none.
+     * @maxLength 16
+     */
+  type?: string;
+  /**
+     * The values the schema allows, when it lists them, as text.
+     * @maxItems 64
+     */
+  values?: string[];
+  /**
+     * The first sentence of the schema's description of the field.
+     * @maxLength 300
+     */
+  description?: string;
+  [key: string]: unknown;
+}
+
+/**
+ * The fields of one document kind of a Talos line.
+ */
+export interface TalosDocumentFields {
+  /**
+     * The document kind, as the intent's paths name it: "v1alpha1" for the machine configuration, otherwise its kind.
+     * @maxLength 128
+     */
+  kind: string;
+  /**
+     * The apiVersion a document of this kind is written with. Absent for the machine configuration.
+     * @maxLength 128
+     */
+  apiVersion?: string;
+  /**
+     * Every field of the kind, a parent before its children.
+     * @maxItems 5000
+     */
+  fields: TalosField[];
+  [key: string]: unknown;
+}
+
+/**
+ * The fields of every document kind a Talos line's configuration schema knows.
+ */
+export interface TalosLineFields {
+  line: TalosLine;
+  /**
+     * The document kinds, by kind.
+     * @maxItems 256
+     */
+  documents: TalosDocumentFields[];
+  [key: string]: unknown;
+}
+
+/**
  * Where the hub read the list of versions (the name is older than kind kubernetes; it serves both kinds).
  */
 export type TalosVersionSource = typeof TalosVersionSource[keyof typeof TalosVersionSource];
