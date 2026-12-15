@@ -289,6 +289,7 @@ export const ApplyConflict = {
   ApplyConflictAgentCannotApplyWhole: 'agentCannotApplyWhole',
   ApplyConflictIntentNotCompared: 'intentNotCompared',
   ApplyConflictImportNotUsable: 'importNotUsable',
+  ApplyConflictAgentCannotCheckReads: 'agentCannotCheckReads',
 } as const;
 
 /**

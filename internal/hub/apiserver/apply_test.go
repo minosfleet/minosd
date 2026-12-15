@@ -150,7 +150,8 @@ func TestTheStoresReasonsAreTheContracts(t *testing.T) {
 	for _, r := range []server.ApplyRequestReason{server.ApplyReasonMachineNotConfirmed, server.ApplyReasonUnreachable, server.ApplyReasonMembersUnknown,
 		server.ApplyReasonTooManyMachines, server.ApplyReasonBusy, server.ApplyReasonUnexpected, server.ApplyReasonIntentChanged, server.ApplyReasonIntentRefused,
 		server.ApplyReasonIntentUnreadable, server.ApplyReasonAgentObserves, server.ApplyReasonNotTaken, server.ApplyReasonAgentLost, server.ApplyReasonCanceled,
-		server.ApplyReasonChosenMachineGone, server.ApplyReasonAgentCannotChoose, server.ApplyReasonAgentCannotLayer, server.ApplyReasonMachineLayerUnresolved, server.ApplyReasonAgentCannotRemove, server.ApplyReasonAgentCannotBatch} {
+		server.ApplyReasonChosenMachineGone, server.ApplyReasonAgentCannotChoose, server.ApplyReasonAgentCannotLayer, server.ApplyReasonMachineLayerUnresolved, server.ApplyReasonAgentCannotRemove, server.ApplyReasonAgentCannotBatch,
+		server.ApplyReasonAgentCannotCheckReads} {
 		want[string(r)] = true
 	}
 	gen, err := os.ReadFile("../../api/server/server.gen.go")

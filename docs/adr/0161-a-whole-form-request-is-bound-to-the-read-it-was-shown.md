@@ -16,12 +16,15 @@ unshown.
   leaves the cluster) and naming the machine's address.
 - `ApplyRequestCreate.configImportId` binds the request to that read.
   The hub takes it only when the import is ready, of the cluster, read
-  every machine of the request with its digest, and the agent said in
-  its session that it checks reads (`apply_reads`); otherwise 409
-  `importNotUsable`. The offer carries each machine's digest.
+  every machine of the request with its digest (409 `importNotUsable`
+  otherwise), and the agent said in its session that it checks reads
+  (`apply_reads`; 409 `agentCannotCheckReads` otherwise). The offer
+  carries each machine's digest.
 - Right before it changes a machine, the agent reads it again the same
   way and refuses it (`changedSinceShown`) when the digest differs, the
-  key changed, or the machine has no digest. Nothing is sent to it.
+  key changed, or the machine has no digest. Nothing is sent to it. A
+  machine that already holds the rendering needs no change: so a new
+  session taking the request over finds the request's own change.
 - The hub gives a bound request only to a session that checks reads
   (`agentCannotCheckReads` otherwise).
 - The console sends the import whose previews it showed, and waits for

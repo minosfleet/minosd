@@ -800,12 +800,13 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		var bound map[string]string
 		if body.ConfigImportId != nil {
 			var why string
-			bound, why, err = s.boundReads(ctx, q, c, *body.ConfigImportId, cur.Form == string(server.IntentFormWhole), shown)
+			var conflict server.ApplyConflict
+			bound, conflict, why, err = s.boundReads(ctx, q, c, *body.ConfigImportId, cur.Form == string(server.IntentFormWhole), shown)
 			if err != nil {
 				return err
 			}
 			if why != "" {
-				resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(why, server.ApplyConflictImportNotUsable))
+				resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(why, conflict))
 				return nil
 			}
 		}

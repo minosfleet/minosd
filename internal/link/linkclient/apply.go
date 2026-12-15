@@ -11,7 +11,6 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 )
 
@@ -50,8 +49,8 @@ type ApplyOffer struct {
 	// machine the owner was shown: per machine address, the keyed digest
 	// of its read (intent.ReadDigestForm). The agent reads the machine
 	// again right before it changes it and refuses it when the digest is
-	// now another. Nil when the offer names none; a machine of Shown
-	// without an entry here is bound to its comparison only.
+	// now another. Nil when the offer names none; once it names any, a
+	// machine without an entry here is refused.
 	Reads map[string]string
 	// Takeover says that the request ran in an earlier session, which is
 	// gone: Last is the last report of its machines the hub took, in the
@@ -107,7 +106,7 @@ func shownForm(o *linkv1alpha1.ApplyOffer) (shown, reads map[string]string, ok b
 		}
 		shown[x.GetMachine()] = x.GetDigest()
 		if r := x.GetRead(); r != "" {
-			if !intent.ReadDigestForm.MatchString(r) {
+			if !readDigestForm.MatchString(r) {
 				return nil, nil, false
 			}
 			if reads == nil {
@@ -120,6 +119,11 @@ func shownForm(o *linkv1alpha1.ApplyOffer) (shown, reads map[string]string, ok b
 }
 
 var shownDigestForm = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// readDigestForm is the form of a read's keyed digest, as the intent
+// package says it (the client imports nothing of the hub; a test holds
+// the two alike).
+var readDigestForm = regexp.MustCompile(`^[0-9a-f]{16}:[0-9a-f]{64}$`)
 
 // MaxBatch is the largest batch count and percentage an offer may carry.
 const MaxBatch = 50
