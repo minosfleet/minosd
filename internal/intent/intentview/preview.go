@@ -36,7 +36,29 @@ func Preview(layers []wholeimport.Layer, read, line string) (out server.ConfigIm
 	if err != nil {
 		return out, nil, errors.New("the machine's read cannot be written again")
 	}
-	diff, err := textdiff.Diff(have.Text, want.Text)
+	diffs, err := wholeimport.Compare(want, read)
+	if err != nil {
+		return out, nil, errors.New("the machine's read cannot be compared")
+	}
+	if len(diffs) == 0 {
+		// The machine matches: the agent passes it over and writes
+		// nothing, whatever order its text is in.
+		if !ApplyWarnings(nil, line).Managed {
+			return out, nil, ErrLineNotManaged
+		}
+		return out, nil, nil
+	}
+	// The result in the machine's order, as the agent writes it: only
+	// what changes a value shows as a change.
+	wantText, err := wholeimport.OrderLike(want.Text, have.Text)
+	if err != nil {
+		return out, nil, errors.New("a part cannot be written in the machine's order")
+	}
+	haveText, err := wholeimport.OrderLike(have.Text, have.Text)
+	if err != nil {
+		return out, nil, errors.New("the machine's read cannot be written again")
+	}
+	diff, err := textdiff.Diff(haveText, wantText)
 	if err != nil {
 		return out, nil, err
 	}
@@ -55,10 +77,6 @@ func Preview(layers []wholeimport.Layer, read, line string) (out server.ConfigIm
 		case strings.HasPrefix(l, "+"):
 			out.Added = min(out.Added+1, math.MaxInt32)
 		}
-	}
-	diffs, err := wholeimport.Compare(want, read)
-	if err != nil {
-		return out, nil, errors.New("the machine's read cannot be compared")
 	}
 	var changing []core.Leaf
 	for _, d := range diffs {

@@ -182,16 +182,38 @@ func wholeDifferences(raw []byte, r wholeimport.Rendering) ([]wholeimport.Differ
 var errKeptMoved = errors.New("apply: a kept value would move to another list element")
 
 // fillWhole is the rendering's text with its `!kept` values and the
-// upgrade-owned fields taken from the machine's configuration raw.
+// upgrade-owned fields taken from the machine's configuration raw, written
+// in the machine's order: its documents first as the machine holds them,
+// then the ones it does not, and each document's keys as the machine's
+// same document runs (wholeimport.OrderNodeLike). The order says nothing
+// to Talos; kept, the machine's text changes only where a value does, as
+// the preview shows it.
 func fillWhole(text string, raw []byte) ([]byte, Reason) {
-	machine, err := documentsOf(raw)
+	order, err := documentList(raw)
 	if err != nil {
 		return nil, ReasonUnreadable
+	}
+	machine := make(map[string]*document, len(order))
+	rank := make(map[string]int, len(order))
+	for i, d := range order {
+		machine[d.key] = d
+		rank[d.key] = i
 	}
 	docs, err := documentList([]byte(text))
 	if err != nil {
 		return nil, ReasonInvalid
 	}
+	slices.SortStableFunc(docs, func(a, b *document) int {
+		ra, ok := rank[a.key]
+		if !ok {
+			ra = len(order)
+		}
+		rb, ok := rank[b.key]
+		if !ok {
+			rb = len(order)
+		}
+		return ra - rb
+	})
 	var out bytes.Buffer
 	for i, d := range docs {
 		m := machine[d.key]
@@ -216,6 +238,7 @@ func fillWhole(text string, raw []byte) ([]byte, Reason) {
 				setAt(d.root, f, deepCopy(v))
 			}
 		}
+		wholeimport.OrderNodeLike(d.root, from)
 		if i > 0 {
 			out.WriteString("---\n")
 		}
@@ -236,21 +259,9 @@ type document struct {
 	root      *yaml.Node
 }
 
-// documentsOf are the documents of a configuration in order, keyed by
+// documentList are the documents of a configuration in order, keyed by
 // kind and name; the machine configuration's kind is "". A document that
 // is not a mapping, or two with one key, make it unreadable.
-func documentsOf(b []byte) (map[string]*document, error) {
-	list, err := documentList(b)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]*document{}
-	for _, d := range list {
-		out[d.key] = d
-	}
-	return out, nil
-}
-
 func documentList(b []byte) ([]*document, error) {
 	var out []*document
 	seen := map[string]bool{}

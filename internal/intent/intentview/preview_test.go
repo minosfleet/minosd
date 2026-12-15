@@ -106,3 +106,45 @@ func TestAPreviewPastTheDiffBoundIsRefused(t *testing.T) {
 		t.Errorf("a diff past textdiff's bound: %v", err)
 	}
 }
+
+// An import that put a document in a role layer renders it after the
+// base's documents, where the machine holds it between them: a machine that
+// matches previews no change (the agent passes it over), and one value
+// changed previews that line alone, not the document moved.
+func TestAPreviewShowsNoMoveOfADocumentALayerHolds(t *testing.T) {
+	read := previewRead(t)
+	if !strings.Contains(read, "kind: HostnameConfig\n") {
+		read += "---\napiVersion: v1alpha1\nkind: HostnameConfig\nauto: stable\n"
+	}
+	docs := strings.Split(read, "---\n")
+	var time string
+	var rest []string
+	for _, d := range docs {
+		if strings.Contains(d, "kind: TimeSyncConfig\n") {
+			time = d
+		} else {
+			rest = append(rest, d)
+		}
+	}
+	if time == "" || len(rest) < 2 {
+		t.Fatalf("the read is not the one this test needs:\n%s", read)
+	}
+	// The machine holds the TimeSyncConfig second; the layer gives it last.
+	read = strings.Join(append([]string{rest[0], time}, rest[1:]...), "---\n")
+	base := strings.Join(rest, "---\n")
+	same, shown, err := Preview([]wholeimport.Layer{{Text: base}, {Name: "worker", Text: time}}, read, "1.14")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if same.Diff != "" || same.Added != 0 || same.Removed != 0 || len(shown) != 0 {
+		t.Errorf("a machine that matches previews a change: +%d -%d %v\n%s", same.Added, same.Removed, shown, same.Diff)
+	}
+	changed := strings.Replace(time, "enabled: false", "enabled: true", 1)
+	one, shown, err := Preview([]wholeimport.Layer{{Text: base}, {Name: "worker", Text: changed}}, read, "1.14")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if one.Added != 1 || one.Removed != 1 || len(shown) != 1 || !strings.Contains(one.Diff, "-enabled: false\n+enabled: true\n") {
+		t.Errorf("one value changed: +%d -%d %v\n%s", one.Added, one.Removed, shown, one.Diff)
+	}
+}
