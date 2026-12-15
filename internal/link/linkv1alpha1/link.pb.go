@@ -1109,7 +1109,14 @@ type HelloRequest struct {
 	// for intent_layers), and to any other answers NoIntent, so that an
 	// agent of an earlier version never compares it as patches. A hub that
 	// does not know the field ignores it.
-	IntentWhole   bool `protobuf:"varint,19,opt,name=intent_whole,json=intentWhole,proto3" json:"intent_whole,omitempty"`
+	IntentWhole bool `protobuf:"varint,19,opt,name=intent_whole,json=intentWhole,proto3" json:"intent_whole,omitempty"`
+	// The manage agent checks a machine of an apply request against its
+	// read before it changes it (MachineShown.read), and refuses it when the
+	// machine is no longer as read. A hub offers a request bound to a read
+	// only to the session whose Hello said so (it keeps the epoch), and
+	// takes such a request only while that session is the cluster's. A hub
+	// that does not know the field ignores it.
+	ApplyReads    bool `protobuf:"varint,20,opt,name=apply_reads,json=applyReads,proto3" json:"apply_reads,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1273,6 +1280,13 @@ func (x *HelloRequest) GetConfigImport() ConfigImportSetting {
 func (x *HelloRequest) GetIntentWhole() bool {
 	if x != nil {
 		return x.IntentWhole
+	}
+	return false
+}
+
+func (x *HelloRequest) GetApplyReads() bool {
+	if x != nil {
+		return x.ApplyReads
 	}
 	return false
 }
@@ -4789,7 +4803,13 @@ type MachineShown struct {
 	// The machine, by the address a snapshot names it by.
 	Machine string `protobuf:"bytes,1,opt,name=machine,proto3" json:"machine,omitempty"`
 	// The digest: 64 lowercase hex digits.
-	Digest        string `protobuf:"bytes,2,opt,name=digest,proto3" json:"digest,omitempty"`
+	Digest string `protobuf:"bytes,2,opt,name=digest,proto3" json:"digest,omitempty"`
+	// The machine's read the owner was shown before the request, as
+	// ConfigImportMachine.read gave it; empty when the request names no
+	// read. The agent reads the machine again the same way right before it
+	// changes it, and refuses it when the keyed digest is another, or of
+	// another key (changedSinceShown).
+	Read          string `protobuf:"bytes,3,opt,name=read,proto3" json:"read,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4834,6 +4854,13 @@ func (x *MachineShown) GetMachine() string {
 func (x *MachineShown) GetDigest() string {
 	if x != nil {
 		return x.Digest
+	}
+	return ""
+}
+
+func (x *MachineShown) GetRead() string {
+	if x != nil {
+		return x.Read
 	}
 	return ""
 }
@@ -7031,7 +7058,12 @@ type ConfigImportMachine struct {
 	OwnedByUpgrades []*ConfigImportPath `protobuf:"bytes,4,rep,name=owned_by_upgrades,json=ownedByUpgrades,proto3" json:"owned_by_upgrades,omitempty"`
 	// Set when the machine is not read: unreachable, unreadable,
 	// privateKey or secretCopied. text is then empty.
-	Reason        string `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`
+	Reason string `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`
+	// The digest of text, keyed with the cluster's digest key, which never
+	// leaves the cluster: the key's generation, ":", 64 lowercase hex
+	// digits. An apply request made after this read may carry it back
+	// (MachineShown.read); empty with reason, and from an agent before it.
+	Read          string `protobuf:"bytes,6,opt,name=read,proto3" json:"read,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7097,6 +7129,13 @@ func (x *ConfigImportMachine) GetOwnedByUpgrades() []*ConfigImportPath {
 func (x *ConfigImportMachine) GetReason() string {
 	if x != nil {
 		return x.Reason
+	}
+	return ""
+}
+
+func (x *ConfigImportMachine) GetRead() string {
+	if x != nil {
+		return x.Read
 	}
 	return ""
 }
@@ -7378,7 +7417,7 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\fRenewRequest\x12/\n" +
 	"\x13certificate_request\x18\x01 \x01(\fR\x12certificateRequest\"1\n" +
 	"\rRenewResponse\x12 \n" +
-	"\vcertificate\x18\x01 \x01(\fR\vcertificate\"\xa0\x06\n" +
+	"\vcertificate\x18\x01 \x01(\fR\vcertificate\"\xc1\x06\n" +
 	"\fHelloRequest\x12\x16\n" +
 	"\x06stream\x18\x01 \x01(\tR\x06stream\x12%\n" +
 	"\x0ekey_generation\x18\x02 \x01(\tR\rkeyGeneration\x12!\n" +
@@ -7400,7 +7439,9 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\rupgrade_steps\x18\x10 \x01(\bR\fupgradeSteps\x12.\n" +
 	"\x13upgrade_drain_holds\x18\x11 \x01(\bR\x11upgradeDrainHolds\x12N\n" +
 	"\rconfig_import\x18\x12 \x01(\x0e2).minosd.link.v1alpha1.ConfigImportSettingR\fconfigImport\x12!\n" +
-	"\fintent_whole\x18\x13 \x01(\bR\vintentWhole\"\x85\x01\n" +
+	"\fintent_whole\x18\x13 \x01(\bR\vintentWhole\x12\x1f\n" +
+	"\vapply_reads\x18\x14 \x01(\bR\n" +
+	"applyReads\"\x85\x01\n" +
 	"\rHelloResponse\x129\n" +
 	"\asession\x18\x01 \x01(\v2\x1d.minosd.link.v1alpha1.SessionH\x00R\asession\x120\n" +
 	"\x04busy\x18\x02 \x01(\v2\x1a.minosd.link.v1alpha1.BusyH\x00R\x04busyB\a\n" +
@@ -7638,10 +7679,11 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\btakeover\x18\b \x01(\bR\btakeover\x125\n" +
 	"\x04last\x18\t \x03(\v2!.minosd.link.v1alpha1.MachineStepR\x04last\x128\n" +
 	"\x05shown\x18\n" +
-	" \x03(\v2\".minosd.link.v1alpha1.MachineShownR\x05shown\"@\n" +
+	" \x03(\v2\".minosd.link.v1alpha1.MachineShownR\x05shown\"T\n" +
 	"\fMachineShown\x12\x18\n" +
 	"\amachine\x18\x01 \x01(\tR\amachine\x12\x16\n" +
-	"\x06digest\x18\x02 \x01(\tR\x06digest\"\t\n" +
+	"\x06digest\x18\x02 \x01(\tR\x06digest\x12\x12\n" +
+	"\x04read\x18\x03 \x01(\tR\x04read\"\t\n" +
 	"\aNoApply\"\xa4\x02\n" +
 	"\vMachineStep\x12\x18\n" +
 	"\amachine\x18\x01 \x01(\tR\amachine\x12#\n" +
@@ -7774,13 +7816,14 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x0eNoConfigImport\"B\n" +
 	"\x10ConfigImportPath\x12\x1a\n" +
 	"\bdocument\x18\x01 \x01(\tR\bdocument\x12\x12\n" +
-	"\x04path\x18\x02 \x01(\tR\x04path\"\xc3\x01\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\"\xd7\x01\n" +
 	"\x13ConfigImportMachine\x12\x18\n" +
 	"\amachine\x18\x01 \x01(\tR\amachine\x12\x12\n" +
 	"\x04role\x18\x02 \x01(\tR\x04role\x12\x12\n" +
 	"\x04text\x18\x03 \x01(\tR\x04text\x12R\n" +
 	"\x11owned_by_upgrades\x18\x04 \x03(\v2&.minosd.link.v1alpha1.ConfigImportPathR\x0fownedByUpgrades\x12\x16\n" +
-	"\x06reason\x18\x05 \x01(\tR\x06reason\"\xd9\x01\n" +
+	"\x06reason\x18\x05 \x01(\tR\x06reason\x12\x12\n" +
+	"\x04read\x18\x06 \x01(\tR\x04read\"\xd9\x01\n" +
 	"\x17ConfigImportReadRequest\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x12\x16\n" +
 	"\x06stream\x18\x02 \x01(\tR\x06stream\x12\x18\n" +

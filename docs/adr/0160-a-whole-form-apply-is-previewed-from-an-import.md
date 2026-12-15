@@ -43,3 +43,7 @@ switch.
   diff.
 - `neticdk/go-stdlib` is linked through `textdiff`, under the Talos
   exception.
+
+Later: a request that names the import is bound to its read; the agent
+refuses a machine no longer as read
+([0161](0161-a-whole-form-request-is-bound-to-the-read-it-was-shown.md)).

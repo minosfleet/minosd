@@ -7272,6 +7272,7 @@ components:
         - intentNotApplied
         - agentCannotApplyWhole
         - intentNotCompared
+        - importNotUsable
       description: Why an apply request was not made, or not canceled (409).
       x-enum-varnames:
         - ApplyConflictApplyOff
@@ -7291,6 +7292,7 @@ components:
         - ApplyConflictIntentNotApplied
         - ApplyConflictAgentCannotApplyWhole
         - ApplyConflictIntentNotCompared
+        - ApplyConflictImportNotUsable
     ApplyCreateProblem:
       type: object
       required:
@@ -7469,6 +7471,10 @@ components:
           maxItems: 32
           description: The warnings the request acknowledged, in the list's order; empty for none.
           readOnly: true
+        configImportId:
+          type: string
+          description: The config import the request is bound to, as it was asked with; absent for none.
+          readOnly: true
         state:
           $ref: '#/components/schemas/ApplyRequestState'
           readOnly: true
@@ -7585,6 +7591,17 @@ components:
             the hub refuses the request (409 warningsNotAcknowledged, naming them). Absent: none. The agent
             judges each machine's change again and refuses a machine whose change carries a warning not
             named here.
+        configImportId:
+          type: string
+          description: |-
+            Only for an intent of the whole form: the config import whose previews the caller looked at.
+            The hub binds each machine of the request to that import's read of it, and the agent, right
+            before it changes a machine, reads it again and refuses it when its configuration is no longer
+            that read (changedSinceShown): nothing changes on a machine that the previews did not show as
+            it is. The import must be ready and have read every machine of the request (409
+            importNotUsable otherwise). Absent: each machine is bound only to the differences its
+            comparison named; a value changed afterwards at a path already named differing is applied
+            without having been shown.
       unevaluatedProperties:
         not: {}
       description: The fields a client sends to create an apply request.
@@ -7625,6 +7642,7 @@ components:
         - agentCannotRemove
         - machineLayerUnresolved
         - agentCannotBatch
+        - agentCannotCheckReads
       description: Why an apply request is failed or canceled.
       x-enum-varnames:
         - ApplyReasonMachineNotConfirmed
@@ -7646,6 +7664,7 @@ components:
         - ApplyReasonAgentCannotRemove
         - ApplyReasonMachineLayerUnresolved
         - ApplyReasonAgentCannotBatch
+        - ApplyReasonAgentCannotCheckReads
     ApplyRequestSort:
       type: string
       enum:
@@ -12000,6 +12019,7 @@ components:
         - documentNotShown
         - keptValueMoved
         - changedSinceCompared
+        - changedSinceShown
       description: 'Why a machine is in its state: one of a fixed list, never a text of Talos.'
       x-enum-varnames:
         - MachineApplyReasonLineNotManaged
@@ -12040,6 +12060,7 @@ components:
         - MachineApplyReasonDocumentNotShown
         - MachineApplyReasonKeptValueMoved
         - MachineApplyReasonChangedSinceCompared
+        - MachineApplyReasonChangedSinceShown
     MachineApplyState:
       type: string
       enum:

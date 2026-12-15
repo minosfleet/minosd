@@ -12,6 +12,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/agent/compare"
 	"github.com/minosfleet/minosd/internal/agent/livelist"
+	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
@@ -266,5 +267,101 @@ func TestAWholeIntentIsApplied(t *testing.T) {
 	}
 	if cp := c.byHost("cp-a"); !bytes.Equal(cp.stored, before[cp.addr]) {
 		t.Error("the control plane, which no part reaches, was changed")
+	}
+}
+
+func TestAWholeIntentBoundToAReadChangesOnlyAMachineStillAsRead(t *testing.T) {
+	c := newCluster(t, "1.13", "cp", "worker", "worker")
+	worker := c.byHost("worker-b")
+	text, _, err := intent.ReadWhole(worker.stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := strings.Replace(text, "machine:\n", "machine:\n  sysctls:\n    net.core.somaxconn: \"1024\"\n", 1)
+	in := linkclient.Intent{Whole: true, Version: 3, Digest: "sha256:" + strings.Repeat("0", 64),
+		Layers: []linkclient.Layer{{ID: "workers", Rank: linkclient.RankRole, Role: "worker", Patches: edited}}}
+	parts, err := compare.WholeParts(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := observe.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := observe.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := map[string][]byte{}
+	for a, n := range c.nodes {
+		before[a] = n.stored
+	}
+	shown, reads := map[string]string{}, map[string]string{}
+	for _, h := range []string{"worker-b", "worker-c"} {
+		n := c.byHost(h)
+		shown[n.addr] = shownDigest(t, parts, n.addr, false, n.stored)
+		read, _, err := intent.ReadWhole(n.stored)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reads[n.addr] = compare.ReadDigest(key, n.addr, read)
+	}
+	withKey := func(k *observe.Key) func(*Config) {
+		return func(cfg *Config) {
+			long(cfg)
+			cfg.Key = func(context.Context) (*observe.Key, error) { return k, nil }
+		}
+	}
+	unchanged := func(what string) {
+		t.Helper()
+		for a, n := range c.nodes {
+			if !bytes.Equal(n.stored, before[a]) {
+				t.Fatalf("%s: %s was changed", what, a)
+			}
+		}
+	}
+	// The machine read otherwise than it reads now (a value changed by hand
+	// at a path the comparison already named): refused, nothing changed.
+	stale := maps.Clone(reads)
+	stale[worker.addr] = compare.ReadDigest(key, worker.addr, text+"# changed since\n")
+	e := c.engineWith(t, &events{}, withKey(key))
+	r := e.RunBatched(context.Background(), parts, nil, Batch{Acknowledged: livelist.Words, Shown: shown, Reads: stale}, nil)
+	if got := hosts(c, r, Refused, ReasonChangedShown); !slices.Equal(got, []string{"worker-b"}) {
+		t.Fatalf("refused as changed since shown: %v; the rollout: %v", got, outcome(c, r))
+	}
+	unchanged("a read no longer the machine's")
+	// A read of one machine does not bind another.
+	swapped := maps.Clone(reads)
+	swapped[worker.addr] = compare.ReadDigest(key, c.byHost("worker-c").addr, text)
+	r = e.RunBatched(context.Background(), parts, nil, Batch{Acknowledged: livelist.Words, Shown: shown, Reads: swapped}, nil)
+	if got := hosts(c, r, Refused, ReasonChangedShown); !slices.Equal(got, []string{"worker-b"}) {
+		t.Fatalf("a read of another machine: %v; the rollout: %v", got, outcome(c, r))
+	}
+	unchanged("a read of another machine")
+	// No entry while the request names reads, another key, or no key at
+	// all: refused.
+	missing := maps.Clone(reads)
+	delete(missing, worker.addr)
+	for name, run := range map[string]func() Report{
+		"no read of the machine": func() Report {
+			return e.RunBatched(context.Background(), parts, nil, Batch{Acknowledged: livelist.Words, Shown: shown, Reads: missing}, nil)
+		},
+		"another key": func() Report {
+			return c.engineWith(t, &events{}, withKey(other)).RunBatched(context.Background(), parts, nil, Batch{Acknowledged: livelist.Words, Shown: shown, Reads: reads}, nil)
+		},
+		"no key": func() Report {
+			return c.engineWith(t, &events{}, long).RunBatched(context.Background(), parts, nil, Batch{Acknowledged: livelist.Words, Shown: shown, Reads: reads}, nil)
+		},
+	} {
+		r := run()
+		if got := hosts(c, r, Refused, ReasonChangedShown); !slices.Equal(got, []string{"worker-b"}) {
+			t.Fatalf("%s: %v; the rollout: %v", name, got, outcome(c, r))
+		}
+		unchanged(name)
+	}
+	// Bound to the reads the machines still read as: applied.
+	r = e.RunBatched(context.Background(), parts, nil, Batch{Acknowledged: livelist.Words, Shown: shown, Reads: reads}, nil)
+	if got := hosts(c, r, Confirmed, ""); !slices.Equal(got, []string{"worker-b", "worker-c"}) {
+		t.Fatalf("confirmed: %v; the rollout: %v", got, outcome(c, r))
 	}
 }

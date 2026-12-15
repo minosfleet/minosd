@@ -275,6 +275,7 @@ const (
 	ApplyConflictAgentUpdateOpen         ApplyConflict = "agentUpdateOpen"
 	ApplyConflictApplyOff                ApplyConflict = "applyOff"
 	ApplyConflictEnded                   ApplyConflict = "ended"
+	ApplyConflictImportNotUsable         ApplyConflict = "importNotUsable"
 	ApplyConflictIntentNotApplied        ApplyConflict = "intentNotApplied"
 	ApplyConflictIntentNotCompared       ApplyConflict = "intentNotCompared"
 	ApplyConflictIntentNotCurrent        ApplyConflict = "intentNotCurrent"
@@ -305,6 +306,8 @@ func (e ApplyConflict) Valid() bool {
 	case ApplyConflictApplyOff:
 		return true
 	case ApplyConflictEnded:
+		return true
+	case ApplyConflictImportNotUsable:
 		return true
 	case ApplyConflictIntentNotApplied:
 		return true
@@ -426,6 +429,7 @@ func (e ApplyRefusal) Valid() bool {
 // Defines values for ApplyRequestReason.
 const (
 	ApplyReasonAgentCannotBatch       ApplyRequestReason = "agentCannotBatch"
+	ApplyReasonAgentCannotCheckReads  ApplyRequestReason = "agentCannotCheckReads"
 	ApplyReasonAgentCannotChoose      ApplyRequestReason = "agentCannotChoose"
 	ApplyReasonAgentCannotLayer       ApplyRequestReason = "agentCannotLayer"
 	ApplyReasonAgentCannotRemove      ApplyRequestReason = "agentCannotRemove"
@@ -450,6 +454,8 @@ const (
 func (e ApplyRequestReason) Valid() bool {
 	switch e {
 	case ApplyReasonAgentCannotBatch:
+		return true
+	case ApplyReasonAgentCannotCheckReads:
 		return true
 	case ApplyReasonAgentCannotChoose:
 		return true
@@ -2062,6 +2068,7 @@ const (
 	MachineApplyReasonCanceled               MachineApplyReason = "canceled"
 	MachineApplyReasonChangedSinceCompared   MachineApplyReason = "changedSinceCompared"
 	MachineApplyReasonChangedSincePatched    MachineApplyReason = "changedSincePatched"
+	MachineApplyReasonChangedSinceShown      MachineApplyReason = "changedSinceShown"
 	MachineApplyReasonConfigTooLarge         MachineApplyReason = "configTooLarge"
 	MachineApplyReasonConfigUnreadable       MachineApplyReason = "configUnreadable"
 	MachineApplyReasonConfirmFailed          MachineApplyReason = "confirmFailed"
@@ -2109,6 +2116,8 @@ func (e MachineApplyReason) Valid() bool {
 	case MachineApplyReasonChangedSinceCompared:
 		return true
 	case MachineApplyReasonChangedSincePatched:
+		return true
+	case MachineApplyReasonChangedSinceShown:
 		return true
 	case MachineApplyReasonConfigTooLarge:
 		return true
@@ -3595,9 +3604,12 @@ type ApplyRequest struct {
 	CancelRequested bool `json:"cancelRequested"`
 
 	// CanceledBy Who canceled it, when someone did.
-	CanceledBy *Actor    `json:"canceledBy,omitempty"`
-	ClusterId  string    `json:"clusterId"`
-	CreatedAt  time.Time `json:"createdAt"`
+	CanceledBy *Actor `json:"canceledBy,omitempty"`
+	ClusterId  string `json:"clusterId"`
+
+	// ConfigImportId The config import the request is bound to, as it was asked with; absent for none.
+	ConfigImportId *string   `json:"configImportId,omitempty"`
+	CreatedAt      time.Time `json:"createdAt"`
 
 	// EndedAt When it reached a final state.
 	EndedAt *time.Time `json:"endedAt,omitempty"`
@@ -3656,6 +3668,16 @@ type ApplyRequestCreate struct {
 	// judges each machine's change again and refuses a machine whose change carries a warning not
 	// named here.
 	AcknowledgedWarnings *[]ApplyWarning `json:"acknowledgedWarnings,omitempty"`
+
+	// ConfigImportId Only for an intent of the whole form: the config import whose previews the caller looked at.
+	// The hub binds each machine of the request to that import's read of it, and the agent, right
+	// before it changes a machine, reads it again and refuses it when its configuration is no longer
+	// that read (changedSinceShown): nothing changes on a machine that the previews did not show as
+	// it is. The import must be ready and have read every machine of the request (409
+	// importNotUsable otherwise). Absent: each machine is bound only to the differences its
+	// comparison named; a value changed afterwards at a path already named differing is applied
+	// without having been shown.
+	ConfigImportId *string `json:"configImportId,omitempty"`
 
 	// IntentVersion The version of the cluster's intent to apply: its current version.
 	IntentVersion int64 `json:"intentVersion"`

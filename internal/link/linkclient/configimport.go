@@ -60,6 +60,9 @@ type ConfigImportMachine struct {
 	Text            string
 	OwnedByUpgrades []ImportPath
 	Reason          string
+	// Read is the keyed digest of Text (intent.ReadDigestForm); empty with
+	// Reason.
+	Read string
 }
 
 func configImportSetting(s string) linkv1alpha1.ConfigImportSetting {
@@ -120,7 +123,7 @@ func (c *Client) ConfigImportRead(ctx context.Context, epoch uint64, stream, req
 	}
 	req := &linkv1alpha1.ConfigImportReadRequest{Epoch: epoch, Stream: stream, Request: request, Total: total, TooLarge: m == nil}
 	if m != nil {
-		pm := &linkv1alpha1.ConfigImportMachine{Machine: m.Machine, Role: m.Role, Text: m.Text, Reason: m.Reason}
+		pm := &linkv1alpha1.ConfigImportMachine{Machine: m.Machine, Role: m.Role, Text: m.Text, Reason: m.Reason, Read: m.Read}
 		for _, p := range m.OwnedByUpgrades {
 			pm.OwnedByUpgrades = append(pm.OwnedByUpgrades, &linkv1alpha1.ConfigImportPath{Document: p.Document, Path: p.Path})
 		}

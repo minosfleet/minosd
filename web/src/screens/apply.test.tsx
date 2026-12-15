@@ -298,6 +298,42 @@ describe("applying the intent", () => {
     expect(screen.getByText("1 line removed, 1 line added. Talos's secrets are not shown.")).toBeTruthy();
   });
 
+  it("binds a whole form's apply to the read shown, and waits for one where the cluster allows reads", async () => {
+    current = { ...intent, form: "whole" } as typeof intent;
+    cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "allowed" } };
+    hub();
+    show("/clusters/cl-a/intent");
+    fireEvent.click(await applyButton());
+    await screen.findByRole("button", { name: "Read the machines" });
+    const go = screen.getByRole("button", { name: "Apply version 4 to 3 machines" }) as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    cleanup();
+    imports = [{ id: "ci-1", clusterId: "cl-a", state: "ready", readAt: now, expiresAt: "2999-01-01T00:00:00Z", machines: [{ machineId: "mc-1", read: true }], requestedBy: { kind: "user", id: "us-2" }, createdAt: now }];
+    previews = { "mc-1": [200, { importId: "ci-1", machineId: "mc-1", intentVersion: 4, readAt: now, diff: "", removed: 0, added: 0, warnings: [], paths: [] }] };
+    show("/clusters/cl-a/intent");
+    fireEvent.click(await applyButton());
+    await screen.findByText("Nothing changes on this machine: it is passed over.");
+    answer = (s) => {
+      requests = [req({ id: "ar-9", configImportId: (s.body as { configImportId?: string }).configImportId })];
+      return json(201, requests[0]);
+    };
+    const bound = screen.getByRole("button", { name: "Apply version 4 to 3 machines" }) as HTMLButtonElement;
+    await waitFor(() => expect(bound.disabled).toBe(false));
+    fireEvent.click(bound);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toEqual({ intentVersion: 4, configImportId: "ci-1" });
+  });
+
+  it("applies a whole form unbound where the cluster forbids reads", async () => {
+    current = { ...intent, form: "whole" } as typeof intent;
+    cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "forbidden" } };
+    hub();
+    show("/clusters/cl-a/intent");
+    fireEvent.click(await applyButton());
+    await screen.findByText("The cluster's owner forbade imports on the agent.");
+    expect((screen.getByRole("button", { name: "Apply version 4 to 3 machines" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it("says why a machine has no preview, in the hub's rule", async () => {
     current = { ...intent, form: "whole" } as typeof intent;
     cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "allowed" } };

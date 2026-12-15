@@ -50,6 +50,7 @@ const machineReasons: Record<string, string> = {
   documentNotShown: "Would add or remove a document the comparison did not show: nothing changed.",
   keptValueMoved: "A value the machine keeps is in a list item the text moves: nothing changed. Keep the item as the machine has it.",
   changedSinceCompared: "Changed since the comparison the request was judged on: nothing changed. Make a new request after the next comparison.",
+  changedSinceShown: "Changed since the read its preview showed: nothing changed. Read the machines again, look, then apply.",
   tryPending: "An earlier try is not kept or ended yet.",
   gracePeriodTooLong: "The control planes give nodes more than 10 minutes before marking them not Ready.",
   notHealthyBefore: "Did not pass its checks before the change.",
@@ -158,6 +159,7 @@ const requestReasons: Record<string, [string, string]> = {
   machineLayerUnresolved: ["A layer is for a machine the hub cannot find now. Nothing changed.", "Replace or delete that layer."],
   agentCannotRemove: ["The agent has not said it takes removals.", "Update the agent, or restart its pod after a hub upgrade."],
   agentCannotBatch: ["The agent has not said it takes workers in batches. Nothing changed.", "Update the agent, or apply one at a time."],
+  agentCannotCheckReads: ["The agent has not said it checks machines against the read you were shown. Nothing changed.", "Update the agent, or restart its pod after a hub upgrade."],
 };
 
 /** Why a request ended, and what to do next. */

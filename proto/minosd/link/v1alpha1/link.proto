@@ -323,6 +323,14 @@ message HelloRequest {
   // agent of an earlier version never compares it as patches. A hub that
   // does not know the field ignores it.
   bool intent_whole = 19;
+
+  // The manage agent checks a machine of an apply request against its
+  // read before it changes it (MachineShown.read), and refuses it when the
+  // machine is no longer as read. A hub offers a request bound to a read
+  // only to the session whose Hello said so (it keeps the epoch), and
+  // takes such a request only while that session is the cluster's. A hub
+  // that does not know the field ignores it.
+  bool apply_reads = 20;
 }
 
 message HelloResponse {
@@ -1145,6 +1153,12 @@ message MachineShown {
   string machine = 1;
   // The digest: 64 lowercase hex digits.
   string digest = 2;
+  // The machine's read the owner was shown before the request, as
+  // ConfigImportMachine.read gave it; empty when the request names no
+  // read. The agent reads the machine again the same way right before it
+  // changes it, and refuses it when the keyed digest is another, or of
+  // another key (changedSinceShown).
+  string read = 3;
 }
 
 // No request waits for the cluster.
@@ -1565,6 +1579,11 @@ message ConfigImportMachine {
   // Set when the machine is not read: unreachable, unreadable,
   // privateKey or secretCopied. text is then empty.
   string reason = 5;
+  // The digest of text, keyed with the cluster's digest key, which never
+  // leaves the cluster: the key's generation, ":", 64 lowercase hex
+  // digits. An apply request made after this read may carry it back
+  // (MachineShown.read); empty with reason, and from an agent before it.
+  string read = 6;
 }
 
 message ConfigImportReadRequest {

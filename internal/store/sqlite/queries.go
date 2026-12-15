@@ -903,6 +903,10 @@ func saidEpoch(epoch int64, said bool) int64 {
 	return 0
 }
 
+func (a queries) SetClusterAgentApplyReads(ctx context.Context, id string, epoch int64) (bool, error) {
+	return found(a.q.SetClusterAgentApplyReads(ctx, db.SetClusterAgentApplyReadsParams{AgentApplyReadsEpoch: epoch, ID: id}))
+}
+
 func (a queries) SetClusterAgentIntentWhole(ctx context.Context, id string, epoch int64) (bool, error) {
 	return found(a.q.SetClusterAgentIntentWhole(ctx, db.SetClusterAgentIntentWholeParams{AgentIntentWholeEpoch: epoch, ID: id}))
 }

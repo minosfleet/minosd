@@ -22,11 +22,11 @@ import (
 // cluster, and only those who read the import read the preview. A preview
 // is given only while the read and the machine's current comparison name
 // the same differences (paths, states, layers), the ones a request is bound
-// to (ADR 0159). Nothing binds a request to the preview itself: a change
-// the agent compares after the preview was read is applied without being
-// shown, and so is a value changed at a path the read already shows as
-// differing or extra. The fields Talos fills in when it takes a
-// configuration are not in the diff either.
+// to (ADR 0159). A request that names the import (configImportId) is also
+// bound to the read itself: the agent refuses a machine no longer as read
+// (ADR 0161); one that does not name it is bound to its comparison only.
+// The fields Talos fills in when it takes a configuration are not in the
+// diff.
 
 // GetConfigImportPreview reads what an apply would change on one machine of
 // an import's read.
@@ -125,8 +125,8 @@ func (s *Server) GetConfigImportPreview(ctx context.Context, req server.GetConfi
 	// The read may be older than the comparison a request is judged on: a
 	// preview is given only while both name the same differences, so that
 	// the diff shows what an apply judged now would change, values Talos
-	// fills in and values changed later at a path already shown as
-	// differing or extra excepted (nothing binds a request to this read).
+	// fills in excepted; a request that names this import is bound to the
+	// read as well (ADR 0161).
 	if now, ok := reportShown(report); !ok || core.ShownDigest(now) != core.ShownDigest(shown) {
 		return notWhole("the machine's current comparison names other differences than the import's read: the machine changed since the read, or was compared before it; import again, or wait for the agent's next comparison", server.ConfigImportConflictMachineChanged), nil
 	}

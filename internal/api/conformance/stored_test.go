@@ -828,7 +828,7 @@ func (s *storedHub) SayConfigImport(clusterID, setting string) error {
 		if s.importEpoch, err = q.OpenLinkSession(ctx, clusterID, b.Binding, "s"); err != nil {
 			return nil, err
 		}
-		return s.importLink().Hello(ctx, q, clusterID, s.importEpoch, setting != "", setting, false)
+		return s.importLink().Hello(ctx, q, clusterID, s.importEpoch, setting != "", setting, false, false)
 	})
 }
 

@@ -288,6 +288,7 @@ export const ApplyConflict = {
   ApplyConflictIntentNotApplied: 'intentNotApplied',
   ApplyConflictAgentCannotApplyWhole: 'agentCannotApplyWhole',
   ApplyConflictIntentNotCompared: 'intentNotCompared',
+  ApplyConflictImportNotUsable: 'importNotUsable',
 } as const;
 
 /**
@@ -484,6 +485,7 @@ export const ApplyRequestReason = {
   ApplyReasonAgentCannotRemove: 'agentCannotRemove',
   ApplyReasonMachineLayerUnresolved: 'machineLayerUnresolved',
   ApplyReasonAgentCannotBatch: 'agentCannotBatch',
+  ApplyReasonAgentCannotCheckReads: 'agentCannotCheckReads',
 } as const;
 
 /**
@@ -548,6 +550,7 @@ export const MachineApplyReason = {
   MachineApplyReasonDocumentNotShown: 'documentNotShown',
   MachineApplyReasonKeptValueMoved: 'keptValueMoved',
   MachineApplyReasonChangedSinceCompared: 'changedSinceCompared',
+  MachineApplyReasonChangedSinceShown: 'changedSinceShown',
 } as const;
 
 /**
@@ -709,6 +712,8 @@ export interface ApplyRequest {
      * @maxItems 32
      */
   readonly acknowledgedWarnings: readonly ApplyWarning[];
+  /** The config import the request is bound to, as it was asked with; absent for none. */
+  readonly configImportId?: string;
   readonly state: ApplyRequestState;
   /** Present when state is failed or canceled. */
   readonly reason?: ApplyRequestReason;
@@ -784,6 +789,17 @@ export interface ApplyRequestCreate {
      * @maxItems 32
      */
   acknowledgedWarnings?: ApplyWarning[];
+  /**
+     * Only for an intent of the whole form: the config import whose previews the caller looked at.
+     * The hub binds each machine of the request to that import's read of it, and the agent, right
+     * before it changes a machine, reads it again and refuses it when its configuration is no longer
+     * that read (changedSinceShown): nothing changes on a machine that the previews did not show as
+     * it is. The import must be ready and have read every machine of the request (409
+     * importNotUsable otherwise). Absent: each machine is bound only to the differences its
+     * comparison named; a value changed afterwards at a path already named differing is applied
+     * without having been shown.
+     */
+  configImportId?: string;
   [key: string]: unknown;
 }
 

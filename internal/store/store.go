@@ -235,6 +235,10 @@ type Cluster struct {
 	// did not. Written by the link at every Hello
 	// (SetClusterAgentIntentWhole).
 	AgentIntentWholeEpoch int64
+	// AgentApplyReadsEpoch is the session epoch in whose Hello the manage
+	// agent said it checks a machine against its read before it changes
+	// it; 0 when its last Hello did not (SetClusterAgentApplyReads).
+	AgentApplyReadsEpoch int64
 }
 
 // The values of Cluster.ApplySetting and Cluster.AgentMode.
@@ -288,6 +292,11 @@ type ApplyRequest struct {
 	// machine's address to the digest of the differences its comparison
 	// named (intent.ShownDigest); NULL for the patches form.
 	Shown sql.NullString
+	// ConfigImportID is the config import the request was asked with;
+	// BoundReads JSON of each machine's address to the agent's keyed
+	// digest of that import's read of it. NULL for none.
+	ConfigImportID sql.NullString
+	BoundReads     sql.NullString
 }
 
 // ApplyRequestsKept is how many requests of a cluster the store keeps: a
@@ -997,6 +1006,9 @@ type Queries interface {
 	// SetClusterAgentIntentWhole writes the session's epoch when a Hello
 	// said the agent compares the whole form, 0 otherwise.
 	SetClusterAgentIntentWhole(ctx context.Context, id string, epoch int64) (bool, error)
+	// SetClusterAgentApplyReads writes the session's epoch when a Hello
+	// said the agent checks a machine against its read, 0 otherwise.
+	SetClusterAgentApplyReads(ctx context.Context, id string, epoch int64) (bool, error)
 
 	InsertAgentUpdate(ctx context.Context, u AgentUpdate) error
 	GetAgentUpdate(ctx context.Context, id string) (AgentUpdate, error)

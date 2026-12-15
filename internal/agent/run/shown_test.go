@@ -18,7 +18,7 @@ type batchEngine struct {
 	shown []map[string]string
 }
 
-func (e *batchEngine) ApplyBatched(ctx context.Context, in linkclient.Intent, chosen []string, _, _ int, _ []livelist.Word, shown map[string]string, progress func([]linkclient.MachineStep), proceed func(context.Context) error) ([]linkclient.MachineStep, string) {
+func (e *batchEngine) ApplyBatched(ctx context.Context, in linkclient.Intent, chosen []string, _, _ int, _ []livelist.Word, shown, _ map[string]string, progress func([]linkclient.MachineStep), proceed func(context.Context) error) ([]linkclient.MachineStep, string) {
 	e.mu.Lock()
 	e.shown = append(e.shown, shown)
 	e.mu.Unlock()
