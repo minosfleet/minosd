@@ -1118,7 +1118,7 @@ WEB_WORK      := tmp/_web
 WEB_GEN_CHECK := $(WEB_WORK)/gen-check
 WEB_DEVSERVER := $(WEB_WORK)/devserver
 
-.PHONY: web-gen web-check web-test-one web-build web-budget web-smoke web-timing web-browser web-devserver web-embed-test web-smoke-hub
+.PHONY: web-gen web-check web-test-one web-build web-budget web-smoke web-timing web-browser web-devserver web-embed-test web-smoke-hub web-engines web-engines-run
 check-web: check-web-main web-timing
 .PHONY: check-web-main
 check-web-main: web-check web-build web-budget web-smoke
@@ -1206,6 +1206,17 @@ web-smoke: web-build web-browser web-devserver
 # that the times are not taken while other browsers run.
 web-timing: web-build web-browser web-devserver
 	cd $(WEB_DIR) && MINOSD_DEVSERVER=$(abspath $(WEB_DEVSERVER)) $(PLAYWRIGHT) test --config playwright.timing.config.ts
+
+# The YAML editor under the hub's policy in the engines of Firefox and Safari,
+# always in Playwright's own image (the digest CI pins), which carries both;
+# run by hand before a release, not by check.
+WEB_ENGINES_IMAGE ?= mcr.microsoft.com/playwright:v1.65.0-noble@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe
+web-engines: web-build web-devserver
+	docker pull -q $(WEB_ENGINES_IMAGE)
+	cd $(WEB_DIR) && MINOSD_DEVSERVER=$(abspath $(WEB_DEVSERVER)) $(MAKE) -C $(CURDIR) --no-print-directory PLAYWRIGHT_IMAGE=$(WEB_ENGINES_IMAGE) web-engines-run
+
+web-engines-run:
+	cd $(WEB_DIR) && $(PLAYWRIGHT) test --config playwright.engines.config.ts
 
 web-embed-test: web-build
 	go test -count=1 -tags webui ./$(WEB_DIR)/ ./internal/hub/

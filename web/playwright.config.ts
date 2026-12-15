@@ -13,8 +13,9 @@ const devserver = process.env.MINOSD_DEVSERVER ?? "go run -tags devserver ./devs
 export default defineConfig({
   testDir: "e2e",
   // hub.spec.ts runs against the minosd binary (playwright.hub.config.ts),
-  // timing.spec.ts alone (playwright.timing.config.ts).
-  testIgnore: ["hub.spec.ts", "timing.spec.ts"],
+  // timing.spec.ts alone (playwright.timing.config.ts), engines.spec.ts in
+  // Firefox's and Safari's engines (playwright.engines.config.ts).
+  testIgnore: ["hub.spec.ts", "timing.spec.ts", "engines.spec.ts"],
   outputDir: "../tmp/_web/test-results",
   reporter: [["list"]],
   fullyParallel: true,
