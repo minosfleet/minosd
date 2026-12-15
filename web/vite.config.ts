@@ -32,8 +32,14 @@ export default defineConfig({
         // shared shell: several screens and the wizards use them, and the
         // shell has the room. They go into one chunk with the shell's frame,
         // which the entry loads at start.
+        // The YAML editor (CodeMirror and src/ui/editor.tsx) is one chunk of
+        // its own, loaded with the two screens that edit a text; the budget
+        // check holds it to its own limit by this name.
         codeSplitting: {
-          groups: [{ name: "frame", test: /\/src\/(shell\/Shell\.tsx|ui\/Dialog\.tsx|lib\/issue\.ts)$/ }],
+          groups: [
+            { name: "frame", test: /\/src\/(shell\/Shell\.tsx|ui\/Dialog\.tsx|lib\/issue\.ts)$/ },
+            { name: "editor", test: /\/node_modules\/(@codemirror|@lezer|@marijn|style-mod|crelt|w3c-keyname)\/|\/src\/ui\/editor\.tsx$/ },
+          ],
         },
       },
     },

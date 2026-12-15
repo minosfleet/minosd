@@ -8,7 +8,7 @@
 import "../styles/config.css";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { ApiError } from "../api/fetcher";
@@ -26,8 +26,9 @@ import { PageHead } from "../ui/head";
 import { Confirm } from "../ui/Dialog";
 import { useFormat } from "../ui/format";
 import { useIntent, useIntentLayers } from "../ui/intent";
-import { isWhole, keptLines, Rendering } from "../ui/rendering";
-import { PatchText, ProblemTable, selectLine, useValidation, ValidationLine } from "../ui/validation";
+import { isWhole, Rendering } from "../ui/rendering";
+import { PatchText, type EditorHandle } from "../ui/lazyText";
+import { ProblemTable, selectLine, useValidation, ValidationLine } from "../ui/validation";
 import { Who } from "../ui/who";
 import { Counts, DiffLines, diffCounts, useDiff } from "../ui/code";
 import { StateBadge } from "../ui/page";
@@ -107,12 +108,11 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
   const [deleting, setDeleting] = useState(false);
   // The text, or what it changes against the saved version.
   const [changes, setChanges] = useState(false);
-  const area = useRef<HTMLTextAreaElement>(null);
+  const area = useRef<EditorHandle>(null);
   // The whole form is checked at save; the hub's validators read the patches form only.
   const whole = isWhole(base);
   const { v, check } = useValidation(c.id, whole ? "" : text);
   const layers = useIntentLayers(c.id);
-  const kept = useMemo(() => (whole ? keptLines(text) : undefined), [whole, text]);
   // Format and Rewrite answer a new text; it replaces this one only on the person's word.
   const fmt = useFormat({
     clusterId: c.id,
@@ -125,8 +125,6 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
   });
   // One key per text sent: a create whose answer was lost is sent again with the same key.
   const keys = useRef(new Map<string, string>());
-  // In the commit that draws the field, so that no key typed at once goes past it.
-  useLayoutEffect(() => area.current?.focus(), []);
   // Leaving with text that differs from the saved version asks first: Esc, a
   // key or the palette of the console, a link, or closing the page.
   const dirty = text !== (base?.patches ?? "");
@@ -227,7 +225,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
     setTimeout(() => selectLine(area.current, line), 0);
   };
 
-  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+  const onKey = (e: KeyboardEvent) => {
     if (fmt.onKey(e)) {
       return;
     }
@@ -331,7 +329,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
                 <p className="body dim">The texts are too long to compare here.</p>
               )
             ) : (
-              <PatchText area={area} value={text} onChange={setText} onKeyDown={onKey} v={v} kept={kept} label={whole ? "Configuration, YAML" : "Patches, YAML"} />
+              <PatchText area={area} value={text} onChange={setText} onKeyDown={onKey} v={v} label={whole ? "Configuration, YAML" : "Patches, YAML"} whole={whole} focus />
             )}
             <div className="pf">
               {whole ? <span className="dim">checked when saved</span> : <ValidationLine v={v} />}
@@ -363,7 +361,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
             />
             {whole ? (
               <p className="body rules">
-                The machines&apos; whole configuration, as the import read it. A line marked in the gutter stays on the machine (<span className="mono">!kept</span>). A layer may remove a field with{" "}
+                The machines&apos; whole configuration, as the import read it. A value shown as &ldquo;kept on the machine&rdquo; (<span className="mono">!kept</span>) stays on the machine: delete its whole line to drop it. A layer may remove a field with{" "}
                 <span className="mono">$patch: delete</span>; this text removes nothing. Saving changes no node.
               </p>
             ) : (

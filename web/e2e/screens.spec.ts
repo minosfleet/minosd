@@ -5,7 +5,7 @@
 // server, digests never shown as values, secrets shown once, the keyboard.
 
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 
 import { DEMO, LARGE, WRITE } from "./servers";
 import { api, clusterId, json, machineId, screensOf, settled } from "./fleet";
@@ -841,7 +841,7 @@ test("a cluster's intent: rows by path from the keyboard, the nodes that differ 
   await page.keyboard.press("e");
   await expect(page).toHaveURL(`${DEMO}/clusters/${cl}/intent/edit`);
   const area = page.getByRole("textbox", { name: "Patches, YAML" });
-  await expect(area).toHaveValue(/# Every node of prod-us-gw/);
+  await expect(area).toContainText("# Every node of prod-us-gw");
   // The first Esc leaves the field the screen put the focus in; the second leaves the screen.
   await expect(area).toBeFocused();
   await page.keyboard.press("Escape");
@@ -849,6 +849,85 @@ test("a cluster's intent: rows by path from the keyboard, the nodes that differ 
   await expect(page).toHaveURL(`${DEMO}/clusters/${cl}/intent/edit`);
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL(`${DEMO}/clusters/${cl}/intent`);
+  expect(w.problems).toEqual([]);
+});
+
+/**
+ * Empties the YAML editor with its own commands. Playwright's fill over a
+ * text replaces it the browser's way, which writes a style attribute the
+ * policy refuses (the editor draws the line again at once).
+ */
+async function clear(area: Locator) {
+  await area.focus();
+  await area.press("ControlOrMeta+a");
+  await area.press("Backspace");
+}
+
+// The YAML editor in a browser: its styles mounted under the page's nonce
+// (no report of the policy), YAML in colour, and in an intent of the whole
+// form a value the machine keeps as a badge that no edit cuts, its whole
+// line deleted and brought back. The in-memory hub makes no intent of the
+// whole form (that takes an import from an agent): the read is given one.
+test("the YAML editor colours the text and keeps a kept value whole", async ({ page, request }) => {
+  const w = watch(page, DEMO);
+  const cl = await clusterId(request, DEMO, "prod-us-gw");
+  const whole = "machine:\n  token: !kept\n  type: worker\n";
+  await page.route(
+    (url) => url.pathname === `${api}/clusters/${cl}/intent`,
+    async (route) => {
+      const r = await route.fetch();
+      await route.fulfill({ response: r, json: { ...(await r.json()), form: "whole", patches: whole, machineIds: [] } });
+    },
+  );
+  await page.route(
+    (url) => url.pathname.startsWith(`${api}/clusters/${cl}/intent/machines/`) && url.pathname.endsWith("/rendering"),
+    (route) => route.fulfill({ json: { machineId: "m", version: 1, text: "", fields: [], labelLayerIds: [] } }),
+  );
+  await page.goto(`${DEMO}/clusters/${cl}/intent/edit`);
+  const area = page.getByRole("textbox", { name: "Configuration, YAML" });
+  await expect(area).toBeFocused();
+  // The editor's own styles apply: its gutters are laid out as it says.
+  await expect(page.locator(".cm-gutters")).toHaveCSS("display", "flex");
+  const key = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--y-key").trim());
+  const rgb = `rgb(${[1, 3, 5].map((i) => parseInt(key.slice(i, i + 2), 16)).join(", ")})`;
+  await expect(page.locator(".cm-line span", { hasText: /^machine$/ })).toHaveCSS("color", rgb);
+  const badge = page.locator(".cm-kept");
+  await expect(badge).toHaveText("🔒 kept on the machine");
+  const text = () => area.evaluate((el) => [...el.querySelectorAll(".cm-line")].map((l) => l.textContent).join("\n"));
+  const kept = "machine:\n  token: 🔒 kept on the machine\n  type: worker\n";
+  await expect.poll(text).toBe(kept);
+  // At the end of its line: Backspace would take the token, a key would glue to it.
+  await badge.click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type("x");
+  await expect(page.getByText("The value stays on the machine")).toBeVisible();
+  await expect.poll(text).toBe(kept);
+  // Its whole line goes, and undo brings it back.
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Shift+End");
+  await page.keyboard.press("Backspace");
+  await expect(badge).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(badge).toHaveCount(1);
+  // A person selects everything and types over it: the editor, not the browser, changes the text.
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("a: 1");
+  await expect.poll(text).toBe("a: 1");
+  expect(w.problems).toEqual([]);
+});
+
+test("in the patches form the token is the hub's to refuse: no badge, no guard", async ({ page, request }) => {
+  const w = watch(page, WRITE, { allow: [422] });
+  const cl = await clusterId(request, WRITE, "sandbox-a");
+  await page.goto(`${WRITE}/clusters/${cl}/intent/edit`);
+  const area = page.getByRole("textbox", { name: "Patches, YAML" });
+  await area.fill("machine:\n  token: !kept");
+  await expect(page.locator(".cm-line").nth(1)).toHaveText("  token: !kept");
+  await expect(page.locator(".cm-kept")).toHaveCount(0);
+  await page.keyboard.press("Backspace");
+  await expect(page.locator(".cm-line").nth(1)).toHaveText("  token: !kep");
   expect(w.problems).toEqual([]);
 });
 
@@ -871,12 +950,13 @@ test("an intent is declared, refused by part with nothing of the text shown, sav
   // The text is in the field; nowhere else on the page.
   const outside = await page.locator("main").evaluate((m) => {
     const copy = m.cloneNode(true) as Element;
-    copy.querySelectorAll("textarea").forEach((t) => t.remove());
+    copy.querySelectorAll(".cm-editor").forEach((t) => t.remove());
     return copy.textContent ?? "";
   });
   expect(outside.includes(secret)).toBe(false);
   expect(outside).toContain("cluster.secretboxEncryptionSecret");
   expect((await request.get(`${WRITE}${api}/clusters/${cl}/intent`)).status()).toBe(404);
+  await clear(area);
   await area.fill("machine:\n  time:\n    servers: [time.example]\n");
   await page.getByRole("button", { name: /Declare/ }).click();
   await expect(page).toHaveURL(`${WRITE}/clusters/${cl}/intent`);
@@ -1190,11 +1270,19 @@ test("a machine's patches: what reaches it in order, p opens its own patch, and 
   await expect(page).toHaveURL(new RegExp(`/machines/${mc}/patches\\?patch`));
   const panel = page.getByRole("dialog", { name: "Patch prod-us-gw-w-019" });
   const area = panel.getByRole("textbox", { name: "Patches, YAML" });
-  await expect(area).toHaveValue(/# This machine alone/);
+  await expect(area).toContainText("# This machine alone");
+  // The dialog opens with the focus in the text.
+  await expect(area).toBeFocused();
+  // An Esc the editor takes (a selection made a cursor again) is not the dialog's.
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeVisible();
+  await expect(panel.getByText("Your text is not saved")).toHaveCount(0);
   // The saved text: no error for the cluster's line (the hub may still warn).
   await expect(panel.getByRole("status").first()).toContainText(/(Valid for|warnings? for) Talos 1\.14/);
   await expect(panel.getByRole("status").first()).not.toContainText("error");
   // prod-us-gw manages: the panel applies to this machine alone, and not while the hub finds an error.
+  await clear(area);
   await area.fill("machine:\n  kubelet:\n    nodeIpp: 1.2.3.4\n");
   await expect(panel.locator(".probs li").first()).toBeVisible();
   await expect(panel.getByRole("button", { name: "Save and apply to prod-us-gw-w-019" })).toBeDisabled();

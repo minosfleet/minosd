@@ -22,9 +22,13 @@ const CPU = 4;
 // usable, and the most a repeat visit on that link may take (none: not
 // held on that link).
 const LINKS = [
-  { latency: 100, kbit: 9000, usable: 2000, repeat: 1500 },
-  { latency: 150, kbit: 1000, usable: 4000, repeat: Infinity },
+  { latency: 100, kbit: 9000, usable: 2000, repeat: 1500, editor: 2000 },
+  { latency: 150, kbit: 1000, usable: 4000, repeat: Infinity, editor: 6500 },
 ];
+// The two screens that edit a text load the YAML editor besides (about
+// 130 kB): on the slow link a direct link to them is held to the editor's
+// own limit (5.7 s measured on 2026-12-15).
+const EDITS = /\/intent\/(edit|layers\/)|[?&]patch\b/;
 const MOVE = { median: 150, max: 200 };
 type Link = (typeof LINKS)[number];
 
@@ -58,7 +62,7 @@ function screens(x: { c: string; m?: string; r?: string; up?: string; u?: string
     `${c}/access`,
     `${c}/settings`,
     "/machines",
-    ...(x.m ? [`/machines/${x.m}`, `/machines/${x.m}/patches`] : []),
+    ...(x.m ? [`/machines/${x.m}`, `/machines/${x.m}/patches`, `/machines/${x.m}/patches?patch`] : []),
     "/changes",
     "/access",
     "/access/audit",
@@ -97,7 +101,8 @@ const install = () => {
     }
   };
   const frame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
-  const ready = () => document.querySelector("main h1") !== null && w.__reads === 0;
+  // A text's editor still on its way (src/ui/lazyText.tsx) is not usable yet.
+  const ready = () => document.querySelector("main h1") !== null && w.__reads === 0 && document.querySelector("[data-loading]") === null;
   w.__settle = async (t0) => {
     let shell = -1;
     for (;;) {
@@ -159,8 +164,9 @@ for (const [fleet, base] of [
       const first = await directLink(page, base + path);
       const second = await directLink(page, base + path);
       lines.push(`${fleet} ${LINK.kbit}k/${LINK.latency}ms link ${path}: shell ${ms(first.shell)} ms, usable ${ms(first.usable)} ms; repeat usable ${ms(second.usable)} ms`);
-      if (first.usable > LINK.usable) {
-        over.push(`${path} usable after ${ms(first.usable)} ms, limit ${LINK.usable}`);
+      const limit = EDITS.test(path) ? LINK.editor : LINK.usable;
+      if (first.usable > limit) {
+        over.push(`${path} usable after ${ms(first.usable)} ms, limit ${limit}`);
       }
       if (second.usable > LINK.repeat) {
         over.push(`${path} repeat visit usable after ${ms(second.usable)} ms, limit ${LINK.repeat}`);

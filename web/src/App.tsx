@@ -6,6 +6,7 @@ import { lazy, Suspense } from "react";
 import { Link, Navigate, Route, Routes } from "react-router";
 
 import { Gate, SignedOutPage } from "./shell/session";
+import { loadPatchText } from "./ui/lazyText";
 import { PageHeader } from "./ui/page";
 
 const Overview = lazy(() => import("./screens/Overview"));
@@ -15,8 +16,15 @@ const ClusterMachines = lazy(() => import("./screens/ClusterMachines"));
 const ClusterChanges = lazy(() => import("./screens/ClusterChanges"));
 const ClusterAttachment = lazy(() => import("./screens/ClusterAttachment"));
 const ClusterIntent = lazy(() => import("./screens/ClusterIntent"));
-const ClusterIntentEdit = lazy(() => import("./screens/ClusterIntentEdit"));
-const ClusterIntentLayer = lazy(() => import("./screens/ClusterIntentLayer"));
+// The two screens that edit a text fetch the editor beside their own code.
+const ClusterIntentEdit = lazy(() => {
+  void loadPatchText();
+  return import("./screens/ClusterIntentEdit");
+});
+const ClusterIntentLayer = lazy(() => {
+  void loadPatchText();
+  return import("./screens/ClusterIntentLayer");
+});
 const ClusterIntentImport = lazy(() => import("./screens/ClusterIntentImport"));
 const ClusterConfigImport = lazy(() => import("./screens/ClusterConfigImport"));
 const ClusterApply = lazy(() => import("./screens/ClusterApply"));

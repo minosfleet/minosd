@@ -25,7 +25,7 @@ import { join, relative } from "node:path";
 import { gzipSync } from "node:zlib";
 
 const KB = 1000;
-const limits = { link: 190 * KB, shell: 140 * KB, screen: 50 * KB, styles: 20 * KB };
+const limits = { link: 190 * KB, shell: 140 * KB, screen: 50 * KB, styles: 20 * KB, editor: 150 * KB };
 
 const dist = process.argv.find((a) => a.startsWith("--dist="))?.slice(7) ?? "dist";
 const enforce = process.argv.includes("--enforce");
@@ -95,6 +95,13 @@ for (const m of html.matchAll(/<script\b[^>]*\bsrc="\/([^"]+)"/g)) {
   shellScripts.add(m[1]);
 }
 const shellStyles = stylesOf(shellKeys);
+// The YAML editor: the chunk vite.config.ts names "editor". A screen that
+// loads it is held to the screen's limit without it, the editor to its own,
+// and a direct link to the link's limit and the editor's together.
+const editorFiles = new Set(Object.values(manifest).filter((r) => r.name === "editor" && !r.src).map((r) => r.file));
+if ([...editorFiles].some((f) => shellScripts.has(f))) {
+  fail("the YAML editor is in the shell; it must load with the screens that edit a text only");
+}
 
 const isScreen = (key) => Boolean(manifest[key]?.isDynamicEntry && manifest[key].src?.startsWith("src/screens/"));
 // Who loads each chunk on demand. A chunk that only screen chunks load is
@@ -147,11 +154,13 @@ function links(s) {
   const out = [];
   // Through parts of parts too: a direct link to a part of a part loads all three.
   const walk = (key, keys, via) => {
+    const own = [...scriptsOf(keys)].filter((f) => !shellScripts.has(f));
     out.push({
       via: via.join(" and "),
       script: sum(new Set([...shellScripts, ...scriptsOf(keys)])),
-      // What the screen loads on demand: its chunks and those of its parts, apart from the shell's.
-      onDemand: sum(new Set([...scriptsOf(keys)].filter((f) => !shellScripts.has(f)))),
+      // What the screen loads on demand: its chunks and those of its parts, apart from the shell's and the editor's.
+      onDemand: sum(new Set(own.filter((f) => !editorFiles.has(f)))),
+      editor: sum(new Set(own.filter((f) => editorFiles.has(f)))),
       styles: sum(new Set([...shellStyles, ...stylesOf(keys)])),
     });
     for (const p of screens.filter((x) => lazyOf(closure(key)).includes(x.key) && x.key !== s.key && !via.includes(x.name))) {
@@ -187,7 +196,10 @@ for (const s of screens.sort((a, b) => a.name.localeCompare(b.name))) {
   for (const l of links(s)) {
     const what = l.via ? `screen ${s.name} with ${l.via}` : `screen ${s.name}`;
     line(`${what}, scripts loaded on demand`, l.onDemand, limits.screen);
-    line(`${what}, direct link (all scripts)`, l.script, limits.link);
+    if (l.editor) {
+      line(`${what}, the YAML editor`, l.editor, limits.editor);
+    }
+    line(`${what}, direct link (all scripts)`, l.script, limits.link + (l.editor ? limits.editor : 0));
     line(`${what}, styles on first load`, l.styles, limits.styles);
   }
 }

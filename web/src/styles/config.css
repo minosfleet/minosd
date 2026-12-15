@@ -14,8 +14,8 @@ pre.cbody { white-space: pre-wrap; }
 .t.tall, .mr { table-layout: auto; }
 .t.tall td, .mr td { height: 44px; padding: 6px 12px; white-space: normal; }
 .t .sub, .t .wy { display: block; color: var(--fg-3); font-size: 12px; }
-.t .bad td, .paths .bad > summary, .gut .crit { background: var(--err-soft); }
-.t .warnr td, .paths .warnr > summary, .gut .warn { background: var(--warn-soft); }
+.t .bad td, .paths .bad > summary { background: var(--err-soft); }
+.t .warnr td, .paths .warnr > summary { background: var(--warn-soft); }
 .t .on td, .mr .now td { background: var(--primary-soft); }
 .t .on td:first-child, .mr .now td:first-child, .tlr.now td { box-shadow: inset 3px 0 0 var(--primary); }
 .parts tr { cursor: pointer; }
@@ -78,12 +78,6 @@ details.inl[open] > summary { margin-bottom: 4px; }
 @media (max-width: 720px) { .paths .hdr { display: none; } .paths summary { grid-template-columns: minmax(0, 1fr); padding: 6px 12px; } .paths .in { padding: 6px 12px; } }
 
 /* The editor: line numbers marked where the hub found a problem, its problems. */
-.edw { display: flex; background: var(--panel); }
-.lpc .edw { border: 1px solid var(--field); }
-.edw .ed { border: 0; box-shadow: none; white-space: pre; }
-.gut { flex: none; overflow: hidden; padding: 8px 0; min-width: 40px; border-right: 1px solid var(--line); color: var(--fg-3); font: 12.5px/20px var(--mono); text-align: right; user-select: none; }
-.gut span { display: block; padding: 0 8px 0 4px; }
-.gut .kept { box-shadow: inset 3px 0 var(--fg-3); }
 .vstat { margin: 0 0 8px; font-size: 12px; }
 .probs { list-style: none; margin: 0; padding: 0; font-size: 12px; }
 .probs li { display: grid; grid-template-columns: 36px 64px 1fr; gap: 8px; padding: 3px 0; border-top: 1px solid var(--line); }
@@ -123,3 +117,7 @@ details.inl[open] > summary { margin-bottom: 4px; }
 .pv-side button:disabled { color: var(--fg-3); cursor: default; }
 .pv-main { min-width: 0; max-height: 360px; overflow: auto; }
 .src .hunk { color: var(--fg-3); }
+/* The YAML editor (ui/editor.tsx): its box keeps the height asked for and
+   is resized by its corner; its look is the editor's own theme. */
+.cmh { min-height: 120px; resize: vertical; overflow: hidden; }
+.cmr { min-height: 20px; margin: 4px 0 0; font-size: 12px; }

@@ -5,7 +5,7 @@
 // applied here. Rewrite is offered when the hub's validation says a field
 // moved.
 
-import { useState, type KeyboardEvent } from "react";
+import { useState } from "react";
 
 import { ApiError } from "../api/fetcher";
 import { formatIntentText } from "../api/gen/minosd";
@@ -61,7 +61,7 @@ export function useFormat(p: { clusterId: string; text: string; target?: IntentL
     }
   };
 
-  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+  const onKey = (e: KeyboardEvent) => {
     if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === "KeyF") {
       e.preventDefault();
       format();

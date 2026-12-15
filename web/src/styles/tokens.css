@@ -31,6 +31,16 @@
   --warn-soft: #fcf1df;
   --warn-line: #ecc68a;
   --err: #c2242c;
+  /* YAML: keys, strings, numbers and words, comments, punctuation, tags, and the badge of a value kept on the machine. */
+  --y-key: #1f4fa8;
+  --y-str: #2a6e2a;
+  --y-num: #8a5a00;
+  --y-com: #5f6a78;
+  --y-punct: #5f6a78;
+  --y-tag: #6f42c1;
+  --y-kept-bg: #eef1f5;
+  --y-kept-line: #8d98a8;
+  --y-kept-fg: #3b4350;
   --err-soft: #fcebeb;
   --err-line: #eeb0b3;
   --muted: #8a929d;
@@ -72,6 +82,15 @@
     --warn-soft: #2f2210;
     --warn-line: #5e431b;
     --err: #ef6a70;
+    --y-key: #8fb7ff;
+    --y-str: #b5e3a1;
+    --y-num: #f0c674;
+    --y-com: #8391a5;
+    --y-punct: #8391a5;
+    --y-tag: #c3a6ff;
+    --y-kept-bg: #232b38;
+    --y-kept-line: #5b6b84;
+    --y-kept-fg: #b4c2d6;
     --err-soft: #331618;
     --err-line: #6a2a2e;
     --muted: #6f7886;
@@ -113,6 +132,15 @@
   --warn-soft: #2f2210;
   --warn-line: #5e431b;
   --err: #ef6a70;
+  --y-key: #8fb7ff;
+  --y-str: #b5e3a1;
+  --y-num: #f0c674;
+  --y-com: #8391a5;
+  --y-punct: #8391a5;
+  --y-tag: #c3a6ff;
+  --y-kept-bg: #232b38;
+  --y-kept-line: #5b6b84;
+  --y-kept-fg: #b4c2d6;
   --err-soft: #331618;
   --err-line: #6a2a2e;
   --muted: #6f7886;
