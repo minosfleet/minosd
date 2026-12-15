@@ -104,6 +104,25 @@ if ([...editorFiles].some((f) => shellScripts.has(f))) {
 }
 
 const isScreen = (key) => Boolean(manifest[key]?.isDynamicEntry && manifest[key].src?.startsWith("src/screens/"));
+
+// The screens that load the editor beside themselves: their routes start its
+// load with theirs (src/App.tsx, src/screens/MachinePatches.tsx), from the
+// shell, so the manifest does not show it as theirs. Each is counted with
+// what the editor's loader (the chunk loaded on demand that imports the
+// editor) brings, the editor apart; the editor alone is held to its limit.
+const BESIDE_EDITOR = ["src/screens/ClusterIntentEdit.tsx", "src/screens/ClusterIntentLayer.tsx", "src/screens/LayerPanel.tsx"];
+const besideEditor = new Set(BESIDE_EDITOR.filter((k) => manifest[k]));
+const editorLoaders = Object.keys(manifest).filter((k) => manifest[k].isDynamicEntry && !isScreen(k) && [...scriptsOf(closure(k))].some((f) => editorFiles.has(f)));
+if (besideEditor.size) {
+  if (besideEditor.size !== BESIDE_EDITOR.length) {
+    fail(`a screen that loads the YAML editor is not in the build: ${BESIDE_EDITOR.filter((k) => !manifest[k]).join(", ")}; correct BESIDE_EDITOR`);
+  }
+  if (!editorFiles.size || !editorLoaders.length) {
+    fail("the YAML editor is not a chunk named editor, loaded on demand: it would be held to no limit");
+  }
+}
+/** The keys, with the editor's loader added where one of them is a screen that loads it beside itself. */
+const withEditor = (keys) => ([...keys].some((k) => besideEditor.has(k)) ? new Set([...keys, ...editorLoaders.flatMap((k) => [...closure(k)])]) : keys);
 // Who loads each chunk on demand. A chunk that only screen chunks load is
 // not a screen of its own address: it is counted only with those screens.
 const importers = new Map();
@@ -153,7 +172,8 @@ function withLazy(keys) {
 function links(s) {
   const out = [];
   // Through parts of parts too: a direct link to a part of a part loads all three.
-  const walk = (key, keys, via) => {
+  const walk = (key, base, via) => {
+    const keys = withEditor(base);
     const own = [...scriptsOf(keys)].filter((f) => !shellScripts.has(f));
     out.push({
       via: via.join(" and "),
@@ -188,6 +208,9 @@ function line(what, n, limit) {
 
 console.log(`web-budget: gzip -6 sizes of ${dist}/ against the budget of docs/adr/0008${enforce ? "" : ", REPORT ONLY"}`);
 line("shared shell, scripts", shell, limits.shell);
+if (editorFiles.size) {
+  line("the YAML editor alone", sum(editorFiles), limits.editor);
+}
 for (const s of screens.sort((a, b) => a.name.localeCompare(b.name))) {
   if (s.part) {
     // A part of another screen: counted with that screen.

@@ -89,6 +89,36 @@ describe("web-budget", () => {
     expect(shell.status).toBe(1);
   });
 
+  it("counts the editor with the screens that load it beside themselves from the shell, and holds the editor alone to its limit", () => {
+    // As the console is built: the routes start the editor's loader (patchText) from the shell.
+    const shape = (editorKb: number, editor = true) => ({
+      "index.html": { kb: 100, entry: true, lazy: ["src/screens/ClusterIntentEdit.tsx", "src/screens/ClusterIntentLayer.tsx", "src/screens/MachinePatches.tsx", "src/ui/patchText.tsx"] },
+      "src/screens/ClusterIntentEdit.tsx": { kb: 40, name: "ClusterIntentEdit" },
+      "src/screens/ClusterIntentLayer.tsx": { kb: 5, name: "ClusterIntentLayer", lazy: ["src/screens/LayerPanel.tsx"] },
+      "src/screens/MachinePatches.tsx": { kb: 5, name: "MachinePatches", lazy: ["src/screens/LayerPanel.tsx"] },
+      "src/screens/LayerPanel.tsx": { kb: 30, name: "LayerPanel" },
+      "src/ui/patchText.tsx": { kb: 2, name: "patchText", imports: editor ? ["_editor.js"] : [] },
+      ...(editor ? { "_editor.js": { kb: editorKb, name: "editor", chunk: true } } : {}),
+    });
+    const r = run(build(shape(120)));
+    expect(r.out).toMatch(/the YAML editor alone\s+12\d\.\d kB\s+limit\s+150\.0 kB\n/);
+    expect(r.out).toMatch(/screen ClusterIntentEdit, scripts loaded on demand\s+42\.\d kB\s+limit\s+50\.0 kB\n/);
+    expect(r.out).toMatch(/screen ClusterIntentEdit, the YAML editor\s+12\d\.\d kB\s+limit\s+150\.0 kB\n/);
+    expect(r.out).toMatch(/screen ClusterIntentEdit, direct link \(all scripts\)\s+26\d\.\d kB\s+limit\s+340\.0 kB\n/);
+    expect(r.out).toMatch(/screen ClusterIntentLayer with LayerPanel, the YAML editor\s+12\d\.\d kB/);
+    // A screen that does not load it is counted without it.
+    expect(r.out).toMatch(/screen MachinePatches, direct link \(all scripts\)\s+10\d\.\d kB\s+limit\s+190\.0 kB\n/);
+    expect(r.out).toMatch(/screen MachinePatches with LayerPanel, the YAML editor\s+12\d\.\d kB/);
+    expect(r.status).toBe(0);
+    const over = run(build(shape(160)));
+    expect(over.out).toMatch(/the YAML editor alone\s+16\d\.\d kB\s+limit\s+150\.0 kB\s+OVER/);
+    expect(over.status).toBe(1);
+    // No editor chunk while those screens are built: nothing would hold it.
+    const none = run(build(shape(0, false)));
+    expect(none.out).toContain("the YAML editor is not a chunk named editor");
+    expect(none.status).toBe(1);
+  });
+
   it("passes the same shape when every sum is within the limits", () => {
     const dist = build({
       "index.html": { kb: 10, entry: true, lazy: ["src/screens/A.tsx"] },
