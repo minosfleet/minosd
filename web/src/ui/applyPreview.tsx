@@ -207,7 +207,7 @@ function Machines({
             const notRead = !readIds.has(m.id);
             return (
               <button key={m.id} type="button" role="option" aria-selected={m.id === sel} className={m.id === sel ? "on" : ""} disabled={notRead} onClick={() => setChosen(m.id)}>
-                <span>
+                <span title={m.hostname}>
                   {i + 1} · {m.hostname}
                 </span>
                 <span className="dim small">{notRead ? "not read" : q?.data ? summary(q.data) : q?.isError ? "no diff" : ""}</span>
