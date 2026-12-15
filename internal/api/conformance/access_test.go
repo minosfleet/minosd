@@ -196,13 +196,14 @@ var needs = map[string]need{
 	// Config imports: operators only, as the proposal holds the cluster's
 	// configuration in clear. Cluster a's agent never said it reads
 	// imports: let through, a create makes one that failed at once.
-	"createConfigImport":      {2, "cluster", false},
-	"listConfigImports":       {2, "cluster", false},
-	"getConfigImport":         {2, "cluster", false},
-	"deleteConfigImport":      {2, "cluster", false},
-	"getConfigImportProposal": {2, "cluster", false},
-	"getConfigImportPreview":  {2, "cluster", false},
-	"saveConfigImport":        {2, "cluster", false},
+	"createConfigImport":         {2, "cluster", false},
+	"listConfigImports":          {2, "cluster", false},
+	"getConfigImport":            {2, "cluster", false},
+	"deleteConfigImport":         {2, "cluster", false},
+	"getConfigImportProposal":    {2, "cluster", false},
+	"getConfigImportPreview":     {2, "cluster", false},
+	"getConfigImportDifferences": {2, "cluster", false},
+	"saveConfigImport":           {2, "cluster", false},
 
 	// Upgrade requests: viewers read them, operators make, cancel and
 	// resume them, like an apply request. Cluster a's agent observes: let
