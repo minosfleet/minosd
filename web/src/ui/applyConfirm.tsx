@@ -21,6 +21,7 @@ import { Dialog } from "./Dialog";
 import { Alert, Details } from "./parts";
 import { useVersionAdvice, VersionAdvice } from "./versionAdvice";
 import { ResumeLink } from "./ManageSwitch";
+import { WholeChanges } from "./applyPreview";
 
 /** How the cluster applies its intent, as a row of the Declared card of a manage cluster; the setting itself is changed with the mode, on the Attachment page. */
 export function applyingRow(c: Cluster): [ReactNode, ReactNode] {
@@ -91,7 +92,8 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
   const [atOnce, setAtOnce] = useState<AtOnce>("1");
   const group = useId();
   const batches = useId();
-  const listed = useQuery({ ...getListMachinesQueryOptions({ clusterId: [c.id], pageSize: LISTED }), enabled: pick });
+  const whole = intent.form === "whole";
+  const listed = useQuery({ ...getListMachinesQueryOptions({ clusterId: [c.id], pageSize: LISTED }), enabled: pick || whole });
   const machines = listed.data?.items ?? [];
   // The last apply, when it failed: the new one starts from the same first machine, when that machine is among the chosen.
   const last = useApplyList(c.id, 3).data?.items[0];
@@ -114,6 +116,8 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
   const before = useQuery({ ...getGetClusterIntentVersionQueryOptions(c.id, version - 1), enabled: pick && version > 1 });
   const baseChanged = pick && before.isSuccess && (before.data.patches ?? "") !== (intent.patches ?? "");
   const others = total - picked.length;
+  // The machines the apply reaches, in the order the agent takes them: control planes, then workers.
+  const reached = (pick ? picked : machines).slice().sort((x, y) => Number(y.role === "controlplane") - Number(x.role === "controlplane"));
   // What the request must acknowledge on the lines of its machines:
   // from the intent's read, or from the hub's 409 for the same choice when the read had none.
   const lines = pick ? picked.map((x) => lineOf(x.versions.talos)).filter(Boolean) : null;
@@ -122,8 +126,20 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
   const [fromHub, setFromHub] = useState<{ choice: string; need: Needed } | null>(null);
   const need = fromHub?.choice === current ? fromHub.need : needed(intent.applyWarnings, lines);
   const needKey = need.words.join(",");
-  const [ack, setAck] = useState("");
-  const acked = needKey === "" || ack === needKey;
+  // Each warning is acknowledged on its own; a new set of warnings starts with none.
+  const [ack, setAck] = useState<{ key: string; words: ReadonlySet<string> }>({ key: "", words: new Set() });
+  const ticked = ack.key === needKey ? need.words.filter((w) => ack.words.has(w)).length : 0;
+  const acked = ticked === need.words.length;
+  const tick = (w: string, on: boolean) =>
+    setAck((was) => {
+      const words = new Set(was.key === needKey ? was.words : []);
+      if (on) {
+        words.add(w);
+      } else {
+        words.delete(w);
+      }
+      return { key: needKey, words };
+    });
   // The hub's validation of the version's parts: its errors stop the apply, as in the editor.
   const advice = useVersionAdvice(c.id, intent);
   const stop = need.notApplied.length > 0 || !acked || (advice.state === "done" && advice.errors > 0);
@@ -160,7 +176,7 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
       }
       if (conflict === "warningsNotAcknowledged") {
         setFromHub({ choice: choiceOf(ids), need: fromProblem((e as ApiError).problem && ((e as ApiError).problem as ApplyProblem).warnings) });
-        setAck("");
+        setAck({ key: "", words: new Set() });
       }
       setRefused({ conflict: conflict ?? "", asked: version, text: gone ? CHOSEN_GONE : conflict === undefined ? failure(e) : "" });
       await refresh();
@@ -266,13 +282,16 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
           </Alert>
         ) : (
           need.words.length > 0 && (
-            <Alert tone="warn" title={`Version ${version} carries ${plural(need.words.length, "warning")} on these machines`}>
+            <Alert tone="warn" title={`Version ${version} carries ${plural(need.words.length, "warning")} on these machines: acknowledge each`}>
               <ul className="plan">
                 {need.words.map((w) => {
                   const at = need.paths.get(w) ?? [];
                   return (
                     <li key={w}>
-                      <code>{w}</code> {WARNING_WORDS[w]}
+                      <label className="ck">
+                        <input type="checkbox" checked={ack.key === needKey && ack.words.has(w)} onChange={(e) => tick(w, e.target.checked)} />
+                        <code>{w}</code> {WARNING_WORDS[w]}
+                      </label>
                       {at.length > 0 && (
                         <span className="mono dim">
                           {" "}
@@ -284,9 +303,9 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
                   );
                 })}
               </ul>
-              <label className="ck">
-                <input type="checkbox" checked={ack === needKey} onChange={(e) => setAck(e.target.checked ? needKey : "")} />I have read {need.words.length === 1 ? "this warning" : `these ${need.words.length} warnings`}
-              </label>
+              <p className="fhint">
+                Acknowledged: {ticked} of {need.words.length}.
+              </p>
             </Alert>
           )
         )}
@@ -298,6 +317,7 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
             </p>
           </Alert>
         )}
+        {whole && <WholeChanges c={c} version={version} machines={reached} />}
         <VersionAdvice advice={advice} version={version} />
         {baseChanged && picked.length > 0 && others > 0 && (
           <Alert tone="warn">
