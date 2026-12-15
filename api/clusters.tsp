@@ -124,6 +124,12 @@ model IntentNodeCounts {
   /** No comparison against the current intent yet, or none since the hub refuses the stored intent. */
   @minValue(0) notCompared: int32;
 
+  /**
+   * Only for an intent of the whole form: machines its version does not cover (not in the
+   * configuration), counted here alone. An apply leaves them until an import takes them in.
+   */
+  @minValue(0) notImported: int32;
+
   /** When the newest of these comparisons was reported; absent when none is. */
   comparedAt?: utcDateTime;
 }

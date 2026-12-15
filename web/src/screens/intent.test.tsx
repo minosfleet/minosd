@@ -31,7 +31,7 @@ const cluster = {
     health: "healthy",
     machines: { total: 3, controlPlane: 1, worker: 2, ready: 3 },
     // As the hub counts the reports below: alpha-w-001 has an invalid path.
-    intent: { matches: 2, differs: 0, absent: 0, invalid: 1, notCompared: 0, comparedAt: now },
+    intent: { matches: 2, differs: 0, absent: 0, invalid: 1, notCompared: 0, notImported: 0, comparedAt: now },
   },
 };
 const machine = { id: "mc-2", clusterId: "cl-a", hostname: "alpha-w-001", addresses: [], role: "worker", stage: "running", ready: true, lastSeenAt: now, versions: { talos: "v1.14.5", extensions: [] } };
@@ -635,6 +635,24 @@ describe("Format and Rewrite in the editor", () => {
     within(dialog).getByText(/Line 2: machine.nodeLabels moves to labels/);
     fireEvent.click(within(dialog).getByRole("button", { name: "Replace the text" }));
     await waitFor(() => expect(area.value).toBe(next));
+  });
+});
+
+describe("a machine the whole form does not cover", () => {
+  it("is said not in the configuration, counted apart, and an operator gets its import", async () => {
+    declared = { ...intent, form: "whole", machineIds: ["mc-1", "mc-3"] };
+    attachment = { ...cluster.attachment, configImport: "allowed" };
+    me = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
+    hub();
+    show("/clusters/cl-a/intent");
+    const table = await screen.findByRole("table", { name: "What reaches each machine" });
+    const row = within(table).getByText("alpha-w-001").closest("tr");
+    expect(row?.textContent).toContain("not in the configuration");
+    expect(within(row as HTMLElement).getByRole("link", { name: "Import alpha-w-001…" }).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import?add=mc-2");
+    // Its invalid path is not counted as an invalid node: Apply leaves it.
+    expect(screen.getByText((_, e) => e?.tagName === "SPAN" && e.textContent === "1 not in the configuration")).toBeTruthy();
+    expect(screen.getByText((_, e) => e?.tagName === "B" && /^Matches on 2 nodes/.test(e.textContent ?? ""))).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Compare with the cluster" }).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import");
   });
 });
 

@@ -219,6 +219,25 @@ type Current struct {
 	// Whole says that the intent is of the whole form: its text and layers
 	// are judged by the checks of that form (CheckWhole, CheckWholeLayer).
 	Whole bool
+	// Covers are the machines a version of the whole form covers (its
+	// machineIds); a machine of the cluster not among them is not in the
+	// configuration: an apply leaves it until it is imported.
+	Covers []string
+}
+
+// Covered says whether the set reaches the machine: every machine for a
+// set of the patches form or no set, the machines it covers for the whole
+// form.
+func (c *Current) Covered(machineID string) bool {
+	if c == nil || !c.Whole {
+		return true
+	}
+	for _, id := range c.Covers {
+		if id == machineID {
+			return true
+		}
+	}
+	return false
 }
 
 // Judge sets Refused: whether this hub refuses the text or any layer. The

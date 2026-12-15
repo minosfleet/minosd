@@ -143,11 +143,11 @@ func TestNodeCountsTakeEachMachinesWorstPath(t *testing.T) {
 		current(at(9)), // no path reaches it: counted nowhere
 		{Comparison: server.Outdated},
 		{Comparison: server.None},
-	})
+	}, nil)
 	if got == nil || got.Matches != 1 || got.Absent != 1 || got.Differs != 1 || got.Invalid != 0 || got.NotCompared != 2 || !got.ComparedAt.Equal(*at(3)) {
 		t.Errorf("counts %+v", got)
 	}
-	if intent.NodeCounts(nil) != nil {
+	if intent.NodeCounts(nil, nil) != nil {
 		t.Error("no machine counted gives counts")
 	}
 	// A machine of an intent of the whole form that holds fields the
@@ -160,7 +160,7 @@ func TestNodeCountsTakeEachMachinesWorstPath(t *testing.T) {
 		counted,
 		current(at(4), server.IntentAbsent, server.IntentExtra),
 		current(at(4), server.IntentMatches),
-	})
+	}, nil)
 	if got == nil || got.Matches != 1 || got.Differs != 3 || got.Absent != 0 {
 		t.Errorf("counts of extra fields %+v", got)
 	}
@@ -169,9 +169,26 @@ func TestNodeCountsTakeEachMachinesWorstPath(t *testing.T) {
 	invalidCounted := current(at(5), server.IntentInvalid)
 	invalidCounted.UnnamedExtra = ptr(int32(1))
 	onlyCounted := server.IntentReport{Comparison: server.Current, ReportedAt: at(5), UnnamedExtra: ptr(int32(2))}
-	got = intent.NodeCounts([]server.IntentReport{absentCounted, invalidCounted, onlyCounted})
+	got = intent.NodeCounts([]server.IntentReport{absentCounted, invalidCounted, onlyCounted}, nil)
 	if got == nil || got.Differs != 2 || got.Invalid != 1 || got.Absent != 0 {
 		t.Errorf("counts of counted extra fields %+v", got)
+	}
+	// A machine a version of the whole form does not cover counts as not
+	// imported alone, whatever its comparison says; a set of the patches
+	// form covers every machine.
+	of := func(id string, r server.IntentReport) server.IntentReport { r.MachineId = id; return r }
+	reports := []server.IntentReport{
+		of("m1", current(at(6), server.IntentMatches)),
+		of("m2", current(at(6), server.IntentDiffers)),
+		of("m3", server.IntentReport{Comparison: server.None}),
+	}
+	got = intent.NodeCounts(reports, &intent.Current{Whole: true, Covers: []string{"m1"}})
+	if got == nil || got.NotImported != 2 || got.Matches != 1 || got.Differs != 0 || got.NotCompared != 0 {
+		t.Errorf("counts of machines not covered %+v", got)
+	}
+	got = intent.NodeCounts(reports, &intent.Current{Covers: []string{"m1"}})
+	if got == nil || got.NotImported != 0 || got.Differs != 1 || got.NotCompared != 1 {
+		t.Errorf("counts of the patches form %+v", got)
 	}
 }
 

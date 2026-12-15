@@ -5,17 +5,19 @@
 // Save makes it the cluster's intent in the whole form (saveConfigImport),
 // replacing the intent the proposal names. Cancel drops the read values at
 // once (deleteConfigImport); otherwise the hub drops them an hour after
-// the read.
+// the read. With an intent of the whole form the read is compared with it
+// first (Differences, 5A), and ?add=<machine> takes one machine not in the
+// configuration in (AddMachine, 6A).
 
 import "../styles/config.css";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { ApiError } from "../api/fetcher";
 import { createConfigImport, deleteConfigImport, getGetConfigImportProposalQueryOptions, getGetConfigImportQueryOptions, listMachines, saveConfigImport } from "../api/gen/minosd";
-import type { Cluster, ConfigImport, ConfigImportKeptReason, ConfigImportMachineReason, ConfigImportPart, ConfigImportProposal, Machine } from "../api/gen/minosd.schemas";
+import type { Cluster, ClusterIntent, ConfigImport, ConfigImportKeptReason, ConfigImportMachineReason, ConfigImportPart, ConfigImportProposal, Machine } from "../api/gen/minosd.schemas";
 import { canOperate, failure } from "../lib/applyStart";
 import { failureWords } from "../lib/configImport";
 import { ago, count, plural } from "../lib/format";
@@ -24,7 +26,9 @@ import { meQuery } from "../shell/session";
 import { ClusterFrame } from "../ui/ClusterFrame";
 import { CodeLines } from "../ui/code";
 import { PageHead } from "../ui/head";
+import { useIntent } from "../ui/intent";
 import { Alert, Card } from "../ui/parts";
+import { AddMachine, Differences } from "./ImportDifferences";
 
 /** The most machines a cluster's view holds: their names are read up to it. */
 const MAX_MACHINES = 256;
@@ -64,6 +68,10 @@ function Import({ c }: { c: Cluster }) {
   const me = useQuery(meQuery());
   const operator = canOperate(me.data, c.id);
   const back = `/clusters/${c.id}/intent`;
+  const [search, setSearch] = useSearchParams();
+  const add = search.get("add") ?? undefined;
+  const read = useIntent(c.id);
+  const intent = read.state === "declared" && read.intent.form === "whole" ? read.intent : undefined;
   const [id, setId] = useState<string | undefined>(undefined);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -96,6 +104,7 @@ function Import({ c }: { c: Cluster }) {
       <Card title="Read the machines">
         <div className="cbody">
           <p>The agent reads each machine's configuration. Talos's secrets and the cluster's identity stay on the machines.</p>
+          {intent && <p>{add ? "The hub then shows what the machine would add to the configuration." : `The hub then shows where the machines differ from version ${intent.version}.`}</p>}
           <p className="dim">Nothing is saved until you save. The hub drops the values within an hour.</p>
           {setting === "forbidden" && <p className="note stale">{failureWords.importForbidden}</p>}
           {setting === undefined && <p className="note stale">{failureWords.agentTooOld}</p>}
@@ -116,24 +125,59 @@ function Import({ c }: { c: Cluster }) {
       </Card>
     );
   } else {
-    body = <Following c={c} id={id} back={back} again={() => setId(undefined)} />;
+    body = (
+      <Following
+        c={c}
+        id={id}
+        back={back}
+        again={() => setId(undefined)}
+        intent={intent}
+        known={read.state !== "loading"}
+        add={add}
+        onAdd={(m) => setSearch({ add: m })}
+      />
+    );
   }
+  const title = add ? "Import a machine" : intent ? "Compare with the cluster" : "Import from the cluster";
   return (
     <>
-      <PageHead title="Import from the cluster" trail={[{ label: "Base and layers", to: back }, { label: "Import from the cluster" }]} />
+      <PageHead title={title} trail={[{ label: "Base and layers", to: back }, { label: title }]} />
       {body}
     </>
   );
 }
 
 /** The import as it goes: read again until it is ready or ended. */
-function Following({ c, id, back, again }: { c: Cluster; id: string; back: string; again(): void }) {
+function Following({
+  c,
+  id,
+  back,
+  again,
+  intent,
+  known,
+  add,
+  onAdd,
+}: {
+  c: Cluster;
+  id: string;
+  back: string;
+  again(): void;
+  intent: ClusterIntent | undefined;
+  /** Whether the intent was read: until then the read is neither compared nor proposed. */
+  known: boolean;
+  add: string | undefined;
+  onAdd(machineId: string): void;
+}) {
+  // Against an intent of the whole form the read is compared first; the
+  // proposal (the whole cluster again, replacing every part) is asked for.
+  const [whole, setWhole] = useState(false);
   const imp = useQuery({
     ...getGetConfigImportQueryOptions(c.id, id),
     refetchInterval: (q) => (q.state.data && (q.state.data.state === "pending" || q.state.data.state === "reading") ? POLL_MS : false),
   });
   const ready = imp.data?.state === "ready";
-  const proposal = useQuery({ ...getGetConfigImportProposalQueryOptions(c.id, id), enabled: ready, retry: false, staleTime: Infinity });
+  const compare = Boolean(intent) && !whole;
+  const proposal = useQuery({ ...getGetConfigImportProposalQueryOptions(c.id, id), enabled: ready && known && !compare && !add, retry: false, staleTime: Infinity });
   const machines = useQuery({ queryKey: ["import-machines", c.id], queryFn: () => machinesOf(c.id), enabled: ready });
 
   if (imp.isError) {
@@ -150,6 +194,17 @@ function Following({ c, id, back, again }: { c: Cluster; id: string; back: strin
       </Alert>
     );
   }
+  if ((!machines.data && !machines.isError) || !known) {
+    return <p className="note dim">Loading…</p>;
+  }
+  const named = new Map((machines.data ?? []).map((m) => [m.id, m.hostname || m.id]));
+  const nameOf = (m: string) => named.get(m) ?? m;
+  if (add && intent) {
+    return <AddMachine c={c} i={i} machineId={add} name={nameOf} back={back} />;
+  }
+  if (compare && intent) {
+    return <Differences c={c} i={i} intent={intent} name={nameOf} back={back} onWhole={() => setWhole(true)} onAdd={onAdd} />;
+  }
   if (proposal.isError) {
     const e = proposal.error;
     return (
@@ -158,11 +213,10 @@ function Following({ c, id, back, again }: { c: Cluster; id: string; back: strin
       </Alert>
     );
   }
-  if (!proposal.data || (!machines.data && !machines.isError)) {
+  if (!proposal.data) {
     return <p className="note dim">Loading…</p>;
   }
-  const names = new Map((machines.data ?? []).map((m) => [m.id, m.hostname || m.id]));
-  return <Proposal c={c} i={i} p={proposal.data} name={(m) => names.get(m) ?? m} back={back} />;
+  return <Proposal c={c} i={i} p={proposal.data} name={nameOf} back={back} />;
 }
 
 // pathsOf says what a part names: its paths, or, for a part that only keeps

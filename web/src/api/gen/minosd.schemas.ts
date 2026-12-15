@@ -1513,6 +1513,12 @@ export interface IntentNodeCounts {
      * @minimum 0
      */
   notCompared: number;
+  /**
+     * Only for an intent of the whole form: machines its version does not cover (not in the
+     * configuration), counted here alone. An apply leaves them until an import takes them in.
+     * @minimum 0
+     */
+  notImported: number;
   /** When the newest of these comparisons was reported; absent when none is. */
   comparedAt?: string;
   [key: string]: unknown;

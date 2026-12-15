@@ -163,14 +163,18 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
   const ordered = useMemo(() => inOrder(layers.data?.items ?? []), [layers.data]);
   const name = (id: string) => hosts.get(id) ?? id;
   const parts: Part[] = [{ key: "", name: "Base", rank: 1 }, ...ordered.map((l) => ({ key: l.id, layer: l, name: `Layer · ${targetWords(l.target, name)}`, rank: rankOf(l.target) + 1 }))];
+  // A machine a version of the whole form does not cover is not in the
+  // configuration: Apply leaves it, so it is counted apart, whatever its comparison says.
+  const covers = useMemo(() => (intent.form === "whole" ? new Set(intent.machineIds ?? []) : undefined), [intent]);
+  const notCovered = (id: string) => Boolean(covers && !covers.has(id));
   // A node no part reaches is never compared: it is counted apart, as nothing declared for it.
   const nodes = (() => {
-    const by = { differs: 0, extra: 0, invalid: 0, absent: 0, matches: 0, notCompared: 0, nothing: 0 } as Record<string, number>;
+    const by = { differs: 0, extra: 0, invalid: 0, absent: 0, matches: 0, notCompared: 0, nothing: 0, notImported: 0 } as Record<string, number>;
     const ms = new Map((machines.data?.items ?? []).map((m) => [m.id, m]));
     for (const r of reports.data?.items ?? []) {
       const w = worstOf(r);
       const m = ms.get(r.machineId);
-      const k = w === "notCompared" && m && declaredFor(parts, items, m, r).nothing ? "nothing" : w;
+      const k = notCovered(r.machineId) ? "notImported" : w === "notCompared" && m && declaredFor(parts, items, m, r).nothing ? "nothing" : w;
       by[k] = (by[k] ?? 0) + 1;
     }
     return by;
@@ -178,7 +182,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
   const documents = [...new Set(items.map((p) => p.document))];
   // For the estimate only: the agent decides per machine what its change waits for.
   const meta = Boolean(paths.data && !paths.data.partial && metadataOnly(items));
-  const total = (reports.data?.items.length ?? 0) - (nodes.nothing ?? 0);
+  const total = (reports.data?.items.length ?? 0) - (nodes.nothing ?? 0) - (nodes.notImported ?? 0);
   const compared = total - (nodes.notCompared ?? 0);
   const refused = items.some((p) => p.refused);
   const first = states.find((s) => s.state !== "matches" && (nodes[s.state] ?? 0) > 0);
@@ -243,6 +247,12 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
               <Icon name="history" />
               Versions
             </Link>
+            {operator && covers && c.attachment.configImport === "allowed" && (
+              // The differences come from a fresh read of the machines: 5A's table.
+              <Link className="btn" to={`/clusters/${c.id}/intent/config-import`}>
+                Compare with the cluster
+              </Link>
+            )}
             {operator ? (
               <>
                 <button type="button" className="btn" onClick={() => onLayer("new")}>
@@ -322,6 +332,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
             ))}
           {(nodes.notCompared ?? 0) > 0 && <span>{count(nodes.notCompared ?? 0)} {compared ? "not compared" : "nodes"}</span>}
           {(nodes.nothing ?? 0) > 0 && <span>{count(nodes.nothing ?? 0)} with nothing declared</span>}
+          {(nodes.notImported ?? 0) > 0 && <span>{count(nodes.notImported ?? 0)} not in the configuration</span>}
           {reports.data?.partial && <span>of the first 1,000 nodes</span>}
         </p>
       </Alert>
@@ -348,7 +359,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
               )}
             </div>
           </section>
-          <Reach parts={parts} items={items} machines={machines.data} reports={reports.data?.items ?? []} version={intent.version} />
+          <Reach parts={parts} items={items} machines={machines.data} reports={reports.data?.items ?? []} version={intent.version} notCovered={notCovered} importTo={operator && c.attachment.configImport === "allowed" ? (id) => `/clusters/${c.id}/intent/config-import?add=${encodeURIComponent(id)}` : undefined} />
         </div>
         <div className="col">
           {chosen.layer && <LayerDetails l={chosen.layer} part={chosen} items={items} name={name} machines={machines.data?.items ?? []} onLayer={onLayer} />}
@@ -640,7 +651,23 @@ export function declaredFor(parts: readonly Part[], items: readonly IntentPathSu
 }
 
 /** What reaches each machine: the parts in the order they apply, how many paths, and how the machine stands against the version. */
-function Reach({ parts, items, machines, reports, version }: { parts: Part[]; items: IntentPathSummary[]; machines: { items: Machine[]; nextCursor?: string } | undefined; reports: IntentReport[]; version: number }) {
+function Reach({
+  parts,
+  items,
+  machines,
+  reports,
+  version,
+  notCovered,
+  importTo,
+}: {
+  parts: Part[];
+  items: IntentPathSummary[];
+  machines: { items: Machine[]; nextCursor?: string } | undefined;
+  reports: IntentReport[];
+  version: number;
+  notCovered(id: string): boolean;
+  importTo?: (id: string) => string;
+}) {
   const by = useMemo(() => new Map(reports.map((r) => [r.machineId, r])), [reports]);
   const ms = machines?.items ?? [];
   return (
@@ -665,7 +692,7 @@ function Reach({ parts, items, machines, reports, version }: { parts: Part[]; it
             const { on, paths, nothing } = declaredFor(parts, items, m, r);
             const w = r ? worstOf(r) : "notCompared";
             const off = r?.paths.filter((x) => x.state !== "matches") ?? [];
-            const tone = w === "notCompared" ? "off" : stateOf(w).tone;
+            const tone = notCovered(m.id) ? "warn" : w === "notCompared" ? "off" : stateOf(w).tone;
             return (
               <tr key={m.id} className={tone === "crit" ? "bad" : tone === "warn" ? "warnr" : undefined}>
                 <td>
@@ -693,7 +720,16 @@ function Reach({ parts, items, machines, reports, version }: { parts: Part[]; it
                   <span data-row>{count(paths)}</span>
                 </td>
                 <td>
-                  {nothing && w === "notCompared" ? (
+                  {notCovered(m.id) ? (
+                    <>
+                      <Status tone="warn" word="not in the configuration" />{" "}
+                      {importTo && (
+                        <Link className="btn sm" to={importTo(m.id)} data-row>
+                          Import {m.hostname}…
+                        </Link>
+                      )}
+                    </>
+                  ) : nothing && w === "notCompared" ? (
                     <Status tone="off" word="nothing declared for it" />
                   ) : !r || r.comparison === "none" ? (
                     <Status tone="off" word="not compared" />
