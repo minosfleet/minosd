@@ -15,10 +15,12 @@ import (
 
 const importID = "ci-000000000000000000000001"
 
-// fakeImports keeps what the link hands the API's hooks.
+// fakeImports keeps what the link hands the API's hooks. judging, when
+// set, runs while the hook judges a read, before what it returns writes.
 type fakeImports struct {
 	applyReads []bool
 	results    [][]*linkv1alpha1.ConfigImportMachine
+	judging    func()
 }
 
 func (f *fakeImports) Hello(_ context.Context, _ store.Queries, _ string, _ int64, _ bool, _ string, _ bool, applyReads bool) (func(), error) {
@@ -30,9 +32,14 @@ func (f *fakeImports) Offer(context.Context, store.Queries, string, int64, time.
 	return nil, nil, nil
 }
 
-func (f *fakeImports) Result(_ context.Context, _ store.Queries, _ string, _ int64, _ string, machines []*linkv1alpha1.ConfigImportMachine, _ bool, _ time.Time) (bool, func(), error) {
-	f.results = append(f.results, machines)
-	return true, nil, nil
+func (f *fakeImports) Result(_ context.Context, _ store.Queries, _ string, _ int64, _ string, machines []*linkv1alpha1.ConfigImportMachine, _ bool, _ time.Time) (func(context.Context, store.Queries) (bool, func(), error), error) {
+	if f.judging != nil {
+		f.judging()
+	}
+	return func(context.Context, store.Queries) (bool, func(), error) {
+		f.results = append(f.results, machines)
+		return true, nil, nil
+	}, nil
 }
 
 func (s *stand) importRead(id pki.AgentIdentity, epoch uint64, stream, machine string, total uint32) (*linkv1alpha1.ConfigImportReadResponse, error) {
@@ -71,6 +78,44 @@ func TestAReadIsTakenWholeOnlyFromTheLiveSession(t *testing.T) {
 	}
 	if len(f.results) != 1 || len(f.results[0]) != 2 || f.results[0][0].GetMachine() != "10.0.0.1" || f.results[0][1].GetMachine() != "10.0.0.2" {
 		t.Fatalf("handed on: %v", f.results)
+	}
+}
+
+// A read is judged before the write transaction: while the hook parses
+// the machines' texts, another write of the store goes through (the
+// store's one writer is not held for the parse).
+func TestAReadIsJudgedOutsideTheWriteTransaction(t *testing.T) {
+	s := newStand(t)
+	wrote := make(chan error, 1)
+	f := &fakeImports{judging: func() {
+		done := make(chan error, 1)
+		go func() {
+			done <- s.store.Write(context.Background(), func(q store.Queries) error {
+				return q.InsertCluster(context.Background(), store.Cluster{ID: "cl-other", Name: "other", Etag: "e", AttachmentState: "pending"})
+			})
+		}()
+		select {
+		case err := <-done:
+			wrote <- err
+		case <-time.After(3 * time.Second):
+			wrote <- context.DeadlineExceeded
+		}
+	}}
+	s.server.configImport = f
+	a, e := s.joined("cl-1", "s1")
+	if resp, err := s.importRead(a.id, e, "s1", "10.0.0.1", 1); err != nil || resp.GetTaken() == nil {
+		t.Fatalf("the read: %v, %v", resp, err)
+	}
+	select {
+	case err := <-wrote:
+		if err != nil {
+			t.Fatalf("a write while the read was judged: %v (the judging held the store's writer)", err)
+		}
+	default:
+		t.Fatal("the read was not judged")
+	}
+	if len(f.results) != 1 {
+		t.Fatalf("handed on: %d reads", len(f.results))
 	}
 }
 

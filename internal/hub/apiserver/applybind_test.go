@@ -61,10 +61,15 @@ func TestAWholeApplyIsBoundToTheReadItWasShown(t *testing.T) {
 			RequestedByKind: "anonymous", CreatedAt: store.Micros(h.clock), SentEpoch: epoch})
 	})
 	h.write(func(q store.Queries) error {
-		known, _, err := link.Result(h.ctx, q, "cl-1", epoch, "ci-1", []*linkv1alpha1.ConfigImportMachine{
+		// The two steps of the link's call, the judging one here in the same transaction.
+		keep, err := link.Result(h.ctx, q, "cl-1", epoch, "ci-1", []*linkv1alpha1.ConfigImportMachine{
 			{Machine: "10.5.0.2", Role: "controlplane", Text: text, Read: read('a')},
 			{Machine: "10.5.0.3", Role: "worker", Text: text, Read: read('b')},
 		}, false, h.clock)
+		if err != nil {
+			return err
+		}
+		known, _, err := keep(h.ctx, q)
 		if err == nil && !known {
 			t.Fatal("the read was not taken")
 		}

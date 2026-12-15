@@ -878,8 +878,16 @@ func (s *storedHub) ReadConfigImport(id string, machines []intent.ImportMachine,
 	for mid, why := range unread {
 		reads = append(reads, &linkv1alpha1.ConfigImportMachine{Machine: addrs[mid], Reason: string(why)})
 	}
+	now := time.Now().UTC()
+	var keep func(context.Context, store.Queries) (bool, func(), error)
+	if err := s.store.Read(ctx, func(q store.Queries) (err error) {
+		keep, err = link.Result(ctx, q, r.ClusterID, s.importEpoch, id, reads, false, now)
+		return err
+	}); err != nil {
+		return err
+	}
 	return s.storedWrite(func(q store.Queries) (func(), error) {
-		known, announce, err := link.Result(ctx, q, r.ClusterID, s.importEpoch, id, reads, false, time.Now().UTC())
+		known, announce, err := keep(ctx, q)
 		if err == nil && !known {
 			err = errors.New("the config import's read was not taken")
 		}

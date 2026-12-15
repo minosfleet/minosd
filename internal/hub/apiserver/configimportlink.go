@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -205,30 +206,72 @@ func (l *ImportLink) Offer(ctx context.Context, q store.Queries, clusterID strin
 // ErrImportRead refuses a read that does not fit the import it answers.
 var ErrImportRead = fmt.Errorf("config import read: %w", content.ErrRefused)
 
-// Result takes the agent's read of an import given to it in this session.
-// known is false for an import that is not reading in this session (it
-// ended, or another session has it): the read is dropped. A read that
+// Result takes the agent's read of an import given to it in this session,
+// in two steps: the texts are checked and the proposal is sized here, in a
+// read transaction (q), so that the store's one writer is not held for the
+// parse of up to 256 machines; the function it returns writes in the
+// link's write transaction. The write reads the import and the cluster's
+// machines again, and judges the read again there when either changed
+// since. known is false for an import that is not reading in this session
+// (it ended, or another session has it): the read is dropped. A read that
 // names a machine the import did not ask for, or one twice, is refused.
-func (l *ImportLink) Result(ctx context.Context, q store.Queries, clusterID string, epoch int64, id string, reads []*linkv1alpha1.ConfigImportMachine, tooLarge bool, now time.Time) (known bool, announce func(), err error) {
+func (l *ImportLink) Result(ctx context.Context, q store.Queries, clusterID string, epoch int64, id string, reads []*linkv1alpha1.ConfigImportMachine, tooLarge bool, now time.Time) (
+	write func(ctx context.Context, q store.Queries) (known bool, announce func(), err error), err error) {
+	before, err := l.loadRead(ctx, q, clusterID, epoch, id, now)
+	if err != nil {
+		return nil, err
+	}
+	var judged *importJudged
+	if before != nil {
+		if judged, err = l.judgeRead(clusterID, before, reads, tooLarge, now); err != nil {
+			return nil, err
+		}
+	}
+	return func(ctx context.Context, q store.Queries) (bool, func(), error) {
+		cur, err := l.loadRead(ctx, q, clusterID, epoch, id, now)
+		if err != nil || cur == nil {
+			return false, nil, err
+		}
+		j := judged
+		if before == nil || !maps.Equal(before.asked, cur.asked) {
+			// The import or the machines changed between the two steps.
+			if j, err = l.judgeRead(clusterID, cur, reads, tooLarge, now); err != nil {
+				return false, nil, err
+			}
+		}
+		return l.keepRead(ctx, q, clusterID, cur.row, j, now)
+	}, nil
+}
+
+// importRead is an import that is reading in the session, and the
+// machines it asked for, by address.
+type importRead struct {
+	row   store.ConfigImport
+	asked map[string]string // address -> machine id
+}
+
+// loadRead reads an import that is reading in the session of epoch, or
+// nil for none.
+func (l *ImportLink) loadRead(ctx context.Context, q store.Queries, clusterID string, epoch int64, id string, now time.Time) (*importRead, error) {
 	r, err := q.GetConfigImport(ctx, clusterID, id)
 	if errors.Is(err, store.ErrNotFound) {
-		return false, nil, nil
+		return nil, nil
 	}
 	if err != nil {
-		return false, nil, err
+		return nil, err
 	}
 	if state, _, _ := configImportDue(r, now, l.lost()); state != string(server.ConfigImportStateReading) || r.SentEpoch != epoch {
-		return false, nil, nil
+		return nil, nil
 	}
 	addrs, err := machineAddresses(ctx, q, clusterID)
 	if err != nil {
-		return false, nil, err
+		return nil, err
 	}
-	asked := map[string]string{} // address -> machine id
+	asked := map[string]string{}
 	if r.MachineIds.Valid {
 		var ids []string
 		if err := json.Unmarshal([]byte(r.MachineIds.String), &ids); err != nil {
-			return false, nil, fmt.Errorf("config import %s: machine ids: %w", r.ID, err)
+			return nil, fmt.Errorf("config import %s: machine ids: %w", r.ID, err)
 		}
 		for _, mid := range ids {
 			if a, ok := addrs[mid]; ok {
@@ -240,6 +283,23 @@ func (l *ImportLink) Result(ctx context.Context, q store.Queries, clusterID stri
 			asked[a] = mid
 		}
 	}
+	return &importRead{row: r, asked: asked}, nil
+}
+
+// importJudged is what a read makes of an import: its machines, and the
+// state it ends in with its failure or its reading.
+type importJudged struct {
+	machines string
+	state    string
+	failure  sql.NullString
+	reading  sql.NullString
+}
+
+// judgeRead checks a read against the import it answers: every text by
+// the whole form's check, and the proposal against the intent's bounds.
+// It touches no store.
+func (l *ImportLink) judgeRead(clusterID string, rd *importRead, reads []*linkv1alpha1.ConfigImportMachine, tooLarge bool, now time.Time) (*importJudged, error) {
+	asked, r := rd.asked, rd.row
 	var (
 		machines []server.ConfigImportMachine
 		reading  intent.ImportReading
@@ -248,24 +308,24 @@ func (l *ImportLink) Result(ctx context.Context, q store.Queries, clusterID stri
 	)
 	for _, m := range reads {
 		if m == nil {
-			return false, nil, fmt.Errorf("%w: a machine without its read", ErrImportRead)
+			return nil, fmt.Errorf("%w: a machine without its read", ErrImportRead)
 		}
 		mid, ok := asked[m.GetMachine()]
 		if !ok || seen[m.GetMachine()] {
-			return false, nil, fmt.Errorf("%w: a machine the import did not ask for, or one named twice", ErrImportRead)
+			return nil, fmt.Errorf("%w: a machine the import did not ask for, or one named twice", ErrImportRead)
 		}
 		seen[m.GetMachine()] = true
 		if m.Reason != "" {
 			switch server.ConfigImportMachineReason(m.Reason) {
 			case server.ConfigImportMachineReasonUnreachable, server.ConfigImportMachineReasonUnreadable, server.ConfigImportMachineReasonPrivateKey, server.ConfigImportMachineReasonSecretCopied:
 			default:
-				return false, nil, fmt.Errorf("%w: a reason not of the closed list", ErrImportRead)
+				return nil, fmt.Errorf("%w: a reason not of the closed list", ErrImportRead)
 			}
 			machines = append(machines, server.ConfigImportMachine{MachineId: mid, Reason: ptr(server.ConfigImportMachineReason(m.Reason))})
 			continue
 		}
 		if m.Role != string(wholeimport.ControlPlane) && m.Role != string(wholeimport.Worker) {
-			return false, nil, fmt.Errorf("%w: a role not of the closed list", ErrImportRead)
+			return nil, fmt.Errorf("%w: a role not of the closed list", ErrImportRead)
 		}
 		size += len(m.Text)
 		if len(m.Text) > importTextMax || size > importReadMax {
@@ -302,24 +362,34 @@ func (l *ImportLink) Result(ctx context.Context, q store.Queries, clusterID stri
 	slices.SortFunc(machines, func(a, b server.ConfigImportMachine) int { return strings.Compare(a.MachineId, b.MachineId) })
 	js, err := json.Marshal(nonNil(machines))
 	if err != nil {
-		return false, nil, err
+		return nil, err
 	}
-	r.Machines, r.ReadAt = string(js), sql.NullInt64{Int64: store.Micros(now), Valid: true}
+	j := &importJudged{machines: string(js)}
 	switch {
 	case tooLarge:
-		r.State, r.Failure = string(server.ConfigImportStateFailed), store.NullString(ptr(string(server.ConfigImportFailureTooLarge)))
+		j.state, j.failure = string(server.ConfigImportStateFailed), store.NullString(ptr(string(server.ConfigImportFailureTooLarge)))
 	case len(reading.Machines) == 0:
-		r.State, r.Failure = string(server.ConfigImportStateFailed), store.NullString(ptr(string(server.ConfigImportFailureNoMachineRead)))
+		j.state, j.failure = string(server.ConfigImportStateFailed), store.NullString(ptr(string(server.ConfigImportFailureNoMachineRead)))
 	default:
 		if !fitsIntent(r.ID, clusterID, now, reading) {
-			r.State, r.Failure = string(server.ConfigImportStateFailed), store.NullString(ptr(string(server.ConfigImportFailureTooLarge)))
+			j.state, j.failure = string(server.ConfigImportStateFailed), store.NullString(ptr(string(server.ConfigImportFailureTooLarge)))
 			break
 		}
 		rjs, err := json.Marshal(reading)
 		if err != nil {
-			return false, nil, err
+			return nil, err
 		}
-		r.State, r.Reading = string(server.ConfigImportStateReady), store.NullString(ptr(string(rjs)))
+		j.state, j.reading = string(server.ConfigImportStateReady), store.NullString(ptr(string(rjs)))
+	}
+	return j, nil
+}
+
+// keepRead writes what a read made of the import.
+func (l *ImportLink) keepRead(ctx context.Context, q store.Queries, clusterID string, r store.ConfigImport, j *importJudged, now time.Time) (bool, func(), error) {
+	r.Machines, r.ReadAt = j.machines, sql.NullInt64{Int64: store.Micros(now), Valid: true}
+	r.State, r.Failure = j.state, j.failure
+	if j.reading.Valid {
+		r.Reading = j.reading
 		r.ExpiresAt = sql.NullInt64{Int64: store.Micros(now.Add(store.ConfigImportValuesFor * time.Second)), Valid: true}
 	}
 	if _, err := q.UpdateConfigImport(ctx, r); err != nil {
