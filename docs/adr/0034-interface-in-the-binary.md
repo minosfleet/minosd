@@ -35,3 +35,6 @@ committing `web/dist` puts generated files into every change.
 - The interface's script runs with the session cookie's authority; the
   policy limits injected script.
 - No `Strict-Transport-Security`: a TLS proxy in front decides that.
+
+Later: `index.html` carries a style nonce of each response
+([0169](0169-the-page-carries-a-style-nonce.md)).

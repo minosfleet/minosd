@@ -318,3 +318,51 @@ func TestFormOriginsReachOnlyFormAction(t *testing.T) {
 		}
 	}
 }
+
+// TestIndexGetsANonceOfItsOwn: a build that marks the place gets a nonce of
+// each response's own, the same in style-src and in the page, wherever
+// index.html is sent; no other file and no policy of another response
+// carries it, and a mark written twice is refused.
+func TestIndexGetsANonceOfItsOwn(t *testing.T) {
+	page := `<!doctype html><meta property="csp-nonce" ` + nonceMark + ` /><title>minosd</title>` + strings.Repeat(" ", 2000)
+	h, err := NewHandler(fstest.MapFS{"index.html": {Data: []byte(page)}, "assets/a.js": {Data: []byte("x")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	re := regexp.MustCompile(`^<!doctype html><meta property="csp-nonce" nonce="([A-Za-z0-9+/_-]{22,})" />`)
+	seen := map[string]bool{}
+	for _, c := range []struct{ target, enc string }{{"/", ""}, {"/clusters/x", "gzip"}, {"/index.html", ""}, {"/no/such/screen", "gzip"}} {
+		rec := get(h, "GET", c.target, "Accept-Encoding", c.enc)
+		body := rec.Body.Bytes()
+		if c.enc == "gzip" {
+			body = gunzip(t, body)
+		}
+		m := re.FindSubmatch(body)
+		if m == nil || bytes.Contains(body, []byte(nonceMark)) {
+			t.Fatalf("%s: the page holds no nonce: %.80s", c.target, body)
+		}
+		nonce := string(m[1])
+		want := strings.Replace(ContentSecurityPolicy, "style-src 'self' ", "style-src 'self' 'nonce-"+nonce+"' ", 1)
+		if got := rec.Header().Get("Content-Security-Policy"); got != want || got == ContentSecurityPolicy {
+			t.Errorf("%s: the policy:\n%s\nwant\n%s", c.target, got, want)
+		}
+		if seen[nonce] {
+			t.Errorf("%s: a nonce sent twice: %s", c.target, nonce)
+		}
+		seen[nonce] = true
+	}
+	if rec := get(h, "GET", "/assets/a.js"); rec.Header().Get("Content-Security-Policy") != ContentSecurityPolicy {
+		t.Errorf("a file of the build has the policy %q", rec.Header().Get("Content-Security-Policy"))
+	}
+	if _, err := NewHandler(fstest.MapFS{"index.html": {Data: []byte(page + nonceMark)}}); err == nil {
+		t.Error("index.html with the mark twice is accepted")
+	}
+	// The interface built into this binary marks it, when it is built in.
+	built, err := NewHandler(Files())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if Built() != (built.nonced != nil) {
+		t.Errorf("the embedded index.html: built %v, nonce marked %v", Built(), built.nonced != nil)
+	}
+}
