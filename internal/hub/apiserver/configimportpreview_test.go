@@ -162,9 +162,6 @@ func TestAPreviewDiffsAMachineAgainstWhatReachesIt(t *testing.T) {
 		put(r)
 		resp := preview(op, worker)
 		want := server.ConfigImportConflictNotCompared
-		if name == "with unnamed extras" {
-			want = server.ConfigImportConflictMachineChanged
-		}
 		if got, ok := resp.(server.GetConfigImportPreview409ApplicationProblemPlusJSONResponse); !ok || got.Conflict != want {
 			t.Errorf("%s: %#v, want refused %s", name, resp, want)
 		}
@@ -173,6 +170,14 @@ func TestAPreviewDiffsAMachineAgainstWhatReachesIt(t *testing.T) {
 	// machine changed since the import, as when a path was added by hand.
 	r := reportOf(worker, `["ly-l"]`, 0)
 	r.Paths = `[]`
+	put(r)
+	refused(preview(op, worker), server.ConfigImportConflictMachineChanged)
+	// The same paths in another state: the digest holds the state.
+	r = reportOf(worker, `["ly-l"]`, 0)
+	r.Paths = strings.Replace(r.Paths, `"state":"differs"`, `"state":"absent"`, 1)
+	if !strings.Contains(r.Paths, `"absent"`) {
+		t.Fatalf("no path differs in the report: %s", r.Paths)
+	}
 	put(r)
 	refused(preview(op, worker), server.ConfigImportConflictMachineChanged)
 	// A machine on a line the manage mode does not change.

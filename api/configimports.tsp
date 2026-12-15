@@ -246,7 +246,10 @@ enum ConfigImportConflict {
   /** A preview: the cluster's intent is not of the whole form, or it has none. */
   notWhole,
 
-  /** A preview: the machine has no comparison of the intent's current version yet. */
+  /**
+   * A preview: the machine has no comparison of the intent's current version yet, or one that
+   * counted paths it did not name.
+   */
   notCompared,
 
   /** A preview: the import did not read the machine. */
@@ -254,7 +257,8 @@ enum ConfigImportConflict {
 
   /**
    * A preview: the machine's current comparison names other differences than its read gives (a
-   * change made since the read): import again.
+   * change made since the read, or a comparison older than the read): import again, or wait for
+   * the agent's next comparison.
    */
   machineChanged,
 

@@ -28,7 +28,8 @@ operator's request, under the cluster's switch.
 - It is refused when the intent is not of the whole form, when the
   machine has no current comparison, when the import did not read the
   machine, when its Talos line is one the manage mode does not change,
-  and when the diff is too large.
+  when the diff is too large, and when the text or a path cannot be
+  judged.
 - Operators and admins of the cluster read it; it stores nothing.
 
 ## Consequences
@@ -36,8 +37,12 @@ operator's request, under the cluster's switch.
 - Nothing new leaves a cluster: the values are the import's, for the
   import's hour. Where imports are forbidden no new import is made, so
   no new preview; a ready import keeps serving for its hour.
-- A value changed by hand at a path the read already shows as differing
-  is not in the diff, and the apply overwrites it (ADR 0159).
+- Nothing binds a request to the preview the owner read: a change the
+  agent compares after the preview is applied without being shown, and
+  so is a value changed at a path the read already shows as differing
+  or extra (ADR 0159). The preview is read again right before a request.
+- A machine whose comparison counted paths it did not name (imports
+  forbidden, or a full report) has no preview.
 - Fields Talos fills in when it takes a configuration are not in the
   diff.
 - `neticdk/go-stdlib` is linked through `textdiff`, under the Talos

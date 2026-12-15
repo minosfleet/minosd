@@ -338,7 +338,8 @@ func (s *Server) SaveConfigImport(_ context.Context, req server.SaveConfigImport
 }
 
 // GetConfigImportPreview diffs a machine's read against the intent's text.
-// This server knows no label layers: only the text is rendered.
+// This server knows no label layers and no comparison: only the text is
+// rendered, on line 1.14, and the read is not held to a report.
 func (s *Server) GetConfigImportPreview(_ context.Context, req server.GetConfigImportPreviewRequestObject) (server.GetConfigImportPreviewResponseObject, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -358,8 +359,11 @@ func (s *Server) GetConfigImportPreview(_ context.Context, req server.GetConfigI
 			continue
 		}
 		out, _, err := intent.Preview([]wholeimport.Layer{{Text: *in.Patches}}, m.Text, "1.14")
-		if err != nil {
-			return server.GetConfigImportPreview409ApplicationProblemPlusJSONResponse(configImportProblem(err.Error(), server.ConfigImportConflictNotWhole)), nil
+		switch {
+		case errors.Is(err, intent.ErrLineNotManaged):
+			return server.GetConfigImportPreview409ApplicationProblemPlusJSONResponse(configImportProblem(err.Error(), server.ConfigImportConflictLineNotManaged)), nil
+		case err != nil:
+			return server.GetConfigImportPreview409ApplicationProblemPlusJSONResponse(configImportProblem(err.Error(), server.ConfigImportConflictNotPreviewed)), nil
 		}
 		out.ImportId, out.MachineId, out.IntentVersion, out.ReadAt = ci.view.Id, m.ID, in.Version, *ci.view.ReadAt
 		return server.GetConfigImportPreview200JSONResponse(out), nil

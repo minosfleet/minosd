@@ -1,6 +1,7 @@
 package intentview
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -87,5 +88,21 @@ func TestAPreviewDiffsTheReadAgainstTheText(t *testing.T) {
 	}
 	if same.Diff != "" || same.Removed != 0 || same.Added != 0 || len(same.Paths) != 0 || len(same.Warnings) != 0 {
 		t.Errorf("the same text previews a change: %+v", same)
+	}
+}
+
+// Past textdiff's bound the diff is a line of its own, with no error: the
+// preview refuses it rather than show no line changed.
+func TestAPreviewPastTheDiffBoundIsRefused(t *testing.T) {
+	var read, text strings.Builder
+	read.WriteString("version: v1alpha1\nmachine:\n  type: !kept\n  sysctls:\n")
+	text.WriteString("version: v1alpha1\nmachine:\n  type: !kept\n  sysctls:\n")
+	for i := range 40_000 {
+		fmt.Fprintf(&read, "    k%05d: \"1\"\n", i)
+		fmt.Fprintf(&text, "    k%05d: \"2\"\n", i)
+	}
+	_, _, err := Preview([]wholeimport.Layer{{Text: text.String()}}, read.String(), "1.14")
+	if err == nil || !strings.Contains(err.Error(), "larger than a preview holds") {
+		t.Errorf("a diff past textdiff's bound: %v", err)
 	}
 }
