@@ -24,6 +24,7 @@ var compareImports = map[string]string{
 	"slices":             "slices",
 	"cmp":                "cmp",
 	"strings":            "text",
+	"encoding/hex":       "a digest written in hex",
 	"time":               "durations",
 	"go.yaml.in/yaml/v3": "YAML in memory",
 
@@ -38,7 +39,7 @@ var compareImports = map[string]string{
 	"github.com/siderolabs/talos/pkg/machinery/config/validation":     "the options of a validation in memory",
 
 	"github.com/minosfleet/minosd/internal/agent/allowlist":    "the form of a Talos version, a value of a map",
-	"github.com/minosfleet/minosd/internal/agent/observe":      "TalosReader, its reads only (below), and constants",
+	"github.com/minosfleet/minosd/internal/agent/observe":      "TalosReader, its reads only (below), a key's digest in memory, and constants",
 	"github.com/minosfleet/minosd/internal/intent":             "the intent's paths, the table of kinds and the fixed messages: in memory",
 	"github.com/minosfleet/minosd/internal/intent/wholeimport": "renders and compares texts of the whole form: in memory",
 	"github.com/minosfleet/minosd/internal/link/linkclient":    "the types of a report; no call (below)",
@@ -51,6 +52,7 @@ var compareCalls = map[string]string{
 	"(github.com/minosfleet/minosd/internal/agent/observe.TalosReader).MachineConfig": "read",
 	"(github.com/minosfleet/minosd/internal/agent/observe.LabelReader).NodeLabels":    "read: the node labels a label layer selects by",
 	"(github.com/minosfleet/minosd/internal/agent/observe.TalosReader).Close":         "ends a pass",
+	"(*github.com/minosfleet/minosd/internal/agent/observe.Key).Digest":               "an HMAC of a read in memory, under the cluster's key",
 	"github.com/minosfleet/minosd/internal/intent.Digest":                             "a hash",
 	"github.com/minosfleet/minosd/internal/intent.PartLeaves":                         "reads the text",
 	"github.com/minosfleet/minosd/internal/intent.Line":                               "reads a version tag",

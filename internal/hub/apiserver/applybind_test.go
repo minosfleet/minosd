@@ -53,7 +53,30 @@ func TestAWholeApplyIsBoundToTheReadItWasShown(t *testing.T) {
 		})
 	}
 	both := []view.ImportMachine{{ID: h.ids[0], Addr: "10.5.0.2", Role: "controlplane", Text: text, Read: read('a')}, {ID: h.ids[1], Addr: "10.5.0.3", Role: "worker", Text: text, Read: read('b')}}
-	imported("ci-1", both...)
+	// ci-1 is read by the agent through the link's hook, which keeps each
+	// machine's digest with its address.
+	link := &ImportLink{}
+	h.write(func(q store.Queries) error {
+		return q.InsertConfigImport(h.ctx, store.ConfigImport{ID: "ci-1", ClusterID: "cl-1", State: string(server.ConfigImportStateReading), Machines: "[]",
+			RequestedByKind: "anonymous", CreatedAt: store.Micros(h.clock), SentEpoch: epoch})
+	})
+	h.write(func(q store.Queries) error {
+		known, _, err := link.Result(h.ctx, q, "cl-1", epoch, "ci-1", []*linkv1alpha1.ConfigImportMachine{
+			{Machine: "10.5.0.2", Role: "controlplane", Text: text, Read: read('a')},
+			{Machine: "10.5.0.3", Role: "worker", Text: text, Read: read('b')},
+		}, false, h.clock)
+		if err == nil && !known {
+			t.Fatal("the read was not taken")
+		}
+		return err
+	})
+	hello := func(applyReads bool) {
+		t.Helper()
+		h.write(func(q store.Queries) error {
+			_, err := link.Hello(h.ctx, q, "cl-1", epoch, true, store.ConfigImportAllowed, true, applyReads)
+			return err
+		})
+	}
 	imported("ci-2", both[0], view.ImportMachine{ID: h.ids[1], Addr: "10.5.0.3", Role: "worker", Text: text})
 	create := func(importID string, ack []server.ApplyWarning) server.CreateApplyRequestResponseObject {
 		t.Helper()
@@ -80,8 +103,9 @@ func TestAWholeApplyIsBoundToTheReadItWasShown(t *testing.T) {
 	need := conflict(create("ci-1", nil), server.ApplyConflictWarningsNotAcknowledged, "")
 	ack := *need.Warnings
 	// An agent that has not said it checks reads: refused.
-	conflict(create("ci-1", ack), server.ApplyConflictImportNotUsable, "checks a machine against its read")
-	h.write(func(q store.Queries) error { _, err := q.SetClusterAgentApplyReads(h.ctx, "cl-1", epoch); return err })
+	hello(false)
+	conflict(create("ci-1", ack), server.ApplyConflictAgentCannotCheckReads, "checks a machine against its read")
+	hello(true)
 	conflict(create("ci-9", ack), server.ApplyConflictImportNotUsable, "no such config import")
 	conflict(create("ci-2", ack), server.ApplyConflictImportNotUsable, "did not read every machine")
 	// An import whose values were dropped.
@@ -155,5 +179,21 @@ func TestAWholeApplyIsBoundToTheReadItWasShown(t *testing.T) {
 			t.Errorf("a binding without every machine: %v %v", o, err)
 		}
 		return nil
+	}) // Offered to a session that does not check reads, the request ends
+	// with that reason, which the store takes.
+	h.write(func(q store.Queries) error { _, err := q.SetClusterAgentApplyReads(h.ctx, "cl-1", 0); return err })
+	h.write(func(q store.Queries) error {
+		o, _, err := h.link.Offer(h.ctx, q, "cl-1", later, h.clock)
+		if o != nil {
+			t.Errorf("offered to a session that does not check reads: %v", o)
+		}
+		return err
+	})
+	h.write(func(q store.Queries) error {
+		row, err := q.GetApplyRequest(h.ctx, r.Id)
+		if err == nil && (row.State != string(server.ApplyFailed) || row.Reason.String != string(server.ApplyReasonAgentCannotCheckReads)) {
+			t.Errorf("the request after the offer: %s %v", row.State, row.Reason)
+		}
+		return err
 	})
 }

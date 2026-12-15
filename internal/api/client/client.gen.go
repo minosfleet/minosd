@@ -268,6 +268,7 @@ func (e AgentUpdateState) Valid() bool {
 const (
 	ApplyConflictAgentCannotApplyWhole   ApplyConflict = "agentCannotApplyWhole"
 	ApplyConflictAgentCannotBatch        ApplyConflict = "agentCannotBatch"
+	ApplyConflictAgentCannotCheckReads   ApplyConflict = "agentCannotCheckReads"
 	ApplyConflictAgentCannotChoose       ApplyConflict = "agentCannotChoose"
 	ApplyConflictAgentCannotLayer        ApplyConflict = "agentCannotLayer"
 	ApplyConflictAgentCannotRemove       ApplyConflict = "agentCannotRemove"
@@ -292,6 +293,8 @@ func (e ApplyConflict) Valid() bool {
 	case ApplyConflictAgentCannotApplyWhole:
 		return true
 	case ApplyConflictAgentCannotBatch:
+		return true
+	case ApplyConflictAgentCannotCheckReads:
 		return true
 	case ApplyConflictAgentCannotChoose:
 		return true

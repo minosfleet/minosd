@@ -910,7 +910,8 @@ model ApplyCreateRefusedResponse {
     "ApplyConflictIntentNotApplied",
     "ApplyConflictAgentCannotApplyWhole",
     "ApplyConflictIntentNotCompared",
-    "ApplyConflictImportNotUsable"
+    "ApplyConflictImportNotUsable",
+    "ApplyConflictAgentCannotCheckReads"
   ]
 )
 enum ApplyConflict {
@@ -1000,10 +1001,16 @@ enum ApplyConflict {
   /**
    * The request names a config import that cannot bind it: not of this cluster, not ready or its
    * values dropped, a request of the patches form, or a machine of the request the import did not
-   * read or read without its digest (an agent before it), or an agent that has not said in its
-   * session that it checks a machine against its read. Import again, or leave configImportId out.
+   * read or read without its digest (an agent before it). Import again, or leave configImportId out.
    */
   importNotUsable,
+
+  /**
+   * The request names a config import and the cluster's agent has not said in its session that it
+   * checks a machine against its read before it changes it: update the agent, or restart its pod
+   * after this hub's upgrade.
+   */
+  agentCannotCheckReads,
 }
 
 /** Problem details of a refused apply request or cancel (409): conflict says which rule refused it. */

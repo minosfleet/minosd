@@ -526,9 +526,15 @@ func (w want) empty() bool { return w.whole == nil && len(w.leaves) == 0 }
 func (w want) build(raw []byte, tag string, ack []livelist.Word) ([]byte, Reason) {
 	if w.whole != nil {
 		// A machine no longer as its owner was shown it is not changed,
-		// whatever it differs in: checked first, on the configuration the
-		// change would be built on.
+		// whatever it differs in: checked on the configuration the change
+		// would be built on, before anything is built. A machine that
+		// already holds the rendering needs no change and is said so: a
+		// takeover finds the request's own change that way, and a machine
+		// changed to the rendering by hand is passed over as unbound.
 		if w.read != nil && !w.read.holds(raw) {
+			if _, why := BuildWhole(raw, tag, *w.whole, ack); why == ReasonNoChange {
+				return nil, ReasonNoChange
+			}
 			return nil, ReasonChangedShown
 		}
 		if w.bound {

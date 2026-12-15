@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/minosfleet/minosd/internal/api/ids"
+	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1/linkv1alpha1connect"
 )
@@ -78,23 +80,32 @@ func TestAnOfferOfChosenMachinesIsTakenOnlyAsSuch(t *testing.T) {
 		o.BatchCount, o.BatchPercent = count, percent
 		return o
 	}
+	read := "0123456789abcdef:" + strings.Repeat("b", 64)
+	reads := map[string]string{"10.5.0.3": read}
+	bound := func(o *linkv1alpha1.ApplyOffer) *linkv1alpha1.ApplyOffer {
+		o.Shown = []*linkv1alpha1.MachineShown{{Machine: "10.5.0.3", Digest: strings.Repeat("a", 64), Read: read}}
+		return o
+	}
 	for name, c := range map[string]struct {
 		resp           *linkv1alpha1.ApplyPollResponse
 		want           []string
 		bad            bool
 		count, percent int
+		reads          map[string]string
 	}{
-		"chosen":                     {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Chosen{Chosen: offer("10.5.0.3")}}, want: []string{"10.5.0.3"}},
-		"every machine":              {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Offer{Offer: offer()}}},
-		"every machine, with some":   {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Offer{Offer: offer("10.5.0.3")}}, bad: true},
-		"chosen, with none":          {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Chosen{Chosen: offer()}}, bad: true},
-		"chosen, a name":             {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Chosen{Chosen: offer("worker-1")}}, bad: true},
-		"chosen, twice the same one": {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Chosen{Chosen: offer("10.5.0.3", "10.5.0.3")}}, bad: true},
-		"a batch":                    {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Offer{Offer: batch(offer(), 5, 0)}}, count: 5},
-		"a batch by percentage":      {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Chosen{Chosen: batch(offer("10.5.0.3"), 0, 50)}}, want: []string{"10.5.0.3"}, percent: 50},
-		"a batch both ways":          {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Offer{Offer: batch(offer(), 5, 10)}}, bad: true},
-		"a batch too large":          {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Offer{Offer: batch(offer(), 51, 0)}}, bad: true},
-		"a percentage too large":     {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Chosen{Chosen: batch(offer("10.5.0.3"), 0, 51)}}, bad: true},
+		"chosen, bound to a read":        {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Chosen{Chosen: bound(offer("10.5.0.3"))}}, want: []string{"10.5.0.3"}, reads: reads},
+		"every machine, bound to a read": {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Offer{Offer: bound(offer())}}, reads: reads},
+		"chosen":                         {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Chosen{Chosen: offer("10.5.0.3")}}, want: []string{"10.5.0.3"}},
+		"every machine":                  {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Offer{Offer: offer()}}},
+		"every machine, with some":       {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Offer{Offer: offer("10.5.0.3")}}, bad: true},
+		"chosen, with none":              {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Chosen{Chosen: offer()}}, bad: true},
+		"chosen, a name":                 {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Chosen{Chosen: offer("worker-1")}}, bad: true},
+		"chosen, twice the same one":     {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Chosen{Chosen: offer("10.5.0.3", "10.5.0.3")}}, bad: true},
+		"a batch":                        {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Offer{Offer: batch(offer(), 5, 0)}}, count: 5},
+		"a batch by percentage":          {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Chosen{Chosen: batch(offer("10.5.0.3"), 0, 50)}}, want: []string{"10.5.0.3"}, percent: 50},
+		"a batch both ways":              {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Offer{Offer: batch(offer(), 5, 10)}}, bad: true},
+		"a batch too large":              {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Offer{Offer: batch(offer(), 51, 0)}}, bad: true},
+		"a percentage too large":         {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Chosen{Chosen: batch(offer("10.5.0.3"), 0, 51)}}, bad: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			path, handler := linkv1alpha1connect.NewAgentLinkHandler(offerHub{resp: c.resp})
@@ -122,7 +133,7 @@ func TestAnOfferOfChosenMachinesIsTakenOnlyAsSuch(t *testing.T) {
 			switch {
 			case c.bad && (!errors.Is(err, ErrBadAnswer) || ok):
 				t.Errorf("taken: %+v %v %v", got, ok, err)
-			case !c.bad && (err != nil || !ok || !slices.Equal(got.Machines, c.want) || got.BatchCount != c.count || got.BatchPercent != c.percent):
+			case !c.bad && (err != nil || !ok || !slices.Equal(got.Machines, c.want) || got.BatchCount != c.count || got.BatchPercent != c.percent || !maps.Equal(got.Reads, c.reads)):
 				t.Errorf("the offer: %+v %v %v", got, ok, err)
 			}
 		})
@@ -169,5 +180,13 @@ func TestWhatARequestWasJudgedOnIsTakenOnlyInItsForm(t *testing.T) {
 		if _, _, ok := shownForm(o); ok {
 			t.Errorf("%s: taken", name)
 		}
+	}
+}
+
+// The client's form of a read digest is the intent package's: the client
+// keeps its own copy so as to import nothing of the hub.
+func TestTheReadDigestFormIsTheIntents(t *testing.T) {
+	if readDigestForm.String() != intent.ReadDigestForm.String() {
+		t.Errorf("the client takes %s, the intent says %s", readDigestForm, intent.ReadDigestForm)
 	}
 }

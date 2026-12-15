@@ -7273,6 +7273,7 @@ components:
         - agentCannotApplyWhole
         - intentNotCompared
         - importNotUsable
+        - agentCannotCheckReads
       description: Why an apply request was not made, or not canceled (409).
       x-enum-varnames:
         - ApplyConflictApplyOff
@@ -7293,6 +7294,7 @@ components:
         - ApplyConflictAgentCannotApplyWhole
         - ApplyConflictIntentNotCompared
         - ApplyConflictImportNotUsable
+        - ApplyConflictAgentCannotCheckReads
     ApplyCreateProblem:
       type: object
       required:

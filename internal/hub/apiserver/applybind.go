@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/minosfleet/minosd/internal/api/server"
 	core "github.com/minosfleet/minosd/internal/intent"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/store"
@@ -19,30 +20,31 @@ import (
 // cluster or none, not ready or its values dropped, or without a read with
 // its digest of a machine of the request. The hub only carries the
 // digests: it cannot make or check one, the key stays in the cluster.
-func (s *Server) boundReads(ctx context.Context, q store.Queries, c store.Cluster, importID string, whole bool, shown map[string]string) (bound map[string]string, why string, err error) {
+func (s *Server) boundReads(ctx context.Context, q store.Queries, c store.Cluster, importID string, whole bool, shown map[string]string) (bound map[string]string, conflict server.ApplyConflict, why string, err error) {
+	conflict = server.ApplyConflictImportNotUsable
 	if !whole {
-		return nil, "the intent is of the patches form: a config import binds only a request of the whole form; leave configImportId out", nil
+		return nil, conflict, "the intent is of the patches form: a config import binds only a request of the whole form; leave configImportId out", nil
 	}
 	checks, err := checksReads(ctx, q, c)
 	if err != nil {
-		return nil, "", err
+		return nil, conflict, "", err
 	}
 	if !checks {
-		return nil, "the cluster's agent has not said in its session that it checks a machine against its read before it changes it (it says so at each start of a session): update the agent, or leave configImportId out", nil
+		return nil, server.ApplyConflictAgentCannotCheckReads, "the cluster's agent has not said in its session that it checks a machine against its read before it changes it (it says so at each start of a session): update the agent, or leave configImportId out", nil
 	}
 	clusterID := c.ID
-	row, found, conflict, err := s.readyImport(ctx, q, clusterID, importID)
+	row, found, notReady, err := s.readyImport(ctx, q, clusterID, importID)
 	switch {
 	case err != nil:
-		return nil, "", err
+		return nil, conflict, "", err
 	case !found:
-		return nil, "the cluster has no such config import", nil
-	case conflict != nil:
-		return nil, "the config import is not ready, or its values were dropped: import again", nil
+		return nil, conflict, "the cluster has no such config import", nil
+	case notReady != nil:
+		return nil, conflict, "the config import is not ready, or its values were dropped: import again", nil
 	}
 	var reading intent.ImportReading
 	if err := json.Unmarshal([]byte(row.Reading.String), &reading); err != nil {
-		return nil, "", fmt.Errorf("config import %s: reading: %w", row.ID, err)
+		return nil, conflict, "", fmt.Errorf("config import %s: reading: %w", row.ID, err)
 	}
 	reads := make(map[string]string, len(reading.Machines))
 	for _, m := range reading.Machines {
@@ -54,11 +56,11 @@ func (s *Server) boundReads(ctx context.Context, q store.Queries, c store.Cluste
 	for addr := range shown {
 		r, ok := reads[addr]
 		if !ok {
-			return nil, "the config import did not read every machine of the request with its digest (a machine not reached, or an agent before the digest): import again, or choose the machines it read", nil
+			return nil, conflict, "the config import did not read every machine of the request with its digest (a machine not reached, or an agent before the digest): import again, or choose the machines it read", nil
 		}
 		bound[addr] = r
 	}
-	return bound, "", nil
+	return bound, conflict, "", nil
 }
 
 // checksReads says whether the cluster's session is one whose Hello said
