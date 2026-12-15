@@ -3,6 +3,49 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
+## 0.2.0-alpha.15
+
+A pre-release that makes the configuration's text easier to write and
+to read. The two screens that edit a text use a YAML editor that
+completes Talos fields; the read views colour YAML; the Configuration
+page puts differences first. The contract gains one operation and one
+field; its breaking-change check against 0.2.0-alpha.14 finds no
+breaking change. The database is unchanged.
+
+### Changes
+
+- The intent's editor and a layer's panel use CodeMirror 6: line
+  numbers, search, undo, the hub's marks by line, and `!kept` values
+  shown as a badge that typing cannot change. Talos fields complete as
+  you type, with their documentation and allowed values, read from the
+  schema of the cluster's newest Talos line (`getTalosLineFields`).
+- The page carries a style nonce of its own on each response: the
+  editor's styles apply under the hub's policy, which allows no other
+  inline style.
+- YAML in the read views is coloured. The result on a machine is shown
+  as its YAML, each field's line naming the part that set it (`line` in
+  a rendered field).
+- The Configuration page shows differences first, grouped by document,
+  with matching paths and the text folded. A cluster's tree counts the
+  machines that differ. The import shows its layers beside the text.
+- A whole-form result keeps the machine's document order: a machine
+  that matches previews no diff, and the agent writes in the machine's
+  order.
+- A config import's read is judged before the hub's write transaction,
+  not inside it.
+- The Apply dialog lists each machine's own warnings by its diff, and
+  offers "Import it instead" where an apply would overwrite a change
+  made past the hub. Rows of actions no longer touch.
+
+### Upgrade notes
+
+- Update the agent (from the console in the manage mode, or `minosctl
+  attach` again) so that whole-form applies keep each machine's
+  document order; an older agent may reorder documents it writes.
+- A proxy that rewrites `Content-Security-Policy` must pass the
+  `'nonce-…'` that `index.html` adds to `style-src`, or the editor
+  shows unstyled.
+
 ## 0.2.0-alpha.14
 
 A pre-release that puts a cluster's whole machine configuration under
