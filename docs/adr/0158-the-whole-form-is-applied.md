@@ -36,3 +36,7 @@ ever holding a secret.
 - Removing a secret, a registry password included, is refused.
 - The Hello that says an agent compares the whole form also says it
   applies it: the two are released together.
+
+Later: a request is bound to the differences it was judged on, and
+documents on one side only are named
+([0159](0159-a-whole-form-apply-is-bound-to-what-was-shown.md)).
