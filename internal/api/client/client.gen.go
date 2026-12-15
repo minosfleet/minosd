@@ -4262,7 +4262,7 @@ type ClusterIntent struct {
 
 	// MachineIds Only for the whole form: the machines the intent covers, the machines of the config import it
 	// was saved from. An apply reaches no other machine; a machine that joined later is not in the
-	// configuration until it is imported.
+	// configuration until the cluster is imported again (which replaces the text and every layer).
 	MachineIds *[]string `json:"machineIds,omitempty"`
 
 	// Patches The patches that reach every machine, as YAML text in the strategic-merge form of Talos.
