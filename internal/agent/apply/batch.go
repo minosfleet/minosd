@@ -27,8 +27,9 @@ type Batch struct {
 	// (compare.ReadDigest). Right before a machine is changed its
 	// configuration is read again the same way; a machine whose digest is
 	// another, made with another key, or missing while Reads is not nil, is
-	// refused (ReasonChangedShown) and nothing is sent to it. Nil binds no
-	// machine to a read.
+	// refused (ReasonChangedShown) and nothing is sent to it, unless it
+	// already holds the rendering: then it needs no change (a takeover
+	// finds the request's own change so). Nil binds no machine to a read.
 	Reads map[string]string
 	// Last, at a takeover, is the last report of the run of an earlier
 	// session the hub took: what it says ended is kept, what it shows

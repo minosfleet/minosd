@@ -19,7 +19,7 @@ import (
 // earlier session changed no longer reads as it was read, and still holds
 // the request's change. A bound request ends as the same unbound one does.
 func TestATakeoverOfABoundRequestJudgesItsOwnChangeAsUnbound(t *testing.T) {
-	run := func(t *testing.T, at int, bound, keptRes bool) []string {
+	run := func(t *testing.T, at int, bound, keptRes, lag bool) []string {
 		t.Helper()
 		c := newCluster(t, "1.13", "worker", "worker")
 		if keptRes {
@@ -65,6 +65,11 @@ func TestATakeoverOfABoundRequestJudgesItsOwnChangeAsUnbound(t *testing.T) {
 			if m.State == Failed && m.Reason == ReasonCanceled {
 				m.State, m.Reason, m.Ended = Applying, "", time.Time{}
 			}
+			if lag && m.State == Confirmed {
+				// The hub's last report lagged behind the keep: it still
+				// says applying.
+				m.State, m.Reason, m.Ended = Applying, "", time.Time{}
+			}
 			if m.State == Skipped {
 				m.State, m.Reason, m.Steps = Pending, "", nil
 			}
@@ -77,13 +82,16 @@ func TestATakeoverOfABoundRequestJudgesItsOwnChangeAsUnbound(t *testing.T) {
 		name    string
 		at      int
 		keptRes bool
+		lag     bool
 	}{
-		{"the change kept before the session ended", 2, false},
-		{"a pending try, no kept resource", 1, false},
-		{"a pending try, a kept resource", 1, true},
+		{"the change kept before the session ended", 2, false, false},
+		{"the change kept, the last report still applying", 2, false, true},
+		{"the change kept, the last report still applying, a kept resource", 2, true, true},
+		{"a pending try, no kept resource", 1, false, false},
+		{"a pending try, a kept resource", 1, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			unbound, bound := run(t, tc.at, false, tc.keptRes), run(t, tc.at, true, tc.keptRes)
+			unbound, bound := run(t, tc.at, false, tc.keptRes, tc.lag), run(t, tc.at, true, tc.keptRes, tc.lag)
 			if !slices.Equal(bound, unbound) {
 				t.Fatalf("a bound request taken over ends %v, the same request unbound %v", bound, unbound)
 			}

@@ -532,7 +532,7 @@ func (w want) build(raw []byte, tag string, ack []livelist.Word) ([]byte, Reason
 		// takeover finds the request's own change that way, and a machine
 		// changed to the rendering by hand is passed over as unbound.
 		if w.read != nil && !w.read.holds(raw) {
-			if _, why := BuildWhole(raw, tag, *w.whole, ack); why == ReasonNoChange {
+			if _, why := BuildWhole(raw, tag, *w.whole, ack); why == ReasonNoChange && w.whole.Text != "" {
 				return nil, ReasonNoChange
 			}
 			return nil, ReasonChangedShown
