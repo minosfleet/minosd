@@ -172,5 +172,6 @@ paragraph and its status.
 | [0168](0168-a-whole-form-result-keeps-the-machines-order.md) | A whole-form result keeps the machine's order | 2026-12-15 | accepted |
 | [0169](0169-the-page-carries-a-style-nonce.md) | The page carries a style nonce of each response | 2026-12-15 | accepted |
 | [0170](0170-the-yaml-editor-is-codemirror.md) | The YAML editor is CodeMirror 6 | 2026-12-15 | accepted |
+| [0171](0171-read-views-colour-yaml-with-prism.md) | Read views colour YAML with Prism's tokenizer | 2026-12-15 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |

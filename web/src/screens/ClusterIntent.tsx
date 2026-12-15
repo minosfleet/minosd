@@ -647,7 +647,7 @@ function PartText({ c, intent, part, onLayer, hidden }: { c: Cluster; intent: Cl
       ) : hidden && !text ? (
         <p className="body dim">Only operators and admins of this cluster read the text. Its paths and states are below.</p>
       ) : text ? (
-        <CodeLines text={text} label={`The text of ${part.name}`} />
+        <CodeLines text={text} label={`The text of ${part.name}`} kept={whole} />
       ) : (
         <p className="body dim">No text: the layers carry the intent.</p>
       )}

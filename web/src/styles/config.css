@@ -48,6 +48,14 @@ pre.cbody { white-space: pre-wrap; }
 .src .del, .src .td, .pm .d { background: color-mix(in srgb, var(--err) 14%, var(--panel)); }
 .src .add, .src .ta, .pm .a { background: color-mix(in srgb, var(--ok) 14%, var(--panel)); }
 .src mark { color: inherit; filter: saturate(3); }
+/* YAML in colour (ui/yaml.tsx), the editor's colours; a value the machine keeps is its badge. */
+.src .y-k { color: var(--y-key); }
+.src .y-s { color: var(--y-str); }
+.src .y-n { color: var(--y-num); }
+.src .y-c { color: var(--y-com); font-style: italic; }
+.src .y-p { color: var(--y-punct); }
+.src .y-t { color: var(--y-tag); }
+.src .kept { display: inline-block; padding: 0 6px; border: 1px dashed var(--y-kept-line); border-radius: var(--r); background: var(--y-kept-bg); color: var(--y-kept-fg); font: 11.5px/17px var(--font); vertical-align: 1px; }
 .dbox { border: 1px solid var(--line); max-height: 50vh; overflow: auto; }
 .pm { font: 600 12px var(--mono); }
 .pm span { padding: 1px 6px; }

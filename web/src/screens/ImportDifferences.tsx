@@ -97,7 +97,7 @@ function Plan({ plan, layers, name }: { plan: ConfigImportResolutionPlan; layers
       {plan.parts.map((p, n) => (
         <div key={n} className="body">
           <h3 className="small">{partWords(p, layers, name)}</h3>
-          {p.text ? <CodeLines text={p.text} label={partWords(p, layers, name)} /> : <p className="dim">Left with nothing.</p>}
+          {p.text ? <CodeLines text={p.text} label={partWords(p, layers, name)} kept /> : <p className="dim">Left with nothing.</p>}
         </div>
       ))}
     </Card>

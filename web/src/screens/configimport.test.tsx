@@ -115,7 +115,10 @@ describe("import the whole configuration", () => {
     expect(sent[0]).toMatchObject({ method: "POST", path: `${api}/clusters/cl-a/config-imports`, body: {} });
     expect(sent[0]?.key).toBeTruthy();
     // The base's text, the parts, what stays on the machines, the machine not read.
-    expect(screen.getByRole("group", { name: "Base · all machines" }).textContent).toContain("token: !kept");
+    // A value the machine keeps reads as its badge, never as the bare word.
+    const shown = screen.getByRole("group", { name: "Base · all machines" }).textContent;
+    expect(shown).toContain("token: 🔒 kept on the machine");
+    expect(shown).not.toContain("!kept");
     expect(screen.getByText("Talos's secrets: 1 path")).toBeTruthy();
     expect(screen.getByText("Images owned by upgrades: 1 path")).toBeTruthy();
     expect(screen.getByText(/alpha-w-1: holds a private key/)).toBeTruthy();
