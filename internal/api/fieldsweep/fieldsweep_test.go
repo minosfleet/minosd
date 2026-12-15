@@ -40,6 +40,8 @@ var unset = map[string]string{
 	"ConfigImportResolution.IntentVersion": "a request body only the console sends",
 	"ConfigImportResolution.Take":          "a request body only the console sends",
 	"ConfigImportResolution.AddMachines":   "a request body only the console sends",
+	"ApplyPreviewed.MachineId":             "a request body only the console sends",
+	"ApplyPreviewed.PreviewDigest":         "a request body only the console sends",
 	"ConfigImportTake.Document":            "a request body only the console sends",
 	"ConfigImportTake.Path":                "a request body only the console sends",
 	"ConfigImportTake.MachineIds":          "a request body only the console sends",

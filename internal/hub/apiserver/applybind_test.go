@@ -78,9 +78,13 @@ func TestAWholeApplyIsBoundToTheReadItWasShown(t *testing.T) {
 		})
 	}
 	imported("ci-2", both[0], view.ImportMachine{ID: h.ids[1], Addr: "10.5.0.3", Role: "worker", Text: text})
+	var previewed *[]server.ApplyPreviewed
 	create := func(importID string, ack []server.ApplyWarning) server.CreateApplyRequestResponseObject {
 		t.Helper()
-		body := &server.ApplyRequestCreate{IntentVersion: 1, ConfigImportId: &importID}
+		body := &server.ApplyRequestCreate{IntentVersion: 1, Previewed: previewed}
+		if importID != "" {
+			body.ConfigImportId = &importID
+		}
 		if ack != nil {
 			body.AcknowledgedWarnings = &ack
 		}
@@ -121,6 +125,32 @@ func TestAWholeApplyIsBoundToTheReadItWasShown(t *testing.T) {
 	})
 	conflict(create("ci-3", ack), server.ApplyConflictImportNotUsable, "not ready, or its values were dropped")
 
+	// The previews the caller looked at: each must be what the machine is
+	// compared on now.
+	var set intentSet
+	h.write(func(q store.Queries) (err error) { set, _, err = readIntentSet(h.ctx, q, "cl-1"); return err })
+	asShown := previewDigest("ci-1", 1, set.digest, intent.ShownDigest([]intent.Shown{{Document: sysctl.Document, Path: sysctl.Path, State: string(sysctl.State)}}))
+	unprocessable := func(resp server.CreateApplyRequestResponseObject, says string) {
+		t.Helper()
+		if p, ok := resp.(server.CreateApplyRequest422ApplicationProblemPlusJSONResponse); !ok || p.Detail == nil || !strings.Contains(*p.Detail, says) {
+			t.Errorf("want 422 saying %q, got %#v", says, resp)
+		}
+	}
+	previewed = &[]server.ApplyPreviewed{{MachineId: h.ids[0], PreviewDigest: asShown}}
+	unprocessable(create("", ack), "give configImportId with it")
+	previewed = &[]server.ApplyPreviewed{{MachineId: h.ids[0], PreviewDigest: asShown}, {MachineId: h.ids[0], PreviewDigest: asShown}}
+	unprocessable(create("ci-1", ack), "twice")
+	previewed = &[]server.ApplyPreviewed{{MachineId: "ma-none", PreviewDigest: asShown}}
+	conflict(create("ci-1", ack), server.ApplyConflictPreviewChanged, "not a machine of the request")
+	// A preview given on other differences (a label moved, a layer
+	// reaching it then): refused.
+	other := previewDigest("ci-1", 1, set.digest, intent.ShownDigest([]intent.Shown{{Document: sysctl.Document, Path: sysctl.Path, State: string(sysctl.State), Layer: "ly-a"}}))
+	previewed = &[]server.ApplyPreviewed{{MachineId: h.ids[0], PreviewDigest: asShown}, {MachineId: h.ids[1], PreviewDigest: other}}
+	conflict(create("ci-1", ack), server.ApplyConflictPreviewChanged, "machine "+h.ids[1]+" is now compared otherwise")
+	// Of another import, or another version.
+	previewed = &[]server.ApplyPreviewed{{MachineId: h.ids[0], PreviewDigest: previewDigest("ci-2", 1, set.digest, intent.ShownDigest([]intent.Shown{{Document: sysctl.Document, Path: sysctl.Path, State: string(sysctl.State)}}))}}
+	conflict(create("ci-1", ack), server.ApplyConflictPreviewChanged, "compared otherwise")
+	previewed = &[]server.ApplyPreviewed{{MachineId: h.ids[0], PreviewDigest: asShown}, {MachineId: h.ids[1], PreviewDigest: asShown}}
 	r := h.made(create("ci-1", ack))
 	if r.ConfigImportId == nil || *r.ConfigImportId != "ci-1" {
 		t.Errorf("the request's import: %v", r.ConfigImportId)

@@ -40,3 +40,8 @@ unshown.
   check a guess against it.
 - An upgrade between the read and the apply changes the read: the
   machine is refused, and the owner reads again.
+
+Later (2026-12-15): an upgrade leaves the read as it was (image fields
+are not in it); the apply takes those images from the machine. A request
+also names its previews:
+[0166](0166-a-request-names-the-previews-it-was-shown.md).

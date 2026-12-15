@@ -283,6 +283,7 @@ const (
 	ApplyConflictIntentRefused           ApplyConflict = "intentRefused"
 	ApplyConflictMachineLayerUnresolved  ApplyConflict = "machineLayerUnresolved"
 	ApplyConflictMachineNotImported      ApplyConflict = "machineNotImported"
+	ApplyConflictPreviewChanged          ApplyConflict = "previewChanged"
 	ApplyConflictRequestOpen             ApplyConflict = "requestOpen"
 	ApplyConflictUpgradeOpen             ApplyConflict = "upgradeOpen"
 	ApplyConflictWarningsNotAcknowledged ApplyConflict = "warningsNotAcknowledged"
@@ -324,6 +325,8 @@ func (e ApplyConflict) Valid() bool {
 	case ApplyConflictMachineLayerUnresolved:
 		return true
 	case ApplyConflictMachineNotImported:
+		return true
+	case ApplyConflictPreviewChanged:
 		return true
 	case ApplyConflictRequestOpen:
 		return true
@@ -3574,6 +3577,12 @@ type ApplyGate string
 // ApplyMachinesRule Which rule refused the machines of a request (422).
 type ApplyMachinesRule string
 
+// ApplyPreviewed A machine's preview a request was asked on: the machine and the preview's previewDigest.
+type ApplyPreviewed struct {
+	MachineId     string `json:"machineId"`
+	PreviewDigest string `json:"previewDigest"`
+}
+
 // ApplyProblem Problem details of a refused apply request or cancel (409): conflict says which rule refused it.
 type ApplyProblem struct {
 	// Conflict Why an apply request was not made, or not canceled (409).
@@ -3712,6 +3721,13 @@ type ApplyRequestCreate struct {
 	// The agent still takes control planes first, then workers, one at a time, and its health gates
 	// still read every control plane; the machines not chosen are not changed.
 	MachineIds *[]string `json:"machineIds,omitempty"`
+
+	// Previewed Only with configImportId: the previews of that import the caller looked at, each machine once,
+	// with the previewDigest its preview gave. The hub refuses the request (409 previewChanged) when
+	// a machine's comparison now names other differences than its preview was given on, or the
+	// intent's version moved: the layers that reach it changed with its node's labels, for one.
+	// A machine of the request not listed is bound only as configImportId says.
+	Previewed *[]ApplyPreviewed `json:"previewed,omitempty"`
 
 	// WorkersAtOnce How many workers go at once after the first worker passed: a number of machines from 1 to 50
 	// (`"5"`), or a percentage of the chosen workers from 1 to 50 (`"10%"`), rounded up and never
@@ -4733,6 +4749,11 @@ type ConfigImportPreview struct {
 	// Paths The paths that change and carry a warning or are never applied, those never applied first; a
 	// request that changes one of them is refused.
 	Paths []ApplyWarningPath `json:"paths"`
+
+	// PreviewDigest The hub's digest of what this preview was given on: the import, the intent's version and the
+	// differences the machine's comparison names. A request echoes it in previewed, and is refused
+	// when the machine is no longer compared so.
+	PreviewDigest string `json:"previewDigest"`
 
 	// ReadAt When the agent read the machine. A preview is given only while the machine's current comparison
 	// names the same differences as the read.

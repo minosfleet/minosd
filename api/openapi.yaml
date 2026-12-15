@@ -7509,6 +7509,7 @@ components:
         - importNotUsable
         - agentCannotCheckReads
         - machineNotImported
+        - previewChanged
       description: Why an apply request was not made, or not canceled (409).
       x-enum-varnames:
         - ApplyConflictApplyOff
@@ -7531,6 +7532,7 @@ components:
         - ApplyConflictImportNotUsable
         - ApplyConflictAgentCannotCheckReads
         - ApplyConflictMachineNotImported
+        - ApplyConflictPreviewChanged
     ApplyCreateProblem:
       type: object
       required:
@@ -7603,6 +7605,21 @@ components:
         - ApplyMachinesUnknown
         - ApplyMachinesTwice
         - ApplyMachinesNone
+    ApplyPreviewed:
+      type: object
+      required:
+        - machineId
+        - previewDigest
+      properties:
+        machineId:
+          type: string
+          maxLength: 64
+        previewDigest:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+      unevaluatedProperties:
+        not: {}
+      description: "A machine's preview a request was asked on: the machine and the preview's previewDigest."
     ApplyProblem:
       type: object
       required:
@@ -7844,6 +7861,17 @@ components:
             importNotUsable otherwise). Absent: each machine is bound only to the differences its
             comparison named; a value changed afterwards at a path already named differing is applied
             without having been shown.
+        previewed:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApplyPreviewed'
+          maxItems: 256
+          description: |-
+            Only with configImportId: the previews of that import the caller looked at, each machine once,
+            with the previewDigest its preview gave. The hub refuses the request (409 previewChanged) when
+            a machine's comparison now names other differences than its preview was given on, or the
+            intent's version moved: the layers that reach it changed with its node's labels, for one.
+            A machine of the request not listed is bound only as configImportId says.
       unevaluatedProperties:
         not: {}
       description: The fields a client sends to create an apply request.
@@ -9772,6 +9800,7 @@ components:
         - added
         - warnings
         - paths
+        - previewDigest
       properties:
         importId:
           type: string
@@ -9822,6 +9851,13 @@ components:
           description: |-
             The paths that change and carry a warning or are never applied, those never applied first; a
             request that changes one of them is refused.
+        previewDigest:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+          description: |-
+            The hub's digest of what this preview was given on: the import, the intent's version and the
+            differences the machine's comparison names. A request echoes it in previewed, and is refused
+            when the machine is no longer compared so.
       unevaluatedProperties:
         not: {}
       description: |-

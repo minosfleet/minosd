@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -200,10 +201,38 @@ func TestAPreviewDiffsAMachineAgainstWhatReachesIt(t *testing.T) {
 	if got.MachineId != worker || got.ImportId != "ci-1" || got.IntentVersion != 1 || got.Removed == 0 || got.Added == 0 {
 		t.Errorf("the preview: %+v", got)
 	}
+	// What a request is judged on gives the preview's digest back: a
+	// request that echoes it holds while the machine is compared so.
+	requestDigest := func() string {
+		t.Helper()
+		var d string
+		h.write(func(q store.Queries) error {
+			machines, err := clusterMachines(h.ctx, q, "cl-1")
+			if err != nil {
+				return err
+			}
+			_, shown, _, compared, err := wholeChanging(h.ctx, q, set, machines, []string{worker}, h.clock)
+			if err != nil || !compared {
+				t.Fatalf("not compared: %v", err)
+			}
+			d = previewDigest("ci-1", set.Version, set.digest, shown["10.5.0.3"])
+			return nil
+		})
+		return d
+	}
+	if !previewDigestForm.MatchString(got.PreviewDigest) || requestDigest() != got.PreviewDigest {
+		t.Errorf("the preview's digest %q is not what a request is judged on", got.PreviewDigest)
+	}
 	// The label layer reaches the machine only as its report says.
 	reached(worker, `[]`, 0)
-	if got, ok := preview(op, worker).(server.GetConfigImportPreview200JSONResponse); !ok || strings.Contains(got.Diff, "b: \"3\"") {
-		t.Errorf("a label layer the report did not name is in the preview: %#v", got)
+	again, ok := preview(op, worker).(server.GetConfigImportPreview200JSONResponse)
+	if !ok || strings.Contains(again.Diff, "b: \"3\"") {
+		t.Errorf("a label layer the report did not name is in the preview: %#v", again)
+	}
+	// The node's labels moved after the preview: a request that echoes
+	// the first preview no longer holds, the new one does.
+	if d := requestDigest(); d == got.PreviewDigest || d != again.PreviewDigest {
+		t.Errorf("a reach changed after the preview: request %q, previews %q then %q", d, got.PreviewDigest, again.PreviewDigest)
 	}
 	// A machine the import did not read.
 	reached(h.ids[0], `[]`, 0)
@@ -218,3 +247,5 @@ func TestAPreviewDiffsAMachineAgainstWhatReachesIt(t *testing.T) {
 	})
 	refused(preview(op, worker), server.ConfigImportConflictNotWhole)
 }
+
+var previewDigestForm = regexp.MustCompile(`^[0-9a-f]{64}$`)

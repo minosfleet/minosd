@@ -11,7 +11,7 @@ import { Link, useNavigate } from "react-router";
 
 import { ApiError } from "../api/fetcher";
 import { createApplyRequest, getGetApplyRequestQueryKey, getGetClusterIntentVersionQueryOptions, getListMachinesQueryOptions } from "../api/gen/minosd";
-import type { ApplyConflict, ApplyCreateProblem, ApplyProblem, Cluster, ClusterIntent } from "../api/gen/minosd.schemas";
+import type { ApplyConflict, ApplyCreateProblem, ApplyPreviewed, ApplyProblem, Cluster, ClusterIntent } from "../api/gen/minosd.schemas";
 import { AT_ONCE, blocked, conflictWords, failure, isOpen, rolloutEstimate, stoppedOn, WINDOW, type AtOnce } from "../lib/applyStart";
 import { fromProblem, lineOf, needed, notAppliedWhy, WARNING_WORDS, warningPath, type Needed } from "../lib/applyWarnings";
 import { conflictOf, useApplyList, useRefresh } from "./applyList";
@@ -151,6 +151,7 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
   const advice = useVersionAdvice(c.id, intent);
   // A whole form is applied bound to the read shown, where the cluster allows reads.
   const [readId, setReadId] = useState<string | undefined>(undefined);
+  const [previewed, setPreviewed] = useState<ApplyPreviewed[]>([]);
   const needsRead = whole && c.attachment.configImport === "allowed" && !readId;
   const stop = need.notApplied.length > 0 || !acked || needsRead || (advice.state === "done" && advice.errors > 0);
   const toggle = (id: string, on: boolean) => setChosen((was) => (on ? [...was.filter((x) => x !== id), id] : was.filter((x) => x !== id)));
@@ -159,7 +160,8 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
       return;
     }
     const ids = pick ? picked.map((x) => x.id) : undefined;
-    const choice = `${choiceOf(ids)}:${needKey}:${readId ?? ""}`;
+    const shown = whole && readId ? previewed.filter((x) => !ids || ids.includes(x.machineId)) : [];
+    const choice = `${choiceOf(ids)}:${needKey}:${readId ?? ""}:${shown.map((x) => `${x.machineId}=${x.previewDigest}`).join(",")}`;
     let key = keys.current.get(choice);
     if (!key) {
       key = crypto.randomUUID();
@@ -176,6 +178,7 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
           ...(atOnce === "1" ? {} : { workersAtOnce: atOnce }),
           ...(need.words.length ? { acknowledgedWarnings: need.words } : {}),
           ...(whole && readId ? { configImportId: readId } : {}),
+          ...(shown.length ? { previewed: shown } : {}),
         },
         { headers: { "Idempotency-Key": key } },
       );
@@ -189,6 +192,12 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
       const gone = e instanceof ApiError && e.status === 422 && Boolean((e.problem as ApplyCreateProblem | undefined)?.rule);
       if (gone) {
         void listed.refetch();
+      }
+      if (conflict === "previewChanged") {
+        // Shown again as the machines are compared now.
+        void client.invalidateQueries({
+          predicate: (q) => typeof q.queryKey[0] === "string" && q.queryKey[0].startsWith(`/api/v1alpha1/clusters/${c.id}/config-imports/`) && q.queryKey[0].endsWith("/preview"),
+        });
       }
       if (conflict === "warningsNotAcknowledged") {
         setFromHub({ choice: choiceOf(ids), need: fromProblem((e as ApiError).problem && ((e as ApiError).problem as ApplyProblem).warnings) });
@@ -334,7 +343,7 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
             </p>
           </Alert>
         )}
-        {whole && <WholeChanges c={c} version={version} machines={reached} onRead={setReadId} />}
+        {whole && <WholeChanges c={c} version={version} machines={reached} onRead={setReadId} onPreviewed={setPreviewed} />}
         <VersionAdvice advice={advice} version={version} />
         {baseChanged && picked.length > 0 && others > 0 && (
           <Alert tone="warn">

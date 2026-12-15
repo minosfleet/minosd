@@ -14,7 +14,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { ApiError } from "../api/fetcher";
 import { createConfigImport, getGetConfigImportPreviewQueryOptions, getListConfigImportsQueryKey, getListConfigImportsQueryOptions } from "../api/gen/minosd";
-import type { Cluster, ConfigImport, ConfigImportConflict, ConfigImportPreview, ConfigImportProblem, Machine } from "../api/gen/minosd.schemas";
+import type { ApplyPreviewed, Cluster, ConfigImport, ConfigImportConflict, ConfigImportPreview, ConfigImportProblem, Machine } from "../api/gen/minosd.schemas";
 import { failure } from "../lib/applyStart";
 import { failureWords } from "../lib/configImport";
 import { ago, plural } from "../lib/format";
@@ -62,7 +62,19 @@ export function currentImport(items: readonly ConfigImport[] | undefined, now: n
 }
 
 /** The block: the read, then the machines and the chosen one's diff. */
-export function WholeChanges({ c, version, machines, onRead }: { c: Cluster; version: number; machines: readonly Machine[]; onRead(id: string | undefined): void }) {
+export function WholeChanges({
+  c,
+  version,
+  machines,
+  onRead,
+  onPreviewed,
+}: {
+  c: Cluster;
+  version: number;
+  machines: readonly Machine[];
+  onRead(id: string | undefined): void;
+  onPreviewed(p: ApplyPreviewed[]): void;
+}) {
   const client = useQueryClient();
   const now = useNow();
   const key = useRef("");
@@ -108,7 +120,7 @@ export function WholeChanges({ c, version, machines, onRead }: { c: Cluster; ver
   } else if (imp && (imp.state === "pending" || imp.state === "reading")) {
     body = <p className="note dim">The agent is reading the machines…</p>;
   } else if (imp?.state === "ready") {
-    body = <Machines c={c} imp={imp} version={version} machines={machines} again={readButton("Read again")} now={now} />;
+    body = <Machines c={c} imp={imp} version={version} machines={machines} again={readButton("Read again")} now={now} onPreviewed={onPreviewed} />;
   } else {
     body = (
       <div className="pv-none">
@@ -132,7 +144,23 @@ export function WholeChanges({ c, version, machines, onRead }: { c: Cluster; ver
   );
 }
 
-function Machines({ c, imp, version, machines, again, now }: { c: Cluster; imp: ConfigImport; version: number; machines: readonly Machine[]; again: ReactNode; now: number }) {
+function Machines({
+  c,
+  imp,
+  version,
+  machines,
+  again,
+  now,
+  onPreviewed,
+}: {
+  c: Cluster;
+  imp: ConfigImport;
+  version: number;
+  machines: readonly Machine[];
+  again: ReactNode;
+  now: number;
+  onPreviewed(p: ApplyPreviewed[]): void;
+}) {
   const readIds = new Set(imp.machines.filter((m) => m.read).map((m) => m.machineId));
   const [chosen, setChosen] = useState<string | undefined>(undefined);
   const sel = chosen && machines.some((m) => m.id === chosen) ? chosen : machines.find((m) => readIds.has(m.id))?.id;
@@ -144,6 +172,25 @@ function Machines({ c, imp, version, machines, again, now }: { c: Cluster; imp: 
       retry: false,
     })),
   });
+  // The previews shown, as the request echoes them: the hub refuses it when
+  // a machine is no longer compared as its preview was given on. As a
+  // string, so that a refetch giving the same previews changes nothing.
+  const seenKey = previews
+    .flatMap((q) => (q.isSuccess && q.data.importId === imp.id && q.data.intentVersion === version ? [`${q.data.machineId}=${q.data.previewDigest}`] : []))
+    .join(",");
+  useEffect(
+    () =>
+      onPreviewed(
+        seenKey
+          ? seenKey.split(",").map((x) => {
+              const [machineId = "", previewDigest = ""] = x.split("=");
+              return { machineId, previewDigest };
+            })
+          : [],
+      ),
+    [seenKey, onPreviewed],
+  );
+  useEffect(() => () => onPreviewed([]), [onPreviewed]);
   const at = machines.findIndex((m) => m.id === sel);
   const shown = at >= 0 ? previews[at] : undefined;
   return (

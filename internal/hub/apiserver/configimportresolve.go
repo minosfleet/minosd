@@ -619,6 +619,9 @@ func (s *Server) ResolveConfigImport(ctx context.Context, req server.ResolveConf
 			if err := nameActors(ctx, q, &first.SavedBy); err != nil {
 				return err
 			}
+			if err := replayText(ctx, q, req.ClusterId, &first); err != nil {
+				return err
+			}
 			resp = server.ResolveConfigImport201JSONResponse{Body: first, Headers: server.ResolveConfigImport201ResponseHeaders{Location: intentLocation(req.ClusterId)}}
 			return nil
 		}
@@ -718,7 +721,9 @@ func (s *Server) ResolveConfigImport(ctx context.Context, req server.ResolveConf
 		}
 		ev.Publish(server.ResourceKindClusterIntent, next.ID, server.Updated, req.ClusterId)
 		view := intentView(next)
+		// The record keeps no text: a replay reads it from the version.
 		kept := view
+		kept.Patches = nil
 		if err := nameActors(ctx, q, &view.SavedBy); err != nil {
 			return err
 		}

@@ -664,6 +664,11 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 			resp = server.CreateApplyRequest422ApplicationProblemPlusJSONResponse{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail}
 			return nil
 		}
+		if why := previewedForm(body); why != "" {
+			p := problem(422, why)
+			resp = server.CreateApplyRequest422ApplicationProblemPlusJSONResponse{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail}
+			return nil
+		}
 		var chosen []string
 		if body.MachineIds != nil {
 			var rule server.ApplyMachinesRule
@@ -872,6 +877,12 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 			if why != "" {
 				resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(why, conflict))
 				return nil
+			}
+			if body.Previewed != nil {
+				if why := previewedHeld(cur, *body.ConfigImportId, machines, ids, shown, *body.Previewed); why != "" {
+					resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(why, server.ApplyConflictPreviewChanged))
+					return nil
+				}
 			}
 		}
 		kind, id := actorOf(ctx)

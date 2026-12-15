@@ -725,6 +725,25 @@ model ApplyRequestCreate {
    * without having been shown.
    */
   configImportId?: string;
+
+  /**
+   * Only with configImportId: the previews of that import the caller looked at, each machine once,
+   * with the previewDigest its preview gave. The hub refuses the request (409 previewChanged) when
+   * a machine's comparison now names other differences than its preview was given on, or the
+   * intent's version moved: the layers that reach it changed with its node's labels, for one.
+   * A machine of the request not listed is bound only as configImportId says.
+   */
+  @maxItems(256)
+  previewed?: ApplyPreviewed[];
+}
+
+/** A machine's preview a request was asked on: the machine and the preview's previewDigest. */
+model ApplyPreviewed {
+  @maxLength(64)
+  machineId: string;
+
+  @pattern("^[0-9a-f]{64}$")
+  previewDigest: string;
 }
 
 /**
@@ -931,7 +950,8 @@ model ApplyCreateRefusedResponse {
     "ApplyConflictIntentNotCompared",
     "ApplyConflictImportNotUsable",
     "ApplyConflictAgentCannotCheckReads",
-    "ApplyConflictMachineNotImported"
+    "ApplyConflictMachineNotImported",
+    "ApplyConflictPreviewChanged"
   ]
 )
 enum ApplyConflict {
@@ -1038,6 +1058,13 @@ enum ApplyConflict {
    * or import the cluster again (an import replaces the text and every layer).
    */
   machineNotImported,
+
+  /**
+   * A machine named in previewed is now compared otherwise than its preview was given on, or is not
+   * a machine of the request, or the intent's version moved: what an apply would change on it is
+   * not what was shown. Look at its preview again.
+   */
+  previewChanged,
 }
 
 /** Problem details of a refused apply request or cancel (409): conflict says which rule refused it. */

@@ -184,6 +184,23 @@ func (s *Server) CreateApplyRequest(_ context.Context, req server.CreateApplyReq
 		p := problem(422, idempotencyMismatch)
 		return server.CreateApplyRequest422ApplicationProblemPlusJSONResponse{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail}, nil
 	}
+	if b := req.Body; b.Previewed != nil {
+		seen := map[string]bool{}
+		why := ""
+		for _, p := range *b.Previewed {
+			if seen[p.MachineId] {
+				why = "previewed names machine " + p.MachineId + " twice: name each machine once"
+			}
+			seen[p.MachineId] = true
+		}
+		if b.ConfigImportId == nil {
+			why = "previewed names previews of a config import: give configImportId with it, or leave previewed out"
+		}
+		if why != "" {
+			p := problem(422, why)
+			return server.CreateApplyRequest422ApplicationProblemPlusJSONResponse{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail}, nil
+		}
+	}
 	if prev != nil {
 		return prev.response.(server.CreateApplyRequest201JSONResponse), nil
 	}
@@ -273,6 +290,11 @@ func (s *Server) CreateApplyRequest(_ context.Context, req server.CreateApplyReq
 	if id := req.Body.ConfigImportId; id != nil {
 		if why := s.importBinds(req.ClusterId, *id, in, chosen); why != "" {
 			return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(why, server.ApplyConflictImportNotUsable)), nil
+		}
+		if p := req.Body.Previewed; p != nil {
+			if why := s.previewedHeld(s.configImports[*id], in, chosen, *p); why != "" {
+				return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(why, server.ApplyConflictPreviewChanged)), nil
+			}
 		}
 	}
 	now := s.now()

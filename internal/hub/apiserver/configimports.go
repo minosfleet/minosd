@@ -455,6 +455,9 @@ func (s *Server) SaveConfigImport(ctx context.Context, req server.SaveConfigImpo
 			if err := nameActors(ctx, q, &first.SavedBy); err != nil {
 				return err
 			}
+			if err := replayText(ctx, q, req.ClusterId, &first); err != nil {
+				return err
+			}
 			resp = server.SaveConfigImport201JSONResponse{Body: first, Headers: server.SaveConfigImport201ResponseHeaders{Location: intentLocation(req.ClusterId)}}
 			return nil
 		}
@@ -500,7 +503,9 @@ func (s *Server) SaveConfigImport(ctx context.Context, req server.SaveConfigImpo
 		}
 		ev.Publish(server.ResourceKindClusterIntent, next.ID, action, req.ClusterId)
 		view := intentView(next)
+		// The record keeps no text: a replay reads it from the version.
 		kept := view
+		kept.Patches = nil
 		if err := nameActors(ctx, q, &view.SavedBy); err != nil {
 			return err
 		}
@@ -552,4 +557,23 @@ func (s *Server) saveWhole(ctx context.Context, q store.Queries, ev *events.Batc
 		return store.ClusterIntent{}, err
 	}
 	return s.saveIntentCovering(ctx, q, clusterID, text, "", string(server.IntentFormWhole), prev, sql.NullString{String: string(covers), Valid: true})
+}
+
+// replayText puts back into a replayed answer the text its idempotency
+// record leaves out, read from the version the answer saved. A version no
+// longer kept (the intent deleted, or newer versions pushed it out), or a
+// text this hub now refuses, is answered without it, as a read would.
+func replayText(ctx context.Context, q store.Queries, clusterID string, v *server.ClusterIntent) error {
+	v.Patches = nil
+	row, err := q.GetIntentVersion(ctx, clusterID, v.Version)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if row.Patches != "" && checkTextAs(server.IntentForm(row.Form), row.Patches) == nil {
+		v.Patches = ptr(row.Patches)
+	}
+	return nil
 }
