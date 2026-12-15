@@ -81,7 +81,6 @@ import type {
   ConfigImportProblem,
   ConfigImportProposal,
   ConfigImportSave,
-  GetConfigImportPreviewParams,
   GetUpgradeTargetsParams,
   GroupPage,
   HistoryEntryPage,
@@ -2865,19 +2864,12 @@ export const useDeleteConfigImport = <TError = Problem,
 
 export const getGetConfigImportPreviewUrl = (clusterId: string,
     id: string,
-    params: GetConfigImportPreviewParams,) => {
-  const normalizedParams = new URLSearchParams();
+    machineId: string,) => {
 
-  Object.entries(params || {}).forEach(([key, value]) => {
 
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : String(value))
-    }
-  });
 
-  const stringifiedParams = normalizedParams.toString();
 
-  return stringifiedParams.length > 0 ? `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/preview?${stringifiedParams}` : `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/preview`
+  return `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/machines/${machineId}/preview`
 }
 
 /**
@@ -2887,9 +2879,9 @@ export const getGetConfigImportPreviewUrl = (clusterId: string,
  */
 export const getConfigImportPreview = async (clusterId: string,
     id: string,
-    params: GetConfigImportPreviewParams, options?: Parameters<typeof apiFetch>[1]): Promise<ConfigImportPreview> => {
+    machineId: string, options?: Parameters<typeof apiFetch>[1]): Promise<ConfigImportPreview> => {
 
-  return apiFetch<ConfigImportPreview>(getGetConfigImportPreviewUrl(clusterId,id,params),
+  return apiFetch<ConfigImportPreview>(getGetConfigImportPreviewUrl(clusterId,id,machineId),
   {
     ...options,
     method: 'GET'
@@ -2904,31 +2896,31 @@ export const getConfigImportPreview = async (clusterId: string,
 
 export const getGetConfigImportPreviewQueryKey = (clusterId: string,
     id: string,
-    params?: GetConfigImportPreviewParams,) => {
+    machineId: string,) => {
     return [
-    `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/preview`, ...(params ? [params] : [])
+    `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/machines/${machineId}/preview`
     ] as const;
     }
 
 
 export const getGetConfigImportPreviewQueryOptions = <TData = Awaited<ReturnType<typeof getConfigImportPreview>>, TError = Problem | ConfigImportProblem>(clusterId: string,
     id: string,
-    params: GetConfigImportPreviewParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportPreview>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+    machineId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportPreview>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetConfigImportPreviewQueryKey(clusterId,id,params);
+  const queryKey =  queryOptions?.queryKey ?? getGetConfigImportPreviewQueryKey(clusterId,id,machineId);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getConfigImportPreview>>> = ({ signal }) => getConfigImportPreview(clusterId,id,params, { signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getConfigImportPreview>>> = ({ signal }) => getConfigImportPreview(clusterId,id,machineId, { signal, ...requestOptions });
 
 
 
 
 
-   return  { queryKey, queryFn, enabled: clusterId !== null && clusterId !== undefined && id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getConfigImportPreview>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: clusterId !== null && clusterId !== undefined && id !== null && id !== undefined && machineId !== null && machineId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getConfigImportPreview>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type GetConfigImportPreviewQueryResult = NonNullable<Awaited<ReturnType<typeof getConfigImportPreview>>>
@@ -2943,7 +2935,7 @@ export type GetConfigImportPreviewQueryError = Problem | ConfigImportProblem
 export function useGetConfigImportPreview<TData = Awaited<ReturnType<typeof getConfigImportPreview>>, TError = Problem | ConfigImportProblem>(
  clusterId: string,
     id: string,
-    params: GetConfigImportPreviewParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportPreview>>, TError, TData>> & Pick<
+    machineId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportPreview>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getConfigImportPreview>>,
           TError,
@@ -2960,7 +2952,7 @@ export function useGetConfigImportPreview<TData = Awaited<ReturnType<typeof getC
 export function useGetConfigImportPreview<TData = Awaited<ReturnType<typeof getConfigImportPreview>>, TError = Problem | ConfigImportProblem>(
  clusterId: string,
     id: string,
-    params: GetConfigImportPreviewParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportPreview>>, TError, TData>> & Pick<
+    machineId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportPreview>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getConfigImportPreview>>,
           TError,
@@ -2977,7 +2969,7 @@ export function useGetConfigImportPreview<TData = Awaited<ReturnType<typeof getC
 export function useGetConfigImportPreview<TData = Awaited<ReturnType<typeof getConfigImportPreview>>, TError = Problem | ConfigImportProblem>(
  clusterId: string,
     id: string,
-    params: GetConfigImportPreviewParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportPreview>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+    machineId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportPreview>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -2988,11 +2980,11 @@ export function useGetConfigImportPreview<TData = Awaited<ReturnType<typeof getC
 export function useGetConfigImportPreview<TData = Awaited<ReturnType<typeof getConfigImportPreview>>, TError = Problem | ConfigImportProblem>(
  clusterId: string,
     id: string,
-    params: GetConfigImportPreviewParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportPreview>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+    machineId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportPreview>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetConfigImportPreviewQueryOptions(clusterId,id,params,options)
+  const queryOptions = getGetConfigImportPreviewQueryOptions(clusterId,id,machineId,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

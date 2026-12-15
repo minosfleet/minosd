@@ -2478,6 +2478,9 @@ export const ConfigImportConflict = {
   ConfigImportConflictNotWhole: 'notWhole',
   ConfigImportConflictNotCompared: 'notCompared',
   ConfigImportConflictMachineNotRead: 'machineNotRead',
+  ConfigImportConflictMachineChanged: 'machineChanged',
+  ConfigImportConflictLineNotManaged: 'lineNotManaged',
+  ConfigImportConflictNotPreviewed: 'notPreviewed',
 } as const;
 
 /**
@@ -2582,7 +2585,10 @@ export interface ConfigImportPreview {
      * @minimum 1
      */
   intentVersion: number;
-  /** When the agent read the machine. A change made on it since is not in the diff. */
+  /**
+     * When the agent read the machine. A preview is given only while the machine's current comparison
+     * names the same differences as the read.
+     */
   readAt: string;
   /**
      * A unified diff of the machine's configuration as read ("a") and as the intent renders it
@@ -6296,10 +6302,6 @@ export type ListConfigImportsParams = {
    */
   cursor?: PageParamsCursorParameter;
   sort?: ConfigImportSort;
-};
-
-export type GetConfigImportPreviewParams = {
-  machineId: string;
 };
 
 export type ListClusterHistoryParams = {
