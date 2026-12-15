@@ -1,6 +1,7 @@
 package intentview
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -138,6 +139,10 @@ func TestAPreviewShowsNoMoveOfADocumentALayerHolds(t *testing.T) {
 	}
 	if same.Diff != "" || same.Added != 0 || same.Removed != 0 || len(shown) != 0 {
 		t.Errorf("a machine that matches previews a change: +%d -%d %v\n%s", same.Added, same.Removed, shown, same.Diff)
+	}
+	// A matching machine on a line the manage mode does not change is still refused.
+	if _, _, err := Preview([]wholeimport.Layer{{Text: base}, {Name: "worker", Text: time}}, read, "1.99"); !errors.Is(err, ErrLineNotManaged) {
+		t.Errorf("a matching machine on line 1.99: %v", err)
 	}
 	changed := strings.Replace(time, "enabled: false", "enabled: true", 1)
 	one, shown, err := Preview([]wholeimport.Layer{{Text: base}, {Name: "worker", Text: changed}}, read, "1.14")

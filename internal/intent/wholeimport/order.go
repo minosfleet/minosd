@@ -108,7 +108,8 @@ type keyed struct {
 }
 
 // docNodes are a text's documents in order. A document that is not a
-// mapping makes the text unreadable.
+// mapping, or a node with an anchor or an alias, makes the text unreadable:
+// moving a key past another could change what an alias names.
 func docNodes(text string) ([]keyed, error) {
 	var out []keyed
 	dec := yaml.NewDecoder(strings.NewReader(text))
@@ -128,6 +129,9 @@ func docNodes(text string) ([]keyed, error) {
 		if m.Kind != yaml.MappingNode {
 			return nil, errors.New("wholeimport: a document that is not a mapping")
 		}
+		if hasAnchor(m) {
+			return nil, errors.New("wholeimport: an anchor or alias")
+		}
 		out = append(out, keyed{key: scalarOf(m, "kind") + "\x00" + scalarOf(m, "name"), root: m})
 	}
 }
@@ -140,4 +144,18 @@ func scalarOf(m *yaml.Node, key string) string {
 		}
 	}
 	return ""
+}
+
+// hasAnchor says whether a node or one under it has an anchor or is an
+// alias.
+func hasAnchor(n *yaml.Node) bool {
+	if n.Kind == yaml.AliasNode || n.Anchor != "" {
+		return true
+	}
+	for _, c := range n.Content {
+		if hasAnchor(c) {
+			return true
+		}
+	}
+	return false
 }

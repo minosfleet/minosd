@@ -186,8 +186,9 @@ var errKeptMoved = errors.New("apply: a kept value would move to another list el
 // in the machine's order: its documents first as the machine holds them,
 // then the ones it does not, and each document's keys as the machine's
 // same document runs (wholeimport.OrderNodeLike). The order says nothing
-// to Talos; kept, the machine's text changes only where a value does, as
-// the preview shows it.
+// to Talos; kept, a document or a field no longer moves where a value does
+// not change. The text is still written anew: comments, quoting styles and
+// the writing of lists are the rendering's.
 func fillWhole(text string, raw []byte) ([]byte, Reason) {
 	order, err := documentList(raw)
 	if err != nil {
