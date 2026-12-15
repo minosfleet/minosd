@@ -3630,7 +3630,9 @@ type ApplyRequest struct {
 	IntentVersion int64 `json:"intentVersion"`
 
 	// MachineIds The machines the request is limited to, by their ids (a machine's id as the machines of the
-	// cluster read it), in the order they were sent. Absent: every machine of the cluster.
+	// cluster read it), in the order they were sent. Absent: every machine of the cluster. On an intent
+	// of the whole form a request is never of every machine: one sent without machines is stored and
+	// read with the machines its version covers that were in the cluster when it was made.
 	MachineIds *[]string `json:"machineIds,omitempty"`
 
 	// Machines The machines of the rollout as the agent last reported them: control planes first, then
@@ -3692,7 +3694,9 @@ type ApplyRequestCreate struct {
 	IntentVersion int64 `json:"intentVersion"`
 
 	// MachineIds Limit the request to these machines, by their ids (a machine's id as the machines of the cluster
-	// read it); each once, each a machine of the cluster now. Absent: every machine of the cluster.
+	// read it); each once, each a machine of the cluster now. Absent: every machine of the cluster, or,
+	// on an intent of the whole form, every machine its version covers that is in the cluster now (the
+	// request is stored and read with those machines named).
 	// The agent still takes control planes first, then workers, one at a time, and its health gates
 	// still read every control plane; the machines not chosen are not changed.
 	MachineIds *[]string `json:"machineIds,omitempty"`

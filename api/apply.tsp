@@ -589,7 +589,9 @@ model ApplyRequest {
 
   /**
    * The machines the request is limited to, by their ids (a machine's id as the machines of the
-   * cluster read it), in the order they were sent. Absent: every machine of the cluster.
+   * cluster read it), in the order they were sent. Absent: every machine of the cluster. On an intent
+   * of the whole form a request is never of every machine: one sent without machines is stored and
+   * read with the machines its version covers that were in the cluster when it was made.
    */
   @minItems(1)
   @maxItems(256)
@@ -679,7 +681,9 @@ model ApplyRequestCreate {
 
   /**
    * Limit the request to these machines, by their ids (a machine's id as the machines of the cluster
-   * read it); each once, each a machine of the cluster now. Absent: every machine of the cluster.
+   * read it); each once, each a machine of the cluster now. Absent: every machine of the cluster, or,
+   * on an intent of the whole form, every machine its version covers that is in the cluster now (the
+   * request is stored and read with those machines named).
    * The agent still takes control planes first, then workers, one at a time, and its health gates
    * still read every control plane; the machines not chosen are not changed.
    */
@@ -1022,8 +1026,8 @@ enum ApplyConflict {
 
   /**
    * The intent is the machines' whole configuration and a chosen machine is not among the machines
-   * its version covers (machineIds of the intent), or no machine of the cluster is: import the
-   * machine first, or leave it out.
+   * its version covers (machineIds of the intent), or no machine of the cluster is: leave it out,
+   * or import the cluster again (an import replaces the text and every layer).
    */
   machineNotImported,
 }

@@ -233,7 +233,7 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
           )}
         </div>
       )}
-      {left > 0 && <p className="note dim">{plural(left, "machine")} not in the configuration: Apply leaves {left === 1 ? "it" : "them"} until imported.</p>}
+      {left > 0 && <p className="note dim">{plural(left, "machine")} not in the configuration: Apply leaves {left === 1 ? "it" : "them"}; an import of the cluster takes {left === 1 ? "it" : "them"} in.</p>}
     </div>
   );
   const atOnceRow = (

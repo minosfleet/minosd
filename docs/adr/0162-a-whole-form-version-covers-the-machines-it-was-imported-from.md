@@ -25,9 +25,17 @@ warnings, though its configuration was never read or shown.
 
 ## Consequences
 
-- A new machine is left alone until it is imported; the console says
-  so per machine.
+- A new machine is left alone until the cluster is imported again
+  (which replaces the text and every layer); the Apply dialog counts
+  the machines it leaves.
+- A machine's id comes from its cluster and address: a replacement
+  that takes a covered machine's address is covered, and takes the old
+  machine's layer. Where reads are allowed the preview shows it; where
+  they are forbidden only the warnings do.
 - Requests of the whole form always name their machines, so they need
-  an agent that takes chosen machines.
+  an agent that takes chosen machines, and a covered machine that
+  leaves before its turn ends the run `chosenMachineGone`.
+- A whole-form request stored without a list (made before this
+  change) is given to no agent.
 - A whole intent saved before this list covers no machine: import the
   cluster again.
