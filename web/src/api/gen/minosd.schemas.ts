@@ -291,7 +291,7 @@ export const ApplyConflict = {
   ApplyConflictImportNotUsable: 'importNotUsable',
   ApplyConflictAgentCannotCheckReads: 'agentCannotCheckReads',
   ApplyConflictMachineNotImported: 'machineNotImported',
-  previewChanged: 'previewChanged',
+  ApplyConflictPreviewChanged: 'previewChanged',
 } as const;
 
 /**
