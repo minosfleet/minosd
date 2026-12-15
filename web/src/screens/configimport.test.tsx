@@ -123,6 +123,9 @@ describe("import the whole configuration", () => {
     expect(screen.getByText("Images owned by upgrades: 1 path")).toBeTruthy();
     expect(screen.getByText(/alpha-w-1: holds a private key/)).toBeTruthy();
     expect(screen.getByText(/replaces version 3/)).toBeTruthy();
+    // The layers come first, the chosen layer's text after them (left, then right).
+    const layers = screen.getByText("Layers proposed");
+    expect(layers.compareDocumentPosition(screen.getByRole("group", { name: "Base · all machines" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Role · control planes" }));
     expect(screen.getByRole("group", { name: "Role · control planes" }).textContent).toContain("certSANs");
     fireEvent.click(save);
