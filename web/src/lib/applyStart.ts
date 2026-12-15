@@ -61,6 +61,8 @@ export function conflictWords(conflict: ApplyConflict | string | undefined, aske
       return "The agent has not said it applies a whole configuration: update it, or restart its pod after a hub upgrade.";
     case "intentNotCompared":
       return "A machine has not been compared with this version yet: wait for the next comparison, or choose compared machines.";
+    case "importNotUsable":
+      return "The read shown cannot bind this apply: read the machines again, or choose the machines it read.";
     default:
       return conflict ? `The hub refused it (${conflict}).` : "The hub refused it.";
   }

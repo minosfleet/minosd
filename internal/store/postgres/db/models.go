@@ -58,6 +58,8 @@ type ApplyRequest struct {
 	WorkersAtOnce        sql.NullString
 	AcknowledgedWarnings sql.NullString
 	Shown                sql.NullString
+	ConfigImportID       sql.NullString
+	BoundReads           sql.NullString
 }
 
 type AttachLink struct {
@@ -121,6 +123,7 @@ type Cluster struct {
 	AgentConfigImportEpoch      int64
 	AgentConfigImport           string
 	AgentIntentWholeEpoch       int64
+	AgentApplyReadsEpoch        int64
 }
 
 type ClusterComponent struct {

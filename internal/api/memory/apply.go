@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/minosfleet/minosd/internal/api/server"
+	intentcore "github.com/minosfleet/minosd/internal/intent"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 )
 
@@ -245,6 +246,11 @@ func (s *Server) CreateApplyRequest(_ context.Context, req server.CreateApplyReq
 			return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("another apply request of the cluster is not finished", server.ApplyConflictRequestOpen)), nil
 		}
 	}
+	if id := req.Body.ConfigImportId; id != nil {
+		if why := s.importBinds(req.ClusterId, *id, in, chosen); why != "" {
+			return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(why, server.ApplyConflictImportNotUsable)), nil
+		}
+	}
 	now := s.now()
 	r := &server.ApplyRequest{
 		Id: s.nextID("ar"), ClusterId: req.ClusterId, IntentVersion: in.Version, State: server.ApplyPending,
@@ -256,6 +262,10 @@ func (s *Server) CreateApplyRequest(_ context.Context, req server.CreateApplyReq
 	}
 	if chosen != nil {
 		r.MachineIds = &chosen
+	}
+	if id := req.Body.ConfigImportId; id != nil {
+		v := *id
+		r.ConfigImportId = &v
 	}
 	if w := req.Body.WorkersAtOnce; w != nil {
 		v := *w
@@ -405,4 +415,41 @@ func (s *Server) keepNewest(clusterID string) {
 			s.events.publish(server.ResourceKindApplyRequest, r.Id, server.Deleted, clusterID)
 		}
 	}
+}
+
+// importBinds says why the config import id cannot bind a request of the
+// intent on the chosen machines (every machine of the cluster when chosen
+// is nil), or "": it must be the cluster's, ready, of an intent of the
+// whole form, and hold a read with its digest of every such machine. The
+// stand-in has no agent to check the reads; it keeps the id.
+func (s *Server) importBinds(clusterID, id string, in *server.ClusterIntent, chosen []string) string {
+	ci, ok := s.configImports[id]
+	switch {
+	case in.Form != server.IntentFormWhole:
+		return "the intent is of the patches form: a config import binds only a request of the whole form; leave configImportId out"
+	case !ok || ci.view.ClusterId != clusterID:
+		return "the cluster has no such config import"
+	case ci.view.State != server.ConfigImportStateReady || ci.reading == nil:
+		return "the config import is not ready, or its values were dropped: import again"
+	}
+	read := map[string]bool{}
+	for _, m := range ci.reading.Machines {
+		if intentcore.ReadDigestForm.MatchString(m.Read) {
+			read[m.ID] = true
+		}
+	}
+	ids := chosen
+	if ids == nil {
+		for mid, m := range s.machines {
+			if m.ClusterId == clusterID {
+				ids = append(ids, mid)
+			}
+		}
+	}
+	for _, mid := range ids {
+		if !read[mid] {
+			return "the config import did not read every machine of the request with its digest (a machine not reached, or an agent before the digest): import again, or choose the machines it read"
+		}
+	}
+	return ""
 }

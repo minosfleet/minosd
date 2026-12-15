@@ -137,11 +137,18 @@ func TestWhatARequestWasJudgedOnIsTakenOnlyInItsForm(t *testing.T) {
 	m := func(addr, digest string) *linkv1alpha1.MachineShown {
 		return &linkv1alpha1.MachineShown{Machine: addr, Digest: digest}
 	}
-	if got, ok := shownForm(shown()); !ok || got != nil {
-		t.Errorf("none: %v %v", got, ok)
+	read := "0123456789abcdef:" + strings.Repeat("b", 64)
+	r := func(addr, digest, read string) *linkv1alpha1.MachineShown {
+		return &linkv1alpha1.MachineShown{Machine: addr, Digest: digest, Read: read}
 	}
-	if got, ok := shownForm(shown(m("10.0.0.1", d), m("fd00::1", d))); !ok || len(got) != 2 || got["10.0.0.1"] != d {
-		t.Errorf("two machines: %v %v", got, ok)
+	if got, reads, ok := shownForm(shown()); !ok || got != nil || reads != nil {
+		t.Errorf("none: %v %v %v", got, reads, ok)
+	}
+	if got, reads, ok := shownForm(shown(m("10.0.0.1", d), m("fd00::1", d))); !ok || len(got) != 2 || got["10.0.0.1"] != d || reads != nil {
+		t.Errorf("two machines: %v %v %v", got, reads, ok)
+	}
+	if got, reads, ok := shownForm(shown(r("10.0.0.1", d, read), m("fd00::1", d))); !ok || len(got) != 2 || len(reads) != 1 || reads["10.0.0.1"] != read {
+		t.Errorf("one machine with its read: %v %v %v", got, reads, ok)
 	}
 	many := make([]*linkv1alpha1.MachineShown, 0, maxChosen+1)
 	for i := range maxChosen + 1 {
@@ -155,8 +162,11 @@ func TestWhatARequestWasJudgedOnIsTakenOnlyInItsForm(t *testing.T) {
 		"a short digest":               shown(m("10.0.0.1", d[:63])),
 		"an upper-case digest":         shown(m("10.0.0.1", strings.Repeat("A", 64))),
 		"more than a report":           shown(many...),
+		"a read without its key":       shown(r("10.0.0.1", d, strings.Repeat("b", 64))),
+		"a read of a short key":        shown(r("10.0.0.1", d, "0123:"+strings.Repeat("b", 64))),
+		"an upper-case read":           shown(r("10.0.0.1", d, "0123456789abcdef:"+strings.Repeat("B", 64))),
 	} {
-		if _, ok := shownForm(o); ok {
+		if _, _, ok := shownForm(o); ok {
 			t.Errorf("%s: taken", name)
 		}
 	}

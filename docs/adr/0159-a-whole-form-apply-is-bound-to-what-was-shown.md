@@ -39,3 +39,7 @@ it with no word that said why.
   overwritten with the text's value.
 - A machine refused when the rollout is judged halts it before any
   machine is changed; one refused at its own turn halts what is left.
+
+Later: a request that names a config import is also bound to its read
+of each machine, values included
+([0161](0161-a-whole-form-request-is-bound-to-the-read-it-was-shown.md)).

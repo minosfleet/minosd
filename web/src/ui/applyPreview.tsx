@@ -5,12 +5,12 @@
 // machines from here (createConfigImport). The diff holds the owner's
 // text, so only operators see it, as the hub rules.
 //
-// Nothing binds the request to the diff shown: the request is bound to
-// the comparison it is judged on. The block says so where it matters, by
-// telling the owner to read again before applying when the read is old.
+// The request names the import shown (configImportId): the agent checks
+// each machine against that read right before it changes it, and refuses
+// one that is no longer as shown.
 
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { ApiError } from "../api/fetcher";
 import { createConfigImport, getGetConfigImportPreviewQueryOptions, getListConfigImportsQueryKey, getListConfigImportsQueryOptions } from "../api/gen/minosd";
@@ -62,7 +62,7 @@ export function currentImport(items: readonly ConfigImport[] | undefined, now: n
 }
 
 /** The block: the read, then the machines and the chosen one's diff. */
-export function WholeChanges({ c, version, machines }: { c: Cluster; version: number; machines: readonly Machine[] }) {
+export function WholeChanges({ c, version, machines, onRead }: { c: Cluster; version: number; machines: readonly Machine[]; onRead(id: string | undefined): void }) {
   const client = useQueryClient();
   const now = useNow();
   const key = useRef("");
@@ -73,6 +73,9 @@ export function WholeChanges({ c, version, machines }: { c: Cluster; version: nu
     refetchInterval: (q) => (q.state.data?.items[0] && (q.state.data.items[0].state === "pending" || q.state.data.items[0].state === "reading") ? POLL_MS : false),
   });
   const imp = currentImport(list.data?.items, now);
+  // The read the request is bound to: the one shown, once it is ready.
+  const bound = imp?.state === "ready" ? imp.id : undefined;
+  useEffect(() => onRead(bound), [bound, onRead]);
   const read = async () => {
     if (busy) {
       return;
@@ -146,7 +149,7 @@ function Machines({ c, imp, version, machines, again, now }: { c: Cluster; imp: 
   return (
     <>
       <p className="fhint">
-        Read {ago(imp.readAt, now)}. The apply changes what the agent compares when it starts: read again right before you apply. {again}
+        Read {ago(imp.readAt, now)}. A machine changed since this read is not changed: read again to see it. {again}
       </p>
       <div className="pv-cols">
         <div className="pv-side" role="listbox" aria-label="Machines, in order">

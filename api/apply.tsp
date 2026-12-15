@@ -68,7 +68,8 @@ enum ApplyRequestState {
     "ApplyReasonAgentCannotLayer",
     "ApplyReasonAgentCannotRemove",
     "ApplyReasonMachineLayerUnresolved",
-    "ApplyReasonAgentCannotBatch"
+    "ApplyReasonAgentCannotBatch",
+    "ApplyReasonAgentCannotCheckReads"
   ]
 )
 enum ApplyRequestReason {
@@ -159,6 +160,13 @@ enum ApplyRequestReason {
    * this hub learned to ask): nothing was given to it.
    */
   agentCannotBatch,
+
+  /**
+   * The request is bound to a config import (configImportId) and the cluster's agent did not say in
+   * its session that it checks a machine against its read before changing it (an agent of an
+   * earlier version, rolled back in the cluster): nothing was given to it.
+   */
+  agentCannotCheckReads,
 }
 
 /** Where a machine is in a rollout, as the agent says. */
@@ -247,7 +255,8 @@ enum MachineApplyState {
     "MachineApplyReasonTaintOnWorker",
     "MachineApplyReasonDocumentNotShown",
     "MachineApplyReasonKeptValueMoved",
-    "MachineApplyReasonChangedSinceCompared"
+    "MachineApplyReasonChangedSinceCompared",
+    "MachineApplyReasonChangedSinceShown"
   ]
 )
 enum MachineApplyReason {
@@ -336,6 +345,14 @@ enum MachineApplyReason {
    * Wait for the next comparison and make a new request.
    */
   changedSinceCompared,
+
+  /**
+   * A request made after a config import (configImportId): the machine's configuration, read again
+   * by the agent right before it would change it, is no longer the one the import read and the
+   * preview showed, or the cluster's digest key changed since. Nothing was sent to the machine.
+   * Import again, look at the preview, and make a new request.
+   */
+  changedSinceShown,
 }
 
 /** One step of the agent's own log of a machine. */
@@ -594,6 +611,10 @@ model ApplyRequest {
   @maxItems(32)
   acknowledgedWarnings: ApplyWarning[];
 
+  /** The config import the request is bound to, as it was asked with; absent for none. */
+  @visibility(Lifecycle.Read)
+  configImportId?: string;
+
   @visibility(Lifecycle.Read)
   state: ApplyRequestState;
 
@@ -688,6 +709,18 @@ model ApplyRequestCreate {
    */
   @maxItems(32)
   acknowledgedWarnings?: ApplyWarning[];
+
+  /**
+   * Only for an intent of the whole form: the config import whose previews the caller looked at.
+   * The hub binds each machine of the request to that import's read of it, and the agent, right
+   * before it changes a machine, reads it again and refuses it when its configuration is no longer
+   * that read (changedSinceShown): nothing changes on a machine that the previews did not show as
+   * it is. The import must be ready and have read every machine of the request (409
+   * importNotUsable otherwise). Absent: each machine is bound only to the differences its
+   * comparison named; a value changed afterwards at a path already named differing is applied
+   * without having been shown.
+   */
+  configImportId?: string;
 }
 
 /**
@@ -876,7 +909,8 @@ model ApplyCreateRefusedResponse {
     "ApplyConflictWarningsNotAcknowledged",
     "ApplyConflictIntentNotApplied",
     "ApplyConflictAgentCannotApplyWhole",
-    "ApplyConflictIntentNotCompared"
+    "ApplyConflictIntentNotCompared",
+    "ApplyConflictImportNotUsable"
   ]
 )
 enum ApplyConflict {
@@ -962,6 +996,14 @@ enum ApplyConflict {
    * cannot be told. Wait for the agent's next comparison, or choose the compared machines.
    */
   intentNotCompared,
+
+  /**
+   * The request names a config import that cannot bind it: not of this cluster, not ready or its
+   * values dropped, a request of the patches form, or a machine of the request the import did not
+   * read or read without its digest (an agent before it), or an agent that has not said in its
+   * session that it checks a machine against its read. Import again, or leave configImportId out.
+   */
+  importNotUsable,
 }
 
 /** Problem details of a refused apply request or cancel (409): conflict says which rule refused it. */

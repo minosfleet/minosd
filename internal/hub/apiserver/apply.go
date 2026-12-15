@@ -138,9 +138,24 @@ func shownOf(r store.ApplyRequest) ([]*linkv1alpha1.MachineShown, error) {
 	if err := json.Unmarshal([]byte(r.Shown.String), &m); err != nil {
 		return nil, fmt.Errorf("apply request %s: what it was judged on is not a map of digests", r.ID)
 	}
+	// A request bound to a config import carries each machine's read: one
+	// without its read would go bound to its comparison only, so the
+	// request is not offered at all.
+	bound, err := boundOf(r)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]*linkv1alpha1.MachineShown, 0, len(m))
 	for _, addr := range slices.Sorted(maps.Keys(m)) {
-		out = append(out, &linkv1alpha1.MachineShown{Machine: addr, Digest: m[addr]})
+		x := &linkv1alpha1.MachineShown{Machine: addr, Digest: m[addr]}
+		if bound != nil {
+			read, ok := bound[addr]
+			if !ok {
+				return nil, fmt.Errorf("apply request %s: a machine it was judged on has no read of its config import", r.ID)
+			}
+			x.Read = read
+		}
+		out = append(out, x)
 	}
 	return out, nil
 }
@@ -444,6 +459,9 @@ func applyView(r store.ApplyRequest, now time.Time, lost time.Duration, machines
 		return out, err
 	}
 	out.AcknowledgedWarnings = warningWords(ack)
+	if r.ConfigImportID.Valid {
+		out.ConfigImportId = &r.ConfigImportID.String
+	}
 	chosen, err := chosenOf(r)
 	if err != nil {
 		return out, err
@@ -777,6 +795,20 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(p)
 			return nil
 		}
+		// The read the caller was shown, machine by machine: the agent
+		// refuses a machine that is no longer as it was read.
+		var bound map[string]string
+		if body.ConfigImportId != nil {
+			var why string
+			bound, why, err = s.boundReads(ctx, q, c, *body.ConfigImportId, cur.Form == string(server.IntentFormWhole), shown)
+			if err != nil {
+				return err
+			}
+			if why != "" {
+				resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(why, server.ApplyConflictImportNotUsable))
+				return nil
+			}
+		}
 		kind, id := actorOf(ctx)
 		row := store.ApplyRequest{
 			ID: newID(applyPrefix), ClusterID: req.ClusterId, IntentVersion: cur.Version, IntentDigest: cur.digest,
@@ -808,6 +840,11 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 				return err
 			}
 			row.Shown = sql.NullString{String: string(b), Valid: true}
+		}
+		if bound != nil {
+			if err := withBound(&row, *body.ConfigImportId, bound); err != nil {
+				return err
+			}
 		}
 		// What the machines had at the intent's paths now, for a later
 		// revert of this request to tell a field it adds from one it
@@ -1345,6 +1382,10 @@ func (a *ApplyLink) offerOf(ctx context.Context, q store.Queries, c store.Cluste
 		// Nor one of the whole form to an agent that did not say it takes
 		// that form: it would refuse every machine.
 		why = string(server.ApplyReasonIntentRefused)
+	case r.BoundReads.Valid && c.AgentApplyReadsEpoch != epoch:
+		// Nor one bound to a read to an agent that did not say it checks
+		// machines against their reads: it would apply what was not shown.
+		why = string(server.ApplyReasonAgentCannotCheckReads)
 	case len(cur.layers) > 0 && c.AgentLayersEpoch != epoch:
 		// An agent that did not say in this session that it takes layers
 		// is given no request on an intent that has them: it would apply

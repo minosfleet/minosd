@@ -11,6 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 )
 
@@ -45,6 +46,13 @@ type ApplyOffer struct {
 	// whose digest is now another or that has none. Nil when the offer
 	// names none.
 	Shown map[string]string
+	// Reads, for a request made after a config import, is the read of each
+	// machine the owner was shown: per machine address, the keyed digest
+	// of its read (intent.ReadDigestForm). The agent reads the machine
+	// again right before it changes it and refuses it when the digest is
+	// now another. Nil when the offer names none; a machine of Shown
+	// without an entry here is bound to its comparison only.
+	Reads map[string]string
 	// Takeover says that the request ran in an earlier session, which is
 	// gone: Last is the last report of its machines the hub took, in the
 	// engine's words. Only Poll with takeover gives one.
@@ -78,26 +86,37 @@ func acknowledgedWords(o *linkv1alpha1.ApplyOffer) []string {
 // shownForm reads what an offer says its request was judged on: each
 // machine an address as chosenForm takes it, each once, each digest 64
 // lowercase hex digits, at most maxChosen. nil for none.
-func shownForm(o *linkv1alpha1.ApplyOffer) (map[string]string, bool) {
+// A read, when set, is in intent.ReadDigestForm; reads is nil when no
+// machine has one.
+func shownForm(o *linkv1alpha1.ApplyOffer) (shown, reads map[string]string, ok bool) {
 	ss := o.GetShown()
 	if len(ss) == 0 {
-		return nil, true
+		return nil, nil, true
 	}
 	if len(ss) > maxChosen {
-		return nil, false
+		return nil, nil, false
 	}
-	out := make(map[string]string, len(ss))
+	shown = make(map[string]string, len(ss))
 	for _, x := range ss {
 		a, err := netip.ParseAddr(x.GetMachine())
 		if err != nil || a.Zone() != "" || a.String() != x.GetMachine() || !shownDigestForm.MatchString(x.GetDigest()) {
-			return nil, false
+			return nil, nil, false
 		}
-		if _, twice := out[x.GetMachine()]; twice {
-			return nil, false
+		if _, twice := shown[x.GetMachine()]; twice {
+			return nil, nil, false
 		}
-		out[x.GetMachine()] = x.GetDigest()
+		shown[x.GetMachine()] = x.GetDigest()
+		if r := x.GetRead(); r != "" {
+			if !intent.ReadDigestForm.MatchString(r) {
+				return nil, nil, false
+			}
+			if reads == nil {
+				reads = map[string]string{}
+			}
+			reads[x.GetMachine()] = r
+		}
 	}
-	return out, true
+	return shown, reads, true
 }
 
 var shownDigestForm = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -241,13 +260,13 @@ func (c *Client) Poll(ctx context.Context, epoch uint64, stream string, upgrades
 		if !ok {
 			return ApplyOffer{}, false, ErrBadAnswer
 		}
-		shown, ok := shownForm(o)
+		shown, reads, ok := shownForm(o)
 		if !ok {
 			return ApplyOffer{}, false, ErrBadAnswer
 		}
 		return ApplyOffer{Request: o.GetRequest(), IntentVersion: o.GetIntentVersion(), IntentDigest: o.GetIntentDigest(),
 			BatchCount: int(o.GetBatchCount()), BatchPercent: int(o.GetBatchPercent()), Acknowledged: acknowledgedWords(o),
-			Shown: shown, Takeover: o.GetTakeover(), Last: last}, true, nil
+			Shown: shown, Reads: reads, Takeover: o.GetTakeover(), Last: last}, true, nil
 	case *linkv1alpha1.ApplyPollResponse_Chosen:
 		o := r.Chosen
 		if !requestForm.MatchString(o.GetRequest()) || o.GetIntentVersion() == 0 || !digestForm.MatchString(o.GetIntentDigest()) || !chosenForm(o.GetMachines()) || !batchForm(o) {
@@ -257,13 +276,13 @@ func (c *Client) Poll(ctx context.Context, epoch uint64, stream string, upgrades
 		if !ok {
 			return ApplyOffer{}, false, ErrBadAnswer
 		}
-		shown, ok := shownForm(o)
+		shown, reads, ok := shownForm(o)
 		if !ok {
 			return ApplyOffer{}, false, ErrBadAnswer
 		}
 		return ApplyOffer{Request: o.GetRequest(), IntentVersion: o.GetIntentVersion(), IntentDigest: o.GetIntentDigest(),
 			Machines: append([]string(nil), o.GetMachines()...), BatchCount: int(o.GetBatchCount()), BatchPercent: int(o.GetBatchPercent()),
-			Acknowledged: acknowledgedWords(o), Shown: shown, Takeover: o.GetTakeover(), Last: last}, true, nil
+			Acknowledged: acknowledgedWords(o), Shown: shown, Reads: reads, Takeover: o.GetTakeover(), Last: last}, true, nil
 	case *linkv1alpha1.ApplyPollResponse_Update:
 		return updateOffer(r.Update)
 	case *linkv1alpha1.ApplyPollResponse_Upgrade:

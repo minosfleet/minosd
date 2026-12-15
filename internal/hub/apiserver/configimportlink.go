@@ -13,6 +13,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/hub/events"
+	core "github.com/minosfleet/minosd/internal/intent"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/intent/wholeimport"
 	"github.com/minosfleet/minosd/internal/link/content"
@@ -65,7 +66,7 @@ const (
 
 // Hello records what a Hello said of config imports: reads says the agent
 // reads them, setting is the owner's setting it said.
-func (l *ImportLink) Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, reads bool, setting string, whole bool) (func(), error) {
+func (l *ImportLink) Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, reads bool, setting string, whole, applyReads bool) (func(), error) {
 	if setting != store.ConfigImportAllowed && setting != store.ConfigImportForbidden {
 		setting = ""
 	}
@@ -85,6 +86,16 @@ func (l *ImportLink) Hello(ctx context.Context, q store.Queries, clusterID strin
 	}
 	if c.AgentIntentWholeEpoch != wholeEpoch {
 		if _, err := q.SetClusterAgentIntentWhole(ctx, clusterID, wholeEpoch); err != nil {
+			return nil, err
+		}
+	}
+	// So is checking a machine against its read before an apply.
+	var readsEpoch int64
+	if applyReads {
+		readsEpoch = epoch
+	}
+	if c.AgentApplyReadsEpoch != readsEpoch {
+		if _, err := q.SetClusterAgentApplyReads(ctx, clusterID, readsEpoch); err != nil {
 			return nil, err
 		}
 	}
@@ -273,7 +284,14 @@ func (l *ImportLink) Result(ctx context.Context, q store.Queries, clusterID stri
 		for _, p := range m.GetOwnedByUpgrades() {
 			owned = append(owned, intent.ImportPath{Document: p.GetDocument(), Path: p.GetPath()})
 		}
-		reading.Machines = append(reading.Machines, intent.ImportMachine{ID: mid, Role: m.Role, Text: m.Text, OwnedByUpgrades: owned})
+		// The read's digest: the hub cannot make or check one, and only
+		// carries it to a request. One not in its form is not kept, so no
+		// request can be bound to that machine.
+		read := m.GetRead()
+		if !core.ReadDigestForm.MatchString(read) {
+			read = ""
+		}
+		reading.Machines = append(reading.Machines, intent.ImportMachine{ID: mid, Role: m.Role, Text: m.Text, OwnedByUpgrades: owned, Read: read, Addr: m.GetMachine()})
 	}
 	// A machine asked for that the read does not name was not reached.
 	for a, mid := range asked {

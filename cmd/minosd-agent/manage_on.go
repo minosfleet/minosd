@@ -57,6 +57,9 @@ type enginePod struct {
 	answers func(context.Context) error
 	roles   apply.Roles
 	taints  apply.TaintReader
+	// key is the cluster's digest key, the collector's: a machine of a
+	// request bound to a config import is checked against its read with it.
+	key func(context.Context) (*observe.Key, error)
 }
 
 // inClusterPod is the enginePod of the pod this process runs in.
@@ -77,7 +80,8 @@ func inClusterPod() (enginePod, error) {
 	if err != nil {
 		return enginePod{}, err
 	}
-	return enginePod{events: events, roles: roles, taints: taintsOf(roles), answers: func(ctx context.Context) error {
+	keys := &observe.SecretKeyStore{Client: clients.Secrets, Name: kube.DigestKeySecret}
+	return enginePod{events: events, roles: roles, taints: taintsOf(roles), key: keys.Key, answers: func(ctx context.Context) error {
 		// One authenticated request as the agent's account: its own Lease,
 		// which its Role lets it read.
 		_, err := clients.Leases.Get(ctx, kube.Lease, metav1.GetOptions{})
@@ -127,6 +131,7 @@ func engineConfig(pod func() (enginePod, error), log *slog.Logger) (apply.Config
 		APIServer:   api,
 		Roles:       p.roles,
 		Taints:      p.taints,
+		Key:         p.key,
 		Dial:        readyz.Dial,
 		Log:         log,
 		MaxMachines: run.MaxMachines,

@@ -142,14 +142,17 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
     });
   // The hub's validation of the version's parts: its errors stop the apply, as in the editor.
   const advice = useVersionAdvice(c.id, intent);
-  const stop = need.notApplied.length > 0 || !acked || (advice.state === "done" && advice.errors > 0);
+  // A whole form is applied bound to the read shown, where the cluster allows reads.
+  const [readId, setReadId] = useState<string | undefined>(undefined);
+  const needsRead = whole && c.attachment.configImport === "allowed" && !readId;
+  const stop = need.notApplied.length > 0 || !acked || needsRead || (advice.state === "done" && advice.errors > 0);
   const toggle = (id: string, on: boolean) => setChosen((was) => (on ? [...was.filter((x) => x !== id), id] : was.filter((x) => x !== id)));
   const start = async () => {
     if (busy || (pick && picked.length === 0) || stop) {
       return;
     }
     const ids = pick ? picked.map((x) => x.id) : undefined;
-    const choice = `${choiceOf(ids)}:${needKey}`;
+    const choice = `${choiceOf(ids)}:${needKey}:${readId ?? ""}`;
     let key = keys.current.get(choice);
     if (!key) {
       key = crypto.randomUUID();
@@ -160,7 +163,13 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
     try {
       const r = await createApplyRequest(
         c.id,
-        { intentVersion: version, ...(ids ? { machineIds: ids } : {}), ...(atOnce === "1" ? {} : { workersAtOnce: atOnce }), ...(need.words.length ? { acknowledgedWarnings: need.words } : {}) },
+        {
+          intentVersion: version,
+          ...(ids ? { machineIds: ids } : {}),
+          ...(atOnce === "1" ? {} : { workersAtOnce: atOnce }),
+          ...(need.words.length ? { acknowledgedWarnings: need.words } : {}),
+          ...(whole && readId ? { configImportId: readId } : {}),
+        },
         { headers: { "Idempotency-Key": key } },
       );
       client.setQueryData(getGetApplyRequestQueryKey(c.id, r.id), r);
@@ -317,7 +326,7 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
             </p>
           </Alert>
         )}
-        {whole && <WholeChanges c={c} version={version} machines={reached} />}
+        {whole && <WholeChanges c={c} version={version} machines={reached} onRead={setReadId} />}
         <VersionAdvice advice={advice} version={version} />
         {baseChanged && picked.length > 0 && others > 0 && (
           <Alert tone="warn">

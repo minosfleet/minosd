@@ -20,7 +20,7 @@ type fakeImports struct {
 	results [][]*linkv1alpha1.ConfigImportMachine
 }
 
-func (f *fakeImports) Hello(context.Context, store.Queries, string, int64, bool, string, bool) (func(), error) {
+func (f *fakeImports) Hello(context.Context, store.Queries, string, int64, bool, string, bool, bool) (func(), error) {
 	return nil, nil
 }
 
@@ -112,5 +112,34 @@ func TestThePendingReadsAreBounded(t *testing.T) {
 	}
 	if whole, err := r.add("cl-2", 1, importID, 2, small, now.Add(configImportPendingFor+time.Second)); err != nil || whole != nil {
 		t.Errorf("a read was made whole across its time: %v, %v", whole, err)
+	}
+}
+
+// A machine of a read carries its read's digest only in its form, and
+// only beside a text: a machine not read carries none.
+func TestAReadsDigestIsTakenOnlyInItsForm(t *testing.T) {
+	digest := "0123456789abcdef:" + strings.Repeat("a", 64)
+	read := func(m *linkv1alpha1.ConfigImportMachine) *linkv1alpha1.ConfigImportReadRequest {
+		return &linkv1alpha1.ConfigImportReadRequest{Epoch: 1, Stream: "s1", Request: importID, Total: 1, Machine: m}
+	}
+	text := func(r string) *linkv1alpha1.ConfigImportMachine {
+		return &linkv1alpha1.ConfigImportMachine{Machine: "10.0.0.1", Role: "worker", Text: "version: v1alpha1\n", Read: r}
+	}
+	if !configImportReadForm(read(text(""))) {
+		t.Fatal("a text without a digest (an agent before it) is refused")
+	}
+	if !configImportReadForm(read(text(digest))) {
+		t.Fatal("a text with its digest is refused")
+	}
+	for name, m := range map[string]*linkv1alpha1.ConfigImportMachine{
+		"a digest without its key":    text(strings.Repeat("a", 64)),
+		"an upper-case digest":        text("0123456789abcdef:" + strings.Repeat("A", 64)),
+		"a digest of a short key":     text("0123:" + strings.Repeat("a", 64)),
+		"a digest beside a reason":    {Machine: "10.0.0.1", Reason: "unreachable", Read: digest},
+		"a digest with more after it": text(digest + "0"),
+	} {
+		if configImportReadForm(read(m)) {
+			t.Errorf("%s: taken", name)
+		}
 	}
 }

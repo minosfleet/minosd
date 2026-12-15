@@ -11,6 +11,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/agent/compare"
 	"github.com/minosfleet/minosd/internal/agent/livelist"
+	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/intent/wholeimport"
 )
@@ -474,6 +475,29 @@ type want struct {
 	// always binds; a want not bound is a test's).
 	bound bool
 	shown string
+	// read, when not nil, binds the machine to a config import's read of
+	// it (Batch.Reads).
+	read *readBound
+}
+
+// readBound is a machine's binding to the read its owner was shown.
+type readBound struct {
+	addr, digest string
+	key          *observe.Key
+}
+
+// holds says whether raw, the machine's configuration now, reads as it
+// read when the owner was shown it: the same text (intent.ReadWhole) gives
+// the same keyed digest, with the same key.
+func (b *readBound) holds(raw []byte) bool {
+	if b.key == nil || b.digest == "" {
+		return false
+	}
+	text, _, err := intent.ReadWhole(raw)
+	if err != nil {
+		return false
+	}
+	return compare.ReadDigest(b.key, b.addr, text) == b.digest
 }
 
 // wantOf is what the parts that reach a machine of facts f hold it to.
@@ -501,6 +525,12 @@ func (w want) empty() bool { return w.whole == nil && len(w.leaves) == 0 }
 // build is Build or BuildWhole, as the intent's form is.
 func (w want) build(raw []byte, tag string, ack []livelist.Word) ([]byte, Reason) {
 	if w.whole != nil {
+		// A machine no longer as its owner was shown it is not changed,
+		// whatever it differs in: checked first, on the configuration the
+		// change would be built on.
+		if w.read != nil && !w.read.holds(raw) {
+			return nil, ReasonChangedShown
+		}
 		if w.bound {
 			return buildWhole(raw, tag, *w.whole, ack, &w.shown)
 		}

@@ -43,18 +43,30 @@ func (p *Pass) ReadImport(ctx context.Context, machines []string) (out []linkcli
 	if timeout <= 0 {
 		timeout = observe.DefaultMachineTimeout
 	}
+	// The key the reads are digested with; without one they go without.
+	var key *observe.Key
+	if p.Key != nil {
+		if k, err := p.Key(ctx); err == nil {
+			key = k
+		} else {
+			p.Log.Warn("agent: the digest key could not be read; the config import is sent without the reads' digests, and no apply request can be bound to it")
+		}
+	}
 	total := 0
 	for _, m := range machines {
 		if ctx.Err() != nil {
 			return nil, false
 		}
 		rm := p.importMachine(ctx, r, m, timeout)
+		if rm.Reason == "" && key != nil {
+			rm.Read = ReadDigest(key, m, rm.Text)
+		}
 		if rm.Reason != "" {
 			// The address and a fixed reason; never what Talos answered.
 			p.Log.Info("agent: a machine was not read for the config import", "machine", m, "why", rm.Reason)
 		}
 		// Counted as the hub's link counts it: every field of the machine.
-		total += len(rm.Text) + len(rm.Machine) + len(rm.Role) + len(rm.Reason)
+		total += len(rm.Text) + len(rm.Machine) + len(rm.Role) + len(rm.Reason) + len(rm.Read)
 		for _, o := range rm.OwnedByUpgrades {
 			total += len(o.Document) + len(o.Path)
 		}

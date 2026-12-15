@@ -213,7 +213,9 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 	// The paths only a machine holds are named in a comparison of the
 	// whole form only where the owner allows config imports: they are
 	// names of the machine's own configuration.
-	comparison := &compare.Pass{Open: collector.Open, Log: log, NamesExtra: o.configImport == linkclient.ConfigImportAllowed}
+	// Each machine's read goes with its digest, keyed as the snapshot's
+	// digests are: an apply request made after the read is bound to it.
+	comparison := &compare.Pass{Open: collector.Open, Log: log, NamesExtra: o.configImport == linkclient.ConfigImportAllowed, Key: keys.Key}
 	agent, err := run.New(run.Config{
 		Link:    client,
 		Collect: collector.Collect,

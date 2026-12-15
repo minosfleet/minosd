@@ -3,6 +3,7 @@ package compare
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -15,6 +16,7 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/constants"
 
 	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
 
@@ -80,6 +82,51 @@ func TestReadImport(t *testing.T) {
 }
 
 // More machines than the agent sends is a read too large, not a long one.
+// Each machine read goes with its read's digest, keyed with the cluster's
+// key and named by the machine's address; a machine not read has none, and
+// none goes when the key cannot be read.
+func TestReadImportSendsEachReadsKeyedDigest(t *testing.T) {
+	in, err := generate.NewInput("minosd-import", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p0, err := in.Config(machine.TypeWorker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := p0.EncodeBytes(encoder.WithComments(encoder.CommentsDisabled))
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := observe.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &reader{configs: map[string][]byte{"10.0.0.1": w, "10.0.0.2": w}}
+	p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Key: func(context.Context) (*observe.Key, error) { return key, nil }}
+	got, _ := p.ReadImport(context.Background(), []string{"10.0.0.1", "10.0.0.2", "10.0.0.3"})
+	if len(got) != 3 {
+		t.Fatalf("%d machines", len(got))
+	}
+	for i, a := range []string{"10.0.0.1", "10.0.0.2"} {
+		if want := ReadDigest(key, a, got[i].Text); got[i].Read != want || !intent.ReadDigestForm.MatchString(got[i].Read) {
+			t.Errorf("%s: read %q, want %q", a, got[i].Read, want)
+		}
+	}
+	if got[0].Text != got[1].Text || got[0].Read == got[1].Read {
+		t.Error("two machines of the same text share a read's digest: the address is not in it")
+	}
+	if got[2].Reason == "" || got[2].Read != "" {
+		t.Errorf("a machine not read: %+v", got[2])
+	}
+	p.Key = func(context.Context) (*observe.Key, error) { return nil, errors.New("no key") }
+	got, _ = p.ReadImport(context.Background(), []string{"10.0.0.1"})
+	if len(got) != 1 || got[0].Text == "" || got[0].Read != "" {
+		t.Errorf("without the key: %+v", got)
+	}
+}
+
 func TestReadImportOfTooManyMachines(t *testing.T) {
 	r := &reader{configs: map[string][]byte{}}
 	p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}

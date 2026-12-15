@@ -759,6 +759,9 @@ func (c *Client) Hello(ctx context.Context, h Hello) (Session, error) {
 		IntentRemovals: true,
 		// And the whole form, which it renders and compares in either mode.
 		IntentWhole: true,
+		// A manage agent of this version checks each machine of a request
+		// bound to a config import against its read.
+		ApplyReads: h.Manage,
 		// A manage agent of this version takes an apply request's workers
 		// in batches.
 		ApplyBatches: h.Manage,

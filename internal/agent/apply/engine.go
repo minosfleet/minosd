@@ -137,6 +137,7 @@ const (
 	ReasonDocumentNotShown Reason = "documentNotShown"
 	ReasonKeptMoved        Reason = "keptValueMoved"
 	ReasonChangedCompared  Reason = "changedSinceCompared"
+	ReasonChangedShown     Reason = "changedSinceShown"
 	ReasonUnexpected       Reason = "unexpected"
 	// Refusals before the write.
 	ReasonUnreachable Reason = "unreachable"
@@ -212,6 +213,10 @@ type Config struct {
 	// its steps in order, and how many were left out past MaxSteps. It
 	// must be quick.
 	Steps func(machine string, steps []LogStep, leftOut int)
+	// Key returns the cluster's digest key, with which a machine of a
+	// request bound to a config import is checked against its read
+	// (Batch.Reads). Nil, or an error: every such machine is refused.
+	Key func(ctx context.Context) (*observe.Key, error)
 	// APIAnswers is one authenticated request to the Kubernetes API as the
 	// agent's own account (it reads its own Lease): a gate, so that a
 	// change that leaves the API server up but refusing the agent is not
@@ -320,6 +325,10 @@ type Engine struct {
 	// shown is what the rollout that runs was judged on (Batch.Shown); set
 	// and read as ack is.
 	shown map[string]string
+	// reads and key are the run's binding to a config import's reads
+	// (Batch.Reads) and the key they are checked with; nil for none.
+	reads map[string]string
+	key   *observe.Key
 	// apiSaid is the last class the log said of each control plane's API
 	// server, so that a gate read every few seconds logs a change, not
 	// every read.
@@ -604,7 +613,17 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 	defer e.running.Store(false)
 	e.ack = slices.Clone(batch.Acknowledged)
 	e.shown = maps.Clone(batch.Shown)
-	defer func() { e.ack, e.shown = nil, nil }()
+	e.reads = maps.Clone(batch.Reads)
+	// The key the reads are checked with, read once for the run: without
+	// it every machine bound to a read is refused.
+	if e.reads != nil && e.cfg.Key != nil {
+		if k, err := e.cfg.Key(ctx); err == nil {
+			e.key = k
+		} else {
+			e.cfg.Log.Warn("agent: the digest key could not be read; every machine of the request bound to a read is refused")
+		}
+	}
+	defer func() { e.ack, e.shown, e.reads, e.key = nil, nil, nil, nil }()
 	log := newStepLog(e.cfg.Steps)
 	e.steps.Store(log)
 	defer func() {
@@ -1043,6 +1062,11 @@ func (e *Engine) reach(ctx context.Context, targets []target, parts []compare.Pa
 			// Bound to what the request was judged on for this machine:
 			// "" (no entry) matches no digest.
 			w.bound, w.shown = true, e.shown[tg.addr]
+			if e.reads != nil {
+				// Bound to the read the owner was shown: "" (no entry)
+				// and a missing key match no read.
+				w.read = &readBound{addr: tg.addr, digest: e.reads[tg.addr], key: e.key}
+			}
 		}
 		targets[i].want = w
 	}

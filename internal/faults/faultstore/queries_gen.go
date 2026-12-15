@@ -1031,6 +1031,14 @@ func (q queries) SetAgentImage(a0 context.Context, a1 store.AgentImage) error {
 	return q.q.SetAgentImage(a0, a1)
 }
 
+func (q queries) SetClusterAgentApplyReads(a0 context.Context, a1 string, a2 int64) (bool, error) {
+	if err := q.s.step(Statement, "SetClusterAgentApplyReads"); err != nil {
+		var zero bool
+		return zero, err
+	}
+	return q.q.SetClusterAgentApplyReads(a0, a1, a2)
+}
+
 func (q queries) SetClusterAgentConfigImport(a0 context.Context, a1 string, a2 int64, a3 string) (bool, error) {
 	if err := q.s.step(Statement, "SetClusterAgentConfigImport"); err != nil {
 		var zero bool

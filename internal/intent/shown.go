@@ -3,6 +3,7 @@ package intent
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -34,3 +35,10 @@ func ShownDigest(ds []Shown) string {
 	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
 	return hex.EncodeToString(sum[:])
 }
+
+// ReadDigestForm is the form of a machine's read digest (the agent's
+// keyed digest of a config import's text for one machine): the digest
+// key's generation, ":", 64 lowercase hex digits. The hub never computes
+// one: it cannot, the key stays in the cluster; it only carries it from
+// the import to the request.
+var ReadDigestForm = regexp.MustCompile(`^[0-9a-f]{16}:[0-9a-f]{64}$`)

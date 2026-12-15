@@ -253,7 +253,9 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 				// Config imports are a word of either mode, said again at
 				// every Hello.
 				reads, setting := configImportSetting(req.GetConfigImport())
-				if importSaid, err = s.configImport.Hello(ctx, q, id.ClusterID, epoch, reads, setting, req.GetIntentWhole()); err != nil {
+				// Checking a machine against its read is a word of the
+				// manage mode only: only its engine changes machines.
+				if importSaid, err = s.configImport.Hello(ctx, q, id.ClusterID, epoch, reads, setting, req.GetIntentWhole(), manage && req.GetApplyReads()); err != nil {
 					return err
 				}
 			}

@@ -25,6 +25,10 @@ type Pass struct {
 	// NamesExtra says that a comparison of the whole form names the paths
 	// only a machine holds: only where the owner allows config imports.
 	NamesExtra bool
+	// Key returns the cluster's digest key: a config import sends with
+	// each machine's read its keyed digest (ReadDigest). Nil, or an
+	// error: the read goes without one, and no request can be bound to it.
+	Key func(ctx context.Context) (*observe.Key, error)
 }
 
 // Compare compares each machine, named by the address it was read at in the

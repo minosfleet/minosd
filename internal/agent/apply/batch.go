@@ -22,6 +22,14 @@ type Batch struct {
 	// (ReasonChangedCompared) before anything is sent to it; with Shown
 	// nil every machine of an intent of the whole form is.
 	Shown map[string]string
+	// Reads, for a request made after a config import, is the read the
+	// owner was shown: per machine address, the keyed digest of its read
+	// (compare.ReadDigest). Right before a machine is changed its
+	// configuration is read again the same way; a machine whose digest is
+	// another, made with another key, or missing while Reads is not nil, is
+	// refused (ReasonChangedShown) and nothing is sent to it. Nil binds no
+	// machine to a read.
+	Reads map[string]string
 	// Last, at a takeover, is the last report of the run of an earlier
 	// session the hub took: what it says ended is kept, what it shows
 	// applying is judged (adopt), the rest runs. None for a fresh request.

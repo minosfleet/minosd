@@ -11,6 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/content"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/pki"
@@ -24,7 +25,7 @@ type ConfigImportHooks interface {
 	// imports: reads, and the owner's setting ("allowed", "forbidden");
 	// and whether it compares an intent of the whole form (whole), which
 	// only an import saves.
-	Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, reads bool, setting string, whole bool) (announce func(), err error)
+	Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, reads bool, setting string, whole, applyReads bool) (announce func(), err error)
 	// Offer returns the import to give the cluster's agent in the session
 	// of epoch, marked reading, or nil for none.
 	Offer(ctx context.Context, q store.Queries, clusterID string, epoch int64, now time.Time) (offer *linkv1alpha1.ConfigImportOffer, announce func(), err error)
@@ -95,7 +96,7 @@ func (r *importReads) dropOf(clusterID string, epoch int64) {
 
 // size is what one machine of a read holds in the pool.
 func importMachineSize(m *linkv1alpha1.ConfigImportMachine) int {
-	n := len(m.GetText()) + len(m.GetMachine()) + len(m.GetRole()) + len(m.GetReason())
+	n := len(m.GetText()) + len(m.GetMachine()) + len(m.GetRole()) + len(m.GetReason()) + len(m.GetRead())
 	for _, p := range m.GetOwnedByUpgrades() {
 		n += len(p.GetDocument()) + len(p.GetPath())
 	}
@@ -223,7 +224,10 @@ func configImportReadForm(req *linkv1alpha1.ConfigImportReadRequest) bool {
 		return false
 	}
 	if m.GetReason() != "" {
-		return wordRE.MatchString(m.GetReason()) && m.GetText() == "" && m.GetRole() == "" && len(m.GetOwnedByUpgrades()) == 0
+		return wordRE.MatchString(m.GetReason()) && m.GetText() == "" && m.GetRole() == "" && len(m.GetOwnedByUpgrades()) == 0 && m.GetRead() == ""
+	}
+	if m.GetRead() != "" && !intent.ReadDigestForm.MatchString(m.GetRead()) {
+		return false
 	}
 	for _, p := range m.GetOwnedByUpgrades() {
 		if len(p.GetDocument()) > 256 || len(p.GetPath()) > 1024 {

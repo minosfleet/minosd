@@ -26,6 +26,13 @@ type ImportMachine struct {
 	Text string `json:"text"`
 	// OwnedByUpgrades are the image fields the agent left out.
 	OwnedByUpgrades []ImportPath `json:"ownedByUpgrades,omitempty"`
+	// Read is the agent's keyed digest of the read (intent.ReadDigestForm),
+	// at the address the read named the machine by: an apply request made
+	// after this read carries it to the agent. Empty from an agent before
+	// it.
+	Read string `json:"read,omitempty"`
+	// Addr is that address.
+	Addr string `json:"addr,omitempty"`
 }
 
 // ImportPath is a field path of a read.
