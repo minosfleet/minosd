@@ -42,6 +42,4 @@ diff lists only the resources that differ, one section per object.
 - A path not compared yet is folded with those that match, and the fold
   line says how many of each.
 
-Later: the cluster's tree counts on Configuration the machines this page
-leads with (2026-12-15); the differences keep this one place, with no tab
-of their own.
+Later: the tree counts on Configuration the machines this page leads with.

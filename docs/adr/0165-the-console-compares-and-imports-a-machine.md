@@ -31,3 +31,7 @@ attention, not only on the import page.
 - A machine that joins after an import is not counted as differing.
 - The values shown are the cluster's configuration in clear: operators
   only, as the import.
+
+Later: in the Apply dialog a machine's own warnings stand by its diff,
+and `overwritesChange` links to the import's comparison ("Import it
+instead"), as the chosen mock-up drew them (2026-12-15).
