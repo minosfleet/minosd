@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	core "github.com/minosfleet/minosd/internal/intent"
@@ -61,6 +62,48 @@ func (s *Server) boundReads(ctx context.Context, q store.Queries, c store.Cluste
 		bound[addr] = r
 	}
 	return bound, conflict, "", nil
+}
+
+// previewedForm is the form previewed must have: only beside
+// configImportId, each machine once. Empty when it has it.
+func previewedForm(body server.CreateApplyRequestJSONRequestBody) string {
+	if body.Previewed == nil {
+		return ""
+	}
+	if body.ConfigImportId == nil {
+		return "previewed names previews of a config import: give configImportId with it, or leave previewed out"
+	}
+	seen := map[string]bool{}
+	for _, p := range *body.Previewed {
+		if seen[p.MachineId] {
+			return "previewed names machine " + p.MachineId + " twice: name each machine once"
+		}
+		seen[p.MachineId] = true
+	}
+	return ""
+}
+
+// previewedHeld holds each machine the caller previewed to that preview:
+// what a preview gives as its previewDigest must be what the machine's
+// comparison and the intent give now (shown is the request's differences
+// by address, as wholeChanging made them for the machines of ids). why is
+// the refusal's detail, empty when every preview holds.
+func previewedHeld(cur intentSet, importID string, machines []server.Machine, ids []string, shown map[string]string, previewed []server.ApplyPreviewed) string {
+	byID := make(map[string]server.Machine, len(machines))
+	for _, m := range machines {
+		byID[m.Id] = m
+	}
+	for _, p := range previewed {
+		m, ok := byID[p.MachineId]
+		if !ok || ids != nil && !slices.Contains(ids, p.MachineId) {
+			return "machine " + p.MachineId + " of previewed is not a machine of the request: leave it out of previewed"
+		}
+		addr, ok := addressOf(cur.ClusterID, m)
+		if !ok || shown[addr] == "" || previewDigest(importID, cur.Version, cur.digest, shown[addr]) != p.PreviewDigest {
+			return "machine " + p.MachineId + " is now compared otherwise than its preview was given on (its configuration, the layers that reach it, or the intent's version changed): look at its preview again"
+		}
+	}
+	return ""
 }
 
 // checksReads says whether the cluster's session is one whose Hello said

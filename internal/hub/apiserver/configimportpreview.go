@@ -2,10 +2,13 @@ package apiserver
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/api/server"
@@ -128,7 +131,8 @@ func (s *Server) GetConfigImportPreview(ctx context.Context, req server.GetConfi
 	// the diff shows what an apply judged now would change, values Talos
 	// fills in excepted; a request that names this import is bound to the
 	// read as well (ADR 0161).
-	if now, ok := reportShown(report); !ok || core.ShownDigest(now) != core.ShownDigest(shown) {
+	now, ok := reportShown(report)
+	if !ok || core.ShownDigest(now) != core.ShownDigest(shown) {
 		return notWhole("the machine's current comparison names other differences than the import's read: the machine changed since the read, or was compared before it; import again, or wait for the agent's next comparison", server.ConfigImportConflictMachineChanged), nil
 	}
 	// The hub's own word: its reports say a path changed on the machine.
@@ -136,6 +140,7 @@ func (s *Server) GetConfigImportPreview(ctx context.Context, req server.GetConfi
 		out.Warnings = append(out.Warnings, server.ApplyWarningOverwritesChange)
 	}
 	out.ImportId, out.MachineId, out.IntentVersion, out.ReadAt = row.ID, read.ID, set.Version, store.Time(row.ReadAt.Int64)
+	out.PreviewDigest = previewDigest(row.ID, set.Version, set.digest, core.ShownDigest(now))
 	return server.GetConfigImportPreview200JSONResponse(out), nil
 }
 
@@ -195,4 +200,14 @@ func changedOnMachine(r store.IntentReport) bool {
 		}
 	}
 	return false
+}
+
+// previewDigest is what a preview was given on, as a request echoes it
+// (previewed): the import, the intent's version and digest, and the
+// digest of the differences the machine's comparison named. The layers
+// that reach a machine are in those differences, so a node's labels
+// moved after the preview change it.
+func previewDigest(importID string, version int64, intentDigest, shown string) string {
+	sum := sha256.Sum256([]byte(importID + "\x00" + strconv.FormatInt(version, 10) + "\x00" + intentDigest + "\x00" + shown))
+	return hex.EncodeToString(sum[:])
 }

@@ -324,6 +324,17 @@ func TestAResolutionIsPlannedBoundAndReplayed(t *testing.T) {
 	if !ok || again.Body.Version != first.Body.Version {
 		t.Errorf("a retry gave %#v, want version %d", again, first.Body.Version)
 	}
+	// The record keeps no text; the retry reads it from the version saved.
+	st.write(func(q store.Queries) error {
+		rec, err := q.GetIdempotencyKey(st.ctx, idemScope(st.op(), "resolveConfigImport/cl-1/ci-1"), key)
+		if err == nil && strings.Contains(rec.Response, "sysctls") {
+			t.Errorf("the idempotency record keeps the text: %s", rec.Response)
+		}
+		return err
+	})
+	if first.Body.Patches == nil || again.Body.Patches == nil || *again.Body.Patches != same || *first.Body.Patches != same {
+		t.Errorf("the text answered: first %v, retry %v", first.Body.Patches, again.Body.Patches)
+	}
 	if parts, _ := st.parts(); parts[""] != same {
 		t.Errorf("the text after the resolution: %q", parts[""])
 	}
@@ -344,5 +355,41 @@ func TestAResolutionTakesAndAddsInOneRequest(t *testing.T) {
 	parts, covers := st.parts()
 	if parts[""] != same || len(covers) != 4 {
 		t.Errorf("text %q, covers %v", parts[""], covers)
+	}
+}
+
+// A saved import's idempotency record keeps no text: a retry reads it
+// from the version saved.
+func TestASavedImportIsReplayedWithoutAKeptText(t *testing.T) {
+	text := resolveHead + "  sysctls:\n    a: \"2\"\n"
+	same := resolveHead + "  sysctls:\n    a: \"1\"\n"
+	st := newResolveStand(t, text, [4]string{same, same, same, same})
+	key, v := "k-save", int64(1)
+	send := func() server.SaveConfigImport201JSONResponse {
+		t.Helper()
+		resp, err := st.s.SaveConfigImport(st.op(), server.SaveConfigImportRequestObject{ClusterId: "cl-1", Id: "ci-1", Body: &server.ConfigImportSave{IntentVersion: &v},
+			Params: server.SaveConfigImportParams{IdempotencyKey: &key}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, ok := resp.(server.SaveConfigImport201JSONResponse)
+		if !ok {
+			t.Fatalf("not saved: %#v", resp)
+		}
+		return got
+	}
+	first := send()
+	if first.Body.Patches == nil || !strings.Contains(*first.Body.Patches, "sysctls") {
+		t.Fatalf("the text saved: %v", first.Body.Patches)
+	}
+	st.write(func(q store.Queries) error {
+		rec, err := q.GetIdempotencyKey(st.ctx, idemScope(st.op(), "saveConfigImport/cl-1/ci-1"), key)
+		if err == nil && strings.Contains(rec.Response, "sysctls") {
+			t.Errorf("the idempotency record keeps the text: %s", rec.Response)
+		}
+		return err
+	})
+	if again := send(); again.Body.Version != first.Body.Version || again.Body.Patches == nil || *again.Body.Patches != *first.Body.Patches {
+		t.Errorf("a retry gave %#v, want %#v", again.Body, first.Body)
 	}
 }

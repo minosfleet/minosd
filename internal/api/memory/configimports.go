@@ -2,12 +2,16 @@ package memory
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/api/server"
+	intentcore "github.com/minosfleet/minosd/internal/intent"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/intent/wholeimport"
 )
@@ -359,7 +363,7 @@ func (s *Server) GetConfigImportPreview(_ context.Context, req server.GetConfigI
 		if m.ID != req.MachineId {
 			continue
 		}
-		out, _, err := intent.Preview([]wholeimport.Layer{{Text: *in.Patches}}, m.Text, "1.14")
+		out, shown, err := intent.Preview([]wholeimport.Layer{{Text: *in.Patches}}, m.Text, "1.14")
 		switch {
 		case errors.Is(err, intent.ErrLineNotManaged):
 			return server.GetConfigImportPreview409ApplicationProblemPlusJSONResponse(configImportProblem(err.Error(), server.ConfigImportConflictLineNotManaged)), nil
@@ -367,6 +371,7 @@ func (s *Server) GetConfigImportPreview(_ context.Context, req server.GetConfigI
 			return server.GetConfigImportPreview409ApplicationProblemPlusJSONResponse(configImportProblem(err.Error(), server.ConfigImportConflictNotPreviewed)), nil
 		}
 		out.ImportId, out.MachineId, out.IntentVersion, out.ReadAt = ci.view.Id, m.ID, in.Version, *ci.view.ReadAt
+		out.PreviewDigest = previewDigest(ci.view.Id, in.Version, intentcore.ShownDigest(shown))
 		return server.GetConfigImportPreview200JSONResponse(out), nil
 	}
 	return server.GetConfigImportPreview409ApplicationProblemPlusJSONResponse(configImportProblem("the import did not read this machine", server.ConfigImportConflictMachineNotRead)), nil
@@ -454,4 +459,35 @@ func (s *Server) ResolveConfigImport(_ context.Context, req server.ResolveConfig
 		return server.ResolveConfigImport404ApplicationProblemPlusJSONResponse(problem(404, "no such config import")), nil
 	}
 	return server.ResolveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("the in-memory server makes no resolution", server.ConfigImportConflictNotResolved)), nil
+}
+
+// previewDigest is what this server's preview was given on: the import,
+// the intent's version and the differences of the read against the text.
+func previewDigest(importID string, version int64, shown string) string {
+	sum := sha256.Sum256([]byte(importID + "\x00" + strconv.FormatInt(version, 10) + "\x00" + shown))
+	return hex.EncodeToString(sum[:])
+}
+
+// previewedHeld is the hub's previewed check on this server: each machine
+// named must be one of the request, read by the import, and previewed as
+// the import's read and the text give now. why is empty when all hold.
+func (s *Server) previewedHeld(ci *configImport, in *server.ClusterIntent, chosen []string, previewed []server.ApplyPreviewed) string {
+	for _, p := range previewed {
+		if chosen != nil && !slices.Contains(chosen, p.MachineId) {
+			return "machine " + p.MachineId + " of previewed is not a machine of the request: leave it out of previewed"
+		}
+		held := false
+		for _, m := range ci.reading.Machines {
+			if m.ID != p.MachineId || in.Patches == nil {
+				continue
+			}
+			if _, shown, err := intent.Preview([]wholeimport.Layer{{Text: *in.Patches}}, m.Text, "1.14"); err == nil {
+				held = previewDigest(ci.view.Id, in.Version, intentcore.ShownDigest(shown)) == p.PreviewDigest
+			}
+		}
+		if !held {
+			return "machine " + p.MachineId + " is now compared otherwise than its preview was given on: look at its preview again"
+		}
+	}
+	return ""
 }

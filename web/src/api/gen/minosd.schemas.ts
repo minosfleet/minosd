@@ -291,6 +291,7 @@ export const ApplyConflict = {
   ApplyConflictImportNotUsable: 'importNotUsable',
   ApplyConflictAgentCannotCheckReads: 'agentCannotCheckReads',
   ApplyConflictMachineNotImported: 'machineNotImported',
+  previewChanged: 'previewChanged',
 } as const;
 
 /**
@@ -348,6 +349,17 @@ export const ApplyGate = {
   ApplyGateNodeNotShown: 'nodeNotShown',
   ApplyGateNewConnectionRefused: 'newConnectionRefused',
 } as const;
+
+/**
+ * A machine's preview a request was asked on: the machine and the preview's previewDigest.
+ */
+export interface ApplyPreviewed {
+  /** @maxLength 64 */
+  machineId: string;
+  /** @pattern ^[0-9a-f]{64}$ */
+  previewDigest: string;
+  [key: string]: unknown;
+}
 
 /**
  * One risk of applying a change to a running machine, of a closed list the hub and the agent share.
@@ -808,6 +820,15 @@ export interface ApplyRequestCreate {
      * without having been shown.
      */
   configImportId?: string;
+  /**
+     * Only with configImportId: the previews of that import the caller looked at, each machine once,
+     * with the previewDigest its preview gave. The hub refuses the request (409 previewChanged) when
+     * a machine's comparison now names other differences than its preview was given on, or the
+     * intent's version moved: the layers that reach it changed with its node's labels, for one.
+     * A machine of the request not listed is bound only as configImportId says.
+     * @maxItems 256
+     */
+  previewed?: ApplyPreviewed[];
   [key: string]: unknown;
 }
 
@@ -2785,6 +2806,13 @@ export interface ConfigImportPreview {
      * @maxItems 100
      */
   paths: ApplyWarningPath[];
+  /**
+     * The hub's digest of what this preview was given on: the import, the intent's version and the
+     * differences the machine's comparison names. A request echoes it in previewed, and is refused
+     * when the machine is no longer compared so.
+     * @pattern ^[0-9a-f]{64}$
+     */
+  previewDigest: string;
   [key: string]: unknown;
 }
 

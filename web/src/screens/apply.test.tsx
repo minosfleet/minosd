@@ -319,7 +319,8 @@ describe("applying the intent", () => {
     expect(go.disabled).toBe(true);
     cleanup();
     imports = [{ id: "ci-1", clusterId: "cl-a", state: "ready", readAt: now, expiresAt: "2999-01-01T00:00:00Z", machines: [{ machineId: "mc-1", read: true }], requestedBy: { kind: "user", id: "us-2" }, createdAt: now }];
-    previews = { "mc-1": [200, { importId: "ci-1", machineId: "mc-1", intentVersion: 4, readAt: now, diff: "", removed: 0, added: 0, warnings: [], paths: [] }] };
+    const digest = "d".repeat(64);
+    previews = { "mc-1": [200, { importId: "ci-1", machineId: "mc-1", intentVersion: 4, readAt: now, diff: "", removed: 0, added: 0, warnings: [], paths: [], previewDigest: digest }] };
     show("/clusters/cl-a/intent");
     fireEvent.click(await applyButton());
     await screen.findByText("Nothing changes on this machine: it is passed over.");
@@ -331,7 +332,8 @@ describe("applying the intent", () => {
     await waitFor(() => expect(bound.disabled).toBe(false));
     fireEvent.click(bound);
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]?.body).toEqual({ intentVersion: 4, configImportId: "ci-1" });
+    // The previews shown go with it, for the hub to hold each machine to.
+    expect(sent[0]?.body).toEqual({ intentVersion: 4, configImportId: "ci-1", previewed: [{ machineId: "mc-1", previewDigest: digest }] });
   });
 
   it("applies a whole form unbound where the cluster forbids reads", async () => {

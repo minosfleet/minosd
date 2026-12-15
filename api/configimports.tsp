@@ -336,6 +336,14 @@ model ConfigImportPreview {
    */
   @maxItems(100)
   paths: ApplyWarningPath[];
+
+  /**
+   * The hub's digest of what this preview was given on: the import, the intent's version and the
+   * differences the machine's comparison names. A request echoes it in previewed, and is refused
+   * when the machine is no longer compared so.
+   */
+  @pattern("^[0-9a-f]{64}$")
+  previewDigest: string;
 }
 
 /** A machine at a difference of an import's read. */
