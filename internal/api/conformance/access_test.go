@@ -139,6 +139,7 @@ var needs = map[string]need{
 	"getAgentImages":        {1, "any", false},
 	"getLinkCA":             {1, "any", false},
 	"getHub":                {1, "any", false},
+	"getTalosLineFields":    {1, "any", false},
 
 	"getClusterHealth":     {1, "cluster", false},
 	"getClusterComponents": {1, "cluster", false},
@@ -428,7 +429,7 @@ func TestPermissions(t *testing.T) {
 				"clusters": a.Id, "join-tokens": jt.JSON201.Id, "attach-links": al.JSON201.Id, "machines": machines.JSON200.Items[0].Id, "changes": changes.JSON200.Items[0].Id,
 				"users": target.Id, "role-bindings": targetBinding.Id, "tokens": c.tokenID, "audit-events": audit[0].Id, "operations": op.Id,
 				"apply-requests": "ar-none", "versions": "1", "layers": "ly-none", "agent-updates": "au-none", "config-imports": "ci-none",
-				"upgrade-requests": "up-none",
+				"upgrade-requests": "up-none", "talos-lines": "1.14",
 			}
 			if c.tokenID == "" {
 				ids["tokens"] = "tk-none"

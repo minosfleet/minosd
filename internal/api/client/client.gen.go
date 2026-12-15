@@ -6707,8 +6707,45 @@ type TalosAccessPatches struct {
 // TalosComponentPart A part of what Talos reports of the system components.
 type TalosComponentPart string
 
+// TalosDocumentFields The fields of one document kind of a Talos line.
+type TalosDocumentFields struct {
+	// ApiVersion The apiVersion a document of this kind is written with. Absent for the machine configuration.
+	ApiVersion *string `json:"apiVersion,omitempty"`
+
+	// Fields Every field of the kind, a parent before its children.
+	Fields []TalosField `json:"fields"`
+
+	// Kind The document kind, as the intent's paths name it: "v1alpha1" for the machine configuration, otherwise its kind.
+	Kind string `json:"kind"`
+}
+
+// TalosField One field of a document kind, as the configuration schema Talos publishes for a line describes it.
+type TalosField struct {
+	// Description The first sentence of the schema's description of the field.
+	Description *string `json:"description,omitempty"`
+
+	// Path The field's path in its document, its keys joined by dots, with "[]" for the items of a list:
+	// "machine.certSANs", "machine.network.interfaces[].addresses".
+	Path string `json:"path"`
+
+	// Type The type the schema gives the field: object, array, string, integer, number or boolean. Absent when it gives none.
+	Type *string `json:"type,omitempty"`
+
+	// Values The values the schema allows, when it lists them, as text.
+	Values *[]string `json:"values,omitempty"`
+}
+
 // TalosLine A Talos line: the major and minor version, such as "1.14".
 type TalosLine = string
+
+// TalosLineFields The fields of every document kind a Talos line's configuration schema knows.
+type TalosLineFields struct {
+	// Documents The document kinds, by kind.
+	Documents []TalosDocumentFields `json:"documents"`
+
+	// Line A Talos line: the major and minor version, such as "1.14".
+	Line TalosLine `json:"line"`
+}
 
 // TalosLinePatches The Talos patches of one Talos line: the one change attach makes, and the patch that removes it.
 type TalosLinePatches struct {
@@ -9638,6 +9675,13 @@ type ClientInterface interface {
 	// cluster.
 	GetTalosAccessPatches(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetTalosLineFields performs a GET /api/v1alpha1/talos-lines/{line}/fields (the `GetTalosLineFields` operationId) request.
+	//
+	// Read the fields of a Talos line's configuration, from the schema Talos publishes for that line,
+	// which the hub carries: the console offers them while a text is typed. It is the same for every
+	// caller and holds nothing of any cluster. A line the hub carries no schema for gets 404.
+	GetTalosLineFields(ctx context.Context, line TalosLine, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListTokens performs a GET /api/v1alpha1/tokens (the `ListTokens` operationId) request.
 	ListTokens(ctx context.Context, params *ListTokensParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -11794,6 +11838,23 @@ func (c *Client) ReplaceRoleBinding(ctx context.Context, id string, params *Repl
 // cluster.
 func (c *Client) GetTalosAccessPatches(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetTalosAccessPatchesRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetTalosLineFields performs a GET /api/v1alpha1/talos-lines/{line}/fields (the `GetTalosLineFields` operationId) request.
+//
+// Read the fields of a Talos line's configuration, from the schema Talos publishes for that line,
+// which the hub carries: the console offers them while a text is typed. It is the same for every
+// caller and holds nothing of any cluster. A line the hub carries no schema for gets 404.
+func (c *Client) GetTalosLineFields(ctx context.Context, line TalosLine, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetTalosLineFieldsRequest(c.Server, line)
 	if err != nil {
 		return nil, err
 	}
@@ -17652,6 +17713,40 @@ func NewGetTalosAccessPatchesRequest(server string) (*http.Request, error) {
 	return req, nil
 }
 
+// NewGetTalosLineFieldsRequest constructs an http.Request for the GetTalosLineFields method
+func NewGetTalosLineFieldsRequest(server string, line TalosLine) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "line", line, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/talos-lines/%s/fields", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListTokensRequest constructs an http.Request for the ListTokens method
 func NewListTokensRequest(server string, params *ListTokensParams) (*http.Request, error) {
 	var err error
@@ -19351,6 +19446,15 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetTalosAccessPatchesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetTalosAccessPatchesResponse, error)
+
+	// GetTalosLineFieldsWithResponse performs a GET /api/v1alpha1/talos-lines/{line}/fields (the `GetTalosLineFields` operationId) request.
+	//
+	// Read the fields of a Talos line's configuration, from the schema Talos publishes for that line,
+	// which the hub carries: the console offers them while a text is typed. It is the same for every
+	// caller and holds nothing of any cluster. A line the hub carries no schema for gets 404.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetTalosLineFieldsWithResponse(ctx context.Context, line TalosLine, reqEditors ...RequestEditorFn) (*GetTalosLineFieldsResponse, error)
 
 	// ListTokensWithResponse performs a GET /api/v1alpha1/tokens (the `ListTokens` operationId) request.
 	//
@@ -27404,6 +27508,89 @@ func (r GetTalosAccessPatchesResponse) ContentType() string {
 	return ""
 }
 
+type GetTalosLineFieldsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *TalosLineFields
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetTalosLineFieldsResponse) GetJSON200() *TalosLineFields {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r GetTalosLineFieldsResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetTalosLineFieldsResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r GetTalosLineFieldsResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r GetTalosLineFieldsResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r GetTalosLineFieldsResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r GetTalosLineFieldsResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetTalosLineFieldsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetTalosLineFieldsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetTalosLineFieldsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetTalosLineFieldsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListTokensResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -29998,6 +30185,21 @@ func (c *ClientWithResponses) GetTalosAccessPatchesWithResponse(ctx context.Cont
 		return nil, err
 	}
 	return ParseGetTalosAccessPatchesResponse(rsp)
+}
+
+// GetTalosLineFieldsWithResponse performs a GET /api/v1alpha1/talos-lines/{line}/fields (the `GetTalosLineFields` operationId) request.
+//
+// Read the fields of a Talos line's configuration, from the schema Talos publishes for that line,
+// which the hub carries: the console offers them while a text is typed. It is the same for every
+// caller and holds nothing of any cluster. A line the hub carries no schema for gets 404.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetTalosLineFieldsWithResponse(ctx context.Context, line TalosLine, reqEditors ...RequestEditorFn) (*GetTalosLineFieldsResponse, error) {
+	rsp, err := c.GetTalosLineFields(ctx, line, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetTalosLineFieldsResponse(rsp)
 }
 
 // ListTokensWithResponse performs a GET /api/v1alpha1/tokens (the `ListTokens` operationId) request.
@@ -36963,6 +37165,74 @@ func ParseGetTalosAccessPatchesResponse(rsp *http.Response) (*GetTalosAccessPatc
 			return nil, err
 		}
 		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetTalosLineFieldsResponse parses an HTTP response from a GetTalosLineFieldsWithResponse call
+func ParseGetTalosLineFieldsResponse(rsp *http.Response) (*GetTalosLineFieldsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetTalosLineFieldsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest TalosLineFields
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest Problem

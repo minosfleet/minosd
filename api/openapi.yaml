@@ -6448,6 +6448,64 @@ paths:
                 $ref: '#/components/schemas/Problem'
       tags:
         - Attach links
+  /api/v1alpha1/talos-lines/{line}/fields:
+    get:
+      operationId: getTalosLineFields
+      description: |-
+        Read the fields of a Talos line's configuration, from the schema Talos publishes for that line,
+        which the hub carries: the console offers them while a text is typed. It is the same for every
+        caller and holds nothing of any cluster. A line the hub carries no schema for gets 404.
+      parameters:
+        - name: line
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/TalosLine'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TalosLineFields'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Intent
   /api/v1alpha1/tokens:
     post:
       operationId: createToken
@@ -13679,10 +13737,78 @@ components:
         - kubeletStatus
         - services
       description: A part of what Talos reports of the system components.
+    TalosDocumentFields:
+      type: object
+      required:
+        - kind
+        - fields
+      properties:
+        kind:
+          type: string
+          maxLength: 128
+          description: 'The document kind, as the intent''s paths name it: "v1alpha1" for the machine configuration, otherwise its kind.'
+        apiVersion:
+          type: string
+          maxLength: 128
+          description: The apiVersion a document of this kind is written with. Absent for the machine configuration.
+        fields:
+          type: array
+          items:
+            $ref: '#/components/schemas/TalosField'
+          maxItems: 5000
+          description: Every field of the kind, a parent before its children.
+      unevaluatedProperties:
+        not: {}
+      description: The fields of one document kind of a Talos line.
+    TalosField:
+      type: object
+      required:
+        - path
+      properties:
+        path:
+          type: string
+          maxLength: 512
+          description: |-
+            The field's path in its document, its keys joined by dots, with "[]" for the items of a list:
+            "machine.certSANs", "machine.network.interfaces[].addresses".
+        type:
+          type: string
+          maxLength: 16
+          description: 'The type the schema gives the field: object, array, string, integer, number or boolean. Absent when it gives none.'
+        values:
+          type: array
+          items:
+            type: string
+          maxItems: 64
+          description: The values the schema allows, when it lists them, as text.
+        description:
+          type: string
+          maxLength: 300
+          description: The first sentence of the schema's description of the field.
+      unevaluatedProperties:
+        not: {}
+      description: One field of a document kind, as the configuration schema Talos publishes for a line describes it.
     TalosLine:
       type: string
       pattern: ^[0-9]{1,3}\.[0-9]{1,3}$
       description: 'A Talos line: the major and minor version, such as "1.14".'
+    TalosLineFields:
+      type: object
+      required:
+        - line
+        - documents
+      properties:
+        line:
+          $ref: '#/components/schemas/TalosLine'
+        documents:
+          type: array
+          items:
+            $ref: '#/components/schemas/TalosDocumentFields'
+          maxItems: 256
+          description: The document kinds, by kind.
+      unevaluatedProperties:
+        not: {}
+      description: The fields of every document kind a Talos line's configuration schema knows.
     TalosLinePatches:
       type: object
       required:
