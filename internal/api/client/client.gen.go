@@ -4572,9 +4572,14 @@ type ConfigImportCreate struct {
 // hold it alike: the same state, layer and values.
 type ConfigImportDifference struct {
 	// Cluster What the import read on the machines at the path, as YAML, Talos's secrets written `!kept`;
-	// absent where they hold nothing there, or where valuesLeftOut.
-	Cluster  *string `json:"cluster,omitempty"`
-	Document string  `json:"document"`
+	// absent where they hold nothing there or above it, or where valuesLeftOut.
+	Cluster *string `json:"cluster,omitempty"`
+
+	// ClusterAt The machines hold no map at the path, but a value that is not a map above it (the version
+	// sets a field under what they hold as a scalar or a list): cluster is that value, and this its
+	// path.
+	ClusterAt *string `json:"clusterAt,omitempty"`
+	Document  string  `json:"document"`
 
 	// Hub What the intent's version renders at the path, as YAML (the subtree under a field, the whole
 	// document for a document); absent where it holds nothing there, or where valuesLeftOut.
@@ -4590,7 +4595,8 @@ type ConfigImportDifference struct {
 	// State differs, absent (the cluster does not hold it) or extra (only the cluster holds it).
 	State IntentPathState `json:"state"`
 
-	// ValuesLeftOut A value is longer than 64 KiB: neither is given; the preview of a machine shows them.
+	// ValuesLeftOut Neither value is given: one is longer than 64 KiB, or the answer's values passed 8 MiB. The
+	// preview of a machine shows them.
 	ValuesLeftOut *bool `json:"valuesLeftOut,omitempty"`
 }
 
@@ -4608,17 +4614,17 @@ type ConfigImportDifferenceMachine struct {
 // cluster's configuration in clear, Talos's secrets excepted: operators and admins of the cluster
 // read it.
 type ConfigImportDifferences struct {
-	// Differences In the order of the first machine that holds each, documents first.
+	// Differences In the order the machines were read, each machine's documents before its fields.
 	Differences   []ConfigImportDifference `json:"differences"`
 	ImportId      string                   `json:"importId"`
 	IntentVersion int64                    `json:"intentVersion"`
 
-	// LeftOut Differences beyond the list's bound.
+	// LeftOut Differences beyond the list's bound (each counted once, whatever its machines).
 	LeftOut int32 `json:"leftOut"`
 
 	// NotCompared Machines read and covered without a comparison of the current version (or one that counted
-	// paths it did not name): the hub cannot tell which label layers reach them, so their
-	// differences are not given.
+	// paths it did not name), or whose read the hub cannot compare: the hub cannot tell which label
+	// layers reach them, or what differs, so their differences are not given.
 	NotCompared []string `json:"notCompared"`
 
 	// NotCovered Machines the import read that the version does not cover (not in the configuration).
@@ -5564,8 +5570,9 @@ type IntentPathResult struct {
 	Path string `json:"path"`
 
 	// Since Since when the machine's comparisons have named the path in this state, as the hub received
-	// them (across versions of the intent: a difference a version was saved over keeps its time).
-	// Absent for a path that matches, and in reports kept before the hub kept the time.
+	// them, across versions of the intent, for as long as the machine is compared without a break: a
+	// machine not compared (a read that failed, a reboot) starts again, so the difference may be
+	// older. Absent for a path that matches, and in reports kept before the hub kept the time.
 	Since *time.Time `json:"since,omitempty"`
 
 	// State How one field path of the intent stands on one machine.

@@ -373,8 +373,9 @@ func (s *Server) GetConfigImportPreview(_ context.Context, req server.GetConfigI
 }
 
 // GetConfigImportDifferences compares each covered machine's read with the
-// intent's text alone (the stand-in keeps no layers' reach), as the hub
-// does, values on both sides.
+// intent's text alone (the stand-in keeps no layers' reach), values on
+// both sides; unlike the hub it gives one entry per machine and path, no
+// bound and no times.
 func (s *Server) GetConfigImportDifferences(_ context.Context, req server.GetConfigImportDifferencesRequestObject) (server.GetConfigImportDifferencesResponseObject, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

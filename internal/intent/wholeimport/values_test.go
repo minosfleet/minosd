@@ -2,7 +2,6 @@ package wholeimport
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 )
 
@@ -40,10 +39,46 @@ func TestCompareValuesGivesWhatEachSideHolds(t *testing.T) {
 	if len(got) != len(want) {
 		t.Errorf("differences: %v", got)
 	}
-	// A value the machine keeps is shown as the mark, never as a value.
-	for _, v := range vs {
-		if strings.Contains(v.Cluster, "token") {
-			t.Errorf("a kept value is a difference: %+v", v)
+}
+
+func TestCompareValuesAtTheEdges(t *testing.T) {
+	one := func(t *testing.T, hub, machine, path string) Valued {
+		t.Helper()
+		r, err := Render([]Layer{{Text: hub}})
+		if err != nil {
+			t.Fatal(err)
 		}
+		vs, err := CompareValues(r, machine)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range vs {
+			if v.Path.Path == path {
+				return v
+			}
+		}
+		t.Fatalf("no difference at %s: %+v", path, vs)
+		return Valued{}
+	}
+	head := "version: v1alpha1\nmachine:\n  token: !kept\n"
+	// A value the machine keeps inside a served value is the mark alone.
+	v := one(t, head+"  certSANs:\n    - a\n", head+"  certSANs:\n    - a\n    - !kept\n", "machine.certSANs")
+	if v.Cluster != "- a\n- !kept\n" {
+		t.Errorf("a kept list item: %q", v.Cluster)
+	}
+	// The machine holds a scalar above the path: its value, at its path.
+	v = one(t, head+"  sysctls:\n    a:\n      b: \"1\"\n", head+"  sysctls:\n    a: x\n", "machine.sysctls.a.b")
+	if v.State != Differs || v.Cluster != "x\n" || v.ClusterAt != "machine.sysctls.a" || v.Hub != "\"1\"\n" {
+		t.Errorf("a scalar above: %+v", v)
+	}
+	// A map under the rendering's scalar: the subtree.
+	v = one(t, head+"  sysctls:\n    a: x\n", head+"  sysctls:\n    a:\n      b: \"1\"\n", "machine.sysctls.a")
+	if v.Cluster != "b: \"1\"\n" || v.ClusterAt != "" {
+		t.Errorf("a map under: %+v", v)
+	}
+	// A key written twice: the value Compare judged, the last.
+	v = one(t, head+"  sysctls:\n    a: \"2\"\n", head+"  sysctls:\n    a: \"2\"\n    a: \"1\"\n", "machine.sysctls.a")
+	if v.Cluster != "\"1\"\n" {
+		t.Errorf("a key twice: %q", v.Cluster)
 	}
 }
