@@ -72,6 +72,9 @@ let machinesAsked: URLSearchParams[] = [];
 let ofCluster: ReturnType<typeof machine>[] = [];
 /** The problems the stand-in's validation finds in any text. */
 let validated: Record<string, unknown>[] = [];
+/** The cluster's config imports, newest first, and the preview of each machine (a status and a body). */
+let imports: Record<string, unknown>[] = [];
+let previews: Record<string, [number, unknown]> = {};
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" } });
@@ -100,6 +103,14 @@ function hub() {
         if (one[1] === "ar-broken") return json(500, { title: "Internal Server Error", status: 500 });
         const r = requests.find((x) => x.id === one[1]);
         return r ? json(200, r) : json(404, { title: "Not Found", status: 404 });
+      }
+      const pv = /^\/api\/v1alpha1\/clusters\/cl-a\/config-imports\/ci-1\/machines\/([^/]+)\/preview$/.exec(u.pathname);
+      if (pv) {
+        const [st, body] = previews[pv[1] as string] ?? [404, { title: "Not Found", status: 404 }];
+        return json(st, body);
+      }
+      if (u.pathname === `${api}/clusters/cl-a/config-imports`) {
+        return json(200, { items: imports });
       }
       if (u.pathname === `${api}/clusters/cl-a/intent/versions/3`) {
         return json(200, { ...intent, id: "cl-a@3", version: 3, patches: previous });
@@ -169,6 +180,8 @@ afterEach(() => {
   machinesAsked = [];
   ofCluster = [];
   validated = [];
+  imports = [];
+  previews = {};
   answer = () => json(500, { title: "Internal Server Error", status: 500 });
 });
 
@@ -209,7 +222,7 @@ describe("applying the intent", () => {
     expect(screen.getByText("Asked: waiting for the agent")).toBeTruthy();
   });
 
-  it("names the version's warnings and applies only once they are read; the request acknowledges them", async () => {
+  it("names the version's warnings and applies only once each is acknowledged; the request acknowledges them", async () => {
     current = {
       ...intent,
       applyWarnings: [
@@ -227,7 +240,7 @@ describe("applying the intent", () => {
     hub();
     show("/clusters/cl-a/intent");
     fireEvent.click(await applyButton());
-    await screen.findByText("Version 4 carries 2 warnings on these machines");
+    await screen.findByText("Version 4 carries 2 warnings on these machines: acknowledge each");
     expect(screen.getByText(/LinkConfig\/ens3 · mtu/)).toBeTruthy();
     const go = screen.getByRole("button", { name: "Apply version 4 to 3 machines" }) as HTMLButtonElement;
     expect(go.disabled).toBe(true);
@@ -235,11 +248,75 @@ describe("applying the intent", () => {
       requests = [req({ id: "ar-9", acknowledgedWarnings: (s.body as { acknowledgedWarnings?: string[] }).acknowledgedWarnings ?? [] })];
       return json(201, requests[0]);
     };
-    fireEvent.click(screen.getByRole("checkbox", { name: "I have read these 2 warnings" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /^mayCutNetwork/ }));
+    expect(screen.getByText("Acknowledged: 1 of 2.")).toBeTruthy();
+    expect(go.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: /^notUndone/ }));
     expect(go.disabled).toBe(false);
+    fireEvent.click(screen.getByRole("checkbox", { name: /^notUndone/ }));
+    expect(go.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: /^notUndone/ }));
     fireEvent.click(go);
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.body).toEqual({ intentVersion: 4, acknowledgedWarnings: ["mayCutNetwork", "notUndone"] });
+  });
+
+  it("shows a whole form's change on each machine from a ready read, and offers to read the machines without one", async () => {
+    current = { ...intent, form: "whole" } as typeof intent;
+    cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "allowed" } };
+    hub();
+    show("/clusters/cl-a/intent");
+    fireEvent.click(await applyButton());
+    const read = await screen.findByRole("button", { name: "Read the machines" });
+    answer = (s) => {
+      imports = [{ id: "ci-1", clusterId: "cl-a", state: "reading", machines: [], requestedBy: { kind: "user", id: "us-2" }, createdAt: now }];
+      return json(202, imports[0]);
+    };
+    fireEvent.click(read);
+    await screen.findByText("The agent is reading the machines…");
+    expect(sent[0]?.path).toBe(`${api}/clusters/cl-a/config-imports`);
+    expect(sent[0]?.headers.get("Idempotency-Key")).toMatch(/^[0-9a-f-]{36}$/);
+    const ready = { ...imports[0], state: "ready", readAt: now, expiresAt: "2999-01-01T00:00:00Z", machines: [{ machineId: "mc-1", read: true }, { machineId: "mc-2", read: true }, { machineId: "mc-3", read: false, reason: "unreachable" }] };
+    imports = [ready];
+    const pv = (id: string, diff: string, removed: number, added: number, warnings: string[]) => [200, { importId: "ci-1", machineId: id, intentVersion: 4, readAt: now, diff, removed, added, warnings, paths: [] }] as [number, unknown];
+    previews = {
+      "mc-1": pv("mc-1", "", 0, 0, []),
+      "mc-2": pv("mc-2", "--- a\n+++ b\n@@ -3,2 +3,2 @@\n   servers:\n-    - time.cloudflare.com\n+    - ntp1.example.net\n", 1, 1, ["restartsKubelet"]),
+    };
+    // The list is read again while the agent reads.
+    const side = await screen.findByRole("listbox", { name: "Machines, in order" }, { timeout: 4000 });
+    await within(side).findByText("+1 −1 · 1 ⚠");
+    const opts = within(side).getAllByRole("option");
+    expect(opts.map((o) => o.textContent)).toEqual(["1 · 10.0.0.7no change", "2 · 10.0.0.8+1 −1 · 1 ⚠", "3 · 10.0.0.9not read"]);
+    expect((opts[2] as HTMLButtonElement).disabled).toBe(true);
+    // The first read machine is shown; it changes nothing.
+    expect(screen.getByText("Nothing changes on this machine: it is passed over.")).toBeTruthy();
+    fireEvent.click(opts[1] as HTMLElement);
+    const diff = await screen.findByRole("group", { name: "The machine's configuration against the result" });
+    expect([...diff.querySelectorAll(".del")].map((r) => r.textContent)).toEqual(["4−    - time.cloudflare.com"]);
+    expect([...diff.querySelectorAll(".add")].map((r) => r.textContent)).toEqual(["4+    - ntp1.example.net"]);
+    expect(screen.getByText("1 line removed, 1 line added. Talos's secrets are not shown.")).toBeTruthy();
+  });
+
+  it("says why a machine has no preview, in the hub's rule", async () => {
+    current = { ...intent, form: "whole" } as typeof intent;
+    cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "allowed" } };
+    imports = [{ id: "ci-1", clusterId: "cl-a", state: "ready", readAt: now, expiresAt: "2999-01-01T00:00:00Z", machines: [{ machineId: "mc-1", read: true }], requestedBy: { kind: "user", id: "us-2" }, createdAt: now }];
+    previews = { "mc-1": [409, { title: "Conflict", status: 409, conflict: "machineChanged", detail: "the machine's current comparison names other differences" }] };
+    hub();
+    show("/clusters/cl-a/intent");
+    fireEvent.click(await applyButton());
+    await screen.findByText("The machine changed since the read, or was compared before it. Read the machines again.");
+    expect(screen.getByRole("button", { name: "Read again" })).toBeTruthy();
+  });
+
+  it("asks for no read of a patches intent", async () => {
+    hub();
+    show("/clusters/cl-a/intent");
+    fireEvent.click(await applyButton());
+    await screen.findByRole("heading", { name: "Apply version 4?" });
+    expect(screen.queryByRole("region", { name: "What changes on each machine" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Read the machines" })).toBeNull();
   });
 
   it("offers no Apply for a version that changes what the manage mode never changes, and names the path", async () => {
@@ -315,8 +392,8 @@ describe("applying the intent", () => {
       return json(201, requests[0]);
     };
     fireEvent.click(screen.getByRole("button", { name: "Apply version 4 to 3 machines" }));
-    await screen.findByText("Version 4 carries 1 warning on these machines");
-    fireEvent.click(screen.getByRole("checkbox", { name: "I have read this warning" }));
+    await screen.findByText("Version 4 carries 1 warning on these machines: acknowledge each");
+    fireEvent.click(screen.getByRole("checkbox", { name: /^restartsKubelet/ }));
     fireEvent.click(screen.getByRole("button", { name: "Apply version 4 to 3 machines" }));
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]?.body).toEqual({ intentVersion: 4, acknowledgedWarnings: ["restartsKubelet"] });

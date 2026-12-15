@@ -15,8 +15,9 @@ import { Link, useNavigate } from "react-router";
 
 import { ApiError } from "../api/fetcher";
 import { createConfigImport, deleteConfigImport, getGetConfigImportProposalQueryOptions, getGetConfigImportQueryOptions, listMachines, saveConfigImport } from "../api/gen/minosd";
-import type { Cluster, ConfigImport, ConfigImportFailure, ConfigImportKeptReason, ConfigImportMachineReason, ConfigImportPart, ConfigImportProposal, Machine } from "../api/gen/minosd.schemas";
+import type { Cluster, ConfigImport, ConfigImportKeptReason, ConfigImportMachineReason, ConfigImportPart, ConfigImportProposal, Machine } from "../api/gen/minosd.schemas";
 import { canOperate, failure } from "../lib/applyStart";
+import { failureWords } from "../lib/configImport";
 import { ago, count, plural } from "../lib/format";
 import { useNow } from "../lib/useNow";
 import { meQuery } from "../shell/session";
@@ -45,14 +46,6 @@ async function machinesOf(clusterId: string): Promise<Machine[]> {
   } while (cursor && out.length < MAX_MACHINES);
   return out;
 }
-
-export const failureWords: Record<ConfigImportFailure, string> = {
-  importForbidden: "The cluster's owner forbade imports on the agent.",
-  agentTooOld: "The agent is older than this hub and reads no configuration.",
-  agentLost: "The agent stopped answering before it sent the read.",
-  noMachineRead: "No machine could be read.",
-  tooLarge: "The configuration is larger than the hub takes.",
-};
 
 const reasonWords: Record<ConfigImportMachineReason, string> = {
   unreachable: "not reached",
