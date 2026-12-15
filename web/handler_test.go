@@ -326,8 +326,15 @@ func TestIndexGetsANonceOfItsOwn(t *testing.T) {
 	}
 	re := regexp.MustCompile(`^<!doctype html><meta property="csp-nonce" nonce="([A-Za-z0-9+/_-]{22,})" />`)
 	seen := map[string]bool{}
-	for _, c := range []struct{ target, enc string }{{"/", ""}, {"/clusters/x", "gzip"}, {"/index.html", ""}, {"/no/such/screen", "gzip"}} {
+	for _, c := range []struct {
+		target, enc string
+		code        int
+	}{{"/", "", 200}, {"/clusters/x", "gzip", 200}, {"/index.html", "", 200}, {"/no/such/screen", "gzip", 404}} {
 		rec := get(h, "GET", c.target, "Accept-Encoding", c.enc)
+		if rec.Code != c.code || rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("Content-Type") != types[".html"] || rec.Header().Get("ETag") != "" {
+			t.Errorf("%s: %d, Cache-Control %q, Content-Type %q, ETag %q; want %d, no-store, %q, none", c.target, rec.Code,
+				rec.Header().Get("Cache-Control"), rec.Header().Get("Content-Type"), rec.Header().Get("ETag"), c.code, types[".html"])
+		}
 		body := rec.Body.Bytes()
 		if rec.Header().Get("Content-Encoding") != "" {
 			t.Errorf("%s: the page is sent %s, want whole", c.target, rec.Header().Get("Content-Encoding"))
@@ -346,7 +353,7 @@ func TestIndexGetsANonceOfItsOwn(t *testing.T) {
 		}
 		seen[nonce] = true
 	}
-	if rec := get(h, "HEAD", "/clusters"); rec.Body.Len() != 0 || !strings.Contains(rec.Header().Get("Content-Security-Policy"), "'nonce-") || rec.Header().Get("Content-Length") != fmt.Sprint(len(page)-len(nonceMark)+len(`nonce=""`)+26) {
+	if rec := get(h, "HEAD", "/clusters"); rec.Code != 200 || rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("Content-Type") != types[".html"] || rec.Body.Len() != 0 || !strings.Contains(rec.Header().Get("Content-Security-Policy"), "'nonce-") || rec.Header().Get("Content-Length") != fmt.Sprint(len(page)-len(nonceMark)+len(`nonce=""`)+26) {
 		t.Errorf("HEAD of a screen: body %d bytes, policy %q, length %s", rec.Body.Len(), rec.Header().Get("Content-Security-Policy"), rec.Header().Get("Content-Length"))
 	}
 	for _, target := range []string{"/assets/a.js", "/assets/gone.js"} {
