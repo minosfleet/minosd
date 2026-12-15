@@ -18,8 +18,9 @@ it with no word that said why.
 - The agent adds or removes a document only when the comparison named
   that document. Otherwise it refuses `documentNotShown`.
 - When a request is made, the hub keeps, per machine, a digest of the
-  differences the machine's comparison named: paths and states, no
-  value. The offer carries it. The agent computes the digest again from
+  differences the machine's comparison named: paths, states and the
+  layer whose value takes effect, no value. A machine judged on only
+  some of its paths gets no digest. The offer carries it. The agent computes the digest again from
   the machine before it changes anything, and refuses a machine whose
   differences are others, or that has no digest, with
   `changedSinceCompared`.
@@ -31,7 +32,10 @@ it with no word that said why.
 ## Consequences
 
 - A document of its header alone can be added and removed.
-- A machine changed after its comparison is never overwritten unshown;
-  the owner makes a new request after the next comparison.
-- A request made before a hand change ends refused on that machine,
-  with nothing sent to it.
+- A machine whose differences changed after the request was made is
+  refused; the owner makes a new request after the next comparison.
+  The binding is to paths, not values: a hand change at a path the
+  comparison already showed as differing (a list included) is
+  overwritten with the text's value.
+- The agent judges every machine before it changes any: a refused
+  machine halts the rollout before this run changes any machine.
