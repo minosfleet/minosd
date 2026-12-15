@@ -89,9 +89,15 @@ func TestInterfaceThroughTheHub(t *testing.T) {
 			}
 			for k, v := range web.SecurityHeaders {
 				got := rec.Header().Values(k)
-				if k == "Content-Security-Policy" && len(got) == 1 && servesPage(p) {
-					// The page adds a nonce of its own to style-src.
-					got = []string{nonced.ReplaceAllString(got[0], "")}
+				if k == "Content-Security-Policy" && len(got) == 1 && servesPage(p) && web.Built() {
+					// The page adds a nonce of its own to style-src, the
+					// same as in its body.
+					m := nonced.FindStringSubmatch(got[0])
+					if m == nil || !strings.Contains(rec.Body.String(), `nonce="`+m[1]+`"`) {
+						t.Errorf("GET %s: the policy %q and the page do not share a nonce", p, got[0])
+					} else {
+						got = []string{strings.Replace(got[0], m[0], "", 1)}
+					}
 				}
 				if len(got) != 1 || got[0] != v {
 					t.Errorf("GET %s (Accept-Encoding %q): %s is %q, want %q", p, enc, k, got, v)
@@ -293,7 +299,7 @@ func TestNoSniffOnEveryAnswer(t *testing.T) {
 }
 
 // nonced is the nonce index.html adds to the policy.
-var nonced = regexp.MustCompile(` 'nonce-[A-Z2-7]{26}'`)
+var nonced = regexp.MustCompile(` 'nonce-([A-Z2-7]{26})'`)
 
 // servesPage says whether the interface answers p with index.html.
 func servesPage(p string) bool {

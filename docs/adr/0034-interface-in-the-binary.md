@@ -36,5 +36,5 @@ committing `web/dist` puts generated files into every change.
   policy limits injected script.
 - No `Strict-Transport-Security`: a TLS proxy in front decides that.
 
-Later: `index.html` carries a style nonce of each response
-([0169](0169-the-page-carries-a-style-nonce.md)).
+Later: `index.html` carries a style nonce of each response and is sent
+uncompressed ([0169](0169-the-page-carries-a-style-nonce.md)).
