@@ -475,22 +475,27 @@ func withSince(paths, before string, sameVersion bool, now time.Time) (string, e
 		state     server.IntentPathState
 	}
 	type had struct {
-		since   time.Time
+		since   *time.Time
 		machine bool
 	}
 	was := map[at]had{}
+	stamp := now.UTC().Truncate(time.Second)
+	// A path is new when the kept report did not name it in that state,
+	// with or without a time: a report kept by a hub that stamped no
+	// times (an older release) names old differences without one, and
+	// they are not the machine's doing now. A kept report the hub cannot
+	// read carries nothing over, and marks nothing.
+	known := false
 	if before != "" {
 		var old []server.IntentPathResult
-		// A kept report the hub cannot read carries nothing over.
 		if json.Unmarshal([]byte(before), &old) == nil {
+			known = true
 			for _, e := range old {
-				if e.Since != nil {
-					was[at{e.Document, e.Path, e.State}] = had{*e.Since, e.ChangedOnMachine != nil && *e.ChangedOnMachine}
-				}
+				// One kept without a time keeps none: when it began is not known.
+				was[at{e.Document, e.Path, e.State}] = had{e.Since, e.ChangedOnMachine != nil && *e.ChangedOnMachine}
 			}
 		}
 	}
-	stamp := now.UTC().Truncate(time.Second)
 	for i := range entries {
 		e := &entries[i]
 		e.Since, e.ChangedOnMachine = nil, nil
@@ -502,9 +507,9 @@ func withSince(paths, before string, sameVersion bool, now time.Time) (string, e
 		if !ok {
 			// New in this report: the machine's doing when the report
 			// before was of the same version.
-			h = had{stamp, sameVersion && before != ""}
+			h = had{&stamp, sameVersion && known}
 		}
-		e.Since = &h.since
+		e.Since = h.since
 		if h.machine {
 			e.ChangedOnMachine = ptr(true)
 		}

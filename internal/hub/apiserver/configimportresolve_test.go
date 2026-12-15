@@ -13,6 +13,7 @@ import (
 	"github.com/minosfleet/minosd/internal/auth"
 	core "github.com/minosfleet/minosd/internal/intent"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
+	"github.com/minosfleet/minosd/internal/intent/wholeimport"
 	"github.com/minosfleet/minosd/internal/store"
 )
 
@@ -21,7 +22,8 @@ import (
 // current comparison of each.
 type resolveStand struct {
 	*chosenHub
-	set intentSet
+	set   intentSet
+	reads [4]string
 }
 
 const resolveHead = "version: v1alpha1\nmachine:\n  type: !kept\n  token: !kept\n"
@@ -34,6 +36,10 @@ func newResolveStand(t *testing.T, text string, reads [4]string, reported ...int
 		t.Fatal(err)
 	}
 	h.write(func(q store.Queries) (err error) {
+		// Numbered as the hub numbers a save, so the next version is 2.
+		if _, err := q.NextClusterIntentVersion(h.ctx, "cl-1"); err != nil {
+			return err
+		}
 		if err := q.PutClusterIntent(h.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: 1, Digest: core.Digest(text), Form: "whole",
 			SavedByKind: "anonymous", Etag: "e2", MachineIds: sql.NullString{String: string(covers), Valid: true}}); err != nil {
 			return err
@@ -57,14 +63,51 @@ func newResolveStand(t *testing.T, text string, reads [4]string, reported ...int
 	if reported == nil {
 		reported = []int{0, 1, 2, 3}
 	}
-	for _, i := range reported {
-		h.write(func(q store.Queries) error {
-			in := reportIn{clusterID: "cl-1", machineID: h.ids[i], version: 1, digest: st.set.digest, talos: "v1.14.5", whole: true}
-			_, _, err := writeReport(h.ctx, q, in, "[]", h.clock)
+	st.reads = reads
+	st.compare(reported...)
+	return st
+}
+
+// compare writes the comparison of each machine named, as its agent would
+// make it: the parts that reach it (the text, then its own layer) rendered
+// and compared with its read.
+func (st *resolveStand) compare(machines ...int) {
+	st.t.Helper()
+	st.write(func(q store.Queries) (err error) { st.set, _, err = readIntentSet(st.ctx, q, "cl-1"); return err })
+	for _, i := range machines {
+		id := st.ids[i]
+		layers := []wholeimport.Layer{{Name: "", Text: st.set.Patches}}
+		for _, l := range st.set.layers {
+			if m, err := machineOf(l); err == nil && m == id {
+				layers = append(layers, wholeimport.Layer{Name: l.ID, Text: l.Patches})
+			}
+		}
+		rd, err := wholeimport.Render(layers)
+		if err != nil {
+			st.t.Fatal(err)
+		}
+		diffs, err := wholeimport.Compare(rd, st.reads[i])
+		if err != nil {
+			st.t.Fatal(err)
+		}
+		entries := []server.IntentPathResult{}
+		for _, d := range diffs {
+			e := server.IntentPathResult{Document: d.Path.Document, Path: d.Path.Path, State: server.IntentPathState(d.State)}
+			if d.Layer != "" {
+				e.LayerId = ptr(d.Layer)
+			}
+			entries = append(entries, e)
+		}
+		paths, err := json.Marshal(entries)
+		if err != nil {
+			st.t.Fatal(err)
+		}
+		st.write(func(q store.Queries) error {
+			in := reportIn{clusterID: "cl-1", machineID: id, version: st.set.Version, digest: st.set.digest, talos: "v1.14.5", whole: true}
+			_, _, err := writeReport(st.ctx, q, in, string(paths), st.clock)
 			return err
 		})
 	}
-	return st
 }
 
 func (st *resolveStand) op() context.Context {
@@ -216,14 +259,7 @@ func TestAResolutionJudgesAnEditByRendering(t *testing.T) {
 			Patches: "version: v1alpha1\nmachine:\n  sysctls:\n    x: \"2\"\n", SavedByKind: "anonymous", Etag: "e"})
 	})
 	// The layer is part of the version now: compared again.
-	st.write(func(q store.Queries) (err error) { st.set, _, err = readIntentSet(st.ctx, q, "cl-1"); return err })
-	for _, id := range st.ids {
-		st.write(func(q store.Queries) error {
-			in := reportIn{clusterID: "cl-1", machineID: id, version: 1, digest: st.set.digest, talos: "v1.14.5", whole: true}
-			_, _, err := writeReport(st.ctx, q, in, "[]", st.clock)
-			return err
-		})
-	}
+	st.compare(0, 1, 2, 3)
 	resp := st.resolve(st.op(), server.ConfigImportResolution{IntentVersion: 1, Take: &[]server.ConfigImportTake{take("v1alpha1", "machine.sysctls.x", a)}})
 	if _, ok := resp.(server.ResolveConfigImport201JSONResponse); !ok {
 		t.Fatalf("not resolved: %#v", resp)
@@ -231,5 +267,64 @@ func TestAResolutionJudgesAnEditByRendering(t *testing.T) {
 	parts, _ := st.parts()
 	if parts[""] != text || parts[a] != "version: v1alpha1\nmachine:\n  sysctls:\n    x:\n      $patch: delete\n" {
 		t.Errorf("parts: %v", parts)
+	}
+}
+
+// A machine whose comparison no longer names the read's differences
+// changed since the read: a value taken from the read would not be its
+// own, so naming it is refused, and an added one likewise.
+func TestAResolutionRefusesAMachineThatChangedSinceTheRead(t *testing.T) {
+	text := resolveHead + "  sysctls:\n    a: \"2\"\n"
+	other := resolveHead + "  sysctls:\n    a: \"1\"\n"
+	st := newResolveStand(t, text, [4]string{other, text, text, other})
+	a, d := st.ids[0], st.ids[3]
+	// The machines now hold the text's value: their agents said so.
+	st.reads[0], st.reads[3] = text, text
+	st.compare(0, 3)
+	st.reads[0], st.reads[3] = other, other
+	refusedAs(t, st.resolve(st.op(), server.ConfigImportResolution{IntentVersion: 1, Take: &[]server.ConfigImportTake{take("v1alpha1", "machine.sysctls.a", a)}}), server.ConfigImportConflictMachineChanged)
+	refusedAs(t, st.resolve(st.op(), server.ConfigImportResolution{IntentVersion: 1, AddMachines: &[]string{d}}), server.ConfigImportConflictMachineChanged)
+}
+
+// The plan computes what a resolution would save and saves nothing; the
+// resolution is bound to the version it names, and a retry with its key
+// gives the version it made once.
+func TestAResolutionIsPlannedBoundAndReplayed(t *testing.T) {
+	text := resolveHead + "  sysctls:\n    a: \"2\"\n"
+	same := resolveHead + "  sysctls:\n    a: \"1\"\n"
+	st := newResolveStand(t, text, [4]string{same, same, same, same})
+	body := server.ConfigImportResolution{IntentVersion: 1, Take: &[]server.ConfigImportTake{take("v1alpha1", "machine.sysctls.a", st.ids[:3]...)}}
+	plan, err := st.s.PlanConfigImportResolution(st.op(), server.PlanConfigImportResolutionRequestObject{ClusterId: "cl-1", Id: "ci-1", Body: &body})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, ok := plan.(server.PlanConfigImportResolution200JSONResponse)
+	if !ok || len(p.Parts) != 1 || p.Parts[0].Text != same || p.IntentVersion != 1 {
+		t.Fatalf("plan: %#v", plan)
+	}
+	if parts, _ := st.parts(); parts[""] != text {
+		t.Errorf("the plan saved: %q", parts[""])
+	}
+	stale := body
+	stale.IntentVersion = 2
+	refusedAs(t, st.resolve(st.op(), stale), server.ConfigImportConflictIntentChanged)
+	key := "k-replay"
+	send := func() server.ResolveConfigImportResponseObject {
+		resp, err := st.s.ResolveConfigImport(st.op(), server.ResolveConfigImportRequestObject{ClusterId: "cl-1", Id: "ci-1", Body: &body, Params: server.ResolveConfigImportParams{IdempotencyKey: &key}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	first, ok := send().(server.ResolveConfigImport201JSONResponse)
+	if !ok || first.Body.Version <= 1 {
+		t.Fatalf("not resolved to a new version: %#v", first)
+	}
+	again, ok := send().(server.ResolveConfigImport201JSONResponse)
+	if !ok || again.Body.Version != first.Body.Version {
+		t.Errorf("a retry gave %#v, want version %d", again, first.Body.Version)
+	}
+	if parts, _ := st.parts(); parts[""] != same {
+		t.Errorf("the text after the resolution: %q", parts[""])
 	}
 }
