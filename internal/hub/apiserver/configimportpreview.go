@@ -22,9 +22,11 @@ import (
 // cluster, and only those who read the import read the preview. A preview
 // is given only while the read and the machine's current comparison name
 // the same differences (paths, states, layers), the ones a request is bound
-// to (ADR 0159): an apply then changes what the diff shows, except values
-// changed since at a path already shown as differing and the fields Talos
-// fills in when it takes a configuration.
+// to (ADR 0159). Nothing binds a request to the preview itself: a change
+// the agent compares after the preview was read is applied without being
+// shown, and so is a value changed at a path the read already shows as
+// differing or extra. The fields Talos fills in when it takes a
+// configuration are not in the diff either.
 
 // GetConfigImportPreview reads what an apply would change on one machine of
 // an import's read.
@@ -92,6 +94,9 @@ func (s *Server) GetConfigImportPreview(ctx context.Context, req server.GetConfi
 	if !ok {
 		return notWhole("the machine has no comparison of the intent's current version yet: wait for the agent's next comparison", server.ConfigImportConflictNotCompared), nil
 	}
+	if report.UnnamedExtra > 0 {
+		return notWhole("the machine's comparison counted paths it did not name (the cluster forbids imports, or they were more than a report holds): it cannot be held to the read", server.ConfigImportConflictNotCompared), nil
+	}
 	// Judged after the read's transaction, as a save judges a text.
 	if checkTextAs(server.IntentFormWhole, set.Patches) != nil {
 		return notWhole("the intent's text is one this hub refuses; save it again", server.ConfigImportConflictNotPreviewed), nil
@@ -122,7 +127,7 @@ func (s *Server) GetConfigImportPreview(ctx context.Context, req server.GetConfi
 	// an apply changes no more than the diff shows, values Talos fills in
 	// and values changed at a path already shown as differing excepted.
 	if now, ok := reportShown(report); !ok || core.ShownDigest(now) != core.ShownDigest(shown) {
-		return notWhole("the machine's current comparison names other differences than the import's read: the machine changed since; import again", server.ConfigImportConflictMachineChanged), nil
+		return notWhole("the machine's current comparison names other differences than the import's read: the machine changed since the read, or was compared before it; import again, or wait for the agent's next comparison", server.ConfigImportConflictMachineChanged), nil
 	}
 	out.ImportId, out.MachineId, out.IntentVersion, out.ReadAt = row.ID, read.ID, set.Version, store.Time(row.ReadAt.Int64)
 	return server.GetConfigImportPreview200JSONResponse(out), nil

@@ -607,17 +607,27 @@ func (p *part) text(t *table) (string, error) {
 			c := *h
 			root.Content = append(root.Content, &c)
 		}
+		// The keys of each map built, as the first of a name in its
+		// content is found: a wide map is not read again at every key.
+		keys := map[*yaml.Node]map[string]*yaml.Node{}
+		child := func(n *yaml.Node, name string) *yaml.Node {
+			ks := keys[n]
+			if ks == nil {
+				ks = map[string]*yaml.Node{}
+				for j := 0; j+1 < len(n.Content); j += 2 {
+					if _, seen := ks[n.Content[j].Value]; !seen {
+						ks[n.Content[j].Value] = n.Content[j+1]
+					}
+				}
+				keys[n] = ks
+			}
+			return ks[name]
+		}
 		for _, pl := range ls {
 			at := root
 			for k, name := range pl.l.names {
 				last := k == len(pl.l.names)-1
-				var next *yaml.Node
-				for j := 0; j+1 < len(at.Content); j += 2 {
-					if at.Content[j].Value == name {
-						next = at.Content[j+1]
-						break
-					}
-				}
+				next := child(at, name)
 				if next == nil {
 					if last {
 						next = cleanCopy(pl.v.node)
@@ -625,6 +635,7 @@ func (p *part) text(t *table) (string, error) {
 						next = &yaml.Node{Kind: yaml.MappingNode}
 					}
 					at.Content = append(at.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: name}, next)
+					keys[at][name] = next
 				} else if last || next.Kind != yaml.MappingNode {
 					return "", fmt.Errorf("wholeimport: %s %s is both a value and a map", id, intent.RenderNames(pl.l.names))
 				}

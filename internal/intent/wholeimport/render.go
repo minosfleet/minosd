@@ -54,24 +54,73 @@ func Render(layers []Layer) (Rendering, error) {
 		layer string
 	}
 	at := map[string]*set{}
+	// under holds, for each path above a key that is set, the keys set
+	// beneath it, so that what is above or under a key is found without
+	// reading every key set (a key is its document's id and its names,
+	// joined by NUL).
+	under := map[string]map[string]bool{}
+	above := func(k string) []string {
+		var out []string
+		for i := 0; i < len(k); i++ {
+			if k[i] == 0 {
+				out = append(out, k[:i])
+			}
+		}
+		return out
+	}
+	put := func(k string, s *set) {
+		if at[k] == nil {
+			for _, a := range above(k) {
+				if under[a] == nil {
+					under[a] = map[string]bool{}
+				}
+				under[a][k] = true
+			}
+		}
+		at[k] = s
+	}
+	unset := func(k string) {
+		if at[k] == nil {
+			return
+		}
+		for _, a := range above(k) {
+			delete(under[a], k)
+		}
+		delete(at, k)
+	}
 	var order []string
 	ordered := map[string]bool{}
 	// keptAtOrAbove says whether a value the machine keeps is set at the
 	// key, or a value that holds one at a path above it.
 	keptAtOrAbove := func(key string) bool {
-		for k, s := range at {
-			if (k == key && s.v.kept) || (strings.HasPrefix(key, k+"\x00") && holdsKept(s.v)) {
+		if s := at[key]; s != nil && s.v.kept {
+			return true
+		}
+		for _, a := range above(key) {
+			if s := at[a]; s != nil && holdsKept(s.v) {
 				return true
 			}
 		}
 		return false
 	}
-	drop := func(match func(k string) bool) {
-		for k := range at {
-			if match(k) {
-				delete(at, k)
+	// drop unsets each of keys that match.
+	drop := func(keys []string, match func(k string) bool) {
+		for _, k := range keys {
+			if at[k] != nil && match(k) {
+				unset(k)
 			}
 		}
+	}
+	// beneath are the keys set under k, and k itself when withSelf.
+	beneath := func(k string, withSelf bool) []string {
+		out := make([]string, 0, len(under[k])+1)
+		if withSelf {
+			out = append(out, k)
+		}
+		for x := range under[k] {
+			out = append(out, x)
+		}
+		return out
 	}
 	for _, layer := range layers {
 		t := newTable(1)
@@ -84,10 +133,7 @@ func Render(layers []Layer) (Rendering, error) {
 				// The check refuses the removal of a document that holds a
 				// kept value; the rendering keeps one all the same.
 				left := false
-				drop(func(k string) bool {
-					if !strings.HasPrefix(k, id+"\x00") {
-						return false
-					}
+				drop(beneath(id, false), func(k string) bool {
 					if holdsKept(at[k].v) {
 						left = true
 						return false
@@ -119,8 +165,8 @@ func Render(layers []Layer) (Rendering, error) {
 				parent := l.doc.id + "\x00" + strings.Join(names[:len(names)-1], "\x00")
 				// The check refuses a removal at, under or above a kept
 				// value; the rendering keeps one all the same.
-				drop(func(k string) bool {
-					return (k == parent || strings.HasPrefix(k, parent+"\x00")) && !holdsKept(at[k].v)
+				drop(beneath(parent, true), func(k string) bool {
+					return !holdsKept(at[k].v)
 				})
 				continue
 			}
@@ -145,21 +191,19 @@ func Render(layers []Layer) (Rendering, error) {
 				// replaces it.
 			}
 			keptUnder := false
-			drop(func(k string) bool {
-				if k == key || !(strings.HasPrefix(k, key+"\x00") || strings.HasPrefix(key, k+"\x00")) {
-					return false
-				}
-				if strings.HasPrefix(k, key+"\x00") && holdsKept(at[k].v) {
+			drop(beneath(key, false), func(k string) bool {
+				if holdsKept(at[k].v) {
 					keptUnder = true
 					return false
 				}
 				return true
 			})
+			drop(above(key), func(string) bool { return true })
 			if keptUnder {
 				if !empty(v.node) && !emptyList(v.node) && !v.kept {
 					return Rendering{}, fmt.Errorf("%w: %s: a value over what the machine keeps", ErrNotRendered, layer.Name)
 				}
-				delete(at, key)
+				unset(key)
 				continue
 			}
 			if !ordered[key] {
@@ -167,7 +211,7 @@ func Render(layers []Layer) (Rendering, error) {
 				order = append(order, key)
 			}
 			ol := &leaf{key: key, doc: out.docs[l.doc.id], names: names}
-			at[key] = &set{l: ol, v: v, layer: layer.Name}
+			put(key, &set{l: ol, v: v, layer: layer.Name})
 		}
 	}
 	// Sources in the order of the text: documents in the order they first
