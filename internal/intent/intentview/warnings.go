@@ -30,8 +30,10 @@ func ApplyWarnings(leaves []core.Leaf, line string) server.ApplyWarningsLine {
 			c := l.Classify(kind, leaf.Names)
 			if leaf.Path.Path == "" && leaf.Remove && leaf.Kind != "" && !c.Refused {
 				// A whole document goes: a word of the removal, whatever
-				// the document's class. The machine configuration itself
-				// (v1alpha1) is never removed: the agent refuses that.
+				// the document's class. Not for the machine configuration
+				// itself (v1alpha1), which the agent does not ask it for:
+				// its fields are refused, or hold secrets, so it is not
+				// removed.
 				c.Words = livelist.Union(c, livelist.Class{Words: []livelist.Word{livelist.RemovesDocument}})
 			}
 			if refused {

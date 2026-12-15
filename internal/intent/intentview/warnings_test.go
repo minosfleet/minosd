@@ -26,7 +26,10 @@ func TestARemovedDocumentCarriesItsWord(t *testing.T) {
 		"the document added":   {leaf("", false), false},
 		"a field removed":      {leaf("contents", true), false},
 		"the machine configuration removed": {func() core.Leaf {
-			l, _ := core.WholeLeaf(core.Path{Document: "v1alpha1"}, true)
+			l, ok := core.WholeLeaf(core.Path{Document: "v1alpha1"}, true)
+			if !ok {
+				t.Fatal("no leaf of the machine configuration")
+			}
 			return l
 		}(), false},
 	} {
