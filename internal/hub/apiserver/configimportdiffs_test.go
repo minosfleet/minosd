@@ -243,7 +243,6 @@ func TestTheDifferencesOfAnImportKeepTheirBounds(t *testing.T) {
 	if r = get(); len(r.Differences) != 0 || r.LeftOut != 3 {
 		t.Errorf("a bound of none: %d given, %d left out", len(r.Differences), r.LeftOut)
 	}
-	maxDifferences = 1
 	maxDifferences, maxDifferenceValues = 1000, 1
 	if r = get(); r.Differences[0].ValuesLeftOut == nil || r.Differences[0].Hub != nil || r.Differences[0].Cluster != nil {
 		t.Errorf("past the values' budget: %+v", r.Differences[0])

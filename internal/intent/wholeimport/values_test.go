@@ -71,6 +71,11 @@ func TestCompareValuesAtTheEdges(t *testing.T) {
 	if v.State != Differs || v.Cluster != "x\n" || v.ClusterAt != "machine.sysctls.a" || v.Hub != "\"1\"\n" {
 		t.Errorf("a scalar above: %+v", v)
 	}
+	// Nothing above the path (a null, an empty list) is nothing: absent.
+	v = one(t, head+"  sysctls:\n    a:\n      b: \"1\"\n", head+"  sysctls:\n    a: []\n", "machine.sysctls.a.b")
+	if v.State != Absent || v.Cluster != "" || v.ClusterAt != "" {
+		t.Errorf("an empty list above: %+v", v)
+	}
 	// A map under the rendering's scalar: the subtree.
 	v = one(t, head+"  sysctls:\n    a: x\n", head+"  sysctls:\n    a:\n      b: \"1\"\n", "machine.sysctls.a")
 	if v.Cluster != "b: \"1\"\n" || v.ClusterAt != "" {
