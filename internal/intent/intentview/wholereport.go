@@ -31,37 +31,9 @@ type WholePart struct {
 // agent says reached the machine; namesExtra says that the cluster allows
 // config imports, without which an extra path may not be named.
 func CheckWholeReport(parts []WholePart, machineID string, reached []string, entries []server.IntentPathResult, namesExtra bool) ([]server.IntentPathResult, error) {
-	said := map[string]bool{}
-	for _, id := range reached {
-		if id == "" || said[id] {
-			return nil, fmt.Errorf("%w: a layer said to reach the machine twice, or empty", ErrReport)
-		}
-		said[id] = true
-	}
-	var layers []wholeimport.Layer
-	for _, p := range parts {
-		switch {
-		case p.ID == "":
-			if p.Text != "" {
-				layers = append(layers, wholeimport.Layer{Text: p.Text})
-			}
-		case p.ForMachine:
-			if said[p.ID] {
-				return nil, fmt.Errorf("%w: a layer for one machine said to reach it", ErrReport)
-			}
-			if p.Machine == machineID {
-				layers = append(layers, wholeimport.Layer{Name: p.ID, Text: p.Text})
-			}
-		case said[p.ID]:
-			delete(said, p.ID)
-			layers = append(layers, wholeimport.Layer{Name: p.ID, Text: p.Text})
-		}
-	}
-	if len(said) > 0 {
-		return nil, fmt.Errorf("%w: it names a layer the intent does not hold", ErrReport)
-	}
-	if len(layers) == 0 {
-		return nil, fmt.Errorf("%w: no part of the intent reaches the machine", ErrReport)
+	layers, err := ReachedLayers(parts, machineID, reached)
+	if err != nil {
+		return nil, err
 	}
 	r, err := wholeimport.Render(layers)
 	if err != nil {
@@ -217,4 +189,45 @@ func ServesWhole(text string, layers []string) bool {
 		}
 	}
 	return true
+}
+
+// ReachedLayers are the parts of a set that reach a machine, in the order
+// they take effect: the text, the role and label layers reached says
+// reached it, and the layer for that machine. A layer said twice, a layer
+// for one machine said, one the set does not hold, or no part at all is
+// refused.
+func ReachedLayers(parts []WholePart, machineID string, reached []string) ([]wholeimport.Layer, error) {
+	said := map[string]bool{}
+	for _, id := range reached {
+		if id == "" || said[id] {
+			return nil, fmt.Errorf("%w: a layer said to reach the machine twice, or empty", ErrReport)
+		}
+		said[id] = true
+	}
+	var layers []wholeimport.Layer
+	for _, p := range parts {
+		switch {
+		case p.ID == "":
+			if p.Text != "" {
+				layers = append(layers, wholeimport.Layer{Text: p.Text})
+			}
+		case p.ForMachine:
+			if said[p.ID] {
+				return nil, fmt.Errorf("%w: a layer for one machine said to reach it", ErrReport)
+			}
+			if p.Machine == machineID {
+				layers = append(layers, wholeimport.Layer{Name: p.ID, Text: p.Text})
+			}
+		case said[p.ID]:
+			delete(said, p.ID)
+			layers = append(layers, wholeimport.Layer{Name: p.ID, Text: p.Text})
+		}
+	}
+	if len(said) > 0 {
+		return nil, fmt.Errorf("%w: it names a layer the intent does not hold", ErrReport)
+	}
+	if len(layers) == 0 {
+		return nil, fmt.Errorf("%w: no part of the intent reaches the machine", ErrReport)
+	}
+	return layers, nil
 }

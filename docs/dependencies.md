@@ -68,6 +68,7 @@ H the hub, A the agent, M the manage agent only, C `minosctl`.
 | `google.golang.org/protobuf` | v1.36.12 | BSD-3-Clause | H, A: link messages | Google |
 | `github.com/evanphx/json-patch` | v5.9.11+incompatible | BSD-3-Clause | A: the machinery's patcher | Used by Kubernetes |
 | `github.com/ghodss/yaml`; `gopkg.in/yaml.v2` | v1.0.0; v2.4.0 | MIT; Apache-2.0, MIT | A: the machinery's patcher | **Unmaintained**: taken under the Talos exception |
+| `github.com/neticdk/go-stdlib` | v1.0.1 | MIT | H: the machinery's `textdiff`, a preview's diff | **One vendor**: taken under the Talos exception |
 | `go.yaml.in/yaml/v4`; `v3` | v4.0.0; v3.0.6 | Apache-2.0, MIT | H, A; C | YAML organisation |
 | `k8s.io/client-go`, `api`, `apimachinery` | v0.37.2 | Apache-2.0 | A: its own Secrets and Lease | Kubernetes project |
 | `k8s.io/component-helpers` | v0.37.2 | Apache-2.0 | M: the scheduler's volume node-affinity match and taint toleration check, to find pods only their node can run | Kubernetes project |

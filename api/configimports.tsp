@@ -229,7 +229,7 @@ model ConfigImportProposal {
 }
 
 /** Why a config import cannot be read as a proposal or saved (409). New values may be added. */
-@extension("x-enum-varnames", #["ConfigImportConflictNotReady", "ConfigImportConflictNotAvailable", "ConfigImportConflictRefusedParts", "ConfigImportConflictIntentChanged"])
+@extension("x-enum-varnames", #["ConfigImportConflictNotReady", "ConfigImportConflictNotAvailable", "ConfigImportConflictRefusedParts", "ConfigImportConflictIntentChanged", "ConfigImportConflictNotWhole", "ConfigImportConflictNotCompared", "ConfigImportConflictMachineNotRead"])
 enum ConfigImportConflict {
   /** The import is not ready yet. */
   notReady,
@@ -242,6 +242,63 @@ enum ConfigImportConflict {
 
   /** The cluster's intent changed after the import was read: import again. */
   intentChanged,
+
+  /** A preview: the cluster's intent is not of the whole form, or it has none. */
+  notWhole,
+
+  /** A preview: the machine has no comparison of the intent's current version yet. */
+  notCompared,
+
+  /** A preview: the import did not read the machine. */
+  machineNotRead,
+}
+
+/**
+ * What applying the intent's current version would change on one machine, from an import's read
+ * of it. Holds the cluster's configuration and the intent's text in clear, Talos's secrets
+ * excepted: operators and admins of the cluster read it.
+ */
+model ConfigImportPreview {
+  @maxLength(64)
+  importId: string;
+
+  @maxLength(64)
+  machineId: string;
+
+  /** The intent's version the machine's configuration is rendered from. */
+  @minValue(1)
+  intentVersion: int64;
+
+  /** When the agent read the machine. A change made on it since is not in the diff. */
+  readAt: utcDateTime;
+
+  /**
+   * A unified diff of the machine's configuration as read ("a") and as the intent renders it
+   * ("b"), in the same form: values that stay on the machine are written `!kept`, image fields
+   * upgrades own are left out. Empty when the two are the same. Talos fills some fields in when
+   * it takes a configuration: those are not in it.
+   */
+  @maxLength(4194304)
+  diff: string;
+
+  /** Lines the diff removes. */
+  @minValue(0)
+  removed: int32;
+
+  /** Lines the diff adds. */
+  @minValue(0)
+  added: int32;
+
+  /** The warnings of what changes on the machine's Talos line, as a request acknowledges them. */
+  @maxItems(32)
+  warnings: ApplyWarning[];
+
+  /**
+   * The paths that change and carry a warning or are never applied, those never applied first; a
+   * request that changes one of them is refused.
+   */
+  @maxItems(100)
+  paths: ApplyWarningPath[];
 }
 
 model ConfigImportProblem {
@@ -331,6 +388,23 @@ interface ConfigImports {
     | {
         @statusCode statusCode: 200;
         @body body: ConfigImportProposal;
+      }
+    | CommonErrors
+    | ProblemResponse<404>
+    | ConfigImportConflictResponse;
+
+  /**
+   * What applying the intent's current version would change on one machine the import read: the
+   * diff of its configuration and the warnings to acknowledge. Computed by the hub from the read
+   * and the intent's texts at each call; stores nothing. Operators and admins of the cluster.
+   */
+  @operationId("getConfigImportPreview")
+  @get
+  @route("/{id}/preview")
+  preview(...ClusterPath, @path id: string, @query machineId: string):
+    | {
+        @statusCode statusCode: 200;
+        @body body: ConfigImportPreview;
       }
     | CommonErrors
     | ProblemResponse<404>

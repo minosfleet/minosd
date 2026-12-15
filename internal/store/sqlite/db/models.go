@@ -225,6 +225,7 @@ type IntentReport struct {
 	ReportedAt    int64
 	Paths         string
 	UnnamedExtra  int64
+	Reached       string
 }
 
 type JoinToken struct {
