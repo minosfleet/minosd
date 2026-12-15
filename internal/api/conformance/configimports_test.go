@@ -295,6 +295,25 @@ func testConfigImports(t *testing.T, h *harness) {
 			t.Errorf("the edited intent: %s", rep.Body)
 		}
 		covers("the intent after its text was edited", rep.JSON200.MachineIds)
+		// A resolution and its plan name the current version; a path that is
+		// no difference of the machines named, or a machine already in the
+		// configuration, resolves nothing (409), and the intent stays.
+		res := client.ConfigImportResolution{IntentVersion: rep.JSON200.Version,
+			Take:        &[]client.ConfigImportTake{{Document: "v1alpha1", Path: "machine.nodeLabels.none", MachineIds: []string{cp1}}},
+			AddMachines: &[]string{cp2}}
+		pl, err := h.c.PlanConfigImportResolutionWithResponse(ctx, cl.Id, ci.Id, res)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "a plan of a path that is no difference", pl.StatusCode(), http.StatusConflict, pl.Body)
+		rs, err := h.c.ResolveConfigImportWithResponse(ctx, cl.Id, ci.Id, nil, res)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "a resolution of a path that is no difference", rs.StatusCode(), http.StatusConflict, rs.Body)
+		if after, err := h.c.GetClusterIntentWithResponse(ctx, cl.Id); err != nil || after.JSON200 == nil || after.JSON200.Version != rep.JSON200.Version {
+			t.Errorf("a refused resolution changed the intent: %v", err)
+		}
 		// The text itself removes nothing: only a layer removes.
 		removes := text + "---\napiVersion: v1alpha1\nkind: HostnameConfig\n$patch: delete\n"
 		bad, err := h.c.ReplaceClusterIntentWithResponse(ctx, cl.Id, &client.ReplaceClusterIntentParams{IfMatch: quoted(rep.JSON200.Etag)}, client.ClusterIntentReplace{Patches: &removes})

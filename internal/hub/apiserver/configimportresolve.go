@@ -11,6 +11,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/hub/events"
+	core "github.com/minosfleet/minosd/internal/intent"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/intent/wholeimport"
 	"github.com/minosfleet/minosd/internal/store"
@@ -418,6 +419,22 @@ func (s *Server) planResolution(ctx context.Context, clusterID, importID string,
 		}
 		return rm
 	}
+	// held says whether the machine's current comparison names the
+	// differences the read gives, as a preview asks (ADR 0161): one that
+	// names others changed since the read, or was compared before it, and
+	// a value taken from the read would not be what the machine holds.
+	held := func(id string, vs []wholeimport.Valued) bool {
+		now, ok := reportShown(byMachine[id])
+		if !ok {
+			return false
+		}
+		read := make([]core.Shown, 0, len(vs))
+		for _, v := range vs {
+			read = append(read, core.Shown{Document: v.Path.Document, Path: v.Path.Path, State: v.State, Layer: v.Layer})
+		}
+		return core.ShownDigest(now) == core.ShownDigest(read)
+	}
+	changed := map[string]bool{}
 	for _, id := range covered {
 		m := machineOf(id)
 		if m == nil {
@@ -429,8 +446,20 @@ func (s *Server) planResolution(ctx context.Context, clusterID, importID string,
 			r.broadOK = false
 			continue
 		}
+		if !held(id, vs) {
+			changed[id] = true
+			r.broadOK = false
+			continue
+		}
 		r.machines[id] = m
 		r.expect[id] = vs
+	}
+	for _, t := range listOf(body.Take) {
+		for _, id := range t.MachineIds {
+			if changed[id] {
+				return refuse(machineChangedWords(id), server.ConfigImportConflictMachineChanged)
+			}
+		}
 	}
 	for _, t := range listOf(body.Take) {
 		if err := r.take(t); err != nil {
@@ -455,6 +484,9 @@ func (s *Server) planResolution(ctx context.Context, clusterID, importID string,
 		m := machineOf(id)
 		if m == nil {
 			return refuse("machine "+id+" has no comparison of the intent's current version: wait for the agent's next comparison", server.ConfigImportConflictNotCompared)
+		}
+		if vs, _, err := r.diffsOf(m); err != nil || !held(id, vs) {
+			return refuse(machineChangedWords(id), server.ConfigImportConflictMachineChanged)
 		}
 		if err := r.add(m); err != nil {
 			var nr errNotResolved
@@ -691,4 +723,10 @@ func machineTarget(machine string) server.IntentLayerTarget {
 	var t server.IntentLayerTarget
 	_ = t.FromIntentLayerMachineTarget(server.IntentLayerMachineTarget{Kind: server.IntentLayerTargetMachine, MachineId: machine})
 	return t
+}
+
+// machineChangedWords say why a machine named in a resolution is refused:
+// its comparison and the read no longer agree.
+func machineChangedWords(id string) string {
+	return "machine " + id + "'s current comparison names other differences than the import's read: the machine changed since the read, or was compared before it; import again, or wait for the agent's next comparison"
 }

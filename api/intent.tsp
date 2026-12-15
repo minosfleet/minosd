@@ -824,7 +824,9 @@ model IntentPathResult {
   /**
    * True when the comparison came to name the path in this state while the intent stayed at the
    * version compared: the machine changed (talosctl, a person), not a save of the intent. Kept while
-   * the state stays; an apply puts the intent's value over that change.
+   * the state stays; an apply puts the intent's value over that change. A hint, not a record: a
+   * pass that could not compare the machine (it rebooted) clears it, and a value changed again in
+   * the same state is not marked.
    */
   @visibility(Lifecycle.Read)
   changedOnMachine?: boolean;

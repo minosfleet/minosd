@@ -4790,7 +4790,9 @@ type ConfigImportProposal struct {
 }
 
 // ConfigImportResolution What to take from an import's read into the intent. A difference not taken keeps the hub's
-// value: the next apply puts it back on the machine.
+// value: the next apply puts it back on the machine. A part the resolution edits is written anew:
+// its comments are not kept. A machine whose current comparison names other differences than the
+// read is refused (machineChanged).
 type ConfigImportResolution struct {
 	// AddMachines Machines the import read that the version does not cover: each one's values that differ from
 	// what reaches it go into its own layer, and the version covers it.
@@ -5612,7 +5614,9 @@ type IntentNodeCounts struct {
 type IntentPathResult struct {
 	// ChangedOnMachine True when the comparison came to name the path in this state while the intent stayed at the
 	// version compared: the machine changed (talosctl, a person), not a save of the intent. Kept while
-	// the state stays; an apply puts the intent's value over that change.
+	// the state stays; an apply puts the intent's value over that change. A hint, not a record: a
+	// pass that could not compare the machine (it rebooted) clears it, and a value changed again in
+	// the same state is not marked.
 	ChangedOnMachine *bool `json:"changedOnMachine,omitempty"`
 
 	// Document The configuration document: its kind, and for a named document "kind/name" ("v1alpha1" for the machine configuration).

@@ -340,3 +340,49 @@ func TestAChangeOnTheMachineIsToldFromASave(t *testing.T) {
 		t.Errorf("after a save: %v", m)
 	}
 }
+
+// A report kept by a hub that stamped no times names its differences
+// without one: they are not new, so the next report of the same version
+// marks only what it did not name. One the hub cannot read marks nothing.
+func TestAReportKeptWithoutTimesMarksNothingOld(t *testing.T) {
+	x := server.IntentPathResult{Document: "v1alpha1", Path: "machine.sysctls.a", State: server.IntentDiffers}
+	z := server.IntentPathResult{Document: "v1alpha1", Path: "machine.sysctls.z", State: server.IntentExtra}
+	enc := func(es ...server.IntentPathResult) string {
+		b, err := json.Marshal(es)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	now := time.Date(2026, 12, 15, 8, 0, 0, 0, time.UTC)
+	marked := func(out string, timeless bool) map[string]bool {
+		var got []server.IntentPathResult
+		if err := json.Unmarshal([]byte(out), &got); err != nil {
+			t.Fatal(err)
+		}
+		m := map[string]bool{}
+		for _, e := range got {
+			if e.ChangedOnMachine != nil && *e.ChangedOnMachine {
+				m[e.Path] = true
+			}
+			if timeless && e.Path == x.Path && e.Since != nil {
+				t.Errorf("a difference kept without a time is given one: %v", *e.Since)
+			}
+		}
+		return m
+	}
+	out, err := withSince(enc(x, z), enc(x), true, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := marked(out, true); len(m) != 1 || !m[z.Path] {
+		t.Errorf("after a report kept without times: %v", m)
+	}
+	out, err = withSince(enc(x, z), "not json", true, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := marked(out, false); len(m) != 0 {
+		t.Errorf("after a kept report the hub cannot read: %v", m)
+	}
+}

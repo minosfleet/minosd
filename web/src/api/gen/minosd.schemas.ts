@@ -2885,7 +2885,9 @@ export interface ConfigImportTake {
 
 /**
  * What to take from an import's read into the intent. A difference not taken keeps the hub's
- * value: the next apply puts it back on the machine.
+ * value: the next apply puts it back on the machine. A part the resolution edits is written anew:
+ * its comments are not kept. A machine whose current comparison names other differences than the
+ * read is refused (machineChanged).
  */
 export interface ConfigImportResolution {
   /**
@@ -4473,7 +4475,9 @@ export interface IntentPathResult {
   /**
      * True when the comparison came to name the path in this state while the intent stayed at the
      * version compared: the machine changed (talosctl, a person), not a save of the intent. Kept while
-     * the state stays; an apply puts the intent's value over that change.
+     * the state stays; an apply puts the intent's value over that change. A hint, not a record: a
+     * pass that could not compare the machine (it rebooted) clears it, and a value changed again in
+     * the same state is not marked.
      */
   readonly changedOnMachine?: boolean;
   [key: string]: unknown;

@@ -24,6 +24,8 @@ and nowhere else.
   `notResolved`.
 - `addMachines` puts a read machine's own values in its layer and the
   version covers it.
+- A named machine whose comparison no longer names the read's
+  differences is refused (`machineChanged`): it changed since the read.
 - The hub marks a path whose state came while the comparison stayed
   at one version (`changedOnMachine`): a change made on the machine.
   An apply of such a machine asks for `overwritesChange`.
@@ -31,4 +33,8 @@ and nowhere else.
 ## Consequences
 
 - Keeping the hub's value is no call: the difference stays.
-- A change made at the moment a version is saved counts as the save's.
+- A part the resolution edits loses its comments; the plan shows it.
+- The mark is a hint: a change made at the moment a version is saved
+  counts as the save's, a pass that could not compare the machine
+  clears it, and a value changed again in the same state is not
+  marked.
