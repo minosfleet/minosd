@@ -780,7 +780,7 @@ enum ApplyWarning {
 
   /**
    * A whole document of the machine's configuration goes (one the machine holds and the intent does
-   * not): what it did stops, and a revert brings back only what a version of the intent wrote.
+   * not): what it did stops, and minosd does not bring it back; put it in the text again and apply.
    */
   removesDocument,
 
