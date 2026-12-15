@@ -211,8 +211,9 @@ var ErrImportRead = fmt.Errorf("config import read: %w", content.ErrRefused)
 // read transaction (q), so that the store's one writer is not held for the
 // parse of up to 256 machines; the function it returns writes in the
 // link's write transaction. The write reads the import and the cluster's
-// machines again, and judges the read again there when either changed
-// since. known is false for an import that is not reading in this session
+// machines again, and judges the read again there when the machines the
+// import asks for changed since, or the import was not reading at the
+// first step; nothing else the judging reads can change. known is false for an import that is not reading in this session
 // (it ended, or another session has it): the read is dropped. A read that
 // names a machine the import did not ask for, or one twice, is refused.
 func (l *ImportLink) Result(ctx context.Context, q store.Queries, clusterID string, epoch int64, id string, reads []*linkv1alpha1.ConfigImportMachine, tooLarge bool, now time.Time) (
