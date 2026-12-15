@@ -31,6 +31,44 @@ test("every screen opens from a direct link, asks only its own origin, and has n
   expect(w.problems).toEqual([`HTTP 404: ${DEMO}/no/such/screen`, "console error: Failed to load resource: the server responded with a status of 404 (Not Found)"]);
 });
 
+// The YAML editor mounts its styles in a <style> element with the page's
+// nonce: the browser applies it, refuses one without, and a new load gets
+// a new nonce.
+test("a style element with the page's nonce applies and one without is refused", async ({ page }) => {
+  const refused: string[] = [];
+  page.on("console", (m) => {
+    if (m.type() === "error" && m.text().includes("Content Security Policy")) {
+      refused.push(m.text());
+    }
+  });
+  const nonces: string[] = [];
+  for (let i = 0; i < 2; i++) {
+    const res = await page.goto(DEMO + "/settings");
+    await expect(page.locator("main h1")).toHaveText("Settings");
+    const nonce = await page.evaluate(() => document.querySelector<HTMLMetaElement>('meta[property="csp-nonce"]')?.nonce ?? "");
+    expect(nonce).toMatch(/^[A-Z2-7]{26}$/);
+    expect((await res?.headerValue("content-security-policy")) ?? "").toContain(`style-src 'self' 'nonce-${nonce}'`);
+    nonces.push(nonce);
+  }
+  expect(nonces[0]).not.toBe(nonces[1]);
+  const applied = await page.evaluate((n) => {
+    const add = (prop: string, nonce?: string) => {
+      const s = document.createElement("style");
+      if (nonce) {
+        s.nonce = nonce;
+      }
+      s.textContent = `:root { ${prop}: on; }`;
+      document.head.append(s);
+    };
+    add("--with-nonce", n);
+    add("--without-nonce");
+    const cs = getComputedStyle(document.documentElement);
+    return [cs.getPropertyValue("--with-nonce").trim(), cs.getPropertyValue("--without-nonce").trim()];
+  }, nonces[1]);
+  expect(applied).toEqual(["on", ""]);
+  await expect.poll(() => refused.length).toBe(1);
+});
+
 test("the overview shows the fleet, its problems first, and the next step of each", async ({ page }) => {
   const w = watch(page, DEMO);
   await page.goto(DEMO + "/");

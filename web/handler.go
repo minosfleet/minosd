@@ -13,6 +13,7 @@ package web
 import (
 	"bytes"
 	"compress/gzip"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -60,6 +61,13 @@ func Files() fs.FS {
 //     that changes either text is refused by the browser. The smoke test
 //     sees a refusal of the first; the second is never added in its
 //     Chromium, so no check sees it change.
+//   - Every response of index.html carries a nonce of its own, fresh from
+//     the system's random source, in style-src and in the nonce of a
+//     <meta property="csp-nonce"> element (Vite's form): the YAML editor
+//     mounts its styles in a <style> element with that nonce. A script
+//     that could read the nonce could already run, so it guards against
+//     an injected style element, not against a script. Scripts take no
+//     nonce.
 //   - No data: images: the build has none (vite.config.ts inlines
 //     nothing).
 //   - The browser submits one form itself: sign-out, a POST to the hub
@@ -148,7 +156,14 @@ type Handler struct {
 	files map[string]*file
 	index *file
 	csp   string
+	// nonced holds index.html cut where the build left nonceMark, when it
+	// did: each response joins the two halves around a fresh nonce.
+	nonced *[2][]byte
 }
+
+// nonceMark is the attribute index.html holds once where the hub writes
+// the nonce of a response.
+const nonceMark = `nonce="MINOSD_CSP_NONCE"`
 
 // NewHandler reads every file of fsys, which must hold index.html, and
 // returns the handler that serves them. formOrigins are origins
@@ -216,6 +231,14 @@ func NewHandler(fsys fs.FS, formOrigins ...string) (*Handler, error) {
 	if h.index = h.files["index.html"]; h.index == nil {
 		return nil, errors.New("web: the interface has no index.html")
 	}
+	switch n := bytes.Count(h.index.body, []byte(nonceMark)); n {
+	case 0:
+	case 1:
+		before, after, _ := bytes.Cut(h.index.body, []byte(nonceMark))
+		h.nonced = &[2][]byte{before, after}
+	default:
+		return nil, fmt.Errorf("web: index.html holds %s %d times, not once", nonceMark, n)
+	}
 	return h, nil
 }
 
@@ -260,6 +283,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	name := strings.TrimPrefix(r.URL.Path, "/")
 	if f := h.files[name]; f != nil && name != "" {
+		if f == h.index {
+			h.serveIndex(w, r, http.StatusOK)
+			return
+		}
 		h.serve(w, r, f, http.StatusOK)
 		return
 	}
@@ -275,7 +302,31 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !screens[first] || first == "" && name != "" {
 		status = http.StatusNotFound
 	}
-	h.serve(w, r, h.index, status)
+	h.serveIndex(w, r, status)
+}
+
+// serveIndex sends index.html. A build that marked the place gets a nonce
+// of this response's own there and in style-src; the copy is never cached,
+// as index.html never is.
+func (h *Handler) serveIndex(w http.ResponseWriter, r *http.Request, status int) {
+	if h.nonced == nil {
+		h.serve(w, r, h.index, status)
+		return
+	}
+	// 128 bits from the system's source, in base32: letters and digits,
+	// all inside CSP's base64-value. rand.Text never fails.
+	nonce := rand.Text()
+	w.Header().Set("Content-Security-Policy", strings.Replace(h.csp, "style-src 'self'", "style-src 'self' 'nonce-"+nonce+"'", 1))
+	body := make([]byte, 0, len(h.nonced[0])+len(nonceMark)+len(h.nonced[1]))
+	body = append(body, h.nonced[0]...)
+	body = append(body, `nonce="`+nonce+`"`...)
+	body = append(body, h.nonced[1]...)
+	f := *h.index
+	f.body, f.gzip = body, nil
+	if gz := compress(body); len(gz) < len(body) {
+		f.gzip = gz
+	}
+	h.serve(w, r, &f, status)
 }
 
 func (h *Handler) serve(w http.ResponseWriter, r *http.Request, f *file, status int) {
