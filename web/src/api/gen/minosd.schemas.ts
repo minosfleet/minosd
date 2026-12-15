@@ -290,6 +290,7 @@ export const ApplyConflict = {
   ApplyConflictIntentNotCompared: 'intentNotCompared',
   ApplyConflictImportNotUsable: 'importNotUsable',
   ApplyConflictAgentCannotCheckReads: 'agentCannotCheckReads',
+  ApplyConflictMachineNotImported: 'machineNotImported',
 } as const;
 
 /**
@@ -2015,6 +2016,13 @@ export interface ClusterIntent {
      */
   readonly form: IntentForm;
   /**
+     * Only for the whole form: the machines the intent covers, the machines of the config import it
+     * was saved from. An apply reaches no other machine; a machine that joined later is not in the
+     * configuration until it is imported.
+     * @maxItems 256
+     */
+  readonly machineIds?: readonly string[];
+  /**
      * The number of this version among the cluster's intents: 1 for the first save, one more for each
      * save that changes the text and for each write of a targeted layer. Never used twice for one
      * cluster, also after a delete, so a report that names a version names one text and one set of
@@ -2198,6 +2206,11 @@ export interface ClusterIntentVersion {
   readonly version: number;
   /** How this version's text and layers are read, as the intent's form gave it. */
   readonly form: IntentForm;
+  /**
+     * Only for the whole form, in a read of one version: the machines it covers.
+     * @maxItems 256
+     */
+  readonly machineIds?: readonly string[];
   /**
      * The text as it was saved. Only in the read of one version, never in the list; absent when this
      * hub refuses the text (refused), and for a viewer, as on the intent's read.

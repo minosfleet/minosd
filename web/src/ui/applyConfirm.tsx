@@ -94,7 +94,11 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
   const batches = useId();
   const whole = intent.form === "whole";
   const listed = useQuery({ ...getListMachinesQueryOptions({ clusterId: [c.id], pageSize: LISTED }), enabled: pick || whole });
-  const machines = listed.data?.items ?? [];
+  const all = listed.data?.items ?? [];
+  // A whole form reaches only the machines its version covers; a machine that joined later is not in the configuration.
+  const covered = whole ? (intent.machineIds ?? []) : null;
+  const machines = covered ? all.filter((x) => covered.includes(x.id)) : all;
+  const left = covered ? all.length - machines.length : 0;
   // The last apply, when it failed: the new one starts from the same first machine, when that machine is among the chosen.
   const last = useApplyList(c.id, 3).data?.items[0];
   const lastBad = last?.state === "failed" ? stoppedOn(last.machines) : undefined;
@@ -104,11 +108,14 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
   // The machines in the order the agent takes them, as chosen.
   const picked = machines.filter((x) => chosen.includes(x.id));
   const cps = picked.filter((x) => x.role === "controlplane").length;
-  const count = pick ? picked.length : total;
-  const cpCount = pick ? cps : (m?.controlPlane ?? 0);
-  const workerCount = pick ? picked.length - cps : (m?.worker ?? 0);
+  const cpsAll = machines.filter((x) => x.role === "controlplane").length;
+  const count = pick ? picked.length : covered ? machines.length : total;
+  const cpCount = pick ? cps : covered ? cpsAll : (m?.controlPlane ?? 0);
+  const workerCount = pick ? picked.length - cps : covered ? machines.length - cpsAll : (m?.worker ?? 0);
   const order = pick
     ? `${plural(cps, "control plane")}, then ${plural(picked.length - cps, "worker")}`
+    : covered
+      ? `${plural(cpsAll, "control plane")}, then ${plural(machines.length - cpsAll, "worker")}`
     : m
       ? `${plural(m.controlPlane, "control plane")}, then ${plural(m.worker, "worker")}`
       : "control planes, then workers";
@@ -226,6 +233,7 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
           )}
         </div>
       )}
+      {left > 0 && <p className="note dim">{plural(left, "machine")} not in the configuration: Apply leaves {left === 1 ? "it" : "them"} until imported.</p>}
     </div>
   );
   const atOnceRow = (

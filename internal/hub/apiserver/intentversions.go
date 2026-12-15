@@ -20,7 +20,7 @@ import (
 // intent's read judges the current text.
 
 func intentVersionView(r store.IntentVersion) server.ClusterIntentVersion {
-	return server.ClusterIntentVersion{
+	v := server.ClusterIntentVersion{
 		Id:        fmt.Sprintf("%s@%d", r.ClusterID, r.Version),
 		ClusterId: r.ClusterID,
 		Version:   r.Version,
@@ -29,6 +29,12 @@ func intentVersionView(r store.IntentVersion) server.ClusterIntentVersion {
 		SavedAt:   store.Time(r.SavedAt),
 		Form:      intentForm(r.Form),
 	}
+	// A list reads no machines; a read of one version does.
+	if v.Form == server.IntentFormWhole && r.MachineIds.Valid {
+		ids := coveredMachines(r.MachineIds)
+		v.MachineIds = &ids
+	}
+	return v
 }
 
 // intentVersionKey orders versions by number as text.

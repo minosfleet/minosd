@@ -257,7 +257,7 @@ func (a queries) PutClusterIntent(ctx context.Context, i store.ClusterIntent) er
 	}
 	if err := a.q.InsertClusterIntentHistory(ctx, db.InsertClusterIntentHistoryParams{
 		ClusterID: i.ClusterID, Version: i.Version, Patches: i.Patches, Digest: i.Digest,
-		SavedByKind: i.SavedByKind, SavedByID: i.SavedByID, SavedAt: i.SavedAt, Layers: string(kept), Removals: i.Removals, Form: i.Form,
+		SavedByKind: i.SavedByKind, SavedByID: i.SavedByID, SavedAt: i.SavedAt, Layers: string(kept), Removals: i.Removals, Form: i.Form, MachineIds: i.MachineIds,
 	}); err != nil {
 		return wrap(err)
 	}
@@ -271,7 +271,7 @@ func (a queries) GetIntentVersion(ctx context.Context, clusterID string, version
 		return store.IntentVersion{}, wrap(err)
 	}
 	v := store.IntentVersion{ClusterID: r.ClusterID, Version: r.Version, Patches: r.Patches, Digest: r.Digest,
-		SavedByKind: r.SavedByKind, SavedByID: r.SavedByID, SavedAt: r.SavedAt, Layers: []store.IntentLayer{}, Removals: r.Removals, Form: r.Form}
+		SavedByKind: r.SavedByKind, SavedByID: r.SavedByID, SavedAt: r.SavedAt, Layers: []store.IntentLayer{}, Removals: r.Removals, Form: r.Form, MachineIds: r.MachineIds}
 	if err := json.Unmarshal([]byte(r.Layers), &v.Layers); err != nil {
 		return store.IntentVersion{}, fmt.Errorf("the layers of version %d of the intent of cluster %s: %w", version, clusterID, err)
 	}

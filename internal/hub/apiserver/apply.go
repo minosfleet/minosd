@@ -228,6 +228,36 @@ func chooseMachines(ctx context.Context, q store.Queries, clusterID string, ids 
 	return addrs, "", nil
 }
 
+// coveredChoice is the machines a request of the whole form reaches:
+// those it chose, each covered by the version, or, for a request of every
+// machine, the covered machines that are in the cluster now. why is the
+// refusal's detail when a chosen machine is not covered, or when no
+// machine of the cluster is.
+func coveredChoice(ctx context.Context, q store.Queries, clusterID string, stored sql.NullString, asked *[]string) (ids []string, why string, err error) {
+	covered := coveredMachines(stored)
+	if asked != nil {
+		for _, id := range *asked {
+			if !slices.Contains(covered, id) {
+				return nil, "a chosen machine is not in the configuration: the intent's version covers the machines of the config import it was saved from; import the machine first, or leave it out", nil
+			}
+		}
+		return *asked, "", nil
+	}
+	machines, err := clusterMachines(ctx, q, clusterID)
+	if err != nil {
+		return nil, "", err
+	}
+	for _, m := range machines {
+		if slices.Contains(covered, m.Id) {
+			ids = append(ids, m.Id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, "no machine of the cluster is in the configuration: import the cluster again", nil
+	}
+	return ids, "", nil
+}
+
 // chosenSteps holds a report of a request to its chosen machines: a machine
 // it names is reported as any machine of a run, every other one notChosen,
 // and the end of the run names every chosen machine; a request of every
@@ -661,6 +691,27 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		if err != nil {
 			return err
 		}
+		// A request of the whole form reaches only the machines the
+		// version covers: one of every machine is stored as those that are
+		// in the cluster now (a machine joining during the run is not
+		// taken), and one that chooses another machine is refused.
+		var wholeIDs []string
+		if found && cur.Form == string(server.IntentFormWhole) {
+			ids, why, err := coveredChoice(ctx, q, req.ClusterId, cur.MachineIds, body.MachineIds)
+			if err != nil {
+				return err
+			}
+			if why != "" {
+				resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(why, server.ApplyConflictMachineNotImported))
+				return nil
+			}
+			wholeIDs = ids
+			if body.MachineIds == nil {
+				if chosen, _, err = chooseMachines(ctx, q, req.ClusterId, ids); err != nil {
+					return err
+				}
+			}
+		}
 		takes, err := takesLayers(ctx, q, c)
 		if err != nil {
 			return err
@@ -756,6 +807,9 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		var ids []string
 		if body.MachineIds != nil {
 			ids = *body.MachineIds
+		}
+		if wholeIDs != nil {
+			ids = wholeIDs
 		}
 		var (
 			need       []server.ApplyWarning

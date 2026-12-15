@@ -26,7 +26,7 @@ func TestAWholeApplyIsJudgedByWhatTheComparisonSaysChanges(t *testing.T) {
 	text := "version: v1alpha1\nmachine:\n  token: !kept\n  sysctls:\n    net.core.somaxconn: \"1024\"\n"
 	digest := intent.Digest(text)
 	h.write(func(q store.Queries) error {
-		return q.PutClusterIntent(h.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: 1, Digest: digest, Form: "whole", SavedByKind: "anonymous", Etag: "e2"})
+		return q.PutClusterIntent(h.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: 1, Digest: digest, Form: "whole", SavedByKind: "anonymous", Etag: "e2", MachineIds: h.covers()})
 	})
 	create := func(ack []server.ApplyWarning, ids ...string) server.CreateApplyRequestResponseObject {
 		t.Helper()

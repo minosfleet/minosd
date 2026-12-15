@@ -217,6 +217,30 @@ func (s *Server) CreateApplyRequest(_ context.Context, req server.CreateApplyReq
 		return server.CreateApplyRequest422ApplicationProblemPlusJSONResponse{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail}, nil
 	}
 	in := s.intents[req.ClusterId]
+	// A request of the whole form reaches only the machines the version
+	// covers, as the hub keeps them.
+	if in != nil && in.Form == server.IntentFormWhole {
+		covered := []string{}
+		if in.MachineIds != nil {
+			covered = *in.MachineIds
+		}
+		if chosen != nil {
+			for _, id := range chosen {
+				if !slices.Contains(covered, id) {
+					return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("a chosen machine is not in the configuration: import the machine first, or leave it out", server.ApplyConflictMachineNotImported)), nil
+				}
+			}
+		} else {
+			for _, id := range covered {
+				if m := s.machines[id]; m != nil && m.ClusterId == req.ClusterId {
+					chosen = append(chosen, id)
+				}
+			}
+			if len(chosen) == 0 {
+				return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("no machine of the cluster is in the configuration: import the cluster again", server.ApplyConflictMachineNotImported)), nil
+			}
+		}
+	}
 	switch {
 	case applySettingOf(c) != server.OnRequest:
 		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the cluster's setting apply is report: the hub takes no apply request for it", server.ApplyConflictApplyOff)), nil

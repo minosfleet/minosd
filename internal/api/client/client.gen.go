@@ -282,6 +282,7 @@ const (
 	ApplyConflictIntentNotCurrent        ApplyConflict = "intentNotCurrent"
 	ApplyConflictIntentRefused           ApplyConflict = "intentRefused"
 	ApplyConflictMachineLayerUnresolved  ApplyConflict = "machineLayerUnresolved"
+	ApplyConflictMachineNotImported      ApplyConflict = "machineNotImported"
 	ApplyConflictRequestOpen             ApplyConflict = "requestOpen"
 	ApplyConflictUpgradeOpen             ApplyConflict = "upgradeOpen"
 	ApplyConflictWarningsNotAcknowledged ApplyConflict = "warningsNotAcknowledged"
@@ -321,6 +322,8 @@ func (e ApplyConflict) Valid() bool {
 	case ApplyConflictIntentRefused:
 		return true
 	case ApplyConflictMachineLayerUnresolved:
+		return true
+	case ApplyConflictMachineNotImported:
 		return true
 	case ApplyConflictRequestOpen:
 		return true
@@ -4253,6 +4256,11 @@ type ClusterIntent struct {
 	// also after the previous one was deleted; never given to another object.
 	Id string `json:"id"`
 
+	// MachineIds Only for the whole form: the machines the intent covers, the machines of the config import it
+	// was saved from. An apply reaches no other machine; a machine that joined later is not in the
+	// configuration until it is imported.
+	MachineIds *[]string `json:"machineIds,omitempty"`
+
 	// Patches The patches that reach every machine, as YAML text in the strategic-merge form of Talos.
 	// Returned exactly as it was saved, comments and order included. Absent when the intent has no
 	// such text (it holds only targeted layers), when this hub refuses the stored text (refused):
@@ -4325,6 +4333,9 @@ type ClusterIntentVersion struct {
 	// effect. Only in the read of one version, never in the list. A kept layer text this hub refuses
 	// is served without its text, with its refused parts.
 	Layers *[]ClusterIntentVersionLayer `json:"layers,omitempty"`
+
+	// MachineIds Only for the whole form, in a read of one version: the machines it covers.
+	MachineIds *[]string `json:"machineIds,omitempty"`
 
 	// Patches The text as it was saved. Only in the read of one version, never in the list; absent when this
 	// hub refuses the text (refused), and for a viewer, as on the intent's read.
