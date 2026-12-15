@@ -36,6 +36,10 @@ test("the editor's styles and its completion apply under the policy, and nothing
   const tip = page.locator(".cm-tooltip-autocomplete");
   await expect(tip.getByRole("option", { name: /^machine/ })).toBeVisible();
   await expect(tip).toHaveCSS("position", "fixed");
+  expect(await page.evaluate(() => window.refused)).toEqual([]);
+  // The editor takes no option within 75 ms of showing the list
+  // (interactionDelay): a person is slower, a test in a slow engine not.
+  await page.waitForTimeout(150);
   await page.keyboard.press("Enter");
   await expect(page.locator(".cm-line").first()).toHaveText("machine:");
   expect(await page.evaluate(() => window.refused)).toEqual([]);
