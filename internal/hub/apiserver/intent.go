@@ -228,7 +228,7 @@ func isWhole(in *store.ClusterIntent) bool {
 // JSON): only the revert of an apply gives them.
 func (s *Server) saveIntentWith(ctx context.Context, q store.Queries, clusterID, text, removals, form string, prev *store.ClusterIntent) (store.ClusterIntent, error) {
 	// A version of the whole form covers the machines the one before it
-	// covered: only an import widens or replaces the list.
+	// covered: only an import replaces the list.
 	var covers sql.NullString
 	if isWhole(prev) && form == string(server.IntentFormWhole) {
 		covers = prev.MachineIds

@@ -64,7 +64,7 @@ export function conflictWords(conflict: ApplyConflict | string | undefined, aske
     case "importNotUsable":
       return "The read shown cannot bind this apply: read the machines again, or choose the machines it read.";
     case "machineNotImported":
-      return "A machine is not in the configuration: import it first, or leave it out.";
+      return "A machine is not in the configuration: leave it out, or import the cluster again.";
     case "agentCannotCheckReads":
       return "The agent has not said it checks a machine against its read: update it, or restart its pod after a hub upgrade.";
     default:

@@ -33,8 +33,9 @@ warnings, though its configuration was never read or shown.
   machine's layer. Where reads are allowed the preview shows it; where
   they are forbidden only the warnings do.
 - Requests of the whole form always name their machines, so they need
-  an agent that takes chosen machines, and a covered machine that
-  leaves before its turn ends the run `chosenMachineGone`.
+  an agent that takes chosen machines, and a covered machine gone
+  when the agent starts the run refuses it `chosenMachineGone`, before
+  any machine changes.
 - A whole-form request stored without a list (made before this
   change) is given to no agent.
 - A whole intent saved before this list covers no machine: import the

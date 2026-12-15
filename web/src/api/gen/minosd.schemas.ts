@@ -2022,7 +2022,7 @@ export interface ClusterIntent {
   /**
      * Only for the whole form: the machines the intent covers, the machines of the config import it
      * was saved from. An apply reaches no other machine; a machine that joined later is not in the
-     * configuration until it is imported.
+     * configuration until the cluster is imported again (which replaces the text and every layer).
      * @maxItems 256
      */
   readonly machineIds?: readonly string[];
