@@ -145,17 +145,17 @@ describe("the keyboard layer", () => {
 });
 
 describe("a cluster's tree", () => {
-  const cluster = (mode: string) => ({
+  const cluster = (mode: string, intent?: object) => ({
     id: "cl-a",
     name: "alpha",
     etag: "1",
     createdAt: "2026-11-21T10:00:00Z",
     attachment: { state: "connected", mode, lastSeenAt: new Date().toISOString() },
-    observed: { health: "degraded", talosVersions: ["v1.14.5"], machines: { total: 3, controlPlane: 1, worker: 2, ready: 2 } },
+    observed: { health: "degraded", talosVersions: ["v1.14.5"], machines: { total: 3, controlPlane: 1, worker: 2, ready: 2 }, ...(intent ? { intent } : {}) },
   });
-  function tree(path: string, mode = "observe") {
+  function tree(path: string, mode = "observe", intent?: object) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false, staleTime: Infinity } } });
-    client.setQueryData(getGetClusterQueryKey("cl-a"), cluster(mode));
+    client.setQueryData(getGetClusterQueryKey("cl-a"), cluster(mode, intent));
     render(
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={[path]}>
@@ -182,6 +182,20 @@ describe("a cluster's tree", () => {
     const machines = within(nav).getByRole("link", { name: /^Machines/ });
     expect(machines.getAttribute("aria-current")).toBe("page");
     expect(machines.textContent).toBe("Machines2/3");
+  });
+
+  it("counts on Configuration the machines its page leads with, and nothing when none", () => {
+    const counts = { matches: 1, differs: 1, absent: 1, invalid: 0, notCompared: 4, notImported: 1 };
+    let nav = tree("/clusters/cl-a", "observe", counts);
+    const item = within(nav).getByRole("link", { name: /^Configuration/ });
+    expect(item.textContent).toBe("Configuration3");
+    expect(item.querySelector(".n.att")).toBeTruthy();
+    cleanup();
+    nav = tree("/clusters/cl-a", "observe", { ...counts, differs: 0, absent: 0, notImported: 0 });
+    expect(within(nav).getByRole("link", { name: /^Configuration/ }).textContent).toBe("Configuration");
+    cleanup();
+    nav = tree("/clusters/cl-a");
+    expect(within(nav).getByRole("link", { name: /^Configuration/ }).textContent).toBe("Configuration");
   });
 
   it("names its pages in the order of the digits, in a tooltip and the keys dialog, never as a badge", () => {

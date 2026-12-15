@@ -8,7 +8,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { Link, NavLink, useLocation, useNavigate } from "react-router";
 
 import { getGetClusterQueryOptions, getGetHubQueryOptions, getGetMachineQueryOptions, getGetNotificationReadMarkQueryOptions } from "../api/gen/minosd";
-import type { Caller, Cluster } from "../api/gen/minosd.schemas";
+import type { Caller, Cluster, IntentNodeCounts } from "../api/gen/minosd.schemas";
 import { useLiveUpdates, type LiveState } from "../api/live";
 import { ScreenBoundary } from "./boundary";
 import { healthTone, lastKnown } from "../lib/tone";
@@ -263,6 +263,11 @@ function FleetNav() {
   );
 }
 
+/** The machines the Configuration page leads with: those that differ, lack a path, cannot take one, or are not in a whole form. */
+function apart(c: IntentNodeCounts | undefined): number {
+  return c ? c.differs + c.absent + c.invalid + c.notImported : 0;
+}
+
 /** A cluster's tree: the way back, the context card, its pages in the order of the digits. */
 function ClusterNav({ id, rest, c }: { id?: string; rest?: string; c?: Cluster }) {
   const now = useNow();
@@ -307,6 +312,11 @@ function ClusterNav({ id, rest, c }: { id?: string; rest?: string; c?: Cluster }
               {it.slug === "/machines" && o && (
                 <span className={o.machines.ready < o.machines.total ? "n att" : "n"} title="Ready of all">
                   {o.machines.ready}/{o.machines.total}
+                </span>
+              )}
+              {it.slug === "/intent" && apart(o?.intent) > 0 && (
+                <span className="n att" title="Machines that differ from the configuration, lack part of it, cannot take it, or are not in it">
+                  {apart(o?.intent)}
                 </span>
               )}
             </Link>

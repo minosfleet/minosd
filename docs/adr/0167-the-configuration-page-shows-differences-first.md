@@ -41,3 +41,7 @@ diff lists only the resources that differ, one section per object.
   checked at save; each machine's Talos and the agent's try mode remain.
 - A path not compared yet is folded with those that match, and the fold
   line says how many of each.
+
+Later: the cluster's tree counts on Configuration the machines this page
+leads with (2026-12-15); the differences keep this one place, with no tab
+of their own.
