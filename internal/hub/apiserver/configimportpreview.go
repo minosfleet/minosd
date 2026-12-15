@@ -124,8 +124,9 @@ func (s *Server) GetConfigImportPreview(ctx context.Context, req server.GetConfi
 	}
 	// The read may be older than the comparison a request is judged on: a
 	// preview is given only while both name the same differences, so that
-	// an apply changes no more than the diff shows, values Talos fills in
-	// and values changed at a path already shown as differing excepted.
+	// the diff shows what an apply judged now would change, values Talos
+	// fills in and values changed later at a path already shown as
+	// differing or extra excepted (nothing binds a request to this read).
 	if now, ok := reportShown(report); !ok || core.ShownDigest(now) != core.ShownDigest(shown) {
 		return notWhole("the machine's current comparison names other differences than the import's read: the machine changed since the read, or was compared before it; import again, or wait for the agent's next comparison", server.ConfigImportConflictMachineChanged), nil
 	}
