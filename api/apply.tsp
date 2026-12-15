@@ -744,6 +744,7 @@ model ApplyRequestCreate {
     "ApplyWarningNextEtcdStart",
     "ApplyWarningNotUndone",
     "ApplyWarningRemovesDocument",
+    "ApplyWarningOverwritesChange",
     "ApplyWarningMayBlockImages",
     "ApplyWarningCreatedOnlyIfMissing",
     "ApplyWarningNoEffect",
@@ -787,6 +788,13 @@ enum ApplyWarning {
    * not): what it did stops, and minosd does not bring it back; put it in the text again and apply.
    */
   removesDocument,
+
+  /**
+   * A path that changed on the machine (talosctl, a person) and not by a save of the intent: the
+   * apply puts the intent's value over that change. Take the change into the intent first (a config
+   * import's differences) to keep it.
+   */
+  overwritesChange,
 
   /** The change can stop images from being pulled or trusted: registries, mirrors, image verification. */
   mayBlockImages,

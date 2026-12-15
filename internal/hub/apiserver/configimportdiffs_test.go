@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -259,5 +260,83 @@ func TestTheDifferencesOfAnImportKeepTheirBounds(t *testing.T) {
 	})
 	if r = get(); len(r.NotCompared) != 1 || r.NotCompared[0] != c || len(r.Differences) != 2 {
 		t.Errorf("a comparison with unnamed paths: %v, %+v", r.NotCompared, r.Differences)
+	}
+}
+
+// A path whose state came while the comparison stayed at one version is
+// marked changed on the machine, and an apply of the machine then asks for
+// overwritesChange; a state that came with a new version is a save's.
+func TestAChangeOnTheMachineIsToldFromASave(t *testing.T) {
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+	a := h.ids[0]
+	text := "version: v1alpha1\nmachine:\n  type: !kept\n  token: !kept\n  sysctls:\n    a: \"2\"\n"
+	var set intentSet
+	put := func(version int64, body string) {
+		t.Helper()
+		h.write(func(q store.Queries) (err error) {
+			if err := q.PutClusterIntent(h.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: body, Version: version, Digest: core.Digest(body), Form: "whole",
+				SavedByKind: "anonymous", Etag: "e2", MachineIds: h.covers()}); err != nil {
+				return err
+			}
+			set, _, err = readIntentSet(h.ctx, q, "cl-1")
+			return err
+		})
+	}
+	report := func(when time.Time, entries ...server.IntentPathResult) map[pathAt]bool {
+		t.Helper()
+		p, err := json.Marshal(entries)
+		if err != nil {
+			t.Fatal(err)
+		}
+		marked := map[pathAt]bool{}
+		h.write(func(q store.Queries) error {
+			in := reportIn{clusterID: "cl-1", machineID: a, version: set.Version, digest: set.digest, talos: "v1.14.5", whole: true}
+			if _, _, err := writeReport(h.ctx, q, in, string(p), when); err != nil {
+				return err
+			}
+			r, err := q.GetIntentReport(h.ctx, a)
+			if err != nil {
+				return err
+			}
+			var got []server.IntentPathResult
+			if err := json.Unmarshal([]byte(r.Paths), &got); err != nil {
+				return err
+			}
+			for _, e := range got {
+				if e.ChangedOnMachine != nil && *e.ChangedOnMachine {
+					marked[pathAt{e.Document, e.Path, e.State}] = true
+				}
+			}
+			return nil
+		})
+		return marked
+	}
+	x := server.IntentPathResult{Document: "v1alpha1", Path: "machine.sysctls.a", State: server.IntentDiffers}
+	z := server.IntentPathResult{Document: "v1alpha1", Path: "machine.sysctls.z", State: server.IntentExtra}
+	w := server.IntentPathResult{Document: "v1alpha1", Path: "machine.sysctls.w", State: server.IntentAbsent}
+	put(1, text)
+	if m := report(h.clock.Add(-time.Hour), x); len(m) != 0 {
+		t.Errorf("a first report marks %v", m)
+	}
+	if m := report(h.clock.Add(-time.Minute), x, z); len(m) != 1 || !m[pathAt{z.Document, z.Path, z.State}] {
+		t.Errorf("a path that came on the same version: %v", m)
+	}
+	machines := []server.Machine{}
+	h.write(func(q store.Queries) (err error) { machines, err = clusterMachines(h.ctx, q, "cl-1"); return err })
+	h.write(func(q store.Queries) error {
+		need, _, _, compared, err := wholeRequestWarnings(h.ctx, q, set, machines, []string{a}, h.clock)
+		if err != nil {
+			return err
+		}
+		if !compared || !slices.Contains(need, server.ApplyWarningOverwritesChange) {
+			t.Errorf("an apply over a change on the machine asks for %v (compared %v)", need, compared)
+		}
+		return nil
+	})
+	// A new version: the mark of a change stays while its state does, and
+	// what comes with the version is not marked.
+	put(2, text+"    w: \"1\"\n")
+	if m := report(h.clock, x, z, w); len(m) != 1 || !m[pathAt{z.Document, z.Path, z.State}] {
+		t.Errorf("after a save: %v", m)
 	}
 }

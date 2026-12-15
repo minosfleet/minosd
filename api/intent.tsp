@@ -820,6 +820,14 @@ model IntentPathResult {
    */
   @visibility(Lifecycle.Read)
   since?: utcDateTime;
+
+  /**
+   * True when the comparison came to name the path in this state while the intent stayed at the
+   * version compared: the machine changed (talosctl, a person), not a save of the intent. Kept while
+   * the state stays; an apply puts the intent's value over that change.
+   */
+  @visibility(Lifecycle.Read)
+  changedOnMachine?: boolean;
 }
 
 /** Against what a machine's report was made. */

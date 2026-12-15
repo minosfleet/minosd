@@ -647,6 +647,7 @@ const (
 	ApplyWarningNoEffect                 ApplyWarning = "noEffect"
 	ApplyWarningNotTriedByMinosd         ApplyWarning = "notTriedByMinosd"
 	ApplyWarningNotUndone                ApplyWarning = "notUndone"
+	ApplyWarningOverwritesChange         ApplyWarning = "overwritesChange"
 	ApplyWarningRemovesDocument          ApplyWarning = "removesDocument"
 	ApplyWarningRenamesNode              ApplyWarning = "renamesNode"
 	ApplyWarningRestartsContainerd       ApplyWarning = "restartsContainerd"
@@ -674,6 +675,8 @@ func (e ApplyWarning) Valid() bool {
 	case ApplyWarningNotTriedByMinosd:
 		return true
 	case ApplyWarningNotUndone:
+		return true
+	case ApplyWarningOverwritesChange:
 		return true
 	case ApplyWarningRemovesDocument:
 		return true
@@ -983,11 +986,14 @@ const (
 	ConfigImportConflictIntentChanged  ConfigImportConflict = "intentChanged"
 	ConfigImportConflictLineNotManaged ConfigImportConflict = "lineNotManaged"
 	ConfigImportConflictMachineChanged ConfigImportConflict = "machineChanged"
+	ConfigImportConflictMachineCovered ConfigImportConflict = "machineCovered"
 	ConfigImportConflictMachineNotRead ConfigImportConflict = "machineNotRead"
+	ConfigImportConflictNotADifference ConfigImportConflict = "notADifference"
 	ConfigImportConflictNotAvailable   ConfigImportConflict = "notAvailable"
 	ConfigImportConflictNotCompared    ConfigImportConflict = "notCompared"
 	ConfigImportConflictNotPreviewed   ConfigImportConflict = "notPreviewed"
 	ConfigImportConflictNotReady       ConfigImportConflict = "notReady"
+	ConfigImportConflictNotResolved    ConfigImportConflict = "notResolved"
 	ConfigImportConflictNotWhole       ConfigImportConflict = "notWhole"
 	ConfigImportConflictRefusedParts   ConfigImportConflict = "refusedParts"
 )
@@ -1001,7 +1007,11 @@ func (e ConfigImportConflict) Valid() bool {
 		return true
 	case ConfigImportConflictMachineChanged:
 		return true
+	case ConfigImportConflictMachineCovered:
+		return true
 	case ConfigImportConflictMachineNotRead:
+		return true
+	case ConfigImportConflictNotADifference:
 		return true
 	case ConfigImportConflictNotAvailable:
 		return true
@@ -1010,6 +1020,8 @@ func (e ConfigImportConflict) Valid() bool {
 	case ConfigImportConflictNotPreviewed:
 		return true
 	case ConfigImportConflictNotReady:
+		return true
+	case ConfigImportConflictNotResolved:
 		return true
 	case ConfigImportConflictNotWhole:
 		return true
@@ -4777,6 +4789,41 @@ type ConfigImportProposal struct {
 	ReplacesVersion *int64 `json:"replacesVersion,omitempty"`
 }
 
+// ConfigImportResolution What to take from an import's read into the intent. A difference not taken keeps the hub's
+// value: the next apply puts it back on the machine.
+type ConfigImportResolution struct {
+	// AddMachines Machines the import read that the version does not cover: each one's values that differ from
+	// what reaches it go into its own layer, and the version covers it.
+	AddMachines *[]string `json:"addMachines,omitempty"`
+
+	// IntentVersion The cluster's current intent version; the resolution makes the next one.
+	IntentVersion int64 `json:"intentVersion"`
+
+	// Take Each value goes into the part that set it, when every machine that part reaches is among the
+	// machines named and was read and compared; else into each named machine's own layer (made
+	// when it has none).
+	Take *[]ConfigImportTake `json:"take,omitempty"`
+}
+
+// ConfigImportResolutionPart One part of the intent a resolution changes or makes.
+type ConfigImportResolutionPart struct {
+	// LayerId The layer changed; absent for the intent's text and for a layer made.
+	LayerId *string `json:"layerId,omitempty"`
+
+	// MachineId For a layer made: the machine it is for.
+	MachineId *string `json:"machineId,omitempty"`
+
+	// Text The part's text after the resolution; empty where the part is left with nothing.
+	Text string `json:"text"`
+}
+
+// ConfigImportResolutionPlan The parts a resolution would change, computed and checked as a resolution is, and not saved.
+// Holds the cluster's configuration in clear, Talos's secrets excepted.
+type ConfigImportResolutionPlan struct {
+	IntentVersion int64                        `json:"intentVersion"`
+	Parts         []ConfigImportResolutionPart `json:"parts"`
+}
+
 // ConfigImportSave The fields a client sends to save an import.
 type ConfigImportSave struct {
 	// IntentVersion The cluster's current intent version, when it has one: the save replaces that intent whole
@@ -4789,6 +4836,17 @@ type ConfigImportSort string
 
 // ConfigImportState Where a config import is. New values may be added; a client shows the state's name for one it does not know.
 type ConfigImportState string
+
+// ConfigImportTake The cluster's value at one difference, to take into the intent for the machines named.
+type ConfigImportTake struct {
+	Document string `json:"document"`
+
+	// MachineIds Machines that hold the difference alike (one entry of the differences, or part of one).
+	MachineIds []string `json:"machineIds"`
+
+	// Path As the differences name it; empty for a whole document.
+	Path string `json:"path"`
+}
 
 // Digest A value that left the cluster only as a keyed digest.
 type Digest struct {
@@ -5552,6 +5610,11 @@ type IntentNodeCounts struct {
 
 // IntentPathResult The state of one field path the intent names, on one machine.
 type IntentPathResult struct {
+	// ChangedOnMachine True when the comparison came to name the path in this state while the intent stayed at the
+	// version compared: the machine changed (talosctl, a person), not a save of the intent. Kept while
+	// the state stays; an apply puts the intent's value over that change.
+	ChangedOnMachine *bool `json:"changedOnMachine,omitempty"`
+
 	// Document The configuration document: its kind, and for a named document "kind/name" ("v1alpha1" for the machine configuration).
 	Document string `json:"document"`
 
@@ -7587,6 +7650,20 @@ type CreateConfigImportParams struct {
 	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
 }
 
+// ResolveConfigImportParams defines parameters for ResolveConfigImport.
+type ResolveConfigImportParams struct {
+	// IdempotencyKey Makes a create safe to retry. The same key with the same body, within 24 hours, returns the
+	// first response again and creates nothing new; the replay is the first response as it was, even
+	// if the object has changed or been deleted since. A create that issues a secret answers a replay
+	// with 409 instead, because the secret is shown only once. The same key with another body is
+	// refused with 422. Keys are kept per operation and, for a sub-resource, per parent object.
+	//
+	// A key belongs to the caller that sent it: the same key sent by another caller is another key,
+	// and whether a caller may make the request is decided before its key is looked up, so a key
+	// never returns one caller's response, or the id of what it created, to another.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
 // SaveConfigImportParams defines parameters for SaveConfigImport.
 type SaveConfigImportParams struct {
 	// IdempotencyKey Makes a create safe to retry. The same key with the same body, within 24 hours, returns the
@@ -8032,6 +8109,12 @@ type CreateAttachLinkJSONRequestBody = AttachLinkCreate
 
 // CreateConfigImportJSONRequestBody defines body for CreateConfigImport for application/json ContentType.
 type CreateConfigImportJSONRequestBody = ConfigImportCreate
+
+// ResolveConfigImportJSONRequestBody defines body for ResolveConfigImport for application/json ContentType.
+type ResolveConfigImportJSONRequestBody = ConfigImportResolution
+
+// PlanConfigImportResolutionJSONRequestBody defines body for PlanConfigImportResolution for application/json ContentType.
+type PlanConfigImportResolutionJSONRequestBody = ConfigImportResolution
 
 // SaveConfigImportJSONRequestBody defines body for SaveConfigImport for application/json ContentType.
 type SaveConfigImportJSONRequestBody = ConfigImportSave
@@ -8798,6 +8881,36 @@ type ClientInterface interface {
 	// The intent the import proposes. Operators and admins of the cluster: it holds the cluster's
 	// configuration in clear, Talos's secrets excepted.
 	GetConfigImportProposal(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ResolveConfigImportWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/resolution (the `ResolveConfigImport` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Take values of the import's read into the intent and machines into its configuration, as the
+	// next version. The hub renders every machine read and compared before and after: the chosen
+	// paths of the chosen machines now give the cluster's value, and nothing else changes on any
+	// machine. Operators and admins of the cluster.
+	ResolveConfigImportWithBody(ctx context.Context, clusterId string, id string, params *ResolveConfigImportParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ResolveConfigImport performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/resolution (the `ResolveConfigImport` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Take values of the import's read into the intent and machines into its configuration, as the
+	// next version. The hub renders every machine read and compared before and after: the chosen
+	// paths of the chosen machines now give the cluster's value, and nothing else changes on any
+	// machine. Operators and admins of the cluster.
+	ResolveConfigImport(ctx context.Context, clusterId string, id string, params *ResolveConfigImportParams, body ResolveConfigImportJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PlanConfigImportResolutionWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/resolution-plan (the `PlanConfigImportResolution` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// What a resolution would change, without saving it. Operators and admins of the cluster.
+	PlanConfigImportResolutionWithBody(ctx context.Context, clusterId string, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PlanConfigImportResolution performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/resolution-plan (the `PlanConfigImportResolution` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// What a resolution would change, without saving it. Operators and admins of the cluster.
+	PlanConfigImportResolution(ctx context.Context, clusterId string, id string, body PlanConfigImportResolutionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// SaveConfigImportWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/save (the `SaveConfigImport` operationId) request,
 	// with any type of body and a specified content type.
@@ -10095,6 +10208,76 @@ func (c *Client) GetConfigImportPreview(ctx context.Context, clusterId string, i
 // configuration in clear, Talos's secrets excepted.
 func (c *Client) GetConfigImportProposal(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetConfigImportProposalRequest(c.Server, clusterId, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ResolveConfigImportWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/resolution (the `ResolveConfigImport` operationId) request,
+// with any type of body and a specified content type.
+//
+// Take values of the import's read into the intent and machines into its configuration, as the
+// next version. The hub renders every machine read and compared before and after: the chosen
+// paths of the chosen machines now give the cluster's value, and nothing else changes on any
+// machine. Operators and admins of the cluster.
+func (c *Client) ResolveConfigImportWithBody(ctx context.Context, clusterId string, id string, params *ResolveConfigImportParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewResolveConfigImportRequestWithBody(c.Server, clusterId, id, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ResolveConfigImport performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/resolution (the `ResolveConfigImport` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Take values of the import's read into the intent and machines into its configuration, as the
+// next version. The hub renders every machine read and compared before and after: the chosen
+// paths of the chosen machines now give the cluster's value, and nothing else changes on any
+// machine. Operators and admins of the cluster.
+func (c *Client) ResolveConfigImport(ctx context.Context, clusterId string, id string, params *ResolveConfigImportParams, body ResolveConfigImportJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewResolveConfigImportRequest(c.Server, clusterId, id, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PlanConfigImportResolutionWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/resolution-plan (the `PlanConfigImportResolution` operationId) request,
+// with any type of body and a specified content type.
+//
+// What a resolution would change, without saving it. Operators and admins of the cluster.
+func (c *Client) PlanConfigImportResolutionWithBody(ctx context.Context, clusterId string, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPlanConfigImportResolutionRequestWithBody(c.Server, clusterId, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PlanConfigImportResolution performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/resolution-plan (the `PlanConfigImportResolution` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// What a resolution would change, without saving it. Operators and admins of the cluster.
+func (c *Client) PlanConfigImportResolution(ctx context.Context, clusterId string, id string, body PlanConfigImportResolutionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPlanConfigImportResolutionRequest(c.Server, clusterId, id, body)
 	if err != nil {
 		return nil, err
 	}
@@ -13663,6 +13846,129 @@ func NewGetConfigImportProposalRequest(server string, clusterId string, id strin
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewResolveConfigImportRequest calls the generic ResolveConfigImport builder with application/json body
+func NewResolveConfigImportRequest(server string, clusterId string, id string, params *ResolveConfigImportParams, body ResolveConfigImportJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewResolveConfigImportRequestWithBody(server, clusterId, id, params, "application/json", bodyReader)
+}
+
+// NewResolveConfigImportRequestWithBody constructs an http.Request for the ResolveConfigImport method, with any body, and a specified content type
+func NewResolveConfigImportRequestWithBody(server string, clusterId string, id string, params *ResolveConfigImportParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/config-imports/%s/resolution", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.IdempotencyKey != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", *params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Idempotency-Key", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewPlanConfigImportResolutionRequest calls the generic PlanConfigImportResolution builder with application/json body
+func NewPlanConfigImportResolutionRequest(server string, clusterId string, id string, body PlanConfigImportResolutionJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPlanConfigImportResolutionRequestWithBody(server, clusterId, id, "application/json", bodyReader)
+}
+
+// NewPlanConfigImportResolutionRequestWithBody constructs an http.Request for the PlanConfigImportResolution method, with any body, and a specified content type
+func NewPlanConfigImportResolutionRequestWithBody(server string, clusterId string, id string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/config-imports/%s/resolution-plan", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -18164,6 +18470,40 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetConfigImportProposalWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*GetConfigImportProposalResponse, error)
 
+	// ResolveConfigImportWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/resolution (the `ResolveConfigImport` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Take values of the import's read into the intent and machines into its configuration, as the
+	// next version. The hub renders every machine read and compared before and after: the chosen
+	// paths of the chosen machines now give the cluster's value, and nothing else changes on any
+	// machine. Operators and admins of the cluster.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ResolveConfigImportWithBodyWithResponse(ctx context.Context, clusterId string, id string, params *ResolveConfigImportParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ResolveConfigImportResponse, error)
+
+	// ResolveConfigImportWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/resolution (the `ResolveConfigImport` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Take values of the import's read into the intent and machines into its configuration, as the
+	// next version. The hub renders every machine read and compared before and after: the chosen
+	// paths of the chosen machines now give the cluster's value, and nothing else changes on any
+	// machine. Operators and admins of the cluster.
+	ResolveConfigImportWithResponse(ctx context.Context, clusterId string, id string, params *ResolveConfigImportParams, body ResolveConfigImportJSONRequestBody, reqEditors ...RequestEditorFn) (*ResolveConfigImportResponse, error)
+
+	// PlanConfigImportResolutionWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/resolution-plan (the `PlanConfigImportResolution` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// What a resolution would change, without saving it. Operators and admins of the cluster.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	PlanConfigImportResolutionWithBodyWithResponse(ctx context.Context, clusterId string, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PlanConfigImportResolutionResponse, error)
+
+	// PlanConfigImportResolutionWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/resolution-plan (the `PlanConfigImportResolution` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// What a resolution would change, without saving it. Operators and admins of the cluster.
+	PlanConfigImportResolutionWithResponse(ctx context.Context, clusterId string, id string, body PlanConfigImportResolutionJSONRequestBody, reqEditors ...RequestEditorFn) (*PlanConfigImportResolutionResponse, error)
+
 	// SaveConfigImportWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/save (the `SaveConfigImport` operationId) request,
 	// with any type of body and a specified content type.
 	//
@@ -21462,6 +21802,207 @@ func (r GetConfigImportProposalResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetConfigImportProposalResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// ResolveConfigImportResponse201Headers the declared response headers of an HTTP 201 response for ResolveConfigImport
+type ResolveConfigImportResponse201Headers struct {
+	Location string
+}
+
+type ResolveConfigImportResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *ClusterIntent
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *ConfigImportProblem
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *IntentProblem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+	// Headers201 the parsed response headers for an HTTP 201 response
+	Headers201 *ResolveConfigImportResponse201Headers
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r ResolveConfigImportResponse) GetJSON201() *ClusterIntent {
+	return r.JSON201
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ResolveConfigImportResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ResolveConfigImportResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ResolveConfigImportResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r ResolveConfigImportResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r ResolveConfigImportResponse) GetApplicationproblemJSON409() *ConfigImportProblem {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r ResolveConfigImportResponse) GetApplicationproblemJSON422() *IntentProblem {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r ResolveConfigImportResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r ResolveConfigImportResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ResolveConfigImportResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ResolveConfigImportResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ResolveConfigImportResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ResolveConfigImportResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PlanConfigImportResolutionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ConfigImportResolutionPlan
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *ConfigImportProblem
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *IntentProblem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PlanConfigImportResolutionResponse) GetJSON200() *ConfigImportResolutionPlan {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r PlanConfigImportResolutionResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r PlanConfigImportResolutionResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r PlanConfigImportResolutionResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r PlanConfigImportResolutionResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r PlanConfigImportResolutionResponse) GetApplicationproblemJSON409() *ConfigImportProblem {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r PlanConfigImportResolutionResponse) GetApplicationproblemJSON422() *IntentProblem {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r PlanConfigImportResolutionResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r PlanConfigImportResolutionResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r PlanConfigImportResolutionResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PlanConfigImportResolutionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PlanConfigImportResolutionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PlanConfigImportResolutionResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -28079,6 +28620,64 @@ func (c *ClientWithResponses) GetConfigImportProposalWithResponse(ctx context.Co
 	return ParseGetConfigImportProposalResponse(rsp)
 }
 
+// ResolveConfigImportWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/resolution (the `ResolveConfigImport` operationId) request,
+// with any type of body and a specified content type.
+//
+// Take values of the import's read into the intent and machines into its configuration, as the
+// next version. The hub renders every machine read and compared before and after: the chosen
+// paths of the chosen machines now give the cluster's value, and nothing else changes on any
+// machine. Operators and admins of the cluster.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ResolveConfigImportWithBodyWithResponse(ctx context.Context, clusterId string, id string, params *ResolveConfigImportParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ResolveConfigImportResponse, error) {
+	rsp, err := c.ResolveConfigImportWithBody(ctx, clusterId, id, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseResolveConfigImportResponse(rsp)
+}
+
+// ResolveConfigImportWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/resolution (the `ResolveConfigImport` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Take values of the import's read into the intent and machines into its configuration, as the
+// next version. The hub renders every machine read and compared before and after: the chosen
+// paths of the chosen machines now give the cluster's value, and nothing else changes on any
+// machine. Operators and admins of the cluster.
+func (c *ClientWithResponses) ResolveConfigImportWithResponse(ctx context.Context, clusterId string, id string, params *ResolveConfigImportParams, body ResolveConfigImportJSONRequestBody, reqEditors ...RequestEditorFn) (*ResolveConfigImportResponse, error) {
+	rsp, err := c.ResolveConfigImport(ctx, clusterId, id, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseResolveConfigImportResponse(rsp)
+}
+
+// PlanConfigImportResolutionWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/resolution-plan (the `PlanConfigImportResolution` operationId) request,
+// with any type of body and a specified content type.
+//
+// What a resolution would change, without saving it. Operators and admins of the cluster.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PlanConfigImportResolutionWithBodyWithResponse(ctx context.Context, clusterId string, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PlanConfigImportResolutionResponse, error) {
+	rsp, err := c.PlanConfigImportResolutionWithBody(ctx, clusterId, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePlanConfigImportResolutionResponse(rsp)
+}
+
+// PlanConfigImportResolutionWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/resolution-plan (the `PlanConfigImportResolution` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// What a resolution would change, without saving it. Operators and admins of the cluster.
+func (c *ClientWithResponses) PlanConfigImportResolutionWithResponse(ctx context.Context, clusterId string, id string, body PlanConfigImportResolutionJSONRequestBody, reqEditors ...RequestEditorFn) (*PlanConfigImportResolutionResponse, error) {
+	rsp, err := c.PlanConfigImportResolution(ctx, clusterId, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePlanConfigImportResolutionResponse(rsp)
+}
+
 // SaveConfigImportWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/save (the `SaveConfigImport` operationId) request,
 // with any type of body and a specified content type.
 //
@@ -31536,6 +32135,183 @@ func ParseGetConfigImportProposalResponse(rsp *http.Response) (*GetConfigImportP
 			return nil, err
 		}
 		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseResolveConfigImportResponse parses an HTTP response from a ResolveConfigImportWithResponse call
+func ParseResolveConfigImportResponse(rsp *http.Response) (*ResolveConfigImportResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ResolveConfigImportResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest ClusterIntent
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ConfigImportProblem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest IntentProblem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 201:
+		var headers ResolveConfigImportResponse201Headers
+		if values := rsp.Header.Values("Location"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Location", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Location = value
+		}
+		response.Headers201 = &headers
+	}
+
+	return response, nil
+}
+
+// ParsePlanConfigImportResolutionResponse parses an HTTP response from a PlanConfigImportResolutionWithResponse call
+func ParsePlanConfigImportResolutionResponse(rsp *http.Response) (*PlanConfigImportResolutionResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PlanConfigImportResolutionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ConfigImportResolutionPlan
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ConfigImportProblem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest IntentProblem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest Problem

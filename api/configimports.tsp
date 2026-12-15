@@ -229,7 +229,7 @@ model ConfigImportProposal {
 }
 
 /** Why a config import cannot be read as a proposal or saved (409). New values may be added. */
-@extension("x-enum-varnames", #["ConfigImportConflictNotReady", "ConfigImportConflictNotAvailable", "ConfigImportConflictRefusedParts", "ConfigImportConflictIntentChanged", "ConfigImportConflictNotWhole", "ConfigImportConflictNotCompared", "ConfigImportConflictMachineNotRead", "ConfigImportConflictMachineChanged", "ConfigImportConflictLineNotManaged", "ConfigImportConflictNotPreviewed"])
+@extension("x-enum-varnames", #["ConfigImportConflictNotReady", "ConfigImportConflictNotAvailable", "ConfigImportConflictRefusedParts", "ConfigImportConflictIntentChanged", "ConfigImportConflictNotWhole", "ConfigImportConflictNotCompared", "ConfigImportConflictMachineNotRead", "ConfigImportConflictMachineChanged", "ConfigImportConflictLineNotManaged", "ConfigImportConflictNotPreviewed", "ConfigImportConflictNotADifference", "ConfigImportConflictNotResolved", "ConfigImportConflictMachineCovered"])
 enum ConfigImportConflict {
   /** The import is not ready yet. */
   notReady,
@@ -269,6 +269,22 @@ enum ConfigImportConflict {
    * A preview the hub cannot make: the diff is too large, or the read or a path cannot be judged.
    */
   notPreviewed,
+
+  /**
+   * A resolution: a choice names a path that is not a difference of the machines it names now, or
+   * machines that differ there unlike (another value, state or layer): read the differences again.
+   */
+  notADifference,
+
+  /**
+   * A resolution the hub cannot make: no edit of the intent's parts gives the chosen machines the
+   * cluster's value and leaves every other path of every machine as it was, or the result is a
+   * text the hub refuses (the detail says which).
+   */
+  notResolved,
+
+  /** A resolution: a machine to add is already in the configuration. */
+  machineCovered,
 }
 
 /**
@@ -426,6 +442,73 @@ model ConfigImportDifferences {
   notCompared: string[];
 }
 
+/** The cluster's value at one difference, to take into the intent for the machines named. */
+model ConfigImportTake {
+  @maxLength(256)
+  document: string;
+
+  /** As the differences name it; empty for a whole document. */
+  @maxLength(1024)
+  path: string;
+
+  /** Machines that hold the difference alike (one entry of the differences, or part of one). */
+  @minItems(1)
+  @maxItems(256)
+  machineIds: string[];
+}
+
+/**
+ * What to take from an import's read into the intent. A difference not taken keeps the hub's
+ * value: the next apply puts it back on the machine.
+ */
+model ConfigImportResolution {
+  /** The cluster's current intent version; the resolution makes the next one. */
+  @minValue(1)
+  intentVersion: int64;
+
+  /**
+   * Each value goes into the part that set it, when every machine that part reaches is among the
+   * machines named and was read and compared; else into each named machine's own layer (made
+   * when it has none).
+   */
+  @maxItems(500)
+  take?: ConfigImportTake[];
+
+  /**
+   * Machines the import read that the version does not cover: each one's values that differ from
+   * what reaches it go into its own layer, and the version covers it.
+   */
+  @maxItems(256)
+  addMachines?: string[];
+}
+
+/** One part of the intent a resolution changes or makes. */
+model ConfigImportResolutionPart {
+  /** The layer changed; absent for the intent's text and for a layer made. */
+  @maxLength(64)
+  layerId?: string;
+
+  /** For a layer made: the machine it is for. */
+  @maxLength(64)
+  machineId?: string;
+
+  /** The part's text after the resolution; empty where the part is left with nothing. */
+  @maxLength(1048576)
+  text: string;
+}
+
+/**
+ * The parts a resolution would change, computed and checked as a resolution is, and not saved.
+ * Holds the cluster's configuration in clear, Talos's secrets excepted.
+ */
+model ConfigImportResolutionPlan {
+  @minValue(1)
+  intentVersion: int64;
+
+  @maxItems(101)
+  parts: ConfigImportResolutionPart[];
+}
+
 model ConfigImportProblem {
   ...Problem;
   conflict: ConfigImportConflict;
@@ -550,6 +633,42 @@ interface ConfigImports {
     | CommonErrors
     | ProblemResponse<404>
     | ConfigImportConflictResponse;
+
+  /**
+   * What a resolution would change, without saving it. Operators and admins of the cluster.
+   */
+  @operationId("planConfigImportResolution")
+  @post
+  @route("/{id}/resolution-plan")
+  planResolution(...ClusterPath, @path id: string, @bodyRoot request: ConfigImportResolution):
+    | {
+        @statusCode statusCode: 200;
+        @body body: ConfigImportResolutionPlan;
+      }
+    | CommonErrors
+    | ProblemResponse<404>
+    | ConfigImportConflictResponse
+    | IntentRefusedResponse;
+
+  /**
+   * Take values of the import's read into the intent and machines into its configuration, as the
+   * next version. The hub renders every machine read and compared before and after: the chosen
+   * paths of the chosen machines now give the cluster's value, and nothing else changes on any
+   * machine. Operators and admins of the cluster.
+   */
+  @operationId("resolveConfigImport")
+  @post
+  @route("/{id}/resolution")
+  resolve(...ClusterPath, @path id: string, ...IdempotencyKeyHeader, @bodyRoot request: ConfigImportResolution):
+    | {
+        @statusCode statusCode: 201;
+        @header("Location") location: string;
+        @body body: ClusterIntent;
+      }
+    | CommonErrors
+    | ProblemResponse<404>
+    | ConfigImportConflictResponse
+    | IntentRefusedResponse;
 
   /**
    * Save the proposal as the cluster's intent in the whole form: one new version holding its text

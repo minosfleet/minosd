@@ -81,6 +81,8 @@ import type {
   ConfigImportPreview,
   ConfigImportProblem,
   ConfigImportProposal,
+  ConfigImportResolution,
+  ConfigImportResolutionPlan,
   ConfigImportSave,
   GetUpgradeTargetsParams,
   GroupPage,
@@ -3241,6 +3243,192 @@ export function useGetConfigImportProposal<TData = Awaited<ReturnType<typeof get
 
 
 
+
+export const getResolveConfigImportUrl = (clusterId: string,
+    id: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/resolution`
+}
+
+/**
+ * Take values of the import's read into the intent and machines into its configuration, as the
+ * next version. The hub renders every machine read and compared before and after: the chosen
+ * paths of the chosen machines now give the cluster's value, and nothing else changes on any
+ * machine. Operators and admins of the cluster.
+ */
+export const resolveConfigImport = async (clusterId: string,
+    id: string,
+    configImportResolution: ConfigImportResolution, options?: Parameters<typeof apiFetch>[1]): Promise<ClusterIntent> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<ClusterIntent>(getResolveConfigImportUrl(clusterId,id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(configImportResolution)
+  }
+);}
+
+
+
+
+
+export const getResolveConfigImportMutationKey = () => ['resolveConfigImport'] as const;
+
+export const getResolveConfigImportMutationOptions = <TError = Problem | ConfigImportProblem | IntentProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resolveConfigImport>>, TError,ResolveConfigImportMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof resolveConfigImport>>, TError,ResolveConfigImportMutationVariables, TContext> => {
+
+const mutationKey = getResolveConfigImportMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof resolveConfigImport>>, ResolveConfigImportMutationVariables> = (props) => {
+          const {clusterId,id,data} = props ?? {};
+
+          return  resolveConfigImport(clusterId,id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ResolveConfigImportMutationResult = NonNullable<Awaited<ReturnType<typeof resolveConfigImport>>>
+    export type ResolveConfigImportMutationBody = ConfigImportResolution
+    export type ResolveConfigImportMutationError = Problem | ConfigImportProblem | IntentProblem
+    export type ResolveConfigImportMutationVariables = {clusterId: string;id: string;data: ConfigImportResolution}
+
+    /**
+ * Take values of the import's read into the intent and machines into its configuration, as the
+ * next version. The hub renders every machine read and compared before and after: the chosen
+ * paths of the chosen machines now give the cluster's value, and nothing else changes on any
+ * machine. Operators and admins of the cluster.
+ */
+export const useResolveConfigImport = <TError = Problem | ConfigImportProblem | IntentProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resolveConfigImport>>, TError,ResolveConfigImportMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof resolveConfigImport>>,
+        TError,
+        ResolveConfigImportMutationVariables,
+        TContext
+      > => {
+      return useMutation(getResolveConfigImportMutationOptions(options), queryClient);
+    }
+
+export const getPlanConfigImportResolutionUrl = (clusterId: string,
+    id: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/resolution-plan`
+}
+
+/**
+ * What a resolution would change, without saving it. Operators and admins of the cluster.
+ */
+export const planConfigImportResolution = async (clusterId: string,
+    id: string,
+    configImportResolution: ConfigImportResolution, options?: Parameters<typeof apiFetch>[1]): Promise<ConfigImportResolutionPlan> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<ConfigImportResolutionPlan>(getPlanConfigImportResolutionUrl(clusterId,id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(configImportResolution)
+  }
+);}
+
+
+
+
+
+export const getPlanConfigImportResolutionMutationKey = () => ['planConfigImportResolution'] as const;
+
+export const getPlanConfigImportResolutionMutationOptions = <TError = Problem | ConfigImportProblem | IntentProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof planConfigImportResolution>>, TError,PlanConfigImportResolutionMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof planConfigImportResolution>>, TError,PlanConfigImportResolutionMutationVariables, TContext> => {
+
+const mutationKey = getPlanConfigImportResolutionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof planConfigImportResolution>>, PlanConfigImportResolutionMutationVariables> = (props) => {
+          const {clusterId,id,data} = props ?? {};
+
+          return  planConfigImportResolution(clusterId,id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PlanConfigImportResolutionMutationResult = NonNullable<Awaited<ReturnType<typeof planConfigImportResolution>>>
+    export type PlanConfigImportResolutionMutationBody = ConfigImportResolution
+    export type PlanConfigImportResolutionMutationError = Problem | ConfigImportProblem | IntentProblem
+    export type PlanConfigImportResolutionMutationVariables = {clusterId: string;id: string;data: ConfigImportResolution}
+
+    /** What a resolution would change, without saving it. Operators and admins of the cluster. */
+export const usePlanConfigImportResolution = <TError = Problem | ConfigImportProblem | IntentProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof planConfigImportResolution>>, TError,PlanConfigImportResolutionMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof planConfigImportResolution>>,
+        TError,
+        PlanConfigImportResolutionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPlanConfigImportResolutionMutationOptions(options), queryClient);
+    }
 
 export const getSaveConfigImportUrl = (clusterId: string,
     id: string,) => {

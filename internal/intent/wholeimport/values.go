@@ -21,11 +21,16 @@ import (
 // rendering sets a field under what the machine holds as a scalar or a
 // list), Cluster is that value and ClusterAt names its path: the machine
 // holds nothing at the path itself, and something in its place.
+//
+// Names are the path's field names, AtNames ClusterAt's (none for a
+// path of the document alone).
 type Valued struct {
 	Difference
 	Hub       string
 	Cluster   string
 	ClusterAt string
+	Names     []string
+	AtNames   []string
 }
 
 // CompareValues compares as Compare does and gives each difference the
@@ -68,13 +73,14 @@ func CompareValues(r Rendering, machine string) ([]Valued, error) {
 			if !ok {
 				return nil, fmt.Errorf("wholeimport: a difference at %s %s that neither text names", d.Path.Document, d.Path.Path)
 			}
+			v.Names = names
 			w = under(w, names)
 			hn, at := under(h, names), 0
 			if hn == nil {
 				hn, at = above(h, names)
 			}
 			if at > 0 {
-				v.ClusterAt = intent.RenderNames(names[:at])
+				v.ClusterAt, v.AtNames = intent.RenderNames(names[:at]), names[:at]
 			}
 			h = hn
 		}

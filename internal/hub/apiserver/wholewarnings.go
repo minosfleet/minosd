@@ -34,13 +34,14 @@ import (
 // machine of ids has no current report of the set (the agent did not
 // compare it, or not yet), one that counted paths it did not name, one
 // that names a path or a state the hub cannot judge, or no address the
-// agent names it by.
-func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines []server.Machine, ids []string, now time.Time) (changing []core.Leaf, shown map[string]string, compared bool, err error) {
+// agent names it by. overwrites names the machines (by id) whose report
+// names a path changed on the machine, not by a save (overwritesChange).
+func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines []server.Machine, ids []string, now time.Time) (changing []core.Leaf, shown map[string]string, overwrites map[string]bool, compared bool, err error) {
 	rows, err := q.ListIntentReports(ctx, s.ClusterID)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, nil, false, err
 	}
-	shown = map[string]string{}
+	shown, overwrites = map[string]string{}, map[string]bool{}
 	current := map[string]store.IntentReport{}
 	for _, r := range rows {
 		age := now.Sub(store.Time(r.ReportedAt))
@@ -91,6 +92,9 @@ func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines [
 				layer = *e.LayerId
 			}
 			named = append(named, core.Shown{Document: e.Document, Path: e.Path, State: string(e.State), Layer: layer})
+			if e.ChangedOnMachine != nil && *e.ChangedOnMachine {
+				overwrites[m.Id] = true
+			}
 			// Every machine's paths are read as leaves, not only the
 			// first machine's: one that names a path the hub cannot read
 			// is not judged, whichever machine named it first.
@@ -114,13 +118,13 @@ func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines [
 		}
 		shown[addr] = core.ShownDigest(named)
 	}
-	return changing, shown, compared, nil
+	return changing, shown, overwrites, compared, nil
 }
 
 // wholeRequestWarnings is requestWarnings for a set of the whole form:
 // the warnings and the paths never applied are of what changes.
 func wholeRequestWarnings(ctx context.Context, q store.Queries, s intentSet, machines []server.Machine, ids []string, now time.Time) (need []server.ApplyWarning, notApplied []server.ApplyWarningPath, shown map[string]string, compared bool, err error) {
-	changing, shown, compared, err := wholeChanging(ctx, q, s, machines, ids, now)
+	changing, shown, overwrites, compared, err := wholeChanging(ctx, q, s, machines, ids, now)
 	if err != nil || !compared {
 		return nil, nil, nil, compared, err
 	}
@@ -137,7 +141,13 @@ func wholeRequestWarnings(ctx context.Context, q store.Queries, s intentSet, mac
 			}
 		}
 	}
-	return intent.Warnings(livelist.Union(classes...)), notApplied, shown, true, nil
+	need = intent.Warnings(livelist.Union(classes...))
+	// A word of the hub's alone: the agent does not see what changed on
+	// the machine since the version, the hub's reports do.
+	if len(overwrites) > 0 {
+		need = append(need, server.ApplyWarningOverwritesChange)
+	}
+	return need, notApplied, shown, true, nil
 }
 
 // wholeSetWarnings is setWarnings for a set of the whole form: the
@@ -148,13 +158,18 @@ func wholeSetWarnings(ctx context.Context, q store.Queries, s intentSet, now tim
 	if err != nil {
 		return nil, err
 	}
-	changing, shown, _, err := wholeChanging(ctx, q, s, machines, nil, now)
+	changing, shown, overwrites, _, err := wholeChanging(ctx, q, s, machines, nil, now)
 	if err != nil {
 		return nil, err
 	}
 	out := []server.ApplyWarningsLine{}
 	for _, line := range machineLines(machines, nil) {
 		w := intent.ApplyWarnings(changing, line)
+		for _, m := range machines {
+			if overwrites[m.Id] && talosLineOf(m.Versions.Talos) == line && w.Managed && !slices.Contains(w.Warnings, server.ApplyWarningOverwritesChange) {
+				w.Warnings = append(w.Warnings, server.ApplyWarningOverwritesChange)
+			}
+		}
 		// The machines of the line with no current comparison: what an
 		// apply changes there is not in these warnings.
 		var n int32

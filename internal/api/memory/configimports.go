@@ -434,3 +434,24 @@ func (s *Server) GetConfigImportDifferences(_ context.Context, req server.GetCon
 	}
 	return server.GetConfigImportDifferences200JSONResponse(out), nil
 }
+
+// PlanConfigImportResolution: the stand-in keeps no comparisons to judge
+// a resolution by, so it makes none.
+func (s *Server) PlanConfigImportResolution(_ context.Context, req server.PlanConfigImportResolutionRequestObject) (server.PlanConfigImportResolutionResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.configImportOf(req.ClusterId, req.Id); !ok {
+		return server.PlanConfigImportResolution404ApplicationProblemPlusJSONResponse(problem(404, "no such config import")), nil
+	}
+	return server.PlanConfigImportResolution409ApplicationProblemPlusJSONResponse(configImportProblem("the in-memory server makes no resolution", server.ConfigImportConflictNotResolved)), nil
+}
+
+// ResolveConfigImport: as PlanConfigImportResolution.
+func (s *Server) ResolveConfigImport(_ context.Context, req server.ResolveConfigImportRequestObject) (server.ResolveConfigImportResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.configImportOf(req.ClusterId, req.Id); !ok {
+		return server.ResolveConfigImport404ApplicationProblemPlusJSONResponse(problem(404, "no such config import")), nil
+	}
+	return server.ResolveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("the in-memory server makes no resolution", server.ConfigImportConflictNotResolved)), nil
+}

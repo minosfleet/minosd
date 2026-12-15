@@ -249,22 +249,26 @@ func writeReport(ctx context.Context, q store.Queries, in reportIn, paths string
 		}
 		has := err == nil
 		var before string
+		same := false
 		if has && kept.ClusterID == in.clusterID {
 			before = kept.Paths
+			// A state that comes while the comparison stays against the
+			// same version came from the machine, not from a save.
+			same = kept.IntentVersion == in.version && kept.IntentDigest == in.digest
 		}
 		// The same comparison is judged without the times: a report kept
 		// before the hub kept them is the same report.
-		bare, err := withSince(paths, "", time.Time{})
+		bare, err := withSince(paths, "", false, time.Time{})
 		if err != nil {
 			return false, nil, err
 		}
 		keptBare := ""
 		if has {
-			if keptBare, err = withSince(kept.Paths, "", time.Time{}); err != nil {
+			if keptBare, err = withSince(kept.Paths, "", false, time.Time{}); err != nil {
 				keptBare = ""
 			}
 		}
-		if paths, err = withSince(paths, before, now); err != nil {
+		if paths, err = withSince(paths, before, same, now); err != nil {
 			return false, nil, err
 		}
 		switch {
@@ -454,9 +458,11 @@ func judge(cur *intent.Current) {
 // when the machine's comparisons have named it in that state: the kept
 // report's time for the same document, path and state (of any version: a
 // difference the owner saved a version over is not new), else now. A path
-// that matches has none; a zero now gives none at all. The times the agent
+// that matches has none; a zero now gives none at all. A path whose state
+// came while the report before was of the same version is marked changed
+// on the machine, and keeps the mark while its state stays. The times the agent
 // sent, if any, are not taken.
-func withSince(paths, before string, now time.Time) (string, error) {
+func withSince(paths, before string, sameVersion bool, now time.Time) (string, error) {
 	var entries []server.IntentPathResult
 	if err := json.Unmarshal([]byte(paths), &entries); err != nil {
 		return "", err
@@ -468,14 +474,18 @@ func withSince(paths, before string, now time.Time) (string, error) {
 		doc, path string
 		state     server.IntentPathState
 	}
-	was := map[at]time.Time{}
+	type had struct {
+		since   time.Time
+		machine bool
+	}
+	was := map[at]had{}
 	if before != "" {
 		var old []server.IntentPathResult
 		// A kept report the hub cannot read carries nothing over.
 		if json.Unmarshal([]byte(before), &old) == nil {
 			for _, e := range old {
 				if e.Since != nil {
-					was[at{e.Document, e.Path, e.State}] = *e.Since
+					was[at{e.Document, e.Path, e.State}] = had{*e.Since, e.ChangedOnMachine != nil && *e.ChangedOnMachine}
 				}
 			}
 		}
@@ -483,16 +493,21 @@ func withSince(paths, before string, now time.Time) (string, error) {
 	stamp := now.UTC().Truncate(time.Second)
 	for i := range entries {
 		e := &entries[i]
-		e.Since = nil
+		e.Since, e.ChangedOnMachine = nil, nil
 		// A zero now strips the times: the comparison alone.
 		if e.State == server.IntentMatches || now.IsZero() {
 			continue
 		}
-		t, ok := was[at{e.Document, e.Path, e.State}]
+		h, ok := was[at{e.Document, e.Path, e.State}]
 		if !ok {
-			t = stamp
+			// New in this report: the machine's doing when the report
+			// before was of the same version.
+			h = had{stamp, sameVersion && before != ""}
 		}
-		e.Since = &t
+		e.Since = &h.since
+		if h.machine {
+			e.ChangedOnMachine = ptr(true)
+		}
 	}
 	b, err := json.Marshal(entries)
 	return string(b), err
