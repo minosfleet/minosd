@@ -174,5 +174,6 @@ paragraph and its status.
 | [0170](0170-the-yaml-editor-is-codemirror.md) | The YAML editor is CodeMirror 6 | 2026-12-15 | accepted |
 | [0171](0171-read-views-colour-yaml-with-prism.md) | Read views colour YAML with Prism's tokenizer | 2026-12-15 | accepted |
 | [0173](0173-the-result-on-a-machine-is-its-yaml.md) | The result on a machine is its YAML, each field's line naming its part | 2026-12-15 | accepted |
+| [0172](0172-talos-fields-complete-in-the-editor.md) | Talos fields complete in the editor, from a read of the hub's schemas | 2026-12-15 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |

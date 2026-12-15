@@ -38,3 +38,6 @@ and writes inline styles.
 - jsdom does not lay the editor out: its styles, colour, badge and
   focus are checked in a browser, the gutter's marks on its state.
 - Completion of Talos fields from the schema needs an API read first.
+
+Later: Talos fields complete from that read, in
+[0172](0172-talos-fields-complete-in-the-editor.md).

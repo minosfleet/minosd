@@ -350,7 +350,7 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
       ) : (
         <Target c={c} form={form} onForm={setForm} machines={machines.data?.items ?? []} ids={ids} />
       )}
-      <PatchText area={area} value={text} onChange={setText} onKeyDown={onKey} v={shown} rows={14} focus whole={whole} />
+      <PatchText area={area} value={text} onChange={setText} onKeyDown={onKey} v={shown} rows={14} focus whole={whole} talosVersions={c.observed?.talosVersions} />
       <Said outcome={outcome} />
       <p className="fhint">
         {dirty

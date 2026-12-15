@@ -329,7 +329,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
                 <p className="body dim">The texts are too long to compare here.</p>
               )
             ) : (
-              <PatchText area={area} value={text} onChange={setText} onKeyDown={onKey} v={v} label={whole ? "Configuration, YAML" : "Patches, YAML"} whole={whole} focus />
+              <PatchText area={area} value={text} onChange={setText} onKeyDown={onKey} v={v} label={whole ? "Configuration, YAML" : "Patches, YAML"} whole={whole} focus talosVersions={c.observed?.talosVersions} />
             )}
             <div className="pf">
               {whole ? <span className="dim">checked when saved</span> : <ValidationLine v={v} />}
