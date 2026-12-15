@@ -9,12 +9,19 @@ import (
 // matches. A field the machine holds and an intent of the whole form does
 // not (extra, named or only counted) counts as differs: an apply would
 // change the machine. A report that is not against the current intent is not
-// compared; a current report that no path reaches counts nowhere. nil when
-// no machine is counted at all.
-func NodeCounts(reports []server.IntentReport) *server.IntentNodeCounts {
+// compared; a current report that no path reaches counts nowhere. A machine
+// an intent of the whole form does not cover counts as not imported alone,
+// whatever its comparison says: an apply leaves it. nil when no machine is
+// counted at all.
+func NodeCounts(reports []server.IntentReport, cur *Current) *server.IntentNodeCounts {
 	var out server.IntentNodeCounts
 	counted := false
 	for _, r := range reports {
+		if !cur.Covered(r.MachineId) {
+			out.NotImported++
+			counted = true
+			continue
+		}
 		if r.Comparison != server.Current {
 			out.NotCompared++
 			counted = true

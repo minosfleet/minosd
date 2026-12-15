@@ -192,5 +192,10 @@ func (s *Server) withIntentCounts(c *server.Cluster) {
 	for _, m := range s.clusterMachines(c.Id) {
 		reports = append(reports, s.reportOf(m))
 	}
-	c.Observed.Intent = intent.NodeCounts(reports)
+	in := s.intents[c.Id]
+	cur := &intent.Current{Whole: in.Form == server.IntentFormWhole}
+	if in.MachineIds != nil {
+		cur.Covers = *in.MachineIds
+	}
+	c.Observed.Intent = intent.NodeCounts(reports, cur)
 }

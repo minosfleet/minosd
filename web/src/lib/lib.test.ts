@@ -130,8 +130,8 @@ describe("issues", () => {
 // The review: a cluster whose intent was invalid on both its machines, or
 // differed, and a fleet overview that said "Nothing needs attention".
 describe("the configuration in Needs attention", () => {
-  const counts = (c: Partial<{ matches: number; differs: number; absent: number; invalid: number; notCompared: number }>) => ({
-    intent: { matches: 0, differs: 0, absent: 0, invalid: 0, notCompared: 0, ...c },
+  const counts = (c: Partial<{ matches: number; differs: number; absent: number; invalid: number; notCompared: number; notImported: number }>) => ({
+    intent: { matches: 0, differs: 0, absent: 0, invalid: 0, notCompared: 0, notImported: 0, ...c },
   });
   it("raises a healthy cluster whose intent is invalid on its nodes, before warnings and after unhealthy clusters", () => {
     const issues = fleetIssues([
@@ -147,6 +147,12 @@ describe("the configuration in Needs attention", () => {
   it("raises a cluster whose nodes differ as a warning", () => {
     const [i] = issuesOf(cluster("q", {}, counts({ differs: 1, matches: 1 })));
     expect([i?.kind, i?.tone, i?.title, i?.detail]).toEqual(["intent", "warn", "Differs from the intent", "1 node differs"]);
+  });
+  it("raises a machine not in the configuration, beside a difference", () => {
+    const issues = issuesOf(cluster("q", {}, counts({ differs: 1, notImported: 1 })));
+    expect(issues.map((i) => i.title)).toEqual(["Differs from the intent", "Not in the configuration"]);
+    expect(issues[1]?.detail).toBe("1 machine not in the configuration");
+    expect(issues[1]?.sentence).toBe("1 machine is not in the cluster's configuration: Apply leaves it until imported.");
   });
   it("raises nothing where every node matches, none is compared yet, or the cluster is detached", () => {
     expect(issuesOf(cluster("m", {}, counts({ matches: 2, absent: 1 })))).toEqual([]);

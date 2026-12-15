@@ -1,0 +1,156 @@
+// An import against an intent of the whole form: the page compares the
+// read with the current version, a row per difference with the hub's and
+// the cluster's values; "Cluster → text" is taken into the resolution, the
+// change is shown before the save, and the save sends what was chosen. A
+// machine not in the configuration is imported with ?add, its own layer
+// shown before the save. "Import the whole cluster again" goes to the
+// proposal.
+
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import ClusterConfigImport from "./ClusterConfigImport";
+
+const api = "/api/v1alpha1";
+const now = "2026-12-14T10:00:00Z";
+
+const cluster = {
+  id: "cl-a", name: "alpha", labels: {}, etag: "1", createdAt: now, updatedAt: now,
+  attachment: { state: "connected", mode: "manage", attachedAt: now, lastSeenAt: now, configImport: "allowed" },
+  observed: { observedAt: now, talosVersions: ["v1.14.5"], kubernetesVersion: "v1.35.1", health: "healthy", machines: { total: 3, controlPlane: 1, worker: 2, ready: 3 } },
+};
+const machine = (id: string, hostname: string, role: string) => ({ id, clusterId: "cl-a", hostname, addresses: [], role, stage: "running", ready: true, lastSeenAt: now, versions: { talos: "v1.14.5", extensions: [] } });
+const machines = [machine("mc-1", "cp-1", "controlplane"), machine("mc-2", "w-1", "worker"), machine("mc-3", "w-3", "worker")];
+const admin = { kind: "user", userId: "us-1", grants: [{ role: "admin", scope: "fleet", clusterIds: [] }], expiresAt: now };
+const intent = { clusterId: "cl-a", version: 7, form: "whole", machineIds: ["mc-1", "mc-2"], patches: "version: v1alpha1\n", savedAt: now, savedBy: { kind: "user", id: "us-1" }, digest: "d", etag: "7" };
+
+const differences = {
+  importId: "ci-1", intentVersion: 7, readAt: now, leftOut: 0,
+  differences: [
+    { document: "TimeSyncConfig", path: "ntp.servers", state: "differs", machines: [{ machineId: "mc-2", since: "2026-12-14T09:40:00Z" }], hub: "- ntp1.example.net\n", cluster: "- ntp1.example.net\n- 10.0.0.1\n" },
+    { document: "KubeletConfig", path: "extraArgs.max-pods", state: "differs", machines: [{ machineId: "mc-1" }, { machineId: "mc-2" }], hub: "\"110\"\n", cluster: "\"250\"\n" },
+  ],
+  notCovered: ["mc-3"],
+  notRead: [],
+  notCompared: [],
+};
+const plan = { intentVersion: 7, parts: [{ text: "version: v1alpha1\nkubelet: {}\n" }] };
+const addPlan = { intentVersion: 7, parts: [{ machineId: "mc-3", text: "apiVersion: v1alpha1\nkind: TimeSyncConfig\n" }] };
+
+let sent: { method: string; path: string; body: unknown; key: string | null }[] = [];
+
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" } });
+}
+
+function hub() {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const path = new URL(String(url), location.origin).pathname;
+      const method = init?.method ?? "GET";
+      if (method !== "GET") {
+        const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+        sent.push({ method, path, body, key: new Headers(init?.headers).get("Idempotency-Key") });
+        if (path.endsWith("/resolution-plan")) return json(200, body?.addMachines ? addPlan : plan);
+        if (path.endsWith("/resolution")) return json(201, { ...intent, version: 8 });
+        return json(201, { id: "ci-1", clusterId: "cl-a", state: "pending", createdAt: now, requestedBy: { kind: "user", id: "us-1" }, machines: [] });
+      }
+      if (path === `${api}/clusters/cl-a`) return json(200, cluster);
+      if (path === `${api}/me`) return json(200, admin);
+      if (path === `${api}/machines`) return json(200, { items: machines });
+      if (path === `${api}/clusters/cl-a/intent/paths`) return json(200, { items: [{ position: 1, document: "v1alpha1", path: "version", matches: 2, differs: 0, absent: 0, invalid: 0, notCompared: 0 }] });
+      if (path === `${api}/clusters/cl-a/intent`) return json(200, intent);
+      if (path === `${api}/clusters/cl-a/config-imports/ci-1`) {
+        return json(200, { id: "ci-1", clusterId: "cl-a", state: "ready", createdAt: now, readAt: now, requestedBy: { kind: "user", id: "us-1" }, machines: machines.map((m) => ({ machineId: m.id, read: true })) });
+      }
+      if (path === `${api}/clusters/cl-a/config-imports/ci-1/differences`) return json(200, differences);
+      if (path === `${api}/clusters/cl-a/config-imports/ci-1/proposal`) {
+        return json(200, { importId: "ci-1", clusterId: "cl-a", readAt: now, replacesVersion: 7, parts: [{ patches: "version: v1alpha1\n", paths: 1, machines: 3 }], refusedParts: [], kept: [], machineIds: ["mc-1", "mc-2", "mc-3"] });
+      }
+      return json(200, { items: [] });
+    }),
+  );
+}
+
+function show(at = "/clusters/cl-a/intent/config-import") {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[at]}>
+        <Routes>
+          <Route path="/clusters/:id/intent/config-import" element={<ClusterConfigImport />} />
+          <Route path="/clusters/:id/intent" element={<p>the intent</p>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  sent = [];
+});
+
+describe("an import against the whole form", () => {
+  it("lists the differences, takes the chosen ones, shows the change, then saves it", async () => {
+    hub();
+    show();
+    expect(await screen.findByRole("heading", { name: "Compare with the cluster" }, { timeout: 3000 })).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }));
+    const table = await screen.findByRole("table", { name: "Differences" }, { timeout: 6000 });
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(2);
+    // One machine by name; every covered machine as "all 2"; both values shown.
+    expect(rows[0]?.textContent).toContain("w-1");
+    expect(rows[0]?.textContent).toContain("10.0.0.1");
+    expect(rows[1]?.textContent).toContain("all 2");
+    // Keeping the hub's value everywhere has nothing to save.
+    expect((screen.getByRole("button", { name: "Show the change" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Keep for KubeletConfig extraArgs.max-pods" })).getByLabelText("Cluster → text"));
+    fireEvent.click(screen.getByRole("button", { name: "Show the change" }));
+    const save = await screen.findByRole("button", { name: "Save as version 8" });
+    expect(sent[1]).toMatchObject({ path: `${api}/clusters/cl-a/config-imports/ci-1/resolution-plan`, body: { intentVersion: 7, take: [{ document: "KubeletConfig", path: "extraArgs.max-pods", machineIds: ["mc-1", "mc-2"] }] } });
+    expect(screen.getByRole("group", { name: "Base" }).textContent).toContain("kubelet: {}");
+    fireEvent.click(save);
+    expect(await screen.findByText("the intent")).toBeTruthy();
+    expect(sent[2]).toMatchObject({ method: "POST", path: `${api}/clusters/cl-a/config-imports/ci-1/resolution`, body: sent[1]?.body });
+    expect(sent[2]?.key).toBeTruthy();
+  });
+
+  it("changing a choice after the change was shown asks to show it again", async () => {
+    hub();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
+    await screen.findByRole("table", { name: "Differences" }, { timeout: 6000 });
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Keep for KubeletConfig extraArgs.max-pods" })).getByLabelText("Cluster → text"));
+    fireEvent.click(screen.getByRole("button", { name: "Show the change" }));
+    await screen.findByRole("button", { name: "Save as version 8" });
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Keep for TimeSyncConfig ntp.servers" })).getByLabelText("Cluster → text"));
+    expect(screen.queryByRole("button", { name: "Save as version 8" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Show the change" })).toBeTruthy();
+  });
+
+  it("imports a machine not in the configuration with its own layer", async () => {
+    hub();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
+    fireEvent.click(await screen.findByRole("button", { name: "Import w-3…" }, { timeout: 6000 }));
+    const save = await screen.findByRole("button", { name: "Save as version 8" });
+    expect(screen.getByRole("group", { name: "A new layer · w-3" }).textContent).toContain("TimeSyncConfig");
+    expect(sent.find((x) => x.path.endsWith("/resolution-plan"))?.body).toEqual({ intentVersion: 7, addMachines: ["mc-3"] });
+    fireEvent.click(save);
+    expect(await screen.findByText("the intent")).toBeTruthy();
+    expect(sent.at(-1)).toMatchObject({ path: `${api}/clusters/cl-a/config-imports/ci-1/resolution`, body: { intentVersion: 7, addMachines: ["mc-3"] } });
+  });
+
+  it("goes to the proposal on Import the whole cluster again", async () => {
+    hub();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
+    fireEvent.click(await screen.findByRole("button", { name: "Import the whole cluster again…" }, { timeout: 6000 }));
+    expect(await screen.findByText("Saving replaces version 7: its text and every layer.")).toBeTruthy();
+  });
+});

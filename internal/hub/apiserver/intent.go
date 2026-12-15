@@ -721,7 +721,7 @@ func (s *Server) withIntentCounts(ctx context.Context, clusters []server.Cluster
 		for _, m := range g.machines {
 			reports = append(reports, intent.ReportOf(m, g.cur, g.kept[m.Id]))
 		}
-		clusters[i].Observed.Intent = intent.NodeCounts(reports)
+		clusters[i].Observed.Intent = intent.NodeCounts(reports, g.cur)
 	}
 	return nil
 }

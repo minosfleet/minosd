@@ -5609,6 +5609,10 @@ type IntentNodeCounts struct {
 
 	// NotCompared No comparison against the current intent yet, or none since the hub refuses the stored intent.
 	NotCompared int32 `json:"notCompared"`
+
+	// NotImported Only for an intent of the whole form: machines its version does not cover (not in the
+	// configuration), counted here alone. An apply leaves them until an import takes them in.
+	NotImported int32 `json:"notImported"`
 }
 
 // IntentPathResult The state of one field path the intent names, on one machine.

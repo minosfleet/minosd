@@ -136,6 +136,18 @@ export function issuesOf(c: Cluster): Issue[] {
       commands: [],
     });
   }
+  // A machine that joined after the import: Apply leaves it until it is
+  // imported, so its configuration is the owner's to look at first.
+  if (cfg && cfg.notImported > 0) {
+    add({
+      kind: "intent", tone: "warn", title: "Not in the configuration", tag: "not imported",
+      detail: `${plural(cfg.notImported, "machine")} not in the configuration`,
+      sentence: `${plural(cfg.notImported, "machine")} ${cfg.notImported === 1 ? "is" : "are"} not in the cluster's configuration: Apply leaves ${cfg.notImported === 1 ? "it" : "them"} until imported.`,
+      next: "Open the configuration and import the machine.",
+      to: { path: `/clusters/${c.id}/intent`, text: "Open the configuration" },
+      commands: [],
+    });
+  }
   if (o.talosAPIAccessOff) {
     add({
       kind: "talos-access-off", tone: "warn", title: "Talos API access is off", tag: "access off",
