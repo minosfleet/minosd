@@ -55,7 +55,7 @@ func TestAPreviewDiffsTheReadAgainstTheText(t *testing.T) {
 	if edited == read {
 		t.Fatal("the text was not edited")
 	}
-	out, err := Preview([]wholeimport.Layer{{Text: edited}}, read, "1.14")
+	out, _, err := Preview([]wholeimport.Layer{{Text: edited}}, read, "1.14")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestAPreviewDiffsTheReadAgainstTheText(t *testing.T) {
 	if !doc || !slices.Contains(out.Warnings, server.ApplyWarningNotTriedByMinosd) {
 		t.Errorf("the document removed is not warned of: %+v, %v", out.Paths, out.Warnings)
 	}
-	same, err := Preview([]wholeimport.Layer{{Text: read}}, read, "1.14")
+	same, _, err := Preview([]wholeimport.Layer{{Text: read}}, read, "1.14")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -120,6 +120,7 @@ var rules = map[string]rule{
 	"getConfigImport":         {role: Operator, where: onCluster, param: "clusterId"},
 	"deleteConfigImport":      {role: Operator, where: onCluster, param: "clusterId"},
 	"getConfigImportProposal": {role: Operator, where: onCluster, param: "clusterId"},
+	"getConfigImportPreview":  {role: Operator, where: onCluster, param: "clusterId"},
 	"saveConfigImport":        {role: Operator, where: onCluster, param: "clusterId"},
 	// The revert of an apply makes a version of the intent: like a save.
 	"revertClusterIntent": {role: Operator, where: onCluster, param: "clusterId"},

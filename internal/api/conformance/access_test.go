@@ -201,6 +201,7 @@ var needs = map[string]need{
 	"getConfigImport":         {2, "cluster", false},
 	"deleteConfigImport":      {2, "cluster", false},
 	"getConfigImportProposal": {2, "cluster", false},
+	"getConfigImportPreview":  {2, "cluster", false},
 	"saveConfigImport":        {2, "cluster", false},
 
 	// Upgrade requests: viewers read them, operators make, cancel and

@@ -131,6 +131,27 @@ var ErrIntentChanged = errors.New("the intent is not of the version reported")
 // and names it.
 func (s *Server) checkReport(in *server.ClusterIntent, machineID, tag string, entries []server.IntentPathResult) ([]server.IntentPathResult, error) {
 	layers, machine := s.setLayers(in.ClusterId)
+	if in.Form == server.IntentFormWhole {
+		// Only what does not match, with the role layers that reach the
+		// machine; here no label layer does.
+		parts := []intent.WholePart{{Text: textOf(in)}}
+		for _, l := range layers {
+			parts = append(parts, intent.WholePart{ID: l.ID, Text: l.Patches, Machine: machine[l.ID], ForMachine: machine[l.ID] != ""})
+		}
+		var named []server.IntentPathResult
+		for _, e := range entries {
+			if e.State != server.IntentMatches {
+				named = append(named, e)
+			}
+		}
+		var machines []server.Machine
+		for _, m := range s.machines {
+			if m.ClusterId == in.ClusterId {
+				machines = append(machines, *m)
+			}
+		}
+		return intent.CheckWholeReport(parts, machineID, intent.RoleReached(layers, machines, *s.machines[machineID]), named, true)
+	}
 	if len(layers) == 0 {
 		return intent.CheckReport(textOf(in), tag, entries)
 	}
