@@ -148,6 +148,7 @@ func renderOld(layers []Layer) (Rendering, error) {
 	}
 	var (
 		sources   []Source
+		names     [][]string
 		documents []string
 	)
 	for _, id := range out.dorder {
@@ -157,12 +158,16 @@ func renderOld(layers []Layer) (Rendering, error) {
 		for _, s := range byDoc[id] {
 			p.add(s.l, s.v)
 			sources = append(sources, Source{Path: intent.Path{Document: id, Path: intent.RenderNames(s.l.names)}, Layer: s.layer, Kept: s.v.kept})
+			names = append(names, s.l.names)
 		}
 	}
 	text, err := p.textOld(out)
 	if err != nil {
 		return Rendering{}, fmt.Errorf("%w: %v", ErrNotRendered, err)
 	}
+	// The lines came after the linear rewrite: found the same way, so that
+	// the two are compared on everything else.
+	keyLines(text, documents, sources, names)
 	return Rendering{Text: text, Sources: sources, Documents: documents}, nil
 }
 
