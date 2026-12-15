@@ -44,14 +44,8 @@ switch.
 - `neticdk/go-stdlib` is linked through `textdiff`, under the Talos
   exception.
 
-Later: a request that names the import is bound to its read; the agent
-refuses a machine no longer as read
-([0161](0161-a-whole-form-request-is-bound-to-the-read-it-was-shown.md)).
-
-Later (2026-12-15): the agent writes a machine's new configuration in
-the machine's own order of documents and mapping keys, new ones after,
-lists as written, and the preview diffs in the order of the machine's
-read: a document or a field an import put in a role layer no longer
-shows as moved. A machine
-the comparison finds matching previews no diff: the agent passes it
-over.
+Later: a request that names the import is bound to its read, and the
+agent refuses a machine changed since
+([0161](0161-a-whole-form-request-is-bound-to-the-read-it-was-shown.md));
+the preview keeps the machine's order
+([0168](0168-a-whole-form-result-keeps-the-machines-order.md)).
