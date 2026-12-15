@@ -319,6 +319,14 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
                         <input type="checkbox" checked={ack.key === needKey && ack.words.has(w)} onChange={(e) => tick(w, e.target.checked)} />
                         <code>{w}</code> {WARNING_WORDS[w]}
                       </label>
+                      {w === "overwritesChange" && whole && (
+                        <>
+                          {" "}
+                          <Link className="inl" to={`/clusters/${c.id}/intent/config-import`} onClick={() => p.onClose(false)}>
+                            Import it instead
+                          </Link>
+                        </>
+                      )}
                       {at.length > 0 && (
                         <span className="mono dim">
                           {" "}

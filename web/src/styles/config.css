@@ -124,6 +124,8 @@ details.inl[open] > summary { margin-bottom: 4px; }
 /* A machine's name stays on its line beside its counts: cut with an ellipsis, whole in its title. */
 .pv-side button > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pv-side button > span + span { flex: none; white-space: nowrap; }
+.pv-warn { margin: 0 0 8px; padding: 0; list-style: none; display: grid; gap: 2px; font-size: 12.5px; color: var(--warn); }
+.pv-warn code, .pv-warn .dim { color: var(--fg-2); }
 .pv-side button.on { background: var(--panel-2); box-shadow: inset 2px 0 0 var(--accent-solid); }
 .pv-side button:disabled { color: var(--fg-3); cursor: default; }
 .pv-main { min-width: 0; max-height: 360px; overflow: auto; }
