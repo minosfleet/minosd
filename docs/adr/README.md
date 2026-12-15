@@ -160,5 +160,6 @@ earlier one's final "Later" paragraph and in the status below.
 | [0156](0156-the-whole-form-is-edited-and-rendered.md) | The whole form is edited | 2026-12-14 | accepted |
 | [0157](0157-the-whole-form-is-compared.md) | The whole form is compared | 2026-12-15 | accepted |
 | [0158](0158-the-whole-form-is-applied.md) | The whole form is applied | 2026-12-15 | accepted |
+| [0159](0159-a-whole-form-apply-is-bound-to-what-was-shown.md) | A whole-form apply is bound to what was shown | 2026-12-15 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |
