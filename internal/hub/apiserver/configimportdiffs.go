@@ -122,13 +122,17 @@ func (s *Server) GetConfigImportDifferences(ctx context.Context, req server.GetC
 		}
 		// A machine the hub cannot render or compare is named with those
 		// not compared; the others are still given.
+		// Either is a fault of the hub: logged by the step, never with the
+		// error's text, which may quote the configuration.
 		r, err := wholeimport.Render(layers)
 		if err != nil {
+			s.log.WarnContext(ctx, "the differences of an import: a machine's parts cannot be rendered", "cluster", req.ClusterId, "machine", m.ID)
 			out.NotCompared = append(out.NotCompared, m.ID)
 			continue
 		}
 		vs, err := wholeimport.CompareValues(r, m.Text)
 		if err != nil {
+			s.log.WarnContext(ctx, "the differences of an import: a machine's read cannot be compared", "cluster", req.ClusterId, "machine", m.ID)
 			out.NotCompared = append(out.NotCompared, m.ID)
 			continue
 		}

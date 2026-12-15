@@ -409,7 +409,8 @@ func (s *Server) GetConfigImportDifferences(_ context.Context, req server.GetCon
 		}
 		vs, err := wholeimport.CompareValues(r, m.Text)
 		if err != nil {
-			return server.GetConfigImportDifferences409ApplicationProblemPlusJSONResponse(configImportProblem(err.Error(), server.ConfigImportConflictNotPreviewed)), nil
+			out.NotCompared = append(out.NotCompared, m.ID)
+			continue
 		}
 		for _, v := range vs {
 			d := server.ConfigImportDifference{Document: v.Path.Document, Path: v.Path.Path, State: server.IntentPathState(v.State),
@@ -419,6 +420,9 @@ func (s *Server) GetConfigImportDifferences(_ context.Context, req server.GetCon
 			}
 			if v.Cluster != "" {
 				d.Cluster = &v.Cluster
+			}
+			if v.ClusterAt != "" {
+				d.ClusterAt = &v.ClusterAt
 			}
 			out.Differences = append(out.Differences, d)
 		}

@@ -138,7 +138,8 @@ func above(n *yaml.Node, names []string) (*yaml.Node, int) {
 			return nil, 0
 		}
 		n = lastAt(n, name)
-		if n != nil && n.Kind != yaml.MappingNode && i < len(names)-1 {
+		// A null or an empty list is nothing, as Compare reads it.
+		if n != nil && n.Kind != yaml.MappingNode && !nothing(n) && i < len(names)-1 {
 			return n, i + 1
 		}
 	}
