@@ -7760,6 +7760,7 @@ components:
         - nextUpgrade
         - nextEtcdStart
         - notUndone
+        - removesDocument
         - mayBlockImages
         - createdOnlyIfMissing
         - noEffect
@@ -7777,6 +7778,7 @@ components:
         - ApplyWarningNextUpgrade
         - ApplyWarningNextEtcdStart
         - ApplyWarningNotUndone
+        - ApplyWarningRemovesDocument
         - ApplyWarningMayBlockImages
         - ApplyWarningCreatedOnlyIfMissing
         - ApplyWarningNoEffect

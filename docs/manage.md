@@ -142,13 +142,13 @@ setting `apply` at `onRequest`. The console shows both as the
    and applied in Talos's **try** mode, which Talos reverts by itself
    after 2.5 minutes (5 when a control-plane component restarts).
 4. The agent reads **health gates** until they pass three times in a row:
-   the machine and its kubelet are healthy, and on control planes etcd is
-   healthy and the API server answers `/readyz`. Every control plane is
+   machine and kubelet healthy; on control planes, etcd healthy and the
+   API server answering `/readyz`. Every control plane is
    gated again before each control plane and each batch.
 5. If the gates pass, the configuration is kept (no-reboot mode). If not,
    Talos rolls the try back and the rollout stops.
 
-An apply never reboots. It may be limited to chosen machines.
+An apply never reboots; it may be limited to chosen machines.
 
 **What it may change.** Every patch Talos accepts (images, static pods,
 manifests, files) except secrets, the cluster's identity
@@ -160,17 +160,18 @@ acknowledged (`acknowledgedWarnings`), or the hub answers 409.
 
 | Warning | Meaning |
 |---|---|
-| `mayCutNetwork` | the machine may stop answering; the try rolls back |
+| `mayCutNetwork` | may stop answering; the try rolls back |
 | `renamesNode` | a Node of the old name may stay |
 | `restarts...` | that component restarts |
 | `nextBoot`, `nextUpgrade`, `nextEtcdStart` | in effect only then |
 | `notUndone` | a revert does not take it back |
+| `removesDocument` | a whole document goes |
 | `mayBlockImages` | pulls may fail |
 | `createdOnlyIfMissing` | existing objects stay |
 | `noEffect` | ignored once installed |
 | `notTriedByMinosd` | unclassified |
 
-Fresh connections to Talos and the kubelet are a gate too.
+Fresh connections to Talos and the kubelet are gates too.
 
 **Gates read Talos and Kubernetes, not workloads** (a label that moves
 a workload passes them): workers go one at a time by default.

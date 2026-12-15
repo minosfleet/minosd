@@ -184,7 +184,13 @@ func checkChanges(l live, classes livelist.Line, before, after config.Provider, 
 		if slices.Contains(c.Words, livelist.RenamesNode) && controlPlane(fb) {
 			return ReasonNotLive
 		}
-		for _, w := range c.Words {
+		words := c.Words
+		if _, kept := fa[k]; !kept && identityLeaf(e) {
+			// A document's identity gone from the result: the whole
+			// document goes, whatever its class.
+			words = append(slices.Clone(words), livelist.RemovesDocument)
+		}
+		for _, w := range words {
 			if !slices.Contains(ack, w) {
 				return ReasonNotAcknowledged
 			}

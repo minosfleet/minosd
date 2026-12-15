@@ -739,6 +739,7 @@ model ApplyRequestCreate {
     "ApplyWarningNextUpgrade",
     "ApplyWarningNextEtcdStart",
     "ApplyWarningNotUndone",
+    "ApplyWarningRemovesDocument",
     "ApplyWarningMayBlockImages",
     "ApplyWarningCreatedOnlyIfMissing",
     "ApplyWarningNoEffect",
@@ -776,6 +777,12 @@ enum ApplyWarning {
 
   /** Talos's rollback does not undo what the change did: a volume made, a module loaded, a device rebound. */
   notUndone,
+
+  /**
+   * A whole document of the machine's configuration goes (one the machine holds and the intent does
+   * not): what it did stops, and a revert brings back only what a version of the intent wrote.
+   */
+  removesDocument,
 
   /** The change can stop images from being pulled or trusted: registries, mirrors, image verification. */
   mayBlockImages,

@@ -365,6 +365,7 @@ export const ApplyWarning = {
   ApplyWarningNextUpgrade: 'nextUpgrade',
   ApplyWarningNextEtcdStart: 'nextEtcdStart',
   ApplyWarningNotUndone: 'notUndone',
+  ApplyWarningRemovesDocument: 'removesDocument',
   ApplyWarningMayBlockImages: 'mayBlockImages',
   ApplyWarningCreatedOnlyIfMissing: 'createdOnlyIfMissing',
   ApplyWarningNoEffect: 'noEffect',

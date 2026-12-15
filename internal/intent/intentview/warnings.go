@@ -28,6 +28,11 @@ func ApplyWarnings(leaves []core.Leaf, line string) server.ApplyWarningsLine {
 				kind = "v1alpha1"
 			}
 			c := l.Classify(kind, leaf.Names)
+			if leaf.Path.Path == "" && leaf.Remove && !c.Refused {
+				// A whole document goes: a word of the removal, whatever
+				// the document's class.
+				c.Words = livelist.Union(c, livelist.Class{Words: []livelist.Word{livelist.RemovesDocument}})
+			}
 			if refused {
 				classes = append(classes, c)
 			}
