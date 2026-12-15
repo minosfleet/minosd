@@ -77,7 +77,7 @@ func buildWhole(raw []byte, tag string, r wholeimport.Rendering, ack []livelist.
 	if shown != nil {
 		named := make([]intent.Shown, 0, len(diffs))
 		for _, d := range diffs {
-			named = append(named, intent.Shown{Document: d.Path.Document, Path: d.Path.Path, State: d.State})
+			named = append(named, intent.Shown{Document: d.Path.Document, Path: d.Path.Path, State: d.State, Layer: d.Layer})
 		}
 		if intent.ShownDigest(named) != *shown {
 			return nil, ReasonChangedCompared

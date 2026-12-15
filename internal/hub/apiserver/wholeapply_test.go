@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"database/sql"
 	"encoding/json"
 	"slices"
 	"testing"
@@ -108,6 +109,13 @@ func TestAWholeApplyIsJudgedByWhatTheComparisonSaysChanges(t *testing.T) {
 	if n := notCompared(); n != 0 {
 		t.Errorf("machines not compared once both are: %d", n)
 	}
+	// A machine whose report names a path the hub cannot judge is not
+	// bound to anything: it is counted as not compared.
+	report(h.ids[1], 0, sysctl, server.IntentPathResult{Document: "v1alpha1", Path: "machine.sysctls", State: server.IntentInvalid})
+	if n := notCompared(); n != 1 {
+		t.Errorf("machines not compared with one judged in part: %d, want 1", n)
+	}
+	report(h.ids[1], 0, sysctl)
 	// A path only the machine holds, which the manage mode never changes,
 	// would be taken away: refused.
 	report(h.ids[0], 0, sysctl, server.IntentPathResult{Document: "v1alpha1", Path: "machine.token", State: server.IntentExtra})
@@ -159,4 +167,25 @@ func TestAWholeApplyIsJudgedByWhatTheComparisonSaysChanges(t *testing.T) {
 	if len(got) != 2 || got["10.5.0.2"] != want || got["10.5.0.3"] != want {
 		t.Errorf("what the request was judged on: %v, want both machines at %s", got, want)
 	}
+	// A request of the whole form the store holds without what it was
+	// judged on is given to no agent.
+	h.write(func(q store.Queries) error {
+		c, err := q.GetCluster(h.ctx, "cl-1")
+		if err != nil {
+			return err
+		}
+		r, err := q.GetApplyRequest(h.ctx, o.GetRequest())
+		if err != nil {
+			return err
+		}
+		r.Shown = sql.NullString{}
+		unbound, why, err := h.link.offerOf(h.ctx, q, c, r, later)
+		if err != nil {
+			return err
+		}
+		if unbound != nil || why != string(server.ApplyReasonIntentRefused) {
+			t.Errorf("a request stored without what it was judged on: %v %q, want refused %s", unbound, why, server.ApplyReasonIntentRefused)
+		}
+		return nil
+	})
 }

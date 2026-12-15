@@ -3348,9 +3348,11 @@ type IntentPathResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The document: its kind, "kind/name" for a named one, "v1alpha1" for the
 	// machine configuration.
-	Document string          `protobuf:"bytes,1,opt,name=document,proto3" json:"document,omitempty"`
-	Path     string          `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
-	State    IntentPathState `protobuf:"varint,3,opt,name=state,proto3,enum=minosd.link.v1alpha1.IntentPathState" json:"state,omitempty"`
+	Document string `protobuf:"bytes,1,opt,name=document,proto3" json:"document,omitempty"`
+	// Empty in a report of the whole form for a document on one side only:
+	// absent when the text adds it, extra when the text removes it.
+	Path  string          `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	State IntentPathState `protobuf:"varint,3,opt,name=state,proto3,enum=minosd.link.v1alpha1.IntentPathState" json:"state,omitempty"`
 	// Only with INVALID: one of the fixed messages, which name a field path
 	// of the intent or a document kind and never a value.
 	Message string `protobuf:"bytes,4,opt,name=message,proto3" json:"message,omitempty"`
@@ -4669,12 +4671,12 @@ type ApplyOffer struct {
 	Last     []*MachineStep `protobuf:"bytes,9,rep,name=last,proto3" json:"last,omitempty"`
 	// Only for an intent of the whole form: what the request was judged on,
 	// one entry per machine the hub judged, at most 256: the digest of the
-	// differences the machine's comparison named then (paths and states, in
-	// the form the hub computes it, never a value). The agent computes it
-	// again from the machine before it changes anything, and refuses a
-	// machine whose digest is another, or that has no entry
-	// (changedSinceCompared): nothing changed since the owner was shown it
-	// is overwritten unshown. An agent before this field takes no request of
+	// differences the machine's comparison named then (paths, states and
+	// layers, in the form the hub computes it, never a value). The agent
+	// computes it again from the machine before it changes anything, and
+	// refuses a machine whose digest is another, or that has no entry
+	// (changedSinceCompared). A change at a path already named differing
+	// leaves the digest as it was. An agent before this field takes no request of
 	// the whole form (it did not say intent_whole for apply).
 	Shown         []*MachineShown `protobuf:"bytes,10,rep,name=shown,proto3" json:"shown,omitempty"`
 	unknownFields protoimpl.UnknownFields

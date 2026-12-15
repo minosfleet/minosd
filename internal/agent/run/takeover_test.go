@@ -16,11 +16,13 @@ import (
 type takeoverEngine struct {
 	*engine
 	taken [][]linkclient.MachineStep
+	shown []map[string]string
 }
 
-func (e *takeoverEngine) ApplyTakeover(ctx context.Context, in linkclient.Intent, chosen []string, _, _ int, _ []livelist.Word, _ map[string]string, last []linkclient.MachineStep, progress func([]linkclient.MachineStep), proceed func(context.Context) error) ([]linkclient.MachineStep, string) {
+func (e *takeoverEngine) ApplyTakeover(ctx context.Context, in linkclient.Intent, chosen []string, _, _ int, _ []livelist.Word, shown map[string]string, last []linkclient.MachineStep, progress func([]linkclient.MachineStep), proceed func(context.Context) error) ([]linkclient.MachineStep, string) {
 	e.mu.Lock()
 	e.taken = append(e.taken, last)
+	e.shown = append(e.shown, shown)
 	e.mu.Unlock()
 	return e.Apply(ctx, in, chosen, progress, proceed)
 }
@@ -105,7 +107,7 @@ func TestARunLeftToATakeoverReportsNoEnd(t *testing.T) {
 	}
 	last := []linkclient.MachineStep{{Machine: "10.5.0.2", ControlPlane: true, State: "confirmed"}, {Machine: "10.5.0.3", State: "applying"}}
 	link.set(func(s *scripted) {
-		s.offers = []linkclient.ApplyOffer{{Request: "ar-1", IntentVersion: 4, IntentDigest: offerDigest, Takeover: true, Last: last}}
+		s.offers = []linkclient.ApplyOffer{{Request: "ar-1", IntentVersion: 4, IntentDigest: offerDigest, Takeover: true, Last: last, Shown: map[string]string{"10.5.0.3": shownDigest}}}
 	})
 	close(e.release)
 	f.start()
@@ -116,6 +118,11 @@ func TestARunLeftToATakeoverReportsNoEnd(t *testing.T) {
 	f.end()
 	if got := e.takenOver(); len(got) != 1 || len(got[0]) != 2 || got[0][1].State != "applying" {
 		t.Errorf("taken over with %+v", got)
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(e.shown) != 1 || e.shown[0]["10.5.0.3"] != shownDigest {
+		t.Errorf("taken over bound to %v", e.shown)
 	}
 }
 

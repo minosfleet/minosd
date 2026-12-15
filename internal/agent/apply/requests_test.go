@@ -205,7 +205,7 @@ func shownDigest(t *testing.T, parts []compare.Part, addr string, controlPlane b
 	}
 	var named []intent.Shown
 	for _, d := range diffs {
-		named = append(named, intent.Shown{Document: d.Path.Document, Path: d.Path.Path, State: d.State})
+		named = append(named, intent.Shown{Document: d.Path.Document, Path: d.Path.Path, State: d.State, Layer: d.Layer})
 	}
 	return intent.ShownDigest(named)
 }

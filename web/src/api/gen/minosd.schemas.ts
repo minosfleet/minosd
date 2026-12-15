@@ -4160,7 +4160,9 @@ export interface IntentPathResult {
   document: string;
   /**
      * The field path in the document: field names joined by dots, a name that holds a dot, a quote, a
-     * bracket or a space in double quotes. A list is one path, judged as a whole.
+     * bracket or a space in double quotes. A list is one path, judged as a whole. Empty for a whole
+     * document of the whole form that is on one side only: absent when the text adds it, extra when
+     * the text removes it.
      * @maxLength 1024
      */
   path: string;

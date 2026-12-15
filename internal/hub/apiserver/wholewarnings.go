@@ -21,9 +21,11 @@ import (
 // it builds and refuses a word the request did not acknowledge. A request
 // is bound to what it was judged on: per machine, the digest of the
 // differences its comparison named (intent.ShownDigest), which the agent
-// computes again from the machine before it changes anything; a machine
-// changed since (by hand, or by anything else) is refused
-// (changedSinceCompared), never overwritten unshown.
+// computes again from the machine before it changes anything. A machine
+// whose differences changed since the request was made (a path, its
+// state or the layer that sets it) is refused (changedSinceCompared). The
+// digest holds no value: a change by hand at a path already shown as
+// differing leaves the digest as it was, and the apply overwrites it.
 
 // wholeChanging are the leaves an apply of a set of the whole form changes
 // on the machines of ids (nil: every machine), from their current reports
@@ -68,6 +70,7 @@ func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines [
 			continue
 		}
 		var named []core.Shown
+		judged := true
 		for _, e := range entries {
 			remove := false
 			switch e.State {
@@ -79,10 +82,14 @@ func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines [
 			default:
 				// A state this hub does not judge by: the machine is not
 				// told apart.
-				compared = false
+				judged = false
 				continue
 			}
-			named = append(named, core.Shown{Document: e.Document, Path: e.Path, State: string(e.State)})
+			layer := ""
+			if e.LayerId != nil {
+				layer = *e.LayerId
+			}
+			named = append(named, core.Shown{Document: e.Document, Path: e.Path, State: string(e.State), Layer: layer})
 			key := [3]string{e.Document, e.Path, string(e.State)}
 			if seen[key] {
 				continue
@@ -90,10 +97,16 @@ func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines [
 			seen[key] = true
 			l, ok := core.WholeLeaf(core.Path{Document: e.Document, Path: e.Path}, remove)
 			if !ok {
-				compared = false
+				judged = false
 				continue
 			}
 			changing = append(changing, l)
+		}
+		// Only a machine judged on every path it names is bound: one that
+		// is not has no digest, so the agent refuses it.
+		if !judged {
+			compared = false
+			continue
 		}
 		shown[addr] = core.ShownDigest(named)
 	}

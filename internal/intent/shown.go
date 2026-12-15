@@ -8,24 +8,26 @@ import (
 )
 
 // Shown is one difference a comparison of the whole form names on a
-// machine: a path (Path "" for the document alone) and its state
-// ("differs", "absent" or "extra"). No value.
+// machine: a path (Path "" for the document alone), its state ("differs",
+// "absent" or "extra") and the layer whose value takes effect there ("" for
+// the intent's text, an extra path and a document). No value.
 type Shown struct {
-	Document, Path, State string
+	Document, Path, State, Layer string
 }
 
 // ShownDigest is the digest of the differences a comparison of the whole
-// form names on a machine, whatever their order and the part each came
-// from: the hub binds an apply request to it, the agent computes it again
-// from the machine before it changes anything, and refuses a machine whose
-// differences are no longer those the request was judged on. Two equal
-// differences count once.
+// form names on a machine, whatever their order: the hub binds an apply
+// request to it, the agent computes it again from the machine before it
+// changes anything, and refuses a machine whose differences are no longer
+// those the request was judged on. The layer is in it: a machine whose
+// node labels moved it to another layer's value at the same path differs
+// from what was shown. Two equal differences count once.
 func ShownDigest(ds []Shown) string {
 	lines := make([]string, 0, len(ds))
 	for _, d := range ds {
 		// NUL cannot be in a document id, a path or a state: the joined
 		// line reads back one way.
-		lines = append(lines, d.Document+"\x00"+d.Path+"\x00"+d.State)
+		lines = append(lines, d.Document+"\x00"+d.Path+"\x00"+d.State+"\x00"+d.Layer)
 	}
 	slices.Sort(lines)
 	lines = slices.Compact(lines)

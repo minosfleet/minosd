@@ -755,6 +755,8 @@ message IntentPathResult {
   // The document: its kind, "kind/name" for a named one, "v1alpha1" for the
   // machine configuration.
   string document = 1;
+  // Empty in a report of the whole form for a document on one side only:
+  // absent when the text adds it, extra when the text removes it.
   string path = 2;
   IntentPathState state = 3;
   // Only with INVALID: one of the fixed messages, which name a field path
@@ -1127,12 +1129,12 @@ message ApplyOffer {
   repeated MachineStep last = 9;
   // Only for an intent of the whole form: what the request was judged on,
   // one entry per machine the hub judged, at most 256: the digest of the
-  // differences the machine's comparison named then (paths and states, in
-  // the form the hub computes it, never a value). The agent computes it
-  // again from the machine before it changes anything, and refuses a
-  // machine whose digest is another, or that has no entry
-  // (changedSinceCompared): nothing changed since the owner was shown it
-  // is overwritten unshown. An agent before this field takes no request of
+  // differences the machine's comparison named then (paths, states and
+  // layers, in the form the hub computes it, never a value). The agent
+  // computes it again from the machine before it changes anything, and
+  // refuses a machine whose digest is another, or that has no entry
+  // (changedSinceCompared). A change at a path already named differing
+  // leaves the digest as it was. An agent before this field takes no request of
   // the whole form (it did not say intent_whole for apply).
   repeated MachineShown shown = 10;
 }
