@@ -752,7 +752,7 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 				return err
 			}
 			if !compared {
-				resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent is the machines' whole configuration and a chosen machine has no comparison of this version yet, or one that counted paths it did not name: what the apply would change there cannot be told; wait for the agent's next comparison, or choose the compared machines", server.ApplyConflictIntentNotCompared))
+				resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent is the machines' whole configuration and a chosen machine has no comparison of this version yet, or one that counted paths it did not name or named paths this hub cannot judge: what the apply would change there cannot be told; wait for the agent's next comparison, or choose the compared machines", server.ApplyConflictIntentNotCompared))
 				return nil
 			}
 		} else {

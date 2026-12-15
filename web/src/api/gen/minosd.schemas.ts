@@ -4175,7 +4175,7 @@ export interface IntentPathResult {
   /**
      * The targeted layer the path came from: of the layers that reach the machine and name the path,
      * the last in the order they take effect, whose value the machine is held to. Absent for the
-     * intent's own text.
+     * intent's own text, a path only the machine holds and a whole document.
      * @maxLength 128
      */
   layerId?: string;

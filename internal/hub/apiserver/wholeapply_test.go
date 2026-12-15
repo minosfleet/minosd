@@ -123,7 +123,11 @@ func TestAWholeApplyIsJudgedByWhatTheComparisonSaysChanges(t *testing.T) {
 	if refused.NotApplied == nil || !slices.ContainsFunc(*refused.NotApplied, func(p server.ApplyWarningPath) bool { return p.Path != nil && *p.Path == "machine.token" }) {
 		t.Errorf("the path never applied is not named: %#v", refused.NotApplied)
 	}
-	report(h.ids[0], 0, sysctl)
+	// The first machine is held to a layer's value at the path: the layer
+	// is in what it is bound to.
+	layered := sysctl
+	layered.LayerId = ptr("workers")
+	report(h.ids[0], 0, layered)
 	r := h.made(create(*need.Warnings))
 	offerAt := func(epoch int64) *linkv1alpha1.ApplyOffer {
 		t.Helper()
@@ -160,12 +164,13 @@ func TestAWholeApplyIsJudgedByWhatTheComparisonSaysChanges(t *testing.T) {
 	// The offer says what the request was judged on, per machine: the
 	// digest of the differences each report named.
 	want := intent.ShownDigest([]intent.Shown{{Document: sysctl.Document, Path: sysctl.Path, State: string(sysctl.State)}})
+	wantLayered := intent.ShownDigest([]intent.Shown{{Document: sysctl.Document, Path: sysctl.Path, State: string(sysctl.State), Layer: "workers"}})
 	got := map[string]string{}
 	for _, x := range o.GetShown() {
 		got[x.GetMachine()] = x.GetDigest()
 	}
-	if len(got) != 2 || got["10.5.0.2"] != want || got["10.5.0.3"] != want {
-		t.Errorf("what the request was judged on: %v, want both machines at %s", got, want)
+	if len(got) != 2 || got["10.5.0.2"] != wantLayered || got["10.5.0.3"] != want {
+		t.Errorf("what the request was judged on: %v, want %s (under the layer) and %s", got, wantLayered, want)
 	}
 	// A request of the whole form the store holds without what it was
 	// judged on is given to no agent.

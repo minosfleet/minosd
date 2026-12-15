@@ -22,7 +22,7 @@ import (
 // is bound to what it was judged on: per machine, the digest of the
 // differences its comparison named (intent.ShownDigest), which the agent
 // computes again from the machine before it changes anything. A machine
-// whose differences changed since the request was made (a path, its
+// whose differences changed since the comparison the request was judged on (a path, its
 // state or the layer that sets it) is refused (changedSinceCompared). The
 // digest holds no value: a change by hand at a path already shown as
 // differing leaves the digest as it was, and the apply overwrites it.
@@ -32,8 +32,9 @@ import (
 // of the set, and per machine, by the address the agent names it by, the
 // digest of the differences its report names. compared is false when a
 // machine of ids has no current report of the set (the agent did not
-// compare it, or not yet), one that counted paths it did not name, or no
-// address the agent names it by.
+// compare it, or not yet), one that counted paths it did not name, one
+// that names a path or a state the hub cannot judge, or no address the
+// agent names it by.
 func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines []server.Machine, ids []string, now time.Time) (changing []core.Leaf, shown map[string]string, compared bool, err error) {
 	rows, err := q.ListIntentReports(ctx, s.ClusterID)
 	if err != nil {
@@ -90,16 +91,19 @@ func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines [
 				layer = *e.LayerId
 			}
 			named = append(named, core.Shown{Document: e.Document, Path: e.Path, State: string(e.State), Layer: layer})
-			key := [3]string{e.Document, e.Path, string(e.State)}
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
+			// Every machine's paths are read as leaves, not only the
+			// first machine's: one that names a path the hub cannot read
+			// is not judged, whichever machine named it first.
 			l, ok := core.WholeLeaf(core.Path{Document: e.Document, Path: e.Path}, remove)
 			if !ok {
 				judged = false
 				continue
 			}
+			key := [3]string{e.Document, e.Path, string(e.State)}
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
 			changing = append(changing, l)
 		}
 		// Only a machine judged on every path it names is bound: one that
