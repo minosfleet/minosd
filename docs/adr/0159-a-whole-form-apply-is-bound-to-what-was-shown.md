@@ -32,10 +32,10 @@ it with no word that said why.
 ## Consequences
 
 - A document of its header alone can be added and removed.
-- A machine whose differences changed after the request was made is
-  refused; the owner makes a new request after the next comparison.
+- A machine whose differences changed after the comparison the request
+  was judged on is refused; the owner makes a new request after the next comparison.
   The binding is to paths, not values: a hand change at a path the
   comparison already showed as differing (a list included) is
   overwritten with the text's value.
-- The agent judges every machine before it changes any: a refused
-  machine halts the rollout before this run changes any machine.
+- A machine refused when the rollout is judged halts it before any
+  machine is changed; one refused at its own turn halts what is left.

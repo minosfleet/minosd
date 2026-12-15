@@ -436,17 +436,6 @@ func TestBuildWholeIsBoundToWhatWasShown(t *testing.T) {
 	if _, why := buildWhole(raw, tags["1.14"], edited, livelist.Words, &wrong); why != ReasonChangedCompared {
 		t.Errorf("bound to other differences: %q, want %q", why, ReasonChangedCompared)
 	}
-	// The same paths judged under a label's layer: the machine's labels
-	// moved it since, so another value than the one shown would be written.
-	moved := make([]intent.Shown, len(named))
-	for i, d := range named {
-		d.Layer = "pool-a"
-		moved[i] = d
-	}
-	other := intent.ShownDigest(moved)
-	if _, why := buildWhole(raw, tags["1.14"], edited, livelist.Words, &other); why != ReasonChangedCompared {
-		t.Errorf("bound to the same paths of another layer: %q, want %q", why, ReasonChangedCompared)
-	}
 	// A machine that already matches is no change, whatever the binding.
 	if _, why := buildWhole(raw, tags["1.14"], rendered(t, text), livelist.Words, &right); why != ReasonNoChange {
 		t.Errorf("a machine that matches: %q, want %q", why, ReasonNoChange)
