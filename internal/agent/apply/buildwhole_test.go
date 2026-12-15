@@ -2,11 +2,13 @@ package apply
 
 import (
 	"bytes"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/minosfleet/minosd/internal/agent/livelist"
 	"github.com/minosfleet/minosd/internal/intent"
@@ -478,5 +480,73 @@ func TestBuildWholeNeedsTheDocumentNamedNotOnlyItsFields(t *testing.T) {
 	}
 	if why := documentsShown(raw, out, fields); why != ReasonDocumentNotShown {
 		t.Errorf("a document removed with only its fields named: %q, want %q", why, ReasonDocumentNotShown)
+	}
+}
+
+// keyOrder is a configuration's documents and, in each, the paths of its
+// mapping keys, in the order they are written.
+func keyOrder(t *testing.T, b []byte) []string {
+	t.Helper()
+	docs, err := documentList(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	var walk func(prefix string, n *yaml.Node)
+	walk = func(prefix string, n *yaml.Node) {
+		switch n.Kind {
+		case yaml.MappingNode:
+			for i := 0; i+1 < len(n.Content); i += 2 {
+				p := prefix + "." + n.Content[i].Value
+				out = append(out, p)
+				walk(p, n.Content[i+1])
+			}
+		case yaml.SequenceNode:
+			for i, c := range n.Content {
+				walk(fmt.Sprintf("%s[%d]", prefix, i), c)
+			}
+		}
+	}
+	for _, d := range docs {
+		out = append(out, "--- "+d.key)
+		walk(d.key, d.root)
+	}
+	return out
+}
+
+// An import that put a document only control planes hold in their role
+// layer renders it after the documents of the base, where the machine
+// holds it between them: the configuration written keeps the machine's
+// order of documents and keys, so that it changes only where a value does,
+// as the preview shows it.
+func TestBuildWholeWritesInTheMachinesOrder(t *testing.T) {
+	const line = "1.14"
+	roots := "apiVersion: v1alpha1\nkind: TrustedRootsConfig\nname: corp\ncertificates: |-\n  X\n"
+	cp := node(t, line, machine.TypeControlPlane, ownLabel[line])
+	docs := strings.Split(string(cp), "---\n")
+	if len(docs) < 2 {
+		t.Fatalf("the control plane has %d documents, want two at least", len(docs))
+	}
+	cp = []byte(strings.Join(append([]string{docs[0], roots}, docs[1:]...), "---\n"))
+	w := node(t, line, machine.TypeWorker, ownLabel[line])
+	ms := []wholeimport.Machine{
+		{ID: "cp", Role: wholeimport.ControlPlane, Text: imported(t, cp)},
+		{ID: "w", Role: wholeimport.Worker, Text: imported(t, w)},
+	}
+	label := proposed(t, ms, "cp", func(s string) string {
+		return strings.ReplaceAll(s, "minosd.io/own: x", "minosd.io/own: \"y\"")
+	})
+	if r := keyOrder(t, []byte(label.Text)); slices.Index(r, "--- TrustedRootsConfig\x00corp") < slices.Index(r, "--- KubeNodeConfig\x00") {
+		t.Fatalf("the rendering already holds the machine's order: the test shows nothing\n%s", label.Text)
+	}
+	out, why := BuildWhole(cp, tags[line], label, livelist.Words)
+	if why != "" {
+		t.Fatalf("refused: %s", why)
+	}
+	if got := changedKeys(t, cp, out); len(got) != 1 {
+		t.Errorf("the apply changes %v, want the label alone", got)
+	}
+	if got, want := keyOrder(t, out), keyOrder(t, cp); !slices.Equal(got, want) {
+		t.Errorf("the result is not in the machine's order:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
