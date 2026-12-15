@@ -49,9 +49,10 @@ func TestAWholeApplyReachesOnlyTheMachinesTheVersionCovers(t *testing.T) {
 				TalosVersion: "v1.14.5", ReportedAt: store.Micros(h.clock), Paths: string(b)})
 		})
 	}
+	version := int64(1)
 	create := func(ack []server.ApplyWarning, ids ...string) server.CreateApplyRequestResponseObject {
 		t.Helper()
-		body := &server.ApplyRequestCreate{IntentVersion: 1}
+		body := &server.ApplyRequestCreate{IntentVersion: version}
 		if ack != nil {
 			body.AcknowledgedWarnings = &ack
 		}
@@ -74,6 +75,11 @@ func TestAWholeApplyReachesOnlyTheMachinesTheVersionCovers(t *testing.T) {
 		}
 		return p
 	}
+	// A caller holding an old version is told to read the intent again,
+	// whatever it chose.
+	version = 7
+	conflict(create(nil, h.ids[2]), server.ApplyConflictIntentNotCurrent)
+	version = 1
 	// A chosen machine that is not covered.
 	conflict(create(nil, h.ids[2]), server.ApplyConflictMachineNotImported)
 	conflict(create(nil, h.ids[0], h.ids[2]), server.ApplyConflictMachineNotImported)
@@ -93,6 +99,20 @@ func TestAWholeApplyReachesOnlyTheMachinesTheVersionCovers(t *testing.T) {
 		}
 		if slices.Contains(chosen, "10.5.0.4") || len(chosen) != 2 {
 			t.Errorf("the stored request names %v", chosen)
+		}
+		// Stored without a list (made before the hub kept one), it is
+		// given to no agent: it would reach every machine.
+		c, err := q.GetCluster(h.ctx, "cl-1")
+		if err != nil {
+			return err
+		}
+		row.ChosenMachines = sql.NullString{}
+		o, why, err := h.link.offerOf(h.ctx, q, c, row, epoch)
+		if err != nil {
+			return err
+		}
+		if o != nil || why != string(server.ApplyReasonIntentRefused) {
+			t.Errorf("a whole request without a list is offered: %v %q", o, why)
 		}
 		return nil
 	})

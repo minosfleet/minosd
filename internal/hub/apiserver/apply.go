@@ -238,7 +238,7 @@ func coveredChoice(ctx context.Context, q store.Queries, clusterID string, store
 	if asked != nil {
 		for _, id := range *asked {
 			if !slices.Contains(covered, id) {
-				return nil, "a chosen machine is not in the configuration: the intent's version covers the machines of the config import it was saved from; import the machine first, or leave it out", nil
+				return nil, "a chosen machine is not in the configuration: the intent's version covers the machines of the config import it was saved from; leave it out, or import the cluster again (an import replaces the text and every layer)", nil
 			}
 		}
 		return *asked, "", nil
@@ -695,20 +695,27 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		// version covers: one of every machine is stored as those that are
 		// in the cluster now (a machine joining during the run is not
 		// taken), and one that chooses another machine is refused.
+		// It is judged after the version: a caller holding an old version
+		// is told to read the intent again, not to import.
 		var wholeIDs []string
-		if found && cur.Form == string(server.IntentFormWhole) {
+		notCovered := ""
+		if found && cur.Version == body.IntentVersion && cur.Form == string(server.IntentFormWhole) {
 			ids, why, err := coveredChoice(ctx, q, req.ClusterId, cur.MachineIds, body.MachineIds)
 			if err != nil {
 				return err
 			}
-			if why != "" {
-				resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(why, server.ApplyConflictMachineNotImported))
-				return nil
-			}
+			notCovered = why
 			wholeIDs = ids
-			if body.MachineIds == nil {
-				if chosen, _, err = chooseMachines(ctx, q, req.ClusterId, ids); err != nil {
+			if why == "" && body.MachineIds == nil {
+				var rule server.ApplyMachinesRule
+				if chosen, rule, err = chooseMachines(ctx, q, req.ClusterId, ids); err != nil {
 					return err
+				}
+				if rule != "" || len(chosen) == 0 {
+					// Covered ids are read from the cluster's machines just
+					// now; a request stored without a list would be one of
+					// every machine.
+					return fmt.Errorf("cluster %s: the covered machines %v are not a choice (%s)", req.ClusterId, ids, rule)
 				}
 			}
 		}
@@ -757,6 +764,9 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 			return nil
 		case !found || cur.Version != body.IntentVersion:
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent version is not the cluster's current one; read the intent again", server.ApplyConflictIntentNotCurrent))
+			return nil
+		case notCovered != "":
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(notCovered, server.ApplyConflictMachineNotImported))
 			return nil
 		case cur.Form == string(server.IntentFormWhole) && !takesW:
 			// An agent that does not say it takes the whole form would
@@ -1476,9 +1486,11 @@ func (a *ApplyLink) offerOf(ctx context.Context, q store.Queries, c store.Cluste
 	if err != nil {
 		return nil, "", err
 	}
-	if cur.Form == string(server.IntentFormWhole) && shown == nil {
-		// A request of the whole form is bound to what it was judged on;
-		// one the store holds without it is given to no agent.
+	if cur.Form == string(server.IntentFormWhole) && (shown == nil || chosen == nil) {
+		// A request of the whole form is bound to what it was judged on and
+		// to the machines its version covers; one the store holds without
+		// either (made before the hub kept them) is given to no agent: it
+		// would reach a machine that was never read.
 		return nil, string(server.ApplyReasonIntentRefused), nil
 	}
 	return &linkv1alpha1.ApplyOffer{Request: r.ID, IntentVersion: uint64(r.IntentVersion), IntentDigest: r.IntentDigest, Machines: chosen,

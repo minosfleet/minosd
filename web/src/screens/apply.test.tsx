@@ -267,9 +267,8 @@ describe("applying the intent", () => {
     hub();
     show("/clusters/cl-a/intent");
     fireEvent.click(await applyButton());
-    expect(await screen.findByText("1 machine not in the configuration: Apply leaves it until imported.")).toBeTruthy();
-    const side = await screen.findByRole("listbox", { name: "Machines, in order" });
-    expect(within(side).getAllByRole("option")).toHaveLength(2);
+    expect(await screen.findByText("1 machine not in the configuration: Apply leaves it; an import of the cluster takes it in.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Apply version 4 to 2 machines" })).toBeTruthy();
   });
 
   it("shows a whole form's change on each machine from a ready read, and offers to read the machines without one", async () => {

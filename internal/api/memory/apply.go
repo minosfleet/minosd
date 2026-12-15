@@ -218,8 +218,8 @@ func (s *Server) CreateApplyRequest(_ context.Context, req server.CreateApplyReq
 	}
 	in := s.intents[req.ClusterId]
 	// A request of the whole form reaches only the machines the version
-	// covers, as the hub keeps them.
-	if in != nil && in.Form == server.IntentFormWhole {
+	// covers, as the hub keeps them, judged after the version.
+	if in != nil && in.Version == req.Body.IntentVersion && in.Form == server.IntentFormWhole {
 		covered := []string{}
 		if in.MachineIds != nil {
 			covered = *in.MachineIds
@@ -227,7 +227,7 @@ func (s *Server) CreateApplyRequest(_ context.Context, req server.CreateApplyReq
 		if chosen != nil {
 			for _, id := range chosen {
 				if !slices.Contains(covered, id) {
-					return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("a chosen machine is not in the configuration: import the machine first, or leave it out", server.ApplyConflictMachineNotImported)), nil
+					return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("a chosen machine is not in the configuration: leave it out, or import the cluster again (an import replaces the text and every layer)", server.ApplyConflictMachineNotImported)), nil
 				}
 			}
 		} else {
