@@ -561,8 +561,9 @@ func (s *Server) saveWhole(ctx context.Context, q store.Queries, ev *events.Batc
 
 // replayText puts back into a replayed answer the text its idempotency
 // record leaves out, read from the version the answer saved. A version no
-// longer kept (the intent deleted, or newer versions pushed it out), or a
-// text this hub now refuses, is answered without it, as a read would.
+// longer kept (newer versions pushed it out), or a text this hub now
+// refuses, is answered without the text; the answer is otherwise the one
+// first given.
 func replayText(ctx context.Context, q store.Queries, clusterID string, v *server.ClusterIntent) error {
 	v.Patches = nil
 	row, err := q.GetIntentVersion(ctx, clusterID, v.Version)
