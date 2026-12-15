@@ -19,7 +19,8 @@ import (
 )
 
 // ConfigImportHooks is what the link needs of the API's config imports.
-// Each call runs in the store transaction of the link's call.
+// Each call runs in the store transaction of the link's call; Result in a
+// read transaction, and what it returns in the write transaction.
 type ConfigImportHooks interface {
 	// Hello records what the Hello of the session of epoch said of
 	// imports: reads, and the owner's setting ("allowed", "forbidden");
@@ -29,11 +30,14 @@ type ConfigImportHooks interface {
 	// Offer returns the import to give the cluster's agent in the session
 	// of epoch, marked reading, or nil for none.
 	Offer(ctx context.Context, q store.Queries, clusterID string, epoch int64, now time.Time) (offer *linkv1alpha1.ConfigImportOffer, announce func(), err error)
-	// Result keeps the agent's read of an import offered in the session of
-	// epoch: known is false when the cluster has no such import reading in
-	// it. A read that does not fit the import is an error that wraps
-	// content.ErrRefused: the link refuses it.
-	Result(ctx context.Context, q store.Queries, clusterID string, epoch int64, request string, machines []*linkv1alpha1.ConfigImportMachine, tooLarge bool, now time.Time) (known bool, announce func(), err error)
+	// Result judges the agent's read of an import offered in the session
+	// of epoch, in a read transaction, and returns what keeps it in the
+	// write transaction: known is false when the cluster has no such
+	// import reading in it. A read that does not fit the import is an
+	// error that wraps content.ErrRefused, from either: the link refuses
+	// it.
+	Result(ctx context.Context, q store.Queries, clusterID string, epoch int64, request string, machines []*linkv1alpha1.ConfigImportMachine, tooLarge bool, now time.Time) (
+		write func(ctx context.Context, q store.Queries) (known bool, announce func(), err error), err error)
 }
 
 // ConfigImportIDRE is the form of an import's id, as the API makes it.
@@ -284,23 +288,35 @@ func (s *Server) configImportRead(ctx context.Context, id pki.AgentIdentity, req
 			return nil, cerr
 		}
 	}
+	// The read is judged before the write transaction: the parse of every
+	// machine's text does not hold the store's one writer.
+	var keep func(ctx context.Context, q store.Queries) (bool, func(), error)
+	if whole != nil || req.GetTooLarge() {
+		err = s.store.Read(ctx, func(q store.Queries) error {
+			var err error
+			keep, err = s.configImport.Result(ctx, q, id.ClusterID, epoch, req.GetRequest(), whole, req.GetTooLarge(), now)
+			return err
+		})
+	}
 	var (
 		known    = true
 		announce func()
 	)
-	err = s.store.Write(ctx, func(q store.Queries) error {
-		var err error
-		known, announce = true, nil
-		if refusal, fenced, over, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
+	if err == nil {
+		err = s.store.Write(ctx, func(q store.Queries) error {
+			var err error
+			known, announce = true, nil
+			if refusal, fenced, over, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
+				return err
+			}
+			if whole == nil && !req.GetTooLarge() {
+				// Not all of the read has come: nothing is kept yet.
+				return nil
+			}
+			known, announce, err = keep(ctx, q)
 			return err
-		}
-		if whole == nil && !req.GetTooLarge() {
-			// Not all of the read has come: nothing is kept yet.
-			return nil
-		}
-		known, announce, err = s.configImport.Result(ctx, q, id.ClusterID, epoch, req.GetRequest(), whole, req.GetTooLarge(), now)
-		return err
-	})
+		})
+	}
 	switch {
 	case isReadRefusal(err):
 		s.importReads.dropOf(id.ClusterID, epoch)
