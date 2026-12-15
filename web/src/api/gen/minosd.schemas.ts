@@ -545,6 +545,9 @@ export const MachineApplyReason = {
   MachineApplyReasonLabelsUnknown: 'labelsUnknown',
   MachineApplyReasonWarningNotAcknowledged: 'warningNotAcknowledged',
   MachineApplyReasonTaintOnWorker: 'taintOnWorker',
+  MachineApplyReasonDocumentNotShown: 'documentNotShown',
+  MachineApplyReasonKeptValueMoved: 'keptValueMoved',
+  MachineApplyReasonChangedSinceCompared: 'changedSinceCompared',
 } as const;
 
 /**
@@ -837,6 +840,14 @@ export interface ApplyWarningsLine {
      * @maxItems 100
      */
   paths: ApplyWarningPath[];
+  /**
+     * Only for an intent of the whole form: the machines of this line that have no current comparison
+     * of the version (or one that counted paths it did not name). What an apply would change on them
+     * is not in these warnings, and a request that chooses them is refused until they are compared.
+     * Absent when every machine of the line is compared.
+     * @minimum 1
+     */
+  notCompared?: number;
   [key: string]: unknown;
 }
 

@@ -94,6 +94,41 @@ func TestCheckWholeReport(t *testing.T) {
 		})
 	}
 
+	// A document on one side only, first, under no layer.
+	withDoc := append(slices.Clone(parts), WholePart{ID: "ts", Text: "apiVersion: v1alpha1\nkind: TimeSyncConfig\n", Machine: "mc-1", ForMachine: true})
+	docEntry := func(state server.IntentPathState, doc, layer string) server.IntentPathResult {
+		e := server.IntentPathResult{Document: doc, State: state}
+		if layer != "" {
+			e.LayerId = ptrTo(layer)
+		}
+		return e
+	}
+	got, err = CheckWholeReport(withDoc, "mc-1", nil, []server.IntentPathResult{
+		docEntry(server.IntentAbsent, "TimeSyncConfig", ""),
+		docEntry(server.IntentExtra, "ExtensionServiceConfig/e", ""),
+	}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) < 2 || got[0].Document != "TimeSyncConfig" || got[0].Path != "" || got[1].Document != "ExtensionServiceConfig/e" {
+		t.Fatalf("documents: %+v", got)
+	}
+	for _, c := range []struct {
+		name  string
+		entry server.IntentPathResult
+		extra bool
+	}{
+		{"a document absent that the rendering does not hold", docEntry(server.IntentAbsent, "ExtensionServiceConfig/e", ""), true},
+		{"a document extra that the rendering holds", docEntry(server.IntentExtra, "TimeSyncConfig", ""), true},
+		{"a document extra where imports are not allowed", docEntry(server.IntentExtra, "ExtensionServiceConfig/e", ""), false},
+		{"a document under a layer", docEntry(server.IntentAbsent, "TimeSyncConfig", "ts"), true},
+		{"a document that differs", docEntry(server.IntentDiffers, "TimeSyncConfig", ""), true},
+	} {
+		if _, err := CheckWholeReport(withDoc, "mc-1", nil, []server.IntentPathResult{c.entry}, c.extra); !errors.Is(err, ErrReport) {
+			t.Errorf("%s: taken: %v", c.name, err)
+		}
+	}
+
 	// More extra paths than a report holds.
 	var many []server.IntentPathResult
 	for i := range MaxPaths {

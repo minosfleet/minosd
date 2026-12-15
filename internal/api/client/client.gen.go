@@ -2042,11 +2042,13 @@ const (
 	MachineApplyReasonAnswerLost             MachineApplyReason = "answerLost"
 	MachineApplyReasonApplyLocked            MachineApplyReason = "applyLocked"
 	MachineApplyReasonCanceled               MachineApplyReason = "canceled"
+	MachineApplyReasonChangedSinceCompared   MachineApplyReason = "changedSinceCompared"
 	MachineApplyReasonChangedSincePatched    MachineApplyReason = "changedSincePatched"
 	MachineApplyReasonConfigTooLarge         MachineApplyReason = "configTooLarge"
 	MachineApplyReasonConfigUnreadable       MachineApplyReason = "configUnreadable"
 	MachineApplyReasonConfirmFailed          MachineApplyReason = "confirmFailed"
 	MachineApplyReasonControlPlanesUnhealthy MachineApplyReason = "controlPlanesUnhealthy"
+	MachineApplyReasonDocumentNotShown       MachineApplyReason = "documentNotShown"
 	MachineApplyReasonEventNotWritten        MachineApplyReason = "eventNotWritten"
 	MachineApplyReasonFieldDeniedByTalos     MachineApplyReason = "fieldDeniedByTalos"
 	MachineApplyReasonFieldLocksOut          MachineApplyReason = "fieldLocksOut"
@@ -2055,6 +2057,7 @@ const (
 	MachineApplyReasonGracePeriodTooLong     MachineApplyReason = "gracePeriodTooLong"
 	MachineApplyReasonHalted                 MachineApplyReason = "halted"
 	MachineApplyReasonIntentInvalid          MachineApplyReason = "intentInvalid"
+	MachineApplyReasonKeptValueMoved         MachineApplyReason = "keptValueMoved"
 	MachineApplyReasonLabelsUnknown          MachineApplyReason = "labelsUnknown"
 	MachineApplyReasonLineNotManaged         MachineApplyReason = "lineNotManaged"
 	MachineApplyReasonNoChange               MachineApplyReason = "noChange"
@@ -2085,6 +2088,8 @@ func (e MachineApplyReason) Valid() bool {
 		return true
 	case MachineApplyReasonCanceled:
 		return true
+	case MachineApplyReasonChangedSinceCompared:
+		return true
 	case MachineApplyReasonChangedSincePatched:
 		return true
 	case MachineApplyReasonConfigTooLarge:
@@ -2094,6 +2099,8 @@ func (e MachineApplyReason) Valid() bool {
 	case MachineApplyReasonConfirmFailed:
 		return true
 	case MachineApplyReasonControlPlanesUnhealthy:
+		return true
+	case MachineApplyReasonDocumentNotShown:
 		return true
 	case MachineApplyReasonEventNotWritten:
 		return true
@@ -2110,6 +2117,8 @@ func (e MachineApplyReason) Valid() bool {
 	case MachineApplyReasonHalted:
 		return true
 	case MachineApplyReasonIntentInvalid:
+		return true
+	case MachineApplyReasonKeptValueMoved:
 		return true
 	case MachineApplyReasonLabelsUnknown:
 		return true
@@ -3710,6 +3719,12 @@ type ApplyWarningsLine struct {
 
 	// Managed False when the manage mode does not manage this line: nothing of the text is applied there.
 	Managed bool `json:"managed"`
+
+	// NotCompared Only for an intent of the whole form: the machines of this line that have no current comparison
+	// of the version (or one that counted paths it did not name). What an apply would change on them
+	// is not in these warnings, and a request that chooses them is refused until they are compared.
+	// Absent when every machine of the line is compared.
+	NotCompared *int32 `json:"notCompared,omitempty"`
 
 	// Paths The paths that carry a warning or are not applied, in the order of the text (the intent's text,
 	// then its layers), at most the first 100; the paths applied without a word are not listed.

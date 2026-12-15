@@ -78,14 +78,34 @@ func CheckWholeReport(parts []WholePart, machineID string, reached []string, ent
 	for _, s := range r.Sources {
 		at[s.Path] = source{layer: s.Layer, kept: s.Kept}
 	}
+	rendered := map[string]bool{}
+	for _, id := range r.Documents {
+		rendered[id] = true
+	}
 	got := map[Path]server.IntentPathResult{}
-	var extra []server.IntentPathResult
+	var extra, documents []server.IntentPathResult
 	for _, e := range entries {
 		p := Path{Document: e.Document, Path: e.Path}
-		if _, twice := got[p]; twice || e.Document == "" || e.Path == "" || e.Message != nil {
+		if _, twice := got[p]; twice || e.Document == "" || e.Message != nil {
 			return nil, fmt.Errorf("%w: a path reported twice, unnamed, or with a message", ErrReport)
 		}
 		got[p] = e
+		if e.Path == "" {
+			// The document on one side only: absent, one the rendering
+			// holds; extra, one it does not, named only where config
+			// imports are allowed. Under no layer: the document is the
+			// rendering's, not a part's.
+			switch {
+			case e.LayerId != nil:
+				return nil, fmt.Errorf("%w: a document named under a layer", ErrReport)
+			case e.State == server.IntentAbsent && rendered[e.Document]:
+			case e.State == server.IntentExtra && !rendered[e.Document] && namesExtra:
+			default:
+				return nil, fmt.Errorf("%w: a document named on the side it is not, or where the cluster does not allow config imports", ErrReport)
+			}
+			documents = append(documents, e)
+			continue
+		}
 		s, ok := at[p]
 		switch e.State {
 		case server.IntentDiffers, server.IntentAbsent:
@@ -107,10 +127,11 @@ func CheckWholeReport(parts []WholePart, machineID string, reached []string, ent
 			return nil, fmt.Errorf("%w: a state a report of the whole form does not hold", ErrReport)
 		}
 	}
-	if len(r.Sources)+len(extra) > MaxPaths {
+	if len(r.Sources)+len(extra)+len(documents) > MaxPaths {
 		return nil, fmt.Errorf("%w: more paths than a report holds", ErrReport)
 	}
-	out := make([]server.IntentPathResult, 0, len(r.Sources)+len(extra))
+	out := make([]server.IntentPathResult, 0, len(r.Sources)+len(extra)+len(documents))
+	out = append(out, documents...)
 	for _, s := range r.Sources {
 		e, ok := got[s.Path]
 		if !ok {

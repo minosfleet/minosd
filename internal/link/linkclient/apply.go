@@ -39,6 +39,12 @@ type ApplyOffer struct {
 	// offer names them, at most maxAcknowledged: the agent reads them as
 	// words of its own list (livelist.Known).
 	Acknowledged []string
+	// Shown, for an intent of the whole form, is what the request was
+	// judged on: per machine address, the digest of the differences its
+	// comparison named (intent.ShownDigest). The agent refuses a machine
+	// whose digest is now another or that has none. Nil when the offer
+	// names none.
+	Shown map[string]string
 	// Takeover says that the request ran in an earlier session, which is
 	// gone: Last is the last report of its machines the hub took, in the
 	// engine's words. Only Poll with takeover gives one.
@@ -68,6 +74,33 @@ func acknowledgedWords(o *linkv1alpha1.ApplyOffer) []string {
 	}
 	return slices.Clone(ws)
 }
+
+// shownForm reads what an offer says its request was judged on: each
+// machine an address as chosenForm takes it, each once, each digest 64
+// lowercase hex digits, at most maxChosen. nil for none.
+func shownForm(o *linkv1alpha1.ApplyOffer) (map[string]string, bool) {
+	ss := o.GetShown()
+	if len(ss) == 0 {
+		return nil, true
+	}
+	if len(ss) > maxChosen {
+		return nil, false
+	}
+	out := make(map[string]string, len(ss))
+	for _, x := range ss {
+		a, err := netip.ParseAddr(x.GetMachine())
+		if err != nil || a.Zone() != "" || a.String() != x.GetMachine() || !shownDigestForm.MatchString(x.GetDigest()) {
+			return nil, false
+		}
+		if _, twice := out[x.GetMachine()]; twice {
+			return nil, false
+		}
+		out[x.GetMachine()] = x.GetDigest()
+	}
+	return out, true
+}
+
+var shownDigestForm = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // MaxBatch is the largest batch count and percentage an offer may carry.
 const MaxBatch = 50
@@ -208,9 +241,13 @@ func (c *Client) Poll(ctx context.Context, epoch uint64, stream string, upgrades
 		if !ok {
 			return ApplyOffer{}, false, ErrBadAnswer
 		}
+		shown, ok := shownForm(o)
+		if !ok {
+			return ApplyOffer{}, false, ErrBadAnswer
+		}
 		return ApplyOffer{Request: o.GetRequest(), IntentVersion: o.GetIntentVersion(), IntentDigest: o.GetIntentDigest(),
 			BatchCount: int(o.GetBatchCount()), BatchPercent: int(o.GetBatchPercent()), Acknowledged: acknowledgedWords(o),
-			Takeover: o.GetTakeover(), Last: last}, true, nil
+			Shown: shown, Takeover: o.GetTakeover(), Last: last}, true, nil
 	case *linkv1alpha1.ApplyPollResponse_Chosen:
 		o := r.Chosen
 		if !requestForm.MatchString(o.GetRequest()) || o.GetIntentVersion() == 0 || !digestForm.MatchString(o.GetIntentDigest()) || !chosenForm(o.GetMachines()) || !batchForm(o) {
@@ -220,9 +257,13 @@ func (c *Client) Poll(ctx context.Context, epoch uint64, stream string, upgrades
 		if !ok {
 			return ApplyOffer{}, false, ErrBadAnswer
 		}
+		shown, ok := shownForm(o)
+		if !ok {
+			return ApplyOffer{}, false, ErrBadAnswer
+		}
 		return ApplyOffer{Request: o.GetRequest(), IntentVersion: o.GetIntentVersion(), IntentDigest: o.GetIntentDigest(),
 			Machines: append([]string(nil), o.GetMachines()...), BatchCount: int(o.GetBatchCount()), BatchPercent: int(o.GetBatchPercent()),
-			Acknowledged: acknowledgedWords(o), Takeover: o.GetTakeover(), Last: last}, true, nil
+			Acknowledged: acknowledgedWords(o), Shown: shown, Takeover: o.GetTakeover(), Last: last}, true, nil
 	case *linkv1alpha1.ApplyPollResponse_Update:
 		return updateOffer(r.Update)
 	case *linkv1alpha1.ApplyPollResponse_Upgrade:

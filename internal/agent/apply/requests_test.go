@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -190,6 +191,25 @@ func TestAWholeIntentRefusedReachesNoMachine(t *testing.T) {
 // value added, is applied to the machines its parts reach: each runs the
 // text, its secrets and its identity as before; a machine no part reaches
 // is not changed.
+// shownDigest is the digest of the differences a machine of raw holds from
+// what the parts render for it: what a request is judged on.
+func shownDigest(t *testing.T, parts []compare.Part, addr string, controlPlane bool, raw []byte) string {
+	t.Helper()
+	w, err := wantOf(parts, compare.Facts{Address: addr, ControlPlane: controlPlane, RoleKnown: true})
+	if err != nil || w.whole == nil {
+		t.Fatalf("no rendering for %s: %v", addr, err)
+	}
+	diffs, err := wholeDifferences(raw, *w.whole)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var named []intent.Shown
+	for _, d := range diffs {
+		named = append(named, intent.Shown{Document: d.Path.Document, Path: d.Path.Path, State: d.State})
+	}
+	return intent.ShownDigest(named)
+}
+
 func TestAWholeIntentIsApplied(t *testing.T) {
 	c := newCluster(t, "1.13", "cp", "worker", "worker")
 	worker := c.byHost("worker-b")
@@ -208,8 +228,29 @@ func TestAWholeIntentIsApplied(t *testing.T) {
 	for a, n := range c.nodes {
 		before[a] = n.stored
 	}
+	shown := map[string]string{}
+	for _, h := range []string{"worker-b", "worker-c"} {
+		n := c.byHost(h)
+		shown[n.addr] = shownDigest(t, parts, n.addr, false, n.stored)
+	}
 	e := c.engineWith(t, &events{}, long)
+	// Without what the request was judged on, no machine is changed.
 	r := e.RunBatched(context.Background(), parts, nil, Batch{Acknowledged: livelist.Words}, nil)
+	if got := hosts(c, r, Confirmed, ""); len(got) != 0 {
+		t.Fatalf("confirmed without what the request was judged on: %v", got)
+	}
+	// A machine changed since its comparison is refused, and the rollout
+	// stops there; nothing is sent to it.
+	stale := maps.Clone(shown)
+	stale[worker.addr] = intent.ShownDigest(nil)
+	r = e.RunBatched(context.Background(), parts, nil, Batch{Acknowledged: livelist.Words, Shown: stale}, nil)
+	if got := hosts(c, r, Refused, ReasonChangedCompared); !slices.Equal(got, []string{"worker-b"}) {
+		t.Fatalf("refused as changed since compared: %v; the rollout: %v", got, outcome(c, r))
+	}
+	if !bytes.Equal(worker.stored, before[worker.addr]) {
+		t.Fatal("a machine changed since its comparison was changed")
+	}
+	r = e.RunBatched(context.Background(), parts, nil, Batch{Acknowledged: livelist.Words, Shown: shown}, nil)
 	if got := hosts(c, r, Confirmed, ""); !slices.Equal(got, []string{"worker-b", "worker-c"}) {
 		t.Fatalf("confirmed: %v; the rollout: %v", got, outcome(c, r))
 	}

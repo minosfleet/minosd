@@ -29,6 +29,9 @@ type Source struct {
 type Rendering struct {
 	Text    string
 	Sources []Source
+	// Documents are the ids of the documents the text holds, in its order,
+	// a document of its header alone included.
+	Documents []string
 }
 
 // ErrNotRendered says that the parts cannot be rendered: a narrower part
@@ -176,8 +179,14 @@ func Render(layers []Layer) (Rendering, error) {
 			byDoc[s.l.doc.id] = append(byDoc[s.l.doc.id], s)
 		}
 	}
-	var sources []Source
+	var (
+		sources   []Source
+		documents []string
+	)
 	for _, id := range out.dorder {
+		if docs[id] {
+			documents = append(documents, id)
+		}
 		for _, s := range byDoc[id] {
 			p.add(s.l, s.v)
 			sources = append(sources, Source{Path: intent.Path{Document: id, Path: intent.RenderNames(s.l.names)}, Layer: s.layer, Kept: s.v.kept})
@@ -187,7 +196,7 @@ func Render(layers []Layer) (Rendering, error) {
 	if err != nil {
 		return Rendering{}, fmt.Errorf("%w: %v", ErrNotRendered, err)
 	}
-	return Rendering{Text: text, Sources: sources}, nil
+	return Rendering{Text: text, Sources: sources, Documents: documents}, nil
 }
 
 // removesDocument says whether a part's document is a named document's

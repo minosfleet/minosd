@@ -35,6 +35,15 @@ import (
 // Neither the configuration nor anything the machinery says about it leaves
 // this function: an error of the machinery may quote it.
 func BuildWhole(raw []byte, tag string, r wholeimport.Rendering, ack []livelist.Word) (out []byte, why Reason) {
+	return buildWhole(raw, tag, r, ack, nil)
+}
+
+// buildWhole is BuildWhole, and with shown not nil it also refuses a
+// machine whose differences from the rendering (wholeimport.Compare) are
+// not those whose digest (intent.ShownDigest) shown is: what the request
+// was judged on (ReasonChangedCompared). A machine that already matches is
+// no change, whatever shown says.
+func buildWhole(raw []byte, tag string, r wholeimport.Rendering, ack []livelist.Word, shown *string) (out []byte, why Reason) {
 	defer func() {
 		if recover() != nil {
 			out, why = nil, ReasonUnexpected
@@ -65,6 +74,15 @@ func BuildWhole(raw []byte, tag string, r wholeimport.Rendering, ack []livelist.
 	case len(diffs) == 0:
 		return nil, ReasonNoChange
 	}
+	if shown != nil {
+		named := make([]intent.Shown, 0, len(diffs))
+		for _, d := range diffs {
+			named = append(named, intent.Shown{Document: d.Path.Document, Path: d.Path.Path, State: d.State})
+		}
+		if intent.ShownDigest(named) != *shown {
+			return nil, ReasonChangedCompared
+		}
+	}
 	out, why = fillWhole(r.Text, raw)
 	if why != "" {
 		return nil, why
@@ -92,11 +110,11 @@ func BuildWhole(raw []byte, tag string, r wholeimport.Rendering, ack []livelist.
 }
 
 // documentsShown refuses a result that adds or removes a document the
-// comparison names no path of: a document whose fields are all empty, or
-// all images upgrades own, is not seen by the comparison, so its going or
-// coming would be shown to nobody and judged by no warning. A document
-// that holds an image upgrades own on the machine is never removed: the
-// machine would fall back to its release's default image.
+// comparison does not name as a document (its Path "": absent for one the
+// result adds, extra for one it removes), so that no document comes or
+// goes unshown. A document that holds an image upgrades own on the machine
+// is never removed: the machine would fall back to its release's default
+// image.
 func documentsShown(raw, out []byte, diffs []wholeimport.Difference) Reason {
 	before, err := documentList(raw)
 	if err != nil {
@@ -106,9 +124,11 @@ func documentsShown(raw, out []byte, diffs []wholeimport.Difference) Reason {
 	if err != nil {
 		return ReasonInvalid
 	}
-	named := map[string]bool{}
+	named := map[[2]string]bool{}
 	for _, d := range diffs {
-		named[d.Path.Document] = true
+		if d.Path.Path == "" {
+			named[[2]string{d.Path.Document, d.State}] = true
+		}
 	}
 	in := func(ds []*document, key string) bool {
 		return slices.ContainsFunc(ds, func(d *document) bool { return d.key == key })
@@ -122,13 +142,13 @@ func documentsShown(raw, out []byte, diffs []wholeimport.Difference) Reason {
 				return ReasonNotLive
 			}
 		}
-		if !named[d.id()] {
-			return ReasonInvalid
+		if !named[[2]string{d.id(), wholeimport.Extra}] {
+			return ReasonDocumentNotShown
 		}
 	}
 	for _, d := range after {
-		if !in(before, d.key) && !named[d.id()] {
-			return ReasonInvalid
+		if !in(before, d.key) && !named[[2]string{d.id(), wholeimport.Absent}] {
+			return ReasonDocumentNotShown
 		}
 	}
 	return ""
@@ -178,9 +198,10 @@ func fillWhole(text string, raw []byte) ([]byte, Reason) {
 		if m != nil {
 			from = m.root
 		}
-		// A kept value that would move to another list element has no
-		// word of its own yet: the intent cannot be applied as it is.
-		if err := fillKept(d.root, from); err != nil {
+		switch err := fillKept(d.root, from); {
+		case errors.Is(err, errKeptMoved):
+			return nil, ReasonKeptMoved
+		case err != nil:
 			return nil, ReasonInvalid
 		}
 		for _, f := range intent.UpgradeOwned(d.kind) {
@@ -448,6 +469,11 @@ func equalNodes(a, b *yaml.Node) bool {
 type want struct {
 	leaves []intent.Leaf
 	whole  *wholeimport.Rendering
+	// bound, for the whole form, says that the machine's differences must
+	// be those of shown, the digest the request was judged on (the engine
+	// always binds; a want not bound is a test's).
+	bound bool
+	shown string
 }
 
 // wantOf is what the parts that reach a machine of facts f hold it to.
@@ -475,6 +501,9 @@ func (w want) empty() bool { return w.whole == nil && len(w.leaves) == 0 }
 // build is Build or BuildWhole, as the intent's form is.
 func (w want) build(raw []byte, tag string, ack []livelist.Word) ([]byte, Reason) {
 	if w.whole != nil {
+		if w.bound {
+			return buildWhole(raw, tag, *w.whole, ack, &w.shown)
+		}
 		return BuildWhole(raw, tag, *w.whole, ack)
 	}
 	return Build(raw, tag, w.leaves, ack)

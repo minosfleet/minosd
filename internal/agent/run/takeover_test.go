@@ -18,7 +18,7 @@ type takeoverEngine struct {
 	taken [][]linkclient.MachineStep
 }
 
-func (e *takeoverEngine) ApplyTakeover(ctx context.Context, in linkclient.Intent, chosen []string, _, _ int, _ []livelist.Word, last []linkclient.MachineStep, progress func([]linkclient.MachineStep), proceed func(context.Context) error) ([]linkclient.MachineStep, string) {
+func (e *takeoverEngine) ApplyTakeover(ctx context.Context, in linkclient.Intent, chosen []string, _, _ int, _ []livelist.Word, _ map[string]string, last []linkclient.MachineStep, progress func([]linkclient.MachineStep), proceed func(context.Context) error) ([]linkclient.MachineStep, string) {
 	e.mu.Lock()
 	e.taken = append(e.taken, last)
 	e.mu.Unlock()

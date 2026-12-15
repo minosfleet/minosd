@@ -57,6 +57,7 @@ type ApplyRequest struct {
 	PathsBefore          sql.NullString
 	WorkersAtOnce        sql.NullString
 	AcknowledgedWarnings sql.NullString
+	Shown                sql.NullString
 }
 
 type AttachLink struct {

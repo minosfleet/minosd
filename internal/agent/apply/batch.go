@@ -15,6 +15,13 @@ type Batch struct {
 	// run's, carried with its batch; none for a request that acknowledged
 	// none.
 	Acknowledged []livelist.Word
+	// Shown, for an intent of the whole form, is what the request was
+	// judged on: per machine address, the digest of the differences its
+	// comparison named (intent.ShownDigest). A machine whose differences
+	// are now others, or that has no entry, is refused
+	// (ReasonChangedCompared) before anything is sent to it; with Shown
+	// nil every machine of an intent of the whole form is.
+	Shown map[string]string
 	// Last, at a takeover, is the last report of the run of an earlier
 	// session the hub took: what it says ended is kept, what it shows
 	// applying is judged (adopt), the rest runs. None for a fresh request.

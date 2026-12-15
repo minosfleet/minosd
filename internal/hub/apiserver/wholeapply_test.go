@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/auth"
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/store"
@@ -73,6 +74,29 @@ func TestAWholeApplyIsJudgedByWhatTheComparisonSaysChanges(t *testing.T) {
 	// control plane alone is judged; one of both is not.
 	report(h.ids[0], 0, sysctl)
 	conflict(create(nil), server.ApplyConflictIntentNotCompared)
+	// The intent's read says that its warnings leave a machine out.
+	notCompared := func() int32 {
+		t.Helper()
+		operator := auth.WithPrincipal(h.ctx, &auth.Principal{Kind: auth.KindUser, UserID: "us-1", Grants: []auth.Grant{{Role: auth.Operator, Clusters: []string{"cl-1"}}}})
+		read, err := h.s.GetClusterIntent(operator, server.GetClusterIntentRequestObject{ClusterId: "cl-1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, ok := read.(server.GetClusterIntent200JSONResponse)
+		if !ok || r.Body.ApplyWarnings == nil {
+			t.Fatalf("the intent's read: %#v", read)
+		}
+		var n int32
+		for _, l := range *r.Body.ApplyWarnings {
+			if l.NotCompared != nil {
+				n += *l.NotCompared
+			}
+		}
+		return n
+	}
+	if n := notCompared(); n != 1 {
+		t.Errorf("machines not compared, as the read says: %d, want 1", n)
+	}
 	need := conflict(create(nil, h.ids[0]), server.ApplyConflictWarningsNotAcknowledged)
 	if need.Warnings == nil || len(*need.Warnings) == 0 {
 		t.Fatalf("a kubelet argument that differs carries no warning: %#v", need)
@@ -81,6 +105,9 @@ func TestAWholeApplyIsJudgedByWhatTheComparisonSaysChanges(t *testing.T) {
 	report(h.ids[1], 2)
 	conflict(create(*need.Warnings), server.ApplyConflictIntentNotCompared)
 	report(h.ids[1], 0, sysctl)
+	if n := notCompared(); n != 0 {
+		t.Errorf("machines not compared once both are: %d", n)
+	}
 	// A path only the machine holds, which the manage mode never changes,
 	// would be taken away: refused.
 	report(h.ids[0], 0, sysctl, server.IntentPathResult{Document: "v1alpha1", Path: "machine.token", State: server.IntentExtra})
@@ -118,7 +145,18 @@ func TestAWholeApplyIsJudgedByWhatTheComparisonSaysChanges(t *testing.T) {
 	// The session that says it is offered the request.
 	h.write(func(q store.Queries) error { _, err := q.SetClusterAgentIntentWhole(h.ctx, "cl-1", later); return err })
 	h.made(create(*need.Warnings))
-	if o := offerAt(later); o == nil || o.GetIntentDigest() != digest {
+	o := offerAt(later)
+	if o == nil || o.GetIntentDigest() != digest {
 		t.Fatalf("the request was not offered to the session that takes the form: %v", o)
+	}
+	// The offer says what the request was judged on, per machine: the
+	// digest of the differences each report named.
+	want := intent.ShownDigest([]intent.Shown{{Document: sysctl.Document, Path: sysctl.Path, State: string(sysctl.State)}})
+	got := map[string]string{}
+	for _, x := range o.GetShown() {
+		got[x.GetMachine()] = x.GetDigest()
+	}
+	if len(got) != 2 || got["10.5.0.2"] != want || got["10.5.0.3"] != want {
+		t.Errorf("what the request was judged on: %v, want both machines at %s", got, want)
 	}
 }

@@ -26,6 +26,14 @@ const upgradesKubernetes = true
 const upgradeSteps = true
 
 // buildKind names this build in the start line.
+// The manage build runs apply requests through the paths that take the
+// request's acknowledged warnings and what it was judged on: a signature that
+// drifted would leave the run on the plain path, which takes neither.
+var (
+	_ run.BatchApplier    = (*apply.Requests)(nil)
+	_ run.TakeoverApplier = (*apply.Requests)(nil)
+)
+
 const buildKind = "manage"
 
 // newEngine is the engine as the command runs it: the Talos API through

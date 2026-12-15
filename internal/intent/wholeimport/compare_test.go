@@ -53,7 +53,24 @@ func TestCompareNamesOnlyWhatDoesNotMatch(t *testing.T) {
 		{
 			name:    "a document only the machine holds",
 			machine: machine + "---\napiVersion: v1alpha1\nkind: ExtensionServiceConfig\nname: e\nenvironment:\n  - A=1\n",
-			want:    []string{"extra ExtensionServiceConfig/e environment "},
+			want:    []string{"extra ExtensionServiceConfig/e  ", "extra ExtensionServiceConfig/e environment "},
+		},
+		{
+			name:    "a document only the rendering holds",
+			machine: machine,
+			layers:  []Layer{{Name: "l1", Text: "apiVersion: v1alpha1\nkind: ExtensionServiceConfig\nname: e\nenvironment:\n  - A=1\n"}},
+			want:    []string{"absent ExtensionServiceConfig/e  ", "absent ExtensionServiceConfig/e environment l1"},
+		},
+		{
+			name:    "a document of its header alone only the rendering holds",
+			machine: machine,
+			layers:  []Layer{{Name: "l1", Text: "apiVersion: v1alpha1\nkind: TimeSyncConfig\n"}},
+			want:    []string{"absent TimeSyncConfig  "},
+		},
+		{
+			name:    "a document of its header alone only the machine holds",
+			machine: machine + "---\napiVersion: v1alpha1\nkind: TimeSyncConfig\n",
+			want:    []string{"extra TimeSyncConfig  "},
 		},
 		{
 			name:    "a layer's value is named under the layer",

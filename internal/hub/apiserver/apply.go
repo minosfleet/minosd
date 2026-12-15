@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -124,6 +126,23 @@ func parseBatch(w *string) (b batchOf, ok bool) {
 		return batchOf{percent: uint32(n)}, true
 	}
 	return batchOf{count: uint32(n)}, true
+}
+
+// shownOf is what a request of the whole form was judged on, per machine,
+// in the order of the addresses; nil for a request of the patches form.
+func shownOf(r store.ApplyRequest) ([]*linkv1alpha1.MachineShown, error) {
+	if !r.Shown.Valid {
+		return nil, nil
+	}
+	var m map[string]string
+	if err := json.Unmarshal([]byte(r.Shown.String), &m); err != nil {
+		return nil, fmt.Errorf("apply request %s: what it was judged on is not a map of digests", r.ID)
+	}
+	out := make([]*linkv1alpha1.MachineShown, 0, len(m))
+	for _, addr := range slices.Sorted(maps.Keys(m)) {
+		out = append(out, &linkv1alpha1.MachineShown{Machine: addr, Digest: m[addr]})
+	}
+	return out, nil
 }
 
 // chosenOf is the addresses a request is limited to, in the order they were
@@ -724,10 +743,11 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 			need       []server.ApplyWarning
 			notApplied []server.ApplyWarningPath
 			readable   = true
+			shown      map[string]string
 		)
 		if cur.Form == string(server.IntentFormWhole) {
 			var compared bool
-			need, notApplied, compared, err = wholeRequestWarnings(ctx, q, cur, machines, ids, now)
+			need, notApplied, shown, compared, err = wholeRequestWarnings(ctx, q, cur, machines, ids, now)
 			if err != nil {
 				return err
 			}
@@ -779,6 +799,15 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 				return err
 			}
 			row.AcknowledgedWarnings = sql.NullString{String: string(b), Valid: true}
+		}
+		if shown != nil {
+			// What the request was judged on, machine by machine: the
+			// agent refuses a machine whose differences are no longer these.
+			b, err := json.Marshal(shown)
+			if err != nil {
+				return err
+			}
+			row.Shown = sql.NullString{String: string(b), Valid: true}
 		}
 		// What the machines had at the intent's paths now, for a later
 		// revert of this request to tell a field it adds from one it
@@ -1347,8 +1376,17 @@ func (a *ApplyLink) offerOf(ctx context.Context, q store.Queries, c store.Cluste
 	for _, w := range ack {
 		words = append(words, string(w))
 	}
+	shown, err := shownOf(r)
+	if err != nil {
+		return nil, "", err
+	}
+	if cur.Form == string(server.IntentFormWhole) && shown == nil {
+		// A request of the whole form is bound to what it was judged on;
+		// one the store holds without it is given to no agent.
+		return nil, string(server.ApplyReasonIntentRefused), nil
+	}
 	return &linkv1alpha1.ApplyOffer{Request: r.ID, IntentVersion: uint64(r.IntentVersion), IntentDigest: r.IntentDigest, Machines: chosen,
-		BatchCount: batch.count, BatchPercent: batch.percent, AcknowledgedWarnings: words}, "", nil
+		BatchCount: batch.count, BatchPercent: batch.percent, AcknowledgedWarnings: words, Shown: shown}, "", nil
 }
 
 // Takeover gives the cluster's running request whose session is gone to

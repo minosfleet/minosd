@@ -290,6 +290,14 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
             </Alert>
           )
         )}
+        {need.notCompared > 0 && (
+          <Alert tone="warn">
+            <p>
+              {plural(need.notCompared, "machine")} of these Talos lines {need.notCompared === 1 ? "has" : "have"} no comparison of version {version} yet: what an apply would change there is not in these
+              warnings, and a request that includes {need.notCompared === 1 ? "it" : "them"} is refused until the agent has compared {need.notCompared === 1 ? "it" : "them"}.
+            </p>
+          </Alert>
+        )}
         <VersionAdvice advice={advice} version={version} />
         {baseChanged && picked.length > 0 && others > 0 && (
           <Alert tone="warn">

@@ -18,21 +18,26 @@ import (
 // only the machine holds, which the apply takes away. Those are the paths
 // a request is judged by; the rest of the text is what the machine runs
 // already. The agent judges every changed leaf again on the configuration
-// it builds and refuses a word the request did not acknowledge. A field
-// changed by hand after the comparison, with no word or with one the
-// request acknowledged, is not refused: the apply puts the text back over
-// it without its path having been shown.
+// it builds and refuses a word the request did not acknowledge. A request
+// is bound to what it was judged on: per machine, the digest of the
+// differences its comparison named (intent.ShownDigest), which the agent
+// computes again from the machine before it changes anything; a machine
+// changed since (by hand, or by anything else) is refused
+// (changedSinceCompared), never overwritten unshown.
 
 // wholeChanging are the leaves an apply of a set of the whole form changes
 // on the machines of ids (nil: every machine), from their current reports
-// of the set. compared is false when a machine of ids has no current report
-// of the set (the agent did not compare it, or not yet), or one that
-// counted paths it did not name.
-func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines []server.Machine, ids []string, now time.Time) (changing []core.Leaf, compared bool, err error) {
+// of the set, and per machine, by the address the agent names it by, the
+// digest of the differences its report names. compared is false when a
+// machine of ids has no current report of the set (the agent did not
+// compare it, or not yet), one that counted paths it did not name, or no
+// address the agent names it by.
+func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines []server.Machine, ids []string, now time.Time) (changing []core.Leaf, shown map[string]string, compared bool, err error) {
 	rows, err := q.ListIntentReports(ctx, s.ClusterID)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
+	shown = map[string]string{}
 	current := map[string]store.IntentReport{}
 	for _, r := range rows {
 		age := now.Sub(store.Time(r.ReportedAt))
@@ -57,6 +62,12 @@ func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines [
 			compared = false
 			continue
 		}
+		addr, ok := addressOf(s.ClusterID, m)
+		if !ok {
+			compared = false
+			continue
+		}
+		var named []core.Shown
 		for _, e := range entries {
 			remove := false
 			switch e.State {
@@ -71,6 +82,7 @@ func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines [
 				compared = false
 				continue
 			}
+			named = append(named, core.Shown{Document: e.Document, Path: e.Path, State: string(e.State)})
 			key := [3]string{e.Document, e.Path, string(e.State)}
 			if seen[key] {
 				continue
@@ -83,16 +95,17 @@ func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines [
 			}
 			changing = append(changing, l)
 		}
+		shown[addr] = core.ShownDigest(named)
 	}
-	return changing, compared, nil
+	return changing, shown, compared, nil
 }
 
 // wholeRequestWarnings is requestWarnings for a set of the whole form:
 // the warnings and the paths never applied are of what changes.
-func wholeRequestWarnings(ctx context.Context, q store.Queries, s intentSet, machines []server.Machine, ids []string, now time.Time) (need []server.ApplyWarning, notApplied []server.ApplyWarningPath, compared bool, err error) {
-	changing, compared, err := wholeChanging(ctx, q, s, machines, ids, now)
+func wholeRequestWarnings(ctx context.Context, q store.Queries, s intentSet, machines []server.Machine, ids []string, now time.Time) (need []server.ApplyWarning, notApplied []server.ApplyWarningPath, shown map[string]string, compared bool, err error) {
+	changing, shown, compared, err := wholeChanging(ctx, q, s, machines, ids, now)
 	if err != nil || !compared {
-		return nil, nil, compared, err
+		return nil, nil, nil, compared, err
 	}
 	var classes []livelist.Class
 	for _, line := range machineLines(machines, ids) {
@@ -107,23 +120,39 @@ func wholeRequestWarnings(ctx context.Context, q store.Queries, s intentSet, mac
 			}
 		}
 	}
-	return intent.Warnings(livelist.Union(classes...)), notApplied, true, nil
+	return intent.Warnings(livelist.Union(classes...)), notApplied, shown, true, nil
 }
 
 // wholeSetWarnings is setWarnings for a set of the whole form: the
-// warnings of what the current reports say changes, on each line.
+// warnings of what the current reports say changes, on each line, with the
+// number of the line's machines no current report speaks for.
 func wholeSetWarnings(ctx context.Context, q store.Queries, s intentSet, now time.Time) ([]server.ApplyWarningsLine, error) {
 	machines, err := clusterMachines(ctx, q, s.ClusterID)
 	if err != nil {
 		return nil, err
 	}
-	changing, _, err := wholeChanging(ctx, q, s, machines, nil, now)
+	changing, shown, _, err := wholeChanging(ctx, q, s, machines, nil, now)
 	if err != nil {
 		return nil, err
 	}
 	out := []server.ApplyWarningsLine{}
 	for _, line := range machineLines(machines, nil) {
-		out = append(out, intent.ApplyWarnings(changing, line))
+		w := intent.ApplyWarnings(changing, line)
+		// The machines of the line with no current comparison: what an
+		// apply changes there is not in these warnings.
+		var n int32
+		for _, m := range machines {
+			if talosLineOf(m.Versions.Talos) != line {
+				continue
+			}
+			if addr, ok := addressOf(s.ClusterID, m); !ok || shown[addr] == "" {
+				n++
+			}
+		}
+		if n > 0 {
+			w.NotCompared = &n
+		}
+		out = append(out, w)
 	}
 	return out, nil
 }

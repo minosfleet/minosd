@@ -244,7 +244,10 @@ enum MachineApplyState {
     "MachineApplyReasonPreviousUnhealthy",
     "MachineApplyReasonLabelsUnknown",
     "MachineApplyReasonWarningNotAcknowledged",
-    "MachineApplyReasonTaintOnWorker"
+    "MachineApplyReasonTaintOnWorker",
+    "MachineApplyReasonDocumentNotShown",
+    "MachineApplyReasonKeptValueMoved",
+    "MachineApplyReasonChangedSinceCompared"
   ]
 )
 enum MachineApplyReason {
@@ -312,6 +315,27 @@ enum MachineApplyReason {
    * workers with kubectl.
    */
   taintOnWorker,
+
+  /**
+   * An intent of the whole form: the change would add or remove a document the comparison the request
+   * was judged on did not name. Nothing was sent to the machine.
+   */
+  documentNotShown,
+
+  /**
+   * An intent of the whole form: a value the machine keeps (`!kept`) is inside a list item that the
+   * text moves or changes, and the agent cannot tell which item of the machine's list it belongs to.
+   * Nothing was sent to the machine. Keep the item as the machine has it, or give the list items a
+   * key Talos names them by.
+   */
+  keptValueMoved,
+
+  /**
+   * An intent of the whole form: the machine no longer differs from the intent as the comparison the
+   * request was judged on said (its configuration changed since). Nothing was sent to the machine.
+   * Wait for the next comparison and make a new request.
+   */
+  changedSinceCompared,
 }
 
 /** One step of the agent's own log of a machine. */
@@ -788,6 +812,15 @@ model ApplyWarningsLine {
    */
   @maxItems(100)
   paths: ApplyWarningPath[];
+
+  /**
+   * Only for an intent of the whole form: the machines of this line that have no current comparison
+   * of the version (or one that counted paths it did not name). What an apply would change on them
+   * is not in these warnings, and a request that chooses them is refused until they are compared.
+   * Absent when every machine of the line is compared.
+   */
+  @minValue(1)
+  notCompared?: int32;
 }
 
 /** Which rule refused the machines of a request (422). */

@@ -186,8 +186,8 @@ func TestBuildWholeRefusesAKeptValueThatWouldMove(t *testing.T) {
 	swapped := replaceOnce(t, text, "interface: wg0", "interface: wgX")
 	swapped = replaceOnce(t, swapped, "interface: wg1", "interface: wg0")
 	swapped = replaceOnce(t, swapped, "interface: wgX", "interface: wg1")
-	if _, why := BuildWhole(raw, tags["1.13"], rendered(t, swapped), livelist.Words); why != ReasonInvalid {
-		t.Errorf("a list with its elements swapped gives %q, want %q", why, ReasonInvalid)
+	if _, why := BuildWhole(raw, tags["1.13"], rendered(t, swapped), livelist.Words); why != ReasonKeptMoved {
+		t.Errorf("a list with its elements swapped gives %q, want %q", why, ReasonKeptMoved)
 	}
 	// The same element, another value beside its key: built, the key kept.
 	mtu := replaceOnce(t, text, "listenPort: 51821", "listenPort: 51822")
@@ -261,9 +261,12 @@ func TestBuildWholeChangesNoDocumentUnseen(t *testing.T) {
 	if _, why := BuildWhole(raw, tags["1.14"], rendered(t, strings.Join(docs, "---\n")), livelist.Words); why != ReasonNotLive {
 		t.Errorf("a document that holds the scheduler's image, removed: %q, want %q", why, ReasonNotLive)
 	}
+	// A document of its header alone, added: the comparison names it as a
+	// document, and it is applied.
 	added := edited + "---\napiVersion: v1alpha1\nkind: TimeSyncConfig\n"
-	if _, why := BuildWhole(raw, tags["1.14"], rendered(t, added), livelist.Words); why != ReasonInvalid {
-		t.Errorf("a document of its header alone, added: %q, want %q", why, ReasonInvalid)
+	out, why := BuildWhole(raw, tags["1.14"], rendered(t, added), livelist.Words)
+	if why != "" || !bytes.Contains(out, []byte("kind: TimeSyncConfig\n")) {
+		t.Errorf("a document of its header alone, added: %q", why)
 	}
 }
 
@@ -354,9 +357,7 @@ func TestBuildWholeRefusesADocumentRemovedUnseen(t *testing.T) {
 	// image upgrades own: only the guard of unseen documents stops its
 	// removal.
 	raw := append(node(t, "1.14", machine.TypeWorker, ownLabel["1.14"]), []byte("---\napiVersion: v1alpha1\nkind: TimeSyncConfig\n")...)
-	// A label changed beside it: with no difference at all the apply has
-	// nothing to do (noChange), and the document stays.
-	text := replaceOnce(t, imported(t, raw), "minosd.io/own: x", "minosd.io/own: \"y\"")
+	text := imported(t, raw)
 	var docs []string
 	for _, d := range strings.Split(text, "---\n") {
 		if !strings.Contains(d, "kind: TimeSyncConfig\n") {
@@ -366,8 +367,33 @@ func TestBuildWholeRefusesADocumentRemovedUnseen(t *testing.T) {
 	if len(docs) == len(strings.Split(text, "---\n")) {
 		t.Fatalf("the import has no TimeSyncConfig:\n%s", text)
 	}
-	if _, why := BuildWhole(raw, tags["1.14"], rendered(t, strings.Join(docs, "---\n")), livelist.Words); why != ReasonInvalid {
-		t.Errorf("a document no path names, removed: %q, want %q", why, ReasonInvalid)
+	// Alone in the text's change: the comparison names the document as
+	// extra, and it is removed.
+	without := rendered(t, strings.Join(docs, "---\n"))
+	out, why := BuildWhole(raw, tags["1.14"], without, livelist.Words)
+	if why != "" || bytes.Contains(out, []byte("kind: TimeSyncConfig")) {
+		t.Fatalf("a document of its header alone, removed: %q", why)
+	}
+	// The guard itself: a document that comes or goes with no difference
+	// of the document named is refused, also when its fields are named.
+	diffs, err := wholeDifferences(raw, without)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var unnamed []wholeimport.Difference
+	for _, d := range diffs {
+		if d.Path.Path != "" {
+			unnamed = append(unnamed, d)
+		}
+	}
+	if why := documentsShown(raw, out, unnamed); why != ReasonDocumentNotShown {
+		t.Errorf("a document removed with no difference of the document: %q, want %q", why, ReasonDocumentNotShown)
+	}
+	if why := documentsShown(out, raw, nil); why != ReasonDocumentNotShown {
+		t.Errorf("a document added with no difference of the document: %q, want %q", why, ReasonDocumentNotShown)
+	}
+	if why := documentsShown(raw, out, diffs); why != "" {
+		t.Errorf("a document removed with its difference: %q", why)
 	}
 }
 
@@ -388,5 +414,62 @@ func TestBuildWholeKeepsADocumentThatHoldsAnImage(t *testing.T) {
 	}
 	if _, why := BuildWhole(raw, tags["1.14"], rendered(t, strings.Join(docs, "---\n")), livelist.Words); why != ReasonNotLive {
 		t.Errorf("a named document that holds the scheduler's image, removed: %q, want %q", why, ReasonNotLive)
+	}
+}
+
+func TestBuildWholeIsBoundToWhatWasShown(t *testing.T) {
+	raw := node(t, "1.14", machine.TypeWorker, ownLabel["1.14"])
+	text := imported(t, raw)
+	edited := rendered(t, replaceOnce(t, text, "minosd.io/own: x", "minosd.io/own: \"y\""))
+	diffs, err := wholeDifferences(raw, edited)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var named []intent.Shown
+	for _, d := range diffs {
+		named = append(named, intent.Shown{Document: d.Path.Document, Path: d.Path.Path, State: d.State})
+	}
+	right, wrong := intent.ShownDigest(named), intent.ShownDigest(nil)
+	if _, why := buildWhole(raw, tags["1.14"], edited, livelist.Words, &right); why != "" {
+		t.Errorf("bound to what it was judged on: %q", why)
+	}
+	if _, why := buildWhole(raw, tags["1.14"], edited, livelist.Words, &wrong); why != ReasonChangedCompared {
+		t.Errorf("bound to other differences: %q, want %q", why, ReasonChangedCompared)
+	}
+	// A machine that already matches is no change, whatever the binding.
+	if _, why := buildWhole(raw, tags["1.14"], rendered(t, text), livelist.Words, &right); why != ReasonNoChange {
+		t.Errorf("a machine that matches: %q, want %q", why, ReasonNoChange)
+	}
+}
+
+func TestBuildWholeNeedsTheDocumentNamedNotOnlyItsFields(t *testing.T) {
+	raw := append(node(t, "1.14", machine.TypeWorker, ownLabel["1.14"]), []byte("---\napiVersion: v1alpha1\nkind: TimeSyncConfig\nenabled: false\n")...)
+	text := imported(t, raw)
+	var docs []string
+	for _, d := range strings.Split(text, "---\n") {
+		if !strings.Contains(d, "kind: TimeSyncConfig\n") {
+			docs = append(docs, d)
+		}
+	}
+	without := rendered(t, strings.Join(docs, "---\n"))
+	out, why := BuildWhole(raw, tags["1.14"], without, livelist.Words)
+	if why != "" {
+		t.Fatalf("a document removed with its difference: %q", why)
+	}
+	diffs, err := wholeDifferences(raw, without)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields []wholeimport.Difference
+	for _, d := range diffs {
+		if d.Path.Path != "" {
+			fields = append(fields, d)
+		}
+	}
+	if len(fields) == 0 {
+		t.Fatal("the document's field is not named")
+	}
+	if why := documentsShown(raw, out, fields); why != ReasonDocumentNotShown {
+		t.Errorf("a document removed with only its fields named: %q, want %q", why, ReasonDocumentNotShown)
 	}
 }

@@ -54,14 +54,15 @@ func NewRequests(cfg Config) (*Requests, error) {
 // the text or of a configuration is in what it returns: machines and words
 // of closed lists.
 func (r *Requests) Apply(ctx context.Context, in linkclient.Intent, chosen []string, progress func([]linkclient.MachineStep), proceed func(context.Context) error) ([]linkclient.MachineStep, string) {
-	return r.ApplyBatched(ctx, in, chosen, 0, 0, nil, progress, proceed)
+	return r.ApplyBatched(ctx, in, chosen, 0, 0, nil, nil, progress, proceed)
 }
 
 // ApplyBatched is Apply with the workers after the first in batches of
 // count machines or of percent of the chosen workers (Batch); both 0 is one
-// at a time. ack are the warnings the request acknowledged.
-func (r *Requests) ApplyBatched(ctx context.Context, in linkclient.Intent, chosen []string, count, percent int, ack []livelist.Word, progress func([]linkclient.MachineStep), proceed func(context.Context) error) ([]linkclient.MachineStep, string) {
-	return r.ApplyTakeover(ctx, in, chosen, count, percent, ack, nil, progress, proceed)
+// at a time. ack are the warnings the request acknowledged; shown, for an
+// intent of the whole form, what it was judged on (Batch.Shown).
+func (r *Requests) ApplyBatched(ctx context.Context, in linkclient.Intent, chosen []string, count, percent int, ack []livelist.Word, shown map[string]string, progress func([]linkclient.MachineStep), proceed func(context.Context) error) ([]linkclient.MachineStep, string) {
+	return r.ApplyTakeover(ctx, in, chosen, count, percent, ack, shown, nil, progress, proceed)
 }
 
 // ApplyTakeover is ApplyBatched for a request taken over from an earlier
@@ -69,7 +70,7 @@ func (r *Requests) ApplyBatched(ctx context.Context, in linkclient.Intent, chose
 // took. What it says ended is kept with its log, a machine it shows
 // applying is judged from what it holds now (Engine.adopt), the rest runs.
 // With last empty it is ApplyBatched.
-func (r *Requests) ApplyTakeover(ctx context.Context, in linkclient.Intent, chosen []string, count, percent int, ack []livelist.Word, last []linkclient.MachineStep, progress func([]linkclient.MachineStep), proceed func(context.Context) error) ([]linkclient.MachineStep, string) {
+func (r *Requests) ApplyTakeover(ctx context.Context, in linkclient.Intent, chosen []string, count, percent int, ack []livelist.Word, shown map[string]string, last []linkclient.MachineStep, progress func([]linkclient.MachineStep), proceed func(context.Context) error) ([]linkclient.MachineStep, string) {
 	if !r.one.TryLock() {
 		return nil, string(ReasonBusy)
 	}
@@ -87,7 +88,7 @@ func (r *Requests) ApplyTakeover(ctx context.Context, in linkclient.Intent, chos
 	r.relay.begin(progress)
 	defer r.relay.finish()
 	r.relay.seed(last)
-	rep := r.engine.RunBatched(ctx, parts, chosen, Batch{Count: count, Percent: percent, Acknowledged: ack, Last: fromLink(last)}, proceed)
+	rep := r.engine.RunBatched(ctx, parts, chosen, Batch{Count: count, Percent: percent, Acknowledged: ack, Shown: shown, Last: fromLink(last)}, proceed)
 	if rep.Refused != "" {
 		return nil, string(rep.Refused)
 	}

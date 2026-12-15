@@ -28,7 +28,10 @@ const (
 
 // Difference is a path at which a machine is not what its rendering says,
 // with the part that set the path in the rendering ("" for Extra, and for
-// the intent's text).
+// the intent's text). A Path of the document alone (Path.Path "") says that
+// the document is on one side only: Absent, the rendering holds it and the
+// machine does not (an apply adds it); Extra, the machine holds it and the
+// rendering does not (an apply removes it). Its fields are listed besides.
 type Difference struct {
 	Path  intent.Path
 	State string
@@ -52,6 +55,8 @@ type Difference struct {
 //   - A path the rendering sets where the machine holds a map under it (or
 //     the other way round) differs at the rendering's path; the machine's
 //     paths under or above it are not listed again.
+//   - A document on one side only is named as a document first (its
+//     header alone included), then by its fields.
 func Compare(r Rendering, machine string) ([]Difference, error) {
 	want := newTable(1)
 	if err := want.read(0, r.Text); err != nil {
@@ -93,6 +98,16 @@ func Compare(r Rendering, machine string) ([]Difference, error) {
 		}
 	}
 	var out []Difference
+	for _, id := range want.dorder {
+		if have.docs[id] == nil {
+			out = append(out, Difference{Path: intent.Path{Document: id}, State: Absent})
+		}
+	}
+	for _, id := range have.dorder {
+		if want.docs[id] == nil {
+			out = append(out, Difference{Path: intent.Path{Document: id}, State: Extra})
+		}
+	}
 	for _, key := range want.order {
 		w := want.leaves[key]
 		p := intent.Path{Document: w.doc.id, Path: intent.RenderNames(w.names)}
