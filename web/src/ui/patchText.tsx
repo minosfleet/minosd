@@ -8,6 +8,7 @@ import { useMemo, type RefObject } from "react";
 
 import { reasonWords } from "../lib/intent";
 import { YamlEditor, type EditorHandle, type LineProblem } from "./editor";
+import { newestLine } from "./fieldCompletion";
 import { kindOf, type Validation } from "./validation";
 
 export type { EditorHandle } from "./editor";
@@ -22,6 +23,7 @@ export function PatchText({
   label = "Patches, YAML",
   focus = false,
   whole = false,
+  talosVersions = [],
 }: {
   area: RefObject<EditorHandle | null>;
   value: string;
@@ -33,6 +35,8 @@ export function PatchText({
   focus?: boolean;
   /** A text of the whole form: values the machine keeps are badges, and guarded. */
   whole?: boolean;
+  /** The cluster's Talos versions: the fields of the newest line complete in the text. */
+  talosVersions?: readonly string[];
 }) {
   const problems = useMemo<LineProblem[]>(() => {
     if (v.state === "done") {
@@ -43,5 +47,6 @@ export function PatchText({
     }
     return [];
   }, [v]);
-  return <YamlEditor area={area} value={value} onChange={onChange} onKeyDown={onKeyDown} problems={problems} rows={rows} label={label} focus={focus} kept={whole} />;
+  const talos = useMemo(() => newestLine(talosVersions), [talosVersions]);
+  return <YamlEditor area={area} value={value} onChange={onChange} onKeyDown={onKeyDown} problems={problems} rows={rows} label={label} focus={focus} kept={whole} talos={talos} />;
 }

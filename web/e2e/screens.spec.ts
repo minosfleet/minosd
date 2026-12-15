@@ -931,6 +931,40 @@ test("in the patches form the token is the hub's to refuse: no badge, no guard",
   expect(w.problems).toEqual([]);
 });
 
+// Completion of Talos fields: the fields of the cluster's line are read at
+// the first completion, not when the editor opens; a key comes with its
+// colon, a value from the schema's list.
+test("the editor completes Talos fields from the hub's read of the cluster's line", async ({ page, request }) => {
+  const w = watch(page, WRITE, { allow: [422] });
+  const cl = await clusterId(request, WRITE, "sandbox-a");
+  const reads: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/talos-lines/")) {
+      reads.push(new URL(r.url()).pathname);
+    }
+  });
+  await page.goto(`${WRITE}/clusters/${cl}/intent/edit`);
+  const area = page.getByRole("textbox", { name: "Patches, YAML" });
+  await expect(area).toBeFocused();
+  expect(reads).toEqual([]);
+  await clear(area);
+  await page.keyboard.type("mach");
+  const list = page.getByRole("listbox");
+  await expect(list.getByRole("option", { name: /^machine/ })).toBeVisible();
+  expect(reads).toEqual([expect.stringMatching(/\/talos-lines\/1\.\d+\/fields$/)]);
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("ty");
+  await expect(list.getByRole("option", { name: /^type/ })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("w");
+  await expect(list.getByRole("option", { name: /^worker/ })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".cm-line").nth(1)).toHaveText("  type: worker");
+  expect(reads).toHaveLength(1);
+  expect(w.problems).toEqual([]);
+});
+
 test("an intent is declared, refused by part with nothing of the text shown, saved, and deleted", async ({ page, request }) => {
   const w = watch(page, WRITE, { allow: [422] });
   const cl = await clusterId(request, WRITE, "sandbox-a");

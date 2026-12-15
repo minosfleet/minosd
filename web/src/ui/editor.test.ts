@@ -1,8 +1,9 @@
-import { history, undo } from "@codemirror/commands";
+import { history, insertNewlineAndIndent, undo } from "@codemirror/commands";
+import { yaml } from "@codemirror/lang-yaml";
 import { EditorState, type TransactionSpec } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 
-import { keptForm, keptGuard, keptIn } from "./editor";
+import { keptForm, keptGuard, keptIn, keyIndent } from "./editor";
 
 // The guard of a value the machine keeps, on the editor's state alone: which
 // edits it lets through and which it refuses, whatever the screen.
@@ -63,5 +64,27 @@ describe("the guard of a kept value", () => {
 
   it("lets a text without the token through untouched", () => {
     expect(edit("a: 1\n", () => ({ changes: { from: 0, to: 5, insert: "b: 2\n" } }))).toMatchObject({ text: "b: 2\n", refused: 0 });
+  });
+});
+
+describe("Enter after a key", () => {
+  const enter = (marked: string) => {
+    const at = marked.indexOf("‸");
+    let s = EditorState.create({ doc: marked.slice(0, at) + marked.slice(at + 1), selection: { anchor: at }, extensions: [keyIndent, yaml()] });
+    insertNewlineAndIndent({ state: s, dispatch: (tr) => void (s = tr.state) });
+    return s.doc.toString();
+  };
+
+  it("goes two columns in after a key that opens a mapping or a block", () => {
+    expect(enter("machine:‸")).toBe("machine:\n  ");
+    expect(enter("machine:\n  network:‸\ncluster: {}")).toBe("machine:\n  network:\n    \ncluster: {}");
+    expect(enter("machine:\n  files:\n  - content: |‸")).toBe("machine:\n  files:\n  - content: |\n      ");
+    expect(enter("machine:\n  files:\n  - path: /x\n    content: >-‸")).toBe("machine:\n  files:\n  - path: /x\n    content: >-\n      ");
+    expect(enter("machine: # a comment‸")).toBe("machine: # a comment\n  ");
+  });
+
+  it("stays at the key's column after a value, and where the cursor splits a line", () => {
+    expect(enter("machine:\n  type: worker‸")).toBe("machine:\n  type: worker\n  ");
+    expect(enter("machine:\n  type: ‸worker")).toBe("machine:\n  type: \n    worker");
   });
 });

@@ -2,16 +2,17 @@
 // intent's edit page and a layer's panel): CodeMirror 6, with folding,
 // search and replace, the hub's validation problems in the text and in the
 // gutter, and, in a text of the whole form, a value the machine keeps
-// (`!kept`) shown as a badge that the cursor steps over and no edit can cut. It loads with those screens only:
+// (`!kept`) shown as a badge that the cursor steps over and no edit can cut;
+// Talos fields complete from the cluster's line (fieldCompletion.ts). It loads with those screens only:
 // nothing of it is in the shell or on another screen.
 //
 // Its styles go into a <style> element with the page's nonce, which the hub
 // writes into index.html and its policy for each response.
 
-import { closeBrackets, closeBracketsKeymap, insertBracket } from "@codemirror/autocomplete";
+import { autocompletion, closeBrackets, closeBracketsKeymap, insertBracket } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { yaml } from "@codemirror/lang-yaml";
-import { bracketMatching, foldGutter, foldKeymap, HighlightStyle, indentOnInput, syntaxHighlighting } from "@codemirror/language";
+import { bracketMatching, foldGutter, foldKeymap, HighlightStyle, indentOnInput, indentService, syntaxHighlighting } from "@codemirror/language";
 import { setDiagnostics, type Diagnostic } from "@codemirror/lint";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
 import { Annotation, Compartment, EditorSelection, EditorState, Facet, Prec, RangeSet, RangeSetBuilder, StateEffect, StateField, type Text } from "@codemirror/state";
@@ -35,6 +36,7 @@ import { tags as t } from "@lezer/highlight";
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 import { keptMatch } from "../lib/kept";
+import { fieldSource } from "./fieldCompletion";
 
 /** What a screen does with its editor besides its text. */
 export interface EditorHandle {
@@ -284,6 +286,10 @@ const look = EditorView.theme({
   ".cm-lintRange-error": { backgroundImage: "none", textDecoration: "underline wavy var(--err)", textUnderlineOffset: "3px" },
   ".cm-lintRange-warning": { backgroundImage: "none", textDecoration: "underline wavy var(--warn)", textUnderlineOffset: "3px" },
   ".cm-tooltip": { backgroundColor: "var(--surface)", color: "var(--fg)", border: "1px solid var(--border)" },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul": { fontFamily: "var(--mono)", fontSize: "12.5px" },
+  ".cm-tooltip-autocomplete ul li[aria-selected]": { backgroundColor: "var(--accent-solid)", color: "var(--accent-ink)" },
+  ".cm-completionDetail": { color: "var(--fg-3)", fontStyle: "normal", marginLeft: "8px" },
+  ".cm-tooltip.cm-completionInfo": { maxWidth: "360px", padding: "4px 8px", font: "12px/17px var(--font)" },
   ".cm-panels": { backgroundColor: "var(--surface-2)", color: "var(--fg)" },
   ".cm-panels.cm-panels-bottom": { borderTop: "1px solid var(--line)" },
   ".cm-searchMatch": { backgroundColor: "color-mix(in srgb, var(--warn) 25%, transparent)" },
@@ -308,6 +314,18 @@ function problemsAt(doc: Text, problems: LineProblem[]): Diagnostic[] {
   return out;
 }
 
+// A key with nothing after it opens a mapping, and "|" or ">" a block of
+// text: the line after it goes two columns in from the key. The YAML
+// language leaves such a line at the key's own column.
+const OPENS = /^([ \t]*)((?:-[ \t]+)?)[^\s#][^#]*:[ \t]*(?:[|>][-+0-9]*[ \t]*)?(?:#.*)?$/;
+
+/** The indent of a new line after a key that opens a mapping or a block; undefined leaves it to the language. */
+export const keyIndent = indentService.of((cx, pos) => {
+  const before = cx.lineAt(pos, -1);
+  const m = OPENS.exec(before.text.slice(0, pos - before.from));
+  return m ? (m[1]?.length ?? 0) + (m[2]?.length ?? 0) + 2 : undefined;
+});
+
 /** The text's name, and the mark the screen's dialog puts the focus on when it opens. */
 function contentAttrs(label: string, focus: boolean) {
   return EditorView.contentAttributes.of({ "aria-label": label, ...(focus ? { "data-focus": "" } : {}) });
@@ -329,6 +347,8 @@ export function YamlEditor(p: {
   focus: boolean;
   /** The text is of the whole form: a value the machine keeps is a badge, and guarded. */
   kept: boolean;
+  /** The Talos line whose fields complete, "1.14"; none, nothing completes. */
+  talos?: string | null;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -381,9 +401,11 @@ export function YamlEditor(p: {
           history(),
           drawSelection(),
           EditorState.allowMultipleSelections.of(true),
+          keyIndent,
           indentOnInput(),
           bracketMatching(),
           closeBrackets(),
+          autocompletion({ override: [fieldSource(() => cb.current.talos)] }),
           highlightActiveLine(),
           highlightSelectionMatches(),
           search({ top: true }),
