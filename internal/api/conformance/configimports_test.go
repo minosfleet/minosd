@@ -295,22 +295,41 @@ func testConfigImports(t *testing.T, h *harness) {
 			t.Errorf("the edited intent: %s", rep.Body)
 		}
 		covers("the intent after its text was edited", rep.JSON200.MachineIds)
-		// A resolution and its plan name the current version; a path that is
+		// A resolution and its plan name the current version. A path that is
 		// no difference of the machines named, or a machine already in the
-		// configuration, resolves nothing (409), and the intent stays.
-		res := client.ConfigImportResolution{IntentVersion: rep.JSON200.Version,
-			Take:        &[]client.ConfigImportTake{{Document: "v1alpha1", Path: "machine.nodeLabels.none", MachineIds: []string{cp1}}},
-			AddMachines: &[]string{cp2}}
-		pl, err := h.c.PlanConfigImportResolutionWithResponse(ctx, cl.Id, ci.Id, res)
-		if err != nil {
-			t.Fatal(err)
+		// configuration, resolves nothing: 409 with its word (the in-memory
+		// stand-in resolves nothing, notResolved), and the intent stays.
+		conflictIn := func(what string, status int, body []byte, words ...client.ConfigImportConflict) {
+			t.Helper()
+			var p struct {
+				Conflict client.ConfigImportConflict `json:"conflict"`
+			}
+			if status != http.StatusConflict || json.Unmarshal(body, &p) != nil || !slices.Contains(append(words, client.ConfigImportConflictNotResolved), p.Conflict) {
+				t.Errorf("%s: %d %s, want 409 of %v", what, status, body, words)
+			}
 		}
-		wantStatus(t, "a plan of a path that is no difference", pl.StatusCode(), http.StatusConflict, pl.Body)
-		rs, err := h.c.ResolveConfigImportWithResponse(ctx, cl.Id, ci.Id, nil, res)
-		if err != nil {
-			t.Fatal(err)
+		for _, c := range []struct {
+			what  string
+			res   client.ConfigImportResolution
+			words []client.ConfigImportConflict
+		}{
+			{"a path that is no difference", client.ConfigImportResolution{IntentVersion: rep.JSON200.Version,
+				Take: &[]client.ConfigImportTake{{Document: "v1alpha1", Path: "machine.nodeLabels.none", MachineIds: []string{cp1}}}},
+				[]client.ConfigImportConflict{client.ConfigImportConflictNotADifference, client.ConfigImportConflictNotCompared}},
+			{"a machine in the configuration", client.ConfigImportResolution{IntentVersion: rep.JSON200.Version, AddMachines: &[]string{cp2}},
+				[]client.ConfigImportConflict{client.ConfigImportConflictMachineCovered}},
+		} {
+			pl, err := h.c.PlanConfigImportResolutionWithResponse(ctx, cl.Id, ci.Id, c.res)
+			if err != nil {
+				t.Fatal(err)
+			}
+			conflictIn("a plan of "+c.what, pl.StatusCode(), pl.Body, c.words...)
+			rs, err := h.c.ResolveConfigImportWithResponse(ctx, cl.Id, ci.Id, nil, c.res)
+			if err != nil {
+				t.Fatal(err)
+			}
+			conflictIn("a resolution of "+c.what, rs.StatusCode(), rs.Body, c.words...)
 		}
-		wantStatus(t, "a resolution of a path that is no difference", rs.StatusCode(), http.StatusConflict, rs.Body)
 		if after, err := h.c.GetClusterIntentWithResponse(ctx, cl.Id); err != nil || after.JSON200 == nil || after.JSON200.Version != rep.JSON200.Version {
 			t.Errorf("a refused resolution changed the intent: %v", err)
 		}

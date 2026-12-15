@@ -454,6 +454,15 @@ func (s *Server) planResolution(ctx context.Context, clusterID, importID string,
 		r.machines[id] = m
 		r.expect[id] = vs
 	}
+	// A machine to add is held to its read against the texts as saved,
+	// before any take edits them: its report was made against those.
+	addHeld := map[string]bool{}
+	for _, id := range listOf(body.AddMachines) {
+		if m := machineOf(id); m != nil {
+			vs, _, err := r.diffsOf(m)
+			addHeld[id] = err == nil && held(id, vs)
+		}
+	}
 	for _, t := range listOf(body.Take) {
 		for _, id := range t.MachineIds {
 			if changed[id] {
@@ -485,7 +494,7 @@ func (s *Server) planResolution(ctx context.Context, clusterID, importID string,
 		if m == nil {
 			return refuse("machine "+id+" has no comparison of the intent's current version: wait for the agent's next comparison", server.ConfigImportConflictNotCompared)
 		}
-		if vs, _, err := r.diffsOf(m); err != nil || !held(id, vs) {
+		if !addHeld[id] {
 			return refuse(machineChangedWords(id), server.ConfigImportConflictMachineChanged)
 		}
 		if err := r.add(m); err != nil {
