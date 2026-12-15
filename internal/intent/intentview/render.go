@@ -54,6 +54,9 @@ func RenderFor(text string, layers []SetLayer, machines []server.Machine, machin
 		if s.Layer != "" {
 			f.LayerId = ptrTo(s.Layer)
 		}
+		if s.Line > 0 {
+			f.Line = ptrTo(int32(s.Line))
+		}
 		out.Fields = append(out.Fields, f)
 	}
 	return out, true, nil

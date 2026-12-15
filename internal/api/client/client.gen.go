@@ -5785,6 +5785,9 @@ type IntentRenderedField struct {
 	// LayerId The layer that set it; absent when the intent's text did.
 	LayerId *string `json:"layerId,omitempty"`
 
+	// Line The line of text, from 1, that holds the field's key; absent when the hub could not place it.
+	Line *int32 `json:"line,omitempty"`
+
 	// Path The field's path in the document, as a path of the intent names it.
 	Path string `json:"path"`
 }

@@ -4642,6 +4642,11 @@ export interface IntentRenderedField {
   layerId?: string;
   /** True when the value stays on the machine (written `!kept`): the machine's own fills it. */
   kept: boolean;
+  /**
+     * The line of text, from 1, that holds the field's key; absent when the hub could not place it.
+     * @minimum 1
+     */
+  line?: number;
   [key: string]: unknown;
 }
 

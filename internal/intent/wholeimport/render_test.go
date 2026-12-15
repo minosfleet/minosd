@@ -39,6 +39,47 @@ func TestRenderGivesEachMachineItsConfiguration(t *testing.T) {
 		if len(r.Sources) != len(want) {
 			t.Errorf("%s: %d sources for %d fields", m.ID, len(r.Sources), len(want))
 		}
+		// Each field is on a line of its own that holds a key. A field
+		// set later under a map already written is written in that map, so
+		// the lines need not follow the order of the fields.
+		lines := strings.Split(r.Text, "\n")
+		seen := map[int]string{}
+		for _, src := range r.Sources {
+			if src.Line < 1 || src.Line > len(lines) || !strings.Contains(lines[src.Line-1], ":") {
+				t.Errorf("%s: %s %s on line %d", m.ID, src.Path.Document, src.Path.Path, src.Line)
+			} else if other, ok := seen[src.Line]; ok {
+				t.Errorf("%s: %s and %s on one line, %d", m.ID, other, src.Path.Path, src.Line)
+			}
+			seen[src.Line] = src.Path.Path
+		}
+	}
+}
+
+// Each field of a rendering names the line of the text that holds its key,
+// in every document, whichever part set it.
+func TestRenderNamesTheLineOfEachField(t *testing.T) {
+	base := "version: v1alpha1\nmachine:\n  type: worker\n  network:\n    hostname: a\n---\napiVersion: v1alpha1\nkind: TimeSyncConfig\nntp:\n  servers:\n    - a\n"
+	layer := "version: v1alpha1\nmachine:\n  network:\n    hostname: b\n  token: !kept\n"
+	r, err := Render([]Layer{{Text: base}, {Name: "l1", Text: layer}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(r.Text, "\n")
+	got := map[string]string{}
+	for _, src := range r.Sources {
+		if src.Line < 1 || src.Line > len(lines) {
+			t.Fatalf("%s on line %d of %d", src.Path.Path, src.Line, len(lines))
+		}
+		got[src.Path.Path] = strings.TrimSpace(lines[src.Line-1]) + " <" + src.Layer + ">"
+	}
+	want := map[string]string{
+		"machine.type":             "type: worker <>",
+		"machine.network.hostname": "hostname: b <l1>",
+		"machine.token":            "token: !kept <l1>",
+		"ntp.servers":              "servers: <>",
+	}
+	if !mapsEqual(got, want) {
+		t.Errorf("got %v\nwant %v\ntext:\n%s", got, want, r.Text)
 	}
 }
 

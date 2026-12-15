@@ -45,6 +45,9 @@ pre.cbody { white-space: pre-wrap; }
 .src { font: 12.5px/22px var(--mono); padding: 6px 0; overflow-x: auto; }
 .src > div { display: grid; grid-template-columns: 48px 20px 1fr; white-space: pre; }
 .src .no { text-align: right; padding-right: 12px; color: var(--fg-3); }
+.src.noted > div { grid-template-columns: 48px 20px 1fr auto; }
+.src .note-at { padding: 0 12px 0 24px; color: var(--fg-3); font: 11.5px/22px var(--font); text-align: right; }
+.src.rd { max-height: min(60vh, 520px); overflow: auto; }
 .src .del, .src .td, .pm .d { background: color-mix(in srgb, var(--err) 14%, var(--panel)); }
 .src .add, .src .ta, .pm .a { background: color-mix(in srgb, var(--ok) 14%, var(--panel)); }
 .src mark { color: inherit; filter: saturate(3); }

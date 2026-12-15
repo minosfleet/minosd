@@ -1,8 +1,9 @@
 // The result on one machine of an intent of the whole form: the hub renders
 // the machine's configuration from the saved text and the layers that reach
-// it, and each field says which part set it. A value the machine keeps is
-// marked, never shown (the hub has none). Layers by node labels are named,
-// not rendered: the hub does not hold the labels.
+// it, shown as YAML with, at the end of each field's line, the part that set
+// it. A value the machine keeps is a badge, never shown (the hub has none).
+// Layers by node labels are named, not rendered: the hub does not hold the
+// labels.
 
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -10,20 +11,14 @@ import { useMemo, useState } from "react";
 import { ApiError } from "../api/fetcher";
 import { getListMachinesQueryOptions, getRenderClusterIntentQueryOptions } from "../api/gen/minosd";
 import type { ClusterIntent, IntentLayer, IntentRenderedField } from "../api/gen/minosd.schemas";
-import type { FetchPage } from "../api/paged";
 import { plural } from "../lib/format";
 import { targetWords } from "../lib/layers";
-import { VirtualTable, type Column } from "../table/VirtualTable";
-
-/** Fields the table takes at a time; the rendering is read whole. */
-const PAGE = 200;
+import { CodeLines } from "./code";
 
 /** Whether an intent is of the whole form. */
 export function isWhole(i: ClusterIntent | undefined): boolean {
   return i?.form === "whole";
 }
-
-type Row = IntentRenderedField & { n: number };
 
 export function Rendering({ clusterId, intent, layers }: { clusterId: string; intent: ClusterIntent; layers: IntentLayer[] }) {
   const machines = useQuery(getListMachinesQueryOptions({ clusterId: [clusterId], pageSize: 200 }));
@@ -41,16 +36,8 @@ export function Rendering({ clusterId, intent, layers }: { clusterId: string; in
     const l = byId.get(f.layerId);
     return l ? targetWords(l.target, nameOf) : "A layer";
   };
-  const rows: Row[] = useMemo(() => (r.data?.fields ?? []).map((f, n) => ({ ...f, n })), [r.data]);
-  const fetchPage: FetchPage<Row> = async (cursor) => {
-    const at = cursor ? Number(cursor) : 0;
-    const next = at + PAGE;
-    return { items: rows.slice(at, next), ...(next < rows.length ? { nextCursor: String(next) } : {}) };
-  };
-  const columns: Column<Row>[] = [
-    { id: "path", header: "Field", min: "180px", className: "mono", cell: (f) => (f.document === "v1alpha1" ? f.path : `${f.document} · ${f.path}`) },
-    { id: "from", header: "Set by", width: "34%", cell: (f) => (f.kept ? <span className="tag">kept on the machine</span> : from(f)) },
-  ];
+  // The field whose key is on each line.
+  const byLine = useMemo(() => new Map((r.data?.fields ?? []).flatMap((f) => (f.line ? [[f.line, f] as const] : []))), [r.data]);
   const failed = r.error instanceof ApiError ? r.error : null;
   return (
     <section className="panel" aria-labelledby="rd-h">
@@ -73,22 +60,24 @@ export function Rendering({ clusterId, intent, layers }: { clusterId: string; in
         <p className="body">The hub did not answer.</p>
       ) : (
         <>
-          <VirtualTable<Row>
-            label={`Fields on ${nameOf(machineId)}`}
-            queryKey={["rendering", clusterId, machineId, intent.version, rows.length]}
-            fetchPage={fetchPage}
-            enabled={r.isSuccess}
-            disabledText="Loading…"
-            columns={columns}
-            rowKey={(f) => String(f.n)}
-            sort="order"
-            onSort={() => undefined}
-            height="min(60vh, 520px)"
-            empty="Nothing reaches this machine."
-            widthsKey="intent.rendering"
-          />
+          {!r.data ? (
+            <p className="body dim">Loading…</p>
+          ) : r.data.text.trim() === "" ? (
+            <p className="body dim">Nothing reaches this machine.</p>
+          ) : (
+            <CodeLines
+              text={r.data.text}
+              label={`Result on ${nameOf(machineId)}`}
+              kept
+              className="rd"
+              note={(n) => {
+                const f = byLine.get(n);
+                return f ? (f.kept ? "kept" : from(f)) : null;
+              }}
+            />
+          )}
           <p className="body dim">
-            The saved version; a draft is rendered once saved.
+            Each field&apos;s line says which part set it; &quot;kept&quot; is the machine&apos;s own. The saved version; a draft is rendered once saved.
             {r.data && r.data.labelLayerIds.length > 0 && ` ${plural(r.data.labelLayerIds.length, "layer")} by node labels not shown: the cluster decides where they reach.`}
           </p>
         </>
