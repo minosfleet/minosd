@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"log/slog"
 	"path/filepath"
@@ -311,4 +312,14 @@ func TestReportsAreHeldToTheChosenMachines(t *testing.T) {
 			t.Errorf("a request of every machine, %s: kept", name)
 		}
 	}
+}
+
+// covers is every machine of the hub as the machines an intent of the
+// whole form covers.
+func (h *chosenHub) covers() sql.NullString {
+	b, err := json.Marshal(h.ids)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return sql.NullString{String: string(b), Valid: true}
 }

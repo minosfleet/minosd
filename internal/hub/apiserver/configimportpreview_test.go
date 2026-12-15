@@ -27,7 +27,7 @@ func TestAPreviewDiffsAMachineAgainstWhatReachesIt(t *testing.T) {
 	read := "version: v1alpha1\nmachine:\n  type: !kept\n  token: !kept\n  sysctls:\n    a: \"1\"\n---\napiVersion: v1alpha1\nkind: TimeSyncConfig\nenabled: false\n"
 	var set intentSet
 	h.write(func(q store.Queries) (err error) {
-		if err := q.PutClusterIntent(h.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: 1, Digest: core.Digest(text), Form: "whole", SavedByKind: "anonymous", Etag: "e2"}); err != nil {
+		if err := q.PutClusterIntent(h.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: 1, Digest: core.Digest(text), Form: "whole", SavedByKind: "anonymous", Etag: "e2", MachineIds: h.covers()}); err != nil {
 			return err
 		}
 		if err := q.PutIntentLayer(h.ctx, store.IntentLayer{ID: "ly-l", ClusterID: "cl-1", Target: `{"kind":"labels","labels":{"pool":"a"}}`,

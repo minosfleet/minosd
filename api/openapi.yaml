@@ -7274,6 +7274,7 @@ components:
         - intentNotCompared
         - importNotUsable
         - agentCannotCheckReads
+        - machineNotImported
       description: Why an apply request was not made, or not canceled (409).
       x-enum-varnames:
         - ApplyConflictApplyOff
@@ -7295,6 +7296,7 @@ components:
         - ApplyConflictIntentNotCompared
         - ApplyConflictImportNotUsable
         - ApplyConflictAgentCannotCheckReads
+        - ApplyConflictMachineNotImported
     ApplyCreateProblem:
       type: object
       required:
@@ -8646,6 +8648,16 @@ components:
             broader one's value, and `!kept` marks a value that stays on the machine. Clients must accept
             values not listed here.
           readOnly: true
+        machineIds:
+          type: array
+          items:
+            type: string
+          maxItems: 256
+          description: |-
+            Only for the whole form: the machines the intent covers, the machines of the config import it
+            was saved from. An apply reaches no other machine; a machine that joined later is not in the
+            configuration until it is imported.
+          readOnly: true
         version:
           type: integer
           format: int64
@@ -8777,6 +8789,13 @@ components:
         form:
           $ref: '#/components/schemas/IntentForm'
           description: How this version's text and layers are read, as the intent's form gave it.
+          readOnly: true
+        machineIds:
+          type: array
+          items:
+            type: string
+          maxItems: 256
+          description: 'Only for the whole form, in a read of one version: the machines it covers.'
           readOnly: true
         patches:
           type: string

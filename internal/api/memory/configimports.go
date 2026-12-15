@@ -330,7 +330,8 @@ func (s *Server) SaveConfigImport(_ context.Context, req server.SaveConfigImport
 	if has {
 		replaced, action = cur, server.Updated
 	}
-	in := s.saveIntentForm(req.ClusterId, text, server.IntentFormWhole, replaced)
+	covers := slices.Sorted(slices.Values(view.MachineIds))
+	in := s.saveIntentCovering(req.ClusterId, text, server.IntentFormWhole, replaced, &covers)
 	s.events.publish(server.ResourceKindClusterIntent, in.Id, action, req.ClusterId)
 	resp := server.SaveConfigImport201JSONResponse{Body: clone(*in), Headers: server.SaveConfigImport201ResponseHeaders{Location: intentLocation(req.ClusterId)}}
 	s.remember(scope, req.Params.IdempotencyKey, reqHash, resp, in.Id)

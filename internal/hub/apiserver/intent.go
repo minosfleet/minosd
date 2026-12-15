@@ -52,7 +52,24 @@ func intentView(r store.ClusterIntent) server.ClusterIntent {
 		v.Patches, v.Digest = ptr(r.Patches), ptr(r.Digest)
 	}
 	v.Removals = removalViews(r.Removals)
+	if v.Form == server.IntentFormWhole {
+		ids := coveredMachines(r.MachineIds)
+		v.MachineIds = &ids
+	}
 	return v
+}
+
+// coveredMachines are the machines an intent of the whole form covers, as
+// stored: none when the list is missing or unreadable (an apply then
+// reaches no machine until the cluster is imported again).
+func coveredMachines(stored sql.NullString) []string {
+	ids := []string{}
+	if stored.Valid {
+		if err := json.Unmarshal([]byte(stored.String), &ids); err != nil {
+			return []string{}
+		}
+	}
+	return ids
 }
 
 // intentForm is a stored form as the API reads it: an intent saved before
@@ -210,6 +227,18 @@ func isWhole(in *store.ClusterIntent) bool {
 // saveIntentWith is saveIntent with the text's removals given (stored
 // JSON): only the revert of an apply gives them.
 func (s *Server) saveIntentWith(ctx context.Context, q store.Queries, clusterID, text, removals, form string, prev *store.ClusterIntent) (store.ClusterIntent, error) {
+	// A version of the whole form covers the machines the one before it
+	// covered: only an import widens or replaces the list.
+	var covers sql.NullString
+	if isWhole(prev) && form == string(server.IntentFormWhole) {
+		covers = prev.MachineIds
+	}
+	return s.saveIntentCovering(ctx, q, clusterID, text, removals, form, prev, covers)
+}
+
+// saveIntentCovering is saveIntentWith with the machines the version
+// covers given (a JSON list of ids; NULL for none).
+func (s *Server) saveIntentCovering(ctx context.Context, q store.Queries, clusterID, text, removals, form string, prev *store.ClusterIntent, covers sql.NullString) (store.ClusterIntent, error) {
 	if isWhole(prev) && form != string(server.IntentFormWhole) {
 		return store.ClusterIntent{}, errWholeHeld
 	}
@@ -234,6 +263,9 @@ func (s *Server) saveIntentWith(ctx context.Context, q store.Queries, clusterID,
 		row.ID, row.CreatedAt = prev.ID, prev.CreatedAt
 	}
 	row.Removals = removals
+	if form == string(server.IntentFormWhole) {
+		row.MachineIds = covers
+	}
 	return row, q.PutClusterIntent(ctx, row)
 }
 

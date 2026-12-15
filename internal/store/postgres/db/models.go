@@ -149,6 +149,7 @@ type ClusterIntent struct {
 	Etag        string
 	Removals    string
 	Form        string
+	MachineIds  sql.NullString
 }
 
 type ClusterIntentHistory struct {
@@ -162,6 +163,7 @@ type ClusterIntentHistory struct {
 	Layers      string
 	Removals    string
 	Form        string
+	MachineIds  sql.NullString
 }
 
 type ClusterIntentLayer struct {

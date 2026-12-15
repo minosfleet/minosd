@@ -50,17 +50,37 @@ func (s *Server) saveIntent(clusterID, text string, prev *server.ClusterIntent) 
 // saveIntentForm is saveIntent with the form given: only the save of a
 // config import writes the whole form.
 func (s *Server) saveIntentForm(clusterID, text string, form server.IntentForm, prev *server.ClusterIntent) *server.ClusterIntent {
+	// A version of the whole form covers the machines the one before it
+	// covered, as the hub keeps them.
+	var covers *[]string
+	if prev != nil && prev.Form == server.IntentFormWhole && form == server.IntentFormWhole && prev.MachineIds != nil {
+		ids := slices.Clone(*prev.MachineIds)
+		covers = &ids
+	}
+	return s.saveIntentCovering(clusterID, text, form, prev, covers)
+}
+
+// saveIntentCovering is saveIntentForm with the machines a version of the
+// whole form covers given.
+func (s *Server) saveIntentCovering(clusterID, text string, form server.IntentForm, prev *server.ClusterIntent, covers *[]string) *server.ClusterIntent {
+	if form == server.IntentFormWhole && covers == nil {
+		covers = &[]string{}
+	}
+	if form != server.IntentFormWhole {
+		covers = nil
+	}
 	s.intentVersions[clusterID]++
 	now := s.now()
 	in := &server.ClusterIntent{
-		Id:        s.nextID("in"),
-		ClusterId: clusterID,
-		Version:   s.intentVersions[clusterID],
-		SavedBy:   server.Actor{Kind: server.ActorKindAnonymous},
-		SavedAt:   now,
-		CreatedAt: now,
-		Etag:      s.nextETag(),
-		Form:      form,
+		Id:         s.nextID("in"),
+		ClusterId:  clusterID,
+		Version:    s.intentVersions[clusterID],
+		SavedBy:    server.Actor{Kind: server.ActorKindAnonymous},
+		SavedAt:    now,
+		CreatedAt:  now,
+		Etag:       s.nextETag(),
+		Form:       form,
+		MachineIds: covers,
 	}
 	// An intent that holds only targeted layers has no text of its own.
 	if text != "" {
@@ -77,7 +97,7 @@ func (s *Server) saveIntentForm(clusterID, text string, form server.IntentForm, 
 	layers := s.versionLayers(clusterID)
 	kept := append(s.intentHistory[clusterID], server.ClusterIntentVersion{
 		Id: fmt.Sprintf("%s@%d", clusterID, in.Version), ClusterId: clusterID, Version: in.Version, Patches: in.Patches, Digest: in.Digest, SavedBy: in.SavedBy, SavedAt: in.SavedAt, Form: form,
-		Layers: &layers,
+		Layers: &layers, MachineIds: covers,
 	})
 	if n := len(kept) - intentVersionsKept; n > 0 {
 		kept = slices.Delete(kept, 0, n)

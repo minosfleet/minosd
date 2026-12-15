@@ -918,7 +918,8 @@ model ApplyCreateRefusedResponse {
     "ApplyConflictAgentCannotApplyWhole",
     "ApplyConflictIntentNotCompared",
     "ApplyConflictImportNotUsable",
-    "ApplyConflictAgentCannotCheckReads"
+    "ApplyConflictAgentCannotCheckReads",
+    "ApplyConflictMachineNotImported"
   ]
 )
 enum ApplyConflict {
@@ -1018,6 +1019,13 @@ enum ApplyConflict {
    * after this hub's upgrade.
    */
   agentCannotCheckReads,
+
+  /**
+   * The intent is the machines' whole configuration and a chosen machine is not among the machines
+   * its version covers (machineIds of the intent), or no machine of the cluster is: import the
+   * machine first, or leave it out.
+   */
+  machineNotImported,
 }
 
 /** Problem details of a refused apply request or cancel (409): conflict says which rule refused it. */

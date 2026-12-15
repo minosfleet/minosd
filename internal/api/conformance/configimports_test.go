@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -207,6 +208,18 @@ func testConfigImports(t *testing.T, h *harness) {
 		if s.JSON201.Form != client.IntentFormWhole || s.JSON201.Patches == nil || *s.JSON201.Patches != prop.Parts[0].Patches {
 			t.Errorf("the saved intent: %s", s.Body)
 		}
+		// The version covers the machines the import read, and no other.
+		covered := slices.Sorted(slices.Values(prop.MachineIds))
+		covers := func(what string, got *[]string) {
+			t.Helper()
+			if got == nil || !slices.Equal(slices.Sorted(slices.Values(*got)), covered) {
+				t.Errorf("%s covers %v, want %v", what, got, covered)
+			}
+		}
+		covers("the saved intent", s.JSON201.MachineIds)
+		if slices.Contains(covered, w1) {
+			t.Errorf("the version covers the machine the import did not read: %v", covered)
+		}
 		replay, err := h.c.SaveConfigImportWithResponse(ctx, cl.Id, ci.Id, &client.SaveConfigImportParams{IdempotencyKey: &saveKey}, client.ConfigImportSave{})
 		if err != nil {
 			t.Fatal(err)
@@ -245,6 +258,7 @@ func testConfigImports(t *testing.T, h *harness) {
 		if version.JSON200.Form != client.IntentFormWhole || version.JSON200.Patches == nil || version.JSON200.Layers == nil || len(*version.JSON200.Layers) != 2 {
 			t.Errorf("the saved version: %s", version.Body)
 		}
+		covers("the saved version", version.JSON200.MachineIds)
 
 		// A proposal now replaces that version; saving it again needs it.
 		p, err = h.c.GetConfigImportProposalWithResponse(ctx, cl.Id, ci.Id)
@@ -280,6 +294,7 @@ func testConfigImports(t *testing.T, h *harness) {
 		if rep.JSON200.Version != s2.JSON201.Version+1 || rep.JSON200.Form != client.IntentFormWhole {
 			t.Errorf("the edited intent: %s", rep.Body)
 		}
+		covers("the intent after its text was edited", rep.JSON200.MachineIds)
 		// The text itself removes nothing: only a layer removes.
 		removes := text + "---\napiVersion: v1alpha1\nkind: HostnameConfig\n$patch: delete\n"
 		bad, err := h.c.ReplaceClusterIntentWithResponse(ctx, cl.Id, &client.ReplaceClusterIntentParams{IfMatch: quoted(rep.JSON200.Etag)}, client.ClusterIntentReplace{Patches: &removes})
@@ -314,6 +329,7 @@ func testConfigImports(t *testing.T, h *harness) {
 		if in.JSON200.Version != rep.JSON200.Version+1 || in.JSON200.Form != client.IntentFormWhole {
 			t.Errorf("the intent after a layer's edit: %s", in.Body)
 		}
+		covers("the intent after a layer's edit", in.JSON200.MachineIds)
 
 		// Each machine's configuration, rendered from the parts that reach
 		// it, each field with its part.

@@ -554,6 +554,10 @@ type ClusterIntent struct {
 	Removals string
 	// Form is how the text and layers are read: "patches" or "whole".
 	Form string
+	// MachineIds are the machines an intent of the whole form covers, as
+	// a JSON list of ids; NULL for the patches form, and for a whole
+	// intent that covers none.
+	MachineIds sql.NullString
 }
 
 // IntentVersionsKept is how many versions of a cluster's intent the store
@@ -580,6 +584,9 @@ type IntentVersion struct {
 	Removals string
 	// Form is the intent's form at this version: "patches" or "whole".
 	Form string
+	// MachineIds are the machines the version covers (as on the intent);
+	// a list reads none.
+	MachineIds sql.NullString
 }
 
 // IntentLayer is a targeted layer of a cluster's intent (minosd-owned):

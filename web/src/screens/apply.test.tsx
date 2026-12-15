@@ -261,8 +261,19 @@ describe("applying the intent", () => {
     expect(sent[0]?.body).toEqual({ intentVersion: 4, acknowledgedWarnings: ["mayCutNetwork", "notUndone"] });
   });
 
+  it("applies a whole form only to the machines its version covers, and says how many it leaves", async () => {
+    current = { ...intent, form: "whole", machineIds: ["mc-1", "mc-2"] } as typeof intent;
+    cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "forbidden" } };
+    hub();
+    show("/clusters/cl-a/intent");
+    fireEvent.click(await applyButton());
+    expect(await screen.findByText("1 machine not in the configuration: Apply leaves it until imported.")).toBeTruthy();
+    const side = await screen.findByRole("listbox", { name: "Machines, in order" });
+    expect(within(side).getAllByRole("option")).toHaveLength(2);
+  });
+
   it("shows a whole form's change on each machine from a ready read, and offers to read the machines without one", async () => {
-    current = { ...intent, form: "whole" } as typeof intent;
+    current = { ...intent, form: "whole", machineIds: ["mc-1", "mc-2", "mc-3"] } as typeof intent;
     cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "allowed" } };
     hub();
     show("/clusters/cl-a/intent");
@@ -299,7 +310,7 @@ describe("applying the intent", () => {
   });
 
   it("binds a whole form's apply to the read shown, and waits for one where the cluster allows reads", async () => {
-    current = { ...intent, form: "whole" } as typeof intent;
+    current = { ...intent, form: "whole", machineIds: ["mc-1", "mc-2", "mc-3"] } as typeof intent;
     cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "allowed" } };
     hub();
     show("/clusters/cl-a/intent");
@@ -325,7 +336,7 @@ describe("applying the intent", () => {
   });
 
   it("applies a whole form unbound where the cluster forbids reads", async () => {
-    current = { ...intent, form: "whole" } as typeof intent;
+    current = { ...intent, form: "whole", machineIds: ["mc-1", "mc-2", "mc-3"] } as typeof intent;
     cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "forbidden" } };
     hub();
     show("/clusters/cl-a/intent");
@@ -335,7 +346,7 @@ describe("applying the intent", () => {
   });
 
   it("says why a machine has no preview, in the hub's rule", async () => {
-    current = { ...intent, form: "whole" } as typeof intent;
+    current = { ...intent, form: "whole", machineIds: ["mc-1", "mc-2", "mc-3"] } as typeof intent;
     cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "allowed" } };
     imports = [{ id: "ci-1", clusterId: "cl-a", state: "ready", readAt: now, expiresAt: "2999-01-01T00:00:00Z", machines: [{ machineId: "mc-1", read: true }], requestedBy: { kind: "user", id: "us-2" }, createdAt: now }];
     previews = { "mc-1": [409, { title: "Conflict", status: 409, conflict: "machineChanged", detail: "the machine's current comparison names other differences" }] };

@@ -63,6 +63,8 @@ export function conflictWords(conflict: ApplyConflict | string | undefined, aske
       return "A machine has not been compared with this version yet: wait for the next comparison, or choose compared machines.";
     case "importNotUsable":
       return "The read shown cannot bind this apply: read the machines again, or choose the machines it read.";
+    case "machineNotImported":
+      return "A machine is not in the configuration: import it first, or leave it out.";
     case "agentCannotCheckReads":
       return "The agent has not said it checks a machine against its read: update it, or restart its pod after a hub upgrade.";
     default:
