@@ -16,10 +16,16 @@ import (
 // the texts' own: the rendering's from the intent's parts, the machine's
 // from the text it was given (an import's read, after Talos's redaction,
 // with `!kept` where a value stays on the machine).
+//
+// Where the machine holds a value that is not a map above the path (the
+// rendering sets a field under what the machine holds as a scalar or a
+// list), Cluster is that value and ClusterAt names its path: the machine
+// holds nothing at the path itself, and something in its place.
 type Valued struct {
 	Difference
-	Hub     string
-	Cluster string
+	Hub       string
+	Cluster   string
+	ClusterAt string
 }
 
 // CompareValues compares as Compare does and gives each difference the
@@ -62,7 +68,15 @@ func CompareValues(r Rendering, machine string) ([]Valued, error) {
 			if !ok {
 				return nil, fmt.Errorf("wholeimport: a difference at %s %s that neither text names", d.Path.Document, d.Path.Path)
 			}
-			w, h = under(w, names), under(h, names)
+			w = under(w, names)
+			hn, at := under(h, names), 0
+			if hn == nil {
+				hn, at = above(h, names)
+			}
+			if at > 0 {
+				v.ClusterAt = intent.RenderNames(names[:at])
+			}
+			h = hn
 		}
 		if v.Hub, err = yamlOf(w); err != nil {
 			return nil, err
@@ -111,9 +125,24 @@ func under(n *yaml.Node, names []string) *yaml.Node {
 		if n == nil || n.Kind != yaml.MappingNode {
 			return nil
 		}
-		n = valueAt(n, name)
+		n = lastAt(n, name)
 	}
 	return n
+}
+
+// above is the value that is not a map nearest above the field names in a
+// document, and how many names lead to it; nil, 0 where there is none.
+func above(n *yaml.Node, names []string) (*yaml.Node, int) {
+	for i, name := range names {
+		if n == nil || n.Kind != yaml.MappingNode {
+			return nil, 0
+		}
+		n = lastAt(n, name)
+		if n != nil && n.Kind != yaml.MappingNode && i < len(names)-1 {
+			return n, i + 1
+		}
+	}
+	return nil, 0
 }
 
 // yamlOf writes a value as YAML without comments; "" for none.
@@ -126,4 +155,16 @@ func yamlOf(n *yaml.Node) (string, error) {
 		return "", err
 	}
 	return string(b), nil
+}
+
+// lastAt is a map's value at a key, the last where the key is written
+// twice: the one Compare judged.
+func lastAt(m *yaml.Node, key string) *yaml.Node {
+	var out *yaml.Node
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			out = m.Content[i+1]
+		}
+	}
+	return out
 }

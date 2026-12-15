@@ -814,8 +814,9 @@ model IntentPathResult {
 
   /**
    * Since when the machine's comparisons have named the path in this state, as the hub received
-   * them (across versions of the intent: a difference a version was saved over keeps its time).
-   * Absent for a path that matches, and in reports kept before the hub kept the time.
+   * them, across versions of the intent, for as long as the machine is compared without a break: a
+   * machine not compared (a read that failed, a reboot) starts again, so the difference may be
+   * older. Absent for a path that matches, and in reports kept before the hub kept the time.
    */
   @visibility(Lifecycle.Read)
   since?: utcDateTime;

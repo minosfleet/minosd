@@ -53,6 +53,11 @@ func (s *Server) ReportIntent(machineID string, r server.IntentReport) error {
 	r.IntentDigest = in.Digest
 	r.MachineId, r.ClusterId, r.Hostname = m.Id, m.ClusterId, m.Hostname
 	r.Paths = slices.Clone(r.Paths)
+	// The times are the hub's to keep, never the caller's; the stand-in
+	// keeps none.
+	for i := range r.Paths {
+		r.Paths[i].Since = nil
+	}
 	if s.intentReports[m.ClusterId] == nil {
 		s.intentReports[m.ClusterId] = map[string]server.IntentReport{}
 	}

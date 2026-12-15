@@ -21,10 +21,13 @@ import (
 // who read the import read them. Machines that differ alike at a path are
 // one entry, so that a change made on every machine reads once.
 
-// maxDifferences bounds the list; maxDifferenceValue each value.
-const (
-	maxDifferences     = 1000
-	maxDifferenceValue = 64 << 10
+// maxDifferences bounds the list, maxDifferenceValue each value and
+// maxDifferenceValues the values of one answer together: past it, an
+// entry's values are left out as an overlong one's are.
+var (
+	maxDifferences      = 1000
+	maxDifferenceValue  = 64 << 10
+	maxDifferenceValues = 8 << 20
 )
 
 // GetConfigImportDifferences reads the differences of an import's read
@@ -94,9 +97,11 @@ func (s *Server) GetConfigImportDifferences(ctx context.Context, req server.GetC
 		Differences: []server.ConfigImportDifference{}, NotCovered: []string{}, NotRead: []string{}, NotCompared: []string{}}
 	read := map[string]bool{}
 	type key struct {
-		doc, path, state, layer, hub, cluster string
+		doc, path, state, layer, hub, cluster, clusterAt string
 	}
 	at := map[key]int{}
+	left := map[key]bool{}
+	given := 0
 	now := s.now()
 	for _, m := range reading.Machines {
 		read[m.ID] = true
@@ -115,17 +120,21 @@ func (s *Server) GetConfigImportDifferences(ctx context.Context, req server.GetC
 			out.NotCompared = append(out.NotCompared, m.ID)
 			continue
 		}
+		// A machine the hub cannot render or compare is named with those
+		// not compared; the others are still given.
 		r, err := wholeimport.Render(layers)
 		if err != nil {
-			return notWhole("the intent's parts that reach machine "+m.ID+" cannot be rendered", server.ConfigImportConflictNotPreviewed), nil
+			out.NotCompared = append(out.NotCompared, m.ID)
+			continue
 		}
 		vs, err := wholeimport.CompareValues(r, m.Text)
 		if err != nil {
-			return notWhole("machine "+m.ID+": its read cannot be compared", server.ConfigImportConflictNotPreviewed), nil
+			out.NotCompared = append(out.NotCompared, m.ID)
+			continue
 		}
 		since := sinceOf(report)
 		for _, v := range vs {
-			k := key{v.Path.Document, v.Path.Path, v.State, v.Layer, v.Hub, v.Cluster}
+			k := key{v.Path.Document, v.Path.Path, v.State, v.Layer, v.Hub, v.Cluster, v.ClusterAt}
 			dm := server.ConfigImportDifferenceMachine{MachineId: m.ID}
 			if t, ok := since[pathAt{v.Path.Document, v.Path.Path, server.IntentPathState(v.State)}]; ok {
 				dm.Since = &t
@@ -135,7 +144,10 @@ func (s *Server) GetConfigImportDifferences(ctx context.Context, req server.GetC
 				continue
 			}
 			if len(out.Differences) == maxDifferences {
-				out.LeftOut++
+				if !left[k] {
+					left[k] = true
+					out.LeftOut++
+				}
 				continue
 			}
 			d := server.ConfigImportDifference{Document: v.Path.Document, Path: v.Path.Path, State: server.IntentPathState(v.State),
@@ -143,9 +155,13 @@ func (s *Server) GetConfigImportDifferences(ctx context.Context, req server.GetC
 			if v.Layer != "" {
 				d.LayerId = ptr(v.Layer)
 			}
-			if len(v.Hub) > maxDifferenceValue || len(v.Cluster) > maxDifferenceValue {
+			if v.ClusterAt != "" {
+				d.ClusterAt = ptr(v.ClusterAt)
+			}
+			if size := len(v.Hub) + len(v.Cluster); len(v.Hub) > maxDifferenceValue || len(v.Cluster) > maxDifferenceValue || given+size > maxDifferenceValues {
 				d.ValuesLeftOut = ptr(true)
 			} else {
+				given += size
 				if v.Hub != "" {
 					d.Hub = ptr(v.Hub)
 				}

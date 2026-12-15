@@ -366,12 +366,23 @@ model ConfigImportDifference {
 
   /**
    * What the import read on the machines at the path, as YAML, Talos's secrets written `!kept`;
-   * absent where they hold nothing there, or where valuesLeftOut.
+   * absent where they hold nothing there or above it, or where valuesLeftOut.
    */
   @maxLength(65536)
   cluster?: string;
 
-  /** A value is longer than 64 KiB: neither is given; the preview of a machine shows them. */
+  /**
+   * The machines hold no map at the path, but a value that is not a map above it (the version
+   * sets a field under what they hold as a scalar or a list): cluster is that value, and this its
+   * path.
+   */
+  @maxLength(1024)
+  clusterAt?: string;
+
+  /**
+   * Neither value is given: one is longer than 64 KiB, or the answer's values passed 8 MiB. The
+   * preview of a machine shows them.
+   */
   valuesLeftOut?: boolean;
 }
 
@@ -390,11 +401,11 @@ model ConfigImportDifferences {
 
   readAt: utcDateTime;
 
-  /** In the order of the first machine that holds each, documents first. */
+  /** In the order the machines were read, each machine's documents before its fields. */
   @maxItems(1000)
   differences: ConfigImportDifference[];
 
-  /** Differences beyond the list's bound. */
+  /** Differences beyond the list's bound (each counted once, whatever its machines). */
   @minValue(0)
   leftOut: int32;
 
@@ -408,8 +419,8 @@ model ConfigImportDifferences {
 
   /**
    * Machines read and covered without a comparison of the current version (or one that counted
-   * paths it did not name): the hub cannot tell which label layers reach them, so their
-   * differences are not given.
+   * paths it did not name), or whose read the hub cannot compare: the hub cannot tell which label
+   * layers reach them, or what differs, so their differences are not given.
    */
   @maxItems(256)
   notCompared: string[];
