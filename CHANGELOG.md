@@ -3,6 +3,56 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
+## 0.2.0-alpha.14
+
+A pre-release that puts a cluster's whole machine configuration under
+minosd, as an option beside the patches form. An operator imports the
+configuration the machines run, after Talos's own redaction; the hub
+proposes it as the cluster's intent in the whole form; the agent
+compares each machine with it and, in the manage mode, applies it, bound
+to what the owner was shown. The contract gains operations, fields and
+enum values; its breaking-change check against 0.2.0-alpha.13 finds no
+breaking change. The hub's database gains tables for config imports and
+the intent's form, migrated at start.
+
+### Changes
+
+- Config imports (`createConfigImport` and the operations beside it):
+  the agent reads the machines an operator asks for and sends their
+  configuration after Talos's redaction; values Talos redacts stay on the
+  machines, written `!kept`, and image fields upgrades own are left out.
+  A machine whose configuration holds a private key, or a value Talos
+  redacts copied elsewhere, is refused. The hub keeps a read for an hour.
+- An import is saved as the cluster's intent in the whole form: a text
+  for every machine, with role, label and machine layers that may also
+  remove what a broader part sets. A version covers the machines it was
+  imported from; an apply reaches no other, and a machine not covered is
+  said in the machine list and in Needs attention, with "Import".
+- The agent compares each machine with the whole form and sends
+  differences only; the hub renders the rest.
+- In the manage mode the whole form is applied machine by machine, with
+  values kept on the machine and upgrade-owned images taken from it. The
+  Apply dialog shows each machine's change as a diff from an import; the
+  request is bound to that read and to the previews shown, and a machine
+  that changed since is refused, not changed.
+- A removed document carries its own warning, `removesDocument`.
+- An import can be compared with the intent: the differences, with both
+  values and since when, and a resolution that takes the cluster's
+  values into the part that set them, or adds a machine.
+- The patches form stays and is unchanged.
+
+### Upgrade notes
+
+- Config imports need this release's agent: update the agent from the
+  console (manage mode), or run `minosctl attach` again (observe mode).
+- **Imports are allowed by default** once the agent runs this release:
+  an operator of the cluster can then read the machines' configuration,
+  without Talos's secrets, through the hub. Free text in it (kernel
+  arguments, environment, files, manifests) leaves as written. To forbid
+  it, run `minosctl attach --config-import=forbidden`, or write
+  `--config-import=forbidden` into the agent's Deployment.
+- Nothing changes for an intent of the patches form.
+
 ## 0.2.0-alpha.13
 
 A pre-release that fixes what a user review of alpha.12 found: times in

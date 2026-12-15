@@ -53,7 +53,7 @@ never connects to a cluster.
 name=minosd.example.com        # the machine's DNS name
 ip=203.0.113.10                # the address clusters reach the machine at
 email=admin@example.com        # your sign-in name at Dex
-v=0.2.0-alpha.13 arch=amd64    # the minosd release; arm64 on Arm
+v=0.2.0-alpha.14 arch=amd64    # the minosd release; arm64 on Arm
 ```
 
 ## 2. Packages
