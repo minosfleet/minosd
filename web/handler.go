@@ -18,6 +18,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -41,7 +42,8 @@ func Files() fs.FS {
 	return sub
 }
 
-// ContentSecurityPolicy is the policy of every response of the interface.
+// ContentSecurityPolicy is the policy of every response of the interface;
+// index.html adds a nonce to style-src (below).
 //
 //   - Scripts, styles, images and requests come from the hub's own origin
 //     only; workers are refused by worker-src 'none' (without it they would
@@ -66,8 +68,9 @@ func Files() fs.FS {
 //     <meta property="csp-nonce"> element (Vite's form): the YAML editor
 //     mounts its styles in a <style> element with that nonce. A script
 //     that could read the nonce could already run, so it guards against
-//     an injected style element, not against a script. Scripts take no
-//     nonce.
+//     an injected style element, not against a script; such a script could
+//     also load a stylesheet from another origin with it, which style-src
+//     'self' alone refused. Scripts take no nonce.
 //   - No data: images: the build has none (vite.config.ts inlines
 //     nothing).
 //   - The browser submits one form itself: sign-out, a POST to the hub
@@ -85,7 +88,7 @@ const ContentSecurityPolicy = "default-src 'none'; script-src 'self'; " +
 	"require-trusted-types-for 'script'; trusted-types 'none'"
 
 // SecurityHeaders are set on every response of the interface, whatever its
-// status.
+// status; index.html adds its nonce to the policy.
 var SecurityHeaders = map[string]string{
 	"Content-Security-Policy": ContentSecurityPolicy,
 	// A file is only ever what its Content-Type says.
@@ -306,8 +309,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // serveIndex sends index.html. A build that marked the place gets a nonce
-// of this response's own there and in style-src; the copy is never cached,
-// as index.html never is.
+// of this response's own there and in style-src; it is never cached, as
+// index.html never is.
 func (h *Handler) serveIndex(w http.ResponseWriter, r *http.Request, status int) {
 	if h.nonced == nil {
 		h.serve(w, r, h.index, status)
@@ -317,16 +320,19 @@ func (h *Handler) serveIndex(w http.ResponseWriter, r *http.Request, status int)
 	// all inside CSP's base64-value. rand.Text never fails.
 	nonce := rand.Text()
 	w.Header().Set("Content-Security-Policy", strings.Replace(h.csp, "style-src 'self'", "style-src 'self' 'nonce-"+nonce+"'", 1))
-	body := make([]byte, 0, len(h.nonced[0])+len(nonceMark)+len(h.nonced[1]))
-	body = append(body, h.nonced[0]...)
-	body = append(body, `nonce="`+nonce+`"`...)
-	body = append(body, h.nonced[1]...)
-	f := *h.index
-	f.body, f.gzip = body, nil
-	if gz := compress(body); len(gz) < len(body) {
-		f.gzip = gz
+	hdr := w.Header()
+	hdr.Set("Content-Type", h.index.contentType)
+	hdr.Set("Cache-Control", cacheNever)
+	// About 1 kB, sent whole and uncompressed: no Range, no condition and
+	// no compressing per response.
+	attr := `nonce="` + nonce + `"`
+	hdr.Set("Content-Length", fmt.Sprint(len(h.nonced[0])+len(attr)+len(h.nonced[1])))
+	w.WriteHeader(status)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(h.nonced[0])
+		_, _ = io.WriteString(w, attr)
+		_, _ = w.Write(h.nonced[1])
 	}
-	h.serve(w, r, &f, status)
 }
 
 func (h *Handler) serve(w http.ResponseWriter, r *http.Request, f *file, status int) {

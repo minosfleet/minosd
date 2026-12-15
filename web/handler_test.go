@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"compress/gzip"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -74,14 +75,8 @@ func TestEveryFileOfTheBuild(t *testing.T) {
 				t.Errorf("%s: %d", what, rec.Code)
 				continue
 			}
-			checkSecurityHeaders(t, what, rec.Header())
-			body := rec.Body.Bytes()
-			if rec.Header().Get("Content-Encoding") == "gzip" {
-				if enc != "gzip" {
-					t.Errorf("%s: gzip sent to a client that did not ask for it", what)
-				}
-				body = gunzip(t, body)
-			}
+			hdr, body := unnonced(t, what, name, enc, rec)
+			checkSecurityHeaders(t, what, hdr)
 			if !bytes.Equal(body, want) {
 				t.Errorf("%s: the body differs from the file", what)
 			}
@@ -334,8 +329,8 @@ func TestIndexGetsANonceOfItsOwn(t *testing.T) {
 	for _, c := range []struct{ target, enc string }{{"/", ""}, {"/clusters/x", "gzip"}, {"/index.html", ""}, {"/no/such/screen", "gzip"}} {
 		rec := get(h, "GET", c.target, "Accept-Encoding", c.enc)
 		body := rec.Body.Bytes()
-		if c.enc == "gzip" {
-			body = gunzip(t, body)
+		if rec.Header().Get("Content-Encoding") != "" {
+			t.Errorf("%s: the page is sent %s, want whole", c.target, rec.Header().Get("Content-Encoding"))
 		}
 		m := re.FindSubmatch(body)
 		if m == nil || bytes.Contains(body, []byte(nonceMark)) {
@@ -351,6 +346,24 @@ func TestIndexGetsANonceOfItsOwn(t *testing.T) {
 		}
 		seen[nonce] = true
 	}
+	if rec := get(h, "HEAD", "/clusters"); rec.Body.Len() != 0 || !strings.Contains(rec.Header().Get("Content-Security-Policy"), "'nonce-") || rec.Header().Get("Content-Length") != fmt.Sprint(len(page)-len(nonceMark)+len(`nonce=""`)+26) {
+		t.Errorf("HEAD of a screen: body %d bytes, policy %q, length %s", rec.Body.Len(), rec.Header().Get("Content-Security-Policy"), rec.Header().Get("Content-Length"))
+	}
+	for _, target := range []string{"/assets/a.js", "/assets/gone.js"} {
+		if got := get(h, "GET", target).Header().Get("Content-Security-Policy"); got != ContentSecurityPolicy {
+			t.Errorf("%s has the policy %q", target, got)
+		}
+	}
+	if got := get(h, "POST", "/").Header().Get("Content-Security-Policy"); got != ContentSecurityPolicy {
+		t.Errorf("a refused method has the policy %q", got)
+	}
+	fo, err := NewHandler(fstest.MapFS{"index.html": {Data: []byte(page)}}, "https://idp.example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := get(fo, "GET", "/").Header().Get("Content-Security-Policy"); !regexp.MustCompile(`style-src 'self' 'nonce-[A-Z2-7]{26}' 'sha256-.*form-action 'self' https://idp\.example\.test;`).MatchString(got) {
+		t.Errorf("a nonce beside a form origin: %q", got)
+	}
 	if rec := get(h, "GET", "/assets/a.js"); rec.Header().Get("Content-Security-Policy") != ContentSecurityPolicy {
 		t.Errorf("a file of the build has the policy %q", rec.Header().Get("Content-Security-Policy"))
 	}
@@ -365,4 +378,28 @@ func TestIndexGetsANonceOfItsOwn(t *testing.T) {
 	if Built() != (built.nonced != nil) {
 		t.Errorf("the embedded index.html: built %v, nonce marked %v", Built(), built.nonced != nil)
 	}
+}
+
+// unnonced gives a response's headers and body as they were before the
+// nonce: the policy without it, the page with the mark back, gunzipped.
+func unnonced(t *testing.T, what, name, enc string, rec *httptest.ResponseRecorder) (http.Header, []byte) {
+	t.Helper()
+	hdr, body := rec.Header().Clone(), rec.Body.Bytes()
+	if hdr.Get("Content-Encoding") == "gzip" {
+		if enc != "gzip" {
+			t.Errorf("%s: gzip sent to a client that did not ask for it", what)
+		}
+		body = gunzip(t, body)
+	}
+	if name != "index.html" || !Built() {
+		return hdr, body
+	}
+	csp := hdr.Get("Content-Security-Policy")
+	m := regexp.MustCompile(` 'nonce-([A-Z2-7]{26})'`).FindStringSubmatch(csp)
+	if m == nil || !bytes.Contains(body, []byte(`nonce="`+m[1]+`"`)) {
+		t.Errorf("%s: the policy %q and the page do not share a nonce", what, csp)
+		return hdr, body
+	}
+	hdr.Set("Content-Security-Policy", strings.Replace(csp, m[0], "", 1))
+	return hdr, bytes.Replace(body, []byte(`nonce="`+m[1]+`"`), []byte(nonceMark), 1)
 }

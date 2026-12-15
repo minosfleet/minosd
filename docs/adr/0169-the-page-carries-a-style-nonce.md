@@ -22,12 +22,14 @@ that element when given one (`EditorView.cspNonce`).
 - Scripts take no nonce: `script-src 'self'` stays. Files of the build
   keep the policy without a nonce.
 - A script that can read the nonce can already run, so the nonce guards
-  against an injected style element only.
+  against an injected style element only. Such a script could also load
+  a stylesheet from another origin with it, which `style-src 'self'`
+  refused before; it could navigate away as well.
 
 ## Consequences
 
-- `index.html` is compressed per response (about 1 kB) and is still
-  never cached.
+- `index.html` (about 1 kB) is sent whole and uncompressed, never
+  cached, without ranges or conditions.
 - A test sends the page four ways and wants a new nonce each time, the
   same in the policy and the page; a browser test applies a style
   element with the nonce and sees one without it refused.

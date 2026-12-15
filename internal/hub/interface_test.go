@@ -88,14 +88,19 @@ func TestInterfaceThroughTheHub(t *testing.T) {
 				t.Errorf("GET %s: %d, want %d", p, rec.Code, want)
 			}
 			for k, v := range web.SecurityHeaders {
-				if got := rec.Header().Values(k); len(got) != 1 || got[0] != v {
+				got := rec.Header().Values(k)
+				if k == "Content-Security-Policy" && len(got) == 1 && servesPage(p) {
+					// The page adds a nonce of its own to style-src.
+					got = []string{nonced.ReplaceAllString(got[0], "")}
+				}
+				if len(got) != 1 || got[0] != v {
 					t.Errorf("GET %s (Accept-Encoding %q): %s is %q, want %q", p, enc, k, got, v)
 				}
 			}
 		}
 	}
 	index, _ := fs.ReadFile(web.Files(), "index.html")
-	if rec := serve(h, http.MethodGet, "/clusters/cl-1"); rec.Body.String() != string(index) || rec.Header().Get("Cache-Control") != "no-store" {
+	if rec := serve(h, http.MethodGet, "/clusters/cl-1"); regexp.MustCompile(`nonce="[A-Z2-7]{26}"`).ReplaceAllString(rec.Body.String(), `nonce="MINOSD_CSP_NONCE"`) != string(index) || rec.Header().Get("Cache-Control") != "no-store" {
 		t.Errorf("a direct link to a screen is not index.html, never cached: %q", rec.Header().Get("Cache-Control"))
 	}
 }
@@ -285,4 +290,12 @@ func TestNoSniffOnEveryAnswer(t *testing.T) {
 			}
 		}
 	}
+}
+
+// nonced is the nonce index.html adds to the policy.
+var nonced = regexp.MustCompile(` 'nonce-[A-Z2-7]{26}'`)
+
+// servesPage says whether the interface answers p with index.html.
+func servesPage(p string) bool {
+	return p == "/index.html" || !strings.Contains(p, ".")
 }
