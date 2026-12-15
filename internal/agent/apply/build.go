@@ -138,7 +138,8 @@ func Build(raw []byte, tag string, leaves []intent.Leaf, ack []livelist.Word) (o
 // checkChanges judges what a result changes on a machine, from the
 // configuration before to the one after: nothing changed is no change;
 // every changed leaf is judged by its class on the machine's line (a field
-// refused there refuses, a word the request did not acknowledge refuses); a
+// refused there refuses, a word the request did not acknowledge refuses,
+// and a document whose identity is gone needs removesDocument too); a
 // taint put on a machine not proven a control plane, and a secret changed,
 // added or removed, refuse. Build and BuildWhole hold their results to it
 // alike.

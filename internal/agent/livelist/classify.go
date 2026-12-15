@@ -41,8 +41,8 @@ const (
 	NotUndone Word = "notUndone"
 	// RemovesDocument: a whole document of the machine's configuration
 	// goes. Raised by a removal, not by a class: what the document did
-	// stops (a link, a volume's settings, a static pod), and a revert can
-	// bring back only what a version of the intent wrote.
+	// stops (a link, a volume's settings, a static pod), and minosd does
+	// not bring it back: the owner puts it in the text again and applies.
 	RemovesDocument Word = "removesDocument"
 	// MayBlockImages: the change can stop images from being pulled or
 	// trusted.

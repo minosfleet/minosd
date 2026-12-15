@@ -16,7 +16,7 @@ export const WARNING_WORDS: Record<ApplyWarning, string> = {
   nextUpgrade: "Kept now, in effect only at the next Talos upgrade.",
   nextEtcdStart: "Kept now, in effect only when etcd starts again.",
   notUndone: "A revert does not take it back: remove it with talosctl.",
-  removesDocument: "A whole document goes from the machine; a revert brings back only what the intent wrote.",
+  removesDocument: "A whole document goes from the machine; to bring it back, put it in the text again and apply.",
   mayBlockImages: "Registries change: image pulls may fail.",
   createdOnlyIfMissing: "A manifest Talos creates once: an existing object is not changed.",
   noEffect: "Talos ignores it after install.",

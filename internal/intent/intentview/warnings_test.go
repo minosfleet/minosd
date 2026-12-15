@@ -25,6 +25,10 @@ func TestARemovedDocumentCarriesItsWord(t *testing.T) {
 		"the document removed": {leaf("", true), true},
 		"the document added":   {leaf("", false), false},
 		"a field removed":      {leaf("contents", true), false},
+		"the machine configuration removed": {func() core.Leaf {
+			l, _ := core.WholeLeaf(core.Path{Document: "v1alpha1"}, true)
+			return l
+		}(), false},
 	} {
 		w := ApplyWarnings([]core.Leaf{c.leaf}, "1.14")
 		if got := slices.Contains(w.Warnings, server.ApplyWarningRemovesDocument); got != c.want {
