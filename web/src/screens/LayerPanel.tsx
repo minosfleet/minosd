@@ -51,7 +51,10 @@ export interface PanelMachine {
 const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
 export default function LayerPanel(p: { c: Cluster; layerId?: string; machine?: PanelMachine; inline?: boolean; onClose(): void }) {
-  const title = p.machine ? `Patch ${p.machine.hostname}` : p.layerId && p.layerId !== "new" ? "Edit a patch" : "Add a patch";
+  // The words follow the form: a whole-form configuration has parts, a patches one has patches.
+  const intent = useQuery({ ...getGetClusterIntentQueryOptions(p.c.id), retry: false });
+  const word = isWhole(intent.data) ? "part" : "patch";
+  const title = p.machine ? (word === "part" ? `Part for ${p.machine.hostname}` : `Patch ${p.machine.hostname}`) : p.layerId && p.layerId !== "new" ? `Edit a ${word}` : `Add a ${word}`;
   // Typed text that is not saved keeps the panel open on Esc and a click outside; the ✕ drops it.
   const [dirty, setDirtyState] = useState(false);
   const [asked, setAsked] = useState(false);

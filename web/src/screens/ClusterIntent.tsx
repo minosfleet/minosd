@@ -299,7 +299,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
               <>
                 <button type="button" className="btn" onClick={() => onLayer("new")}>
                   <Icon name="plus" />
-                  Add a patch…
+                  {intent.form === "whole" ? "Add a part…" : "Add a patch…"}
                 </button>
                 <Link className="btn primary" to={`/clusters/${c.id}/intent/edit`} aria-keyshortcuts="e">
                   Change… <kbd aria-hidden="true">e</kbd>

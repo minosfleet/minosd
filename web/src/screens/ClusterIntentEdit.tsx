@@ -52,7 +52,7 @@ function Load({ c }: { c: Cluster }) {
 function ViewOnly({ c }: { c: Cluster }) {
   return (
     <>
-      <PageHead title="Edit patches" trail={[{ label: "edit" }]} facts="view only" />
+      <PageHead title="Change the configuration" trail={[{ label: "change" }]} facts="view only" />
       <Alert tone="info" title={ROLE_WHY.declare} action={<Link className="btn" to={`/clusters/${c.id}/intent`}>Open the configuration</Link>}>
         Your role shows the configuration&apos;s paths and states, not its text.
       </Alert>
