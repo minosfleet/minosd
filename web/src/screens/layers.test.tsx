@@ -71,6 +71,8 @@ const allLayers = [
 let layers = allLayers;
 /** The intent holds only layers: no text, so no paths of a text. */
 let layersOnly = false;
+/** The form of the served intent. */
+let form: "patches" | "whole" = "patches";
 /** A test's path summaries and reports, with the layer each path is of; null for the plain ones. */
 let byLayer: { paths: object[]; reports: object[]; mine: object } | null = null;
 /** The cluster's machines as the machines list gives them. */
@@ -124,7 +126,7 @@ function hub() {
         case `${api}/clusters/cl-a`:
           return json(200, cluster);
         case `${api}/clusters/cl-a/intent`:
-          return json(200, layersOnly ? { ...intent(), patches: undefined } : intent());
+          return json(200, layersOnly ? { ...intent(), patches: undefined, form } : { ...intent(), form });
         case `${api}/clusters/cl-a/intent/reports`:
           return json(200, { items: byLayer?.reports ?? [] });
         case `${api}/clusters/cl-a/intent/paths`:
@@ -184,6 +186,7 @@ afterEach(() => {
   validation = { lines: [{ line: "1.14", validated: true, problems: [] }] };
   layers = allLayers;
   layersOnly = false;
+  form = "patches";
   byLayer = null;
   listed = [];
   cluster = observe;
@@ -346,6 +349,15 @@ describe("the Intent tab", () => {
     await screen.findByText("Machines with pool=gpu");
     expect(screen.queryByText("No configuration yet")).toBeNull();
     expect(container.querySelector(".parts tbody tr .sub")?.textContent).toBe("no text: the parts carry the configuration");
+  });
+
+  it("names a whole-form configuration's layers parts", async () => {
+    form = "whole";
+    hub();
+    show("/clusters/cl-a/intent");
+    fireEvent.click(await screen.findByRole("button", { name: "Add a part…" }));
+    await screen.findByRole("heading", { level: 1, name: "Add a part" });
+    expect(screen.queryByRole("button", { name: "Add a patch…" })).toBeNull();
   });
 
   it("adds a layer for a role from its panel, and replaces one with its etag", async () => {
