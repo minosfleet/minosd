@@ -265,7 +265,7 @@ test: test-tagged
 # the agent's image); the agent's manage mode.
 test-tagged:
 	go test -count=1 -tags devserver ./web/devserver
-	go test -count=1 -tags devtool ./build/chart/netpol ./tools/unpackzip ./build/image/agentcheck
+	go test -count=1 -tags devtool ./build/chart/netpol ./tools/unpackzip ./build/image/agentcheck ./build/image/clientscheck
 	go test -count=1 -tags manage ./cmd/minosd-agent/
 
 # What the race run of check cannot hold: the tagged tests, and the tests
@@ -829,6 +829,7 @@ STAND ?= minosd-stand2
 chart-test-stand: $(HELM) $(KO) web-build
 	@[ -n "$(STAND_DIR)" ] && [ -n "$(TALOSCTL)" ] || { echo "usage: make chart-test-stand STAND_DIR=<dir> TALOSCTL=<talosctl> [STAND=$(STAND)]"; exit 1; }
 	@[ -f $(IMAGE_MAIN)/main.go ] || { echo "$(IMAGE_MAIN) is not in this tree: there is no binary to put into an image"; exit 1; }
+	rm -rf $(HUB_KODATA)
 	HELM=$(HELM) KO=$(CURDIR)/$(KO) MINOSD_VERSION=$(MINOSD_VERSION) SOURCE_DATE_EPOCH=$(IMAGE_EPOCH) \
 	  KO_CONFIG_PATH=build/image/.ko.yaml IMAGE_MAIN=$(IMAGE_MAIN) IMAGE_LABELS='$(IMAGE_LABELS)' \
 	  STAND='$(STAND)' STAND_DIR='$(STAND_DIR)' TALOSCTL='$(TALOSCTL)' \
@@ -853,17 +854,33 @@ quickstart-test:
 
 # $(call ko-build,NAME): build the image into the OCI layout
 # $(IMAGE_WORK)/NAME, emptied first, and write its digest to
-# $(IMAGE_WORK)/NAME.digest.
+# $(IMAGE_WORK)/NAME.digest. The image carries the minosctl archives of
+# IMAGE_CLIENTS, when given (hub-kodata), and clientscheck holds it to them.
 define ko-build
 @[ -f $(IMAGE_MAIN)/main.go ] || { echo "$(IMAGE_MAIN) is not in this tree: there is no binary to put into an image"; exit 1; }
 mkdir -p $(IMAGE_WORK) && cd $(IMAGE_WORK) && rm -rf ./$(1) ./$(1).digest ./$(1).ref
+$(hub-kodata)
 env -u GOFLAGS -u GOEXPERIMENT -u GOAMD64 -u GOARM64 KO_CONFIG_PATH=build/image/.ko.yaml KO_DOCKER_REPO=minosd SOURCE_DATE_EPOCH=$(IMAGE_EPOCH) \
   MINOSD_VERSION=$(MINOSD_VERSION) \
   $(KO) build --bare --push=false --sbom=none $(IMAGE_LABELS) $(IMAGE_ANNOTATIONS) \
-  --oci-layout-path=$(IMAGE_WORK)/$(1) $(IMAGE_MAIN) > $(IMAGE_WORK)/$(1).ref || exit 1; \
+  --oci-layout-path=$(IMAGE_WORK)/$(1) $(IMAGE_MAIN) > $(IMAGE_WORK)/$(1).ref || { rm -rf $(HUB_KODATA); exit 1; }; \
+rm -rf $(HUB_KODATA); \
 sed -n 's/.*@\(sha256:[0-9a-f]\{64\}\)$$/\1/p' $(IMAGE_WORK)/$(1).ref > $(IMAGE_WORK)/$(1).digest; \
 [ -s $(IMAGE_WORK)/$(1).digest ] || { echo "ko printed no digest: $$(cat $(IMAGE_WORK)/$(1).ref)"; exit 1; }
 build/interface-check.sh $(WEB_DIR)/dist --oci $(IMAGE_WORK)/$(1)
+go run -tags devtool ./build/image/clientscheck $(if $(IMAGE_CLIENTS),-dir '$(IMAGE_CLIENTS)' -version '$(MINOSD_VERSION)') $(IMAGE_WORK)/$(1)
+endef
+
+# The minosctl archives the hub's image carries, for the attach line: the
+# files of the directory IMAGE_CLIENTS (make release-clients writes one),
+# copied into ko's kodata of the hub for the length of one ko build and
+# removed after it, so that no other build takes them. Without
+# IMAGE_CLIENTS the image carries none, and the hub serves none.
+IMAGE_CLIENTS ?=
+HUB_KODATA    := $(IMAGE_MAIN)/kodata
+define hub-kodata
+rm -rf $(HUB_KODATA)
+$(if $(IMAGE_CLIENTS),mkdir -p $(HUB_KODATA)/clients && cp '$(IMAGE_CLIENTS)'/* $(HUB_KODATA)/clients/)
 endef
 
 # The image embeds the interface (the tag webui in build/image/.ko.yaml), so
@@ -963,7 +980,9 @@ endef
 
 .PHONY: image-push agent-image-push agent-manage-image-push
 image-push: $(KO)
+	$(hub-kodata)
 	$(call ko-push,oci,$(IMAGE_MAIN),build/image/.ko.yaml,$(IMAGE_LABELS),$(IMAGE_ANNOTATIONS))
+	rm -rf $(HUB_KODATA)
 agent-image-push: $(KO)
 	$(call ko-push,agent-oci,$(AGENT_IMAGE_MAIN),build/image/.ko.yaml,$(AGENT_IMAGE_LABELS),$(AGENT_IMAGE_ANNOTATIONS))
 agent-manage-image-push: $(KO)
@@ -1717,6 +1736,17 @@ release-reproducible: $(GORELEASER) $(SYFT) $(WEB_STAMP)
 
 release-publish: $(GORELEASER) $(SYFT) $(COSIGN) web-build
 	GORELEASER=$(CURDIR)/$(GORELEASER) SYFT=$(CURDIR)/$(SYFT) COSIGN=$(CURDIR)/$(COSIGN) build/release/goreleaser.sh publish
+
+# The minosctl archives the hub's image carries (build/release/clients.sh),
+# into $(RELEASE_CLIENTS): in the release workflow on a tag, the archives of
+# the release, built as publish builds them; elsewhere those of a snapshot,
+# whose version (printed) the image must then be built with:
+#   make image-build IMAGE_CLIENTS=$(RELEASE_CLIENTS) MINOSD_VERSION=<printed>
+RELEASE_CLIENTS := tmp/_clients
+.PHONY: release-clients
+release-clients: $(GORELEASER) $(SYFT) web-build
+	GORELEASER=$(CURDIR)/$(GORELEASER) SYFT=$(CURDIR)/$(SYFT) build/release/goreleaser.sh $(if $(filter true,$(GITHUB_ACTIONS)),build,snapshot)
+	build/release/clients.sh collect dist $(RELEASE_CLIENTS) $(if $(filter true,$(GITHUB_ACTIONS)),$(MINOSD_VERSION))
 
 # The images and the chart of a release (build/release/images.sh).
 #

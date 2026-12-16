@@ -112,6 +112,15 @@ type Config struct {
 	// image's registry.
 	AgentManageImageBundleFile string
 
+	// ClientsDir is the directory of the minosctl archives of the hub's
+	// release and their checksums.txt, served under /clients/; empty: the
+	// hub's image's own, when it runs from it; "none": no files.
+	ClientsDir string
+
+	// koDataPath is where the hub's image keeps its files (ko's
+	// KO_DATA_PATH); empty outside the image. No flag sets it.
+	koDataPath string
+
 	// PublicTLSPin is the SHA-256 of the public key of the certificate at
 	// PublicURL, in curl's form, for a hub whose TLS ends in front of it.
 	// Without it, a hub with TLSCertFile reads it from that certificate; with
@@ -264,6 +273,7 @@ var settings = []setting{
 	{"agent-manage-image", "", "overrides the agent's image of the manage mode, pinned by digest (registry/name[:tag]@sha256:<64 hex>), that the console names in the owner's command to switch an agent to manage and agent updates move an agent to; empty: the image of the hub's own release, whose signature the hub checks", str(func(c *Config) *string { return &c.AgentManageImage })},
 	{"agent-registry", "", "registry and path of a mirror that holds the release's agent images under their names (minosd-agent, minosd-agent-manage) and tags; empty: " + agentimages.DefaultRegistry, str(func(c *Config) *string { return &c.AgentRegistry })},
 	{"agent-manage-image-bundle-file", "", "path of the Sigstore bundle of the manage image's cosign signature (the .sigstore.json of its referrer), read instead of the bundle in the image's registry; for registries without OCI referrers and hubs without a way to the registry", str(func(c *Config) *string { return &c.AgentManageImageBundleFile })},
+	{"clients-dir", "", "path of a directory with the minosctl archives of the hub's own release and the release's checksums.txt, served at /clients/ for the attach line; empty: the files the hub's image carries, when it runs from its image; none: no files (they name the hub's version)", str(func(c *Config) *string { return &c.ClientsDir })},
 	{"public-tls-pin", "", "sha256//<base64> of the public key of the certificate at public-url, when TLS ends in front of the hub; a fetch of an attach link checks it; counts over the pin of tls-cert-file", str(func(c *Config) *string { return &c.PublicTLSPin })},
 	{"public-tls-trusted", "false", "true when the certificate at public-url is trusted by the default authorities of the systems that fetch attach links", boolean(func(c *Config) *bool { return &c.PublicTLSTrusted })},
 	{"trusted-proxies", "", "addresses and CIDR ranges, separated by commas, of the reverse proxies in front of the public listener (no range wider than /8, or /32 for IPv6; every address in a range is believed) whose X-Forwarded-For header names the client in the audit log and in the limits per address; empty: no header is believed, and the client is the address that connected", func(c *Config, v string) error {
@@ -372,7 +382,7 @@ func LoadConfig(args []string, getenv func(string) string, usage io.Writer) (*Co
 		}
 	}
 
-	c := &Config{}
+	c := &Config{koDataPath: getenv("KO_DATA_PATH")}
 	for _, s := range settings {
 		value, source := *given[s.name], "--"+s.name
 		if !onCommandLine[s.name] {

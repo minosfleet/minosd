@@ -4,7 +4,7 @@
 
 | What | Where |
 |---|---|
-| the hub, `minosd` | `minosd_<version>_<os>_<arch>.tar.gz` for `linux_amd64`, `linux_arm64`, `darwin_arm64`; image `ghcr.io/minosfleet/minosd:vX.Y.Z` |
+| the hub, `minosd` | `minosd_<version>_<os>_<arch>.tar.gz` for `linux_amd64`, `linux_arm64`, `darwin_arm64`; image `ghcr.io/minosfleet/minosd:vX.Y.Z`, which also carries the three `minosctl` archives |
 | the client, `minosctl` | `minosctl_<version>_<os>_<arch>.tar.gz`, same three platforms |
 | the agent, observe mode | image `ghcr.io/minosfleet/minosd-agent:vX.Y.Z` (no code that changes a machine) |
 | the agent, manage mode | image `ghcr.io/minosfleet/minosd-agent-manage:vX.Y.Z` |
@@ -13,7 +13,9 @@
 
 Images are for `linux/amd64` and `linux/arm64`. The chart names the hub's
 image by digest. The hub hands out the agent images of its own version and
-checks their signatures itself. `minosd --version` and `minosctl version`
+checks their signatures itself. It serves the `minosctl` archives of its
+release at `/clients/`; the release workflow builds them before the image
+and fails when they differ from the archives it publishes. `minosd --version` and `minosctl version`
 print the version. The release workflow signs everything with keyless
 cosign and stores a provenance attestation of each file and image on
 GitHub.

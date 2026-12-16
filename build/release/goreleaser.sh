@@ -6,6 +6,11 @@
 #   build/release/goreleaser.sh publish    the release workflow only: build the
 #                                          tagged commit and upload it to a draft
 #                                          GitHub release
+#   build/release/goreleaser.sh build      the release workflow's images job only:
+#                                          build the tagged commit's archives into
+#                                          dist/ as publish does, and publish,
+#                                          sign and describe nothing; the hub's
+#                                          image carries its minosctl archives
 #
 # Takes GORELEASER and SYFT from the environment, and COSIGN when publish
 # signs (the Makefile sets them). publish also reads what GitHub Actions sets:
@@ -14,7 +19,7 @@
 # repository is public.
 set -euo pipefail
 
-mode=${1:?usage: $0 snapshot|publish}
+mode=${1:?usage: $0 snapshot|build|publish}
 : "${GORELEASER:?}" "${SYFT:?}"
 
 fail() { echo "release: $*" >&2; exit 1; }
@@ -72,6 +77,20 @@ snapshot)
     -commit "$head" -created "$created" -dirty="$dirty" ||
     fail "the SBOMs or the binaries in dist/ are not what this commit builds (see sbomcheck above)"
   ;;
+build)
+  # The same archives as publish builds a moment later from the same
+  # commit: goreleaser's archives do not depend on the run (make
+  # release-reproducible), and the release job compares the minosctl
+  # archives' sums with those the hub's image carries.
+  [ "${GITHUB_ACTIONS:-}" = true ] || fail "build runs only in the release workflow; use snapshot"
+  [ "${GITHUB_REF_TYPE:-}" = tag ] || fail "build runs only on a tag push"
+  tag=${GITHUB_REF_NAME:-}
+  [[ $tag =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.(0|[1-9][0-9]*))?$ ]] || fail "tag '$tag' is not a release version (vX.Y.Z or vX.Y.Z-alpha.N, -beta.N, -rc.N)"
+  [ "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$tag^{commit}")" ] ||
+    fail "HEAD is not the commit of $tag"
+  [ -z "$(git status --porcelain)" ] || fail "the tree has changes; a release is built from the commit only"
+  exec "$GORELEASER" release --config "$config" --clean --skip=publish,sign,sbom
+  ;;
 publish)
   [ "${GITHUB_ACTIONS:-}" = true ] || fail "publish runs only in the release workflow"
   [ "${GITHUB_REF_TYPE:-}" = tag ] || fail "publish runs only on a tag push"
@@ -110,6 +129,6 @@ publish)
   exec "$GORELEASER" release --config "$config" --clean ${skip[@]+"${skip[@]}"}
   ;;
 *)
-  fail "unknown mode '$mode'; use snapshot or publish"
+  fail "unknown mode '$mode'; use snapshot, build or publish"
   ;;
 esac
