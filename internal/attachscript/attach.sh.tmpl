@@ -1,0 +1,158 @@
+#!/bin/sh
+# The attach line of minosd {{.Version}}{{if .FromHub}}, as a hub serves it{{end}}:
+#
+#   sh -c "$(curl -fsSL <this file's address>)" attach LINK [--pin sha256//...]
+#
+# LINK is a one-time attach link from the hub's Attach panel. This script
+# fetches minosctl {{.Version}} for this machine from the hub the link names,
+# checks its SHA-256 against the sums written below{{if .FromHub}} by that hub{{else}} by the release{{end}},
+# keeps it in ~/.cache/minosd/{{.Version}}/ and runs "minosctl attach --wizard",
+# which shows the cluster and asks before it changes anything.
+#
+# The whole script is one function, called on its last line: a download
+# cut short runs nothing.
+
+minosd_attach() {
+	set -eu
+	version='{{.Version}}'
+	from_hub={{if .FromHub}}1{{else}}0{{end}}
+	sums='{{range .Sums}}
+{{.Platform}} {{.Sum}}{{end}}
+'
+
+	say() { printf 'minosd attach: %s\n' "$*" >&2; }
+	die() {
+		say "$*"
+		exit 1
+	}
+
+	[ $# -ge 1 ] || die "usage: sh -c \"\$(curl -fsSL URL)\" attach LINK [--pin sha256//...]; copy the line from the hub's Attach panel"
+	link=$1
+	shift
+	pin=
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--pin)
+			[ $# -ge 2 ] || die "--pin needs a value"
+			pin=$2
+			shift 2
+			;;
+		--pin=*)
+			pin=${1#--pin=}
+			shift
+			;;
+		*) die "unknown argument '$1'" ;;
+		esac
+	done
+
+	# https://HOST[:PORT]/attach/minosd_attach_<43 characters>, nothing else.
+	case $link in
+	https://*/attach/minosd_attach_*) ;;
+	*) die "'LINK' is not an attach link (https://HOST/attach/minosd_attach_...); copy the line from the hub's Attach panel" ;;
+	esac
+	case $(printf '%s' "$link" | tr -d '[]') in
+	*[!A-Za-z0-9:/._-]*) die "the attach link holds a character no link of a hub holds" ;;
+	esac
+	hub=${link%/attach/*}
+	value=${link##*/attach/}
+	case ${hub#https://} in
+	'' | */*) die "the attach link names no hub" ;;
+	esac
+	[ ${#value} -eq 57 ] || die "the attach link is cut short or too long; copy it again"
+	case $pin in
+	'') ;;
+	sha256//*) ;;
+	*) die "--pin is sha256//BASE64, as the Attach panel shows it" ;;
+	esac
+
+	case $(uname -s)/$(uname -m) in
+	Linux/x86_64 | Linux/amd64) platform=linux_amd64 ;;
+	Linux/aarch64 | Linux/arm64) platform=linux_arm64 ;;
+	Darwin/arm64) platform=darwin_arm64 ;;
+	*) die "minosctl is built for Linux (amd64, arm64) and macOS (Apple silicon); this machine is $(uname -s) $(uname -m)" ;;
+	esac
+	want=$(printf '%s' "$sums" | awk -v p="$platform" '$1 == p { print $2 }')
+	[ -n "$want" ] || die "this script holds no sum of minosctl for $platform"
+
+	command -v curl >/dev/null 2>&1 || die "curl is needed"
+	command -v tar >/dev/null 2>&1 || die "tar is needed"
+	if command -v sha256sum >/dev/null 2>&1; then
+		sha() { sha256sum "$1" | cut -d' ' -f1; }
+	elif command -v shasum >/dev/null 2>&1; then
+		sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
+	else
+		die "sha256sum or shasum is needed to check minosctl"
+	fi
+
+	if [ "$from_hub" = 1 ]; then
+		say "this script came from the hub, not from the release: minosctl is compared with the hub's own list only, and a hub that was taken over could serve another minosctl with a list to match"
+		printf 'minosd attach: go on? [y/N] ' >&2
+		answer=
+		read -r answer || true
+		case $answer in
+		y | Y | yes) ;;
+		*) die "stopped; nothing was fetched" ;;
+		esac
+	fi
+
+	fetch() {
+		if [ -n "$pin" ]; then
+			# The pin is the check: the hub's key must be this one, whoever
+			# signed its certificate.
+			curl -sS --proto =https --tlsv1.2 --connect-timeout 15 --pinnedpubkey "$pin" -k "$@"
+		else
+			curl -sS --proto =https --tlsv1.2 --connect-timeout 15 "$@"
+		fi
+	}
+
+	umask 077
+	cache=${XDG_CACHE_HOME:-$HOME/.cache}/minosd/$version
+	mkdir -p "$cache"
+	chmod 0700 "$cache"
+	work=$(mktemp -d "$cache/.fetch.XXXXXX")
+	name=minosctl_${version#v}_$platform.tar.gz
+	say "fetching $name from $hub"
+	code=$(fetch -o "$work/$name" -w '%{http_code}' "$hub/clients/$name") || {
+		rm -rf "$work"
+		die "could not fetch minosctl from $hub (curl's word above)"
+	}
+	case $code in
+	200) ;;
+	404)
+		rm -rf "$work"
+		die "the hub at $hub does not serve minosctl $version: it runs another version, or carries no minosctl. Copy the line from that hub's own Attach panel"
+		;;
+	429)
+		rm -rf "$work"
+		die "the hub limits fetches from this address; run the line again in a minute"
+		;;
+	*)
+		rm -rf "$work"
+		die "the hub answered $code to $name"
+		;;
+	esac
+	got=$(sha "$work/$name")
+	if [ "$got" != "$want" ]; then
+		rm -rf "$work"
+		die "$name from $hub is not the one this script names (sha256 $got, want $want): not run"
+	fi
+	tar -xzf "$work/$name" -C "$work" minosctl
+	mv -f "$work/minosctl" "$cache/minosctl"
+	chmod 0755 "$cache/minosctl"
+	rm -rf "$work"
+	if [ "$from_hub" = 1 ]; then
+		say "minosctl $version matches the hub's list; it is kept in $cache"
+	else
+		say "minosctl $version matches the sum of the release; it is kept in $cache"
+	fi
+
+	# The link goes on in the environment, not in the list of processes.
+	MINOSD_ATTACH_LINK=$link
+	export MINOSD_ATTACH_LINK
+	if [ -n "$pin" ]; then
+		exec "$cache/minosctl" attach --wizard --pin "$pin"
+	fi
+	exec "$cache/minosctl" attach --wizard
+}
+
+minosd_attach "$@"

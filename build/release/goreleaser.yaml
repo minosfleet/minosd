@@ -114,6 +114,14 @@ archives:
 checksum:
   name_template: checksums.txt
   algorithm: sha256
+  # attach.sh, the script of the attach line, which goreleaser.sh writes
+  # in publish only, from MINOSD_CLIENTS_LIST, and removes in the other
+  # modes: listed, so that the signature and the attestation cover it.
+  # Named only when that list is set: goreleaser stops at a path that is
+  # not there and passes over an empty glob, so a publish without the
+  # script fails and a snapshot runs without it.
+  extra_files:
+    - glob: '{{ if isEnvSet "MINOSD_CLIENTS_LIST" }}./tmp/_release-extra/attach.sh{{ end }}'
 
 # One SPDX SBOM per archive, from syft, through sbom.sh, which replaces the
 # random namespace and the run time syft writes with values from the
@@ -155,6 +163,8 @@ changelog:
 
 release:
   draft: true
+  extra_files:
+    - glob: '{{ if isEnvSet "MINOSD_CLIENTS_LIST" }}./tmp/_release-extra/attach.sh{{ end }}'
   prerelease: auto
   # The verification steps depend on whether this run signs: goreleaser.sh
   # sets MINOSD_RELEASE_SIGNED only then. A release built while the

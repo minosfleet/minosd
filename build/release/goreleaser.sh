@@ -14,9 +14,10 @@
 #
 # Takes GORELEASER and SYFT from the environment, and COSIGN when publish
 # signs (the Makefile sets them). publish also reads what GitHub Actions sets:
-# GITHUB_ACTIONS, GITHUB_REF_TYPE, GITHUB_REF_NAME and GITHUB_TOKEN, and
+# GITHUB_ACTIONS, GITHUB_REF_TYPE, GITHUB_REF_NAME and GITHUB_TOKEN,
 # MINOSD_RELEASE_SIGN, which the workflow sets to "true" only while the
-# repository is public.
+# repository is public, and MINOSD_CLIENTS_LIST, the sums of the minosctl
+# archives the hub's image carries, which attach.sh holds.
 set -euo pipefail
 
 mode=${1:?usage: $0 snapshot|build|publish}
@@ -39,6 +40,12 @@ export SYFT MINOSD_RELEASE_SBOM="$PWD/build/release/sbom.sh"
 unset GOFLAGS GOEXPERIMENT GOAMD64 GOARM64
 # Set below only when this run signs.
 unset MINOSD_RELEASE_SIGNED
+
+# attach.sh is published as a release file (goreleaser.yaml, extra_files);
+# only publish writes it, from the list of minosctl sums the hub's image
+# carries. Removed first in every mode, so that no run takes an old one.
+extra=tmp/_release-extra
+rm -rf "$extra"
 
 case $mode in
 snapshot)
@@ -107,6 +114,16 @@ publish)
   git merge-base --is-ancestor HEAD refs/remotes/origin/main ||
     fail "$tag is not on main"
   [ -z "$(git status --porcelain)" ] || fail "the tree has changes; a release is built from the commit only"
+  # The attach line's script, with the sums of the minosctl archives the
+  # hub's image carries (the images job's list); the release job then
+  # checks that this release publishes those archives.
+  [ -n "${MINOSD_CLIENTS_LIST:-}" ] || fail "MINOSD_CLIENTS_LIST is not set: attach.sh needs the sums of the minosctl archives the hub's image carries"
+  mkdir -p "$extra"
+  printf '%s\n' "$MINOSD_CLIENTS_LIST" >"$extra/clients.txt"
+  go run -tags devtool ./build/release/attachscript -version "$tag" -list "$extra/clients.txt" -o "$extra/attach.sh" ||
+    fail "attach.sh cannot be written"
+  rm -f "$extra/clients.txt"
+  [ -s "$extra/attach.sh" ] || fail "attach.sh was not written"
   skip=()
   case ${MINOSD_RELEASE_SIGN:-} in
   true | false) ;;

@@ -197,6 +197,22 @@ func TestClientsThroughTheHub(t *testing.T) {
 		t.Errorf("GET checksums.txt: %d %q %q", rec.Code, rec.Header().Get("Cache-Control"), rec.Body.String())
 	}
 
+	// The hub's copy of the attach line's script: the sums of what it
+	// serves, and the word that they are the hub's.
+	rec = serve(h, http.MethodGet, ScriptPath)
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-cache" || !strings.HasPrefix(rec.Body.String(), "#!/bin/sh\n") ||
+		!strings.Contains(rec.Body.String(), "from_hub=1") || !strings.Contains(rec.Body.String(), "version='"+testClientsVersion+"'") {
+		t.Errorf("GET %s: %d %q", ScriptPath, rec.Code, rec.Body.String())
+	}
+	for _, s := range c.sums {
+		if !strings.Contains(rec.Body.String(), "\n"+s.platform+" "+s.sum+"\n") {
+			t.Errorf("the script lacks the sum of %s", s.platform)
+		}
+	}
+	if rec := serve(h, http.MethodGet, "/x/.."+ScriptPath); rec.Code != http.StatusNotFound || rec.Header().Get("Location") != "" {
+		t.Errorf("a path cleaned to the script: %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+
 	for _, p := range []string{
 		ClientsPath,
 		ClientsPath + "minosctl_0.2.0-alpha.15_linux_amd64.tar.gz",
@@ -223,8 +239,10 @@ func TestClientsThroughTheHub(t *testing.T) {
 	}
 
 	none := newClientsTestAPI(t, nil)
-	if rec := serve(none, http.MethodGet, ClientsPath+clientsChecksums); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "carries no minosctl") {
-		t.Errorf("a hub without files: %d %q", rec.Code, rec.Body.String())
+	for _, p := range []string{ClientsPath + clientsChecksums, ScriptPath} {
+		if rec := serve(none, http.MethodGet, p); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "carries no minosctl") {
+			t.Errorf("a hub without files, %s: %d %q", p, rec.Code, rec.Body.String())
+		}
 	}
 }
 
