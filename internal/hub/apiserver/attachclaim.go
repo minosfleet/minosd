@@ -36,20 +36,25 @@ type RunRequest struct {
 }
 
 // ClaimedError is a request on a link that another run claimed, or that
-// its run did not sign: the one answer to every such request.
+// its run did not sign: the one answer to every such request. The claim
+// itself was signed in time, so a run whose clock drifts after it is rare.
 type ClaimedError struct {
 	At   time.Time
 	Host string
 }
 
 func (e *ClaimedError) Error() string {
-	return fmt.Sprintf("the attach link is claimed by another run of the attach line, at %s from %q; create a new link in the hub's Attach panel",
+	return fmt.Sprintf("the attach link is claimed by another run of the attach line, or this request is not signed by it in time: claimed at %s from %q; create a new link in the hub's Attach panel",
 		e.At.UTC().Format(time.RFC3339), e.Host)
 }
 
 // ErrBadAttachRequest is a claim or a report of a form the hub does not
 // take.
 var ErrBadAttachRequest = errors.New("not a claim or a report of the attach line")
+
+// ErrRunSignature is a claim not signed by its own key within five minutes
+// of the hub's clock: a machine whose clock is off, most often.
+var ErrRunSignature = errors.New("the claim is not signed in time by its own key: check this machine's clock against the hub's")
 
 // AttachClaimed is the hub's answer to a claim.
 type AttachClaimed struct {
@@ -58,8 +63,9 @@ type AttachClaimed struct {
 	ClusterName string `json:"clusterName"`
 	HubVersion  string `json:"hubVersion"`
 	// AgentManageImage is the hub's manage image, for a run whose owner
-	// chooses the manage mode in the terminal; minosctl checks its release
-	// signature itself. Empty when the hub has none.
+	// chooses the manage mode in the terminal; minosctl checks it as it
+	// checks any image a hub names before it applies it. Empty when the
+	// hub has none.
 	AgentManageImage string `json:"agentManageImage,omitempty"`
 }
 
@@ -72,22 +78,34 @@ const attachReportWindow = time.Hour
 // and no more than 253 characters.
 var hostRE = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9._-]{0,251}[A-Za-z0-9])?$`)
 
-// ClaimAttachLink binds an active link to the key of a run. A claim of a
-// link the same key claimed answers again; another key gets ClaimedError.
-// Nothing is minted and nothing reaches the cluster.
-func (s *Server) ClaimAttachLink(ctx context.Context, value string, body []byte, who Fetcher) (AttachClaimed, error) {
+// ClaimAttachLink binds an active link to the key of a run. The claim is
+// signed by the key it carries, so a clock that is off shows here, with a
+// true message, and not at the fetch. A claim of a link the same key
+// claimed answers again; another key gets ClaimedError. Nothing is minted
+// and nothing reaches the cluster.
+func (s *Server) ClaimAttachLink(ctx context.Context, value string, run RunRequest, who Fetcher) (AttachClaimed, error) {
 	var req struct {
 		PublicKey string `json:"publicKey"`
 		Host      string `json:"host"`
 	}
-	if err := strictJSON(body, &req); err != nil {
+	if err := strictJSON(run.Body, &req); err != nil {
 		return AttachClaimed{}, ErrBadAttachRequest
 	}
-	if _, err := attach.ParseRunKey(req.PublicKey); err != nil || !hostRE.MatchString(req.Host) {
+	key, err := attach.ParseRunKey(req.PublicKey)
+	if err != nil || !hostRE.MatchString(req.Host) {
 		return AttachClaimed{}, ErrBadAttachRequest
 	}
 	if !auth.WellFormed(value, auth.AttachLinkPrefix) {
 		return AttachClaimed{}, ErrAttachLinkRefused
+	}
+	if attach.VerifyRun(key, run.Method, run.Path, run.Header, run.Body, s.now()) != nil {
+		return AttachClaimed{}, ErrRunSignature
+	}
+	// A hub that could not serve the fetch claims nothing: the run would
+	// ask its questions for a link it cannot have.
+	if why := s.attach.missing(s.attach.images()); why != "" || s.audit == nil {
+		s.log.WarnContext(ctx, "an attach link was claimed and cannot be served; it is not claimed", "reason", why)
+		return AttachClaimed{}, ErrAttachLinkUnavailable
 	}
 	hash := auth.HashSecret(value)
 	var (
@@ -96,7 +114,7 @@ func (s *Server) ClaimAttachLink(ctx context.Context, value string, body []byte,
 		claimed  *ClaimedError
 		announce func()
 	)
-	err := s.write(ctx, func(q store.Queries, ev *events.Batch) error {
+	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
 		answer, refused, claimed, announce = AttachClaimed{}, false, nil, nil
 		l, err := q.GetAttachLinkByHash(ctx, hash)
 		if errors.Is(err, store.ErrNotFound) {
@@ -109,15 +127,8 @@ func (s *Server) ClaimAttachLink(ctx context.Context, value string, body []byte,
 		now := s.now()
 		entry := audit.Entry{ActorKind: l.CreatedByKind, ActorID: l.CreatedByID.String, Action: "claimAttachLink",
 			ResourceType: "attach-links", ResourceID: l.ID, SourceAddress: who.SourceAddress, UserAgent: who.UserAgent, RequestID: who.RequestID}
-		deny := func(reason string, status int) error {
-			if s.audit == nil {
-				return nil
-			}
-			if counted, err := q.NoteDeniedAttachLinkFetch(ctx, l.ID, maxDeniedAudits); err != nil || !counted {
-				return err
-			}
-			entry.Outcome, entry.Status, entry.Reason = audit.OutcomeDenied, status, reason
-			announce, err = s.audit.Within(ctx, q, entry)
+		deny := func(reason string, status int) (err error) {
+			announce, err = s.denyRun(ctx, q, l.ID, entry, reason, status)
 			return err
 		}
 		switch {
@@ -188,6 +199,19 @@ func (s *Server) ClaimAttachLink(ctx context.Context, value string, body []byte,
 	return answer, nil
 }
 
+// denyRun records a refused request of a run in the audit log, counted
+// with the link's refused fetches.
+func (s *Server) denyRun(ctx context.Context, q store.Queries, linkID string, entry audit.Entry, reason string, status int) (func(), error) {
+	if s.audit == nil {
+		return nil, nil
+	}
+	if counted, err := q.NoteDeniedAttachLinkFetch(ctx, linkID, maxDeniedAudits); err != nil || !counted {
+		return nil, err
+	}
+	entry.Outcome, entry.Status, entry.Reason = audit.OutcomeDenied, status, reason
+	return s.audit.Within(ctx, q, entry)
+}
+
 // checkRun says whether a request on a claimed link was signed by the run
 // that claimed it.
 func checkRun(l store.AttachLink, run *RunRequest, now time.Time) error {
@@ -215,12 +239,14 @@ type attachStep struct {
 	Mode              string `json:"mode,omitempty"`
 }
 
-var versionRE = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$`)
+var versionRE = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]{1,48})?$`)
 
 // ReportAttachProgress keeps a step a run reports on its link: signed by the
 // run that claimed it, while the link is active and for an hour after its
-// fetch. A step reported again replaces the one before.
-func (s *Server) ReportAttachProgress(ctx context.Context, value string, run RunRequest) error {
+// fetch. A step reported again replaces the one before. A link out of that
+// time, or never claimed, gets the one refusal; one whose run did not sign
+// the report gets ClaimedError and an entry in the audit log.
+func (s *Server) ReportAttachProgress(ctx context.Context, value string, run RunRequest, who Fetcher) error {
 	var req struct {
 		Step              string `json:"step"`
 		Machines          *int32 `json:"machines"`
@@ -245,11 +271,12 @@ func (s *Server) ReportAttachProgress(ctx context.Context, value string, run Run
 	}
 	hash := auth.HashSecret(value)
 	var (
-		refused bool
-		claimed error
+		refused  bool
+		claimed  error
+		announce func()
 	)
 	err := s.write(ctx, func(q store.Queries, ev *events.Batch) error {
-		refused, claimed = false, nil
+		refused, claimed, announce = false, nil, nil
 		l, err := q.GetAttachLinkByHash(ctx, hash)
 		if errors.Is(err, store.ErrNotFound) {
 			refused = true
@@ -259,19 +286,21 @@ func (s *Server) ReportAttachProgress(ctx context.Context, value string, run Run
 			return err
 		}
 		now := s.now()
-		if !l.ClaimKey.Valid {
+		switch {
+		case !l.ClaimKey.Valid:
 			refused = true
 			return nil
-		}
-		if claimed = checkRun(l, &run, now); claimed != nil {
-			return nil
-		}
-		switch {
 		case l.State == string(server.AttachLinkActive) && now.Before(store.Time(l.ExpiresAt)):
 		case l.State == string(server.AttachLinkUsed) && l.UsedAt.Valid && now.Before(store.Time(l.UsedAt.Int64).Add(attachReportWindow)):
 		default:
 			refused = true
 			return nil
+		}
+		if claimed = checkRun(l, &run, now); claimed != nil {
+			entry := audit.Entry{ActorKind: l.CreatedByKind, ActorID: l.CreatedByID.String, Action: "reportAttachProgress",
+				ResourceType: "attach-links", ResourceID: l.ID, SourceAddress: who.SourceAddress, UserAgent: who.UserAgent, RequestID: who.RequestID}
+			announce, err = s.denyRun(ctx, q, l.ID, entry, "the report is not signed by the run that claimed the link", http.StatusConflict)
+			return err
 		}
 		var kept []attachStep
 		if l.Progress.Valid {
@@ -301,6 +330,9 @@ func (s *Server) ReportAttachProgress(ctx context.Context, value string, run Run
 	if err != nil {
 		s.log.ErrorContext(ctx, "a report of the attach line could not be kept", "error", err.Error())
 		return ErrAttachLinkUnavailable
+	}
+	if announce != nil {
+		announce()
 	}
 	switch {
 	case claimed != nil:

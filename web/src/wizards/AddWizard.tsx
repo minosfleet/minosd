@@ -425,7 +425,7 @@ function Run(p: {
     );
   }
   const spentAt = p.spent?.usedAt ?? (p.link?.state === "used" ? p.link.usedAt : undefined);
-  if (p.spent || (p.link && p.link.state !== "active")) {
+  if (p.spent || (p.link && p.link.state !== "active" && p.link.state !== "claimed")) {
     const expired = p.link?.state === "expired" && !p.spent;
     return (
       <>

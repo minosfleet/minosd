@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -60,8 +61,8 @@ var (
 	claimedIDRE   = regexp.MustCompile(`^[a-z]{1,8}-[0-9a-f]{8,64}$`)
 	clusterNameRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	// The hub's version is shown, not acted on: a build's own may be
-	// anything git describes, or empty.
-	hubVersionRE = regexp.MustCompile(`^[0-9A-Za-z.+-]{0,64}$`)
+	// anything git describes, "(devel)", or empty.
+	hubVersionRE = regexp.MustCompile(`^[0-9A-Za-z.+()-]{0,64}$`)
 )
 
 // OpenLink checks a link and its trust and makes the run's key. It sends
@@ -132,6 +133,8 @@ func (s *LinkSession) Claim(ctx context.Context, host string) (Claimed, error) {
 		return Claimed{}, errors.New("the hub answers that there is no such attach link: it was used, it expired, or a newer link replaced it. Create a new one in the hub's Attach panel")
 	case http.StatusConflict:
 		return Claimed{}, errors.New(problemDetail(resp.Body, "the attach link is claimed by another run of the attach line; create a new link"))
+	case http.StatusBadRequest:
+		return Claimed{}, errors.New(problemDetail(resp.Body, "the hub did not take the claim (400); nothing was changed"))
 	case http.StatusTooManyRequests, http.StatusServiceUnavailable:
 		return Claimed{}, fmt.Errorf("the hub did not take the claim now (%d); nothing was changed: run the line again in a minute", resp.StatusCode)
 	default:
@@ -186,8 +189,12 @@ func (s *LinkSession) Report(ctx context.Context, p Progress) error {
 	return nil
 }
 
-// problemDetail reads the detail of a hub's problem answer, fit to print,
-// or says fallback.
+// maxHubWords is the most of a hub's own text minosctl prints.
+const maxHubWords = 200
+
+// problemDetail reads the detail of a hub's problem answer, fit to print
+// as one short line marked as the hub's words, or says fallback. A hub's
+// text never reads as minosctl's own advice over several lines.
 func problemDetail(body io.Reader, fallback string) string {
 	var p struct {
 		Detail string `json:"detail"`
@@ -195,5 +202,9 @@ func problemDetail(body io.Reader, fallback string) string {
 	if json.NewDecoder(io.LimitReader(body, maxProblemDetailRead)).Decode(&p) != nil || p.Detail == "" {
 		return fallback
 	}
-	return clean(p.Detail)
+	d := strings.Join(strings.Fields(p.Detail), " ")
+	if r := []rune(d); len(r) > maxHubWords {
+		d = string(r[:maxHubWords]) + "…"
+	}
+	return "the hub says: " + clean(d)
 }

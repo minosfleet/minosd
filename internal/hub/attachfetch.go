@@ -33,8 +33,10 @@ const fetchOperation = "fetchAttachLink"
 // attachRefusal is the one answer to every fetch refused for its link, its
 // path or its method: an unknown, used, expired or revoked link, a path that
 // is not a link, another method. The same status and the same bytes,
-// whatever the reason. Only the rate limit and a hub that cannot serve links
-// now answer otherwise.
+// whatever the reason. Otherwise answer only the rate limit, a hub that
+// cannot serve links now, and a run's requests on a link it claimed: 409
+// for a request its run did not sign, 400 for a claim or report of
+// another form, 413 for a body over 4 KiB.
 const attachRefusal = "no such attach link: it may have been used, revoked or have expired; create a new one"
 
 // The limits of fetches per source address: a burst of fetchBurst, then one
@@ -108,7 +110,7 @@ func (a *attachFetch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	escaped := r.URL.EscapedPath()
 	value, ok := strings.CutPrefix(escaped, apiserver.AttachLinkPath)
 	limits := a.limits
-	if ok && strings.HasSuffix(value, progressSuffix) && a.reports != nil {
+	if ok && r.Method == http.MethodPost && strings.HasSuffix(value, progressSuffix) && a.reports != nil {
 		limits = a.reports
 	}
 	if !limits.allow(source) {
@@ -135,7 +137,7 @@ func (a *attachFetch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.claim(w, r, strings.TrimSuffix(value, claimSuffix), run, who)
 		return
 	case r.Method == http.MethodPost && strings.HasSuffix(value, progressSuffix):
-		a.progress(w, r, strings.TrimSuffix(value, progressSuffix), run)
+		a.progress(w, r, strings.TrimSuffix(value, progressSuffix), run, who)
 		return
 	case r.Method != http.MethodGet:
 		refuseFetch(w)
@@ -172,7 +174,7 @@ func refuseFetch(w http.ResponseWriter) {
 
 // claim answers a run's claim of a link.
 func (a *attachFetch) claim(w http.ResponseWriter, r *http.Request, value string, run *apiserver.RunRequest, who apiserver.Fetcher) {
-	answer, err := a.srv.ClaimAttachLink(r.Context(), value, run.Body, who)
+	answer, err := a.srv.ClaimAttachLink(r.Context(), value, *run, who)
 	if a.runError(w, err) {
 		return
 	}
@@ -182,8 +184,8 @@ func (a *attachFetch) claim(w http.ResponseWriter, r *http.Request, value string
 }
 
 // progress keeps a step a run reports.
-func (a *attachFetch) progress(w http.ResponseWriter, r *http.Request, value string, run *apiserver.RunRequest) {
-	if a.runError(w, a.srv.ReportAttachProgress(r.Context(), value, *run)) {
+func (a *attachFetch) progress(w http.ResponseWriter, r *http.Request, value string, run *apiserver.RunRequest, who apiserver.Fetcher) {
+	if a.runError(w, a.srv.ReportAttachProgress(r.Context(), value, *run, who)) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -198,6 +200,8 @@ func (a *attachFetch) runError(w http.ResponseWriter, err error) bool {
 		return false
 	case errors.As(err, &claimed):
 		httpapi.WriteProblem(w, http.StatusConflict, claimed.Error())
+	case errors.Is(err, apiserver.ErrRunSignature):
+		httpapi.WriteProblem(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, apiserver.ErrBadAttachRequest):
 		httpapi.WriteProblem(w, http.StatusBadRequest, "not a claim or a report of the attach line this hub takes")
 	case errors.Is(err, apiserver.ErrAttachLinkUnavailable):

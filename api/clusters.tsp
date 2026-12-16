@@ -467,16 +467,19 @@ enum AttachLinkState {
  *
  * A run of the attach line (`minosctl attach --wizard`) first claims the link:
  * `POST /attach/{value}/claim` with a JSON object of `publicKey` (the base64 of an ed25519 public
- * key the run makes and keeps in memory) and `host` (the run's host name). The answer is a JSON
- * object of `linkId`, `clusterId`, `clusterName` and `hubVersion`. From then on the link serves
- * that run only: its fetch and its reports, `POST /attach/{value}/progress` with a JSON object of
+ * key the run makes and keeps in memory) and `host` (the run's host name), signed as below by
+ * that key; a signature that does not hold gets 400. The answer is a JSON object of `linkId`,
+ * `clusterId`, `clusterName`, `hubVersion` and, when the hub has one, `agentManageImage`. From
+ * then on the link serves that run only: its fetch and its reports, `POST /attach/{value}/progress` with a JSON object of
  * `step` and, as the step has them, `machines`, `talosVersion`, `kubernetesVersion` and `mode`
  * (the fields of AttachProgress), carry the headers `Minosd-Run-Time` (unix seconds,
  * within five minutes of the hub's) and `Minosd-Run-Signature`, the base64 ed25519 signature of
  * `minosd-attach-run/1\n<method>\n<path>\n<time>\n<hex sha256 of the body>`. A claim of a
  * claimed link with the same key answers again; with another key, and a fetch or a report that
- * the run did not sign, get 409, naming when and from which host the link was claimed. Reports are
- * taken until the link expires, and for an hour after its fetch.
+ * the run did not sign, get 409, naming when and from which host the link was claimed, and are
+ * audited. A claim or report of another form gets 400, a body over 4 KiB 413. Reports are taken
+ * until the link expires, and for an hour after its fetch; then they get 404. The steps stay on
+ * the link while it exists.
  */
 model AttachLink {
   @visibility(Lifecycle.Read)
@@ -504,7 +507,7 @@ model AttachLink {
   @visibility(Lifecycle.Read)
   claimedAt?: utcDateTime;
 
-  /** The run that claimed the link, as it named itself and where it came from. */
+  /** The run that claimed the link, as it named itself. Where it came from is in the audit log. */
   @visibility(Lifecycle.Read)
   claimedBy?: AttachRun;
 
@@ -515,12 +518,9 @@ model AttachLink {
 
 /** A run of the attach line, as it claimed a link. */
 model AttachRun {
-  /** The host name the run gave; the hub does not check it. */
+  /** The host name the run gave: a host name's characters, not checked further. */
   @maxLength(253)
   host: string;
-
-  /** The address the claim came from, as the hub's audit log names a client. */
-  sourceAddress: string;
 }
 
 /** A step of a run of the attach line. */
@@ -568,10 +568,12 @@ model AttachProgress {
   machines?: int32;
 
   /** The Talos version of the cluster's control plane, with clusterChecked. */
+  @maxLength(64)
   @pattern("^v[0-9]+\\.[0-9]+\\.[0-9]+([-+][0-9A-Za-z.-]+)?$")
   talosVersion?: string;
 
   /** The Kubernetes version of the cluster, with clusterChecked. */
+  @maxLength(64)
   @pattern("^v[0-9]+\\.[0-9]+\\.[0-9]+([-+][0-9A-Za-z.-]+)?$")
   kubernetesVersion?: string;
 

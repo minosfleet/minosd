@@ -130,7 +130,9 @@ func (s *Server) attachLinkView(l store.AttachLink) server.AttachLink {
 			v.State = server.AttachLinkClaimed
 		}
 		v.ClaimedAt = store.NullTime(l.ClaimedAt)
-		v.ClaimedBy = &server.AttachRun{Host: l.ClaimHost.String, SourceAddress: l.ClaimSource.String}
+		// The address the claim came from is the audit log's, for those who
+		// may read it; a viewer of the cluster sees the host the run gave.
+		v.ClaimedBy = &server.AttachRun{Host: l.ClaimHost.String}
 	}
 	v.Progress = progressView(l.Progress)
 	return v
@@ -411,7 +413,8 @@ func spendable(l store.AttachLink, now time.Time) bool {
 // write: when anything fails, nothing is spent and nothing is issued. Every
 // other fetch gets ErrAttachLinkRefused. A value the hub does not hold, or a
 // link it has recorded enough refusals of, is refused on a read: only a
-// link the hub holds takes the store's one writer.
+// link the hub holds takes the store's one writer. A claimed link, still
+// active, takes it for every fetch, its signature checked inside the write.
 //
 // A link is refused, too, while its cluster has an agent bound to the hub:
 // its join token would replace that agent. Detach first.
