@@ -51,7 +51,11 @@ interface Call {
 
 interface Stand {
   cluster: Record<string, unknown> & { id: string };
-  linkState?: "active" | "used" | "expired";
+  linkState?: "active" | "claimed" | "used" | "expired";
+  /** What the link says of its run: the claim and the steps. */
+  run?: Record<string, unknown>;
+  /** The hub's version, as its read says it. */
+  version?: string;
   /** Minutes since the link was used. */
   usedAgo?: number;
   links?: unknown[];
@@ -99,7 +103,8 @@ function hub(stand: Stand) {
       if (method === "DELETE") return stand.deleteStatus ? json(stand.deleteStatus, { status: stand.deleteStatus, detail: "refused" }) : json(204, null);
       if (path === `${api}/clusters/${cid}`) return json(200, stand.cluster);
       const m = new RegExp(`^${api}/clusters/${cid}/attach-links/(al-\\d+)$`).exec(path);
-      if (m) return json(200, { id: m[1], clusterId: cid, createdAt: ago(0), expiresAt: new Date(Date.now() + 3_600_000).toISOString(), state: stand.linkState ?? "active", ...(stand.linkState === "used" ? { usedAt: ago(stand.usedAgo ?? 0) } : {}) });
+      if (m) return json(200, { id: m[1], clusterId: cid, createdAt: ago(0), expiresAt: new Date(Date.now() + 3_600_000).toISOString(), state: stand.linkState ?? "active", ...(stand.linkState === "used" ? { usedAt: ago(stand.usedAgo ?? 0) } : {}), ...stand.run });
+      if (path === `${api}/hub`) return json(200, { version: stand.version ?? "v0.2.0-alpha.16", apiVersion: "v1alpha1" });
       if (path === `${api}/clusters/${cid}/attach-links`) return json(200, { items: stand.links ?? [] });
       if (path === `${api}/clusters/${cid}/join-tokens`) return json(200, { items: stand.tokens ?? [] });
       if (path === `${api}/clusters/${cid}/machines`) return json(200, { items: [{ id: "mc-1", clusterId: cid, hostname: "cp-1", addresses: ["10.0.0.7"], role: "controlplane", stage: "running", ready: true, lastSeenAt: ago(0), versions: { talos: "v1.13.12", extensions: [] } }] });
@@ -185,7 +190,7 @@ describe("the add wizard", () => {
     await add();
     expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual([`${api}/clusters`, `${api}/clusters/cl-n/attach-links`]);
     expect(JSON.parse(calls.filter((c) => c.method === "POST").at(-1)?.body ?? "{}")).toEqual({ expiresInSeconds: 3600 });
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Kubeconfig")));
+    await waitFor(() => expect(document.activeElement).toBe(within(screen.getByRole("group", { name: "the line" })).getByRole("button")));
     // Once the record is made the version is part of the step's summary, no longer a choice.
     expect(screen.queryByRole("radiogroup", { name: "Talos version of the cluster" })).toBeNull();
     expect(screen.getByText("Talos 1.14").closest(".asum")?.textContent).toContain("edge");
@@ -246,8 +251,9 @@ describe("the add wizard", () => {
     const text = cmdText("the command");
     expect(text).toContain("--kubeconfig ~/'my files/kc' --kube-context ops@edge \\");
     expect(text).toContain("--talosconfig /etc/talos/config --talos-context 'edge; reboot'");
-    // No talosctl and no kubectl in sight: they are one fold away, in the documentation. The command and the link.
-    expect(document.querySelectorAll("pre[data-cmd]")).toHaveLength(2);
+    // No talosctl and no kubectl in sight: they are one fold away, in the documentation. The line, the command and the link.
+    expect(document.querySelectorAll("pre[data-cmd]")).toHaveLength(3);
+    expect((screen.getByText("minosctl with flags, for scripts").closest("details") as HTMLDetailsElement).open).toBe(false);
     expect(document.body.textContent).not.toMatch(/talosctl -n|kubectl apply/);
     const byHand = screen.getByText("Without minosctl").closest("details") as HTMLDetailsElement;
     expect(byHand.open).toBe(false);
@@ -255,13 +261,24 @@ describe("the add wizard", () => {
     expect(byHand.textContent).toContain("“The inventory, Talos 1.14”");
   });
 
-  it("says what is needed, and where minosctl is", async () => {
+  it("gives one line with the link inside: the release's script for a released hub, the hub's own with a warning otherwise", async () => {
     hub({ cluster: pending });
     show({ kind: "add" });
     await add();
-    const need = screen.getByText("You need").closest("p") as HTMLElement;
-    expect(need.textContent).toContain("admin kubeconfig and talosconfig, and minosctl");
-    expect(need.textContent).toContain("docs/release.md, “What a release holds”");
+    await waitFor(() =>
+      expect(cmdText("the line")).toBe([`sh -c "$(curl -fsSL https://github.com/minosfleet/minosd/releases/download/v0.2.0-alpha.16/attach.sh)" \\`, `  attach '${URL_}' --pin '${PIN}'`].join("\n")),
+    );
+    expect(screen.getByText(/On a machine with the cluster's admin kubeconfig and talosconfig/)).toBeTruthy();
+    expect(document.body.textContent).toContain("docs/attach.md, “The attach line”");
+    expect(document.body.textContent).not.toContain("compares minosctl with the hub only");
+  });
+
+  it("gives a hub that runs no release its own script, pinned, and says so", async () => {
+    hub({ cluster: pending, version: "v0.2.0-alpha.15-12-gabcdef0" });
+    show({ kind: "add" });
+    await add();
+    await waitFor(() => expect(cmdText("the line")).toContain(`curl -fsSL --pinnedpubkey '${PIN}' -k ${new URL(URL_).origin}/attach.sh`));
+    expect(document.body.textContent).toContain("its own script compares minosctl with the hub only");
   });
 
   it("fetches with no pin where the hub's certificate is publicly trusted", async () => {
@@ -270,6 +287,8 @@ describe("the add wizard", () => {
     await add();
     expect(cmdText("the command")).toContain("minosctl attach --link - \\\n  --cluster-id cl-n \\");
     expect(cmdText("the command")).not.toContain("--pin");
+    await waitFor(() => expect(cmdText("the line")).toContain(`attach '${URL_}'`));
+    expect(cmdText("the line")).not.toContain("pin");
   });
 
   it("remembers the four fields per cluster, the kube context under the key the cluster's other commands share", async () => {
@@ -322,33 +341,56 @@ describe("the add wizard", () => {
     await waitFor(() => expect(screen.getByText(/^00:1[45]:/)).toBeTruthy());
   });
 
-  it("ticks each step only on what the hub says: the link fetched, the agent joined, the first report with Talos read", async () => {
+  it("ticks each step only on what the hub says: the run's claim and reports, the agent joined, the mode", async () => {
     const stand: Stand = { cluster: pending };
     hub(stand);
     show({ kind: "add" });
     await add();
     const ticked = () =>
       [...document.querySelectorAll("ol.vst > li")].map((li) => `${li.querySelector(".sh")?.textContent?.replace(/^[\d✓]/, "").replace(", done", "")}:${li.classList.contains("done") ? "done" : li.getAttribute("aria-current") ? "now" : "later"}`);
-    expect(ticked()).toEqual(["Command ran:now", "Talos access switched on:later", "Agent installed:later", "Connected:later"]);
-    // minosctl fetched the link: the command ran. Talos is not seen by the hub yet, nor the agent.
+    expect(ticked()).toEqual(["Link claimed by a run:now", "Cluster checked:later", "Your yes in the terminal:later", "Talos access switched on:later", "Agent connected:later", "Mode, as chosen there:later"]);
+    // The run claimed the link and checked the cluster; it waits for the yes.
+    stand.linkState = "claimed";
+    stand.run = {
+      claimedAt: ago(0),
+      claimedBy: { host: "bastion-1", sourceAddress: "192.0.2.7" },
+      progress: [
+        { step: "clusterChecked", at: ago(0), machines: 4, talosVersion: "v1.14.7" },
+        { step: "awaitingYes", at: ago(0) },
+      ],
+    };
+    await act(() => client.invalidateQueries());
+    await screen.findByText("Link claimed");
+    expect(ticked()).toEqual(["Link claimed by a run on bastion-1:done", "Cluster checked: 4 machines, Talos 1.14.7:done", "Waiting for your yes in the terminal:now", "Talos access switched on:later", "Agent connected:later", "Mode, as chosen there:later"]);
+    expect(document.body.textContent).toContain("a copy of the line is worthless now");
+    // The yes, the fetch, Talos access on, the manifest applied.
     stand.linkState = "used";
+    stand.run = { ...stand.run, progress: [...(stand.run.progress as unknown[]), { step: "talosAccessOn", at: ago(0) }, { step: "manifestApplied", at: ago(0) }] };
     await act(() => client.invalidateQueries());
-    await screen.findByText("Waiting for the agent…");
-    expect(ticked()).toEqual(["Command ran:done", "Talos access switched on:now", "Agent installed:later", "Connected:later"]);
-    // The agent joined with the fetch's join token.
-    stand.tokens = [{ id: "jt-1", clusterId: "cl-n", state: "used", createdAt: ago(0), expiresAt: ago(-60) }];
-    await act(() => client.invalidateQueries());
-    await waitFor(() => expect(ticked()).toEqual(["Command ran:done", "Talos access switched on:now", "Agent installed:done", "Connected:later"]));
-    // The first report, with the Talos versions the agent read through Talos API access.
+    await waitFor(() => expect(ticked()).toEqual(["Link claimed by a run on bastion-1:done", "Cluster checked: 4 machines, Talos 1.14.7:done", "Your yes in the terminal:done", "Talos access switched on:done", "Agent connected:now", "Mode, as chosen there:later"]));
+    // The agent reports; the run sets the mode.
     stand.cluster = { ...connected, id: "cl-n", name: "edge" };
+    stand.run = { ...stand.run, progress: [...(stand.run.progress as unknown[]), { step: "modeSet", at: ago(0), mode: "observe" }] };
     await act(() => client.invalidateQueries());
-    const ok = await screen.findByText("Connected ✓");
-    expect(ok.closest("[role=status]")).toBeTruthy();
-    expect(ticked()).toEqual(["Command ran:done", "Talos access switched on:done", "Agent installed:done", "Connected:done"]);
+    await screen.findByText("Connected ✓");
+    expect(ticked()).toEqual(["Link claimed by a run on bastion-1:done", "Cluster checked: 4 machines, Talos 1.14.7:done", "Your yes in the terminal:done", "Talos access switched on:done", "Agent connected:done", "Mode: observe:done"]);
     await waitFor(() => expect(document.activeElement?.textContent).toBe("Open edge"));
   });
 
-  it("does not tick Talos for a report that carries no Talos version", async () => {
+  it("says when the run stopped before it changed the cluster, and offers a new link", async () => {
+    const stand: Stand = { cluster: pending };
+    const calls = hub(stand);
+    show({ kind: "add" });
+    await add();
+    stand.linkState = "claimed";
+    stand.run = { claimedAt: ago(0), claimedBy: { host: "laptop", sourceAddress: "192.0.2.7" }, progress: [{ step: "clusterChecked", at: ago(0) }, { step: "stopped", at: ago(0) }] };
+    await act(() => client.invalidateQueries());
+    const alert = await screen.findByText("The run stopped");
+    fireEvent.click(within(alert.closest("[role=alert]") as HTMLElement).getByRole("button", { name: "New link" }));
+    await waitFor(() => expect(calls.filter((c) => c.method === "POST" && c.path.endsWith("/attach-links"))).toHaveLength(2));
+  });
+
+  it("does not tick Talos for a report that carries no Talos version, when the run said nothing of it", async () => {
     const stand: Stand = { cluster: { ...connected, id: "cl-n", name: "edge", observed: { ...connected.observed, talosVersions: [] } }, linkState: "used" };
     hub(stand);
     show({ kind: "add" });
@@ -357,7 +399,6 @@ describe("the add wizard", () => {
     await screen.findByText("Connected ✓");
     const talos = [...document.querySelectorAll("ol.vst > li")].find((li) => li.textContent?.includes("Talos access switched on")) as HTMLElement;
     expect(talos.classList.contains("done")).toBe(false);
-    expect(talos.textContent).toContain("Ticks when the agent reads Talos through it.");
   });
 
   it("names the registry of the agent's image when no agent came after the fetch, and the checks name the cluster's context", async () => {

@@ -15,10 +15,11 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { Link } from "react-router";
 
 import { ApiError } from "../api/fetcher";
-import { createAttachLink, createCluster, getGetAttachLinkQueryOptions, getGetClusterQueryOptions, getGetTalosAccessPatchesQueryOptions, getListJoinTokensQueryOptions, listAttachLinks } from "../api/gen/minosd";
+import { createAttachLink, createCluster, getGetAttachLinkQueryOptions, getGetClusterQueryOptions, getGetHubQueryOptions, getGetTalosAccessPatchesQueryOptions, getListJoinTokensQueryOptions, listAttachLinks } from "../api/gen/minosd";
 import type { AttachLink, AttachLinkIssued, Cluster } from "../api/gen/minosd.schemas";
 import { defaultLine, NS, reportedLine } from "../lib/attachcmds";
 import { addState, countdown, DEFAULT_EXPIRY, EXPIRIES, linkRefusal, stepsSeen, type AddState } from "../lib/attachlink";
+import { attachLine, lineSteps, runStopped } from "../lib/attachline";
 import { parseLabels } from "../lib/labels";
 import { answerLost, idempotent } from "../lib/issue";
 import { attachCommand, kubeFlags, loadFiles, saveFiles, type Files } from "../lib/minosctl";
@@ -69,6 +70,8 @@ export function AddWizard({ start, onClose, onKeep }: { start?: Cluster; onClose
   const link = useQuery({ ...getGetAttachLinkQueryOptions(id, issued?.id ?? ""), enabled: Boolean(issued) });
   const linkNow = link.data ?? issued ?? undefined;
   const used = linkNow?.state === "used";
+  // The hub's version names the release whose attach.sh the line fetches.
+  const hub = useQuery({ ...getGetHubQueryOptions(), staleTime: Infinity, retry: false });
   // A cluster opened again whose agent is bound gets no link (the hub answers 409): said at once.
   const [bound] = useState(() => start?.attachment.state === "connected" || start?.attachment.state === "stale");
   const joined = c?.attachment.state === "connected" || c?.attachment.state === "stale";
@@ -156,7 +159,8 @@ export function AddWizard({ start, onClose, onKeep }: { start?: Cluster; onClose
     }
   };
 
-  // The focus follows the steps: the first field when the command appears, the outcome after.
+  // The focus follows the steps: the line's Copy when the line appears (the first field when
+  // there is no line), the outcome after.
   const panel = useRef<HTMLDivElement>(null);
   const focusKey = !cluster ? "name" : `${state}:${issued ? "cmd" : spent ? "spent" : "wait"}`;
   const lastFocus = useRef("");
@@ -173,13 +177,10 @@ export function AddWizard({ start, onClose, onKeep }: { start?: Cluster; onClose
   }, [focusKey]);
 
   const f = files ?? loadFiles(id);
-  const ticks = [
-    { title: "Command ran", done: seen.ran },
-    { title: "Talos access switched on", done: seen.talos, hint: "Ticks when the agent reads Talos through it." },
-    { title: "Agent installed", done: seen.agent },
-    { title: "Connected", done: seen.joined, hint: "The agent reached the hub and sent its first report." },
-  ];
-  const ranAt = (spent ?? linkNow)?.usedAt;
+  const ticks = lineSteps({ link: spent ?? linkNow, cluster: c });
+  const stopped = !joined && runStopped(spent ?? linkNow);
+  const claimed = Boolean((spent ?? linkNow)?.claimedAt);
+  const ranAt = (spent ?? linkNow)?.claimedAt ?? (spent ?? linkNow)?.usedAt;
   return (
     <div className="pw add" ref={panel}>
       <div className="pb">
@@ -213,8 +214,8 @@ export function AddWizard({ start, onClose, onKeep }: { start?: Cluster; onClose
           <>
             <Step
               n={2}
-              title="Run one command"
-              done={seen.ran}
+              title="Run one line in a terminal"
+              done={seen.ran || claimed}
               aside={
                 ranAt && (
                   <>
@@ -223,10 +224,9 @@ export function AddWizard({ start, onClose, onKeep }: { start?: Cluster; onClose
                 )
               }
             >
-              <p className="fhint">
-                <b>You need</b> the cluster's admin <code>kubeconfig</code> and <code>talosconfig</code>, and <code>minosctl</code> of this hub's release: <DocRef page="release.md" section="What a release holds" />.
-              </p>
+              <p className="fhint">On a machine with the cluster's admin kubeconfig and talosconfig. It asks before it changes anything.</p>
               <Run
+                version={hub.data?.version}
                 issued={issued}
                 link={linkNow}
                 spent={spent}
@@ -243,9 +243,15 @@ export function AddWizard({ start, onClose, onKeep }: { start?: Cluster; onClose
                 onNewLink={() => newLink()}
               />
             </Step>
-            <Step n={3} title="Waiting for the agent" done={seen.joined} aside={`${ticks.filter((t) => t.done).length} of 4`}>
-              <Checklist items={ticks} />
-              {state !== "unused" && <Connect state={state} cluster={c} link={linkNow} issued={issued} files={f} now={now} onNewLink={() => newLink()} />}
+            <Step n={3} title="Following the terminal" done={ticks.every((t) => t.done)} aside={`${ticks.filter((t) => t.done).length} of ${ticks.length}`}>
+              <Checklist items={ticks.map((t) => ({ title: t.title, done: t.done }))} />
+              {stopped ? (
+                <Live tone="bad" role="alert" onNewLink={() => newLink()}>
+                  <b>The run stopped</b> before it changed the cluster. A new link ends this one.
+                </Live>
+              ) : (
+                state !== "unused" && <Connect state={state} cluster={c} link={linkNow} issued={issued} files={f} now={now} onNewLink={() => newLink()} />
+              )}
               <WithoutMinosctl line={shownLine} />
             </Step>
           </>
@@ -400,8 +406,9 @@ function NameStep({ onAdded, onTyped }: { onAdded(c: Cluster): void; onTyped(typ
   );
 }
 
-/** Step 1: the files and contexts, the command with the link, and the link's state. */
+/** Step 2: the line with the link inside, and the link's state; the flags for scripts folded. */
 function Run(p: {
+  version?: string;
   issued: AttachLinkIssued | null;
   link: AttachLink | undefined;
   spent: AttachLink | null;
@@ -425,6 +432,17 @@ function Run(p: {
     );
   }
   const spentAt = p.spent?.usedAt ?? (p.link?.state === "used" ? p.link.usedAt : undefined);
+  if (p.link?.state === "claimed" && !p.spent) {
+    return (
+      <p className="stl">
+        <b>Link claimed</b>
+        <span>
+          by a run on <span className="data">{p.link.claimedBy?.host ?? "—"}</span> at <span className="data">{p.link.claimedAt?.slice(11, 19)}</span>
+        </span>
+        <span>a copy of the line is worthless now</span>
+      </p>
+    );
+  }
   if (p.spent || (p.link && p.link.state !== "active" && p.link.state !== "claimed")) {
     const expired = p.link?.state === "expired" && !p.spent;
     return (
@@ -455,16 +473,10 @@ function Run(p: {
     );
   }
   const cmd = attachCommand({ url: p.issued.secretUrl, trust: p.issued.fetchTrust, clusterId: p.clusterId, files: p.files });
-  return (
+  const line = attachLine({ url: p.issued.secretUrl, trust: p.issued.fetchTrust, version: p.version });
+  const flags = (
     <>
-      <p className="stl" aria-busy={p.making || undefined}>
-        <b>Link unused</b>
-        <span>
-          ends in <span className="data">{countdown(Date.parse(p.issued.expiresAt) - p.now)}</span>
-        </span>
-        <span>works once</span>
-      </p>
-      <FilesFields value={p.files} onChange={p.onFiles} focus />
+      <FilesFields value={p.files} onChange={p.onFiles} focus={line.lines.length === 0} />
       <Command label="the command" lines={cmd} />
       {cmd.length === 0 ? (
         <p className="fwarn">The hub gave an address no command can carry.</p>
@@ -472,6 +484,32 @@ function Run(p: {
         <>
           <p className="fhint">Paste the link when asked (hidden); it then shows its changes and asks.</p>
           <Command label="the link" lines={[p.issued.secretUrl]} />
+        </>
+      )}
+    </>
+  );
+  return (
+    <>
+      <p className="stl" aria-busy={p.making || undefined}>
+        <b>Link unused</b>
+        <span>
+          ends in <span className="data">{countdown(Date.parse(p.issued.expiresAt) - p.now)}</span>
+        </span>
+        <span>works for one run</span>
+      </p>
+      {line.lines.length === 0 ? (
+        flags
+      ) : (
+        <>
+          <Command label="the line" lines={line.lines} stepFocus />
+          {line.fromHub && <p className="fwarn">This hub runs no release: its own script compares minosctl with the hub only.</p>}
+          <p className="fhint">
+            macOS (Apple silicon) and Linux. <DocRef page="attach.md" section="The attach line" />
+          </p>
+          <details className="fold">
+            <summary>minosctl with flags, for scripts</summary>
+            <div className="in">{flags}</div>
+          </details>
         </>
       )}
       <div className="picks">

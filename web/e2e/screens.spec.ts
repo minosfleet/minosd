@@ -506,7 +506,7 @@ test("the palette finds a machine by its hostname through the API", async ({ pag
 
 // The tests below change the hub, on a server of their own.
 
-test("adding a cluster: the wizard gives one minosctl command with a one-time link, ticks what the hub sees, and says Connected", async ({ page, request }) => {
+test("adding a cluster: the wizard gives one line with a one-time link inside, ticks what the hub sees, and says Connected", async ({ page, request }) => {
   const w = watch(page, WRITE);
   await page.goto(WRITE + "/clusters");
   await expect(rows(page).first()).toBeVisible();
@@ -519,26 +519,28 @@ test("adding a cluster: the wizard gives one minosctl command with a one-time li
   await panel.getByLabel("Labels").fill("env=test");
   await panel.getByLabel("Labels").press("Enter");
   await expect(panel).toContainText("Link unused");
-  await expect(panel.getByLabel("Kubeconfig", { exact: true })).toBeFocused();
-  await page.keyboard.type("~/e2e-add/kubeconfig");
-  const cmd = panel.getByRole("group", { name: "the command", exact: true }).locator("pre");
-  await expect(cmd).toContainText("--kubeconfig ~/e2e-add/kubeconfig --kube-context KUBE_CONTEXT");
-  await expect(cmd).toContainText("--talosconfig TALOSCONFIG_FILE --talos-context TALOS_CONTEXT");
-  // The keyboard path: the three other fields, then Copy.
-  for (let i = 0; i < 4; i++) await page.keyboard.press("Tab");
-  await expect(panel.getByRole("button", { name: "Copy the command" })).toBeFocused();
-  const text = (await cmd.textContent()) ?? "";
-  expect(text).toContain("minosctl attach --link - ");
-  // The link is copied on its own, for minosctl's question.
+  // The focus is on the line's Copy: one line, the link inside, the hub pinned.
+  await expect(panel.getByRole("button", { name: "Copy the line" })).toBeFocused();
+  const line = (await panel.getByRole("group", { name: "the line", exact: true }).locator("pre").textContent()) ?? "";
+  expect(line).toMatch(/^sh -c "\$\(curl -fsSL /);
+  // minosctl with flags is one fold away, for scripts, with the link apart: not on its command line.
+  await panel.getByText("minosctl with flags, for scripts").click();
   const link = (await panel.getByRole("group", { name: "the link", exact: true }).locator("pre").textContent()) ?? "";
   const url = /^https:\/\/[^\s']+\/attach\/([^\s']+)$/.exec(link);
   expect(url, link).toBeTruthy();
-  expect(text).not.toContain(link);
+  expect(line).toContain(`attach '${link}' --pin 'sha256//`);
   const value = url?.[1] ?? "";
+  await panel.getByLabel("Kubeconfig", { exact: true }).fill("~/e2e-add/kubeconfig");
+  const cmd = panel.getByRole("group", { name: "the command", exact: true }).locator("pre");
+  await expect(cmd).toContainText("--kubeconfig ~/e2e-add/kubeconfig --kube-context KUBE_CONTEXT");
+  await expect(cmd).toContainText("--talosconfig TALOSCONFIG_FILE --talos-context TALOS_CONTEXT");
+  const text = (await cmd.textContent()) ?? "";
+  expect(text).toContain("minosctl attach --link - ");
+  expect(text).not.toContain(link);
   expect(text).toContain("--pin 'sha256//");
   expect(text).toContain(`--cluster-id ${await clusterId(request, WRITE, "e2e-add")} `);
   // No talosctl and no kubectl in the panel: the way by hand is in the documentation.
-  await expect(panel.locator("pre[data-cmd]")).toHaveCount(2);
+  await expect(panel.locator("pre[data-cmd]")).toHaveCount(3);
   // The panel passes axe in this state; the list behind it stays in sight.
   const axe = await new AxeBuilder({ page }).include("dialog").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   expect(axe.violations.map((v) => v.id)).toEqual([]);
@@ -548,19 +550,20 @@ test("adding a cluster: the wizard gives one minosctl command with a one-time li
   await expect(panel).toBeVisible();
   await expect(panel.locator("p.keep")).toHaveText("The link is unused: close with ✕ to end it.");
 
-  // Something fetches the link (the development server stands in for curl); then the agent joins.
+  // Something fetches the link without a claim, as minosctl with flags does (the development
+  // server stands in for it); then the agent joins.
   expect((await request.post(`${WRITE}/dev/attach/${value}`)).status()).toBe(204);
   await expect(panel).toContainText("Waiting for the agent…", { timeout: 10_000 });
   const step = (name: string) => panel.locator("ol.vst > li", { hasText: name });
-  await expect(step("Command ran")).toHaveClass(/done/);
+  await expect(step("Your yes in the terminal")).toHaveClass(/done/);
   await expect(step("Talos access switched on")).not.toHaveClass(/done/);
-  await expect(step("Connected")).not.toHaveClass(/done/);
+  await expect(step("Agent connected")).not.toHaveClass(/done/);
   expect((await request.post(`${WRITE}/dev/attach/${value}`)).status()).toBe(404);
   const id = await clusterId(request, WRITE, "e2e-add");
   expect((await request.post(`${WRITE}/dev/clusters/${id}/enrol`)).status()).toBe(204);
   const ok = panel.getByText("Connected ✓");
   await expect(ok).toBeVisible({ timeout: 10_000 });
-  for (const name of ["Command ran", "Talos access switched on", "Agent installed", "Connected"]) await expect(step(name)).toHaveClass(/done/);
+  for (const name of ["Link claimed by a run", "Cluster checked", "Your yes in the terminal", "Talos access switched on", "Agent connected", "Mode"]) await expect(step(name)).toHaveClass(/done/);
   // Green: the colour of its state, Healthy, in the list behind.
   const row = rows(page).filter({ hasText: "e2e-add" });
   await expect(row).toContainText("Healthy");
