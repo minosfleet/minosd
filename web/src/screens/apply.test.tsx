@@ -204,7 +204,7 @@ describe("applying the intent", () => {
     const area = await screen.findByRole("textbox", { name: "Patches, YAML" });
     await waitFor(() => expect(textOf(area)).toBe(intent.patches));
     fireEvent.click(screen.getByRole("button", { name: /^Review/ }));
-    expect(screen.getByRole("list", { name: "Steps of the change" }).querySelector("[aria-current=step]")?.textContent).toBe("Review what it changes");
+    expect(screen.getByRole("list", { name: "Steps of the change" }).querySelector("[aria-current=step]")?.textContent).toBe("Review");
     expect(screen.getByText("Version 5 is the same text as version 4.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Save as version 5, apply later" })).toBeTruthy();
     expect(sent).toHaveLength(0);

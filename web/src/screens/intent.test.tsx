@@ -362,7 +362,7 @@ describe("the edit mode", () => {
     typeText(area, "machine:\n  sysctls: {a: \"1\"}\n");
     // Ctrl Enter reviews; nothing is sent before the save.
     fireEvent.keyDown(area, { key: "Enter", ctrlKey: true });
-    expect(screen.getByRole("list", { name: "Steps of the change" }).querySelector("[aria-current=step]")?.textContent).toBe("Review and save");
+    expect(screen.getByRole("list", { name: "Steps of the change" }).querySelector("[aria-current=step]")?.textContent).toBe("Review");
     expect(screen.getByText("Version 1 holds 2 lines.")).toBeTruthy();
     expect(sent).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Save as version 1" }));
