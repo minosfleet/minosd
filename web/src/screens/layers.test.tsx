@@ -286,7 +286,7 @@ describe("the Intent tab", () => {
     await waitFor(() => expect(container.querySelectorAll(".parts .lst")).toHaveLength(7));
     const lines = Object.fromEntries([...container.querySelectorAll(".parts tbody tr")].map((tr) => [tr.querySelector(".pn")?.textContent, tr.querySelector(".lst")?.textContent]));
     const ordered = [...container.querySelectorAll(".parts tbody tr .lst")].map((x) => x.textContent);
-    expect(lines.Base).toBe("matches on 31 not compared");
+    expect(lines.Common).toBe("matches on 31 not compared");
     expect(ordered).toEqual([
       "matches on 31 not compared",
       "not compared",
@@ -326,26 +326,26 @@ describe("the Intent tab", () => {
       ["alpha-w-1", "2", "not compared"],
       ["alpha-w-2", "2", "not compared"],
     ]);
-    const band = screen.getByText("Not compared yet").closest("[role]") ?? document.body;
-    expect(band.textContent).toContain("1 with nothing declared");
-    expect(band.textContent).toContain("2 nodes");
+    const band = screen.getByText(/^Not compared with version \d+ yet\.$/).closest("[role]") ?? document.body;
+    expect(band.textContent).toContain("1 with nothing in the configuration");
+    expect(band.textContent).toContain("2 machines to compare");
   });
 
   it("lists the cluster's text, then each layer in the order it takes effect, with its target", async () => {
     hub();
     const { container } = show("/clusters/cl-a/intent");
-    await screen.findByText("Layer · Machines with pool=gpu");
+    await screen.findByText("Machines with pool=gpu");
     const rows = [...container.querySelectorAll(".parts .pn")].map((b) => b.textContent);
-    expect(rows).toEqual(["Base", "Layer · Control planes", "Layer · Workers", "Layer · Workers", "Layer · Machines with pool=gpu", "Layer · Machine mc-2", "Layer · Machine mc-9"]);
+    expect(rows).toEqual(["Common", "Control planes", "Workers", "Workers", "Machines with pool=gpu", "Machine mc-2", "Machine mc-9"]);
   });
 
   it("shows an intent that holds only layers as declared, with its layers", async () => {
     layersOnly = true;
     hub();
     const { container } = show("/clusters/cl-a/intent");
-    await screen.findByText("Layer · Machines with pool=gpu");
-    expect(screen.queryByText("No intent declared")).toBeNull();
-    expect(container.querySelector(".parts tbody tr .sub")?.textContent).toBe("no text: the layers carry the intent");
+    await screen.findByText("Machines with pool=gpu");
+    expect(screen.queryByText("No configuration yet")).toBeNull();
+    expect(container.querySelector(".parts tbody tr .sub")?.textContent).toBe("no text: the parts carry the configuration");
   });
 
   it("adds a layer for a role from its panel, and replaces one with its etag", async () => {

@@ -517,7 +517,7 @@ export function RequestPanel(p: {
                     className="btn primary"
                     to={`/clusters/${c.id}/intent/edit`}
                   >
-                    Edit patches
+                    Change…
                   </Link>
                 </div>
               )}
@@ -1426,7 +1426,7 @@ function whatToDo(
       ),
       bad.reason === "canceled"
         ? "Apply again once the agent reports to the hub."
-        : "Fix the intent and apply again; machines that match are passed over.",
+        : "Fix the configuration and apply again; machines that match are passed over.",
     ];
   }
   if (bad?.state === "refused") {
@@ -1437,12 +1437,12 @@ function whatToDo(
         to it.
       </>,
       bad.reason === "fieldNotLive" ? (
-        "Set that field with talosctl, or take it out of the intent."
+        "Set that field with talosctl, or take it out of the configuration."
       ) : bad.reason === "intentInvalid" ? (
         <>
           {movedOf(bad)
             ? `Write it in a ${movedOf(bad)} document, as the row says,`
-            : "Fix the path in the intent"}{" "}
+            : "Fix the path in the configuration"}{" "}
           and apply the new version. The agent&apos;s own record, in the
           cluster:{events}
         </>

@@ -331,7 +331,7 @@ function Proposal({ c, i, p, name, back }: { c: Cluster; i: ConfigImport; p: Con
               ))}
               {p.refusedParts.map((r, n) => (
                 <li key={`r${n}`}>
-                  {r.target ? partName({ target: r.target, patches: "", paths: 1, machines: 1 }, name) : "Base"}: refused as a save would refuse it
+                  {r.target ? partName({ target: r.target, patches: "", paths: 1, machines: 1 }, name) : "Common"}: refused as a save would refuse it
                 </li>
               ))}
             </ul>

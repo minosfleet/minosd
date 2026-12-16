@@ -56,7 +56,7 @@ export function conflictWords(conflict: ApplyConflict | string | undefined, aske
     case "warningsNotAcknowledged":
       return "The version's warnings changed: read them below, then apply.";
     case "intentNotApplied":
-      return "The version changes a path the manage mode never changes: take it out of the intent.";
+      return "The version changes a path the manage mode never changes: take it out of the configuration.";
     case "agentCannotApplyWhole":
       return "The agent has not said it applies a whole configuration: update it, or restart its pod after a hub upgrade.";
     case "intentNotCompared":

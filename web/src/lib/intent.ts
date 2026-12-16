@@ -11,7 +11,7 @@ export const states = [
   { state: "invalid", tone: "crit", word: "invalid" },
   { state: "differs", tone: "warn", word: "differs" },
   // Only of an intent of the whole form: the node holds a field the intent does not.
-  { state: "extra", tone: "warn", word: "not in the intent" },
+  { state: "extra", tone: "warn", word: "set only on the machine" },
   { state: "absent", tone: "off", word: "absent" },
   { state: "matches", tone: "ok", word: "matches" },
 ] as const satisfies readonly { state: string; tone: Tone | "ok"; word: string }[];

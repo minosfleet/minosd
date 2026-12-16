@@ -202,7 +202,7 @@ describe("the Intent tab", () => {
     // The invalid row is open, so the agent's message shows under the path, with the node.
     expect(rows[1]?.querySelector(".msg")?.textContent).toContain("KubeletConfig: extraArgs");
     // The worst state of a node first: alpha-w-001 differs and is invalid.
-    expect(screen.getByText("Invalid on 1 of 3 nodes")).toBeTruthy();
+    expect(screen.getByText(/^Version \d+ is invalid on 1 of 3 machines\.$/)).toBeTruthy();
     // Each count is named for a screen reader.
     expect(rows[0]?.querySelector("summary")?.textContent).toContain(", 1 differ");
     // The path that matches folds into one line, counted; Show all brings it, closed, and the address keeps it.
@@ -224,12 +224,12 @@ describe("the Intent tab", () => {
     allPaths = [Object.assign(sum(1, "machine.network.hostname", { notCompared: 3 }), { refused: "redactedPath" })];
     hub();
     const { container } = show("/clusters/cl-a/intent");
-    await screen.findByText("The hub now refuses part of this intent: replace it");
+    await screen.findByText("The hub now refuses part of this configuration: replace it");
     const rows = [...container.querySelectorAll<HTMLDetailsElement>(".paths details")];
     expect(rows).toHaveLength(1);
     expect(rows[0]?.querySelector("summary")?.textContent).toContain("machine.network.hostname");
     expect(rows[0]?.querySelector("summary")?.textContent).toContain("Talos hides this field");
-    expect(rows[0]?.textContent).toContain("Replace the intent: this hub refuses this part.");
+    expect(rows[0]?.textContent).toContain("Replace the configuration: this hub refuses this part.");
   });
 
   it("tells a viewer, whom the hub gives no text, that operators read it, and still names the base and its paths", async () => {
@@ -241,7 +241,7 @@ describe("the Intent tab", () => {
     await screen.findByText("Only operators and admins of this cluster read the text. Its paths and states are below.");
     expect(container.textContent).not.toContain("time.example");
     expect(screen.getByText(/the cluster's text · 3 paths/)).toBeTruthy();
-    expect(screen.queryByText("No text: the layers carry the intent.")).toBeNull();
+    expect(screen.queryByText("No text: the parts carry the configuration.")).toBeNull();
     expect(screen.queryByRole("link", { name: "Edit text" })).toBeNull();
     // The paths and their states are the viewer's as before.
     expect((await screen.findAllByText("machine.network.nameservers")).length).toBeGreaterThan(0);
@@ -286,7 +286,7 @@ describe("the Intent tab", () => {
     me = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
     hub();
     show("/clusters/cl-a/intent");
-    await screen.findByText("No intent declared");
+    await screen.findByText("No configuration yet");
     expect(screen.getByText("nothing is compared")).toBeTruthy();
     expect(screen.getByRole("link", { name: /Declare patches/ }).getAttribute("href")).toBe("/clusters/cl-a/intent/edit");
   });
@@ -318,7 +318,7 @@ describe("the Intent tab of a cluster whose agent is away", () => {
       attachment = { state, mode: "observe", attachedAt: now, lastSeenAt: now };
       show("/clusters/cl-a/intent");
       const band = await screen.findByText(/at the last comparison/);
-      expect(band.textContent).toMatch(/^Was invalid on 1 of 3 nodes/);
+      expect(band.textContent).toMatch(/^Version \d+ was invalid on 1 of 3 machines at the last comparison/);
       // Each path's counts stay, grey: none of them is said in green or red.
       for (const b of screen.getAllByText(/^(Invalid|Differs|Matches) on/)) {
         expect(b.className).toContain("off");
@@ -693,7 +693,7 @@ describe("a machine the whole form does not cover", () => {
     expect(within(row as HTMLElement).getByRole("link", { name: "Import alpha-w-001…" }).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import?add=mc-2");
     // Its invalid path is not counted as an invalid node: Apply leaves it.
     expect(screen.getByText((_, e) => e?.tagName === "SPAN" && e.textContent === "1 not in the configuration")).toBeTruthy();
-    expect(screen.getByText((_, e) => e?.tagName === "B" && /^Matches on 2 nodes/.test(e.textContent ?? ""))).toBeTruthy();
+    expect(screen.getByText((_, e) => e?.tagName === "B" && /^The cluster runs version \d+\.$/.test(e.textContent ?? ""))).toBeTruthy();
     expect(screen.getByRole("link", { name: "Compare with the cluster" }).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import");
   });
 });
@@ -720,7 +720,7 @@ describe("the whole form in the editor", () => {
     expect(screen.getByRole("heading", { name: "Result on" })).toBeTruthy();
     // The machine's configuration as YAML, each field's line saying which part set it.
     const result = await screen.findByRole("group", { name: "Result on alpha-w-001" });
-    expect([...result.children].map((l) => l.querySelector(".note-at")?.textContent ?? "")).toEqual(["", "", "kept", "Base"]);
+    expect([...result.children].map((l) => l.querySelector(".note-at")?.textContent ?? "")).toEqual(["", "", "kept", "Common"]);
     expect(result.textContent).toContain("🔒 kept on the machine");
     // Line 3 holds the kept token, and only it is marked.
     expect(marksOf(area)).toEqual(["3:kept"]);

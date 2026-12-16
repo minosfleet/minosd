@@ -128,7 +128,7 @@ describe("import from the cluster", () => {
     hub();
     show("/clusters/cl-a/intent/import");
     const own = await screen.findByRole("checkbox", { name: /One machine: alpha-w-1/ }, { timeout: 3000 });
-    const baseBox = screen.getByRole("checkbox", { name: /Base/ });
+    const baseBox = screen.getByRole("checkbox", { name: /Common/ });
     const role = screen.getByRole("checkbox", { name: /Role: control planes/ });
     expect([baseBox, role, own].map((b) => (b as HTMLInputElement).checked)).toEqual([true, true, false]);
     expect(screen.getByText(/machine\.kubelet\.image/)).toBeTruthy();
@@ -144,7 +144,7 @@ describe("import from the cluster", () => {
   it("saves one machine's patch when it is ticked, and nothing unticked", async () => {
     hub();
     show("/clusters/cl-a/intent/import");
-    fireEvent.click(await screen.findByRole("checkbox", { name: /Base/ }, { timeout: 3000 }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Common/ }, { timeout: 3000 }));
     fireEvent.click(screen.getByRole("checkbox", { name: /Role: control planes/ }));
     fireEvent.click(screen.getByRole("checkbox", { name: /One machine/ }));
     fireEvent.click(screen.getByRole("button", { name: "Save as version 1" }));
@@ -173,7 +173,7 @@ describe("import from the cluster", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save as versions 1–2" }));
     await waitFor(() => expect(sent.length).toBe(4));
     expect(sent.slice(2).map((s) => s.key)).toEqual(first);
-    expect(await screen.findByText("No intent declared", {}, { timeout: 3000 })).toBeTruthy();
+    expect(await screen.findByText("No configuration yet", {}, { timeout: 3000 })).toBeTruthy();
   });
 
   it("keeps the message, the ticks and the keys of a part-way save when the versions could not be read", async () => {
