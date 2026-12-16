@@ -68,7 +68,7 @@ function hub() {
       }
       if (path === `${api}/clusters/cl-a/config-imports/ci-1/differences`) return json(200, differences);
       if (path === `${api}/clusters/cl-a/config-imports/ci-1/proposal`) {
-        return json(200, { importId: "ci-1", clusterId: "cl-a", readAt: now, replacesVersion: 7, parts: [{ patches: "version: v1alpha1\n", paths: 1, machines: 3 }], refusedParts: [], kept: [], machineIds: ["mc-1", "mc-2", "mc-3"] });
+        return json(200, { importId: "ci-1", clusterId: "cl-a", readAt: now, replacesVersion: 7, parts: [{ patches: "version: v1alpha1\n", paths: 1, machines: 3 }], refusedParts: [], kept: [], machineIds: ["mc-1", "mc-2", "mc-3"], check: { unchanged: 2, changing: [{ machineId: "mc-3", paths: 2 }], notChecked: [] } });
       }
       return json(200, { items: [] });
     }),
@@ -151,6 +151,11 @@ describe("an import against the whole form", () => {
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
     fireEvent.click(await screen.findByRole("button", { name: "Import the whole cluster again…" }, { timeout: 6000 }));
-    expect(await screen.findByText("Saving replaces version 7: its text and every layer.")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Next: check and save" }));
+    expect(await screen.findByText("Saving replaces version 7: its text and every part.")).toBeTruthy();
+    // A machine the proposal would change is named, and the save stays allowed.
+    expect(screen.getByText("1 machine would change")).toBeTruthy();
+    expect(screen.getByText(/: 2 paths$/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Save the configuration" }) as HTMLButtonElement).disabled).toBe(false);
   });
 });
