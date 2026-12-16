@@ -1555,7 +1555,7 @@ stand-ci-driver: $(TALOSCTL_114) $(KUBECTL_PINNED)
 stand-ci-sweep-driver:
 	STAND_CI_RUN="$(STAND_CI_RUN)" build/stand/ci-driver.sh stop
 
-.PHONY: stand-e2e stand-faults stand-wipe stand-e2e-apply stand-e2e-upgrade stand-e2e-kube stand-e2e-dns stand-e2e-drain stand-scenario-kube stand-scenario-talos stand-scenarios
+.PHONY: stand-e2e stand-e2e-line stand-faults stand-wipe stand-e2e-apply stand-e2e-upgrade stand-e2e-kube stand-e2e-dns stand-e2e-drain stand-scenario-kube stand-scenario-talos stand-scenarios
 # The manage mode through the API (internal/attach/standapply_test.go): the
 # owner's manage.yaml, the setting apply, a request of a node label that
 # must end done, and one that cuts the worker off, which must end failed
@@ -1641,6 +1641,32 @@ stand-e2e-drain:
 
 stand-wipe:
 	$(MAKE) stand-e2e E2E_WIPE=1 E2E_MINUTES=80
+
+# The console's attach line, pasted as an owner pastes it
+# (internal/attach/standline_test.go): the hub's own attach.sh and
+# minosctl archive, the wizard's questions answered in a terminal of the
+# test, the agent's report, the link's steps, the mode's image, a detach.
+# The hub and minosctl are of a version that is no release; the hub serves
+# agent images a release signed, which the wizard checks. E2E_LINE is
+# observe or manage. About 15 minutes.
+E2E_LINE         := observe
+E2E_LINE_VERSION := v0.0.0-line+e2e
+E2E_LINE_AGENT   := ghcr.io/minosfleet/minosd-agent:v0.2.0-alpha.15@sha256:3aff36d7031ec19c01647f6cb0c0ee57f62e7f9aa215b94b11ffb8f5fdf33a89
+E2E_LINE_MANAGE  := ghcr.io/minosfleet/minosd-agent-manage:v0.2.0-alpha.15@sha256:24b00bcd7143cec4a37c05b85e5071ee3effb2bb1287a8a05a88461341b00592
+E2E_LINE_WORK    := $(E2E_WORK)/line
+
+stand-e2e-line: $(TALOSCTL_113) $(TALOSCTL_114)
+	rm -rf $(E2E_LINE_WORK)
+	mkdir -p $(E2E_LINE_WORK)/clients
+	CGO_ENABLED=0 go build -ldflags "-X main.version=$(E2E_LINE_VERSION)" -o $(E2E_LINE_WORK)/minosd ./cmd/minosd
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags "-X main.version=$(E2E_LINE_VERSION)" -o $(E2E_LINE_WORK)/minosctl ./cmd/minosctl
+	tar -czf $(E2E_LINE_WORK)/clients/minosctl_$(E2E_LINE_VERSION:v%=%)_linux_amd64.tar.gz -C $(E2E_LINE_WORK) minosctl
+	cd $(E2E_LINE_WORK)/clients && sha256sum minosctl_*.tar.gz > checksums.txt
+	go test -c -tags stand -o $(E2E_LINE_WORK)/attach.test ./internal/attach/
+	cd internal/attach && $(STAND_ENV) MINOSD_STAND_E2E="$(STAND_E2E)" MINOSD_E2E_LINE="$(E2E_LINE)" \
+	  MINOSD_E2E_HUB="$(abspath $(E2E_LINE_WORK)/minosd)" MINOSD_E2E_MINOSCTL="$(abspath $(E2E_LINE_WORK)/minosctl)" \
+	  MINOSD_E2E_CLIENTS="$(abspath $(E2E_LINE_WORK)/clients)" MINOSD_E2E_LINE_AGENT="$(E2E_LINE_AGENT)" MINOSD_E2E_LINE_MANAGE="$(E2E_LINE_MANAGE)" \
+	  $(abspath $(E2E_LINE_WORK)/attach.test) -test.count=1 -test.v -test.timeout 45m -test.run '^TestStandAttachLine$$'
 
 stand-e2e: $(TALOSCTL_113) $(TALOSCTL_114) build agent-image-build $(if $(E2E_APPLY)$(E2E_UPGRADE)$(E2E_KUBE)$(E2E_SCEN_KUBE)$(E2E_SCEN_TALOS),agent-manage-image-build)
 	mkdir -p $(E2E_WORK)
