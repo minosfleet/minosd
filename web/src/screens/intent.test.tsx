@@ -276,7 +276,7 @@ describe("the Intent tab", () => {
     await screen.findByText(/the hub refuses version 4 and does not show it/);
     expect(textOf(area)).toBe("");
     typeText(area, "machine:\n  time:\n    servers: [b.example]\n");
-    fireEvent.click(screen.getByRole("button", { name: /Save as version 5/ }));
+    save(5);
     await waitFor(() => expect(sent).toHaveLength(1));
     expect([sent[0]?.method, sent[0]?.headers.get("If-Match")]).toEqual(["PUT", '"e-4"']);
   });
@@ -295,6 +295,12 @@ describe("the Intent tab", () => {
 const operator = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
 
 /** The edit page, as an operator unless a test chose the caller. */
+/** The edit's two steps: Review, then the save. */
+function save(version: number) {
+  fireEvent.click(screen.getByRole("button", { name: /^Review/ }));
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(`^Save as version ${version}\\b`) }));
+}
+
 function openEdit() {
   me ??= operator;
   show("/clusters/cl-a/intent/edit");
@@ -342,7 +348,7 @@ describe("the edit mode", () => {
   it("saves with the etag it read in If-Match", async () => {
     const area = await editing();
     typeText(area, "machine:\n  time:\n    servers: [b.example]\n");
-    fireEvent.click(screen.getByRole("button", { name: /Save as version 5/ }));
+    save(5);
     await waitFor(() => expect(sent).toHaveLength(1));
     expect([sent[0]?.method, sent[0]?.path, sent[0]?.headers.get("If-Match")]).toEqual(["PUT", `${api}/clusters/cl-a/intent`, '"e-4"']);
     expect(sent[0]?.body).toEqual({ patches: "machine:\n  time:\n    servers: [b.example]\n" });
@@ -354,7 +360,12 @@ describe("the edit mode", () => {
     openEdit();
     const area = await screen.findByRole("textbox", { name: "Patches, YAML" });
     typeText(area, "machine:\n  sysctls: {a: \"1\"}\n");
+    // Ctrl Enter reviews; nothing is sent before the save.
     fireEvent.keyDown(area, { key: "Enter", ctrlKey: true });
+    expect(screen.getByRole("list", { name: "Steps of the change" }).querySelector("[aria-current=step]")?.textContent).toBe("Review and save");
+    expect(screen.getByText("Version 1 holds 2 lines.")).toBeTruthy();
+    expect(sent).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Save as version 1" }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect([sent[0]?.method, sent[0]?.headers.get("If-Match"), Boolean(sent[0]?.headers.get("Idempotency-Key"))]).toEqual(["POST", null, true]);
   });
@@ -375,7 +386,7 @@ describe("the edit mode", () => {
       });
     const area = await editing();
     typeText(area, "cluster:\n" + Array.from({ length: 30 }, (_, i) => `  x${i}: 1\n`).join(""));
-    fireEvent.click(screen.getByRole("button", { name: /Save as version 5/ }));
+    save(5);
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Not saved.");
     expect(alert.textContent).toContain("3 parts; version 4 stays");
@@ -396,13 +407,13 @@ describe("the edit mode", () => {
     answer = () => json(412, { title: "Precondition Failed", status: 412, detail: "If-Match does not match" });
     const area = await editing();
     typeText(area, "mine\n");
-    fireEvent.click(screen.getByRole("button", { name: /Save as version 5/ }));
+    save(5);
     expect((await screen.findByRole("alert")).textContent).toContain("Another version was saved meanwhile");
     expect(textOf(area)).toBe("mine\n");
     declared = { ...intent, version: 5, etag: "e-5", patches: "theirs\n" };
     fireEvent.click(screen.getByRole("button", { name: "load the current version" }));
     await waitFor(() => expect(textOf(area)).toBe("theirs\n"));
-    expect(screen.getByRole("button", { name: /Save as version 6/ })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Version 6" })).toBeTruthy();
   });
 });
 
@@ -457,7 +468,7 @@ describe("the edit mode, when a save does not go through", () => {
     openEdit();
     const area = await screen.findByRole("textbox", { name: "Patches, YAML" });
     typeText(area, "machine:\n  sysctls: {a: \"1\"}\n");
-    fireEvent.click(screen.getByRole("button", { name: /^Declare/ }));
+    save(1);
     expect((await screen.findByRole("alert")).textContent).toContain("Another version was saved meanwhile");
   });
 
@@ -465,7 +476,7 @@ describe("the edit mode, when a save does not go through", () => {
     answer = () => json(403, { title: "Forbidden", status: 403, detail: "viewer" });
     const area = await editing();
     typeText(area, "x: 1\n");
-    fireEvent.click(screen.getByRole("button", { name: /Save as version 5/ }));
+    save(5);
     expect((await screen.findByRole("alert")).textContent).toContain("your role does not allow it; version 4 stays");
   });
 
@@ -475,7 +486,7 @@ describe("the edit mode, when a save does not go through", () => {
     };
     const area = await editing();
     typeText(area, "x: 1\n");
-    fireEvent.click(screen.getByRole("button", { name: /Save as version 5/ }));
+    save(5);
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Not known if saved");
     expect(alert.textContent).not.toContain("save again");
@@ -491,9 +502,9 @@ describe("the edit mode, when a save does not go through", () => {
     openEdit();
     const area = await screen.findByRole("textbox", { name: "Patches, YAML" });
     typeText(area, "x: 1\n");
-    fireEvent.click(screen.getByRole("button", { name: /^Declare/ }));
+    save(1);
     expect((await screen.findByRole("alert")).textContent).toContain("save again to repeat the same request");
-    fireEvent.click(screen.getByRole("button", { name: /^Declare/ }));
+    save(1);
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]?.headers.get("Idempotency-Key")).toBe(sent[0]?.headers.get("Idempotency-Key"));
   });
@@ -502,13 +513,13 @@ describe("the edit mode, when a save does not go through", () => {
     answer = () => json(412, { title: "Precondition Failed", status: 412 });
     const area = await editing();
     typeText(area, "mine\n");
-    fireEvent.click(screen.getByRole("button", { name: /Save as version 5/ }));
+    save(5);
     await screen.findByRole("alert");
     readsFail = true;
     fireEvent.click(screen.getByRole("button", { name: "load the current version" }));
     expect((await screen.findByRole("alert")).textContent).toContain("could not be read");
     expect(textOf(area)).toBe("mine\n");
-    expect(screen.getByRole("button", { name: /Save as version 5/ })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Version 5" })).toBeTruthy();
   });
 
   it("keeps the editor and its text when a read in the background fails", async () => {

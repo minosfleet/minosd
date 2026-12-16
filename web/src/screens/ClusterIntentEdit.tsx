@@ -1,5 +1,8 @@
-// The Intent tab in edit mode: the owner's patches as YAML text, saved with
-// the version they were read at. A refused save lists the refused parts by
+// The configuration's change, in two steps on one page: the edit, then a
+// review of what the draft changes against the saved version, whose main
+// button saves and opens the apply's confirmation (each machine's change is
+// shown there, before anything is sent). The text is saved with the version
+// it was read at. A refused save lists the refused parts by
 // line, path and reason, as the hub sends them, and nothing else; the hub
 // never repeats a value of the text, and neither does this screen. The hub
 // validates the text as it is typed, and again before a save; a save goes
@@ -28,7 +31,7 @@ import { useFormat } from "../ui/format";
 import { useIntent, useIntentLayers } from "../ui/intent";
 import { isWhole, Rendering } from "../ui/rendering";
 import { PatchText, type EditorHandle } from "../ui/lazyText";
-import { ProblemTable, selectLine, useValidation, ValidationLine } from "../ui/validation";
+import { ProblemTable, selectLine, useValidation, ValidationLine, type Validation } from "../ui/validation";
 import { Who } from "../ui/who";
 import { Counts, DiffLines, diffCounts, useDiff } from "../ui/code";
 import { StateBadge } from "../ui/page";
@@ -108,6 +111,10 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
   const [deleting, setDeleting] = useState(false);
   // The text, or what it changes against the saved version.
   const [changes, setChanges] = useState(false);
+  // The edit, or the review of the draft; the editor stays in the page, hidden, while it is reviewed.
+  const [step, setStep] = useState<"edit" | "review">("edit");
+  const manage = c.attachment.mode === "manage";
+  const next = base ? base.version + 1 : 1;
   const area = useRef<EditorHandle>(null);
   // The whole form is checked at save; the hub's validators read the patches form only.
   const whole = isWhole(base);
@@ -136,6 +143,10 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
     return dirty;
   };
   useScreenKey("Escape", () => {
+    if (step === "review") {
+      setStep("edit");
+      return;
+    }
     if (!ask(back)) {
       navigate(back);
     }
@@ -169,7 +180,17 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
 
   const refresh = () => client.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith(`/api/v1alpha1/clusters/${c.id}/intent`) });
 
-  const save = async () => {
+  const review = () => {
+    if (!text.trim()) {
+      return;
+    }
+    setOutcome(null);
+    setChanges(false);
+    setStep("review");
+  };
+
+  // Saves the draft; "apply" then opens the apply's confirmation on the Configuration page.
+  const save = async (then: "apply" | "later") => {
     if (busy) {
       return;
     }
@@ -189,9 +210,11 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
         await createClusterIntent(c.id, { patches: text }, { headers: { "Idempotency-Key": key } });
       }
       await refresh();
-      navigate(back);
+      navigate(back, then === "apply" ? { state: { apply: true } } : undefined);
     } catch (e) {
       setOutcome(outcomeOf(e, Boolean(base)));
+      // What was refused is shown beside the text, where it can be fixed.
+      setStep("edit");
     } finally {
       setBusy(false);
     }
@@ -231,7 +254,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
     }
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
-      void save();
+      review();
     }
   };
 
@@ -239,11 +262,45 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
   const { add, del } = diffCounts(diff);
   const lines = text ? text.replace(/\n$/, "").split("\n").length : 0;
   const errLine = v.state === "done" ? v.result.problems.find((x) => x.severity === "error" && x.line)?.line : undefined;
+  const errors = !whole && v.state === "done" && v.result.errors > 0;
+  const reviewing = step === "review";
+  const editActions = (
+    <>
+      {base && (
+        <button type="button" className="btn danger" onClick={() => setDeleting(true)}>
+          <Icon name="trash-2" />
+          Delete…
+        </button>
+      )}
+      <Link className="btn" to={back} aria-keyshortcuts="Escape">
+        Cancel <kbd aria-hidden="true">Esc</kbd>
+      </Link>
+      {!whole && fmt.buttons}
+      <button type="button" className="btn primary" disabled={busy || !text.trim()} onClick={review} aria-keyshortcuts="Control+Enter Meta+Enter">
+        Review <kbd aria-hidden="true">{mac ? "⌘ Enter" : "Ctrl Enter"}</kbd>
+      </button>
+    </>
+  );
+  const reviewActions = (
+    <>
+      <button type="button" className="btn" onClick={() => setStep("edit")} aria-keyshortcuts="Escape">
+        Back to the edit <kbd aria-hidden="true">Esc</kbd>
+      </button>
+      <button type="button" className={manage ? "btn" : "btn primary"} disabled={busy} onClick={() => void save("later")}>
+        {manage ? `Save as version ${next}, apply later` : `Save as version ${next}`}
+      </button>
+      {manage && (
+        <button type="button" className="btn primary" disabled={busy || errors} onClick={() => void save("apply")}>
+          Save and apply…
+        </button>
+      )}
+    </>
+  );
   return (
     <>
       <PageHead
-        title={`Version ${base ? base.version + 1 : 1}`}
-        trail={[{ label: `v${base ? base.version + 1 : 1} draft` }]}
+        title={`Version ${next}`}
+        trail={[{ label: `v${next} draft` }]}
         badge={<StateBadge tone="acc" word="Draft" />}
         facts={
           base?.refused
@@ -252,24 +309,11 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
               ? `editing the base · version ${base.version} stays until you save`
               : "nothing is compared until you save"
         }
-        actions={
-          <>
-            {base && (
-              <button type="button" className="btn danger" onClick={() => setDeleting(true)}>
-                <Icon name="trash-2" />
-                Delete…
-              </button>
-            )}
-            <Link className="btn" to={back} aria-keyshortcuts="Escape">
-              Cancel <kbd aria-hidden="true">Esc</kbd>
-            </Link>
-            {!whole && fmt.buttons}
-            <button type="button" className="btn primary" disabled={busy || !text.trim()} onClick={() => void save()} aria-keyshortcuts="Control+Enter Meta+Enter">
-              {base ? `Save as version ${base.version + 1}` : "Declare"} <kbd aria-hidden="true">{mac ? "⌘ Enter" : "Ctrl Enter"}</kbd>
-            </button>
-          </>
-        }
+        actions={reviewing ? reviewActions : editActions}
       />
+      <ChangeSteps at={reviewing ? 2 : 1} manage={manage} />
+      {reviewing && <Review base={base} next={next} add={add} del={del} lines={lines} diff={diff} whole={whole} manage={manage} v={v} errors={errors} />}
+      <div hidden={reviewing}>
       <Result outcome={outcome} base={base} onLine={goTo} onReload={() => void reload()} />
       {base && !whole && dropsAValue(diff) && (
         <p className="note dim" role="note">
@@ -372,6 +416,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
           </Card>
           {whole && base && <Rendering clusterId={c.id} intent={base} layers={layers.data?.items ?? []} />}
         </div>
+      </div>
       </div>
       {fmt.dialog}
       {leaving && (
@@ -520,5 +565,57 @@ function RefusedParts({ parts, onLine }: { parts: IntentRefusedPart[]; onLine(li
         </tbody>
       </table>
     </div>
+  );
+}
+
+/** The steps of a change: the edit, its review, and the apply (only where the cluster is managed). */
+function ChangeSteps({ at, manage }: { at: 1 | 2; manage: boolean }) {
+  const steps = manage ? ["Edit the draft", "Review what it changes", "Apply, machine by machine"] : ["Edit the draft", "Review and save"];
+  return (
+    <ol className="imp-steps" aria-label="Steps of the change">
+      {steps.map((t, n) => (
+        <li key={t} className={n + 1 === at ? "on" : n + 1 < at ? "done" : ""} aria-current={n + 1 === at ? "step" : undefined}>
+          {t}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** The draft against the saved version: the outcome in a sentence, then the lines. */
+function Review(p: {
+  base: ClusterIntent | undefined;
+  next: number;
+  add: number;
+  del: number;
+  lines: number;
+  diff: ReturnType<typeof useDiff>;
+  whole: boolean;
+  manage: boolean;
+  v: Validation;
+  errors: boolean;
+}) {
+  const { base, next, add, del } = p;
+  const what = !base
+    ? `Version 1 holds ${plural(p.lines, "line")}.`
+    : add || del
+      ? `Version ${next} adds ${plural(add, "line")} and removes ${plural(del, "line")} against version ${base.version}.`
+      : `Version ${next} is the same text as version ${base.version}.`;
+  const then = p.manage
+    ? "Nothing changes on a machine yet: Save and apply shows each machine's change before anything is sent."
+    : "This cluster is observed: saving changes no machine, and the agent compares the machines with it.";
+  return (
+    <section className="panel" aria-labelledby="rv-h">
+      <div className="ph">
+        <h2 id="rv-h">What the draft changes</h2>
+        {base && <Counts add={add} del={del} />}
+        <div className="r">{p.whole ? <span className="dim">checked when saved</span> : <ValidationLine v={p.v} />}</div>
+      </div>
+      <p className="body">
+        <b>{what}</b> {then}
+      </p>
+      {p.errors && <p className="body note err">The hub&apos;s validators found errors: saving is still possible; an apply waits until they are fixed.</p>}
+      {p.diff ? <DiffLines diff={p.diff} label={base ? `Version ${base.version} to the draft` : "The draft"} kept={p.whole} /> : <p className="body dim">The texts are too long to compare here.</p>}
+    </section>
   );
 }

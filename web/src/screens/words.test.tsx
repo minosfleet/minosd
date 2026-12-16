@@ -880,6 +880,7 @@ describe("the word budget of a cluster's intent", () => {
         : undefined,
     );
     await settled("/clusters/cl-a/intent/edit");
+    fireEvent.click(screen.getByRole("button", { name: /^Review/ }));
     fireEvent.click(screen.getByRole("button", { name: /Save as version 5/ }));
     await screen.findByRole("alert");
     expect(shown("intent, a refused save")).toEqual([]);
