@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -209,7 +210,8 @@ func TestTheWizardStopsBeforeTheFetch(t *testing.T) {
 			}
 			asTerminal(t, typed)
 			code, stdout, stderr := minosctl("attach", "--wizard", "--pin", h.pin, "--trust-agent-image", image)
-			if code != 1 || !strings.Contains(stderr, c.said) || !strings.Contains(stderr, "Nothing in the cluster was changed") {
+			if code != 1 || !strings.Contains(stderr, c.said) || !strings.Contains(stderr, "Nothing in the cluster was changed") ||
+				!strings.Contains(stderr, wizardLinkGone) || strings.Contains(stderr, "still good") {
 				t.Errorf("exit %d\n%s\n%s", code, stdout, stderr)
 			}
 			_, fetches, _, steps := h.seen()
@@ -356,10 +358,11 @@ func TestTheWizardsFinish(t *testing.T) {
 		wantSteps       string
 		wantSaid        string
 	}{
-		"observe":           {false, false, 0, "", "modeSetobserve", "(observe mode)"},
-		"manage":            {true, false, 0, "on --kubeconfig /k --kube-context admin@edge --cluster-id cl-1 --agent-manage-image " + manageImage + " --agent-image " + observe, "modeSetmanage", "(manage mode)"},
-		"manage, vouched":   {true, true, 0, "--agent-image " + observe + " --trust-agent-image " + observe, "modeSetmanage", "(manage mode)"},
-		"manage unfinished": {true, false, 1, "on ", "", "minosctl manage off --cluster-id cl-1"},
+		"observe":                    {false, false, 0, "", "modeSetobserve", "(observe mode)"},
+		"manage":                     {true, false, 0, "on --kubeconfig /k --kube-context admin@edge --cluster-id cl-1 --agent-manage-image " + manageImage + " --agent-image " + observe, "modeSetmanage", "(manage mode)"},
+		"manage, vouched":            {true, true, 0, "on --kubeconfig /k --kube-context admin@edge --cluster-id cl-1 --agent-manage-image " + manageImage + " --agent-image " + observe + " --trust-agent-image " + observe, "modeSetmanage", "(manage mode)"},
+		"manage unfinished, vouched": {true, true, 1, "on ", "", "--agent-image " + observe + " --trust-agent-image " + observe + "."},
+		"manage unfinished":          {true, false, 1, "on ", "", "minosctl manage off --cluster-id cl-1"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newWizardHub(t, nil, manageImage)
@@ -374,7 +377,7 @@ func TestTheWizardsFinish(t *testing.T) {
 			if code != tc.code || !ended {
 				t.Errorf("code %d, ended %v", code, ended)
 			}
-			if got := strings.Join(args, " "); tc.wantArgs == "" && got != "" || !strings.Contains(got, tc.wantArgs) {
+			if got := strings.Join(args, " "); got != tc.wantArgs && !(tc.code != 0 && strings.HasPrefix(got, tc.wantArgs)) {
 				t.Errorf("manage %q, want %q", got, tc.wantArgs)
 			}
 			if _, _, _, steps := h.seen(); steps != tc.wantSteps {
@@ -384,5 +387,35 @@ func TestTheWizardsFinish(t *testing.T) {
 				t.Errorf("said:\n%s", said)
 			}
 		})
+	}
+}
+
+// TestTheWizardStopsAtCtrlC: Ctrl-C while a question waits ends the wait
+// at once, with no Enter.
+func TestTheWizardStopsAtCtrlC(t *testing.T) {
+	r, wp, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.Close(); wp.Close() })
+	old := stdin
+	stdin = r
+	t.Cleanup(func() { stdin = old })
+	ctx, cancel := context.WithCancel(context.Background())
+	w := &wizard{ctx: ctx, stderr: io.Discard}
+	done := make(chan error, 1)
+	go func() {
+		_, err := w.line("Mode [observe]: ")
+		done <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, errWizardStopped) {
+			t.Errorf("after Ctrl-C: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Ctrl-C did not end the wait")
 	}
 }

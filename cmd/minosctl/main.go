@@ -382,9 +382,9 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		wz      *wizard
 		choice  *wizardChoice
 		walkEnd bool
-		// fetchTried: the wizard's run asked for the link; from then on the
-		// texts of the fetch say what became of it.
-		fetchTried bool
+		// linkFetched: the wizard's run has the link's manifest; from then
+		// on the texts say the link is spent.
+		linkFetched bool
 	)
 	fail := func(code int, err error, todo string) int {
 		if wz != nil && !walkEnd {
@@ -393,7 +393,7 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		}
 		// A claimed link serves only the run that claimed it, which ends
 		// here: before the fetch every stop says so.
-		if wz != nil && wz.session != nil && !fetchTried && !strings.Contains(todo, wizardLinkGone) {
+		if wz != nil && wz.session != nil && !linkFetched && !strings.Contains(todo, wizardLinkGone) {
 			if todo != "" {
 				todo += ". "
 			}
@@ -588,8 +588,12 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			var body []byte
 			var err error
 			if choice != nil {
-				fetchTried = true
 				body, err = choice.session.Fetch(ctx)
+				if errors.Is(err, attach.ErrNotServedNow) {
+					// The link is claimed by this run's key: running the
+					// line again cannot fetch it (fail says so).
+					err = fmt.Errorf("%w; nothing was fetched or changed", attach.ErrNotServedNow)
+				}
 			} else {
 				body, err = attach.FetchLink(ctx, link, trust)
 			}
@@ -597,6 +601,7 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 				return nil, "", err
 			}
 			fetched = true
+			linkFetched = choice != nil
 			s, tok, err := attach.ReadServed(body)
 			clear(body)
 			if err != nil {
