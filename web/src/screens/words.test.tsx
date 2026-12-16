@@ -90,7 +90,7 @@ const CAPS: Record<string, number> = {
   "/clusters/cl-a/intent/import": 64,
   // Import the whole configuration, before the read: what is read and what
   // stays on the machines, and why an agent cannot be asked.
-  "/clusters/cl-a/intent/config-import": 60,
+  "/clusters/cl-a/intent/config-import": 66,
   "/clusters/cl-a/history": 67, // the stand-in feed, with the page's line of facts
   "/clusters/cl-a/access": 30, // the Access tab (by labels): who reaches it, from where
   // The stand-in settings, with the filter, field count, column headings

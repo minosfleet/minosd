@@ -42,6 +42,7 @@ const proposal = {
     { document: "KubeletConfig", path: "image", reason: "ownedByUpgrades", machines: 2 },
   ],
   machineIds: ["mc-1"],
+  check: { unchanged: 1, changing: [], notChecked: [] },
 };
 
 let cluster = clusterWith("allowed");
@@ -111,23 +112,30 @@ describe("import the whole configuration", () => {
     hub();
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
-    const save = await screen.findByRole("button", { name: "Save as version 4" }, { timeout: 6000 });
+    const next = await screen.findByRole("button", { name: "Next: check and save" }, { timeout: 6000 });
+    expect(screen.getByRole("list", { name: "Steps of the import" }).querySelector("[aria-current=step]")?.textContent).toBe("Review what is common, what differs");
     expect(sent[0]).toMatchObject({ method: "POST", path: `${api}/clusters/cl-a/config-imports`, body: {} });
     expect(sent[0]?.key).toBeTruthy();
     // The base's text, the parts, what stays on the machines, the machine not read.
     // A value the machine keeps reads as its badge, never as the bare word.
-    const shown = screen.getByRole("group", { name: "Base · all machines" }).textContent;
+    const shown = screen.getByRole("group", { name: "Common" }).textContent;
     expect(shown).toContain("token: 🔒 kept on the machine");
     expect(shown).not.toContain("!kept");
     expect(screen.getByText("Talos's secrets: 1 path")).toBeTruthy();
     expect(screen.getByText("Images owned by upgrades: 1 path")).toBeTruthy();
     expect(screen.getByText(/alpha-w-1: holds a private key/)).toBeTruthy();
+    // The parts come first, the chosen part's text after them (left, then right).
+    const layers = screen.getByText("Parts proposed");
+    expect(layers.compareDocumentPosition(screen.getByRole("group", { name: "Common" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Control planes" }));
+    expect(screen.getByRole("group", { name: "Control planes" }).textContent).toContain("certSANs");
+    // The third step: the hub's check, then the save.
+    fireEvent.click(next);
+    expect(screen.getByText("The check passed")).toBeTruthy();
+    expect(screen.getByText("Applying this configuration would change nothing on 1 of 1 machine.")).toBeTruthy();
     expect(screen.getByText(/replaces version 3/)).toBeTruthy();
-    // The layers come first, the chosen layer's text after them (left, then right).
-    const layers = screen.getByText("Layers proposed");
-    expect(layers.compareDocumentPosition(screen.getByRole("group", { name: "Base · all machines" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Role · control planes" }));
-    expect(screen.getByRole("group", { name: "Role · control planes" }).textContent).toContain("certSANs");
+    expect(sent).toHaveLength(1);
+    const save = screen.getByRole("button", { name: "Save the configuration" });
     fireEvent.click(save);
     await screen.findByText("the intent");
     expect(sent[1]).toMatchObject({ method: "POST", path: `${api}/clusters/cl-a/config-imports/ci-1/save`, body: { intentVersion: 3 } });
@@ -139,8 +147,8 @@ describe("import the whole configuration", () => {
     hub();
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
-    await screen.findByRole("button", { name: "Save as version 4" }, { timeout: 6000 });
-    const part = screen.getByRole("button", { name: "alpha-w-1" });
+    await screen.findByRole("button", { name: "Next: check and save" }, { timeout: 6000 });
+    const part = screen.getByRole("button", { name: "Machine alpha-w-1" });
     expect(part.closest("tr")?.textContent).toContain("documents");
     fireEvent.click(part);
     expect(await screen.findByText("1 machine · documents only")).toBeTruthy();
