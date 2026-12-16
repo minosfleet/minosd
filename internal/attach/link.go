@@ -53,6 +53,10 @@ const LinkSpent = "The link was fetched and is spent: create a new one (the cons
 
 // CheckLink refuses an address that is not a hub's attach link, without
 // quoting it: the address is a secret until it is used.
+// ErrNotServedNow is a fetch the hub put off (429, 503): the link is not
+// spent.
+var ErrNotServedNow = errors.New("the hub did not serve the link now")
+
 func CheckLink(raw string) error {
 	u, err := url.Parse(raw)
 	bad := errors.New("--link is not an attach link of a hub (https://HOST[:PORT]/attach/minosd_attach_...)")
@@ -165,7 +169,7 @@ func fetchServed(client *http.Client, req *http.Request) ([]byte, error) {
 	case http.StatusConflict:
 		return nil, errors.New(problemDetail(resp.Body, "the attach link is claimed by another run of the attach line; create a new link"))
 	case http.StatusTooManyRequests, http.StatusServiceUnavailable:
-		return nil, fmt.Errorf("the hub did not serve the link now (%d); the link was not used: run the command again in a minute", resp.StatusCode)
+		return nil, fmt.Errorf("%w (%d); the link was not used: run the command again in a minute", ErrNotServedNow, resp.StatusCode)
 	default:
 		return nil, fmt.Errorf("the hub answered the fetch with %d. Whether the link is spent is not known: create a new one", resp.StatusCode)
 	}

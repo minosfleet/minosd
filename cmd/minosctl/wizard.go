@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/minosfleet/minosd/internal/api/ids"
 	"github.com/minosfleet/minosd/internal/attach"
 )
 
@@ -65,9 +66,27 @@ func (w *wizard) line(prompt string) (string, error) {
 		}
 	}
 	fmt.Fprint(w.stderr, prompt)
-	s, err := readLine(stdin, 4096)
-	// Ctrl-C while the question waits cancels the run: the answer typed
-	// after it is not taken.
+	// Ctrl-C while the question waits cancels the run: the wait ends at
+	// once, and nothing typed after it is taken. The read left waiting ends
+	// with the process.
+	type typed struct {
+		s   string
+		err error
+	}
+	got := make(chan typed, 1)
+	go func() {
+		s, err := readLine(stdin, 4096)
+		got <- typed{s, err}
+	}()
+	var s string
+	var err error
+	select {
+	case <-w.ctx.Done():
+		fmt.Fprintln(w.stderr)
+		return "", errWizardStopped
+	case t := <-got:
+		s, err = t.s, t.err
+	}
 	if w.ctx.Err() != nil {
 		fmt.Fprintln(w.stderr)
 		return "", errWizardStopped
@@ -209,6 +228,9 @@ func (w *wizard) gather(link string, trust attach.LinkTrust) (*wizardChoice, err
 		return nil, err
 	}
 	w.session = s
+	if !ids.Cluster(claimed.ClusterID) {
+		return nil, fmt.Errorf("the hub's answer to the claim names %s, which is not a cluster id of a hub", shownArg(claimed.ClusterID))
+	}
 	ch := &wizardChoice{session: s, claimed: claimed}
 	hubVersion := claimed.HubVersion
 	if hubVersion == "" {
@@ -376,8 +398,12 @@ func (w *wizard) finish(ctx context.Context, manage bool, c clusterFlags, cluste
 			ended()
 			back := ""
 			if observeImage != "" {
-				back = fmt.Sprintf(" If it granted anything, this takes it back: minosctl manage off --cluster-id %s --kubeconfig %s --kube-context %s --agent-image %s.",
-					clusterID, attach.ShellQuote(c.kubeconfig), attach.ShellQuote(c.kubeContext), observeImage)
+				vouch := ""
+				if observeTrusted {
+					vouch = " --trust-agent-image " + observeImage
+				}
+				back = fmt.Sprintf(" If it granted anything, this takes it back: minosctl manage off --cluster-id %s --kubeconfig %s --kube-context %s --agent-image %s%s.",
+					clusterID, attach.ShellQuote(c.kubeconfig), attach.ShellQuote(c.kubeContext), observeImage, vouch)
 			}
 			fmt.Fprintf(stderr, "The cluster is attached; the switch to the manage mode did not finish, and the lines above say how far it went.%s To switch again: minosctl manage on --kubeconfig %s --kube-context %s --cluster-id %s --agent-manage-image %s\n",
 				back, attach.ShellQuote(c.kubeconfig), attach.ShellQuote(c.kubeContext), clusterID, manageImage)
