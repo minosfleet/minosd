@@ -228,8 +228,10 @@ func TestClientsThroughTheHub(t *testing.T) {
 	}
 }
 
-// TestClientsServeWhatWasChecked: an archive replaced or rewritten after
-// the start is not what the hub serves; it serves the bytes it checked.
+// TestClientsServeWhatWasChecked: another file put in an archive's place
+// after the start is not what the hub serves; it serves the file it
+// checked. (A write into that same file is served: the script's own sums
+// catch it.)
 func TestClientsServeWhatWasChecked(t *testing.T) {
 	dir := t.TempDir()
 	files := writeClients(t, dir, testClientsVersion, "linux_amd64")
@@ -255,6 +257,39 @@ func TestClientsServeWhatWasChecked(t *testing.T) {
 	if rec := serve(h, http.MethodGet, ClientsPath+name, "Range", "bytes=0-6"); rec.Code != http.StatusPartialContent || rec.Body.String() != string(files[name][:7]) {
 		t.Errorf("a range: %d %q", rec.Code, rec.Body.String())
 	}
+}
+
+// TestStartClients: what a hub starts with. A directory left from another
+// version starts it without files, with a word; a changed archive or a
+// named directory that is not there stops it; no directory is no files.
+func TestStartClients(t *testing.T) {
+	old := t.TempDir()
+	writeClients(t, old, "v0.2.0-alpha.15", clientPlatforms...)
+	c, why, err := startClients(old, "", testClientsVersion)
+	if c != nil || err != nil || !strings.Contains(why, "names no minosctl archive of this hub's version") {
+		t.Errorf("another version: %v %q %v", c, why, err)
+	}
+	changed := t.TempDir()
+	writeClients(t, changed, testClientsVersion, clientPlatforms...)
+	if err := os.WriteFile(filepath.Join(changed, clientArchive(testClientsVersion, "linux_arm64")), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if c, _, err := startClients(changed, "", testClientsVersion); c != nil || err == nil {
+		t.Errorf("a changed archive: %v %v", c, err)
+	}
+	if c, _, err := startClients(filepath.Join(t.TempDir(), "nope"), "", testClientsVersion); c != nil || err == nil {
+		t.Errorf("a named directory that is not there: %v %v", c, err)
+	}
+	if c, why, err := startClients("", "", testClientsVersion); c != nil || err != nil || !strings.Contains(why, "carries no minosctl") {
+		t.Errorf("no directory: %v %q %v", c, why, err)
+	}
+	good := t.TempDir()
+	writeClients(t, good, testClientsVersion, clientPlatforms...)
+	c, why, err = startClients(good, "", testClientsVersion)
+	if c == nil || err != nil || why != "" {
+		t.Fatalf("a good directory: %v %q %v", c, why, err)
+	}
+	c.close()
 }
 
 // TestClientsAreLimitedPerAddress: an address gets its burst of fetches,

@@ -63,7 +63,10 @@ type clientFiles struct {
 type clientSum struct {
 	name, sum string
 	// file is the archive as it was read and found equal to sum at the
-	// start, open since: a file put in its place later is not served.
+	// start, open since: another file put in its place later (a rename, a
+	// link moved) is not served. A write into this same file is: that
+	// needs write access to the archive, and the attach line's script
+	// checks what it fetched against sums of its own.
 	file *os.File
 	size int64
 }
@@ -98,7 +101,8 @@ var errClientsOtherVersion = errors.New("names no minosctl archive of this hub's
 // openClients reads a clients directory for a hub of version. Every archive
 // of that version its list names must be in it and equal to its sum: the
 // hub serves each from the file it read and checked at the start, held
-// open, and does not start with a directory that holds another. A list
+// open (not another put in its place), and does not start with a
+// directory that holds another. A list
 // that names no archive of the version is errClientsOtherVersion. A
 // directory that does not exist is nil and no error unless it was given.
 func openClients(dir string, given bool, version string) (*clientFiles, error) {
@@ -132,6 +136,7 @@ func openClients(dir string, given bool, version string) (*clientFiles, error) {
 			continue
 		}
 		if len(want) != sha256.Size*2 || strings.ToLower(want) != want {
+			c.close()
 			return nil, fmt.Errorf("clients-dir %s: %s gives %s a sum that is not 64 lower-case hex digits", dir, clientsChecksums, name)
 		}
 		f, got, size, err := openSum(filepath.Join(dir, name))
@@ -176,6 +181,22 @@ func (c *clientFiles) close() {
 			s.file.Close()
 		}
 	}
+}
+
+// startClients opens the clients directory a hub starts with: nil and a
+// word to log when it serves none, an error when it must not start.
+func startClients(setting, koData, version string) (*clientFiles, string, error) {
+	dir, given := clientsDirOf(setting, koData)
+	c, err := openClients(dir, given, version)
+	switch {
+	case errors.Is(err, errClientsOtherVersion):
+		return nil, err.Error() + ": the hub serves no minosctl until the directory holds the archives of its own release", nil
+	case err != nil:
+		return nil, "", err
+	case c == nil:
+		return nil, "the hub carries no minosctl: the attach line cannot fetch it from here", nil
+	}
+	return c, "", nil
 }
 
 // names are the archives served, for the log at the start.
