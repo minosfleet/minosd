@@ -107,6 +107,10 @@ func (s *Server) ClaimAttachLink(ctx context.Context, value string, run RunReque
 		s.log.WarnContext(ctx, "an attach link was claimed and cannot be served; it is not claimed", "reason", why)
 		return AttachClaimed{}, ErrAttachLinkUnavailable
 	}
+	if ca, err := s.attach.linkCA(ctx); err != nil || len(ca) == 0 {
+		s.log.WarnContext(ctx, "an attach link was claimed and cannot be served; it is not claimed", "reason", noLinkCA)
+		return AttachClaimed{}, ErrAttachLinkUnavailable
+	}
 	hash := auth.HashSecret(value)
 	var (
 		answer   AttachClaimed
@@ -239,7 +243,8 @@ type attachStep struct {
 	Mode              string `json:"mode,omitempty"`
 }
 
-var versionRE = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]{1,48})?$`)
+// versionRE is the contract's pattern; the contract bounds it at 64.
+var versionRE = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$`)
 
 // ReportAttachProgress keeps a step a run reports on its link: signed by the
 // run that claimed it, while the link is active and for an hour after its
@@ -261,8 +266,8 @@ func (s *Server) ReportAttachProgress(ctx context.Context, value string, run Run
 		server.AttachStepManifestApplied, server.AttachStepModeSet, server.AttachStepStopped}
 	if !slices.Contains(steps, server.AttachStep(req.Step)) ||
 		req.Machines != nil && (*req.Machines < 1 || *req.Machines > 10000) ||
-		req.TalosVersion != "" && !versionRE.MatchString(req.TalosVersion) ||
-		req.KubernetesVersion != "" && !versionRE.MatchString(req.KubernetesVersion) ||
+		req.TalosVersion != "" && (len(req.TalosVersion) > 64 || !versionRE.MatchString(req.TalosVersion)) ||
+		req.KubernetesVersion != "" && (len(req.KubernetesVersion) > 64 || !versionRE.MatchString(req.KubernetesVersion)) ||
 		req.Mode != "" && req.Mode != string(server.Observe) && req.Mode != string(server.Manage) {
 		return ErrBadAttachRequest
 	}

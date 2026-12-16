@@ -28,7 +28,7 @@ fetch it first. The console wants to show where the run is.
   counts, versions and the mode; a step reported again replaces itself.
   Reports are taken while the link is claimed and for an hour after its
   fetch. Reads show the state `claimed`, the claim's time and host, and
-  the steps; only the audit log names the address.
+  the steps; reads name no address.
 - A claimed link stays a link that is not fetched: it expires with its
   life, and a new link or an enrolment ends it.
 - A link nobody claimed is fetched as before (`--link`, scripts).

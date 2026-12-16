@@ -251,6 +251,19 @@ func TestAttachLinkClaim(t *testing.T) {
 	if r := runSend(t, h, run, now, http.MethodPost, "/attach/"+value+"/progress", []byte(`{"step":"stopped"}`)); r.status != http.StatusNotFound {
 		t.Errorf("a report an hour after the fetch: %d", r.status)
 	}
+	// Of the link's many refusals, claims, fetches and reports together,
+	// five are in the audit log: no more for whoever holds its value.
+	denied := 0
+	for _, action := range []string{"claimAttachLink", "fetchAttachLink", "reportAttachProgress"} {
+		for _, e := range auditsOf(t, h, action, link.Id) {
+			if e.Outcome == client.AuditOutcomeDenied {
+				denied++
+			}
+		}
+	}
+	if denied != 5 {
+		t.Errorf("audited refusals of the link: %d, want 5", denied)
+	}
 }
 
 // TestAttachLinkUnclaimed: a link no run claimed is fetched as before, and
