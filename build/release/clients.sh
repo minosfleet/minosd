@@ -7,11 +7,13 @@
 #       version for each platform minosctl is built for, and their lines of
 #       DIST/checksums.txt, into OUT (emptied first); with VERSION, refuse a
 #       DIST of another version. Prints the version, with its v.
-#   build/release/clients.sh compare DIST LIST
+#   build/release/clients.sh compare DIST LIST [SCRIPT]
 #       the release job: every line of LIST (what the hub's image carries,
 #       as collect wrote OUT/checksums.txt) is a line of DIST/checksums.txt,
 #       and LIST names one archive per platform: the hub hands out the
-#       archives this release publishes, byte for byte.
+#       archives this release publishes, byte for byte. With SCRIPT, the
+#       release's attach.sh: DIST/checksums.txt lists it as it is, and it
+#       holds the sum of each of those archives.
 set -euo pipefail
 
 fail() { echo "release-clients: $*" >&2; exit 1; }
@@ -58,8 +60,9 @@ collect)
   echo "v$version"
   ;;
 compare)
-  dist=${2:?usage: $0 compare DIST LIST}
-  list=${3?usage: $0 compare DIST LIST}
+  dist=${2:?usage: $0 compare DIST LIST [SCRIPT]}
+  list=${3?usage: $0 compare DIST LIST [SCRIPT]}
+  script=${4:-}
   version=$(version_of "$dist")
   want=""
   for p in "${platforms[@]}"; do
@@ -74,6 +77,15 @@ $list
 release:
 $want"
   echo "release-clients: the hub's image carries the minosctl archives of v$version that this release publishes"
+  if [ -n "$script" ]; then
+    sum=$( (sha256sum "$script" 2>/dev/null || shasum -a 256 "$script") | cut -d' ' -f1)
+    [ "$(line "$dist" attach.sh)" = "$sum  attach.sh" ] || fail "$dist/checksums.txt does not list $script as it is"
+    for p in "${platforms[@]}"; do
+      s=$(line "$dist" "minosctl_${version}_${p}.tar.gz" | cut -d' ' -f1)
+      grep -qx "$p $s" "$script" || fail "$script does not hold the sum of minosctl for $p that this release publishes"
+    done
+    echo "release-clients: attach.sh is listed and holds the sums of those archives"
+  fi
   ;;
 *)
   fail "unknown mode '$mode'; use collect or compare"

@@ -6,6 +6,7 @@
 |---|---|
 | the hub, `minosd` | `minosd_<version>_<os>_<arch>.tar.gz` for `linux_amd64`, `linux_arm64`, `darwin_arm64`; image `ghcr.io/minosfleet/minosd:vX.Y.Z`, which also carries the three `minosctl` archives |
 | the client, `minosctl` | `minosctl_<version>_<os>_<arch>.tar.gz`, same three platforms |
+| the attach line's script | `attach.sh`, holding the sums of the three `minosctl` archives |
 | the agent, observe mode | image `ghcr.io/minosfleet/minosd-agent:vX.Y.Z` (no code that changes a machine) |
 | the agent, manage mode | image `ghcr.io/minosfleet/minosd-agent-manage:vX.Y.Z` |
 | the Helm chart | `oci://ghcr.io/minosfleet/charts/minosd`, version `X.Y.Z` |

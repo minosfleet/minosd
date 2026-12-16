@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/minosfleet/minosd/internal/api/httpapi"
+	"github.com/minosfleet/minosd/internal/attachscript"
 	"github.com/minosfleet/minosd/internal/auth"
 	"github.com/minosfleet/minosd/internal/obs"
 )
@@ -36,7 +37,11 @@ const clientsChecksums = "checksums.txt"
 
 // clientPlatforms are the platforms minosctl is built for, as a release
 // names them (build/release/goreleaser.yaml).
-var clientPlatforms = []string{"linux_amd64", "linux_arm64", "darwin_arm64"}
+var clientPlatforms = attachscript.Platforms
+
+// ScriptPath is where the hub serves the attach line's script, written for
+// the archives it carries.
+const ScriptPath = "/attach.sh"
 
 // clientsOperation names a fetch of a client file in the logs, the metrics
 // and the traces.
@@ -58,10 +63,13 @@ type clientFiles struct {
 	// list is the list of sums served: the lines of the archives above,
 	// in the form of the release's checksums.txt.
 	list []byte
+	// script is the attach line's script for these archives, the hub's
+	// copy: it says that it compares with the hub's list only.
+	script []byte
 }
 
 type clientSum struct {
-	name, sum string
+	platform, name, sum string
 	// file is the archive as it was read and found equal to sum at the
 	// start, open since: another file put in its place later (a rename, a
 	// link moved) is not served. A write into this same file is: that
@@ -74,7 +82,7 @@ type clientSum struct {
 // clientArchive is the name of the archive of minosctl of a version (with
 // its leading v) for a platform, as a release names it.
 func clientArchive(version, platform string) string {
-	return "minosctl_" + strings.TrimPrefix(version, "v") + "_" + platform + ".tar.gz"
+	return attachscript.Archive(version, platform)
 }
 
 // clientsDirOf is the directory the hub serves client files from, from the
@@ -144,7 +152,7 @@ func openClients(dir string, given bool, version string) (*clientFiles, error) {
 			c.close()
 			return nil, fmt.Errorf("clients-dir %s: %s names %s: %w", dir, clientsChecksums, name, err)
 		}
-		c.sums = append(c.sums, clientSum{name: name, sum: want, file: f, size: size})
+		c.sums = append(c.sums, clientSum{platform: p, name: name, sum: want, file: f, size: size})
 		if got != want {
 			c.close()
 			return nil, fmt.Errorf("clients-dir %s: %s is not the file %s names (sha256 %s, listed %s)", dir, name, clientsChecksums, got, want)
@@ -155,6 +163,14 @@ func openClients(dir string, given bool, version string) (*clientFiles, error) {
 		return nil, fmt.Errorf("clients-dir %s: %s %w %s (%s and the like)", dir, clientsChecksums, errClientsOtherVersion, version, clientArchive(version, clientPlatforms[0]))
 	}
 	c.list = list.Bytes()
+	sums := make([]attachscript.Sum, len(c.sums))
+	for i, s := range c.sums {
+		sums[i] = attachscript.Sum{Platform: s.platform, Sum: s.sum}
+	}
+	if c.script, err = attachscript.Render(attachscript.Params{Version: version, Sums: sums, FromHub: true}); err != nil {
+		c.close()
+		return nil, fmt.Errorf("clients-dir %s: %w", dir, err)
+	}
 	return c, nil
 }
 
@@ -217,7 +233,7 @@ func isClientsPath(r *http.Request) bool {
 		return false
 	}
 	clean := path.Clean(p)
-	return strings.HasPrefix(clean, ClientsPath) || clean+"/" == ClientsPath && p != clean
+	return strings.HasPrefix(clean, ClientsPath) || clean+"/" == ClientsPath && p != clean || clean == ScriptPath
 }
 
 // withClients serves the client files in front of next.
@@ -231,8 +247,9 @@ func withClients(next, files http.Handler) http.Handler {
 	})
 }
 
-// clientsFetch serves GET and HEAD of /clients/checksums.txt and of the
-// archives in files, by their exact names; nothing is listed. Outside the
+// clientsFetch serves GET and HEAD of /clients/checksums.txt, of the
+// archives in files, by their exact names, and of /attach.sh, the script
+// written for them; nothing is listed. Outside the
 // API and its credentials: the files are those of a public release.
 type clientsFetch struct {
 	files   *clientFiles // nil: the hub carries none
@@ -256,6 +273,12 @@ func (c *clientsFetch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if c.files == nil {
 		httpapi.WriteProblem(w, http.StatusNotFound, "this hub carries no minosctl; install it from the release")
+		return
+	}
+	if r.URL.EscapedPath() == ScriptPath {
+		h.Set("Cache-Control", "no-cache")
+		h.Set("Content-Type", "text/plain; charset=utf-8")
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(c.files.script))
 		return
 	}
 	// The name as the client sent it: no escapes, no path that had to be

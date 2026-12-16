@@ -199,13 +199,16 @@ jobs:
           MINOSD_IMAGE_AGENT: ${{ needs.images.outputs.agent }}
           MINOSD_IMAGE_MANAGE: ${{ needs.images.outputs.manage }}
           MINOSD_CHART_DIGEST: ${{ needs.images.outputs.chart }}
+          # The sums of the minosctl archives the hub's image carries, which
+          # the release's attach.sh holds.
+          MINOSD_CLIENTS_LIST: ${{ needs.images.outputs.clients }}
 
       # The draft is uploaded; it is published by hand only after this job
       # is green.
-      - name: the hub's image carries the minosctl this release publishes
+      - name: the hub's image and attach.sh carry the minosctl this release publishes
         env:
           CLIENTS: ${{ needs.images.outputs.clients }}
-        run: build/release/clients.sh compare dist "$CLIENTS"
+        run: build/release/clients.sh compare dist "$CLIENTS" tmp/_release-extra/attach.sh
 
       - name: provenance of the archives and SBOMs
         if: ${{ !github.event.repository.private }}
