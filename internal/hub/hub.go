@@ -496,20 +496,14 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 		if why := links.MissingSettings(); why != "" {
 			log.WarnContext(ctx, "attach links are off: "+why)
 		}
-		clientsDir, clientsGiven := clientsDirOf(cfg.ClientsDir, cfg.koDataPath)
-		clients, err := openClients(clientsDir, clientsGiven, version)
+		clients, why, err := startClients(cfg.ClientsDir, cfg.koDataPath, version)
 		switch {
-		case errors.Is(err, errClientsOtherVersion):
-			log.WarnContext(ctx, err.Error()+": the hub serves no minosctl; put the archives of its own release there")
 		case err != nil:
 			return err
-		}
-		if clients != nil {
+		case clients == nil:
+			log.WarnContext(ctx, why)
+		default:
 			defer clients.close()
-		}
-		if clients == nil {
-			log.InfoContext(ctx, "the hub carries no minosctl: the attach line cannot fetch it from here")
-		} else {
 			log.InfoContext(ctx, "the hub serves minosctl at "+ClientsPath, "dir", clients.dir, "archives", clients.names())
 		}
 		api, err := NewAPI(APIOptions{
