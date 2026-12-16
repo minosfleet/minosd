@@ -901,9 +901,67 @@ export type AttachLinkState = typeof AttachLinkState[keyof typeof AttachLinkStat
 
 export const AttachLinkState = {
   AttachLinkActive: 'active',
+  AttachLinkClaimed: 'claimed',
   AttachLinkUsed: 'used',
   AttachLinkExpired: 'expired',
 } as const;
+
+/**
+ * A run of the attach line, as it claimed a link.
+ */
+export interface AttachRun {
+  /**
+     * The host name the run gave; the hub does not check it.
+     * @maxLength 253
+     */
+  host: string;
+  /** The address the claim came from, as the hub's audit log names a client. */
+  sourceAddress: string;
+  [key: string]: unknown;
+}
+
+/**
+ * A step of a run of the attach line.
+ */
+export type AttachStep = typeof AttachStep[keyof typeof AttachStep];
+
+
+export const AttachStep = {
+  AttachStepClusterChecked: 'clusterChecked',
+  AttachStepAwaitingYes: 'awaitingYes',
+  AttachStepTalosAccessOn: 'talosAccessOn',
+  AttachStepManifestApplied: 'manifestApplied',
+  AttachStepModeSet: 'modeSet',
+  AttachStepStopped: 'stopped',
+} as const;
+
+/**
+ * What a run of the attach line reported. Counts and versions only: nothing of a file or a path.
+ */
+export interface AttachProgress {
+  step: AttachStep;
+  /** When the hub took the report. */
+  at: string;
+  /**
+     * The machines of the cluster, with clusterChecked.
+     * @minimum 1
+     * @maximum 10000
+     */
+  machines?: number;
+  /**
+     * The Talos version of the cluster's control plane, with clusterChecked.
+     * @pattern ^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$
+     */
+  talosVersion?: string;
+  /**
+     * The Kubernetes version of the cluster, with clusterChecked.
+     * @pattern ^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$
+     */
+  kubernetesVersion?: string;
+  /** The mode, with modeSet. */
+  mode?: AgentMode;
+  [key: string]: unknown;
+}
 
 /**
  * A one-time link that serves the agent's manifest of a cluster to the first fetch: the objects
@@ -916,6 +974,19 @@ export const AttachLinkState = {
  * of a used, expired, revoked or unknown link, or of a link whose cluster has an agent bound to
  * the hub, gets the same 404. The fetch reads no query parameter and never redirects. An agent's
  * enrolment revokes the links of its cluster that were not fetched.
+ *
+ * A run of the attach line (`minosctl attach --wizard`) first claims the link:
+ * `POST /attach/{value}/claim` with a JSON object of `publicKey` (the base64 of an ed25519 public
+ * key the run makes and keeps in memory) and `host` (the run's host name). The answer is a JSON
+ * object of `linkId`, `clusterId`, `clusterName` and `hubVersion`. From then on the link serves
+ * that run only: its fetch and its reports, `POST /attach/{value}/progress` with a JSON object of
+ * `step` and, as the step has them, `machines`, `talosVersion`, `kubernetesVersion` and `mode`
+ * (the fields of AttachProgress), carry the headers `Minosd-Run-Time` (unix seconds,
+ * within five minutes of the hub's) and `Minosd-Run-Signature`, the base64 ed25519 signature of
+ * `minosd-attach-run/1\n<method>\n<path>\n<time>\n<hex sha256 of the body>`. A claim of a
+ * claimed link with the same key answers again; with another key, and a fetch or a report that
+ * the run did not sign, get 409, naming when and from which host the link was claimed. Reports are
+ * taken until the link expires, and for an hour after its fetch.
  */
 export interface AttachLink {
   /** @minLength 1 */
@@ -927,6 +998,12 @@ export interface AttachLink {
   readonly state: AttachLinkState;
   /** When the link was fetched. */
   readonly usedAt?: string;
+  /** When a run of the attach line claimed the link. */
+  readonly claimedAt?: string;
+  /** The run that claimed the link, as it named itself and where it came from. */
+  readonly claimedBy?: AttachRun;
+  /** The steps the run reported, in the order it reported them; each step at most once. */
+  readonly progress?: readonly AttachProgress[];
   [key: string]: unknown;
 }
 
@@ -1001,6 +1078,12 @@ export interface AttachLinkIssued {
   readonly state: AttachLinkState;
   /** When the link was fetched. */
   readonly usedAt?: string;
+  /** When a run of the attach line claimed the link. */
+  readonly claimedAt?: string;
+  /** The run that claimed the link, as it named itself and where it came from. */
+  readonly claimedBy?: AttachRun;
+  /** The steps the run reported, in the order it reported them; each step at most once. */
+  readonly progress?: readonly AttachProgress[];
   /** The link, https://<the hub's public address>/attach/<value>. Shown only here; no read returns it. */
   readonly secretUrl: string;
   readonly fetchTrust: FetchTrust;
