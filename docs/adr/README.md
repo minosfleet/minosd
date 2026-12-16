@@ -177,5 +177,6 @@ paragraph and its status.
 | [0173](0173-the-result-on-a-machine-is-its-yaml.md) | The result on a machine is its YAML, each field's line naming its part | 2026-12-15 | accepted |
 | [0174](0174-the-hub-serves-the-minosctl-of-its-release.md) | The hub serves the minosctl of its own release | 2026-12-16 | accepted |
 | [0175](0175-the-attach-line-checks-minosctl-against-the-release.md) | The attach line checks minosctl against sums of the release | 2026-12-16 | accepted |
+| [0176](0176-an-attach-link-is-claimed-by-the-run-that-uses-it.md) | An attach link is claimed by the run that uses it | 2026-12-16 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |

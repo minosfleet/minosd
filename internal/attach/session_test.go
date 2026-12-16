@@ -51,7 +51,8 @@ func TestLinkSession(t *testing.T) {
 			}
 			key = k
 			if unsound {
-				w.Write([]byte(`{"linkId":"al-1","clusterId":"../x","clusterName":"prod","hubVersion":"v1"}`))
+				// Sound but for the manage image, which is not pinned.
+				w.Write([]byte(`{"linkId":"al-0123456789abcdef01234567","clusterId":"cl-0123456789abcdef01234567","clusterName":"prod","hubVersion":"v1","agentManageImage":"ghcr.io/x/agent:latest"}`))
 				return
 			}
 			w.Write([]byte(answer))

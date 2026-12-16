@@ -29,6 +29,9 @@ type Claimed struct {
 	ClusterID   string `json:"clusterId"`
 	ClusterName string `json:"clusterName"`
 	HubVersion  string `json:"hubVersion"`
+	// AgentManageImage is the hub's manage image, "" for none: checked
+	// like any image the hub names before it is used.
+	AgentManageImage string `json:"agentManageImage,omitempty"`
 }
 
 // Steps a run reports, as the hub's contract names them.
@@ -56,7 +59,9 @@ type Progress struct {
 var (
 	claimedIDRE   = regexp.MustCompile(`^[a-z]{1,8}-[0-9a-f]{8,64}$`)
 	clusterNameRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
-	hubVersionRE  = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$`)
+	// The hub's version is shown, not acted on: a build's own may be
+	// anything git describes, or empty.
+	hubVersionRE = regexp.MustCompile(`^[0-9A-Za-z.+-]{0,64}$`)
 )
 
 // OpenLink checks a link and its trust and makes the run's key. It sends
@@ -136,7 +141,8 @@ func (s *LinkSession) Claim(ctx context.Context, host string) (Claimed, error) {
 	dec := json.NewDecoder(io.LimitReader(resp.Body, maxClaimAnswerBytes))
 	if err := dec.Decode(&c); err != nil ||
 		!claimedIDRE.MatchString(c.LinkID) || !claimedIDRE.MatchString(c.ClusterID) ||
-		!clusterNameRE.MatchString(c.ClusterName) || !hubVersionRE.MatchString(c.HubVersion) {
+		!clusterNameRE.MatchString(c.ClusterName) || !hubVersionRE.MatchString(c.HubVersion) ||
+		c.AgentManageImage != "" && ValidAgentImage(c.AgentManageImage) != nil {
 		return Claimed{}, errors.New("the hub's answer to the claim is not one a hub of minosd gives; nothing was changed")
 	}
 	return c, nil

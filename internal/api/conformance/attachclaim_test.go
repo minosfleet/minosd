@@ -100,7 +100,7 @@ func TestAttachLinkClaim(t *testing.T) {
 		t.Fatalf("claim: %d %s", r.status, r.body)
 	}
 	var answer attachpkg.Claimed
-	if err := json.Unmarshal(r.body, &answer); err != nil || answer.LinkID != link.Id || answer.ClusterID != cl.Id || answer.ClusterName != "claimed" || answer.HubVersion == "" {
+	if err := json.Unmarshal(r.body, &answer); err != nil || answer.LinkID != link.Id || answer.ClusterID != cl.Id || answer.ClusterName != "claimed" {
 		t.Errorf("the claim's answer: %s (%v)", r.body, err)
 	}
 	// The same run again (its answer lost): the same answer.
@@ -144,6 +144,7 @@ func TestAttachLinkClaim(t *testing.T) {
 	}
 	// A body other than the one signed.
 	req, _ := http.NewRequest(http.MethodPost, h.hub.url+path+"/progress", strings.NewReader(`{"step":"stopped"}`))
+	req.Header.Set("Content-Type", "application/json")
 	run.Sign(req, []byte(`{"step":"awaitingYes"}`), now)
 	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != http.StatusConflict {
 		t.Errorf("a report whose body is not the signed one: %v %v", resp, err)
