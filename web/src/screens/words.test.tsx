@@ -1118,13 +1118,14 @@ function Wizard({ open, onClose, onRemoved }: { open: WizardOpen; onClose(): voi
 const WIZARD_CAPS: Record<string, { view: number; fold?: number }> = {
   "add-name": { view: 74, fold: 0 }, // 68 + 10%; what attach installs is in minosctl's plan, not in a fold
   "add-name-err": { view: 80, fold: 0 }, // 73 + 10%
-  // The attach panel titles three steps (Cluster, Run one command, Waiting for the agent), sums the
+  // The attach panel titles three steps (Cluster, Run one line in a terminal, Following the terminal), sums the
   // cluster up once it is added, counts the ticks and says, while the link is unused, that it is shown
-  // only in the panel: each state is capped at its count. The fold names the line's inventory.
-  "add-cmd": { view: 132, fold: 22 },
-  "add-cmd-113": { view: 131, fold: 22 },
+  // only in the panel: each state is capped at its count. The folds name the line's inventory and
+  // hold minosctl's command with its four fields, for scripts.
+  "add-cmd": { view: 132, fold: 47 },
+  "add-cmd-113": { view: 131, fold: 46 },
   "add-wait": { view: 109, fold: 22 },
-  "add-ok": { view: 81, fold: 22 },
+  "add-ok": { view: 87, fold: 22 }, // the six steps of the line, each named
   "add-expired": { view: 95, fold: 22 },
   "add-used": { view: 105, fold: 22 },
   "add-noagent": { view: 129, fold: 22 }, // with the two checks, which name the cluster's kubeconfig and context

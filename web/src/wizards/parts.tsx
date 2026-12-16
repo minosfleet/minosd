@@ -10,7 +10,7 @@ import { PLACEHOLDERS, type Files } from "../lib/minosctl";
 import { Icon } from "../shell/icons";
 
 /** A Copy button for one text. */
-export function Copy({ text, label, focus = false, disabled = false }: { text: string; label: string; focus?: boolean; disabled?: boolean }) {
+export function Copy({ text, label, focus = false, stepFocus = false, disabled = false }: { text: string; label: string; focus?: boolean; stepFocus?: boolean; disabled?: boolean }) {
   const [done, setDone] = useState<"" | "yes" | "no">("");
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -31,6 +31,7 @@ export function Copy({ text, label, focus = false, disabled = false }: { text: s
       aria-label={`Copy ${label}`}
       title={done === "no" ? "The browser did not allow copying: select the text" : undefined}
       data-focus={focus || undefined}
+      data-step-focus={stepFocus || undefined}
       disabled={disabled}
       onClick={() => void copy()}
     >
@@ -41,7 +42,8 @@ export function Copy({ text, label, focus = false, disabled = false }: { text: s
 }
 
 /** A command block: one or more lines, and a Copy button for all of them. */
-export function Command({ lines, label, used = false, focus = false }: { lines: string[]; label: string; used?: boolean; focus?: boolean }) {
+/** stepFocus: the panel's step puts the focus on its Copy when the step appears. */
+export function Command({ lines, label, used = false, focus = false, stepFocus = false }: { lines: string[]; label: string; used?: boolean; focus?: boolean; stepFocus?: boolean }) {
   const text = lines.join("\n");
   return (
     <div className={`row${used ? " used" : ""}`} role="group" aria-label={label}>
@@ -49,7 +51,7 @@ export function Command({ lines, label, used = false, focus = false }: { lines: 
       <pre className="code" data-cmd>
         {text}
       </pre>
-      <Copy text={text} label={label} disabled={used || !text} focus={focus} />
+      <Copy text={text} label={label} disabled={used || !text} focus={focus} stepFocus={stepFocus} />
     </div>
   );
 }
