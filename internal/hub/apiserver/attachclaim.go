@@ -57,6 +57,10 @@ type AttachClaimed struct {
 	ClusterID   string `json:"clusterId"`
 	ClusterName string `json:"clusterName"`
 	HubVersion  string `json:"hubVersion"`
+	// AgentManageImage is the hub's manage image, for a run whose owner
+	// chooses the manage mode in the terminal; minosctl checks its release
+	// signature itself. Empty when the hub has none.
+	AgentManageImage string `json:"agentManageImage,omitempty"`
 }
 
 // attachReportWindow is how long after its fetch a link takes its run's
@@ -135,7 +139,7 @@ func (s *Server) ClaimAttachLink(ctx context.Context, value string, body []byte,
 		if err != nil {
 			return err
 		}
-		answer = AttachClaimed{LinkID: l.ID, ClusterID: l.ClusterID, ClusterName: cluster.Name, HubVersion: s.version}
+		answer = AttachClaimed{LinkID: l.ID, ClusterID: l.ClusterID, ClusterName: cluster.Name, HubVersion: s.version, AgentManageImage: s.attach.images().Manage}
 		if l.ClaimKey.Valid {
 			// The same run again: its answer was lost.
 			return nil

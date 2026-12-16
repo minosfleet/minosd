@@ -232,8 +232,18 @@ hours); the hub keeps its hash.
 
 - The first fetch returns the manifest with a single-use join token, and
   is audited. Every other fetch gets 404.
-- A new link ends the cluster's unfetched links; the agent's enrolment
-  ends them all.
+- A run of the attach line claims its link first (`POST
+  /attach/<value>/claim`, with a key it holds in memory). The claimed
+  link serves that run only: its fetch and its progress reports
+  (`POST /attach/<value>/progress`) are signed by that key and must be
+  within five minutes of the hub's clock. Any other request on the link
+  gets 409, naming when and from which host it was claimed. A claim
+  spends nothing.
+- The link keeps the steps the run reports (counts, versions, the mode)
+  until an hour after its fetch, for the Attach panel. A link nobody
+  claimed is fetched as before.
+- A new link ends the cluster's unfetched links, claimed or not; the
+  agent's enrolment ends them all.
 - The link value is never logged or cached.
 - The printed commands pin the key of `--public-url`. Behind a proxy, set
   `--public-tls-pin` or `--public-tls-trusted`.
@@ -302,8 +312,9 @@ must agree.
 
 ## Limits
 
-- No rate limits, except on attach link fetches: five, then one every
-  six seconds per client address. Tokens and join tokens are never
+- No rate limits, except on attach link fetches and claims: five, then
+  one every six seconds per client address; progress reports: twenty,
+  then one every six seconds. Tokens and join tokens are never
   pruned.
 - The audit log grows without limit. Behind a proxy it names the
   proxy's address unless `--trusted-proxies` lists the proxy.
