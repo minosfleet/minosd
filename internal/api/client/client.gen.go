@@ -4682,6 +4682,27 @@ type ConfigImport struct {
 	State ConfigImportState `json:"state"`
 }
 
+// ConfigImportCheck The proposal held against its own read: each machine read is rendered from the parts that reach
+// it and compared with its read, as the cluster's comparison compares. Ids and counts only.
+type ConfigImportCheck struct {
+	// Changing Machines on which it would change something, with how many paths.
+	Changing []ConfigImportCheckMachine `json:"changing"`
+
+	// NotChecked Machines the hub could not render or compare, by id.
+	NotChecked []string `json:"notChecked"`
+
+	// Unchanged Machines on which applying the proposal would change nothing.
+	Unchanged int32 `json:"unchanged"`
+}
+
+// ConfigImportCheckMachine A machine applying a proposal would change.
+type ConfigImportCheckMachine struct {
+	MachineId string `json:"machineId"`
+
+	// Paths The paths that would change.
+	Paths int32 `json:"paths"`
+}
+
 // ConfigImportConflict Why a config import cannot be read as a proposal or saved (409). New values may be added.
 type ConfigImportConflict string
 
@@ -4886,8 +4907,10 @@ type ConfigImportProblem struct {
 // all, to that role's layer; the rest to the machine's own layer. A list is placed whole. Each
 // part is checked as a save would check it.
 type ConfigImportProposal struct {
-	ClusterId string `json:"clusterId"`
-	ImportId  string `json:"importId"`
+	// Check What applying the proposal would change on the machines read, before it is saved.
+	Check     ConfigImportCheck `json:"check"`
+	ClusterId string            `json:"clusterId"`
+	ImportId  string            `json:"importId"`
 
 	// Kept The paths whose values stay on the machines, by document and path. At most 4096.
 	Kept []ConfigImportKept `json:"kept"`

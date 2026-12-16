@@ -54,6 +54,10 @@ func TestTheProposalOfAGeneratedClusterIsSaved(t *testing.T) {
 	for _, rp := range view.RefusedParts {
 		t.Errorf("a refused part: %+v", rp)
 	}
+	// Saved and applied, the proposal changes nothing: it is its read.
+	if c := view.Check; c.Unchanged != 2 || len(c.Changing) != 0 || len(c.NotChecked) != 0 {
+		t.Errorf("the check of a proposal against its own read: %+v", c)
+	}
 }
 
 // Two control planes, one with an argument of its API server, and a

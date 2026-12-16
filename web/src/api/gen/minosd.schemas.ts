@@ -2614,6 +2614,43 @@ export interface ConfigImport {
 }
 
 /**
+ * A machine applying a proposal would change.
+ */
+export interface ConfigImportCheckMachine {
+  /** @maxLength 64 */
+  machineId: string;
+  /**
+     * The paths that would change.
+     * @minimum 1
+     */
+  paths: number;
+  [key: string]: unknown;
+}
+
+/**
+ * The proposal held against its own read: each machine read is rendered from the parts that reach
+ * it and compared with its read, as the cluster's comparison compares. Ids and counts only.
+ */
+export interface ConfigImportCheck {
+  /**
+     * Machines on which applying the proposal would change nothing.
+     * @minimum 0
+     */
+  unchanged: number;
+  /**
+     * Machines on which it would change something, with how many paths.
+     * @maxItems 256
+     */
+  changing: ConfigImportCheckMachine[];
+  /**
+     * Machines the hub could not render or compare, by id.
+     * @maxItems 256
+     */
+  notChecked: string[];
+  [key: string]: unknown;
+}
+
+/**
  * Why a config import cannot be read as a proposal or saved (409). New values may be added.
  */
 export type ConfigImportConflict = typeof ConfigImportConflict[keyof typeof ConfigImportConflict];
@@ -2980,6 +3017,8 @@ export interface ConfigImportProposal {
      * @maxItems 256
      */
   machineIds: string[];
+  /** What applying the proposal would change on the machines read, before it is saved. */
+  check: ConfigImportCheck;
   [key: string]: unknown;
 }
 

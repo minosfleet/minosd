@@ -9636,6 +9636,52 @@ components:
         configuration holds a private key outside a redacted field is not sent at all. The hub keeps
         the values for one hour after the read, then drops them (expired); only operators and admins of
         the cluster read them. A cluster keeps its newest 20 imports.
+    ConfigImportCheck:
+      type: object
+      required:
+        - unchanged
+        - changing
+        - notChecked
+      properties:
+        unchanged:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Machines on which applying the proposal would change nothing.
+        changing:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigImportCheckMachine'
+          maxItems: 256
+          description: Machines on which it would change something, with how many paths.
+        notChecked:
+          type: array
+          items:
+            type: string
+          maxItems: 256
+          description: Machines the hub could not render or compare, by id.
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        The proposal held against its own read: each machine read is rendered from the parts that reach
+        it and compared with its read, as the cluster's comparison compares. Ids and counts only.
+    ConfigImportCheckMachine:
+      type: object
+      required:
+        - machineId
+        - paths
+      properties:
+        machineId:
+          type: string
+          maxLength: 64
+        paths:
+          type: integer
+          format: int32
+          minimum: 1
+          description: The paths that would change.
+      unevaluatedProperties:
+        not: {}
+      description: A machine applying a proposal would change.
     ConfigImportConflict:
       type: string
       enum:
@@ -10070,6 +10116,7 @@ components:
         - refusedParts
         - kept
         - machineIds
+        - check
       properties:
         importId:
           type: string
@@ -10107,6 +10154,9 @@ components:
           minItems: 1
           maxItems: 256
           description: 'The machines read: the version the save makes covers them (a machine not covered is left by Apply).'
+        check:
+          $ref: '#/components/schemas/ConfigImportCheck'
+          description: What applying the proposal would change on the machines read, before it is saved.
       unevaluatedProperties:
         not: {}
       description: |-
