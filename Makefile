@@ -265,7 +265,7 @@ test: test-tagged
 # the agent's image); the agent's manage mode.
 test-tagged:
 	go test -count=1 -tags devserver ./web/devserver
-	go test -count=1 -tags devtool ./build/chart/netpol ./tools/unpackzip ./build/image/agentcheck ./build/image/clientscheck
+	go test -count=1 -tags devtool ./build/chart/netpol ./tools/unpackzip ./build/image/agentcheck ./build/image/clientscheck ./build/release/draftcheck
 	go test -count=1 -tags manage ./cmd/minosd-agent/
 
 # What the race run of check cannot hold: the tagged tests, and the tests

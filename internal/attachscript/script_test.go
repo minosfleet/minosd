@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -183,6 +184,16 @@ func runScriptEnv(t *testing.T, shell []string, script []byte, os_, arch, stdin 
 	if err := os.WriteFile(filepath.Join(bin, "uname"), []byte(uname), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// curl as the script calls it, its arguments kept when CURL_LOG is
+	// given.
+	curl, err := exec.LookPath("curl")
+	if err != nil {
+		t.Skip("no curl")
+	}
+	wrap := "#!/bin/sh\n[ -z \"${CURL_LOG:-}\" ] || printf '%s\\n' \"$@\" >>\"$CURL_LOG\"\nexec " + curl + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "curl"), []byte(wrap), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	home := filepath.Join(dir, "home")
 	ran := filepath.Join(dir, "ran")
 	cmd := exec.Command(shell[0], append(append(shell[1:], "-c", string(script), "attach"), args...)...)
@@ -254,7 +265,10 @@ func TestTheScriptRunsTheCheckedMinosctl(t *testing.T) {
 				{"a link cut short", release(sumOf(good)), "Linux", "x86_64", []string{h.link()[:len(h.link())-3], "--pin", h.pin}, "cut short"},
 				{"a link with a quote", release(sumOf(good)), "Linux", "x86_64", []string{h.srv.URL + "/attach/minosd_attach_'" + strings.Repeat("A", 42), "--pin", h.pin}, "holds a character"},
 				{"a link with a line break", release(sumOf(good)), "Linux", "x86_64", []string{h.link() + "\n", "--pin", h.pin}, "holds a line break"},
-				{"a link with a range", release(sumOf(good)), "Linux", "x86_64", []string{"https://127.0.0.[1-2]/attach/" + h.link()[len(h.link())-57:], "--pin", h.pin}, "could not fetch minosctl"},
+				// Without -g curl would expand the port's range and fetch
+				// from the hub.
+				{"a link with a range", release(sumOf(good)), "Linux", "x86_64", []string{rangeLink(h), "--pin", h.pin}, "could not fetch minosctl"},
+				{"a value with a dot", release(sumOf(good)), "Linux", "x86_64", []string{h.srv.URL + "/attach/minosd_attach_" + strings.Repeat("A", 42) + ".", "--pin", h.pin}, "holds a character"},
 				{"a pin of another form", release(sumOf(good)), "Linux", "x86_64", []string{h.link(), "--pin", "abc"}, "--pin is sha256//BASE64"},
 			}
 			for _, s := range stops {
@@ -267,6 +281,51 @@ func TestTheScriptRunsTheCheckedMinosctl(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// rangeLink is the hub's link with its port written as a range of one.
+func rangeLink(h *hub) string {
+	port := h.srv.URL[strings.LastIndex(h.srv.URL, ":")+1:]
+	return strings.TrimSuffix(h.srv.URL, port) + "[" + port + "-" + port + "]" + h.link()[len(h.srv.URL):]
+}
+
+// TestCurlAsCalled: curl reads no ~/.curlrc, globs nothing and is bounded
+// in time and size; a minosctl directory left in the cache is replaced.
+func TestCurlAsCalled(t *testing.T) {
+	good := archive(t)
+	script, err := Render(Params{Version: version, Sums: []Sum{{"linux_amd64", sumOf(good)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sh := range shells(t) {
+		h := newHub(t, map[string][]byte{Archive(version, "linux_amd64"): good})
+		dir := t.TempDir()
+		cache := filepath.Join(dir, "cache")
+		if err := os.MkdirAll(filepath.Join(cache, "minosd", version, "minosctl", "left"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		log := filepath.Join(dir, "curl.log")
+		r := runScriptEnv(t, sh, script, "Linux", "x86_64", "", []string{"CURL_LOG=" + log, "XDG_CACHE_HOME=" + cache}, h.link(), "--pin", h.pin)
+		if r.failed || r.ran == "" {
+			t.Fatalf("%s: failed %v ran %q\n%s", sh[0], r.failed, r.ran, r.out)
+		}
+		b, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		args := strings.Split(strings.TrimSpace(string(b)), "\n")
+		if args[0] != "-q" {
+			t.Errorf("%s: curl's first argument is %q, want -q", sh[0], args[0])
+		}
+		for _, want := range []string{"-g", "--max-time", "--max-filesize", "--proto"} {
+			if !slices.Contains(args, want) {
+				t.Errorf("%s: curl without %s: %v", sh[0], want, args)
+			}
+		}
+		if entries, _ := os.ReadDir(filepath.Join(cache, "minosd", version)); len(entries) != 1 {
+			t.Errorf("%s: the cache holds %d entries, want minosctl alone", sh[0], len(entries))
+		}
 	}
 }
 

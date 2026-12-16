@@ -216,9 +216,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: |
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx attach.sh ||
-            { echo "the draft release of $TAG carries no attach.sh"; exit 1; }
+        run: go run -tags devtool ./build/release/draftcheck -tag "$TAG" attach.sh
 
       - name: provenance of the archives and SBOMs
         if: ${{ !github.event.repository.private }}
