@@ -226,6 +226,37 @@ model ConfigImportProposal {
   @minItems(1)
   @maxItems(256)
   machineIds: string[];
+
+  /** What applying the proposal would change on the machines read, before it is saved. */
+  check: ConfigImportCheck;
+}
+
+/**
+ * The proposal held against its own read: each machine read is rendered from the parts that reach
+ * it and compared with its read, as the cluster's comparison compares. Ids and counts only.
+ */
+model ConfigImportCheck {
+  /** Machines on which applying the proposal would change nothing. */
+  @minValue(0)
+  unchanged: int32;
+
+  /** Machines on which it would change something, with how many paths. */
+  @maxItems(256)
+  changing: ConfigImportCheckMachine[];
+
+  /** Machines the hub could not render or compare, by id. */
+  @maxItems(256)
+  notChecked: string[];
+}
+
+/** A machine applying a proposal would change. */
+model ConfigImportCheckMachine {
+  @maxLength(64)
+  machineId: string;
+
+  /** The paths that would change. */
+  @minValue(1)
+  paths: int32;
 }
 
 /** Why a config import cannot be read as a proposal or saved (409). New values may be added. */

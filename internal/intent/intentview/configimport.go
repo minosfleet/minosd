@@ -2,6 +2,8 @@ package intentview
 
 import (
 	"fmt"
+	"math"
+	"strconv"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/api/server"
@@ -83,7 +85,42 @@ func ProposeImport(importID, clusterID string, readAt time.Time, r ImportReading
 	for _, k := range prop.Kept {
 		view.Kept = append(view.Kept, server.ConfigImportKept{Document: k.Path.Document, Path: k.Path.Path, Reason: server.ConfigImportKeptReason(k.Reason), Machines: int32(k.Machines)})
 	}
+	view.Check = CheckProposal(prop.Parts, ms)
 	return view, prop.Parts, nil
+}
+
+// CheckProposal holds a proposal against its own read: each machine is
+// rendered from the parts that reach it, in their order, and compared with
+// its read as the cluster's comparison compares. A machine is counted
+// unchanged only when the comparison names no difference.
+func CheckProposal(parts []wholeimport.Part, ms []wholeimport.Machine) server.ConfigImportCheck {
+	out := server.ConfigImportCheck{Changing: []server.ConfigImportCheckMachine{}, NotChecked: []string{}}
+	for _, m := range ms {
+		var layers []wholeimport.Layer
+		for i, p := range parts {
+			reaches := p.Target.Kind == wholeimport.All ||
+				(p.Target.Kind == wholeimport.OfRole && p.Target.Role == m.Role) ||
+				(p.Target.Kind == wholeimport.OneMachine && p.Target.MachineID == m.ID)
+			if reaches {
+				layers = append(layers, wholeimport.Layer{Name: strconv.Itoa(i), Text: p.Text})
+			}
+		}
+		r, err := wholeimport.Render(layers)
+		if err != nil {
+			out.NotChecked = append(out.NotChecked, m.ID)
+			continue
+		}
+		diffs, err := wholeimport.Compare(r, m.Text)
+		switch {
+		case err != nil:
+			out.NotChecked = append(out.NotChecked, m.ID)
+		case len(diffs) == 0:
+			out.Unchanged++
+		default:
+			out.Changing = append(out.Changing, server.ConfigImportCheckMachine{MachineId: m.ID, Paths: int32(min(len(diffs), math.MaxInt32))})
+		}
+	}
+	return out
 }
 
 // PartTarget is a proposal part's target as the API gives it: nil for the

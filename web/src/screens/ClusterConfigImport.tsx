@@ -102,6 +102,7 @@ function Import({ c }: { c: Cluster }) {
     const setting = c.attachment.configImport;
     body = (
       <Card title="Read the machines">
+        {!intent && !add && <ImportSteps at={1} />}
         <div className="cbody">
           <p>The agent reads each machine's configuration. Talos's secrets and the cluster's identity stay on the machines.</p>
           {intent && <p>{add ? "The hub then shows what the machine would add to the configuration." : `The hub then shows where the machines differ from version ${intent.version}.`}</p>}
@@ -138,10 +139,10 @@ function Import({ c }: { c: Cluster }) {
       />
     );
   }
-  const title = add ? "Import a machine" : intent ? "Compare with the cluster" : "Import from the cluster";
+  const title = add ? "Import a machine" : intent ? "Compare with the cluster" : "Import the configuration";
   return (
     <>
-      <PageHead title={title} trail={[{ label: "Base and layers", to: back }, { label: title }]} />
+      <PageHead title={title} trail={[{ label: "Configuration", to: back }, { label: title }]} />
       {body}
     </>
   );
@@ -227,12 +228,12 @@ function pathsOf(p: ConfigImportPart): string {
 
 function partName(p: ConfigImportPart, name: (id: string) => string): string {
   if (!p.target) {
-    return "Base · all machines";
+    return "Common";
   }
   if (p.target.kind === "role") {
-    return p.target.role === "controlplane" ? "Role · control planes" : "Role · workers";
+    return p.target.role === "controlplane" ? "Control planes" : "Workers";
   }
-  return p.target.kind === "machine" ? name(p.target.machineId) : "Labels";
+  return p.target.kind === "machine" ? `Machine ${name(p.target.machineId)}` : "Labels";
 }
 
 function Proposal({ c, i, p, name, back }: { c: Cluster; i: ConfigImport; p: ConfigImportProposal; name(id: string): string; back: string }) {
@@ -252,6 +253,8 @@ function Proposal({ c, i, p, name, back }: { c: Cluster; i: ConfigImport; p: Con
   const next = (p.replacesVersion ?? 0) + 1;
   const refused = p.refusedParts.length > 0;
   const part = p.parts[shown];
+  // Review, then the check and the save: the check is the proposal held against its own read.
+  const [step, setStep] = useState<2 | 3>(2);
 
   const save = async () => {
     if (busy || refused) {
@@ -277,8 +280,33 @@ function Proposal({ c, i, p, name, back }: { c: Cluster; i: ConfigImport; p: Con
     navigate(back);
   };
 
+  if (step === 3) {
+    return (
+      <div className="cfg imp">
+        <ImportSteps at={3} />
+        <CheckStep p={p} name={name} />
+        {outcome && (
+          <p className="note stale" role="alert">
+            {outcome}
+          </p>
+        )}
+        {p.replacesVersion !== undefined && <p className="note">Saving replaces version {p.replacesVersion}: its text and every part.</p>}
+        <div className="imp-bar">
+          <button type="button" className="btn" disabled={busy} onClick={() => setStep(2)}>
+            Back
+          </button>
+          <span className="sp" />
+          <span className="dim">Saves version {next} of the configuration. Nothing changes on the cluster.</span>
+          <button type="button" className="btn primary" disabled={busy || refused} onClick={() => void save()}>
+            Save the configuration
+          </button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="cfg imp">
+      <ImportSteps at={2} />
       <div className="imp-bar">
         <span className="dim">
           Read from {count(p.machineIds.length)} of {plural(i.machines.length, "machine")} {ago(p.readAt, now)} ago · {plural(paths, "path")} · nothing is saved until you save
@@ -287,8 +315,8 @@ function Proposal({ c, i, p, name, back }: { c: Cluster; i: ConfigImport; p: Con
         <button type="button" className="btn" disabled={busy} onClick={() => void cancel()}>
           Cancel
         </button>
-        <button type="button" className="btn primary" disabled={busy || refused} onClick={() => void save()}>
-          Save as version {next}
+        <button type="button" className="btn primary" disabled={refused} onClick={() => setStep(3)}>
+          Next: check and save
         </button>
       </div>
       {outcome && (
@@ -296,10 +324,9 @@ function Proposal({ c, i, p, name, back }: { c: Cluster; i: ConfigImport; p: Con
           {outcome}
         </p>
       )}
-      {p.replacesVersion !== undefined && <p className="note">Saving replaces version {p.replacesVersion}: its text and every layer.</p>}
       <div className="cm imp-cm">
         <div>
-          <Card title="Layers proposed">
+          <Card title="Parts proposed">
             <table className="t parts">
               <tbody>
                 {p.parts.map((x, n) => (
@@ -342,5 +369,48 @@ function Proposal({ c, i, p, name, back }: { c: Cluster; i: ConfigImport; p: Con
         </Card>
       </div>
     </div>
+  );
+}
+
+/** The three steps of an import, the current one marked. */
+function ImportSteps({ at }: { at: 1 | 2 | 3 }) {
+  const steps = ["Read the machines' configuration", "Review what is common, what differs", "Save with a check that nothing changes"];
+  return (
+    <ol className="imp-steps" aria-label="Steps of the import">
+      {steps.map((t, n) => (
+        <li key={t} className={n + 1 === at ? "on" : n + 1 < at ? "done" : ""} aria-current={n + 1 === at ? "step" : undefined}>
+          {t}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** The hub's check of a proposal against its own read, in a sentence and the machines it names. */
+function CheckStep({ p, name }: { p: ConfigImportProposal; name(id: string): string }) {
+  const c = p.check;
+  const all = p.machineIds.length;
+  const passed = c.changing.length === 0 && c.notChecked.length === 0;
+  return (
+    <Alert tone={passed ? "ok" : "warn"} title={passed ? "The check passed" : c.changing.length ? `${plural(c.changing.length, "machine")} would change` : "Some machines could not be checked"}>
+      <p>
+        Applying this configuration would change nothing on {count(c.unchanged)} of {plural(all, "machine")}.
+      </p>
+      {c.changing.length > 0 && (
+        <ul data-row>
+          {c.changing.map((m) => (
+            <li key={m.machineId}>
+              {name(m.machineId)}: {plural(m.paths, "path")}
+            </li>
+          ))}
+        </ul>
+      )}
+      {c.notChecked.length > 0 && <p>Not checked: {c.notChecked.map(name).join(", ")}.</p>}
+      <p className="dim">
+        {passed
+          ? "Each machine was built from the parts that reach it and compared with what it runs, setting by setting."
+          : "Saving is still allowed: the configuration then says what you want, and the page shows the machines that differ. Nothing is applied by saving."}
+      </p>
+    </Alert>
   );
 }

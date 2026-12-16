@@ -137,3 +137,32 @@ details.inl[open] > summary { margin-bottom: 4px; }
    is resized by its corner; its look is the editor's own theme. */
 .cmh { min-height: 120px; resize: vertical; overflow: hidden; }
 .cmr { min-height: 20px; margin: 4px 0 0; font-size: 12px; }
+
+/* The import's three steps: where the walk is, and what is done. */
+.imp-steps {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.imp-steps li {
+  counter-increment: step;
+  flex: 1;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  color: var(--muted);
+}
+.imp-steps li::before {
+  content: counter(step) " ";
+  font-weight: 600;
+}
+.imp-steps li.on {
+  border-color: var(--accent);
+  color: var(--fg);
+}
+.imp-steps li.done::before {
+  content: "✓ ";
+}
