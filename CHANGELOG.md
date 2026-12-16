@@ -3,6 +3,54 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
+## 0.2.0-alpha.16
+
+A pre-release that attaches a cluster with one line in a terminal and
+makes a configuration's path in the console shorter: the Configuration
+page says what to do next, the import checks itself before it is saved,
+and a change is edited, reviewed and applied from one page. The
+contract gains fields only; its breaking-change check against
+0.2.0-alpha.15 finds no breaking change. The hub's database gains one
+migration (00047, the claim of an attach link).
+
+### Changes
+
+- The hub serves the `minosctl` of its own release at `/clients/`, from
+  archives in its image checked against their sums
+  (`MINOSD_CLIENTS_DIR`).
+- `attach.sh` is a release file. It carries the release's sums of
+  `minosctl`, takes it from the hub, compares it with those sums, and
+  runs `minosctl attach` with the link.
+- An attach link is claimed by the run that fetches it: the run holds a
+  key of its own, every later request is signed by it, and the run
+  reports its progress on the link (`claimedAt`, `claimedBy`,
+  `progress`).
+- `minosctl attach` with only a link asks what it needs in the
+  terminal: the kubeconfig and its context, the talosconfig, a yes to
+  the cluster it found, and the mode, observe by default. The flags
+  stay for scripts.
+- The console's Attach panel gives the one line with the link inside,
+  and ticks the run's six steps as it reports them.
+- Configuration says in its first line whether the cluster runs what
+  is written, and the next step: in step, machines that differ, saved
+  and not applied, applying, failed, not compared, invalid. Parts are
+  named by whom they are for: Common, Control planes, Workers, a
+  machine.
+- The import of the whole configuration is three steps: read, review,
+  save. Before the save, the hub says what applying the proposal would
+  change on each machine (`check` in the proposal): nothing on N of N
+  machines, or which would change.
+- A change of the configuration is edited, then reviewed on the same
+  page: what the draft changes against the saved version, in a sentence
+  and its lines. "Save and apply…" saves the version and opens the
+  apply's confirmation, which shows each machine's change before
+  anything is sent; "Save as version N, apply later" only saves.
+
+### Upgrade notes
+
+- The hub's database is migrated at start (00047).
+- The agent is unchanged: an attached cluster needs no agent update.
+
 ## 0.2.0-alpha.15
 
 A pre-release that makes the configuration's text easier to write and
