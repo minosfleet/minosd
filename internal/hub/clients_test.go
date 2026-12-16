@@ -288,7 +288,7 @@ func TestClientsAreLimitedPerAddress(t *testing.T) {
 // directory from KO_DATA_PATH.
 func TestClientsDirSetting(t *testing.T) {
 	env := map[string]string{"MINOSD_CLIENTS_DIR": "/srv/clients", "KO_DATA_PATH": "/var/run/ko"}
-	cfg, err := LoadConfig([]string{"--public-url", "https://hub.example.test", "--oidc-issuer", "https://idp.example.test",
+	cfg, err := LoadConfig([]string{"--role", "api", "--public-url", "https://hub.example.test", "--oidc-issuer", "https://idp.example.test",
 		"--oidc-client-id", "minosd", "--bootstrap-admin-subject", "the-admin"}, func(k string) string { return env[k] }, io.Discard)
 	if err != nil {
 		t.Fatal(err)
