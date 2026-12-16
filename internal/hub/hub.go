@@ -8,6 +8,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/tls"
@@ -93,6 +94,12 @@ type APIOptions struct {
 	// request's client, for the audit log and the limits per address;
 	// empty: none, and the client is the address that connected.
 	TrustedProxies auth.TrustedProxies
+
+	// Clients are the minosctl archives served at /clients/; nil: none.
+	// ClientsFetchBurst overrides how many fetches of them one source
+	// address may make at once; tests set it.
+	Clients           *clientFiles
+	ClientsFetchBurst int
 
 	// AttachFetchBurst overrides how many fetches of attach links one
 	// source address may make at once; tests set it.
@@ -208,6 +215,9 @@ func NewAPI(o APIOptions) (*API, error) {
 	// the link is the credential. It is answered before the paths of the
 	// mux, which would redirect a path that is not clean.
 	var h http.Handler = withAttachLinks(mux, &attachFetch{srv: srv, log: o.Log, limits: newSourceLimits(o.AttachFetchBurst)})
+	// The minosctl of the hub's release, likewise outside the API: the
+	// files of a public release, for the attach line.
+	h = withClients(h, &clientsFetch{files: o.Clients, version: o.Version, limits: newSourceLimits(cmp.Or(o.ClientsFetchBurst, clientsBurst))})
 	h = withPrincipalSlot(h, o.TrustedProxies)
 	h = auth.JSONBodiesOnly(h)
 	h = auth.CrossSiteProtection(h)
@@ -486,7 +496,18 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 		if why := links.MissingSettings(); why != "" {
 			log.WarnContext(ctx, "attach links are off: "+why)
 		}
+		clientsDir, clientsGiven := clientsDirOf(cfg.ClientsDir, cfg.koDataPath)
+		clients, err := openClients(clientsDir, clientsGiven, version)
+		if err != nil {
+			return err
+		}
+		if clients == nil {
+			log.InfoContext(ctx, "the hub carries no minosctl: the attach line cannot fetch it from here")
+		} else {
+			log.InfoContext(ctx, "the hub serves minosctl at "+ClientsPath, "dir", clients.dir, "archives", clients.names())
+		}
 		api, err := NewAPI(APIOptions{
+			Clients: clients,
 			Version: version, Store: st, Log: log, Metrics: metrics, Tracing: tracing,
 			Auth: auth.Config{Issuer: cfg.OIDCIssuer, BootstrapAdminSubject: cfg.BootstrapAdminSubject, SessionLifetime: cfg.SessionLifetime, SessionIdle: cfg.SessionIdle, GroupsMaxAge: cfg.GroupsMaxAge, GroupsRefresh: cfg.GroupsRefresh},
 			OIDC: auth.OIDCConfig{Issuer: cfg.OIDCIssuer, ClientID: cfg.OIDCClientID, ClientSecretFile: cfg.OIDCClientSecretFile, PublicURL: cfg.PublicURL,

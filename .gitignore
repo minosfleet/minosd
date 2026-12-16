@@ -26,6 +26,8 @@ coverage.out
 *.test
 *.out
 node_modules/
+# The minosctl archives copied into the hub's image for one build (Makefile).
+cmd/minosd/kodata/
 
 # --- Cluster access: never in git ---
 kubeconfig

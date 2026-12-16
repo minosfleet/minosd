@@ -120,9 +120,16 @@ minosd.example.com {
 Set `Strict-Transport-Security` at the proxy. Open port 8443 to the
 clusters as it is.
 
+The attach line fetches `minosctl` from the hub. To serve it, put the
+release's three `minosctl_${v}_*.tar.gz` and `checksums.txt` in one
+directory, such as `/usr/local/share/minosd/clients`, and set
+`clients-dir` to it. The hub checks each archive against the list at the
+start and serves only its own version.
+
 ## A container
 
-The image holds only the binary, runs as user 65532 and has no shell:
+The image holds the binary and the release's `minosctl` archives, which
+it serves for the attach line. It runs as user 65532 and has no shell:
 
 ```sh
 mkdir -p /srv/minosd/data
@@ -145,6 +152,9 @@ docker run --read-only --tmpfs /tmp --user 65532:65532 \
 
 Set the store and link CA paths: the defaults are on the read-only root.
 Take the digest from the release notes.
+
+The archives name the hub's version at `/clients/checksums.txt`. Set
+`MINOSD_CLIENTS_DIR=none` to serve none.
 
 ## The Helm chart
 

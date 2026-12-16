@@ -28,7 +28,8 @@
 # version as annotations.
 #
 # Takes HELM, SYFT, MAKE, MINOSD_VERSION and, to push, COSIGN from the
-# environment (the Makefile sets them), and needs docker buildx to push. publish also reads what
+# environment (the Makefile sets them), and IMAGE_CLIENTS, the directory of
+# minosctl archives the hub's image carries (required to publish), and needs docker buildx to push. publish also reads what
 # GitHub Actions sets: GITHUB_ACTIONS, GITHUB_REF_TYPE, GITHUB_REF_NAME,
 # GITHUB_REPOSITORY, GITHUB_REPOSITORY_OWNER, GITHUB_ACTOR, GITHUB_OUTPUT and
 # GITHUB_TOKEN. The token is passed to the registry logins on standard input
@@ -78,6 +79,9 @@ rehearse)
   ;;
 publish)
   [ "${GITHUB_ACTIONS:-}" = true ] || fail "publish runs only in the release workflow"
+  # The hub's image of a release carries the release's minosctl, which the
+  # attach line fetches from the hub (make release-clients writes it).
+  [ -n "${IMAGE_CLIENTS:-}" ] || fail "publish needs IMAGE_CLIENTS: the hub's image of a release carries its minosctl (make release-clients)"
   [ "${GITHUB_REF_TYPE:-}" = tag ] || fail "publish runs only on a tag push"
   tag=${GITHUB_REF_NAME:-}
   [[ $tag =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.(0|[1-9][0-9]*))?$ ]] || fail "tag '$tag' is not a release version (vX.Y.Z or vX.Y.Z-alpha.N, -beta.N, -rc.N): its hub would have no agent images"

@@ -52,6 +52,7 @@ jobs:
       agent: ${{ steps.images.outputs.minosd-agent }}
       manage: ${{ steps.images.outputs.minosd-agent-manage }}
       chart: ${{ steps.images.outputs.chart }}
+      clients: ${{ steps.clients.outputs.list }}
     runs-on: ${{ vars.MINOSD_HEAVY_RUNNER == 'button' && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
     timeout-minutes: 40
     permissions:
@@ -84,6 +85,23 @@ jobs:
           node-version: "26.13.0"
           package-manager-cache: false
 
+      # The hub's image carries the minosctl archives of its release, which
+      # the attach line fetches from the hub: built here as the release job
+      # builds them (goreleaser, nothing published), and compared there with
+      # what it publishes. goreleaser and syft are downloaded by the
+      # Makefile and checked against pinned checksums.
+      - name: the minosctl archives the hub's image carries
+        id: clients
+        run: |
+          make release-clients
+          {
+            echo 'list<<MINOSD_CLIENTS_EOF'
+            cat tmp/_clients/checksums.txt
+            echo 'MINOSD_CLIENTS_EOF'
+          } >>"$GITHUB_OUTPUT"
+        env:
+          MINOSD_VERSION: ${{ github.ref_name }}
+
       # ko, helm, syft and cosign are downloaded by the Makefile and checked
       # against pinned checksums.
       - name: build, check, push and sign the images and the chart
@@ -93,6 +111,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           MINOSD_RELEASE_SIGN: ${{ !github.event.repository.private }}
           MINOSD_VERSION: ${{ github.ref_name }}
+          IMAGE_CLIENTS: tmp/_clients
 
       - name: provenance of the hub's image
         if: ${{ !github.event.repository.private }}
@@ -180,6 +199,13 @@ jobs:
           MINOSD_IMAGE_AGENT: ${{ needs.images.outputs.agent }}
           MINOSD_IMAGE_MANAGE: ${{ needs.images.outputs.manage }}
           MINOSD_CHART_DIGEST: ${{ needs.images.outputs.chart }}
+
+      # The draft is uploaded; it is published by hand only after this job
+      # is green.
+      - name: the hub's image carries the minosctl this release publishes
+        env:
+          CLIENTS: ${{ needs.images.outputs.clients }}
+        run: build/release/clients.sh compare dist "$CLIENTS"
 
       - name: provenance of the archives and SBOMs
         if: ${{ !github.event.repository.private }}
