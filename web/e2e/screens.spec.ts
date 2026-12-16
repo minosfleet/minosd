@@ -978,7 +978,9 @@ test("an intent is declared, refused by part with nothing of the text shown, sav
   await expect(area).toBeFocused();
   const secret = "c2VjcmV0LXZhbHVlLW5vdC1zaG93bg";
   await area.fill(`machine:\n  time:\n    servers: [time.example]\ncluster:\n  secretboxEncryptionSecret: ${secret}\n`);
+  // Ctrl Enter reviews the draft; the save is the review's button.
   await page.keyboard.press("Control+Enter");
+  await page.getByRole("button", { name: /^Save as version 1/ }).click();
   const alert = page.getByRole("alert");
   await expect(alert).toContainText("Not saved.");
   const refused = page.getByRole("table", { name: "Refused parts" });
