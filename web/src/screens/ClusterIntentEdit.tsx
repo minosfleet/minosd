@@ -570,7 +570,7 @@ function RefusedParts({ parts, onLine }: { parts: IntentRefusedPart[]; onLine(li
 
 /** The steps of a change: the edit, its review, and the apply (only where the cluster is managed). */
 function ChangeSteps({ at, manage }: { at: 1 | 2; manage: boolean }) {
-  const steps = manage ? ["Edit the draft", "Review what it changes", "Apply, machine by machine"] : ["Edit the draft", "Review and save"];
+  const steps = manage ? ["Edit", "Review", "Apply"] : ["Edit", "Review"];
   return (
     <ol className="imp-steps" aria-label="Steps of the change">
       {steps.map((t, n) => (
