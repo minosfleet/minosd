@@ -348,6 +348,7 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		trust      attach.LinkTrust
 		trustImage = trustFlag{max: 1}
 		ask        askFlags
+		walk       bool
 	)
 	fs.StringVar(&p.ClusterID, "cluster-id", "", "the hub's `id` of the cluster")
 	fs.StringVar(&link, "link", "", "the console's one-time attach `link`, https://HOST/attach/...: fetched once, only after your yes, and checked against what this minosctl writes. - reads it from a pipe or a file, or asks for it on a terminal without showing it. A link typed here is kept in your shell's history and shown in the list of processes; - and --link-file avoid that")
@@ -366,6 +367,7 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	fs.BoolVar(&apply, "apply", false, "apply what was written, with your cluster files")
 	fs.StringVar(&p.ConfigImport, "config-import", "", "the `setting` of config imports written into the agent's Deployment: allowed (the hub may read the machines' configuration, without Talos's secrets, when an operator asks) or forbidden. Default: what the agent already in the cluster says, else allowed")
 	fs.BoolVar(&verbose, "verbose", false, "print every step on standard error")
+	fs.BoolVar(&walk, "wizard", false, "the attach line's walk-through, on a terminal: the link from "+attach.LinkEnv+" (the line the hub's Attach panel gives sets it), claimed for this run; your files, contexts and the mode asked for. Scripts give --link and the files instead")
 	c.register(fs)
 	ask.register(fs)
 	if err := fs.Parse(args); err != nil {
@@ -376,12 +378,47 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 	set := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	var (
+		wz      *wizard
+		choice  *wizardChoice
+		walkEnd bool
+	)
 	fail := func(code int, err error, todo string) int {
+		if wz != nil && !walkEnd {
+			walkEnd = true
+			wz.report(attach.Progress{Step: attach.StepStopped})
+		}
 		failed(stderr, err.Error(), todo)
 		return code
 	}
 	if fs.NArg() != 0 {
 		return fail(2, fmt.Errorf("unexpected argument %s", shownArg(fs.Arg(0))), "")
+	}
+	if walk {
+		for _, f := range []string{"cluster-id", "link", "link-file", "hub-url", "hub-ca-file", "join-token-file", "join-token", "agent-image", "agent-manage-image", "talos-line", "out", "apply", "yes", "dry-run", "kubeconfig", "kube-context", "talosconfig", "talos-context"} {
+			if set[f] {
+				return fail(2, fmt.Errorf("--%s is not given with --wizard: the wizard asks for what it needs, or the link carries it", f), "")
+			}
+		}
+		link = os.Getenv(attach.LinkEnv)
+		_ = os.Unsetenv(attach.LinkEnv)
+		if link == "" {
+			return fail(2, errors.New("--wizard takes the attach link from "+attach.LinkEnv+", as the attach line sets it, and it is not set"), "Copy the line from the hub's Attach panel; scripts give --link and the cluster's files")
+		}
+		if !ask.canAsk() {
+			return fail(2, errors.New("the wizard asks its questions on a terminal, and standard input is not one"), "Run the line in a terminal; scripts give --link, the four cluster flags and --yes")
+		}
+		wz = &wizard{ctx: ctx, stderr: stderr}
+		var err error
+		if choice, err = wz.gather(link, trust); err != nil {
+			todo := "Nothing in the cluster was changed"
+			if wz.session != nil {
+				todo += ". The link stays claimed by this run, which has ended: create a new one in the hub's Attach panel, and run its line"
+			}
+			return fail(1, err, todo)
+		}
+		p.ClusterID = choice.claimed.ClusterID
+		c = choice.cluster
 	}
 	// The hub's form is checked before anything is read or run: a cluster's
 	// name, or any other string, would only fail later at the hub, after the
@@ -402,7 +439,7 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if err := trustImage.check(); err != nil {
 		return fail(2, err, "")
 	}
-	byLink := set["link"] || set["link-file"]
+	byLink := set["link"] || set["link-file"] || walk
 	if byLink {
 		if set["link"] && set["link-file"] {
 			return fail(2, errors.New("the attach link is given two ways (--link and --link-file): give it one way only"), "")
@@ -420,8 +457,10 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			return fail(2, fmt.Errorf("%s is set, and --link carries the join token: unset it", attach.JoinTokenEnv), "")
 		}
 		var err error
-		if link, err = attachLink(set, link, linkFile, stderr); err != nil {
-			return fail(2, err, "")
+		if !walk {
+			if link, err = attachLink(set, link, linkFile, stderr); err != nil {
+				return fail(2, err, "")
+			}
 		}
 		if err := attach.CheckLink(link); err != nil {
 			return fail(2, err, "Copy the command from the console whole")
@@ -513,11 +552,28 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			"Check --kube-context. If this is the cluster you meant, detach it first: minosctl detach --cluster-id "+other+" with the same cluster flags, on the machine where "+other+" was attached (elsewhere, with --record-file). "+unfetched(byLink))
 	}
 
+	manage := false
+	if wz != nil {
+		if _, err := wz.confirmCluster(access, choice.claimed); err != nil {
+			return fail(1, err, "Nothing in the cluster was changed. "+wizardLinkGone)
+		}
+		if manage, err = wz.mode(choice.claimed.AgentManageImage != ""); err != nil {
+			return fail(1, err, "Nothing in the cluster was changed. "+wizardLinkGone)
+		}
+		access.Progress = func(step string) { wz.report(attach.Progress{Step: step}) }
+	}
+
 	fetched := false
 	material := func() (*attach.Material, string, error) {
 		if byLink {
 			fmt.Fprintln(stderr, "Fetching the attach link (this spends it)...")
-			body, err := attach.FetchLink(ctx, link, trust)
+			var body []byte
+			var err error
+			if choice != nil {
+				body, err = choice.session.Fetch(ctx)
+			} else {
+				body, err = attach.FetchLink(ctx, link, trust)
+			}
 			if err != nil {
 				return nil, "", err
 			}
@@ -606,6 +662,13 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	access.Confirm = ask.confirm(stdout, stderr, func() {
 		fmt.Fprintf(stderr, "Attaching %s through the kube context %s; this takes a minute or two...\n", p.ClusterID, c.kubeContext)
 	}, more)
+	if wz != nil {
+		confirm := access.Confirm
+		access.Confirm = func(plan *attach.ChangePlan) error {
+			wz.report(attach.Progress{Step: attach.StepAwaitingYes})
+			return confirm(plan)
+		}
+	}
 	err = access.ApplyWhenConfirmed(ctx, p.Line, material, w)
 	var refusedImage *imageRefused
 	switch {
@@ -635,6 +698,9 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return fail(1, err, todo)
 	}
 	fmt.Fprintln(stderr, keepRecordFiles(out, p.ClusterID))
+	if wz != nil {
+		return wz.finish(ctx, manage, c, p.ClusterID, choice.claimed.AgentManageImage, p.AgentImage, out, stdout, stderr, func() { walkEnd = true })
+	}
 	done(stdout, attachedLine(p.ClusterID))
 	return 0
 }

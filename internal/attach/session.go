@@ -14,6 +14,10 @@ import (
 	"time"
 )
 
+// LinkEnv is where the attach line gives minosctl the link: an environment
+// variable, not an argument, which every user of the machine could read.
+const LinkEnv = "MINOSD_ATTACH_LINK"
+
 // A LinkSession is one run's way to its link: the link is claimed for the
 // run's key first, then fetched and reported on with requests signed by
 // that key. Nothing of the key leaves the process.

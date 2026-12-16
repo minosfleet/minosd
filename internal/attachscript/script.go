@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strings"
 	"text/template"
+
+	"github.com/minosfleet/minosd/internal/attach"
 )
 
 //go:embed attach.sh.tmpl
@@ -29,8 +31,8 @@ var script = template.Must(template.New("attach.sh").Parse(text))
 var Platforms = []string{"linux_amd64", "linux_arm64", "darwin_arm64"}
 
 // LinkEnv is how the script hands the link to minosctl: in its environment,
-// not on its command line, which any user of the machine can list.
-const LinkEnv = "MINOSD_ATTACH_LINK"
+// the name minosctl reads.
+const LinkEnv = attach.LinkEnv
 
 // Sum is the SHA-256 of the minosctl archive of a platform.
 type Sum struct {
