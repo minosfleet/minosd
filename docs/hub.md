@@ -236,12 +236,13 @@ hours); the hub keeps its hash.
   /attach/<value>/claim`, with a key it holds in memory). The claimed
   link serves that run only: its fetch and its progress reports
   (`POST /attach/<value>/progress`) are signed by that key and must be
-  within five minutes of the hub's clock. Any other request on the link
-  gets 409, naming when and from which host it was claimed. A claim
+  within five minutes of the hub's clock, the claim too. A fetch or
+  report it did not sign, or a claim with another key, gets 409, naming
+  when and from which host it was claimed, and is audited. A claim
   spends nothing.
-- The link keeps the steps the run reports (counts, versions, the mode)
-  until an hour after its fetch, for the Attach panel. A link nobody
-  claimed is fetched as before.
+- The link takes the run's steps (counts, versions, the mode) until an
+  hour after its fetch and shows them, for the Attach panel. A link
+  nobody claimed is fetched as before.
 - A new link ends the cluster's unfetched links, claimed or not; the
   agent's enrolment ends them all.
 - The link value is never logged or cached.
