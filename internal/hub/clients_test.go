@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -104,12 +105,17 @@ func TestOpenClients(t *testing.T) {
 		}
 	}
 	t.Run("a changed archive", func(t *testing.T) {
+		// Not errClientsOtherVersion: a directory the hub cannot trust
+		// stops it.
 		dir := t.TempDir()
 		writeClients(t, dir, testClientsVersion, clientPlatforms...)
 		if err := os.WriteFile(filepath.Join(dir, clientArchive(testClientsVersion, "darwin_arm64")), []byte("another"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		refused(t, dir, false, testClientsVersion, "is not the file checksums.txt names")
+		if _, err := openClients(dir, false, testClientsVersion); errors.Is(err, errClientsOtherVersion) {
+			t.Errorf("a changed archive is errClientsOtherVersion: %v", err)
+		}
 	})
 	t.Run("a listed archive missing", func(t *testing.T) {
 		dir := t.TempDir()
@@ -120,9 +126,13 @@ func TestOpenClients(t *testing.T) {
 		refused(t, dir, false, testClientsVersion, "no such file")
 	})
 	t.Run("another version", func(t *testing.T) {
+		// Left from before an upgrade: the hub starts without files.
 		dir := t.TempDir()
 		writeClients(t, dir, "v0.2.0-alpha.15", clientPlatforms...)
 		refused(t, dir, true, testClientsVersion, "names no minosctl archive of this hub's version v0.2.0-alpha.16")
+		if _, err := openClients(dir, true, testClientsVersion); !errors.Is(err, errClientsOtherVersion) {
+			t.Errorf("not errClientsOtherVersion: %v", err)
+		}
 	})
 	t.Run("a sum that is not one", func(t *testing.T) {
 		dir := t.TempDir()
@@ -218,6 +228,35 @@ func TestClientsThroughTheHub(t *testing.T) {
 	}
 }
 
+// TestClientsServeWhatWasChecked: an archive replaced or rewritten after
+// the start is not what the hub serves; it serves the bytes it checked.
+func TestClientsServeWhatWasChecked(t *testing.T) {
+	dir := t.TempDir()
+	files := writeClients(t, dir, testClientsVersion, "linux_amd64")
+	c, err := openClients(dir, true, testClientsVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.close)
+	name := clientArchive(testClientsVersion, "linux_amd64")
+	h := newClientsTestAPI(t, c)
+	// Put in its place by a rename, as an upgrade or an attacker would.
+	other := filepath.Join(dir, "other")
+	if err := os.WriteFile(other, []byte("another minosctl"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(other, filepath.Join(dir, name)); err != nil {
+		t.Fatal(err)
+	}
+	if rec := serve(h, http.MethodGet, ClientsPath+name); rec.Code != http.StatusOK || rec.Body.String() != string(files[name]) {
+		t.Errorf("after a rename: %d %q", rec.Code, rec.Body.String())
+	}
+	// Range requests read the same bytes.
+	if rec := serve(h, http.MethodGet, ClientsPath+name, "Range", "bytes=0-6"); rec.Code != http.StatusPartialContent || rec.Body.String() != string(files[name][:7]) {
+		t.Errorf("a range: %d %q", rec.Code, rec.Body.String())
+	}
+}
+
 // TestClientsAreLimitedPerAddress: an address gets its burst of fetches,
 // then 429, while another address is still served.
 func TestClientsAreLimitedPerAddress(t *testing.T) {
@@ -249,13 +288,10 @@ func TestClientsAreLimitedPerAddress(t *testing.T) {
 // directory from KO_DATA_PATH.
 func TestClientsDirSetting(t *testing.T) {
 	env := map[string]string{"MINOSD_CLIENTS_DIR": "/srv/clients", "KO_DATA_PATH": "/var/run/ko"}
-	cfg, err := LoadConfig(nil, func(k string) string { return env[k] }, nil)
-	if err != nil && !errors.Is(err, ErrHelp) {
-		// Other settings may be required; only these two are looked at.
-		t.Logf("LoadConfig: %v", err)
-	}
-	if cfg == nil {
-		t.Skip("LoadConfig refused the empty configuration")
+	cfg, err := LoadConfig([]string{"--public-url", "https://hub.example.test", "--oidc-issuer", "https://idp.example.test",
+		"--oidc-client-id", "minosd", "--bootstrap-admin-subject", "the-admin"}, func(k string) string { return env[k] }, io.Discard)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if cfg.ClientsDir != "/srv/clients" || cfg.koDataPath != "/var/run/ko" {
 		t.Errorf("ClientsDir %q, koDataPath %q", cfg.ClientsDir, cfg.koDataPath)
