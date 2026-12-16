@@ -74,8 +74,9 @@ func (w *wizard) line(prompt string) (string, error) {
 		err error
 	}
 	got := make(chan typed, 1)
+	in := stdin
 	go func() {
-		s, err := readLine(stdin, 4096)
+		s, err := readLine(in, 4096)
 		got <- typed{s, err}
 	}()
 	var s string
