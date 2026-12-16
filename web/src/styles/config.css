@@ -153,7 +153,7 @@ details.inl[open] > summary { margin-bottom: 4px; }
   padding: 6px 10px;
   border: 1px solid var(--line);
   border-radius: var(--r-s);
-  color: var(--muted);
+  color: var(--fg-3);
 }
 .imp-steps li::before {
   content: counter(step) " ";
