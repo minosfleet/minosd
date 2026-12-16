@@ -65,6 +65,18 @@ Detach only writes back a feature that was off; it never switches it on or
 widens it. A machine changed since attach is left alone. Without a record
 (attach by hand) detach leaves the Talos configuration to you.
 
+## The attach line
+
+```sh
+sh -c "$(curl -fsSL https://github.com/minosfleet/minosd/releases/download/VERSION/attach.sh)" attach 'LINK'
+```
+
+The script fetches the hub's `minosctl`, checks it against the release's
+sums and runs `minosctl attach --wizard`. The wizard claims the link for
+this run, asks for your files and contexts, shows the cluster, asks for
+the mode (observe with Enter; manage only when typed and confirmed), then
+attaches as `--link` does. A stop leaves the link claimed: make a new one.
+
 ## From the console: a one-time link
 
 On the Clusters screen, **Attach cluster** asks for the cluster's Talos

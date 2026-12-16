@@ -833,6 +833,7 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 	if err := poll(ctx, "Talos has created the kind "+RemainCRD, func() (bool, error) { return a.crdExists(ctx) }); err != nil {
 		return fmt.Errorf("%w. %s", err, notStarted)
 	}
+	a.progress(StepTalosAccessOn)
 	if _, err := a.kubectl(ctx, nil, "wait", "--for=condition=Established", "--timeout=120s",
 		crdResource+"/"+RemainCRD); err != nil {
 		return fmt.Errorf("%w. %s", err, notStarted)
@@ -880,6 +881,7 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 		return fmt.Errorf("applying the agent's Deployment from %s, without force: %w. Where the message names a conflict, someone else wrote that field: attach does not take it over. %s", FileAgent, err, notStarted)
 	}
 	fmt.Fprintf(w, "applied the agent's Deployment from %s\n", FileAgent)
+	a.progress(StepManifestApplied)
 	// Said again at the end, where it is read.
 	for _, d := range decisions {
 		if d.Unproven {
@@ -973,4 +975,11 @@ func withImportSetting(deployment []byte, setting string) ([]byte, error) {
 	// The argument is one of the two written above, never the caller's
 	// text.
 	return bytes.Replace(deployment, found[0], want, 1), nil
+}
+
+// progress tells Progress a step, when it is set.
+func (a *Access) progress(step string) {
+	if a.Progress != nil {
+		a.Progress(step)
+	}
 }

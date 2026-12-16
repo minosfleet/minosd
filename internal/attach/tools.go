@@ -76,6 +76,10 @@ type Access struct {
 	OffImage string
 	// An error from it stops the switch before anything is changed.
 	OffReady func(manageOff []byte) error
+	// Progress, when set, is told the steps of an attach as they end
+	// (StepTalosAccessOn, StepManifestApplied): the attach line's wizard
+	// passes them to the hub's panel. It changes nothing of the attach.
+	Progress func(step string)
 
 	// ConfigImport, when set (ConfigImportAllowed or ConfigImportForbidden),
 	// is the owner's setting of config imports attach writes into the
