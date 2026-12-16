@@ -2,6 +2,22 @@
 
 What minosd does not do, and what can surprise you today (alpha).
 
+## Three kinds of limit
+
+A limit here is a choice of the design, something not built yet, or
+something not shown yet. The ones asked about most:
+
+| Limit | Kind | Why, and what holds or ends it |
+|---|---|---|
+| The agent holds `os:admin`, also in the observe mode | choice | Talos gives the machine configuration to no lesser role. The certificate is issued by the cluster, lasts six hours and stays in it; the observe image has no code that changes a machine. |
+| The manage agent's rights are close to cluster-admin | choice | The manifests sync after a Kubernetes upgrade writes ClusterRoles and their bindings, which Kubernetes allows only with `escalate` and `bind`. Only the owner grants them, with `manage on`; `manage off` takes them back. |
+| A hub in the manage mode is the cluster's management point | choice | As with any management system. The owner sets the mode in the cluster, the hub cannot; a strict mode on the owner's keys is planned. |
+| Config imports are allowed unless forbidden | choice | An import is asked by an operator and sends what Talos does not redact; `--config-import=forbidden` at attach stops it. |
+| One replica of the agent link | not built | No cluster depends on the hub: agents dial again when it is back. |
+| 256 machines of a cluster are read | not built | A bound on one report; a larger cluster is reported up to it, with a problem that says so. |
+| A restore from a backup | not shown | The steps are in [install](install.md#the-store-and-its-backup); no test runs them yet. |
+| The manage mode above five machines | not shown | The scenario suite runs on three control planes and two workers. |
+
 ## What this version does not do
 
 - No cluster creation, no SideroLink, no Terraform provider, no workload
