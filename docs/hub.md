@@ -46,6 +46,7 @@ the console shows it at the foot of the sidebar.
 | `--public-tls-pin` | none | `sha256//<base64>` of the key at `--public-url` when TLS ends in front |
 | `--public-tls-trusted` | `false` | that certificate is publicly trusted |
 | `--trusted-proxies` | none | addresses or ranges (none wider than /8, or /32 for IPv6) whose `X-Forwarded-For` names the client in the audit log, sign-in entries and the limit on attach link fetches; every address in a range is believed, so list only what nothing but the proxy holds |
+| `--clients-dir` | the image's own | the release's `minosctl` archives and `checksums.txt`, served at `/clients/` for the attach line; `none` for none |
 | `--agent-image` | the hub's own | override of the observe image, by digest |
 | `--agent-manage-image` | the hub's own | override of the manage image, by digest |
 | `--agent-registry` | `ghcr.io/minosfleet` | mirror of the release's agent images |

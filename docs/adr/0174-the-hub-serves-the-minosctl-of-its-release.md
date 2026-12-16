@@ -25,7 +25,9 @@ GitHub, and check it against sums written in a script of the release.
 - `clients-dir` names the directory; empty is the image's own when the
   hub runs from it; `none` serves nothing. At the start the hub reads
   every archive of its version that the list names and refuses to start
-  when one is missing or differs. A directory that was named must exist.
+  when one is missing or differs; it serves each from the file it read,
+  held open. A directory that was named must exist; one whose list names
+  no archive of the hub's version leaves `/clients/` off with a warning.
 
 ## Consequences
 

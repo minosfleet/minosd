@@ -124,7 +124,9 @@ The attach line fetches `minosctl` from the hub. To serve it, put the
 release's three `minosctl_${v}_*.tar.gz` and `checksums.txt` in one
 directory, such as `/usr/local/share/minosd/clients`, and set
 `clients-dir` to it. The hub checks each archive against the list at the
-start and serves only its own version.
+start and serves only its own version: replace the directory with the
+binary when you upgrade. A directory of another version leaves
+`/clients/` off, with a warning in the log.
 
 ## A container
 

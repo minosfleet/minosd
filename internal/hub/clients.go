@@ -62,6 +62,10 @@ type clientFiles struct {
 
 type clientSum struct {
 	name, sum string
+	// file is the archive as it was read and found equal to sum at the
+	// start, open since: a file put in its place later is not served.
+	file *os.File
+	size int64
 }
 
 // clientArchive is the name of the archive of minosctl of a version (with
@@ -86,11 +90,17 @@ func clientsDirOf(setting, koData string) (dir string, given bool) {
 	return "", false
 }
 
+// errClientsOtherVersion is a clients directory whose list names no archive
+// of the hub's version: left from before an upgrade, most likely. The hub
+// starts without files and says so; a directory it cannot trust stops it.
+var errClientsOtherVersion = errors.New("names no minosctl archive of this hub's version")
+
 // openClients reads a clients directory for a hub of version. Every archive
-// of that version its list names must be in it and equal to its sum, and
-// the list must name one at least: a hub never serves a file it did not
-// check, nor starts with a directory that is not one. A directory that
-// does not exist is nil and no error unless it was given.
+// of that version its list names must be in it and equal to its sum: the
+// hub serves each from the file it read and checked at the start, held
+// open, and does not start with a directory that holds another. A list
+// that names no archive of the version is errClientsOtherVersion. A
+// directory that does not exist is nil and no error unless it was given.
 func openClients(dir string, given bool, version string) (*clientFiles, error) {
 	if dir == "" {
 		return nil, nil
@@ -124,34 +134,48 @@ func openClients(dir string, given bool, version string) (*clientFiles, error) {
 		if len(want) != sha256.Size*2 || strings.ToLower(want) != want {
 			return nil, fmt.Errorf("clients-dir %s: %s gives %s a sum that is not 64 lower-case hex digits", dir, clientsChecksums, name)
 		}
-		got, err := fileSum(filepath.Join(dir, name))
+		f, got, size, err := openSum(filepath.Join(dir, name))
 		if err != nil {
+			c.close()
 			return nil, fmt.Errorf("clients-dir %s: %s names %s: %w", dir, clientsChecksums, name, err)
 		}
+		c.sums = append(c.sums, clientSum{name: name, sum: want, file: f, size: size})
 		if got != want {
+			c.close()
 			return nil, fmt.Errorf("clients-dir %s: %s is not the file %s names (sha256 %s, listed %s)", dir, name, clientsChecksums, got, want)
 		}
-		c.sums = append(c.sums, clientSum{name: name, sum: want})
 		fmt.Fprintf(&list, "%s  %s\n", want, name)
 	}
 	if len(c.sums) == 0 {
-		return nil, fmt.Errorf("clients-dir %s: %s names no minosctl archive of this hub's version %s (%s and the like)", dir, clientsChecksums, version, clientArchive(version, clientPlatforms[0]))
+		return nil, fmt.Errorf("clients-dir %s: %s %w %s (%s and the like)", dir, clientsChecksums, errClientsOtherVersion, version, clientArchive(version, clientPlatforms[0]))
 	}
 	c.list = list.Bytes()
 	return c, nil
 }
 
-func fileSum(path string) (string, error) {
+// openSum opens a file and reads its sha256 and size through the same
+// descriptor, which it returns open.
+func openSum(path string) (*os.File, string, int64, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return "", err
+		return nil, "", 0, err
 	}
-	defer f.Close()
 	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
+	n, err := io.Copy(h, f)
+	if err != nil {
+		f.Close()
+		return nil, "", 0, err
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return f, hex.EncodeToString(h.Sum(nil)), n, nil
+}
+
+// close closes the archives held open.
+func (c *clientFiles) close() {
+	for _, s := range c.sums {
+		if s.file != nil {
+			s.file.Close()
+		}
+	}
 }
 
 // names are the archives served, for the log at the start.
@@ -231,17 +255,12 @@ func (c *clientsFetch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		c.refuse(w)
 		return
 	}
-	f, err := os.Open(filepath.Join(c.files.dir, name))
-	if err != nil {
-		httpapi.WriteProblem(w, http.StatusServiceUnavailable, "the hub cannot read its minosctl now")
-		return
-	}
-	defer f.Close()
+	s := c.files.sums[i]
 	h.Set("Cache-Control", "public, max-age=31536000, immutable")
 	h.Set("Content-Type", "application/gzip")
 	h.Set("Content-Disposition", `attachment; filename="`+name+`"`)
-	h.Set("ETag", `"`+c.files.sums[i].sum+`"`)
-	http.ServeContent(w, r, "", time.Time{}, f)
+	h.Set("ETag", `"`+s.sum+`"`)
+	http.ServeContent(w, r, "", time.Time{}, io.NewSectionReader(s.file, 0, s.size))
 }
 
 // refuse is the answer to a name the hub does not serve: what it does serve,

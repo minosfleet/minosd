@@ -498,8 +498,14 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 		}
 		clientsDir, clientsGiven := clientsDirOf(cfg.ClientsDir, cfg.koDataPath)
 		clients, err := openClients(clientsDir, clientsGiven, version)
-		if err != nil {
+		switch {
+		case errors.Is(err, errClientsOtherVersion):
+			log.WarnContext(ctx, err.Error()+": the hub serves no minosctl; put the archives of its own release there")
+		case err != nil:
 			return err
+		}
+		if clients != nil {
+			defer clients.close()
 		}
 		if clients == nil {
 			log.InfoContext(ctx, "the hub carries no minosctl: the attach line cannot fetch it from here")
