@@ -25,8 +25,12 @@ const (
 var unset = map[string]string{
 	// Answered once, at creation, before any use: never used then.
 	"AttachLinkIssued.UsedAt": "issued, not used yet",
-	"JoinTokenIssued.UsedAt":  "issued, not used yet",
-	"TokenIssued.LastUsedAt":  "issued, not used yet",
+	// Answered at creation, before any run could claim the link.
+	"AttachLinkIssued.ClaimedAt": "issued, not claimed yet",
+	"AttachLinkIssued.ClaimedBy": "issued, not claimed yet",
+	"AttachLinkIssued.Progress":  "issued, no run has reported yet",
+	"JoinTokenIssued.UsedAt":     "issued, not used yet",
+	"TokenIssued.LastUsedAt":     "issued, not used yet",
 	// The agent reads no Talos extensions.
 	"MachineExtension.Name":    "the agent reads no Talos extensions yet",
 	"MachineExtension.Version": "the agent reads no Talos extensions yet",
