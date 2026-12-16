@@ -202,9 +202,10 @@ func problemDetail(body io.Reader, fallback string) string {
 	if json.NewDecoder(io.LimitReader(body, maxProblemDetailRead)).Decode(&p) != nil || p.Detail == "" {
 		return fallback
 	}
-	d := strings.Join(strings.Fields(p.Detail), " ")
+	// Cut after the escapes, which write a control character as six.
+	d := clean(strings.Join(strings.Fields(p.Detail), " "))
 	if r := []rune(d); len(r) > maxHubWords {
 		d = string(r[:maxHubWords]) + "…"
 	}
-	return "the hub says: " + clean(d)
+	return "the hub says: " + d
 }

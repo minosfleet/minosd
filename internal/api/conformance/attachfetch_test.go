@@ -404,6 +404,11 @@ func TestAttachLinkNeedsTheHubsSettings(t *testing.T) {
 	if r := fetch(t, h, http.MethodGet, held); r.status != http.StatusServiceUnavailable {
 		t.Errorf("a link the hub holds and cannot serve: %d, want 503", r.status)
 	}
+	// Nor is it claimed: the run would ask its questions for a fetch it cannot have.
+	run, _ := attachpkg.NewRun()
+	if r := runSend(t, h, run, time.Now(), http.MethodPost, held+"/claim", claimBody(run, "laptop")); r.status != http.StatusServiceUnavailable {
+		t.Errorf("a claim of a link the hub cannot serve: %d, want 503", r.status)
+	}
 	if read, err := h.c.GetAttachLinkWithResponse(context.Background(), cl.Id, "al-held"); err != nil || read.JSON200 == nil || read.JSON200.State != client.AttachLinkActive {
 		t.Errorf("the link after it could not be served: %v", err)
 	}
