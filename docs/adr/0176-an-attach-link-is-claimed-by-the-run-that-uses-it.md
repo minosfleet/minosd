@@ -4,12 +4,10 @@ Date: 2026-12-16
 
 ## Context
 
-The attach line (0175) runs `minosctl`, which walks the person through
-the attach in a terminal before it fetches the link. The fetch mints the
-cluster's join token. Between the line's start and the fetch, a copy of
-the line (a shell's history, a second terminal, a pasted screen) could
-fetch the link first. The console wants to show where the run is while
-it goes.
+The attach line (0175) runs `minosctl`, which asks its questions in a
+terminal before it fetches the link and so mints the join token. Until
+then a copy of the line (a shell's history, a second terminal) could
+fetch it first. The console wants to show where the run is.
 
 ## Decision
 
@@ -32,14 +30,12 @@ it goes.
   steps.
 - A claimed link stays a link that is not fetched: it expires with its
   life, a new link ends it, and an enrolment ends it.
-- A link nobody claimed is fetched as before, for scripts and
-  `--link`.
+- A link nobody claimed is fetched as before (`--link`, scripts).
 
 ## Consequences
 
-- A copy of the line run after the claim cannot spend the link. A copy
-  that fetches before the claim spends it as before; the run then says
-  so.
-- The hub keeps the run's public key, host name and address with the
-  link; nothing secret.
+- A copy of the line run after the claim cannot spend the link; one
+  that fetches first spends it, and the run says so.
+- The hub keeps the run's public key, host name and address: nothing
+  secret.
 - The new state and fields are additive to the contract.
