@@ -522,6 +522,24 @@ type AttachLink struct {
 	JoinTokenID sql.NullString
 	// DeniedFetches counts the refused fetches recorded in the audit log.
 	DeniedFetches int64
+	// ClaimKey is the ed25519 public key (base64) of the run of the
+	// attach line that claimed the link; ClaimedAt, ClaimHost and
+	// ClaimSource when, the host name it gave and the address it came
+	// from. Null until a run claims it.
+	ClaimKey    sql.NullString
+	ClaimedAt   sql.NullInt64
+	ClaimHost   sql.NullString
+	ClaimSource sql.NullString
+	// Progress is the JSON list of the steps the run reported.
+	Progress sql.NullString
+}
+
+// AttachClaim is a run's claim of an attach link.
+type AttachClaim struct {
+	Key       string
+	ClaimedAt int64
+	Host      string
+	Source    string
 }
 
 // ClusterObserved is the cached part of a cluster: what its agent reported.
@@ -1087,6 +1105,12 @@ type Queries interface {
 	// NoteDeniedAttachLinkFetch counts a refused fetch of the link; false
 	// when it already counts max of them.
 	NoteDeniedAttachLinkFetch(ctx context.Context, id string, max int64) (bool, error)
+	// ClaimAttachLink binds an active link that no run claimed to a run's
+	// key; false when it is not active or already claimed.
+	ClaimAttachLink(ctx context.Context, id string, c AttachClaim) (bool, error)
+	// SetAttachLinkProgress replaces the progress of a claimed link; false
+	// when the link is gone or not claimed.
+	SetAttachLinkProgress(ctx context.Context, id string, progress string) (bool, error)
 
 	GetClusterIntent(ctx context.Context, clusterID string) (ClusterIntent, error)
 	// PutClusterIntent creates or replaces the intent of a cluster. In the

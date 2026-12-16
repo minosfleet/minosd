@@ -74,6 +74,11 @@ type AttachLink struct {
 	UsedAt        sql.NullInt64
 	JoinTokenID   sql.NullString
 	DeniedFetches int64
+	ClaimKey      sql.NullString
+	ClaimedAt     sql.NullInt64
+	ClaimHost     sql.NullString
+	ClaimSource   sql.NullString
+	Progress      sql.NullString
 }
 
 type AuditEvent struct {

@@ -723,6 +723,7 @@ func (e AttachLinkSort) Valid() bool {
 // Defines values for AttachLinkState.
 const (
 	AttachLinkActive  AttachLinkState = "active"
+	AttachLinkClaimed AttachLinkState = "claimed"
 	AttachLinkExpired AttachLinkState = "expired"
 	AttachLinkUsed    AttachLinkState = "used"
 )
@@ -732,9 +733,41 @@ func (e AttachLinkState) Valid() bool {
 	switch e {
 	case AttachLinkActive:
 		return true
+	case AttachLinkClaimed:
+		return true
 	case AttachLinkExpired:
 		return true
 	case AttachLinkUsed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AttachStep.
+const (
+	AttachStepAwaitingYes     AttachStep = "awaitingYes"
+	AttachStepClusterChecked  AttachStep = "clusterChecked"
+	AttachStepManifestApplied AttachStep = "manifestApplied"
+	AttachStepModeSet         AttachStep = "modeSet"
+	AttachStepStopped         AttachStep = "stopped"
+	AttachStepTalosAccessOn   AttachStep = "talosAccessOn"
+)
+
+// Valid indicates whether the value is a known member of the AttachStep enum.
+func (e AttachStep) Valid() bool {
+	switch e {
+	case AttachStepAwaitingYes:
+		return true
+	case AttachStepClusterChecked:
+		return true
+	case AttachStepManifestApplied:
+		return true
+	case AttachStepModeSet:
+		return true
+	case AttachStepStopped:
+		return true
+	case AttachStepTalosAccessOn:
 		return true
 	default:
 		return false
@@ -3825,14 +3858,35 @@ type ApplyWarningsLine struct {
 // of a used, expired, revoked or unknown link, or of a link whose cluster has an agent bound to
 // the hub, gets the same 404. The fetch reads no query parameter and never redirects. An agent's
 // enrolment revokes the links of its cluster that were not fetched.
+//
+// A run of the attach line (`minosctl attach --wizard`) first claims the link:
+// `POST /attach/{value}/claim` with a JSON object of `publicKey` (the base64 of an ed25519 public
+// key the run makes and keeps in memory) and `host` (the run's host name). The answer is a JSON
+// object of `linkId`, `clusterId`, `clusterName` and `hubVersion`. From then on the link serves
+// that run only: its fetch and its reports, `POST /attach/{value}/progress` with a JSON object of
+// `step` and, as the step has them, `machines`, `talosVersion`, `kubernetesVersion` and `mode`
+// (the fields of AttachProgress), carry the headers `Minosd-Run-Time` (unix seconds,
+// within five minutes of the hub's) and `Minosd-Run-Signature`, the base64 ed25519 signature of
+// `minosd-attach-run/1\n<method>\n<path>\n<time>\n<hex sha256 of the body>`. A claim of a
+// claimed link with the same key answers again; with another key, and a fetch or a report that
+// the run did not sign, get 409, naming when and from which host the link was claimed. Reports are
+// taken until the link expires, and for an hour after its fetch.
 type AttachLink struct {
-	ClusterId string    `json:"clusterId"`
-	CreatedAt time.Time `json:"createdAt"`
+	// ClaimedAt When a run of the attach line claimed the link.
+	ClaimedAt *time.Time `json:"claimedAt,omitempty"`
+
+	// ClaimedBy The run that claimed the link, as it named itself and where it came from.
+	ClaimedBy *AttachRun `json:"claimedBy,omitempty"`
+	ClusterId string     `json:"clusterId"`
+	CreatedAt time.Time  `json:"createdAt"`
 
 	// ExpiresAt When the link stops working.
-	ExpiresAt time.Time       `json:"expiresAt"`
-	Id        string          `json:"id"`
-	State     AttachLinkState `json:"state"`
+	ExpiresAt time.Time `json:"expiresAt"`
+	Id        string    `json:"id"`
+
+	// Progress The steps the run reported, in the order it reported them; each step at most once.
+	Progress *[]AttachProgress `json:"progress,omitempty"`
+	State    AttachLinkState   `json:"state"`
 
 	// UsedAt When the link was fetched.
 	UsedAt *time.Time `json:"usedAt,omitempty"`
@@ -3849,7 +3903,13 @@ type AttachLinkCreate struct {
 type AttachLinkIssued struct {
 	// AgentImage The image of the agent the manifest runs, pinned by digest.
 	AgentImage string `json:"agentImage"`
-	ClusterId  string `json:"clusterId"`
+
+	// ClaimedAt When a run of the attach line claimed the link.
+	ClaimedAt *time.Time `json:"claimedAt,omitempty"`
+
+	// ClaimedBy The run that claimed the link, as it named itself and where it came from.
+	ClaimedBy *AttachRun `json:"claimedBy,omitempty"`
+	ClusterId string     `json:"clusterId"`
 
 	// ClusterState The cluster's attachment state when the link was created.
 	ClusterState AttachmentState `json:"clusterState"`
@@ -3861,6 +3921,9 @@ type AttachLinkIssued struct {
 	// FetchTrust How a fetch of the link can trust the certificate of the hub's public address.
 	FetchTrust FetchTrust `json:"fetchTrust"`
 	Id         string     `json:"id"`
+
+	// Progress The steps the run reported, in the order it reported them; each step at most once.
+	Progress *[]AttachProgress `json:"progress,omitempty"`
 
 	// SecretUrl The link, https://<the hub's public address>/attach/<value>. Shown only here; no read returns it.
 	SecretUrl string          `json:"secretUrl"`
@@ -3889,6 +3952,39 @@ type AttachLinkSort string
 
 // AttachLinkState defines model for AttachLinkState.
 type AttachLinkState string
+
+// AttachProgress What a run of the attach line reported. Counts and versions only: nothing of a file or a path.
+type AttachProgress struct {
+	// At When the hub took the report.
+	At time.Time `json:"at"`
+
+	// KubernetesVersion The Kubernetes version of the cluster, with clusterChecked.
+	KubernetesVersion *string `json:"kubernetesVersion,omitempty"`
+
+	// Machines The machines of the cluster, with clusterChecked.
+	Machines *int32 `json:"machines,omitempty"`
+
+	// Mode The mode, with modeSet.
+	Mode *AgentMode `json:"mode,omitempty"`
+
+	// Step A step of a run of the attach line.
+	Step AttachStep `json:"step"`
+
+	// TalosVersion The Talos version of the cluster's control plane, with clusterChecked.
+	TalosVersion *string `json:"talosVersion,omitempty"`
+}
+
+// AttachRun A run of the attach line, as it claimed a link.
+type AttachRun struct {
+	// Host The host name the run gave; the hub does not check it.
+	Host string `json:"host"`
+
+	// SourceAddress The address the claim came from, as the hub's audit log names a client.
+	SourceAddress string `json:"sourceAddress"`
+}
+
+// AttachStep A step of a run of the attach line.
+type AttachStep string
 
 // Attachment How the cluster is attached to the hub. Set by the server.
 type Attachment struct {

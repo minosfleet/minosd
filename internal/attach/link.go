@@ -84,11 +84,23 @@ func FetchLink(ctx context.Context, raw string, t LinkTrust) ([]byte, error) {
 	if err := CheckLink(raw); err != nil {
 		return nil, err
 	}
+	client, err := linkClient(t)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
+	if err != nil {
+		return nil, errors.New("the attach link cannot be fetched")
+	}
+	return fetchServed(client, req)
+}
+
+// linkClient is the HTTP client of a link's requests: the trust given, no
+// redirect.
+func linkClient(t LinkTrust) (*http.Client, error) {
 	if err := CheckLinkTrust(t); err != nil {
 		return nil, err
 	}
-	u, _ := url.Parse(raw)
-	host := u.Host
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
 	switch {
 	case t.Pin != "":
@@ -118,7 +130,7 @@ func FetchLink(ctx context.Context, raw string, t LinkTrust) ([]byte, error) {
 		}
 		cfg.RootCAs = pool
 	}
-	client := &http.Client{
+	return &http.Client{
 		Timeout: time.Minute,
 		Transport: &http.Transport{
 			Proxy:               http.ProxyFromEnvironment,
@@ -128,11 +140,12 @@ func FetchLink(ctx context.Context, raw string, t LinkTrust) ([]byte, error) {
 			ForceAttemptHTTP2:   true,
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
-	if err != nil {
-		return nil, errors.New("the attach link cannot be fetched")
-	}
+	}, nil
+}
+
+// fetchServed sends the fetch of a link and reads what the hub served.
+func fetchServed(client *http.Client, req *http.Request) ([]byte, error) {
+	host := req.URL.Host
 	req.Header.Set("User-Agent", "minosctl")
 	resp, err := client.Do(req)
 	if err != nil {
@@ -149,6 +162,8 @@ func FetchLink(ctx context.Context, raw string, t LinkTrust) ([]byte, error) {
 	case http.StatusOK:
 	case http.StatusNotFound:
 		return nil, errors.New("the hub answers that there is no such attach link: it was fetched already (by anything that opened it: a chat preview, a proxy), it expired, or it was revoked. Create a new one")
+	case http.StatusConflict:
+		return nil, errors.New(problemDetail(resp.Body, "the attach link is claimed by another run of the attach line; create a new link"))
 	case http.StatusTooManyRequests, http.StatusServiceUnavailable:
 		return nil, fmt.Errorf("the hub did not serve the link now (%d); the link was not used: run the command again in a minute", resp.StatusCode)
 	default:
