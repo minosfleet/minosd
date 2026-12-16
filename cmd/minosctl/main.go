@@ -382,17 +382,39 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		wz      *wizard
 		choice  *wizardChoice
 		walkEnd bool
+		// fetchTried: the wizard's run asked for the link; from then on the
+		// texts of the fetch say what became of it.
+		fetchTried bool
 	)
 	fail := func(code int, err error, todo string) int {
 		if wz != nil && !walkEnd {
 			walkEnd = true
 			wz.report(attach.Progress{Step: attach.StepStopped})
 		}
+		// A claimed link serves only the run that claimed it, which ends
+		// here: before the fetch every stop says so.
+		if wz != nil && wz.session != nil && !fetchTried && !strings.Contains(todo, wizardLinkGone) {
+			if todo != "" {
+				todo += ". "
+			}
+			todo += wizardLinkGone
+		}
 		failed(stderr, err.Error(), todo)
 		return code
 	}
 	if fs.NArg() != 0 {
 		return fail(2, fmt.Errorf("unexpected argument %s", shownArg(fs.Arg(0))), "")
+	}
+	// Checks of the flags given come before anything is asked or claimed: a
+	// wizard's link is spent for its run by the claim.
+	if err := ask.check(); err != nil {
+		return fail(2, err, "")
+	}
+	if set["config-import"] && p.ConfigImport != attach.ConfigImportAllowed && p.ConfigImport != attach.ConfigImportForbidden {
+		return fail(2, fmt.Errorf("--config-import %s is not a setting: %s or %s", shownArg(p.ConfigImport), attach.ConfigImportAllowed, attach.ConfigImportForbidden), "")
+	}
+	if err := trustImage.check(); err != nil {
+		return fail(2, err, "")
 	}
 	if walk {
 		for _, f := range []string{"cluster-id", "link", "link-file", "hub-url", "hub-ca-file", "join-token-file", "join-token", "agent-image", "agent-manage-image", "talos-line", "out", "apply", "yes", "dry-run", "kubeconfig", "kube-context", "talosconfig", "talos-context"} {
@@ -408,17 +430,22 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		if !ask.canAsk() {
 			return fail(2, errors.New("the wizard asks its questions on a terminal, and standard input is not one"), "Run the line in a terminal; scripts give --link, the four cluster flags and --yes")
 		}
+		if _, inEnv := os.LookupEnv(attach.JoinTokenEnv); inEnv {
+			return fail(2, fmt.Errorf("%s is set, and the link carries the join token: unset it", attach.JoinTokenEnv), "")
+		}
+		if err := attach.CheckLinkTrust(trust); err != nil {
+			return fail(2, err, "")
+		}
 		wz = &wizard{ctx: ctx, stderr: stderr}
 		var err error
 		if choice, err = wz.gather(link, trust); err != nil {
-			todo := "Nothing in the cluster was changed"
-			if wz.session != nil {
-				todo += ". The link stays claimed by this run, which has ended: create a new one in the hub's Attach panel, and run its line"
-			}
-			return fail(1, err, todo)
+			return fail(1, err, "Nothing in the cluster was changed")
 		}
 		p.ClusterID = choice.claimed.ClusterID
 		c = choice.cluster
+		if !ids.Cluster(p.ClusterID) {
+			return fail(1, fmt.Errorf("the hub's answer to the claim names %s, which is not a cluster id of a hub", shownArg(p.ClusterID)), "Nothing in the cluster was changed")
+		}
 	}
 	// The hub's form is checked before anything is read or run: a cluster's
 	// name, or any other string, would only fail later at the hub, after the
@@ -429,15 +456,6 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 	if set["out"] && out == "" {
 		return fail(2, errors.New("--out names no directory"), "Leave out --out, and minosctl makes a new one")
-	}
-	if err := ask.check(); err != nil {
-		return fail(2, err, "")
-	}
-	if set["config-import"] && p.ConfigImport != attach.ConfigImportAllowed && p.ConfigImport != attach.ConfigImportForbidden {
-		return fail(2, fmt.Errorf("--config-import %s is not a setting: %s or %s", shownArg(p.ConfigImport), attach.ConfigImportAllowed, attach.ConfigImportForbidden), "")
-	}
-	if err := trustImage.check(); err != nil {
-		return fail(2, err, "")
 	}
 	byLink := set["link"] || set["link-file"] || walk
 	if byLink {
@@ -546,10 +564,10 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	case errors.Is(err, attach.ErrNoAgentClusterID):
 	case err != nil:
 		return fail(1, fmt.Errorf("whether the cluster is attached already cannot be read: %w", err),
-			"If an agent of another record runs there, detach it first with minosctl detach where that record was attached. "+unfetched(byLink))
+			"If an agent of another record runs there, detach it first with minosctl detach where that record was attached. "+unfetched(byLink && !walk))
 	case other != p.ClusterID:
 		return fail(1, fmt.Errorf("the kube context %s names a cluster attached already as %s (its agent was started for that id), not %s: attaching it as %s would leave neither record working", c.kubeContext, other, p.ClusterID, p.ClusterID),
-			"Check --kube-context. If this is the cluster you meant, detach it first: minosctl detach --cluster-id "+other+" with the same cluster flags, on the machine where "+other+" was attached (elsewhere, with --record-file). "+unfetched(byLink))
+			"Check --kube-context. If this is the cluster you meant, detach it first: minosctl detach --cluster-id "+other+" with the same cluster flags, on the machine where "+other+" was attached (elsewhere, with --record-file). "+unfetched(byLink && !walk))
 	}
 
 	manage := false
@@ -570,6 +588,7 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			var body []byte
 			var err error
 			if choice != nil {
+				fetchTried = true
 				body, err = choice.session.Fetch(ctx)
 			} else {
 				body, err = attach.FetchLink(ctx, link, trust)
@@ -685,7 +704,7 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return fail(1, err, refusedImage.hint+". "+attach.LinkSpent)
 	case errors.Is(err, attach.ErrDeclined):
 		todo := ""
-		if byLink {
+		if byLink && !walk {
 			todo = "The link was not fetched: it is still good until it expires"
 		}
 		return fail(1, err, todo)
@@ -699,7 +718,7 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 	fmt.Fprintln(stderr, keepRecordFiles(out, p.ClusterID))
 	if wz != nil {
-		return wz.finish(ctx, manage, c, p.ClusterID, choice.claimed.AgentManageImage, p.AgentImage, out, stdout, stderr, func() { walkEnd = true })
+		return wz.finish(ctx, manage, c, p.ClusterID, choice.claimed.AgentManageImage, p.AgentImage, trustImage.one() == p.AgentImage && p.AgentImage != "", out, stdout, stderr, func() { walkEnd = true })
 	}
 	done(stdout, attachedLine(p.ClusterID))
 	return 0

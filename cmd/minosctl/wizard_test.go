@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
@@ -189,7 +190,8 @@ func TestTheWizardStopsBeforeTheFetch(t *testing.T) {
 	image := "registry.example/minosd-agent@sha256:" + strings.Repeat("cd", 32)
 	manage := "registry.example/minosd-agent-manage@sha256:" + strings.Repeat("ef", 32)
 	for name, c := range map[string]struct{ typed, said string }{
-		"not this cluster":       {"n\n", "Is this the cluster edge"},
+		// What is typed after the no is never asked for.
+		"not this cluster":       {"n\n\ny\ny\ny\n", "Is this the cluster edge"},
 		"manage, then no":        {"y\nmanage\nn\n", "giving the hub the reach of cluster-admin"},
 		"not a mode":             {"y\nroot\n", "is not a mode"},
 		"no answer to the mode":  {"y\n", "The mode:"},
@@ -214,6 +216,12 @@ func TestTheWizardStopsBeforeTheFetch(t *testing.T) {
 			if fetches != 0 || !strings.HasSuffix(steps, "stopped") {
 				t.Errorf("fetches %d, steps %s", fetches, steps)
 			}
+			if name == "not this cluster" {
+				// Nothing of a cluster the person did not offer reaches the hub.
+				if steps != "stopped" || strings.Contains(stderr, "The mode:") {
+					t.Errorf("after the no: steps %s\n%s", steps, stderr)
+				}
+			}
 			for _, cmd := range s.cmds {
 				if strings.Contains(cmd, " apply ") || strings.Contains(cmd, " patch ") {
 					t.Errorf("changed: %s", cmd)
@@ -230,7 +238,8 @@ func TestTheWizardRefusesWhatItDoesNotTake(t *testing.T) {
 	h := newWizardHub(t, nil, "")
 	t.Setenv(attach.LinkEnv, h.link)
 	asTerminal(t, "")
-	for _, flags := range [][]string{{"--cluster-id", "cl-7f7f7f7f7f7f7f7f7f7f7f7f"}, {"--kubeconfig", "x"}, {"--link", h.link}, {"--yes"}, {"--dry-run"}} {
+	for _, flags := range [][]string{{"--cluster-id", "cl-7f7f7f7f7f7f7f7f7f7f7f7f"}, {"--kubeconfig", "x"}, {"--link", h.link}, {"--yes"}, {"--dry-run"},
+		{"--agent-manage-image", "x"}, {"--talos-line", "1.14"}, {"--out", "d"}, {"--apply"}, {"--talos-context", "x"}, {"--kube-context", "x"}, {"--talosconfig", "x"}} {
 		if code, _, stderr := minosctl(append([]string{"attach", "--wizard", "--pin", h.pin}, flags...)...); code != 2 || !strings.Contains(stderr, "is not given with --wizard") {
 			t.Errorf("%v: exit %d\n%s", flags, code, stderr)
 		}
@@ -265,5 +274,115 @@ func TestHostOf(t *testing.T) {
 		if got != want || !form.MatchString(got) {
 			t.Errorf("hostOf(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// TestTheWizardChecksItsFlagsBeforeTheClaim: a usage error does not spend
+// the link on a claim.
+func TestTheWizardChecksItsFlagsBeforeTheClaim(t *testing.T) {
+	h := newWizardHub(t, nil, "")
+	t.Setenv(attach.LinkEnv, h.link)
+	asTerminal(t, "")
+	if code, _, stderr := minosctl("attach", "--wizard", "--pin", h.pin, "--config-import", "bogus"); code != 2 || !strings.Contains(stderr, "is not a setting") {
+		t.Errorf("exit %d\n%s", code, stderr)
+	}
+	t.Setenv(attach.LinkEnv, h.link)
+	t.Setenv(attach.JoinTokenEnv, "x")
+	if code, _, stderr := minosctl("attach", "--wizard", "--pin", h.pin); code != 2 || !strings.Contains(stderr, attach.JoinTokenEnv) {
+		t.Errorf("exit %d\n%s", code, stderr)
+	}
+	if claims, _, _, _ := h.seen(); claims != 0 {
+		t.Errorf("claims %d", claims)
+	}
+}
+
+// claimedWizard is a wizard whose run claimed the test hub's link.
+func claimedWizard(t *testing.T, h *wizardHub, stderr io.Writer) *wizard {
+	t.Helper()
+	s, err := attach.OpenLink(h.link, attach.LinkTrust{Pin: h.pin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Claim(context.Background(), "laptop"); err != nil {
+		t.Fatal(err)
+	}
+	return &wizard{ctx: context.Background(), stderr: stderr, session: s}
+}
+
+// TestTheWizardsMode: observe by Enter; manage only by its name and a yes;
+// nothing to choose where the hub names no manage image.
+func TestTheWizardsMode(t *testing.T) {
+	for name, c := range map[string]struct {
+		typed     string
+		canManage bool
+		manage    bool
+		stopped   bool
+	}{
+		"Enter":                      {"\n", true, false, false},
+		"observe":                    {"observe\n", true, false, false},
+		"manage and yes":             {"manage\ny\n", true, true, false},
+		"manage and no":              {"manage\nn\n", true, false, true},
+		"manage and Enter":           {"manage\n\n", true, false, true},
+		"no manage image, Enter":     {"\n", false, false, false},
+		"no manage image, manage, y": {"manage\ny\n", false, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			asTerminal(t, c.typed)
+			var out strings.Builder
+			w := &wizard{ctx: context.Background(), stderr: &out}
+			manage, err := w.mode(c.canManage)
+			if manage != c.manage || (err != nil) != c.stopped {
+				t.Errorf("manage %v, err %v\n%s", manage, err, out.String())
+			}
+			if !c.canManage && strings.Contains(out.String(), "Mode [observe]") {
+				t.Errorf("asked for a mode it cannot give:\n%s", out.String())
+			}
+		})
+	}
+}
+
+// TestTheWizardsFinish: the observe mode runs no switch; the manage mode
+// runs manage on with the hub's checked image and the observe image, and
+// tells the hub the mode only when the switch ended well. A switch that did
+// not finish says the way back and reports no mode.
+func TestTheWizardsFinish(t *testing.T) {
+	manageImage := "registry.example/minosd-agent-manage@sha256:" + strings.Repeat("ef", 32)
+	observe := "registry.example/minosd-agent@sha256:" + strings.Repeat("cd", 32)
+	c := clusterFlags{kubeconfig: "/k", kubeContext: "admin@edge", talosconfig: "/t", talosContext: "edge"}
+	for name, tc := range map[string]struct {
+		manage, trusted bool
+		code            int
+		wantArgs        string
+		wantSteps       string
+		wantSaid        string
+	}{
+		"observe":           {false, false, 0, "", "modeSetobserve", "(observe mode)"},
+		"manage":            {true, false, 0, "on --kubeconfig /k --kube-context admin@edge --cluster-id cl-1 --agent-manage-image " + manageImage + " --agent-image " + observe, "modeSetmanage", "(manage mode)"},
+		"manage, vouched":   {true, true, 0, "--agent-image " + observe + " --trust-agent-image " + observe, "modeSetmanage", "(manage mode)"},
+		"manage unfinished": {true, false, 1, "on ", "", "minosctl manage off --cluster-id cl-1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newWizardHub(t, nil, manageImage)
+			var args []string
+			old := switchToManage
+			switchToManage = func(_ context.Context, a []string, _, _ io.Writer) int { args = a; return tc.code }
+			t.Cleanup(func() { switchToManage = old })
+			var stdout, stderr strings.Builder
+			w := claimedWizard(t, h, &stderr)
+			ended := false
+			code := w.finish(context.Background(), tc.manage, c, "cl-1", manageImage, observe, tc.trusted, "", &stdout, &stderr, func() { ended = true })
+			if code != tc.code || !ended {
+				t.Errorf("code %d, ended %v", code, ended)
+			}
+			if got := strings.Join(args, " "); tc.wantArgs == "" && got != "" || !strings.Contains(got, tc.wantArgs) {
+				t.Errorf("manage %q, want %q", got, tc.wantArgs)
+			}
+			if _, _, _, steps := h.seen(); steps != tc.wantSteps {
+				t.Errorf("steps %q, want %q", steps, tc.wantSteps)
+			}
+			if said := stdout.String() + stderr.String(); !strings.Contains(said, tc.wantSaid) || tc.code != 0 && strings.Contains(said, "is attached in the observe mode") {
+				t.Errorf("said:\n%s", said)
+			}
+		})
 	}
 }

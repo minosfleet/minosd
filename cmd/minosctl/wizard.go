@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/minosfleet/minosd/internal/attach"
 )
@@ -43,7 +44,14 @@ func (w *wizard) report(p attach.Progress) {
 	if w.session == nil {
 		return
 	}
-	if err := w.session.Report(w.ctx, p); err != nil && !w.reported {
+	ctx := w.ctx
+	if p.Step == attach.StepStopped {
+		// A stop is said also after Ctrl-C, which cancelled the run's context.
+		c, cancel := context.WithTimeout(context.WithoutCancel(w.ctx), 5*time.Second)
+		defer cancel()
+		ctx = c
+	}
+	if err := w.session.Report(ctx, p); err != nil && !w.reported {
 		w.reported = true
 		fmt.Fprintf(w.stderr, "(The hub's Attach panel is not told how this goes: %v. The attach goes on.)\n", err)
 	}
@@ -58,6 +66,12 @@ func (w *wizard) line(prompt string) (string, error) {
 	}
 	fmt.Fprint(w.stderr, prompt)
 	s, err := readLine(stdin, 4096)
+	// Ctrl-C while the question waits cancels the run: the answer typed
+	// after it is not taken.
+	if w.ctx.Err() != nil {
+		fmt.Fprintln(w.stderr)
+		return "", errWizardStopped
+	}
 	if err != nil && s == "" {
 		fmt.Fprintln(w.stderr)
 		return "", attach.ErrDeclined
@@ -276,10 +290,11 @@ func (w *wizard) confirmCluster(a *attach.Access, claimed attach.Claimed) (*atta
 		}
 		fmt.Fprintf(w.stderr, "  %-13s %-28s %-18s %s\n", role, n.Name, n.Address, n.Talos)
 	}
-	w.report(attach.Progress{Step: attach.StepClusterChecked, Machines: len(f.Nodes), TalosVersion: talos})
 	if err := w.yes(fmt.Sprintf("\nIs this the cluster %s of the hub? [y/N] ", claimed.ClusterName)); err != nil {
 		return nil, err
 	}
+	// Only the cluster the person said is the hub's is told to the hub.
+	w.report(attach.Progress{Step: attach.StepClusterChecked, Machines: len(f.Nodes), TalosVersion: talos})
 	return f, nil
 }
 
@@ -329,6 +344,10 @@ The mode:
 	return true, nil
 }
 
+// switchToManage is minosctl manage, which the wizard runs after the
+// attach when the person chose the manage mode; tests watch it.
+var switchToManage = runManage
+
 // wizardLinkGone is what a stop after the claim says of the link.
 const wizardLinkGone = "The link stays claimed by this run, which has ended: create a new one in the hub's Attach panel, and run its line"
 
@@ -336,7 +355,10 @@ const wizardLinkGone = "The link stays claimed by this run, which has ended: cre
 // the agent as minosctl manage on does, with the hub's manage image checked
 // by its release signature and manage-off.yaml written; then it says the
 // mode to the hub and where this minosctl is.
-func (w *wizard) finish(ctx context.Context, manage bool, c clusterFlags, clusterID, manageImage, observeImage, out string, stdout, stderr io.Writer, ended func()) int {
+//
+// A switch that did not finish may have granted the manage mode's rights:
+// it reports no mode, and says the way back and the way on.
+func (w *wizard) finish(ctx context.Context, manage bool, c clusterFlags, clusterID, manageImage, observeImage string, observeTrusted bool, out string, stdout, stderr io.Writer, ended func()) int {
 	mode := "observe"
 	if manage {
 		mode = "manage"
@@ -344,12 +366,21 @@ func (w *wizard) finish(ctx context.Context, manage bool, c clusterFlags, cluste
 		args := []string{"on", "--kubeconfig", c.kubeconfig, "--kube-context", c.kubeContext, "--cluster-id", clusterID, "--agent-manage-image", manageImage}
 		if observeImage != "" {
 			args = append(args, "--agent-image", observeImage)
+			if observeTrusted {
+				// The owner vouched for the observe image on attach; the
+				// manage image is still checked by its release signature.
+				args = append(args, "--trust-agent-image", observeImage)
+			}
 		}
-		if code := runManage(ctx, args, stdout, stderr); code != 0 {
+		if code := switchToManage(ctx, args, stdout, stderr); code != 0 {
 			ended()
-			w.report(attach.Progress{Step: attach.StepModeSet, Mode: "observe"})
-			fmt.Fprintf(stderr, "The cluster is attached in the observe mode. To switch later: minosctl manage on --kubeconfig %s --kube-context %s --cluster-id %s --agent-manage-image %s\n",
-				attach.ShellQuote(c.kubeconfig), attach.ShellQuote(c.kubeContext), clusterID, manageImage)
+			back := ""
+			if observeImage != "" {
+				back = fmt.Sprintf(" If it granted anything, this takes it back: minosctl manage off --cluster-id %s --kubeconfig %s --kube-context %s --agent-image %s.",
+					clusterID, attach.ShellQuote(c.kubeconfig), attach.ShellQuote(c.kubeContext), observeImage)
+			}
+			fmt.Fprintf(stderr, "The cluster is attached; the switch to the manage mode did not finish, and the lines above say how far it went.%s To switch again: minosctl manage on --kubeconfig %s --kube-context %s --cluster-id %s --agent-manage-image %s\n",
+				back, attach.ShellQuote(c.kubeconfig), attach.ShellQuote(c.kubeContext), clusterID, manageImage)
 			return code
 		}
 	}
