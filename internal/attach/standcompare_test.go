@@ -372,6 +372,30 @@ func rebootChurn(u string) bool {
 	return true
 }
 
+// csrCleaned says whether a difference is a certificate request that
+// Kubernetes itself removed: the controller manager's cleaner deletes an
+// approved request an hour after it was issued, and any request after a
+// day. A run that takes longer than an hour on a fresh stand sees the
+// stand's bootstrap requests go. minosd holds no right on certificate
+// requests in any mode, so their removal is never its doing.
+func csrCleaned(u string) bool {
+	return strings.HasPrefix(u, "removed: certificatesigningrequests.certificates.k8s.io /")
+}
+
+func TestCSRCleaned(t *testing.T) {
+	cases := map[string]bool{
+		"removed: certificatesigningrequests.certificates.k8s.io /csr-2qqqc":            true,
+		"added: certificatesigningrequests.certificates.k8s.io /csr-2qqqc":              false,
+		"changed: certificatesigningrequests.certificates.k8s.io /csr-2qqqc at .status": false,
+		"removed: secrets kube-system/csr-2qqqc":                                        false,
+	}
+	for u, want := range cases {
+		if got := csrCleaned(u); got != want {
+			t.Errorf("%q: %v, want %v", u, got, want)
+		}
+	}
+}
+
 func TestRebootChurn(t *testing.T) {
 	cases := map[string]bool{
 		"added: pods kube-system/coredns-f98564579-nhr6c":                                                                   true,

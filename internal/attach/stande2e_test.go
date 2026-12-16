@@ -1138,11 +1138,12 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 	}
 	// churn says whether a difference from the start is what a phase that
 	// reboots machines or upgrades Kubernetes changes, as Talos does it, or
-	// what CoreDNS going and coming changes.
+	// what CoreDNS going and coming changes; and, in any run, a certificate
+	// request Kubernetes's cleaner removed.
 	// oneCP: the stand has one control plane (set once its facts are read).
 	oneCP := false
 	churn := func(u string) bool {
-		return ((upgrade || kube || drain) && rebootChurn(u)) || ((kube || os.Getenv("MINOSD_E2E_SCEN_TALOS") == "1") && kubeChurn(u)) || (dns && dnsChurn(u)) || (apply && taintChurn(u)) ||
+		return csrCleaned(u) || ((upgrade || kube || drain) && rebootChurn(u)) || ((kube || os.Getenv("MINOSD_E2E_SCEN_TALOS") == "1") && kubeChurn(u)) || (dns && dnsChurn(u)) || (apply && taintChurn(u)) ||
 			// The apply phase's API server flag, on a stand of one control
 			// plane (standapply_test.go, step 1c).
 			(apply && oneCP && apiServerChurn(u)) ||
