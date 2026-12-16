@@ -8,11 +8,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect } from "react";
+import { textOf } from "../test/editor";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import ClusterApply from "./ClusterApply";
 import ClusterIntent from "./ClusterIntent";
+import ClusterIntentEdit from "./ClusterIntentEdit";
 
 const api = "/api/v1alpha1";
 const now = "2026-11-26T09:30:00Z";
@@ -163,6 +165,7 @@ function show(at: string) {
         <Where />
         <Routes>
           <Route path="/clusters/:id/intent" element={<ClusterIntent />} />
+          <Route path="/clusters/:id/intent/edit" element={<ClusterIntentEdit />} />
           <Route path="/clusters/:id/intent/requests" element={<ClusterApply />} />
           <Route path="/clusters/:id/intent/requests/:rid" element={<ClusterApply />} />
         </Routes>
@@ -195,6 +198,26 @@ const machineRows = (table: HTMLElement) => [...table.querySelectorAll("tbody tr
 const applyButton = () => screen.findByRole("button", { name: /^Apply version 4 to 3 machines…/ });
 
 describe("applying the intent", () => {
+  it("reviews a draft, saves it on Save and apply, and opens the confirmation of the version saved", async () => {
+    hub();
+    show("/clusters/cl-a/intent/edit");
+    const area = await screen.findByRole("textbox", { name: "Patches, YAML" });
+    await waitFor(() => expect(textOf(area)).toBe(intent.patches));
+    fireEvent.click(screen.getByRole("button", { name: /^Review/ }));
+    expect(screen.getByRole("list", { name: "Steps of the change" }).querySelector("[aria-current=step]")?.textContent).toBe("Review what it changes");
+    expect(screen.getByText("Version 5 is the same text as version 4.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Save as version 5, apply later" })).toBeTruthy();
+    expect(sent).toHaveLength(0);
+    answer = () => {
+      current = { ...intent, version: 5, etag: "e-5" };
+      return json(200, current);
+    };
+    fireEvent.click(screen.getByRole("button", { name: "Save and apply…" }));
+    await screen.findByRole("heading", { name: "Apply version 5?" }, { timeout: 3000 });
+    expect(sent.map((s) => [s.method, s.path, s.headers.get("If-Match")])).toEqual([["PUT", `${api}/clusters/cl-a/intent`, '"e-4"']]);
+    expect(seen.where).toBe("/clusters/cl-a/intent");
+  });
+
   it("opens the confirmation with a, names the version and the machines, makes one request with a key, and lands on Cancel", async () => {
     hub();
     show("/clusters/cl-a/intent");

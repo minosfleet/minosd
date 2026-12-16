@@ -995,7 +995,8 @@ test("an intent is declared, refused by part with nothing of the text shown, sav
   expect((await request.get(`${WRITE}${api}/clusters/${cl}/intent`)).status()).toBe(404);
   await clear(area);
   await area.fill("machine:\n  time:\n    servers: [time.example]\n");
-  await page.getByRole("button", { name: /Declare/ }).click();
+  await page.getByRole("button", { name: /^Review/ }).click();
+  await page.getByRole("button", { name: /^Save as version 1/ }).click();
   await expect(page).toHaveURL(`${WRITE}/clusters/${cl}/intent`);
   // Not compared yet, so not a difference: folded, one click away.
   await page.getByRole("button", { name: "Show all" }).click();

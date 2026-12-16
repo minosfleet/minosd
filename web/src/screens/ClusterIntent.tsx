@@ -200,7 +200,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
   const invalid = paths.data && reports.data ? invalidEverywhere(nodes.invalid ?? 0, compared, items.filter((p) => !p.refused && p.invalid > 0 && p.invalid === current).length) : "";
   const canStart = manage && !blocked(c, operator) && !invalid && !openReq;
   useScreenKey("a", () => setConfirming(true), { enabled: canStart && !confirming && ready });
-  // "Apply again" on a request's page comes here and opens the confirmation once.
+  // "Apply again" on a request's page, and "Save and apply" on the edit page, come here and open the confirmation once.
   const again = (location.state as { apply?: boolean } | null)?.apply === true;
   const [asked, setAsked] = useState(false);
   if (again && ready && !asked) {
