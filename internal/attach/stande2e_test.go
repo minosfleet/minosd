@@ -359,6 +359,9 @@ type e2eIDP struct {
 
 	mu     sync.Mutex
 	grants map[string][2]string // code: challenge, nonce
+	// public is the hub's public address, where the provider sends the
+	// browser back to; the hub's start sets it.
+	public string
 }
 
 func newE2EIDP(t *testing.T) *e2eIDP {
@@ -367,7 +370,7 @@ func newE2EIDP(t *testing.T) *e2eIDP {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &e2eIDP{key: key, grants: map[string][2]string{}}
+	p := &e2eIDP{key: key, grants: map[string][2]string{}, public: e2ePublicURL}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -380,7 +383,10 @@ func newE2EIDP(t *testing.T) *e2eIDP {
 	})
 	mux.HandleFunc("GET /authorize", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		if q.Get("client_id") != e2eClientID || q.Get("redirect_uri") != e2ePublicURL+"/auth/callback" || q.Get("code_challenge") == "" {
+		p.mu.Lock()
+		public := p.public
+		p.mu.Unlock()
+		if q.Get("client_id") != e2eClientID || q.Get("redirect_uri") != public+"/auth/callback" || q.Get("code_challenge") == "" {
 			http.Error(w, "not the hub of this test", http.StatusBadRequest)
 			return
 		}
@@ -463,6 +469,16 @@ type e2eHub struct {
 // the hub reads its settings from variables named MINOSD_*.
 func startE2EHub(t *testing.T, cl *e2eCleanup, bin, host string, idp *e2eIDP) *e2eHub {
 	t.Helper()
+	return startE2EHubAt(t, cl, bin, host, idp, e2ePublicURL)
+}
+
+// startE2EHubAt is startE2EHub with the hub's public address and settings
+// of its own after the test's.
+func startE2EHubAt(t *testing.T, cl *e2eCleanup, bin, host string, idp *e2eIDP, public string, extra ...string) *e2eHub {
+	t.Helper()
+	idp.mu.Lock()
+	idp.public = public
+	idp.mu.Unlock()
 	// Not t.TempDir: the directory holds the join token and the key of the
 	// link CA, and must go also when the run is ended by a signal.
 	dir, err := os.MkdirTemp("", "minosd-stand-e2e-")
@@ -492,8 +508,9 @@ func startE2EHub(t *testing.T, cl *e2eCleanup, bin, host string, idp *e2eIDP) *e
 		"--listen", apiAddr, "--ops-listen", opsAddr, "--store-path", filepath.Join(dir, "minosd.db"),
 		"--link-listen", h.link, "--link-public-address", h.link,
 		"--link-ca-cert-file", h.caFile, "--link-ca-key-file", filepath.Join(dir, "link-ca.key"),
-		"--public-url", e2ePublicURL, "--oidc-issuer", idp.srv.URL, "--oidc-client-id", e2eClientID, "--oidc-ca-file", idpCA,
+		"--public-url", public, "--oidc-issuer", idp.srv.URL, "--oidc-client-id", e2eClientID, "--oidc-ca-file", idpCA,
 		"--bootstrap-admin-subject", e2eAdmin, "--drain-delay", "0s", "--shutdown-grace", "5s"}
+	h.args = append(h.args, extra...)
 	if err := h.launch(); err != nil {
 		t.Fatal(err)
 	}
