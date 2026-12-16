@@ -152,6 +152,21 @@ func TestAttachLinkClaim(t *testing.T) {
 		t.Errorf("the list filtered on claimed: %v", got)
 	}
 
+	// An unsigned fetch, or one of another run, is refused and spends
+	// nothing. Refusals of a link are audited up to five, claims, fetches
+	// and reports together: these come before the reports' refusals.
+	if r := fetch(t, h, http.MethodGet, path); r.status != http.StatusConflict {
+		t.Errorf("an unsigned fetch of a claimed link: %d %s", r.status, r.body)
+	}
+	if r := runSend(t, h, other, now, http.MethodGet, path, nil); r.status != http.StatusConflict {
+		t.Errorf("another run's fetch: %d", r.status)
+	}
+	if r := runSend(t, h, run, now.Add(-time.Hour), http.MethodGet, path, nil); r.status != http.StatusConflict {
+		t.Errorf("a fetch signed an hour ago: %d", r.status)
+	}
+	if got := auditsOf(t, h, "fetchAttachLink", link.Id); len(got) == 0 || !strings.HasPrefix(outcomes(got), "denied 409") || strings.Contains(outcomes(got), "success") {
+		t.Errorf("audit of the refused fetches: %+v", got)
+	}
 	// Reports: signed by the run, of the closed list.
 	step := func(run *attachpkg.Run, at time.Time, body string) int {
 		return runSend(t, h, run, at, http.MethodPost, path+"/progress", []byte(body)).status
@@ -203,20 +218,6 @@ func TestAttachLinkClaim(t *testing.T) {
 		t.Errorf("the replaced step: %+v", p)
 	}
 
-	// An unsigned fetch, or one of another run, is refused and spends
-	// nothing.
-	if r := fetch(t, h, http.MethodGet, path); r.status != http.StatusConflict {
-		t.Errorf("an unsigned fetch of a claimed link: %d %s", r.status, r.body)
-	}
-	if r := runSend(t, h, other, now, http.MethodGet, path, nil); r.status != http.StatusConflict {
-		t.Errorf("another run's fetch: %d", r.status)
-	}
-	if r := runSend(t, h, run, now.Add(-time.Hour), http.MethodGet, path, nil); r.status != http.StatusConflict {
-		t.Errorf("a fetch signed an hour ago: %d", r.status)
-	}
-	if got := auditsOf(t, h, "fetchAttachLink", link.Id); len(got) == 0 || !strings.HasPrefix(outcomes(got), "denied 409") || strings.Contains(outcomes(got), "success") {
-		t.Errorf("audit of the refused fetches: %+v", got)
-	}
 	// The run's own fetch is served, once.
 	served := runSend(t, h, run, now, http.MethodGet, path, nil)
 	if served.status != http.StatusOK || servedToken(t, served.body) == "" {
