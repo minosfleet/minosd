@@ -162,15 +162,7 @@ func TestStandAttachLine(t *testing.T) {
 		}
 		return shown, err
 	}
-	cl.add(func() {
-		if detached {
-			return
-		}
-		t.Log("cleaning up: detaching the stand")
-		if report, err := detach(); err != nil {
-			t.Errorf("THE STAND MAY STILL BE ATTACHED: %v\n%s", err, report)
-		}
-	})
+	// Cleanups run last first: this runs after the detach below.
 	cl.add(func() {
 		p, err := a.BuildPlan(ctx)
 		if err != nil {
@@ -186,6 +178,15 @@ func TestStandAttachLine(t *testing.T) {
 				continue
 			}
 			t.Errorf("at the end the stand differs from what it was before the test: %s", u)
+		}
+	})
+	cl.add(func() {
+		if detached {
+			return
+		}
+		t.Log("cleaning up: detaching the stand")
+		if report, err := detach(); err != nil {
+			t.Errorf("THE STAND MAY STILL BE ATTACHED: %v\n%s", err, report)
 		}
 	})
 
@@ -248,7 +249,11 @@ func TestStandAttachLine(t *testing.T) {
 		for _, p := range *seen.Progress {
 			steps = append(steps, string(p.Step))
 			if p.Step == client.AttachStepModeSet && (p.Mode == nil || string(*p.Mode) != mode) {
-				t.Errorf("the run reported the mode %v, want %s", p.Mode, mode)
+				got := "none"
+				if p.Mode != nil {
+					got = string(*p.Mode)
+				}
+				t.Errorf("the run reported the mode %s, want %s", got, mode)
 			}
 			if p.Step == client.AttachStepClusterChecked && (p.Machines == nil || int(*p.Machines) != len(facts.Nodes)) {
 				t.Errorf("the run reported %v machines, the stand has %d", p.Machines, len(facts.Nodes))
