@@ -174,10 +174,13 @@ describe("the steps the hub sees", () => {
 describe("the add wizard's state", () => {
   const t0 = Date.parse("2026-11-26T10:00:00Z");
   const pending = { attachment: { state: "pending", mode: "observe" } } as const;
-  const link = (state: "active" | "used" | "expired", usedAt?: string) => ({ state, expiresAt: "2026-11-26T11:00:00Z", ...(usedAt ? { usedAt } : {}) });
+  const link = (state: "active" | "claimed" | "used" | "expired", usedAt?: string) => ({ state, expiresAt: "2026-11-26T11:00:00Z", ...(usedAt ? { usedAt } : {}) });
 
   it("waits for the fetch while the link is active", () => {
     expect(addState({ cluster: pending, link: link("active"), now: t0 })).toBe("unused");
+    // Claimed by a run of the attach line, not fetched.
+    expect(addState({ cluster: pending, link: link("claimed"), now: t0 })).toBe("unused");
+    expect(addState({ cluster: pending, link: link("claimed"), now: Date.parse("2026-11-26T11:00:00Z") })).toBe("expired");
   });
   it("says expired once the link's time is over, also before the hub's read says so", () => {
     expect(addState({ cluster: pending, link: link("active"), now: Date.parse("2026-11-26T11:00:00Z") })).toBe("expired");

@@ -45,7 +45,8 @@ export function addState(p: { cluster: Pick<Cluster, "attachment"> | undefined; 
   if (!l) {
     return "unused";
   }
-  if (l.state === "active") {
+  // A claimed link is not fetched yet: a run of the attach line holds it.
+  if (l.state === "active" || l.state === "claimed") {
     return p.now < Date.parse(l.expiresAt) ? "unused" : "expired";
   }
   if (l.state === "expired") {
