@@ -158,13 +158,21 @@ var hostRE = regexp.MustCompile(`[^A-Za-z0-9._-]`)
 // runHost is the name this machine gives itself for the hub's panel.
 func runHost() string {
 	h, err := os.Hostname()
-	if err != nil || h == "" {
+	if err != nil {
 		return "unknown"
 	}
-	h = strings.Trim(hostRE.ReplaceAllString(h, "-"), ".-_")
+	return hostOf(h)
+}
+
+// hostOf makes a host name of the form the hub takes: what is not a host
+// name's character becomes "-", at most 253 characters.
+func hostOf(h string) string {
+	h = hostRE.ReplaceAllString(h, "-")
 	if len(h) > 253 {
 		h = h[:253]
 	}
+	// The hub takes a name that begins and ends with a letter or a digit.
+	h = strings.Trim(h, ".-_")
 	if h == "" {
 		return "unknown"
 	}
