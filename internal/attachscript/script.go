@@ -51,7 +51,10 @@ type Params struct {
 }
 
 var (
-	versionRE = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$`)
+	// A release's version, or a build's from git (-snapshot.<commit>,
+	// -12-g<commit>, -dirty, +meta): characters that stay what they are
+	// inside the script's single quotes and in a file name.
+	versionRE = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$`)
 	sumRE     = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 

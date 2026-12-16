@@ -3,6 +3,9 @@
 #
 #   sh -c "$(curl -fsSL <this file's address>)" attach LINK [--pin sha256//...]
 #
+# LINK may also come in MINOSD_ATTACH_LINK, which keeps it out of the list
+# of processes while the script runs.
+#
 # LINK is a one-time attach link from the hub's Attach panel. This script
 # fetches minosctl {{.Version}} for this machine from the hub the link names,
 # checks its SHA-256 against the sums written below{{if .FromHub}} by that hub{{else}} by the release{{end}},
@@ -26,9 +29,14 @@ minosd_attach() {
 		exit 1
 	}
 
-	[ $# -ge 1 ] || die "usage: sh -c \"\$(curl -fsSL URL)\" attach LINK [--pin sha256//...]; copy the line from the hub's Attach panel"
-	link=$1
-	shift
+	if [ $# -ge 1 ] && [ "${1#--}" = "$1" ]; then
+		link=$1
+		shift
+	elif [ -n "${MINOSD_ATTACH_LINK:-}" ]; then
+		link=$MINOSD_ATTACH_LINK
+	else
+		die "usage: sh -c \"\$(curl -fsSL URL)\" attach LINK [--pin sha256//...]; copy the line from the hub's Attach panel"
+	fi
 	pin=
 	while [ $# -gt 0 ]; do
 		case $1 in
@@ -50,11 +58,22 @@ minosd_attach() {
 	https://*/attach/minosd_attach_*) ;;
 	*) die "'LINK' is not an attach link (https://HOST/attach/minosd_attach_...); copy the line from the hub's Attach panel" ;;
 	esac
+	for tool in awk tr cut mktemp curl tar; do
+		command -v "$tool" >/dev/null 2>&1 || die "$tool is needed"
+	done
+	nl='
+'
+	case $link in
+	*"$nl"*) die "the attach link holds a line break; copy it again" ;;
+	esac
 	case $(printf '%s' "$link" | tr -d '[]') in
 	*[!A-Za-z0-9:/._-]*) die "the attach link holds a character no link of a hub holds" ;;
 	esac
 	hub=${link%/attach/*}
 	value=${link##*/attach/}
+	case ${value#minosd_attach_} in
+	*[!A-Za-z0-9_-]*) die "the attach link holds a character no link of a hub holds" ;;
+	esac
 	case ${hub#https://} in
 	'' | */*) die "the attach link names no hub" ;;
 	esac
@@ -74,8 +93,6 @@ minosd_attach() {
 	want=$(printf '%s' "$sums" | awk -v p="$platform" '$1 == p { print $2 }')
 	[ -n "$want" ] || die "this script holds no sum of minosctl for $platform"
 
-	command -v curl >/dev/null 2>&1 || die "curl is needed"
-	command -v tar >/dev/null 2>&1 || die "tar is needed"
 	if command -v sha256sum >/dev/null 2>&1; then
 		sha() { sha256sum "$1" | cut -d' ' -f1; }
 	elif command -v shasum >/dev/null 2>&1; then
@@ -99,9 +116,9 @@ minosd_attach() {
 		if [ -n "$pin" ]; then
 			# The pin is the check: the hub's key must be this one, whoever
 			# signed its certificate.
-			curl -sS --proto =https --tlsv1.2 --connect-timeout 15 --pinnedpubkey "$pin" -k "$@"
+			curl -q -g -sS --proto =https --tlsv1.2 --connect-timeout 15 --max-time 600 --max-filesize 209715200 --pinnedpubkey "$pin" -k "$@"
 		else
-			curl -sS --proto =https --tlsv1.2 --connect-timeout 15 "$@"
+			curl -q -g -sS --proto =https --tlsv1.2 --connect-timeout 15 --max-time 600 --max-filesize 209715200 "$@"
 		fi
 	}
 
@@ -110,6 +127,8 @@ minosd_attach() {
 	mkdir -p "$cache"
 	chmod 0700 "$cache"
 	work=$(mktemp -d "$cache/.fetch.XXXXXX")
+	trap 'rm -rf "$work"' EXIT
+	trap 'exit 130' INT TERM
 	name=minosctl_${version#v}_$platform.tar.gz
 	say "fetching $name from $hub"
 	code=$(fetch -o "$work/$name" -w '%{http_code}' "$hub/clients/$name") || {
@@ -137,16 +156,19 @@ minosd_attach() {
 		die "$name from $hub is not the one this script names (sha256 $got, want $want): not run"
 	fi
 	tar -xzf "$work/$name" -C "$work" minosctl
+	rm -rf "$cache/minosctl"
 	mv -f "$work/minosctl" "$cache/minosctl"
 	chmod 0755 "$cache/minosctl"
 	rm -rf "$work"
+	trap - EXIT INT TERM
 	if [ "$from_hub" = 1 ]; then
 		say "minosctl $version matches the hub's list; it is kept in $cache"
 	else
 		say "minosctl $version matches the sum of the release; it is kept in $cache"
 	fi
 
-	# The link goes on in the environment, not in the list of processes.
+	# The link goes on to minosctl in its environment, not in its list of
+	# arguments; this script had it in its own when it was given as one.
 	MINOSD_ATTACH_LINK=$link
 	export MINOSD_ATTACH_LINK
 	if [ -n "$pin" ]; then

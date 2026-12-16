@@ -23,7 +23,8 @@ not run what such a hub serves.
   from the hub the link names, with the pin when given, refuses one whose
   sum differs, keeps `minosctl` in `~/.cache/minosd/<version>/` (0700)
   and runs `minosctl attach --wizard` with the link in its environment
-  (`MINOSD_ATTACH_LINK`), not on its command line.
+  (`MINOSD_ATTACH_LINK`), not on its command line. The script itself takes
+  the link as an argument or from that variable.
 - A hub of another version answers 404, and the script says to copy the
   line from that hub's own panel. It reads no hub version.
 - The body is one function called on its last line: a cut download runs
@@ -34,8 +35,11 @@ not run what such a hub serves.
 
 ## Consequences
 
-- A bad `minosctl` needs both the hub and the project's release; a hub
-  alone can only make the line fail.
+- When the line fetches the script from the project's release address
+  (`github.com/minosfleet/minosd/releases/...`, which the line shows), a
+  bad `minosctl` needs both the hub and the project's release; a hub
+  alone can only make the line fail. A line that names another address,
+  or the hub's own copy, is as trusted as that address.
 - No cosign or gh on the person's machine. The script is as trusted as
   the GitHub release it comes from.
 - Windows and Intel Macs are refused: no `minosctl` is built for them.

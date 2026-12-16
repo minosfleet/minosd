@@ -27,6 +27,8 @@ func TestRenderRefuses(t *testing.T) {
 	for _, p := range []Params{
 		{Version: "v1.2.3'; rm -rf ~; '", Sums: []Sum{{"linux_amd64", good}}},
 		{Version: "1.2.3", Sums: []Sum{{"linux_amd64", good}}},
+		{Version: "v1.2.3-a b", Sums: []Sum{{"linux_amd64", good}}},
+		{Version: "v1.2.3-a/b", Sums: []Sum{{"linux_amd64", good}}},
 		{Version: version},
 		{Version: version, Sums: []Sum{{"windows_amd64", good}}},
 		{Version: version, Sums: []Sum{{"linux_amd64", good}, {"linux_amd64", good}}},
@@ -35,6 +37,16 @@ func TestRenderRefuses(t *testing.T) {
 	} {
 		if b, err := Render(p); err == nil {
 			t.Errorf("Render(%+v) wrote %d bytes", p, len(b))
+		}
+	}
+}
+
+// TestRenderTakesBuildVersions: a hub built from git, not from a tag, still
+// writes its script.
+func TestRenderTakesBuildVersions(t *testing.T) {
+	for _, v := range []string{"v0.2.0-alpha.16-snapshot.abc1234", "v0.2.0-alpha.16-snapshot.abc1234-dirty", "v0.2.0-alpha.15-12-gabcdef0", "v1.0.0+meta.1"} {
+		if _, err := Render(Params{Version: v, Sums: []Sum{{"linux_amd64", strings.Repeat("a", 64)}}}); err != nil {
+			t.Errorf("Render(%s): %v", v, err)
 		}
 	}
 }
@@ -157,6 +169,11 @@ type run struct {
 
 func runScript(t *testing.T, shell []string, script []byte, os_, arch, stdin string, args ...string) run {
 	t.Helper()
+	return runScriptEnv(t, shell, script, os_, arch, stdin, nil, args...)
+}
+
+func runScriptEnv(t *testing.T, shell []string, script []byte, os_, arch, stdin string, env []string, args ...string) run {
+	t.Helper()
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "bin")
 	if err := os.Mkdir(bin, 0o755); err != nil {
@@ -169,7 +186,7 @@ func runScript(t *testing.T, shell []string, script []byte, os_, arch, stdin str
 	home := filepath.Join(dir, "home")
 	ran := filepath.Join(dir, "ran")
 	cmd := exec.Command(shell[0], append(append(shell[1:], "-c", string(script), "attach"), args...)...)
-	cmd.Env = []string{"PATH=" + bin + ":" + os.Getenv("PATH"), "HOME=" + home, "MINOSCTL_RAN=" + ran}
+	cmd.Env = append([]string{"PATH=" + bin + ":" + os.Getenv("PATH"), "HOME=" + home, "MINOSCTL_RAN=" + ran}, env...)
 	cmd.Stdin = strings.NewReader(stdin)
 	out, err := cmd.CombinedOutput()
 	r := run{out: string(out), failed: err != nil, home: home}
@@ -208,6 +225,12 @@ func TestTheScriptRunsTheCheckedMinosctl(t *testing.T) {
 			if !strings.Contains(r.out, "matches the sum of the release") {
 				t.Errorf("said: %s", r.out)
 			}
+			// The link may come in the environment, kept out of the list
+			// of processes.
+			r = runScriptEnv(t, sh, release(sumOf(good)), "Linux", "x86_64", "", []string{"MINOSD_ATTACH_LINK=" + h.link()}, "--pin", h.pin)
+			if r.failed || r.ran != want {
+				t.Errorf("the link in the environment: failed %v, ran %q, want %q\n%s", r.failed, r.ran, want, r.out)
+			}
 
 			stops := []struct {
 				name   string
@@ -230,6 +253,8 @@ func TestTheScriptRunsTheCheckedMinosctl(t *testing.T) {
 				{"not a link", release(sumOf(good)), "Linux", "x86_64", []string{h.srv.URL + "/clusters", "--pin", h.pin}, "is not an attach link"},
 				{"a link cut short", release(sumOf(good)), "Linux", "x86_64", []string{h.link()[:len(h.link())-3], "--pin", h.pin}, "cut short"},
 				{"a link with a quote", release(sumOf(good)), "Linux", "x86_64", []string{h.srv.URL + "/attach/minosd_attach_'" + strings.Repeat("A", 42), "--pin", h.pin}, "holds a character"},
+				{"a link with a line break", release(sumOf(good)), "Linux", "x86_64", []string{h.link() + "\n", "--pin", h.pin}, "holds a line break"},
+				{"a link with a range", release(sumOf(good)), "Linux", "x86_64", []string{"https://127.0.0.[1-2]/attach/" + h.link()[len(h.link())-57:], "--pin", h.pin}, "could not fetch minosctl"},
 				{"a pin of another form", release(sumOf(good)), "Linux", "x86_64", []string{h.link(), "--pin", "abc"}, "--pin is sha256//BASE64"},
 			}
 			for _, s := range stops {
