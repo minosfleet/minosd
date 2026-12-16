@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -247,4 +248,22 @@ func TestTheWizardRefusesWhatItDoesNotTake(t *testing.T) {
 		t.Errorf("%d claims before the checks held", claims)
 	}
 	_ = filepath.Join
+}
+
+// TestHostOf: the host name the run gives is always of the hub's form.
+func TestHostOf(t *testing.T) {
+	form := regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9._-]{0,251}[A-Za-z0-9])?$`)
+	for in, want := range map[string]string{
+		"laptop.local":                    "laptop.local",
+		"Мой ноутбук":                     "unknown",
+		"my laptop":                       "my-laptop",
+		"":                                "unknown",
+		"-x-":                             "x",
+		strings.Repeat("a", 252) + ".b.c": strings.Repeat("a", 252),
+	} {
+		got := hostOf(in)
+		if got != want || !form.MatchString(got) {
+			t.Errorf("hostOf(%q) = %q, want %q", in, got, want)
+		}
+	}
 }
