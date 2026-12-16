@@ -263,7 +263,7 @@ function Reaches({ m, read, items }: { m: Machine; read: IntentRead; items: Inte
     read.state !== "declared"
       ? []
       : [
-          ...(read.intent.patches ? [["Base", "all machines"] as [string, string]] : []),
+          ...(read.intent.patches ? [["Common", "all machines"] as [string, string]] : []),
           ...parts.map((l): [string, string] => [l.target.kind === "machine" ? "This machine" : l.target.kind === "role" ? roleWords(m.role, true) : targetWords(l.target), `${l.target.kind} layer`]),
         ];
   return (

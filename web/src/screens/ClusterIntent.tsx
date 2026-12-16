@@ -43,6 +43,7 @@ import { PartLine, shown as stateOf, useIntent, useIntentLayers, useIntentPaths,
 import { StateBadge } from "../ui/page";
 import { Alert, Card, Details, RowMenu } from "../ui/parts";
 import { useValidation, ValidationLine } from "../ui/validate";
+import { configLine, type Line, type LineKind } from "../lib/cfgline";
 
 export default function ClusterIntentTab() {
   return <ClusterFrame>{(c) => <Intent c={c} />}</ClusterFrame>;
@@ -88,7 +89,7 @@ function Empty({ c, onLayer }: { c: Cluster; onLayer(id: string): void }) {
   const operator = canOperate(useQuery(meQuery()).data, c.id);
   return (
     <div className="cfg">
-      <Alert tone="info" title="No intent declared">
+      <Alert tone="info" title="No configuration yet">
         <p>nothing is compared</p>
       </Alert>
       <Card title="Base" icon="file-text">
@@ -165,7 +166,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
   const items = paths.data?.items ?? [];
   const ordered = useMemo(() => inOrder(layers.data?.items ?? []), [layers.data]);
   const name = (id: string) => hosts.get(id) ?? id;
-  const parts: Part[] = [{ key: "", name: "Base", rank: 1 }, ...ordered.map((l) => ({ key: l.id, layer: l, name: `Layer · ${targetWords(l.target, name)}`, rank: rankOf(l.target) + 1 }))];
+  const parts: Part[] = [{ key: "", name: "Common", rank: 1 }, ...ordered.map((l) => ({ key: l.id, layer: l, name: targetWords(l.target, name), rank: rankOf(l.target) + 1 }))];
   // A machine a version of the whole form does not cover is not in the
   // configuration: Apply leaves it, so it is counted apart, whatever its comparison says.
   const covers = useMemo(() => (intent.form === "whole" ? new Set(intent.machineIds ?? []) : undefined), [intent]);
@@ -194,7 +195,6 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
   // green, so a match of an hour ago is not read as one now.
   const live = isLive(c.attachment.state) && streamLostAt() === undefined;
   const comparedAt = (reports.data?.items ?? []).reduce<string | undefined>((a, r) => (r.reportedAt && (!a || Date.parse(r.reportedAt) > Date.parse(a)) ? r.reportedAt : a), undefined);
-  const then = live ? "" : " at the last comparison";
   // Every compared node invalid for some path: the agent would refuse each, nothing would be applied.
   const current = (reports.data?.items ?? []).filter((r) => r.comparison === "current").length;
   const invalid = paths.data && reports.data ? invalidEverywhere(nodes.invalid ?? 0, compared, items.filter((p) => !p.refused && p.invalid > 0 && p.invalid === current).length) : "";
@@ -258,10 +258,26 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
     return <p className="note dim">Loading…</p>;
   }
   const stopped = last?.state === "failed" ? stoppedOn(last.machines) : undefined;
+  const line = configLine({
+    version: intent.version,
+    manage,
+    live,
+    refused,
+    last,
+    total,
+    compared,
+    matches: nodes.matches ?? 0,
+    differ: (nodes.differs ?? 0) + (nodes.extra ?? 0) + (nodes.absent ?? 0),
+    invalid: nodes.invalid ?? 0,
+    names: (reports.data?.items ?? []).filter((r) => r.comparison === "current" && !notCovered(r.machineId) && ["differs", "absent", "extra"].includes(worstOf(r))).map((r) => r.hostname),
+  });
+  // The states the line's title does not already say, counted beside it.
+  const said: string[] = line.kind === "invalid" ? ["invalid"] : line.kind === "differ" || line.kind === "notApplied" ? ["differs", "extra", "absent"] : line.kind === "inStep" ? ["matches"] : [];
+  const beside = compared ? states.filter((x) => !said.includes(x.state) && (nodes[x.state] ?? 0) > 0) : [];
   return (
     <div className="cfg">
       <PageHead
-        badge={<span className="tag">v{intent.version} declared</span>}
+        badge={<span className="tag">version {intent.version}</span>}
         facts={
           <>
             Saved {utc(intent.savedAt)} by <Who a={intent.savedBy} />
@@ -271,7 +287,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
           <>
             <Link className="btn" to={`/clusters/${c.id}/history?kind=version`}>
               <Icon name="history" />
-              Versions
+              History
             </Link>
             {operator && covers && c.attachment.configImport === "allowed" && (
               // The differences come from a fresh read of the machines: 5A's table.
@@ -286,82 +302,67 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
                   Add a patch…
                 </button>
                 <Link className="btn primary" to={`/clusters/${c.id}/intent/edit`} aria-keyshortcuts="e">
-                  Edit patches <kbd aria-hidden="true">e</kbd>
+                  Change… <kbd aria-hidden="true">e</kbd>
                 </Link>
               </>
             ) : (
-              <Gated why={ROLE_WHY.declare}>Edit patches</Gated>
+              <Gated why={ROLE_WHY.declare}>Change…</Gated>
             )}
           </>
         }
       />
-      {manage && last && openReq ? (
-        <Alert
-          tone="info"
-          title={`Applying version ${last.intentVersion}`}
-          action={
+      <FirstLine
+        line={line}
+        action={(kind) =>
+          (kind === "applying" || kind === "failed") && last ? (
             <Link className="btn" to={`/clusters/${c.id}/intent/requests/${last.id}`}>
               Open the apply <Icon name="chevron-right" />
             </Link>
-          }
-        />
-      ) : manage && last?.state === "failed" && last.intentVersion === intent.version ? (
-        <Alert
-          tone="err"
-          title={`The apply of version ${last.intentVersion} failed`}
-          action={
-            <Link className="btn" to={`/clusters/${c.id}/intent/requests/${last.id}`}>
-              Open the apply request <Icon name="chevron-right" />
-            </Link>
-          }
-        >
-          {stopped && (
-            <p>
-              It stopped on <span data-row>{hosts.get(stopped.machineId ?? "") ?? stopped.machine}</span>.
-            </p>
-          )}
-        </Alert>
-      ) : null}
-      <Alert
-        tone={refused ? "err" : !live || !compared ? "info" : first?.state === "invalid" ? "err" : first ? "warn" : "ok"}
-        title={
-          refused ? (
-            <b>The hub now refuses part of this intent: replace it</b>
-          ) : !compared ? (
-            <b>{total ? "Not compared yet" : "Nothing declared for its nodes"}</b>
-          ) : first ? (
-            <b>
-              {live ? (first.word === "invalid" ? "Invalid" : first.word === "differs" ? "Differs" : "Absent") : first.word === "invalid" ? "Was invalid" : first.word === "differs" ? "Differed" : "Was absent"} on{" "}
-              {count(nodes[first.state] ?? 0)} of {plural(total, "node")}
-              {then}
-            </b>
-          ) : (
-            <b>
-              {live ? "Matches" : "Matched"} on {plural(nodes.matches ?? 0, "node")}
-              {then}
-            </b>
-          )
+          ) : kind === "notApplied" && canStart ? (
+            <button type="button" className="btn primary" onClick={() => setConfirming(true)}>
+              Review and apply…
+            </button>
+          ) : kind === "differ" && (canStart || takeIn) ? (
+            <>
+              {canStart && (
+                <button type="button" className="btn" onClick={() => setConfirming(true)}>
+                  Put version {intent.version} back…
+                </button>
+              )}
+              {takeIn && (
+                <Link className="btn" to={`/clusters/${c.id}/intent/config-import`}>
+                  Take it into the configuration…
+                </Link>
+              )}
+            </>
+          ) : undefined
         }
       >
+        {stopped && (
+          <p>
+            It stopped on <span data-row>{hosts.get(stopped.machineId ?? "") ?? stopped.machine}</span>.
+          </p>
+        )}
         {!live && compared > 0 && (
           <p className="stw">
             Compared {comparedAt ? `${utc(comparedAt)} (${ago(comparedAt, now)} ago)` : "before the agent stopped reporting"}: not the current state while the agent is away.
           </p>
         )}
-        <p className="stw">
-          {states
-            .filter((s) => s !== first && (nodes[s.state] ?? 0) > 0)
-            .map((s) => (
-              <span key={s.state}>
-                {count(nodes[s.state] ?? 0)} {s.state === "matches" ? "match" : s.word}
+        {live && compared > 0 && comparedAt && <p className="stw">Checked {ago(comparedAt, now)} ago</p>}
+        {beside.length > 0 || ((nodes.notCompared ?? 0) > 0 && compared > 0) || (nodes.nothing ?? 0) > 0 || (nodes.notImported ?? 0) > 0 || reports.data?.partial ? (
+          <p className="stw">
+            {beside.map((x) => (
+              <span key={x.state}>
+                {count(nodes[x.state] ?? 0)} {x.state === "matches" ? "match" : x.word}
               </span>
             ))}
-          {(nodes.notCompared ?? 0) > 0 && <span>{count(nodes.notCompared ?? 0)} {compared ? "not compared" : "nodes"}</span>}
-          {(nodes.nothing ?? 0) > 0 && <span>{count(nodes.nothing ?? 0)} with nothing declared</span>}
-          {(nodes.notImported ?? 0) > 0 && <span>{count(nodes.notImported ?? 0)} not in the configuration</span>}
-          {reports.data?.partial && <span>of the first 1,000 nodes</span>}
-        </p>
-      </Alert>
+            {(nodes.notCompared ?? 0) > 0 && compared > 0 && <span>{count(nodes.notCompared ?? 0)} not compared</span>}
+            {(nodes.nothing ?? 0) > 0 && <span>{count(nodes.nothing ?? 0)} with nothing in the configuration</span>}
+            {(nodes.notImported ?? 0) > 0 && <span>{count(nodes.notImported ?? 0)} not in the configuration</span>}
+            {reports.data?.partial && <span>of the first 1,000 machines</span>}
+          </p>
+        ) : null}
+      </FirstLine>
       {differing.slice(0, BANDS).map((r) => {
         const off = r.paths.filter((x) => x.state !== "matches");
         const changed = off.some((x) => x.changedOnMachine);
@@ -378,7 +379,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
               <>
                 {takeIn && (
                   <Link className="btn" to={`/clusters/${c.id}/intent/config-import`}>
-                    Take it into the text…
+                    Take it into the configuration…
                   </Link>
                 )}
                 {canStart && (
@@ -493,6 +494,16 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
   );
 }
 
+/** The page's first line: whether the cluster runs what is written, and the next step. */
+function FirstLine({ line, action, children }: { line: Line; action(kind: LineKind): ReactNode; children?: ReactNode }) {
+  return (
+    <Alert tone={line.tone} title={<b>{line.title}</b>} action={action(line.kind)}>
+      {line.facts && <p className="stw">{line.facts}</p>}
+      {children}
+    </Alert>
+  );
+}
+
 /** What a target reaches, for the Target column: all machines, a role, labels or one machine, and how many of the listed machines. */
 function targetCell(l: IntentLayer | undefined, machines: readonly Machine[], name: (id: string) => string): [ReactNode, string] {
   if (!l) {
@@ -558,7 +569,7 @@ function Parts(p: {
                   <button type="button" className="lnk pn" onClick={() => p.onChoose(part.key)} aria-pressed={on}>
                     {part.name}
                   </button>
-                  <span className="sub">{l ? plural(n, "path") : p.intent.patches || n > 0 ? `the cluster's text · ${plural(n, "path")}` : "no text: the layers carry the intent"}</span>
+                  <span className="sub">{l ? plural(n, "path") : p.intent.patches || n > 0 ? `the cluster's text · ${plural(n, "path")}` : "no text: the parts carry the configuration"}</span>
                 </td>
                 <td>
                   {target}
@@ -649,7 +660,7 @@ function PartText({ c, intent, part, onLayer, hidden }: { c: Cluster; intent: Cl
       ) : text ? (
         <CodeLines text={text} label={`The text of ${part.name}`} kept={whole} />
       ) : (
-        <p className="body dim">No text: the layers carry the intent.</p>
+        <p className="body dim">No text: the parts carry the configuration.</p>
       )}
     </Card>
   );
@@ -700,7 +711,7 @@ function Wins({ ordered }: { ordered: IntentLayer[] }) {
     [4, "One machine", of("machine").length ? plural(of("machine").length, "layer") : "no layer"],
     [3, "Node labels", of("labels").length ? plural(of("labels").length, "layer") : "no layer"],
     [2, "Role", of("role").length ? `${plural(of("role").length, "layer")} · ${of("role").map((l) => roleWords((l.target as { role: string }).role)).join(", ")}` : "no layer"],
-    [1, "Base", "all machines"],
+    [1, "Common", "all machines"],
   ];
   return (
     <Card title="Which part wins" actions={<span className="dim">narrower wins</span>}>
@@ -806,7 +817,7 @@ function Reach({
                     {on.map((p, i) => (
                       <span key={p.key || "base"}>
                         {i > 0 && <Icon name="chevron-right" />}
-                        {p.layer ? p.name.replace(/^Layer · /, "") : "Base"}
+                        {p.name}
                       </span>
                     ))}
                   </span>
@@ -915,7 +926,7 @@ function PathRows(p: { items: IntentPathSummary[]; reports: IntentReport[]; patc
     return [...by];
   }, [items]);
   if (!items.length) {
-    return <p className="empty">The intent names no path.</p>;
+    return <p className="empty">The configuration names no path.</p>;
   }
   const toggle = (pos: number, on: boolean) =>
     setOpen((cur) => {
@@ -935,7 +946,7 @@ function PathRows(p: { items: IntentPathSummary[]; reports: IntentReport[]; patc
           {!grouped && x.document !== "v1alpha1" && <span className="dim doc">{x.document} </span>}
           {x.path || "—"}
         </span>
-        <span className="part">{partName(partKey(x)).replace(/^Layer · /, "")}</span>
+        <span className="part">{partName(partKey(x))}</span>
         {x.refused ? <span className="wy">{reasonWords(x.refused)}</span> : <PathState p={x} total={total} live={live} />}
       </summary>
       <Nodes p={x} reports={reports} patches={patches} />
@@ -992,7 +1003,7 @@ function PathRows(p: { items: IntentPathSummary[]; reports: IntentReport[]; patc
 function TextFold({ intent, parts, open, children }: { intent: ClusterIntent; parts: Part[]; open: boolean; children: ReactNode }) {
   const [on, setOn] = useState(open);
   const lines = (t: string | undefined) => (t ? t.replace(/\n$/, "").split("\n").length : 0);
-  const counts = parts.map((x) => `${x.layer ? x.name.replace(/^Layer · /, "") : "Base"} ${count(lines(x.layer ? x.layer.patches : intent.patches))}`).join(" · ");
+  const counts = parts.map((x) => `${x.name} ${count(lines(x.layer ? x.layer.patches : intent.patches))}`).join(" · ");
   return (
     <details className="tfold" open={on} onToggle={(e) => setOn(e.currentTarget.open)}>
       <summary>
@@ -1037,7 +1048,7 @@ function Nodes({ p, reports, patches }: { p: IntentPathSummary; reports: IntentR
     return g ? [{ state, tone: s?.tone ?? "off", word: s?.word ?? state, ...g }] : [];
   });
   if (!lines.length) {
-    return <div className="in dim">{p.refused ? "Replace the intent: this hub refuses this part." : "No node differs here."}</div>;
+    return <div className="in dim">{p.refused ? "Replace the configuration: this hub refuses this part." : "No node differs here."}</div>;
   }
   return (
     <div className="in">

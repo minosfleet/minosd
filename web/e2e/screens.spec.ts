@@ -800,8 +800,8 @@ test("a cluster's intent: rows by path from the keyboard, the nodes that differ 
   await page.keyboard.press("3");
   await expect(page).toHaveURL(`${DEMO}/clusters/${cl}/intent`);
   // The band that says how the version stands on the machines.
-  const band = page.locator("main .alert").filter({ hasText: "nodes" });
-  await expect(band).toContainText("Invalid on 2 of 24 nodes");
+  const band = page.locator("main .alert").filter({ hasText: "is invalid on" });
+  await expect(band).toContainText(/Version \d+ is invalid on 2 of 24 machines\./);
   await expect(band).toContainText("1 differs");
   await expect(band).toContainText("1 not compared");
   // Only the paths that differ or are invalid first, the rest (matching or not compared) folded; All lists the text's five paths and one of each demo layer (prod-us-gw has two).
@@ -972,7 +972,7 @@ test("an intent is declared, refused by part with nothing of the text shown, sav
   const w = watch(page, WRITE, { allow: [422] });
   const cl = await clusterId(request, WRITE, "sandbox-a");
   await page.goto(`${WRITE}/clusters/${cl}/intent`);
-  await expect(page.locator("main .alert")).toContainText("No intent declared");
+  await expect(page.locator("main .alert")).toContainText("No configuration yet");
   await page.getByRole("link", { name: /Declare patches/ }).click();
   const area = page.getByRole("textbox", { name: "Patches, YAML" });
   await expect(area).toBeFocused();
@@ -1004,7 +1004,7 @@ test("an intent is declared, refused by part with nothing of the text shown, sav
   await page.keyboard.press("e");
   await page.getByRole("button", { name: "Delete…" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete the intent" }).click();
-  await expect(page.locator("main .alert")).toContainText("No intent declared");
+  await expect(page.locator("main .alert")).toContainText("No configuration yet");
   expect((await request.get(`${WRITE}${api}/clusters/${cl}/intent`)).status()).toBe(404);
   expect(w.problems).toEqual([]);
 });
@@ -1012,7 +1012,7 @@ test("an intent is declared, refused by part with nothing of the text shown, sav
 test("a row of actions keeps links and buttons apart on one line, and a diff's added line in a dialog is as tall as the others", async ({ page, request }) => {
   const cl = await clusterId(request, WRITE, "sandbox-a");
   await page.goto(`${WRITE}/clusters/${cl}/intent`);
-  await expect(page.locator("main .alert")).toContainText("No intent declared");
+  await expect(page.locator("main .alert")).toContainText("No configuration yet");
   const items = await page.locator("main .empty-st .acts > *").evaluateAll((es) => es.map((e) => e.getBoundingClientRect().toJSON() as DOMRect));
   expect(items.length).toBeGreaterThanOrEqual(3);
   for (let i = 1; i < items.length; i++) {

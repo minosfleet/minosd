@@ -285,12 +285,12 @@ describe("applying the intent", () => {
     cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "allowed" } };
     hub();
     const { container } = show("/clusters/cl-a/intent");
-    await waitFor(() => expect([...container.querySelectorAll(".alert")].some((a) => a.textContent?.includes("differs from version 4"))).toBe(true));
-    const bands = [...container.querySelectorAll<HTMLElement>(".alert")].filter((a) => a.textContent?.includes("differs from version 4"));
+    await waitFor(() => expect([...container.querySelectorAll(".alert")].some((a) => a.textContent?.includes("alpha-w-001 differs from version 4"))).toBe(true));
+    const bands = [...container.querySelectorAll<HTMLElement>(".alert")].filter((a) => a.textContent?.includes("alpha-w-001 differs from version 4"));
     expect(bands).toHaveLength(1);
     const band = bands[0] as HTMLElement;
     expect(band.textContent).toContain("alpha-w-001 differs from version 4");
-    expect(within(band).getByRole("link", { name: "Take it into the text…" }).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import");
+    expect(within(band).getByRole("link", { name: "Take it into the configuration…" }).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import");
     fireEvent.click(within(band).getByRole("button", { name: "Apply to alpha-w-001 alone…" }));
     // The confirmation opens with that machine alone chosen.
     expect(await screen.findByRole("button", { name: /^Apply version 4 to 1 machine/ })).toBeTruthy();
@@ -301,7 +301,7 @@ describe("applying the intent", () => {
     hub();
     const { container } = show("/clusters/cl-a/intent");
     await screen.findByRole("table", { name: "Declared" });
-    expect([...container.querySelectorAll(".alert")].some((a) => a.textContent?.includes("differs from version"))).toBe(false);
+    expect([...container.querySelectorAll(".alert")].some((a) => a.textContent?.includes("alpha-w-001 differs from version"))).toBe(false);
   });
 
   it("shows a whole form's change on each machine from a ready read, and offers to read the machines without one", async () => {
@@ -763,7 +763,7 @@ describe("applying the intent", () => {
       "failed, rolled back",
       { state: "failed", reason: "machineNotConfirmed", endedAt: "2026-11-26T09:34:33Z", machines: [mach("10.0.0.1", "mc-1", true, "confirmed"), mach("10.0.0.2", "mc-2", false, "rolledBack", "gatesFailed"), mach("10.0.0.3", "mc-3", false, "skipped", "halted")] },
       ["Failed on alpha-w-001: rolled back", "1 confirmed, 1 rolled back, 1 not reached"],
-      ["Failed its checks within its try window", "kubectl --context KUBE_CONTEXT -n minosd-system get events --sort-by=.lastTimestamp | grep minosd-agent", "Fix the intent and apply again", "The rollout stopped at alpha-w-001."],
+      ["Failed its checks within its try window", "kubectl --context KUBE_CONTEXT -n minosd-system get events --sort-by=.lastTimestamp | grep minosd-agent", "Fix the configuration and apply again", "The rollout stopped at alpha-w-001."],
     ],
     [
       "failed, refused before anything was sent",
@@ -1013,14 +1013,14 @@ describe("before applying", () => {
     hub();
     const { container } = show("/clusters/cl-a/intent");
     expect(await screen.findByText("Compared only: this cluster is observed, nothing is applied.")).toBeTruthy();
-    await screen.findByText("alpha-w-001");
+    await screen.findAllByText("alpha-w-001");
     await act(() => new Promise((r) => setTimeout(r, 50)));
     expect(screen.queryByRole("button", { name: /^Apply version/ })).toBeNull();
     expect(screen.queryByRole("radio")).toBeNull();
     expect(screen.queryByRole("table", { name: "Apply requests, newest first" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
     expect(container.textContent).not.toMatch(/Apply requests|Applying|manage|minosd-system/);
-    expect(screen.getByRole("link", { name: /Edit patches/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /^Change…/ })).toBeTruthy();
     expect(seen.where).toBe("/clusters/cl-a/intent");
     fireEvent.keyDown(document.body, { key: "a" });
     await act(() => new Promise((r) => setTimeout(r, 20)));
@@ -1156,7 +1156,7 @@ describe("a refused apply", () => {
     return { ...r, paths: [{ document: "v1alpha1", path: 'machine.nodeLabels."demo/patched"', state: "invalid", message: msg }, { document: "v1alpha1", path: "machine.time.servers", state: "matches" }] };
   };
 
-  it("says in the machine's row why the intent is invalid there, names the rest not reached, and offers Edit patches", async () => {
+  it("says in the machine's row why the intent is invalid there, names the rest not reached, and offers Change…", async () => {
     requests = [refusedReq()];
     reports.splice(0, 1, withMessage());
     try {
@@ -1171,7 +1171,7 @@ describe("a refused apply", () => {
       expect(rows[1]?.textContent).not.toContain("skipped");
       expect(rows[1]?.textContent).toContain("The rollout stopped at alpha-cp-1.");
       const edit = container.querySelector<HTMLAnchorElement>(".ap .panel .acts a");
-      expect(edit?.textContent).toBe("Edit patches");
+      expect(edit?.textContent).toBe("Change…");
       expect(edit?.className).toBe("btn primary");
       expect(edit?.getAttribute("href")).toBe("/clusters/cl-a/intent/edit");
       expect(screen.queryByRole("button", { name: /again…$/ })).toBeNull();

@@ -79,7 +79,7 @@ function MachinePatches({ m, c, onPatch }: { m: Machine; c: Cluster; onPatch(): 
     <>
       <p className="stl mp-s">
         {read.state === "none" ? (
-          <b>No intent declared</b>
+          <b>No configuration yet</b>
         ) : !st ? (
           <b>Not compared yet</b>
         ) : worst === "matches" ? (

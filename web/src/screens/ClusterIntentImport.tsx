@@ -104,7 +104,7 @@ function Import({ c }: { c: Cluster }) {
 /** A part's name and what it reaches, in words. */
 function partName(p: { target?: IntentLayerTarget }, name: (id: string) => string): string {
   if (!p.target) {
-    return "Base";
+    return "Common";
   }
   if (p.target.kind === "role") {
     return p.target.role === "controlplane" ? "Role: control planes" : "Role: workers";

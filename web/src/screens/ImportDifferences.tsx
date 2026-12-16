@@ -84,10 +84,10 @@ function partWords(p: ConfigImportResolutionPlan["parts"][number], layers: Inten
     return `A new layer · ${name(p.machineId)}`;
   }
   if (!p.layerId) {
-    return "Base";
+    return "Common";
   }
   const l = layers.find((x) => x.id === p.layerId);
-  return l ? `Layer · ${targetWords(l.target, name)}` : `Layer ${p.layerId}`;
+  return l ? targetWords(l.target, name) : `Part ${p.layerId}`;
 }
 
 /** What a resolution changes, part by part, before it is saved. */

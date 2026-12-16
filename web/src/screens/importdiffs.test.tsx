@@ -113,7 +113,7 @@ describe("an import against the whole form", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show the change" }));
     const save = await screen.findByRole("button", { name: "Save as version 8" });
     expect(sent[1]).toMatchObject({ path: `${api}/clusters/cl-a/config-imports/ci-1/resolution-plan`, body: { intentVersion: 7, take: [{ document: "KubeletConfig", path: "extraArgs.max-pods", machineIds: ["mc-1", "mc-2"] }] } });
-    expect(screen.getByRole("group", { name: "Base" }).textContent).toContain("kubelet: {}");
+    expect(screen.getByRole("group", { name: "Common" }).textContent).toContain("kubelet: {}");
     fireEvent.click(save);
     expect(await screen.findByText("the intent")).toBeTruthy();
     expect(sent[2]).toMatchObject({ method: "POST", path: `${api}/clusters/cl-a/config-imports/ci-1/resolution`, body: sent[1]?.body });

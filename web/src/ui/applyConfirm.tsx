@@ -294,7 +294,7 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
         <ul className="plan">
           <li>Each machine gets the change in Talos&apos;s try mode. It keeps it only if it passes its checks within its window: {WINDOW}. Otherwise Talos takes it back.</li>
           <li>Checks: the node answers, its kubelet Ready, new connections reach Talos and the kubelet; on a control plane also etcd and the API server.</li>
-          <li>A machine not kept stops every later batch; so do Cancel, a new intent version and 2 min without the hub.</li>
+          <li>A machine not kept stops every later batch; so do Cancel, a new version of the configuration and 2 min without the hub.</li>
         </ul>
         {need.notApplied.length > 0 ? (
           <Alert tone="err" title={`The manage mode never changes ${plural(need.notApplied.length, "path")} of version ${version}`}>
@@ -305,7 +305,7 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
                 </li>
               ))}
             </ul>
-            <p>Take these out of the intent to apply the rest.</p>
+            <p>Take these out of the configuration to apply the rest.</p>
           </Alert>
         ) : (
           need.words.length > 0 && (

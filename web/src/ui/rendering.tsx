@@ -31,10 +31,10 @@ export function Rendering({ clusterId, intent, layers }: { clusterId: string; in
   const nameOf = (id: string) => host.get(id) || id;
   const from = (f: IntentRenderedField) => {
     if (!f.layerId) {
-      return "Base";
+      return "Common";
     }
     const l = byId.get(f.layerId);
-    return l ? targetWords(l.target, nameOf) : "A layer";
+    return l ? targetWords(l.target, nameOf) : "A part";
   };
   // The field whose key is on each line.
   const byLine = useMemo(() => new Map((r.data?.fields ?? []).flatMap((f) => (f.line ? [[f.line, f] as const] : []))), [r.data]);
