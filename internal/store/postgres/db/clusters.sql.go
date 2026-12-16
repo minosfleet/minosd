@@ -10,6 +10,33 @@ import (
 	"database/sql"
 )
 
+const claimAttachLink = `-- name: ClaimAttachLink :execrows
+UPDATE attach_links SET claim_key = $1, claimed_at = $2, claim_host = $3, claim_source = $4
+WHERE id = $5 AND state = 'active' AND claim_key IS NULL
+`
+
+type ClaimAttachLinkParams struct {
+	ClaimKey    sql.NullString
+	ClaimedAt   sql.NullInt64
+	ClaimHost   sql.NullString
+	ClaimSource sql.NullString
+	ID          string
+}
+
+func (q *Queries) ClaimAttachLink(ctx context.Context, arg ClaimAttachLinkParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, claimAttachLink,
+		arg.ClaimKey,
+		arg.ClaimedAt,
+		arg.ClaimHost,
+		arg.ClaimSource,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteAttachLink = `-- name: DeleteAttachLink :execrows
 DELETE FROM attach_links WHERE id = $1
 `
@@ -47,7 +74,7 @@ func (q *Queries) DeleteJoinToken(ctx context.Context, id string) (int64, error)
 }
 
 const getAttachLink = `-- name: GetAttachLink :one
-SELECT id, cluster_id, secret_hash, state, expires_at, created_at, created_by_kind, created_by_id, used_at, join_token_id, denied_fetches FROM attach_links WHERE id = $1
+SELECT id, cluster_id, secret_hash, state, expires_at, created_at, created_by_kind, created_by_id, used_at, join_token_id, denied_fetches, claim_key, claimed_at, claim_host, claim_source, progress FROM attach_links WHERE id = $1
 `
 
 func (q *Queries) GetAttachLink(ctx context.Context, id string) (AttachLink, error) {
@@ -65,12 +92,17 @@ func (q *Queries) GetAttachLink(ctx context.Context, id string) (AttachLink, err
 		&i.UsedAt,
 		&i.JoinTokenID,
 		&i.DeniedFetches,
+		&i.ClaimKey,
+		&i.ClaimedAt,
+		&i.ClaimHost,
+		&i.ClaimSource,
+		&i.Progress,
 	)
 	return i, err
 }
 
 const getAttachLinkByHash = `-- name: GetAttachLinkByHash :one
-SELECT id, cluster_id, secret_hash, state, expires_at, created_at, created_by_kind, created_by_id, used_at, join_token_id, denied_fetches FROM attach_links WHERE secret_hash = $1
+SELECT id, cluster_id, secret_hash, state, expires_at, created_at, created_by_kind, created_by_id, used_at, join_token_id, denied_fetches, claim_key, claimed_at, claim_host, claim_source, progress FROM attach_links WHERE secret_hash = $1
 `
 
 func (q *Queries) GetAttachLinkByHash(ctx context.Context, secretHash string) (AttachLink, error) {
@@ -88,6 +120,11 @@ func (q *Queries) GetAttachLinkByHash(ctx context.Context, secretHash string) (A
 		&i.UsedAt,
 		&i.JoinTokenID,
 		&i.DeniedFetches,
+		&i.ClaimKey,
+		&i.ClaimedAt,
+		&i.ClaimHost,
+		&i.ClaimSource,
+		&i.Progress,
 	)
 	return i, err
 }
@@ -203,8 +240,9 @@ func (q *Queries) GetJoinTokenByHash(ctx context.Context, secretHash string) (Jo
 }
 
 const insertAttachLink = `-- name: InsertAttachLink :exec
-INSERT INTO attach_links (id, cluster_id, secret_hash, state, expires_at, created_at, created_by_kind, created_by_id, used_at, join_token_id, denied_fetches)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+INSERT INTO attach_links (id, cluster_id, secret_hash, state, expires_at, created_at, created_by_kind, created_by_id, used_at, join_token_id, denied_fetches,
+    claim_key, claimed_at, claim_host, claim_source, progress)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 `
 
 type InsertAttachLinkParams struct {
@@ -219,6 +257,11 @@ type InsertAttachLinkParams struct {
 	UsedAt        sql.NullInt64
 	JoinTokenID   sql.NullString
 	DeniedFetches int64
+	ClaimKey      sql.NullString
+	ClaimedAt     sql.NullInt64
+	ClaimHost     sql.NullString
+	ClaimSource   sql.NullString
+	Progress      sql.NullString
 }
 
 func (q *Queries) InsertAttachLink(ctx context.Context, arg InsertAttachLinkParams) error {
@@ -234,6 +277,11 @@ func (q *Queries) InsertAttachLink(ctx context.Context, arg InsertAttachLinkPara
 		arg.UsedAt,
 		arg.JoinTokenID,
 		arg.DeniedFetches,
+		arg.ClaimKey,
+		arg.ClaimedAt,
+		arg.ClaimHost,
+		arg.ClaimSource,
+		arg.Progress,
 	)
 	return err
 }
@@ -297,7 +345,7 @@ func (q *Queries) InsertJoinToken(ctx context.Context, arg InsertJoinTokenParams
 }
 
 const listAttachLinks = `-- name: ListAttachLinks :many
-SELECT id, cluster_id, secret_hash, state, expires_at, created_at, created_by_kind, created_by_id, used_at, join_token_id, denied_fetches FROM attach_links WHERE cluster_id = $1 ORDER BY id
+SELECT id, cluster_id, secret_hash, state, expires_at, created_at, created_by_kind, created_by_id, used_at, join_token_id, denied_fetches, claim_key, claimed_at, claim_host, claim_source, progress FROM attach_links WHERE cluster_id = $1 ORDER BY id
 `
 
 func (q *Queries) ListAttachLinks(ctx context.Context, clusterID string) ([]AttachLink, error) {
@@ -321,6 +369,11 @@ func (q *Queries) ListAttachLinks(ctx context.Context, clusterID string) ([]Atta
 			&i.UsedAt,
 			&i.JoinTokenID,
 			&i.DeniedFetches,
+			&i.ClaimKey,
+			&i.ClaimedAt,
+			&i.ClaimHost,
+			&i.ClaimSource,
+			&i.Progress,
 		); err != nil {
 			return nil, err
 		}
@@ -433,6 +486,23 @@ type NoteDeniedAttachLinkFetchParams struct {
 
 func (q *Queries) NoteDeniedAttachLinkFetch(ctx context.Context, arg NoteDeniedAttachLinkFetchParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, noteDeniedAttachLinkFetch, arg.ID, arg.DeniedFetches)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setAttachLinkProgress = `-- name: SetAttachLinkProgress :execrows
+UPDATE attach_links SET progress = $1 WHERE id = $2 AND claim_key IS NOT NULL
+`
+
+type SetAttachLinkProgressParams struct {
+	Progress sql.NullString
+	ID       string
+}
+
+func (q *Queries) SetAttachLinkProgress(ctx context.Context, arg SetAttachLinkProgressParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setAttachLinkProgress, arg.Progress, arg.ID)
 	if err != nil {
 		return 0, err
 	}

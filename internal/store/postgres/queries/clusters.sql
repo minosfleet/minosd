@@ -40,8 +40,9 @@ UPDATE join_tokens SET state = 'used', used_at = $1 WHERE id = $2 AND state = 'a
 DELETE FROM join_tokens WHERE id = $1;
 
 -- name: InsertAttachLink :exec
-INSERT INTO attach_links (id, cluster_id, secret_hash, state, expires_at, created_at, created_by_kind, created_by_id, used_at, join_token_id, denied_fetches)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11);
+INSERT INTO attach_links (id, cluster_id, secret_hash, state, expires_at, created_at, created_by_kind, created_by_id, used_at, join_token_id, denied_fetches,
+    claim_key, claimed_at, claim_host, claim_source, progress)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16);
 
 -- name: GetAttachLink :one
 SELECT * FROM attach_links WHERE id = $1;
@@ -60,3 +61,10 @@ DELETE FROM attach_links WHERE id = $1;
 
 -- name: NoteDeniedAttachLinkFetch :execrows
 UPDATE attach_links SET denied_fetches = denied_fetches + 1 WHERE id = $1 AND denied_fetches < $2;
+
+-- name: ClaimAttachLink :execrows
+UPDATE attach_links SET claim_key = $1, claimed_at = $2, claim_host = $3, claim_source = $4
+WHERE id = $5 AND state = 'active' AND claim_key IS NULL;
+
+-- name: SetAttachLinkProgress :execrows
+UPDATE attach_links SET progress = $1 WHERE id = $2 AND claim_key IS NOT NULL;

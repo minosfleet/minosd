@@ -6,7 +6,9 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -18,6 +20,7 @@ import (
 	"golang.org/x/time/rate"
 
 	"github.com/minosfleet/minosd/internal/api/httpapi"
+	"github.com/minosfleet/minosd/internal/attach"
 	"github.com/minosfleet/minosd/internal/auth"
 	"github.com/minosfleet/minosd/internal/hub/apiserver"
 	"github.com/minosfleet/minosd/internal/obs"
@@ -70,14 +73,28 @@ func withAttachLinks(next http.Handler, fetch http.Handler) http.Handler {
 	})
 }
 
-// attachFetch serves GET /attach/<value>. It reads the path as sent and
-// nothing else of the request: no query parameter, no header but those that
-// name the client for the audit log. It never redirects.
+// attachFetch serves GET /attach/<value>, and a run's POST
+// /attach/<value>/claim and /attach/<value>/progress. It reads the path as
+// sent, the body of a POST and the run's two headers, nothing else of the
+// request: no query parameter, no header but those that name the client
+// for the audit log. It never redirects.
 type attachFetch struct {
 	srv    *apiserver.Server
 	log    *slog.Logger
 	limits *sourceLimits
+	// reports holds the limits of progress reports, apart from fetches:
+	// a run reports a few steps.
+	reports *sourceLimits
 }
+
+// The ends of a run's requests on a link, and the largest body either
+// takes.
+const (
+	claimSuffix    = "/claim"
+	progressSuffix = "/progress"
+	runBodyMax     = 4 << 10
+	reportsBurst   = 20
+)
 
 func (a *attachFetch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	obs.SetOperation(r.Context(), fetchOperation)
@@ -86,20 +103,55 @@ func (a *attachFetch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Robots-Tag", "noindex, nofollow")
 	source, userAgent := auth.RequestClient(r.Context())
-	if !a.limits.allow(source) {
+	// The path as the client sent it: a value written with escapes keeps
+	// them here, and is not of the form of a value the hub issued.
+	escaped := r.URL.EscapedPath()
+	value, ok := strings.CutPrefix(escaped, apiserver.AttachLinkPath)
+	limits := a.limits
+	if ok && strings.HasSuffix(value, progressSuffix) && a.reports != nil {
+		limits = a.reports
+	}
+	if !limits.allow(source) {
 		h.Set("Retry-After", "60")
 		httpapi.WriteProblem(w, http.StatusTooManyRequests, "too many fetches of attach links from this address; wait a minute")
 		return
 	}
-	// The path as the client sent it: a value written with escapes keeps
-	// them here, and is not of the form of a value the hub issued.
-	value, ok := strings.CutPrefix(r.URL.EscapedPath(), apiserver.AttachLinkPath)
-	if r.Method != http.MethodGet || !ok {
+	if !ok {
 		refuseFetch(w)
 		return
 	}
-	manifest, err := a.srv.FetchAttachLink(r.Context(), value, apiserver.Fetcher{SourceAddress: source, UserAgent: userAgent, RequestID: obs.RequestID(r.Context())})
+	who := apiserver.Fetcher{SourceAddress: source, UserAgent: userAgent, RequestID: obs.RequestID(r.Context())}
+	var run *apiserver.RunRequest
+	if r.Method == http.MethodPost {
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, runBodyMax))
+		if err != nil {
+			httpapi.WriteProblem(w, http.StatusRequestEntityTooLarge, "a run's request on an attach link is at most 4 KiB")
+			return
+		}
+		run = &apiserver.RunRequest{Method: r.Method, Path: escaped, Header: r.Header, Body: body}
+	}
 	switch {
+	case r.Method == http.MethodPost && strings.HasSuffix(value, claimSuffix):
+		a.claim(w, r, strings.TrimSuffix(value, claimSuffix), run, who)
+		return
+	case r.Method == http.MethodPost && strings.HasSuffix(value, progressSuffix):
+		a.progress(w, r, strings.TrimSuffix(value, progressSuffix), run)
+		return
+	case r.Method != http.MethodGet:
+		refuseFetch(w)
+		return
+	}
+	if r.Header.Get(attach.RunTimeHeader) != "" || r.Header.Get(attach.RunSignatureHeader) != "" {
+		// A run signs its GET; the signature covers no body.
+		run = &apiserver.RunRequest{Method: r.Method, Path: escaped, Header: r.Header}
+	}
+	who.Run = run
+	manifest, err := a.srv.FetchAttachLink(r.Context(), value, who)
+	var claimed *apiserver.ClaimedError
+	switch {
+	case errors.As(err, &claimed):
+		httpapi.WriteProblem(w, http.StatusConflict, claimed.Error())
+		return
 	case errors.Is(err, apiserver.ErrAttachLinkUnavailable):
 		h.Set("Retry-After", "30")
 		httpapi.WriteProblem(w, http.StatusServiceUnavailable, "attach links cannot be served now; the link was not used, try it again")
@@ -116,6 +168,45 @@ func (a *attachFetch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // refuseFetch writes the one refusal.
 func refuseFetch(w http.ResponseWriter) {
 	httpapi.WriteProblem(w, http.StatusNotFound, attachRefusal)
+}
+
+// claim answers a run's claim of a link.
+func (a *attachFetch) claim(w http.ResponseWriter, r *http.Request, value string, run *apiserver.RunRequest, who apiserver.Fetcher) {
+	answer, err := a.srv.ClaimAttachLink(r.Context(), value, run.Body, who)
+	if a.runError(w, err) {
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(answer)
+}
+
+// progress keeps a step a run reports.
+func (a *attachFetch) progress(w http.ResponseWriter, r *http.Request, value string, run *apiserver.RunRequest) {
+	if a.runError(w, a.srv.ReportAttachProgress(r.Context(), value, *run)) {
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// runError writes the answer to a run's request that failed, and says
+// whether it did.
+func (a *attachFetch) runError(w http.ResponseWriter, err error) bool {
+	var claimed *apiserver.ClaimedError
+	switch {
+	case err == nil:
+		return false
+	case errors.As(err, &claimed):
+		httpapi.WriteProblem(w, http.StatusConflict, claimed.Error())
+	case errors.Is(err, apiserver.ErrBadAttachRequest):
+		httpapi.WriteProblem(w, http.StatusBadRequest, "not a claim or a report of the attach line this hub takes")
+	case errors.Is(err, apiserver.ErrAttachLinkUnavailable):
+		w.Header().Set("Retry-After", "30")
+		httpapi.WriteProblem(w, http.StatusServiceUnavailable, "attach links cannot be served now; try it again")
+	default:
+		refuseFetch(w)
+	}
+	return true
 }
 
 // sourceLimits holds a rate limiter per source, for at most fetchSources

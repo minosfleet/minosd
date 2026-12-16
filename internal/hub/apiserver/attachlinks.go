@@ -125,6 +125,14 @@ func (s *Server) attachLinkView(l store.AttachLink) server.AttachLink {
 	if v.State == server.AttachLinkActive && !s.now().Before(v.ExpiresAt) {
 		v.State = server.AttachLinkExpired
 	}
+	if l.ClaimKey.Valid {
+		if v.State == server.AttachLinkActive {
+			v.State = server.AttachLinkClaimed
+		}
+		v.ClaimedAt = store.NullTime(l.ClaimedAt)
+		v.ClaimedBy = &server.AttachRun{Host: l.ClaimHost.String, SourceAddress: l.ClaimSource.String}
+	}
+	v.Progress = progressView(l.Progress)
 	return v
 }
 
@@ -383,6 +391,8 @@ type Fetcher struct {
 	SourceAddress string
 	UserAgent     string
 	RequestID     string
+	// Run is the request as signed, for a link a run claimed.
+	Run *RunRequest
 }
 
 // maxDeniedAudits is how many refused fetches of one link the audit log
@@ -405,6 +415,9 @@ func spendable(l store.AttachLink, now time.Time) bool {
 //
 // A link is refused, too, while its cluster has an agent bound to the hub:
 // its join token would replace that agent. Detach first.
+//
+// A link a run claimed is served to that run only: a fetch without its
+// signature gets a ClaimedError, and the link stays as it was.
 //
 // value is a secret, and so is the manifest. Neither is logged, kept or put
 // into an error; the audit log names the link by its id.
@@ -460,10 +473,11 @@ func (s *Server) FetchAttachLink(ctx context.Context, value string, who Fetcher)
 	var (
 		manifest []byte
 		refused  bool
+		claimed  error
 		announce func()
 	)
 	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
-		manifest, refused, announce = nil, false, nil
+		manifest, refused, claimed, announce = nil, false, nil, nil
 		l, err := q.GetAttachLinkByHash(ctx, hash)
 		if errors.Is(err, store.ErrNotFound) {
 			refused = true
@@ -486,6 +500,9 @@ func (s *Server) FetchAttachLink(ctx context.Context, value string, who Fetcher)
 				return err
 			}
 			entry.Outcome, entry.Status, entry.Reason = audit.OutcomeDenied, 404, reason
+			if claimed != nil {
+				entry.Status = 409
+			}
 			announce, err = s.audit.Within(ctx, q, entry)
 			return err
 		}
@@ -496,6 +513,9 @@ func (s *Server) FetchAttachLink(ctx context.Context, value string, who Fetcher)
 			return deny("the link was already used")
 		case !now.Before(expiresAt):
 			return deny("the link has expired")
+		}
+		if claimed = checkRun(l, who.Run, now); claimed != nil {
+			return deny("the link is claimed by a run, and this fetch was not signed by it")
 		}
 		cluster, err := q.GetCluster(ctx, l.ClusterID)
 		if err != nil {
@@ -558,6 +578,9 @@ func (s *Server) FetchAttachLink(ctx context.Context, value string, who Fetcher)
 	}
 	if announce != nil {
 		announce()
+	}
+	if claimed != nil {
+		return nil, claimed
 	}
 	if refused {
 		return nil, ErrAttachLinkRefused

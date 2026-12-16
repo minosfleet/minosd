@@ -436,10 +436,16 @@ interface JoinTokens {
 // Attach links
 
 // The Go names say whose values they are: join tokens have the same three.
-@extension("x-enum-varnames", #["AttachLinkActive", "AttachLinkUsed", "AttachLinkExpired"])
+@extension("x-enum-varnames", #["AttachLinkActive", "AttachLinkClaimed", "AttachLinkUsed", "AttachLinkExpired"])
 enum AttachLinkState {
   /** Not fetched and not expired. */
   active,
+
+  /**
+   * Claimed by a run of the attach line and not fetched yet: only that run can fetch it. Revoking
+   * the cluster's links, or a new link, ends it as it ends an active one.
+   */
+  claimed,
 
   /** Fetched once; every later fetch gets 404. */
   used,
@@ -458,6 +464,19 @@ enum AttachLinkState {
  * of a used, expired, revoked or unknown link, or of a link whose cluster has an agent bound to
  * the hub, gets the same 404. The fetch reads no query parameter and never redirects. An agent's
  * enrolment revokes the links of its cluster that were not fetched.
+ *
+ * A run of the attach line (`minosctl attach --wizard`) first claims the link:
+ * `POST /attach/{value}/claim` with a JSON object of `publicKey` (the base64 of an ed25519 public
+ * key the run makes and keeps in memory) and `host` (the run's host name). The answer is a JSON
+ * object of `linkId`, `clusterId`, `clusterName` and `hubVersion`. From then on the link serves
+ * that run only: its fetch and its reports, `POST /attach/{value}/progress` with a JSON object of
+ * `step` and, as the step has them, `machines`, `talosVersion`, `kubernetesVersion` and `mode`
+ * (the fields of AttachProgress), carry the headers `Minosd-Run-Time` (unix seconds,
+ * within five minutes of the hub's) and `Minosd-Run-Signature`, the base64 ed25519 signature of
+ * `minosd-attach-run/1\n<method>\n<path>\n<time>\n<hex sha256 of the body>`. A claim of a
+ * claimed link with the same key answers again; with another key, and a fetch or a report that
+ * the run did not sign, get 409, naming when and from which host the link was claimed. Reports are
+ * taken until the link expires, and for an hour after its fetch.
  */
 model AttachLink {
   @visibility(Lifecycle.Read)
@@ -480,6 +499,84 @@ model AttachLink {
   /** When the link was fetched. */
   @visibility(Lifecycle.Read)
   usedAt?: utcDateTime;
+
+  /** When a run of the attach line claimed the link. */
+  @visibility(Lifecycle.Read)
+  claimedAt?: utcDateTime;
+
+  /** The run that claimed the link, as it named itself and where it came from. */
+  @visibility(Lifecycle.Read)
+  claimedBy?: AttachRun;
+
+  /** The steps the run reported, in the order it reported them; each step at most once. */
+  @visibility(Lifecycle.Read)
+  progress?: AttachProgress[];
+}
+
+/** A run of the attach line, as it claimed a link. */
+model AttachRun {
+  /** The host name the run gave; the hub does not check it. */
+  @maxLength(253)
+  host: string;
+
+  /** The address the claim came from, as the hub's audit log names a client. */
+  sourceAddress: string;
+}
+
+/** A step of a run of the attach line. */
+@extension(
+  "x-enum-varnames",
+  #[
+    "AttachStepClusterChecked",
+    "AttachStepAwaitingYes",
+    "AttachStepTalosAccessOn",
+    "AttachStepManifestApplied",
+    "AttachStepModeSet",
+    "AttachStepStopped"
+  ]
+)
+enum AttachStep {
+  /** The cluster was read and every check passed. */
+  clusterChecked,
+
+  /** The run showed what it will change and waits for the person's yes. */
+  awaitingYes,
+
+  /** Talos API access from Kubernetes is switched on. */
+  talosAccessOn,
+
+  /** The agent's objects are applied. */
+  manifestApplied,
+
+  /** The mode the person chose is set; `mode` says which. */
+  modeSet,
+
+  /** The run ended without attaching: a check failed or the person said no. */
+  stopped,
+}
+
+/** What a run of the attach line reported. Counts and versions only: nothing of a file or a path. */
+model AttachProgress {
+  step: AttachStep;
+
+  /** When the hub took the report. */
+  at: utcDateTime;
+
+  /** The machines of the cluster, with clusterChecked. */
+  @minValue(1)
+  @maxValue(10000)
+  machines?: int32;
+
+  /** The Talos version of the cluster's control plane, with clusterChecked. */
+  @pattern("^v[0-9]+\\.[0-9]+\\.[0-9]+([-+][0-9A-Za-z.-]+)?$")
+  talosVersion?: string;
+
+  /** The Kubernetes version of the cluster, with clusterChecked. */
+  @pattern("^v[0-9]+\\.[0-9]+\\.[0-9]+([-+][0-9A-Za-z.-]+)?$")
+  kubernetesVersion?: string;
+
+  /** The mode, with modeSet. */
+  mode?: AgentMode;
 }
 
 /** The fields a client sends to create an attach link. */

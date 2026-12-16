@@ -25,6 +25,14 @@ func (q queries) ActivateLinkBinding(a0 context.Context, a1 string) (bool, error
 	return q.q.ActivateLinkBinding(a0, a1)
 }
 
+func (q queries) ClaimAttachLink(a0 context.Context, a1 string, a2 store.AttachClaim) (bool, error) {
+	if err := q.s.step(Statement, "ClaimAttachLink"); err != nil {
+		var zero bool
+		return zero, err
+	}
+	return q.q.ClaimAttachLink(a0, a1, a2)
+}
+
 func (q queries) DeleteAgentUpdatesBeyond(a0 context.Context, a1 string, a2 int) ([]string, error) {
 	if err := q.s.step(Statement, "DeleteAgentUpdatesBeyond"); err != nil {
 		var zero []string
@@ -1029,6 +1037,14 @@ func (q queries) SetAgentImage(a0 context.Context, a1 store.AgentImage) error {
 		return err
 	}
 	return q.q.SetAgentImage(a0, a1)
+}
+
+func (q queries) SetAttachLinkProgress(a0 context.Context, a1 string, a2 string) (bool, error) {
+	if err := q.s.step(Statement, "SetAttachLinkProgress"); err != nil {
+		var zero bool
+		return zero, err
+	}
+	return q.q.SetAttachLinkProgress(a0, a1, a2)
 }
 
 func (q queries) SetClusterAgentApplyReads(a0 context.Context, a1 string, a2 int64) (bool, error) {

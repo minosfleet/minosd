@@ -191,6 +191,16 @@ func (a queries) UseAttachLink(ctx context.Context, id string, usedAt int64, joi
 		JoinTokenID: sql.NullString{String: joinTokenID, Valid: true}, ID: id}))
 }
 
+func (a queries) ClaimAttachLink(ctx context.Context, id string, c store.AttachClaim) (bool, error) {
+	return found(a.q.ClaimAttachLink(ctx, db.ClaimAttachLinkParams{ID: id, ClaimKey: sql.NullString{String: c.Key, Valid: true},
+		ClaimedAt: sql.NullInt64{Int64: c.ClaimedAt, Valid: true}, ClaimHost: sql.NullString{String: c.Host, Valid: true},
+		ClaimSource: sql.NullString{String: c.Source, Valid: true}}))
+}
+
+func (a queries) SetAttachLinkProgress(ctx context.Context, id string, progress string) (bool, error) {
+	return found(a.q.SetAttachLinkProgress(ctx, db.SetAttachLinkProgressParams{ID: id, Progress: sql.NullString{String: progress, Valid: true}}))
+}
+
 func (a queries) NoteDeniedAttachLinkFetch(ctx context.Context, id string, max int64) (bool, error) {
 	return found(a.q.NoteDeniedAttachLinkFetch(ctx, db.NoteDeniedAttachLinkFetchParams{ID: id, DeniedFetches: max}))
 }

@@ -8215,6 +8215,21 @@ components:
           format: date-time
           description: When the link was fetched.
           readOnly: true
+        claimedAt:
+          type: string
+          format: date-time
+          description: When a run of the attach line claimed the link.
+          readOnly: true
+        claimedBy:
+          $ref: '#/components/schemas/AttachRun'
+          description: The run that claimed the link, as it named itself and where it came from.
+          readOnly: true
+        progress:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttachProgress'
+          description: The steps the run reported, in the order it reported them; each step at most once.
+          readOnly: true
       unevaluatedProperties:
         not: {}
       description: |-
@@ -8228,6 +8243,19 @@ components:
         of a used, expired, revoked or unknown link, or of a link whose cluster has an agent bound to
         the hub, gets the same 404. The fetch reads no query parameter and never redirects. An agent's
         enrolment revokes the links of its cluster that were not fetched.
+
+        A run of the attach line (`minosctl attach --wizard`) first claims the link:
+        `POST /attach/{value}/claim` with a JSON object of `publicKey` (the base64 of an ed25519 public
+        key the run makes and keeps in memory) and `host` (the run's host name). The answer is a JSON
+        object of `linkId`, `clusterId`, `clusterName` and `hubVersion`. From then on the link serves
+        that run only: its fetch and its reports, `POST /attach/{value}/progress` with a JSON object of
+        `step` and, as the step has them, `machines`, `talosVersion`, `kubernetesVersion` and `mode`
+        (the fields of AttachProgress), carry the headers `Minosd-Run-Time` (unix seconds,
+        within five minutes of the hub's) and `Minosd-Run-Signature`, the base64 ed25519 signature of
+        `minosd-attach-run/1\n<method>\n<path>\n<time>\n<hex sha256 of the body>`. A claim of a
+        claimed link with the same key answers again; with another key, and a fetch or a report that
+        the run did not sign, get 409, naming when and from which host the link was claimed. Reports are
+        taken until the link expires, and for an hour after its fetch.
     AttachLinkCreate:
       type: object
       properties:
@@ -8279,6 +8307,21 @@ components:
           type: string
           format: date-time
           description: When the link was fetched.
+          readOnly: true
+        claimedAt:
+          type: string
+          format: date-time
+          description: When a run of the attach line claimed the link.
+          readOnly: true
+        claimedBy:
+          $ref: '#/components/schemas/AttachRun'
+          description: The run that claimed the link, as it named itself and where it came from.
+          readOnly: true
+        progress:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttachProgress'
+          description: The steps the run reported, in the order it reported them; each step at most once.
           readOnly: true
         secretUrl:
           type: string
@@ -8338,12 +8381,79 @@ components:
       type: string
       enum:
         - active
+        - claimed
         - used
         - expired
       x-enum-varnames:
         - AttachLinkActive
+        - AttachLinkClaimed
         - AttachLinkUsed
         - AttachLinkExpired
+    AttachProgress:
+      type: object
+      required:
+        - step
+        - at
+      properties:
+        step:
+          $ref: '#/components/schemas/AttachStep'
+        at:
+          type: string
+          format: date-time
+          description: When the hub took the report.
+        machines:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 10000
+          description: The machines of the cluster, with clusterChecked.
+        talosVersion:
+          type: string
+          pattern: ^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$
+          description: The Talos version of the cluster's control plane, with clusterChecked.
+        kubernetesVersion:
+          type: string
+          pattern: ^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$
+          description: The Kubernetes version of the cluster, with clusterChecked.
+        mode:
+          $ref: '#/components/schemas/AgentMode'
+          description: The mode, with modeSet.
+      unevaluatedProperties:
+        not: {}
+      description: 'What a run of the attach line reported. Counts and versions only: nothing of a file or a path.'
+    AttachRun:
+      type: object
+      required:
+        - host
+        - sourceAddress
+      properties:
+        host:
+          type: string
+          maxLength: 253
+          description: The host name the run gave; the hub does not check it.
+        sourceAddress:
+          type: string
+          description: The address the claim came from, as the hub's audit log names a client.
+      unevaluatedProperties:
+        not: {}
+      description: A run of the attach line, as it claimed a link.
+    AttachStep:
+      type: string
+      enum:
+        - clusterChecked
+        - awaitingYes
+        - talosAccessOn
+        - manifestApplied
+        - modeSet
+        - stopped
+      description: A step of a run of the attach line.
+      x-enum-varnames:
+        - AttachStepClusterChecked
+        - AttachStepAwaitingYes
+        - AttachStepTalosAccessOn
+        - AttachStepManifestApplied
+        - AttachStepModeSet
+        - AttachStepStopped
     Attachment:
       type: object
       required:

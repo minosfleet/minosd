@@ -214,7 +214,7 @@ func NewAPI(o APIOptions) (*API, error) {
 	// The fetch of an attach link is outside the API and its credentials:
 	// the link is the credential. It is answered before the paths of the
 	// mux, which would redirect a path that is not clean.
-	var h http.Handler = withAttachLinks(mux, &attachFetch{srv: srv, log: o.Log, limits: newSourceLimits(o.AttachFetchBurst)})
+	var h http.Handler = withAttachLinks(mux, &attachFetch{srv: srv, log: o.Log, limits: newSourceLimits(o.AttachFetchBurst), reports: newSourceLimits(reportsBurst)})
 	// The minosctl of the hub's release, likewise outside the API: the
 	// files of a public release, for the attach line.
 	h = withClients(h, &clientsFetch{files: o.Clients, version: o.Version, limits: newSourceLimits(cmp.Or(o.ClientsFetchBurst, clientsBurst))})

@@ -1629,6 +1629,32 @@ func Run(t *testing.T, d Dialect) {
 			t.Errorf("a second link with the same hash: %v, want ErrConflict", err)
 		}
 		write(t, s, func(q store.Queries) error {
+			if ok, err := q.SetAttachLinkProgress(ctx, "al-1", `[{"step":"x"}]`); err != nil || ok {
+				t.Errorf("progress of an unclaimed link: %v, %v", ok, err)
+			}
+			c := store.AttachClaim{Key: "key-1", ClaimedAt: 12, Host: "laptop", Source: "192.0.2.7"}
+			if ok, err := q.ClaimAttachLink(ctx, "al-1", c); err != nil || !ok {
+				t.Errorf("first claim: %v, %v", ok, err)
+			}
+			if ok, err := q.ClaimAttachLink(ctx, "al-1", store.AttachClaim{Key: "key-2", ClaimedAt: 13, Host: "other", Source: "192.0.2.8"}); err != nil || ok {
+				t.Errorf("second claim: %v, %v", ok, err)
+			}
+			if ok, err := q.ClaimAttachLink(ctx, "al-404", c); err != nil || ok {
+				t.Errorf("claim of no link: %v, %v", ok, err)
+			}
+			if ok, err := q.SetAttachLinkProgress(ctx, "al-1", `[{"step":"x"}]`); err != nil || !ok {
+				t.Errorf("progress: %v, %v", ok, err)
+			}
+			got, _ := q.GetAttachLink(ctx, "al-1")
+			same(t, "claim key", got.ClaimKey, ns("key-1"))
+			same(t, "claimed at", got.ClaimedAt, ni(12))
+			same(t, "claim host", got.ClaimHost, ns("laptop"))
+			same(t, "claim source", got.ClaimSource, ns("192.0.2.7"))
+			same(t, "progress", got.Progress, ns(`[{"step":"x"}]`))
+			same(t, "state after a claim", got.State, "active")
+			return nil
+		})
+		write(t, s, func(q store.Queries) error {
 			if ok, err := q.UseAttachLink(ctx, "al-1", 15, "jt-9"); err != nil || !ok {
 				t.Errorf("first use: %v, %v", ok, err)
 			}
@@ -1637,6 +1663,10 @@ func Run(t *testing.T, d Dialect) {
 			}
 			got, _ := q.GetAttachLink(ctx, "al-1")
 			same(t, "state", got.State, "used")
+			same(t, "claim kept by the use", got.ClaimKey, ns("key-1"))
+			if ok, err := q.ClaimAttachLink(ctx, "al-1", store.AttachClaim{Key: "key-1", ClaimedAt: 17}); err != nil || ok {
+				t.Errorf("claim of a used link: %v, %v", ok, err)
+			}
 			same(t, "used at", got.UsedAt, ni(15))
 			same(t, "join token", got.JoinTokenID, ns("jt-9"))
 			for i, want := range []bool{true, true, false} {
