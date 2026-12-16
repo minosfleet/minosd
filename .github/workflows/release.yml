@@ -210,6 +210,16 @@ jobs:
           CLIENTS: ${{ needs.images.outputs.clients }}
         run: build/release/clients.sh compare dist "$CLIENTS" tmp/_release-extra/attach.sh
 
+      # goreleaser uploads attach.sh as an extra file; the draft must carry
+      # it, as the attach line fetches it from there.
+      - name: the draft release carries attach.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx attach.sh ||
+            { echo "the draft release of $TAG carries no attach.sh"; exit 1; }
+
       - name: provenance of the archives and SBOMs
         if: ${{ !github.event.repository.private }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

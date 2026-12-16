@@ -308,6 +308,15 @@ func TestStartClients(t *testing.T) {
 		t.Fatalf("a good directory: %v %q %v", c, why, err)
 	}
 	c.close()
+	// A hub built from git, not from a tag, with archives of that build.
+	const snapshot = "v0.2.0-alpha.16-snapshot.abc1234-dirty"
+	built := t.TempDir()
+	writeClients(t, built, snapshot, clientPlatforms...)
+	c, why, err = startClients(built, "", snapshot)
+	if c == nil || err != nil || why != "" {
+		t.Fatalf("a snapshot's directory: %v %q %v", c, why, err)
+	}
+	c.close()
 }
 
 // TestClientsAreLimitedPerAddress: an address gets its burst of fetches,
