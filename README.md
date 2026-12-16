@@ -26,7 +26,7 @@ In the manage mode, whoever controls the hub can change that cluster's
 configuration, the code its machines run included, and reboot, drain and
 upgrade its machines: access to the hub is then access to the cluster.
 The hub stores none of the cluster's secrets. `minosctl manage off` takes the grant back,
-also when the hub is gone. Do not use the manage mode in production yet.
+also when the hub is gone. [Status](#status) says where each mode stands.
 
 ## How it works
 
@@ -75,7 +75,32 @@ images under `ghcr.io/minosfleet/` and the chart
 
 Alpha, published as pre-releases. The API is `v1alpha1` and may change;
 [CHANGELOG.md](CHANGELOG.md) says how. Supported: Talos 1.13 from 1.13.10,
-and 1.14.
+and 1.14. What stands behind each part is tests on the project's stands,
+not yet use in the field:
+
+| Part | Shown by tests | Not shown yet |
+|---|---|---|
+| Observe | Attach, observe and detach end to end on Talos clusters; after detach the cluster is compared with its state before attach. The image is held to no code that changes a machine. | Use outside the project's stands. |
+| Manage (experimental) | Before each release, on three control planes and two workers: an apply and its revert, a Talos upgrade against drains that disruption budgets hold, a Kubernetes upgrade watched for version order, the agent's pod lost mid-run. | Larger clusters, bare metal, long use. Not for production yet. |
+| The hub | Each release upgrades in place from the previous one. A lost store costs the clusters nothing: attach them again. | A restore from a backup; more than one replica of the agent link. |
+
+## How it is checked
+
+- Every pull request runs `make check`: the tests under the race
+  detector, the API contract with its breaking-change gate, both stores,
+  the console's size and time budgets and `govulncheck`; CI also builds
+  the release twice and compares the results.
+- The stand tests (`make stand-e2e`, `make stand-scenarios`) run on Talos
+  clusters made for the run. Each check of the scenario suite was seen
+  failing on a planted fault.
+- The agent link and the run of a request are specified in TLA+ and
+  checked with TLC, each with broken variants the checker must refuse
+  ([docs/design](docs/design/README-request-run.md)). The link is fuzzed.
+- Releases are signed, with SBOMs and provenance
+  ([docs/release.md](docs/release.md)).
+- [SECURITY.md](SECURITY.md) lists what the design relies on, each with
+  the tests that hold it; [docs/limits.md](docs/limits.md) gives every
+  limit, and the reason for those that are a choice.
 
 ## Licence
 

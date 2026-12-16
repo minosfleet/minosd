@@ -7,7 +7,7 @@ package docwords
 var Caps = map[string]int{
 	".github/pull_request_template.md":           100,   // 78 words
 	"CONTRIBUTING.md":                            1500,  // 1249 words
-	"README.md":                                  600,   // 491 words
+	"README.md":                                  1000,  // 491 words; raised for the status of each part and how it is checked
 	"SECURITY.md":                                1400,  // 1129 words
 	"api/README.md":                              400,   // 297 words
 	"api/baseline/accepted-breaks.md":            350,   // 291 words
@@ -23,7 +23,7 @@ var Caps = map[string]int{
 	"docs/faq.md":                                1100,  // 911 words
 	"docs/hub.md":                                2750,  // 2288 words
 	"docs/install.md":                            2500,  // 2054 words
-	"docs/limits.md":                             1400,  // 1149 words
+	"docs/limits.md":                             1800,  // 1149 words; raised for the table of kinds and reasons
 	"docs/quickstart.md":                         1700,  // 1408 words
 	"docs/manage.md":                             2750,  // 2263 words
 	"docs/release.md":                            600,   // 468 words
