@@ -828,3 +828,12 @@ func TestACallOffAtTheConfirmationStillReadsBack(t *testing.T) {
 	wantOutcome(t, c, r, "worker-a confirmed")
 	wantApplies(t, c, "worker-a try", "worker-a no-reboot")
 }
+
+// A control plane's change after which the agent lists less is not kept
+// either, and the rollout stops there.
+func TestAControlPlanesChangeIsHeldToTheAgentsSight(t *testing.T) {
+	c := newCluster(t, "1.13", "cp", "worker")
+	c.blind = true
+	r, _ := run(t, c, "1.13")
+	wantOutcome(t, c, r, "cp-a rolledBack gatesFailed", "worker-b skipped halted")
+}

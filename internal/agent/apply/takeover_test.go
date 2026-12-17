@@ -3,7 +3,9 @@ package apply
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -291,5 +293,23 @@ func TestATakeoverSettlesAsLongAsTheGracePeriod(t *testing.T) {
 	}
 	if want := int((2*time.Minute + GraceMargin).Seconds()); settled != want {
 		t.Errorf("the adopted worker settled %d s, want %d", settled, want)
+	}
+}
+
+// A takeover under a try that blinded the agent holds the cluster to the
+// machines the run's last report names, not to what the agent lists now:
+// the change is not kept.
+func TestATakeoverHoldsTheSightOfTheRunItTakesOver(t *testing.T) {
+	c := newCluster(t, "1.13", "worker", "worker")
+	_, last := abandonedAt(t, c, 1)
+	c.blind = true
+	r := takenOver(t, c, last)
+	for _, m := range r.Machines {
+		if m.State == Confirmed {
+			t.Errorf("%s keeps a change after which the agent lists it alone", m.Machine)
+		}
+	}
+	if !strings.Contains(fmt.Sprint(r.Machines), string(GateMachinesNotListed)) {
+		t.Errorf("no machine's log names the gate %s", GateMachinesNotListed)
 	}
 }
