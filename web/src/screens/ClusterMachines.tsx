@@ -16,7 +16,7 @@ import { PageHead, reported } from "../ui/head";
 import { StateBadge } from "../ui/page";
 import { FilterBar, NoMatch, useUrlFilter } from "../ui/filter";
 import { machineChips, machineColumns, machineSorts } from "../ui/machines";
-import { lastKnown, machineTone } from "../lib/tone";
+import { lastKnown, machineTone, viewState } from "../lib/tone";
 import { count, plural } from "../lib/format";
 import "../styles/cluster.css";
 
@@ -40,7 +40,7 @@ function Machines({ c }: { c: Cluster }) {
   );
   const [loaded, setLoaded] = useState<{ n: number; more: boolean } | null>(null);
   const onLoaded = useCallback((n: number, more: boolean) => setLoaded({ n, more }), []);
-  const state = c.attachment.state;
+  const state = viewState(c.attachment);
   const columns = useMemo(() => machineColumns(now, (_m, cell) => cell(state)), [now, state]);
   // A machine that is not ready is tinted while what it says is current.
   const live = state === "connected";

@@ -20,7 +20,7 @@ import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { ApiError } from "../api/fetcher";
 import { getGetClusterQueryOptions } from "../api/gen/minosd";
 import type { AgentMode, Cluster } from "../api/gen/minosd.schemas";
-import { agentTone, healthTone, lastKnown } from "../lib/tone";
+import { agentTone, healthTone, lastKnown, viewState } from "../lib/tone";
 import { streamLostAt } from "../lib/stream";
 import { ago, count, plural, utc } from "../lib/format";
 import { useNow } from "../lib/useNow";
@@ -30,6 +30,7 @@ import { meQuery } from "../shell/session";
 import { canOperate, ROLE_WHY } from "../lib/roles";
 import { Known, KnownStatus, Status } from "./bits";
 import { clusterState, kubernetesVersions } from "./clusterCells";
+import { readFailureWords } from "../lib/readfailure";
 import { ManageSwitch, switchable } from "./ManageSwitch";
 import { RowMenu } from "./menu";
 import { HeadSlots, type Head, type TrailCrumb } from "./head";
@@ -82,7 +83,7 @@ export function ClusterFrame({ children }: { children(c: Cluster): ReactNode }) 
   );
   const closePanel = useCallback(() => setTowards(undefined), [setTowards]);
   // What the agent reported is last known when its cluster is not connected.
-  const known = c?.observed ? lastKnown(c.attachment.state, c.attachment.lastSeenAt, now) : undefined;
+  const known = c?.observed ? lastKnown(viewState(c.attachment), c.attachment.lastSeenAt, now) : undefined;
   // The browser tab names the page and the cluster (the shell names the fleet's screens).
   const pageTitle = named?.title ?? (overview ? undefined : page?.title);
   const name = c?.name;
@@ -122,13 +123,13 @@ export function ClusterFrame({ children }: { children(c: Cluster): ReactNode }) 
             {overview && c && (
               <>
                 {/* The cluster's one state, as in the clusters list: its agent's when the agent is not connected, beside the health it last reported. */}
-                {c.attachment.state === "connected" || c.attachment.state === "pending" ? (
+                {viewState(c.attachment) === "connected" || c.attachment.state === "pending" ? (
                   <StateBadge tone={healthTone(c.observed?.health)} word={c.observed?.health ?? "unknown"} known={known} full />
                 ) : (
                   <StateBadge tone={clusterState(c).tone} word={clusterState(c).word} />
                 )}
                 <span className="sub">
-                  {c.attachment.state === "connected" || c.attachment.state === "pending" || !c.observed ? (
+                  {viewState(c.attachment) === "connected" || c.attachment.state === "pending" || !c.observed ? (
                     <>
                       agent <Status tone={agentTone(c.attachment.state)} word={c.attachment.state} />
                     </>
@@ -241,6 +242,15 @@ export function AwayStrip({ c, now }: { c: Cluster; now: number }) {
   const state = c.attachment.state;
   const at = c.attachment.lastSeenAt;
   const lost = streamLostAt();
+  const failure = viewState(c.attachment) === "cannotRead" ? c.attachment.readFailure : undefined;
+  if (failure) {
+    return (
+      <p className="note stale away" role="status">
+        <b>Cannot read the cluster</b> · since {utc(failure.since)} ({ago(failure.since, now)} ago): the agent is connected, but {readFailureWords(failure.reason).what}.
+        {at ? <> What is shown is the view of {utc(at)}.</> : " Nothing of the cluster has been shown yet."}
+      </p>
+    );
+  }
   if (state === "pending" || (state === "connected" && lost === undefined)) {
     return null;
   }

@@ -4,12 +4,13 @@
 
 import type { Cluster } from "../api/gen/minosd.schemas";
 import { plural } from "./format";
-import type { Tone } from "./tone";
+import { readFailureWords } from "./readfailure";
+import { viewState, type Tone } from "./tone";
 
-export { agentTone, healthTone, isLive, lastKnown, machineTone, type Tone } from "./tone";
+export { agentTone, healthTone, isLive, lastKnown, machineTone, viewState, type Tone } from "./tone";
 
 
-export type IssueKind = "unhealthy" | "agent-silent" | "agent-offline" | "degraded" | "not-ready" | "mixed-versions" | "waiting" | "intent" | "control-plane-mixed" | "talos-access-off";
+export type IssueKind = "unhealthy" | "agent-silent" | "agent-offline" | "cannot-read" | "degraded" | "not-ready" | "mixed-versions" | "waiting" | "intent" | "control-plane-mixed" | "talos-access-off";
 
 export interface Issue {
   kind: IssueKind;
@@ -54,7 +55,16 @@ export function issuesOf(c: Cluster): Issue[] {
   if (c.attachment.state === "detached") {
     return out;
   }
-  if (c.attachment.state === "stale") {
+  if (viewState(c.attachment) === "cannotRead" && c.attachment.readFailure) {
+    const w = readFailureWords(c.attachment.readFailure.reason);
+    add({
+      kind: "cannot-read", tone: "crit", title: "Cannot read the cluster", tag: "cannot read",
+      detail: w.what,
+      sentence: `The agent is running and talks to the hub, but ${w.what}. What the hub shows is its last view, and nothing is applied.`,
+      next: w.next,
+      commands: w.commands,
+    });
+  } else if (c.attachment.state === "stale") {
     add({
       kind: "agent-silent", tone: "warn", title: "Agent silent", tag: "agent silent",
       detail: "no report from the agent for over two minutes",

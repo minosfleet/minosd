@@ -26,7 +26,7 @@ import { ROLE_WHY } from "../lib/roles";
 import { Gated } from "../ui/gated";
 import { ago, count, plural, utc } from "../lib/format";
 import { streamLostAt } from "../lib/stream";
-import { isLive } from "../lib/tone";
+import { isLive, viewState } from "../lib/tone";
 import { useNow } from "../lib/useNow";
 import { loadFiles, withFiles } from "../lib/minosctl";
 import { movedFor, movedText, pathKey, reasonWords, states, worstOf } from "../lib/intent";
@@ -194,7 +194,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
   // The comparison is current only while the agent reports and this tab
   // has the hub; otherwise it is said as of the last comparison, never in
   // green, so a match of an hour ago is not read as one now.
-  const live = isLive(c.attachment.state) && streamLostAt() === undefined;
+  const live = isLive(viewState(c.attachment)) && streamLostAt() === undefined;
   const comparedAt = (reports.data?.items ?? []).reduce<string | undefined>((a, r) => (r.reportedAt && (!a || Date.parse(r.reportedAt) > Date.parse(a)) ? r.reportedAt : a), undefined);
   // Every compared node invalid for some path: the agent would refuse each, nothing would be applied.
   const current = (reports.data?.items ?? []).filter((r) => r.comparison === "current").length;

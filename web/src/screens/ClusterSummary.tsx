@@ -10,7 +10,7 @@ import { Link } from "react-router";
 
 import { getGetClusterComponentsQueryOptions, getGetClusterHealthQueryOptions } from "../api/gen/minosd";
 import type { Cluster, ClusterComponents, Machine } from "../api/gen/minosd.schemas";
-import { agentTone, conditionWord, issuesOf, lastKnown, machineTone, type Issue } from "../lib/attention";
+import { agentTone, conditionWord, issuesOf, lastKnown, machineTone, viewState, type Issue } from "../lib/attention";
 import { componentNotes, mixedControlPlane } from "../lib/components";
 import { commandVersion } from "../lib/upgrade";
 import { ago, count, plural, utc } from "../lib/format";
@@ -45,7 +45,7 @@ function Summary({ c }: { c: Cluster }) {
   const issues = [...issuesOf(c), ...mixedIssue(c, components.data)];
   const hostname = (id: string | undefined) => (id ? (all.hostnames.get(id) ?? id) : "the cluster");
   // What the agent reported is grey, as last known, unless the cluster is connected.
-  const known = lastKnown(c.attachment.state, health.data?.observedAt ?? c.attachment.lastSeenAt, now);
+  const known = lastKnown(viewState(c.attachment), health.data?.observedAt ?? c.attachment.lastSeenAt, now);
   const o = c.observed;
   // The overview is drawn once every read has answered or failed: each card's
   // rows push the cards under it down, and the machines' hostnames widen the
@@ -168,7 +168,7 @@ function Summary({ c }: { c: Cluster }) {
           ]}
         />
       </Card>
-      <MachinesCard c={c} machines={all.machines} loaded={all.loaded || !o} partial={all.partial} known={o ? lastKnown(c.attachment.state, c.attachment.lastSeenAt, now) : undefined} now={now} />
+      <MachinesCard c={c} machines={all.machines} loaded={all.loaded || !o} partial={all.partial} known={o ? lastKnown(viewState(c.attachment), c.attachment.lastSeenAt, now) : undefined} now={now} />
       <div className="two">
         <Card title="Conditions" actions={notMet > 0 && <span className="tag crit">{plural(notMet, "not met", "not met")}</span>}>
           <table className="t" aria-label="Health conditions">
@@ -221,7 +221,7 @@ function Summary({ c }: { c: Cluster }) {
           <div className="ph">
             <h2 id="comp-h">System components</h2>
           </div>
-          <Components data={components.data} failed={components.isError} observed={Boolean(o)} known={lastKnown(c.attachment.state, components.data?.observedAt ?? c.attachment.lastSeenAt, now)} />
+          <Components data={components.data} failed={components.isError} observed={Boolean(o)} known={lastKnown(viewState(c.attachment), components.data?.observedAt ?? c.attachment.lastSeenAt, now)} />
         </section>
       </div>
       <div className="two">
@@ -257,7 +257,7 @@ function Summary({ c }: { c: Cluster }) {
           </table>
         </Card>
         <Card title="Versions on the machines" actions={all.partial && <span className="dim">from the first 1,000 machines</span>}>
-          <Versions machines={all.machines} loaded={all.loaded || !o} known={o ? lastKnown(c.attachment.state, c.attachment.lastSeenAt, now) : undefined} />
+          <Versions machines={all.machines} loaded={all.loaded || !o} known={o ? lastKnown(viewState(c.attachment), c.attachment.lastSeenAt, now) : undefined} />
         </Card>
       </div>
       {!commands.length && (

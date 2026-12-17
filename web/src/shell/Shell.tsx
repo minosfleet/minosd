@@ -11,7 +11,7 @@ import { getGetClusterQueryOptions, getGetHubQueryOptions, getGetMachineQueryOpt
 import type { Caller, Cluster, IntentNodeCounts } from "../api/gen/minosd.schemas";
 import { useLiveUpdates, type LiveState } from "../api/live";
 import { ScreenBoundary } from "./boundary";
-import { healthTone, lastKnown } from "../lib/tone";
+import { healthTone, lastKnown, viewState } from "../lib/tone";
 import { useNow } from "../lib/useNow";
 import { StateBadge } from "../ui/page";
 import { clusterTree } from "./clusterTree";
@@ -272,7 +272,7 @@ function apart(c: IntentNodeCounts | undefined): number {
 function ClusterNav({ id, rest, c }: { id?: string; rest?: string; c?: Cluster }) {
   const now = useNow();
   const o = c?.observed;
-  const known = c && o ? lastKnown(c.attachment.state, c.attachment.lastSeenAt, now) : undefined;
+  const known = c && o ? lastKnown(viewState(c.attachment), c.attachment.lastSeenAt, now) : undefined;
   const items = clusterTree(c?.attachment.mode === "manage");
   const base = `/clusters/${id ?? ""}`;
   return (
