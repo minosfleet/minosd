@@ -136,3 +136,25 @@ func TestARolloutOfEveryMachineHasNoneNotChosen(t *testing.T) {
 	r := chosenRun(t, c)
 	wantOutcome(t, c, r, "cp-a confirmed", "worker-b confirmed")
 }
+
+// A machine listed from a Kubernetes Node is named only by a node IP it
+// gives itself that is one of its Node's addresses: a Node may name
+// another machine's address (a control plane's), and a guess would apply
+// to that machine under this one's role. Refused, nothing applied.
+func TestANodeListedMachineIsNamedOnlyByItsOwnWord(t *testing.T) {
+	for name, set := range map[string]func(n *fnode){
+		"its node IP is none of its addresses": func(n *fnode) { n.nodeIPNone = true },
+		"its node IP cannot be read":           func(n *fnode) { n.nodeIPErr = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newCluster(t, "1.13", "worker", "worker")
+			a := c.byHost("worker-a")
+			a.fromNode = true
+			set(a)
+			if r := chosenRun(t, c, c.byHost("worker-b").addr); r.Refused != ReasonMembers {
+				t.Errorf("refused %q, want %q", r.Refused, ReasonMembers)
+			}
+			wantApplies(t, c)
+		})
+	}
+}

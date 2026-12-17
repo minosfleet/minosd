@@ -434,6 +434,14 @@ func TestMoreRefusals(t *testing.T) {
 		{"two members hold the agent's address", func(c *cluster, _ *Config, _ *Request) {
 			c.m("10.0.1.11").more = []netip.Addr{netip.MustParseAddr("10.0.1.10")}
 		}, EndRefused, ReasonMembers},
+		{"a machine listed from a Node whose node IP is none of its addresses", func(c *cluster, _ *Config, _ *Request) {
+			m := c.m("10.0.1.11")
+			m.fromNode, m.nodeIPElse = true, true
+		}, EndRefused, ReasonMembers},
+		{"a machine listed from a Node whose node IP cannot be read", func(c *cluster, _ *Config, _ *Request) {
+			m := c.m("10.0.1.11")
+			m.fromNode, m.nodeIPFails = true, true
+		}, EndRefused, ReasonMembers},
 		{"too many machines", func(_ *cluster, cfg *Config, _ *Request) { cfg.MaxMachines = 4 }, EndRefused, ReasonTooMany},
 		{"a machine that does not name its factory", func(c *cluster, _ *Config, _ *Request) { c.m("10.0.1.11").src.Factory = "" }, EndRefused, ReasonNotFactory},
 	} {

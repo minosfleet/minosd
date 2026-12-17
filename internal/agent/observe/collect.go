@@ -146,6 +146,9 @@ func (c *Collector) Collect(ctx context.Context) (Snapshot, error) {
 		return r.Members(mctx)
 	}()
 	switch {
+	case errors.Is(err, ErrNodesUnchecked):
+		// Discovery's members, as before the Nodes were read: no
+		// problem for a view; the engines refuse them.
 	case errors.Is(err, ErrWorkersUnseen):
 		// The control planes alone: listed, and said to be not all.
 		b.limit("", KindMember, ProblemDenied)
