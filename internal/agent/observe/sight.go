@@ -28,18 +28,25 @@ import (
 //
 //   - a control plane is an address of that resource, or a Node whose
 //     name is an etcd member's, as a control plane lists them, or a Node
-//     whose machine says it is one (its MachineType, read through Talos at
-//     the Node's address); never by a Node's label, and never by a
-//     Member's own word;
-//   - every other Node of Kubernetes is a worker, at its InternalIP;
-//   - a control plane address that no Node holds is listed by its address.
+//     whose machine says it is one; never by a Node's label, and never by
+//     a Member's own word;
+//   - every other Node of Kubernetes is a worker, at its InternalIPs;
+//   - a control plane address that no Node holds is listed by its address;
+//   - each machine so listed is asked its MachineType through Talos at
+//     every address it was listed with. An address that does not answer
+//     gives ErrRolesUnconfirmed; answers that differ, or a worker's answer
+//     from a control plane, give ErrRolesConflict. The list is then shown
+//     and never taken by an engine.
 //
-// Without the right to list Nodes (an agent attached before the right
-// existed, or an owner who took it away) discovery's members are kept,
-// every control plane they miss is added by its address, and the list
-// comes with ErrWorkersUnseen: a partial list is never handed out as the
-// whole. A Node list that failed otherwise gives no list at all: the pass
-// sends nothing and the hub keeps its last view.
+// Discovery's members that name every control plane while the Nodes
+// cannot be listed are kept and come with ErrNodesUnchecked. Without the
+// right to list Nodes (an agent attached before the right existed, or an
+// owner who took it away) and members that miss a control plane, the
+// control planes they miss are added by their address and the list comes
+// with ErrWorkersUnseen: a partial list is never handed out as the whole.
+// A Node list that failed otherwise, or came back empty, gives no list at
+// all: the pass sends nothing and the hub keeps its last view. Apply and
+// upgrade refuse every list that comes with an error.
 
 // KubeNode is what the agent reads of a Kubernetes Node: its name and its
 // InternalIP addresses, in the order the Node lists them. Nothing else of
@@ -108,6 +115,9 @@ const (
 // errNoLister is the Node list's error when the process has no lister.
 var errNoLister = errors.New("observe: no lister of Nodes")
 
+// errNoNodes is the Node list's error when the API server lists none.
+var errNoNodes = errors.New("observe: the API server lists no Node")
+
 // listMachines lists the cluster's machines as the comment above says.
 func listMachines(ctx context.Context, src sightSource, nodes NodeLister) ([]Member, error) {
 	members, merr := src.discoveryMembers(ctx)
@@ -141,11 +151,9 @@ func listMachines(ctx context.Context, src sightSource, nodes NodeLister) ([]Mem
 	}
 	if len(cps) == 0 {
 		// Nothing tells a control plane but discovery.
+		// Any members cover no address, so those that the Nodes did not
+		// confirm are here.
 		switch {
-		case haveMembers && kerr != nil:
-			return members, errors.Join(ErrNodesUnchecked, kerr)
-		case haveMembers && membersHoldNodes(members, kube):
-			return members, nil
 		case haveMembers:
 			// It misses Nodes: what it names, said to be not all.
 			return members, ErrMembersPartial
@@ -153,6 +161,10 @@ func listMachines(ctx context.Context, src sightSource, nodes NodeLister) ([]Mem
 			return nil, merr
 		}
 		return nil, errNoControlPlanes
+	}
+	if kerr == nil && len(kube) == 0 {
+		// A live API server lists at least the agent's own Node.
+		kerr = errNoNodes
 	}
 	if kerr != nil {
 		if !unseen {
@@ -353,7 +365,7 @@ func fromNodes(list []KubeNode, cps []netip.Addr, etcdNames map[string]bool) []M
 	slices.SortStableFunc(out, func(a, b Member) int { return strings.Compare(a.ID, b.ID) })
 	for _, a := range cps {
 		if !held[a] {
-			out = append(out, Member{MachineType: MachineTypeControlPlane, Addresses: []netip.Addr{a}, ControlPlane: true})
+			out = append(out, Member{MachineType: MachineTypeControlPlane, Addresses: []netip.Addr{a}, ControlPlane: true, FromNode: true})
 		}
 	}
 	return out
