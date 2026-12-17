@@ -233,6 +233,16 @@ func (t *talosClient) Members(ctx context.Context) ([]Member, error) {
 	return listMachines(ctx, t, t.nodes)
 }
 
+// machineType reads the machine's own type: the singleton
+// MachineTypes.config.talos.dev of the machine at node.
+func (t *talosClient) machineType(ctx context.Context, node string) (string, error) {
+	r, err := safe.StateGetByID[*config.MachineType](client.WithNode(ctx, node), t.c.COSI, config.MachineTypeID)
+	if err != nil {
+		return "", err
+	}
+	return r.MachineType().String(), nil
+}
+
 // discoveryMembers lists Talos's Member resources.
 func (t *talosClient) discoveryMembers(ctx context.Context) ([]Member, error) {
 	list, err := safe.StateListAll[*cluster.Member](ctx, t.c.COSI)

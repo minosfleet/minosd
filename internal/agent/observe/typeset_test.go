@@ -38,6 +38,7 @@ var talosResources = map[string]string{
 	"StateGetByID[*k8s.KubeletStatus]":     "the image of the kubelet (Talos 1.14 and later)",
 	"StateGetByID[*k8s.NodeIP]":            "the kubelet's node IP: addresses only; used as a name only when it is one of the member's addresses",
 	"StateGetByID[*k8s.Endpoint]":          "the addresses of the API servers (kube-apiserver in the namespace controlplane), only to reach Talos without the cluster's DNS; its host names are not read; nothing of it leaves the agent",
+	"StateGetByID[*config.MachineType]":    "the machine's own type, asked of a machine listed from a Kubernetes Node when Talos discovery does not name every machine; nothing of it leaves the agent but the role",
 	"StateListAll[*k8s.NodeStatus]":        "the labels of the machine's own node, read only when a layer of the intent selects by labels; annotations are not kept; nothing of it leaves the agent",
 }
 
