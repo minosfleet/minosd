@@ -3,6 +3,53 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
+## 0.2.0-alpha.17
+
+A pre-release of fixes: what an outside review of 0.2.0-alpha.16 found,
+checked in the code and fixed. The contract gains an optional `If-Match`
+on two deletes; its breaking-change check against 0.2.0-alpha.16 finds
+no breaking change. The database is unchanged.
+
+### Changes
+
+- Deleting a configuration or one of its parts may name the version
+  the caller read (`If-Match`); a stale one is refused with 412. The
+  console sends it, so a delete no longer removes what someone else
+  just saved.
+- A whole-form version lists its paths in the history. A part that
+  resolving the import's differences leaves empty is deleted, not kept
+  empty. A difference of a part that only just began to reach a machine
+  is not shown as changed on the machine. `GET /me` gives one grant per
+  role for a person bound twice.
+- The console notices an ended session or a changed role without a
+  reload: the open screen stays, with what was typed on it, under a
+  band that offers the sign-in. A draft is not left by accident. When
+  another person signs in in the same browser, the file paths the last
+  one typed for the commands are forgotten; Settings says what the
+  browser keeps and forgets it on request.
+- A first configuration is "New configuration" with "Save", not
+  "version 1" of something that is not there; saving over a
+  configuration deleted meanwhile says so. The import waits only for a
+  connected agent, can be stopped, and does not show "matches" for
+  machines not compared yet.
+- Access: a typed name chooses a person only when it names exactly
+  one; an access that exists already is not added twice; a repeated
+  label key is refused. The audit finds a cluster by name and opens an
+  entry by its link.
+- The attach panel refuses an empty or too long name before asking the
+  hub and says when its link has expired. The remove panel says the
+  order it works in and is offered only to those who may remove.
+- Fleet counts a machine with an absent path as differing. Tables keep
+  a least width; headings, alerts and the top bar hold on narrow
+  screens.
+- The quickstart installs the `minosctl` archives the hub serves, which
+  the one-line attach needs on one machine.
+
+### Upgrade notes
+
+- None for the hub: the database is unchanged.
+- The agent is unchanged: an attached cluster needs no agent update.
+
 ## 0.2.0-alpha.16
 
 A pre-release that attaches a cluster with one line in a terminal and
