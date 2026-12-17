@@ -351,6 +351,7 @@ const (
 	ApplyGateMachineNotReady       ApplyGate = "machineNotReady"
 	ApplyGateMachineNotRunning     ApplyGate = "machineNotRunning"
 	ApplyGateMachineUnreachable    ApplyGate = "machineUnreachable"
+	ApplyGateMachinesNotListed     ApplyGate = "machinesNotListed"
 	ApplyGateNewConnectionRefused  ApplyGate = "newConnectionRefused"
 	ApplyGateNodeNotShown          ApplyGate = "nodeNotShown"
 	ApplyGateStaticPodNotRestarted ApplyGate = "staticPodNotRestarted"
@@ -378,6 +379,8 @@ func (e ApplyGate) Valid() bool {
 	case ApplyGateMachineNotRunning:
 		return true
 	case ApplyGateMachineUnreachable:
+		return true
+	case ApplyGateMachinesNotListed:
 		return true
 	case ApplyGateNewConnectionRefused:
 		return true

@@ -108,6 +108,11 @@ const (
 	// try: a firewall that keeps open connections and refuses new ones
 	// passes every other gate (a stand saw it).
 	GateNewConnection Gate = "newConnectionRefused"
+	// GateMachinesNotListed: the agent no longer lists every machine it
+	// listed when the rollout began, or cannot list them: a change after
+	// which the agent cannot see the cluster leaves the hub blind and the
+	// console unable to repair it.
+	GateMachinesNotListed Gate = "machinesNotListed"
 )
 
 // kubeletCondition is the name of Talos's unmet condition for the

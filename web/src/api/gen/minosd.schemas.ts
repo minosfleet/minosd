@@ -348,6 +348,7 @@ export const ApplyGate = {
   ApplyGateKubernetesApiRefused: 'kubernetesApiRefused',
   ApplyGateNodeNotShown: 'nodeNotShown',
   ApplyGateNewConnectionRefused: 'newConnectionRefused',
+  ApplyGateMachinesNotListed: 'machinesNotListed',
 } as const;
 
 /**

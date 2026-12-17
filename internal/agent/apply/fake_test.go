@@ -130,6 +130,10 @@ type cluster struct {
 	tried   time.Time
 	windows []time.Duration // the window of every try, in order
 	apiDown bool            // the Kubernetes API refuses the agent while a try runs
+	// blind: while a try runs the agent lists only the machine under it
+	// (discovery switched off with nothing else to list the rest);
+	// blindErr: the list fails instead.
+	blind, blindErr bool
 	// For the leak probe: the scenario's own intent, Events refused, a
 	// rollout already running.
 	intent     string
@@ -241,8 +245,23 @@ func (f *fake) deaf(n *fnode) bool { return n.deafAfterTry && !n.tryUntil.IsZero
 func (f *fake) Close() error { return nil }
 
 func (f *fake) Members(context.Context) ([]observe.Member, error) {
+	f.c.mu.Lock()
+	tried := ""
+	for a, n := range f.c.nodes {
+		if !n.tryUntil.IsZero() {
+			tried = a
+		}
+	}
+	blind, blindErr := f.c.blind && tried != "", f.c.blindErr && tried != ""
+	f.c.mu.Unlock()
+	if blindErr {
+		return nil, errors.New("observe: the machines cannot be listed")
+	}
 	var out []observe.Member
 	for _, a := range f.c.order {
+		if blind && a != tried {
+			continue
+		}
 		n := f.c.nodes[a]
 		m := observe.Member{ID: n.hostname, Hostname: n.hostname, ControlPlane: n.cp, FromNode: n.fromNode}
 		if !f.c.noAddr {
