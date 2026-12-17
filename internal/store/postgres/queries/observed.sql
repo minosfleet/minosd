@@ -64,3 +64,17 @@ SELECT * FROM changes WHERE id = $1;
 
 -- name: ListChanges :many
 SELECT * FROM changes ORDER BY id;
+
+-- name: UpsertClusterReadFailure :exec
+-- A word heard again keeps when the failure began.
+INSERT INTO cluster_read_failures (cluster_id, reason, since, heard_at) VALUES ($1, $2, $3, $4)
+ON CONFLICT (cluster_id) DO UPDATE SET reason = excluded.reason, heard_at = excluded.heard_at;
+
+-- name: GetClusterReadFailure :one
+SELECT * FROM cluster_read_failures WHERE cluster_id = $1;
+
+-- name: ListClusterReadFailures :many
+SELECT * FROM cluster_read_failures ORDER BY cluster_id;
+
+-- name: DeleteClusterReadFailure :exec
+DELETE FROM cluster_read_failures WHERE cluster_id = $1;

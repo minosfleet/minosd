@@ -81,6 +81,13 @@ func (q queries) DeleteClusterIntent(a0 context.Context, a1 string) (bool, error
 	return q.q.DeleteClusterIntent(a0, a1)
 }
 
+func (q queries) DeleteClusterReadFailure(a0 context.Context, a1 string) error {
+	if err := q.s.step(Statement, "DeleteClusterReadFailure"); err != nil {
+		return err
+	}
+	return q.q.DeleteClusterReadFailure(a0, a1)
+}
+
 func (q queries) DeleteConfigImport(a0 context.Context, a1 string, a2 string) (bool, error) {
 	if err := q.s.step(Statement, "DeleteConfigImport"); err != nil {
 		var zero bool
@@ -311,6 +318,14 @@ func (q queries) GetClusterObserved(a0 context.Context, a1 string) (store.Cluste
 		return zero, err
 	}
 	return q.q.GetClusterObserved(a0, a1)
+}
+
+func (q queries) GetClusterReadFailure(a0 context.Context, a1 string) (store.ClusterReadFailure, error) {
+	if err := q.s.step(Statement, "GetClusterReadFailure"); err != nil {
+		var zero store.ClusterReadFailure
+		return zero, err
+	}
+	return q.q.GetClusterReadFailure(a0, a1)
 }
 
 func (q queries) GetClusterSettings(a0 context.Context, a1 string) (store.ClusterDoc, error) {
@@ -702,6 +717,14 @@ func (q queries) ListClusterObserved(a0 context.Context) ([]store.ClusterObserve
 		return zero, err
 	}
 	return q.q.ListClusterObserved(a0)
+}
+
+func (q queries) ListClusterReadFailures(a0 context.Context) ([]store.ClusterReadFailure, error) {
+	if err := q.s.step(Statement, "ListClusterReadFailures"); err != nil {
+		var zero []store.ClusterReadFailure
+		return zero, err
+	}
+	return q.q.ListClusterReadFailures(a0)
 }
 
 func (q queries) ListClusters(a0 context.Context) ([]store.Cluster, error) {
@@ -1218,6 +1241,13 @@ func (q queries) UpsertClusterObserved(a0 context.Context, a1 store.ClusterObser
 		return err
 	}
 	return q.q.UpsertClusterObserved(a0, a1)
+}
+
+func (q queries) UpsertClusterReadFailure(a0 context.Context, a1 store.ClusterReadFailure) error {
+	if err := q.s.step(Statement, "UpsertClusterReadFailure"); err != nil {
+		return err
+	}
+	return q.q.UpsertClusterReadFailure(a0, a1)
 }
 
 func (q queries) UpsertClusterSettings(a0 context.Context, a1 store.ClusterDoc) error {

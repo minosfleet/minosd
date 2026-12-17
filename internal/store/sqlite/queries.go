@@ -40,10 +40,13 @@ func found(n int64, err error) (bool, error) { return n > 0, wrap(err) }
 
 func count(n int64, err error) (int64, error) { return n, wrap(err) }
 
-func toCluster(r db.Cluster) store.Cluster                      { return store.Cluster(r) }
-func toJoinToken(r db.JoinToken) store.JoinToken                { return store.JoinToken(r) }
-func toAttachLink(r db.AttachLink) store.AttachLink             { return store.AttachLink(r) }
-func toObserved(r db.ClusterObserved) store.ClusterObserved     { return store.ClusterObserved(r) }
+func toCluster(r db.Cluster) store.Cluster                  { return store.Cluster(r) }
+func toJoinToken(r db.JoinToken) store.JoinToken            { return store.JoinToken(r) }
+func toAttachLink(r db.AttachLink) store.AttachLink         { return store.AttachLink(r) }
+func toObserved(r db.ClusterObserved) store.ClusterObserved { return store.ClusterObserved(r) }
+func toReadFailure(r db.ClusterReadFailure) store.ClusterReadFailure {
+	return store.ClusterReadFailure(r)
+}
 func toMachine(r db.Machine) store.Machine                      { return store.Machine(r) }
 func toChange(r db.Change) store.Change                         { return store.Change(r) }
 func toUser(r db.User) store.User                               { return store.User(r) }
@@ -223,6 +226,24 @@ func (a queries) GetClusterObserved(ctx context.Context, clusterID string) (stor
 func (a queries) ListClusterObserved(ctx context.Context) ([]store.ClusterObserved, error) {
 	r, err := a.q.ListClusterObserved(ctx)
 	return many(r, err, toObserved)
+}
+
+func (a queries) UpsertClusterReadFailure(ctx context.Context, f store.ClusterReadFailure) error {
+	return wrap(a.q.UpsertClusterReadFailure(ctx, db.UpsertClusterReadFailureParams(f)))
+}
+
+func (a queries) GetClusterReadFailure(ctx context.Context, clusterID string) (store.ClusterReadFailure, error) {
+	r, err := a.q.GetClusterReadFailure(ctx, clusterID)
+	return one(r, err, toReadFailure)
+}
+
+func (a queries) ListClusterReadFailures(ctx context.Context) ([]store.ClusterReadFailure, error) {
+	r, err := a.q.ListClusterReadFailures(ctx)
+	return many(r, err, toReadFailure)
+}
+
+func (a queries) DeleteClusterReadFailure(ctx context.Context, clusterID string) error {
+	return wrap(a.q.DeleteClusterReadFailure(ctx, clusterID))
 }
 
 func (a queries) UpsertMachine(ctx context.Context, m store.Machine) error {

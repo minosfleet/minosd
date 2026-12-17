@@ -46,6 +46,15 @@ func (q *Queries) DeleteChangesBeyond(ctx context.Context, arg DeleteChangesBeyo
 	return items, nil
 }
 
+const deleteClusterReadFailure = `-- name: DeleteClusterReadFailure :exec
+DELETE FROM cluster_read_failures WHERE cluster_id = ?
+`
+
+func (q *Queries) DeleteClusterReadFailure(ctx context.Context, clusterID string) error {
+	_, err := q.db.ExecContext(ctx, deleteClusterReadFailure, clusterID)
+	return err
+}
+
 const deleteMachine = `-- name: DeleteMachine :execrows
 DELETE FROM machines WHERE id = ?
 `
@@ -108,6 +117,22 @@ func (q *Queries) GetClusterObserved(ctx context.Context, clusterID string) (Clu
 		&i.LastSeenAt,
 		&i.AgentVersion,
 		&i.Observed,
+	)
+	return i, err
+}
+
+const getClusterReadFailure = `-- name: GetClusterReadFailure :one
+SELECT cluster_id, reason, since, heard_at FROM cluster_read_failures WHERE cluster_id = ?
+`
+
+func (q *Queries) GetClusterReadFailure(ctx context.Context, clusterID string) (ClusterReadFailure, error) {
+	row := q.db.QueryRowContext(ctx, getClusterReadFailure, clusterID)
+	var i ClusterReadFailure
+	err := row.Scan(
+		&i.ClusterID,
+		&i.Reason,
+		&i.Since,
+		&i.HeardAt,
 	)
 	return i, err
 }
@@ -246,6 +271,38 @@ func (q *Queries) ListClusterObserved(ctx context.Context) ([]ClusterObserved, e
 	return items, nil
 }
 
+const listClusterReadFailures = `-- name: ListClusterReadFailures :many
+SELECT cluster_id, reason, since, heard_at FROM cluster_read_failures ORDER BY cluster_id
+`
+
+func (q *Queries) ListClusterReadFailures(ctx context.Context) ([]ClusterReadFailure, error) {
+	rows, err := q.db.QueryContext(ctx, listClusterReadFailures)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClusterReadFailure{}
+	for rows.Next() {
+		var i ClusterReadFailure
+		if err := rows.Scan(
+			&i.ClusterID,
+			&i.Reason,
+			&i.Since,
+			&i.HeardAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMachines = `-- name: ListMachines :many
 SELECT id, cluster_id, doc FROM machines ORDER BY id
 `
@@ -325,6 +382,29 @@ func (q *Queries) UpsertClusterObserved(ctx context.Context, arg UpsertClusterOb
 		arg.LastSeenAt,
 		arg.AgentVersion,
 		arg.Observed,
+	)
+	return err
+}
+
+const upsertClusterReadFailure = `-- name: UpsertClusterReadFailure :exec
+INSERT INTO cluster_read_failures (cluster_id, reason, since, heard_at) VALUES (?, ?, ?, ?)
+ON CONFLICT (cluster_id) DO UPDATE SET reason = excluded.reason, heard_at = excluded.heard_at
+`
+
+type UpsertClusterReadFailureParams struct {
+	ClusterID string
+	Reason    string
+	Since     int64
+	HeardAt   int64
+}
+
+// A word heard again keeps when the failure began.
+func (q *Queries) UpsertClusterReadFailure(ctx context.Context, arg UpsertClusterReadFailureParams) error {
+	_, err := q.db.ExecContext(ctx, upsertClusterReadFailure,
+		arg.ClusterID,
+		arg.Reason,
+		arg.Since,
+		arg.HeardAt,
 	)
 	return err
 }

@@ -3,6 +3,7 @@ package observe
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"slices"
 	"sort"
@@ -99,6 +100,15 @@ const (
 // configuration pipeline refuses it as well.
 func sendable(a netip.Addr) bool { return a.IsValid() && a.Zone() == "" }
 
+// The failures of a read the agent tells the hub by name (ReadFailed): the
+// reader did not open, no machine was found to read, no digest key. Any
+// other error of Collect is told as a failure of the read.
+var (
+	ErrTalosUnreachable = errors.New("observe: the reader of the Talos API did not open")
+	ErrNoMachines       = errors.New("observe: no machine to read: the member list is empty or unreadable, and no node was named")
+	ErrNoDigestKey      = errors.New("observe: no digest key; nothing is sent without one")
+)
+
 // Collect reads the cluster once. An error means that there is no snapshot
 // at all; what could not be read on one machine is a Problem in a snapshot
 // that holds the rest.
@@ -111,11 +121,11 @@ func (c *Collector) Collect(ctx context.Context) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	if key == nil {
-		return Snapshot{}, errors.New("observe: no digest key; nothing is sent without one")
+		return Snapshot{}, ErrNoDigestKey
 	}
 	r, err := c.Open(ctx)
 	if err != nil {
-		return Snapshot{}, err
+		return Snapshot{}, fmt.Errorf("%w: %w", ErrTalosUnreachable, err)
 	}
 	defer r.Close() //nolint:errcheck // a reader that does not close has nothing to lose
 
@@ -210,7 +220,7 @@ func (c *Collector) Collect(ctx context.Context) (Snapshot, error) {
 		}
 	}
 	if len(targets) == 0 {
-		return Snapshot{}, errors.New("observe: no machine to read: the member list is empty or unreadable, and no node was named")
+		return Snapshot{}, ErrNoMachines
 	}
 	if len(targets) > maxMachines {
 		targets = targets[:maxMachines]

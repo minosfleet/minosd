@@ -196,6 +196,13 @@ type ClusterObserved struct {
 	Observed     sql.NullString
 }
 
+type ClusterReadFailure struct {
+	ClusterID string
+	Reason    string
+	Since     int64
+	HeardAt   int64
+}
+
 type ClusterSetting struct {
 	ClusterID string
 	Doc       string

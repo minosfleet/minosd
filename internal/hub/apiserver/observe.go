@@ -349,6 +349,10 @@ func writeObservation(ctx context.Context, q store.Queries, ev *events.Batch, cl
 	if err := q.UpsertClusterObserved(ctx, row); err != nil {
 		return err
 	}
+	// A view ends the agent's word that it cannot read the cluster.
+	if err := q.DeleteClusterReadFailure(ctx, clusterID); err != nil {
+		return err
+	}
 	if c.AttachmentState != string(server.AttachmentStateConnected) {
 		c.AttachmentState = string(server.AttachmentStateConnected)
 		if _, err := q.UpdateClusterAttachment(ctx, c); err != nil {

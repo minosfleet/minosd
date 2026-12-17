@@ -78,6 +78,8 @@ type Link interface {
 	// the read is too large.
 	ConfigImportPoll(ctx context.Context, epoch uint64, stream string) (linkclient.ConfigImportOffer, bool, error)
 	ConfigImportRead(ctx context.Context, epoch uint64, stream, request string, m *linkclient.ConfigImportMachine, total uint32) error
+	// ReadFailed says that the cluster could not be read, and why.
+	ReadFailed(ctx context.Context, epoch uint64, stream string, reason linkclient.ReadFailure) error
 	// Binding names the binding of the identity held; empty for none.
 	Binding() string
 	// Close ends the idle connections: the next call dials anew, with the
@@ -313,6 +315,12 @@ type Agent struct {
 	intent   *linkclient.Intent
 	// configImports says that the hub of the session takes config imports.
 	configImports bool
+	// readFailures says that the hub of the session takes the word that
+	// the cluster could not be read; failSaid is when it was last taken in
+	// this session (zero for never), failWord which reason it was.
+	readFailures bool
+	failSaid     time.Time
+	failWord     linkclient.ReadFailure
 
 	// applyRequests says that the hub of the session takes apply requests;
 	// noApply that it answered them "unimplemented" in this session.
@@ -1060,6 +1068,9 @@ func (a *Agent) hello(ctx context.Context) time.Duration {
 	// one had not, and may take apply requests.
 	a.noIntent = false
 	a.configImports = sess.ConfigImports
+	// The word that the cluster cannot be read is said anew in each
+	// session.
+	a.readFailures, a.failSaid, a.failWord = sess.ReadFailures, time.Time{}, 0
 	a.applyRequests, a.noApply = sess.ApplyRequests, false
 	a.applyTakeover = sess.ApplyTakeover
 	// A report of an update is sent in the session it was offered in only.
@@ -1122,8 +1133,11 @@ func (a *Agent) snapshot(ctx context.Context) time.Duration {
 				return 0
 			}
 			a.say(slog.LevelError, StateReporting, "the cluster could not be read; nothing is sent", "error", err.Error())
-			return a.fail()
+			return a.readFailed(ctx, err)
 		}
+		// A read that succeeds ends the failure: the next one is said at
+		// once.
+		a.failSaid, a.failWord = time.Time{}, 0
 		if !a.components {
 			// A hub that does not take the system components refuses a
 			// chunk that holds one: it is sent the rest.
@@ -1367,4 +1381,60 @@ func (a *Agent) HandOver(ctx context.Context) bool {
 	}
 	a.log.Info("agent: this pod gives up the agent's Lease and ended its session at the hub; the next pod may take it at once", "epoch", epoch)
 	return true
+}
+
+// readFailure is the reason a failed read is told to the hub by: the
+// protocol's closed list, never the error's text.
+func readFailure(err error) linkclient.ReadFailure {
+	switch {
+	case errors.Is(err, observe.ErrTalosUnreachable):
+		return linkclient.ReadFailureTalosUnreachable
+	case errors.Is(err, observe.ErrNoMachines):
+		return linkclient.ReadFailureNoMachinesListed
+	case errors.Is(err, observe.ErrNoDigestKey):
+		return linkclient.ReadFailureNoDigestKey
+	}
+	return linkclient.ReadFailureReadFailed
+}
+
+// readFailed tells the hub of the session that the cluster could not be
+// read, when the hub takes it: at the first failure, then once a period
+// while reads keep failing, and at once when the reason changes. It returns
+// how long to wait before the next read. The word is a courtesy to the
+// people looking at the hub: one that is not taken is not sent again before
+// its time, and only an answer that ends the session or the certificate
+// changes what the agent does.
+func (a *Agent) readFailed(ctx context.Context, cause error) time.Duration {
+	wait := a.fail()
+	if !a.readFailures || !a.session {
+		return wait
+	}
+	word, now := readFailure(cause), a.now()
+	if word == a.failWord && !a.failSaid.IsZero() && now.Sub(a.failSaid) < a.cfg.Period {
+		return wait
+	}
+	a.failSaid, a.failWord = now, word
+	err := a.call(func() error { return a.cfg.Link.ReadFailed(ctx, a.epoch, a.stream, word) })
+	switch {
+	case err == nil:
+		a.log.Info("agent: the hub was told that the cluster cannot be read", "reason", word.String())
+	case ctx.Err() != nil:
+		return 0
+	case errors.Is(err, linkclient.ErrUnimplemented):
+		a.readFailures = false
+	case errors.Is(err, linkclient.ErrFenced):
+		// As for a snapshot (A2): disconnect, back off, say Hello again.
+		a.session = false
+		a.fenceUp(errFenceSession)
+		a.cfg.Link.Close()
+		a.say(slog.LevelInfo, StateConnecting, "the hub answered Fenced: the session is no longer this agent's; asking for a new one")
+	case final(err):
+		return a.stop(ctx, err)
+	default:
+		if errors.Is(err, linkclient.ErrNoIdentity) {
+			a.identity = false
+		}
+		a.log.Warn("agent: the hub could not be told that the cluster cannot be read; told again in a period", "error", err.Error())
+	}
+	return wait
 }

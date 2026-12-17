@@ -736,6 +736,9 @@ type Session struct {
 	// ConfigImports says that the hub takes ConfigImportPoll and
 	// ConfigImportRead. An agent asks them only of a hub that says so.
 	ConfigImports bool
+	// ReadFailures says that the hub takes ReadFailed. An agent sends it
+	// only to a hub that says so.
+	ReadFailures bool
 }
 
 // Hello asks for a session. ErrBusy says that another stream holds one;
@@ -789,7 +792,7 @@ func (c *Client) Hello(ctx context.Context, h Hello) (Session, error) {
 		return Session{}, ErrBusy
 	case *linkv1alpha1.HelloResponse_Session:
 		s := r.Session
-		out := Session{Epoch: s.GetEpoch(), Position: s.GetPosition(), HasPosition: s.Position != nil, Numbered: s.GetNumberedSnapshots(), Components: s.GetComponents(), Settings: s.GetSettings(), HostNames: s.GetHostNames(), EtcdMemberStatus: s.GetEtcdMemberStatus(), KernelAndBoot: s.GetKernelAndBoot(), DrainHolds: s.GetDrainHolds(), PinnedPods: s.GetPinnedPods(), ConfigNames: s.GetConfigNames(), ApplyRequests: s.GetApplyRequests(), ApplyTakeover: s.GetApplyTakeover(), ApplyWait: s.GetApplyWait(), AgentUpdates: s.GetAgentUpdates(), UpgradeRequests: s.GetUpgradeRequests(), ConfigImports: s.GetConfigImports()}
+		out := Session{Epoch: s.GetEpoch(), Position: s.GetPosition(), HasPosition: s.Position != nil, Numbered: s.GetNumberedSnapshots(), Components: s.GetComponents(), Settings: s.GetSettings(), HostNames: s.GetHostNames(), EtcdMemberStatus: s.GetEtcdMemberStatus(), KernelAndBoot: s.GetKernelAndBoot(), DrainHolds: s.GetDrainHolds(), PinnedPods: s.GetPinnedPods(), ConfigNames: s.GetConfigNames(), ApplyRequests: s.GetApplyRequests(), ApplyTakeover: s.GetApplyTakeover(), ApplyWait: s.GetApplyWait(), AgentUpdates: s.GetAgentUpdates(), UpgradeRequests: s.GetUpgradeRequests(), ConfigImports: s.GetConfigImports(), ReadFailures: s.GetReadFailures()}
 		switch s.GetResume() {
 		case linkv1alpha1.Resume_RESUME_SNAPSHOT:
 			out.Snapshot = true

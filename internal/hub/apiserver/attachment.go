@@ -88,8 +88,16 @@ func (s *Server) WatchAttachments(ctx context.Context, every time.Duration) {
 			if err != nil {
 				return err
 			}
+			failures, err := readFailures(ctx, q)
+			if err != nil {
+				return err
+			}
 			for _, o := range observed {
 				seen[o.ClusterID] = o.LastSeenAt
+			}
+			// An agent's word that it cannot read counts as hearing it.
+			for id, f := range failures {
+				seen[id] = heardAt(seen[id], f)
 			}
 			for _, r := range rows {
 				next[r.ID] = AttachmentState(r.AttachmentState, seen[r.ID], now, s.stale, s.silence)

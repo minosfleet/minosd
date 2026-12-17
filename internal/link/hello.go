@@ -324,7 +324,7 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 		Epoch: uint64(epoch), Resume: linkv1alpha1.Resume_RESUME_SNAPSHOT, NumberedSnapshots: true, Components: true, Settings: true, HostNames: true, EtcdMemberStatus: true, KernelAndBoot: true, DrainHolds: true, PinnedPods: true, ConfigNames: true,
 		ApplyRequests: s.apply != nil, ApplyTakeover: s.apply != nil, ApplyWait: s.apply != nil && s.applyWords,
 		AgentUpdates: s.apply != nil && s.update != nil, UpgradeRequests: s.apply != nil && s.upgrade != nil,
-		ConfigImports: s.configImport != nil,
+		ConfigImports: s.configImport != nil, ReadFailures: s.readFailure != nil,
 	}}}, nil
 }
 
