@@ -333,7 +333,7 @@ function exactly(users: ReadonlyMap<string, User> | undefined, text: string): Us
 }
 
 export function PersonField(p: { text: string; onText(t: string): void; onPick(id: string): void; autoFocus?: boolean }) {
-  const { users } = useAllUsers();
+  const { users, complete } = useAllUsers();
   const t = p.text.trim().toLowerCase();
   const options = useMemo(() => {
     if (!users || !t) {
@@ -358,9 +358,10 @@ export function PersonField(p: { text: string; onText(t: string): void; onPick(i
         p.onText(v);
         // A text that names exactly one person of all the hub knows chooses that person: the list
         // hides an option equal to the text, so there would be nothing left to click. Two people
-        // of one name are not chosen between; the line below says who was found.
+        // of one name are not chosen between; the line below says who was found. Where the list
+        // of users was cut short, one match is not known to be the only one: nobody is chosen.
         const exact = exactly(users, v);
-        p.onPick(exact.length === 1 && exact[0] ? exact[0].id : "");
+        p.onPick(complete && exact.length === 1 && exact[0] ? exact[0].id : "");
       }}
       autoFocus={p.autoFocus}
       options={options}
