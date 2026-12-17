@@ -57,7 +57,7 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// cannot move, and that it hands a running apply request to the
 		// next session (asked for only by an agent that takes one), and that
 		// it takes kernel parameter names and registry hosts in clear.
-		"AgentLink.Hello": "busy session.agent_updates session.apply_requests session.apply_takeover session.apply_wait session.components session.config_imports session.config_names session.drain_holds session.epoch session.etcd_member_status session.host_names session.kernel_and_boot session.numbered_snapshots session.pinned_pods session.position session.resume session.settings session.upgrade_requests",
+		"AgentLink.Hello": "busy session.agent_updates session.apply_requests session.apply_takeover session.apply_wait session.components session.config_imports session.config_names session.drain_holds session.epoch session.etcd_member_status session.host_names session.kernel_and_boot session.numbered_snapshots session.pinned_pods session.position session.read_failures session.resume session.settings session.upgrade_requests",
 		// "Send a snapshot" is the one thing an answer asks for, and it is
 		// what the protocol has the agent do by itself after any break.
 		"AgentLink.SnapshotChunk": "chunk_ack.index fenced need_snapshot.position need_snapshot.why",
@@ -67,6 +67,10 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// The receipt of a hand-over, or "fenced": neither asks anything of
 		// the agent, which has given up the Lease and stops reporting.
 		"AgentLink.HandOver": "fenced handed_over",
+		// The receipt of a word that the cluster cannot be read, or
+		// "fenced": neither asks anything of the agent, which reads again
+		// in its own time.
+		"AgentLink.ReadFailed": "fenced noted",
 		// The owner's intent for the agent's own cluster, "none", or
 		// "fenced". The intent is data the agent compares the machines
 		// with; nothing in the agent applies it, and the observe mode has
