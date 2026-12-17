@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/auth"
 	"github.com/minosfleet/minosd/internal/store"
 )
 
@@ -32,7 +33,9 @@ func shownAttachment(t *testing.T, s *Server) server.Attachment {
 	if !isOK {
 		t.Fatalf("got %T", resp)
 	}
-	listed, err := s.ListClusters(context.Background(), server.ListClustersRequestObject{})
+	// The list shows what a viewer of the cluster may see.
+	viewer := auth.WithPrincipal(context.Background(), &auth.Principal{Kind: auth.KindUser, UserID: "us-1", Grants: []auth.Grant{{Role: auth.Viewer, Clusters: []string{"cl-1"}}}})
+	listed, err := s.ListClusters(viewer, server.ListClustersRequestObject{})
 	if err != nil {
 		t.Fatal(err)
 	}
