@@ -107,7 +107,9 @@ func runStand(t *testing.T, root string, s stand) {
 
 	// The stand's own talosconfig file, and the stand's context in it by
 	// name.
-	open := func(ctx context.Context) (TalosReader, error) { return OpenTalos(ctx, talosconfig, talosContext, nil, nil) }
+	open := func(ctx context.Context) (TalosReader, error) {
+		return OpenTalos(ctx, talosconfig, talosContext, nil, nil)
+	}
 	c := &Collector{Open: open, Keys: store}
 
 	tmp := t.TempDir()
