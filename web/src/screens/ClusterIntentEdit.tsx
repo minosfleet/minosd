@@ -449,7 +449,10 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
                 setOutcome({ kind: "notDeleted" });
                 return;
               }
-              throw e;
+              // Already gone (deleted elsewhere, or a first answer was lost): what was asked for is done.
+              if (!(e instanceof ApiError && e.status === 404)) {
+                throw e;
+              }
             }
             // Gone: its paths are none at once, so that the intent is not asked again (a 404) before they are read.
             const paths = `/api/v1alpha1/clusters/${c.id}/intent/paths`;

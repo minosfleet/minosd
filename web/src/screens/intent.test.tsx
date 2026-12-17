@@ -417,6 +417,31 @@ describe("the edit mode", () => {
   });
 });
 
+describe("deleting the configuration from the edit mode", () => {
+  const del = async () => {
+    fireEvent.click(screen.getByRole("button", { name: /^Delete…/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete the intent" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+  };
+
+  it("deletes the version it read: the etag goes in If-Match", async () => {
+    answer = () => json(204, null);
+    await editing();
+    await del();
+    expect([sent[0]?.method, sent[0]?.path, sent[0]?.headers.get("If-Match")]).toEqual(["DELETE", `${api}/clusters/cl-a/intent`, '"e-4"']);
+  });
+
+  it("says nothing was deleted on 412, and keeps the page and the text", async () => {
+    answer = () => json(412, { title: "Precondition Failed", status: 412, detail: "If-Match does not match" });
+    const area = await editing();
+    typeText(area, "mine\n");
+    await del();
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Not deleted."));
+    expect(screen.queryByRole("button", { name: "Delete the intent" })).toBeNull();
+    expect(textOf(area)).toBe("mine\n");
+  });
+});
+
 describe("the Intent tab's paths, by document", () => {
   it("groups the paths by document, opens a document with a path that does not match, and folds the documents that match", async () => {
     allPaths = [
