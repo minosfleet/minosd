@@ -83,6 +83,39 @@ model Attachment {
    * in the cluster (the agent's `--config-import`). Absent from an agent older than this field.
    */
   configImport?: ConfigImportPermission;
+
+  /**
+   * Present while the agent's newest word is that it cannot read its cluster: it is connected and
+   * sends no view. The last view stays, as last known. A view the agent sends ends it.
+   */
+  readFailure?: ReadFailure;
+}
+
+/** Why the agent cannot read its cluster, and since when. */
+model ReadFailure {
+  reason: ReadFailureReason;
+
+  /** When the hub first heard it after the agent's last view. */
+  since: utcDateTime;
+}
+
+/** Why the agent cannot read its cluster, as the agent says it. New values may be added. */
+@extension(
+  "x-enum-varnames",
+  #["ReadFailureTalosUnreachable", "ReadFailureNoMachinesListed", "ReadFailureNoDigestKey", "ReadFailureReadFailed"]
+)
+enum ReadFailureReason {
+  /** The agent cannot open its connection to the Talos API. */
+  talosUnreachable,
+
+  /** The agent finds no machine to read. */
+  noMachinesListed,
+
+  /** The agent has no digest key, and sends nothing without one. */
+  noDigestKey,
+
+  /** Any other failure of a read. */
+  readFailed,
 }
 
 /** The owner's setting for config imports, as the agent says it. New values may be added. */

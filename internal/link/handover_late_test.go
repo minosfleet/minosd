@@ -158,6 +158,15 @@ func lateCalls() []lateCall {
 			},
 			state: func(s *stand, a agent) string { r := s.upgradeRow(upA); return r.State + " " + r.Machines },
 		},
+		{
+			name:    "a word that the cluster cannot be read",
+			prepare: func(s *stand, a agent, e uint64) { s.server.readFailure = apiserver.ReadFailure(nil) },
+			call: func(s *stand, a agent, e uint64) (bool, string) {
+				resp, err := s.readFailed(a.id, e, "s1", linkv1alpha1.ReadFailure_READ_FAILURE_NO_MACHINES_LISTED)
+				return err == nil && resp.GetFenced() != nil, fmt.Sprintf("%v %v", resp, err)
+			},
+			state: func(s *stand, a agent) string { return s.readFailureRow("cl-1") },
+		},
 	}
 }
 

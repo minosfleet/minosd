@@ -2625,6 +2625,30 @@ func (e OperationState) Valid() bool {
 	}
 }
 
+// Defines values for ReadFailureReason.
+const (
+	ReadFailureNoDigestKey      ReadFailureReason = "noDigestKey"
+	ReadFailureNoMachinesListed ReadFailureReason = "noMachinesListed"
+	ReadFailureReadFailed       ReadFailureReason = "readFailed"
+	ReadFailureTalosUnreachable ReadFailureReason = "talosUnreachable"
+)
+
+// Valid indicates whether the value is a known member of the ReadFailureReason enum.
+func (e ReadFailureReason) Valid() bool {
+	switch e {
+	case ReadFailureNoDigestKey:
+		return true
+	case ReadFailureNoMachinesListed:
+		return true
+	case ReadFailureReadFailed:
+		return true
+	case ReadFailureTalosUnreachable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ResourceAction.
 const (
 	Created ResourceAction = "created"
@@ -4012,6 +4036,10 @@ type Attachment struct {
 	// Mode What the agent may do in the cluster, as it said in its last session. The owner sets it on the
 	// agent's Deployment in the cluster; the hub cannot change it.
 	Mode AgentMode `json:"mode"`
+
+	// ReadFailure Present while the agent's newest word is that it cannot read its cluster: it is connected and
+	// sends no view. The last view stays, as last known. A view the agent sends ends it.
+	ReadFailure *ReadFailure `json:"readFailure,omitempty"`
 
 	// State State of the agent's link to the hub.
 	State AttachmentState `json:"state"`
@@ -6633,6 +6661,18 @@ type Problem struct {
 	// Type A URI reference that identifies the problem type.
 	Type *string `json:"type,omitempty"`
 }
+
+// ReadFailure Why the agent cannot read its cluster, and since when.
+type ReadFailure struct {
+	// Reason Why the agent cannot read its cluster, as the agent says it. New values may be added.
+	Reason ReadFailureReason `json:"reason"`
+
+	// Since When the hub first heard it after the agent's last view.
+	Since time.Time `json:"since"`
+}
+
+// ReadFailureReason Why the agent cannot read its cluster, as the agent says it. New values may be added.
+type ReadFailureReason string
 
 // ResetEvent The data of an event named "reset": the stream cannot resume from the Last-Event-ID the client
 // sent, so events were missed. The client reads again whatever it shows.

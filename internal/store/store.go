@@ -550,6 +550,17 @@ type ClusterObserved struct {
 	Observed     sql.NullString // JSON
 }
 
+// ClusterReadFailure is an agent's word that it cannot read its cluster
+// (cache): the reason, a word of the link's closed list, when the hub first
+// heard it after the last snapshot and when it last heard it, in
+// microseconds. The agent's next snapshot deletes it.
+type ClusterReadFailure struct {
+	ClusterID string
+	Reason    string
+	Since     int64
+	HeardAt   int64
+}
+
 // ClusterIntent is the intent an owner declared for a cluster through the
 // API (minosd-owned): Talos patches, refused before they are kept when they
 // carry a form of a secret the hub recognises (package intent). The hub
@@ -1156,6 +1167,13 @@ type Queries interface {
 	UpsertClusterObserved(ctx context.Context, o ClusterObserved) error
 	GetClusterObserved(ctx context.Context, clusterID string) (ClusterObserved, error)
 	ListClusterObserved(ctx context.Context) ([]ClusterObserved, error)
+	// UpsertClusterReadFailure keeps the word; heard again, it keeps
+	// Since and takes the reason and HeardAt.
+	UpsertClusterReadFailure(ctx context.Context, f ClusterReadFailure) error
+	GetClusterReadFailure(ctx context.Context, clusterID string) (ClusterReadFailure, error)
+	ListClusterReadFailures(ctx context.Context) ([]ClusterReadFailure, error)
+	// DeleteClusterReadFailure ends the word: a snapshot was published.
+	DeleteClusterReadFailure(ctx context.Context, clusterID string) error
 	UpsertMachine(ctx context.Context, m Machine) error
 	GetMachine(ctx context.Context, id string) (Machine, error)
 	ListMachines(ctx context.Context) ([]Machine, error)

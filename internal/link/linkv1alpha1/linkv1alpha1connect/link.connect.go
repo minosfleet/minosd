@@ -91,6 +91,8 @@ const (
 	// AgentLinkConfigImportReadProcedure is the fully-qualified name of the AgentLink's
 	// ConfigImportRead RPC.
 	AgentLinkConfigImportReadProcedure = "/minosd.link.v1alpha1.AgentLink/ConfigImportRead"
+	// AgentLinkReadFailedProcedure is the fully-qualified name of the AgentLink's ReadFailed RPC.
+	AgentLinkReadFailedProcedure = "/minosd.link.v1alpha1.AgentLink/ReadFailed"
 )
 
 // AgentEnrolmentClient is a client for the minosd.link.v1alpha1.AgentEnrolment service.
@@ -239,6 +241,13 @@ type AgentLinkClient interface {
 	// fields upgrades own left out; a machine whose configuration holds a
 	// private key anywhere else is not sent, only named with its reason.
 	ConfigImportRead(context.Context, *connect.Request[linkv1alpha1.ConfigImportReadRequest]) (*connect.Response[linkv1alpha1.ConfigImportReadResponse], error)
+	// ReadFailed says, in the agent's session, that the agent could not read
+	// its cluster: it has no snapshot to send. It is sent at once when a read
+	// fails, then once a period while reads keep failing, only to a hub whose
+	// Session said read_failures. It carries a reason from a closed list and
+	// nothing of the error or of the cluster; a snapshot the hub publishes
+	// ends the state.
+	ReadFailed(context.Context, *connect.Request[linkv1alpha1.ReadFailedRequest]) (*connect.Response[linkv1alpha1.ReadFailedResponse], error)
 }
 
 // NewAgentLinkClient constructs a client for the minosd.link.v1alpha1.AgentLink service. By
@@ -336,6 +345,12 @@ func NewAgentLinkClient(httpClient connect.HTTPClient, baseURL string, opts ...c
 			connect.WithSchema(agentLinkMethods.ByName("ConfigImportRead")),
 			connect.WithClientOptions(opts...),
 		),
+		readFailed: connect.NewClient[linkv1alpha1.ReadFailedRequest, linkv1alpha1.ReadFailedResponse](
+			httpClient,
+			baseURL+AgentLinkReadFailedProcedure,
+			connect.WithSchema(agentLinkMethods.ByName("ReadFailed")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -355,6 +370,7 @@ type agentLinkClient struct {
 	upgradeProgress   *connect.Client[linkv1alpha1.UpgradeProgressRequest, linkv1alpha1.UpgradeProgressResponse]
 	configImportPoll  *connect.Client[linkv1alpha1.ConfigImportPollRequest, linkv1alpha1.ConfigImportPollResponse]
 	configImportRead  *connect.Client[linkv1alpha1.ConfigImportReadRequest, linkv1alpha1.ConfigImportReadResponse]
+	readFailed        *connect.Client[linkv1alpha1.ReadFailedRequest, linkv1alpha1.ReadFailedResponse]
 }
 
 // Renew calls minosd.link.v1alpha1.AgentLink.Renew.
@@ -425,6 +441,11 @@ func (c *agentLinkClient) ConfigImportPoll(ctx context.Context, req *connect.Req
 // ConfigImportRead calls minosd.link.v1alpha1.AgentLink.ConfigImportRead.
 func (c *agentLinkClient) ConfigImportRead(ctx context.Context, req *connect.Request[linkv1alpha1.ConfigImportReadRequest]) (*connect.Response[linkv1alpha1.ConfigImportReadResponse], error) {
 	return c.configImportRead.CallUnary(ctx, req)
+}
+
+// ReadFailed calls minosd.link.v1alpha1.AgentLink.ReadFailed.
+func (c *agentLinkClient) ReadFailed(ctx context.Context, req *connect.Request[linkv1alpha1.ReadFailedRequest]) (*connect.Response[linkv1alpha1.ReadFailedResponse], error) {
+	return c.readFailed.CallUnary(ctx, req)
 }
 
 // AgentLinkHandler is an implementation of the minosd.link.v1alpha1.AgentLink service.
@@ -499,6 +520,13 @@ type AgentLinkHandler interface {
 	// fields upgrades own left out; a machine whose configuration holds a
 	// private key anywhere else is not sent, only named with its reason.
 	ConfigImportRead(context.Context, *connect.Request[linkv1alpha1.ConfigImportReadRequest]) (*connect.Response[linkv1alpha1.ConfigImportReadResponse], error)
+	// ReadFailed says, in the agent's session, that the agent could not read
+	// its cluster: it has no snapshot to send. It is sent at once when a read
+	// fails, then once a period while reads keep failing, only to a hub whose
+	// Session said read_failures. It carries a reason from a closed list and
+	// nothing of the error or of the cluster; a snapshot the hub publishes
+	// ends the state.
+	ReadFailed(context.Context, *connect.Request[linkv1alpha1.ReadFailedRequest]) (*connect.Response[linkv1alpha1.ReadFailedResponse], error)
 }
 
 // NewAgentLinkHandler builds an HTTP handler from the service implementation. It returns the path
@@ -592,6 +620,12 @@ func NewAgentLinkHandler(svc AgentLinkHandler, opts ...connect.HandlerOption) (s
 		connect.WithSchema(agentLinkMethods.ByName("ConfigImportRead")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentLinkReadFailedHandler := connect.NewUnaryHandler(
+		AgentLinkReadFailedProcedure,
+		svc.ReadFailed,
+		connect.WithSchema(agentLinkMethods.ByName("ReadFailed")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/minosd.link.v1alpha1.AgentLink/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AgentLinkRenewProcedure:
@@ -622,6 +656,8 @@ func NewAgentLinkHandler(svc AgentLinkHandler, opts ...connect.HandlerOption) (s
 			agentLinkConfigImportPollHandler.ServeHTTP(w, r)
 		case AgentLinkConfigImportReadProcedure:
 			agentLinkConfigImportReadHandler.ServeHTTP(w, r)
+		case AgentLinkReadFailedProcedure:
+			agentLinkReadFailedHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -685,4 +721,8 @@ func (UnimplementedAgentLinkHandler) ConfigImportPoll(context.Context, *connect.
 
 func (UnimplementedAgentLinkHandler) ConfigImportRead(context.Context, *connect.Request[linkv1alpha1.ConfigImportReadRequest]) (*connect.Response[linkv1alpha1.ConfigImportReadResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("minosd.link.v1alpha1.AgentLink.ConfigImportRead is not implemented"))
+}
+
+func (UnimplementedAgentLinkHandler) ReadFailed(context.Context, *connect.Request[linkv1alpha1.ReadFailedRequest]) (*connect.Response[linkv1alpha1.ReadFailedResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("minosd.link.v1alpha1.AgentLink.ReadFailed is not implemented"))
 }

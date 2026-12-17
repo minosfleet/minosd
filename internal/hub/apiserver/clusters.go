@@ -19,7 +19,11 @@ import (
 // clusterView renders a cluster as the API shows it: the attachment record,
 // and what its agent last reported when there is a report. The state is the
 // one at the time of the call (AttachmentState).
-func (s *Server) clusterView(c store.Cluster, o *store.ClusterObserved) (server.Cluster, error) {
+//
+// f is the agent's word that it cannot read the cluster, if any: heard
+// after the last report, it counts as hearing the agent and is shown as the
+// attachment's readFailure.
+func (s *Server) clusterView(c store.Cluster, o *store.ClusterObserved, f *store.ClusterReadFailure) (server.Cluster, error) {
 	var lastSeen sql.NullInt64
 	if o != nil {
 		lastSeen = o.LastSeenAt
@@ -31,7 +35,12 @@ func (s *Server) clusterView(c store.Cluster, o *store.ClusterObserved) (server.
 		Etag:        c.Etag,
 		CreatedAt:   store.Time(c.CreatedAt),
 		Apply:       ptr(applySetting(c)),
-		Attachment:  server.Attachment{State: AttachmentState(c.AttachmentState, lastSeen, s.now(), s.stale, s.silence), Mode: agentMode(c), AttachedAt: store.NullTime(c.AttachedAt)},
+		Attachment:  server.Attachment{State: AttachmentState(c.AttachmentState, heardAt(lastSeen, f), s.now(), s.stale, s.silence), Mode: agentMode(c), AttachedAt: store.NullTime(c.AttachedAt)},
+	}
+	// Only of a cluster whose agent is joined: pending and detached say
+	// nothing of a read.
+	if st := out.Attachment.State; st == server.AttachmentStateConnected || st == server.AttachmentStateStale || st == server.AttachmentStateDisconnected {
+		out.Attachment.ReadFailure = readFailureView(lastSeen, f)
 	}
 	// What the agent said of config imports in its last Hello; nothing for
 	// an agent that did not say.
@@ -98,7 +107,11 @@ func (s *Server) getCluster(ctx context.Context, q store.Queries, id string) (vi
 	case !errors.Is(err, store.ErrNotFound):
 		return view, row, false, err
 	}
-	view, err = s.clusterView(row, obs)
+	failure, err := readFailureOf(ctx, q, id)
+	if err != nil {
+		return view, row, false, err
+	}
+	view, err = s.clusterView(row, obs, failure)
 	if err != nil {
 		return view, row, false, err
 	}
@@ -184,7 +197,7 @@ func (s *Server) CreateCluster(ctx context.Context, req server.CreateClusterRequ
 			}
 			row.ApplySetting = store.ApplyOnRequest
 		}
-		view, err := s.clusterView(row, nil)
+		view, err := s.clusterView(row, nil, nil)
 		if err != nil {
 			return err
 		}
@@ -226,6 +239,10 @@ func (s *Server) ListClusters(ctx context.Context, req server.ListClustersReques
 		for i := range observed {
 			byCluster[observed[i].ClusterID] = &observed[i]
 		}
+		failures, err := readFailures(ctx, q)
+		if err != nil {
+			return err
+		}
 		said, err := q.ListAgentImages(ctx)
 		if err != nil {
 			return err
@@ -240,7 +257,7 @@ func (s *Server) ListClusters(ctx context.Context, req server.ListClustersReques
 			if !canSee(ctx, row.ID) {
 				continue
 			}
-			c, err := s.clusterView(row, byCluster[row.ID])
+			c, err := s.clusterView(row, byCluster[row.ID], failures[row.ID])
 			if err != nil {
 				return err
 			}

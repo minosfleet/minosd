@@ -422,3 +422,15 @@ func (l linkService) ApplyWait(ctx context.Context, req *connect.Request[linkv1a
 
 // busyKey names a call of a cluster that is on its way through the hub.
 func busyKey(clusterID, path string) string { return clusterID + "\x00" + path }
+
+func (l linkService) ReadFailed(ctx context.Context, req *connect.Request[linkv1alpha1.ReadFailedRequest]) (*connect.Response[linkv1alpha1.ReadFailedResponse], error) {
+	id, err := l.caller(ctx, req.Peer().Addr)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := l.s.readFailed(ctx, id, req.Msg, req.Peer().Addr)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(resp), nil
+}

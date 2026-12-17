@@ -294,6 +294,7 @@ func Run(t *testing.T, d Dialect) {
 				"join token":      func() error { _, err := q.GetJoinToken(ctx, "x"); return err },
 				"join token hash": func() error { _, err := q.GetJoinTokenByHash(ctx, "x"); return err },
 				"observed":        func() error { _, err := q.GetClusterObserved(ctx, "x"); return err },
+				"read failure":    func() error { _, err := q.GetClusterReadFailure(ctx, "x"); return err },
 				"machine":         func() error { _, err := q.GetMachine(ctx, "x"); return err },
 				"health":          func() error { _, err := q.GetClusterHealth(ctx, "x"); return err },
 				"change":          func() error { _, err := q.GetChange(ctx, "x"); return err },
@@ -396,6 +397,32 @@ func Run(t *testing.T, d Dialect) {
 		})
 	})
 
+	t.Run("a read failure heard again keeps when it began, and goes", func(t *testing.T) {
+		s := d.Open(t)
+		write(t, s, func(q store.Queries) error {
+			return errors.Join(q.InsertCluster(ctx, cluster("cl-1", "one")),
+				q.UpsertClusterReadFailure(ctx, store.ClusterReadFailure{ClusterID: "cl-1", Reason: "noMachinesListed", Since: 10, HeardAt: 10}),
+				q.UpsertClusterReadFailure(ctx, store.ClusterReadFailure{ClusterID: "cl-1", Reason: "talosUnreachable", Since: 20, HeardAt: 20}))
+		})
+		read(t, s, func(q store.Queries) error {
+			f, err := q.GetClusterReadFailure(ctx, "cl-1")
+			if want := (store.ClusterReadFailure{ClusterID: "cl-1", Reason: "talosUnreachable", Since: 10, HeardAt: 20}); err != nil || f != want {
+				t.Errorf("kept %+v, %v; want %+v", f, err, want)
+			}
+			if all, err := q.ListClusterReadFailures(ctx); err != nil || len(all) != 1 {
+				t.Errorf("listed %+v, %v", all, err)
+			}
+			return nil
+		})
+		write(t, s, func(q store.Queries) error { return q.DeleteClusterReadFailure(ctx, "cl-1") })
+		read(t, s, func(q store.Queries) error {
+			if _, err := q.GetClusterReadFailure(ctx, "cl-1"); !errors.Is(err, store.ErrNotFound) {
+				t.Errorf("after the delete: %v", err)
+			}
+			return nil
+		})
+	})
+
 	t.Run("a cluster takes its join tokens and its cache with it", func(t *testing.T) {
 		s := d.Open(t)
 		write(t, s, func(q store.Queries) error {
@@ -405,6 +432,7 @@ func Run(t *testing.T, d Dialect) {
 					q.InsertJoinToken(ctx, store.JoinToken{ID: "jt-" + id, ClusterID: id, SecretHash: "h-" + id, State: "active"}),
 					q.InsertAttachLink(ctx, store.AttachLink{ID: "al-" + id, ClusterID: id, SecretHash: "hl-" + id, State: "active", CreatedByKind: "user"}),
 					q.UpsertClusterObserved(ctx, store.ClusterObserved{ClusterID: id}),
+					q.UpsertClusterReadFailure(ctx, store.ClusterReadFailure{ClusterID: id, Reason: "readFailed", Since: 1, HeardAt: 1}),
 					q.UpsertMachine(ctx, store.Machine{ID: "mc-" + id, ClusterID: id, Doc: "{}"}),
 					q.UpsertClusterHealth(ctx, store.ClusterDoc{ClusterID: id, Doc: "{}"}),
 					q.InsertChange(ctx, store.Change{ID: "ch-" + id, ClusterID: id, Doc: "{}"}))
@@ -422,12 +450,13 @@ func Run(t *testing.T, d Dialect) {
 		})
 		read(t, s, func(q store.Queries) error {
 			for what, fn := range map[string]func(id string) error{
-				"join token":  func(id string) error { _, err := q.GetJoinTokenByHash(ctx, "h-"+id); return err },
-				"attach link": func(id string) error { _, err := q.GetAttachLinkByHash(ctx, "hl-"+id); return err },
-				"observed":    func(id string) error { _, err := q.GetClusterObserved(ctx, id); return err },
-				"machine":     func(id string) error { _, err := q.GetMachine(ctx, "mc-"+id); return err },
-				"health":      func(id string) error { _, err := q.GetClusterHealth(ctx, id); return err },
-				"change":      func(id string) error { _, err := q.GetChange(ctx, "ch-"+id); return err },
+				"join token":   func(id string) error { _, err := q.GetJoinTokenByHash(ctx, "h-"+id); return err },
+				"attach link":  func(id string) error { _, err := q.GetAttachLinkByHash(ctx, "hl-"+id); return err },
+				"observed":     func(id string) error { _, err := q.GetClusterObserved(ctx, id); return err },
+				"read failure": func(id string) error { _, err := q.GetClusterReadFailure(ctx, id); return err },
+				"machine":      func(id string) error { _, err := q.GetMachine(ctx, "mc-"+id); return err },
+				"health":       func(id string) error { _, err := q.GetClusterHealth(ctx, id); return err },
+				"change":       func(id string) error { _, err := q.GetChange(ctx, "ch-"+id); return err },
 			} {
 				if err := fn("cl-gone"); !errors.Is(err, store.ErrNotFound) {
 					t.Errorf("%s of the deleted cluster: %v, want ErrNotFound", what, err)

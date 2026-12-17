@@ -8518,6 +8518,11 @@ components:
           description: |-
             Whether the agent reads the machines' configurations for a config import: the owner's setting
             in the cluster (the agent's `--config-import`). Absent from an agent older than this field.
+        readFailure:
+          $ref: '#/components/schemas/ReadFailure'
+          description: |-
+            Present while the agent's newest word is that it cannot read its cluster: it is connected and
+            sends no view. The last view stays, as last known. A view the agent sends ends it.
       unevaluatedProperties:
         not: {}
       description: How the cluster is attached to the hub. Set by the server.
@@ -13575,6 +13580,34 @@ components:
       unevaluatedProperties:
         not: {}
       description: An error, as RFC 9457 problem details.
+    ReadFailure:
+      type: object
+      required:
+        - reason
+        - since
+      properties:
+        reason:
+          $ref: '#/components/schemas/ReadFailureReason'
+        since:
+          type: string
+          format: date-time
+          description: When the hub first heard it after the agent's last view.
+      unevaluatedProperties:
+        not: {}
+      description: Why the agent cannot read its cluster, and since when.
+    ReadFailureReason:
+      type: string
+      enum:
+        - talosUnreachable
+        - noMachinesListed
+        - noDigestKey
+        - readFailed
+      description: Why the agent cannot read its cluster, as the agent says it. New values may be added.
+      x-enum-varnames:
+        - ReadFailureTalosUnreachable
+        - ReadFailureNoMachinesListed
+        - ReadFailureNoDigestKey
+        - ReadFailureReadFailed
     ResetEvent:
       type: object
       required:

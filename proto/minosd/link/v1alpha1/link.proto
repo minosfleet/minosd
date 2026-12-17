@@ -118,6 +118,14 @@ service AgentLink {
   // fields upgrades own left out; a machine whose configuration holds a
   // private key anywhere else is not sent, only named with its reason.
   rpc ConfigImportRead(ConfigImportReadRequest) returns (ConfigImportReadResponse);
+
+  // ReadFailed says, in the agent's session, that the agent could not read
+  // its cluster: it has no snapshot to send. It is sent at once when a read
+  // fails, then once a period while reads keep failing, only to a hub whose
+  // Session said read_failures. It carries a reason from a closed list and
+  // nothing of the error or of the cluster; a snapshot the hub publishes
+  // ends the state.
+  rpc ReadFailed(ReadFailedRequest) returns (ReadFailedResponse);
 }
 
 // What the agent says of config imports in its Hello: the owner's setting,
@@ -453,6 +461,10 @@ message Session {
   // The hub takes ConfigImportPoll and ConfigImportRead. An agent asks
   // them only when told this in its session.
   bool config_imports = 18;
+
+  // The hub takes ReadFailed. An agent sends it only when told this in its
+  // session.
+  bool read_failures = 19;
 }
 
 // A live session belongs to another stream. Nothing changed; the agent
@@ -1615,3 +1627,35 @@ message ConfigImportReadResponse {
 message ConfigImportReadTaken {}
 
 message ConfigImportUnknown {}
+
+// Why the agent could not read its cluster. A closed list: the agent never
+// sends the error itself.
+enum ReadFailure {
+  READ_FAILURE_UNSPECIFIED = 0;
+  // The agent could not open its reader of the Talos API.
+  READ_FAILURE_TALOS_UNREACHABLE = 1;
+  // The agent found no machine to read: Talos's member list and the
+  // cluster's other sources named none, or could not be read.
+  READ_FAILURE_NO_MACHINES_LISTED = 2;
+  // The agent has no digest key, and sends nothing without one.
+  READ_FAILURE_NO_DIGEST_KEY = 3;
+  // Any other failure of a read.
+  READ_FAILURE_READ_FAILED = 4;
+}
+
+message ReadFailedRequest {
+  // The session it is said in: its number and the stream of its Hello.
+  uint64 epoch = 1;
+  string stream = 2;
+  ReadFailure reason = 3;
+}
+
+message ReadFailedResponse {
+  oneof reply {
+    ReadFailureNoted noted = 1;
+    Fenced fenced = 2;
+  }
+}
+
+// The hub keeps the reason until the agent's next snapshot.
+message ReadFailureNoted {}

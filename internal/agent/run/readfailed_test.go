@@ -1,0 +1,141 @@
+package run
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/link/linkclient"
+)
+
+func (s *scripted) ReadFailed(_ context.Context, epoch uint64, stream string, reason linkclient.ReadFailure) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.note("readfailed epoch=%d reason=%s", epoch, reason)
+	if len(s.readFailErrs) > 0 {
+		err := s.readFailErrs[0]
+		s.readFailErrs = s.readFailErrs[1:]
+		return err
+	}
+	return nil
+}
+
+// failing makes the fixture's reads fail with what the returned setter
+// gives (nil reads the cluster).
+func failing(f *fixture, first error) func(error) {
+	var (
+		mu  sync.Mutex
+		now = first
+	)
+	f.agent.cfg.Collect = func(context.Context) (observe.Snapshot, error) {
+		f.mu.Lock()
+		f.collects++
+		f.mu.Unlock()
+		mu.Lock()
+		defer mu.Unlock()
+		if now != nil {
+			return observe.Snapshot{}, now
+		}
+		return observe.Snapshot{KeyGen: "k1"}, nil
+	}
+	return func(err error) {
+		mu.Lock()
+		now = err
+		mu.Unlock()
+	}
+}
+
+// Each failure of a read is told by its word, never by its text; a read
+// that succeeds is sent as a snapshot, and the next failure is told again
+// at once.
+func TestABlindAgentSaysWhy(t *testing.T) {
+	link := &scripted{has: true, readFailures: true}
+	f := newFixture(t, link)
+	set := failing(f, fmt.Errorf("observe: secret detail 10.9.9.9: %w", observe.ErrNoMachines))
+	f.start()
+	f.eventually("the word", func() bool { return link.count("readfailed ") >= 1 })
+	set(nil)
+	f.eventually("a snapshot", func() bool { return link.count("send ") >= 1 })
+	set(fmt.Errorf("%w: dial tcp: refused", observe.ErrTalosUnreachable))
+	f.eventually("the second word", func() bool { return link.count("readfailed epoch=1 reason=talosUnreachable") >= 1 })
+	set(observe.ErrNoDigestKey)
+	f.eventually("the third word", func() bool { return link.count("readfailed epoch=1 reason=noDigestKey") >= 1 })
+	set(errors.New("observe: anything else"))
+	f.eventually("the fourth word", func() bool { return link.count("readfailed epoch=1 reason=readFailed") >= 1 })
+	f.end()
+	log := strings.Join(link.log(), "\n")
+	if !strings.Contains(log, "readfailed epoch=1 reason=noMachinesListed") {
+		t.Errorf("the first failure was not told as noMachinesListed:\n%s", log)
+	}
+	if i, j := strings.Index(log, "readfailed epoch=1 reason=noMachinesListed"), strings.Index(log, "send "); j < i {
+		t.Errorf("a snapshot was sent before the first word:\n%s", log)
+	}
+}
+
+// While reads keep failing for one reason, the word is said once a period,
+// not at every read.
+func TestABlindAgentSaysItOnceAPeriod(t *testing.T) {
+	link := &scripted{has: true, readFailures: true}
+	f := newFixture(t, link)
+	f.agent.cfg.Period = time.Hour
+	failing(f, observe.ErrNoMachines)
+	f.start()
+	f.eventually("reads", func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.collects >= 6
+	})
+	f.end()
+	if n := link.count("readfailed "); n != 1 {
+		t.Errorf("the word was said %d times in a period, want once:\n%s", n, strings.Join(link.log(), "\n"))
+	}
+}
+
+// A hub that does not say it takes the word is never told it; one that
+// answers "unimplemented" is not told it again in the session.
+func TestABlindAgentTellsOnlyAHubThatTakesIt(t *testing.T) {
+	t.Run("not said", func(t *testing.T) {
+		link := &scripted{has: true}
+		f := newFixture(t, link)
+		failing(f, observe.ErrNoMachines)
+		f.start()
+		f.eventually("reads", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.collects >= 4 })
+		f.end()
+		if n := link.count("readfailed "); n != 0 {
+			t.Errorf("a hub that does not take the word was told it %d times", n)
+		}
+	})
+	t.Run("unimplemented", func(t *testing.T) {
+		link := &scripted{has: true, readFailures: true, readFailErrs: []error{linkclient.ErrUnimplemented}}
+		f := newFixture(t, link)
+		set := failing(f, observe.ErrNoMachines)
+		f.start()
+		f.eventually("the word", func() bool { return link.count("readfailed ") >= 1 })
+		// Another reason would be said at once to a hub that takes it.
+		set(observe.ErrNoDigestKey)
+		f.eventually("reads", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.collects >= 8 })
+		f.end()
+		if n := link.count("readfailed "); n != 1 {
+			t.Errorf("a hub that answered unimplemented was told the word %d times", n)
+		}
+	})
+}
+
+// A word answered Fenced ends the session: the agent says Hello again and
+// tells the new session.
+func TestABlindAgentFencedSaysHelloAgain(t *testing.T) {
+	link := &scripted{has: true, readFailures: true, readFailErrs: []error{linkclient.ErrFenced}}
+	f := newFixture(t, link)
+	failing(f, observe.ErrNoMachines)
+	f.start()
+	f.eventually("the word in the next session", func() bool { return link.count("readfailed epoch=2 ") >= 1 })
+	f.end()
+	if n := link.count("hello "); n < 2 {
+		t.Errorf("after Fenced the agent said Hello %d times", n)
+	}
+}
