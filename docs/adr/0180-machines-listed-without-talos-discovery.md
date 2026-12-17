@@ -61,7 +61,8 @@ Kubernetes) and etcd knows its members; nothing in Talos lists workers.
   upgrade; a view may show that machine twice. So may a control plane
   whose API server listens on an address its Node does not give; apply
   and upgrade refuse such a list rather than change the machine twice.
-- An API server that lists no Node gives no list.
+- An API server that lists no Node is a failed Node list: no list, or
+  discovery's members shown unchecked.
 - An observe agent attached before this release, on Talos 1.13 with
   discovery's registries off and a single control plane, still shows that
   control plane alone, unflagged, until attached again.
