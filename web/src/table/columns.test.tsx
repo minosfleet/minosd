@@ -55,7 +55,7 @@ describe("resizable columns", () => {
     render(<Table />);
     expect(col("name")?.style.width).toBe("150px");
     expect(col("rest")?.style.width).toBe("");
-    expect(table().style.minWidth).toBe("");
+    expect(table().style.minWidth).toBe(`calc(${150 + 100 + MIN_AUTO}px)`);
     for (const name of ["Name", "Added", "Rest"]) {
       const h = handle(name);
       expect(h.tabIndex).toBe(0);
@@ -91,7 +91,7 @@ describe("resizable columns", () => {
     fireEvent.keyDown(handle("Added"), { key: "Enter" });
     expect(col("added")?.style.width).toBe("100px");
     expect(localStorage.getItem(KEY)).toBeNull();
-    expect(table().style.minWidth).toBe("");
+    expect(table().style.minWidth).toBe(`calc(${150 + 100 + MIN_AUTO}px)`);
     expect(onEnter).not.toHaveBeenCalled();
   });
 
@@ -129,7 +129,7 @@ describe("resizable columns", () => {
     fireEvent.pointerMove(h, { clientX: 700, pointerId: 1 });
     fireEvent.pointerCancel(h, { pointerId: 1 });
     expect(col("added")?.style.width).toBe("100px");
-    expect(table().style.minWidth).toBe("");
+    expect(table().style.minWidth).toBe(`calc(${150 + 100 + MIN_AUTO}px)`);
     fireEvent.pointerDown(h, { button: 0, clientX: 500, pointerId: 1 });
     fireEvent.pointerUp(h, { clientX: 500, pointerId: 1 });
     expect(localStorage.getItem(KEY)).toBeNull();

@@ -14,6 +14,7 @@ import {
   getListAuditEventsQueryKey,
   getListTokensQueryKey,
   getListUsersQueryKey,
+  getGetAuditEventQueryOptions,
   listAuditEvents,
   listTokens,
   listUsers,
@@ -513,7 +514,16 @@ export function Audit() {
   const { filter, params, error, enabled } = useParsedFilter(parseAuditFilter);
   const [sort, setSort] = useSort(AuditEventSort, "-time");
   const [loaded, onLoaded] = useLoaded();
-  const query = useMemo(() => ({ ...params, sort }), [params, sort]);
+  // The log names its objects by id, and the Object column shows a cluster by its name: a word of
+  // the search that is a cluster's name is sent as that cluster's id, so that what is seen is found.
+  const query = useMemo(() => {
+    const ids = new Map([...(names ?? [])].map(([id, name]) => [name, id]));
+    const q = params.q
+      ?.split(/\s+/)
+      .map((w) => ids.get(w) ?? w)
+      .join(" ");
+    return { ...params, ...(q ? { q } : {}), sort };
+  }, [params, sort, names]);
   const fetchPage = useCallback(
     (cursor: string | undefined, signal: AbortSignal) => listAuditEvents({ ...query, pageSize: 100, ...(cursor ? { cursor } : {}) }, { signal }),
     [query],
@@ -522,7 +532,10 @@ export function Audit() {
   // list read: the same pages, no other request.
   const pages = useServerPages(getListAuditEventsQueryKey(query), fetchPage, enabled);
   const entryId = search.get("entry") ?? "";
-  const entry = entryId ? pages.rows.find((e) => e.id === entryId) : undefined;
+  const listed = entryId ? pages.rows.find((e) => e.id === entryId) : undefined;
+  // An entry older than the pages read (a link opened afresh) is read by its id.
+  const one = useQuery({ ...getGetAuditEventQueryOptions(entryId), enabled: Boolean(entryId) && !listed, retry: false, staleTime: Infinity });
+  const entry = listed ?? (entryId ? one.data : undefined);
   const hrefOf = useCallback(
     (e: AuditEvent) => {
       const n = new URLSearchParams(search);
@@ -593,6 +606,11 @@ export function Audit() {
           onLoaded={onLoaded}
         />
       </ListCard>
+      {entryId && !entry && one.isError && (
+        <p className="note stale" role="alert">
+          The entry of this link is not in the log: it was dropped with the oldest entries, or the link is not whole.
+        </p>
+      )}
       {entry && (
         <Card
           className="entry"

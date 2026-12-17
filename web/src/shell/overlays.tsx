@@ -195,7 +195,7 @@ export function Palette(p: { onClose(): void; onKeys(): void; typed?(): string; 
               <kbd>Enter</kbd> open
             </span>
             <span>
-              <kbd>Esc</kbd> close
+              <kbd>Esc</kbd> {text ? "clear" : "close"}
             </span>
           </div>
         </Dialog>

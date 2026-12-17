@@ -28,6 +28,7 @@ import { ago, count, plural, utc } from "../lib/format";
 import { streamLostAt } from "../lib/stream";
 import { isLive } from "../lib/tone";
 import { useNow } from "../lib/useNow";
+import { loadFiles, withFiles } from "../lib/minosctl";
 import { movedFor, movedText, pathKey, reasonWords, states, worstOf } from "../lib/intent";
 import { inOrder, partKey, partStates, rankOf, reaches, roleWords, targetWords, labelsText } from "../lib/layers";
 import { Icon } from "../shell/icons";
@@ -246,6 +247,14 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
       { replace: true },
     );
   const offCount = items.filter(isOff).length;
+  // Fields only the machines hold are in no row below (the rows are the declared paths): counted here, so
+  // that "Differences (0)" is not read as "nothing differs".
+  const declaredPaths = new Set(items.map((x) => `${x.document}\u0000${x.path}`));
+  const onlyOnMachines = new Set(
+    (reports.data?.items ?? [])
+      .filter((r) => r.comparison === "current" && !notCovered(r.machineId))
+      .flatMap((r) => r.paths.filter((x) => x.state === "extra" && !declaredPaths.has(`${x.document}\u0000${x.path}`)).map((x) => `${x.document}\u0000${x.path}`)),
+  ).size;
   // The machines of the version that differ from it now: each gets a band with what can be done
   // about it, when something can (the table below says the rest).
   const takeIn = Boolean(covers && operator && c.attachment.configImport === "allowed");
@@ -427,6 +436,18 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
                 </button>
               </div>
             </div>
+            {onlyOnMachines > 0 && (
+              <p className="body fhint" role="note">
+                This table lists the declared paths. {plural(onlyOnMachines, "field")} only on machines {onlyOnMachines === 1 ? "is" : "are"} not in it
+                {operator && c.attachment.configImport === "allowed" ? (
+                  <>
+                    : <Link to={`/clusters/${c.id}/intent/config-import`}>Compare with the cluster</Link> shows {onlyOnMachines === 1 ? "it" : "them"}.
+                  </>
+                ) : (
+                  "; an operator compares them with the cluster."
+                )}
+              </p>
+            )}
             <div className="paths">
               <div className="hdr" aria-hidden="true">
                 <span>Path</span>
@@ -440,7 +461,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
               )}
             </div>
           </section>
-          <TextFold intent={intent} parts={parts} open={Boolean(search.get("part")) || intent.form !== "whole"}>
+          <TextFold intent={intent} parts={parts} hidden={!operator} open={Boolean(search.get("part")) || intent.form !== "whole"}>
             <Parts c={c} intent={intent} parts={parts} chosen={chosen} items={items} pstates={pstates} machines={machines.data?.items ?? []} onChoose={choose} onLayer={onLayer} />
             <PartText c={c} intent={intent} part={chosen} onLayer={onLayer} hidden={!operator} />
           </TextFold>
@@ -725,7 +746,7 @@ function Terminal({ c, part, machines }: { c: Cluster; part: Part; machines: Mac
   const m = machines.find((x) => !part.layer || reaches(part.layer.target, x) === "yes") ?? machines[0];
   // Only an address goes into a command: a reported text never does.
   const addr = m?.addresses.find((a) => /^[0-9a-fA-F.:]+$/.test(a));
-  const cmds = [...(addr ? [`talosctl -n ${addr} get machineconfig -o yaml   # prints the machine's keys: not on a shared screen`] : []), "kubectl get nodes -o wide"];
+  const cmds = [...(addr ? [`talosctl -n ${addr} get machineconfig -o yaml   # prints the machine's keys: not on a shared screen`] : []), "kubectl get nodes -o wide"].map((x) => withFiles(x, loadFiles(c.id)));
   return (
     <Card title="Check from a terminal">
       <pre className="code cbody" aria-label={`Commands for ${c.name}`} data-cmd>
@@ -1000,16 +1021,19 @@ function PathRows(p: { items: IntentPathSummary[]; reports: IntentReport[]; patc
 }
 
 /** The parts and the chosen part's text, folded under one line that counts each part's lines. */
-function TextFold({ intent, parts, open, children }: { intent: ClusterIntent; parts: Part[]; open: boolean; children: ReactNode }) {
+function TextFold({ intent, parts, open, hidden, children }: { intent: ClusterIntent; parts: Part[]; open: boolean; hidden: boolean; children: ReactNode }) {
   const [on, setOn] = useState(open);
   const lines = (t: string | undefined) => (t ? t.replace(/\n$/, "").split("\n").length : 0);
-  const counts = parts.map((x) => `${x.name} ${count(lines(x.layer ? x.layer.patches : intent.patches))}`).join(" · ");
+  // A viewer is given no text: no line is counted, since "0 lines" would say the parts are empty.
+  const counts = hidden
+    ? `${parts.map((x) => x.name).join(" · ")} · shown to operators`
+    : `${parts.map((x) => `${x.name} ${count(lines(x.layer ? x.layer.patches : intent.patches))}`).join(" · ")} lines`;
   return (
     <details className="tfold" open={on} onToggle={(e) => setOn(e.currentTarget.open)}>
       <summary>
         <b>Text of the parts</b>
         <span className="dim" data-row>
-          {counts} lines
+          {counts}
         </span>
       </summary>
       <div className="tfold-b">{children}</div>

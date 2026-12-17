@@ -328,9 +328,15 @@ function ClusterNav({ id, rest, c }: { id?: string; rest?: string; c?: Cluster }
 }
 
 function Foot() {
-  // The hub's version does not change while the page is open.
-  const hub = useQuery({ ...getGetHubQueryOptions(), staleTime: Infinity, retry: false });
+  // The hub's version is read again when the tab is looked at again: a hub upgraded under an open
+  // page serves a newer console than the one loaded here, and the page says so.
+  const hub = useQuery({ ...getGetHubQueryOptions(), staleTime: Infinity, retry: false, refetchOnWindowFocus: "always" });
   const version = hub.data?.version;
+  const [first, setFirst] = useState<string | undefined>(undefined);
+  if (version && !first) {
+    setFirst(version);
+  }
+  const upgraded = Boolean(version && first && version !== first);
   return (
     <div className="foot">
       <span className="mono">{window.location.host}</span>
@@ -339,6 +345,14 @@ function Foot() {
       <br />
       {/* Drawn empty before the version arrives, so that nothing below or above it moves. */}
       <span className="mono" data-testid="hub-version">{version ? `hub ${version}` : "\u00a0"}</span>
+      {upgraded && (
+        <>
+          <br />
+          <button type="button" className="lk" onClick={() => window.location.reload()}>
+            The hub was upgraded: reload this page
+          </button>
+        </>
+      )}
     </div>
   );
 }

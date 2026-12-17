@@ -8,6 +8,9 @@
 // kept in this browser per cluster, as the add wizard keeps them.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { forgetCluster } from "../lib/browserstore";
+import { canOperate, ROLE_WHY } from "../lib/roles";
+import { meQuery } from "../shell/session";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { useInventory } from "../api/inventory";
@@ -56,6 +59,8 @@ function useRemove(c: Cluster, onRemoved: (name: string) => void) {
     try {
       await client.cancelQueries({ predicate: (q) => isHeld(q.queryKey) });
       await deleteCluster(c.id);
+      // What was typed for its commands in this browser goes with it.
+      forgetCluster(c.id);
       // The lists read again. What was read of this cluster itself is
       // dropped by the owner once this panel is gone: dropped while the
       // panel still shows it, it would be read again and answer 404.
@@ -126,7 +131,10 @@ function Detach({ c, onClose, onGone, onRemoved }: { c: Cluster; onClose(): void
   const confirm = useId();
   const cps = c.observed?.machines.controlPlane;
   // After the goodbye the button is offered; for a silent agent (no goodbye) the name is typed first.
-  const can = removable(state) || (state === "silent" && typed === c.name);
+  // The hub lets an operator of the cluster remove it: a viewer is told so, and is offered no button the hub would refuse.
+  const me = useQuery(meQuery()).data;
+  const allowed = !me?.grants || canOperate(me, c.id);
+  const can = allowed && (removable(state) || (state === "silent" && typed === c.name));
 
   // Drawn once the inventory answered, so that nothing in the panel moves when it arrives.
   if (inv.isPending) {
@@ -150,8 +158,8 @@ function Detach({ c, onClose, onGone, onRemoved }: { c: Cluster; onClose(): void
             {cps !== undefined && <span>{plural(cps, "control plane")}</span>}
           </p>
           <ul className="how">
-            <li>The agent goes first, so that it says goodbye; then its namespace, then the Talos setting.</li>
-            <li>The namespace goes last; anything of yours in it is kept.</li>
+            <li>The agent goes first, to say goodbye; then what attach made; then the Talos setting.</li>
+            <li>The namespace goes last, if nothing of yours is in it.</li>
           </ul>
           {inv.data ? <GoesAndStays inventory={inv.data} /> : <p className="fwarn">The list of what attach made could not be read: see docs/attach.md.</p>}
           <Run c={c} focus />
@@ -179,7 +187,7 @@ function Detach({ c, onClose, onGone, onRemoved }: { c: Cluster; onClose(): void
         <button type="button" className="btn" onClick={onClose}>
           Close
         </button>
-        <button type="button" className="btn danger" disabled={!can || busy} title={can ? undefined : "After the goodbye"} onClick={() => void remove()}>
+        <button type="button" className="btn danger" disabled={!can || busy} title={can ? undefined : allowed ? "After the goodbye" : ROLE_WHY.remove} onClick={() => void remove()}>
           Remove from the hub
         </button>
       </div>
@@ -229,7 +237,9 @@ function Gone({ c, pending, onBack, onRemoved }: { c: Cluster; pending: boolean;
   const [typed, setTyped] = useState("");
   const { remove, error, busy } = useRemove(c, onRemoved);
   const field = useId();
-  const ok = typed === c.name;
+  const me = useQuery(meQuery()).data;
+  const allowed = !me?.grants || canOperate(me, c.id);
+  const ok = allowed && typed === c.name;
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus(), []);
   return (
@@ -270,7 +280,7 @@ function Gone({ c, pending, onBack, onRemoved }: { c: Cluster; pending: boolean;
         <button type="button" className="btn" onClick={onBack}>
           {pending ? "Cancel" : "Back"}
         </button>
-        <button type="button" className="btn danger" disabled={!ok || busy} onClick={() => void remove()}>
+        <button type="button" className="btn danger" disabled={!ok || busy} title={allowed ? undefined : ROLE_WHY.remove} onClick={() => void remove()}>
           Remove from the hub
         </button>
       </div>

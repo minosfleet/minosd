@@ -95,6 +95,15 @@ function failedOf(e: unknown): Validation {
     if (e.status === 503) {
       return { state: "failed", text: "it took longer than the hub allows" };
     }
+    // A 422 without refused parts is not about the text's content: the hub cannot check yet, or the text is too long for it.
+    if (e.status === 422) {
+      return {
+        state: "failed",
+        text: e.problem?.detail?.includes("Talos line")
+          ? "no machine has reported yet, so the hub does not know which Talos to check against; the text is checked once the agent reports"
+          : "the text is longer than the hub's check takes",
+      };
+    }
     return { state: "failed", text: `the hub answered ${e.status}` };
   }
   return { state: "failed", text: "no answer" };

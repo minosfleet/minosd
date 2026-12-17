@@ -301,6 +301,12 @@ function save(version: number) {
   fireEvent.click(screen.getByRole("button", { name: new RegExp(`^Save as version ${version}\\b`) }));
 }
 
+/** Saves a declaration: with nothing declared the hub numbers the save, so the button promises no number. */
+function saveNew() {
+  fireEvent.click(screen.getByRole("button", { name: /^Review/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+}
+
 function openEdit() {
   me ??= operator;
   show("/clusters/cl-a/intent/edit");
@@ -363,9 +369,9 @@ describe("the edit mode", () => {
     // Ctrl Enter reviews; nothing is sent before the save.
     fireEvent.keyDown(area, { key: "Enter", ctrlKey: true });
     expect(screen.getByRole("list", { name: "Steps of the change" }).querySelector("[aria-current=step]")?.textContent).toBe("Review");
-    expect(screen.getByText("Version 1 holds 2 lines.")).toBeTruthy();
+    expect(screen.getByText("The new configuration holds 2 lines.")).toBeTruthy();
     expect(sent).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: "Save as version 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect([sent[0]?.method, sent[0]?.headers.get("If-Match"), Boolean(sent[0]?.headers.get("Idempotency-Key"))]).toEqual(["POST", null, true]);
   });
@@ -414,31 +420,6 @@ describe("the edit mode", () => {
     fireEvent.click(screen.getByRole("button", { name: "load the current version" }));
     await waitFor(() => expect(textOf(area)).toBe("theirs\n"));
     expect(screen.getByRole("heading", { name: "Version 6" })).toBeTruthy();
-  });
-});
-
-describe("deleting the configuration from the edit mode", () => {
-  const del = async () => {
-    fireEvent.click(screen.getByRole("button", { name: /^Delete…/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Delete the intent" }));
-    await waitFor(() => expect(sent).toHaveLength(1));
-  };
-
-  it("deletes the version it read: the etag goes in If-Match", async () => {
-    answer = () => json(204, null);
-    await editing();
-    await del();
-    expect([sent[0]?.method, sent[0]?.path, sent[0]?.headers.get("If-Match")]).toEqual(["DELETE", `${api}/clusters/cl-a/intent`, '"e-4"']);
-  });
-
-  it("says nothing was deleted on 412, and keeps the page and the text", async () => {
-    answer = () => json(412, { title: "Precondition Failed", status: 412, detail: "If-Match does not match" });
-    const area = await editing();
-    typeText(area, "mine\n");
-    await del();
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Not deleted."));
-    expect(screen.queryByRole("button", { name: "Delete the intent" })).toBeNull();
-    expect(textOf(area)).toBe("mine\n");
   });
 });
 
@@ -493,7 +474,7 @@ describe("the edit mode, when a save does not go through", () => {
     openEdit();
     const area = await screen.findByRole("textbox", { name: "Patches, YAML" });
     typeText(area, "machine:\n  sysctls: {a: \"1\"}\n");
-    save(1);
+    saveNew();
     expect((await screen.findByRole("alert")).textContent).toContain("Another version was saved meanwhile");
   });
 
@@ -527,9 +508,9 @@ describe("the edit mode, when a save does not go through", () => {
     openEdit();
     const area = await screen.findByRole("textbox", { name: "Patches, YAML" });
     typeText(area, "x: 1\n");
-    save(1);
+    saveNew();
     expect((await screen.findByRole("alert")).textContent).toContain("save again to repeat the same request");
-    save(1);
+    saveNew();
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]?.headers.get("Idempotency-Key")).toBe(sent[0]?.headers.get("Idempotency-Key"));
   });

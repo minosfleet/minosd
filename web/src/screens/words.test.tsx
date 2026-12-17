@@ -106,7 +106,7 @@ const CAPS: Record<string, number> = {
   "/access/users/us-1": 74, // a user's page, with the page header's crumbs: Access, Users
   "/access/tokens": 69,
   "/access/audit": 53,
-  "/settings": 219, // with every key, those that tabs and the side bar show only in a tooltip included
+  "/settings": 262, // what this browser keeps is said whole, with the way to forget it; with every key, those that tabs and the side bar show only in a tooltip included
 };
 
 /**
@@ -1134,10 +1134,11 @@ const WIZARD_CAPS: Record<string, { view: number; fold?: number }> = {
   // The remove states: one minosctl detach command with the four fields (the commands by hand are in
   // the documentation, one fold away). The fold names the agent's objects in kube-system, the manage
   // mode's ClusterRole and ClusterRoleBinding of no namespace (two words each), and what a manifests
-  // sync leaves on the bootstrap manifests.
-  "rm-cmd": { view: 92, fold: 94 },
-  "rm-ok": { view: 90, fold: 94 },
-  "rm-silent": { view: 101, fold: 94 },
+  // sync leaves on the bootstrap manifests. The fold says the namespace goes only when nothing
+  // foreign is in it, and marks the four objects only the manage mode makes.
+  "rm-cmd": { view: 92, fold: 112 },
+  "rm-ok": { view: 90, fold: 112 },
+  "rm-silent": { view: 101, fold: 112 },
   "rm-gone": { view: 43, fold: 9 }, // 39 + 10%; the undo of Add's commands one fold away
   "rm-pending": { view: 43, fold: 9 }, // as the cluster that is gone
 };

@@ -200,6 +200,9 @@ export function Differences({
       return out;
     });
   const total = d.differences.length + d.leftOut;
+  // Machines of the configuration the comparison says nothing about yet:
+  // with them waited for, "no difference" is not "they match".
+  const waiting = d.notCompared.length + d.notRead.length;
 
   return (
     <div className="cfg imp">
@@ -212,7 +215,11 @@ export function Differences({
           Import the whole cluster again…
         </button>
       </div>
-      {total === 0 ? (
+      {total === 0 && waiting > 0 ? (
+        <Alert tone="info" title={`Not compared with version ${d.intentVersion} yet: ${plural(waiting, "machine")}.`}>
+          <p>No difference is known so far. The machines still waited for are listed below; read again once their agent has compared them.</p>
+        </Alert>
+      ) : total === 0 ? (
         <Alert tone="ok" title={`The machines compared match version ${d.intentVersion}.`} />
       ) : (
         <Alert tone="warn" title={`${plural(total, "difference")} from version ${d.intentVersion}. Choose for each, then save as version ${next}.`}>
@@ -220,7 +227,7 @@ export function Differences({
         </Alert>
       )}
       {d.differences.length > 0 && (
-        <Card title="Differences" actions={<span className="dim small">{plural(taken.size, "taken")}</span>}>
+        <Card title="Differences" actions={<span className="dim small">{count(taken.size)} taken</span>}>
           <table className="t diffs" aria-label="Differences">
             <thead>
               <tr>

@@ -16,9 +16,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, Outlet, useLocation } from "react-router";
 
-import { ApiError } from "../api/fetcher";
+import { ApiError, FORBIDDEN, UNAUTHORIZED } from "../api/fetcher";
 import { getGetMeQueryOptions } from "../api/gen/minosd";
 import type { Caller, Grant } from "../api/gen/minosd.schemas";
+import { forgetTyped } from "../lib/browserstore";
 import { utcInstant } from "../lib/format";
 import { Icon } from "./icons";
 import { Logo } from "./logo";
@@ -57,9 +58,14 @@ export function signInHref(back: string): string {
   return `/auth/login?return_to=${encodeURIComponent(back)}`;
 }
 
-/** The query of GET /me: never retried, so that a failure shows at once. */
+/**
+ * The query of GET /me: never retried, so that a failure shows at once.
+ * It is asked again when the tab is looked at again, and when the hub
+ * refuses a request (the gate does that): a role changed elsewhere shows
+ * here without a reload.
+ */
 export function meQuery() {
-  return getGetMeQueryOptions({ query: { retry: false, staleTime: Infinity } });
+  return getGetMeQueryOptions({ query: { retry: false, staleTime: Infinity, refetchOnWindowFocus: "always" } });
 }
 
 /** The console behind the answer of GET /me: a layout route around every screen. */
@@ -83,6 +89,43 @@ export function Gate() {
     }
   }, [q.data, q.error]);
 
+  // A refusal of any request asks again who is signed in: at most once in
+  // ten seconds, since a screen may send several requests at once.
+  const { refetch } = q;
+  useEffect(() => {
+    let last = 0;
+    const again = () => {
+      if (Date.now() - last > 10_000) {
+        last = Date.now();
+        // One already in flight (the query client asks too, after a refused read) is not started again.
+        void refetch({ cancelRefetch: false });
+      }
+    };
+    window.addEventListener(UNAUTHORIZED, again);
+    window.addEventListener(FORBIDDEN, again);
+    return () => {
+      window.removeEventListener(UNAUTHORIZED, again);
+      window.removeEventListener(FORBIDDEN, again);
+    };
+  }, [refetch]);
+
+  // A session that ended while the console was open keeps the screen, with
+  // what was typed on it: the sign-in is offered in another tab, and this
+  // one goes on when the hub knows the person again.
+  if (unauthorized && q.data && !signedOut && q.data.grants.length > 0) {
+    return (
+      <Shell me={q.data}>
+        <div className="note stale session-ended" role="alert">
+          <b>Your session has ended.</b> Nothing more is saved or read until you{" "}
+          <a href={signInHref("/")} target="_blank" rel="noreferrer">
+            sign in again in a new tab
+          </a>
+          . What you typed here stays; come back to this tab after signing in.
+        </div>
+        <Outlet />
+      </Shell>
+    );
+  }
   if (unauthorized) {
     if (signedOut) {
       return <SignedOut atProvider />;
@@ -313,7 +356,12 @@ export function SignOutFailed() {
  */
 export function SignOut({ primary = false }: { primary?: boolean }) {
   return (
-    <form className="so" method="post" action="/auth/logout" onSubmit={() => mark(true)}>
+    <form className="so" method="post" action="/auth/logout" onSubmit={() => {
+        // The next person at this browser does not find this one's file paths and context names.
+        forgetTyped();
+        mark(true);
+      }}
+    >
       <button className={primary ? "btn primary" : "btn sm"} type="submit">
         Sign out
       </button>

@@ -341,7 +341,7 @@ export function PersonField(p: { text: string; onText(t: string): void; onPick(i
   // The text names exactly one person: said with the address, so a typed
   // name is seen to be that person before access is given (the list hides
   // an option equal to the text).
-  const found = options.filter((o) => o.label === p.text.trim());
+  const found = options.filter((o) => [o.label, o.hint].some((x) => x?.toLowerCase() === t));
   return (
     <>
     <Combo
@@ -349,7 +349,11 @@ export function PersonField(p: { text: string; onText(t: string): void; onPick(i
       text={p.text}
       onText={(v) => {
         p.onText(v);
-        p.onPick("");
+        // A text that names exactly one person, by name, e-mail or subject, chooses that person: the
+        // list hides an option equal to the text, so there would be nothing left to click.
+        const typed = v.trim().toLowerCase();
+        const exact = typed && users ? [...users.values()].filter((u) => [userName(u, u.id), u.email, u.subject].some((x) => x?.toLowerCase() === typed)) : [];
+        p.onPick(exact.length === 1 && exact[0] ? exact[0].id : "");
       }}
       autoFocus={p.autoFocus}
       options={options}
@@ -389,6 +393,9 @@ export function parseLabels(text: string): { labels: Record<string, string> } | 
     const [k = "", v, more] = part.split("=").map((t) => t.trim());
     if (v === undefined || more !== undefined || !labelKey.test(k) || !labelValue.test(v)) {
       return { error: `Not a label: ${part}. Write key=value.` };
+    }
+    if (Object.hasOwn(labels, k)) {
+      return { error: `${k} is written twice: a label has one value.` };
     }
     labels[k] = v;
   }
@@ -537,6 +544,26 @@ export function formKeys(e: KeyboardEvent<HTMLFormElement>) {
 export type Created = { kind: "done" } | { kind: "busy" } | { kind: "refused"; message: string };
 
 /** One create of a binding, repeated with the same key when its answer was lost. */
+/** Whether a binding of this subject already gives this role on this scope. */
+async function sameBinding(body: RoleBindingCreate): Promise<boolean> {
+  const sorted = (ids: readonly string[] | undefined) => JSON.stringify([...(ids ?? [])].sort());
+  const labels = (l: Record<string, string> | undefined) => JSON.stringify(Object.entries(l ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  try {
+    const have = await listRoleBindings({ subjectKind: [body.subject.kind], subjectId: [body.subject.id], role: [body.role], pageSize: PAGE });
+    return have.items.some(
+      (b) =>
+        b.subject.kind === body.subject.kind &&
+        b.subject.id === body.subject.id &&
+        b.role === body.role &&
+        b.scope === body.scope &&
+        sorted(b.clusterIds) === sorted(body.clusterIds) &&
+        labels(b.clusterLabels) === labels(body.clusterLabels),
+    );
+  } catch {
+    return false;
+  }
+}
+
 function useCreate() {
   const client = useQueryClient();
   const lost = useRef<Attempt<RoleBindingCreate> | null>(null);
@@ -550,6 +577,11 @@ function useCreate() {
     busy.current = true;
     const attempt = attemptFor(lost.current, JSON.stringify(body), () => body);
     try {
+      // The same role on the same scope for the same subject adds nothing, and would stay after
+      // the first one is taken back: said, not added. A read that fails does not hold the grant up.
+      if (!lost.current && (await sameBinding(body))) {
+        return { kind: "refused", message: "They have exactly this access already: nothing was added." };
+      }
       await createRoleBinding(attempt.body, idempotent(attempt.key));
       lost.current = null;
       return { kind: "done" };
@@ -679,7 +711,13 @@ export function NewGrant(p: { person?: { id: string; name: string }; cluster?: s
                 </label>
               ))}
             </div>
-            {kind === "group" ? <GroupField text={text} onText={setText} autoFocus /> : <PersonField text={text} onText={setText} onPick={setUserId} autoFocus />}
+            {kind === "group" ? <GroupField text={text} onText={setText} autoFocus /> : <PersonField text={text} onText={setText} onPick={(id) => {
+              setUserId(id);
+              // A person chosen answers "Choose a person".
+              if (id) {
+                setError("");
+              }
+            }} autoFocus />}
           </fieldset>
         )}
         <fieldset className="f radios" id={ids.role}>
@@ -766,7 +804,13 @@ export function AddLine(p: { card: Card; kind: "group" | "user"; onDone(): void 
         }
       }}
     >
-      {p.kind === "group" ? <GroupField text={text} onText={setText} autoFocus /> : <PersonField text={text} onText={setText} onPick={setUserId} autoFocus />}
+      {p.kind === "group" ? <GroupField text={text} onText={setText} autoFocus /> : <PersonField text={text} onText={setText} onPick={(id) => {
+              setUserId(id);
+              // A person chosen answers "Choose a person".
+              if (id) {
+                setError("");
+              }
+            }} autoFocus />}
       <p className="ferr" role="status">
         {error}
       </p>

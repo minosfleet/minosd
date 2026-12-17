@@ -143,7 +143,7 @@ export default function Bindings() {
       {q.data?.capped && <p className="note">The first {BOUND.toLocaleString("en")} bindings are shown: filter to see others.</p>}
       {adding && <GiveAccess onClose={() => setAdding(false)} />}
       {q.isError && <p className="ferr">Not read: {q.error instanceof ApiError ? q.error.message : "the hub did not answer"}</p>}
-      {q.data && cards.length === 0 && <p className="note">{filter.q ? <NoMatch things="bindings" filter={filter} /> : "No one has access yet."}</p>}
+      {q.data && cards.length === 0 && <p className="note">{filter.q ? <NoMatch things="bindings" filter={filter} /> : "No binding gives access yet: only the hub's bootstrap admin signs in with a role. Give a group or a person access to let others in."}</p>}
       <div className="cards">
         {drawn.map((c) => {
           const label = `${c.role} on ${where(c)}`;

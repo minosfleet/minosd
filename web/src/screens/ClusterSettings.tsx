@@ -53,6 +53,15 @@ function Settings({ c }: { c: Cluster }) {
   if (!s) {
     return <p className="note dim">Reading…</p>;
   }
+  if (s.read === "notReported" && c.attachment.state === "pending") {
+    return (
+      <Alert tone="info" title="No agent has joined yet">
+        <p>
+          The settings are read by the agent: they show here after its first report. <Link to={`/clusters/${c.id}/attachment`}>Attachment</Link> has the steps to attach the cluster.
+        </p>
+      </Alert>
+    );
+  }
   if (s.read === "notReported") {
     return (
       <Alert tone="info" title="No settings from this agent">
@@ -90,7 +99,7 @@ function Settings({ c }: { c: Cluster }) {
       <section className="panel" aria-labelledby="st-h">
         <PageHead
           badge={<span className="tag">{manage ? "Manage" : "Observe"}</span>}
-          facts={`node labels, annotations and taints · read ${ago(s.observedAt, now)} ago from ${s.machines} machines${s.notRead.length > 0 ? ` · ${s.notRead.length} not read` : ""}${s.tooMany ? " · more than are shown" : ""}`}
+          facts={`node labels, annotations and taints · read ${ago(s.observedAt, now)} ago from ${plural(s.machines, "machine")}${s.notRead.length > 0 ? ` · ${s.notRead.length} not read` : ""}${s.tooMany ? " · more than are shown" : ""}`}
           actions={
             manage && (
               <button type="button" className="btn primary" disabled={draft.size === 0} onClick={() => setReviewing(true)}>

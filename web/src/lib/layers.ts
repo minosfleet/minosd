@@ -51,6 +51,10 @@ export function parseLabels(text: string): Record<string, string> | null {
     if (at <= 0) {
       return null;
     }
+    // A key written twice has no one value: not a target.
+    if (Object.hasOwn(out, p.slice(0, at).trim())) {
+      return null;
+    }
     out[p.slice(0, at).trim()] = p.slice(at + 1).trim();
   }
   return out;

@@ -15,7 +15,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { ApiError } from "../api/fetcher";
-import { createAgentUpdate, getGetAgentImagesQueryOptions, getListAgentUpdatesQueryOptions } from "../api/gen/minosd";
+import { createAgentUpdate, getGetAgentImagesQueryOptions, getGetHubQueryOptions, getListAgentUpdatesQueryOptions } from "../api/gen/minosd";
 import type { Cluster } from "../api/gen/minosd.schemas";
 import { digest, open, repository, rollbackAfter, rollbackCommand, shortImage, updatable, updateLine } from "../lib/agentupdate";
 import { loadWhere, operates } from "../lib/manage";
@@ -26,6 +26,7 @@ export function AgentUpdateLine({ c }: { c: Cluster }) {
   const manage = c.attachment.mode === "manage";
   const me = useQuery(meQuery()).data;
   const images = useQuery(getGetAgentImagesQueryOptions());
+  const hub = useQuery({ ...getGetHubQueryOptions(), staleTime: Infinity, retry: false, enabled: !manage });
   const updates = useQuery({ ...getListAgentUpdatesQueryOptions(c.id, { sort: "-createdAt", pageSize: 1 }), enabled: manage });
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
@@ -37,7 +38,7 @@ export function AgentUpdateLine({ c }: { c: Cluster }) {
     </span>
   );
   if (!manage) {
-    const line = observeLine(c.attachment.agentImage, images.data?.agentImage, Boolean(c.attachment.lastSeenAt));
+    const line = observeLine(c.attachment.agentImage, images.data?.agentImage, Boolean(c.attachment.lastSeenAt), c.attachment.agentVersion, hub.data?.version);
     return warn ? (
       <span className="acts-in">
         <span>{line}</span>
@@ -103,7 +104,12 @@ function same(agent: string, hub: string): boolean {
  * before an agent reported; the hub's own image said as such; the hub's
  * newer image of the same repository named.
  */
-export function observeLine(agent: string | undefined, hub: string | undefined, reported: boolean): string {
+export function observeLine(agent: string | undefined, hub: string | undefined, reported: boolean, agentVersion?: string, hubVersion?: string): string {
+  // The agent's release is the hub's: nothing to update, however each of them names its image.
+  const bare = (v: string | undefined) => v?.replace(/^v/, "");
+  if (reported && agentVersion && bare(agentVersion) === bare(hubVersion)) {
+    return `Runs the hub's release, ${bare(agentVersion)}: nothing to update.`;
+  }
   if (!agent) {
     // An agent before 0.2.0-alpha.5 says no image.
     return reported ? "Attach again with the new image." : "—";

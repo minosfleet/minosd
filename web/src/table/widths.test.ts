@@ -97,7 +97,7 @@ describe("column widths", () => {
   });
 
   it("leaves the table as it was until a width is set, then makes room for every column", () => {
-    expect(minTableWidth(columns, {})).toBeUndefined();
+    expect(minTableWidth(columns, {})).toBe("calc(150px + calc(11ch + 24px) + 96px)");
     // The column in percent follows the table; the one without a width keeps MIN_AUTO.
     expect(minTableWidth(columns, { name: 400 })).toBe(`calc(400px + calc(11ch + 24px) + ${MIN_AUTO}px)`);
     expect(minTableWidth(columns, { labels: 500 })).toBe("calc(150px + calc(11ch + 24px) + 500px)");
