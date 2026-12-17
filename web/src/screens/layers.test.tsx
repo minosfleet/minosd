@@ -86,6 +86,8 @@ interface Sent {
   signal?: AbortSignal | null;
 }
 let sent: Sent[] = [];
+// A delete of a layer is refused with 412 when set.
+let staleDelete = false;
 let validations: Sent[] = [];
 let validation: object = { lines: [{ line: "1.14", validated: true, problems: [] }] };
 const me = { kind: "user", grants: [{ role: "operator", scope: "fleet", clusterIds: [] }] };
@@ -110,6 +112,9 @@ function hub() {
         if (s.path === `${api}/clusters/cl-a/intent/layers` && method === "POST") {
           version++;
           return json(201, { ...layer("ly-new", (s.body as { target: object }).target), patches: (s.body as { patches: string }).patches });
+        }
+        if (s.path.startsWith(`${api}/clusters/cl-a/intent/layers/`) && method === "DELETE" && staleDelete) {
+          return json(412, { title: "Precondition Failed", status: 412 });
         }
         if (s.path.startsWith(`${api}/clusters/cl-a/intent/layers/`) && method === "PUT") {
           version++;
@@ -182,6 +187,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   sent = [];
+  staleDelete = false;
   validations = [];
   validation = { lines: [{ line: "1.14", validated: true, problems: [] }] };
   layers = allLayers;
@@ -417,6 +423,21 @@ describe("the Intent tab", () => {
     expect(textOf(await area())).toBe("machine:\n  install: {}\n");
     fireEvent.click(within(dialog).getByRole("button", { name: "Drop the text" }));
     await waitFor(() => expect(screen.getAllByTestId("where")[0]?.textContent).toBe("/clusters/cl-a/intent"));
+  });
+
+  it("deletes the layer it read with If-Match, and says nothing was deleted on 412", async () => {
+    hub();
+    show("/clusters/cl-a/intent/layers/ly-w1");
+    await screen.findByRole("heading", { level: 1, name: "Edit a patch" });
+    const dialog = document.querySelector("section.lpc") as HTMLElement;
+    await waitFor(async () => expect(textOf(await area())).toBe("# ly-w1\nmachine: {}\n"));
+    staleDelete = true;
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete the patch" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect([sent[0]?.method, sent[0]?.path, sent[0]?.headers.get("If-Match")]).toEqual(["DELETE", `${api}/clusters/cl-a/intent/layers/ly-w1`, '"le-ly-w1"']);
+    await waitFor(() => expect(within(dialog).getByText(/Not deleted\./)).toBeTruthy());
+    expect(screen.queryByRole("button", { name: "Delete the patch" })).toBeNull();
   });
 
   it("replaces a layer with If-Match", async () => {
