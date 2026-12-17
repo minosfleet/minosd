@@ -980,7 +980,7 @@ test("an intent is declared, refused by part with nothing of the text shown, sav
   await area.fill(`machine:\n  time:\n    servers: [time.example]\ncluster:\n  secretboxEncryptionSecret: ${secret}\n`);
   // Ctrl Enter reviews the draft; the save is the review's button.
   await page.keyboard.press("Control+Enter");
-  await page.getByRole("button", { name: /^Save as version 1/ }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   const alert = page.getByRole("alert");
   await expect(alert).toContainText("Not saved.");
   const refused = page.getByRole("table", { name: "Refused parts" });
@@ -998,7 +998,7 @@ test("an intent is declared, refused by part with nothing of the text shown, sav
   await clear(area);
   await area.fill("machine:\n  time:\n    servers: [time.example]\n");
   await page.getByRole("button", { name: /^Review/ }).click();
-  await page.getByRole("button", { name: /^Save as version 1/ }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page).toHaveURL(`${WRITE}/clusters/${cl}/intent`);
   // Not compared yet, so not a difference: folded, one click away.
   await page.getByRole("button", { name: "Show all" }).click();

@@ -40,7 +40,4 @@ refused.
   differ until the apply. A calmer word for that case would need the
   apply's state in the list as well; not done.
 
-Later: a machine on which a declared path is absent counts with those that
-differ in "Differs from the intent" (2026-12-17): the Configuration page
-already counted it so, and the fleet said "nothing needs attention" of a
-saved value no machine had.
+Later: absent counts as differing.
