@@ -29,6 +29,10 @@ const (
 type fm struct {
 	addr, host string
 	cp         bool
+	// fromNode: listed from a Kubernetes Node (no Talos discovery);
+	// nodeIPElse: its node IP is an address none of its own.
+	fromNode   bool
+	nodeIPElse bool
 	version    string
 	boot       int
 	src        Source
@@ -277,7 +281,7 @@ func (t ft) Members(context.Context) ([]observe.Member, error) {
 	var out []observe.Member
 	for _, m := range t.c.machines {
 		addrs := append([]netip.Addr{netip.MustParseAddr(m.addr)}, m.more...)
-		out = append(out, observe.Member{ID: m.host, Hostname: m.host, Addresses: addrs, ControlPlane: m.cp})
+		out = append(out, observe.Member{ID: m.host, Hostname: m.host, Addresses: addrs, ControlPlane: m.cp, FromNode: m.fromNode})
 	}
 	if t.c.twice {
 		out = append(out, out[0])
@@ -290,6 +294,9 @@ func (t ft) NodeIP(_ context.Context, node string) ([]netip.Addr, error) {
 	defer t.c.mu.Unlock()
 	if m := t.c.m(node); m != nil && m.nodeIPFails {
 		return nil, errFake
+	}
+	if m := t.c.m(node); m != nil && m.nodeIPElse {
+		return []netip.Addr{netip.MustParseAddr("192.0.2.1")}, nil
 	}
 	return []netip.Addr{netip.MustParseAddr(node)}, nil
 }

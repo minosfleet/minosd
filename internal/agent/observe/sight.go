@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 )
@@ -63,6 +64,24 @@ var ErrWorkersUnseen = errors.New("observe: Talos discovery names no machine and
 // planes from workers.
 var errNoControlPlanes = errors.New("observe: Talos discovery names no machine and the API servers' addresses cannot be read")
 
+// ErrNodesUnchecked says that discovery's members name every control
+// plane and that the Nodes could not be listed to check that they name
+// every worker too. The members stand for a view, as they did before the
+// Nodes were read; an apply or an upgrade refuses them.
+var ErrNodesUnchecked = errors.New("observe: the Nodes could not be listed to check Talos discovery's members")
+
+// ErrRolesUnconfirmed says that a machine listed from a Node did not say
+// at each of its addresses what it is; ErrRolesConflict, that what it said
+// contradicts its place in the list or itself. The list stands for a view;
+// an apply or an upgrade refuses it.
+var (
+	ErrRolesUnconfirmed = errors.New("observe: a machine listed from a Node did not say what it is")
+	ErrRolesConflict    = errors.New("observe: a machine listed from a Node says it is other than the API servers and etcd make it")
+)
+
+// confirmWidth bounds the machines asked their type at once.
+const confirmWidth = 16
+
 // ErrMembersPartial says that discovery's members do not name every Node,
 // and that the control planes cannot be told without them: the members
 // that come with it are true but not all.
@@ -112,17 +131,24 @@ func listMachines(ctx context.Context, src sightSource, nodes NodeLister) ([]Mem
 	unseen := kerr != nil && (nodes == nil || apierrors.IsForbidden(kerr))
 	haveMembers := merr == nil && len(members) > 0
 
-	if haveMembers && membersCover(members, cps) && (kerr != nil || membersHoldNodes(members, kube)) {
-		return members, nil
+	if haveMembers && membersCover(members, cps) {
+		if kerr != nil {
+			return members, errors.Join(ErrNodesUnchecked, kerr)
+		}
+		if membersHoldNodes(members, kube) {
+			return members, nil
+		}
 	}
 	if len(cps) == 0 {
 		// Nothing tells a control plane but discovery.
 		switch {
-		case haveMembers && kerr == nil:
+		case haveMembers && kerr != nil:
+			return members, errors.Join(ErrNodesUnchecked, kerr)
+		case haveMembers && membersHoldNodes(members, kube):
+			return members, nil
+		case haveMembers:
 			// It misses Nodes: what it names, said to be not all.
 			return members, ErrMembersPartial
-		case haveMembers:
-			return members, nil
 		case merr != nil:
 			return nil, merr
 		}
@@ -144,8 +170,7 @@ func listMachines(ctx context.Context, src sightSource, nodes NodeLister) ([]Mem
 		return out, ErrWorkersUnseen
 	}
 	out := fromNodes(kube, cps, etcdHostnames(ctx, src, cps))
-	confirmRoles(ctx, src, out)
-	return out, nil
+	return out, confirmRoles(ctx, src, out)
 }
 
 // membersCover says whether the members name every control plane address:
@@ -196,25 +221,81 @@ func membersHoldNodes(members []Member, kube []KubeNode) bool {
 	return true
 }
 
-// confirmRoles asks each machine listed from a Node what it is, at the
-// Node's first address: a Node is written by its kubelet, which may name
-// any address, a control plane's included. A machine that says it is a
-// control plane is one, whatever the Node says; one that cannot be asked
-// keeps what the API servers and etcd made it.
-func confirmRoles(ctx context.Context, src sightSource, out []Member) {
-	for i := range out {
-		m := &out[i]
-		if m.ID == "" || len(m.Addresses) == 0 || m.ControlPlane {
+// confirmRoles asks each machine listed from a Node what it is, at every
+// address the Node gives it: a Node is written by its kubelet, which may
+// name any address, a control plane's included. A machine that says it is
+// a control plane is one, whatever the Node says. A Node whose addresses
+// answer apart, or that the API servers or etcd made a control plane and
+// whose machine says it is a worker, is ErrRolesConflict; an address that
+// does not answer is ErrRolesUnconfirmed. The asks run at once, at most
+// confirmWidth together, within ctx.
+func confirmRoles(ctx context.Context, src sightSource, out []Member) error {
+	type ask struct {
+		member int
+		addr   netip.Addr
+	}
+	var asks []ask
+	for i, m := range out {
+		if !m.FromNode {
 			continue
 		}
-		t, err := src.machineType(ctx, m.Addresses[0].String())
-		if err != nil {
-			continue
-		}
-		if t == MachineTypeControlPlane || t == "init" {
-			m.ControlPlane, m.MachineType = true, MachineTypeControlPlane
+		for _, a := range m.Addresses {
+			asks = append(asks, ask{i, a})
 		}
 	}
+	answers := make([]string, len(asks))
+	failed := make([]bool, len(asks))
+	sem := make(chan struct{}, confirmWidth)
+	var wg sync.WaitGroup
+	for k, q := range asks {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			t, err := src.machineType(ctx, q.addr.String())
+			answers[k], failed[k] = t, err != nil
+		}()
+	}
+	wg.Wait()
+	said := map[int]map[string]bool{}
+	unconfirmed, conflict := false, false
+	for k, q := range asks {
+		if failed[k] {
+			unconfirmed = true
+			continue
+		}
+		t := answers[k]
+		if t == "init" {
+			t = MachineTypeControlPlane
+		}
+		if t != MachineTypeControlPlane && t != MachineTypeWorker {
+			conflict = true
+			continue
+		}
+		if said[q.member] == nil {
+			said[q.member] = map[string]bool{}
+		}
+		said[q.member][t] = true
+	}
+	for i, ts := range said {
+		m := &out[i]
+		switch {
+		case len(ts) > 1:
+			conflict = true
+		case ts[MachineTypeControlPlane]:
+			m.ControlPlane, m.MachineType = true, MachineTypeControlPlane
+		case m.ControlPlane:
+			conflict = true
+		}
+	}
+	switch {
+	case conflict:
+		return ErrRolesConflict
+	case unconfirmed:
+		return ErrRolesUnconfirmed
+	}
+	return nil
 }
 
 // etcdHostnames reads the etcd members' names from the first control
@@ -249,7 +330,7 @@ func fromNodes(list []KubeNode, cps []netip.Addr, etcdNames map[string]bool) []M
 	held := map[netip.Addr]bool{}
 	var out []Member
 	for _, n := range list {
-		m := Member{ID: n.Name, Hostname: n.Name, MachineType: MachineTypeWorker}
+		m := Member{ID: n.Name, Hostname: n.Name, MachineType: MachineTypeWorker, FromNode: true}
 		for _, a := range n.InternalIPs {
 			a = a.Unmap()
 			if !sendable(a) {

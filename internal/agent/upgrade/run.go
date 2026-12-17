@@ -252,7 +252,7 @@ func (e *Engine) members(ctx context.Context, t Talos, chosen []string) ([]*entr
 	seen := map[string]bool{}
 	owns := 0
 	for _, m := range members {
-		addr, decided, addrs := e.nodeAddress(ctx, t, m.Addresses)
+		addr, decided, addrs := e.nodeAddress(ctx, t, m.Addresses, m.FromNode)
 		if addr == "" || seen[addr] {
 			return nil, ReasonMembers
 		}
@@ -311,7 +311,7 @@ const memberAddresses = 32
 // address of its node IP that is one of the member's own addresses; by its
 // first address when the read answers with none of them, or fails
 // (decided false).
-func (e *Engine) nodeAddress(ctx context.Context, t Talos, all []netip.Addr) (addr string, decided bool, own []netip.Addr) {
+func (e *Engine) nodeAddress(ctx context.Context, t Talos, all []netip.Addr, fromNode bool) (addr string, decided bool, own []netip.Addr) {
 	for _, a := range all {
 		if a.IsValid() && a.Zone() == "" {
 			own = append(own, a)
@@ -327,12 +327,21 @@ func (e *Engine) nodeAddress(ctx context.Context, t Talos, all []netip.Addr) (ad
 	defer cancel()
 	ips, err := t.NodeIP(rctx, own[0].String())
 	if err != nil {
+		if fromNode {
+			// A machine listed from a Node is named only by its own word.
+			return "", false, own
+		}
 		return own[0].String(), false, own
 	}
 	for _, ip := range ips {
 		if slices.Contains(own, ip) {
 			return ip.String(), true, own
 		}
+	}
+	if fromNode {
+		// Its node IP is none of the addresses its Node gives: the Node
+		// names another machine's address.
+		return "", false, own
 	}
 	return own[0].String(), true, own
 }

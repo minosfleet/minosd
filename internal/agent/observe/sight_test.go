@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"sync"
 	"testing"
 
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
@@ -23,9 +24,12 @@ type fakeSight struct {
 	etcdAsks []string
 	types    map[string]string // the machine's own type, by address
 	typeAsks []string
+	mu       sync.Mutex
 }
 
 func (f *fakeSight) machineType(_ context.Context, node string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.typeAsks = append(f.typeAsks, node)
 	if t, ok := f.types[node]; ok {
 		return t, nil
@@ -144,8 +148,8 @@ func TestMembersThatNameEveryMachineStand(t *testing.T) {
 	if len(src.etcdAsks) != 0 || len(src.typeAsks) != 0 {
 		t.Fatalf("etcd (%v) or machines (%v) were asked although discovery names every machine", src.etcdAsks, src.typeAsks)
 	}
-	// Without the Nodes they are taken on the control planes alone.
-	if ms, err := listMachines(context.Background(), src, nil); err != nil || len(ms) != 5 {
+	// Without the Nodes they stand, said unchecked.
+	if ms, err := listMachines(context.Background(), src, nil); !errors.Is(err, ErrNodesUnchecked) || len(ms) != 5 {
 		t.Fatalf("without a lister: %v %+v", err, ms)
 	}
 }
@@ -188,12 +192,61 @@ func TestANodeAtAControlPlanesOtherAddressIsAControlPlane(t *testing.T) {
 			t.Fatalf("a Node at a control plane's address is listed as a worker: %+v", m)
 		}
 	}
-	// A machine that cannot be asked keeps its place; "init" is a
-	// control plane.
-	src.types = map[string]string{"10.122.0.5": "init"}
-	ms, _ = listMachines(context.Background(), src, nodes)
-	if cp, _ := roles(ms); cp != 4 {
-		t.Fatalf("listed %d control planes, want 4 (the init machine and the three)", cp)
+	// "init" is a control plane.
+	src.types["10.122.0.5"] = "init"
+	ms, err = listMachines(context.Background(), src, nodes)
+	if cp, _ := roles(ms); err != nil || cp != 5 {
+		t.Fatalf("listed %d control planes (%v), want 5 (the init machine, the liar and the three)", cp, err)
+	}
+}
+
+// What a machine says of itself decides, or the list is said to be
+// unconfirmed or in conflict, and no engine takes it (review of the fix,
+// B1 and S1 to S3).
+func TestRolesThatCannotBeConfirmed(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		set  func(src *fakeSight, nodes *fakeNodes)
+		want error
+	}{
+		{"a machine does not answer", func(src *fakeSight, _ *fakeNodes) { delete(src.types, "10.122.0.6") }, ErrRolesUnconfirmed},
+		{"a Node's addresses answer apart", func(src *fakeSight, nodes *fakeNodes) {
+			nodes.list[0].InternalIPs = addrs("10.122.0.6", "192.168.9.2")
+			src.types["192.168.9.2"] = "controlplane"
+		}, ErrRolesConflict},
+		{"a control plane by its address says it is a worker", func(src *fakeSight, _ *fakeNodes) { src.types["10.122.0.3"] = "worker" }, ErrRolesConflict},
+		{"a machine says something else", func(src *fakeSight, _ *fakeNodes) { src.types["10.122.0.5"] = "unknown" }, ErrRolesConflict},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src, nodes := nd14()
+			tc.set(src, nodes)
+			ms, err := listMachines(context.Background(), src, nodes)
+			if !errors.Is(err, tc.want) || len(ms) != 5 {
+				t.Fatalf("err = %v, %d machines; want %v with the five listed", err, len(ms), tc.want)
+			}
+		})
+	}
+}
+
+// Members that name every control plane, with the Nodes not listed: for a
+// view they stand, said unchecked; no engine takes them (review of the
+// fix, B2).
+func TestMembersUncheckedByTheNodes(t *testing.T) {
+	forbidden := apierrors.NewForbidden(schema.GroupResource{Resource: "nodes"}, "", errors.New("no"))
+	for name, nodes := range map[string]NodeLister{
+		"no lister": nil,
+		"refused":   &fakeNodes{err: forbidden},
+		"timed out": &fakeNodes{err: errors.New("the API server did not answer")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			src, _ := nd14()
+			src.cps = addrs("10.122.0.2")
+			src.members = []Member{{ID: "cp", ControlPlane: true, Addresses: addrs("10.122.0.2")}}
+			ms, err := listMachines(context.Background(), src, nodes)
+			if !errors.Is(err, ErrNodesUnchecked) || len(ms) != 1 {
+				t.Fatalf("err = %v, %d members; want ErrNodesUnchecked with the member", err, len(ms))
+			}
+		})
 	}
 }
 
@@ -306,8 +359,8 @@ func TestNoSourceOfControlPlanes(t *testing.T) {
 		t.Fatalf("err = %v, want errNoControlPlanes", err)
 	}
 	src.members = []Member{{ID: "x", Addresses: addrs("10.0.0.1")}}
-	if ms, err := listMachines(context.Background(), src, nil); err != nil || len(ms) != 1 {
-		t.Fatalf("with discovery's members and nothing to hold them to, they stand: %v %+v", err, ms)
+	if ms, err := listMachines(context.Background(), src, nil); !errors.Is(err, ErrNodesUnchecked) || len(ms) != 1 {
+		t.Fatalf("with discovery's members and nothing to hold them to, they stand unchecked: %v %+v", err, ms)
 	}
 	asks := nodes.asks
 	if ms, err := listMachines(context.Background(), src, nodes); !errors.Is(err, ErrMembersPartial) || len(ms) != 1 {
@@ -377,5 +430,25 @@ func TestListKubeNodes(t *testing.T) {
 		got[0].InternalIPs[0] != netip.MustParseAddr("10.0.0.5") || got[0].InternalIPs[1] != netip.MustParseAddr("fd00::5") ||
 		got[1].Name != "w-2" || len(got[1].InternalIPs) != 0 {
 		t.Fatalf("listed %+v", got)
+	}
+}
+
+// Discovery's members, unchecked by the Nodes: no problem in the view.
+func TestCollectTakesUncheckedMembersWithoutAProblem(t *testing.T) {
+	cp := "10.0.0.2"
+	f := &fakeTalos{
+		members:   []Member{{ID: "cp-1", Hostname: "cp-1", MachineType: MachineTypeControlPlane, ControlPlane: true, Addresses: addrs(cp)}},
+		membersEr: errors.Join(ErrNodesUnchecked, errors.New("timed out")),
+		versions:  map[string]Version{cp: {Tag: "v1.14.7", OS: "linux", Arch: "amd64"}},
+		configs:   map[string][]byte{cp: generatedConfig(t, machine.TypeControlPlane)},
+	}
+	snap, err := collector(f, testKey(t)).Collect(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range snap.Problems {
+		if p.What == KindMember {
+			t.Errorf("unchecked members are a problem: %+v", p)
+		}
 	}
 }

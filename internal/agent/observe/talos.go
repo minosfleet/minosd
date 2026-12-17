@@ -131,6 +131,12 @@ type Member struct {
 	MachineType  string
 	Addresses    []netip.Addr
 	ControlPlane bool
+	// FromNode says that the machine was listed from a Kubernetes Node,
+	// not from Talos discovery (sight.go): its addresses are what its
+	// kubelet wrote. An engine that changes machines names such a machine
+	// only by a node IP that the machine itself gives and that is one of
+	// those addresses. It never leaves the agent.
+	FromNode bool
 }
 
 // Version is what a machine runs.

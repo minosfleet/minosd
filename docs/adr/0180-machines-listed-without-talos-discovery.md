@@ -26,8 +26,15 @@ Kubernetes) and etcd knows its members; nothing in Talos lists workers.
   machines without discovery.
 - A control plane is an address of `kube-apiserver`, a Node whose name
   is an etcd member's as a control plane lists them, or a Node whose
-  machine says it is one (its `MachineType`, read through Talos at the
-  Node's address). Never a Node's label, never a member's own word.
+  machine says it is one. Never a Node's label, never a member's own
+  word.
+- A Node is written by its kubelet and may name any address. Each
+  machine listed from a Node is asked its `MachineType` through Talos at
+  every address the Node gives. An address that does not answer, answers
+  that differ, or a worker's answer where the API servers or etcd see a
+  control plane make the list unconfirmed: shown, and refused by apply
+  and upgrade. These name such a machine only by a node IP it gives
+  itself that is one of its Node's addresses.
 - Every other Node is a worker, at its InternalIP. A control plane that no
   Node holds is listed by its address.
 - Attach adds one ClusterRole and its binding, `minosd-agent-nodes`:
@@ -35,11 +42,13 @@ Kubernetes) and etcd knows its members; nothing in Talos lists workers.
   internal addresses. They are in the inventory, and detach deletes them
   by name.
 - Without that right (an agent attached earlier) the agent keeps what
-  discovery names, adds the control planes it misses, and reports
-  `permission-denied` for its member list, so a partial list is never
-  taken for the whole. An apply or an upgrade refuses a partial list. A
-  Node list that fails otherwise gives no list: the hub keeps its last
-  view.
+  discovery names. Where discovery misses a control plane, the control
+  plane is added and the member list is reported `permission-denied`.
+  Where it names every control plane, the list is shown as before but
+  unchecked. Apply and upgrade refuse every list that is partial,
+  unconfirmed or unchecked; the manage mode's rights include listing
+  Nodes. A Node list that fails when discovery misses a control plane
+  gives no list: the hub keeps its last view.
 
 ## Consequences
 
@@ -47,10 +56,12 @@ Kubernetes) and etcd knows its members; nothing in Talos lists workers.
   release. Until then its control planes are seen.
 - An observe agent now holds a cluster-wide right, read-only and of one
   kind.
-- A Node's addresses come from its kubelet. A Node that names another
-  machine's address is asked at that address what it is, so it cannot
-  pass a control plane off as a worker; it shows that machine twice,
-  which apply and upgrade refuse.
+- A Node that names another machine's address cannot pass a control
+  plane off as a worker, nor a worker off as a control plane, to apply or
+  upgrade; a view may show that machine twice.
+- An observe agent attached before this release, on Talos 1.13 with
+  discovery's registries off and a single control plane, still shows that
+  control plane alone, unflagged, until attached again.
 - Nodes do not expire as discovery's members do: a Node left after its
   machine went, or one without an internal address, stays a machine, and
   apply and upgrade refuse until it is deleted.

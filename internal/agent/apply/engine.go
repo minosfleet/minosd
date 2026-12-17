@@ -945,12 +945,21 @@ func (e *Engine) nodeAddress(ctx context.Context, t Talos, m observe.Member) (ad
 	defer cancel()
 	ips, err := t.NodeIP(rctx, first)
 	if err != nil {
+		if m.FromNode {
+			// A machine listed from a Node is named only by its own word.
+			return "", false, own
+		}
 		return first, false, own
 	}
 	for _, ip := range ips {
 		if slices.Contains(own, ip) {
 			return ip.String(), true, own
 		}
+	}
+	if m.FromNode {
+		// Its node IP is none of the addresses its Node gives: the Node
+		// names another machine's address.
+		return "", false, own
 	}
 	return first, true, own
 }

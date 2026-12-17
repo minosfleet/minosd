@@ -93,6 +93,9 @@ type fnode struct {
 	nodeIPErr  bool
 	nodeIPNone bool
 	nodeIPs    int // reads of the node IP
+	// fromNode: the member was listed from a Kubernetes Node (no Talos
+	// discovery).
+	fromNode bool
 	// The API server as the gates ask it at the machine's address: apiGone,
 	// it does not answer /readyz while a TRY is active, its static pod
 	// status Ready all the same (Talos keeps the last status it read);
@@ -241,7 +244,7 @@ func (f *fake) Members(context.Context) ([]observe.Member, error) {
 	var out []observe.Member
 	for _, a := range f.c.order {
 		n := f.c.nodes[a]
-		m := observe.Member{ID: n.hostname, Hostname: n.hostname, ControlPlane: n.cp}
+		m := observe.Member{ID: n.hostname, Hostname: n.hostname, ControlPlane: n.cp, FromNode: n.fromNode}
 		if !f.c.noAddr {
 			if n.lower != "" {
 				m.Addresses = append(m.Addresses, netip.MustParseAddr(n.lower))
