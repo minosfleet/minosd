@@ -54,8 +54,9 @@ func (s *Server) GetMe(ctx context.Context, _ server.GetMeRequestObject) (server
 // grantsView lists grants for the caller: highest role first, the whole
 // fleet before lists of clusters. A grant that another one already covers
 // (a role at least as high, on every cluster it names) is left out, and so
-// is a second copy of one: the list says what the caller may do, not where
-// each part of it comes from (the role bindings say that).
+// is a second copy of one; grants of one role on clusters are one grant on
+// all of them. The list says what the caller may do, not where each part
+// of it comes from (the role bindings say that).
 func grantsView(all []auth.Grant) []server.Grant {
 	// A grant of scope labels is what it covers now: the clusters its
 	// labels matched for this request, and nothing when they matched none.
@@ -68,6 +69,23 @@ func grantsView(all []auth.Grant) []server.Grant {
 		}
 		grants = append(grants, g)
 	}
+	// Several bindings of one role to clusters are one grant of that role
+	// on all of them: the caller reads what they may do, once.
+	var merged []auth.Grant
+	at := map[auth.Role]int{}
+	for _, g := range grants {
+		i, seen := at[g.Role]
+		switch {
+		case g.Fleet:
+			merged = append(merged, g)
+		case !seen:
+			at[g.Role] = len(merged)
+			merged = append(merged, auth.Grant{Role: g.Role, Clusters: slices.Clone(g.Clusters)})
+		default:
+			merged[i].Clusters = append(merged[i].Clusters, g.Clusters...)
+		}
+	}
+	grants = merged
 	var kept []auth.Grant
 	for i, g := range grants {
 		covered := false

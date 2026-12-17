@@ -56,6 +56,27 @@ func Leaves(text string) ([]Leaf, error) {
 	return c.leaves, nil
 }
 
+// LeavesOfForm is Leaves for a text of either form: whole says the text is
+// of the whole form (a value marked `!kept` stays on the machine and is no
+// leaf), layer that it is a layer's, which may also remove. A text its
+// form's check refuses gives ErrRefused. A text of the whole form that
+// only keeps or removes has no leaf and is not refused.
+func LeavesOfForm(text string, whole, layer bool) ([]Leaf, error) {
+	if !whole {
+		return Leaves(text)
+	}
+	c := checker{whole: true, layer: layer}
+	c.scanRaw(text)
+	if len(c.refused) == 0 {
+		c.run(text)
+	}
+	empty := len(c.paths) == 0 && c.kept == 0 && c.deletes == 0 && len(c.docs) == 0
+	if len(c.refused) > 0 || empty || len(c.paths) > MaxPaths {
+		return nil, ErrRefused
+	}
+	return c.leaves, nil
+}
+
 func newLeaf(p Path, root *yaml.Node, identity map[string]bool, l leaf) Leaf {
 	out := Leaf{Path: p, Kind: scalarAt(root, "kind"), Name: scalarAt(root, "name"), Identity: map[string]string{}}
 	for k := range identity {
