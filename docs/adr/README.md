@@ -183,5 +183,6 @@ paragraph and its status.
 | [0179](0179-the-cluster-description-format.md) | A cluster description of our own, over Talos's documents | 2026-12-17 | accepted |
 | [0180](0180-machines-listed-without-talos-discovery.md) | Machines listed without Talos discovery: control planes from the API servers and etcd, workers from the Nodes | 2026-12-17 | accepted |
 | [0181](0181-an-apply-keeps-the-agents-sight.md) | An apply is kept only if the agent still lists every machine | 2026-12-17 | accepted |
+| [0182](0182-an-agent-that-cannot-read-says-so.md) | An agent that cannot read its cluster says so | 2026-12-18 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |
