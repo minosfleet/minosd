@@ -517,10 +517,10 @@ export function Audit() {
   // The log names its objects by id, and the Object column shows a cluster by its name: a word of
   // the search that is a cluster's name is sent as that cluster's id, so that what is seen is found.
   const query = useMemo(() => {
-    const ids = new Map([...(names ?? [])].map(([id, name]) => [name, id]));
+    const ids = new Map([...(names ?? [])].map(([id, name]) => [name.toLowerCase(), id]));
     const q = params.q
       ?.split(/\s+/)
-      .map((w) => ids.get(w) ?? w)
+      .map((w) => ids.get(w.toLowerCase()) ?? w)
       .join(" ");
     return { ...params, ...(q ? { q } : {}), sort };
   }, [params, sort, names]);

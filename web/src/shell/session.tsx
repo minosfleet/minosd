@@ -109,24 +109,28 @@ export function Gate() {
     };
   }, [refetch]);
 
+  // Another person signed in under this page (in the tab the band offers, or any other): nothing
+  // read or typed by the first one is shown to them. The page starts afresh.
+  const [firstUser, setFirstUser] = useState<string | undefined>(undefined);
+  if (q.data && firstUser === undefined) {
+    setFirstUser(q.data.userId);
+  }
+  const otherPerson = Boolean(q.data && firstUser !== undefined && q.data.userId !== firstUser);
+  useEffect(() => {
+    if (otherPerson) {
+      forgetTyped();
+      window.location.reload();
+    }
+  }, [otherPerson]);
+  if (otherPerson) {
+    return null;
+  }
+
   // A session that ended while the console was open keeps the screen, with
   // what was typed on it: the sign-in is offered in another tab, and this
   // one goes on when the hub knows the person again.
-  if (unauthorized && q.data && !signedOut && q.data.grants.length > 0) {
-    return (
-      <Shell me={q.data}>
-        <div className="note stale session-ended" role="alert">
-          <b>Your session has ended.</b> Nothing more is saved or read until you{" "}
-          <a href={signInHref("/")} target="_blank" rel="noreferrer">
-            sign in again in a new tab
-          </a>
-          . What you typed here stays; come back to this tab after signing in.
-        </div>
-        <Outlet />
-      </Shell>
-    );
-  }
-  if (unauthorized) {
+  const ended = unauthorized && Boolean(q.data) && !signedOut && (q.data?.grants.length ?? 0) > 0;
+  if (unauthorized && !ended) {
     if (signedOut) {
       return <SignedOut atProvider />;
     }
@@ -136,9 +140,12 @@ export function Gate() {
     if (q.data.grants.length === 0) {
       return <NoRole me={q.data} />;
     }
+    // The band and the screen keep their places among the shell's children whether or not the
+    // band shows: the screen is the same element before and after, so its state is not lost.
     return (
       <Shell me={q.data}>
-        <Outlet />
+        <SessionEnded key="ended" show={ended} />
+        <Outlet key="screen" />
       </Shell>
     );
   }
@@ -148,6 +155,22 @@ export function Gate() {
   // Until the hub answers, nothing is drawn: a frame drawn now would move
   // or vanish when it does.
   return null;
+}
+
+/** The band over a screen whose session ended; nothing while it has not. */
+function SessionEnded({ show }: { show: boolean }) {
+  if (!show) {
+    return null;
+  }
+  return (
+    <div className="note stale session-ended" role="alert">
+      <b>Your session has ended.</b> Nothing more is saved or read until you{" "}
+      <a href={signInHref("/")} target="_blank" rel="noreferrer">
+        sign in again in a new tab
+      </a>
+      . What you typed here stays; come back to this tab after signing in.
+    </div>
+  );
 }
 
 /** A card on an empty page: the logo and the hub's address, a title, the rest. */

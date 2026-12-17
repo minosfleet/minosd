@@ -326,6 +326,12 @@ export function GroupField({ text, onText, autoFocus }: { text: string; onText(t
 }
 
 /** A person among the users the hub knows, by name or e-mail. */
+/** The users a text names exactly, by name, e-mail address or subject, whatever the case. */
+function exactly(users: ReadonlyMap<string, User> | undefined, text: string): User[] {
+  const typed = text.trim().toLowerCase();
+  return typed && users ? [...users.values()].filter((u) => [userName(u, u.id), u.email, u.subject].some((x) => x?.toLowerCase() === typed)) : [];
+}
+
 export function PersonField(p: { text: string; onText(t: string): void; onPick(id: string): void; autoFocus?: boolean }) {
   const { users } = useAllUsers();
   const t = p.text.trim().toLowerCase();
@@ -341,7 +347,8 @@ export function PersonField(p: { text: string; onText(t: string): void; onPick(i
   // The text names exactly one person: said with the address, so a typed
   // name is seen to be that person before access is given (the list hides
   // an option equal to the text).
-  const found = options.filter((o) => [o.label, o.hint].some((x) => x?.toLowerCase() === t));
+  // From every user, as the choice is, not from the options shown.
+  const found = exactly(users, p.text).map((u) => ({ label: userName(u, u.id), hint: u.email ?? u.subject }));
   return (
     <>
     <Combo
@@ -349,10 +356,10 @@ export function PersonField(p: { text: string; onText(t: string): void; onPick(i
       text={p.text}
       onText={(v) => {
         p.onText(v);
-        // A text that names exactly one person, by name, e-mail or subject, chooses that person: the
-        // list hides an option equal to the text, so there would be nothing left to click.
-        const typed = v.trim().toLowerCase();
-        const exact = typed && users ? [...users.values()].filter((u) => [userName(u, u.id), u.email, u.subject].some((x) => x?.toLowerCase() === typed)) : [];
+        // A text that names exactly one person of all the hub knows chooses that person: the list
+        // hides an option equal to the text, so there would be nothing left to click. Two people
+        // of one name are not chosen between; the line below says who was found.
+        const exact = exactly(users, v);
         p.onPick(exact.length === 1 && exact[0] ? exact[0].id : "");
       }}
       autoFocus={p.autoFocus}
@@ -362,6 +369,11 @@ export function PersonField(p: { text: string; onText(t: string): void; onPick(i
         p.onPick(o.value);
       }}
     />
+    {found.length > 1 && (
+      <p className="fhint" role="status">
+        {found.length} people of this name: write the e-mail address.
+      </p>
+    )}
     {found.length === 1 && found[0] && (
       <p className="fhint" role="status">
         Found: {found[0].label}
@@ -543,7 +555,6 @@ export function formKeys(e: KeyboardEvent<HTMLFormElement>) {
 /** What a create came to: done, refused with a message, or not sent because one is in flight. */
 export type Created = { kind: "done" } | { kind: "busy" } | { kind: "refused"; message: string };
 
-/** One create of a binding, repeated with the same key when its answer was lost. */
 /** Whether a binding of this subject already gives this role on this scope. */
 async function sameBinding(body: RoleBindingCreate): Promise<boolean> {
   const sorted = (ids: readonly string[] | undefined) => JSON.stringify([...(ids ?? [])].sort());
@@ -564,6 +575,7 @@ async function sameBinding(body: RoleBindingCreate): Promise<boolean> {
   }
 }
 
+/** One create of a binding, repeated with the same key when its answer was lost. */
 function useCreate() {
   const client = useQueryClient();
   const lost = useRef<Attempt<RoleBindingCreate> | null>(null);
