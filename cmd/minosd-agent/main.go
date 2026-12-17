@@ -31,6 +31,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime/debug"
+	"sync"
 	"syscall"
 	"time"
 
@@ -294,9 +295,21 @@ func newLearner(status func() run.Status, log *slog.Logger) *observe.Learner {
 	}
 }
 
+// mountedNodes is the lister of the cluster's Nodes through the pod's
+// service account, made once; nil outside a pod. Listing the machines
+// asks it only when Talos discovery does not name every control plane
+// (observe/sight.go).
+var mountedNodes = sync.OnceValue(func() observe.NodeLister {
+	n, err := observe.InClusterNodes()
+	if err != nil {
+		return nil
+	}
+	return n
+})
+
 // openMounted opens a reader of the credential the cluster mounts.
 func openMounted(ctx context.Context) (observe.TalosReader, error) {
-	return observe.OpenTalos(ctx, observe.MountedTalosConfig, "", talosEndpoints)
+	return observe.OpenTalos(ctx, observe.MountedTalosConfig, "", talosEndpoints, mountedNodes())
 }
 
 // leaseHolder is what runs the terms of the agent's Lease: *kube.Holder.

@@ -48,8 +48,8 @@ type talos struct {
 // OpenTalos opens the reader and the client of one step from the
 // talosconfig at path, both through the same endpoints
 // (observe.ClientOptions). The file is never written.
-func OpenTalos(ctx context.Context, path, contextName string, learned *observe.TalosEndpoints) (Talos, error) {
-	r, err := observe.OpenTalos(ctx, path, contextName, learned)
+func OpenTalos(ctx context.Context, path, contextName string, learned *observe.TalosEndpoints, nodes observe.NodeLister) (Talos, error) {
+	r, err := observe.OpenTalos(ctx, path, contextName, learned, nodes)
 	if err != nil {
 		return nil, err
 	}

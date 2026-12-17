@@ -181,5 +181,6 @@ paragraph and its status.
 | [0177](0177-the-attach-wizard-asks-in-the-terminal.md) | The attach wizard asks in the terminal, and the mode is chosen there | 2026-12-16 | accepted |
 | [0178](0178-a-delete-of-a-configuration-may-name-the-version-read.md) | A delete of a configuration may name the version its caller read | 2026-12-17 | accepted |
 | [0179](0179-the-cluster-description-format.md) | A cluster description of our own, over Talos's documents | 2026-12-17 | accepted |
+| [0180](0180-machines-listed-without-talos-discovery.md) | Machines listed without Talos discovery: control planes from the API servers and etcd, workers from the Nodes | 2026-12-17 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |
