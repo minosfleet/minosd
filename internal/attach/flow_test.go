@@ -122,6 +122,8 @@ func TestApply(t *testing.T) {
 				"apply RoleBinding/minosd-agent",
 				"apply Role/minosd-agent-components",
 				"apply RoleBinding/minosd-agent-components",
+				"apply ClusterRole/minosd-agent-nodes",
+				"apply ClusterRoleBinding/minosd-agent-nodes",
 				"apply Role/minosd-agent-digest-key",
 				"apply RoleBinding/minosd-agent-digest-key",
 				"apply NetworkPolicy/minosd-agent",
@@ -144,8 +146,8 @@ func TestApply(t *testing.T) {
 			// Secrets and Leases in its namespace, the manage mode's three
 			// rights of no namespace and its create of Secrets in
 			// kube-system.
-			if len(f.reviewsAt) != 6 || f.reviewsAt[0] != 10 || f.reviewsAt[5] != 10 {
-				t.Errorf("the cluster was asked after %v changes; want six times, after the ten that come before the machine", f.reviewsAt)
+			if len(f.reviewsAt) != 6 || f.reviewsAt[0] != 12 || f.reviewsAt[5] != 12 {
+				t.Errorf("the cluster was asked after %v changes; want six times, after the twelve that come before the machine", f.reviewsAt)
 			}
 			for _, line := range []string{
 				"read them back: each holds what the file says and nothing else\n",
@@ -475,9 +477,10 @@ func TestDetachRemovesExactlyWhatAttachCreated(t *testing.T) {
 			for _, o := range Objects[1:] {
 				want = append(want, "delete "+o.Kind+"/"+o.Name)
 			}
-			// Then the Role and RoleBinding in kube-system, by their names.
+			// Then the Role and RoleBinding in kube-system and the
+			// ClusterRole and ClusterRoleBinding, by their names.
 			for _, o := range Outside {
-				want = append(want, "delete "+OutsideNamespace+"/"+o.Kind+"/"+o.Name)
+				want = append(want, "delete "+o.Namespace+"/"+o.Kind+"/"+o.Name)
 			}
 			// The form attach wrote is removed, and that one only; the record
 			// goes after the Talos configuration, the namespace last.
@@ -1405,6 +1408,8 @@ func TestSplitAgentManifest(t *testing.T) {
 		"rbac.authorization.k8s.io/v1 RoleBinding/minosd-agent",
 		"rbac.authorization.k8s.io/v1 Role/minosd-agent-components",
 		"rbac.authorization.k8s.io/v1 RoleBinding/minosd-agent-components",
+		"rbac.authorization.k8s.io/v1 ClusterRole/minosd-agent-nodes",
+		"rbac.authorization.k8s.io/v1 ClusterRoleBinding/minosd-agent-nodes",
 		"rbac.authorization.k8s.io/v1 Role/minosd-agent-digest-key",
 		"rbac.authorization.k8s.io/v1 RoleBinding/minosd-agent-digest-key",
 		"networking.k8s.io/v1 NetworkPolicy/minosd-agent",

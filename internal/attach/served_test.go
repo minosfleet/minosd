@@ -78,12 +78,13 @@ func TestServedIsWhatMinosctlWrites(t *testing.T) {
 			t.Fatalf("the served manifest is not a YAML stream: %v", err)
 		}
 		kinds = append(kinds, doc.Kind+"/"+doc.Metadata.Name)
-		if doc.Metadata.Namespace == OutsideNamespace {
+		if doc.Metadata.Namespace == OutsideNamespace || clusterScoped("rbac.authorization.k8s.io/v1", doc.Kind) {
 			outside = append(outside, doc.Kind+"/"+doc.Metadata.Name)
 		}
 	}
 	// The link creates what minosctl creates outside the namespace too: the
-	// agent's Role and RoleBinding in kube-system, and nothing else there.
+	// agent's Role and RoleBinding in kube-system and its ClusterRole and
+	// ClusterRoleBinding, and nothing else outside.
 	var wantOutside []string
 	for _, o := range Outside {
 		wantOutside = append(wantOutside, o.Kind+"/"+o.Name)
@@ -91,7 +92,7 @@ func TestServedIsWhatMinosctlWrites(t *testing.T) {
 	slices.Sort(outside)
 	slices.Sort(wantOutside)
 	if !slices.Equal(outside, wantOutside) {
-		t.Errorf("the served manifest creates %v in %s, want %v", outside, OutsideNamespace, wantOutside)
+		t.Errorf("the served manifest creates %v outside the namespace, want %v", outside, wantOutside)
 	}
 	if len(kinds) < 3 || kinds[0] != "Namespace/"+Namespace || kinds[1] != "Secret/"+JoinTokenSecret || kinds[len(kinds)-1] != "Deployment/"+AgentName {
 		t.Errorf("the documents of the served manifest: %v", kinds)

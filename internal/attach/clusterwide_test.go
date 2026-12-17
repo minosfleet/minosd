@@ -14,16 +14,25 @@ import (
 )
 
 // Attach never creates the manage mode's ClusterRole or ClusterRoleBinding:
-// an attached cluster in the observe mode holds nothing of no namespace.
+// an attached cluster in the observe mode holds of no namespace only the
+// agent's right to list Nodes (Outside).
 func TestAttachCreatesNothingOfNoNamespace(t *testing.T) {
 	f, _, _, _ := attached(t, "v1.14.5")
 	if k := f.clusterKinds(); k != "" {
 		t.Errorf("after attach, of no namespace: %q", k)
 	}
+	nodes := 0
 	for _, m := range f.mutations {
+		if strings.Contains(m, NodesRBAC) {
+			nodes++
+			continue
+		}
 		if strings.Contains(m, "Cluster") || strings.Contains(m, ManageRBAC) {
 			t.Errorf("attach changed %s", m)
 		}
+	}
+	if nodes != 2 {
+		t.Errorf("attach applied %d objects named %s, want its ClusterRole and ClusterRoleBinding", nodes, NodesRBAC)
 	}
 }
 
@@ -77,6 +86,10 @@ func TestDetachRemovesTheManageClusterRole(t *testing.T) {
 			t.Fatalf("detach: %v\n%s", err, out)
 		}
 		for _, m := range f.mutations {
+			if strings.Contains(m, NodesRBAC) {
+				// The agent's own right to list Nodes goes with the agent.
+				continue
+			}
 			if strings.Contains(m, "Cluster") || strings.Contains(m, ManageRBAC) {
 				t.Errorf("detach changed %s", m)
 			}

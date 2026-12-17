@@ -210,6 +210,10 @@ var reads = map[string]string{
 	"(*k8s.io/client-go/rest.Request).SetHeader":                             "the Accept header: the Table form",
 	"(*k8s.io/client-go/rest.Request).Do":                                    "sends the GET request",
 	"(k8s.io/client-go/rest.Result).Raw":                                     "the bytes of the answer",
+	// Kubernetes: the Nodes, listed only without Talos discovery (sight.go).
+	"(k8s.io/client-go/kubernetes.Interface).CoreV1":                 "selects the core API group; no request",
+	"(k8s.io/client-go/kubernetes/typed/core/v1.NodesGetter).Nodes":  "selects the Nodes; no request",
+	"(k8s.io/client-go/kubernetes/typed/core/v1.NodeInterface).List": "lists the Nodes: a read",
 }
 
 // ownInterfaces are the interfaces with methods that this module declares
@@ -223,6 +227,8 @@ var ownInterfaces = map[string]string{
 	modulePath + "/internal/agent/observe.NodeMetaReader {NodeMeta}":                                                                                                                                    "reads the labels and annotations of a machine's node, as Talos holds them",
 	modulePath + "/internal/agent/observe.APIServerAddressReader {APIServerAddresses}":                                                                                                                  "reads the API servers' addresses, as Talos holds them",
 	modulePath + "/internal/agent/observe.KeyStore {Key}":                                                                                                                                               "gives the digest key",
+	modulePath + "/internal/agent/observe.NodeLister {ListNodes}":                                                                                                                                       "lists the Nodes' names and internal addresses: reads",
+	modulePath + "/internal/agent/observe.sightSource {APIServerAddresses EtcdMembers discoveryMembers}":                                                                                                "what listing the machines reads of Talos: reads",
 	modulePath + "/internal/agent/observe.Sink {Report}":                                                                                                                                                "takes a snapshot; implemented by the link, not called here",
 }
 
@@ -230,6 +236,10 @@ var ownInterfaces = map[string]string{
 var ownCalls = map[string]string{
 	"(" + modulePath + "/internal/agent/observe.TalosReader).Close":                         "ends a pass",
 	"(" + modulePath + "/internal/agent/observe.TalosReader).Members":                       "read",
+	"(" + modulePath + "/internal/agent/observe.NodeLister).ListNodes":                      "read",
+	"(" + modulePath + "/internal/agent/observe.sightSource).discoveryMembers":              "read",
+	"(" + modulePath + "/internal/agent/observe.sightSource).APIServerAddresses":            "read",
+	"(" + modulePath + "/internal/agent/observe.sightSource).EtcdMembers":                   "read",
 	"(" + modulePath + "/internal/agent/observe.TalosReader).Version":                       "read",
 	"(" + modulePath + "/internal/agent/observe.TalosReader).MachineStatus":                 "read",
 	"(" + modulePath + "/internal/agent/observe.TalosReader).Services":                      "read",
