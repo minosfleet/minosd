@@ -956,6 +956,9 @@ test("the editor completes Talos fields from the hub's read of the cluster's lin
   await expect(list.getByRole("option", { name: /^machine/ })).toBeVisible();
   expect(reads).toEqual([expect.stringMatching(/\/talos-lines\/1\.\d+\/fields$/)]);
   await page.keyboard.press("Enter");
+  // The next Enter is a new line only once the list has closed: pressed
+  // while it is open, it would take an option instead.
+  await expect(list).toBeHidden();
   await page.keyboard.press("Enter");
   await page.keyboard.type("ty");
   await expect(list.getByRole("option", { name: /^type/ })).toBeVisible();
