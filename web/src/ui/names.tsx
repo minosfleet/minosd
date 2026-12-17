@@ -4,6 +4,7 @@
 // on it, the object itself. Only rows in the page ask, so a long list asks
 // for at most the ids it shows.
 
+import { ApiError } from "../api/fetcher";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, type ReactNode } from "react";
 import { Link } from "react-router";
@@ -55,6 +56,14 @@ export function ClusterLink({ id, names, suffix = "" }: { id: string; names: Map
   const known = names?.get(id);
   const q = useQuery({ ...getGetClusterQueryOptions(id), enabled: names !== undefined && !known, staleTime: NAMES_STALE });
   const name = known ?? q.data?.name;
+  // A binding may still name a cluster that was removed from the hub: said, not linked.
+  if (!name && q.error instanceof ApiError && q.error.status === 404) {
+    return (
+      <span className="dim" title={id}>
+        a removed cluster
+      </span>
+    );
+  }
   return (
     <Link className="cl" to={`/clusters/${id}${suffix}`} title={name ? undefined : id}>
       {name ?? <span className="mono dim">{id}</span>}

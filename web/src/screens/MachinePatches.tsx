@@ -69,7 +69,10 @@ function MachinePatches({ m, c, onPatch }: { m: Machine; c: Cluster; onPatch(): 
   }
   const text = read.state === "declared" ? read.intent.patches : undefined;
   const parts = inOrder(layers.data?.items ?? []).filter((l) => reaches(l.target, m) !== "no");
-  const r = report.data;
+  // A report read before a save is of the version before, whatever it said when it was read: it is
+  // shown as outdated until the agent compares the machine with the version held now.
+  const held = read.state === "declared" ? read.intent.version : undefined;
+  const r = report.data && held !== undefined && report.data.comparison === "current" && report.data.intentVersion !== held ? { ...report.data, comparison: "outdated" as const } : report.data;
   // A viewer knows the base by the paths the machine's report names.
   const base = Boolean(text) || (!operator && read.state === "declared" && Boolean(r?.paths.some((x) => !x.layerId)));
   const worst = r ? worstOf(r) : "notCompared";

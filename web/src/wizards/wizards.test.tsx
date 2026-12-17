@@ -492,7 +492,7 @@ describe("the remove wizard", () => {
     expect(byHand.open).toBe(false);
     expect(byHand.textContent).toContain("docs/attach.md, “Detach by hand”");
     const text = document.body.textContent ?? "";
-    expect(text).toContain("The namespace goes last; anything of yours in it is kept.");
+    expect(text).toContain("The namespace goes last, if nothing of yours is in it.");
     expect(text).not.toContain("goes whole");
     expect(text).toContain("attached by hand: drop --cluster-id, apply its patch.");
     expect(text).not.toMatch(/talosctl -n|kubectl --context/);

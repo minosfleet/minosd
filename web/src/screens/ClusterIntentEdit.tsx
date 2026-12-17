@@ -11,7 +11,7 @@
 import "../styles/config.css";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { ApiError } from "../api/fetcher";
@@ -22,11 +22,12 @@ import { reasonWords } from "../lib/intent";
 import { canOperate, ROLE_WHY } from "../lib/roles";
 import { meQuery } from "../shell/session";
 import { dropsAValue } from "../lib/linediff";
-import { useLeaveGuard, useScreenKey } from "../shell/keys";
+import { useScreenKey } from "../shell/keys";
 import { ColGroup, Th, useColumnWidths } from "../table/columns";
 import { ClusterFrame } from "../ui/ClusterFrame";
 import { PageHead } from "../ui/head";
 import { Confirm } from "../ui/Dialog";
+import { useDraftGuard } from "../ui/draftGuard";
 import { useFormat } from "../ui/format";
 import { useIntent, useIntentLayers } from "../ui/intent";
 import { isWhole, Rendering } from "../ui/rendering";
@@ -115,7 +116,8 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
   // The edit, or the review of the draft; the editor stays in the page, hidden, while it is reviewed.
   const [step, setStep] = useState<"edit" | "review">("edit");
   const manage = c.attachment.mode === "manage";
-  const next = base ? base.version + 1 : 1;
+  // With nothing declared the hub numbers the save itself, after the versions it kept: no number is promised here.
+  const next = base ? base.version + 1 : undefined;
   const area = useRef<EditorHandle>(null);
   // The whole form is checked at save; the hub's validators read the patches form only.
   const whole = isWhole(base);
@@ -136,13 +138,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
   // Leaving with text that differs from the saved version asks first: Esc, a
   // key or the palette of the console, a link, or closing the page.
   const dirty = text !== (base?.patches ?? "");
-  const [leaving, setLeaving] = useState<string | null>(null);
-  const ask = (path: string) => {
-    if (dirty) {
-      setLeaving(path);
-    }
-    return dirty;
-  };
+  const { ask, question } = useDraftGuard(dirty, "Your changes to the configuration are not saved.");
   useScreenKey("Escape", () => {
     if (step === "review") {
       setStep("edit");
@@ -152,33 +148,6 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
       navigate(back);
     }
   });
-  useLeaveGuard(dirty ? ask : null);
-  useEffect(() => {
-    if (!dirty) {
-      return;
-    }
-    const onClick = (e: MouseEvent) => {
-      const a = e.target instanceof Element ? e.target.closest("a[href]") : null;
-      if (!(a instanceof HTMLAnchorElement) || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || a.target) {
-        return;
-      }
-      const to = new URL(a.href, location.href);
-      if (to.origin !== location.origin || to.pathname === location.pathname) {
-        return;
-      }
-      e.preventDefault();
-      e.stopPropagation();
-      setLeaving(to.pathname + to.search);
-    };
-    const onUnload = (e: BeforeUnloadEvent) => e.preventDefault();
-    document.addEventListener("click", onClick, true);
-    window.addEventListener("beforeunload", onUnload);
-    return () => {
-      document.removeEventListener("click", onClick, true);
-      window.removeEventListener("beforeunload", onUnload);
-    };
-  }, [dirty]);
-
   const refresh = () => client.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith(`/api/v1alpha1/clusters/${c.id}/intent`) });
 
   const review = () => {
@@ -213,7 +182,13 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
       await refresh();
       navigate(back, then === "apply" ? { state: { apply: true } } : undefined);
     } catch (e) {
-      setOutcome(outcomeOf(e, Boolean(base)));
+      if (base && e instanceof ApiError && e.status === 404) {
+        // Deleted meanwhile: the text stays, and the next save declares it anew.
+        setBase(undefined);
+        setOutcome({ kind: "gone" });
+      } else {
+        setOutcome(outcomeOf(e, Boolean(base)));
+      }
       // What was refused is shown beside the text, where it can be fixed.
       setStep("edit");
     } finally {
@@ -250,7 +225,8 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
   };
 
   const onKey = (e: KeyboardEvent) => {
-    if (fmt.onKey(e)) {
+    // Format reads the patches form only: with the whole form its key does nothing, as its buttons are not shown.
+    if (!whole && fmt.onKey(e)) {
       return;
     }
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
@@ -288,7 +264,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
         Back to the edit <kbd aria-hidden="true">Esc</kbd>
       </button>
       <button type="button" className={manage ? "btn" : "btn primary"} disabled={busy} onClick={() => void save("later")}>
-        {manage ? `Save as version ${next}, apply later` : `Save as version ${next}`}
+        {next === undefined ? (manage ? "Save, apply later" : "Save") : manage ? `Save as version ${next}, apply later` : `Save as version ${next}`}
       </button>
       {manage && (
         <button type="button" className="btn primary" disabled={busy || errors} onClick={() => void save("apply")}>
@@ -300,8 +276,8 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
   return (
     <>
       <PageHead
-        title={`Version ${next}`}
-        trail={[{ label: `v${next} draft` }]}
+        title={next === undefined ? "New configuration" : `Version ${next}`}
+        trail={[{ label: next === undefined ? "draft" : `v${next} draft` }]}
         badge={<StateBadge tone="acc" word="Draft" />}
         facts={
           base?.refused
@@ -420,19 +396,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
       </div>
       </div>
       {fmt.dialog}
-      {leaving && (
-        <Confirm
-          title="Leave without saving?"
-          text="Your changes to the patches are not saved."
-          action="Leave without saving"
-          onCancel={() => setLeaving(null)}
-          onConfirm={async () => {
-            const to = leaving;
-            setLeaving(null);
-            navigate(to);
-          }}
-        />
-      )}
+      {question}
       {deleting && (
         <Confirm
           title={`Delete the intent of ${c.name}?`}
@@ -449,10 +413,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
                 setOutcome({ kind: "notDeleted" });
                 return;
               }
-              // Already gone (deleted elsewhere, or a first answer was lost): what was asked for is done.
-              if (!(e instanceof ApiError && e.status === 404)) {
-                throw e;
-              }
+              throw e;
             }
             // Gone: its paths are none at once, so that the intent is not asked again (a 404) before they are read.
             const paths = `/api/v1alpha1/clusters/${c.id}/intent/paths`;
@@ -482,6 +443,9 @@ function outcomeOf(e: unknown, replace: boolean): Outcome {
     }
     if (e.status === 403) {
       return { kind: "failed", text: "your role does not allow it" };
+    }
+    if (e.status === 401) {
+      return { kind: "failed", text: "your session has ended: sign in again in a new tab, then save here, your text stays" };
     }
     if (e.status < 500) {
       return { kind: "failed", text: `the hub answered ${e.status}` };
@@ -546,7 +510,7 @@ function Result({ outcome, base, onLine, onReload }: { outcome: Outcome; base: C
       return (
         <div className="refused" role="alert">
           <p>
-            <b>Deleted meanwhile:</b> the intent is gone. Declare saves your text as a new one.
+            <b>Not saved: the configuration was deleted meanwhile.</b> Your text stays here; saving it now declares a new configuration.
           </p>
         </div>
       );
@@ -611,7 +575,7 @@ function ChangeSteps({ at, manage }: { at: 1 | 2; manage: boolean }) {
 /** The draft against the saved version: the outcome in a sentence, then the lines. */
 function Review(p: {
   base: ClusterIntent | undefined;
-  next: number;
+  next: number | undefined;
   add: number;
   del: number;
   lines: number;
@@ -623,7 +587,7 @@ function Review(p: {
 }) {
   const { base, next, add, del } = p;
   const what = !base
-    ? `Version 1 holds ${plural(p.lines, "line")}.`
+    ? `The new configuration holds ${plural(p.lines, "line")}.`
     : add || del
       ? `Version ${next} adds ${plural(add, "line")} and removes ${plural(del, "line")} against version ${base.version}.`
       : `Version ${next} is the same text as version ${base.version}.`;

@@ -55,6 +55,13 @@ function Summary({ c }: { c: Cluster }) {
     return null;
   }
   const files = loadFiles(c.id);
+  // talosctl asks one machine: a control plane's address when one is known (only an address goes
+  // into a command, never a reported text), else a word to replace.
+  const cpAddr =
+    all.machines
+      .filter((m) => m.role === "controlplane")
+      .flatMap((m) => m.addresses)
+      .find((a) => /^[0-9a-fA-F.:]+$/.test(a)) ?? "CONTROL_PLANE_ADDRESS";
   const commands = [...new Set(issues.flatMap((i) => i.commands))].map((x) => withFiles(x, files));
   const members = health.data?.etcdMembers ?? [];
   // etcd's row counts the control planes whose etcd service Talos reports
@@ -256,7 +263,7 @@ function Summary({ c }: { c: Cluster }) {
       {!commands.length && (
         <Card title={TERMINAL} icon="terminal" actions={<span className="dim">{TERMINAL_SUB}</span>}>
           <div className="cl-b">
-            <Cmds commands={["talosctl health", "talosctl etcd members", "kubectl get nodes -o wide"].map((x) => withFiles(x, files))} label={TERMINAL} />
+            <Cmds commands={[`talosctl -n ${cpAddr} health`, `talosctl -n ${cpAddr} etcd members`, "kubectl get nodes -o wide"].map((x) => withFiles(x, files))} label={TERMINAL} />
           </div>
         </Card>
       )}

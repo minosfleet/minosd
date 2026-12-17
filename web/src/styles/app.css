@@ -694,3 +694,23 @@ pre.diff .del { color: var(--crit); }
 .vals { display: inline-flex; min-width: 0; max-width: 100%; align-items: baseline; overflow: hidden; white-space: nowrap; }
 /* A cut name or path shows whole on keyboard focus: its cell lets the tip out. */
 .t tr:focus-visible td:has([data-full]), .t td:focus-within:has([data-full]) { overflow: visible; }
+
+/* ---------- narrow screens, second part ---------- */
+/* With the side bar in place and a tablet's width, a page's actions take the next line rather than leave the page. */
+@media (max-width: 1100px) {
+  .ptitle { flex-wrap: wrap; row-gap: 8px; }
+  .ptitle h1 { max-width: 100%; flex-shrink: 1; }
+}
+@media (max-width: 760px) {
+  /* An alert's button goes under its text: beside it, it would cover the text on a phone. */
+  .alert { grid-template-columns: 20px minmax(0, 1fr); }
+  .alert > .acts { grid-column: 2; flex-wrap: wrap; }
+}
+@media (max-width: 480px) {
+  /* Everything in the top bar stays reachable on a phone: the scope gives room, and the bar scrolls sideways when that is not enough. */
+  .scope { max-width: 96px; }
+  header.top { overflow-x: auto; scrollbar-width: none; }
+  header.top > * { flex: none; }
+}
+/* A field that takes the focus in a panel is scrolled clear of the panel's fixed head and foot. */
+.dlg input, .dlg select, .dlg textarea, .dlg button, .dlg summary, .dlg a { scroll-margin: 64px 0 96px; }

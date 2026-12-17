@@ -89,7 +89,8 @@ curl -fsSLo /usr/local/bin/cosign "https://github.com/sigstore/cosign/releases/d
 echo "$sum  /usr/local/bin/cosign" | sha256sum -c && chmod 0755 /usr/local/bin/cosign
 base=https://github.com/minosfleet/minosd/releases/download/v$v
 mkdir -p /root/minosd && cd /root/minosd
-for f in minosd minosctl; do curl -fsSLO "$base/${f}_${v}_linux_${arch}.tar.gz"; done
+curl -fsSLO "$base/minosd_${v}_linux_${arch}.tar.gz"
+for p in linux_amd64 linux_arm64 darwin_arm64; do curl -fsSLO "$base/minosctl_${v}_$p.tar.gz"; done
 curl -fsSLO "$base/checksums.txt"
 curl -fsSLO "$base/checksums.txt.sigstore.json"
 cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
@@ -99,10 +100,13 @@ sha256sum --ignore-missing -c checksums.txt
 tar xzf "minosd_${v}_linux_${arch}.tar.gz" minosd
 tar xzf "minosctl_${v}_linux_${arch}.tar.gz" minosctl
 install -m 0755 minosd minosctl /usr/local/bin/
+install -d /usr/local/share/minosd/clients
+install -m 0644 minosctl_${v}_*.tar.gz checksums.txt /usr/local/share/minosd/clients/
 curl -fsSLO "https://raw.githubusercontent.com/minosfleet/minosd/v$v/deploy/systemd/minosd.service"
 ```
 
-cosign prints `Verified OK`, sha256sum prints `OK` for the two archives.
+cosign prints `Verified OK`, sha256sum prints `OK` for the four archives.
+The hub serves the `minosctl` archives to step 10.
 `minosd --version` and `minosctl version` print `v$v`.
 
 ## 4. The certificate
@@ -241,6 +245,7 @@ cat > /etc/minosd/minosd.json <<EOF
   "oidc-client-id": "minosd",
   "oidc-client-secret-file": "/etc/minosd/oidc-client-secret",
   "store-path": "/var/lib/minosd/minosd.db",
+  "clients-dir": "/usr/local/share/minosd/clients",
   "link-listen": ":8443",
   "link-public-address": "$ip:8443",
   "link-ca-cert-file": "/var/lib/minosd/link-ca.crt",
@@ -292,15 +297,16 @@ upgraded: upgrades need Talos on a real or virtual machine.
 
 ## 10. Attach
 
-In the console, **Clusters**, **Attach cluster**: pick its Talos version
-and give it a name, then
-fill in the files and contexts of step 9 (or your own). The panel shows a
-`minosctl attach --link - ...` command and the link. Run the command on
-this machine, paste the link when it asks (it is not shown) and answer `y`
-twice. It prints its plan, fetches the link (which works once), checks
-the agent image's signature and applies the agent.
+In the console, **Clusters**, **Attach cluster**: pick its Talos version,
+give it a name, **Next**. The panel shows one line with the link inside
+(it works once). Run it on this machine: it takes `minosctl` from the
+hub, asks for the files and contexts of step 9 and for the mode, prints
+its plan and applies the agent after your `y`.
 
-The panel then ticks its four steps; within a minute the cluster shows
+Without `clients-dir` (step 7) the line fails with "this hub carries no
+minosctl": use the panel's fold **minosctl with flags, for scripts**.
+
+The panel then ticks its six steps; within a minute the cluster shows
 its machines, versions and health. [Attach](attach.md) says what was
 added to the cluster and how to take it out again.
 
@@ -312,7 +318,8 @@ talosctl cluster destroy --name quickstart || true
 systemctl disable --now minosd
 docker rm -f dex && docker volume rm dex
 rm -rf /etc/minosd /etc/dex /etc/minosd-tls /var/lib/minosd /root/minosd \
-  /etc/systemd/system/minosd.service /usr/local/bin/minosd /usr/local/bin/minosctl
+  /etc/systemd/system/minosd.service /usr/local/bin/minosd /usr/local/bin/minosctl \
+  /usr/local/share/minosd
 userdel minosd
 ```
 

@@ -272,11 +272,11 @@ describe("who is signed in", () => {
     const { client } = show("/clusters");
     await screen.findByText("a screen");
     await client.invalidateQueries({ queryKey: getGetMeQueryKey() });
-    await screen.findByRole("link", { name: "Continue to sign-in" });
+    await screen.findByText("Your session has ended.");
     expect(screen.queryByText("Signed out")).toBeNull();
   });
 
-  it("GET /me answering 401 when asked again removes the console, though the old answer is kept", async () => {
+  it("GET /me answering 401 when asked again keeps the screen, says the session ended and offers the sign-in in a new tab", async () => {
     me(
       () => answer(200, person),
       () => answer(401, { title: "Unauthorized", status: 401 }),
@@ -285,20 +285,24 @@ describe("who is signed in", () => {
     await screen.findByText("a screen");
     await client.invalidateQueries({ queryKey: getGetMeQueryKey() });
     expect(client.getQueryData(getGetMeQueryKey())).toBeTruthy();
-    await screen.findByRole("link", { name: "Continue to sign-in" });
-    expect(screen.queryByText("a screen")).toBeNull();
+    const go = await screen.findByRole("link", { name: "sign in again in a new tab" });
+    expect([go.getAttribute("href"), go.getAttribute("target")]).toEqual(["/auth/login?return_to=%2F", "_blank"]);
+    // What is on the screen, a draft included, is not thrown away.
+    expect(screen.getByText("a screen")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Continue to sign-in" })).toBeNull();
   });
 
-  it("a 401 of another read makes the console ask GET /me again, and shows the sign-in", async () => {
+  it("a 401 of another read makes the console ask GET /me again, and says the session ended on the screen it keeps", async () => {
     const calls = meAnd(
       () => answer(401, { title: "Unauthorized", status: 401 }),
       () => answer(200, person),
       () => answer(401, { title: "Unauthorized", status: 401 }),
     );
     show("/reads", newQueryClient());
-    const go = await screen.findByRole("link", { name: "Continue to sign-in" });
-    expect(go.getAttribute("href")).toBe("/auth/login?return_to=%2Freads");
-    expect(calls.filter((c) => c === "/api/v1alpha1/me").length).toBe(2);
+    await screen.findByText("Your session has ended.");
+    expect(screen.queryByRole("link", { name: "Continue to sign-in" })).toBeNull();
+    // Asked again at least once: the query client and the gate may each ask.
+    expect(calls.filter((c) => c === "/api/v1alpha1/me").length).toBeGreaterThanOrEqual(2);
   });
 
   it("5. back from the provider's sign-out, says signed out without that sentence, once", async () => {

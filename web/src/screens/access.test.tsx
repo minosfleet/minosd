@@ -570,10 +570,24 @@ describe("what the review asked to hold", () => {
     fireEvent.click(screen.getByRole("button", { name: /Add access/ }));
     const form = await screen.findByRole("form", { name: "Give access" });
     fireEvent.click(within(form).getByRole("radio", { name: /admin/ }));
-    fireEvent.change(within(form).getByRole("combobox"), { target: { value: "ops" } });
+    fireEvent.change(within(form).getByRole("combobox"), { target: { value: "night-shift" } });
     fireEvent.submit(form);
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0]!.body).toMatchObject({ role: "admin", scope: "fleet", clusterIds: [] });
+  });
+
+  it("does not add a binding the subject already has, and says so", async () => {
+    hub();
+    show("/access/bindings");
+    await card("admin on all clusters");
+    fireEvent.click(screen.getByRole("button", { name: /Add access/ }));
+    const form = await screen.findByRole("form", { name: "Give access" });
+    fireEvent.click(within(form).getByRole("radio", { name: /admin/ }));
+    // The group ops is admin of the fleet already.
+    fireEvent.change(within(form).getByRole("combobox"), { target: { value: "ops" } });
+    fireEvent.submit(form);
+    await within(form).findByText("They have exactly this access already: nothing was added.");
+    expect(writes()).toHaveLength(0);
   });
 
   it("moving one's own fleet admin to a lower role asks first, with the warning", async () => {

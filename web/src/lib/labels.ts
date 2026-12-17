@@ -13,6 +13,10 @@ export function parseLabels(text: string): { labels: Labels } | { error: string 
     if (!m?.[1]) {
       return { error: `"${part}" is not a label: write key=value` };
     }
+    // A key written twice would keep its last value in silence: it is said instead.
+    if (Object.hasOwn(labels, m[1])) {
+      return { error: `"${m[1]}" is written twice: a label has one value` };
+    }
     labels[m[1]] = m[3] ?? "";
   }
   return { labels };

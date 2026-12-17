@@ -33,6 +33,7 @@ import { labelsText, machineLayer, parseLabels, roleWords, targetWords } from ".
 import { useScreenKey } from "../shell/keys";
 import { meQuery } from "../shell/session";
 import { Confirm, Dialog } from "../ui/Dialog";
+import { useDraftGuard } from "../ui/draftGuard";
 import { Card } from "../ui/parts";
 import { PageHead } from "../ui/head";
 import { useIntentLayers } from "../ui/intent";
@@ -65,14 +66,24 @@ export default function LayerPanel(p: { c: Cluster; layerId?: string; machine?: 
       setAsked(false);
     }
   }, []);
-  const body = p.machine ? <ForMachine c={p.c} m={p.machine} onClose={p.onClose} onDirty={setDirty} /> : <ForId c={p.c} id={p.layerId ?? "new"} onClose={p.onClose} onDirty={setDirty} />;
+  // A viewer reads no text of a patch and changes none: the panel says who does, and offers no editor.
+  const who = useQuery(meQuery());
+  const viewOnly = who.data !== undefined && !canOperate(who.data, p.c.id);
+  const body = viewOnly ? (
+    <p className="note" role="note">
+      Your role reads this cluster and does not change it: an operator of {p.c.name} adds, edits and deletes {word === "part" ? "parts" : "patches"}, and reads their text.
+    </p>
+  ) : p.machine ? <ForMachine c={p.c} m={p.machine} onClose={p.onClose} onDirty={setDirty} /> : <ForId c={p.c} id={p.layerId ?? "new"} onClose={p.onClose} onDirty={setDirty} />;
   // Inline, Esc goes back to the tab unless typed text would be lost; Cancel with typed text asks
   // once, then drops it.
   useScreenKey("Escape", () => (dirty ? undefined : p.onClose()), { enabled: Boolean(p.inline) });
   const cancel = () => (dirty && !asked ? setAsked(true) : p.onClose());
+  // Inline, the text is in the page: a link, a key of the console or closing the tab asks first.
+  const guard = useDraftGuard(dirty && Boolean(p.inline), "Your text of the patch is not saved.");
   if (p.inline) {
     return (
       <>
+      {guard.question}
       <PageHead title={title} trail={[{ label: title }]} />
       <Card
         title="The patch"
@@ -264,7 +275,11 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
       throw e;
     }
   };
-  const refresh = () => client.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith(`/api/v1alpha1/clusters/${c.id}/intent`) });
+  // A save makes a new version: the intent's reads and every machine's report (of the version before) are read again.
+  const refresh = () =>
+    client.invalidateQueries({
+      predicate: (q) => String(q.queryKey[0]).startsWith(`/api/v1alpha1/clusters/${c.id}/intent`) || String(q.queryKey[0]).endsWith("/intent-report"),
+    });
   const keyOf = (what: string) => {
     let k = keys.current.get(what);
     if (!k) {
@@ -334,7 +349,8 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
   };
 
   const onKey = (e: KeyboardEvent) => {
-    if (fmt.onKey(e)) {
+    // Format reads the patches form only: with the whole form its key does nothing, as its buttons are not shown.
+    if (!whole && fmt.onKey(e)) {
       return;
     }
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
@@ -412,10 +428,7 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
                 setOutcome({ kind: "notDeleted" });
                 return;
               }
-              // Already gone (deleted elsewhere, or a first answer was lost): what was asked for is done.
-              if (!(e instanceof ApiError && e.status === 404)) {
-                throw e;
-              }
+              throw e;
             }
             await refresh();
             onClose();
@@ -521,7 +534,7 @@ function Target({ c, form, onForm, machines, ids }: { c: Cluster; form: Form; on
             aria-invalid={labelsBad || undefined}
             onChange={(e) => onForm({ kind: "labels", text: e.target.value })}
           />
-          <span className={labelsBad ? "no" : "dim"}>{labelsBad ? "Write key=value, joined by commas." : "Matched by the agent on each Node, before a rollout."}</span>
+          <span className={labelsBad ? "no" : "dim"}>{labelsBad ? "Write key=value, joined by commas, each key once." : "Matched by the agent on each Node, before a rollout."}</span>
         </div>
       )}
       {form.kind === "machine" && (

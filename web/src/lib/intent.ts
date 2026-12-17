@@ -61,7 +61,7 @@ export function reasonWords(reason: IntentRefusalReason | string): string {
 }
 
 /** The key of a path: its document and its path. */
-export const pathKey = (p: Pick<IntentPathResult, "document" | "path">) => `${p.document}\u0000${p.path}`;
+export const pathKey = (p: Pick<IntentPathResult, "document" | "path" | "layerId">) => `${p.layerId ?? ""}\u0000${p.document}\u0000${p.path}`;
 
 /** A field of the v1alpha1 document that a Talos line moved into a document of its own. */
 export interface MovedField {

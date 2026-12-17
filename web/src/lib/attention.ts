@@ -126,11 +126,13 @@ export function issuesOf(c: Cluster): Issue[] {
       // No command: the one that would show it prints the whole configuration, secrets included.
       commands: [],
     });
-  } else if (cfg && cfg.differs > 0) {
+  } else if (cfg && cfg.differs + cfg.absent > 0) {
+    // A machine on which a declared path is absent is off the intent as one that differs is.
+    const off = cfg.differs + cfg.absent;
     add({
       kind: "intent", tone: "warn", title: "Differs from the intent", tag: "differs from intent",
-      detail: `${plural(cfg.differs, "node")} ${cfg.differs === 1 ? "differs" : "differ"}`,
-      sentence: `${plural(cfg.differs, "node")} ${cfg.differs === 1 ? "differs" : "differ"} from the cluster's intent.`,
+      detail: `${plural(off, "node")} ${off === 1 ? "differs" : "differ"}`,
+      sentence: `${plural(off, "node")} ${off === 1 ? "differs" : "differ"} from the cluster's intent.`,
       next: "Open the configuration to see which paths differ.",
       to: { path: `/clusters/${c.id}/intent`, text: "Open the configuration" },
       commands: [],

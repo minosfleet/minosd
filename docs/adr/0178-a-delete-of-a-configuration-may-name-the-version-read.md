@@ -20,9 +20,7 @@ its comparison were gone.
   client that manages the object as a resource deletes it by its
   address, and a second delete still gets 404.
 - The console always sends the tag of what it read. On 412 it says that
-  what it read was changed and stays, and keeps the page: the editor
-  offers to load the current version, a patch's panel says to open it
-  again. A 404 is a delete already done.
+  another version was saved, keeps the page, and offers to load it.
 
 ## Consequences
 

@@ -69,6 +69,13 @@ export function AddWizard({ start, onClose, onKeep }: { start?: Cluster; onClose
   const c = live.data ?? cluster ?? undefined;
   const link = useQuery({ ...getGetAttachLinkQueryOptions(id, issued?.id ?? ""), enabled: Boolean(issued) });
   const linkNow = link.data ?? issued ?? undefined;
+  // The link is gone from the hub (the cluster was removed elsewhere, or the link was ended): its
+  // line is taken away, since running it would only get a 404.
+  const linkGone = link.error instanceof ApiError && link.error.status === 404;
+  if (linkGone && issued) {
+    setIssued(null);
+    setLinkError("The hub no longer has this link: the cluster was removed, or the link was ended. Close this panel, or make a new link.");
+  }
   const used = linkNow?.state === "used";
   // The hub's version names the release whose attach.sh the line fetches.
   const hub = useQuery({ ...getGetHubQueryOptions(), staleTime: Infinity, retry: false });
@@ -334,12 +341,28 @@ function NameStep({ onAdded, onTyped }: { onAdded(c: Cluster): void; onTyped(typ
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
-  const nameError = name && !namePattern.test(name) ? "Lower-case letters, digits and dashes; a letter or digit at each end." : "";
+  // An empty name is said only once the form was sent: before that it is a form not filled in yet.
+  const [sent, setSent] = useState(false);
+  const nameError = !name
+    ? sent
+      ? "Give the cluster a name."
+      : ""
+    : name.length > 63
+      ? `At most 63 characters; this one has ${name.length}.`
+      : !namePattern.test(name)
+        ? "Lower-case letters, digits and dashes; a letter or digit at each end."
+        : "";
   const parsed = parseLabels(labels);
   const labelError = "error" in parsed ? parsed.error : "";
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!name || nameError || "error" in parsed || inFlight.current) {
+    setSent(true);
+    if (!name || nameError || "error" in parsed) {
+      // The field that stops the form is shown and takes the focus.
+      document.getElementById(!name || nameError ? "add-n" : "add-l")?.focus();
+      return;
+    }
+    if (inFlight.current) {
       return;
     }
     inFlight.current = true;
@@ -470,6 +493,21 @@ function Run(p: {
       <p className="stl" aria-busy="true">
         <b>Making a link…</b>
       </p>
+    );
+  }
+  // Past its end by this page's clock the line is worth nothing: it is not offered for copying,
+  // whether or not the hub's word of it has arrived.
+  if (Date.parse(p.issued.expiresAt) <= p.now && !p.making) {
+    return (
+      <>
+        <p className="stl">
+          <b>Link expired</b>
+          <span>unused</span>
+        </p>
+        <Live tone="bad" role="alert" onNewLink={p.onNewLink}>
+          <b>The link expired unused.</b> Make a new one; the command changes.
+        </Live>
+      </>
     );
   }
   const cmd = attachCommand({ url: p.issued.secretUrl, trust: p.issued.fetchTrust, clusterId: p.clusterId, files: p.files });

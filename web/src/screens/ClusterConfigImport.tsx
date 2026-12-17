@@ -22,6 +22,7 @@ import { canOperate, failure } from "../lib/applyStart";
 import { failureWords } from "../lib/configImport";
 import { ago, count, plural } from "../lib/format";
 import { useNow } from "../lib/useNow";
+import { isLive } from "../lib/tone";
 import { meQuery } from "../shell/session";
 import { ClusterFrame } from "../ui/ClusterFrame";
 import { CodeLines } from "../ui/code";
@@ -76,6 +77,7 @@ function Import({ c }: { c: Cluster }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const key = useRef<string>("");
+  const live = isLive(c.attachment.state);
 
   const start = async () => {
     if (busy) {
@@ -109,6 +111,11 @@ function Import({ c }: { c: Cluster }) {
           <p className="dim">Nothing is saved until you save. The hub drops the values within an hour.</p>
           {setting === "forbidden" && <p className="note stale">{failureWords.importForbidden}</p>}
           {setting === undefined && <p className="note stale">{failureWords.agentTooOld}</p>}
+          {!live && (
+            <p className="note stale">
+              The agent of {c.name} is not connected, so nothing can read the machines now. If the cluster was detached, attach it again first.
+            </p>
+          )}
           {error && (
             <p className="note stale" role="alert">
               {error}
@@ -116,7 +123,7 @@ function Import({ c }: { c: Cluster }) {
           )}
         </div>
         <div className="acts body">
-          <button type="button" className="btn primary" disabled={busy || setting !== "allowed"} onClick={() => void start()}>
+          <button type="button" className="btn primary" disabled={busy || setting !== "allowed" || !live} onClick={() => void start()}>
             Read the machines
           </button>
           <Link className="btn" to={back}>
@@ -174,7 +181,8 @@ function Following({
   const [whole, setWhole] = useState(false);
   const imp = useQuery({
     ...getGetConfigImportQueryOptions(c.id, id),
-    refetchInterval: (q) => (q.state.data && (q.state.data.state === "pending" || q.state.data.state === "reading") ? POLL_MS : false),
+    // A read the hub refuses (the role went, the cluster was removed) is not asked for again.
+    refetchInterval: (q) => (q.state.status !== "error" && q.state.data && (q.state.data.state === "pending" || q.state.data.state === "reading") ? POLL_MS : false),
   });
   const ready = imp.data?.state === "ready";
   const compare = Boolean(intent) && !whole;
@@ -186,7 +194,27 @@ function Following({
   }
   const i = imp.data;
   if (!i || i.state === "pending" || i.state === "reading") {
-    return <p className="note dim">{i?.state === "reading" ? "The agent is reading the machines…" : "Waiting for the agent…"}</p>;
+    return (
+      <div className="note dim">
+        <p>{i?.state === "reading" ? "The agent is reading the machines…" : "Waiting for the agent…"}</p>
+        {!isLive(c.attachment.state) && (
+          <p role="alert">The agent of {c.name} is not connected: the read starts when it is back, and not at all if the cluster was detached.</p>
+        )}
+        <p>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              // Best effort: an import nobody saves is dropped by the hub within the hour anyway.
+              void deleteConfigImport(c.id, id).catch(() => undefined);
+              again();
+            }}
+          >
+            Stop waiting
+          </button>
+        </p>
+      </div>
+    );
   }
   if (i.state === "failed" || i.state === "expired") {
     return (

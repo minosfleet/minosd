@@ -2,11 +2,12 @@
 // that the interface changes: its configuration is the owner's, in the
 // files and flags it starts with.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
+import { forgetAll } from "../lib/browserstore";
 import { Icon } from "../shell/icons";
 import { keyList } from "../shell/keylist";
-import { setTheme, storedTheme, type Theme } from "../shell/theme";
+import { setTheme, storedTheme, THEME_EVENT, type Theme } from "../shell/theme";
 import { Facts } from "../ui/bits";
 import { PageHeader } from "../ui/page";
 
@@ -18,6 +19,17 @@ const choices: { value: Theme | null; label: string; text: string }[] = [
 
 export default function Settings() {
   const [theme, setChoice] = useState<Theme | null>(() => storedTheme());
+  const [forgotten, setForgotten] = useState(false);
+  // The theme changed elsewhere (the top bar's switch, another tab) is the choice shown here.
+  useEffect(() => {
+    const read = () => setChoice(storedTheme());
+    window.addEventListener(THEME_EVENT, read);
+    window.addEventListener("storage", read);
+    return () => {
+      window.removeEventListener(THEME_EVENT, read);
+      window.removeEventListener("storage", read);
+    };
+  }, []);
   return (
     <>
       <PageHeader title="Settings" facts="of this browser, and about this hub" />
@@ -47,7 +59,23 @@ export default function Settings() {
               </label>
             ))}
             <p className="dim">
-              The choice is kept in this browser only. It is the one thing the interface stores here; everything else is read from the hub.
+              The choice is kept in this browser only. So are the layout of tables and what you typed into a cluster&apos;s commands: file paths and context names, never a
+              file&apos;s content. The typed values go when you sign out or remove their cluster.
+            </p>
+            <p>
+              <button
+                type="button"
+                className="btn sm"
+                onClick={() => {
+                  forgetAll();
+                  setForgotten(true);
+                }}
+              >
+                Forget them now
+              </button>{" "}
+              <span className="dim" role="status">
+                {forgotten ? "Forgotten: the theme is all this browser keeps." : ""}
+              </span>
             </p>
           </fieldset>
         </section>

@@ -19,7 +19,7 @@ export function GoesAndStays({ inventory }: { inventory: Inventory }) {
             <tr>
               <th scope="row">Goes</th>
               <td>
-                namespace <code>{inventory.namespace}</code> with all in it; the Talos setting
+                what attach made in <code>{inventory.namespace}</code>; the Talos setting; the namespace, if nothing of yours is in it
               </td>
             </tr>
             {outside.length > 0 && (
@@ -28,7 +28,10 @@ export function GoesAndStays({ inventory }: { inventory: Inventory }) {
                 <td>
                   <ul className="ls">
                     {outside.map((o) => (
-                      <li key={o.ref}>{o.ref}</li>
+                      <li key={o.ref}>
+                        {o.ref}
+                        {o.why.startsWith("in the manage mode") && <span className="dim"> · manage only</span>}
+                      </li>
                     ))}
                   </ul>
                 </td>

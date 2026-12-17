@@ -10,7 +10,7 @@ import { Link, useSearchParams } from "react-router";
 
 import { getListClustersQueryKey, listClusters } from "../api/gen/minosd";
 import { ClusterSort, type Cluster } from "../api/gen/minosd.schemas";
-import { count, utc } from "../lib/format";
+import { count, plural, utc } from "../lib/format";
 import { useScreenKey } from "../shell/keys";
 import { meQuery } from "../shell/session";
 import { canAttach, canOperate, ROLE_WHY } from "../lib/roles";
@@ -333,7 +333,7 @@ export default function Clusters() {
           </label>
           <span className="sp" />
           <span className="count" aria-live="polite">
-            {loaded ? `${count(loaded.n)}${loaded.more ? "+ loaded" : " items"}` : null}
+            {loaded ? (loaded.more ? `${count(loaded.n)}+ loaded` : plural(loaded.n, "item")) : null}
           </span>
           <span className="rel">
             <button type="button" className="btn" aria-expanded={picking} aria-controls="cols-pop" onClick={() => setPicking((p) => !p)}>

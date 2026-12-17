@@ -174,7 +174,10 @@ export default function ClusterAttachment() {
 }
 
 /** What the agent said of config imports, and where the owner's switch is. */
-function importLine(setting: Cluster["attachment"]["configImport"]): string {
+function importLine(setting: Cluster["attachment"]["configImport"], pending: boolean): string {
+  if (pending && setting === undefined) {
+    return "not known · no agent has joined yet";
+  }
   switch (setting) {
     case "allowed":
       return "allowed · on request, without Talos's secrets";
@@ -239,7 +242,7 @@ function Attachment({ c }: { c: Cluster }) {
               ["Last report", c.attachment.lastSeenAt ? <span>{ago(c.attachment.lastSeenAt, now)} ago · <span className="mono">{utc(c.attachment.lastSeenAt)}</span></span> : "—"],
               ["Attached", c.attachment.attachedAt ? <span className="mono">{utc(c.attachment.attachedAt)}</span> : "not yet"],
               ["Talos access", "os:admin, issued by the cluster for 6 hours"],
-              ["Config import", importLine(c.attachment.configImport)],
+              ["Config import", importLine(c.attachment.configImport, c.attachment.state === "pending")],
             ]}
           />
         </Card>

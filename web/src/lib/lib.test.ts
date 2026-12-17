@@ -154,8 +154,13 @@ describe("the configuration in Needs attention", () => {
     expect(issues[1]?.detail).toBe("1 machine not in the configuration");
     expect(issues[1]?.sentence).toBe("1 machine is not in the cluster's configuration: Apply leaves it until imported.");
   });
+  it("counts a node on which a declared path is absent with the nodes that differ", () => {
+    expect(issuesOf(cluster("a", {}, counts({ matches: 2, absent: 1 }))).map((i) => [i.kind, i.detail])).toEqual([["intent", "1 node differs"]]);
+    expect(issuesOf(cluster("b", {}, counts({ differs: 1, absent: 2 }))).map((i) => i.detail)).toEqual(["3 nodes differ"]);
+  });
+
   it("raises nothing where every node matches, none is compared yet, or the cluster is detached", () => {
-    expect(issuesOf(cluster("m", {}, counts({ matches: 2, absent: 1 })))).toEqual([]);
+    expect(issuesOf(cluster("m", {}, counts({ matches: 2 })))).toEqual([]);
     expect(issuesOf(cluster("n", {}, counts({ notCompared: 2 })))).toEqual([]);
     expect(issuesOf(cluster("d", { attachment: { state: "detached", mode: "observe" } }, counts({ invalid: 2 })))).toEqual([]);
   });

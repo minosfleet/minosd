@@ -4,6 +4,14 @@
 
 import { UNREACHABLE } from "../lib/stream";
 
+/**
+ * Sent to the window when the hub answers 401 (nobody is signed in any
+ * more) or 403 (the caller's role does not allow it): the session gate
+ * asks again who is signed in, and says so without leaving the screen.
+ */
+export const UNAUTHORIZED = "minosd:unauthorized";
+export const FORBIDDEN = "minosd:forbidden";
+
 /** Problem details (RFC 9457), as every error of the API is. */
 export interface ProblemDetails {
   title?: string;
@@ -49,6 +57,9 @@ export const apiFetch = async <T>(url: string, init?: RequestInit): Promise<T> =
       problem = (await res.json()) as ProblemDetails;
     } catch {
       problem = undefined;
+    }
+    if ((res.status === 401 || res.status === 403) && typeof window !== "undefined" && !url.endsWith("/me")) {
+      window.dispatchEvent(new Event(res.status === 401 ? UNAUTHORIZED : FORBIDDEN));
     }
     throw new ApiError(res.status, problem);
   }

@@ -11,18 +11,20 @@ import { Icon } from "../shell/icons";
 
 /** A Copy button for one text. */
 export function Copy({ text, label, focus = false, stepFocus = false, disabled = false }: { text: string; label: string; focus?: boolean; stepFocus?: boolean; disabled?: boolean }) {
-  const [done, setDone] = useState<"" | "yes" | "no">("");
+  // What was copied, and how it went: the mark is of that text, so a new text under the same button is not "Copied".
+  const [copied, setCopied] = useState<{ text: string; how: "yes" | "no" } | null>(null);
+  const done = copied?.text === text ? copied.how : "";
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
-      setDone("yes");
+      setCopied({ text, how: "yes" });
     } catch {
-      setDone("no");
+      setCopied({ text, how: "no" });
     }
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => setDone(""), 1500);
+    timer.current = setTimeout(() => setCopied(null), 1500);
   };
   return (
     <button

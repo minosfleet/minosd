@@ -116,13 +116,12 @@ export function cssWidth(c: ColumnSpec, widths: Widths): string | undefined {
  * sum of the fixed columns and MIN_AUTO for each column without a width, so
  * that a wider column makes the table scroll sideways instead of squeezing
  * the others to nothing. Columns in percent follow the table and are left
- * out. Undefined while every width is the default: the table then fits its
- * box as it always did, unless a column keeps a least width of its own.
+ * out. A column with no width of its own counts its least width, so that
+ * it is never squeezed to nothing; a width in percent counts nothing.
  */
 export function minTableWidth(columns: readonly ColumnSpec[], widths: Widths): string | undefined {
-  if (!columns.some((c) => widths[c.id] !== undefined || c.min !== undefined)) {
-    return undefined;
-  }
+  // At the default widths too: without a least width a column with no width of its own is
+  // squeezed to nothing by the others on a narrow screen, and its values cannot be read.
   const parts = columns.flatMap((c) => {
     const w = cssWidth(c, widths);
     if (w === undefined) {
@@ -130,7 +129,7 @@ export function minTableWidth(columns: readonly ColumnSpec[], widths: Widths): s
     }
     return w.trim().endsWith("%") ? [] : [w];
   });
-  return `calc(${parts.join(" + ")})`;
+  return parts.length ? `calc(${parts.join(" + ")})` : undefined;
 }
 
 /**
