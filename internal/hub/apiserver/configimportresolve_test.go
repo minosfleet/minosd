@@ -209,6 +209,35 @@ func TestAResolutionForSomeMachinesUsesTheirOwnLayers(t *testing.T) {
 	}
 }
 
+// A machine's own layer whose last field the machine no longer holds is
+// left with nothing by the resolution: the layer goes, so the version
+// holds no part the hub refuses.
+func TestAResolutionThatEmptiesALayerDeletesIt(t *testing.T) {
+	text := resolveHead + "  sysctls:\n    a: \"1\"\n"
+	st := newResolveStand(t, text, [4]string{text, text, text, text})
+	a := st.ids[0]
+	st.write(func(q store.Queries) error {
+		target, bad := intent.ReadTarget(machineTarget(a))
+		if bad != "" {
+			t.Fatal(bad)
+		}
+		return q.PutIntentLayer(st.ctx, store.IntentLayer{ID: "ly-own", ClusterID: "cl-1", Target: target.JSON,
+			Patches: "version: v1alpha1\nmachine:\n  sysctls:\n    x: \"9\"\n", SavedByKind: "anonymous", Etag: "e-own"})
+	})
+	st.compare(0, 1, 2, 3)
+	if parts, _ := st.parts(); parts[a] == "" {
+		t.Fatalf("the stand has no layer for the machine: %v", parts)
+	}
+	resp := st.resolve(st.op(), server.ConfigImportResolution{IntentVersion: 1, Take: &[]server.ConfigImportTake{take("v1alpha1", "machine.sysctls.x", a)}})
+	if _, ok := resp.(server.ResolveConfigImport201JSONResponse); !ok {
+		t.Fatalf("not resolved: %#v", resp)
+	}
+	parts, _ := st.parts()
+	if _, kept := parts[a]; kept || len(parts) != 1 || parts[""] != text {
+		t.Errorf("parts after the layer was emptied: %q", parts)
+	}
+}
+
 func TestAResolutionLeavesBroadPartsWhenAMachineIsNotCompared(t *testing.T) {
 	text := resolveHead + "  sysctls:\n    a: \"2\"\n"
 	changed := resolveHead + "  sysctls:\n    a: \"1\"\n"

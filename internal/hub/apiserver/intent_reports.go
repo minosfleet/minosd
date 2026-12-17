@@ -258,17 +258,24 @@ func writeReport(ctx context.Context, q store.Queries, in reportIn, paths string
 		}
 		// The same comparison is judged without the times: a report kept
 		// before the hub kept them is the same report.
-		bare, err := withSince(paths, "", false, time.Time{})
+		bare, err := withSince(paths, "", false, time.Time{}, nil)
 		if err != nil {
 			return false, nil, err
 		}
 		keptBare := ""
 		if has {
-			if keptBare, err = withSince(kept.Paths, "", false, time.Time{}); err != nil {
+			if keptBare, err = withSince(kept.Paths, "", false, time.Time{}, nil); err != nil {
 				keptBare = ""
 			}
 		}
-		if paths, err = withSince(paths, before, same, now); err != nil {
+		// A layer that reaches the machine for the first time under the
+		// same version (the Node got the label it selects by) brings
+		// differences the machine did not make.
+		var arrived func(server.IntentPathResult, bool) bool
+		if same {
+			arrived = arrivedLayers(in.whole, kept.Reached)
+		}
+		if paths, err = withSince(paths, before, same, now, arrived); err != nil {
 			return false, nil, err
 		}
 		switch {
@@ -462,7 +469,11 @@ func judge(cur *intent.Current) {
 // came while the report before was of the same version is marked changed
 // on the machine, and keeps the mark while its state stays. The times the agent
 // sent, if any, are not taken.
-func withSince(paths, before string, sameVersion bool, now time.Time) (string, error) {
+//
+// arrived, when given, says of a path new in this report that it came
+// with a part of the configuration that did not reach the machine
+// before: such a path is new, and not the machine's doing.
+func withSince(paths, before string, sameVersion bool, now time.Time, arrived func(e server.IntentPathResult, listed bool) bool) (string, error) {
 	var entries []server.IntentPathResult
 	if err := json.Unmarshal([]byte(paths), &entries); err != nil {
 		return "", err
@@ -479,6 +490,15 @@ func withSince(paths, before string, sameVersion bool, now time.Time) (string, e
 		machine bool
 	}
 	was := map[at]had{}
+	// listed are the paths the kept report named, in any state.
+	type place struct{ doc, path, layer string }
+	listed := map[place]bool{}
+	layerOf := func(e server.IntentPathResult) string {
+		if e.LayerId == nil {
+			return ""
+		}
+		return *e.LayerId
+	}
 	stamp := now.UTC().Truncate(time.Second)
 	// A path is new when the kept report did not name it in that state,
 	// with or without a time: a report kept by a hub that stamped no
@@ -493,6 +513,7 @@ func withSince(paths, before string, sameVersion bool, now time.Time) (string, e
 			for _, e := range old {
 				// One kept without a time keeps none: when it began is not known.
 				was[at{e.Document, e.Path, e.State}] = had{e.Since, e.ChangedOnMachine != nil && *e.ChangedOnMachine}
+				listed[place{e.Document, e.Path, layerOf(e)}] = true
 			}
 		}
 	}
@@ -507,7 +528,8 @@ func withSince(paths, before string, sameVersion bool, now time.Time) (string, e
 		if !ok {
 			// New in this report: the machine's doing when the report
 			// before was of the same version.
-			h = had{&stamp, sameVersion && known}
+			h = had{&stamp, sameVersion && known &&
+				(arrived == nil || !arrived(*e, listed[place{e.Document, e.Path, layerOf(*e)}]))}
 		}
 		e.Since = h.since
 		if h.machine {
@@ -516,4 +538,24 @@ func withSince(paths, before string, sameVersion bool, now time.Time) (string, e
 	}
 	b, err := json.Marshal(entries)
 	return string(b), err
+}
+
+// arrivedLayers judges a path new in a report of the same version: whether
+// it came because a layer began to reach the machine. A report of the whole
+// form says which role and label layers reached it, so a path of a layer
+// the kept report did not count is one. A report of the patches form names
+// every path that reaches the machine, matching ones too, so a path of a
+// layer the kept report did not name at all is one.
+func arrivedLayers(whole bool, reachedBefore string) func(server.IntentPathResult, bool) bool {
+	var before []string
+	known := json.Unmarshal([]byte(reachedBefore), &before) == nil
+	return func(e server.IntentPathResult, listed bool) bool {
+		if e.LayerId == nil || *e.LayerId == "" {
+			return false
+		}
+		if whole {
+			return known && !slices.Contains(before, *e.LayerId)
+		}
+		return !listed
+	}
 }

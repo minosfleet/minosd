@@ -147,6 +147,27 @@ func TestMeOfAPerson(t *testing.T) {
 	}
 }
 
+// TestMeOfAPersonBoundTwice: two bindings of one role, each to a cluster of
+// its own, read as one grant of that role on both.
+func TestMeOfAPersonBoundTwice(t *testing.T) {
+	ctx := context.Background()
+	h := newHarnessOf(t, stored)
+	a, b, c := createCluster(t, h, "twice-a").Id, createCluster(t, h, "twice-b").Id, createCluster(t, h, "twice-c").Id
+	id := "us-test-me-twice"
+	if err := h.hub.store.Write(ctx, func(q store.Queries) error {
+		now := store.Micros(time.Now())
+		return q.InsertUser(ctx, store.User{ID: id, Issuer: testIssuer, Subject: "me-twice", Etag: "1", CreatedAt: now,
+			LastSignInAt: sql.NullInt64{Int64: now, Valid: true}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	bind(t, h, client.SubjectKindUser, id, client.Viewer, a)
+	bind(t, h, client.SubjectKindUser, id, client.Viewer, b, c)
+	bind(t, h, client.SubjectKindUser, id, client.Operator, c)
+	wantGrants(t, "a person bound twice", me(t, h, h.hub.session(t, id)).Grants,
+		[]client.Grant{grant(client.Operator, c), grant(client.Viewer, a, b, c)})
+}
+
 // TestMeOfAPersonWithNoRole: a person granted nothing is still told who they
 // are, and that they hold nothing.
 func TestMeOfAPersonWithNoRole(t *testing.T) {

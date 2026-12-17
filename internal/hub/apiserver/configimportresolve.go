@@ -673,10 +673,18 @@ func (s *Server) ResolveConfigImport(ctx context.Context, req server.ResolveConf
 		text := cur.Patches
 		kind, by := savedBy(ctx)
 		var writes []store.IntentLayer
+		// A layer the resolution leaves with nothing goes: an empty layer
+		// is a text no save takes, and the version would hold a part the
+		// hub itself refuses.
+		var emptied []string
 		for _, c := range changed {
 			switch {
 			case c.ID == "":
 				text = c.Text
+			case c.Machine == "" && strings.TrimSpace(c.Text) == "":
+				count--
+				size -= len(res.layers[c.ID].Patches)
+				emptied = append(emptied, c.ID)
 			case c.Machine != "":
 				target, bad := intent.ReadTarget(machineTarget(c.Machine))
 				if bad != "" {
@@ -710,6 +718,12 @@ func (s *Server) ResolveConfigImport(ctx context.Context, req server.ResolveConf
 				return err
 			}
 			ev.Publish(server.ResourceKindIntentLayer, l.ID, action, req.ClusterId)
+		}
+		for _, id := range emptied {
+			if _, err := q.DeleteIntentLayer(ctx, req.ClusterId, id); err != nil {
+				return err
+			}
+			ev.Publish(server.ResourceKindIntentLayer, id, server.Deleted, req.ClusterId)
 		}
 		covers, err := json.Marshal(res.covers)
 		if err != nil {

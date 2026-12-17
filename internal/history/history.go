@@ -50,6 +50,9 @@ type Version struct {
 type Text struct {
 	Text   string
 	Layers []Layer
+	// Whole says the version is of the whole form: its texts are read as
+	// their save read them, `!kept` included.
+	Whole bool
 }
 
 // Layer is a targeted layer's id and text in a kept version.
@@ -343,7 +346,7 @@ func leavesOf(t Text) ([]leafAt, error) {
 		if text == "" {
 			return nil
 		}
-		ls, err := intent.Leaves(text)
+		ls, err := intent.LeavesOfForm(text, t.Whole, layer != "")
 		if errors.Is(err, intent.ErrRefused) {
 			return errRefused
 		}

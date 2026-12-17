@@ -174,6 +174,30 @@ func TestAVersionWhoseBeforeIsGoneOrRefusedListsNothing(t *testing.T) {
 	}
 }
 
+// A version of the whole form is read in its own form: `!kept` is not a
+// refusal, a kept value is no path, and what changed beside it is listed.
+func TestAWholeVersionListsItsPaths(t *testing.T) {
+	prev := Text{Whole: true, Text: "version: v1alpha1\nmachine:\n  type: !kept\n  token: !kept\n  nodeLabels:\n    team: a\n"}
+	cur := Text{Whole: true, Text: "version: v1alpha1\nmachine:\n  type: !kept\n  token: !kept\n  nodeLabels:\n    team: b\n", Layers: []Layer{{ID: "ly-1", Text: "version: v1alpha1\nmachine:\n  nodeLabels:\n    stage: canary\n"}}}
+	if _, parts := intent.Check(cur.Text); parts == nil {
+		t.Fatal("the fixture's text is not one the patches form refuses: the test proves nothing")
+	}
+	v := versionOf(t, Entry{ID: "version-2", At: t0, Version: Version{Version: 2}, Previous: 1}, cur, &prev)
+	var got []string
+	for _, p := range v.Paths {
+		got = append(got, string(p.Change)+" "+p.Path)
+	}
+	want := []string{"changed machine.nodeLabels.team", "added machine.nodeLabels.stage"}
+	if v.PathsNotShown != nil || !slices.Equal(got, want) {
+		t.Errorf("paths of a whole version: %q, not shown %v; want %q", got, v.PathsNotShown, want)
+	}
+	// The same texts read as the patches form are refused: what the feed said before.
+	cur.Whole, prev.Whole = false, false
+	if old := versionOf(t, Entry{ID: "version-2", At: t0, Version: Version{Version: 2}, Previous: 1}, cur, &prev); old.PathsNotShown == nil {
+		t.Error("the whole text read as patches is not refused: the test proves nothing")
+	}
+}
+
 // WithoutValues takes every value out of a version's entry, gives an entry
 // of another kind back as it is, and gives nothing of an entry it cannot
 // read.
