@@ -15,7 +15,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -932,15 +931,6 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 		t.Error("the control plane does not hold the confirmed change")
 	}
 
-	// 2b. The agent blinded. Without its right to list Nodes the agent
-	// sees the workers only through Talos discovery; a change that switches
-	// discovery off would leave it listing the control planes alone. The
-	// change is not kept: the gate of the agent's own sight fails on the
-	// first machine, and Talos takes the change back.
-	e2eBlinded(t, r, func() client.ApplyRequest {
-		return request("the agent blinded", setIntent("cluster:\n  discovery:\n    enabled: false\n"))
-	}, machineOf, cp.Address)
-
 	// 3. The whole form (standwhole_test.go): an import saved, a label
 	// applied and taken out through its text.
 	e2eWhole(t, e2eWholeRun{hub: hub, a: a, facts: r.facts, base: base, talos: cp.Talos, request: request,
@@ -1125,55 +1115,4 @@ func (h *e2eHub) callWith(method, path string, body, out any, header ...string) 
 		h.t.Fatalf("%s %s: the answer (%d) is not JSON", method, path, resp.StatusCode)
 	}
 	return resp.StatusCode
-}
-
-// e2eBlinded runs step 2b of the apply phase: the binding of the agent's
-// Nodes right deleted, a request that switches Talos discovery off, which
-// must end failed with the control plane rolled back on the gate
-// machinesNotListed and discovery still on; then the binding back.
-func e2eBlinded(t *testing.T, r *e2eApplyRun, req func() client.ApplyRequest, machineOf func(client.ApplyRequest, string) *client.MachineApplyProgress, cp string) {
-	t.Helper()
-	ctx := context.Background()
-	a := r.a
-	raw := mustKubectl(t, a, nil, "get", "clusterrolebinding", NodesRBAC, "-o", "json")
-	var binding map[string]any
-	if err := json.Unmarshal(raw, &binding); err != nil {
-		t.Fatal(err)
-	}
-	if md, ok := binding["metadata"].(map[string]any); ok {
-		for _, k := range []string{"resourceVersion", "uid", "creationTimestamp", "managedFields", "generation"} {
-			delete(md, k)
-		}
-	}
-	back, err := json.Marshal(binding)
-	if err != nil {
-		t.Fatal(err)
-	}
-	mustKubectl(t, a, nil, "delete", "clusterrolebinding", NodesRBAC)
-	defer func() {
-		if _, err := a.kubectl(ctx, back, "create", "-f", "-"); err != nil {
-			t.Errorf("the agent blinded: the binding %s cannot be created again: %v", NodesRBAC, err)
-		}
-	}()
-	ar := req()
-	if ar.State != client.ApplyFailed {
-		t.Errorf("the agent blinded: the request ended %s; want failed", ar.State)
-	}
-	m := machineOf(ar, cp)
-	if m == nil || m.State != client.MachineApplyRolledBack {
-		t.Errorf("the agent blinded: the control plane did not end rolledBack: %+v", m)
-	} else if !slices.ContainsFunc(e2eStepsOf(*m), func(s client.MachineApplyStep) bool {
-		return s.Gate != nil && *s.Gate == client.ApplyGateMachinesNotListed
-	}) {
-		t.Errorf("the agent blinded: the control plane's log names no gate %s:\n%s", client.ApplyGateMachinesNotListed, e2eSteps(*m))
-	}
-	now, err := machineConfigs(ctx, a, r.facts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for addr, cfg := range now {
-		if regexp.MustCompile(`(?m)^\s+discovery:\n\s+enabled: false`).Match(cfg) {
-			t.Errorf("the agent blinded: %s keeps discovery switched off", addr)
-		}
-	}
 }

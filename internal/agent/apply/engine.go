@@ -334,9 +334,12 @@ type Engine struct {
 	// every read.
 	apiSaid apigate.Said
 	// sight are the addresses of every machine the rollout that runs named
-	// when it began, chosen or not; set before its first machine is judged,
-	// read by its gates only.
-	sight []netip.Addr
+	// when it began, chosen or not, and at a takeover every machine the
+	// run's last report names; set before its first machine is judged,
+	// read by its gates only. sightBroken says that one of them could not
+	// be held as an address: every gate of the sight then fails.
+	sight       []netip.Addr
+	sightBroken bool
 }
 
 // note records a step of a machine in the log of the rollout that runs,
@@ -664,14 +667,27 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 	// Every control plane of the cluster is gated, chosen or not; every
 	// machine must stay in the agent's sight.
 	var cps []target
-	e.sight = nil
+	e.sight, e.sightBroken = nil, false
+	held := func(addr string) {
+		a, err := netip.ParseAddr(addr)
+		if err != nil {
+			e.sightBroken = true
+			return
+		}
+		if a = a.Unmap(); !slices.Contains(e.sight, a) {
+			e.sight = append(e.sight, a)
+		}
+	}
 	for _, t := range targets {
 		if t.controlPlane {
 			cps = append(cps, t)
 		}
-		if a, err := netip.ParseAddr(t.addr); err == nil {
-			e.sight = append(e.sight, a)
-		}
+		held(t.addr)
+	}
+	// A takeover holds the cluster to what the run saw when it began, not
+	// to what is listed now, under a try that may already have blinded it.
+	for _, m := range batch.Last {
+		held(m.Machine)
 	}
 	rep = Report{Machines: make([]MachineResult, len(targets))}
 	for i, t := range targets {
@@ -1629,13 +1645,8 @@ func (e *Engine) gates(ctx context.Context, t Talos, tg target, cps []target, tr
 	}
 	deadline := tried.Add(tw.window - tw.margin)
 	passed := 0
-	// unseen is the last failure of the agent's sight: read only once the
-	// other gates held, it is what failed when they hold at the end.
-	var last, unseen failedGate
+	var last failedGate
 	failed := func(why Reason) bool {
-		if last.gate == "" {
-			last = unseen
-		}
 		e.note(tg.addr, LogStep{Kind: StepChecksAfter, Outcome: OutcomeFailed, Reason: why, Gate: last.gate, GateMachine: last.machine})
 		return false
 	}
@@ -1654,17 +1665,14 @@ func (e *Engine) gates(ctx context.Context, t Talos, tg target, cps []target, tr
 		case len(fresh) > 0 && len(e.freshPorts(ctx, tg.addr, fresh...)) != len(fresh):
 			last = failedGate{GateNewConnection, tg.addr}
 		default:
-			last = failedGate{}
+			// Last, once the rest held: the agent still lists the cluster
+			// as it did when the rollout began.
+			last = e.sees(ctx, t)
 		}
 		if last.gate == "" {
 			passed++
 			if passed >= e.cfg.Stable {
-				// Last, once the rest held: the agent still lists the
-				// cluster as it did when the rollout began.
-				if unseen = e.sees(ctx, t); unseen.gate == "" {
-					return true
-				}
-				passed = 0
+				return true
 			}
 		} else {
 			passed = 0
@@ -1681,14 +1689,16 @@ func (e *Engine) gates(ctx context.Context, t Talos, tg target, cps []target, tr
 // sees is one read of the agent's own sight: the machines it lists now, as
 // its snapshots list them, must hold every machine the rollout named when
 // it began (Engine.sight), and the list must come without an error. A
-// change after which the agent sees less of the cluster (Talos discovery
-// switched off where nothing else lists the workers, a Node right taken
-// away, a firewall to other machines' Talos API) is not kept: the hub
-// would show the cluster offline and could not repair it. The machine it
-// names is the first one missing; none when the list failed.
+// change after which the agent sees less of the cluster (a machine's
+// Talos API that stops answering the agent, which leaves its role
+// unconfirmed; a list that loses a machine) is not kept: the hub would
+// show the cluster offline, or part of it, and could not repair it. Read
+// with every pass of the other gates, as they are. The machine it
+// names is the first one missing; none when the list failed. With no
+// machine to hold the list to, it fails: nothing could be told.
 func (e *Engine) sees(ctx context.Context, t Talos) failedGate {
-	if len(e.sight) == 0 {
-		return failedGate{}
+	if len(e.sight) == 0 || e.sightBroken {
+		return failedGate{gate: GateMachinesNotListed}
 	}
 	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
 	defer cancel()
