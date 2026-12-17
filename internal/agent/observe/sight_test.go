@@ -6,8 +6,12 @@ import (
 	"net/netip"
 	"testing"
 
+	"github.com/siderolabs/talos/pkg/machinery/config/machine"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	k8sfake "k8s.io/client-go/kubernetes/fake"
 )
 
 type fakeSight struct {
@@ -323,5 +327,55 @@ func TestOnlyDialableAPIServerAddressesCount(t *testing.T) {
 	ms, _ := listMachines(context.Background(), src, nodes)
 	if len(ms) != 5 {
 		t.Fatalf("listed %d machines, want 5: %+v", len(ms), ms)
+	}
+}
+
+// The control planes alone, with ErrWorkersUnseen: read, and said to be
+// not all as a refused member list.
+func TestCollectReadsAPartialListAndSaysSo(t *testing.T) {
+	cp := "10.0.0.2"
+	f := &fakeTalos{
+		members:   []Member{{MachineType: MachineTypeControlPlane, ControlPlane: true, Addresses: addrs(cp)}},
+		membersEr: ErrWorkersUnseen,
+		versions:  map[string]Version{cp: {Tag: "v1.14.7", OS: "linux", Arch: "amd64"}},
+		configs:   map[string][]byte{cp: generatedConfig(t, machine.TypeControlPlane)},
+	}
+	snap, err := collector(f, testKey(t)).Collect(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kinds(snap, cp)[KindMember] != 1 {
+		t.Errorf("the control plane is not in the snapshot: %v", kinds(snap, cp))
+	}
+	said := false
+	for _, p := range snap.Problems {
+		said = said || (p.Machine == "" && p.What == KindMember && p.Code == ProblemDenied)
+	}
+	if !said {
+		t.Errorf("the partial list is not said: %+v", snap.Problems)
+	}
+}
+
+// Of a Node, its name and its InternalIPs, in order; nothing else.
+func TestListKubeNodes(t *testing.T) {
+	cs := k8sfake.NewClientset(
+		&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "w-1", Labels: map[string]string{"node-role.kubernetes.io/control-plane": ""}},
+			Status: corev1.NodeStatus{Addresses: []corev1.NodeAddress{
+				{Type: corev1.NodeHostName, Address: "w-1"},
+				{Type: corev1.NodeExternalIP, Address: "203.0.113.5"},
+				{Type: corev1.NodeInternalIP, Address: "10.0.0.5"},
+				{Type: corev1.NodeInternalIP, Address: "fd00::5"},
+				{Type: corev1.NodeInternalIP, Address: "not an address"},
+			}}},
+		&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "w-2"}},
+	)
+	got, err := listKubeNodes(context.Background(), cs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Name != "w-1" || len(got[0].InternalIPs) != 2 ||
+		got[0].InternalIPs[0] != netip.MustParseAddr("10.0.0.5") || got[0].InternalIPs[1] != netip.MustParseAddr("fd00::5") ||
+		got[1].Name != "w-2" || len(got[1].InternalIPs) != 0 {
+		t.Fatalf("listed %+v", got)
 	}
 }
