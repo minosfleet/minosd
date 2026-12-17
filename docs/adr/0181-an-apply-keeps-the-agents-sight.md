@@ -37,7 +37,6 @@ own list.
   three passes within its window and is taken back: it fails closed.
 - The contract's open list of gates gains one word.
 - Proved by the engine's tests, each seen red without the gate. No stand
-  step: in the manage mode no configuration change was found that blinds
-  the agent and passes the other gates.
-- An upgrade request has no such gate: it does not change the
-  configuration that discovery and the agent's access depend on.
+  step: no configuration change was found that blinds a manage agent
+  and passes the other gates.
+- Upgrade requests have no such gate: they change no configuration.
