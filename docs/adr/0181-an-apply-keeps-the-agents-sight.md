@@ -26,12 +26,15 @@ own list.
 
 ## Consequences
 
-- What the gate catches: a machine whose Talos API stops answering the
-  agent (its role is then unconfirmed), a list that loses a machine or
-  fails. Switching discovery off is kept where the agent still lists
+- What the gate catches: a list that loses a machine or fails, and,
+  where machines are listed without discovery, a machine whose Talos API
+  stops answering the agent (its role is then unconfirmed). Switching discovery off is kept where the agent still lists
   every machine without it.
 - A machine that leaves the cluster during a rollout fails the gate of
   every later machine: the rollout stops, and is asked again.
+- Each pass reads the list once more. Without discovery that asks every
+  machine its type, so on a large cluster a healthy change may not hold
+  three passes within its window and is taken back: it fails closed.
 - The contract's open list of gates gains one word.
 - Proved by the engine's tests, each seen red without the gate. No stand
   step: in the manage mode no configuration change was found that blinds
