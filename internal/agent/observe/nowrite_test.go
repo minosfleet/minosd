@@ -214,7 +214,6 @@ var reads = map[string]string{
 	"(k8s.io/client-go/kubernetes.Interface).CoreV1":                 "selects the core API group; no request",
 	"(k8s.io/client-go/kubernetes/typed/core/v1.NodesGetter).Nodes":  "selects the Nodes; no request",
 	"(k8s.io/client-go/kubernetes/typed/core/v1.NodeInterface).List": "lists the Nodes: a read",
-	"k8s.io/apimachinery/pkg/api/errors.IsForbidden":                 "reads the class of a failed call",
 }
 
 // ownInterfaces are the interfaces with methods that this module declares
