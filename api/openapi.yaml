@@ -7665,6 +7665,7 @@ components:
         - kubernetesApiRefused
         - nodeNotShown
         - newConnectionRefused
+        - machinesNotListed
       description: The health gate that did not pass in a step's check.
       x-enum-varnames:
         - ApplyGateMachineUnreachable
@@ -7680,6 +7681,7 @@ components:
         - ApplyGateKubernetesApiRefused
         - ApplyGateNodeNotShown
         - ApplyGateNewConnectionRefused
+        - ApplyGateMachinesNotListed
     ApplyMachinesRule:
       type: string
       enum:

@@ -255,6 +255,7 @@ const gateWords: Record<string, string> = {
   kubernetesApiRefused: "the Kubernetes API did not answer the agent",
   nodeNotShown: "its node did not show the change",
   newConnectionRefused: "a new connection to Talos or the kubelet refused",
+  machinesNotListed: "the agent no longer listed every machine",
 };
 
 /** Each step's words when done, and otherwise. */

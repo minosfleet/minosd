@@ -460,6 +460,26 @@ func TestTheAgentsOwnRequestIsAGate(t *testing.T) {
 	wantOutcome(t, c, r, "worker-a rolledBack gatesFailed")
 }
 
+// A change after which the agent no longer lists every machine of the
+// cluster, or cannot list them, is not kept: the hub would show the
+// cluster offline and could not repair it.
+func TestTheAgentsOwnSightIsAGate(t *testing.T) {
+	for name, set := range map[string]func(c *cluster){
+		"lists less": func(c *cluster) { c.blind = true },
+		"cannot list": func(c *cluster) { c.blindErr = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newCluster(t, "1.13", "worker", "worker")
+			set(c)
+			r, _ := run(t, c, "1.13")
+			wantOutcome(t, c, r, "worker-a rolledBack gatesFailed", "worker-b skipped halted")
+			if !strings.Contains(fmt.Sprint(r.Machines[0].Steps), string(GateMachinesNotListed)) {
+				t.Errorf("the log does not name the gate: %+v", r.Machines[0].Steps)
+			}
+		})
+	}
+}
+
 // The engine's own try, left unconfirmed by a rollout that was called off,
 // holds the intent already; a second rollout refuses it as pending, not
 // as met.

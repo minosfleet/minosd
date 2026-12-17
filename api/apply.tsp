@@ -435,7 +435,8 @@ enum ApplyStepOutcome {
     "ApplyGateStaticPodNotRestarted",
     "ApplyGateKubernetesApiRefused",
     "ApplyGateNodeNotShown",
-    "ApplyGateNewConnectionRefused"
+    "ApplyGateNewConnectionRefused",
+    "ApplyGateMachinesNotListed"
   ]
 )
 enum ApplyGate {
@@ -484,6 +485,12 @@ enum ApplyGate {
    * other gate.
    */
   newConnectionRefused,
+
+  /**
+   * The agent no longer lists every machine it listed when the request began, or cannot list them:
+   * a change after which the agent cannot see the cluster is not kept.
+   */
+  machinesNotListed,
 }
 
 /** A field path of the intent, as the intent's paths name it. */
