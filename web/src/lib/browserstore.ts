@@ -39,3 +39,24 @@ export function forgetTyped(): void {
 export function forgetAll(): void {
   drop((k) => [...TYPED, ...LAYOUT].some((p) => k.startsWith(p)));
 }
+
+const PERSON = "minosd.person";
+
+/**
+ * Notes who is signed in in this browser. When it is another person than
+ * the last one noted (a session that ended without a sign-out, then a
+ * sign-in by someone else), what the earlier one typed is forgotten first.
+ */
+export function notePerson(userId: string): void {
+  try {
+    const before = localStorage.getItem(PERSON);
+    if (before !== null && before !== userId) {
+      forgetTyped();
+    }
+    if (before !== userId) {
+      localStorage.setItem(PERSON, userId);
+    }
+  } catch {
+    // Blocked storage keeps nothing.
+  }
+}

@@ -19,7 +19,7 @@ import { Link, Navigate, Outlet, useLocation } from "react-router";
 import { ApiError, FORBIDDEN, UNAUTHORIZED } from "../api/fetcher";
 import { getGetMeQueryOptions } from "../api/gen/minosd";
 import type { Caller, Grant } from "../api/gen/minosd.schemas";
-import { forgetTyped } from "../lib/browserstore";
+import { forgetTyped, notePerson } from "../lib/browserstore";
 import { utcInstant } from "../lib/format";
 import { Icon } from "./icons";
 import { Logo } from "./logo";
@@ -101,11 +101,14 @@ export function Gate() {
         void refetch({ cancelRefetch: false });
       }
     };
+    // A window that was never hidden (two side by side) is asked again when it takes the focus.
     window.addEventListener(UNAUTHORIZED, again);
     window.addEventListener(FORBIDDEN, again);
+    window.addEventListener("focus", again);
     return () => {
       window.removeEventListener(UNAUTHORIZED, again);
       window.removeEventListener(FORBIDDEN, again);
+      window.removeEventListener("focus", again);
     };
   }, [refetch]);
 
@@ -115,6 +118,12 @@ export function Gate() {
   if (q.data && firstUser === undefined) {
     setFirstUser(q.data.userId);
   }
+  const userId = q.data?.userId;
+  useEffect(() => {
+    if (userId) {
+      notePerson(userId);
+    }
+  }, [userId]);
   const otherPerson = Boolean(q.data && firstUser !== undefined && q.data.userId !== firstUser);
   useEffect(() => {
     if (otherPerson) {
@@ -144,7 +153,7 @@ export function Gate() {
     // band shows: the screen is the same element before and after, so its state is not lost.
     return (
       <Shell me={q.data}>
-        <SessionEnded key="ended" show={ended} />
+        <SessionEnded key="ended" show={ended} onCheck={() => void q.refetch()} busy={q.isFetching} />
         <Outlet key="screen" />
       </Shell>
     );
@@ -158,7 +167,7 @@ export function Gate() {
 }
 
 /** The band over a screen whose session ended; nothing while it has not. */
-function SessionEnded({ show }: { show: boolean }) {
+function SessionEnded({ show, onCheck, busy }: { show: boolean; onCheck(): void; busy: boolean }) {
   if (!show) {
     return null;
   }
@@ -168,7 +177,10 @@ function SessionEnded({ show }: { show: boolean }) {
       <a href={signInHref("/")} target="_blank" rel="noreferrer">
         sign in again in a new tab
       </a>
-      . What you typed here stays; come back to this tab after signing in.
+      . What you typed here stays; come back to this tab after signing in.{" "}
+      <button type="button" className="btn sm" onClick={onCheck} disabled={busy}>
+        Check again
+      </button>
     </div>
   );
 }
