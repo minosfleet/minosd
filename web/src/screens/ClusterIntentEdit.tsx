@@ -19,7 +19,7 @@ import { createClusterIntent, deleteClusterIntent, getGetClusterIntentQueryKey, 
 import type { Cluster, ClusterIntent, IntentRefusedPart } from "../api/gen/minosd.schemas";
 import { count, plural, utc } from "../lib/format";
 import { reasonWords } from "../lib/intent";
-import { canOperate, ROLE_WHY } from "../lib/roles";
+import { canOperate, ROLE_WHY, useOnceTrue } from "../lib/roles";
 import { meQuery } from "../shell/session";
 import { dropsAValue } from "../lib/linediff";
 import { useScreenKey } from "../shell/keys";
@@ -46,7 +46,8 @@ export default function ClusterIntentEdit() {
 function Load({ c }: { c: Cluster }) {
   // The hub gives a viewer no text and refuses every write of theirs: the
   // page says so instead of an empty editor with buttons that would fail.
-  const operator = canOperate(useQuery(meQuery()).data, c.id);
+  // An editor once shown stays: a role lowered meanwhile is said by the refused save, with the text kept.
+  const operator = useOnceTrue(canOperate(useQuery(meQuery()).data, c.id));
   return operator ? <Editable c={c} /> : <ViewOnly c={c} />;
 }
 
@@ -120,7 +121,9 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
   const next = base ? base.version + 1 : undefined;
   const area = useRef<EditorHandle>(null);
   // The whole form is checked at save; the hub's validators read the patches form only.
-  const whole = isWhole(base);
+  // The form of what was read stays the draft's form when the configuration is deleted meanwhile.
+  const [readWhole] = useState(() => isWhole(current));
+  const whole = base ? isWhole(base) : readWhole;
   const { v, check } = useValidation(c.id, whole ? "" : text);
   const layers = useIntentLayers(c.id);
   // Format and Rewrite answer a new text; it replaces this one only on the person's word.
@@ -413,7 +416,10 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
                 setOutcome({ kind: "notDeleted" });
                 return;
               }
-              throw e;
+              // Already gone (deleted elsewhere, or a first answer was lost): what was asked for is done.
+              if (!(e instanceof ApiError && e.status === 404)) {
+                throw e;
+              }
             }
             // Gone: its paths are none at once, so that the intent is not asked again (a 404) before they are read.
             const paths = `/api/v1alpha1/clusters/${c.id}/intent/paths`;
@@ -510,7 +516,7 @@ function Result({ outcome, base, onLine, onReload }: { outcome: Outcome; base: C
       return (
         <div className="refused" role="alert">
           <p>
-            <b>Not saved: the configuration was deleted meanwhile.</b> Your text stays here; saving it now declares a new configuration.
+            <b>Not saved: the configuration was deleted meanwhile.</b> Your text stays here to copy. A new configuration is declared from patches, or by importing the cluster.
           </p>
         </div>
       );

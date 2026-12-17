@@ -63,7 +63,16 @@ function show(path: string, client: QueryClient = new QueryClient({ defaultOptio
           <Route path="/signed-out" element={<SignedOutPage />} />
           <Route element={<Gate />}>
             <Route path="/reads" element={<Reads />} />
-            <Route path="*" element={<h1>a screen</h1>} />
+            <Route
+              path="*"
+              element={
+                <>
+                  <h1>a screen</h1>
+                  {/* An input the page does not control: its value lives only while the screen is the same element. */}
+                  <input aria-label="draft" />
+                </>
+              }
+            />
           </Route>
         </Routes>
       </MemoryRouter>
@@ -283,12 +292,14 @@ describe("who is signed in", () => {
     );
     const { client } = show("/clusters");
     await screen.findByText("a screen");
+    fireEvent.change(screen.getByRole("textbox", { name: "draft" }), { target: { value: "typed before the session ended" } });
     await client.invalidateQueries({ queryKey: getGetMeQueryKey() });
     expect(client.getQueryData(getGetMeQueryKey())).toBeTruthy();
     const go = await screen.findByRole("link", { name: "sign in again in a new tab" });
     expect([go.getAttribute("href"), go.getAttribute("target")]).toEqual(["/auth/login?return_to=%2F", "_blank"]);
-    // What is on the screen, a draft included, is not thrown away.
+    // What is on the screen, a draft included, is not thrown away: the screen is the same one, not drawn anew.
     expect(screen.getByText("a screen")).toBeTruthy();
+    expect((screen.getByRole("textbox", { name: "draft" }) as HTMLInputElement).value).toBe("typed before the session ended");
     expect(screen.queryByRole("link", { name: "Continue to sign-in" })).toBeNull();
   });
 

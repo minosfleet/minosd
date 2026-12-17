@@ -27,6 +27,7 @@ import {
 } from "../api/gen/minosd";
 import type { Cluster, IntentLayer, IntentLayerTarget, IntentRefusedPart, MachineRole } from "../api/gen/minosd.schemas";
 import { blocked, canOperate, failure } from "../lib/applyStart";
+import { useOnceTrue } from "../lib/roles";
 import { ResumeLink } from "../ui/ManageSwitch";
 import { plural } from "../lib/format";
 import { labelsText, machineLayer, parseLabels, roleWords, targetWords } from "../lib/layers";
@@ -68,7 +69,9 @@ export default function LayerPanel(p: { c: Cluster; layerId?: string; machine?: 
   }, []);
   // A viewer reads no text of a patch and changes none: the panel says who does, and offers no editor.
   const who = useQuery(meQuery());
-  const viewOnly = who.data !== undefined && !canOperate(who.data, p.c.id);
+  // An editor once shown stays, with its text, when the role is read again and is lower.
+  const edited = useOnceTrue(who.data !== undefined && canOperate(who.data, p.c.id));
+  const viewOnly = who.data !== undefined && !edited;
   const body = viewOnly ? (
     <p className="note" role="note">
       Your role reads this cluster and does not change it: an operator of {p.c.name} adds, edits and deletes {word === "part" ? "parts" : "patches"}, and reads their text.
@@ -428,7 +431,10 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
                 setOutcome({ kind: "notDeleted" });
                 return;
               }
-              throw e;
+              // Already gone (deleted elsewhere, or a first answer was lost): what was asked for is done.
+              if (!(e instanceof ApiError && e.status === 404)) {
+                throw e;
+              }
             }
             await refresh();
             onClose();
