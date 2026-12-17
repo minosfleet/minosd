@@ -165,6 +165,7 @@ read its record.
 | `ApplyWait` | epoch, stream, the mark of the last answer | `Word(mark)`, `Quiet(mark)`, `Fenced`, `Unknown`, `Revoked`, `request` |
 | `AgentUpdateReport` | epoch, stream, update, a refusal word or none | `Taken`, `Unknown update`, `Fenced`, `Unknown`, `Revoked`, `request`, `report` |
 | `UpgradeProgress` | epoch, stream, request, revision, phase, a step per machine, the next step, the manifests sync, why paused, a reason or a refusal word | `Taken(pauses, stop)`, `Unknown request`, `Fenced`, `Unknown`, `Revoked`, `request`, `report` |
+| `ReadFailed` | epoch, stream, a reason word (`talosUnreachable`, `noMachinesListed`, `noDigestKey`, `readFailed`) | `Noted`, `Fenced`, `Unknown`, `Revoked`, `request` |
 
 What the replies mean:
 
