@@ -589,8 +589,9 @@ func TestTheRequestsStayInsideTheRole(t *testing.T) {
 
 // The Roles of the attach manifest allow exactly what the agent asks for
 // (get and update of two Secrets and the Lease, get of the agent's own
-// Deployment; and, in kube-system, list of Deployments and DaemonSets, which
-// package observe asks for as Tables), and the Deployment gives the agent
+// Deployment; in kube-system, list of Deployments and DaemonSets, which
+// package observe asks for as Tables; and list of Nodes, where Talos
+// discovery does not name every machine), and the Deployment gives the agent
 // no directory to write.
 func TestTheManifestAllowsWhatTheAgentAsksFor(t *testing.T) {
 	raw, err := os.ReadFile("../../attach/templates/agent.yaml.tmpl")
@@ -604,13 +605,14 @@ func TestTheManifestAllowsWhatTheAgentAsksFor(t *testing.T) {
 		"    resourceNames: [\"" + DigestKeySecret + "\"]\n    verbs: [\"get\", \"update\"]",
 		"    resources: [\"deployments\"]\n    resourceNames: [\"" + Deployment + "\"]\n    verbs: [\"get\"]",
 		"    resources: [\"deployments\", \"daemonsets\"]\n    verbs: [\"list\"]",
+		"    resources: [\"nodes\"]\n    verbs: [\"list\"]",
 	} {
 		if !strings.Contains(tmpl, want) {
 			t.Errorf("the manifest does not hold %q", want)
 		}
 	}
-	if n := strings.Count(tmpl, "verbs:"); n != 5 {
-		t.Errorf("the manifest holds %d rules; the agent asks for five", n)
+	if n := strings.Count(tmpl, "verbs:"); n != 6 {
+		t.Errorf("the manifest holds %d rules; the agent asks for six", n)
 	}
 	for _, line := range strings.Split(tmpl, "\n") {
 		if strings.Contains(line, "verbs:") && line != `    verbs: ["get", "update"]` && line != `    verbs: ["get"]` && line != `    verbs: ["list"]` {

@@ -40,7 +40,7 @@ var Outside = []Object{
 	{"rbac.authorization.k8s.io/v1", "Role", OutsideNamespace, ComponentsRBAC, "attach",
 		"lets the agent list the Deployments and DaemonSets of `kube-system`, and nothing else: no get, no watch, no other kind or namespace. The agent asks only for their Table form without the objects (name, ready, desired, images), so no pod template and no environment value reaches it; that is the agent's request, not a bound of the cluster: whoever holds the agent's ServiceAccount token can list them whole, environment values included. Not in the namespace: detach deletes it by its name"},
 	{"rbac.authorization.k8s.io/v1", "ClusterRole", "", NodesRBAC, "attach",
-		"lets the agent list Nodes, and nothing else: no get, no watch, no other kind. The agent asks for them only when Talos discovery does not name every control plane (a cluster that runs without discovery), and keeps of each Node its name and its internal addresses, to reach the machine's Talos API; nothing of a Node leaves the cluster but what the agent sends of every machine. Without it, on such a cluster the agent lists the control planes alone and says that the workers are not seen. It belongs to no namespace: detach deletes it by its name"},
+		"lets the agent list Nodes, and nothing else: no get, no watch, no other kind. The agent lists them where Talos discovery does not name every machine, and keeps of each Node its name and internal addresses, to reach its Talos API; nothing of a Node leaves but what the agent sends of every machine. It belongs to no namespace: detach deletes it by its name"},
 }
 
 // outsideResource is how kubectl is told the kinds of Outside.
