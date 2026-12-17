@@ -308,9 +308,11 @@ func (e *Engine) members(ctx context.Context, t Talos, chosen []string) ([]*entr
 const memberAddresses = 32
 
 // nodeAddress names a member as the agent's snapshots do: by the first
-// address of its node IP that is one of the member's own addresses; by its
-// first address when the read answers with none of them, or fails
-// (decided false).
+// address of its node IP that is one of the member's own addresses. A
+// member of discovery is named by its first address when the read answers
+// with none of them, or fails (decided false); a member listed without
+// discovery (fromNode) only by its node IP, else by nothing, which the
+// caller refuses.
 func (e *Engine) nodeAddress(ctx context.Context, t Talos, all []netip.Addr, fromNode bool) (addr string, decided bool, own []netip.Addr) {
 	for _, a := range all {
 		if a.IsValid() && a.Zone() == "" {

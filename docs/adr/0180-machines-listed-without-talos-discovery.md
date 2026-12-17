@@ -58,7 +58,10 @@ Kubernetes) and etcd knows its members; nothing in Talos lists workers.
   kind.
 - A Node that names another machine's address cannot pass a control
   plane off as a worker, nor a worker off as a control plane, to apply or
-  upgrade; a view may show that machine twice.
+  upgrade; a view may show that machine twice. So may a control plane
+  whose API server listens on an address its Node does not give; apply
+  and upgrade refuse such a list rather than change the machine twice.
+- An API server that lists no Node gives no list.
 - An observe agent attached before this release, on Talos 1.13 with
   discovery's registries off and a single control plane, still shows that
   control plane alone, unflagged, until attached again.

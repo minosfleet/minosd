@@ -924,9 +924,11 @@ func (e *Engine) targets(ctx context.Context, chosen []string, layered []string)
 // nodeAddress names a member as the agent's snapshots do: by the first
 // address of its node IP (the address Talos gives the kubelet, the node's
 // InternalIP in Kubernetes) that is one of the member's own addresses,
-// read at its first address; by its first address when the read answers
-// with none of them, or fails. decided is false when the read failed: the
-// member's name is then a guess. own are the member's addresses that may
+// read at its first address. A member of discovery is named by its first
+// address when the read answers with none of them, or fails; decided is
+// false when the read failed: the member's name is then a guess. A member
+// listed without discovery (FromNode) is named only by its node IP, else
+// by nothing, which the caller refuses. own are the member's addresses that may
 // name it. The answer of the read names machines only and is not kept.
 func (e *Engine) nodeAddress(ctx context.Context, t Talos, m observe.Member) (addr string, decided bool, own []netip.Addr) {
 	for _, a := range m.Addresses {

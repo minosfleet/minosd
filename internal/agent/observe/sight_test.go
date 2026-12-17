@@ -452,3 +452,34 @@ func TestCollectTakesUncheckedMembersWithoutAProblem(t *testing.T) {
 		}
 	}
 }
+
+// A control plane whose API server listens on an address its Node does not
+// give is listed twice; both are marked listed without discovery, so no
+// engine names the second by its address (Fable's read of the fix).
+func TestAControlPlaneOnTwoSubnetsIsMarkedForTheEngines(t *testing.T) {
+	src, nodes := nd14()
+	src.cps = addrs("10.122.0.3", "10.122.0.4", "10.122.9.2")
+	src.etcd = map[string][]EtcdMember{"10.122.0.3": src.etcd["10.122.0.2"]}
+	src.types["10.122.9.2"] = "controlplane"
+	ms, err := listMachines(context.Background(), src, nodes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cp, _ := roles(ms); cp != 4 {
+		t.Fatalf("listed %d control planes, want 4 (one of them twice): %+v", cp, ms)
+	}
+	for _, m := range ms {
+		if !m.FromNode {
+			t.Errorf("%v is not marked as listed without discovery", m.Addresses)
+		}
+	}
+}
+
+// An API server that lists no Node gives no list.
+func TestAnEmptyNodeListGivesNoList(t *testing.T) {
+	src, _ := nd14()
+	ms, err := listMachines(context.Background(), src, &fakeNodes{})
+	if !errors.Is(err, errNoNodes) || ms != nil {
+		t.Fatalf("err = %v, %+v; want errNoNodes and no list", err, ms)
+	}
+}
