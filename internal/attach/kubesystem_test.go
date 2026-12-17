@@ -39,8 +39,8 @@ func TestAttachCreatesTheRoleInKubeSystem(t *testing.T) {
 		t.Fatal(err)
 	}
 	ours, foreign := classifyOutside(entries)
-	if len(ours) != 2 || len(foreign) != 0 {
-		t.Fatalf("in kube-system after attach: ours %v, foreign %v (the model holds %v)", ours, foreign, outsideKinds(f))
+	if len(ours) != len(Outside) || len(foreign) != 0 {
+		t.Fatalf("outside the namespace after attach: ours %v, foreign %v (the model holds %v)", ours, foreign, outsideKinds(f))
 	}
 }
 

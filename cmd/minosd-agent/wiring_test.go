@@ -141,8 +141,21 @@ func TestEveryTalosClientDialsTheLearnedAddresses(t *testing.T) {
 				}
 				if arg, ok := carries[pkg][name]; ok {
 					got[pkg+" "+name]++
-					if last := text(n.Args[len(n.Args)-1]); last != arg {
-						t.Errorf("%s: %s is given %s, not the learned set %s", at(n), name, last, arg)
+					// OpenTalos takes the learned set fourth and the lister
+					// of Nodes last (observe/sight.go); the rest take the
+					// learned set last.
+					idx := len(n.Args) - 1
+					if name == "OpenTalos" {
+						idx = 3
+						nodes := map[string]string{"minosd-agent": "mountedNodes(...)", "apply": "nodes", "upgrade": "nodes"}[pkg]
+						if len(n.Args) != 5 || text(n.Args[4]) != nodes {
+							t.Errorf("%s: OpenTalos is not given the lister of Nodes %s last", at(n), nodes)
+						}
+					}
+					if idx >= 0 && idx < len(n.Args) {
+						if got := text(n.Args[idx]); got != arg {
+							t.Errorf("%s: %s is given %s, not the learned set %s", at(n), name, got, arg)
+						}
 					}
 				}
 				if name == "runPod" && pkg == "minosd-agent" {

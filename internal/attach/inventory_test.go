@@ -73,8 +73,14 @@ func TestManifestsAreTheInventory(t *testing.T) {
 			// Never created in a cluster, whatever the inventory says.
 			switch kind {
 			case "CustomResourceDefinition", "ValidatingWebhookConfiguration", "MutatingWebhookConfiguration",
-				"ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding", "ClusterRole", "ClusterRoleBinding", "APIService":
+				"ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding", "APIService":
 				t.Errorf("%s: attach creates a %s", line, kind)
+			case "ClusterRole", "ClusterRoleBinding":
+				// Only the agent's right to list Nodes, of Outside
+				// (TestRoleGrantsTheAgentsOwnOnly holds what it grants).
+				if o.Name != NodesRBAC || o.Namespace != "" {
+					t.Errorf("%s: attach creates the %s %s", line, kind, o.Name)
+				}
 			}
 		}
 		want := []string{TheNamespace.APIVersion + " " + TheNamespace.ref()}
