@@ -481,6 +481,12 @@ func (s *Server) DeleteClusterIntent(ctx context.Context, req server.DeleteClust
 			resp = server.DeleteClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent"))
 			return nil
 		}
+		// A delete that names what its caller read deletes only that: a
+		// version saved since stays, with everything it holds.
+		if req.Params.IfMatch != nil && !matchesIfMatch(*req.Params.IfMatch, row.Etag) {
+			resp = server.DeleteClusterIntent412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag; read the intent again"))
+			return nil
+		}
 		layers, err := q.ListIntentLayers(ctx, req.ClusterId)
 		if err != nil {
 			return err

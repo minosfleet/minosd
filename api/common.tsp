@@ -164,6 +164,16 @@ model IfMatchHeader {
   ifMatch: string;
 }
 
+/** The If-Match header of a delete that is bound to what its caller read. */
+model IfMatchOptionalHeader {
+  /**
+   * The ETag header of the last read, as on a replace. Without it the delete is of whatever is
+   * there now. With it, a tag that is no longer the object's gets 412 and nothing is deleted.
+   */
+  @header("If-Match")
+  ifMatch?: string;
+}
+
 alias ETagged<Status extends int32, T> = {
   @statusCode statusCode: Status;
 

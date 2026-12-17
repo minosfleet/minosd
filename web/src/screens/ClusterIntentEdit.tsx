@@ -91,6 +91,7 @@ function Editable({ c }: { c: Cluster }) {
 type Outcome =
   | { kind: "refused"; parts: IntentRefusedPart[] }
   | { kind: "moved" }
+  | { kind: "notDeleted" }
   | { kind: "lost" }
   | { kind: "gone" }
   | { kind: "failed"; text: string }
@@ -439,7 +440,17 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
           action="Delete the intent"
           onCancel={() => setDeleting(false)}
           onConfirm={async () => {
-            await deleteClusterIntent(c.id);
+            // The version this page read is the one deleted: one saved since stays, and the page says so.
+            try {
+              await deleteClusterIntent(c.id, base ? { headers: { "If-Match": `"${base.etag}"` } } : undefined);
+            } catch (e) {
+              if (e instanceof ApiError && e.status === 412) {
+                setDeleting(false);
+                setOutcome({ kind: "notDeleted" });
+                return;
+              }
+              throw e;
+            }
             // Gone: its paths are none at once, so that the intent is not asked again (a 404) before they are read.
             const paths = `/api/v1alpha1/clusters/${c.id}/intent/paths`;
             client.setQueriesData<{ items: unknown[] }>({ predicate: (q) => q.queryKey[0] === paths }, (old) => (old ? { ...old, items: [], nextCursor: undefined } : old));
@@ -501,6 +512,18 @@ function Result({ outcome, base, onLine, onReload }: { outcome: Outcome; base: C
               load the current version
             </button>
             .
+          </p>
+        </div>
+      );
+    case "notDeleted":
+      return (
+        <div className="refused" role="alert">
+          <p>
+            <b>Not deleted.</b> Another version was saved meanwhile, and it stays.{" "}
+            <button type="button" className="lk" onClick={onReload}>
+              Load the current version
+            </button>{" "}
+            before you delete it.
           </p>
         </div>
       );

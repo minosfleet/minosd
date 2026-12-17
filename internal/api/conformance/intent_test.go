@@ -314,13 +314,35 @@ func testIntent(t *testing.T, h *harness) {
 		}
 	})
 
+	t.Run("a delete bound to a version that is no longer current deletes nothing", func(t *testing.T) {
+		before, err := h.c.GetClusterIntentWithResponse(ctx, cl.Id)
+		if err != nil || before.JSON200 == nil {
+			t.Fatalf("the intent before: %v", err)
+		}
+		stale := client.IfMatchOptionalHeader(`"not-` + before.JSON200.Etag + `"`)
+		del, err := h.c.DeleteClusterIntentWithResponse(ctx, cl.Id, &client.DeleteClusterIntentParams{IfMatch: &stale})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "a delete with a stale tag", del.StatusCode(), http.StatusPreconditionFailed, del.Body)
+		after, err := h.c.GetClusterIntentWithResponse(ctx, cl.Id)
+		if err != nil || after.JSON200 == nil || after.JSON200.Version != before.JSON200.Version || after.JSON200.Etag != before.JSON200.Etag {
+			t.Errorf("the intent after a refused delete: %v %s", err, after.Body)
+		}
+	})
+
 	t.Run("deleted, and a new intent takes the next version", func(t *testing.T) {
-		del, err := h.c.DeleteClusterIntentWithResponse(ctx, cl.Id)
+		cur, err := h.c.GetClusterIntentWithResponse(ctx, cl.Id)
+		if err != nil || cur.JSON200 == nil {
+			t.Fatalf("the intent before its delete: %v", err)
+		}
+		tag := client.IfMatchOptionalHeader(quoted(cur.JSON200.Etag))
+		del, err := h.c.DeleteClusterIntentWithResponse(ctx, cl.Id, &client.DeleteClusterIntentParams{IfMatch: &tag})
 		if err != nil {
 			t.Fatal(err)
 		}
 		wantStatus(t, "delete", del.StatusCode(), http.StatusNoContent, del.Body)
-		again, err := h.c.DeleteClusterIntentWithResponse(ctx, cl.Id)
+		again, err := h.c.DeleteClusterIntentWithResponse(ctx, cl.Id, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

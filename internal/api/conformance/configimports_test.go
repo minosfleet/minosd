@@ -424,7 +424,7 @@ func testConfigImports(t *testing.T, h *harness) {
 		wantStatus(t, "the rendering of the patches form", pr.StatusCode(), http.StatusConflict, pr.Body)
 
 		// A layer may go; what is left is still the whole form.
-		dl, err := h.c.DeleteIntentLayerWithResponse(ctx, cl.Id, first.Id)
+		dl, err := h.c.DeleteIntentLayerWithResponse(ctx, cl.Id, first.Id, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

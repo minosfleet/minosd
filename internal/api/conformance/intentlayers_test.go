@@ -194,7 +194,22 @@ func testIntentLayers(t *testing.T, h *harness) {
 			t.Errorf("the same replace changed the intent: version %d etag %s", got.Version, got.Etag)
 		}
 
-		del, err := h.c.DeleteIntentLayerWithResponse(ctx, cl.Id, second.Id)
+		// A delete bound to the layer as it was before the replace deletes nothing.
+		old := client.IfMatchOptionalHeader(quoted(second.Etag))
+		kept, err := h.c.DeleteIntentLayerWithResponse(ctx, cl.Id, second.Id, &client.DeleteIntentLayerParams{IfMatch: &old})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "a delete with a stale tag", kept.StatusCode(), http.StatusPreconditionFailed, kept.Body)
+		if got := intentNow(t, h, cl.Id); got.Version != replaced.Version {
+			t.Errorf("a refused delete changed the intent: version %d, want %d", got.Version, replaced.Version)
+		}
+		if r, err := h.c.GetIntentLayerWithResponse(ctx, cl.Id, second.Id); err != nil || r.StatusCode() != http.StatusOK {
+			t.Errorf("the layer after a refused delete: %v %s", err, r.Body)
+		}
+
+		now := client.IfMatchOptionalHeader(quoted(done.JSON200.Etag))
+		del, err := h.c.DeleteIntentLayerWithResponse(ctx, cl.Id, second.Id, &client.DeleteIntentLayerParams{IfMatch: &now})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -208,7 +223,7 @@ func testIntentLayers(t *testing.T, h *harness) {
 				return code(r, err)
 			},
 			"deleted again": func() (int, []byte, error) {
-				r, err := h.c.DeleteIntentLayerWithResponse(ctx, cl.Id, second.Id)
+				r, err := h.c.DeleteIntentLayerWithResponse(ctx, cl.Id, second.Id, nil)
 				return code(r, err)
 			},
 			"replaced after its delete": func() (int, []byte, error) {
@@ -378,7 +393,7 @@ func testIntentLayers(t *testing.T, h *harness) {
 			t.Errorf("the intent without its text: %s", none.Body)
 		}
 
-		del, err := h.c.DeleteClusterIntentWithResponse(ctx, cl.Id)
+		del, err := h.c.DeleteClusterIntentWithResponse(ctx, cl.Id, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

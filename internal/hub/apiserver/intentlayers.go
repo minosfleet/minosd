@@ -418,6 +418,21 @@ func (s *Server) DeleteIntentLayer(ctx context.Context, req server.DeleteIntentL
 			resp = server.DeleteIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
 			return err
 		}
+		if req.Params.IfMatch != nil {
+			// A delete that names the layer its caller read deletes only
+			// that one: a layer saved since stays.
+			l, err := q.GetIntentLayer(ctx, req.ClusterId, req.LayerId)
+			switch {
+			case errors.Is(err, store.ErrNotFound):
+				resp = server.DeleteIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "the intent has no such layer"))
+				return nil
+			case err != nil:
+				return err
+			case !matchesIfMatch(*req.Params.IfMatch, l.Etag):
+				resp = server.DeleteIntentLayer412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag; read the layer again"))
+				return nil
+			}
+		}
 		ok, err := q.DeleteIntentLayer(ctx, req.ClusterId, req.LayerId)
 		if err != nil {
 			return err

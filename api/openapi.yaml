@@ -2658,12 +2658,15 @@ paths:
       description: |-
         Delete the cluster's intent with its targeted layers: the agent stops comparing, and the reports
         go. Nothing changes in the cluster. A cluster without an intent, also a second time, gets 404.
+        With If-Match the delete is of the version its caller read: another version saved since gets
+        412, and the intent stays.
       parameters:
         - name: clusterId
           in: path
           required: true
           schema:
             type: string
+        - $ref: '#/components/parameters/IfMatchOptionalHeader'
       responses:
         '204':
           description: 'There is no content to send for this request, but the headers may be useful. '
@@ -2687,6 +2690,12 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '404':
           description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '412':
+          description: Precondition failed.
           content:
             application/problem+json:
               schema:
@@ -3256,7 +3265,10 @@ paths:
               $ref: '#/components/schemas/IntentLayerWrite'
     delete:
       operationId: deleteIntentLayer
-      description: Delete a layer; the intent gets its next version. A layer that is not there gets 404.
+      description: |-
+        Delete a layer; the intent gets its next version. A layer that is not there gets 404. With
+        If-Match the delete is of the layer as its caller read it: a layer saved since gets 412 and
+        stays.
       parameters:
         - name: clusterId
           in: path
@@ -3264,6 +3276,7 @@ paths:
           schema:
             type: string
         - $ref: '#/components/parameters/IntentLayerPath'
+        - $ref: '#/components/parameters/IfMatchOptionalHeader'
       responses:
         '204':
           description: 'There is no content to send for this request, but the headers may be useful. '
@@ -3287,6 +3300,12 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '404':
           description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '412':
+          description: Precondition failed.
           content:
             application/problem+json:
               schema:
@@ -7145,6 +7164,15 @@ components:
         The ETag header of the last read: the etag field in double quotes, or "*". Compared strongly:
         a weak tag (W/"...") never matches. A stale tag gets 412, unless the object already is what the
         request asks for: then the request has in effect succeeded and gets 200.
+      schema:
+        type: string
+    IfMatchOptionalHeader:
+      name: If-Match
+      in: header
+      required: false
+      description: |-
+        The ETag header of the last read, as on a replace. Without it the delete is of whatever is
+        there now. With it, a tag that is no longer the object's gets 412 and nothing is deleted.
       schema:
         type: string
     IntentLayerPath:

@@ -140,6 +140,7 @@ function ForId({ c, id, onClose, onDirty }: { c: Cluster; id: string; onClose():
 type Outcome =
   | { kind: "refused"; parts: IntentRefusedPart[] }
   | { kind: "moved" }
+  | { kind: "notDeleted" }
   | { kind: "failed"; text: string }
   | { kind: "notApplied"; version: number; text: string }
   | { kind: "unseen" }
@@ -402,7 +403,17 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
           action="Delete the patch"
           onCancel={() => setDeleting(false)}
           onConfirm={async () => {
-            await deleteIntentLayer(c.id, base.id);
+            // The layer as this panel read it is the one deleted: one saved since stays.
+            try {
+              await deleteIntentLayer(c.id, base.id, { headers: { "If-Match": `"${base.etag}"` } });
+            } catch (e) {
+              if (e instanceof ApiError && e.status === 412) {
+                setDeleting(false);
+                setOutcome({ kind: "notDeleted" });
+                return;
+              }
+              throw e;
+            }
             await refresh();
             onClose();
           }}
@@ -425,6 +436,12 @@ function Said({ outcome }: { outcome: Outcome }) {
       return (
         <p className="refused" role="alert">
           <b>Not saved.</b> The patch was changed meanwhile. Copy your text, close and open it again.
+        </p>
+      );
+    case "notDeleted":
+      return (
+        <p className="refused" role="alert">
+          <b>Not deleted.</b> The patch was changed meanwhile, and it stays. Close and open it again to see it.
         </p>
       );
     case "failed":

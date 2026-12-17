@@ -272,6 +272,9 @@ func (s *Server) DeleteClusterIntent(_ context.Context, req server.DeleteCluster
 	if !ok {
 		return server.DeleteClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent")), nil
 	}
+	if req.Params.IfMatch != nil && !matchesIfMatch(*req.Params.IfMatch, in.Etag) {
+		return server.DeleteClusterIntent412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag; read the intent again")), nil
+	}
 	delete(s.intents, req.ClusterId)
 	delete(s.intentReports, req.ClusterId)
 	// The layers go with the intent.
