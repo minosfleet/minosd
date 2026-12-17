@@ -91,11 +91,21 @@ const (
 type faultView struct {
 	observedAt, lastSeenAt, attachedAt time.Time
 	state                              string
+	// readFailure is the reason the agent gave for not reading the
+	// cluster; "" when the hub shows none.
+	readFailure string
 }
 
 func (v faultView) String() string {
 	return fmt.Sprintf("observed %s, last seen %s, attached %s, %s", v.observedAt.UTC().Format(time.RFC3339Nano),
-		v.lastSeenAt.UTC().Format(time.RFC3339Nano), v.attachedAt.UTC().Format(time.RFC3339Nano), v.state)
+		v.lastSeenAt.UTC().Format(time.RFC3339Nano), v.attachedAt.UTC().Format(time.RFC3339Nano), v.state) + readFailureNote(v.readFailure)
+}
+
+func readFailureNote(r string) string {
+	if r == "" {
+		return ""
+	}
+	return ", cannot read: " + r
 }
 
 func viewOf(c *client.Cluster) faultView {
@@ -108,6 +118,9 @@ func viewOf(c *client.Cluster) faultView {
 	}
 	if c.Attachment.AttachedAt != nil {
 		v.attachedAt = *c.Attachment.AttachedAt
+	}
+	if c.Attachment.ReadFailure != nil {
+		v.readFailure = string(c.Attachment.ReadFailure.Reason)
 	}
 	v.state = string(c.Attachment.State)
 	return v
@@ -479,8 +492,11 @@ func standFaults(t *testing.T, f *faultRun) []string {
 		time.Sleep(faultBlind)
 		v := f.mustRead()
 		f.logf("%s: %s after the rule the API shows %s", fault, time.Since(start).Round(time.Second), v)
-		if v.state == string(client.AttachmentStateDisconnected) {
-			t.Errorf("%s: the hub shows the cluster disconnected while its agent is connected and cannot read it: %s\nThe agent's log:\n%s", fault, v, f.agentLog())
+		// The agent says why at once and then once a period, so the
+		// cluster is connected; Talos's apid unreachable leaves the agent
+		// no machine to list, or no reader at all.
+		if v.state != string(client.AttachmentStateConnected) || (v.readFailure != "noMachinesListed" && v.readFailure != "talosUnreachable") {
+			t.Errorf("%s: the hub does not show the cluster connected and unable to read: %s\nThe agent's log:\n%s", fault, v, f.agentLog())
 		}
 		remove()
 		ended := time.Now()
@@ -488,6 +504,9 @@ func standFaults(t *testing.T, f *faultRun) []string {
 		v, took := f.waitReport(fault, ended, ended, faultOutageBound)
 		f.checkIdentity(fault)
 		f.logf("%s: a report reached the hub %s after the rule was taken off (bound %s): %s", fault, took.Round(time.Second), faultOutageBound, v)
+		if v.readFailure != "" {
+			t.Errorf("%s: a report reached the hub and it still shows the agent unable to read: %s", fault, v)
+		}
 	}
 	return f.nodes
 }
