@@ -14,7 +14,7 @@ var Caps = map[string]int{
 	"deploy/helm/minosd/README.md":               1650,  // 1361 words
 	"docs/adr/README.md":                         4200,  // 3711 words; an index, one row per record
 	"docs/agent.md":                              50,    // 8 words
-	"docs/attach.md":                             2400,  // 1981 words
+	"docs/attach.md":                             2450,  // 1981 words; raised for the Nodes right and its detach command
 	"docs/brand/README.md":                       300,   // 246 words
 	"docs/dependencies.md":                       2650,  // 2181 words
 	"docs/design/README-link-protocol.md":        21300, // 17733 words

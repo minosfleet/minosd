@@ -300,7 +300,7 @@
       "namespace": "",
       "name": "minosd-agent-nodes",
       "by": "attach",
-      "why": "lets the agent list Nodes, and nothing else: no get, no watch, no other kind. The agent asks for them only when Talos discovery does not name every control plane (a cluster that runs without discovery), and keeps of each Node its name and its internal addresses, to reach the machine's Talos API; nothing of a Node leaves the cluster but what the agent sends of every machine. Without it, on such a cluster the agent lists the control planes alone and says that the workers are not seen. It belongs to no namespace: detach deletes it by its name",
+      "why": "lets the agent list Nodes, and nothing else: no get, no watch, no other kind. The agent lists them where Talos discovery does not name every machine, and keeps of each Node its name and internal addresses, to reach its Talos API; nothing of a Node leaves but what the agent sends of every machine. It belongs to no namespace: detach deletes it by its name",
       "removal": "by-name"
     },
     {
