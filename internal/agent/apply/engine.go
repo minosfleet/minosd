@@ -1686,9 +1686,10 @@ func (e *Engine) gates(ctx context.Context, t Talos, tg target, cps []target, tr
 	}
 }
 
-// sees is one read of the agent's own sight: the machines it lists now, as
-// its snapshots list them, must hold every machine the rollout named when
-// it began (Engine.sight), and the list must come without an error. A
+// sees is one read of the agent's own sight: the machines it lists now
+// (observe's list, which its snapshots take too, there also with a
+// partial or unchecked list) must hold every machine the rollout named
+// when it began (Engine.sight), and the list must come without an error. A
 // change after which the agent sees less of the cluster (a machine's
 // Talos API that stops answering the agent, which leaves its role
 // unconfirmed; a list that loses a machine) is not kept: the hub would
