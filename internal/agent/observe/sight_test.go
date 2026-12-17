@@ -5,6 +5,9 @@ import (
 	"errors"
 	"net/netip"
 	"testing"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
 type fakeSight struct {
@@ -14,6 +17,16 @@ type fakeSight struct {
 	cerr     error
 	etcd     map[string][]EtcdMember // by the node asked
 	etcdAsks []string
+	types    map[string]string // the machine's own type, by address
+	typeAsks []string
+}
+
+func (f *fakeSight) machineType(_ context.Context, node string) (string, error) {
+	f.typeAsks = append(f.typeAsks, node)
+	if t, ok := f.types[node]; ok {
+		return t, nil
+	}
+	return "", errors.New("no answer")
 }
 
 func (f *fakeSight) discoveryMembers(context.Context) ([]Member, error) { return f.members, f.merr }
@@ -51,6 +64,7 @@ func nd14() (*fakeSight, *fakeNodes) {
 			{ID: 3, Hostname: "minosd-nd14-controlplane-3"},
 		}},
 	}
+	src.types = map[string]string{"10.122.0.2": "controlplane", "10.122.0.3": "controlplane", "10.122.0.4": "controlplane", "10.122.0.5": "worker", "10.122.0.6": "worker"}
 	nodes := &fakeNodes{list: []KubeNode{
 		{Name: "minosd-nd14-worker-2", InternalIPs: addrs("10.122.0.6")},
 		{Name: "minosd-nd14-controlplane-1", InternalIPs: addrs("10.122.0.2")},
@@ -110,20 +124,83 @@ func TestTheMachinesOwnMemberAloneIsNotTheCluster(t *testing.T) {
 	}
 }
 
-func TestMembersThatNameEveryControlPlaneStand(t *testing.T) {
+func TestMembersThatNameEveryMachineStand(t *testing.T) {
 	src, nodes := nd14()
 	src.members = []Member{
 		{ID: "a", ControlPlane: true, Addresses: addrs("10.122.0.2")},
 		{ID: "b", ControlPlane: true, Addresses: addrs("10.122.0.3", "192.168.1.3")},
 		{ID: "c", ControlPlane: true, Addresses: addrs("10.122.0.4")},
-		{ID: "w", Addresses: addrs("10.122.0.5")},
+		{ID: "minosd-nd14-worker-1", Addresses: addrs("192.168.1.5")},
+		{ID: "w2", Addresses: addrs("10.122.0.6")},
 	}
 	ms, err := listMachines(context.Background(), src, nodes)
-	if err != nil || len(ms) != 4 || ms[0].ID != "a" {
+	if err != nil || len(ms) != 5 || ms[0].ID != "a" {
 		t.Fatalf("members not taken as they are: %v %+v", err, ms)
 	}
-	if nodes.asks != 0 || len(src.etcdAsks) != 0 {
-		t.Fatalf("the Nodes (%d) or etcd (%v) were asked although discovery names every control plane", nodes.asks, src.etcdAsks)
+	if len(src.etcdAsks) != 0 || len(src.typeAsks) != 0 {
+		t.Fatalf("etcd (%v) or machines (%v) were asked although discovery names every machine", src.etcdAsks, src.typeAsks)
+	}
+	// Without the Nodes they are taken on the control planes alone.
+	if ms, err := listMachines(context.Background(), src, nil); err != nil || len(ms) != 5 {
+		t.Fatalf("without a lister: %v %+v", err, ms)
+	}
+}
+
+// Talos 1.13 with its registries off, one control plane and two workers:
+// the answering machine alone covers the control planes and is not the
+// cluster (review finding 2).
+func TestOneControlPlanesOwnMemberIsNotTheCluster(t *testing.T) {
+	src, nodes := nd14()
+	src.cps = addrs("10.122.0.2")
+	nodes.list = []KubeNode{nodes.list[0], nodes.list[1], nodes.list[4]}
+	src.members = []Member{{ID: "minosd-nd14-controlplane-1", ControlPlane: true, Addresses: addrs("10.122.0.2")}}
+	ms, err := listMachines(context.Background(), src, nodes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cp, wk := roles(ms); cp != 1 || wk != 2 {
+		t.Fatalf("listed %d control planes and %d workers, want 1 and 2: %+v", cp, wk, ms)
+	}
+	// With the API servers' addresses unreadable, the members are said
+	// to be partial.
+	src.cerr = errors.New("unreadable")
+	if ms, err := listMachines(context.Background(), src, nodes); !errors.Is(err, ErrMembersPartial) || len(ms) != 1 {
+		t.Fatalf("err = %v, %d members; want ErrMembersPartial with the one member", err, len(ms))
+	}
+}
+
+// A Node that names a control plane's second address is that control
+// plane, whatever its name: the machine says so (review finding 1).
+func TestANodeAtAControlPlanesOtherAddressIsAControlPlane(t *testing.T) {
+	src, nodes := nd14()
+	nodes.list = append(nodes.list, KubeNode{Name: "liar", InternalIPs: addrs("192.168.9.2")})
+	src.types["192.168.9.2"] = "controlplane"
+	ms, err := listMachines(context.Background(), src, nodes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range ms {
+		if m.ID == "liar" && !m.ControlPlane {
+			t.Fatalf("a Node at a control plane's address is listed as a worker: %+v", m)
+		}
+	}
+	// A machine that cannot be asked keeps its place; "init" is a
+	// control plane.
+	src.types = map[string]string{"10.122.0.5": "init"}
+	ms, _ = listMachines(context.Background(), src, nodes)
+	if cp, _ := roles(ms); cp != 4 {
+		t.Fatalf("listed %d control planes, want 4 (the init machine and the three)", cp)
+	}
+}
+
+// A transient failure of the Node list gives no list: the hub keeps its
+// last view (review finding 4).
+func TestANodeListThatFailsGivesNoList(t *testing.T) {
+	src, nodes := nd14()
+	nodes.err = errors.New("the API server did not answer")
+	ms, err := listMachines(context.Background(), src, nodes)
+	if err == nil || errors.Is(err, ErrWorkersUnseen) || ms != nil {
+		t.Fatalf("err = %v, %d members; want the error alone", err, len(ms))
 	}
 }
 
@@ -173,9 +250,10 @@ func TestEtcdIsAskedUntilAControlPlaneAnswers(t *testing.T) {
 }
 
 func TestWithoutTheNodesRightOnlyControlPlanesAndSaidSo(t *testing.T) {
+	forbidden := apierrors.NewForbidden(schema.GroupResource{Resource: "nodes"}, "", errors.New("no"))
 	for name, nodes := range map[string]NodeLister{
 		"no lister": nil,
-		"refused":   &fakeNodes{err: errors.New("nodes is forbidden")},
+		"refused":   &fakeNodes{err: forbidden},
 	} {
 		t.Run(name, func(t *testing.T) {
 			src, _ := nd14()
@@ -185,6 +263,20 @@ func TestWithoutTheNodesRightOnlyControlPlanesAndSaidSo(t *testing.T) {
 			}
 			if cp, wk := roles(ms); cp != 3 || wk != 0 {
 				t.Fatalf("listed %d control planes and %d workers, want 3 and 0", cp, wk)
+			}
+			// What discovery named is kept, and the control plane it
+			// misses is added (review finding 3).
+			src.members = []Member{
+				{ID: "a", ControlPlane: true, Addresses: addrs("10.122.0.2")},
+				{ID: "b", ControlPlane: true, Addresses: addrs("10.122.0.3")},
+				{ID: "w", Addresses: addrs("10.122.0.5")},
+			}
+			ms, err = listMachines(context.Background(), src, nodes)
+			if !errors.Is(err, ErrWorkersUnseen) {
+				t.Fatalf("err = %v, want ErrWorkersUnseen", err)
+			}
+			if cp, wk := roles(ms); cp != 3 || wk != 1 || ms[2].ID != "w" {
+				t.Fatalf("listed %+v, want the three members and the missed control plane", ms)
 			}
 		})
 	}
@@ -210,15 +302,17 @@ func TestNoSourceOfControlPlanes(t *testing.T) {
 		t.Fatalf("err = %v, want errNoControlPlanes", err)
 	}
 	src.members = []Member{{ID: "x", Addresses: addrs("10.0.0.1")}}
-	if ms, err := listMachines(context.Background(), src, nodes); err != nil || len(ms) != 1 {
+	if ms, err := listMachines(context.Background(), src, nil); err != nil || len(ms) != 1 {
 		t.Fatalf("with discovery's members and nothing to hold them to, they stand: %v %+v", err, ms)
 	}
+	asks := nodes.asks
+	if ms, err := listMachines(context.Background(), src, nodes); !errors.Is(err, ErrMembersPartial) || len(ms) != 1 {
+		t.Fatalf("members that miss Nodes: %v %+v, want ErrMembersPartial", err, ms)
+	}
+	nodes.asks = asks
 	src.members, src.merr = nil, errors.New("members unreadable")
 	if _, err := listMachines(context.Background(), src, nodes); err == nil || err.Error() != "members unreadable" {
 		t.Fatalf("err = %v, want the members' own error", err)
-	}
-	if nodes.asks != 0 {
-		t.Fatal("the Nodes were asked with nothing to tell control planes by")
 	}
 }
 
