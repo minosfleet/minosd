@@ -456,7 +456,7 @@ func standFaults(t *testing.T, f *faultRun) []string {
 	}
 
 	// 4. The agent is blinded: a Talos ingress rule on every machine lets
-	// only the machines' own subnet reach the Talos API, so every read of
+	// only the stand's host reach the Talos API, so every read of
 	// the agent's pod fails (a hand trial saw a pod's reads fail within
 	// about 20 s) while its link to the hub stays up. The hub must not take
 	// the connected agent for an offline one.
@@ -466,7 +466,12 @@ func standFaults(t *testing.T, f *faultRun) []string {
 		if err != nil {
 			t.Fatalf("%s: %v", fault, err)
 		}
-		subnet := netip.PrefixFrom(first, 24).Masked()
+		// Only the stand's host, the bridge's first address, may reach
+		// apid: the test patches and unpatches from there. Not the nodes'
+		// subnet: a pod's traffic to another node leaves masqueraded as its
+		// own node's address, which such a rule lets through, so the agent
+		// would be blind only when its pod runs on the one control plane.
+		subnet := netip.PrefixFrom(netip.PrefixFrom(first, 24).Masked().Addr().Next(), 32)
 		rule := []byte(fmt.Sprintf("apiVersion: v1alpha1\nkind: NetworkRuleConfig\nname: minosd-fault-blind\nportSelector:\n  ports: [50000]\n  protocol: tcp\ningress:\n  - subnet: %s\n", subnet))
 		unrule := []byte("apiVersion: v1alpha1\nkind: NetworkRuleConfig\nname: minosd-fault-blind\n$patch: delete\n")
 		removed := false
