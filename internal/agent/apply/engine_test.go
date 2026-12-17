@@ -465,7 +465,7 @@ func TestTheAgentsOwnRequestIsAGate(t *testing.T) {
 // cluster offline and could not repair it.
 func TestTheAgentsOwnSightIsAGate(t *testing.T) {
 	for name, set := range map[string]func(c *cluster){
-		"lists less": func(c *cluster) { c.blind = true },
+		"lists less":  func(c *cluster) { c.blind = true },
 		"cannot list": func(c *cluster) { c.blindErr = true },
 	} {
 		t.Run(name, func(t *testing.T) {
