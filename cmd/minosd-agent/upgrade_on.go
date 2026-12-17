@@ -161,7 +161,7 @@ func upgradeConfig(n upgrade.Nodes, checker upgrade.Verifier, api upgrade.APISer
 	}
 	return upgrade.Config{
 		Open: func(ctx context.Context) (upgrade.Talos, error) {
-			return upgrade.OpenTalos(ctx, observe.MountedTalosConfig, "", talosEndpoints)
+			return upgrade.OpenTalos(ctx, observe.MountedTalosConfig, "", talosEndpoints, mountedNodes())
 		},
 		Nodes:      n,
 		Registry:   upgrade.NewRegistry(nil),

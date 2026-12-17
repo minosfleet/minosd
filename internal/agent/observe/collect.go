@@ -145,7 +145,11 @@ func (c *Collector) Collect(ctx context.Context) (Snapshot, error) {
 		defer cancel()
 		return r.Members(mctx)
 	}()
-	if err != nil {
+	switch {
+	case errors.Is(err, ErrWorkersUnseen):
+		// The control planes alone: listed, and said to be not all.
+		b.limit("", KindMember, ProblemDenied)
+	case err != nil:
 		b.problem("", KindMember, err)
 	}
 	if len(members) > maxMachines {

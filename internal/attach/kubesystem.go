@@ -11,10 +11,13 @@ import (
 
 // What attach creates outside its namespace: one Role and its RoleBinding in
 // kube-system, which let the agent list the Deployments and DaemonSets there
-// (as Tables, without the objects: internal/agent/observe). They do not go
-// with the namespace. Detach deletes them by kind and name, and only with
-// attach's mark; attach refuses to take over an object of their names that
-// does not carry it.
+// (as Tables, without the objects: internal/agent/observe), and one
+// ClusterRole and its ClusterRoleBinding, which let it list the Nodes, to
+// name the machines of a cluster that runs without Talos discovery
+// (internal/agent/observe/sight.go). They do not go with the namespace.
+// Detach deletes them by kind, namespace and name, and only with attach's
+// mark; attach refuses to take over an object of their names that does not
+// carry it.
 
 // OutsideNamespace is the one namespace besides attach's own in which attach
 // creates anything.
@@ -23,26 +26,36 @@ const OutsideNamespace = "kube-system"
 // ComponentsRBAC names the Role and the RoleBinding attach creates there.
 const ComponentsRBAC = "minosd-agent-components"
 
-// Outside are the objects attach creates in OutsideNamespace, in the order
-// in which detach deletes them.
+// NodesRBAC names the ClusterRole and the ClusterRoleBinding attach
+// creates: the agent's right to list Nodes.
+const NodesRBAC = "minosd-agent-nodes"
+
+// Outside are the objects attach creates outside its namespace, in the
+// order in which detach deletes them: the bindings first.
 var Outside = []Object{
 	{"rbac.authorization.k8s.io/v1", "RoleBinding", OutsideNamespace, ComponentsRBAC, "attach",
-		"gives the Role below to the agent's service account. Not in the namespace: it does not go with it, and detach deletes it by its name"},
+		"gives the Role `minosd-agent-components` in `kube-system` to the agent's service account. Not in the namespace: it does not go with it, and detach deletes it by its name"},
+	{"rbac.authorization.k8s.io/v1", "ClusterRoleBinding", "", NodesRBAC, "attach",
+		"gives the ClusterRole `minosd-agent-nodes` to the agent's service account. It belongs to no namespace: detach deletes it by its name"},
 	{"rbac.authorization.k8s.io/v1", "Role", OutsideNamespace, ComponentsRBAC, "attach",
 		"lets the agent list the Deployments and DaemonSets of `kube-system`, and nothing else: no get, no watch, no other kind or namespace. The agent asks only for their Table form without the objects (name, ready, desired, images), so no pod template and no environment value reaches it; that is the agent's request, not a bound of the cluster: whoever holds the agent's ServiceAccount token can list them whole, environment values included. Not in the namespace: detach deletes it by its name"},
+	{"rbac.authorization.k8s.io/v1", "ClusterRole", "", NodesRBAC, "attach",
+		"lets the agent list Nodes, and nothing else: no get, no watch, no other kind. The agent asks for them only when Talos discovery does not name every control plane (a cluster that runs without discovery), and keeps of each Node its name and its internal addresses, to reach the machine's Talos API; nothing of a Node leaves the cluster but what the agent sends of every machine. Without it, on such a cluster the agent lists the control planes alone and says that the workers are not seen. It belongs to no namespace: detach deletes it by its name"},
 }
 
 // outsideResource is how kubectl is told the kinds of Outside.
 var outsideResource = map[string]string{
-	"Role":        "roles.v1.rbac.authorization.k8s.io",
-	"RoleBinding": "rolebindings.v1.rbac.authorization.k8s.io",
+	"Role":               "roles.v1.rbac.authorization.k8s.io",
+	"RoleBinding":        "rolebindings.v1.rbac.authorization.k8s.io",
+	"ClusterRole":        "clusterroles.v1.rbac.authorization.k8s.io",
+	"ClusterRoleBinding": "clusterrolebindings.v1.rbac.authorization.k8s.io",
 }
 
-// outsideOf returns the object of Outside an entry is, by kind and name in
-// OutsideNamespace.
+// outsideOf returns the object of Outside an entry is, by kind, namespace
+// and name.
 func outsideOf(e Entry) (Object, bool) {
 	for _, o := range Outside {
-		if e.Namespace == OutsideNamespace && e.APIVersion == o.APIVersion && e.Kind == o.Kind && e.Name == o.Name {
+		if e.Namespace == o.Namespace && e.APIVersion == o.APIVersion && e.Kind == o.Kind && e.Name == o.Name {
 			return o, true
 		}
 	}
@@ -55,15 +68,38 @@ func outsideTarget(e Entry) ([]string, error) {
 	if !ok {
 		return nil, errTarget
 	}
-	return []string{outsideResource[o.Kind], o.Name, "--namespace", OutsideNamespace}, nil
+	if o.Namespace == "" {
+		return []string{outsideResource[o.Kind], o.Name}, nil
+	}
+	return []string{outsideResource[o.Kind], o.Name, "--namespace", o.Namespace}, nil
 }
 
-// readOutside reads the objects of Outside's kinds and names in
-// OutsideNamespace, whatever their labels: their kind, name, labels and what
+// readOutside reads the objects of Outside's kinds and names, whatever
+// their labels: the Role and RoleBinding in OutsideNamespace, then the
+// ClusterRole and ClusterRoleBinding; their kind, name, labels and what
 // holds them, and their body for the check of what was applied.
 func (a *Access) readOutside(ctx context.Context) ([]Entry, error) {
-	out, err := a.kubectl(ctx, nil, "get", outsideResource["Role"]+","+outsideResource["RoleBinding"],
-		"--namespace", OutsideNamespace, "--field-selector", "metadata.name="+ComponentsRBAC, "-o", "json")
+	inNS, err := a.readOutsideOf(ctx, OutsideNamespace, ComponentsRBAC)
+	if err != nil {
+		return nil, err
+	}
+	all, err := a.readOutsideOf(ctx, "", NodesRBAC)
+	if err != nil {
+		return nil, err
+	}
+	return append(inNS, all...), nil
+}
+
+// readOutsideOf reads the objects of one name: the Role and RoleBinding of
+// ns, or with ns empty the ClusterRole and ClusterRoleBinding.
+func (a *Access) readOutsideOf(ctx context.Context, ns, name string) ([]Entry, error) {
+	args := []string{"get", outsideResource["Role"] + "," + outsideResource["RoleBinding"], "--namespace", ns}
+	bad := errAnswer("the Role and RoleBinding of attach in " + ns)
+	if ns == "" {
+		args = []string{"get", outsideResource["ClusterRole"] + "," + outsideResource["ClusterRoleBinding"]}
+		bad = errAnswer("the ClusterRole and ClusterRoleBinding " + name + " of attach")
+	}
+	out, err := a.kubectl(ctx, nil, append(args, "--field-selector", "metadata.name="+name, "-o", "json")...)
 	if err != nil {
 		return nil, err
 	}
@@ -72,17 +108,19 @@ func (a *Access) readOutside(ctx context.Context) ([]Entry, error) {
 		Items []map[string]json.RawMessage `json:"items"`
 	}
 	if err := decodeOne(out, &list); err != nil || list.Kind != "List" {
-		return nil, errAnswer("the Role and RoleBinding of attach in " + OutsideNamespace)
+		return nil, bad
 	}
 	var entries []Entry
 	for _, item := range list.Items {
 		var apiVersion, kind string
 		var m objectMeta
 		if json.Unmarshal(item["apiVersion"], &apiVersion) != nil || json.Unmarshal(item["kind"], &kind) != nil ||
-			item["metadata"] == nil || json.Unmarshal(item["metadata"], &m) != nil || m.Namespace != OutsideNamespace || m.Name != ComponentsRBAC {
-			return nil, errAnswer("the Role and RoleBinding of attach in " + OutsideNamespace)
+			item["metadata"] == nil || json.Unmarshal(item["metadata"], &m) != nil || m.Namespace != ns || m.Name != name ||
+			apiVersion != "rbac.authorization.k8s.io/v1" || clusterScoped(apiVersion, kind) != (ns == "") ||
+			(ns != "" && kind != "Role" && kind != "RoleBinding") {
+			return nil, bad
 		}
-		e := Entry{APIVersion: apiVersion, Kind: kind, Namespace: OutsideNamespace, Name: m.Name, PartOf: m.Labels[LabelPartOf], Labels: m.Labels,
+		e := Entry{APIVersion: apiVersion, Kind: kind, Namespace: ns, Name: m.Name, PartOf: m.Labels[LabelPartOf], Labels: m.Labels,
 			Terminating: m.DeletionTimestamp != nil, Finalizers: m.Finalizers, Annotations: len(m.Annotations)}
 		for _, o := range m.OwnerReferences {
 			e.Owners = append(e.Owners, Owner{Kind: o.Kind, Name: o.Name})
@@ -152,7 +190,7 @@ func (a *Access) removeOutside(ctx context.Context, e Entry) error {
 			return false, err
 		}
 		for _, x := range now {
-			if x.Kind == e.Kind && x.Name == e.Name {
+			if x.Kind == e.Kind && x.Namespace == e.Namespace && x.Name == e.Name {
 				if holding, _ := x.heldBy(); len(holding) > 0 {
 					return false, fmt.Errorf("it carries the finalizer %s, which detach does not remove from it: its delete does not end while the finalizer is there", shown(holding))
 				}
@@ -207,7 +245,7 @@ func (p *Plan) printOutside(w io.Writer, dryRun bool) {
 	}
 	fmt.Fprintf(w, "\n%s, outside the namespace (created by attach):\n", will)
 	if len(p.Outside) == 0 {
-		fmt.Fprintf(w, "  nothing: no Role or RoleBinding %s of attach's is in %s\n", ComponentsRBAC, OutsideNamespace)
+		fmt.Fprintf(w, "  nothing: no Role or RoleBinding %s of attach's is in %s, and no ClusterRole or ClusterRoleBinding %s of attach's is in the cluster\n", ComponentsRBAC, OutsideNamespace, NodesRBAC)
 	}
 	for _, e := range p.Outside {
 		fmt.Fprintf(w, "  %s%s\n", e.ref(), held(e))
@@ -222,7 +260,7 @@ func (p *Plan) printOutside(w io.Writer, dryRun bool) {
 func (a *Access) detachOutside(ctx context.Context, w io.Writer, halted func(error) bool) (*OutsideLeftError, error) {
 	now, err := a.readOutside(ctx)
 	if err != nil {
-		fmt.Fprintf(w, "COULD NOT read the Role and RoleBinding of attach in %s (%v)\n", OutsideNamespace, err)
+		fmt.Fprintf(w, "COULD NOT read the Role and RoleBinding of attach in %s, or its ClusterRole and ClusterRoleBinding %s (%v)\n", OutsideNamespace, NodesRBAC, err)
 		return nil, err
 	}
 	ours, _ := classifyOutside(now)
@@ -247,4 +285,4 @@ func (a *Access) detachOutside(ctx context.Context, w io.Writer, halted func(err
 
 // errOutsideUnread is joined into what Detach returns when the objects
 // outside the namespace could not be read.
-var errOutsideUnread = errors.New("whether attach's Role and RoleBinding in " + OutsideNamespace + " are still there could not be read; run detach again")
+var errOutsideUnread = errors.New("whether attach's Role and RoleBinding in " + OutsideNamespace + ", and its ClusterRole and ClusterRoleBinding " + NodesRBAC + ", are still there could not be read; run detach again")

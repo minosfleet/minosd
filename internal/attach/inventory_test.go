@@ -126,14 +126,18 @@ func TestInventoryIsWellFormed(t *testing.T) {
 		seen[key] = true
 	}
 	// Outside the namespace: exactly the Role and RoleBinding in
-	// kube-system, by fixed names.
-	if len(Outside) != 2 {
-		t.Errorf("%d objects outside the namespace, want the Role and its RoleBinding", len(Outside))
-	}
+	// kube-system and the ClusterRole and ClusterRoleBinding, by fixed
+	// names, the bindings deleted first.
+	var outside []string
 	for _, o := range Outside {
-		if o.Namespace != OutsideNamespace || o.Name != ComponentsRBAC || o.By != "attach" || o.APIVersion != "rbac.authorization.k8s.io/v1" || (o.Kind != "Role" && o.Kind != "RoleBinding") {
-			t.Errorf("%s: outside the namespace attach creates only its Role and RoleBinding %s in %s", o.ref(), ComponentsRBAC, OutsideNamespace)
+		if o.By != "attach" || o.APIVersion != "rbac.authorization.k8s.io/v1" {
+			t.Errorf("%s: created by %q, of %s", o.ref(), o.By, o.APIVersion)
 		}
+		outside = append(outside, o.Kind+" "+o.Namespace+"/"+o.Name)
+	}
+	wantOutside := []string{"RoleBinding kube-system/" + ComponentsRBAC, "ClusterRoleBinding /" + NodesRBAC, "Role kube-system/" + ComponentsRBAC, "ClusterRole /" + NodesRBAC}
+	if strings.Join(outside, ", ") != strings.Join(wantOutside, ", ") {
+		t.Errorf("outside the namespace attach creates %v, want %v", outside, wantOutside)
 	}
 	// The agent goes before its credentials, its identity last.
 	if Objects[0].Kind != "Deployment" || Objects[len(Objects)-1].ref() != "ServiceAccount "+Namespace+"/"+AgentName {
@@ -142,10 +146,11 @@ func TestInventoryIsWellFormed(t *testing.T) {
 }
 
 // TestRoleGrantsTheAgentsOwnOnly pins what the agent may do in Kubernetes:
-// three Roles, each bound to its service account and to nothing else. They
+// three Roles and one ClusterRole, each bound to its service account and to
+// nothing else. They
 // allow reading and updating three objects by their names, reading the
 // agent's own Deployment by its name, and listing the Deployments and
-// DaemonSets of kube-system, and nothing more: the agent cannot create,
+// DaemonSets of kube-system and the Nodes, and nothing more: the agent cannot create,
 // replace or delete anything. An object the agent could create would be an
 // object outside the inventory.
 func TestRoleGrantsTheAgentsOwnOnly(t *testing.T) {
@@ -155,6 +160,7 @@ func TestRoleGrantsTheAgentsOwnOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 		var got, bindings []string
+		clusterRoles := 0
 		for _, d := range manifestObjects(t, m) {
 			name := at(t, d, "metadata", "name").(string)
 			switch d["kind"] {
@@ -198,9 +204,28 @@ func TestRoleGrantsTheAgentsOwnOnly(t *testing.T) {
 					t.Errorf("%s: the RoleBinding %s refers to its Role with %v", line, name, ref)
 				}
 				bindings = append(bindings, fmt.Sprintf("%s: %v %v/%v to %v", name, ref["kind"], ref["apiGroup"], ref["name"], at(t, d, "subjects")))
-			case "ClusterRole", "ClusterRoleBinding":
-				t.Errorf("%s: attach creates a %s", line, d["kind"])
+			case "ClusterRole":
+				// The one ClusterRole: list of Nodes, and nothing else.
+				var rules []string
+				for _, r := range at(t, d, "rules").([]any) {
+					rule := r.(map[string]any)
+					rules = append(rules, fmt.Sprintf("groups=%v resources=%v names=%v verbs=%v", rule["apiGroups"], rule["resources"], rule["resourceNames"], rule["verbs"]))
+				}
+				if name != NodesRBAC || strings.Join(rules, "; ") != "groups=[] resources=[nodes] names=<nil> verbs=[list]" {
+					t.Errorf("%s: the ClusterRole %s allows %v: only list of Nodes", line, name, rules)
+				}
+				clusterRoles++
+			case "ClusterRoleBinding":
+				ref := at(t, d, "roleRef").(map[string]any)
+				got := fmt.Sprintf("%s: %v %v/%v to %v", name, ref["kind"], ref["apiGroup"], ref["name"], at(t, d, "subjects"))
+				if want := NodesRBAC + ": ClusterRole rbac.authorization.k8s.io/" + NodesRBAC + " to [map[kind:ServiceAccount name:minosd-agent namespace:minosd-system]]"; len(ref) != 3 || got != want {
+					t.Errorf("%s: the ClusterRoleBinding is %s, want %s", line, got, want)
+				}
+				clusterRoles++
 			}
+		}
+		if clusterRoles != 2 {
+			t.Errorf("%s: %d ClusterRoles and ClusterRoleBindings, want the one of each that lists Nodes", line, clusterRoles)
 		}
 		want := []string{
 			"minosd-agent: groups=[] resources=[secrets] names=[minosd-agent-link] verbs=[get update]",

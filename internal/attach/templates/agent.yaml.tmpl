@@ -147,6 +147,42 @@ subjects:
     name: minosd-agent
     namespace: minosd-system
 ---
+# The right to list Nodes, and nothing else of them: no get, no watch. The
+# agent asks for them only when Talos discovery does not name every control
+# plane (a cluster that runs without discovery), and keeps of each Node its
+# name and internal addresses, to reach the machine's Talos API. Without
+# it, on such a cluster the agent sees the control planes alone. Detach
+# removes this ClusterRole and its binding by their names.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: minosd-agent-nodes
+  labels:
+    app.kubernetes.io/name: minosd-agent
+    app.kubernetes.io/part-of: minosd
+    app.kubernetes.io/managed-by: minosctl
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: minosd-agent-nodes
+  labels:
+    app.kubernetes.io/name: minosd-agent
+    app.kubernetes.io/part-of: minosd
+    app.kubernetes.io/managed-by: minosctl
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: minosd-agent-nodes
+subjects:
+  - kind: ServiceAccount
+    name: minosd-agent
+    namespace: minosd-system
+---
 # The digest key of this cluster: the key under which the agent digests
 # every value of a machine configuration that it does not send in clear. It
 # is created here, empty. The agent fills it once, in the cluster, and never

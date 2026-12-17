@@ -48,7 +48,9 @@ type fakeCluster struct {
 	nsLabeled bool
 	entries   []obj
 	// outside are the objects in kube-system under the names of attach's
-	// Role and RoleBinding there (InNamespace is kube-system).
+	// Role and RoleBinding there (InNamespace is kube-system), and those of
+	// no namespace under the name of its ClusterRole and ClusterRoleBinding
+	// (ClusterScoped).
 	outside []obj
 	// clusterObjs are the manage mode's objects outside attach's namespace
 	// under attach's names: its ClusterRole and ClusterRoleBinding (of no
@@ -1275,9 +1277,40 @@ func (f *fakeCluster) kubectl(args []string, stdin []byte) ([]byte, error) {
 	case cmd == "get roles.v1.rbac.authorization.k8s.io,rolebindings.v1.rbac.authorization.k8s.io --namespace "+OutsideNamespace+" --field-selector metadata.name="+ComponentsRBAC+" -o json":
 		var items []any
 		for _, e := range f.outside {
-			items = append(items, f.whole(e))
+			if !e.ClusterScoped {
+				items = append(items, f.whole(e))
+			}
 		}
 		return list(items)
+	case cmd == "get clusterroles.v1.rbac.authorization.k8s.io,clusterrolebindings.v1.rbac.authorization.k8s.io --field-selector metadata.name="+NodesRBAC+" -o json":
+		var items []any
+		for _, e := range f.outside {
+			if e.ClusterScoped {
+				items = append(items, f.whole(e))
+			}
+		}
+		return list(items)
+	case len(args) == 5 && args[0] == "delete" && args[2] == NodesRBAC && args[3] == "--ignore-not-found" && args[4] == "--wait=false":
+		kind, ok := map[string]string{"clusterroles.v1.rbac.authorization.k8s.io": "ClusterRole", "clusterrolebindings.v1.rbac.authorization.k8s.io": "ClusterRoleBinding"}[args[1]]
+		if !ok {
+			f.t.Fatalf("kubectl: a delete of %s %s", args[1], NodesRBAC)
+		}
+		f.mutations = append(f.mutations, "delete /"+kind+"/"+NodesRBAC)
+		if f.refuseDelete["/"+kind] {
+			return nil, &ToolError{Bin: "kubectl", Err: errors.New("exit status 1"), Stderr: "Error from server (Forbidden): admission webhook denied the request"}
+		}
+		var keep []obj
+		for _, e := range f.outside {
+			switch {
+			case e.Kind != kind:
+				keep = append(keep, e)
+			case len(e.Finalizers) > 0:
+				e.Terminating = true
+				keep = append(keep, e)
+			}
+		}
+		f.outside = keep
+		return nil, nil
 	case len(args) == 7 && args[0] == "delete" && args[2] == ComponentsRBAC && args[3] == "--namespace" && args[4] == OutsideNamespace && args[5] == "--ignore-not-found" && args[6] == "--wait=false":
 		kind, ok := map[string]string{"roles.v1.rbac.authorization.k8s.io": "Role", "rolebindings.v1.rbac.authorization.k8s.io": "RoleBinding"}[args[1]]
 		if !ok {
@@ -1450,6 +1483,42 @@ func (f *fakeCluster) apply(file string, stdin []byte, force bool) ([]byte, erro
 				f.add(obj{APIVersion: "v1", Kind: "ServiceAccount", Name: "default"})
 			}
 			f.nsExists, f.nsLabeled = true, d.Metadata.Labels[LabelPartOf] == PartOf
+			continue
+		}
+		if (d.Kind == "ClusterRole" || d.Kind == "ClusterRoleBinding") && d.Metadata.Namespace == "" && d.Metadata.Name == NodesRBAC {
+			body := map[string]any{}
+			for k, v := range doc {
+				if k != "apiVersion" && k != "kind" && k != "metadata" {
+					body[k] = v
+				}
+			}
+			labels := map[string]string{}
+			for k, v := range d.Metadata.Labels {
+				if k != LabelPartOf {
+					labels[k] = v
+				}
+			}
+			e := obj{APIVersion: d.APIVersion, Kind: d.Kind, Name: d.Metadata.Name, PartOf: d.Metadata.Labels[LabelPartOf], Labels: labels, Body: body, ClusterScoped: true}
+			replaced := false
+			for i, x := range f.outside {
+				if x.Kind == e.Kind {
+					for k, v := range x.Labels {
+						if _, ok := e.Labels[k]; !ok {
+							e.Labels[k] = v
+						}
+					}
+					for k, v := range x.Body {
+						if _, ok := e.Body[k]; !ok {
+							e.Body[k] = v
+						}
+					}
+					e.Finalizers, e.Terminating = x.Finalizers, x.Terminating
+					f.outside[i], replaced = e, true
+				}
+			}
+			if !replaced {
+				f.outside = append(f.outside, e)
+			}
 			continue
 		}
 		if d.Kind == "ClusterRole" || d.Kind == "ClusterRoleBinding" {

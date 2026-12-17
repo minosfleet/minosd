@@ -18,7 +18,7 @@ import (
 type configs struct{ t apply.Talos }
 
 func openConfigs(ctx context.Context) (upgrade.Configs, error) {
-	t, err := apply.OpenTalos(ctx, observe.MountedTalosConfig, "", talosEndpoints)
+	t, err := apply.OpenTalos(ctx, observe.MountedTalosConfig, "", talosEndpoints, mountedNodes())
 	if err != nil {
 		return nil, err
 	}

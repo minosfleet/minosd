@@ -410,7 +410,7 @@ func TestALearnedAddressServesWhenTheNameCannotBeResolved(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), bound)
 		defer cancel()
 		start := time.Now()
-		r, err := OpenTalos(ctx, file, "", e)
+		r, err := OpenTalos(ctx, file, "", e, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -551,7 +551,7 @@ func TestALearnedAddressIsVerified(t *testing.T) {
 			e.mu.Unlock()
 			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 			defer cancel()
-			r, err := OpenTalos(ctx, file, "", e)
+			r, err := OpenTalos(ctx, file, "", e, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

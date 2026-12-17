@@ -28,8 +28,10 @@ const MountedTalosConfig = "/var/run/secrets/talos.dev/config"
 // TalosReader is everything the agent asks of the Talos API. Every method
 // reads; there is nothing here that could change a machine.
 type TalosReader interface {
-	// Members lists the machines of the cluster, as the machine that
-	// answers knows them.
+	// Members lists the machines of the cluster: Talos discovery's
+	// members, or without discovery the API servers' addresses, etcd and
+	// the Kubernetes Nodes (sight.go). With ErrWorkersUnseen the list
+	// holds the control planes alone.
 	Members(ctx context.Context) ([]Member, error)
 	Version(ctx context.Context, node string) (Version, error)
 	MachineStatus(ctx context.Context, node string) (MachineStatus, error)
@@ -179,6 +181,9 @@ type EtcdStatus struct {
 // talosClient reads through the Talos machinery client.
 type talosClient struct {
 	c *client.Client
+	// nodes lists the Kubernetes Nodes when discovery does not name every
+	// machine (sight.go); nil when the process has no such right.
+	nodes NodeLister
 }
 
 // OpenTalos returns a reader that uses the credential in the talosconfig
@@ -187,7 +192,9 @@ type talosClient struct {
 // after it. The file is never written or created. The reader reaches
 // Talos through the context's own endpoints and, beside them, the
 // API servers' addresses learned (ClientOptions); learned may be nil.
-func OpenTalos(ctx context.Context, path, contextName string, learned *TalosEndpoints) (TalosReader, error) {
+// nodes lists the machines that Talos discovery does not name (sight.go);
+// it may be nil.
+func OpenTalos(ctx context.Context, path, contextName string, learned *TalosEndpoints, nodes NodeLister) (TalosReader, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		// The error of the system names the path and nothing of the file.
@@ -201,7 +208,7 @@ func OpenTalos(ctx context.Context, path, contextName string, learned *TalosEndp
 	if err != nil {
 		return nil, errors.New("observe: no Talos client can be made from the credential file")
 	}
-	return &talosClient{c: c}, nil
+	return &talosClient{c: c, nodes: nodes}, nil
 }
 
 func (t *talosClient) Close() error { return t.c.Close() }
@@ -219,7 +226,15 @@ func (t *talosClient) APIServerAddresses(ctx context.Context) ([]netip.Addr, err
 	return ep.TypedSpec().Addresses, nil
 }
 
+// Members lists the cluster's machines: Talos discovery's members, or,
+// where they do not name every control plane, the machines as sight.go
+// lists them without discovery.
 func (t *talosClient) Members(ctx context.Context) ([]Member, error) {
+	return listMachines(ctx, t, t.nodes)
+}
+
+// discoveryMembers lists Talos's Member resources.
+func (t *talosClient) discoveryMembers(ctx context.Context) ([]Member, error) {
 	list, err := safe.StateListAll[*cluster.Member](ctx, t.c.COSI)
 	if err != nil {
 		return nil, err
