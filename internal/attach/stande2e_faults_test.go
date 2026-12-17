@@ -34,6 +34,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"os"
 	"strings"
 	"syscall"
@@ -47,7 +48,7 @@ import (
 
 const (
 	// The time the faults add to the body of a line.
-	e2eFaultsTime = 35 * time.Minute
+	e2eFaultsTime = 42 * time.Minute
 
 	// The agent's longest wait between tries (defaultBackoffMax in
 	// internal/agent/run, not exported) and its report period: attach
@@ -79,6 +80,11 @@ const (
 	faultFrozenBound = 20 * time.Minute
 
 	faultEnrolled = "link: an agent enrolled"
+
+	// How long the agent is kept blind: past the hub's default
+	// agent-silence (3 min) by more than a report period, so that a hub
+	// that hears nothing from it says disconnected.
+	faultBlind = 3*time.Minute + faultPeriod + 30*time.Second
 )
 
 // faultView is what the API shows of the cluster that a fault may change.
@@ -434,6 +440,54 @@ func standFaults(t *testing.T, f *faultRun) []string {
 		f.checkIdentity(fault)
 		f.logf("%s: a report sent after the hub was let go (later than one period, %s, after it) reached it %s after SIGCONT (bound %s): %s",
 			fault, faultPeriod, took.Round(time.Second), faultFrozenBound, v)
+	}
+
+	// 4. The agent is blinded: a Talos ingress rule on every machine lets
+	// only the machines' own subnet reach the Talos API, so every read of
+	// the agent's pod fails (a hand trial saw a pod's reads fail within
+	// about 20 s) while its link to the hub stays up. The hub must not take
+	// the connected agent for an offline one.
+	{
+		const fault = "FAULT 4 (agent blinded)"
+		first, err := netip.ParseAddr(f.facts.Nodes[0].Address)
+		if err != nil {
+			t.Fatalf("%s: %v", fault, err)
+		}
+		subnet := netip.PrefixFrom(first, 24).Masked()
+		rule := []byte(fmt.Sprintf("apiVersion: v1alpha1\nkind: NetworkRuleConfig\nname: minosd-fault-blind\nportSelector:\n  ports: [50000]\n  protocol: tcp\ningress:\n  - subnet: %s\n", subnet))
+		unrule := []byte("apiVersion: v1alpha1\nkind: NetworkRuleConfig\nname: minosd-fault-blind\n$patch: delete\n")
+		removed := false
+		remove := func() {
+			if removed {
+				return
+			}
+			removed = true
+			for _, n := range f.facts.Nodes {
+				if err := patchMachine(f.a, n.Address, unrule); err != nil {
+					t.Errorf("%s: the rule cannot be taken off %s: %v", fault, n.Address, err)
+				}
+			}
+		}
+		defer remove()
+		start := time.Now()
+		f.logf("%s starts: apid reachable only from %s, for %s", fault, subnet, faultBlind)
+		for _, n := range f.facts.Nodes {
+			if err := patchMachine(f.a, n.Address, rule); err != nil {
+				t.Fatalf("%s: the rule on %s: %v", fault, n.Address, err)
+			}
+		}
+		time.Sleep(faultBlind)
+		v := f.mustRead()
+		f.logf("%s: %s after the rule the API shows %s", fault, time.Since(start).Round(time.Second), v)
+		if v.state == string(client.AttachmentStateDisconnected) {
+			t.Errorf("%s: the hub shows the cluster disconnected while its agent is connected and cannot read it: %s\nThe agent's log:\n%s", fault, v, f.agentLog())
+		}
+		remove()
+		ended := time.Now()
+		f.logf("%s ends: the rule taken off, %s after it was set", fault, ended.Sub(start).Round(time.Second))
+		v, took := f.waitReport(fault, ended, ended, faultOutageBound)
+		f.checkIdentity(fault)
+		f.logf("%s: a report reached the hub %s after the rule was taken off (bound %s): %s", fault, took.Round(time.Second), faultOutageBound, v)
 	}
 	return f.nodes
 }

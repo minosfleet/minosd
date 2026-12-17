@@ -1597,7 +1597,7 @@ stand-e2e-dns:
 	$(MAKE) stand-e2e E2E_DNS=1 E2E_MINUTES=75
 
 stand-faults:
-	$(MAKE) stand-e2e E2E_FAULTS=1 E2E_MINUTES=100
+	$(MAKE) stand-e2e E2E_FAULTS=1 E2E_MINUTES=110
 
 # The scenario suite's Kubernetes step (internal/attach/standscenkube_test.go),
 # on a cluster of any size whose kubelets run one version below
