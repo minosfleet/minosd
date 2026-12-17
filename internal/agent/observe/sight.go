@@ -136,6 +136,10 @@ func listMachines(ctx context.Context, src sightSource, nodes NodeLister) ([]Mem
 	kerr := errNoLister
 	if nodes != nil {
 		kube, kerr = nodes.ListNodes(ctx)
+		if kerr == nil && len(kube) == 0 {
+			// A live API server lists at least the agent's own Node.
+			kerr = errNoNodes
+		}
 	}
 	// Not allowed to list them: no other answer will come.
 	unseen := kerr != nil && (nodes == nil || apierrors.IsForbidden(kerr))
@@ -161,10 +165,6 @@ func listMachines(ctx context.Context, src sightSource, nodes NodeLister) ([]Mem
 			return nil, merr
 		}
 		return nil, errNoControlPlanes
-	}
-	if kerr == nil && len(kube) == 0 {
-		// A live API server lists at least the agent's own Node.
-		kerr = errNoNodes
 	}
 	if kerr != nil {
 		if !unseen {

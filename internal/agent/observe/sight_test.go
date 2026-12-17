@@ -483,3 +483,15 @@ func TestAnEmptyNodeListGivesNoList(t *testing.T) {
 		t.Fatalf("err = %v, %+v; want errNoNodes and no list", err, ms)
 	}
 }
+
+// Members that cover the control planes, with an empty Node list: shown,
+// unchecked, never taken by an engine.
+func TestAnEmptyNodeListLeavesMembersUnchecked(t *testing.T) {
+	src, _ := nd14()
+	src.cps = addrs("10.122.0.2")
+	src.members = []Member{{ID: "cp", ControlPlane: true, Addresses: addrs("10.122.0.2")}}
+	ms, err := listMachines(context.Background(), src, &fakeNodes{})
+	if !errors.Is(err, ErrNodesUnchecked) || len(ms) != 1 {
+		t.Fatalf("err = %v, %d members; want ErrNodesUnchecked with the member", err, len(ms))
+	}
+}
