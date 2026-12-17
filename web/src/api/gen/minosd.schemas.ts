@@ -6552,6 +6552,12 @@ export type IdempotencyKeyHeaderParameter = string;
  */
 export type IfMatchHeaderParameter = string;
 
+/**
+ * The ETag header of the last read, as on a replace. Without it the delete is of whatever is
+ * there now. With it, a tag that is no longer the object's gets 412 and nothing is deleted.
+ */
+export type IfMatchOptionalHeaderParameter = string;
+
 export type MachineFiltersHostnameParameter = string[];
 
 /**

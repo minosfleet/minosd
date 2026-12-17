@@ -7597,6 +7597,9 @@ type IdempotencyKeyHeader = string
 // IfMatchHeader defines model for IfMatchHeader.
 type IfMatchHeader = string
 
+// IfMatchOptionalHeader defines model for IfMatchOptionalHeader.
+type IfMatchOptionalHeader = string
+
 // IntentLayerPath defines model for IntentLayerPath.
 type IntentLayerPath = string
 
@@ -7881,6 +7884,13 @@ type ListClusterHistoryParams struct {
 	Kind *[]HistoryKind `form:"kind,omitempty" json:"kind,omitempty"`
 }
 
+// DeleteClusterIntentParams defines parameters for DeleteClusterIntent.
+type DeleteClusterIntentParams struct {
+	// IfMatch The ETag header of the last read, as on a replace. Without it the delete is of whatever is
+	// there now. With it, a tag that is no longer the object's gets 412 and nothing is deleted.
+	IfMatch *IfMatchOptionalHeader `json:"If-Match,omitempty"`
+}
+
 // CreateClusterIntentParams defines parameters for CreateClusterIntent.
 type CreateClusterIntentParams struct {
 	// IdempotencyKey Makes a create safe to retry. The same key with the same body, within 24 hours, returns the
@@ -7933,6 +7943,13 @@ type CreateIntentLayerParams struct {
 	// and whether a caller may make the request is decided before its key is looked up, so a key
 	// never returns one caller's response, or the id of what it created, to another.
 	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// DeleteIntentLayerParams defines parameters for DeleteIntentLayer.
+type DeleteIntentLayerParams struct {
+	// IfMatch The ETag header of the last read, as on a replace. Without it the delete is of whatever is
+	// there now. With it, a tag that is no longer the object's gets 412 and nothing is deleted.
+	IfMatch *IfMatchOptionalHeader `json:"If-Match,omitempty"`
 }
 
 // ReplaceIntentLayerParams defines parameters for ReplaceIntentLayer.
@@ -9136,7 +9153,9 @@ type ClientInterface interface {
 	//
 	// Delete the cluster's intent with its targeted layers: the agent stops comparing, and the reports
 	// go. Nothing changes in the cluster. A cluster without an intent, also a second time, gets 404.
-	DeleteClusterIntent(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// With If-Match the delete is of the version its caller read: another version saved since gets
+	// 412, and the intent stays.
+	DeleteClusterIntent(ctx context.Context, clusterId string, params *DeleteClusterIntentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetClusterIntent performs a GET /api/v1alpha1/clusters/{clusterId}/intent (the `GetClusterIntent` operationId) request.
 	//
@@ -9298,8 +9317,10 @@ type ClientInterface interface {
 
 	// DeleteIntentLayer performs a DELETE /api/v1alpha1/clusters/{clusterId}/intent/layers/{layerId} (the `DeleteIntentLayer` operationId) request.
 	//
-	// Delete a layer; the intent gets its next version. A layer that is not there gets 404.
-	DeleteIntentLayer(ctx context.Context, clusterId string, layerId IntentLayerPath, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// Delete a layer; the intent gets its next version. A layer that is not there gets 404. With
+	// If-Match the delete is of the layer as its caller read it: a layer saved since gets 412 and
+	// stays.
+	DeleteIntentLayer(ctx context.Context, clusterId string, layerId IntentLayerPath, params *DeleteIntentLayerParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetIntentLayer performs a GET /api/v1alpha1/clusters/{clusterId}/intent/layers/{layerId} (the `GetIntentLayer` operationId) request.
 	//
@@ -10559,8 +10580,10 @@ func (c *Client) ListClusterHistory(ctx context.Context, clusterId string, param
 //
 // Delete the cluster's intent with its targeted layers: the agent stops comparing, and the reports
 // go. Nothing changes in the cluster. A cluster without an intent, also a second time, gets 404.
-func (c *Client) DeleteClusterIntent(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDeleteClusterIntentRequest(c.Server, clusterId)
+// With If-Match the delete is of the version its caller read: another version saved since gets
+// 412, and the intent stays.
+func (c *Client) DeleteClusterIntent(ctx context.Context, clusterId string, params *DeleteClusterIntentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteClusterIntentRequest(c.Server, clusterId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -10861,9 +10884,11 @@ func (c *Client) CreateIntentLayer(ctx context.Context, clusterId string, params
 
 // DeleteIntentLayer performs a DELETE /api/v1alpha1/clusters/{clusterId}/intent/layers/{layerId} (the `DeleteIntentLayer` operationId) request.
 //
-// Delete a layer; the intent gets its next version. A layer that is not there gets 404.
-func (c *Client) DeleteIntentLayer(ctx context.Context, clusterId string, layerId IntentLayerPath, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDeleteIntentLayerRequest(c.Server, clusterId, layerId)
+// Delete a layer; the intent gets its next version. A layer that is not there gets 404. With
+// If-Match the delete is of the layer as its caller read it: a layer saved since gets 412 and
+// stays.
+func (c *Client) DeleteIntentLayer(ctx context.Context, clusterId string, layerId IntentLayerPath, params *DeleteIntentLayerParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteIntentLayerRequest(c.Server, clusterId, layerId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -14388,7 +14413,7 @@ func NewListClusterHistoryRequest(server string, clusterId string, params *ListC
 }
 
 // NewDeleteClusterIntentRequest constructs an http.Request for the DeleteClusterIntent method
-func NewDeleteClusterIntentRequest(server string, clusterId string) (*http.Request, error) {
+func NewDeleteClusterIntentRequest(server string, clusterId string, params *DeleteClusterIntentParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -14416,6 +14441,21 @@ func NewDeleteClusterIntentRequest(server string, clusterId string) (*http.Reque
 	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
 	}
 
 	return req, nil
@@ -14866,7 +14906,7 @@ func NewCreateIntentLayerRequestWithBody(server string, clusterId string, params
 }
 
 // NewDeleteIntentLayerRequest constructs an http.Request for the DeleteIntentLayer method
-func NewDeleteIntentLayerRequest(server string, clusterId string, layerId IntentLayerPath) (*http.Request, error) {
+func NewDeleteIntentLayerRequest(server string, clusterId string, layerId IntentLayerPath, params *DeleteIntentLayerParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -14901,6 +14941,21 @@ func NewDeleteIntentLayerRequest(server string, clusterId string, layerId Intent
 	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
 	}
 
 	return req, nil
@@ -18792,9 +18847,11 @@ type ClientWithResponsesInterface interface {
 	//
 	// Delete the cluster's intent with its targeted layers: the agent stops comparing, and the reports
 	// go. Nothing changes in the cluster. A cluster without an intent, also a second time, gets 404.
+	// With If-Match the delete is of the version its caller read: another version saved since gets
+	// 412, and the intent stays.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	DeleteClusterIntentWithResponse(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*DeleteClusterIntentResponse, error)
+	DeleteClusterIntentWithResponse(ctx context.Context, clusterId string, params *DeleteClusterIntentParams, reqEditors ...RequestEditorFn) (*DeleteClusterIntentResponse, error)
 
 	// GetClusterIntentWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent (the `GetClusterIntent` operationId) request.
 	//
@@ -18972,10 +19029,12 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteIntentLayerWithResponse performs a DELETE /api/v1alpha1/clusters/{clusterId}/intent/layers/{layerId} (the `DeleteIntentLayer` operationId) request.
 	//
-	// Delete a layer; the intent gets its next version. A layer that is not there gets 404.
+	// Delete a layer; the intent gets its next version. A layer that is not there gets 404. With
+	// If-Match the delete is of the layer as its caller read it: a layer saved since gets 412 and
+	// stays.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	DeleteIntentLayerWithResponse(ctx context.Context, clusterId string, layerId IntentLayerPath, reqEditors ...RequestEditorFn) (*DeleteIntentLayerResponse, error)
+	DeleteIntentLayerWithResponse(ctx context.Context, clusterId string, layerId IntentLayerPath, params *DeleteIntentLayerParams, reqEditors ...RequestEditorFn) (*DeleteIntentLayerResponse, error)
 
 	// GetIntentLayerWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent/layers/{layerId} (the `GetIntentLayer` operationId) request.
 	//
@@ -22547,6 +22606,8 @@ type DeleteClusterIntentResponse struct {
 	ApplicationproblemJSON403 *Problem
 	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
 	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON412 the response for an HTTP 412 `application/problem+json` response
+	ApplicationproblemJSON412 *Problem
 	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
 	ApplicationproblemJSON500 *Problem
 	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
@@ -22571,6 +22632,11 @@ func (r DeleteClusterIntentResponse) GetApplicationproblemJSON403() *Problem {
 // GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
 func (r DeleteClusterIntentResponse) GetApplicationproblemJSON404() *Problem {
 	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON412 returns the response for an HTTP 412 `application/problem+json` response
+func (r DeleteClusterIntentResponse) GetApplicationproblemJSON412() *Problem {
+	return r.ApplicationproblemJSON412
 }
 
 // GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
@@ -23394,6 +23460,8 @@ type DeleteIntentLayerResponse struct {
 	ApplicationproblemJSON403 *Problem
 	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
 	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON412 the response for an HTTP 412 `application/problem+json` response
+	ApplicationproblemJSON412 *Problem
 	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
 	ApplicationproblemJSON500 *Problem
 	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
@@ -23418,6 +23486,11 @@ func (r DeleteIntentLayerResponse) GetApplicationproblemJSON403() *Problem {
 // GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
 func (r DeleteIntentLayerResponse) GetApplicationproblemJSON404() *Problem {
 	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON412 returns the response for an HTTP 412 `application/problem+json` response
+func (r DeleteIntentLayerResponse) GetApplicationproblemJSON412() *Problem {
+	return r.ApplicationproblemJSON412
 }
 
 // GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
@@ -29082,10 +29155,12 @@ func (c *ClientWithResponses) ListClusterHistoryWithResponse(ctx context.Context
 //
 // Delete the cluster's intent with its targeted layers: the agent stops comparing, and the reports
 // go. Nothing changes in the cluster. A cluster without an intent, also a second time, gets 404.
+// With If-Match the delete is of the version its caller read: another version saved since gets
+// 412, and the intent stays.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) DeleteClusterIntentWithResponse(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*DeleteClusterIntentResponse, error) {
-	rsp, err := c.DeleteClusterIntent(ctx, clusterId, reqEditors...)
+func (c *ClientWithResponses) DeleteClusterIntentWithResponse(ctx context.Context, clusterId string, params *DeleteClusterIntentParams, reqEditors ...RequestEditorFn) (*DeleteClusterIntentResponse, error) {
+	rsp, err := c.DeleteClusterIntent(ctx, clusterId, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -29346,11 +29421,13 @@ func (c *ClientWithResponses) CreateIntentLayerWithResponse(ctx context.Context,
 
 // DeleteIntentLayerWithResponse performs a DELETE /api/v1alpha1/clusters/{clusterId}/intent/layers/{layerId} (the `DeleteIntentLayer` operationId) request.
 //
-// Delete a layer; the intent gets its next version. A layer that is not there gets 404.
+// Delete a layer; the intent gets its next version. A layer that is not there gets 404. With
+// If-Match the delete is of the layer as its caller read it: a layer saved since gets 412 and
+// stays.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) DeleteIntentLayerWithResponse(ctx context.Context, clusterId string, layerId IntentLayerPath, reqEditors ...RequestEditorFn) (*DeleteIntentLayerResponse, error) {
-	rsp, err := c.DeleteIntentLayer(ctx, clusterId, layerId, reqEditors...)
+func (c *ClientWithResponses) DeleteIntentLayerWithResponse(ctx context.Context, clusterId string, layerId IntentLayerPath, params *DeleteIntentLayerParams, reqEditors ...RequestEditorFn) (*DeleteIntentLayerResponse, error) {
+	rsp, err := c.DeleteIntentLayer(ctx, clusterId, layerId, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -32963,6 +33040,13 @@ func ParseDeleteClusterIntentResponse(rsp *http.Response) (*DeleteClusterIntentR
 		}
 		response.ApplicationproblemJSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON412 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest Problem
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -33719,6 +33803,13 @@ func ParseDeleteIntentLayerResponse(rsp *http.Response) (*DeleteIntentLayerRespo
 			return nil, err
 		}
 		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON412 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest Problem

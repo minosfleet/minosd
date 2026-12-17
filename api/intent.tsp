@@ -372,10 +372,16 @@ interface ClusterIntents {
   /**
    * Delete the cluster's intent with its targeted layers: the agent stops comparing, and the reports
    * go. Nothing changes in the cluster. A cluster without an intent, also a second time, gets 404.
+   * With If-Match the delete is of the version its caller read: another version saved since gets
+   * 412, and the intent stays.
    */
   @operationId("deleteClusterIntent")
   @delete
-  delete(...ClusterPath): NoContent | CommonErrors | ProblemResponse<404>;
+  delete(...ClusterPath, ...IfMatchOptionalHeader):
+    | NoContent
+    | CommonErrors
+    | ProblemResponse<404>
+    | ProblemResponse<412>;
 }
 
 // ---------------------------------------------------------------------------
@@ -571,10 +577,18 @@ interface IntentLayers {
     | ProblemResponse<412>
     | IntentRefusedResponse;
 
-  /** Delete a layer; the intent gets its next version. A layer that is not there gets 404. */
+  /**
+   * Delete a layer; the intent gets its next version. A layer that is not there gets 404. With
+   * If-Match the delete is of the layer as its caller read it: a layer saved since gets 412 and
+   * stays.
+   */
   @operationId("deleteIntentLayer")
   @delete
-  delete(...ClusterPath, ...IntentLayerPath): NoContent | CommonErrors | ProblemResponse<404>;
+  delete(...ClusterPath, ...IntentLayerPath, ...IfMatchOptionalHeader):
+    | NoContent
+    | CommonErrors
+    | ProblemResponse<404>
+    | ProblemResponse<412>;
 }
 
 model IntentLayerPath {

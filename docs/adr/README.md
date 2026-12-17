@@ -179,5 +179,6 @@ paragraph and its status.
 | [0175](0175-the-attach-line-checks-minosctl-against-the-release.md) | The attach line checks minosctl against sums of the release | 2026-12-16 | accepted |
 | [0176](0176-an-attach-link-is-claimed-by-the-run-that-uses-it.md) | An attach link is claimed by the run that uses it | 2026-12-16 | accepted |
 | [0177](0177-the-attach-wizard-asks-in-the-terminal.md) | The attach wizard asks in the terminal, and the mode is chosen there | 2026-12-16 | accepted |
+| [0178](0178-a-delete-of-a-configuration-may-name-the-version-read.md) | A delete of a configuration may name the version its caller read | 2026-12-17 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |

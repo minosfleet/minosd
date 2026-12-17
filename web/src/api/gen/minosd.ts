@@ -4100,6 +4100,8 @@ export const getDeleteClusterIntentUrl = (clusterId: string,) => {
 /**
  * Delete the cluster's intent with its targeted layers: the agent stops comparing, and the reports
  * go. Nothing changes in the cluster. A cluster without an intent, also a second time, gets 404.
+ * With If-Match the delete is of the version its caller read: another version saved since gets
+ * 412, and the intent stays.
  */
 export const deleteClusterIntent = async (clusterId: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
 
@@ -4153,6 +4155,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     /**
  * Delete the cluster's intent with its targeted layers: the agent stops comparing, and the reports
  * go. Nothing changes in the cluster. A cluster without an intent, also a second time, gets 404.
+ * With If-Match the delete is of the version its caller read: another version saved since gets
+ * 412, and the intent stays.
  */
 export const useDeleteClusterIntent = <TError = Problem,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteClusterIntent>>, TError,DeleteClusterIntentMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
@@ -4968,7 +4972,9 @@ export const getDeleteIntentLayerUrl = (clusterId: string,
 }
 
 /**
- * Delete a layer; the intent gets its next version. A layer that is not there gets 404.
+ * Delete a layer; the intent gets its next version. A layer that is not there gets 404. With
+ * If-Match the delete is of the layer as its caller read it: a layer saved since gets 412 and
+ * stays.
  */
 export const deleteIntentLayer = async (clusterId: string,
     layerId: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
@@ -5020,7 +5026,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteIntentLayerMutationError = Problem
     export type DeleteIntentLayerMutationVariables = {clusterId: string;layerId: string}
 
-    /** Delete a layer; the intent gets its next version. A layer that is not there gets 404. */
+    /**
+ * Delete a layer; the intent gets its next version. A layer that is not there gets 404. With
+ * If-Match the delete is of the layer as its caller read it: a layer saved since gets 412 and
+ * stays.
+ */
 export const useDeleteIntentLayer = <TError = Problem,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteIntentLayer>>, TError,DeleteIntentLayerMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient): UseMutationResult<

@@ -258,8 +258,12 @@ func (s *Server) DeleteIntentLayer(_ context.Context, req server.DeleteIntentLay
 	if _, ok := s.clusters[req.ClusterId]; !ok {
 		return server.DeleteIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
 	}
-	if _, ok := s.intentLayers[req.ClusterId][req.LayerId]; !ok {
+	l, ok := s.intentLayers[req.ClusterId][req.LayerId]
+	if !ok {
 		return server.DeleteIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "the intent has no such layer")), nil
+	}
+	if req.Params.IfMatch != nil && !matchesIfMatch(*req.Params.IfMatch, l.Etag) {
+		return server.DeleteIntentLayer412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag; read the layer again")), nil
 	}
 	delete(s.intentLayers[req.ClusterId], req.LayerId)
 	in := s.intents[req.ClusterId]
