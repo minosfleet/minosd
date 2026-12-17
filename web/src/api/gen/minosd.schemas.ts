@@ -1134,6 +1134,29 @@ export const ConfigImportPermission = {
 } as const;
 
 /**
+ * Why the agent cannot read its cluster, as the agent says it. New values may be added.
+ */
+export type ReadFailureReason = typeof ReadFailureReason[keyof typeof ReadFailureReason];
+
+
+export const ReadFailureReason = {
+  ReadFailureTalosUnreachable: 'talosUnreachable',
+  ReadFailureNoMachinesListed: 'noMachinesListed',
+  ReadFailureNoDigestKey: 'noDigestKey',
+  ReadFailureReadFailed: 'readFailed',
+} as const;
+
+/**
+ * Why the agent cannot read its cluster, and since when.
+ */
+export interface ReadFailure {
+  reason: ReadFailureReason;
+  /** When the hub first heard it after the agent's last view. */
+  since: string;
+  [key: string]: unknown;
+}
+
+/**
  * How the cluster is attached to the hub. Set by the server.
  */
 export interface Attachment {
@@ -1157,6 +1180,11 @@ export interface Attachment {
      * in the cluster (the agent's `--config-import`). Absent from an agent older than this field.
      */
   configImport?: ConfigImportPermission;
+  /**
+     * Present while the agent's newest word is that it cannot read its cluster: it is connected and
+     * sends no view. The last view stays, as last known. A view the agent sends ends it.
+     */
+  readFailure?: ReadFailure;
   [key: string]: unknown;
 }
 

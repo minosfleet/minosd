@@ -10,6 +10,7 @@ import { useMemo, type ReactNode } from "react";
 import { Link } from "react-router";
 
 import { getGetClusterQueryOptions, getGetMachineQueryOptions, getListClustersQueryOptions } from "../api/gen/minosd";
+import { viewState } from "../lib/tone";
 
 /** Names change seldom; a live event about an object reads it again anyway. */
 const NAMES_STALE = 5 * 60_000;
@@ -27,7 +28,7 @@ export function useClusterNames(): Map<string, string> | undefined {
  */
 export function useClusterStates(): Map<string, string> | undefined {
   const q = useQuery({ ...getListClustersQueryOptions({ pageSize: 200 }), staleTime: NAMES_STALE });
-  return useMemo(() => (q.data ? new Map(q.data.items.map((c) => [c.id, c.attachment.state])) : undefined), [q.data]);
+  return useMemo(() => (q.data ? new Map(q.data.items.map((c) => [c.id, viewState(c.attachment)])) : undefined), [q.data]);
 }
 
 /**
@@ -38,7 +39,7 @@ export function useClusterStates(): Map<string, string> | undefined {
 export function ClusterState({ id, states, children }: { id: string; states: Map<string, string> | undefined; children: (state: string | undefined) => ReactNode }) {
   const known = states?.get(id);
   const q = useQuery({ ...getGetClusterQueryOptions(id), enabled: states !== undefined && !known, staleTime: NAMES_STALE });
-  return <>{children(known ?? q.data?.attachment.state)}</>;
+  return <>{children(known ?? (q.data ? viewState(q.data.attachment) : undefined))}</>;
 }
 
 /**

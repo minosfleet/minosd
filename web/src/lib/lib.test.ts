@@ -4,7 +4,8 @@ import type { Cluster } from "../api/gen/minosd.schemas";
 import { fleetIssues, issuesOf } from "./attention";
 import { ago, minorLine, utc, utcInstant } from "./format";
 import { setStreamLost } from "./stream";
-import { agentTone, lastKnown } from "./tone";
+import { agentTone, lastKnown, viewState } from "./tone";
+import { clusterState } from "../ui/clusterCells";
 import { movedFields, movedFor, movedText } from "./intent";
 import { parseClusterFilter } from "./query";
 
@@ -217,5 +218,36 @@ describe("utc", () => {
   });
   it("leaves a text that is not an instant as it is", () => {
     expect(utcInstant("soon")).toBe("soon");
+  });
+});
+
+describe("an agent that cannot read its cluster", () => {
+  const now = Date.parse("2026-11-22T12:00:00Z");
+  const blind = (state: "connected" | "stale" | "disconnected", reason = "noMachinesListed") =>
+    cluster("b", { attachment: { state, mode: "manage", lastSeenAt: "2026-11-22T11:50:00Z", readFailure: { reason: reason as never, since: "2026-11-22T11:51:00Z" } } });
+
+  it("is its own state, raised with a next step for its reason, never as offline", () => {
+    const c = blind("connected");
+    expect(clusterState(c)).toEqual({ tone: "crit", word: "Cannot read" });
+    const issues = issuesOf(c);
+    expect(issues.map((i) => i.kind)).toEqual(["cannot-read"]);
+    expect(issues[0]?.detail).toBe("Talos does not answer the agent, or lists no machine");
+    expect(issues[0]?.commands).toContain("talosctl get networkruleconfigs");
+    expect(issuesOf(blind("stale")).map((i) => i.kind)).toEqual(["cannot-read"]);
+    // A reason this build does not know is a failed read.
+    expect(issuesOf(blind("connected", "somethingNew"))[0]?.detail).toBe("every read of the cluster fails");
+  });
+
+  it("shows what the agent last sent as last known", () => {
+    const c = blind("connected");
+    expect(viewState(c.attachment)).toBe("cannotRead");
+    expect(lastKnown(viewState(c.attachment), c.attachment.lastSeenAt, now)).toBe("last known, 10m ago");
+    expect(viewState({ state: "connected" })).toBe("connected");
+  });
+
+  it("is offline when the agent went silent after its word", () => {
+    const c = blind("disconnected");
+    expect(clusterState(c).word).toBe("Agent offline");
+    expect(issuesOf(c).map((i) => i.kind)).toEqual(["agent-offline"]);
   });
 });

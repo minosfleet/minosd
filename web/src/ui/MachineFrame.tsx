@@ -12,7 +12,7 @@ import { Link, NavLink, useNavigate, useParams, useSearchParams } from "react-ro
 import { ApiError } from "../api/fetcher";
 import { getGetClusterQueryOptions, getGetMachineQueryOptions } from "../api/gen/minosd";
 import type { Cluster, Machine } from "../api/gen/minosd.schemas";
-import { lastKnown, machineTone } from "../lib/tone";
+import { lastKnown, machineTone, viewState } from "../lib/tone";
 import { ago } from "../lib/format";
 import { useNow } from "../lib/useNow";
 import { useScreenKey, useTabKeys } from "../shell/keys";
@@ -54,7 +54,7 @@ export function MachineFrame({ tab, children }: { tab: "" | "patches"; children(
   }
   const c = cluster.data;
   // Grey, as last known, unless the machine's cluster is known to be connected.
-  const known = m ? lastKnown(c?.attachment.state ?? "", m.lastSeenAt, now) : undefined;
+  const known = m ? lastKnown(c ? viewState(c.attachment) : "", m.lastSeenAt, now) : undefined;
   return (
     <>
       <PageHeader

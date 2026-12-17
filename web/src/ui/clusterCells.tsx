@@ -5,7 +5,7 @@
 // whose cluster has a problem. Styles in src/styles/fleet.css.
 
 import type { Cluster } from "../api/gen/minosd.schemas";
-import { healthTone, lastKnown } from "../lib/tone";
+import { healthTone, lastKnown, viewState } from "../lib/tone";
 import { ago, count } from "../lib/format";
 import { Known, KnownStatus } from "./bits";
 import { StateBadge } from "./page";
@@ -19,6 +19,9 @@ const agentWords: Record<string, [string, string]> = {
 
 /** The one state of a cluster: its agent's when the agent is not connected, otherwise its health. */
 export function clusterState(c: Cluster): { tone: string; word: string } {
+  if (viewState(c.attachment) === "cannotRead") {
+    return { tone: "crit", word: "Cannot read" };
+  }
   const a = agentWords[c.attachment.state];
   if (a) {
     return { tone: a[0], word: a[1] };
@@ -35,7 +38,7 @@ export function clusterTint(c: Cluster): string | undefined {
 
 /** How old what the agent of c reported is, when c is not connected and something was reported. */
 export function knownOf(c: Cluster, now: number): string | undefined {
-  return c.observed ? lastKnown(c.attachment.state, c.attachment.lastSeenAt, now) : undefined;
+  return c.observed ? lastKnown(viewState(c.attachment), c.attachment.lastSeenAt, now) : undefined;
 }
 
 export function StateCell({ c, now }: { c: Cluster; now: number }) {
@@ -43,8 +46,15 @@ export function StateCell({ c, now }: { c: Cluster; now: number }) {
   const o = c.observed;
   const known = knownOf(c, now);
   let note = null;
+  const failure = viewState(c.attachment) === "cannotRead" ? c.attachment.readFailure : undefined;
   if (c.attachment.state === "pending") {
     note = <>added {ago(c.createdAt, now)} ago</>;
+  } else if (failure) {
+    note = (
+      <>
+        agent connected · since {ago(failure.since, now)} ago{c.attachment.lastSeenAt && <> · last view {ago(c.attachment.lastSeenAt, now)} ago</>}
+      </>
+    );
   } else if (known && o) {
     // The health the agent last reported, grey, with "last known" shown: never a current state.
     note = <KnownStatus tone={healthTone(o.health)} word={o.health} known={known} full />;

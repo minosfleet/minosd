@@ -22,7 +22,7 @@ import { canOperate, failure } from "../lib/applyStart";
 import { failureWords } from "../lib/configImport";
 import { ago, count, plural } from "../lib/format";
 import { useNow } from "../lib/useNow";
-import { isLive } from "../lib/tone";
+import { isLive, viewState } from "../lib/tone";
 import { meQuery } from "../shell/session";
 import { ClusterFrame } from "../ui/ClusterFrame";
 import { CodeLines } from "../ui/code";
@@ -77,7 +77,7 @@ function Import({ c }: { c: Cluster }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const key = useRef<string>("");
-  const live = isLive(c.attachment.state);
+  const live = isLive(viewState(c.attachment));
 
   const start = async () => {
     if (busy) {
@@ -197,7 +197,7 @@ function Following({
     return (
       <div className="note dim">
         <p>{i?.state === "reading" ? "The agent is reading the machines…" : "Waiting for the agent…"}</p>
-        {!isLive(c.attachment.state) && (
+        {!isLive(viewState(c.attachment)) && (
           <p role="alert">The agent of {c.name} is not connected: the read starts when it is back, and not at all if the cluster was detached.</p>
         )}
         <p>

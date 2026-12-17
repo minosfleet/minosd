@@ -12,7 +12,7 @@ import { Link } from "react-router";
 
 import { getListChangesQueryOptions, getListClustersQueryOptions } from "../api/gen/minosd";
 import type { Change, Cluster } from "../api/gen/minosd.schemas";
-import { fleetIssues, isLive, type Issue, type IssueKind, type Tone } from "../lib/attention";
+import { fleetIssues, isLive, viewState, type Issue, type IssueKind, type Tone } from "../lib/attention";
 import { ago, count, minorLine, plural } from "../lib/format";
 import { membershipWords } from "../lib/membership";
 import { useNow } from "../lib/useNow";
@@ -46,6 +46,7 @@ function nextStep(i: Issue): [string, string] {
   const by: Partial<Record<IssueKind, [string, string]>> = {
     "agent-silent": [`${at}/attachment`, "Check the agent"],
     "agent-offline": [`${at}/attachment`, "Check the agent"],
+    "cannot-read": [`${at}/attachment`, "Check the agent"],
     "not-ready": [`${at}/machines`, "Machines"],
     "mixed-versions": [`${at}/machines`, "Machines"],
     waiting: [`/clusters?wizard=connect&cluster=${i.cluster.id}`, "Attach steps"],
@@ -132,13 +133,13 @@ function Summary({ clusters, loaded, partial, changes }: { clusters: Cluster[]; 
   const by = (f: (c: Cluster) => boolean) => clusters.filter(f).length;
   // Health is counted only where it is current: a cluster that is not
   // connected has a last known health, and is counted by its agent's state.
-  const health = (h: string) => by((c) => isLive(c.attachment.state) && c.observed?.health === h);
+  const health = (h: string) => by((c) => isLive(viewState(c.attachment)) && c.observed?.health === h);
   const silent = by((c) => c.attachment.state === "stale" || c.attachment.state === "disconnected");
   const pending = by((c) => c.attachment.state === "pending");
   const sum = (f: (c: Cluster) => number) => clusters.reduce((n, c) => n + f(c), 0);
   const total = sum((c) => c.observed?.machines.total ?? 0);
   const ready = sum((c) => c.observed?.machines.ready ?? 0);
-  const lastKnown = sum((c) => (c.observed && !isLive(c.attachment.state) ? c.observed.machines.total : 0));
+  const lastKnown = sum((c) => (c.observed && !isLive(viewState(c.attachment)) ? c.observed.machines.total : 0));
   const versions = new Map<string, number>();
   for (const c of clusters) {
     for (const v of c.observed?.talosVersions ?? []) {

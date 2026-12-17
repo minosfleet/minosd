@@ -46,6 +46,15 @@ export function isLive(state: string): boolean {
 }
 
 /**
+ * The state what the agent reported is judged by: "cannotRead" for an agent
+ * that talks to the hub and said it cannot read its cluster (its last view
+ * is then last known, not current), the attachment's state otherwise.
+ */
+export function viewState(a: { state: string; readFailure?: unknown }): string {
+  return a.readFailure && (a.state === "connected" || a.state === "stale") ? "cannotRead" : a.state;
+}
+
+/**
  * "last known, 4m ago" for something the agent reported at `at`, when its
  * cluster is not connected; undefined while it is, and the value is current.
  */
