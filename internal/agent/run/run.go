@@ -1411,7 +1411,7 @@ func (a *Agent) readFailed(ctx context.Context, cause error) time.Duration {
 	}
 	word, now := readFailure(cause), a.now()
 	if word == a.failWord && !a.failSaid.IsZero() && now.Sub(a.failSaid) < a.cfg.Period {
-		return wait
+		return a.untilWord(wait, now)
 	}
 	a.failSaid, a.failWord = now, word
 	err := a.call(func() error { return a.cfg.Link.ReadFailed(ctx, a.epoch, a.stream, word) })
@@ -1436,5 +1436,16 @@ func (a *Agent) readFailed(ctx context.Context, cause error) time.Duration {
 		}
 		a.log.Warn("agent: the hub could not be told that the cluster cannot be read; told again in a period", "error", err.Error())
 	}
-	return wait
+	return a.untilWord(wait, a.now())
+}
+
+// untilWord bounds the wait before the next read by the time left to the
+// next word: the backoff of failed reads grows to BackoffMax, past the
+// hub's silence, and a hub that hears nothing for that long shows the
+// agent offline. A word is due a period after the last.
+func (a *Agent) untilWord(wait time.Duration, now time.Time) time.Duration {
+	if !a.readFailures || !a.session || a.failSaid.IsZero() {
+		return wait
+	}
+	return min(wait, max(a.cfg.Period-now.Sub(a.failSaid), 0))
 }

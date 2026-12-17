@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -90,5 +91,52 @@ func TestAReadFailureOlderThanTheReportIsNotShown(t *testing.T) {
 	c.add(time.Second)
 	if a := shownAttachment(t, s); a.State != server.AttachmentStateConnected || a.ReadFailure != nil {
 		t.Fatalf("a word older than the report: %+v %+v", a, a.ReadFailure)
+	}
+}
+
+// A report deletes the word: a failure after it begins at its own time,
+// not at the time of the failure before the report.
+func TestAReportEndsTheFailure(t *testing.T) {
+	s, c := quietCluster(t, time.Minute, 2*time.Minute)
+	c.add(time.Second)
+	say(t, s, "noMachinesListed")
+	c.add(time.Second)
+	if err := s.Observe(context.Background(), "cl-1", Observation{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.Read(context.Background(), func(q store.Queries) error {
+		if _, err := q.GetClusterReadFailure(context.Background(), "cl-1"); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("after a report the word is still kept: %v", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c.add(time.Second)
+	again := s.now()
+	say(t, s, "readFailed")
+	if a := shownAttachment(t, s); a.ReadFailure == nil || !a.ReadFailure.Since.Equal(again) {
+		t.Fatalf("the failure after a report: %+v", a.ReadFailure)
+	}
+}
+
+// The watcher of attachment states hears the word as the API does: a
+// cluster whose agent says it cannot read raises no "disconnected" in the
+// bell while the list shows it connected.
+func TestTheWatcherHearsTheWord(t *testing.T) {
+	s, c := quietCluster(t, time.Minute, 2*time.Minute)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { s.WatchAttachments(ctx, 5*time.Millisecond); close(done) }()
+	defer func() { cancel(); <-done }()
+	time.Sleep(50 * time.Millisecond)
+	for i := 0; i < 6; i++ {
+		c.add(50 * time.Second)
+		say(t, s, "noMachinesListed")
+		time.Sleep(30 * time.Millisecond)
+	}
+	if n := s.events.Current(); n != 0 {
+		evs, _, _ := s.events.After(0)
+		t.Fatalf("%d events while the agent said it cannot read every 50 s: %v", n, evs)
 	}
 }
