@@ -139,3 +139,17 @@ func TestABlindAgentFencedSaysHelloAgain(t *testing.T) {
 		t.Errorf("after Fenced the agent said Hello %d times", n)
 	}
 }
+
+// While reads keep failing, the word is said every period even when the
+// backoff of the reads has grown past it: the hub hears the agent within
+// its silence, never only once in a backoff.
+func TestABlindAgentSaysItEveryPeriodWhateverTheBackoff(t *testing.T) {
+	link := &scripted{has: true, readFailures: true}
+	f := newFixture(t, link)
+	f.agent.cfg.Period = 50 * time.Millisecond
+	f.agent.cfg.BackoffMin, f.agent.cfg.BackoffMax = 10*time.Second, 10*time.Second
+	failing(f, observe.ErrNoMachines)
+	f.start()
+	f.eventually("words a period apart", func() bool { return link.count("readfailed ") >= 4 })
+	f.end()
+}

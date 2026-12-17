@@ -25,6 +25,11 @@ var legacyFields = []string{
 	"cluster.allowSchedulingOnControlPlanes", "cluster.allowSchedulingOnMasters",
 }
 
+// CannotRead is the agent's state Format is given for an agent that talks
+// to the hub and said it cannot read its cluster: its last view is not
+// current.
+const CannotRead server.AttachmentState = "cannotRead"
+
 // Format answers a format of a text that package intent accepts, for a
 // cluster's machines, the settings its agent last reported and the facts the
 // hub drew from the same report (each nil when none), and the state of its
@@ -55,6 +60,9 @@ func Format(ctx context.Context, req server.IntentFormatRequest, machines []serv
 	if action == format.Rewrite {
 		if _, _, bad := reach(req.Target, machines); bad != "" {
 			return out, bad, nil
+		}
+		if agent == CannotRead {
+			return refuse(server.IntentFormatAgentNotConnected, "the cluster's agent cannot read the cluster: its last report of the machines cannot stand for them now, and a rewrite is decided on it")
 		}
 		if agent != server.AttachmentStateConnected {
 			return refuse(server.IntentFormatAgentNotConnected, "the cluster's agent is "+string(agent)+": its last report of the machines cannot stand for them now, and a rewrite is decided on it")

@@ -59,7 +59,12 @@ func (s *Server) FormatIntentText(ctx context.Context, req server.FormatIntentTe
 	if !found {
 		return server.FormatIntentText404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
 	}
-	out, detail, err := intent.Format(ctx, body, machines, settings, facts, cluster.Attachment.State)
+	agent := cluster.Attachment.State
+	if cluster.Attachment.ReadFailure != nil {
+		// Its last view is not current: a rewrite is not decided on it.
+		agent = intent.CannotRead
+	}
+	out, detail, err := intent.Format(ctx, body, machines, settings, facts, agent)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
 		return server.FormatIntentText503ApplicationProblemPlusJSONResponse(problem(503, "the rewrite's validation took longer than the hub allows; try a shorter text")), nil

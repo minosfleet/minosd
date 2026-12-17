@@ -246,7 +246,7 @@ export function AwayStrip({ c, now }: { c: Cluster; now: number }) {
   if (failure) {
     return (
       <p className="note stale away" role="status">
-        <b>Cannot read the cluster</b> · since {utc(failure.since)} ({ago(failure.since, now)} ago): the agent is connected, but {readFailureWords(failure.reason).what}.
+        <b>Cannot read the cluster</b> · since {utc(failure.since)} ({ago(failure.since, now)} ago): {readFailureWords(failure.reason).what}.
         {at ? <> What is shown is the view of {utc(at)}.</> : " Nothing of the cluster has been shown yet."}
       </p>
     );

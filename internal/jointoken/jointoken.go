@@ -135,5 +135,9 @@ func Spend(ctx context.Context, q store.Queries, secret string, now time.Time) (
 	if err := q.UpsertClusterObserved(ctx, obs); err != nil {
 		return store.JoinToken{}, err
 	}
+	// A new agent's failures begin anew.
+	if err := q.DeleteClusterReadFailure(ctx, c.ID); err != nil {
+		return store.JoinToken{}, err
+	}
 	return t, nil
 }

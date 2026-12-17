@@ -109,6 +109,12 @@ func TestARewriteFollowsTheAgentsShownState(t *testing.T) {
 	if got := reason(); got != server.IntentFormatAgentNotConnected {
 		t.Fatalf("disconnected: %s", got)
 	}
+	// Heard again, but saying it cannot read the cluster: connected, and
+	// its last view still does not stand for the machines.
+	say(t, s, "noMachinesListed")
+	if got := reason(); got != server.IntentFormatAgentNotConnected {
+		t.Fatalf("connected and unable to read: %s", got)
+	}
 }
 
 // TestAPublishedViewCarriesTheRewriteFacts: the observation a view is

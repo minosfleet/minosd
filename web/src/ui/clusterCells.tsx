@@ -52,7 +52,7 @@ export function StateCell({ c, now }: { c: Cluster; now: number }) {
   } else if (failure) {
     note = (
       <>
-        agent connected · since {ago(failure.since, now)} ago{c.attachment.lastSeenAt && <> · last view {ago(c.attachment.lastSeenAt, now)} ago</>}
+        {c.attachment.state === "stale" ? "agent silent" : "agent connected"} · since {ago(failure.since, now)} ago{c.attachment.lastSeenAt && <> · last view {ago(c.attachment.lastSeenAt, now)} ago</>}
       </>
     );
   } else if (known && o) {

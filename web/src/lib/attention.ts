@@ -60,7 +60,7 @@ export function issuesOf(c: Cluster): Issue[] {
     add({
       kind: "cannot-read", tone: "crit", title: "Cannot read the cluster", tag: "cannot read",
       detail: w.what,
-      sentence: `The agent is running and talks to the hub, but ${w.what}. What the hub shows is its last view, and nothing is applied.`,
+      sentence: `The agent is running and talks to the hub, but ${w.what}. What the hub shows is its last view.`,
       next: w.next,
       commands: w.commands,
     });

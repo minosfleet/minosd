@@ -134,7 +134,7 @@ function Summary({ clusters, loaded, partial, changes }: { clusters: Cluster[]; 
   // Health is counted only where it is current: a cluster that is not
   // connected has a last known health, and is counted by its agent's state.
   const health = (h: string) => by((c) => isLive(viewState(c.attachment)) && c.observed?.health === h);
-  const silent = by((c) => c.attachment.state === "stale" || c.attachment.state === "disconnected");
+  const silent = by((c) => viewState(c.attachment) === "stale" || c.attachment.state === "disconnected");
   const pending = by((c) => c.attachment.state === "pending");
   const sum = (f: (c: Cluster) => number) => clusters.reduce((n, c) => n + f(c), 0);
   const total = sum((c) => c.observed?.machines.total ?? 0);
