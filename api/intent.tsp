@@ -515,12 +515,12 @@ enum IntentMatchState {
 model IntentLayerMatched {
   state: IntentMatchState;
 
-  /** Only when matched: the machine. */
-  machineId?: string;
-
-  /** Only when several: how many machines have every key given. */
-  @minValue(2)
-  count?: int32;
+  /**
+   * The machines that have every key given: the one when matched, each when several (at most 256),
+   * none otherwise.
+   */
+  @maxItems(256)
+  machineIds: string[];
 
   /** When the agent said it; absent when unknown. */
   at?: utcDateTime;

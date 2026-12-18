@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -90,14 +91,33 @@ func matchesOf(ctx context.Context, q store.Queries, s intentSet) (map[string]st
 // layer to: the one the agent said the keys match, while the cluster's
 // view (addrs, by machine id) still has it; "" for none.
 func (s intentSet) resolvedAddress(layerID string, addrs map[string]string) string {
-	m, ok := s.matched[layerID]
-	if !ok || m.State != store.IntentMatchMatched || !m.Machine.Valid {
+	a := matchedAddress(s.matched[layerID])
+	if a == "" || addrs[MachineID(s.ClusterID, a)] != a {
 		return ""
 	}
-	if addrs[MachineID(s.ClusterID, m.Machine.String)] != m.Machine.String {
+	return a
+}
+
+// matchedAddress is the address of the one machine an outcome matched, or
+// "" when it did not match one.
+func matchedAddress(m store.IntentMatch) string {
+	if m.State != store.IntentMatchMatched {
 		return ""
 	}
-	return m.Machine.String
+	if as := matchMachines(m); len(as) == 1 {
+		return as[0]
+	}
+	return ""
+}
+
+// matchMachines are the addresses an outcome holds; none when the column
+// is not a JSON array of strings, which the hub never writes.
+func matchMachines(m store.IntentMatch) []string {
+	var as []string
+	if json.Unmarshal([]byte(m.Machines), &as) != nil {
+		return nil
+	}
+	return as
 }
 
 // setOf is a set from the intent's row and its layers, ordered as they
@@ -378,11 +398,11 @@ func (s intentSet) machineOf(l store.IntentLayer) (string, bool, error) {
 		m, err := t.AsIntentLayerMachineTarget()
 		return m.MachineId, true, err
 	case string(server.IntentLayerTargetMatch):
-		m, ok := s.matched[l.ID]
-		if !ok || m.State != store.IntentMatchMatched || !m.Machine.Valid {
+		a := matchedAddress(s.matched[l.ID])
+		if a == "" {
 			return "", true, nil
 		}
-		return MachineID(s.ClusterID, m.Machine.String), true, nil
+		return MachineID(s.ClusterID, a), true, nil
 	}
 	return "", false, nil
 }

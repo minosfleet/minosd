@@ -11,7 +11,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { marksOf, textOf, typeText } from "../test/editor";
 
-import { checked, inOrder, marksByLine, parseLabels, partStates, reaches } from "../lib/layers";
+import { checked, inOrder, marksByLine, matchedWords, parseLabels, partStates, rankOf, reaches, targetLine, targetWords } from "../lib/layers";
 import { machinePartState } from "../lib/machinepart";
 import { Problems, useValidation } from "../ui/validation";
 import ClusterIntent from "./ClusterIntent";
@@ -220,6 +220,22 @@ describe("the order of layers", () => {
     expect(parseLabels("pool")).toBeNull();
   });
 
+  it("ranks a machine named by its keys as one machine, and reaches only the machine the agent matched", () => {
+    const t = { kind: "match", match: { hostname: "w-1", serial: "SN2" } };
+    expect(rankOf(t)).toBe(3);
+    expect(targetWords(t)).toBe("Machine by hostname=w-1, serial=SN2");
+    expect(targetLine(t)).toBe("machine by hostname=w-1,serial=SN2");
+    const m = { id: "mc-2", role: "worker" };
+    expect(reaches(t, m)).toBe("no");
+    expect(reaches(t, m, { state: "matched", machineIds: ["mc-2"] })).toBe("yes");
+    expect(reaches(t, m, { state: "matched", machineIds: ["mc-3"] })).toBe("no");
+    expect(reaches(t, m, { state: "several", machineIds: ["mc-2", "mc-3"] })).toBe("no");
+    expect(matchedWords({ state: "several", machineIds: ["mc-2", "mc-3"] })).toBe("2 machines have these keys: mc-2, mc-3");
+    expect(matchedWords({ state: "none", machineIds: [] })).toBe("no machine has these keys");
+    expect(matchedWords({ state: "later", machineIds: [] } as never)).toBe("not matched by the agent yet");
+    expect(matchedWords(undefined)).toBe("not matched by the agent yet");
+  });
+
   it("puts the hub's problems at their lines, the worst severity on each", () => {
     const c = checked({
       lines: [
@@ -346,6 +362,16 @@ describe("the Intent tab", () => {
     await screen.findByText("Machines with pool=gpu");
     const rows = [...container.querySelectorAll(".parts .pn")].map((b) => b.textContent);
     expect(rows).toEqual(["Common", "Control planes", "Workers", "Workers", "Machines with pool=gpu", "Machine mc-2", "Machine mc-9"]);
+  });
+
+  it("lists a layer that names its machine by keys with its keys and what the agent matched", async () => {
+    layers = [...allLayers, { ...layer("ly-k", { kind: "match", match: { serial: "SN2" } }), matched: { state: "several", machineIds: ["mc-2", "mc-9"], at: now } }] as typeof allLayers;
+    hub();
+    const { container } = show("/clusters/cl-a/intent");
+    await screen.findByText("Machine by serial=SN2");
+    const rows = [...container.querySelectorAll(".parts .pn")].map((b) => b.textContent);
+    expect(rows.slice(-3)).toEqual(["Machine by serial=SN2", "Machine mc-2", "Machine mc-9"]);
+    expect(container.querySelector(".parts")?.textContent).toContain("2 machines have these keys");
   });
 
   it("shows an intent that holds only layers as declared, with its layers", async () => {

@@ -252,8 +252,9 @@ type AgentLinkClient interface {
 	ReadFailed(context.Context, *connect.Request[linkv1alpha1.ReadFailedRequest]) (*connect.Response[linkv1alpha1.ReadFailedResponse], error)
 	// IntentMatch says, in the agent's session, which machine each layer of
 	// the intent that names its machine by keys (IntentLayerMatch) matches:
-	// one machine by the address its snapshots name it by, none, several, or
-	// that the keys of a machine could not be read. Sent before the reports
+	// one machine by the address its snapshots name it by, none, several
+	// (with their addresses), or that the keys of a machine could not be
+	// read. Sent before the reports
 	// of a comparison, only to a hub whose Session said intent_match. It
 	// carries no key and nothing a machine holds but its address.
 	IntentMatch(context.Context, *connect.Request[linkv1alpha1.IntentMatchRequest]) (*connect.Response[linkv1alpha1.IntentMatchResponse], error)
@@ -550,8 +551,9 @@ type AgentLinkHandler interface {
 	ReadFailed(context.Context, *connect.Request[linkv1alpha1.ReadFailedRequest]) (*connect.Response[linkv1alpha1.ReadFailedResponse], error)
 	// IntentMatch says, in the agent's session, which machine each layer of
 	// the intent that names its machine by keys (IntentLayerMatch) matches:
-	// one machine by the address its snapshots name it by, none, several, or
-	// that the keys of a machine could not be read. Sent before the reports
+	// one machine by the address its snapshots name it by, none, several
+	// (with their addresses), or that the keys of a machine could not be
+	// read. Sent before the reports
 	// of a comparison, only to a hub whose Session said intent_match. It
 	// carries no key and nothing a machine holds but its address.
 	IntentMatch(context.Context, *connect.Request[linkv1alpha1.IntentMatchRequest]) (*connect.Response[linkv1alpha1.IntentMatchResponse], error)

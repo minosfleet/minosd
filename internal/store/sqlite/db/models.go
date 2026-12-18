@@ -190,8 +190,7 @@ type ClusterIntentMatch struct {
 	ClusterID  string
 	KeysDigest string
 	State      string
-	Machine    sql.NullString
-	Count      sql.NullInt64
+	Machines   string
 	HeardAt    int64
 }
 

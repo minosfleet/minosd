@@ -304,7 +304,7 @@ func (q *Queries) ListClusterReadFailures(ctx context.Context) ([]ClusterReadFai
 }
 
 const listIntentMatches = `-- name: ListIntentMatches :many
-SELECT layer_id, cluster_id, keys_digest, state, machine, count, heard_at FROM cluster_intent_matches WHERE cluster_id = ? ORDER BY layer_id
+SELECT layer_id, cluster_id, keys_digest, state, machines, heard_at FROM cluster_intent_matches WHERE cluster_id = ? ORDER BY layer_id
 `
 
 func (q *Queries) ListIntentMatches(ctx context.Context, clusterID string) ([]ClusterIntentMatch, error) {
@@ -321,8 +321,7 @@ func (q *Queries) ListIntentMatches(ctx context.Context, clusterID string) ([]Cl
 			&i.ClusterID,
 			&i.KeysDigest,
 			&i.State,
-			&i.Machine,
-			&i.Count,
+			&i.Machines,
 			&i.HeardAt,
 		); err != nil {
 			return nil, err
@@ -460,9 +459,9 @@ func (q *Queries) UpsertClusterSettings(ctx context.Context, arg UpsertClusterSe
 }
 
 const upsertIntentMatch = `-- name: UpsertIntentMatch :exec
-INSERT INTO cluster_intent_matches (layer_id, cluster_id, keys_digest, state, machine, count, heard_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO cluster_intent_matches (layer_id, cluster_id, keys_digest, state, machines, heard_at) VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT (layer_id) DO UPDATE SET keys_digest = excluded.keys_digest, state = excluded.state,
-    machine = excluded.machine, count = excluded.count, heard_at = excluded.heard_at
+    machines = excluded.machines, heard_at = excluded.heard_at
 `
 
 type UpsertIntentMatchParams struct {
@@ -470,8 +469,7 @@ type UpsertIntentMatchParams struct {
 	ClusterID  string
 	KeysDigest string
 	State      string
-	Machine    sql.NullString
-	Count      sql.NullInt64
+	Machines   string
 	HeardAt    int64
 }
 
@@ -481,8 +479,7 @@ func (q *Queries) UpsertIntentMatch(ctx context.Context, arg UpsertIntentMatchPa
 		arg.ClusterID,
 		arg.KeysDigest,
 		arg.State,
-		arg.Machine,
-		arg.Count,
+		arg.Machines,
 		arg.HeardAt,
 	)
 	return err

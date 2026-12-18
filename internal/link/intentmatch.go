@@ -16,6 +16,10 @@ import (
 // most 100 layers.
 const maxIntentMatches = 100
 
+// maxIntentMatchMachines bounds the machines one outcome names: the agent
+// takes a cluster of at most 256 machines.
+const maxIntentMatchMachines = 256
+
 // IntentMatchFunc keeps, in the caller's transaction, what the agent of the
 // cluster said of the layers that name their machine by keys: changed when
 // the intent is not of the version and digest said (nothing kept), and
@@ -33,8 +37,9 @@ var IntentMatchWords = map[linkv1alpha1.IntentMatchState]string{
 }
 
 // intentMatchForm says whether an IntentMatch is in the form the link
-// takes: each layer once, a state of the list, a machine only when
-// matched and a count of at least two only when several.
+// takes: each layer once, a state of the list, one machine when matched,
+// two to maxIntentMatchMachines when several, none otherwise, each named
+// once.
 func intentMatchForm(req *linkv1alpha1.IntentMatchRequest) bool {
 	if req.GetEpoch() == 0 || req.GetEpoch() > math.MaxInt64 || !nameRE.MatchString(req.GetStream()) ||
 		req.GetIntentVersion() == 0 || req.GetIntentVersion() > math.MaxInt64 || !digestRE.MatchString(req.GetIntentDigest()) ||
@@ -50,11 +55,27 @@ func intentMatchForm(req *linkv1alpha1.IntentMatchRequest) bool {
 		if _, ok := IntentMatchWords[o.GetState()]; !ok {
 			return false
 		}
-		matched := o.GetState() == linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_MATCHED
-		several := o.GetState() == linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_SEVERAL
-		if matched != (o.GetMachine() != "") || len(o.GetMachine()) > maxIntentMachine ||
-			several != (o.GetCount() != 0) || (several && o.GetCount() < 2) {
-			return false
+		n := len(o.GetMachines())
+		switch o.GetState() {
+		case linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_MATCHED:
+			if n != 1 {
+				return false
+			}
+		case linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_SEVERAL:
+			if n < 2 || n > maxIntentMatchMachines {
+				return false
+			}
+		default:
+			if n != 0 {
+				return false
+			}
+		}
+		named := map[string]bool{}
+		for _, m := range o.GetMachines() {
+			if m == "" || len(m) > maxIntentMachine || named[m] {
+				return false
+			}
+			named[m] = true
 		}
 	}
 	return true

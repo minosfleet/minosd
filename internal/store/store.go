@@ -567,16 +567,16 @@ type ClusterReadFailure struct {
 
 // IntentMatch is which machine a layer that names its machine by keys
 // matches, as the agent last said it (cache): for the keys whose digest is
-// KeysDigest, a state (IntentMatchMatched and the others), the address of
-// the machine when matched, the count when several, and when the hub took
+// KeysDigest, a state (IntentMatchMatched and the others), Machines as a
+// JSON array of the addresses of the machines that have every key (one
+// when matched, each when several, none otherwise), and when the hub took
 // it, in microseconds. Never a key.
 type IntentMatch struct {
 	LayerID    string
 	ClusterID  string
 	KeysDigest string
 	State      string
-	Machine    sql.NullString
-	Count      sql.NullInt64
+	Machines   string
 	HeardAt    int64
 }
 

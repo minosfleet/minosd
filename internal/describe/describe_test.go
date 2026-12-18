@@ -225,6 +225,10 @@ func TestADescriptionIsRefusedWithItsPlaces(t *testing.T) {
 		{"a layer for no group", "  layers:\n    - to: {group: gpu}\n      file: p.yaml\n", `"gpu": no machine is in it`},
 		{"a file outside", "  layers:\n    - to: all\n      file: ../p.yaml\n", "not a path inside"},
 		{"a role that is not one", "  machines:\n    - name: a\n      match: {hostname: h}\n      role: master\n", `is "master"`},
+		{"a placeholder serial", "  machines:\n    - name: a\n      match: {serial: To Be Filled By O.E.M.}\n      role: worker\n", "a placeholder that many machines carry"},
+		{"a placeholder uuid", "  machines:\n    - name: a\n      match: {uuid: 00000000-0000-0000-0000-000000000000}\n      role: worker\n", "a placeholder that firmware leaves"},
+		{"a mac of no interface", "  machines:\n    - name: a\n      match: {mac: 'ff:ff:ff:ff:ff:ff'}\n      role: worker\n", "names no single interface"},
+		{"an address that is not one", "  machines:\n    - name: a\n      match: {address: 10.0.0}\n      role: worker\n", "is an IPv4 or IPv6 address"},
 	} {
 		text := "apiVersion: minosd.io/v1alpha1\nkind: Cluster\nmetadata: {name: c}\nspec:\n  endpoint: https://10.0.0.1:6443\n  versions: {talos: v1.14.7, kubernetes: v1.36.3, contract: v1.14}\n  base: generated\n" + tc.spec
 		if !strings.Contains(tc.spec, "machines:") {
@@ -296,5 +300,22 @@ func TestARenderNeedsItsBase(t *testing.T) {
 		if imported[i].Digest != rs[i].Digest {
 			t.Errorf("%s: the imported base renders otherwise", rs[i].Machine)
 		}
+	}
+}
+
+// A machine named by its UUID is kept offline and said: a hub refuses the
+// UUID, since it is the whole secret input of a nodeID disk key.
+func TestAUUIDStaysInTheFileAndIsSaid(t *testing.T) {
+	text := "apiVersion: minosd.io/v1alpha1\nkind: Cluster\nmetadata: {name: c}\nspec:\n  endpoint: https://10.0.0.1:6443\n  versions: {talos: v1.14.7, kubernetes: v1.36.3, contract: v1.14}\n  base: generated\n  machines:\n    - name: m\n      match: {uuid: 4c4c4544-0042-3510-8052-b4c04f4e3732}\n      role: worker\n    - name: n\n      match: {serial: SN-1}\n      role: worker\n"
+	d, err := Parse([]byte(text), t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	problems, warnings, err := Check(context.Background(), d)
+	if err != nil || len(problems) != 0 {
+		t.Fatal(problems, err)
+	}
+	if len(warnings) != 1 || warnings[0].Where != "spec.machines[0].match.uuid" || !strings.Contains(warnings[0].What, "a hub refuses a machine's UUID") {
+		t.Errorf("warnings: %v", warnings)
 	}
 }

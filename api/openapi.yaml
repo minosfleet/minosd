@@ -11706,17 +11706,18 @@ components:
       type: object
       required:
         - state
+        - machineIds
       properties:
         state:
           $ref: '#/components/schemas/IntentMatchState'
-        machineId:
-          type: string
-          description: 'Only when matched: the machine.'
-        count:
-          type: integer
-          format: int32
-          minimum: 2
-          description: 'Only when several: how many machines have every key given.'
+        machineIds:
+          type: array
+          items:
+            type: string
+          maxItems: 256
+          description: |-
+            The machines that have every key given: the one when matched, each when several (at most 256),
+            none otherwise.
         at:
           type: string
           format: date-time

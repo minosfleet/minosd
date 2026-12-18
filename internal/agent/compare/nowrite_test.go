@@ -43,6 +43,7 @@ var compareImports = map[string]string{
 	"github.com/minosfleet/minosd/internal/intent":             "the intent's paths, the table of kinds and the fixed messages: in memory",
 	"github.com/minosfleet/minosd/internal/intent/wholeimport": "renders and compares texts of the whole form: in memory",
 	"github.com/minosfleet/minosd/internal/link/linkclient":    "the types of a report; no call (below)",
+	"github.com/minosfleet/minosd/internal/machinekeys":        "matches a layer's keys against machines' keys, in memory",
 }
 
 // compareCalls are the functions of the module's other packages that the
@@ -52,6 +53,8 @@ var compareCalls = map[string]string{
 	"(github.com/minosfleet/minosd/internal/agent/observe.TalosReader).MachineConfig": "read",
 	"(github.com/minosfleet/minosd/internal/agent/observe.LabelReader).NodeLabels":    "read: the node labels a label layer selects by",
 	"(github.com/minosfleet/minosd/internal/agent/observe.TalosReader).Close":         "ends a pass",
+	"(github.com/minosfleet/minosd/internal/agent/observe.KeyReader).MachineKeys":     "read: the keys a match layer names its machine by",
+	"github.com/minosfleet/minosd/internal/machinekeys.Match":                         "matches keys in memory",
 	"(*github.com/minosfleet/minosd/internal/agent/observe.Key).Digest":               "an HMAC of a read in memory, under the cluster's key",
 	"github.com/minosfleet/minosd/internal/intent.Digest":                             "a hash",
 	"github.com/minosfleet/minosd/internal/intent.PartLeaves":                         "reads the text",

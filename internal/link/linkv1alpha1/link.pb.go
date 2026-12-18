@@ -7856,11 +7856,10 @@ type IntentMatchOutcome struct {
 	// The layer's id, as IntentLayer names it.
 	Layer string           `protobuf:"bytes,1,opt,name=layer,proto3" json:"layer,omitempty"`
 	State IntentMatchState `protobuf:"varint,2,opt,name=state,proto3,enum=minosd.link.v1alpha1.IntentMatchState" json:"state,omitempty"`
-	// Only with MATCHED: the address the agent's snapshots name the machine
-	// by.
-	Machine string `protobuf:"bytes,3,opt,name=machine,proto3" json:"machine,omitempty"`
-	// Only with SEVERAL: how many machines have every key given.
-	Count         uint32 `protobuf:"varint,4,opt,name=count,proto3" json:"count,omitempty"`
+	// The machines that have every key given, by the address the agent's
+	// snapshots name each by, each once: one with MATCHED, two to 256 with
+	// SEVERAL, none otherwise. Addresses only, never a key.
+	Machines      []string `protobuf:"bytes,3,rep,name=machines,proto3" json:"machines,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7909,18 +7908,11 @@ func (x *IntentMatchOutcome) GetState() IntentMatchState {
 	return IntentMatchState_INTENT_MATCH_STATE_UNSPECIFIED
 }
 
-func (x *IntentMatchOutcome) GetMachine() string {
+func (x *IntentMatchOutcome) GetMachines() []string {
 	if x != nil {
-		return x.Machine
+		return x.Machines
 	}
-	return ""
-}
-
-func (x *IntentMatchOutcome) GetCount() uint32 {
-	if x != nil {
-		return x.Count
-	}
-	return 0
+	return nil
 }
 
 type IntentMatchRequest struct {
@@ -8594,12 +8586,11 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x05noted\x18\x01 \x01(\v2&.minosd.link.v1alpha1.ReadFailureNotedH\x00R\x05noted\x126\n" +
 	"\x06fenced\x18\x02 \x01(\v2\x1c.minosd.link.v1alpha1.FencedH\x00R\x06fencedB\a\n" +
 	"\x05reply\"\x12\n" +
-	"\x10ReadFailureNoted\"\x98\x01\n" +
+	"\x10ReadFailureNoted\"\x84\x01\n" +
 	"\x12IntentMatchOutcome\x12\x14\n" +
 	"\x05layer\x18\x01 \x01(\tR\x05layer\x12<\n" +
-	"\x05state\x18\x02 \x01(\x0e2&.minosd.link.v1alpha1.IntentMatchStateR\x05state\x12\x18\n" +
-	"\amachine\x18\x03 \x01(\tR\amachine\x12\x14\n" +
-	"\x05count\x18\x04 \x01(\rR\x05count\"\xd4\x01\n" +
+	"\x05state\x18\x02 \x01(\x0e2&.minosd.link.v1alpha1.IntentMatchStateR\x05state\x12\x1a\n" +
+	"\bmachines\x18\x03 \x03(\tR\bmachines\"\xd4\x01\n" +
 	"\x12IntentMatchRequest\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x12\x16\n" +
 	"\x06stream\x18\x02 \x01(\tR\x06stream\x12%\n" +

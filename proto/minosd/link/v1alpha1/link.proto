@@ -129,8 +129,9 @@ service AgentLink {
 
   // IntentMatch says, in the agent's session, which machine each layer of
   // the intent that names its machine by keys (IntentLayerMatch) matches:
-  // one machine by the address its snapshots name it by, none, several, or
-  // that the keys of a machine could not be read. Sent before the reports
+  // one machine by the address its snapshots name it by, none, several
+  // (with their addresses), or that the keys of a machine could not be
+  // read. Sent before the reports
   // of a comparison, only to a hub whose Session said intent_match. It
   // carries no key and nothing a machine holds but its address.
   rpc IntentMatch(IntentMatchRequest) returns (IntentMatchResponse);
@@ -1726,11 +1727,10 @@ message IntentMatchOutcome {
   // The layer's id, as IntentLayer names it.
   string layer = 1;
   IntentMatchState state = 2;
-  // Only with MATCHED: the address the agent's snapshots name the machine
-  // by.
-  string machine = 3;
-  // Only with SEVERAL: how many machines have every key given.
-  uint32 count = 4;
+  // The machines that have every key given, by the address the agent's
+  // snapshots name each by, each once: one with MATCHED, two to 256 with
+  // SEVERAL, none otherwise. Addresses only, never a key.
+  repeated string machines = 3;
 }
 
 message IntentMatchRequest {

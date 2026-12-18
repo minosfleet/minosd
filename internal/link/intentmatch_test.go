@@ -72,7 +72,7 @@ func TestTheMatchOfKeysIsTakenFromTheLiveSessionThatSaidIt(t *testing.T) {
 	if err != nil || len(in.GetLayers()) != 1 || in.GetLayers()[0].GetMatch().GetHostname() != "w-1" {
 		t.Fatalf("the match layer to the agent that matches: %v %v", resp, err)
 	}
-	outcome := &linkv1alpha1.IntentMatchOutcome{Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_MATCHED, Machine: "10.5.0.3"}
+	outcome := &linkv1alpha1.IntentMatchOutcome{Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_MATCHED, Machines: []string{"10.5.0.3"}}
 	call := func(epoch uint64, o ...*linkv1alpha1.IntentMatchOutcome) *linkv1alpha1.IntentMatchRequest {
 		return &linkv1alpha1.IntentMatchRequest{Epoch: epoch, Stream: "s1", IntentVersion: in.GetVersion(), IntentDigest: in.GetDigest(), Outcomes: o}
 	}
@@ -80,14 +80,15 @@ func TestTheMatchOfKeysIsTakenFromTheLiveSessionThatSaidIt(t *testing.T) {
 		t.Errorf("the older session's match: %v %v; want Fenced", resp, err)
 	}
 	for name, bad := range map[string]*linkv1alpha1.IntentMatchOutcome{
-		"no layer":               {State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_NONE},
-		"no state":               {Layer: "ly-k"},
-		"a state off the list":   {Layer: "ly-k", State: 9},
-		"matched, no machine":    {Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_MATCHED},
-		"none with a machine":    {Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_NONE, Machine: "10.5.0.3"},
-		"several without count":  {Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_SEVERAL},
-		"several of one":         {Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_SEVERAL, Count: 1},
-		"a count beside matched": {Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_MATCHED, Machine: "10.5.0.3", Count: 2},
+		"no layer":              {State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_NONE},
+		"no state":              {Layer: "ly-k"},
+		"a state off the list":  {Layer: "ly-k", State: 9},
+		"matched, no machine":   {Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_MATCHED},
+		"none with a machine":   {Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_NONE, Machines: []string{"10.5.0.3"}},
+		"several without count": {Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_SEVERAL},
+		"several of one":        {Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_SEVERAL, Machines: []string{"10.5.0.3"}},
+		"one named twice":       {Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_SEVERAL, Machines: []string{"10.5.0.3", "10.5.0.3"}},
+		"matched with two":      {Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_MATCHED, Machines: []string{"10.5.0.3", "10.5.0.4"}},
 	} {
 		if _, r, _ := s.intentMatchCall(a.id, call(live, bad)); r != RefusedRequest {
 			t.Errorf("%s: refused %q, want %s", name, r, RefusedRequest)

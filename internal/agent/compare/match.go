@@ -40,20 +40,20 @@ func HoldMatches(parts []Part, seen []machinekeys.Seen) ([]Part, []linkclient.Ma
 		if p.target.Match == nil {
 			continue
 		}
-		state, name, count := machinekeys.Match(*p.target.Match, seen)
+		state, names := machinekeys.Match(*p.target.Match, seen)
 		o := linkclient.MatchOutcome{Layer: p.Layer}
 		switch state {
 		case machinekeys.Matched:
-			o.State, o.Machine = linkclient.MatchMatched, name
+			o.State, o.Machines = linkclient.MatchMatched, names
 		case machinekeys.Several:
-			o.State, o.Count = linkclient.MatchSeveral, count
+			o.State, o.Machines = linkclient.MatchSeveral, names
 		case machinekeys.None:
 			o.State = linkclient.MatchNone
 		default:
 			o.State = linkclient.MatchUnread
 		}
 		outcomes = append(outcomes, o)
-		if state != machinekeys.Matched || name != p.target.Machine {
+		if state != machinekeys.Matched || names[0] != p.target.Machine {
 			out[i].target.Machine = ""
 		}
 	}

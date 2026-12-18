@@ -25,12 +25,12 @@ import {
   getListMachinesQueryOptions,
   replaceIntentLayer,
 } from "../api/gen/minosd";
-import type { Cluster, IntentLayer, IntentLayerTarget, IntentRefusedPart, MachineRole } from "../api/gen/minosd.schemas";
+import type { Cluster, IntentLayer, IntentLayerMatched, IntentLayerTarget, IntentRefusedPart, MachineRole } from "../api/gen/minosd.schemas";
 import { blocked, canOperate, failure } from "../lib/applyStart";
 import { useOnceTrue } from "../lib/roles";
 import { ResumeLink } from "../ui/ManageSwitch";
 import { plural } from "../lib/format";
-import { labelsText, machineLayer, parseLabels, roleWords, targetWords } from "../lib/layers";
+import { labelsText, machineLayer, matchedWords, parseLabels, roleWords, targetWords } from "../lib/layers";
 import { useScreenKey } from "../shell/keys";
 import { meQuery } from "../shell/session";
 import { Confirm, Dialog } from "../ui/Dialog";
@@ -180,8 +180,12 @@ function outcomeOf(e: unknown): Outcome {
   return { kind: "failed", text: failure(e) };
 }
 
-/** The target a form gives, or null while it is not one. */
-type Form = { kind: "role"; role: MachineRole } | { kind: "labels"; text: string } | { kind: "machine"; machineId: string };
+/**
+ * The target a form gives, or null while it is not one. A target the form
+ * cannot write (a machine named by its keys, or a kind this console does not
+ * know) is kept as it is: the panel then edits only the text.
+ */
+type Form = { kind: "role"; role: MachineRole } | { kind: "labels"; text: string } | { kind: "machine"; machineId: string } | { kind: "kept"; target: IntentLayerTarget };
 
 function formOf(t: IntentLayerTarget | undefined): Form {
   if (!t) {
@@ -192,8 +196,10 @@ function formOf(t: IntentLayerTarget | undefined): Form {
       return { kind: "role", role: t.role };
     case "labels":
       return { kind: "labels", text: labelsText(t.labels) };
+    case "machine":
+      return { kind: "machine", machineId: t.machineId };
     default:
-      return { kind: "machine", machineId: (t as { machineId: string }).machineId };
+      return { kind: "kept", target: t };
   }
 }
 
@@ -216,6 +222,8 @@ function targetOf(f: Form): IntentLayerTarget | null {
     }
     case "machine":
       return f.machineId ? { kind: "machine", machineId: f.machineId } : null;
+    case "kept":
+      return f.target;
   }
 }
 
@@ -370,6 +378,8 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
         <p className="dim">
           A patch of this machine alone, in the cluster&apos;s intent; it wins over the cluster&apos;s text, roles and labels on the same field. {roleWords(machine.role)}.
         </p>
+      ) : form.kind === "kept" ? (
+        <KeptTarget target={form.target} machines={machines.data?.items ?? []} matched={base?.matched} />
       ) : (
         <Target c={c} form={form} onForm={setForm} machines={machines.data?.items ?? []} ids={ids} />
       )}
@@ -500,8 +510,23 @@ const CHIPS = 8;
 
 type TargetMachine = { id: string; hostname: string; addresses: string[]; role: MachineRole };
 
+/** A target the panel keeps as it is: shown, not chosen; for a machine named by its keys, what the agent last matched. */
+function KeptTarget({ target, machines, matched }: { target: IntentLayerTarget; machines: TargetMachine[]; matched?: IntentLayerMatched }) {
+  const nameOf = (id: string) => machines.find((m) => m.id === id)?.hostname ?? id;
+  return (
+    <div className="tgt">
+      <span className="lbl">Reaches</span>
+      <p>
+        <b>{targetWords(target, nameOf)}</b>
+        {target.kind === "match" && <span className="dim"> · {matchedWords(matched, nameOf)}</span>}
+      </p>
+      <p className="dim">The target is kept as it is: change it through the API.</p>
+    </div>
+  );
+}
+
 /** The target of a layer opened from the Intent tab: a role, node labels, or one machine. */
-function Target({ c, form, onForm, machines, ids }: { c: Cluster; form: Form; onForm(f: Form): void; machines: TargetMachine[]; ids: string }) {
+function Target({ c, form, onForm, machines, ids }: { c: Cluster; form: Exclude<Form, { kind: "kept" }>; onForm(f: Form): void; machines: TargetMachine[]; ids: string }) {
   const labelsBad = form.kind === "labels" && form.text.trim() !== "" && !parseLabels(form.text);
   const [q, setQ] = useState("");
   const ofRole = (r: MachineRole) => machines.filter((m) => m.role === r);

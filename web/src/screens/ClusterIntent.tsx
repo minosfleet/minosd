@@ -20,7 +20,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 
 import { getListApplyRequestsQueryOptions, getListMachinesQueryOptions } from "../api/gen/minosd";
-import type { Cluster, ClusterIntent, IntentLayer, IntentPathSummary, IntentReport, Machine } from "../api/gen/minosd.schemas";
+import type { Cluster, ClusterIntent, IntentLayer, IntentLayerMatch, IntentPathSummary, IntentReport, Machine } from "../api/gen/minosd.schemas";
 import { canOperate, blocked, isOpen, metadataOnly, stoppedOn } from "../lib/applyStart";
 import { ROLE_WHY } from "../lib/roles";
 import { Gated } from "../ui/gated";
@@ -31,7 +31,7 @@ import { readFailureWords } from "../lib/readfailure";
 import { useNow } from "../lib/useNow";
 import { loadFiles, withFiles } from "../lib/minosctl";
 import { movedFor, movedText, pathKey, reasonWords, states, worstOf } from "../lib/intent";
-import { inOrder, partKey, partStates, rankOf, reaches, roleWords, targetWords, labelsText } from "../lib/layers";
+import { inOrder, keysText, labelsText, matchedWords, partKey, partStates, rankOf, reaches, roleWords, targetWords } from "../lib/layers";
 import { Icon } from "../shell/icons";
 import { useListKeys, useScreenKey } from "../shell/keys";
 import { meQuery } from "../shell/session";
@@ -550,6 +550,8 @@ function targetCell(l: IntentLayer | undefined, machines: readonly Machine[], na
       return [<span className="tg">{labelsText(t.labels ?? {})}</span>, "by node labels"];
     case "machine":
       return [<span className="tg">{name(t.machineId ?? "")}</span>, "1 machine"];
+    case "match":
+      return [<span className="tg">{keysText((l.target as { match: IntentLayerMatch }).match)}</span>, matchedWords(l.matched, name)];
   }
   return [t.kind, ""];
 }
@@ -702,7 +704,7 @@ function PartText({ c, intent, part, onLayer, hidden }: { c: Cluster; intent: Cl
 /** A layer's facts: its target, rank, the machines it reaches, its paths, when it was saved and its id. */
 function LayerDetails({ l, part, items, name, machines, onLayer }: { l: IntentLayer; part: Part; items: IntentPathSummary[]; name(id: string): string; machines: Machine[]; onLayer(id: string): void }) {
   const ps = items.filter((x) => x.layerId === l.id);
-  const reached = machines.filter((m) => reaches(l.target, m) === "yes");
+  const reached = machines.filter((m) => reaches(l.target, m, l.matched) === "yes");
   return (
     <Card title={part.name} actions={<RowMenu label={`More for ${part.name}`} items={[{ label: "Edit the layer", onSelect: () => onLayer(l.id) }]} />}>
       <Details
@@ -713,6 +715,8 @@ function LayerDetails({ l, part, items, name, machines, onLayer }: { l: IntentLa
             "Reaches",
             l.target.kind === "labels" ? (
               "the machines whose node has these labels"
+            ) : l.target.kind === "match" && !reached.length ? (
+              matchedWords(l.matched, name)
             ) : (
               <span className="mono" data-row>
                 {reached
@@ -739,7 +743,7 @@ function LayerDetails({ l, part, items, name, machines, onLayer }: { l: IntentLa
 
 /** Which part wins on the same path: narrower wins. */
 function Wins({ ordered }: { ordered: IntentLayer[] }) {
-  const of = (kind: string) => ordered.filter((l) => l.target.kind === kind);
+  const of = (kind: string) => ordered.filter((l) => l.target.kind === kind || (kind === "machine" && l.target.kind === "match"));
   const rows: [number, string, string][] = [
     [4, "One machine", of("machine").length ? plural(of("machine").length, "layer") : "no layer"],
     [3, "Node labels", of("labels").length ? plural(of("labels").length, "layer") : "no layer"],
@@ -755,7 +759,7 @@ function Wins({ ordered }: { ordered: IntentLayer[] }) {
 
 /** The commands that read the same with the standard tools: the configuration of a machine the chosen part reaches, and the nodes. */
 function Terminal({ c, part, machines }: { c: Cluster; part: Part; machines: Machine[] }) {
-  const m = machines.find((x) => !part.layer || reaches(part.layer.target, x) === "yes") ?? machines[0];
+  const m = machines.find((x) => !part.layer || reaches(part.layer.target, x, part.layer.matched) === "yes") ?? machines[0];
   // Only an address goes into a command: a reported text never does.
   const addr = m?.addresses.find((a) => /^[0-9a-fA-F.:]+$/.test(a));
   const cmds = [...(addr ? [`talosctl -n ${addr} get machineconfig -o yaml   # prints the machine's keys: not on a shared screen`] : []), "kubectl get nodes -o wide"].map((x) => withFiles(x, loadFiles(c.id)));
@@ -782,10 +786,10 @@ function Terminal({ c, part, machines }: { c: Cluster; part: Part; machines: Mac
  */
 export function declaredFor(parts: readonly Part[], items: readonly IntentPathSummary[], m: Machine, r: IntentReport | undefined): { on: Part[]; paths: number; nothing: boolean } {
   const named = new Set((r?.comparison === "current" ? r.paths : []).map((x) => partKey(x)));
-  const on = parts.filter((p) => (p.layer ? reaches(p.layer.target, m) === "yes" || named.has(p.key) : items.some((x) => partKey(x) === "")));
+  const on = parts.filter((p) => (p.layer ? reaches(p.layer.target, m, p.layer.matched) === "yes" || named.has(p.key) : items.some((x) => partKey(x) === "")));
   const keys = new Set(on.map((p) => p.key));
   const paths = new Set(items.filter((x) => keys.has(partKey(x))).map((x) => `${x.document} ${x.path}`)).size;
-  const maybe = parts.some((p) => p.layer && reaches(p.layer.target, m) === "labels");
+  const maybe = parts.some((p) => p.layer && reaches(p.layer.target, m, p.layer.matched) === "labels");
   return { on, paths, nothing: on.length === 0 && !maybe };
 }
 

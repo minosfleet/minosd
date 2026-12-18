@@ -5846,11 +5846,9 @@ type IntentLayerMatched struct {
 	// At When the agent said it; absent when unknown.
 	At *time.Time `json:"at,omitempty"`
 
-	// Count Only when several: how many machines have every key given.
-	Count *int32 `json:"count,omitempty"`
-
-	// MachineId Only when matched: the machine.
-	MachineId *string `json:"machineId,omitempty"`
+	// MachineIds The machines that have every key given: the one when matched, each when several (at most 256),
+	// none otherwise.
+	MachineIds []string `json:"machineIds"`
 
 	// State How the keys of a layer stand against the cluster's machines.
 	State IntentMatchState `json:"state"`

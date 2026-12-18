@@ -59,7 +59,7 @@ func (h *chosenHub) said(in *linkv1alpha1.ClusterIntent, outcomes ...*linkv1alph
 }
 
 func matchedAt(addr string) *linkv1alpha1.IntentMatchOutcome {
-	return &linkv1alpha1.IntentMatchOutcome{Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_MATCHED, Machine: addr}
+	return &linkv1alpha1.IntentMatchOutcome{Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_MATCHED, Machines: []string{addr}}
 }
 
 // A layer that names its machine by keys reaches only an agent that said
@@ -102,7 +102,7 @@ func TestAMatchLayerIsResolvedByWhatTheAgentSaid(t *testing.T) {
 
 	// Several, or none: no address, no request.
 	for _, o := range []*linkv1alpha1.IntentMatchOutcome{
-		{Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_SEVERAL, Count: 2},
+		{Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_SEVERAL, Machines: []string{"10.5.0.3", "10.5.0.4"}},
 		{Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_NONE},
 		{Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_UNREAD},
 		matchedAt("10.5.0.9"), // a machine the view does not have
@@ -184,20 +184,20 @@ func TestALayersReadSaysWhatItsKeysMatch(t *testing.T) {
 		}
 		return l.Body.Matched
 	}
-	if m := read(); m == nil || m.State != server.IntentMatchUnknown || m.MachineId != nil {
+	if m := read(); m == nil || m.State != server.IntentMatchUnknown || len(m.MachineIds) != 0 {
 		t.Errorf("before the agent said: %+v", m)
 	}
 	in, _ := h.linkIntent()
 	if _, err := h.said(in, matchedAt("10.5.0.3")); err != nil {
 		t.Fatal(err)
 	}
-	if m := read(); m == nil || m.State != server.IntentMatchMatched || m.MachineId == nil || *m.MachineId != h.ids[1] || m.At == nil {
+	if m := read(); m == nil || m.State != server.IntentMatchMatched || len(m.MachineIds) != 1 || m.MachineIds[0] != h.ids[1] || m.At == nil {
 		t.Errorf("after the agent said: %+v", m)
 	}
-	if _, err := h.said(in, &linkv1alpha1.IntentMatchOutcome{Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_SEVERAL, Count: 3}); err != nil {
+	if _, err := h.said(in, &linkv1alpha1.IntentMatchOutcome{Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_SEVERAL, Machines: []string{"10.5.0.3", "10.5.0.4", "10.5.0.5"}}); err != nil {
 		t.Fatal(err)
 	}
-	if m := read(); m == nil || m.State != server.IntentMatchSeveral || m.Count == nil || *m.Count != 3 || m.MachineId != nil {
+	if m := read(); m == nil || m.State != server.IntentMatchSeveral || len(m.MachineIds) != 3 || m.MachineIds[0] != h.ids[1] {
 		t.Errorf("several: %+v", m)
 	}
 }

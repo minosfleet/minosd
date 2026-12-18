@@ -80,9 +80,9 @@ SELECT * FROM cluster_read_failures ORDER BY cluster_id;
 DELETE FROM cluster_read_failures WHERE cluster_id = $1;
 
 -- name: UpsertIntentMatch :exec
-INSERT INTO cluster_intent_matches (layer_id, cluster_id, keys_digest, state, machine, count, heard_at) VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO cluster_intent_matches (layer_id, cluster_id, keys_digest, state, machines, heard_at) VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (layer_id) DO UPDATE SET keys_digest = excluded.keys_digest, state = excluded.state,
-    machine = excluded.machine, count = excluded.count, heard_at = excluded.heard_at;
+    machines = excluded.machines, heard_at = excluded.heard_at;
 
 -- name: ListIntentMatches :many
 SELECT * FROM cluster_intent_matches WHERE cluster_id = $1 ORDER BY layer_id;

@@ -329,8 +329,8 @@ type Agent struct {
 	readFailures bool
 	// intentMatch says that the hub of the session takes IntentMatch.
 	intentMatch bool
-	failSaid     time.Time
-	failWord     linkclient.ReadFailure
+	failSaid    time.Time
+	failWord    linkclient.ReadFailure
 
 	// applyRequests says that the hub of the session takes apply requests;
 	// noApply that it answered them "unimplemented" in this session.

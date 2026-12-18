@@ -49,7 +49,10 @@ spec:
 ```
 
 - **Machines** are matched by exactly one key: `uuid`, `hostname`,
-  `address`, `mac` or `serial`. Two machines cannot share a key.
+  `address`, `mac` or `serial`. Two machines cannot share a key. A
+  placeholder (an all-zero UUID, a serial such as `Default string`) is
+  refused. `uuid` stays in the file: a hub refuses it, since Talos
+  derives the key of a disk encrypted with `nodeID` from it.
 - **Layers** are plain Talos YAML, one or more documents, in Talos's
   strategic-merge form, as `talosctl` takes patches. A layer goes to
   `all`, a `role`, a `group` or one `machine`.

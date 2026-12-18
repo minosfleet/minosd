@@ -42,6 +42,7 @@ import { ClusterFrame } from "../ui/ClusterFrame";
 import { PageHead } from "../ui/head";
 import { useClusterMachines } from "../ui/clusterMachines";
 import { StateBadge } from "../ui/page";
+import { targetLine } from "../lib/layers";
 import "../styles/activity.css";
 
 const RevertPanel = lazy(() => import("./RevertPanel"));
@@ -530,7 +531,7 @@ export function versionText(v: ClusterIntentVersion): string | null {
   }
   let out = v.patches ?? "";
   for (const l of v.layers ?? []) {
-    const target = l.target.kind === "role" ? `role ${l.target.role}` : l.target.kind === "machine" ? `machine ${l.target.machineId}` : `labels ${Object.entries(l.target.labels).map(([k, val]) => `${k}=${String(val)}`).join(",")}`;
+    const target = targetLine(l.target);
     out += `${out && !out.endsWith("\n") ? "\n" : ""}# layer ${l.id}, ${target}\n${l.patches ?? ""}`;
   }
   return out;

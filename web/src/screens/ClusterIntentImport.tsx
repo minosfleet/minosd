@@ -29,6 +29,7 @@ import { ClusterFrame } from "../ui/ClusterFrame";
 import { CodeLines } from "../ui/code";
 import { PageHead } from "../ui/head";
 import { Alert, Card } from "../ui/parts";
+import { targetWords } from "../lib/layers";
 
 /** The most layers an intent holds. */
 export const MAX_LAYERS = 100;
@@ -109,7 +110,7 @@ function partName(p: { target?: IntentLayerTarget }, name: (id: string) => strin
   if (p.target.kind === "role") {
     return p.target.role === "controlplane" ? "Role: control planes" : "Role: workers";
   }
-  return p.target.kind === "machine" ? `One machine: ${name(p.target.machineId)}` : "Labels";
+  return p.target.kind === "machine" ? `One machine: ${name(p.target.machineId)}` : p.target.kind === "labels" ? "Labels" : targetWords(p.target, name);
 }
 
 function reach(p: IntentImportPart): string {
