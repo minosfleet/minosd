@@ -337,3 +337,58 @@ func emptyAt(doc map[string]any, segs []seg) {
 		v = m[s.name]
 	}
 }
+
+// TestEveryRedactedFieldIsRefusedInTheWholeForm: the whole form, where a
+// field Talos redacts is written !kept, refuses every one of them written
+// in clear, in every document kind that redacts itself (the discovery
+// identity, the API server's and aggregator's CAs, the service-account
+// key, the etcd encryption configuration, volume encryption, WireGuard,
+// SideroLink, registries), at the field's path.
+func TestEveryRedactedFieldIsRefusedInTheWholeForm(t *testing.T) {
+	n := 0
+	for _, kind := range append(registeredKinds(t), "v1alpha1") {
+		if !secretDocument(kind) {
+			continue
+		}
+		filled, paths, ok := machineryRedacted(kind)
+		if !ok {
+			t.Errorf("%s: the walk cannot fill it", kind)
+			continue
+		}
+		for _, p := range paths {
+			doc := prune(filled, p).(map[string]any)
+			if kind == "v1alpha1" {
+				doc["version"] = "v1alpha1"
+			} else {
+				doc["apiVersion"], doc["kind"] = "v1alpha1", kind
+				if _, named := filled["name"]; named {
+					doc["name"] = "walk"
+				}
+			}
+			text, err := yaml.Marshal(doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, refused := CheckWholeDetailedWith(string(text), TalosRedaction)
+			var got []string
+			at := false
+			for _, r := range refused {
+				got = append(got, str(r.Part.Path)+" "+string(r.Part.Reason))
+				at = at || str(r.Part.Path) == render(p)
+			}
+			if !at {
+				t.Errorf("%s: the whole form refused %q, want a refusal at %s\n%s", kind, got, render(p), text)
+			}
+			n++
+		}
+	}
+	for kind, in := range redactedInside {
+		if _, refused := CheckWholeDetailedWith(in.text, TalosRedaction); refused == nil {
+			t.Errorf("%s: the whole form keeps %q", kind, in.text)
+		}
+		n++
+	}
+	if n < 30 {
+		t.Errorf("only %d fields were tried", n)
+	}
+}
