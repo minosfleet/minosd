@@ -581,3 +581,24 @@ func TestAttachChecksTheTokenFileBeforeItReadsTheCluster(t *testing.T) {
 		}
 	}
 }
+
+// TestDetachByClusterIDWithFilesGiven: with the agent gone, --cluster-id
+// cannot be checked, but record files given by name are the owner's word:
+// the detach goes on with those, and takes none of the id's unchecked.
+func TestDetachByClusterIDWithFilesGiven(t *testing.T) {
+	t.Setenv(attach.StateHomeEnv, t.TempDir())
+	a := "cl-" + strings.Repeat("7f", 12)
+	run := writeRun(t, a, time.Now())
+	s, args := withScript(t, "v1.14.5", false)
+	s.agentID = ""
+	code, stdout, stderr := minosctl(append(args, "--cluster-id", a)...)
+	if code != 0 || !strings.Contains(stdout, "✓") {
+		t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	if !strings.Contains(stderr, "--cluster-id cannot be checked against this cluster") || !strings.Contains(stderr, "only the 1 record file given with --record-file") {
+		t.Errorf("stderr does not say what was taken:\n%s", stderr)
+	}
+	if _, err := os.Stat(run + attach.DetachedSuffix); err == nil {
+		t.Error("the id's run was marked detached though it was not taken")
+	}
+}

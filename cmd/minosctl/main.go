@@ -1058,28 +1058,36 @@ func runDetach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		// the kube context names must be the one whose id was given, by
 		// what its agent was started with.
 		got, err := access.AgentClusterID(ctx)
-		if errors.Is(err, attach.ErrNoAgentClusterID) {
+		if errors.Is(err, attach.ErrNoAgentClusterID) && len(recordFiles) > 0 {
+			// The files given by name are the owner's word for this
+			// cluster; those of the id are not taken unchecked.
+			fmt.Fprintf(stderr, "--cluster-id cannot be checked against this cluster (%v): the record files of %s in %s are not taken; only the %s given with --record-file.\n", err, clusterID, dir, recordFilesN(len(recordFiles)))
+		} else if errors.Is(err, attach.ErrNoAgentClusterID) {
 			there := "no record file of " + clusterID + " is in " + dir + " that a detach has not taken already"
 			if len(found) > 0 {
 				there = "the record files in " + dir + " are: " + recordFileFlags(found)
 			}
 			return nothing(fmt.Errorf("--cluster-id cannot be checked against this cluster: %w. That is the normal state after a detach that did not finish: it removes the agent first. If this kube context is the cluster %s, give its record files with --record-file instead of --cluster-id; %s", err, clusterID, there))
 		}
-		if err != nil {
+		if err != nil && !errors.Is(err, attach.ErrNoAgentClusterID) {
 			return nothing(err)
 		}
-		if got != clusterID {
+		if err == nil && got != clusterID {
 			return nothing(fmt.Errorf("the kube context %s names the cluster %s (its agent was started for that id), not %s: the record files of %s are not for this cluster. Check --kube-context and --cluster-id", c.kubeContext, got, clusterID, clusterID))
 		}
-		taken = found
-		if len(found) == 0 {
+		switch {
+		case err != nil:
+			// Unchecked: only the files given are used (said above).
+		case len(found) == 0:
 			return nothing(fmt.Errorf("no %s of %s in %s that a detach has not taken already. Give the record files with --record-file, or leave out --cluster-id to detach without them (no Talos configuration is then changed)", attach.FileRecord, clusterID, dir))
-		}
-		fmt.Fprintf(stderr, "Taking %d %s of %s from %s.\n", len(found), attach.FileRecord, clusterID, dir)
-		recordFiles = append(recordFiles, found...)
-		from = fmt.Sprintf("with %s from %s", recordFilesN(len(found)), dir)
-		if len(recordFiles) > len(found) {
-			from += fmt.Sprintf(" and %d given with --record-file", len(recordFiles)-len(found))
+		default:
+			taken = found
+			fmt.Fprintf(stderr, "Taking %d %s of %s from %s.\n", len(found), attach.FileRecord, clusterID, dir)
+			recordFiles = append(recordFiles, found...)
+			from = fmt.Sprintf("with %s from %s", recordFilesN(len(found)), dir)
+			if len(recordFiles) > len(found) {
+				from += fmt.Sprintf(" and %d given with --record-file", len(recordFiles)-len(found))
+			}
 		}
 	}
 	if len(recordFiles) > 0 {
