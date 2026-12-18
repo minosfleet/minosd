@@ -606,7 +606,7 @@ func (s *Server) ResolveConfigImport(ctx context.Context, req server.ResolveConf
 		// Only its description writes a described cluster's intent.
 		if d, err := described(ctx, q, req.ClusterId); err != nil || d {
 			if d {
-				resp = server.ResolveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem(describedCluster, server.ConfigImportConflictDescribedCluster))
+				resp = server.ResolveConfigImport409ApplicationProblemPlusJSONResponse(describedConfigImportProblem())
 			}
 			return err
 		}

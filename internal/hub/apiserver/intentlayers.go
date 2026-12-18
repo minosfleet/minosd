@@ -224,7 +224,7 @@ func (s *Server) CreateIntentLayer(ctx context.Context, req server.CreateIntentL
 		// Only its description writes a described cluster's intent.
 		if d, err := described(ctx, q, req.ClusterId); err != nil || d {
 			if d {
-				resp = server.CreateIntentLayer409ApplicationProblemPlusJSONResponse(problem(409, describedCluster))
+				resp = server.CreateIntentLayer409ApplicationProblemPlusJSONResponse(describedProblem())
 			}
 			return err
 		}
@@ -376,7 +376,7 @@ func (s *Server) ReplaceIntentLayer(ctx context.Context, req server.ReplaceInten
 		// Only its description writes a described cluster's intent.
 		if d, err := described(ctx, q, req.ClusterId); err != nil || d {
 			if d {
-				resp = server.ReplaceIntentLayer409ApplicationProblemPlusJSONResponse(problem(409, describedCluster))
+				resp = server.ReplaceIntentLayer409ApplicationProblemPlusJSONResponse(describedProblem())
 			}
 			return err
 		}
@@ -467,7 +467,7 @@ func (s *Server) DeleteIntentLayer(ctx context.Context, req server.DeleteIntentL
 		// Only its description writes a described cluster's intent.
 		if d, err := described(ctx, q, req.ClusterId); err != nil || d {
 			if d {
-				resp = server.DeleteIntentLayer409ApplicationProblemPlusJSONResponse(problem(409, describedCluster))
+				resp = server.DeleteIntentLayer409ApplicationProblemPlusJSONResponse(describedProblem())
 			}
 			return err
 		}

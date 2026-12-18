@@ -55,8 +55,6 @@ var unset = map[string]string{
 	"Digest.Algorithm":   "decoded and checked, answered as the agent's JSON",
 	"Digest.Hex":         "decoded and checked, answered as the agent's JSON",
 	"DigestValue.Digest": "decoded and checked, answered as the agent's JSON",
-	// Fields of the problem document that the hub leaves to the default.
-	"Problem.Type": "about:blank, the default of RFC 9457",
 }
 
 // generatedOnly are names of the generated server's own types, not of the

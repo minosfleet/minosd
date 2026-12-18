@@ -12,7 +12,8 @@ import (
 )
 
 // A cluster's description: the owner's files as written, kept, read back
-// and deleted. The hub does not apply it, and it leaves the intent alone.
+// and deleted. A save makes the cluster's intent its rendering
+// (describedintent.go).
 
 const descriptionPrefix = "ds"
 

@@ -5,12 +5,15 @@ import (
 	"slices"
 )
 
-// MaxIntentLayers and MaxIntentText are the most layers an intent holds
-// and the most bytes their texts hold together: a description that
-// renders to more is refused. The hub's store holds the same numbers.
+// MaxIntentLayers is the most layers an intent holds, as the hub's store
+// keeps it. MaxIntentText is the most bytes of layer text a rendering may
+// hold: what the agent reads of the intent in one answer (256 KiB of text
+// and 4 KiB besides) less room for the layers' ids, digests and targets,
+// below the 1 MiB the store would take. A description that renders to
+// more is refused, so that the agent can always read its intent.
 const (
 	MaxIntentLayers = 100
-	MaxIntentText   = 1 << 20
+	MaxIntentText   = 224 << 10
 )
 
 // IntentLayer is one layer of the intent a description renders to: a

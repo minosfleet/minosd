@@ -442,7 +442,7 @@ func (s *Server) SaveConfigImport(ctx context.Context, req server.SaveConfigImpo
 		// Only its description writes a described cluster's intent.
 		if d, err := described(ctx, q, req.ClusterId); err != nil || d {
 			if d {
-				resp = server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem(describedCluster, server.ConfigImportConflictDescribedCluster))
+				resp = server.SaveConfigImport409ApplicationProblemPlusJSONResponse(describedConfigImportProblem())
 			}
 			return err
 		}

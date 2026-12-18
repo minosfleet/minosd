@@ -116,7 +116,7 @@ func (s *Server) CreateClusterIntent(_ context.Context, req server.CreateCluster
 	}
 	// Only its description writes a described cluster's intent.
 	if _, ok := s.descriptions[req.ClusterId]; ok {
-		return server.CreateClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, describedCluster)), nil
+		return server.CreateClusterIntent409ApplicationProblemPlusJSONResponse(describedProblem()), nil
 	}
 	scope := "createClusterIntent/" + req.ClusterId
 	prev, reqHash, mismatch := s.replay(scope, req.Params.IdempotencyKey, req.Body)
@@ -238,7 +238,7 @@ func (s *Server) ReplaceClusterIntent(_ context.Context, req server.ReplaceClust
 	}
 	// Only its description writes a described cluster's intent.
 	if _, ok := s.descriptions[req.ClusterId]; ok {
-		return server.ReplaceClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, describedCluster)), nil
+		return server.ReplaceClusterIntent409ApplicationProblemPlusJSONResponse(describedProblem()), nil
 	}
 	in, ok := s.intents[req.ClusterId]
 	if !ok {
@@ -278,7 +278,7 @@ func (s *Server) DeleteClusterIntent(_ context.Context, req server.DeleteCluster
 	}
 	// Only its description writes a described cluster's intent.
 	if _, ok := s.descriptions[req.ClusterId]; ok {
-		return server.DeleteClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, describedCluster)), nil
+		return server.DeleteClusterIntent409ApplicationProblemPlusJSONResponse(describedProblem()), nil
 	}
 	in, ok := s.intents[req.ClusterId]
 	if !ok {

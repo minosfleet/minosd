@@ -317,11 +317,12 @@ func runDescribePush(ctx context.Context, args []string, stdout, stderr io.Write
 	fs := newFlagSet("describe push", "minosctl describe push saves a description and its layer files on the hub, as written.", stderr)
 	var hub hubFlags
 	var clusterID, file string
-	var force bool
+	var force, replaceIntent bool
 	hub.register(fs)
 	fs.StringVar(&clusterID, "cluster-id", "", "the cluster `ID`")
 	fs.StringVar(&file, "f", "", "the description `file`")
 	fs.BoolVar(&force, "force", false, "replace the hub's description whatever version it is")
+	fs.BoolVar(&replaceIntent, "replace-intent", false, "on the first push, replace the cluster's intent written apart from a description")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -386,6 +387,13 @@ func runDescribePush(ctx context.Context, args []string, stdout, stderr io.Write
 	var refused *client.DescriptionProblem
 	var body []byte
 	if etag == "" {
+		// The first push makes the cluster's intent the description's
+		// rendering: an intent written apart is replaced only when asked.
+		if in, err := c.GetClusterIntentWithResponse(ctx, clusterID); err != nil {
+			return fail(1, fmt.Errorf("could not ask the hub at %s: %v", base, unwrapURLError(err)))
+		} else if in.JSON200 != nil && !replaceIntent {
+			return fail(1, fmt.Errorf("the cluster has an intent (version %d) written apart from a description: a push makes the description's rendering its intent. Push with --replace-intent to replace it; its versions stay in the intent's history", in.JSON200.Version))
+		}
 		key := rand.Text()
 		r, err := c.CreateClusterDescriptionWithResponse(ctx, clusterID, &client.CreateClusterDescriptionParams{IdempotencyKey: &key}, writeOf(u))
 		if err != nil {
@@ -395,7 +403,7 @@ func runDescribePush(ctx context.Context, args []string, stdout, stderr io.Write
 		if status == http.StatusConflict {
 			// Two conflicts: a description saved since the push began, or
 			// an intent the description may not replace (its detail says).
-			if p := r.ApplicationproblemJSON409; p != nil && p.Detail != nil && !strings.Contains(*p.Detail, "has a description") {
+			if p := r.ApplicationproblemJSON409; p != nil && p.Detail != nil && !strings.Contains(*p.Detail, "the cluster has a description; read it") {
 				return fail(1, fmt.Errorf("the hub refused it: %s", printable(*p.Detail)))
 			}
 			return fail(1, errors.New("the hub has a description of the cluster now, saved since this push began: pull it first"))

@@ -106,6 +106,10 @@ func TestAnUploadIsRefused(t *testing.T) {
 		{"more layers of the intent than 100", func(u *Upload) {
 			u.Files[0].Text += strings.Repeat("    - to: all\n      file: patches/all.yaml\n", 48)
 		}, "renders to 101 layers of the intent"},
+		{"more layer text in the intent than the agent reads", func(u *Upload) {
+			// `to: all` copies the text into two layers of the intent.
+			u.Files[2].Text += "#" + strings.Repeat("x", 120<<10) + "\n"
+		}, "bytes of layer text in the intent"},
 		{"more than 100 layers", func(u *Upload) {
 			u.Files[0].Text += strings.Repeat("    - to: all\n      file: patches/all.yaml\n", 98)
 		}, "102 layers: a hub keeps at most 100"},

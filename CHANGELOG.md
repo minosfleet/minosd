@@ -3,6 +3,21 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
+## Unreleased
+
+### Changes
+
+- A cluster description is kept on the hub as written: `minosctl
+  describe push`, `pull` and `plan`.
+- A pushed description becomes the cluster's intent; while it is kept,
+  the intent's other writes are refused (409, problem type
+  `described-cluster`). The first push over an intent written apart
+  needs `--replace-intent`.
+
+### Upgrade notes
+
+- New tables for descriptions; nothing to do.
+
 ## 0.2.0-alpha.17
 
 A pre-release of fixes: what an outside review of 0.2.0-alpha.16 found,

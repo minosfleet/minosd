@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { UNREACHABLE } from "../lib/stream";
-import { ApiError, apiFetch } from "./fetcher";
+import { ApiError, apiFetch, describedClusterType, isDescribedCluster } from "./fetcher";
 import { getListClustersUrl } from "./gen/minosd";
 
 describe("apiFetch", () => {
@@ -39,5 +39,14 @@ describe("apiFetch", () => {
     expect(getListClustersUrl({ health: ["degraded", "unhealthy"], sort: "-name", pageSize: 100 })).toBe(
       "/api/v1alpha1/clusters?health=degraded&health=unhealthy&sort=-name&pageSize=100",
     );
+  });
+});
+
+describe("isDescribedCluster", () => {
+  it("tells the described cluster's 409 by its problem type, not by words", () => {
+    expect(isDescribedCluster(new ApiError(409, { type: describedClusterType, detail: "any words" }))).toBe(true);
+    expect(isDescribedCluster(new ApiError(409, { detail: "the cluster has a description" }))).toBe(false);
+    expect(isDescribedCluster(new ApiError(412, { type: describedClusterType }))).toBe(false);
+    expect(isDescribedCluster(new Error("x"))).toBe(false);
   });
 });

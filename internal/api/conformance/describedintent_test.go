@@ -67,6 +67,20 @@ func layerLine(t *testing.T, l client.IntentLayer) string {
 	return kind + " " + who + " " + v
 }
 
+// layerLines are the cluster's layers in the order they take effect.
+func layerLines(t *testing.T, h *harness, clusterID string) string {
+	t.Helper()
+	ls, err := h.c.ListIntentLayersWithResponse(context.Background(), clusterID, nil)
+	if err != nil || ls.JSON200 == nil {
+		t.Fatalf("%v", err)
+	}
+	var got []string
+	for _, l := range ls.JSON200.Items {
+		got = append(got, layerLine(t, l))
+	}
+	return strings.Join(got, "|")
+}
+
 // testDescribedIntent: saving a description makes the cluster's intent its
 // rendering, and from then on only the description writes the intent.
 func testDescribedIntent(t *testing.T, h *harness) {
@@ -74,6 +88,10 @@ func testDescribedIntent(t *testing.T, h *harness) {
 	cl := attach(t, h, "rendered")
 	if r, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr(intentV1)}); err != nil || r.StatusCode() != http.StatusCreated {
 		t.Fatalf("create intent: %v", err)
+	}
+	// A layer written by hand, which the rendering replaces with the rest.
+	if r, err := h.c.CreateIntentLayerWithResponse(ctx, cl.Id, nil, client.IntentLayerWrite{Target: roleTarget(t, client.Controlplane), Patches: "machine:\n  sysctls:\n    net.core.somaxconn: \"7\"\n"}); err != nil || r.StatusCode() != http.StatusCreated {
+		t.Fatalf("create layer: %v", err)
 	}
 	r, err := h.c.CreateClusterDescriptionWithResponse(ctx, cl.Id, nil, describedWrite())
 	if err != nil || r.StatusCode() != http.StatusCreated {
@@ -85,21 +103,14 @@ func testDescribedIntent(t *testing.T, h *harness) {
 		if err != nil || in.JSON200 == nil {
 			t.Fatalf("%v %d", err, in.StatusCode())
 		}
-		if in.JSON200.Version != 2 || in.JSON200.Patches != nil || in.JSON200.Form != client.IntentFormPatches {
+		if in.JSON200.Version != 3 || in.JSON200.Patches != nil || in.JSON200.Form != client.IntentFormPatches {
 			t.Errorf("intent: version %d, text %v, form %s", in.JSON200.Version, in.JSON200.Patches, in.JSON200.Form)
 		}
-		ls, err := h.c.ListIntentLayersWithResponse(ctx, cl.Id, nil)
-		if err != nil || ls.JSON200 == nil {
-			t.Fatalf("%v %d", err, ls.StatusCode())
-		}
-		var got []string
-		for _, l := range ls.JSON200.Items {
-			got = append(got, layerLine(t, l))
-		}
 		// all, as a pair; the role; the group's one member; the machine.
-		want := []string{`role controlplane "1"`, `role worker "1"`, `role worker "2"`, `match hostname=w-1 "3"`, `match hostname=w-1 "4"`}
-		if strings.Join(got, "|") != strings.Join(want, "|") {
-			t.Errorf("layers\n%q\nwant\n%q", got, want)
+		// The layer written by hand is gone.
+		want := `role controlplane "1"|role worker "1"|role worker "2"|match hostname=w-1 "3"|match hostname=w-1 "4"`
+		if got := layerLines(t, h, cl.Id); got != want {
+			t.Errorf("layers\n%s\nwant\n%s", got, want)
 		}
 	})
 
@@ -139,6 +150,9 @@ func testDescribedIntent(t *testing.T, h *harness) {
 			"revert": func() (int, []byte, error) {
 				return code(h.c.RevertClusterIntentWithResponse(ctx, cl.Id, &client.RevertClusterIntentParams{IfMatch: etag}, client.IntentRevertRequest{ApplyRequestId: "apl-none", DryRun: &dry}))
 			},
+			"resolve a config import": func() (int, []byte, error) {
+				return code(h.c.ResolveConfigImportWithResponse(ctx, cl.Id, "ci-none", nil, client.ConfigImportResolution{IntentVersion: in.JSON200.Version}))
+			},
 			"save a config import": func() (int, []byte, error) {
 				return code(h.c.SaveConfigImportWithResponse(ctx, cl.Id, "ci-none", nil, client.ConfigImportSave{}))
 			},
@@ -148,7 +162,7 @@ func testDescribedIntent(t *testing.T, h *harness) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if status != http.StatusConflict || !strings.Contains(string(body), "the cluster has a description") {
+			if status != http.StatusConflict || !strings.Contains(string(body), `"type":"https://minosd.io/problems/described-cluster"`) {
 				t.Errorf("%s: %d %s", name, status, body)
 			}
 		}
@@ -166,17 +180,18 @@ func testDescribedIntent(t *testing.T, h *harness) {
 			t.Fatalf("%v %d %s", err, r.StatusCode(), r.Body)
 		}
 		in, _ := h.c.GetClusterIntentWithResponse(ctx, cl.Id)
-		if in.JSON200.Version != 3 {
-			t.Errorf("version %d, want 3", in.JSON200.Version)
+		if in.JSON200.Version != 4 {
+			t.Errorf("version %d, want 4", in.JSON200.Version)
 		}
-		ls, _ := h.c.ListIntentLayersWithResponse(ctx, cl.Id, nil)
-		if got := layerLine(t, ls.JSON200.Items[0]); got != `role controlplane "9"` {
-			t.Errorf("first layer %s", got)
+		// Every layer of the earlier rendering is gone.
+		want := `role controlplane "9"|role worker "9"|role worker "2"|match hostname=w-1 "3"|match hostname=w-1 "4"`
+		if got := layerLines(t, h, cl.Id); got != want {
+			t.Errorf("layers\n%s\nwant\n%s", got, want)
 		}
 		if _, err := h.c.ReplaceClusterDescriptionWithResponse(ctx, cl.Id, &client.ReplaceClusterDescriptionParams{IfMatch: `"stale"`}, w); err != nil {
 			t.Fatal(err)
 		}
-		if again, _ := h.c.GetClusterIntentWithResponse(ctx, cl.Id); again.JSON200.Version != 3 {
+		if again, _ := h.c.GetClusterIntentWithResponse(ctx, cl.Id); again.JSON200.Version != 4 {
 			t.Errorf("the same files gave version %d", again.JSON200.Version)
 		}
 	})
@@ -186,7 +201,7 @@ func testDescribedIntent(t *testing.T, h *harness) {
 			t.Fatalf("%v %d", err, r.StatusCode())
 		}
 		in, _ := h.c.GetClusterIntentWithResponse(ctx, cl.Id)
-		if in.JSON200 == nil || in.JSON200.Version != 3 {
+		if in.JSON200 == nil || in.JSON200.Version != 4 {
 			t.Fatalf("the intent after the delete: %+v", in.JSON200)
 		}
 		r, err := h.c.CreateIntentLayerWithResponse(ctx, cl.Id, nil, client.IntentLayerWrite{Target: roleTarget(t, client.Worker), Patches: "machine:\n  sysctls:\n    a.b: \"1\"\n"})

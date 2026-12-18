@@ -282,7 +282,7 @@ func (s *Server) SaveConfigImport(_ context.Context, req server.SaveConfigImport
 	}
 	// Only its description writes a described cluster's intent.
 	if _, ok := s.descriptions[req.ClusterId]; ok {
-		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem(describedCluster, server.ConfigImportConflictDescribedCluster)), nil
+		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(describedConfigImportProblem()), nil
 	}
 	body := *req.Body
 	scope := "saveConfigImport/" + req.ClusterId + "/" + req.Id
@@ -460,7 +460,7 @@ func (s *Server) ResolveConfigImport(_ context.Context, req server.ResolveConfig
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.descriptions[req.ClusterId]; ok {
-		return server.ResolveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem(describedCluster, server.ConfigImportConflictDescribedCluster)), nil
+		return server.ResolveConfigImport409ApplicationProblemPlusJSONResponse(describedConfigImportProblem()), nil
 	}
 	if _, ok := s.configImportOf(req.ClusterId, req.Id); !ok {
 		return server.ResolveConfigImport404ApplicationProblemPlusJSONResponse(problem(404, "no such config import")), nil

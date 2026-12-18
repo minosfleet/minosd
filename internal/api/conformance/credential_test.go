@@ -89,10 +89,6 @@ func TestNoCredentialNoAccess(t *testing.T) {
 		if r, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr(intentV1)}); err != nil || r.StatusCode() != http.StatusCreated {
 			t.Fatalf("create intent: %v", err)
 		}
-		// A description, so that its read answers 200 too.
-		if r, err := h.c.CreateClusterDescriptionWithResponse(ctx, cl.Id, nil, aDescription("1")); err != nil || r.StatusCode() != http.StatusCreated {
-			t.Fatalf("create description: %v", err)
-		}
 		if err := h.srv.Observe(cl.Id, observation(cl.Id, time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC))); err != nil {
 			t.Fatal(err)
 		}
@@ -160,6 +156,17 @@ func TestNoCredentialNoAccess(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// A description, so that its read answers 200 too: made last, since
+		// from then on only it writes the intent. Its rendering replaces the
+		// layer made above, so the layers' reads use one of its own.
+		if r, err := h.c.CreateClusterDescriptionWithResponse(ctx, cl.Id, nil, aDescription("1")); err != nil || r.StatusCode() != http.StatusCreated {
+			t.Fatalf("create description: %v", err)
+		}
+		rendered, err := h.c.ListIntentLayersWithResponse(ctx, cl.Id, nil)
+		if err != nil || rendered.JSON200 == nil || len(rendered.JSON200.Items) == 0 {
+			t.Fatalf("the rendered layers: %v", err)
+		}
+		layer = rendered.JSON200.Items[0]
 		auditBefore := auditLog(t, h)
 		if len(machines.JSON200.Items) == 0 || len(changes.JSON200.Items) == 0 || len(auditBefore) == 0 {
 			t.Fatal("nothing observed or recorded to read")
