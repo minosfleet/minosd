@@ -19,15 +19,18 @@ func describedCopy(t *testing.T, uuid bool) string {
 	if err := os.CopyFS(dir, os.DirFS(from)); err != nil {
 		t.Fatal(err)
 	}
+	f := filepath.Join(dir, "cluster.yaml")
+	b, err := os.ReadFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A hub does not apply replace yet.
+	text := strings.Replace(string(b), "      replace:\n        - ResolverConfig:nameservers\n", "", 1)
 	if !uuid {
-		f := filepath.Join(dir, "cluster.yaml")
-		b, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(f, []byte(strings.Replace(string(b), "{uuid: 4c4c4544-0042-3510-8052-b4c04f4e3732}", "{serial: CZJ1234X}", 1)), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		text = strings.Replace(text, "{uuid: 4c4c4544-0042-3510-8052-b4c04f4e3732}", "{serial: CZJ1234X}", 1)
+	}
+	if err := os.WriteFile(f, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	return dir
 }
