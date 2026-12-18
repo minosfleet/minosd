@@ -963,6 +963,11 @@ test("the editor completes Talos fields from the hub's read of the cluster's lin
   await page.keyboard.type("ty");
   await expect(list.getByRole("option", { name: /^type/ })).toBeVisible();
   await page.keyboard.press("Enter");
+  // The value is typed only once the key is in and the list has closed:
+  // typed while the key's option is still being taken, it would not open
+  // the values' list (seen on CI, 2026-12-18).
+  await expect(list).toBeHidden();
+  await expect(page.locator(".cm-line").nth(1)).toHaveText(/^\s+type:\s*$/);
   await page.keyboard.type("w");
   await expect(list.getByRole("option", { name: /^worker/ })).toBeVisible();
   await page.keyboard.press("Enter");
