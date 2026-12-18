@@ -260,7 +260,7 @@ model ConfigImportCheckMachine {
 }
 
 /** Why a config import cannot be read as a proposal or saved (409). New values may be added. */
-@extension("x-enum-varnames", #["ConfigImportConflictNotReady", "ConfigImportConflictNotAvailable", "ConfigImportConflictRefusedParts", "ConfigImportConflictIntentChanged", "ConfigImportConflictNotWhole", "ConfigImportConflictNotCompared", "ConfigImportConflictMachineNotRead", "ConfigImportConflictMachineChanged", "ConfigImportConflictLineNotManaged", "ConfigImportConflictNotPreviewed", "ConfigImportConflictNotADifference", "ConfigImportConflictNotResolved", "ConfigImportConflictMachineCovered"])
+@extension("x-enum-varnames", #["ConfigImportConflictNotReady", "ConfigImportConflictNotAvailable", "ConfigImportConflictRefusedParts", "ConfigImportConflictIntentChanged", "ConfigImportConflictNotWhole", "ConfigImportConflictNotCompared", "ConfigImportConflictMachineNotRead", "ConfigImportConflictMachineChanged", "ConfigImportConflictLineNotManaged", "ConfigImportConflictNotPreviewed", "ConfigImportConflictNotADifference", "ConfigImportConflictNotResolved", "ConfigImportConflictMachineCovered", "ConfigImportConflictDescribedCluster"])
 enum ConfigImportConflict {
   /** The import is not ready yet. */
   notReady,
@@ -316,6 +316,12 @@ enum ConfigImportConflict {
 
   /** A resolution: a machine to add is already in the configuration. */
   machineCovered,
+
+  /**
+   * The cluster has a description: only the description writes its intent. Push the description,
+   * or delete it first.
+   */
+  describedCluster,
 }
 
 /**

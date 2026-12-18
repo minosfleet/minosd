@@ -165,6 +165,13 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 			resp = server.RevertClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
 			return err
 		}
+		// Only its description writes a described cluster's intent.
+		if d, err := described(ctx, q, req.ClusterId); err != nil || d {
+			if d {
+				resp = server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(409, describedCluster), &core.RevertError{Reason: string(server.IntentRevertRefusedDescribedCluster)}))
+			}
+			return err
+		}
 		row, found, err := getIntent(ctx, q, req.ClusterId)
 		if err != nil {
 			return err

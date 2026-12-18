@@ -143,6 +143,10 @@ func (s *Server) CreateIntentLayer(_ context.Context, req server.CreateIntentLay
 	if _, ok := s.clusters[req.ClusterId]; !ok {
 		return server.CreateIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
 	}
+	// Only its description writes a described cluster's intent.
+	if _, ok := s.descriptions[req.ClusterId]; ok {
+		return server.CreateIntentLayer409ApplicationProblemPlusJSONResponse(problem(409, describedCluster)), nil
+	}
 	body := *req.Body
 	scope := "createIntentLayer/" + req.ClusterId
 	prev, reqHash, mismatch := s.replay(scope, req.Params.IdempotencyKey, req.Body)
@@ -207,6 +211,10 @@ func (s *Server) ReplaceIntentLayer(_ context.Context, req server.ReplaceIntentL
 	if _, ok := s.clusters[req.ClusterId]; !ok {
 		return server.ReplaceIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
 	}
+	// Only its description writes a described cluster's intent.
+	if _, ok := s.descriptions[req.ClusterId]; ok {
+		return server.ReplaceIntentLayer409ApplicationProblemPlusJSONResponse(problem(409, describedCluster)), nil
+	}
 	l, ok := s.intentLayers[req.ClusterId][req.LayerId]
 	if !ok {
 		return server.ReplaceIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "the intent has no such layer")), nil
@@ -257,6 +265,10 @@ func (s *Server) DeleteIntentLayer(_ context.Context, req server.DeleteIntentLay
 
 	if _, ok := s.clusters[req.ClusterId]; !ok {
 		return server.DeleteIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
+	}
+	// Only its description writes a described cluster's intent.
+	if _, ok := s.descriptions[req.ClusterId]; ok {
+		return server.DeleteIntentLayer409ApplicationProblemPlusJSONResponse(problem(409, describedCluster)), nil
 	}
 	l, ok := s.intentLayers[req.ClusterId][req.LayerId]
 	if !ok {

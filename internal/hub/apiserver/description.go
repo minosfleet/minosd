@@ -163,7 +163,7 @@ func (s *Server) CreateClusterDescription(ctx context.Context, req server.Create
 	if found, err := s.clusterFound(ctx, req.ClusterId); err != nil || !found {
 		return server.CreateClusterDescription404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), err
 	}
-	_, problems, err := describe.CheckUpload(ctx, u)
+	d, problems, err := checkDescription(ctx, u)
 	if err != nil {
 		return nil, err
 	}
@@ -209,8 +209,19 @@ func (s *Server) CreateClusterDescription(ctx context.Context, req server.Create
 			resp = server.CreateClusterDescription422ApplicationProblemPlusJSONResponse(descriptionRefused(problems))
 			return nil
 		}
+		prevIntent, conflict, err := describedIntentPrev(ctx, q, req.ClusterId)
+		if err != nil {
+			return err
+		}
+		if conflict {
+			resp = server.CreateClusterDescription409ApplicationProblemPlusJSONResponse(problem(409, wholeIntentHeld))
+			return nil
+		}
 		row, err := s.saveDescription(ctx, q, req.ClusterId, u, nil)
 		if err != nil {
+			return err
+		}
+		if _, err := s.saveDescribed(ctx, q, ev, req.ClusterId, d, prevIntent); err != nil {
 			return err
 		}
 		view := descriptionView(row, u)
@@ -292,7 +303,7 @@ func (s *Server) ReplaceClusterDescription(ctx context.Context, req server.Repla
 	}); err != nil || early != nil {
 		return early, err
 	}
-	_, problems, err := describe.CheckUpload(ctx, u)
+	d, problems, err := checkDescription(ctx, u)
 	if err != nil {
 		return nil, err
 	}
@@ -320,7 +331,18 @@ func (s *Server) ReplaceClusterDescription(ctx context.Context, req server.Repla
 			return nil
 		}
 		if !same {
+			prevIntent, conflict, err := describedIntentPrev(ctx, q, req.ClusterId)
+			if err != nil {
+				return err
+			}
+			if conflict {
+				resp = server.ReplaceClusterDescription409ApplicationProblemPlusJSONResponse(problem(409, wholeIntentHeld))
+				return nil
+			}
 			if row, err = s.saveDescription(ctx, q, req.ClusterId, u, &row); err != nil {
+				return err
+			}
+			if _, err := s.saveDescribed(ctx, q, ev, req.ClusterId, d, prevIntent); err != nil {
 				return err
 			}
 			ev.Publish(server.ResourceKindClusterDescription, row.ID, server.Updated, req.ClusterId)

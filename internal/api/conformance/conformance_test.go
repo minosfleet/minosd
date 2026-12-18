@@ -56,6 +56,7 @@ func TestContract(t *testing.T) {
 		// Last: its cluster's machines would count in the fleet-wide checks above.
 		t.Run("intent", func(t *testing.T) { testIntent(t, h) })
 		t.Run("description", func(t *testing.T) { testDescription(t, h) })
+		t.Run("described intent", func(t *testing.T) { testDescribedIntent(t, h) })
 		t.Run("intent layers", func(t *testing.T) { testIntentLayers(t, h) })
 		t.Run("intent edits", func(t *testing.T) { testIntentEdits(t, h) })
 		t.Run("intent validation", func(t *testing.T) { testIntentValidation(t, h) })
@@ -2261,8 +2262,10 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 	if r, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr(intentV1)}); err != nil || r.StatusCode() != http.StatusCreated {
 		t.Fatalf("create intent: %v", err)
 	}
-	// A description, so that its read is made with text.
-	if r, err := h.c.CreateClusterDescriptionWithResponse(ctx, cl.Id, nil, aDescription("1024")); err != nil || r.StatusCode() != http.StatusCreated {
+	// A description, of a cluster of its own (it writes that cluster's
+	// intent), so that its read is made with text.
+	described := attach(t, h, "secrets-described")
+	if r, err := h.c.CreateClusterDescriptionWithResponse(ctx, described.Id, nil, aDescription("1024")); err != nil || r.StatusCode() != http.StatusCreated {
 		t.Fatalf("create description: %v", err)
 	}
 	allowApply(t, h, cl)
@@ -2423,7 +2426,7 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 			return code(r, err)
 		},
 		func() (int, []byte, error) {
-			r, err := h.c.GetClusterDescriptionWithResponse(ctx, cl.Id)
+			r, err := h.c.GetClusterDescriptionWithResponse(ctx, described.Id)
 			return code(r, err)
 		},
 		func() (int, []byte, error) {

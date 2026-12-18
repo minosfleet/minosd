@@ -439,6 +439,13 @@ func (s *Server) SaveConfigImport(ctx context.Context, req server.SaveConfigImpo
 			resp = server.SaveConfigImport404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
 			return err
 		}
+		// Only its description writes a described cluster's intent.
+		if d, err := described(ctx, q, req.ClusterId); err != nil || d {
+			if d {
+				resp = server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem(describedCluster, server.ConfigImportConflictDescribedCluster))
+			}
+			return err
+		}
 		prev, reqHash, mismatch, err := s.replay(ctx, q, scope, req.Params.IdempotencyKey, body)
 		if err != nil {
 			return err

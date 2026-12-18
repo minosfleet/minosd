@@ -45,6 +45,10 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 	if _, ok := s.clusters[req.ClusterId]; !ok {
 		return server.RevertClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
 	}
+	// Only its description writes a described cluster's intent.
+	if _, ok := s.descriptions[req.ClusterId]; ok {
+		return server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(409, describedCluster), &core.RevertError{Reason: string(server.IntentRevertRefusedDescribedCluster)})), nil
+	}
 	in, ok := s.intents[req.ClusterId]
 	if !ok {
 		return server.RevertClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent")), nil

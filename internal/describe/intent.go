@@ -5,9 +5,13 @@ import (
 	"slices"
 )
 
-// MaxIntentLayers is the most layers an intent holds: a description that
-// renders to more is refused.
-const MaxIntentLayers = 100
+// MaxIntentLayers and MaxIntentText are the most layers an intent holds
+// and the most bytes their texts hold together: a description that
+// renders to more is refused. The hub's store holds the same numbers.
+const (
+	MaxIntentLayers = 100
+	MaxIntentText   = 1 << 20
+)
 
 // IntentLayer is one layer of the intent a description renders to: a
 // role layer when Role is set, else a match layer by Match. Position is
@@ -70,8 +74,15 @@ func (d *Description) IntentLayers() ([]IntentLayer, Problems) {
 			}
 		}
 	}
-	if len(out) > MaxIntentLayers {
+	size := 0
+	for _, l := range out {
+		size += len(l.Text)
+	}
+	switch {
+	case len(out) > MaxIntentLayers:
 		return nil, Problems{{Where: "spec.layers", What: fmt.Sprintf("renders to %d layers of the intent (a pair for each `to: all`, one for each member of a group): a hub keeps at most %d", len(out), MaxIntentLayers)}}
+	case size > MaxIntentText:
+		return nil, Problems{{Where: "spec.layers", What: fmt.Sprintf("renders to %d bytes of layer text in the intent (a copy for each layer it renders to): a hub keeps at most %d", size, MaxIntentText)}}
 	}
 	return out, nil
 }
