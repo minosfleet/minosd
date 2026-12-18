@@ -27,6 +27,7 @@ const affects: Record<string, string[]> = {
   auditEvent: ["audit-events"],
   clusterIntent: ["clusters"],
   clusterDescription: ["clusters"],
+  clusterLead: ["clusters"],
   intentLayer: ["clusters"],
   intentReport: ["clusters", "machines"],
   attachLink: ["clusters"],

@@ -114,6 +114,9 @@ enum ResourceKind {
 
   /** A cluster's description; id is the description's id. Its files are not in the event. */
   clusterDescription,
+
+  /** Who leads a cluster's configuration, or its offer; id is the cluster's id. */
+  clusterLead,
 }
 
 enum ResourceAction {

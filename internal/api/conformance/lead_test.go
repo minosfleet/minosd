@@ -3,6 +3,7 @@ package conformance_test
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -138,6 +139,27 @@ func testLead(t *testing.T, h *harness) {
 		}
 		if tk, _ := h.c.GetTokenWithResponse(ctx, limited.Id); tk.StatusCode() != http.StatusNotFound {
 			t.Errorf("the writer's token after the lead came back: %d", tk.StatusCode())
+		}
+	})
+
+	t.Run("a change of the lead is an event on the live stream", func(t *testing.T) {
+		evCl := attach(t, h, "led-event")
+		if r, err := h.c.CreateClusterDescriptionWithResponse(ctx, evCl.Id, nil, aDescription("1")); err != nil || r.StatusCode() != http.StatusCreated {
+			t.Fatalf("the description: %v %d", err, r.StatusCode())
+		}
+		tk := limitedToken(t, h.c, evCl.Id)
+		live := openStream(t, h, nil)
+		if r, _ := h.c.ReplaceClusterLeadWithResponse(ctx, evCl.Id, &client.ReplaceClusterLeadParams{IfMatch: quoted("hub")}, external("git: x", tk.Id)); r.JSON200 == nil {
+			t.Fatalf("the move: %d %s", r.StatusCode(), r.Body)
+		}
+		// A cluster created after the move ends the read: every event before
+		// it has arrived by then.
+		end := createCluster(t, h, "led-event-end")
+		events := readEvents(t, live, func(e sse) bool { return strings.Contains(e.data, `"id":"`+end.Id+`"`) })
+		if !slices.ContainsFunc(events, func(e sse) bool {
+			return strings.Contains(e.data, `"kind":"clusterLead"`) && strings.Contains(e.data, `"id":"`+evCl.Id+`"`)
+		}) {
+			t.Error("no event of the lead")
 		}
 	})
 

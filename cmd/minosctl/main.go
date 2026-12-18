@@ -49,6 +49,7 @@ Usage:
   minosctl token    list, create and revoke the tokens a hub issued
   minosctl intent   format a file of patches, or rewrite it for Talos 1.14, through a hub
   minosctl describe check a cluster description and render each machine's configuration, offline
+  minosctl lead     say who leads a cluster's configuration, the hub or a writer such as CI, and change it
   minosctl link-ca  save the hub's link CA certificate, for attach --hub-ca-file, and print its fingerprint
   minosctl version  print the version
 
@@ -87,6 +88,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runIntent(ctx, args[1:], stdout, stderr)
 	case "describe":
 		return runDescribe(ctx, args[1:], stdout, stderr)
+	case "lead":
+		return runLead(ctx, args[1:], stdout, stderr)
 	case "link-ca":
 		return runLinkCA(ctx, args[1:], stdout, stderr)
 	case "version":

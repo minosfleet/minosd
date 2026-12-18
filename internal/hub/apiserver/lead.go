@@ -138,7 +138,7 @@ func leadReference(ctx context.Context, q store.Queries, clusterID string) (ref 
 // by the caller, d the description written (nil for a delete): a problem
 // that refuses it, or activate when it is the pending writer's first
 // version equal to the reference, which moves the lead to the writer.
-func (s *Server) leadGate(ctx context.Context, q store.Queries, clusterID string, d *describe.Description) (refusal *server.Problem, activate bool, err error) {
+func (s *Server) leadGate(ctx context.Context, q store.Queries, ev *events.Batch, clusterID string, d *describe.Description) (refusal *server.Problem, activate bool, err error) {
 	l, err := leadOf(ctx, q, clusterID)
 	if err != nil || l.LeadBy != store.LeadExternal {
 		return nil, false, err
@@ -192,6 +192,7 @@ func (s *Server) leadGate(ctx context.Context, q store.Queries, clusterID string
 	if err := q.PutClusterLead(ctx, l); err != nil {
 		return nil, false, err
 	}
+	ev.Publish(server.ResourceKindClusterLead, clusterID, server.Updated, clusterID)
 	p := problem(409, "this version differs from what the hub holds, so the lead stays with the hub until a version equal to it arrives, or a person takes this one: "+strings.Join(diffs, "; "))
 	p.Type = ptr(leadNotEqualType)
 	return &p, false, nil
@@ -219,7 +220,7 @@ func ledElsewhere(l store.ClusterLead) *server.Problem {
 
 // activateLead moves a pending lead to its writer, in the caller's
 // transaction.
-func (s *Server) activateLead(ctx context.Context, q store.Queries, clusterID string) error {
+func (s *Server) activateLead(ctx context.Context, q store.Queries, ev *events.Batch, clusterID string) error {
 	l, err := leadOf(ctx, q, clusterID)
 	if err != nil {
 		return err
@@ -227,7 +228,11 @@ func (s *Server) activateLead(ctx context.Context, q store.Queries, clusterID st
 	l.State, l.ChangedAt, l.Etag = store.LeadActive, store.Micros(s.now()), newETag()
 	l.OfferAt, l.OfferDifferences, l.OfferFingerprint, l.TakenFingerprint, l.OfferReference = 0, "[]", "", "", ""
 	l.ChangedByKind, l.ChangedByID = savedBy(ctx)
-	return q.PutClusterLead(ctx, l)
+	if err := q.PutClusterLead(ctx, l); err != nil {
+		return err
+	}
+	ev.Publish(server.ResourceKindClusterLead, clusterID, server.Updated, clusterID)
+	return nil
 }
 
 // GetClusterLead reads who leads the cluster's configuration.
@@ -334,6 +339,7 @@ func (s *Server) ReplaceClusterLead(ctx context.Context, req server.ReplaceClust
 			if err := q.PutClusterLead(ctx, cur); err != nil {
 				return err
 			}
+			ev.Publish(server.ResourceKindClusterLead, req.ClusterId, server.Updated, req.ClusterId)
 			return answer(cur)
 		}
 		next := store.ClusterLead{ClusterID: req.ClusterId, LeadBy: string(body.By), State: store.LeadActive, ChangedAt: store.Micros(s.now()), Etag: newETag(), OfferDifferences: "[]"}
@@ -377,6 +383,7 @@ func (s *Server) ReplaceClusterLead(ctx context.Context, req server.ReplaceClust
 		if err := q.PutClusterLead(ctx, next); err != nil {
 			return err
 		}
+		ev.Publish(server.ResourceKindClusterLead, req.ClusterId, server.Updated, req.ClusterId)
 		return answer(next)
 	})
 	return resp, err

@@ -6218,6 +6218,7 @@ export const ResourceKind = {
   upgradeRequest: 'upgradeRequest',
   configImport: 'configImport',
   clusterDescription: 'clusterDescription',
+  clusterLead: 'clusterLead',
 } as const;
 
 /**
