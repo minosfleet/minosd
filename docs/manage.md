@@ -273,6 +273,13 @@ running request lets the current step finish. While paused nothing is
 cordoned or tried, and nothing times out. Stopping is not a rollback:
 upgraded machines stay upgraded.
 
+**Went back.** After an upgrade ends done over every machine, the hub
+compares later views with it. A Talos version, or an API server's or
+kubelet's image, older than that upgrade left is shown as "went back",
+with the upgrade it undid. It is usually an apply of an older file with
+`talosctl` or from Git: set the version there. The hub only tells; it
+changes nothing.
+
 ## Updating the agent from the hub
 
 An observe agent is updated with `minosctl attach`. A manage agent can

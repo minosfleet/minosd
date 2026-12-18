@@ -201,6 +201,42 @@ model ClusterObserved {
    * cluster has no intent.
    */
   intent?: IntentNodeCounts;
+
+  /**
+   * Where the cluster runs older than the hub's last finished upgrade of that kind left it: an
+   * apply of an older configuration outside the hub (talosctl, or a tool from Git), or a machine
+   * that joined on an older version. Computed by the hub at each read from this view and its own
+   * upgrade requests: the newest request of each kind that ended done over every machine, compared
+   * only with a view observed after it ended. Read-only: the hub changes nothing because of it.
+   * Absent when nothing is older.
+   */
+  @maxItems(2)
+  behind?: ClusterBehind[];
+}
+
+/** One kind in which the cluster runs older than the hub's last finished upgrade left it. */
+model ClusterBehind {
+  kind: UpgradeKind;
+
+  /** The version the hub's last finished upgrade of this kind went to. */
+  expected: string;
+
+  /**
+   * The versions seen that are older than expected, in version order: for kubernetes the image
+   * tags of the API servers and the kubelets, for talos the machines' Talos versions.
+   */
+  @minItems(1)
+  @maxItems(64)
+  older: string[];
+
+  /** The upgrade request that went to expected. */
+  requestId: string;
+
+  /** When that request ended. */
+  endedAt: utcDateTime;
+
+  /** Who made that request. */
+  requestedBy: Actor;
 }
 
 /** A cluster known to the hub: what the owner wrote, the attachment, and the observed view. */

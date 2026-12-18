@@ -4304,6 +4304,28 @@ type ClusterAccessSource struct {
 	Source AccessSource `json:"source"`
 }
 
+// ClusterBehind One kind in which the cluster runs older than the hub's last finished upgrade left it.
+type ClusterBehind struct {
+	// EndedAt When that request ended.
+	EndedAt time.Time `json:"endedAt"`
+
+	// Expected The version the hub's last finished upgrade of this kind went to.
+	Expected string `json:"expected"`
+
+	// Kind What an upgrade request upgrades.
+	Kind UpgradeKind `json:"kind"`
+
+	// Older The versions seen that are older than expected, in version order: for kubernetes the image
+	// tags of the API servers and the kubelets, for talos the machines' Talos versions.
+	Older []string `json:"older"`
+
+	// RequestId The upgrade request that went to expected.
+	RequestId string `json:"requestId"`
+
+	// RequestedBy Who made that request.
+	RequestedBy Actor `json:"requestedBy"`
+}
+
 // ClusterComponents The system components of a cluster. A cache: it is rebuilt from the cluster at every report of its agent.
 type ClusterComponents struct {
 	ClusterId string `json:"clusterId"`
@@ -4559,6 +4581,14 @@ type ClusterLabelMatch map[string]LabelValue
 
 // ClusterObserved A summary of what the agent last reported. A cache: it is rebuilt from the cluster.
 type ClusterObserved struct {
+	// Behind Where the cluster runs older than the hub's last finished upgrade of that kind left it: an
+	// apply of an older configuration outside the hub (talosctl, or a tool from Git), or a machine
+	// that joined on an older version. Computed by the hub at each read from this view and its own
+	// upgrade requests: the newest request of each kind that ended done over every machine, compared
+	// only with a view observed after it ended. Read-only: the hub changes nothing because of it.
+	// Absent when nothing is older.
+	Behind *[]ClusterBehind `json:"behind,omitempty"`
+
 	// Health Health of a cluster or of a machine, as last observed.
 	Health HealthStatus `json:"health"`
 

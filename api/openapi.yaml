@@ -8958,6 +8958,43 @@ components:
       unevaluatedProperties:
         not: {}
       description: One grant through which a user or a group reaches a cluster.
+    ClusterBehind:
+      type: object
+      required:
+        - kind
+        - expected
+        - older
+        - requestId
+        - endedAt
+        - requestedBy
+      properties:
+        kind:
+          $ref: '#/components/schemas/UpgradeKind'
+        expected:
+          type: string
+          description: The version the hub's last finished upgrade of this kind went to.
+        older:
+          type: array
+          items:
+            type: string
+          minItems: 1
+          maxItems: 64
+          description: |-
+            The versions seen that are older than expected, in version order: for kubernetes the image
+            tags of the API servers and the kubelets, for talos the machines' Talos versions.
+        requestId:
+          type: string
+          description: The upgrade request that went to expected.
+        endedAt:
+          type: string
+          format: date-time
+          description: When that request ended.
+        requestedBy:
+          $ref: '#/components/schemas/Actor'
+          description: Who made that request.
+      unevaluatedProperties:
+        not: {}
+      description: One kind in which the cluster runs older than the hub's last finished upgrade left it.
     ClusterComponents:
       type: object
       required:
@@ -9442,6 +9479,18 @@ components:
             How the machines compare with the cluster's intent, counted by the hub at each read from the
             agent's last comparisons: what the cluster's Intent tab shows, in counts. Absent when the
             cluster has no intent.
+        behind:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClusterBehind'
+          maxItems: 2
+          description: |-
+            Where the cluster runs older than the hub's last finished upgrade of that kind left it: an
+            apply of an older configuration outside the hub (talosctl, or a tool from Git), or a machine
+            that joined on an older version. Computed by the hub at each read from this view and its own
+            upgrade requests: the newest request of each kind that ended done over every machine, compared
+            only with a view observed after it ended. Read-only: the hub changes nothing because of it.
+            Absent when nothing is older.
       unevaluatedProperties:
         not: {}
       description: 'A summary of what the agent last reported. A cache: it is rebuilt from the cluster.'

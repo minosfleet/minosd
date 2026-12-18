@@ -286,6 +286,7 @@ func (s *Server) ListClusters(ctx context.Context, req server.ListClustersReques
 	if err := s.withIntentCounts(ctx, page); err != nil {
 		return nil, err
 	}
+	s.withBehind(ctx, page)
 	return server.ListClusters200JSONResponse{Items: nonNil(page), NextCursor: next}, nil
 }
 
@@ -306,6 +307,7 @@ func (s *Server) GetCluster(ctx context.Context, req server.GetClusterRequestObj
 	if ok, is := resp.(server.GetCluster200JSONResponse); err == nil && is {
 		one := []server.Cluster{ok.Body}
 		if err = s.withIntentCounts(ctx, one); err == nil {
+			s.withBehind(ctx, one)
 			ok.Body = one[0]
 			resp = ok
 		}

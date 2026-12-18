@@ -95,6 +95,31 @@ describe("issues", () => {
     expect(kinds).toEqual(["agent-offline", "unhealthy", "not-ready", "mixed-versions", "talos-access-off"]);
   });
 
+  it("says a version older than the hub's last upgrade, with the upgrade and where to fix it", () => {
+    const issues = issuesOf(
+      cluster("back", {}, {
+        behind: [
+          {
+            kind: "kubernetes",
+            expected: "v1.37.3",
+            older: ["v1.37.1"],
+            requestId: "up-1",
+            endedAt: "2026-12-16T15:42:00Z",
+            requestedBy: { kind: "user", id: "us-1", name: "demo@minosd.test" },
+          },
+        ],
+      }),
+    );
+    expect(issues.map((i) => i.kind)).toEqual(["went-back"]);
+    const i = issues[0]!;
+    expect(i.tone).toBe("crit");
+    expect(i.title).toBe("Kubernetes went back");
+    expect(i.detail).toBe("v1.37.3 → v1.37.1, not through this hub");
+    expect(i.sentence).toContain("by demo@minosd.test");
+    expect(i.next).toBe("Set v1.37.3 where you keep the configuration, or upgrade again from Upgrades.");
+    expect(i.to?.path).toBe("/clusters/cl-back/upgrades");
+  });
+
   it("gives every issue a sentence, a next step and commands of the standard tools", () => {
     const all = [
       ...issuesOf(cluster("p", { attachment: { state: "pending", mode: "observe" } }, null)),
