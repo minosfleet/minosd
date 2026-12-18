@@ -3,10 +3,11 @@
 A cluster description is one YAML file that says what a cluster should
 be: its versions, its machines and layers of Talos documents for them.
 `minosctl describe` checks it and renders each machine's configuration
-on your machine. It talks to no hub and no cluster, and sends nothing.
+on your machine. `push` keeps it on the hub, as written.
 
-This is the first part of the format. The hub does not read
-descriptions yet.
+This is the first part of the format. The hub keeps a description and
+gives it back; it does not apply it yet, and the cluster's intent is
+not changed by it.
 
 ## The file
 
@@ -102,17 +103,33 @@ configuration. You can leave minosd at any time with them.
 minosctl describe plan -f cluster.yaml --cluster-id ID
 ```
 
-`plan` reads the cluster from the hub, sends nothing of the file and
-changes nothing. For Talos and Kubernetes it says whether the file's
+`plan` reads the cluster and its description from the hub, sends
+nothing and changes nothing. It lists the files a push would add,
+change or remove. For Talos and Kubernetes it says whether the file's
 version is what the cluster runs, an upgrade, or older. It compares
 with the newest version the machines report, or the hub's last
 finished upgrade when that is newer. An older version exits 1 unless
 `versions.allowDowngrade` is true, so a file nobody updated after an
-upgrade fails in CI before it is applied.
+upgrade fails in CI before it is applied. With `--detailed-exitcode`
+it exits 2 when there is a change to make, as Terraform's plan.
+
+```sh
+minosctl describe push -f cluster.yaml --cluster-id ID
+minosctl describe pull --cluster-id ID --out cluster/
+```
+
+`push` sends the description file and the layer files it names, byte
+for byte. The hub refuses them all, and keeps nothing, when one holds
+key material or a secret field, when a machine is named by its UUID,
+or when the secrets bundle's file is among them; it needs every
+variable set in the file. `pull` writes the files back as pushed.
+Both keep the version in `.minosd-description.json`: a push over a
+description changed since then is refused. Pull again, or `--force`.
+Only operators and admins of the cluster read the files.
 
 ## Not yet
 
 Rendering the Talos version, the rollout, image schematics, groups
-chosen by node labels, starting an upgrade from the file, and sending a
-description to the hub. These come with
+chosen by node labels, starting an upgrade from the file, and the hub
+applying a description. These come with
 the parts of minosd that act on them.

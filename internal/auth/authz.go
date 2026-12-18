@@ -96,6 +96,13 @@ var rules = map[string]rule{
 	// an intent changes nothing in a cluster. A machine's report is read
 	// like the machine: the handler shows only machines of clusters the
 	// caller may read.
+	// A cluster's description is the owner's files, kept and read back:
+	// written like the intent, read like it (a viewer without the text).
+	"createClusterDescription":  {role: Operator, where: onCluster, param: "clusterId"},
+	"getClusterDescription":     {role: Viewer, where: onCluster, param: "clusterId"},
+	"replaceClusterDescription": {role: Operator, where: onCluster, param: "clusterId"},
+	"deleteClusterDescription":  {role: Operator, where: onCluster, param: "clusterId"},
+
 	"createClusterIntent":  {role: Operator, where: onCluster, param: "clusterId"},
 	"getClusterIntent":     {role: Viewer, where: onCluster, param: "clusterId"},
 	"replaceClusterIntent": {role: Operator, where: onCluster, param: "clusterId"},

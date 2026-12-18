@@ -147,6 +147,12 @@ var needs = map[string]need{
 	"getClusterSettings":   {1, "cluster", false},
 	"listClusterMachines":  {1, "cluster", false},
 
+	// The description: like the intent.
+	"createClusterDescription":  {2, "cluster", false},
+	"getClusterDescription":     {1, "cluster", false},
+	"replaceClusterDescription": {2, "cluster", false},
+	"deleteClusterDescription":  {2, "cluster", false},
+
 	// The intent: viewers read it, operators write it, like the cluster.
 	"createClusterIntent":    {2, "cluster", false},
 	"getClusterIntent":       {1, "cluster", false},
@@ -355,6 +361,10 @@ func TestPermissions(t *testing.T) {
 		"createRoleBinding":           `{"subject":{"kind":"group","id":"perm-unused-group-2"},"role":"viewer","scope":"fleet","clusterIds":[]}`,
 		"replaceRoleBinding":          `{"role":"operator","scope":"fleet","clusterIds":[]}`,
 		"createToken":                 `{"description":"by %CALLER%","role":"viewer","scope":"clusters","clusterIds":["%A%"],"expiresAt":"%LATER%"}`,
+		// The first caller let through saves cluster a's description;
+		// the next get 409, a replace with a stale If-Match 412.
+		"createClusterDescription":  permDescription("perm.by"),
+		"replaceClusterDescription": permDescription("perm.replaced"),
 		// The first caller let through declares cluster a's intent; the
 		// next get 409, a replace with a stale If-Match 412.
 		"createClusterIntent":  `{"patches":"machine:\n  sysctls:\n    perm.by: \"%CALLER%\"\n"}`,
@@ -1121,4 +1131,11 @@ func TestGroupsCountWhatGrants(t *testing.T) {
 			t.Errorf("user %s, bound through a group, reads the clusters: %d, want %d", id, got, want)
 		}
 	}
+}
+
+// permDescription is a description's write whose one layer sets a sysctl
+// to the caller's name.
+func permDescription(key string) string {
+	return `{"file":"cluster.yaml","files":[{"path":"cluster.yaml","text":"apiVersion: minosd.io/v1alpha1\nkind: Cluster\nmetadata:\n  name: perm\nspec:\n  endpoint: https://10.9.0.10:6443\n  versions: {talos: v1.14.7, kubernetes: v1.36.3, contract: v1.14}\n  base: imported\n  machines:\n    - {name: w-1, match: {hostname: w-1}, role: worker}\n  layers:\n    - {to: all, file: all.yaml}\n"},` +
+		`{"path":"all.yaml","text":"machine:\n  sysctls:\n    ` + key + `: \"%CALLER%\"\n"}]}`
 }

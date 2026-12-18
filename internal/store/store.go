@@ -616,6 +616,26 @@ type ClusterIntent struct {
 	MachineIds sql.NullString
 }
 
+// ClusterDescription is the description an owner saved for a cluster
+// through the API (minosd-owned): the description file and the layer files
+// it names, as written, refused before they are kept when one carries a
+// form of a secret the hub recognises (package describe). Only operators
+// and admins of the cluster read the files' text.
+type ClusterDescription struct {
+	ClusterID string
+	ID        string
+	// File is the path of the description file among Files.
+	File string
+	// Files is a JSON array of {"path", "text"}, in the order sent.
+	Files       string
+	Version     int64
+	SavedByKind string
+	SavedByID   sql.NullString
+	SavedAt     int64
+	CreatedAt   int64
+	Etag        string
+}
+
 // IntentVersionsKept is how many versions of a cluster's intent the store
 // keeps: the newest, the current one among them.
 const IntentVersionsKept = 100
@@ -1184,6 +1204,16 @@ type Queries interface {
 	// cluster's intent: one more than the last one given, also when that
 	// intent was deleted, so that no number is given twice.
 	NextClusterIntentVersion(ctx context.Context, clusterID string) (int64, error)
+
+	GetClusterDescription(ctx context.Context, clusterID string) (ClusterDescription, error)
+	// PutClusterDescription creates or replaces the description of a
+	// cluster.
+	PutClusterDescription(ctx context.Context, d ClusterDescription) error
+	DeleteClusterDescription(ctx context.Context, clusterID string) (bool, error)
+	// NextClusterDescriptionVersion gives the next version number of the
+	// cluster's description: one more than the last one given, also when
+	// that description was deleted, so that no number is given twice.
+	NextClusterDescriptionVersion(ctx context.Context, clusterID string) (int64, error)
 
 	// PutIntentReport keeps a machine's newest report; the machine's row
 	// must exist, and the report goes with it.

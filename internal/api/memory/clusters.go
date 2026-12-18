@@ -247,6 +247,8 @@ func (s *Server) DeleteCluster(_ context.Context, req server.DeleteClusterReques
 	delete(s.rewrite, req.Id)
 	delete(s.imports, req.Id)
 	delete(s.intents, req.Id)
+	delete(s.descriptions, req.Id)
+	delete(s.descriptionVersions, req.Id)
 	delete(s.intentVersions, req.Id)
 	delete(s.intentHistory, req.Id)
 	delete(s.intentLayers, req.Id)

@@ -13,16 +13,20 @@ import (
 )
 
 // runDescribePlan compares a description's versions with the cluster as
-// the hub reads it. It changes nothing: an upgrade is started from the
-// console or the API.
+// the hub reads it, and its files with the description the hub keeps. It
+// changes nothing: an upgrade is started from the console or the API, the
+// files are saved by push. With --detailed-exitcode, as Terraform's plan,
+// it exits 2 when there is a change to make.
 func runDescribePlan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	fs := newFlagSet("describe plan", "minosctl describe plan compares a description's versions with the cluster as the hub reads it.", stderr)
+	fs := newFlagSet("describe plan", "minosctl describe plan compares a description's versions with the cluster as the hub reads it, and its files with the hub's description.", stderr)
 	var hub hubFlags
 	var clusterID, file, values string
+	var detailed bool
 	hub.register(fs)
 	fs.StringVar(&clusterID, "cluster-id", "", "the cluster `ID` the description is of")
 	fs.StringVar(&file, "f", "", "the description `file`")
 	fs.StringVar(&values, "values", "", "a YAML mapping of variables (`file`)")
+	fs.BoolVar(&detailed, "detailed-exitcode", false, "exit 2 when there is a change to make, 0 when there is none")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -62,13 +66,14 @@ func runDescribePlan(ctx context.Context, args []string, stdout, stderr io.Write
 		return fail(1, fmt.Errorf("the hub answered %d", resp.StatusCode()))
 	}
 	talos, kube := seenOf(resp.JSON200.Observed)
-	code := 0
+	code, changes := 0, false
 	for _, p := range describe.PlanVersions(d, talos, kube) {
 		switch p.Verdict {
 		case describe.Same:
 			fmt.Fprintf(stdout, "%s: %s, as the cluster runs\n", p.Kind, p.Declared)
 		case describe.Upgrade:
 			fmt.Fprintf(stdout, "%s: an upgrade, %s -> %s\n", p.Kind, p.Runs, p.Declared)
+			changes = true
 		case describe.OlderAllowed:
 			fmt.Fprintf(stdout, "%s: older than the cluster runs, %s -> %s, allowed by versions.allowDowngrade; the hub does not move a cluster back: use talosctl\n", p.Kind, p.Runs, p.Declared)
 		case describe.Older:
@@ -77,6 +82,26 @@ func runDescribePlan(ctx context.Context, args []string, stdout, stderr io.Write
 		default:
 			fmt.Fprintf(stdout, "%s: %s; the hub has no version of the cluster to compare with\n", p.Kind, p.Declared)
 		}
+	}
+	u, err := localUpload(file, d)
+	if err != nil {
+		return fail(1, err)
+	}
+	kept, err := hubDescription(ctx, c, clusterID)
+	if err != nil {
+		return fail(1, fmt.Errorf("the files: %w", err))
+	}
+	switch diff := fileChanges(u, kept); {
+	case len(diff) == 0:
+		fmt.Fprintf(stdout, "files: as the hub keeps them, version %d\n", kept.Version)
+	default:
+		for _, l := range diff {
+			fmt.Fprintf(stdout, "files: %s\n", l)
+		}
+		changes = true
+	}
+	if code == 0 && changes && detailed {
+		code = 2
 	}
 	return code
 }

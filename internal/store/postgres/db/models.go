@@ -137,6 +137,24 @@ type ClusterComponent struct {
 	Doc       string
 }
 
+type ClusterDescription struct {
+	ClusterID   string
+	ID          string
+	File        string
+	Files       string
+	Version     int64
+	SavedByKind string
+	SavedByID   sql.NullString
+	SavedAt     int64
+	CreatedAt   int64
+	Etag        string
+}
+
+type ClusterDescriptionVersion struct {
+	ClusterID   string
+	LastVersion int64
+}
+
 type ClusterHealth struct {
 	ClusterID string
 	Doc       string

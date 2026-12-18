@@ -35,6 +35,7 @@ tags:
   - name: Access
   - name: Intent
   - name: Config imports
+  - name: Description
   - name: Apply requests
   - name: Agent updates
   - name: Upgrade requests
@@ -2286,6 +2287,299 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ConfigImportSave'
+  /api/v1alpha1/clusters/{clusterId}/description:
+    post:
+      operationId: createClusterDescription
+      description: |-
+        Save the cluster's description. Nothing changes in the cluster, and the intent stays as it is.
+        A cluster that already has a description gets 409: the client reads it, and replaces it with
+        its etag. A description with anything refused or invalid gets 422 with every problem.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          headers:
+            Location:
+              required: true
+              description: The address of the new object.
+              schema:
+                type: string
+            ETag:
+              required: true
+              description: The etag field of the body, in double quotes.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClusterDescription'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: A refused save of a description.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/DescriptionProblem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Description
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClusterDescriptionWrite'
+    get:
+      operationId: getClusterDescription
+      description: |-
+        Read the cluster's description. A cluster without one gets 404. A viewer of the cluster reads
+        it without the files' text; operators and admins read the files as they were saved. A stored
+        description this hub would now refuse is read without the files' text: replace it.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          headers:
+            ETag:
+              required: true
+              description: The etag field of the body, in double quotes.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClusterDescription'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Description
+    put:
+      operationId: replaceClusterDescription
+      description: |-
+        Replace the description: every file at once. If-Match must carry the current etag. The same
+        files, path, text and order, keep the version; anything else gets the next version. A
+        description with anything refused or invalid gets 422 with every problem.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IfMatchHeader'
+      responses:
+        '200':
+          description: The request has succeeded.
+          headers:
+            ETag:
+              required: true
+              description: The etag field of the body, in double quotes.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClusterDescription'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '412':
+          description: Precondition failed.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: A refused save of a description.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/DescriptionProblem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Description
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClusterDescriptionWrite'
+    delete:
+      operationId: deleteClusterDescription
+      description: |-
+        Delete the cluster's description. Nothing changes in the cluster, and the intent stays as it
+        is. A cluster without a description, also a second time, gets 404. With If-Match the delete is
+        of the version its caller read: a version saved since gets 412, and the description stays.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IfMatchOptionalHeader'
+      responses:
+        '204':
+          description: 'There is no content to send for this request, but the headers may be useful. '
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '412':
+          description: Precondition failed.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Description
   /api/v1alpha1/clusters/{clusterId}/health:
     get:
       operationId: getClusterHealth
@@ -9054,6 +9348,110 @@ components:
       unevaluatedProperties:
         not: {}
       description: The fields a client sends to create a cluster.
+    ClusterDescription:
+      type: object
+      required:
+        - id
+        - clusterId
+        - file
+        - files
+        - name
+        - versions
+        - version
+        - savedBy
+        - savedAt
+        - createdAt
+        - etag
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: "The description's id: a new one each time a description is created for the cluster."
+          readOnly: true
+        clusterId:
+          type: string
+          readOnly: true
+        file:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: The path of the description file among files.
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/DescriptionFile'
+          minItems: 1
+          maxItems: 101
+          description: |-
+            The description file and every layer file it names, each once, in the order they were sent.
+            At most 1 MiB of text in all. No other file: the hub refuses a file no layer names.
+        name:
+          type: string
+          maxLength: 253
+          description: The cluster's name as the description gives it (metadata.name).
+          readOnly: true
+        versions:
+          $ref: '#/components/schemas/DescriptionVersions'
+          readOnly: true
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+          description: |-
+            The number of this description among the cluster's: 1 for the first save, one more for each
+            save that changes a file. Never used twice for one cluster, also after a delete.
+          readOnly: true
+        savedBy:
+          $ref: '#/components/schemas/Actor'
+          description: Who saved this version.
+          readOnly: true
+        savedAt:
+          type: string
+          format: date-time
+          description: When this version was saved.
+          readOnly: true
+        createdAt:
+          type: string
+          format: date-time
+          description: When the description was first created for the cluster.
+          readOnly: true
+        etag:
+          type: string
+          minLength: 1
+          description: |-
+            Version tag of the description. To replace, send it back in If-Match in double quotes, exactly
+            as the ETag header carries it. Random, drawn at each save that gives a version.
+          readOnly: true
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        A cluster's description, as its owner wrote it: the description file and the layer files it
+        names, which a pull gives back unchanged. The hub keeps it only when nothing in it is refused or
+        invalid. It holds no secret of the cluster: the files are refused where the intent refuses text
+        (key material anywhere, a field Talos redacts in a layer), a file at the path the description
+        names for its secrets bundle is refused, and so is a machine named by its UUID. The hub does not
+        apply it, and the cluster's intent is not changed by it.
+    ClusterDescriptionWrite:
+      type: object
+      required:
+        - file
+        - files
+      properties:
+        file:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: The path of the description file among files.
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/DescriptionFile'
+          minItems: 1
+          maxItems: 101
+          description: The description file and every layer file it names, each once.
+      unevaluatedProperties:
+        not: {}
+      description: The fields a client sends to create or replace a description.
     ClusterHealth:
       type: object
       required:
@@ -10383,6 +10781,100 @@ components:
       unevaluatedProperties:
         not: {}
       description: The cluster's value at one difference, to take into the intent for the machines named.
+    DescriptionFile:
+      type: object
+      required:
+        - path
+      properties:
+        path:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: |-
+            The file's path relative to the description file's directory, as the description names it, in
+            the clean form (no "." element, no "//", no trailing "/"), never leaving that directory. The
+            description file is named by its own name.
+        text:
+          type: string
+          maxLength: 1048576
+          description: |-
+            The file's text, byte for byte as it was saved, comments and order included. Absent for a
+            viewer: only operators and admins of the cluster read the owner's text.
+      unevaluatedProperties:
+        not: {}
+      description: One file of a cluster's description.
+    DescriptionProblem:
+      type: object
+      required:
+        - title
+        - status
+      properties:
+        type:
+          type: string
+          description: A URI reference that identifies the problem type.
+          default: about:blank
+        title:
+          type: string
+          description: A short summary of the problem type.
+        status:
+          type: integer
+          format: int32
+          minimum: 100
+          maximum: 599
+          description: The HTTP status code.
+        detail:
+          type: string
+          description: An explanation specific to this occurrence.
+        problems:
+          type: array
+          items:
+            $ref: '#/components/schemas/DescriptionProblemPart'
+          maxItems: 100
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        Problem details of a refused save of a description (422): every problem found, at most the first
+        100, the files in the order they were sent. Neither the detail nor a part repeats a refused value.
+    DescriptionProblemPart:
+      type: object
+      required:
+        - what
+      properties:
+        where:
+          type: string
+          maxLength: 2048
+          description: |-
+            Where: a file's path, then a field of the description or a layer and its line; absent for the
+            whole request (its size).
+        what:
+          type: string
+          maxLength: 4096
+          description: |-
+            What is wrong. A refusal of text (key material, a field where a cluster secret lives) names
+            the line and the reason, never a value.
+      unevaluatedProperties:
+        not: {}
+      description: One thing wrong with a description sent.
+    DescriptionVersions:
+      type: object
+      required:
+        - talos
+        - kubernetes
+        - contract
+      properties:
+        talos:
+          type: string
+          maxLength: 64
+        kubernetes:
+          type: string
+          maxLength: 64
+        contract:
+          type: string
+          maxLength: 64
+          description: Talos's configuration contract the layers are validated for, as "v1.14".
+      unevaluatedProperties:
+        not: {}
+      description: The versions a description names, as written in it.
     Digest:
       type: object
       required:
@@ -13825,6 +14317,7 @@ components:
         - agentUpdate
         - upgradeRequest
         - configImport
+        - clusterDescription
       description: The kinds of object an event can be about.
     Role:
       type: string

@@ -2720,25 +2720,26 @@ func (e ResourceAction) Valid() bool {
 
 // Defines values for ResourceKind.
 const (
-	ResourceKindAgentUpdate    ResourceKind = "agentUpdate"
-	ResourceKindApplyRequest   ResourceKind = "applyRequest"
-	ResourceKindAttachLink     ResourceKind = "attachLink"
-	ResourceKindAuditEvent     ResourceKind = "auditEvent"
-	ResourceKindChange         ResourceKind = "change"
-	ResourceKindCluster        ResourceKind = "cluster"
-	ResourceKindClusterHealth  ResourceKind = "clusterHealth"
-	ResourceKindClusterIntent  ResourceKind = "clusterIntent"
-	ResourceKindConfigImport   ResourceKind = "configImport"
-	ResourceKindIntentLayer    ResourceKind = "intentLayer"
-	ResourceKindIntentReport   ResourceKind = "intentReport"
-	ResourceKindJoinToken      ResourceKind = "joinToken"
-	ResourceKindMachine        ResourceKind = "machine"
-	ResourceKindNotification   ResourceKind = "notification"
-	ResourceKindOperation      ResourceKind = "operation"
-	ResourceKindRoleBinding    ResourceKind = "roleBinding"
-	ResourceKindToken          ResourceKind = "token"
-	ResourceKindUpgradeRequest ResourceKind = "upgradeRequest"
-	ResourceKindUser           ResourceKind = "user"
+	ResourceKindAgentUpdate        ResourceKind = "agentUpdate"
+	ResourceKindApplyRequest       ResourceKind = "applyRequest"
+	ResourceKindAttachLink         ResourceKind = "attachLink"
+	ResourceKindAuditEvent         ResourceKind = "auditEvent"
+	ResourceKindChange             ResourceKind = "change"
+	ResourceKindCluster            ResourceKind = "cluster"
+	ResourceKindClusterDescription ResourceKind = "clusterDescription"
+	ResourceKindClusterHealth      ResourceKind = "clusterHealth"
+	ResourceKindClusterIntent      ResourceKind = "clusterIntent"
+	ResourceKindConfigImport       ResourceKind = "configImport"
+	ResourceKindIntentLayer        ResourceKind = "intentLayer"
+	ResourceKindIntentReport       ResourceKind = "intentReport"
+	ResourceKindJoinToken          ResourceKind = "joinToken"
+	ResourceKindMachine            ResourceKind = "machine"
+	ResourceKindNotification       ResourceKind = "notification"
+	ResourceKindOperation          ResourceKind = "operation"
+	ResourceKindRoleBinding        ResourceKind = "roleBinding"
+	ResourceKindToken              ResourceKind = "token"
+	ResourceKindUpgradeRequest     ResourceKind = "upgradeRequest"
+	ResourceKindUser               ResourceKind = "user"
 )
 
 // Valid indicates whether the value is a known member of the ResourceKind enum.
@@ -2755,6 +2756,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindChange:
 		return true
 	case ResourceKindCluster:
+		return true
+	case ResourceKindClusterDescription:
 		return true
 	case ResourceKindClusterHealth:
 		return true
@@ -4405,6 +4408,58 @@ type ClusterCreate struct {
 	Name string `json:"name"`
 }
 
+// ClusterDescription A cluster's description, as its owner wrote it: the description file and the layer files it
+// names, which a pull gives back unchanged. The hub keeps it only when nothing in it is refused or
+// invalid. It holds no secret of the cluster: the files are refused where the intent refuses text
+// (key material anywhere, a field Talos redacts in a layer), a file at the path the description
+// names for its secrets bundle is refused, and so is a machine named by its UUID. The hub does not
+// apply it, and the cluster's intent is not changed by it.
+type ClusterDescription struct {
+	ClusterId string `json:"clusterId"`
+
+	// CreatedAt When the description was first created for the cluster.
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Etag Version tag of the description. To replace, send it back in If-Match in double quotes, exactly
+	// as the ETag header carries it. Random, drawn at each save that gives a version.
+	Etag string `json:"etag"`
+
+	// File The path of the description file among files.
+	File string `json:"file"`
+
+	// Files The description file and every layer file it names, each once, in the order they were sent.
+	// At most 1 MiB of text in all. No other file: the hub refuses a file no layer names.
+	Files []DescriptionFile `json:"files"`
+
+	// Id The description's id: a new one each time a description is created for the cluster.
+	Id string `json:"id"`
+
+	// Name The cluster's name as the description gives it (metadata.name).
+	Name string `json:"name"`
+
+	// SavedAt When this version was saved.
+	SavedAt time.Time `json:"savedAt"`
+
+	// SavedBy Who saved this version.
+	SavedBy Actor `json:"savedBy"`
+
+	// Version The number of this description among the cluster's: 1 for the first save, one more for each
+	// save that changes a file. Never used twice for one cluster, also after a delete.
+	Version int64 `json:"version"`
+
+	// Versions The versions a description names, as written in it.
+	Versions DescriptionVersions `json:"versions"`
+}
+
+// ClusterDescriptionWrite The fields a client sends to create or replace a description.
+type ClusterDescriptionWrite struct {
+	// File The path of the description file among files.
+	File string `json:"file"`
+
+	// Files The description file and every layer file it names, each once.
+	Files []DescriptionFile `json:"files"`
+}
+
 // ClusterHealth The observed health of a cluster. A cache: it is rebuilt from the cluster.
 type ClusterHealth struct {
 	ClusterId   string            `json:"clusterId"`
@@ -5098,6 +5153,54 @@ type ConfigImportTake struct {
 
 	// Path As the differences name it; empty for a whole document.
 	Path string `json:"path"`
+}
+
+// DescriptionFile One file of a cluster's description.
+type DescriptionFile struct {
+	// Path The file's path relative to the description file's directory, as the description names it, in
+	// the clean form (no "." element, no "//", no trailing "/"), never leaving that directory. The
+	// description file is named by its own name.
+	Path string `json:"path"`
+
+	// Text The file's text, byte for byte as it was saved, comments and order included. Absent for a
+	// viewer: only operators and admins of the cluster read the owner's text.
+	Text *string `json:"text,omitempty"`
+}
+
+// DescriptionProblem Problem details of a refused save of a description (422): every problem found, at most the first
+// 100, the files in the order they were sent. Neither the detail nor a part repeats a refused value.
+type DescriptionProblem struct {
+	// Detail An explanation specific to this occurrence.
+	Detail   *string                   `json:"detail,omitempty"`
+	Problems *[]DescriptionProblemPart `json:"problems,omitempty"`
+
+	// Status The HTTP status code.
+	Status int32 `json:"status"`
+
+	// Title A short summary of the problem type.
+	Title string `json:"title"`
+
+	// Type A URI reference that identifies the problem type.
+	Type *string `json:"type,omitempty"`
+}
+
+// DescriptionProblemPart One thing wrong with a description sent.
+type DescriptionProblemPart struct {
+	// What What is wrong. A refusal of text (key material, a field where a cluster secret lives) names
+	// the line and the reason, never a value.
+	What string `json:"what"`
+
+	// Where Where: a file's path, then a field of the description or a layer and its line; absent for the
+	// whole request (its size).
+	Where *string `json:"where,omitempty"`
+}
+
+// DescriptionVersions The versions a description names, as written in it.
+type DescriptionVersions struct {
+	// Contract Talos's configuration contract the layers are validated for, as "v1.14".
+	Contract   string `json:"contract"`
+	Kubernetes string `json:"kubernetes"`
+	Talos      string `json:"talos"`
 }
 
 // Digest A value that left the cluster only as a keyed digest.
@@ -8053,6 +8156,35 @@ type SaveConfigImportParams struct {
 	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
 }
 
+// DeleteClusterDescriptionParams defines parameters for DeleteClusterDescription.
+type DeleteClusterDescriptionParams struct {
+	// IfMatch The ETag header of the last read, as on a replace. Without it the delete is of whatever is
+	// there now. With it, a tag that is no longer the object's gets 412 and nothing is deleted.
+	IfMatch *IfMatchOptionalHeader `json:"If-Match,omitempty"`
+}
+
+// CreateClusterDescriptionParams defines parameters for CreateClusterDescription.
+type CreateClusterDescriptionParams struct {
+	// IdempotencyKey Makes a create safe to retry. The same key with the same body, within 24 hours, returns the
+	// first response again and creates nothing new; the replay is the first response as it was, even
+	// if the object has changed or been deleted since. A create that issues a secret answers a replay
+	// with 409 instead, because the secret is shown only once. The same key with another body is
+	// refused with 422. Keys are kept per operation and, for a sub-resource, per parent object.
+	//
+	// A key belongs to the caller that sent it: the same key sent by another caller is another key,
+	// and whether a caller may make the request is decided before its key is looked up, so a key
+	// never returns one caller's response, or the id of what it created, to another.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// ReplaceClusterDescriptionParams defines parameters for ReplaceClusterDescription.
+type ReplaceClusterDescriptionParams struct {
+	// IfMatch The ETag header of the last read: the etag field in double quotes, or "*". Compared strongly:
+	// a weak tag (W/"...") never matches. A stale tag gets 412, unless the object already is what the
+	// request asks for: then the request has in effect succeeded and gets 200.
+	IfMatch IfMatchHeader `json:"If-Match"`
+}
+
 // ListClusterHistoryParams defines parameters for ListClusterHistory.
 type ListClusterHistoryParams struct {
 	// PageSize Maximum number of items on the page.
@@ -8507,6 +8639,12 @@ type PlanConfigImportResolutionJSONRequestBody = ConfigImportResolution
 
 // SaveConfigImportJSONRequestBody defines body for SaveConfigImport for application/json ContentType.
 type SaveConfigImportJSONRequestBody = ConfigImportSave
+
+// CreateClusterDescriptionJSONRequestBody defines body for CreateClusterDescription for application/json ContentType.
+type CreateClusterDescriptionJSONRequestBody = ClusterDescriptionWrite
+
+// ReplaceClusterDescriptionJSONRequestBody defines body for ReplaceClusterDescription for application/json ContentType.
+type ReplaceClusterDescriptionJSONRequestBody = ClusterDescriptionWrite
 
 // CreateClusterIntentJSONRequestBody defines body for CreateClusterIntent for application/json ContentType.
 type CreateClusterIntentJSONRequestBody = ClusterIntentCreate
@@ -9352,6 +9490,52 @@ type ClientInterface interface {
 	// and every layer, replacing the intent's text and layers when the cluster has one
 	// (intentVersion must name it). Operators and admins of the cluster.
 	SaveConfigImport(ctx context.Context, clusterId string, id string, params *SaveConfigImportParams, body SaveConfigImportJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteClusterDescription performs a DELETE /api/v1alpha1/clusters/{clusterId}/description (the `DeleteClusterDescription` operationId) request.
+	//
+	// Delete the cluster's description. Nothing changes in the cluster, and the intent stays as it
+	// is. A cluster without a description, also a second time, gets 404. With If-Match the delete is
+	// of the version its caller read: a version saved since gets 412, and the description stays.
+	DeleteClusterDescription(ctx context.Context, clusterId string, params *DeleteClusterDescriptionParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetClusterDescription performs a GET /api/v1alpha1/clusters/{clusterId}/description (the `GetClusterDescription` operationId) request.
+	//
+	// Read the cluster's description. A cluster without one gets 404. A viewer of the cluster reads
+	// it without the files' text; operators and admins read the files as they were saved. A stored
+	// description this hub would now refuse is read without the files' text: replace it.
+	GetClusterDescription(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateClusterDescriptionWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/description (the `CreateClusterDescription` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Save the cluster's description. Nothing changes in the cluster, and the intent stays as it is.
+	// A cluster that already has a description gets 409: the client reads it, and replaces it with
+	// its etag. A description with anything refused or invalid gets 422 with every problem.
+	CreateClusterDescriptionWithBody(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateClusterDescription performs a POST /api/v1alpha1/clusters/{clusterId}/description (the `CreateClusterDescription` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Save the cluster's description. Nothing changes in the cluster, and the intent stays as it is.
+	// A cluster that already has a description gets 409: the client reads it, and replaces it with
+	// its etag. A description with anything refused or invalid gets 422 with every problem.
+	CreateClusterDescription(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, body CreateClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReplaceClusterDescriptionWithBody performs a PUT /api/v1alpha1/clusters/{clusterId}/description (the `ReplaceClusterDescription` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Replace the description: every file at once. If-Match must carry the current etag. The same
+	// files, path, text and order, keep the version; anything else gets the next version. A
+	// description with anything refused or invalid gets 422 with every problem.
+	ReplaceClusterDescriptionWithBody(ctx context.Context, clusterId string, params *ReplaceClusterDescriptionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReplaceClusterDescription performs a PUT /api/v1alpha1/clusters/{clusterId}/description (the `ReplaceClusterDescription` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Replace the description: every file at once. If-Match must carry the current etag. The same
+	// files, path, text and order, keep the version; anything else gets the next version. A
+	// description with anything refused or invalid gets 422 with every problem.
+	ReplaceClusterDescription(ctx context.Context, clusterId string, params *ReplaceClusterDescriptionParams, body ReplaceClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetClusterHealth performs a GET /api/v1alpha1/clusters/{clusterId}/health (the `GetClusterHealth` operationId) request.
 	//
@@ -10750,6 +10934,112 @@ func (c *Client) SaveConfigImportWithBody(ctx context.Context, clusterId string,
 // (intentVersion must name it). Operators and admins of the cluster.
 func (c *Client) SaveConfigImport(ctx context.Context, clusterId string, id string, params *SaveConfigImportParams, body SaveConfigImportJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewSaveConfigImportRequest(c.Server, clusterId, id, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteClusterDescription performs a DELETE /api/v1alpha1/clusters/{clusterId}/description (the `DeleteClusterDescription` operationId) request.
+//
+// Delete the cluster's description. Nothing changes in the cluster, and the intent stays as it
+// is. A cluster without a description, also a second time, gets 404. With If-Match the delete is
+// of the version its caller read: a version saved since gets 412, and the description stays.
+func (c *Client) DeleteClusterDescription(ctx context.Context, clusterId string, params *DeleteClusterDescriptionParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteClusterDescriptionRequest(c.Server, clusterId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetClusterDescription performs a GET /api/v1alpha1/clusters/{clusterId}/description (the `GetClusterDescription` operationId) request.
+//
+// Read the cluster's description. A cluster without one gets 404. A viewer of the cluster reads
+// it without the files' text; operators and admins read the files as they were saved. A stored
+// description this hub would now refuse is read without the files' text: replace it.
+func (c *Client) GetClusterDescription(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetClusterDescriptionRequest(c.Server, clusterId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateClusterDescriptionWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/description (the `CreateClusterDescription` operationId) request,
+// with any type of body and a specified content type.
+//
+// Save the cluster's description. Nothing changes in the cluster, and the intent stays as it is.
+// A cluster that already has a description gets 409: the client reads it, and replaces it with
+// its etag. A description with anything refused or invalid gets 422 with every problem.
+func (c *Client) CreateClusterDescriptionWithBody(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateClusterDescriptionRequestWithBody(c.Server, clusterId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateClusterDescription performs a POST /api/v1alpha1/clusters/{clusterId}/description (the `CreateClusterDescription` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Save the cluster's description. Nothing changes in the cluster, and the intent stays as it is.
+// A cluster that already has a description gets 409: the client reads it, and replaces it with
+// its etag. A description with anything refused or invalid gets 422 with every problem.
+func (c *Client) CreateClusterDescription(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, body CreateClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateClusterDescriptionRequest(c.Server, clusterId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReplaceClusterDescriptionWithBody performs a PUT /api/v1alpha1/clusters/{clusterId}/description (the `ReplaceClusterDescription` operationId) request,
+// with any type of body and a specified content type.
+//
+// Replace the description: every file at once. If-Match must carry the current etag. The same
+// files, path, text and order, keep the version; anything else gets the next version. A
+// description with anything refused or invalid gets 422 with every problem.
+func (c *Client) ReplaceClusterDescriptionWithBody(ctx context.Context, clusterId string, params *ReplaceClusterDescriptionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceClusterDescriptionRequestWithBody(c.Server, clusterId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReplaceClusterDescription performs a PUT /api/v1alpha1/clusters/{clusterId}/description (the `ReplaceClusterDescription` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Replace the description: every file at once. If-Match must carry the current etag. The same
+// files, path, text and order, keep the version; anything else gets the next version. A
+// description with anything refused or invalid gets 422 with every problem.
+func (c *Client) ReplaceClusterDescription(ctx context.Context, clusterId string, params *ReplaceClusterDescriptionParams, body ReplaceClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceClusterDescriptionRequest(c.Server, clusterId, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -14493,6 +14783,211 @@ func NewSaveConfigImportRequestWithBody(server string, clusterId string, id stri
 
 			req.Header.Set("Idempotency-Key", headerParam0)
 		}
+
+	}
+
+	return req, nil
+}
+
+// NewDeleteClusterDescriptionRequest constructs an http.Request for the DeleteClusterDescription method
+func NewDeleteClusterDescriptionRequest(server string, clusterId string, params *DeleteClusterDescriptionParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/description", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewGetClusterDescriptionRequest constructs an http.Request for the GetClusterDescription method
+func NewGetClusterDescriptionRequest(server string, clusterId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/description", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateClusterDescriptionRequest calls the generic CreateClusterDescription builder with application/json body
+func NewCreateClusterDescriptionRequest(server string, clusterId string, params *CreateClusterDescriptionParams, body CreateClusterDescriptionJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateClusterDescriptionRequestWithBody(server, clusterId, params, "application/json", bodyReader)
+}
+
+// NewCreateClusterDescriptionRequestWithBody constructs an http.Request for the CreateClusterDescription method, with any body, and a specified content type
+func NewCreateClusterDescriptionRequestWithBody(server string, clusterId string, params *CreateClusterDescriptionParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/description", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.IdempotencyKey != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", *params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Idempotency-Key", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewReplaceClusterDescriptionRequest calls the generic ReplaceClusterDescription builder with application/json body
+func NewReplaceClusterDescriptionRequest(server string, clusterId string, params *ReplaceClusterDescriptionParams, body ReplaceClusterDescriptionJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewReplaceClusterDescriptionRequestWithBody(server, clusterId, params, "application/json", bodyReader)
+}
+
+// NewReplaceClusterDescriptionRequestWithBody constructs an http.Request for the ReplaceClusterDescription method, with any body, and a specified content type
+func NewReplaceClusterDescriptionRequestWithBody(server string, clusterId string, params *ReplaceClusterDescriptionParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/description", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("If-Match", headerParam0)
 
 	}
 
@@ -19043,6 +19538,60 @@ type ClientWithResponsesInterface interface {
 	// (intentVersion must name it). Operators and admins of the cluster.
 	SaveConfigImportWithResponse(ctx context.Context, clusterId string, id string, params *SaveConfigImportParams, body SaveConfigImportJSONRequestBody, reqEditors ...RequestEditorFn) (*SaveConfigImportResponse, error)
 
+	// DeleteClusterDescriptionWithResponse performs a DELETE /api/v1alpha1/clusters/{clusterId}/description (the `DeleteClusterDescription` operationId) request.
+	//
+	// Delete the cluster's description. Nothing changes in the cluster, and the intent stays as it
+	// is. A cluster without a description, also a second time, gets 404. With If-Match the delete is
+	// of the version its caller read: a version saved since gets 412, and the description stays.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	DeleteClusterDescriptionWithResponse(ctx context.Context, clusterId string, params *DeleteClusterDescriptionParams, reqEditors ...RequestEditorFn) (*DeleteClusterDescriptionResponse, error)
+
+	// GetClusterDescriptionWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/description (the `GetClusterDescription` operationId) request.
+	//
+	// Read the cluster's description. A cluster without one gets 404. A viewer of the cluster reads
+	// it without the files' text; operators and admins read the files as they were saved. A stored
+	// description this hub would now refuse is read without the files' text: replace it.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetClusterDescriptionWithResponse(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*GetClusterDescriptionResponse, error)
+
+	// CreateClusterDescriptionWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/description (the `CreateClusterDescription` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Save the cluster's description. Nothing changes in the cluster, and the intent stays as it is.
+	// A cluster that already has a description gets 409: the client reads it, and replaces it with
+	// its etag. A description with anything refused or invalid gets 422 with every problem.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CreateClusterDescriptionWithBodyWithResponse(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateClusterDescriptionResponse, error)
+
+	// CreateClusterDescriptionWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/description (the `CreateClusterDescription` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Save the cluster's description. Nothing changes in the cluster, and the intent stays as it is.
+	// A cluster that already has a description gets 409: the client reads it, and replaces it with
+	// its etag. A description with anything refused or invalid gets 422 with every problem.
+	CreateClusterDescriptionWithResponse(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, body CreateClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateClusterDescriptionResponse, error)
+
+	// ReplaceClusterDescriptionWithBodyWithResponse performs a PUT /api/v1alpha1/clusters/{clusterId}/description (the `ReplaceClusterDescription` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Replace the description: every file at once. If-Match must carry the current etag. The same
+	// files, path, text and order, keep the version; anything else gets the next version. A
+	// description with anything refused or invalid gets 422 with every problem.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ReplaceClusterDescriptionWithBodyWithResponse(ctx context.Context, clusterId string, params *ReplaceClusterDescriptionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceClusterDescriptionResponse, error)
+
+	// ReplaceClusterDescriptionWithResponse performs a PUT /api/v1alpha1/clusters/{clusterId}/description (the `ReplaceClusterDescription` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Replace the description: every file at once. If-Match must carry the current etag. The same
+	// files, path, text and order, keep the version; anything else gets the next version. A
+	// description with anything refused or invalid gets 422 with every problem.
+	ReplaceClusterDescriptionWithResponse(ctx context.Context, clusterId string, params *ReplaceClusterDescriptionParams, body ReplaceClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceClusterDescriptionResponse, error)
+
 	// GetClusterHealthWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/health (the `GetClusterHealth` operationId) request.
 	//
 	// Read the observed health of the cluster.
@@ -22641,6 +23190,388 @@ func (r SaveConfigImportResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r SaveConfigImportResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteClusterDescriptionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON412 the response for an HTTP 412 `application/problem+json` response
+	ApplicationproblemJSON412 *Problem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r DeleteClusterDescriptionResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r DeleteClusterDescriptionResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r DeleteClusterDescriptionResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r DeleteClusterDescriptionResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON412 returns the response for an HTTP 412 `application/problem+json` response
+func (r DeleteClusterDescriptionResponse) GetApplicationproblemJSON412() *Problem {
+	return r.ApplicationproblemJSON412
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r DeleteClusterDescriptionResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r DeleteClusterDescriptionResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteClusterDescriptionResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteClusterDescriptionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteClusterDescriptionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteClusterDescriptionResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// GetClusterDescriptionResponse200Headers the declared response headers of an HTTP 200 response for GetClusterDescription
+type GetClusterDescriptionResponse200Headers struct {
+	ETag string
+}
+
+type GetClusterDescriptionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ClusterDescription
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *GetClusterDescriptionResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetClusterDescriptionResponse) GetJSON200() *ClusterDescription {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r GetClusterDescriptionResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetClusterDescriptionResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r GetClusterDescriptionResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r GetClusterDescriptionResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r GetClusterDescriptionResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r GetClusterDescriptionResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetClusterDescriptionResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetClusterDescriptionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetClusterDescriptionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetClusterDescriptionResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// CreateClusterDescriptionResponse201Headers the declared response headers of an HTTP 201 response for CreateClusterDescription
+type CreateClusterDescriptionResponse201Headers struct {
+	ETag     string
+	Location string
+}
+
+type CreateClusterDescriptionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *ClusterDescription
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Problem
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *DescriptionProblem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+	// Headers201 the parsed response headers for an HTTP 201 response
+	Headers201 *CreateClusterDescriptionResponse201Headers
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateClusterDescriptionResponse) GetJSON201() *ClusterDescription {
+	return r.JSON201
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r CreateClusterDescriptionResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r CreateClusterDescriptionResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r CreateClusterDescriptionResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r CreateClusterDescriptionResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r CreateClusterDescriptionResponse) GetApplicationproblemJSON409() *Problem {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r CreateClusterDescriptionResponse) GetApplicationproblemJSON422() *DescriptionProblem {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r CreateClusterDescriptionResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r CreateClusterDescriptionResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateClusterDescriptionResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateClusterDescriptionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateClusterDescriptionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateClusterDescriptionResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// ReplaceClusterDescriptionResponse200Headers the declared response headers of an HTTP 200 response for ReplaceClusterDescription
+type ReplaceClusterDescriptionResponse200Headers struct {
+	ETag string
+}
+
+type ReplaceClusterDescriptionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ClusterDescription
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON412 the response for an HTTP 412 `application/problem+json` response
+	ApplicationproblemJSON412 *Problem
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *DescriptionProblem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *ReplaceClusterDescriptionResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ReplaceClusterDescriptionResponse) GetJSON200() *ClusterDescription {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ReplaceClusterDescriptionResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ReplaceClusterDescriptionResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ReplaceClusterDescriptionResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r ReplaceClusterDescriptionResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON412 returns the response for an HTTP 412 `application/problem+json` response
+func (r ReplaceClusterDescriptionResponse) GetApplicationproblemJSON412() *Problem {
+	return r.ApplicationproblemJSON412
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r ReplaceClusterDescriptionResponse) GetApplicationproblemJSON422() *DescriptionProblem {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r ReplaceClusterDescriptionResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r ReplaceClusterDescriptionResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ReplaceClusterDescriptionResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ReplaceClusterDescriptionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReplaceClusterDescriptionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ReplaceClusterDescriptionResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -29339,6 +30270,96 @@ func (c *ClientWithResponses) SaveConfigImportWithResponse(ctx context.Context, 
 	return ParseSaveConfigImportResponse(rsp)
 }
 
+// DeleteClusterDescriptionWithResponse performs a DELETE /api/v1alpha1/clusters/{clusterId}/description (the `DeleteClusterDescription` operationId) request.
+//
+// Delete the cluster's description. Nothing changes in the cluster, and the intent stays as it
+// is. A cluster without a description, also a second time, gets 404. With If-Match the delete is
+// of the version its caller read: a version saved since gets 412, and the description stays.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) DeleteClusterDescriptionWithResponse(ctx context.Context, clusterId string, params *DeleteClusterDescriptionParams, reqEditors ...RequestEditorFn) (*DeleteClusterDescriptionResponse, error) {
+	rsp, err := c.DeleteClusterDescription(ctx, clusterId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteClusterDescriptionResponse(rsp)
+}
+
+// GetClusterDescriptionWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/description (the `GetClusterDescription` operationId) request.
+//
+// Read the cluster's description. A cluster without one gets 404. A viewer of the cluster reads
+// it without the files' text; operators and admins read the files as they were saved. A stored
+// description this hub would now refuse is read without the files' text: replace it.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetClusterDescriptionWithResponse(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*GetClusterDescriptionResponse, error) {
+	rsp, err := c.GetClusterDescription(ctx, clusterId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetClusterDescriptionResponse(rsp)
+}
+
+// CreateClusterDescriptionWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/description (the `CreateClusterDescription` operationId) request,
+// with any type of body and a specified content type.
+//
+// Save the cluster's description. Nothing changes in the cluster, and the intent stays as it is.
+// A cluster that already has a description gets 409: the client reads it, and replaces it with
+// its etag. A description with anything refused or invalid gets 422 with every problem.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateClusterDescriptionWithBodyWithResponse(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateClusterDescriptionResponse, error) {
+	rsp, err := c.CreateClusterDescriptionWithBody(ctx, clusterId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateClusterDescriptionResponse(rsp)
+}
+
+// CreateClusterDescriptionWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/description (the `CreateClusterDescription` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Save the cluster's description. Nothing changes in the cluster, and the intent stays as it is.
+// A cluster that already has a description gets 409: the client reads it, and replaces it with
+// its etag. A description with anything refused or invalid gets 422 with every problem.
+func (c *ClientWithResponses) CreateClusterDescriptionWithResponse(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, body CreateClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateClusterDescriptionResponse, error) {
+	rsp, err := c.CreateClusterDescription(ctx, clusterId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateClusterDescriptionResponse(rsp)
+}
+
+// ReplaceClusterDescriptionWithBodyWithResponse performs a PUT /api/v1alpha1/clusters/{clusterId}/description (the `ReplaceClusterDescription` operationId) request,
+// with any type of body and a specified content type.
+//
+// Replace the description: every file at once. If-Match must carry the current etag. The same
+// files, path, text and order, keep the version; anything else gets the next version. A
+// description with anything refused or invalid gets 422 with every problem.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ReplaceClusterDescriptionWithBodyWithResponse(ctx context.Context, clusterId string, params *ReplaceClusterDescriptionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceClusterDescriptionResponse, error) {
+	rsp, err := c.ReplaceClusterDescriptionWithBody(ctx, clusterId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceClusterDescriptionResponse(rsp)
+}
+
+// ReplaceClusterDescriptionWithResponse performs a PUT /api/v1alpha1/clusters/{clusterId}/description (the `ReplaceClusterDescription` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Replace the description: every file at once. If-Match must carry the current etag. The same
+// files, path, text and order, keep the version; anything else gets the next version. A
+// description with anything refused or invalid gets 422 with every problem.
+func (c *ClientWithResponses) ReplaceClusterDescriptionWithResponse(ctx context.Context, clusterId string, params *ReplaceClusterDescriptionParams, body ReplaceClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceClusterDescriptionResponse, error) {
+	rsp, err := c.ReplaceClusterDescription(ctx, clusterId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceClusterDescriptionResponse(rsp)
+}
+
 // GetClusterHealthWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/health (the `GetClusterHealth` operationId) request.
 //
 // Read the observed health of the cluster.
@@ -33072,6 +34093,355 @@ func ParseSaveConfigImportResponse(rsp *http.Response) (*SaveConfigImportRespons
 			headers.Location = value
 		}
 		response.Headers201 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseDeleteClusterDescriptionResponse parses an HTTP response from a DeleteClusterDescriptionWithResponse call
+func ParseDeleteClusterDescriptionResponse(rsp *http.Response) (*DeleteClusterDescriptionResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteClusterDescriptionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON412 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetClusterDescriptionResponse parses an HTTP response from a GetClusterDescriptionWithResponse call
+func ParseGetClusterDescriptionResponse(rsp *http.Response) (*GetClusterDescriptionResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetClusterDescriptionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ClusterDescription
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers GetClusterDescriptionResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = value
+		}
+		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseCreateClusterDescriptionResponse parses an HTTP response from a CreateClusterDescriptionWithResponse call
+func ParseCreateClusterDescriptionResponse(rsp *http.Response) (*CreateClusterDescriptionResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateClusterDescriptionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest ClusterDescription
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest DescriptionProblem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 201:
+		var headers CreateClusterDescriptionResponse201Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = value
+		}
+		if values := rsp.Header.Values("Location"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Location", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Location = value
+		}
+		response.Headers201 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseReplaceClusterDescriptionResponse parses an HTTP response from a ReplaceClusterDescriptionWithResponse call
+func ParseReplaceClusterDescriptionResponse(rsp *http.Response) (*ReplaceClusterDescriptionResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReplaceClusterDescriptionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ClusterDescription
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON412 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest DescriptionProblem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers ReplaceClusterDescriptionResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = value
+		}
+		response.Headers200 = &headers
 	}
 
 	return response, nil

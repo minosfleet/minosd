@@ -1,0 +1,100 @@
+package describe
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// exampleUpload is the example description as a push sends it, its
+// control plane named by serial: a hub refuses a UUID.
+func exampleUpload(t *testing.T) Upload {
+	t.Helper()
+	dir := filepath.Join("testdata", "example")
+	u := Upload{File: "cluster.yaml"}
+	for _, p := range []string{"cluster.yaml", "patches/w-1.yaml", "patches/all.yaml", "patches/workers.yaml", "patches/gpu.yaml"} {
+		b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(b)
+		if p == "cluster.yaml" {
+			text = strings.Replace(text, "{uuid: 4c4c4544-0042-3510-8052-b4c04f4e3732}", "{serial: CZJ1234X}", 1)
+		}
+		u.Files = append(u.Files, UploadFile{Path: p, Text: text})
+	}
+	return u
+}
+
+func TestAnUploadIsReadFromItsFilesAlone(t *testing.T) {
+	d, ps, err := CheckUpload(context.Background(), exampleUpload(t))
+	if err != nil || ps != nil {
+		t.Fatal(err, ps)
+	}
+	if d.Name != "example" || d.Versions.Talos != "v1.14.7" || len(d.Layers) != 4 || d.Dir != "" {
+		t.Errorf("%+v", d)
+	}
+	got := strings.Join(d.Paths("cluster.yaml"), " ")
+	if got != "cluster.yaml patches/w-1.yaml patches/all.yaml patches/workers.yaml patches/gpu.yaml" {
+		t.Errorf("paths %s", got)
+	}
+}
+
+func TestAnUploadIsRefused(t *testing.T) {
+	const key = "-----BEGIN EC PRIVATE KEY-----\nMHcCAQEEIBkg4LVWM9nuwNSk3yBxLzTLmVdW/TLrE07bv2s/i1YGoAoGCCqGSM49\n-----END EC PRIVATE KEY-----\n"
+	cases := []struct {
+		name string
+		edit func(u *Upload)
+		want string
+	}{
+		{"a UUID", func(u *Upload) {
+			u.Files[0].Text = strings.Replace(u.Files[0].Text, "{serial: CZJ1234X}", "{uuid: 4c4c4544-0042-3510-8052-b4c04f4e3732}", 1)
+		}, "cluster.yaml: spec.machines[0].match.uuid: a hub never keeps a machine's UUID"},
+		{"the bundle", func(u *Upload) {
+			u.Files = append(u.Files, UploadFile{Path: "secrets.yaml", Text: "cluster:\n  id: x\n"})
+		}, "secrets.yaml: is the description's secrets bundle"},
+		{"a file no layer names", func(u *Upload) {
+			u.Files = append(u.Files, UploadFile{Path: "notes.yaml", Text: "a: b\n"})
+		}, "notes.yaml: no layer names this file"},
+		{"a missing layer file", func(u *Upload) { u.Files = u.Files[:4] }, "patches/gpu.yaml: no such file"},
+		{"key material in the description file", func(u *Upload) {
+			u.Files[0].Text += "# " + strings.ReplaceAll(key, "\n", "\n# ")
+		}, "cluster.yaml: line 39: refused (keyMaterial)"},
+		{"a token in a layer", func(u *Upload) {
+			u.Files[2].Text = "machine:\n  token: abcdef.0123456789abcdef\n"
+		}, "spec.layers[1] (patches/all.yaml): line 2 machine.token: refused"},
+		{"a path out of the directory", func(u *Upload) { u.Files[1].Path = "../w-1.yaml" }, `files[1]: "../w-1.yaml" is not a clean path`},
+		{"a path not clean", func(u *Upload) { u.Files[1].Path = "patches//w-1.yaml" }, "is not a clean path"},
+		{"a path twice", func(u *Upload) { u.Files[2].Path = u.Files[1].Path }, "is given twice"},
+		{"no description file", func(u *Upload) { u.File = "other.yaml" }, `file: "other.yaml" is not among the files`},
+		{"a variable not set in the file", func(u *Upload) {
+			u.Files[2].Text = "apiVersion: v1alpha1\nkind: ResolverConfig\nnameservers:\n  - address: !var dns\n"
+		}, `the variable "dns" is not set`},
+		{"too much text", func(u *Upload) {
+			u.Files[2].Text += "#" + strings.Repeat("x", MaxUploadBytes) + "\n"
+		}, "bytes of text: at most 1048576 in all"},
+		{"too many files", func(u *Upload) {
+			for len(u.Files) <= MaxUploadFiles {
+				u.Files = append(u.Files, u.Files[1])
+			}
+		}, "files: at most 101"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			u := exampleUpload(t)
+			c.edit(&u)
+			d, ps, err := CheckUpload(context.Background(), u)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d != nil || !strings.Contains(ps.Error(), c.want) {
+				t.Errorf("got %v, want %q", ps, c.want)
+			}
+			if strings.Contains(ps.Error(), "MHcCAQEE") || strings.Contains(ps.Error(), "0123456789abcdef") {
+				t.Error("a problem repeats a value")
+			}
+		})
+	}
+}

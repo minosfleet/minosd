@@ -17,8 +17,9 @@ import (
 const describeAbout = `minosctl describe works on a cluster description (minosd.io/v1alpha1,
 kind Cluster) and the layer files it names. validate and render work on
 this machine only: they talk to no hub and to no cluster, and send
-nothing. plan reads the cluster from the hub and sends nothing of the
-description.
+nothing. plan reads the cluster and its description from the hub and
+sends nothing. push sends the description's files to the hub, which
+keeps them; it does not apply them.
 
   minosctl describe validate -f FILE [--values FILE]
         check the description and every layer: the hub's refusal of
@@ -29,10 +30,24 @@ description.
         SHA-256 to DIR/sha256sums; with --patches also each machine's
         patches, in order, for talosctl to apply over the same base
   minosctl describe plan -f FILE --cluster-id ID [--values FILE]
+        [--detailed-exitcode]
         compare spec.versions with what the hub reads of the cluster and
         with its last finished upgrade: same, an upgrade, or older; an
         older version is refused (exit 1) unless versions.allowDowngrade
-        is true, so a stale file fails in CI before it is applied
+        is true, so a stale file fails in CI before it is applied. Then
+        the files with the description the hub keeps: added, changed or
+        removed. With --detailed-exitcode it exits 2 when there is a
+        change to make, as Terraform's plan
+  minosctl describe push -f FILE --cluster-id ID [--force]
+        save the description file and the layer files it names on the
+        hub, as written: checked here first, then by the hub, which
+        keeps nothing it refuses. A push replaces the version this
+        directory last pulled or pushed, named in
+        .minosd-description.json; when the hub's changed since, it is
+        refused (exit 1): pull again, or --force replaces it
+  minosctl describe pull --cluster-id ID --out DIR
+        write the hub's description to DIR, the files as they were
+        pushed, and .minosd-description.json
 
 --secrets is the cluster's secrets bundle, as talosctl gen secrets writes
 it (default: spec.secrets.bundle); a generated base needs it, and is made
@@ -64,6 +79,10 @@ func runDescribe(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		return runDescribeRender(ctx, args[1:], stdout, stderr)
 	case "plan":
 		return runDescribePlan(ctx, args[1:], stdout, stderr)
+	case "pull":
+		return runDescribePull(ctx, args[1:], stdout, stderr)
+	case "push":
+		return runDescribePush(ctx, args[1:], stdout, stderr)
 	case "-h", "--help", "help":
 		fmt.Fprintln(stdout, describeAbout)
 		return 0

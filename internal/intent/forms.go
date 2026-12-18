@@ -379,3 +379,21 @@ func (c *checker) scanRaw(text string) {
 		}
 	}
 }
+
+// ScanRaw refuses a text as every check does before it reads the text as
+// YAML: a character YAML would read and the scan not, and key material
+// anywhere, in any form the scan knows. It is the whole check for text that
+// is not Talos configuration (the file of a cluster description), in the
+// order of the text and at most MaxRefused parts.
+func ScanRaw(text string) []Part {
+	c := checker{redact: TalosRedaction}
+	c.scanRaw(text)
+	parts := make([]Part, 0, len(c.refused))
+	for _, r := range c.refused {
+		parts = append(parts, r.Part)
+	}
+	if len(parts) > MaxRefused {
+		parts = parts[:MaxRefused]
+	}
+	return parts
+}

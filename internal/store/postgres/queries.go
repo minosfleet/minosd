@@ -960,3 +960,21 @@ func (a queries) SetClusterAgentIntentMatch(ctx context.Context, id string, epoc
 func (a queries) SetClusterAgentConfigImport(ctx context.Context, id string, epoch int64, setting string) (bool, error) {
 	return found(a.q.SetClusterAgentConfigImport(ctx, db.SetClusterAgentConfigImportParams{AgentConfigImportEpoch: epoch, AgentConfigImport: setting, ID: id}))
 }
+
+func (a queries) GetClusterDescription(ctx context.Context, clusterID string) (store.ClusterDescription, error) {
+	r, err := a.q.GetClusterDescription(ctx, clusterID)
+	return store.ClusterDescription(r), wrap(err)
+}
+
+func (a queries) PutClusterDescription(ctx context.Context, d store.ClusterDescription) error {
+	return wrap(a.q.PutClusterDescription(ctx, db.PutClusterDescriptionParams(d)))
+}
+
+func (a queries) DeleteClusterDescription(ctx context.Context, clusterID string) (bool, error) {
+	return found(a.q.DeleteClusterDescription(ctx, clusterID))
+}
+
+func (a queries) NextClusterDescriptionVersion(ctx context.Context, clusterID string) (int64, error) {
+	v, err := a.q.NextClusterDescriptionVersion(ctx, clusterID)
+	return v, wrap(err)
+}
