@@ -57,7 +57,7 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// cannot move, and that it hands a running apply request to the
 		// next session (asked for only by an agent that takes one), and that
 		// it takes kernel parameter names and registry hosts in clear.
-		"AgentLink.Hello": "busy session.agent_updates session.apply_requests session.apply_takeover session.apply_wait session.components session.config_imports session.config_names session.drain_holds session.epoch session.etcd_member_status session.host_names session.kernel_and_boot session.numbered_snapshots session.pinned_pods session.position session.read_failures session.resume session.settings session.upgrade_requests",
+		"AgentLink.Hello": "busy session.agent_updates session.apply_requests session.apply_takeover session.apply_wait session.components session.config_imports session.config_names session.drain_holds session.epoch session.etcd_member_status session.host_names session.intent_match session.kernel_and_boot session.numbered_snapshots session.pinned_pods session.position session.read_failures session.resume session.settings session.upgrade_requests",
 		// "Send a snapshot" is the one thing an answer asks for, and it is
 		// what the protocol has the agent do by itself after any break.
 		"AgentLink.SnapshotChunk": "chunk_ack.index fenced need_snapshot.position need_snapshot.why",
@@ -78,10 +78,12 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// The layers are data to compare and to apply on the owner's
 		// request, as the text is: each with its target, which machines it
 		// reaches, and nothing the agent is asked to do.
-		"AgentLink.Intent": "fenced intent.digest intent.form intent.layers.digest intent.layers.id intent.layers.labels.labels.key intent.layers.labels.labels.value intent.layers.machine.address intent.layers.patches intent.layers.position intent.layers.rank intent.layers.removals.api_version intent.layers.removals.kind intent.layers.removals.name intent.layers.removals.names intent.layers.role.role intent.patches intent.removals.api_version intent.removals.kind intent.removals.name intent.removals.names intent.version none",
+		"AgentLink.Intent": "fenced intent.digest intent.form intent.layers.digest intent.layers.id intent.layers.labels.labels.key intent.layers.labels.labels.value intent.layers.machine.address intent.layers.match.address intent.layers.match.hostname intent.layers.match.mac intent.layers.match.resolved intent.layers.match.serial intent.layers.patches intent.layers.position intent.layers.rank intent.layers.removals.api_version intent.layers.removals.kind intent.layers.removals.name intent.layers.removals.names intent.layers.role.role intent.patches intent.removals.api_version intent.removals.kind intent.removals.name intent.removals.names intent.version none",
 		// The receipt of a comparison, "the intent changed" (read it again
 		// in the next period, which the agent does anyway), or "fenced".
 		"AgentLink.IntentReport": "changed fenced taken",
+		// The same receipt for what the keys of the layers match.
+		"AgentLink.IntentMatch": "changed fenced taken",
 		// An apply request the owner made through the API, "none", or
 		// "fenced": asked only by an agent in the manage mode, which runs
 		// it only when the intent it reads is the version named. A request
