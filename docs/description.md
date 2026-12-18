@@ -149,7 +149,8 @@ order above. Check a machine's `role` in the file: the hub does not yet
 compare it with the cluster's. The first push over an intent written
 apart needs `--replace-intent`. While a description is kept, only a push
 changes the intent; its other writes are refused until the description
-is deleted, which leaves the intent as last rendered. A push over an
+is deleted (the card's "Delete the description…", or `minosctl describe
+delete --version N`), which leaves the intent as last rendered. A push over an
 intent imported whole is refused, as is one rendering to more than 100
 layers, or past the 256 KiB the agent reads at once (with 512 bytes a
 layer).

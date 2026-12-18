@@ -5,17 +5,18 @@
 // the description's files, or the hub's export of the intent when the
 // cluster has none, as one tar archive.
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 
 import { ApiError } from "../api/fetcher";
-import { getClusterDescription, getClusterDescriptionExport, getGetClusterDescriptionQueryOptions, getGetClusterLeadQueryOptions } from "../api/gen/minosd";
+import { deleteClusterDescription, getClusterDescription, getClusterDescriptionExport, getGetClusterDescriptionQueryOptions, getGetClusterLeadQueryOptions } from "../api/gen/minosd";
 import type { Cluster, ClusterDescription, DescriptionFile, DescriptionLayer, Machine } from "../api/gen/minosd.schemas";
 import { count, plural, utc } from "../lib/format";
 import { ledElsewhere } from "../lib/lead";
 import { tar } from "../lib/tar";
 import { Cmds, TERMINAL } from "./cluster";
+import { Confirm } from "./Dialog";
 import { Rows } from "./bits";
 import { Card } from "./parts";
 import { Who } from "./who";
@@ -67,12 +68,46 @@ function reachWords(l: DescriptionLayer): string {
   return l.to === "all" ? "all" : `${l.to} ${l.name ?? ""}`;
 }
 
-export function DescriptionCard({ c, d, machines }: { c: Cluster; d: ClusterDescription; machines: readonly Machine[] }) {
+export function DescriptionCard({ c, d, machines, operator = false }: { c: Cluster; d: ClusterDescription; machines: readonly Machine[]; operator?: boolean }) {
   const dir = d.name || c.name;
   const lead = useQuery(getGetClusterLeadQueryOptions(c.id)).data;
   const outside = ledElsewhere(lead);
+  const [deleting, setDeleting] = useState(false);
+  const client = useQueryClient();
+  const remove = async () => {
+    try {
+      // The version shown and no later one: a version saved since gets 412 and stays.
+      await deleteClusterDescription(c.id, { headers: { "If-Match": `"${d.etag}"` } });
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 412) {
+        throw new Error(`a version after ${d.version} was saved since this page read it; nothing deleted`, { cause: e });
+      }
+      throw new Error(e instanceof ApiError ? (e.problem?.detail ?? `the hub answered ${e.status}`) : "the hub did not answer", { cause: e });
+    }
+    setDeleting(false);
+    const base = `/api/v1alpha1/clusters/${c.id}`;
+    await client.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith(base) });
+  };
   return (
-    <Card title="Cluster description" icon="file-text" actions={<span className="tag">{outside ? `version ${d.version} · led by ${lead?.source}` : `version ${d.version}`}</span>}>
+    <Card
+      title="Cluster description"
+      icon="file-text"
+      actions={
+        <>
+          <span className="tag">{outside ? `version ${d.version} · led by ${lead?.source}` : `version ${d.version}`}</span>
+          {operator && !outside && (
+            <button type="button" className="btn sm" onClick={() => setDeleting(true)}>
+              Delete the description…
+            </button>
+          )}
+        </>
+      }
+    >
+      {deleting && (
+        <Confirm title={`Delete description version ${d.version}?`} action={`Delete version ${d.version}`} onCancel={() => setDeleting(false)} onConfirm={remove}>
+          <p>Nothing in the cluster changes. The configuration stays as last rendered and can be edited here again. Your files stay where they are; a later push saves them as a new description.</p>
+        </Confirm>
+      )}
       {outside ? (
         <p className="note">
           Sent {utc(d.savedAt)} by <Who a={d.savedBy} /> from <span className="mono">{lead?.source}</span>. Change it there: the next version comes from that writer only, and every other write here is refused. To take the lead back: <Link to={`/clusters/${c.id}/settings`}>Settings</Link>.

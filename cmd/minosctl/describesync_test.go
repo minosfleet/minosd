@@ -383,3 +383,33 @@ func TestDescribePullWritesTheExportWithoutADescription(t *testing.T) {
 		t.Errorf("no versions: %d %s", code, errOut)
 	}
 }
+
+// TestDescribeDeleteTakesTheVersionRead: describe delete deletes only the
+// version named, and says what is left.
+func TestDescribeDeleteTakesTheVersionRead(t *testing.T) {
+	url, ca, clusterID, _ := intentHub(t)
+	hubArgs := []string{"--cluster-id", clusterID, "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)}
+	run := func(args ...string) (int, string, string) {
+		return minosctl(append(args, hubArgs...)...)
+	}
+	if code, _, errOut := run("describe", "delete", "--version", "1"); code != 1 || !strings.Contains(errOut, "has no description on the hub") {
+		t.Fatalf("delete with no description: %d %s", code, errOut)
+	}
+	a := describedCopy(t, false)
+	if code, out, errOut := run("describe", "push", "-f", filepath.Join(a, "cluster.yaml")); code != 0 {
+		t.Fatalf("push: %d %s %s", code, out, errOut)
+	}
+	if code, _, errOut := minosctl("describe", "delete", "--cluster-id", clusterID); code != 2 || !strings.Contains(errOut, "--version are required") {
+		t.Errorf("delete without a version: %d %s", code, errOut)
+	}
+	if code, _, errOut := run("describe", "delete", "--version", "2"); code != 1 || !strings.Contains(errOut, "is version 1, not 2") {
+		t.Errorf("delete of another version: %d %s", code, errOut)
+	}
+	code, out, errOut := run("describe", "delete", "--version", "1")
+	if code != 0 || !strings.Contains(out, "description version 1 deleted") {
+		t.Fatalf("delete: %d %s %s", code, out, errOut)
+	}
+	if code, _, errOut := run("describe", "delete", "--version", "1"); code != 1 || !strings.Contains(errOut, "has no description on the hub") {
+		t.Errorf("a second delete: %d %s", code, errOut)
+	}
+}
