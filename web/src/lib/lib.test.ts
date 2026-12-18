@@ -5,6 +5,7 @@ import { fleetIssues, issuesOf } from "./attention";
 import { ago, minorLine, utc, utcInstant } from "./format";
 import { setStreamLost } from "./stream";
 import { agentTone, lastKnown, viewState } from "./tone";
+import { blocked } from "./applyStart";
 import { clusterState } from "../ui/clusterCells";
 import { movedFields, movedFor, movedText } from "./intent";
 import { parseClusterFilter } from "./query";
@@ -243,6 +244,12 @@ describe("an agent that cannot read its cluster", () => {
     expect(viewState(c.attachment)).toBe("cannotRead");
     expect(lastKnown(viewState(c.attachment), c.attachment.lastSeenAt, now)).toBe("last known, 10m ago");
     expect(viewState({ state: "connected" })).toBe("connected");
+  });
+
+  it("offers no apply: the agent can neither compare nor apply", () => {
+    expect(blocked(cluster("a", { apply: "onRequest", attachment: { state: "connected", mode: "manage" } }), true)).toBe("");
+    expect(blocked({ ...blind("connected"), apply: "onRequest" }, true)).toBe("The agent cannot read the cluster: nothing can be applied until it reads again.");
+    expect(blocked({ ...blind("disconnected"), apply: "onRequest" }, true)).toBe("");
   });
 
   it("is offline when the agent went silent after its word", () => {

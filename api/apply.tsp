@@ -957,6 +957,7 @@ model ApplyCreateRefusedResponse {
     "ApplyConflictIntentNotCompared",
     "ApplyConflictImportNotUsable",
     "ApplyConflictAgentCannotCheckReads",
+    "ApplyConflictAgentCannotRead",
     "ApplyConflictMachineNotImported",
     "ApplyConflictPreviewChanged"
   ]
@@ -1058,6 +1059,13 @@ enum ApplyConflict {
    * after this hub's upgrade.
    */
   agentCannotCheckReads,
+
+  /**
+   * The cluster's agent is connected and cannot read the cluster (the attachment's readFailure):
+   * it can neither compare nor apply. The detail names its reason and since when. Repair what keeps
+   * it from Talos in the cluster; a request is taken again once it reads.
+   */
+  agentCannotRead,
 
   /**
    * The intent is the machines' whole configuration and a chosen machine is not among the machines

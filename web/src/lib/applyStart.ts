@@ -5,6 +5,7 @@
 // that only starts an apply does not load the words of a running one.
 
 import { ApiError } from "../api/fetcher";
+import { viewState } from "./tone";
 export { canOperate } from "./roles";
 import type { ApplyConflict, ApplyRequest, Cluster, MachineApplyProgress } from "../api/gen/minosd.schemas";
 
@@ -69,6 +70,8 @@ export function conflictWords(conflict: ApplyConflict | string | undefined, aske
       return "A machine changed since its preview was shown: look at the previews again below, then apply.";
     case "agentCannotCheckReads":
       return "The agent has not said it checks a machine against its read: update it, or restart its pod after a hub upgrade.";
+    case "agentCannotRead":
+      return "The agent cannot read the cluster: nothing can be applied until it reads again.";
     default:
       return conflict ? `The hub refused it (${conflict}).` : "The hub refused it.";
   }
@@ -99,6 +102,10 @@ export function blocked(c: Cluster, operator: boolean): string {
   }
   if ((c.apply ?? "report") !== "onRequest") {
     return "Applying is paused (Management: on · applying paused).";
+  }
+  // The hub refuses it too (agentCannotRead): the agent can neither compare nor apply.
+  if (viewState(c.attachment) === "cannotRead") {
+    return "The agent cannot read the cluster: nothing can be applied until it reads again.";
   }
   return "";
 }

@@ -71,6 +71,28 @@ func readFailures(ctx context.Context, q store.Queries) (map[string]*store.Clust
 	return out, nil
 }
 
+// currentReadFailure is the cluster's word while it is current: heard
+// after the agent's last report, as the attachment's readFailure says it;
+// nil otherwise.
+func currentReadFailure(ctx context.Context, q store.Queries, clusterID string) (*store.ClusterReadFailure, error) {
+	f, err := readFailureOf(ctx, q, clusterID)
+	if err != nil || f == nil {
+		return nil, err
+	}
+	var lastSeen sql.NullInt64
+	o, err := q.GetClusterObserved(ctx, clusterID)
+	switch {
+	case err == nil:
+		lastSeen = o.LastSeenAt
+	case !errors.Is(err, store.ErrNotFound):
+		return nil, err
+	}
+	if readFailureView(lastSeen, f) == nil {
+		return nil, nil
+	}
+	return f, nil
+}
+
 // readFailureOf reads one cluster's word; nil for none.
 func readFailureOf(ctx context.Context, q store.Queries, clusterID string) (*store.ClusterReadFailure, error) {
 	f, err := q.GetClusterReadFailure(ctx, clusterID)
