@@ -1387,7 +1387,8 @@ spec:
   await expect(layers.locator("tbody tr")).toHaveText([/1\s*all\s*layers\/all\.yaml/, /2\s*machine w-1\s*patches\/machines\/w-1\.yaml/]);
   await expect(card).toContainText(`minosctl describe pull --cluster-id ${id} --out e2e-described/`);
   // The files lead: the page offers no edit of its own.
-  await expect(page.getByRole("link", { name: /^Change/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Change…", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Change…", exact: true })).toBeDisabled();
   await expect(page.getByRole("button", { name: /^Add a (patch|part)/ })).toHaveCount(0);
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download as files" }).click();

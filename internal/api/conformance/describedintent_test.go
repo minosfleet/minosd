@@ -106,6 +106,10 @@ func testDescribedIntent(t *testing.T, h *harness) {
 		if in.JSON200.Version != 3 || in.JSON200.Patches != nil || in.JSON200.Form != client.IntentFormPatches {
 			t.Errorf("intent: version %d, text %v, form %s", in.JSON200.Version, in.JSON200.Patches, in.JSON200.Form)
 		}
+		// It names the description that wrote it.
+		if dv := in.JSON200.DescriptionVersion; dv == nil || *dv != 1 {
+			t.Errorf("descriptionVersion %v, want 1", dv)
+		}
 		// all, as a pair; the role; the group's one member; the machine.
 		// The layer written by hand is gone.
 		want := `role controlplane "1"|role worker "1"|role worker "2"|match hostname=w-1 "3"|match hostname=w-1 "4"`
@@ -183,6 +187,9 @@ func testDescribedIntent(t *testing.T, h *harness) {
 		if in.JSON200.Version != 4 {
 			t.Errorf("version %d, want 4", in.JSON200.Version)
 		}
+		if dv := in.JSON200.DescriptionVersion; dv == nil || *dv != 2 {
+			t.Errorf("descriptionVersion %v, want 2", dv)
+		}
 		// Every layer of the earlier rendering is gone.
 		want := `role controlplane "9"|role worker "9"|role worker "2"|match hostname=w-1 "3"|match hostname=w-1 "4"`
 		if got := layerLines(t, h, cl.Id); got != want {
@@ -203,6 +210,9 @@ func testDescribedIntent(t *testing.T, h *harness) {
 		in, _ := h.c.GetClusterIntentWithResponse(ctx, cl.Id)
 		if in.JSON200 == nil || in.JSON200.Version != 4 {
 			t.Fatalf("the intent after the delete: %+v", in.JSON200)
+		}
+		if in.JSON200.DescriptionVersion != nil {
+			t.Errorf("descriptionVersion %d after the delete", *in.JSON200.DescriptionVersion)
 		}
 		r, err := h.c.CreateIntentLayerWithResponse(ctx, cl.Id, nil, client.IntentLayerWrite{Target: roleTarget(t, client.Worker), Patches: "machine:\n  sysctls:\n    a.b: \"1\"\n"})
 		if err != nil || r.StatusCode() != http.StatusCreated {
