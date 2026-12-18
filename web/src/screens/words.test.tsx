@@ -485,6 +485,8 @@ function hub(write?: (method: string, path: string) => Response | undefined) {
       if (path === `${api}/users`) return json(200, { items: users });
       if (path === `${api}/users/us-1`) return json(200, users[0]);
       if (path === `${api}/groups`) return json(200, { items: groups });
+      // A cluster keeps no description unless a test gives one.
+      if (path.endsWith("/description")) return json(404, { title: "Not Found", status: 404, detail: "the cluster keeps no description" });
       return json(200, { items: [] });
     }),
   );
@@ -1205,6 +1207,8 @@ function wizardHub(scene: Scene) {
       if (path === `${api}/clusters/${cid}/machines`) return json(200, { items: [machine, { ...machine, id: "mc-2", addresses: ["10.0.0.8"] }] });
       if (path === `${api}/talos-access-patches`) return json(200, patches);
       if (path.endsWith("attach-inventory.gen.json")) return json(200, inventoryData);
+      // A cluster keeps no description unless a test gives one.
+      if (path.endsWith("/description")) return json(404, { title: "Not Found", status: 404, detail: "the cluster keeps no description" });
       return json(200, { items: [] });
     }),
   );

@@ -154,6 +154,8 @@ function hub() {
         case `${api}/machines/mc-2/intent-report`:
           return json(200, declared ? reports[1] : { ...reports[1], comparison: "none", paths: [] });
       }
+      // A cluster keeps no description unless a test gives one.
+      if (u.pathname.endsWith("/description")) return json(404, { title: "Not Found", status: 404, detail: "the cluster keeps no description" });
       return json(200, { items: [] });
     }),
   );
