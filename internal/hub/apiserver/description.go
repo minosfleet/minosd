@@ -1,0 +1,340 @@
+package apiserver
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/describe"
+	"github.com/minosfleet/minosd/internal/hub/events"
+	"github.com/minosfleet/minosd/internal/store"
+)
+
+// A cluster's description: the owner's files as written, kept, read back
+// and deleted. The hub does not apply it, and it leaves the intent alone.
+
+const descriptionPrefix = "ds"
+
+func descriptionLocation(clusterID string) string {
+	return apiPrefix + "/clusters/" + clusterID + "/description"
+}
+
+// storedFile is one file as the store keeps it (store.ClusterDescription.Files).
+type storedFile struct {
+	Path string `json:"path"`
+	Text string `json:"text"`
+}
+
+// uploadOf is a request's description as the check reads it.
+func uploadOf(w server.ClusterDescriptionWrite) describe.Upload {
+	u := describe.Upload{File: w.File, Files: make([]describe.UploadFile, len(w.Files))}
+	for i, f := range w.Files {
+		u.Files[i] = describe.UploadFile{Path: f.Path}
+		if f.Text != nil {
+			u.Files[i].Text = *f.Text
+		}
+	}
+	return u
+}
+
+// storedFiles is an upload's files as the store keeps them.
+func storedFiles(u describe.Upload) (string, error) {
+	fs := make([]storedFile, len(u.Files))
+	for i, f := range u.Files {
+		fs[i] = storedFile(f)
+	}
+	b, err := json.Marshal(fs)
+	return string(b), err
+}
+
+// uploadOfRow is a kept description as the check reads it.
+func uploadOfRow(r store.ClusterDescription) (describe.Upload, error) {
+	var fs []storedFile
+	if err := json.Unmarshal([]byte(r.Files), &fs); err != nil {
+		return describe.Upload{}, err
+	}
+	u := describe.Upload{File: r.File, Files: make([]describe.UploadFile, len(fs))}
+	for i, f := range fs {
+		u.Files[i] = describe.UploadFile(f)
+	}
+	return u, nil
+}
+
+// descriptionView is a kept description as the API shows it, with its
+// files' text; the caller takes the text out where it is not read.
+func descriptionView(r store.ClusterDescription, u describe.Upload) server.ClusterDescription {
+	v := server.ClusterDescription{
+		Id:        r.ID,
+		ClusterId: r.ClusterID,
+		File:      r.File,
+		Files:     make([]server.DescriptionFile, len(u.Files)),
+		Version:   r.Version,
+		SavedBy:   server.Actor{Kind: server.ActorKind(r.SavedByKind), Id: store.StringPtr(r.SavedByID)},
+		SavedAt:   store.Time(r.SavedAt),
+		CreatedAt: store.Time(r.CreatedAt),
+		Etag:      r.Etag,
+	}
+	for i, f := range u.Files {
+		v.Files[i] = server.DescriptionFile{Path: f.Path, Text: ptr(f.Text)}
+	}
+	// The name and versions are read from the files at each read: a
+	// description this hub can no longer read shows them empty.
+	set := make(map[string][]byte, len(u.Files))
+	for _, f := range u.Files {
+		set[f.Path] = []byte(f.Text)
+	}
+	if d, err := describe.ParseWith(set[u.File], describe.Files(set), nil); err == nil {
+		v.Name = d.Name
+		v.Versions = server.DescriptionVersions{Talos: d.Versions.Talos, Kubernetes: d.Versions.Kubernetes, Contract: d.Versions.Contract}
+	}
+	return v
+}
+
+// descriptionWithoutText takes the files' text out of a read.
+func descriptionWithoutText(v *server.ClusterDescription) {
+	for i := range v.Files {
+		v.Files[i].Text = nil
+	}
+}
+
+// descriptionRefused is the 422 of a description with problems: the first
+// 100 of them.
+func descriptionRefused(ps describe.Problems) server.DescriptionProblem {
+	p := problem(422, "the description was not saved: see problems")
+	parts := make([]server.DescriptionProblemPart, 0, min(len(ps), 100))
+	for _, x := range ps[:min(len(ps), 100)] {
+		part := server.DescriptionProblemPart{What: x.What}
+		if x.Where != "" {
+			part.Where = ptr(x.Where)
+		}
+		parts = append(parts, part)
+	}
+	return server.DescriptionProblem{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail, Problems: &parts}
+}
+
+func getDescription(ctx context.Context, q store.Queries, clusterID string) (row store.ClusterDescription, found bool, err error) {
+	row, err = q.GetClusterDescription(ctx, clusterID)
+	if errors.Is(err, store.ErrNotFound) {
+		return row, false, nil
+	}
+	return row, err == nil, err
+}
+
+// saveDescription writes the next version of a cluster's description,
+// saved by the caller. prev is the description it replaces, or nil.
+func (s *Server) saveDescription(ctx context.Context, q store.Queries, clusterID string, u describe.Upload, prev *store.ClusterDescription) (store.ClusterDescription, error) {
+	files, err := storedFiles(u)
+	if err != nil {
+		return store.ClusterDescription{}, err
+	}
+	version, err := q.NextClusterDescriptionVersion(ctx, clusterID)
+	if err != nil {
+		return store.ClusterDescription{}, err
+	}
+	now := store.Micros(s.now())
+	row := store.ClusterDescription{
+		ClusterID: clusterID,
+		ID:        newID(descriptionPrefix),
+		File:      u.File,
+		Files:     files,
+		Version:   version,
+		SavedAt:   now,
+		CreatedAt: now,
+		Etag:      newETag(),
+	}
+	row.SavedByKind, row.SavedByID = savedBy(ctx)
+	if prev != nil {
+		row.ID, row.CreatedAt = prev.ID, prev.CreatedAt
+	}
+	return row, q.PutClusterDescription(ctx, row)
+}
+
+// CreateClusterDescription saves a cluster's first description.
+func (s *Server) CreateClusterDescription(ctx context.Context, req server.CreateClusterDescriptionRequestObject) (resp server.CreateClusterDescriptionResponseObject, err error) {
+	body := *req.Body
+	scope := idemScope(ctx, "createClusterDescription/"+req.ClusterId)
+	// The files are judged before the transaction: Talos's validation of
+	// every layer takes time, and the store has one writer. Its answer is
+	// given where it was, after the cluster, the replay and the conflict.
+	u := uploadOf(body)
+	_, problems, err := describe.CheckUpload(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
+		if found, err := clusterExists(ctx, q, req.ClusterId); err != nil || !found {
+			resp = server.CreateClusterDescription404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
+			return err
+		}
+		prev, reqHash, mismatch, err := s.replay(ctx, q, scope, req.Params.IdempotencyKey, body)
+		if err != nil {
+			return err
+		}
+		if mismatch {
+			resp = server.CreateClusterDescription422ApplicationProblemPlusJSONResponse(descriptionRefused(describe.Problems{{What: idempotencyMismatch}}))
+			return nil
+		}
+		if prev != nil {
+			// The record keeps no text: the request that replays it carries
+			// the same files (its hash matched). Files this hub refuses now
+			// are not echoed as kept.
+			if problems != nil {
+				resp = server.CreateClusterDescription422ApplicationProblemPlusJSONResponse(descriptionRefused(problems))
+				return nil
+			}
+			var first server.ClusterDescription
+			if err := json.Unmarshal([]byte(prev.Response), &first); err != nil {
+				return err
+			}
+			first.Files = body.Files
+			if err := nameActors(ctx, q, &first.SavedBy); err != nil {
+				return err
+			}
+			resp = server.CreateClusterDescription201JSONResponse{Body: first, Headers: server.CreateClusterDescription201ResponseHeaders{ETag: quoteETag(first.Etag), Location: descriptionLocation(first.ClusterId)}}
+			return nil
+		}
+		if _, found, err := getDescription(ctx, q, req.ClusterId); err != nil {
+			return err
+		} else if found {
+			resp = server.CreateClusterDescription409ApplicationProblemPlusJSONResponse(problem(409, "the cluster has a description; read it and replace it with its etag"))
+			return nil
+		}
+		if problems != nil {
+			resp = server.CreateClusterDescription422ApplicationProblemPlusJSONResponse(descriptionRefused(problems))
+			return nil
+		}
+		row, err := s.saveDescription(ctx, q, req.ClusterId, u, nil)
+		if err != nil {
+			return err
+		}
+		view := descriptionView(row, u)
+		// The idempotency record keeps the answer without the text and
+		// without names.
+		kept := view
+		kept.Files = append([]server.DescriptionFile(nil), view.Files...)
+		descriptionWithoutText(&kept)
+		if err := nameActors(ctx, q, &view.SavedBy); err != nil {
+			return err
+		}
+		ev.Publish(server.ResourceKindClusterDescription, row.ID, server.Created, req.ClusterId)
+		resp = server.CreateClusterDescription201JSONResponse{Body: view, Headers: server.CreateClusterDescription201ResponseHeaders{ETag: quoteETag(view.Etag), Location: descriptionLocation(req.ClusterId)}}
+		return s.remember(ctx, q, scope, req.Params.IdempotencyKey, reqHash, kept, row.ID)
+	})
+	return resp, err
+}
+
+// GetClusterDescription reads a cluster's description. Files this hub
+// refuses now are read without their text.
+func (s *Server) GetClusterDescription(ctx context.Context, req server.GetClusterDescriptionRequestObject) (resp server.GetClusterDescriptionResponseObject, err error) {
+	var row store.ClusterDescription
+	var found bool
+	err = s.store.Read(ctx, func(q store.Queries) error {
+		if ok, err := clusterExists(ctx, q, req.ClusterId); err != nil || !ok {
+			resp = server.GetClusterDescription404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
+			return err
+		}
+		if row, found, err = getDescription(ctx, q, req.ClusterId); err != nil || !found {
+			resp = server.GetClusterDescription404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no description"))
+			return err
+		}
+		return nil
+	})
+	if err != nil || !found {
+		return resp, err
+	}
+	u, err := uploadOfRow(row)
+	if err != nil {
+		return nil, err
+	}
+	view := descriptionView(row, u)
+	if err := s.store.Read(ctx, func(q store.Queries) error { return nameActors(ctx, q, &view.SavedBy) }); err != nil {
+		return nil, err
+	}
+	if !readsText(ctx, req.ClusterId) || describe.Refuses(u) {
+		descriptionWithoutText(&view)
+	}
+	return server.GetClusterDescription200JSONResponse{Body: view, Headers: server.GetClusterDescription200ResponseHeaders{ETag: quoteETag(view.Etag)}}, nil
+}
+
+// ReplaceClusterDescription replaces every file at once. The same files
+// keep the version and answer 200 whatever If-Match says (RFC 9110,
+// section 13.1.1).
+func (s *Server) ReplaceClusterDescription(ctx context.Context, req server.ReplaceClusterDescriptionRequestObject) (resp server.ReplaceClusterDescriptionResponseObject, err error) {
+	u := uploadOf(*req.Body)
+	_, problems, err := describe.CheckUpload(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	files, err := storedFiles(u)
+	if err != nil {
+		return nil, err
+	}
+	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
+		if found, err := clusterExists(ctx, q, req.ClusterId); err != nil || !found {
+			resp = server.ReplaceClusterDescription404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
+			return err
+		}
+		row, found, err := getDescription(ctx, q, req.ClusterId)
+		if err != nil {
+			return err
+		}
+		if !found {
+			resp = server.ReplaceClusterDescription404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no description"))
+			return nil
+		}
+		same := row.File == u.File && row.Files == files
+		if !same && !matchesIfMatch(req.Params.IfMatch, row.Etag) {
+			resp = server.ReplaceClusterDescription412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag: the description changed since it was read; read it again"))
+			return nil
+		}
+		// Files this hub refuses get 422, also when they are the ones kept.
+		if problems != nil {
+			resp = server.ReplaceClusterDescription422ApplicationProblemPlusJSONResponse(descriptionRefused(problems))
+			return nil
+		}
+		if !same {
+			if row, err = s.saveDescription(ctx, q, req.ClusterId, u, &row); err != nil {
+				return err
+			}
+			ev.Publish(server.ResourceKindClusterDescription, row.ID, server.Updated, req.ClusterId)
+		}
+		view := descriptionView(row, u)
+		if err := nameActors(ctx, q, &view.SavedBy); err != nil {
+			return err
+		}
+		resp = server.ReplaceClusterDescription200JSONResponse{Body: view, Headers: server.ReplaceClusterDescription200ResponseHeaders{ETag: quoteETag(row.Etag)}}
+		return nil
+	})
+	return resp, err
+}
+
+// DeleteClusterDescription deletes a cluster's description; its version
+// numbers stay given.
+func (s *Server) DeleteClusterDescription(ctx context.Context, req server.DeleteClusterDescriptionRequestObject) (resp server.DeleteClusterDescriptionResponseObject, err error) {
+	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
+		if found, err := clusterExists(ctx, q, req.ClusterId); err != nil || !found {
+			resp = server.DeleteClusterDescription404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
+			return err
+		}
+		row, found, err := getDescription(ctx, q, req.ClusterId)
+		if err != nil {
+			return err
+		}
+		if !found {
+			resp = server.DeleteClusterDescription404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no description"))
+			return nil
+		}
+		if req.Params.IfMatch != nil && !matchesIfMatch(*req.Params.IfMatch, row.Etag) {
+			resp = server.DeleteClusterDescription412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag: the description changed since it was read; read it again"))
+			return nil
+		}
+		if _, err := q.DeleteClusterDescription(ctx, req.ClusterId); err != nil {
+			return err
+		}
+		ev.Publish(server.ResourceKindClusterDescription, row.ID, server.Deleted, req.ClusterId)
+		resp = server.DeleteClusterDescription204Response{}
+		return nil
+	})
+	return resp, err
+}

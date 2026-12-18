@@ -189,5 +189,6 @@ paragraph and its status.
 | [0185](0185-a-cluster-that-went-back-says-so.md) | A cluster that went back says so | 2026-12-18 | accepted |
 | [0186](0186-describe-plan-refuses-an-older-version.md) | describe plan refuses an older version | 2026-12-18 | accepted |
 | [0187](0187-a-layer-names-its-machine-by-keys-matched-in-the-agent.md) | A layer names its machine by keys, matched in the agent | 2026-12-18 | accepted |
+| [0188](0188-the-hub-keeps-a-description-as-written.md) | The hub keeps a description as written | 2026-12-18 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |

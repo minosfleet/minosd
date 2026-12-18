@@ -45,6 +45,8 @@ var refusedBodies = map[string]string{
 	"replaceCluster":              `{"name":"refused-rename"}`,
 	"replaceNotificationReadMark": `{"readThrough":1}`,
 	"createClusterIntent":         `{"patches":"machine:\n  sysctls:\n    vm.refused: \"1\"\n"}`,
+	"createClusterDescription":    refusedDescription,
+	"replaceClusterDescription":   refusedDescription,
 	"replaceClusterIntent":        `{"patches":"machine:\n  sysctls:\n    vm.refused: \"2\"\n"}`,
 	"editClusterIntent":           `{"edits":[{"document":"v1alpha1","path":"machine.sysctls{=vm.refused}","value":"3","type":"string"}]}`,
 	"editIntentLayer":             `{"edits":[{"document":"v1alpha1","path":"machine.sysctls{=vm.refused}","value":"4","type":"string"}]}`,
@@ -86,6 +88,10 @@ func TestNoCredentialNoAccess(t *testing.T) {
 		// An intent, so that its reads answer 200 through the open server.
 		if r, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr(intentV1)}); err != nil || r.StatusCode() != http.StatusCreated {
 			t.Fatalf("create intent: %v", err)
+		}
+		// A description, so that its read answers 200 too.
+		if r, err := h.c.CreateClusterDescriptionWithResponse(ctx, cl.Id, nil, aDescription("1")); err != nil || r.StatusCode() != http.StatusCreated {
+			t.Fatalf("create description: %v", err)
 		}
 		if err := h.srv.Observe(cl.Id, observation(cl.Id, time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC))); err != nil {
 			t.Fatal(err)
@@ -522,3 +528,6 @@ func auditLog(t *testing.T, h *harness) []client.AuditEvent {
 		params.Cursor = resp.JSON200.NextCursor
 	}
 }
+
+// refusedDescription is a description the contract accepts.
+var refusedDescription = `{"file":"cluster.yaml","files":[{"path":"cluster.yaml","text":"kind: Cluster\n"}]}`

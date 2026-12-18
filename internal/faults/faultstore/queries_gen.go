@@ -73,6 +73,14 @@ func (q queries) DeleteCluster(a0 context.Context, a1 string) (bool, error) {
 	return q.q.DeleteCluster(a0, a1)
 }
 
+func (q queries) DeleteClusterDescription(a0 context.Context, a1 string) (bool, error) {
+	if err := q.s.step(Statement, "DeleteClusterDescription"); err != nil {
+		var zero bool
+		return zero, err
+	}
+	return q.q.DeleteClusterDescription(a0, a1)
+}
+
 func (q queries) DeleteClusterIntent(a0 context.Context, a1 string) (bool, error) {
 	if err := q.s.step(Statement, "DeleteClusterIntent"); err != nil {
 		var zero bool
@@ -294,6 +302,14 @@ func (q queries) GetClusterComponents(a0 context.Context, a1 string) (store.Clus
 		return zero, err
 	}
 	return q.q.GetClusterComponents(a0, a1)
+}
+
+func (q queries) GetClusterDescription(a0 context.Context, a1 string) (store.ClusterDescription, error) {
+	if err := q.s.step(Statement, "GetClusterDescription"); err != nil {
+		var zero store.ClusterDescription
+		return zero, err
+	}
+	return q.q.GetClusterDescription(a0, a1)
 }
 
 func (q queries) GetClusterHealth(a0 context.Context, a1 string) (store.ClusterDoc, error) {
@@ -959,6 +975,14 @@ func (q queries) ListUsers(a0 context.Context) ([]store.User, error) {
 	return q.q.ListUsers(a0)
 }
 
+func (q queries) NextClusterDescriptionVersion(a0 context.Context, a1 string) (int64, error) {
+	if err := q.s.step(Statement, "NextClusterDescriptionVersion"); err != nil {
+		var zero int64
+		return zero, err
+	}
+	return q.q.NextClusterDescriptionVersion(a0, a1)
+}
+
 func (q queries) NextClusterIntentVersion(a0 context.Context, a1 string) (int64, error) {
 	if err := q.s.step(Statement, "NextClusterIntentVersion"); err != nil {
 		var zero int64
@@ -981,6 +1005,13 @@ func (q queries) OpenLinkSession(a0 context.Context, a1 string, a2 string, a3 st
 		return zero, err
 	}
 	return q.q.OpenLinkSession(a0, a1, a2, a3)
+}
+
+func (q queries) PutClusterDescription(a0 context.Context, a1 store.ClusterDescription) error {
+	if err := q.s.step(Statement, "PutClusterDescription"); err != nil {
+		return err
+	}
+	return q.q.PutClusterDescription(a0, a1)
 }
 
 func (q queries) PutClusterIntent(a0 context.Context, a1 store.ClusterIntent) error {

@@ -65,6 +65,8 @@ import type {
   ClusterAccessEntryPage,
   ClusterComponents,
   ClusterCreate,
+  ClusterDescription,
+  ClusterDescriptionWrite,
   ClusterHealth,
   ClusterIntent,
   ClusterIntentCreate,
@@ -84,6 +86,7 @@ import type {
   ConfigImportResolution,
   ConfigImportResolutionPlan,
   ConfigImportSave,
+  DescriptionProblem,
   GetUpgradeTargetsParams,
   GroupPage,
   HistoryEntryPage,
@@ -3525,6 +3528,389 @@ export const useSaveConfigImport = <TError = Problem | ConfigImportProblem | Int
         TContext
       > => {
       return useMutation(getSaveConfigImportMutationOptions(options), queryClient);
+    }
+
+export const getCreateClusterDescriptionUrl = (clusterId: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/description`
+}
+
+/**
+ * Save the cluster's description. Nothing changes in the cluster, and the intent stays as it is.
+ * A cluster that already has a description gets 409: the client reads it, and replaces it with
+ * its etag. A description with anything refused or invalid gets 422 with every problem.
+ */
+export const createClusterDescription = async (clusterId: string,
+    clusterDescriptionWrite: ClusterDescriptionWrite, options?: Parameters<typeof apiFetch>[1]): Promise<ClusterDescription> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<ClusterDescription>(getCreateClusterDescriptionUrl(clusterId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(clusterDescriptionWrite)
+  }
+);}
+
+
+
+
+
+export const getCreateClusterDescriptionMutationKey = () => ['createClusterDescription'] as const;
+
+export const getCreateClusterDescriptionMutationOptions = <TError = Problem | DescriptionProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createClusterDescription>>, TError,CreateClusterDescriptionMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createClusterDescription>>, TError,CreateClusterDescriptionMutationVariables, TContext> => {
+
+const mutationKey = getCreateClusterDescriptionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createClusterDescription>>, CreateClusterDescriptionMutationVariables> = (props) => {
+          const {clusterId,data} = props ?? {};
+
+          return  createClusterDescription(clusterId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateClusterDescriptionMutationResult = NonNullable<Awaited<ReturnType<typeof createClusterDescription>>>
+    export type CreateClusterDescriptionMutationBody = ClusterDescriptionWrite
+    export type CreateClusterDescriptionMutationError = Problem | DescriptionProblem
+    export type CreateClusterDescriptionMutationVariables = {clusterId: string;data: ClusterDescriptionWrite}
+
+    /**
+ * Save the cluster's description. Nothing changes in the cluster, and the intent stays as it is.
+ * A cluster that already has a description gets 409: the client reads it, and replaces it with
+ * its etag. A description with anything refused or invalid gets 422 with every problem.
+ */
+export const useCreateClusterDescription = <TError = Problem | DescriptionProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createClusterDescription>>, TError,CreateClusterDescriptionMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createClusterDescription>>,
+        TError,
+        CreateClusterDescriptionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateClusterDescriptionMutationOptions(options), queryClient);
+    }
+
+export const getGetClusterDescriptionUrl = (clusterId: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/description`
+}
+
+/**
+ * Read the cluster's description. A cluster without one gets 404. A viewer of the cluster reads
+ * it without the files' text; operators and admins read the files as they were saved. A stored
+ * description this hub would now refuse is read without the files' text: replace it.
+ */
+export const getClusterDescription = async (clusterId: string, options?: Parameters<typeof apiFetch>[1]): Promise<ClusterDescription> => {
+
+  return apiFetch<ClusterDescription>(getGetClusterDescriptionUrl(clusterId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetClusterDescriptionQueryKey = (clusterId: string,) => {
+    return [
+    `/api/v1alpha1/clusters/${clusterId}/description`
+    ] as const;
+    }
+
+
+export const getGetClusterDescriptionQueryOptions = <TData = Awaited<ReturnType<typeof getClusterDescription>>, TError = Problem>(clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getClusterDescription>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetClusterDescriptionQueryKey(clusterId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getClusterDescription>>> = ({ signal }) => getClusterDescription(clusterId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: clusterId !== null && clusterId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getClusterDescription>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetClusterDescriptionQueryResult = NonNullable<Awaited<ReturnType<typeof getClusterDescription>>>
+export type GetClusterDescriptionQueryError = Problem
+
+
+/**
+ * Read the cluster's description. A cluster without one gets 404. A viewer of the cluster reads
+ * it without the files' text; operators and admins read the files as they were saved. A stored
+ * description this hub would now refuse is read without the files' text: replace it.
+ */
+export function useGetClusterDescription<TData = Awaited<ReturnType<typeof getClusterDescription>>, TError = Problem>(
+ clusterId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getClusterDescription>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getClusterDescription>>,
+          TError,
+          Awaited<ReturnType<typeof getClusterDescription>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Read the cluster's description. A cluster without one gets 404. A viewer of the cluster reads
+ * it without the files' text; operators and admins read the files as they were saved. A stored
+ * description this hub would now refuse is read without the files' text: replace it.
+ */
+export function useGetClusterDescription<TData = Awaited<ReturnType<typeof getClusterDescription>>, TError = Problem>(
+ clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getClusterDescription>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getClusterDescription>>,
+          TError,
+          Awaited<ReturnType<typeof getClusterDescription>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Read the cluster's description. A cluster without one gets 404. A viewer of the cluster reads
+ * it without the files' text; operators and admins read the files as they were saved. A stored
+ * description this hub would now refuse is read without the files' text: replace it.
+ */
+export function useGetClusterDescription<TData = Awaited<ReturnType<typeof getClusterDescription>>, TError = Problem>(
+ clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getClusterDescription>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Read the cluster's description. A cluster without one gets 404. A viewer of the cluster reads
+ * it without the files' text; operators and admins read the files as they were saved. A stored
+ * description this hub would now refuse is read without the files' text: replace it.
+ */
+export function useGetClusterDescription<TData = Awaited<ReturnType<typeof getClusterDescription>>, TError = Problem>(
+ clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getClusterDescription>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetClusterDescriptionQueryOptions(clusterId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getReplaceClusterDescriptionUrl = (clusterId: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/description`
+}
+
+/**
+ * Replace the description: every file at once. If-Match must carry the current etag. The same
+ * files, path, text and order, keep the version; anything else gets the next version. A
+ * description with anything refused or invalid gets 422 with every problem.
+ */
+export const replaceClusterDescription = async (clusterId: string,
+    clusterDescriptionWrite: ClusterDescriptionWrite, options?: Parameters<typeof apiFetch>[1]): Promise<ClusterDescription> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<ClusterDescription>(getReplaceClusterDescriptionUrl(clusterId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(clusterDescriptionWrite)
+  }
+);}
+
+
+
+
+
+export const getReplaceClusterDescriptionMutationKey = () => ['replaceClusterDescription'] as const;
+
+export const getReplaceClusterDescriptionMutationOptions = <TError = Problem | DescriptionProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceClusterDescription>>, TError,ReplaceClusterDescriptionMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof replaceClusterDescription>>, TError,ReplaceClusterDescriptionMutationVariables, TContext> => {
+
+const mutationKey = getReplaceClusterDescriptionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof replaceClusterDescription>>, ReplaceClusterDescriptionMutationVariables> = (props) => {
+          const {clusterId,data} = props ?? {};
+
+          return  replaceClusterDescription(clusterId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReplaceClusterDescriptionMutationResult = NonNullable<Awaited<ReturnType<typeof replaceClusterDescription>>>
+    export type ReplaceClusterDescriptionMutationBody = ClusterDescriptionWrite
+    export type ReplaceClusterDescriptionMutationError = Problem | DescriptionProblem
+    export type ReplaceClusterDescriptionMutationVariables = {clusterId: string;data: ClusterDescriptionWrite}
+
+    /**
+ * Replace the description: every file at once. If-Match must carry the current etag. The same
+ * files, path, text and order, keep the version; anything else gets the next version. A
+ * description with anything refused or invalid gets 422 with every problem.
+ */
+export const useReplaceClusterDescription = <TError = Problem | DescriptionProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceClusterDescription>>, TError,ReplaceClusterDescriptionMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof replaceClusterDescription>>,
+        TError,
+        ReplaceClusterDescriptionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReplaceClusterDescriptionMutationOptions(options), queryClient);
+    }
+
+export const getDeleteClusterDescriptionUrl = (clusterId: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/description`
+}
+
+/**
+ * Delete the cluster's description. Nothing changes in the cluster, and the intent stays as it
+ * is. A cluster without a description, also a second time, gets 404. With If-Match the delete is
+ * of the version its caller read: a version saved since gets 412, and the description stays.
+ */
+export const deleteClusterDescription = async (clusterId: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getDeleteClusterDescriptionUrl(clusterId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteClusterDescriptionMutationKey = () => ['deleteClusterDescription'] as const;
+
+export const getDeleteClusterDescriptionMutationOptions = <TError = Problem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteClusterDescription>>, TError,DeleteClusterDescriptionMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteClusterDescription>>, TError,DeleteClusterDescriptionMutationVariables, TContext> => {
+
+const mutationKey = getDeleteClusterDescriptionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteClusterDescription>>, DeleteClusterDescriptionMutationVariables> = (props) => {
+          const {clusterId} = props ?? {};
+
+          return  deleteClusterDescription(clusterId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteClusterDescriptionMutationResult = NonNullable<Awaited<ReturnType<typeof deleteClusterDescription>>>
+
+    export type DeleteClusterDescriptionMutationError = Problem
+    export type DeleteClusterDescriptionMutationVariables = {clusterId: string}
+
+    /**
+ * Delete the cluster's description. Nothing changes in the cluster, and the intent stays as it
+ * is. A cluster without a description, also a second time, gets 404. With If-Match the delete is
+ * of the version its caller read: a version saved since gets 412, and the description stays.
+ */
+export const useDeleteClusterDescription = <TError = Problem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteClusterDescription>>, TError,DeleteClusterDescriptionMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteClusterDescription>>,
+        TError,
+        DeleteClusterDescriptionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteClusterDescriptionMutationOptions(options), queryClient);
     }
 
 export const getGetClusterHealthUrl = (clusterId: string,) => {

@@ -581,6 +581,65 @@ func Run(t *testing.T, d Dialect) {
 		})
 	})
 
+	t.Run("a description reads back as written, its version is never given twice, and it goes with its cluster", func(t *testing.T) {
+		s := d.Open(t)
+		desc := func(id string, version int64, files string) store.ClusterDescription {
+			return store.ClusterDescription{ClusterID: "cl-d", ID: id, File: "cluster.yaml", Files: files, Version: version,
+				SavedByKind: "user", SavedByID: sql.NullString{String: "u-1", Valid: true}, SavedAt: 10 * version, CreatedAt: 10, Etag: "e" + id}
+		}
+		// The text byte for byte: comments, a tab, a line without its end.
+		const files = `[{"path":"cluster.yaml","text":"# kept\napiVersion: minosd.io/v1alpha1\n"},{"path":"p/all.yaml","text":"a:\tb"}]`
+		next := func(q store.Queries, want int64) {
+			if v, err := q.NextClusterDescriptionVersion(ctx, "cl-d"); err != nil || v != want {
+				t.Errorf("next version: %d, %v; want %d", v, err, want)
+			}
+		}
+		write(t, s, func(q store.Queries) error {
+			if err := q.InsertCluster(ctx, cluster("cl-d", "cl-d")); err != nil {
+				return err
+			}
+			next(q, 1)
+			if err := q.PutClusterDescription(ctx, desc("ds-1", 1, files)); err != nil {
+				return err
+			}
+			next(q, 2)
+			if ok, err := q.DeleteClusterDescription(ctx, "cl-d"); err != nil || !ok {
+				t.Errorf("delete: %v, %v", ok, err)
+			}
+			if ok, err := q.DeleteClusterDescription(ctx, "cl-d"); err != nil || ok {
+				t.Errorf("second delete: %v, %v", ok, err)
+			}
+			if _, err := q.GetClusterDescription(ctx, "cl-d"); !errors.Is(err, store.ErrNotFound) {
+				t.Errorf("deleted description: %v, want ErrNotFound", err)
+			}
+			next(q, 3) // after the delete: not 1 again
+			return q.PutClusterDescription(ctx, desc("ds-2", 3, files))
+		})
+		read(t, s, func(q store.Queries) error {
+			got, err := q.GetClusterDescription(ctx, "cl-d")
+			if err != nil || got != desc("ds-2", 3, files) {
+				t.Errorf("read back %+v, %v", got, err)
+			}
+			return nil
+		})
+		// No file, or more than 101: refused, each in a write of its own.
+		many := "[" + strings.Repeat(`{"path":"a","text":""},`, 101) + `{"path":"a","text":""}]`
+		for _, bad := range []string{"[]", many} {
+			if err := s.Write(ctx, func(q store.Queries) error { return q.PutClusterDescription(ctx, desc("ds-3", 4, bad)) }); err == nil {
+				t.Errorf("files %.20s... were written", bad)
+			}
+		}
+		write(t, s, func(q store.Queries) error {
+			if _, err := q.DeleteCluster(ctx, "cl-d"); err != nil {
+				return err
+			}
+			if _, err := q.GetClusterDescription(ctx, "cl-d"); !errors.Is(err, store.ErrNotFound) {
+				t.Errorf("description of a deleted cluster: %v, want ErrNotFound", err)
+			}
+			return nil
+		})
+	})
+
 	t.Run("an intent's form is kept with it and with each version; none written reads patches", func(t *testing.T) {
 		s := d.Open(t)
 		row := func(version int64, form string) store.ClusterIntent {

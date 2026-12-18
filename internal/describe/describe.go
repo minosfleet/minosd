@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -256,6 +257,38 @@ func Load(path string, values map[string]string) (*Description, error) {
 // Parse reads a description from its text; dir is where its layer files
 // are.
 func Parse(data []byte, dir string, values map[string]string) (*Description, error) {
+	d, err := ParseWith(data, func(name string) ([]byte, error) { return ReadInside(dir, name) }, values)
+	if d != nil {
+		d.Dir = dir
+	}
+	return d, err
+}
+
+// FileReader reads a layer file the description names, by its path inside
+// the description's directory (already checked to be one).
+type FileReader func(name string) ([]byte, error)
+
+// ErrNoFile is a layer file a set of files does not hold.
+var ErrNoFile = errors.New("no such file")
+
+// Files reads layer files from a set held in memory, by clean path
+// (path.Clean: "./a.yaml" is "a.yaml").
+func Files(set map[string][]byte) FileReader {
+	return func(name string) ([]byte, error) {
+		b, ok := set[path.Clean(name)]
+		if !ok {
+			return nil, ErrNoFile
+		}
+		if len(b) > maxFile {
+			return nil, fmt.Errorf("%s is larger than %d bytes", name, maxFile)
+		}
+		return b, nil
+	}
+}
+
+// ParseWith reads a description from its text, its layer files through
+// read. The description's Dir is empty.
+func ParseWith(data []byte, read FileReader, values map[string]string) (*Description, error) {
 	var root yaml.Node
 	dec0 := yaml.NewDecoder(bytes.NewReader(data))
 	if err := dec0.Decode(&root); err != nil {
@@ -290,7 +323,7 @@ func Parse(data []byte, dir string, values map[string]string) (*Description, err
 	}
 	d := &Description{
 		Name: f.Metadata.Name, Endpoint: f.Spec.Endpoint, Versions: f.Spec.Versions,
-		SecretsBundle: f.Spec.Secrets.Bundle, Base: f.Spec.Base, Dir: dir,
+		SecretsBundle: f.Spec.Secrets.Bundle, Base: f.Spec.Base,
 	}
 	var out Problems
 	add := func(where, what string, args ...any) {
@@ -413,7 +446,7 @@ func Parse(data []byte, dir string, values map[string]string) (*Description, err
 			d.Layers = append(d.Layers, l)
 			continue
 		}
-		text, err := ReadInside(dir, l.File)
+		text, err := read(l.File)
 		if err != nil {
 			add(where+".file", "%s: %v", l.File, oneLine(err))
 			d.Layers = append(d.Layers, l)

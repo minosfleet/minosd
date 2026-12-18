@@ -1,0 +1,216 @@
+// A cluster's description: the owner's files of minosd's own format (minosd.io/v1alpha1, kind
+// Cluster), kept by the hub exactly as written. The hub does not apply it yet.
+
+import "@typespec/http";
+import "@typespec/openapi";
+
+using Http;
+using OpenAPI;
+
+namespace Minosd;
+
+/** One file of a cluster's description. */
+model DescriptionFile {
+  /**
+   * The file's path relative to the description file's directory, as the description names it, in
+   * the clean form (no "." element, no "//", no trailing "/"), never leaving that directory. The
+   * description file is named by its own name.
+   */
+  @minLength(1)
+  @maxLength(1024)
+  path: string;
+
+  /**
+   * The file's text, byte for byte as it was saved, comments and order included. Absent for a
+   * viewer: only operators and admins of the cluster read the owner's text.
+   */
+  @maxLength(1048576)
+  text?: string;
+}
+
+/** The versions a description names, as written in it. */
+model DescriptionVersions {
+  @maxLength(64) talos: string;
+  @maxLength(64) kubernetes: string;
+
+  /** Talos's configuration contract the layers are validated for, as "v1.14". */
+  @maxLength(64) contract: string;
+}
+
+/**
+ * A cluster's description, as its owner wrote it: the description file and the layer files it
+ * names, which a pull gives back unchanged. The hub keeps it only when nothing in it is refused or
+ * invalid. It holds no secret of the cluster: the files are refused where the intent refuses text
+ * (key material anywhere, a field Talos redacts in a layer), a file at the path the description
+ * names for its secrets bundle is refused, and so is a machine named by its UUID. The hub does not
+ * apply it, and the cluster's intent is not changed by it.
+ */
+model ClusterDescription {
+  /** The description's id: a new one each time a description is created for the cluster. */
+  @visibility(Lifecycle.Read)
+  @minLength(1)
+  id: string;
+
+  @visibility(Lifecycle.Read)
+  clusterId: string;
+
+  /** The path of the description file among files. */
+  @minLength(1)
+  @maxLength(1024)
+  file: string;
+
+  /**
+   * The description file and every layer file it names, each once, in the order they were sent.
+   * At most 1 MiB of text in all. No other file: the hub refuses a file no layer names.
+   */
+  @minItems(1)
+  @maxItems(101)
+  files: DescriptionFile[];
+
+  /** The cluster's name as the description gives it (metadata.name). */
+  @visibility(Lifecycle.Read)
+  @maxLength(253)
+  name: string;
+
+  @visibility(Lifecycle.Read)
+  versions: DescriptionVersions;
+
+  /**
+   * The number of this description among the cluster's: 1 for the first save, one more for each
+   * save that changes a file. Never used twice for one cluster, also after a delete.
+   */
+  @visibility(Lifecycle.Read)
+  @minValue(1)
+  version: int64;
+
+  /** Who saved this version. */
+  @visibility(Lifecycle.Read)
+  savedBy: Actor;
+
+  /** When this version was saved. */
+  @visibility(Lifecycle.Read)
+  savedAt: utcDateTime;
+
+  /** When the description was first created for the cluster. */
+  @visibility(Lifecycle.Read)
+  createdAt: utcDateTime;
+
+  /**
+   * Version tag of the description. To replace, send it back in If-Match in double quotes, exactly
+   * as the ETag header carries it. Random, drawn at each save that gives a version.
+   */
+  @visibility(Lifecycle.Read)
+  @minLength(1)
+  etag: string;
+}
+
+/** The fields a client sends to create or replace a description. */
+model ClusterDescriptionWrite {
+  /** The path of the description file among files. */
+  @minLength(1)
+  @maxLength(1024)
+  file: string;
+
+  /** The description file and every layer file it names, each once. */
+  @minItems(1)
+  @maxItems(101)
+  files: DescriptionFile[];
+}
+
+/** One thing wrong with a description sent. */
+model DescriptionProblemPart {
+  /**
+   * Where: a file's path, then a field of the description or a layer and its line; absent for the
+   * whole request (its size).
+   */
+  @maxLength(2048)
+  where?: string;
+
+  /**
+   * What is wrong. A refusal of text (key material, a field where a cluster secret lives) names
+   * the line and the reason, never a value.
+   */
+  @maxLength(4096)
+  what: string;
+}
+
+/**
+ * Problem details of a refused save of a description (422): every problem found, at most the first
+ * 100, the files in the order they were sent. Neither the detail nor a part repeats a refused value.
+ */
+model DescriptionProblem {
+  ...Problem;
+
+  @maxItems(100)
+  problems?: DescriptionProblemPart[];
+}
+
+/** A refused save of a description. */
+@error
+model DescriptionRefusedResponse {
+  @statusCode statusCode: 422;
+  @header contentType: "application/problem+json";
+  @body body: DescriptionProblem;
+}
+
+@route("/clusters/{clusterId}/description")
+@tag("Description")
+interface ClusterDescriptions {
+  /**
+   * Save the cluster's description. Nothing changes in the cluster, and the intent stays as it is.
+   * A cluster that already has a description gets 409: the client reads it, and replaces it with
+   * its etag. A description with anything refused or invalid gets 422 with every problem.
+   */
+  @operationId("createClusterDescription")
+  @post
+  create(
+    ...ClusterPath,
+    ...IdempotencyKeyHeader,
+    @bodyRoot description: ClusterDescriptionWrite,
+  ):
+    | ETaggedCreated<ClusterDescription>
+    | CommonErrors
+    | ProblemResponse<404>
+    | ProblemResponse<409>
+    | DescriptionRefusedResponse;
+
+  /**
+   * Read the cluster's description. A cluster without one gets 404. A viewer of the cluster reads
+   * it without the files' text; operators and admins read the files as they were saved. A stored
+   * description this hub would now refuse is read without the files' text: replace it.
+   */
+  @operationId("getClusterDescription")
+  @get
+  get(...ClusterPath): ETagged<200, ClusterDescription> | CommonErrors | ProblemResponse<404>;
+
+  /**
+   * Replace the description: every file at once. If-Match must carry the current etag. The same
+   * files, path, text and order, keep the version; anything else gets the next version. A
+   * description with anything refused or invalid gets 422 with every problem.
+   */
+  @operationId("replaceClusterDescription")
+  @put
+  replace(
+    ...ClusterPath,
+    ...IfMatchHeader,
+    @bodyRoot description: ClusterDescriptionWrite,
+  ):
+    | ETagged<200, ClusterDescription>
+    | CommonErrors
+    | ProblemResponse<404>
+    | ProblemResponse<412>
+    | DescriptionRefusedResponse;
+
+  /**
+   * Delete the cluster's description. Nothing changes in the cluster, and the intent stays as it
+   * is. A cluster without a description, also a second time, gets 404. With If-Match the delete is
+   * of the version its caller read: a version saved since gets 412, and the description stays.
+   */
+  @operationId("deleteClusterDescription")
+  @delete
+  delete(...ClusterPath, ...IfMatchOptionalHeader):
+    | NoContent
+    | CommonErrors
+    | ProblemResponse<404>
+    | ProblemResponse<412>;
+}

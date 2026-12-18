@@ -1989,6 +1989,117 @@ export interface ClusterCreate {
   [key: string]: unknown;
 }
 
+/**
+ * One file of a cluster's description.
+ */
+export interface DescriptionFile {
+  /**
+     * The file's path relative to the description file's directory, as the description names it, in
+     * the clean form (no "." element, no "//", no trailing "/"), never leaving that directory. The
+     * description file is named by its own name.
+     * @minLength 1
+     * @maxLength 1024
+     */
+  path: string;
+  /**
+     * The file's text, byte for byte as it was saved, comments and order included. Absent for a
+     * viewer: only operators and admins of the cluster read the owner's text.
+     * @maxLength 1048576
+     */
+  text?: string;
+  [key: string]: unknown;
+}
+
+/**
+ * The versions a description names, as written in it.
+ */
+export interface DescriptionVersions {
+  /** @maxLength 64 */
+  talos: string;
+  /** @maxLength 64 */
+  kubernetes: string;
+  /**
+     * Talos's configuration contract the layers are validated for, as "v1.14".
+     * @maxLength 64
+     */
+  contract: string;
+  [key: string]: unknown;
+}
+
+/**
+ * A cluster's description, as its owner wrote it: the description file and the layer files it
+ * names, which a pull gives back unchanged. The hub keeps it only when nothing in it is refused or
+ * invalid. It holds no secret of the cluster: the files are refused where the intent refuses text
+ * (key material anywhere, a field Talos redacts in a layer), a file at the path the description
+ * names for its secrets bundle is refused, and so is a machine named by its UUID. The hub does not
+ * apply it, and the cluster's intent is not changed by it.
+ */
+export interface ClusterDescription {
+  /**
+     * The description's id: a new one each time a description is created for the cluster.
+     * @minLength 1
+     */
+  readonly id: string;
+  readonly clusterId: string;
+  /**
+     * The path of the description file among files.
+     * @minLength 1
+     * @maxLength 1024
+     */
+  file: string;
+  /**
+     * The description file and every layer file it names, each once, in the order they were sent.
+     * At most 1 MiB of text in all. No other file: the hub refuses a file no layer names.
+     * @minItems 1
+     * @maxItems 101
+     */
+  files: DescriptionFile[];
+  /**
+     * The cluster's name as the description gives it (metadata.name).
+     * @maxLength 253
+     */
+  readonly name: string;
+  readonly versions: DescriptionVersions;
+  /**
+     * The number of this description among the cluster's: 1 for the first save, one more for each
+     * save that changes a file. Never used twice for one cluster, also after a delete.
+     * @minimum 1
+     */
+  readonly version: number;
+  /** Who saved this version. */
+  readonly savedBy: Actor;
+  /** When this version was saved. */
+  readonly savedAt: string;
+  /** When the description was first created for the cluster. */
+  readonly createdAt: string;
+  /**
+     * Version tag of the description. To replace, send it back in If-Match in double quotes, exactly
+     * as the ETag header carries it. Random, drawn at each save that gives a version.
+     * @minLength 1
+     */
+  readonly etag: string;
+  [key: string]: unknown;
+}
+
+/**
+ * The fields a client sends to create or replace a description.
+ */
+export interface ClusterDescriptionWrite {
+  /**
+     * The path of the description file among files.
+     * @minLength 1
+     * @maxLength 1024
+     */
+  file: string;
+  /**
+     * The description file and every layer file it names, each once.
+     * @minItems 1
+     * @maxItems 101
+     */
+  files: DescriptionFile[];
+  [key: string]: unknown;
+}
+
 export type ConditionStatus = typeof ConditionStatus[keyof typeof ConditionStatus];
 
 
@@ -3255,6 +3366,47 @@ export const ConfigImportSort = {
   createdAt: 'createdAt',
   '-createdAt': '-createdAt',
 } as const;
+
+/**
+ * One thing wrong with a description sent.
+ */
+export interface DescriptionProblemPart {
+  /**
+     * Where: a file's path, then a field of the description or a layer and its line; absent for the
+     * whole request (its size).
+     * @maxLength 2048
+     */
+  where?: string;
+  /**
+     * What is wrong. A refusal of text (key material, a field where a cluster secret lives) names
+     * the line and the reason, never a value.
+     * @maxLength 4096
+     */
+  what: string;
+  [key: string]: unknown;
+}
+
+/**
+ * Problem details of a refused save of a description (422): every problem found, at most the first
+ * 100, the files in the order they were sent. Neither the detail nor a part repeats a refused value.
+ */
+export interface DescriptionProblem {
+  /** A URI reference that identifies the problem type. */
+  type?: string;
+  /** A short summary of the problem type. */
+  title: string;
+  /**
+     * The HTTP status code.
+     * @minimum 100
+     * @maximum 599
+     */
+  status: number;
+  /** An explanation specific to this occurrence. */
+  detail?: string;
+  /** @maxItems 100 */
+  problems?: DescriptionProblemPart[];
+  [key: string]: unknown;
+}
 
 /**
  * A pod whose eviction one or more disruption budgets refuse now, as the cluster's agent read it.
@@ -5752,6 +5904,7 @@ export const ResourceKind = {
   agentUpdate: 'agentUpdate',
   upgradeRequest: 'upgradeRequest',
   configImport: 'configImport',
+  clusterDescription: 'clusterDescription',
 } as const;
 
 /**

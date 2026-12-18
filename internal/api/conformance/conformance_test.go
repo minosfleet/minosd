@@ -55,6 +55,7 @@ func TestContract(t *testing.T) {
 		t.Run("no read returns an issued secret", func(t *testing.T) { testNoSecretInReads(t, h) })
 		// Last: its cluster's machines would count in the fleet-wide checks above.
 		t.Run("intent", func(t *testing.T) { testIntent(t, h) })
+		t.Run("description", func(t *testing.T) { testDescription(t, h) })
 		t.Run("intent layers", func(t *testing.T) { testIntentLayers(t, h) })
 		t.Run("intent edits", func(t *testing.T) { testIntentEdits(t, h) })
 		t.Run("intent validation", func(t *testing.T) { testIntentValidation(t, h) })
