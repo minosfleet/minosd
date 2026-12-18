@@ -52,7 +52,7 @@ describe("the line on the agents' address", () => {
     expect(text).toContain(`-o "$d/attach.sh" https://link.example:8443/attach.sh && minosd_sum "$d/attach.sh" ${SCRIPT}`);
     expect(text.indexOf(`minosd_sum "$d/link-ca.pem"`)).toBeLessThan(text.indexOf("/attach.sh"));
     expect(text.indexOf(`minosd_sum "$d/attach.sh"`)).toBeLessThan(text.indexOf(`sh "$d/attach.sh"`));
-    expect(text.endsWith(`  sh "$d/attach.sh" attach '${LINK}' --ca-sha256 ${SUM}`)).toBe(true);
+    expect(text.endsWith(`  sh "$d/attach.sh" '${LINK}' --ca-sha256 ${SUM}`)).toBe(true);
     expect(text).not.toContain('sh -c "$(curl');
   });
 
