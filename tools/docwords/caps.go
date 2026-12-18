@@ -26,7 +26,7 @@ var Caps = map[string]int{
 	"docs/install.md":                            2500,  // 2054 words
 	"docs/limits.md":                             1800,  // 1149 words; raised for the table of kinds and reasons
 	"docs/quickstart.md":                         1700,  // 1408 words
-	"docs/manage.md":                             2750,  // 2263 words
+	"docs/manage.md":                             2850,  // 2324 words; raised for "Went back"
 	"docs/release.md":                            600,   // 468 words
 	"internal/intent/validate/schemas/README.md": 200,   // 153 words
 	"web/README.md":                              400,   // 316 words
