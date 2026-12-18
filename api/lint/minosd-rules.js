@@ -494,6 +494,8 @@ const NOT_A_LIST = [
   'getMe',
   // A cluster's intent: at most one per cluster.
   'getClusterIntent',
+  // A cluster's description: at most one per cluster.
+  'getClusterDescription',
   // How one machine stands against its cluster's intent: one per machine.
   'getMachineIntentReport',
   // The Talos patches of attach and detach: one fixed object, the same for
@@ -672,6 +674,9 @@ const PROBLEM_EXTENSIONS = [
   // A refused save of a cluster's intent lists the refused parts (line,
   // path, reason), never a value of the text.
   'IntentProblem',
+  // A refused save of a cluster's description lists the problems in
+  // stages; key material and a UUID are refused by line, never quoted.
+  'DescriptionProblem',
   // A refused apply request or cancel names the rule that refused it (one
   // word of a closed list).
   'ApplyProblem',
