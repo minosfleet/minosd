@@ -47,6 +47,7 @@ var refusedBodies = map[string]string{
 	"createClusterIntent":         `{"patches":"machine:\n  sysctls:\n    vm.refused: \"1\"\n"}`,
 	"createClusterDescription":    refusedDescription,
 	"replaceClusterDescription":   refusedDescription,
+	"replaceClusterLead":          `{"by":"hub"}`,
 	"replaceClusterIntent":        `{"patches":"machine:\n  sysctls:\n    vm.refused: \"2\"\n"}`,
 	"editClusterIntent":           `{"edits":[{"document":"v1alpha1","path":"machine.sysctls{=vm.refused}","value":"3","type":"string"}]}`,
 	"editIntentLayer":             `{"edits":[{"document":"v1alpha1","path":"machine.sysctls{=vm.refused}","value":"4","type":"string"}]}`,

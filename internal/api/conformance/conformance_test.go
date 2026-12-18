@@ -2436,6 +2436,10 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 			return code(r, err)
 		},
 		func() (int, []byte, error) {
+			r, err := h.c.GetClusterLeadWithResponse(ctx, cl.Id)
+			return code(r, err)
+		},
+		func() (int, []byte, error) {
 			r, err := h.c.ListIntentPathsWithResponse(ctx, cl.Id, nil)
 			return code(r, err)
 		},
