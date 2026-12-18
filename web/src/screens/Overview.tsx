@@ -51,6 +51,7 @@ function nextStep(i: Issue): [string, string] {
     "mixed-versions": [`${at}/machines`, "Machines"],
     waiting: [`/clusters?wizard=connect&cluster=${i.cluster.id}`, "Attach steps"],
     intent: [`${at}/intent`, "Open the configuration"],
+    "went-back": [`${at}/upgrades`, "Upgrades"],
   };
   return by[i.kind] ?? [at, "Investigate"];
 }

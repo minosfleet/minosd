@@ -3,14 +3,14 @@
 // commands that check the same thing without minosd.
 
 import type { Cluster } from "../api/gen/minosd.schemas";
-import { plural } from "./format";
+import { plural, utc } from "./format";
 import { readFailureWords } from "./readfailure";
 import { viewState, type Tone } from "./tone";
 
 export { agentTone, healthTone, isLive, lastKnown, machineTone, viewState, type Tone } from "./tone";
 
 
-export type IssueKind = "unhealthy" | "agent-silent" | "agent-offline" | "cannot-read" | "degraded" | "not-ready" | "mixed-versions" | "waiting" | "intent" | "control-plane-mixed" | "talos-access-off";
+export type IssueKind = "unhealthy" | "agent-silent" | "agent-offline" | "cannot-read" | "degraded" | "not-ready" | "mixed-versions" | "waiting" | "intent" | "control-plane-mixed" | "talos-access-off" | "went-back";
 
 export interface Issue {
   kind: IssueKind;
@@ -158,6 +158,24 @@ export function issuesOf(c: Cluster): Issue[] {
       next: "Open the configuration and import the machine.",
       to: { path: `/clusters/${c.id}/intent`, text: "Open the configuration" },
       commands: [],
+    });
+  }
+  // Older than the hub's last finished upgrade left it (the hub computes it
+  // at each read): a stale apply from a file, or a machine that joined on
+  // an older version. Silent otherwise, so it is said first among versions.
+  for (const b of o.behind ?? []) {
+    const what = b.kind === "kubernetes" ? "Kubernetes" : "Talos";
+    const older = b.older.join(", ");
+    const by = b.requestedBy.kind === "user" && b.requestedBy.name ? ` by ${b.requestedBy.name}` : "";
+    add({
+      kind: "went-back", tone: "crit", title: `${what} went back`, tag: "went back",
+      detail: `${b.expected} → ${older}, not through this hub`,
+      sentence:
+        `Machines run ${what} ${older}, older than ${b.expected}, where this hub's last upgrade left the cluster (done ${utc(b.endedAt)}${by}). ` +
+        `It was not done through this hub: a configuration with older ${b.kind === "kubernetes" ? "images" : "versions"} was applied outside it (talosctl, or a tool from Git), or a machine joined on an older version.`,
+      next: `Set ${b.expected} where you keep the configuration, or upgrade again from Upgrades.`,
+      to: { path: `/clusters/${c.id}/upgrades`, text: "Upgrades" },
+      commands: b.kind === "kubernetes" ? ["kubectl get nodes -o wide", "kubectl -n kube-system get pods -l tier=control-plane -o wide"] : ["talosctl version"],
     });
   }
   if (o.talosAPIAccessOff) {
