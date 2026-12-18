@@ -16,12 +16,13 @@ and MACs are personal data in some readings.
 
 - An intent layer's target may be `{"kind": "match", "match": {...}}`
   with any of `hostname`, `address`, `mac` and `serial`, all of which
-  must hold; a machine's rank; patches form only. `uuid`, unknown keys
-  and placeholders are refused.
+  must hold; a machine's rank; patches form only. `uuid`, a serial in a
+  UUID's form, unknown keys and placeholders are refused.
 - The hub sends the keys to the agent with the intent. The agent reads
   `HostnameStatus`, `LinkStatus` and `SystemInformation` and says, per
   layer, `matched`, `none`, `several` or `unread`, with the addresses of
-  the machines that have the keys. No key's value leaves the cluster.
+  the machines that have the keys. Nothing the agent reads of a key
+  leaves the cluster.
 - The hub holds a layer to the matched machine while its view has it,
   caching the outcome per keys; a read gives it as `matched`.
 - The agent matches again before a comparison and before an apply
@@ -35,9 +36,11 @@ and MACs are personal data in some readings.
 
 ## Consequences
 
-- The hub never holds a machine's UUID, serial or MAC.
+- The hub reads no key of a machine and holds only the keys an owner
+  gave it, never a UUID. The answer confirms a guessed key: up to 100
+  per comparison period for whoever writes the intent.
+- One machine whose keys cannot be read makes every layer by keys
+  `unread`.
 - A layer by keys reaches nothing while its machine is away or the keys
   are ambiguous; the console says which.
-- A container machine has no serial: a serial matches `none` there.
-- The console shows such a layer and edits its text; keys change
-  through the API.
+- A container has no serial: a serial matches `none` there.

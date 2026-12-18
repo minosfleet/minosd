@@ -24,7 +24,10 @@ CREATE TABLE cluster_intent_matches (
     keys_digest TEXT NOT NULL,
     state       TEXT NOT NULL CHECK (state IN ('matched', 'none', 'several', 'unread')),
     machines    TEXT NOT NULL,
-    heard_at    INTEGER NOT NULL
+    heard_at    INTEGER NOT NULL,
+    CHECK (state <> 'matched' OR json_array_length(machines) = 1),
+    CHECK (state <> 'several' OR json_array_length(machines) BETWEEN 2 AND 256),
+    CHECK (state IN ('matched', 'several') OR machines = '[]')
 );
 
 CREATE INDEX cluster_intent_matches_cluster ON cluster_intent_matches (cluster_id);

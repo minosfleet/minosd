@@ -41,7 +41,21 @@ type Pass struct {
 // layer selects by them, before the machine is compared. Log lines name the
 // machine's address and a fixed reason, never what Talos answered.
 func (p *Pass) Compare(ctx context.Context, in linkclient.Intent, machines []string) []linkclient.IntentReport {
+	return p.CompareAmong(ctx, in, machines, machines)
+}
+
+// CompareAmong is Compare of machines, a layer that names its machine by
+// keys matched among all, every machine of the snapshot: a second machine
+// with the keys counts also when it is not compared (it is under an
+// apply).
+func (p *Pass) CompareAmong(ctx context.Context, in linkclient.Intent, machines, all []string) []linkclient.IntentReport {
 	if in.Whole {
+		for _, l := range in.Layers {
+			if l.Match != nil {
+				p.Log.Warn("agent: an intent of the whole form names a machine by keys, which that form does not take; nothing is compared", "version", in.Version)
+				return nil
+			}
+		}
 		if len(in.Layers) == 0 && intent.Digest(in.Patches) != in.Digest {
 			p.Log.Warn("agent: the intent's digest is not that of its text; nothing is compared", "version", in.Version)
 			return nil
@@ -72,7 +86,7 @@ func (p *Pass) Compare(ctx context.Context, in linkclient.Intent, machines []str
 		// Matched again on what is read now, among the machines compared:
 		// a layer is held to the hub's machine only while its keys give
 		// that machine alone.
-		parts, _ = HoldMatches(parts, ReadKeys(ctx, r, machines, timeout))
+		parts, _ = HoldMatches(parts, ReadKeys(ctx, r, all, timeout))
 	}
 	var out []linkclient.IntentReport
 	for _, m := range machines {

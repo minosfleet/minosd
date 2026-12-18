@@ -220,7 +220,7 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 	agent, err := run.New(run.Config{
 		Link:    client,
 		Collect: collector.Collect,
-		Compare: comparison.Compare,
+		Compare: comparison.CompareAmong,
 		Match:   comparison.Match,
 		// A config import reads as the comparison does, and only when the
 		// owner did not forbid it.

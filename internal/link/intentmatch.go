@@ -115,7 +115,7 @@ func (s *Server) intentMatch(ctx context.Context, id pki.AgentIdentity, req *lin
 	})
 	switch {
 	case errors.Is(err, content.ErrRefused):
-		return nil, s.intentReportRefused(ctx, id.ClusterID, remote, err)
+		return nil, s.intentReportRefused(ctx, "a match of the intent's layers", id.ClusterID, remote, err)
 	case err != nil:
 		return nil, s.unavailable(ctx, "a match of the intent's layers could not be kept", id.ClusterID, remote, err)
 	case refusal != "":

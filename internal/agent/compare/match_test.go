@@ -2,6 +2,7 @@ package compare
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"reflect"
@@ -124,5 +125,46 @@ func TestAPassHoldsAMatchLayerToItsMachine(t *testing.T) {
 	p.Compare(context.Background(), plain, machines)
 	if len(r.reads) != 0 {
 		t.Errorf("keys were read for an intent that names no machine by keys: %v", r.reads)
+	}
+}
+
+// A second machine with the keys counts also when it is not compared; when
+// nothing can be read, Match says unread, never none; a reader that cannot
+// read keys knows none; an intent of the whole form that names a machine
+// by keys is compared on no machine.
+func TestAMatchIsNeverAGuess(t *testing.T) {
+	worker := node(t, "1.13", machine.TypeWorker, label("k"))
+	r := &keyReader{
+		reader: &reader{tags: map[string]string{"10.0.0.2": "v1.13.12", "10.0.0.3": "v1.13.12"},
+			configs: map[string][]byte{"10.0.0.2": worker, "10.0.0.3": worker}},
+		keys: map[string]machinekeys.Seen{"10.0.0.2": seenAt("10.0.0.2", "w-1", "SN2"), "10.0.0.3": seenAt("10.0.0.3", "w-1", "SN3")},
+	}
+	open := func(context.Context) (observe.TalosReader, error) { return r, nil }
+	p := &Pass{Open: open, MachineTimeout: time.Second, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	in := linkclient.Intent{Version: 5, Digest: intent.Digest("set"), Layers: []linkclient.Layer{
+		matchLayer("ly-k", machinekeys.Keys{Hostname: "w-1"}, "10.0.0.2", label("k")),
+	}}
+	all := []string{"10.0.0.2", "10.0.0.3"}
+	// 10.0.0.3 is under an apply: not compared, but it has the keys too.
+	if got := p.CompareAmong(context.Background(), in, all[:1], all); len(got) != 1 || !got[0].NotCompared {
+		t.Errorf("a second holder not compared: %+v", got)
+	}
+
+	for name, q := range map[string]*Pass{
+		"the Talos API does not open": {Open: func(context.Context) (observe.TalosReader, error) { return nil, errors.New("no") }, MachineTimeout: time.Second, Log: p.Log},
+		"a reader without keys":       {Open: func(context.Context) (observe.TalosReader, error) { return r.reader, nil }, MachineTimeout: time.Second, Log: p.Log},
+	} {
+		if got := q.Match(context.Background(), in, all); len(got) != 1 || got[0].State != linkclient.MatchUnread || len(got[0].Machines) != 0 {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	if got := p.Match(context.Background(), in, nil); len(got) != 1 || got[0].State != linkclient.MatchUnread {
+		t.Errorf("no machine listed: %+v", got)
+	}
+
+	whole := in
+	whole.Whole = true
+	if got := p.Compare(context.Background(), whole, all); got != nil {
+		t.Errorf("the whole form with a match layer: %+v", got)
 	}
 }

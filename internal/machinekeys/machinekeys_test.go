@@ -22,6 +22,9 @@ func TestCheckRefusesWhatNamesNoSingleMachine(t *testing.T) {
 		"serial digits":       {Serial: "0123456789"},
 		"serial zeros":        {Serial: "0000000"},
 		"serial spaces round": {Serial: " SN42"},
+		"serial a uuid":       {Serial: "4c4c4544-0042-3510-8056-b4c04f4a3432"},
+		"serial bare uuid":    {Serial: "4C4C4544004235108056B4C04F4A3432"},
+		"serial vmware":       {Serial: "VMware-42 1c 5e 9a 0b 7d 3c 11-aa 22 bb 33 cc 44 dd 55"},
 		"hostname spaces":     {Hostname: "cp-1 "},
 	} {
 		if _, problem := Check(k); problem == "" {

@@ -80,10 +80,27 @@ func (a *Agent) compareIntent(ctx context.Context, machines []string) (wait time
 				if done, w, ended := a.intentAnswer(ctx, "sending what the intent's layers match", err); done {
 					return w, ended
 				}
+				if !in.Agrees(outcomes) {
+					// The hub holds the layers anew from what it took:
+					// the comparison goes on the intent as it gives it now.
+					var again linkclient.Intent
+					err = a.call(func() (err error) {
+						again, ok, err = a.cfg.Link.Intent(ctx, a.epoch, a.stream)
+						return err
+					})
+					if done, w, ended := a.intentAnswer(ctx, "reading the intent", err); done {
+						return w, ended
+					}
+					if !ok || again.Version != in.Version || again.Digest != in.Digest {
+						return 0, false
+					}
+					in = again
+					a.intent = &in
+				}
 			}
 		}
 	}
-	reports := a.cfg.Compare(ctx, in, a.notUnderApply(machines))
+	reports := a.cfg.Compare(ctx, in, a.notUnderApply(machines), machines)
 	for _, r := range reports {
 		err := a.call(func() error { return a.cfg.Link.ReportIntent(ctx, a.epoch, a.stream, r) })
 		switch {

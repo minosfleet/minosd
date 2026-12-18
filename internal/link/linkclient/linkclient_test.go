@@ -564,6 +564,9 @@ func TestTheClientImportsNothingOfTheHub(t *testing.T) {
 		module + "internal/pki":                                   true,
 		// The one form of the agent's image, for an agent update.
 		module + "internal/agentimage": true,
+		// The form of a machine's keys and how they match, on the standard
+		// library alone: the agent checks a layer's keys as the hub does.
+		module + "internal/machinekeys": true,
 	}
 	files, err := filepath.Glob("*.go")
 	if err != nil {

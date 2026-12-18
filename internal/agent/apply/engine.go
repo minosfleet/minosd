@@ -340,6 +340,13 @@ type Engine struct {
 	// be held as an address: every gate of the sight then fails.
 	sight       []netip.Addr
 	sightBroken bool
+	// keyed are the machines a layer that names its machine by keys
+	// reaches in the rollout that runs; at each one's turn the keys are
+	// matched again on every member (keyedTargets) before its try, with
+	// keyedParts. Set with sight.
+	keyed        map[string]bool
+	keyedTargets []target
+	keyedParts   []compare.Part
 }
 
 // note records a step of a machine in the log of the rollout that runs,
@@ -660,8 +667,10 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 	}()
 
 	targets, why := e.targets(ctx, chosen, compare.MachineAddresses(parts))
+	e.keyed, e.keyedTargets, e.keyedParts = nil, nil, nil
 	if why == "" && compare.HasMatch(parts) {
 		why = e.holdMatches(ctx, targets, parts)
+		e.keyed, e.keyedTargets, e.keyedParts = compare.KeyedMachines(parts), targets, parts
 	}
 	if why != "" {
 		e.cfg.Log.Warn("agent: the apply was refused before any machine was read", "reason", string(why))
@@ -1277,6 +1286,13 @@ func (e *Engine) machine(ctx context.Context, tg target, cps []target, w want, p
 	}
 	if g, at := e.check(ctx, t, tg, cps); g != "" {
 		return notHealthy(failedGate{g, at})
+	}
+	// A layer by keys reaches this machine: the keys must still give it
+	// alone now, at its turn, not only when the rollout began.
+	if e.keyed[tg.addr] {
+		if why := e.holdMatches(ctx, e.keyedTargets, e.keyedParts); why != "" {
+			return refuse(StepChecksBefore, why)
+		}
 	}
 	e.note(tg.addr, LogStep{Kind: StepChecksBefore, Outcome: OutcomeDone})
 	tag, why := e.version(ctx, t, tg.addr)

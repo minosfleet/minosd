@@ -182,7 +182,8 @@ type Config struct {
 	// with the intent and returns a report for each machine it could
 	// decide. It reads and never writes. Without it the agent never asks
 	// for the intent.
-	Compare func(ctx context.Context, in linkclient.Intent, machines []string) []linkclient.IntentReport
+	// all are every machine of the snapshot, machines those to compare.
+	Compare func(ctx context.Context, in linkclient.Intent, machines, all []string) []linkclient.IntentReport
 	// Match, when set, says which machine each layer of the intent that
 	// names its machine by keys matches among the machines named, as
 	// compare.Pass.Match does; it reads and never writes. Its answer goes

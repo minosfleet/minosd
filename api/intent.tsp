@@ -502,8 +502,8 @@ enum IntentMatchState {
   unread,
 
   /**
-   * The agent has not said it for these keys yet: they were just written, the agent has not
-   * compared since, or it is of a version that does not match keys.
+   * The agent has not said it for these keys yet: they were just written, or the agent has not
+   * compared since.
    */
   `unknown`,
 }
