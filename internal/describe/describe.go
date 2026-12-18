@@ -256,7 +256,9 @@ func Parse(data []byte, dir string, values map[string]string) (*Description, err
 		SecretsBundle: f.Spec.Secrets.Bundle, Base: f.Spec.Base, Dir: dir,
 	}
 	var out Problems
-	add := func(where, what string, args ...any) { out = append(out, Problem{Where: where, What: fmt.Sprintf(what, args...)}) }
+	add := func(where, what string, args ...any) {
+		out = append(out, Problem{Where: where, What: fmt.Sprintf(what, args...)})
+	}
 	if f.APIVersion != APIVersion {
 		add("apiVersion", "is %q; this minosctl reads %s", f.APIVersion, APIVersion)
 	}
