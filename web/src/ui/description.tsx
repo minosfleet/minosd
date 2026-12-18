@@ -1,0 +1,192 @@
+// A cluster's description on its Configuration page (1A): the card that
+// says the files lead, with the versions they name against what the
+// machines run, the machines and the layers in the file's order, and the
+// commands that pull and push them; and "Download as files", which gives
+// the description's files, or the hub's export of the intent when the
+// cluster has none, as one tar archive.
+
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+
+import { ApiError } from "../api/fetcher";
+import { getClusterDescription, getClusterDescriptionExport, getGetClusterDescriptionQueryOptions } from "../api/gen/minosd";
+import type { Cluster, ClusterDescription, DescriptionFile, DescriptionLayer, Machine } from "../api/gen/minosd.schemas";
+import { count, plural, utc } from "../lib/format";
+import { tar } from "../lib/tar";
+import { Cmds, TERMINAL } from "./cluster";
+import { Rows } from "./bits";
+import { Card } from "./parts";
+import { Who } from "./who";
+
+export type DescriptionRead = { state: "loading" } | { state: "none" } | { state: "error"; message: string } | { state: "kept"; d: ClusterDescription };
+
+/** The cluster's description: none when the hub keeps none (404). */
+export function useDescription(clusterId: string): DescriptionRead {
+  const q = useQuery({ ...getGetClusterDescriptionQueryOptions(clusterId), retry: false });
+  if (q.data) {
+    return { state: "kept", d: q.data };
+  }
+  if (q.error instanceof ApiError && q.error.status === 404) {
+    return { state: "none" };
+  }
+  if (q.isError) {
+    return { state: "error", message: String(q.error.message) };
+  }
+  return { state: "loading" };
+}
+
+/** Why a described cluster's configuration is not changed here. */
+export const DESCRIBED_WHY = "The description's files lead: change them and push. Delete the description to edit here.";
+
+/** "v1.14.7 on 3, v1.14.5 on 1": the versions the machines run, most first. */
+export function running(versions: readonly (string | undefined)[]): string {
+  const by = new Map<string, number>();
+  for (const v of versions) {
+    if (v) {
+      by.set(v, (by.get(v) ?? 0) + 1);
+    }
+  }
+  if (!by.size) {
+    return "not reported";
+  }
+  return [...by]
+    .sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0]))
+    .map(([v, n]) => `${v} on ${count(n)}`)
+    .join(", ");
+}
+
+function reachWords(l: DescriptionLayer): string {
+  return l.to === "all" ? "all" : `${l.to} ${l.name ?? ""}`;
+}
+
+export function DescriptionCard({ c, d, machines }: { c: Cluster; d: ClusterDescription; machines: readonly Machine[] }) {
+  const dir = d.name || c.name;
+  return (
+    <Card title="Cluster description" icon="file-text" actions={<span className="tag">version {d.version}</span>}>
+      <p className="note">
+        Saved {utc(d.savedAt)} by <Who a={d.savedBy} />. The files lead: a push changes the configuration, and its other writes are refused until the description is deleted.
+      </p>
+      <Rows
+        label="Versions"
+        rows={[
+          ["Talos", `${d.versions.talos} · running ${running(machines.map((m) => m.versions.talos))}`],
+          ["Kubernetes", `${d.versions.kubernetes} · kubelet ${running(machines.map((m) => m.versions.kubelet))}`],
+          ["Config contract", d.versions.contract],
+        ]}
+      />
+      <table className="t" aria-label="Machines of the description">
+        <caption>
+          {plural(d.machines.length, "machine")} in the description · {count(machines.length)} in the cluster
+        </caption>
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Matched by</th>
+            <th>Role · groups</th>
+          </tr>
+        </thead>
+        <tbody>
+          {d.machines.map((m) => (
+            <tr key={m.name}>
+              <td data-row>{m.name}</td>
+              <td>
+                {m.matchedBy} <span className="mono">{m.value}</span>
+              </td>
+              <td>{[m.role === "controlplane" ? "control plane" : "worker", ...m.groups].join(" · ")}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <table className="t" aria-label="Layers of the description">
+        <caption>Layers in the file's order; each machine takes them by rank (all, role, group, machine), narrower wins</caption>
+        <thead>
+          <tr>
+            <th className="r">#</th>
+            <th>Reaches</th>
+            <th>File</th>
+          </tr>
+        </thead>
+        <tbody>
+          {d.layers.map((l, i) => (
+            <tr key={`${i}-${l.file}`}>
+              <td className="r">{i + 1}</td>
+              <td>{reachWords(l)}</td>
+              <td>
+                <span className="mono">{l.file}</span>
+                {l.replace.length > 0 && <span className="dim"> · replace: {l.replace.join(", ")}</span>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <Cmds
+        commands={[`minosctl describe pull --cluster-id ${c.id} --out ${dir}/`, `minosctl describe push -f ${dir}/${d.file} --cluster-id ${c.id}`]}
+        label={TERMINAL}
+      />
+    </Card>
+  );
+}
+
+/** Saves bytes as a file through the browser. */
+function save(name: string, bytes: Uint8Array) {
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/x-tar" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+/**
+ * The description's files as a tar archive, or the export of the intent
+ * when the cluster has none. Only operators read the files' text, so only
+ * they are offered it.
+ */
+export function DownloadFiles({ c, described }: { c: Cluster; described: boolean }) {
+  const [said, setSaid] = useState("");
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    setSaid("");
+    try {
+      let files: DescriptionFile[];
+      let partial = 0;
+      if (described) {
+        files = (await getClusterDescription(c.id)).files;
+      } else {
+        const ex = await getClusterDescriptionExport(c.id);
+        files = ex.files;
+        partial = ex.omitted.length;
+      }
+      if (files.some((f) => f.text === undefined)) {
+        throw new Error("the hub gave the paths only");
+      }
+      save(`${c.name}-description.tar`, tar(files.map((f) => ({ path: f.path, text: f.text ?? "" })), Date.now() / 1000));
+      setSaid(
+        described
+          ? "Saved the description's files."
+          : partial
+            ? `Saved the export of the configuration; ${plural(partial, "part")} could not be exported: minosctl describe pull lists them.`
+            : "Saved the export of the configuration: review it, then push it with --replace-intent.",
+      );
+    } catch (e) {
+      setSaid(
+        e instanceof ApiError && e.status === 409 ? `Not saved: ${e.problem?.detail ?? "the hub cannot export it now"}.` : `Not saved: ${e instanceof Error ? e.message : "the hub did not answer"}.`,
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button type="button" className="btn" onClick={() => void go()} disabled={busy}>
+        Download as files
+      </button>
+      {said && (
+        <span className="note" role="status">
+          {said}
+        </span>
+      )}
+    </>
+  );
+}

@@ -1348,3 +1348,57 @@ test("a machine's patches: what reaches it in order, p opens its own patch, and 
   await expect(panel).toBeHidden();
   expect(w.problems).toEqual([]);
 });
+
+test("a described cluster's Configuration shows its description in the file's order and hands its files out as one archive", async ({ page, request }) => {
+  const w = watch(page, WRITE);
+  const id = await joined(request, "e2e-described");
+  const cluster = `apiVersion: minosd.io/v1alpha1
+kind: Cluster
+metadata:
+  name: e2e-described
+spec:
+  endpoint: https://10.9.0.10:6443
+  versions: {talos: v1.14.7, kubernetes: v1.36.3, contract: v1.14}
+  base: imported
+  machines:
+    - {name: cp-1, match: {hostname: cp-1}, role: controlplane}
+    - {name: w-1, match: {address: 10.9.0.21}, role: worker, groups: [edge]}
+  layers:
+    - {to: all, file: layers/all.yaml}
+    - {to: {machine: w-1}, file: patches/machines/w-1.yaml}
+`;
+  const res = await request.post(`${WRITE}${api}/clusters/${id}/description`, {
+    data: {
+      file: "cluster.yaml",
+      files: [
+        { path: "cluster.yaml", text: cluster },
+        { path: "layers/all.yaml", text: "machine:\n  sysctls:\n    net.core.somaxconn: \"1024\"\n" },
+        { path: "patches/machines/w-1.yaml", text: "machine:\n  nodeLabels:\n    edge: \"true\"\n" },
+      ],
+    },
+  });
+  expect(res.status(), await res.text()).toBe(201);
+  await page.goto(`${WRITE}/clusters/${id}/intent`);
+  const card = page.getByRole("region", { name: "Cluster description" });
+  await expect(card.getByText("version 1")).toBeVisible();
+  const machines = card.getByRole("table", { name: "Machines of the description" });
+  await expect(machines.locator("tbody tr")).toHaveText([/cp-1\s*hostname cp-1\s*control plane/, /w-1\s*address 10\.9\.0\.21\s*worker · edge/]);
+  const layers = card.getByRole("table", { name: "Layers of the description" });
+  await expect(layers.locator("tbody tr")).toHaveText([/1\s*all\s*layers\/all\.yaml/, /2\s*machine w-1\s*patches\/machines\/w-1\.yaml/]);
+  await expect(card).toContainText(`minosctl describe pull --cluster-id ${id} --out e2e-described/`);
+  // The files lead: the page offers no edit of its own.
+  await expect(page.getByRole("link", { name: /^Change/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Add a (patch|part)/ })).toHaveCount(0);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download as files" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("e2e-described-description.tar");
+  const bytes = await (await file.createReadStream()).toArray();
+  const tar = Buffer.concat(bytes as Buffer[]).toString("latin1");
+  for (const path of ["cluster.yaml", "layers/all.yaml", "patches/machines/w-1.yaml"]) {
+    expect(tar).toContain(path);
+  }
+  expect(tar).toContain("net.core.somaxconn");
+  await expect(page.getByRole("status").filter({ hasText: "Saved the description's files." })).toBeVisible();
+  expect(w.problems).toEqual([]);
+});
