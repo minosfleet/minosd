@@ -74,6 +74,22 @@ func TestDescribeRefusesWithoutTheBundleAndWritesNothing(t *testing.T) {
 	}
 }
 
+// The base, the output and the patches are three directories: a render
+// into its own imported base would overwrite what it reads.
+func TestDescribeRefusesOneDirectoryTwice(t *testing.T) {
+	dir := t.TempDir()
+	for _, args := range [][]string{
+		{"--out", dir, "--base", dir + "/."},
+		{"--out", dir, "--patches", dir},
+		{"--out", filepath.Join(dir, "o"), "--base", dir, "--patches", dir},
+	} {
+		code, _, stderr := minosctl(append([]string{"describe", "render", "-f", exampleDescription, "--secrets", bundleFile(t)}, args...)...)
+		if code != 2 || !strings.Contains(stderr, "three different directories") {
+			t.Errorf("%v: exit %d: %s", args, code, stderr)
+		}
+	}
+}
+
 func TestDescribeValidateSaysWhatIsRefused(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "p.yaml"), []byte("cluster:\n  secretboxEncryptionSecret: c2VjcmV0LXZhbHVlLW5vdC1zaG93bg\n"), 0o600); err != nil {

@@ -59,13 +59,16 @@ spec:
   is deleted first. Talos appends most lists, so without it a machine
   layer's nameservers would be added to the shared ones. A path is
   `machine.network.nameservers` in the machine configuration, or
-  `Kind:path` in another document.
-- **`!var name`** on a value takes it from `spec.values`, or from
-  `--values FILE`, which wins. An unset variable fails.
-- **The base.** `generated` is Talos's generator for the contract,
-  versions and endpoint, with your secrets bundle. `imported` is each
-  machine's current configuration, for a cluster that ran before it was
-  described.
+  `Kind:path` in another document. The path must exist before the
+  layer, or the render fails.
+- **`!var name`** on a value takes it, as a string, from `spec.values`,
+  or from `--values FILE`, which wins. An unset variable fails.
+- **The base.** `generated` is Talos's generator for the contract, the
+  Kubernetes version and the endpoint, with your secrets bundle. The
+  Talos version is checked and not rendered: Talos 1.14's configuration
+  names no installer image. `imported` is each machine's current
+  configuration, for a cluster that ran before it was described. Its
+  role, cluster name and endpoint must be the description's.
 
 A layer is refused where the hub refuses a secret (a field Talos
 redacts, a private key), and must pass Talos's validation for the
@@ -81,14 +84,16 @@ minosctl describe render -f cluster.yaml --base current/ --out rendered/   # bas
 ```
 
 `render` writes `rendered/<machine>.yaml` and `rendered/sha256sums`.
-The same inputs give the same bytes. The files hold the cluster's keys:
-they are readable by you alone. With `--patches`, each machine's patches
-are written in order, a `replace` as a `$patch: delete` file before its
-layer. Applied with `talosctl` over the same base, they give the same
+The same inputs give the same bytes with the same minosctl. The files
+hold the cluster's keys: the directory and the files are made readable
+by you alone. With `--patches`, each machine's patches are written in
+order, a `replace` as a `$patch: delete` file before its layer; the
+patches of an earlier run there are removed. Applied with `talosctl` over the same base, they give the same
 configuration. You can leave minosd at any time with them.
 
 ## Not yet
 
-The rollout, image schematics, groups chosen by node labels, refusing
-an older version, and sending a description to the hub. These come with
+Rendering the Talos version, the rollout, image schematics, groups
+chosen by node labels, refusing an older version, and sending a
+description to the hub. These come with
 the parts of minosd that act on them.

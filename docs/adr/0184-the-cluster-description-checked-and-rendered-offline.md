@@ -25,7 +25,11 @@ turned into plain Talos configurations at any time.
   by rank (all, role, group, machine; within a rank the file's order),
   each applied once with Talos's patcher. `replace` deletes paths before
   its layer, with Talos's own `$patch: delete`. The result must pass
-  Talos's validation and is written with its SHA-256.
+  Talos's validation and is written with its SHA-256, in a directory and
+  files only the owner reads.
+- An imported base must be of the machine's role, the cluster's name
+  and its endpoint. The Talos version is checked, not rendered: Talos
+  1.14's configuration names no installer image.
 - `minosctl describe validate` and `render` run on the owner's machine
   only. The secrets bundle is read there and sent nowhere; a sops bundle
   is given with `sops exec-file`. `render --patches` writes the patches
