@@ -167,7 +167,7 @@ func TestDescribePullReplacesFilesWhole(t *testing.T) {
 		t.Fatalf("%d %s", code, errOut)
 	}
 	st, err := os.Stat(filepath.Join(out, "run.yaml"))
-	if err != nil || st.Mode().Perm() != 0o644 {
+	if err != nil || st.Mode().Perm()&0o111 != 0 { // 0644 less the umask
 		t.Errorf("run.yaml is %v, %v", st.Mode(), err)
 	}
 	outside := filepath.Join(t.TempDir(), "kept")
