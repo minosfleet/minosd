@@ -953,24 +953,28 @@ test("the editor completes Talos fields from the hub's read of the cluster's lin
   await clear(area);
   await page.keyboard.type("mach");
   const list = page.getByRole("listbox");
-  await expect(list.getByRole("option", { name: /^machine/ })).toBeVisible();
+  // CodeMirror takes a key for its list only 75 ms after the list opened
+  // (interactionDelay): an Enter sooner goes to the text as a new line.
+  const take = async (name: RegExp) => {
+    await expect(list.getByRole("option", { name })).toBeVisible();
+    await page.waitForTimeout(150);
+    await page.keyboard.press("Enter");
+  };
+  await take(/^machine/);
   expect(reads).toEqual([expect.stringMatching(/\/talos-lines\/1\.\d+\/fields$/)]);
-  await page.keyboard.press("Enter");
   // The next Enter is a new line only once the list has closed: pressed
   // while it is open, it would take an option instead.
   await expect(list).toBeHidden();
   await page.keyboard.press("Enter");
   await page.keyboard.type("ty");
-  await expect(list.getByRole("option", { name: /^type/ })).toBeVisible();
-  await page.keyboard.press("Enter");
+  await take(/^type/);
   // The value is typed only once the key is in and the list has closed:
   // typed while the key's option is still being taken, it would not open
   // the values' list (seen on CI, 2026-12-18).
   await expect(list).toBeHidden();
   await expect(page.locator(".cm-line").nth(1)).toHaveText(/^\s+type:\s*$/);
   await page.keyboard.type("w");
-  await expect(list.getByRole("option", { name: /^worker/ })).toBeVisible();
-  await page.keyboard.press("Enter");
+  await take(/^worker/);
   await expect(page.locator(".cm-line").nth(1)).toHaveText("  type: worker");
   expect(reads).toHaveLength(1);
   expect(w.problems).toEqual([]);
