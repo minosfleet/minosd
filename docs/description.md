@@ -163,7 +163,7 @@ move the lead, signed in as yourself (the browser, or the token
 
 ```sh
 minosctl token create --description CI --role operator --cluster-id ID --limit description
-curl -X PUT .../clusters/ID/lead -H 'If-Match: "hub"' \
+curl -X PUT .../clusters/ID/lead -H 'If-Match: "hub"' -H "Authorization: Bearer $LOGIN_TOKEN" \
   -d '{"by":"external","source":"git@example.org:fleet.git","writerId":"tk-..."}'
 ```
 

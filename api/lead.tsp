@@ -96,7 +96,7 @@ model ClusterLead {
 
 model ClusterLeadReplace is Replace<ClusterLead, "ClusterLeadReplace">;
 
-/** Why a change of the lead or a write under one is refused. Clients must accept values not listed here. */
+/** Why a change of the lead is refused (a write of the description under a lead is refused by its problem type: led-elsewhere or lead-not-equal). Clients must accept values not listed here. */
 // The Go names say whose values they are.
 @extension("x-enum-varnames", #["LeadConflictNotDescribable", "LeadConflictTokenNotFit"])
 enum LeadConflict {
