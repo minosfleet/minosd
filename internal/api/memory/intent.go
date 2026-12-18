@@ -224,7 +224,12 @@ func (s *Server) GetClusterIntent(_ context.Context, req server.GetClusterIntent
 	if !ok {
 		return server.GetClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent")), nil
 	}
-	return server.GetClusterIntent200JSONResponse{Body: readable(in), Headers: server.GetClusterIntent200ResponseHeaders{ETag: quoteETag(in.Etag)}}, nil
+	body := readable(in)
+	if d, ok := s.descriptions[req.ClusterId]; ok {
+		v := d.Version
+		body.DescriptionVersion = &v
+	}
+	return server.GetClusterIntent200JSONResponse{Body: body, Headers: server.GetClusterIntent200ResponseHeaders{ETag: quoteETag(in.Etag)}}, nil
 }
 
 // ReplaceClusterIntent replaces the text. The same text keeps the version

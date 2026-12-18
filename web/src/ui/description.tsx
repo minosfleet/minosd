@@ -20,9 +20,15 @@ import { Who } from "./who";
 
 export type DescriptionRead = { state: "loading" } | { state: "none" } | { state: "error"; message: string } | { state: "kept"; d: ClusterDescription };
 
-/** The cluster's description: none when the hub keeps none (404). */
-export function useDescription(clusterId: string): DescriptionRead {
-  const q = useQuery({ ...getGetClusterDescriptionQueryOptions(clusterId), retry: false });
+/**
+ * The cluster's description, read only when the intent names one
+ * (descriptionVersion): none when it names none, or the hub keeps none (404).
+ */
+export function useDescription(clusterId: string, kept: boolean): DescriptionRead {
+  const q = useQuery({ ...getGetClusterDescriptionQueryOptions(clusterId), retry: false, enabled: kept });
+  if (!kept) {
+    return { state: "none" };
+  }
   if (q.data) {
     return { state: "kept", d: q.data };
   }

@@ -368,6 +368,11 @@ func (s *Server) GetClusterIntent(ctx context.Context, req server.GetClusterInte
 		}
 		v := intentView(row)
 		view = &v
+		if d, found, err := getDescription(ctx, q, req.ClusterId); err != nil {
+			return err
+		} else if found {
+			v.DescriptionVersion = &d.Version
+		}
 		if readsText(ctx, req.ClusterId) {
 			if set, found, err := readIntentSet(ctx, q, req.ClusterId); err != nil {
 				return err

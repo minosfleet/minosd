@@ -58,7 +58,7 @@ function Intent({ c }: { c: Cluster }) {
   const read = useIntent(c.id);
   const onLayer = (id: string) => navigate(`/clusters/${c.id}/intent/layers/${encodeURIComponent(id)}`);
   const operator = canOperate(useQuery(meQuery()).data, c.id);
-  const described = useDescription(c.id).state === "kept";
+  const described = read.state === "declared" && read.intent.descriptionVersion !== undefined;
   useScreenKey("e", () => navigate(`/clusters/${c.id}/intent/edit`), { enabled: operator && !described && (read.state === "none" || read.state === "declared") });
   return (
     <>
@@ -152,7 +152,8 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
   const navigate = useNavigate();
   const [search, setSearch] = useSearchParams();
   const operator = canOperate(useQuery(meQuery()).data, c.id);
-  const desc = useDescription(c.id);
+  const isDescribed = intent.descriptionVersion !== undefined;
+  const desc = useDescription(c.id, isDescribed);
   const described = desc.state === "kept" ? desc.d : undefined;
   const [confirming, setConfirming] = useState(false);
   // The machine "Apply version N to it" chose, when the confirmation was opened from its band.
@@ -312,8 +313,8 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
                 Compare with the cluster
               </Link>
             )}
-            {operator && <DownloadFiles c={c} described={Boolean(described)} />}
-            {operator && described ? (
+            {operator && <DownloadFiles c={c} described={isDescribed} />}
+            {operator && isDescribed ? (
               <Gated why={DESCRIBED_WHY}>Change…</Gated>
             ) : operator ? (
               <>

@@ -2389,6 +2389,12 @@ export interface ClusterIntent {
      */
   readonly form: IntentForm;
   /**
+     * The version of the cluster's description, when the hub keeps one: the intent is then the
+     * rendering of that description and only a push of it writes the intent. Absent otherwise.
+     * @minimum 1
+     */
+  readonly descriptionVersion?: number;
+  /**
      * Only for the whole form: the machines the intent covers, the machines of the config import it
      * was saved from. An apply reaches no other machine; a machine that joined later is not in the
      * configuration until the cluster is imported again (which replaces the text and every layer).

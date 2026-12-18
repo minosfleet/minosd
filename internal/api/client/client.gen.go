@@ -4591,6 +4591,10 @@ type ClusterIntent struct {
 	// CreatedAt When the intent was first created for the cluster.
 	CreatedAt time.Time `json:"createdAt"`
 
+	// DescriptionVersion The version of the cluster's description, when the hub keeps one: the intent is then the
+	// rendering of that description and only a push of it writes the intent. Absent otherwise.
+	DescriptionVersion *int64 `json:"descriptionVersion,omitempty"`
+
 	// Digest The SHA-256 of the text as saved (its UTF-8 bytes), in the form "sha256:" and 64 hex digits.
 	// Absent with the text when there is none, when this hub refuses the stored text (refused), and
 	// for a viewer: an unkeyed hash of a text would let a reader who knows the rest of it confirm a

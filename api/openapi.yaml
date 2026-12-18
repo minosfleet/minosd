@@ -9687,6 +9687,14 @@ components:
             broader one's value, and `!kept` marks a value that stays on the machine. Clients must accept
             values not listed here.
           readOnly: true
+        descriptionVersion:
+          type: integer
+          format: int64
+          minimum: 1
+          description: |-
+            The version of the cluster's description, when the hub keeps one: the intent is then the
+            rendering of that description and only a push of it writes the intent. Absent otherwise.
+          readOnly: true
         machineIds:
           type: array
           items:
