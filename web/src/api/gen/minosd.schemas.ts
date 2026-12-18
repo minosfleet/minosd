@@ -272,11 +272,18 @@ export interface AgentsAttach {
   secretUrl: string;
   /**
      * The SHA-256, in lower-case hex, of the bytes the agents' address serves at /link-ca.pem: the
-     * hub's link CA certificate in PEM form. A fetch reads that file without trusting the address,
-     * compares the sum, and from then on trusts the address by that certificate alone.
+     * hub's link CA certificate in PEM form. A fetch reads that file without trusting the address and
+     * compares the sum; minosctl then trusts the address by that certificate alone. curl adds it to
+     * the authorities it already trusts, so what curl fetches is held by sums, not by that trust.
      * @pattern ^[0-9a-f]{64}$
      */
   caSha256: string;
+  /**
+     * The SHA-256, in lower-case hex, of the attach.sh the agents' address serves, for a line that
+     * fetches the script from that address: it runs the script only when the sum matches.
+     * @pattern ^[0-9a-f]{64}$
+     */
+  scriptSha256: string;
   [key: string]: unknown;
 }
 
@@ -1113,7 +1120,8 @@ export interface AttachLinkIssued {
      * https://<link-public-address>/attach/<value>. That address serves the whole attach
      * (attach.sh, minosctl, the link, its claim and progress, and the link CA at /link-ca.pem)
      * to a connection without a client certificate. Absent when this hub's agents' address does
-     * not serve it (the API and the agent link run in different processes). Shown only here.
+     * not serve it (the API and the agent link run in different processes, or the hub carries no
+     * minosctl). Shown only here.
      */
   readonly viaAgents?: AgentsAttach;
   /** The image of the agent the manifest runs, pinned by digest. */

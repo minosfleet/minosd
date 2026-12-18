@@ -62,7 +62,7 @@ interface Stand {
   tokens?: unknown[];
   trust?: { publiclyTrusted: boolean; pin?: string };
   /** The link on the agents' address the hub gives beside the public one. */
-  viaAgents?: { secretUrl: string; caSha256: string };
+  viaAgents?: { secretUrl: string; caSha256: string; scriptSha256: string };
   createLink?: number;
   /** The status the hub answers a delete with; 204 when not given. */
   deleteStatus?: number;
@@ -279,7 +279,7 @@ describe("the add wizard", () => {
   it("asks which address the machine reaches where the hub serves the attach on its agents' address, and gives that line", async () => {
     const agentsUrl = ["https:", "", "link.example:8443", "attach", "minosd_attach_x"].join("/");
     const sum = "ab".repeat(32);
-    hub({ cluster: pending, version: "v0.2.0-alpha.19", viaAgents: { secretUrl: agentsUrl, caSha256: sum } });
+    hub({ cluster: pending, version: "v0.2.0-alpha.19", viaAgents: { secretUrl: agentsUrl, caSha256: sum, scriptSha256: "cd".repeat(32) } });
     show({ kind: "add" });
     await add();
     await waitFor(() => expect(cmdText("the line")).toContain(`attach '${URL_}' --pin '${PIN}'`));

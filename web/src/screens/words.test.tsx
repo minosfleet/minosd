@@ -1198,7 +1198,7 @@ function wizardHub(scene: Scene) {
           talosPatches: patches.lines.map((l) => ({ line: l.line, patch: l.attach })),
           clusterState: "pending",
           talosVersions: [],
-          ...(scene.agents ? { viaAgents: { secretUrl: ["https:", "", "link.example:8443", "attach", "minosd_attach_SECRET"].join("/"), caSha256: "ab".repeat(32) } } : {}),
+          ...(scene.agents ? { viaAgents: { secretUrl: ["https:", "", "link.example:8443", "attach", "minosd_attach_SECRET"].join("/"), caSha256: "ab".repeat(32), scriptSha256: "cd".repeat(32) } } : {}),
         };
         return json(201, made);
       }

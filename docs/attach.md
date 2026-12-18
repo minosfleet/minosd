@@ -78,7 +78,7 @@ the mode (observe with Enter; manage only when typed and confirmed), then
 attaches as `--link` does. A stop leaves the link claimed: make a new one.
 
 Reaching only the agents' address, the line takes `--ca-sha256 SUM`:
-`/link-ca.pem` must match it, then is the only trust.
+`/link-ca.pem` must match it, and minosctl then trusts only it.
 
 ## From the console: a one-time link
 

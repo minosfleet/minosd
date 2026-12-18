@@ -12,6 +12,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
 	"errors"
@@ -233,7 +234,7 @@ func NewAPI(o APIOptions) (*API, error) {
 		// The agents' address: the same fetch and files, with the same
 		// limits per source, and the link CA; nothing of the API. Its
 		// clients connect to it directly: no proxy names them.
-		var ah http.Handler = withAttachLinks(linkCAOnly(o.AttachLinks.LinkCAPEM), fetch)
+		var ah http.Handler = withAttachLinks(linkCAOnly(o.AttachLinks.LinkCAPEM, newSourceLimits(cmp.Or(o.ClientsFetchBurst, clientsBurst))), fetch)
 		ah = withClients(ah, clients)
 		a.AgentsAttach = outsideChain(ah, o, nil)
 	}
@@ -256,11 +257,17 @@ func outsideChain(h http.Handler, o APIOptions, proxies auth.TrustedProxies) htt
 const linkCAOperation = "linkCA"
 
 // linkCAOnly serves GET and HEAD of apiserver.LinkCAPath, the bytes of pem
-// as they are, whose SHA-256 an attach link on the agents' address names;
-// any other path is "no such path".
-func linkCAOnly(pem []byte) http.Handler {
+// as they are, whose SHA-256 an attach link on the agents' address names,
+// within limits per source as the client files are; any other path is "no
+// such path".
+func linkCAOnly(pem []byte, limits *sourceLimits) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		obs.SetOperation(r.Context(), linkCAOperation)
+		if source, _ := auth.RequestClient(r.Context()); !limits.allow(source) {
+			w.Header().Set("Retry-After", "60")
+			httpapi.WriteProblem(w, http.StatusTooManyRequests, "too many reads from this address; wait a minute")
+			return
+		}
 		if r.URL.EscapedPath() != apiserver.LinkCAPath {
 			httpapi.WriteProblem(w, http.StatusNotFound, "no such path")
 			return
@@ -562,6 +569,10 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 		default:
 			defer clients.close()
 			log.InfoContext(ctx, "the hub serves minosctl at "+ClientsPath, "dir", clients.dir, "archives", clients.names())
+			// A line on the agents' address fetches this script there
+			// and runs it only when its sum is this one.
+			sum := sha256.Sum256(clients.script)
+			links.ScriptSHA256 = hex.EncodeToString(sum[:])
 		}
 		api, err := NewAPI(APIOptions{
 			Clients: clients,
