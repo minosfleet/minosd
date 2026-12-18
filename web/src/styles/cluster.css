@@ -28,3 +28,14 @@
 .dsteps>li>*{grid-column:2;min-width:0;margin:0}
 .dlg .dls{border:1px solid var(--line);border-radius:var(--r)}
 .t td.wrap{overflow-wrap:anywhere}
+
+/* Who changes the configuration: the ways side by side, the current one marked. */
+.leads { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; padding: 0 16px 16px; }
+.leads .way { border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; }
+.leads .way[data-current] { border-color: var(--accent); }
+.leads .way h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 13px; }
+.leads .way .dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--fg-3); flex: none; }
+.leads .way[data-current] .dot { border-color: var(--accent); background: var(--accent); }
+.leads .way .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.leads .way .dls { margin: 6px 0 0; }
+.offer ul { margin: 4px 0 8px; padding-left: 18px; }

@@ -95,7 +95,8 @@ const CAPS: Record<string, number> = {
   "/clusters/cl-a/access": 30, // the Access tab (by labels): who reaches it, from where
   // The stand-in settings, with the filter, field count, column headings
   // and the page's own header.
-  "/clusters/cl-a/settings": 55,
+  // and who changes the configuration: three ways, each a heading and a line, the current one marked
+  "/clusters/cl-a/settings": 115,
   "/machines": 35,
   "/machines/mc-1": 148, // with the page header's crumbs: Clusters, the cluster, Machines
   "/changes": 49,

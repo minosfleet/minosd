@@ -7,11 +7,13 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { Link } from "react-router";
 
 import { ApiError } from "../api/fetcher";
-import { getClusterDescription, getClusterDescriptionExport, getGetClusterDescriptionQueryOptions } from "../api/gen/minosd";
+import { getClusterDescription, getClusterDescriptionExport, getGetClusterDescriptionQueryOptions, getGetClusterLeadQueryOptions } from "../api/gen/minosd";
 import type { Cluster, ClusterDescription, DescriptionFile, DescriptionLayer, Machine } from "../api/gen/minosd.schemas";
 import { count, plural, utc } from "../lib/format";
+import { ledElsewhere } from "../lib/lead";
 import { tar } from "../lib/tar";
 import { Cmds, TERMINAL } from "./cluster";
 import { Rows } from "./bits";
@@ -67,11 +69,19 @@ function reachWords(l: DescriptionLayer): string {
 
 export function DescriptionCard({ c, d, machines }: { c: Cluster; d: ClusterDescription; machines: readonly Machine[] }) {
   const dir = d.name || c.name;
+  const lead = useQuery(getGetClusterLeadQueryOptions(c.id)).data;
+  const outside = ledElsewhere(lead);
   return (
-    <Card title="Cluster description" icon="file-text" actions={<span className="tag">version {d.version}</span>}>
-      <p className="note">
-        Saved {utc(d.savedAt)} by <Who a={d.savedBy} />. The files lead: a push changes the configuration, and its other writes are refused until the description is deleted.
-      </p>
+    <Card title="Cluster description" icon="file-text" actions={<span className="tag">{outside ? `version ${d.version} · led by ${lead?.source}` : `version ${d.version}`}</span>}>
+      {outside ? (
+        <p className="note">
+          Sent {utc(d.savedAt)} by <Who a={d.savedBy} /> from <span className="mono">{lead?.source}</span>. Change it there: the next version comes from that writer only, and every other write here is refused. To take the lead back: <Link to={`/clusters/${c.id}/settings`}>Settings</Link>.
+        </p>
+      ) : (
+        <p className="note">
+          Saved {utc(d.savedAt)} by <Who a={d.savedBy} />. The files lead: a push changes the configuration, and its other writes are refused until the description is deleted.
+        </p>
+      )}
       <Rows
         label="Versions"
         rows={[

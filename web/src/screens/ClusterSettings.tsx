@@ -25,6 +25,7 @@ import { ago, plural } from "../lib/format";
 import { draftEdits, draftPatch, editable, rowName, sectionTitle, type Draft } from "../lib/settings";
 import { useNow } from "../lib/useNow";
 import { ClusterFrame } from "../ui/ClusterFrame";
+import { LeadSection } from "../ui/lead";
 import { PageHead } from "../ui/head";
 import { useClusterMachines } from "../ui/clusterMachines";
 import { Alert } from "../ui/parts";
@@ -32,7 +33,16 @@ import { Icon } from "../shell/icons";
 import "../styles/cluster.css";
 
 export default function ClusterSettings() {
-  return <ClusterFrame>{(c) => <Settings c={c} />}</ClusterFrame>;
+  return (
+    <ClusterFrame>
+      {(c) => (
+        <div className="stack">
+          <LeadSection c={c} />
+          <Settings c={c} />
+        </div>
+      )}
+    </ClusterFrame>
+  );
 }
 
 const HIDDEN: Partial<Record<SettingKind, string>> = { text: "set · not shown", list: "set · not shown", secret: "a secret · not compared" };
