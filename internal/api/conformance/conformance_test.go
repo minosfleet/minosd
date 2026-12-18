@@ -2261,6 +2261,10 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 	if r, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr(intentV1)}); err != nil || r.StatusCode() != http.StatusCreated {
 		t.Fatalf("create intent: %v", err)
 	}
+	// A description, so that its read is made with text.
+	if r, err := h.c.CreateClusterDescriptionWithResponse(ctx, cl.Id, nil, aDescription("1024")); err != nil || r.StatusCode() != http.StatusCreated {
+		t.Fatalf("create description: %v", err)
+	}
 	allowApply(t, h, cl)
 	ar := newApplyRequest(t, h, cl.Id, 1)
 	// An agent update, of a cluster of its own: none is made while an
@@ -2416,6 +2420,10 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 		func() (int, []byte, error) { return code(changes, nil) },
 		func() (int, []byte, error) {
 			r, err := h.c.GetClusterIntentWithResponse(ctx, cl.Id)
+			return code(r, err)
+		},
+		func() (int, []byte, error) {
+			r, err := h.c.GetClusterDescriptionWithResponse(ctx, cl.Id)
 			return code(r, err)
 		},
 		func() (int, []byte, error) {
