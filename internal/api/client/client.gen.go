@@ -9652,7 +9652,7 @@ type ClientInterface interface {
 	// intent, whatever version it is then, with their rendering, which gives every listed machine the
 	// same layers for what was exported (push with --replace-intent in minosctl). An intent larger
 	// than a description holds (101 files, 100 layers once rendered) exports to files a push refuses,
-	// with the reason. A cluster none of whose machines reports a released Talos and kubelet version
+	// with the reason. A cluster where no machine reports a released Talos version, or none a released kubelet version,
 	// gets 409: the files would have no versions to name.
 	GetClusterDescriptionExport(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -11196,7 +11196,7 @@ func (c *Client) ReplaceClusterDescription(ctx context.Context, clusterId string
 // intent, whatever version it is then, with their rendering, which gives every listed machine the
 // same layers for what was exported (push with --replace-intent in minosctl). An intent larger
 // than a description holds (101 files, 100 layers once rendered) exports to files a push refuses,
-// with the reason. A cluster none of whose machines reports a released Talos and kubelet version
+// with the reason. A cluster where no machine reports a released Talos version, or none a released kubelet version,
 // gets 409: the files would have no versions to name.
 func (c *Client) GetClusterDescriptionExport(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetClusterDescriptionExportRequest(c.Server, clusterId)
@@ -19813,7 +19813,7 @@ type ClientWithResponsesInterface interface {
 	// intent, whatever version it is then, with their rendering, which gives every listed machine the
 	// same layers for what was exported (push with --replace-intent in minosctl). An intent larger
 	// than a description holds (101 files, 100 layers once rendered) exports to files a push refuses,
-	// with the reason. A cluster none of whose machines reports a released Talos and kubelet version
+	// with the reason. A cluster where no machine reports a released Talos version, or none a released kubelet version,
 	// gets 409: the files would have no versions to name.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -30739,7 +30739,7 @@ func (c *ClientWithResponses) ReplaceClusterDescriptionWithResponse(ctx context.
 // intent, whatever version it is then, with their rendering, which gives every listed machine the
 // same layers for what was exported (push with --replace-intent in minosctl). An intent larger
 // than a description holds (101 files, 100 layers once rendered) exports to files a push refuses,
-// with the reason. A cluster none of whose machines reports a released Talos and kubelet version
+// with the reason. A cluster where no machine reports a released Talos version, or none a released kubelet version,
 // gets 409: the files would have no versions to name.
 //
 // Returns a wrapper object for the known response body format(s).

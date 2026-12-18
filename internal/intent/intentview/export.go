@@ -20,17 +20,18 @@ import (
 // of DescribedTarget's rendering: the intent's own text as a layer `to:
 // all`, a role layer as `to: {role}`, a layer for one machine (by its id
 // or by keys the agent matched) as `to: {machine}`, every machine the hub
-// sees listed and matched by its host name, or its address when it has
-// none. What has no place in the format (the whole form, a labels layer,
+// sees listed and matched by its host name, or its address when the name
+// did not leave the cluster in clear or is shared. What has no place in the format (the whole form, a labels layer,
 // removals, a text the hub now refuses, a layer whose machine cannot be
 // named) is left out and said, never guessed.
 
 // ExportFile is the description file's path among an export's files.
 const ExportFile = "cluster.yaml"
 
-// ErrNoVersions is returned when no machine of the cluster reports the
-// Talos and Kubernetes versions it runs: the files would name none.
-var ErrNoVersions = errors.New("no machine of the cluster reports a released Talos and Kubernetes version (vX.Y.Z), which the description names")
+// ErrNoVersions is returned when no machine of the cluster reports a
+// released Talos version, or none a released kubelet version: the files
+// would name none.
+var ErrNoVersions = errors.New("no machine of the cluster reports a released Talos version, or none a released kubelet version (vX.Y.Z), which the description names")
 
 // Export is a cluster's intent as description files.
 type Export struct {
@@ -177,7 +178,7 @@ func ExportOf(name string, in *server.ClusterIntent, layers []server.IntentLayer
 	}
 	head += ". Review it before you push.\n"
 	if len(out.Omitted) > 0 {
-		head += "# Partial: what was left out is listed in the export's answer (pull printed it).\n"
+		head += "# Partial: what was left out is listed in the export's answer.\n"
 	}
 	doc, err := yaml.Marshal(&f)
 	if err != nil {
@@ -276,7 +277,8 @@ func nameOf(s, fallback string) string {
 }
 
 // exportMachines lists the machines under unique names, each matched by
-// its host name, or by its address where it has none or shares it; names
+// its host name, or by its address where the hub shows it by its address
+// (realHost) or the name is shared; names
 // maps a machine's id to its name. A machine with neither is said.
 func exportMachines(machines []server.Machine, omit func(server.DescriptionExportOmission, string, string, string)) ([]exportMachine, map[string]string) {
 	hosts := map[string]int{}
