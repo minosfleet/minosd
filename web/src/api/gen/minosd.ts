@@ -3945,9 +3945,11 @@ export const getGetClusterDescriptionExportUrl = (clusterId: string,) => {
 /**
  * Render the cluster's intent as description files, also when the cluster has no description.
  * Nothing is stored and nothing changes in the cluster. The first push of the files replaces the
- * intent with their rendering, which gives every machine the same layers for what was exported
- * (push with --replace-intent in minosctl). A cluster none of whose machines reports its Talos
- * and Kubernetes versions yet gets 409: the files would have no versions to name.
+ * intent, whatever version it is then, with their rendering, which gives every listed machine the
+ * same layers for what was exported (push with --replace-intent in minosctl). An intent larger
+ * than a description holds (101 files, 100 layers once rendered) exports to files a push refuses,
+ * with the reason. A cluster none of whose machines reports a released Talos and kubelet version
+ * gets 409: the files would have no versions to name.
  */
 export const getClusterDescriptionExport = async (clusterId: string, options?: Parameters<typeof apiFetch>[1]): Promise<DescriptionExport> => {
 
@@ -3996,9 +3998,11 @@ export type GetClusterDescriptionExportQueryError = Problem
 /**
  * Render the cluster's intent as description files, also when the cluster has no description.
  * Nothing is stored and nothing changes in the cluster. The first push of the files replaces the
- * intent with their rendering, which gives every machine the same layers for what was exported
- * (push with --replace-intent in minosctl). A cluster none of whose machines reports its Talos
- * and Kubernetes versions yet gets 409: the files would have no versions to name.
+ * intent, whatever version it is then, with their rendering, which gives every listed machine the
+ * same layers for what was exported (push with --replace-intent in minosctl). An intent larger
+ * than a description holds (101 files, 100 layers once rendered) exports to files a push refuses,
+ * with the reason. A cluster none of whose machines reports a released Talos and kubelet version
+ * gets 409: the files would have no versions to name.
  */
 export function useGetClusterDescriptionExport<TData = Awaited<ReturnType<typeof getClusterDescriptionExport>>, TError = Problem>(
  clusterId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getClusterDescriptionExport>>, TError, TData>> & Pick<
@@ -4013,9 +4017,11 @@ export function useGetClusterDescriptionExport<TData = Awaited<ReturnType<typeof
 /**
  * Render the cluster's intent as description files, also when the cluster has no description.
  * Nothing is stored and nothing changes in the cluster. The first push of the files replaces the
- * intent with their rendering, which gives every machine the same layers for what was exported
- * (push with --replace-intent in minosctl). A cluster none of whose machines reports its Talos
- * and Kubernetes versions yet gets 409: the files would have no versions to name.
+ * intent, whatever version it is then, with their rendering, which gives every listed machine the
+ * same layers for what was exported (push with --replace-intent in minosctl). An intent larger
+ * than a description holds (101 files, 100 layers once rendered) exports to files a push refuses,
+ * with the reason. A cluster none of whose machines reports a released Talos and kubelet version
+ * gets 409: the files would have no versions to name.
  */
 export function useGetClusterDescriptionExport<TData = Awaited<ReturnType<typeof getClusterDescriptionExport>>, TError = Problem>(
  clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getClusterDescriptionExport>>, TError, TData>> & Pick<
@@ -4030,9 +4036,11 @@ export function useGetClusterDescriptionExport<TData = Awaited<ReturnType<typeof
 /**
  * Render the cluster's intent as description files, also when the cluster has no description.
  * Nothing is stored and nothing changes in the cluster. The first push of the files replaces the
- * intent with their rendering, which gives every machine the same layers for what was exported
- * (push with --replace-intent in minosctl). A cluster none of whose machines reports its Talos
- * and Kubernetes versions yet gets 409: the files would have no versions to name.
+ * intent, whatever version it is then, with their rendering, which gives every listed machine the
+ * same layers for what was exported (push with --replace-intent in minosctl). An intent larger
+ * than a description holds (101 files, 100 layers once rendered) exports to files a push refuses,
+ * with the reason. A cluster none of whose machines reports a released Talos and kubelet version
+ * gets 409: the files would have no versions to name.
  */
 export function useGetClusterDescriptionExport<TData = Awaited<ReturnType<typeof getClusterDescriptionExport>>, TError = Problem>(
  clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getClusterDescriptionExport>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
@@ -4041,9 +4049,11 @@ export function useGetClusterDescriptionExport<TData = Awaited<ReturnType<typeof
 /**
  * Render the cluster's intent as description files, also when the cluster has no description.
  * Nothing is stored and nothing changes in the cluster. The first push of the files replaces the
- * intent with their rendering, which gives every machine the same layers for what was exported
- * (push with --replace-intent in minosctl). A cluster none of whose machines reports its Talos
- * and Kubernetes versions yet gets 409: the files would have no versions to name.
+ * intent, whatever version it is then, with their rendering, which gives every listed machine the
+ * same layers for what was exported (push with --replace-intent in minosctl). An intent larger
+ * than a description holds (101 files, 100 layers once rendered) exports to files a push refuses,
+ * with the reason. A cluster none of whose machines reports a released Talos and kubelet version
+ * gets 409: the files would have no versions to name.
  */
 export function useGetClusterDescriptionExport<TData = Awaited<ReturnType<typeof getClusterDescriptionExport>>, TError = Problem>(
  clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getClusterDescriptionExport>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}

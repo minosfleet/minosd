@@ -3415,8 +3415,9 @@ export interface DescriptionExportOmitted {
  * A cluster's intent rendered as description files: a starting point the owner reviews, commits and
  * pushes. Nothing is stored. The intent's own text is a layer `to: all`, a role layer `to: {role}`,
  * a layer for one machine `to: {machine}`; every machine the hub sees is listed under
- * spec.machines, named and matched by its host name (by its address when it has none), with its
- * role; `base: imported`; the newest Talos and Kubernetes versions the machines run. What has no
+ * spec.machines, named and matched by its host name (by its address when its host name did not
+ * leave the cluster in clear, or is shared), with its role; `base: imported`; the newest Talos
+ * version and the newest kubelet version the machines run, released versions only. What has no
  * place in the format is not guessed: it is listed in omitted, and partial is true.
  */
 export interface DescriptionExport {
