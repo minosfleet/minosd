@@ -41,3 +41,5 @@ and order included; tools that keep only a rendered form lose both.
   hub recognises as a cluster secret is refused.
 - A description using `--values` must set its variables in the file
   before it is pushed.
+
+Later: 0189 makes a saved description the cluster's intent.

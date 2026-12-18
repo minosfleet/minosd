@@ -17,7 +17,7 @@ var Caps = map[string]int{
 	"docs/attach.md":                             2450,  // 1981 words; raised for the Nodes right and its detach command
 	"docs/brand/README.md":                       300,   // 246 words
 	"docs/dependencies.md":                       2650,  // 2181 words
-	"docs/description.md":                        950,   // the first part of the cluster description, with push, pull and plan against the hub
+	"docs/description.md":                        1050,  // the cluster description, push, pull and plan, and how a push becomes the intent
 	"docs/design/README-link-protocol.md":        21300, // 17733 words
 	"docs/design/README-request-run.md":          880,   // 733 words
 	"docs/design/agent-observe.md":               5100,  // 4215 words

@@ -5,9 +5,8 @@ be: its versions, its machines and layers of Talos documents for them.
 `minosctl describe` checks it and renders each machine's configuration
 on your machine. `push` keeps it on the hub, as written.
 
-This is the first part of the format. The hub keeps a description and
-gives it back; it does not apply it yet, and the cluster's intent is
-not changed by it.
+A pushed description becomes the cluster's intent, which the agent
+compares and the manage mode applies.
 
 ## The file
 
@@ -65,7 +64,8 @@ spec:
   layer's nameservers would be added to the shared ones. A path is
   `machine.network.nameservers` in the machine configuration, or
   `Kind:path` in another document. The path must exist before the
-  layer, or the render fails.
+  layer, or the render fails. The hub does not apply `replace` yet:
+  `push` refuses it, `render` keeps it.
 - **`!var name`** on a value takes it, as a string, from `spec.values`,
   or from `--values FILE`, which wins. An unset variable fails.
 - **The base.** `generated` is Talos's generator for the contract, the
@@ -128,9 +128,17 @@ Both keep the version in `.minosd-description.json`: a push over a
 description changed since then is refused. Pull again, or `--force`.
 Only operators and admins of the cluster read the files.
 
+Each push makes the cluster's intent its next version: role layers for
+`to: all` and `to: role`, a layer for each member of a group and for
+each machine, matched in the cluster by its key, in the order above.
+While a description is kept, only a push changes the intent; its other
+writes are refused until the description is deleted, which leaves the
+intent as it was. A push over an intent imported whole is refused, as
+is one that renders to more than 100 layers or 1 MiB.
+
 ## Not yet
 
 Rendering the Talos version, the rollout, image schematics, groups
 chosen by node labels, starting an upgrade from the file, and the hub
-applying a description. These come with
+applying `replace`. These come with
 the parts of minosd that act on them.
