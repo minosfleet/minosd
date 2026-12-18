@@ -137,6 +137,10 @@ by host name, or by address where the name stayed in the cluster;
 labels layers, removals) is left out and listed. Review it, then push
 with `--replace-intent`, replacing the intent as it is then.
 
+In the console, the Configuration page of a described cluster shows its
+machines and layers in the file's order and offers its files, or the
+export, as one archive ("Download as files").
+
 Each push makes the cluster's intent its next version: role layers for
 `to: all` and `to: role`, which reach every machine of the cluster of
 that role, listed in the file or not; a layer for each member of a
