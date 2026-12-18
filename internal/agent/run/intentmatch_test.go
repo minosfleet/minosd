@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/minosfleet/minosd/internal/link/linkclient"
+	"github.com/minosfleet/minosd/internal/machinekeys"
 )
 
 func (s *scripted) IntentMatch(_ context.Context, epoch uint64, _ string, version uint64, _ string, outcomes []linkclient.MatchOutcome) error {
@@ -24,6 +25,13 @@ func (s *scripted) IntentMatch(_ context.Context, epoch uint64, _ string, versio
 	return nil
 }
 
+// held is an intent whose one layer by keys the hub holds to 10.0.0.1, as
+// the fixture's match says.
+func held() *linkclient.Intent {
+	return &linkclient.Intent{Patches: "x", Version: 3, Digest: "d",
+		Layers: []linkclient.Layer{{ID: "ly-1", Rank: linkclient.RankMachine, Match: &machinekeys.Keys{Hostname: "w-1"}, Machine: "10.0.0.1", Patches: "y"}}}
+}
+
 // matching gives the fixture's agent a match that says one layer matches
 // the first machine, and records the machines it was asked of.
 func matching(f *fixture) *[][]string {
@@ -39,7 +47,7 @@ func matching(f *fixture) *[][]string {
 // machines are compared, in each period; a hub that does not take it is
 // not sent it, and the machines are compared all the same.
 func TestTheMatchGoesBeforeTheComparison(t *testing.T) {
-	link := &scripted{has: true, intentMatch: true, intentNow: &linkclient.Intent{Patches: "x", Version: 3, Digest: "d"}}
+	link := &scripted{has: true, intentMatch: true, intentNow: held()}
 	f := newFixture(t, link)
 	comparing(f)
 	matching(f)
@@ -58,7 +66,7 @@ func TestTheMatchGoesBeforeTheComparison(t *testing.T) {
 		t.Errorf("the match was not sent in each period:\n%s", strings.Join(log, "\n"))
 	}
 
-	old := &scripted{has: true, intentNow: &linkclient.Intent{Patches: "x", Version: 3, Digest: "d"}}
+	old := &scripted{has: true, intentNow: held()}
 	g := newFixture(t, old)
 	comparing(g)
 	matching(g)
@@ -73,7 +81,7 @@ func TestTheMatchGoesBeforeTheComparison(t *testing.T) {
 // The intent changed at the hub while its layers were matched: nothing is
 // compared in that period; a refused match does not stop the comparison.
 func TestAChangedIntentStopsThePeriodAtTheMatch(t *testing.T) {
-	link := &scripted{has: true, intentMatch: true, intentNow: &linkclient.Intent{Patches: "x", Version: 3, Digest: "d"},
+	link := &scripted{has: true, intentMatch: true, intentNow: held(),
 		matchErrs: []error{linkclient.ErrIntentChanged, linkclient.ErrReportRefused}}
 	f := newFixture(t, link)
 	comparing(f)
@@ -84,6 +92,26 @@ func TestAChangedIntentStopsThePeriodAtTheMatch(t *testing.T) {
 	log := link.log()
 	periods := periodsOf(log)
 	if len(periods) < 2 || strings.Join(periods[0], " ") != "match" || strings.Join(periods[1], " ") != "match report report" {
+		t.Errorf("periods: %v\n%s", periods, strings.Join(log, "\n"))
+	}
+}
+
+// A match the hub did not hold the layer to yet: once the hub takes it,
+// the intent is read again and the machines are compared with it, so the
+// reports count the layer as the hub now holds it.
+func TestANewMatchIsComparedOnTheIntentReadAgain(t *testing.T) {
+	in := held()
+	in.Layers[0].Machine = ""
+	link := &scripted{has: true, intentMatch: true, intentNow: in}
+	f := newFixture(t, link)
+	comparing(f)
+	matching(f)
+	f.start()
+	f.eventually("a report", func() bool { return link.count("report ") >= 2 })
+	f.end()
+	log := link.log()
+	periods := periodsOf(log)
+	if len(periods) < 2 || strings.Join(periods[0], " ") != "match" || strings.Join(periods[1], " ") != "report report" {
 		t.Errorf("periods: %v\n%s", periods, strings.Join(log, "\n"))
 	}
 }

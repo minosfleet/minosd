@@ -103,10 +103,13 @@ func (p *Pass) Match(ctx context.Context, in linkclient.Intent, machines []strin
 	if err != nil || !HasMatch(parts) {
 		return nil
 	}
+	if len(machines) == 0 {
+		return unread(parts)
+	}
 	r, err := p.Open(ctx)
 	if err != nil {
-		p.Log.Warn("agent: the Talos API could not be opened; the layers that name their machine by keys are not matched")
-		return nil
+		p.Log.Warn("agent: the Talos API could not be opened; the layers that name their machine by keys are said unread")
+		return unread(parts)
 	}
 	defer r.Close() //nolint:errcheck // a reader that does not close has nothing to lose
 	_, outcomes := HoldMatches(parts, ReadKeys(ctx, r, machines, p.timeout()))
@@ -118,4 +121,28 @@ func (p *Pass) timeout() time.Duration {
 		return p.MachineTimeout
 	}
 	return observe.DefaultMachineTimeout
+}
+
+// KeyedMachines are the addresses the layers that name their machine by
+// keys are held to.
+func KeyedMachines(parts []Part) map[string]bool {
+	out := map[string]bool{}
+	for _, p := range parts {
+		if p.target.Match != nil && p.target.Machine != "" {
+			out[p.target.Machine] = true
+		}
+	}
+	return out
+}
+
+// unread is an outcome of unread for each part that names its machine by
+// keys: nothing was read, so which machine is meant cannot be told.
+func unread(parts []Part) []linkclient.MatchOutcome {
+	var out []linkclient.MatchOutcome
+	for _, p := range parts {
+		if p.target.Match != nil {
+			out = append(out, linkclient.MatchOutcome{Layer: p.Layer, State: linkclient.MatchUnread})
+		}
+	}
+	return out
 }

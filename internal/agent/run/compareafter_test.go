@@ -18,7 +18,7 @@ func TestAMachineUnderATryIsNotComparedAndItsEndIsComparedAtOnce(t *testing.T) {
 	f := newFixture(t, link)
 	a := f.agent
 	var compared [][]string
-	a.cfg.Compare = func(_ context.Context, in linkclient.Intent, machines []string) []linkclient.IntentReport {
+	a.cfg.Compare = func(_ context.Context, in linkclient.Intent, machines, _ []string) []linkclient.IntentReport {
 		compared = append(compared, slices.Clone(machines))
 		return nil
 	}

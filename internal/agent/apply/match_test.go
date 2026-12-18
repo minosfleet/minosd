@@ -2,9 +2,11 @@ package apply
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 
+	"github.com/minosfleet/minosd/internal/agent/compare"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 	"github.com/minosfleet/minosd/internal/machinekeys"
 )
@@ -14,6 +16,10 @@ import (
 var (
 	serialsMu sync.Mutex
 	serials   = map[string]string{}
+	// later, when not nil, replaces serials once every machine was read
+	// once: a key that moves after the rollout began.
+	later    map[string]string
+	keyReads int
 )
 
 func resetSerials(t *testing.T) {
@@ -21,7 +27,7 @@ func resetSerials(t *testing.T) {
 	clear := func() {
 		serialsMu.Lock()
 		defer serialsMu.Unlock()
-		serials = map[string]string{}
+		serials, later, keyReads = map[string]string{}, nil, 0
 	}
 	clear()
 	t.Cleanup(clear)
@@ -36,6 +42,9 @@ func (f *fake) MachineKeys(_ context.Context, a string) machinekeys.Seen {
 	}
 	serialsMu.Lock()
 	defer serialsMu.Unlock()
+	if keyReads++; later != nil && keyReads > len(f.c.nodes) {
+		serials, later = later, nil
+	}
 	return machinekeys.Seen{Name: a, Hostnames: []string{n.hostname}, HostnameKnown: true, MACsKnown: true, Serial: serials[a], SerialKnown: true}
 }
 
@@ -88,4 +97,55 @@ func TestAMatchLayerChangesOnlyTheMachineItWasResolvedTo(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A key that moves after the rollout began: at the turn of the machine the
+// layer reaches, the keys are matched again on every member, and the
+// machine is refused when they no longer give it alone; nothing is sent
+// to it.
+func TestAMatchLayerIsMatchedAgainAtItsMachinesTurn(t *testing.T) {
+	resetLabels(t)
+	resetSerials(t)
+	c := newCluster(t, "1.13", "cp", "worker", "worker")
+	b, w := c.byHost("worker-b"), c.byHost("worker-c")
+	serialsMu.Lock()
+	serials[b.addr] = "SN-7"
+	later = map[string]string{b.addr: "SN-7", w.addr: "SN-7"}
+	serialsMu.Unlock()
+	r := layersRun(t, c, "", matchLayer(machinekeys.Keys{Serial: "SN-7"}, b.addr))
+	if r.Refused != "" {
+		t.Fatalf("the rollout was refused at its start: %q", r.Refused)
+	}
+	wantOutcome(t, c, r, "cp-a refused noChange", "worker-b refused "+string(ReasonMembers), "worker-c refused noChange")
+	wantApplies(t, c)
+}
+
+// The keys are matched on every member, chosen or not: a second machine
+// with them outside the chosen ones refuses the rollout. A Talos API that
+// cannot be opened for the match refuses it too, never lets it through.
+func TestAMatchLayerIsHeldOnEveryMemberAndRefusedUnread(t *testing.T) {
+	resetLabels(t)
+	resetSerials(t)
+	c := newCluster(t, "1.13", "cp", "worker", "worker")
+	b, w := c.byHost("worker-b"), c.byHost("worker-c")
+	serialsMu.Lock()
+	serials[b.addr], serials[w.addr] = "SN-7", "SN-7"
+	serialsMu.Unlock()
+	ps, err := compare.Parts(linkclient.Intent{Version: 5, Layers: []linkclient.Layer{matchLayer(machinekeys.Keys{Serial: "SN-7"}, b.addr)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := c.engine(t, &events{}, nil).RunParts(context.Background(), ps, []string{b.addr}, nil); r.Refused != ReasonMembers {
+		t.Errorf("a second holder not chosen: %q %+v", r.Refused, r.Machines)
+	}
+	wantApplies(t, c)
+
+	resetSerials(t)
+	d := newCluster(t, "1.13", "cp", "worker", "worker")
+	d.openErr, d.opensLeft = errors.New("gone"), 1
+	r := layersRun(t, d, "", matchLayer(machinekeys.Keys{Hostname: "worker-b"}, d.byHost("worker-b").addr))
+	if r.Refused != ReasonUnreachable {
+		t.Errorf("the API gone at the match: %q %+v", r.Refused, r.Machines)
+	}
+	wantApplies(t, d)
 }

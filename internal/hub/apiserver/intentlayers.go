@@ -65,6 +65,9 @@ func judgeLayer(v *server.IntentLayer, form server.IntentForm) {
 	}
 }
 
+// matchWholeForm refuses a match target on an intent of the whole form.
+const matchWholeForm = "a layer that names its machine by keys (match) is of an intent of the patches form only; target the machine by its id"
+
 // layerProblem is the answer to a write the store would take but the
 // cluster cannot: a target that names no machine of it, or a full intent.
 // It is empty when the write may go on. old is the layer the write
@@ -73,7 +76,7 @@ func judgeLayer(v *server.IntentLayer, form server.IntentForm) {
 // own ids.
 func layerProblem(ctx context.Context, q store.Queries, clusterID string, form server.IntentForm, target intent.LayerTarget, text string, old *store.IntentLayer) (status int, detail string, err error) {
 	if target.Match != nil && form == server.IntentFormWhole {
-		return 422, "a layer that names its machine by keys (match) is of an intent of the patches form only; target the machine by its id", nil
+		return 422, matchWholeForm, nil
 	}
 	if target.MachineID != "" {
 		m, err := q.GetMachine(ctx, target.MachineID)
@@ -222,6 +225,11 @@ func (s *Server) CreateIntentLayer(ctx context.Context, req server.CreateIntentL
 		if err != nil {
 			return err
 		}
+		if bad == "" && target.Match != nil && form == server.IntentFormWhole {
+			// Said before the text is judged: the target is wrong whatever
+			// the text holds.
+			bad = matchWholeForm
+		}
 		refused := both.as(form)
 		prev, reqHash, mismatch, err := s.replay(ctx, q, scope, req.Params.IdempotencyKey, body)
 		if err != nil {
@@ -361,6 +369,11 @@ func (s *Server) ReplaceIntentLayer(ctx context.Context, req server.ReplaceInten
 		form, err := formOf(ctx, q, req.ClusterId)
 		if err != nil {
 			return err
+		}
+		if bad == "" && target.Match != nil && form == server.IntentFormWhole {
+			// Said before the text is judged: the target is wrong whatever
+			// the text holds.
+			bad = matchWholeForm
 		}
 		refused := both.as(form)
 		row, found, err := getLayer(ctx, q, req.ClusterId, req.LayerId)

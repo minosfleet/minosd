@@ -112,17 +112,20 @@ type fnode struct {
 
 // cluster is the fake Talos API of a cluster.
 type cluster struct {
-	t        *testing.T
-	mu       sync.Mutex
-	clock    *clock
-	nodes    map[string]*fnode
-	order    []string
-	applies  []string // "addr mode"
-	openErr  error
-	noAddr   bool
-	errText  string // what a refusal of Talos says
-	cancelAt int    // cancel the context at this apply (1-based)
-	cancel   context.CancelFunc
+	t       *testing.T
+	mu      sync.Mutex
+	clock   *clock
+	nodes   map[string]*fnode
+	order   []string
+	applies []string // "addr mode"
+	openErr error
+	// opensLeft, when above zero, is how many opens answer before openErr
+	// is given: an API that goes away during a rollout.
+	opensLeft int
+	noAddr    bool
+	errText   string // what a refusal of Talos says
+	cancelAt  int    // cancel the context at this apply (1-based)
+	cancel    context.CancelFunc
 	// abandon, when set, cancels at cancelAt with apply.ErrAbandoned as the
 	// cause in place of cancel: the agent's term left the run to a
 	// takeover.
@@ -202,7 +205,13 @@ func (n *fnode) apiPort() int {
 const tryWord, keepWord = "try", "no-reboot"
 
 func (c *cluster) open(context.Context) (Talos, error) {
-	if c.openErr != nil {
+	c.mu.Lock()
+	left := c.opensLeft
+	if left > 0 {
+		c.opensLeft--
+	}
+	c.mu.Unlock()
+	if c.openErr != nil && left <= 0 {
 		return nil, c.openErr
 	}
 	if c.x != nil {

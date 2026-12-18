@@ -98,7 +98,19 @@ func TestAMatchLayerIsResolvedByWhatTheAgentSaid(t *testing.T) {
 	if got := in.GetLayers()[0].GetMatch().GetResolved(); got != "10.5.0.3" {
 		t.Errorf("resolved to %q, want 10.5.0.3", got)
 	}
-	h.made(h.create())
+	made := h.made(h.create())
+	// A later session that takes layers and does not say it matches keys
+	// is offered nothing, and the request fails for it.
+	e2 := h.agentSays(true)
+	var o *linkv1alpha1.ApplyOffer
+	h.write(func(q store.Queries) (err error) { o, _, err = h.link.Offer(h.ctx, q, "cl-1", e2, h.clock); return err })
+	if o != nil {
+		t.Fatalf("offered to a session that does not match keys: %v", o)
+	}
+	if got := h.read(made.Id); got.Reason == nil || *got.Reason != server.ApplyReasonAgentCannotLayer {
+		t.Errorf("the request after the offer: %s %v, want %s", got.State, got.Reason, server.ApplyReasonAgentCannotLayer)
+	}
+	h.agentMatches(e2)
 
 	// Several, or none: no address, no request.
 	for _, o := range []*linkv1alpha1.IntentMatchOutcome{
@@ -200,6 +212,18 @@ func TestALayersReadSaysWhatItsKeysMatch(t *testing.T) {
 	if m := read(); m == nil || m.State != server.IntentMatchSeveral || len(m.MachineIds) != 3 || m.MachineIds[0] != h.ids[1] {
 		t.Errorf("several: %+v", m)
 	}
+	// New keys: what was said of the old ones is not read as theirs.
+	h.write(func(q store.Queries) error {
+		l, err := q.GetIntentLayer(h.ctx, "cl-1", "ly-k")
+		if err != nil {
+			return err
+		}
+		l.Target = matchTarget(t, `{"kind":"match","match":{"address":"10.5.0.2"}}`)
+		return q.PutIntentLayer(h.ctx, l)
+	})
+	if m := read(); m == nil || m.State != server.IntentMatchUnknown || len(m.MachineIds) != 0 {
+		t.Errorf("new keys read with the old keys' match: %+v", m)
+	}
 }
 
 // rawTarget is a target as a client sends it, JSON and all.
@@ -268,7 +292,7 @@ func TestAMatchTargetIsKeptInOneFormAndRefusesTheUUID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, refused := resp.(server.CreateIntentLayer422ApplicationProblemPlusJSONResponse); !refused {
-		t.Errorf("a match target on an intent of the whole form: %T", resp)
+	if p, refused := resp.(server.CreateIntentLayer422ApplicationProblemPlusJSONResponse); !refused || p.Detail == nil || !strings.Contains(*p.Detail, "patches form only") {
+		t.Errorf("a match target on an intent of the whole form, not refused for its form: %#v", resp)
 	}
 }

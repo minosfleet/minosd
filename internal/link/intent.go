@@ -244,7 +244,7 @@ func (s *Server) intentReportAnswer(ctx context.Context, id pki.AgentIdentity, r
 	// transaction; the write re-checks what may have changed.
 	write, err := s.intentReport(ctx, id.ClusterID, req, now)
 	if err != nil {
-		return nil, s.intentReportRefused(ctx, id.ClusterID, remote, err)
+		return nil, s.intentReportRefused(ctx, "a comparison with the intent", id.ClusterID, remote, err)
 	}
 	var (
 		refusal  Refusal
@@ -264,7 +264,7 @@ func (s *Server) intentReportAnswer(ctx context.Context, id pki.AgentIdentity, r
 	})
 	switch {
 	case errors.Is(err, content.ErrRefused):
-		return nil, s.intentReportRefused(ctx, id.ClusterID, remote, err)
+		return nil, s.intentReportRefused(ctx, "a comparison with the intent", id.ClusterID, remote, err)
 	case err != nil:
 		return nil, s.unavailable(ctx, "a comparison could not be kept", id.ClusterID, remote, err)
 	case refusal != "":
@@ -285,13 +285,13 @@ func (s *Server) intentReportAnswer(ctx context.Context, id pki.AgentIdentity, r
 
 // intentReportRefused answers a report refused for what it carries; any
 // other error, that the hub could not decide.
-func (s *Server) intentReportRefused(ctx context.Context, clusterID, remote string, err error) error {
+func (s *Server) intentReportRefused(ctx context.Context, what, clusterID, remote string, err error) error {
 	if !errors.Is(err, content.ErrRefused) {
-		return s.unavailable(ctx, "a comparison could not be held against the records", clusterID, remote, err)
+		return s.unavailable(ctx, what+" could not be held against the records", clusterID, remote, err)
 	}
 	s.refused(RefusedReport)
 	// The words name a rule, never what the agent sent.
-	s.log.WarnContext(ctx, "link: a comparison with the intent was refused", "reason", string(RefusedReport), "cluster", clusterID, "remote", remote, "rule", err.Error())
+	s.log.WarnContext(ctx, "link: "+what+" was refused", "reason", string(RefusedReport), "cluster", clusterID, "remote", remote, "rule", err.Error())
 	cerr := connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s", RefusedReport))
 	cerr.Meta().Set(RefusedHeader, string(RefusedReport))
 	return cerr

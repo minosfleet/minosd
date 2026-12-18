@@ -437,7 +437,7 @@ func Run(t *testing.T, d Dialect) {
 				q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Version: 1, SavedByKind: "anonymous", Etag: "e"}),
 				q.PutIntentLayer(ctx, layer("ly-1")), q.PutIntentLayer(ctx, layer("ly-2")),
 				q.UpsertIntentMatch(ctx, matched),
-				q.UpsertIntentMatch(ctx, store.IntentMatch{LayerID: "ly-2", ClusterID: "cl-1", KeysDigest: "sha256:c", State: store.IntentMatchNone, HeardAt: 10}),
+				q.UpsertIntentMatch(ctx, store.IntentMatch{LayerID: "ly-2", ClusterID: "cl-1", KeysDigest: "sha256:c", State: store.IntentMatchNone, Machines: "[]", HeardAt: 10}),
 				q.UpsertIntentMatch(ctx, several))
 		})
 		read(t, s, func(q store.Queries) error {
@@ -449,10 +449,12 @@ func Run(t *testing.T, d Dialect) {
 		})
 		// What firmware or a bug would write against the checks is refused.
 		for name, bad := range map[string]store.IntentMatch{
-			"matched without a machine": {LayerID: "ly-1", ClusterID: "cl-1", KeysDigest: "d", State: store.IntentMatchMatched, HeardAt: 1},
-			"several without a count":   {LayerID: "ly-1", ClusterID: "cl-1", KeysDigest: "d", State: store.IntentMatchSeveral, HeardAt: 1},
-			"a state off the list":      {LayerID: "ly-1", ClusterID: "cl-1", KeysDigest: "d", State: "maybe", HeardAt: 1},
-			"a layer that is not":       {LayerID: "ly-9", ClusterID: "cl-1", KeysDigest: "d", State: store.IntentMatchNone, HeardAt: 1},
+			"matched without a machine": {LayerID: "ly-1", ClusterID: "cl-1", KeysDigest: "d", State: store.IntentMatchMatched, Machines: "[]", HeardAt: 1},
+			"matched with two":          {LayerID: "ly-1", ClusterID: "cl-1", KeysDigest: "d", State: store.IntentMatchMatched, Machines: `["a","b"]`, HeardAt: 1},
+			"several of one":            {LayerID: "ly-1", ClusterID: "cl-1", KeysDigest: "d", State: store.IntentMatchSeveral, Machines: `["a"]`, HeardAt: 1},
+			"none with a machine":       {LayerID: "ly-1", ClusterID: "cl-1", KeysDigest: "d", State: store.IntentMatchNone, Machines: `["a"]`, HeardAt: 1},
+			"a state off the list":      {LayerID: "ly-1", ClusterID: "cl-1", KeysDigest: "d", State: "maybe", Machines: "[]", HeardAt: 1},
+			"a layer that is not":       {LayerID: "ly-9", ClusterID: "cl-1", KeysDigest: "d", State: store.IntentMatchNone, Machines: "[]", HeardAt: 1},
 		} {
 			if err := s.Write(ctx, func(q store.Queries) error { return q.UpsertIntentMatch(ctx, bad) }); err == nil {
 				t.Errorf("%s: kept", name)

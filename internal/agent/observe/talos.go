@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -374,7 +375,7 @@ func (t *talosClient) MachineKeys(ctx context.Context, node string) machinekeys.
 			// The permanent address: a bond or a driver may change the
 			// one in use.
 			addr := spec.PermanentAddr
-			if len(addr) == 0 {
+			if !slices.ContainsFunc(addr, func(b byte) bool { return b != 0 }) {
 				addr = spec.HardwareAddr
 			}
 			if m, ok := machinekeys.NormalMAC(net.HardwareAddr(addr).String()); ok {

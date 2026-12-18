@@ -79,6 +79,17 @@ func SerialPlaceholder(s string) bool {
 	return strings.Trim(t, t[:1]) == "" && strings.ContainsAny(t[:1], "0-x f9.")
 }
 
+// hexRun is 32 hex digits in a row: a UUID, written with or without its
+// dashes or with spaces between its bytes, holds one once those are gone.
+var hexRun = regexp.MustCompile(`[0-9a-f]{32}`)
+
+// serialHoldsUUID says whether a serial may carry a system UUID: 32 hex
+// digits in a row once spaces and dashes are taken out, as virtual
+// machines' serials often do ("VMware-42 1c ...").
+func serialHoldsUUID(s string) bool {
+	return hexRun.MatchString(strings.NewReplacer(" ", "", "-", "").Replace(strings.ToLower(s)))
+}
+
 // UUIDPlaceholder says whether a system UUID is one that firmware leaves
 // where nobody wrote one: all zeros, all F, or the well-known
 // 03000200-0400-0500-0006-000700080009. Case and dashes are ignored.
@@ -128,6 +139,9 @@ func Check(k Keys) (Keys, string) {
 		}
 		if SerialPlaceholder(k.Serial) {
 			return Keys{}, "a match's serial is a placeholder that many machines carry; name the machine by another key"
+		}
+		if serialHoldsUUID(k.Serial) {
+			return Keys{}, "a match's serial in the form of a UUID is refused: on some platforms the serial is the system UUID; name the machine by another key"
 		}
 	}
 	return out, ""

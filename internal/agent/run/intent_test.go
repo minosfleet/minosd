@@ -41,7 +41,7 @@ func comparing(f *fixture) *int {
 		mu sync.Mutex
 		n  int
 	)
-	f.agent.cfg.Compare = func(_ context.Context, in linkclient.Intent, _ []string) []linkclient.IntentReport {
+	f.agent.cfg.Compare = func(_ context.Context, in linkclient.Intent, _, _ []string) []linkclient.IntentReport {
 		mu.Lock()
 		n++
 		mu.Unlock()

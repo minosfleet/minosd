@@ -356,3 +356,26 @@ func (c *Client) IntentMatch(ctx context.Context, epoch uint64, stream string, v
 	}
 	return ErrBadAnswer
 }
+
+// Agrees says whether the intent already holds each layer by keys to what
+// the outcomes say: the one matched machine, or none. When it does not,
+// the hub holds the layers anew once it takes the outcomes, and a
+// comparison with this intent would leave out a layer the hub now counts.
+func (in Intent) Agrees(outcomes []MatchOutcome) bool {
+	held := map[string]string{}
+	for _, l := range in.Layers {
+		if l.Match != nil {
+			held[l.ID] = l.Machine
+		}
+	}
+	for _, o := range outcomes {
+		want := ""
+		if o.State == MatchMatched && len(o.Machines) == 1 {
+			want = o.Machines[0]
+		}
+		if held[o.Layer] != want {
+			return false
+		}
+	}
+	return true
+}
