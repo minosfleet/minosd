@@ -193,5 +193,8 @@ paragraph and its status.
 | [0189](0189-a-description-becomes-the-intent.md) | A description becomes the cluster's intent | 2026-12-18 | accepted |
 | [0190](0190-the-hub-exports-an-intent-as-description-files.md) | The hub exports an intent as description files | 2026-12-18 | accepted |
 | [0191](0191-the-console-shows-the-description-and-the-plan-by-effect.md) | The console shows the description and the plan by effect | 2026-12-18 | accepted |
+| [0192](0192-who-leads-the-configuration.md) | Who leads a cluster's configuration | 2026-12-18 | accepted, refined by 0193 and 0194 |
+| [0193](0193-take-the-writers-version.md) | Taking the writer's version that differs | 2026-12-18 | accepted |
+| [0194](0194-the-lead-in-the-console.md) | The lead in the console and in minosctl | 2026-12-18 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |
