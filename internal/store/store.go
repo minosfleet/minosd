@@ -634,6 +634,17 @@ type ClusterLead struct {
 	ChangedByID   sql.NullString
 	ChangedAt     int64
 	Etag          string
+	// OfferAt is when a pending lead's writer last sent a version that
+	// differed from the hub's; 0 for no offer.
+	OfferAt int64
+	// OfferDifferences is how it differed: a JSON array of sentences.
+	OfferDifferences string
+	// OfferFingerprint is describe.Fingerprint of that version; "" for no
+	// offer.
+	OfferFingerprint string
+	// TakenFingerprint is the offer a person took: the writer's next
+	// version with this fingerprint moves the lead; "" for none.
+	TakenFingerprint string
 }
 
 // Who leads, and where a lead stands.

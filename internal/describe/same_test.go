@@ -36,6 +36,9 @@ func TestDifferencesNamesWhatAVersionChanges(t *testing.T) {
 	if d := Differences(sameRef(), own); d != nil {
 		t.Fatalf("the writer's own: %v", d)
 	}
+	if Fingerprint(own) != Fingerprint(sameRef()) {
+		t.Error("the writer's own changed the fingerprint")
+	}
 	for _, c := range []struct {
 		name string
 		edit func(*Description)
@@ -54,6 +57,9 @@ func TestDifferencesNamesWhatAVersionChanges(t *testing.T) {
 		if d := Differences(sameRef(), got); !slices.Contains(d, c.want) {
 			t.Errorf("%s: %v", c.name, d)
 		}
+		if Fingerprint(got) == Fingerprint(sameRef()) {
+			t.Errorf("%s: the same fingerprint", c.name)
+		}
 	}
 }
 
@@ -65,5 +71,16 @@ func TestDifferencesAreBounded(t *testing.T) {
 	d := Differences(sameRef(), got)
 	if len(d) != maxDifferences+1 || d[maxDifferences] != "and 11 more" {
 		t.Fatalf("%d: %v", len(d), d)
+	}
+}
+
+// A field's length goes before it, so that text moved from one field into
+// the next is another fingerprint.
+func TestFingerprintKeepsFieldsApart(t *testing.T) {
+	a, b := sameRef(), sameRef()
+	a.Versions.Talos, a.Versions.Kubernetes = "v1.14.7v", "1.36.3"
+	b.Versions.Talos, b.Versions.Kubernetes = "v1.14.7", "v1.36.3"
+	if Fingerprint(a) == Fingerprint(b) {
+		t.Error("fields ran into each other")
 	}
 }

@@ -218,15 +218,19 @@ type ClusterIntentVersion struct {
 }
 
 type ClusterLead struct {
-	ClusterID     string
-	LeadBy        string
-	State         string
-	Source        string
-	TokenID       string
-	ChangedByKind string
-	ChangedByID   sql.NullString
-	ChangedAt     int64
-	Etag          string
+	ClusterID        string
+	LeadBy           string
+	State            string
+	Source           string
+	TokenID          string
+	ChangedByKind    string
+	ChangedByID      sql.NullString
+	ChangedAt        int64
+	Etag             string
+	OfferAt          int64
+	OfferDifferences string
+	OfferFingerprint string
+	TakenFingerprint string
 }
 
 type ClusterObserved struct {

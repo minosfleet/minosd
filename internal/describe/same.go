@@ -1,6 +1,11 @@
 package describe
 
-import "fmt"
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"strconv"
+)
 
 // maxDifferences is the most differences Differences names.
 const maxDifferences = 10
@@ -53,6 +58,32 @@ func Differences(ref, got *Description) []string {
 		out = append(out[:maxDifferences], fmt.Sprintf("and %d more", more))
 	}
 	return out
+}
+
+// Fingerprint is SHA-256 over what Differences compares: the versions and
+// the contract, then each rendered layer's target and text in order, each
+// field prefixed with its length, so that two descriptions with one
+// fingerprint have no differences. A description that does not render has
+// the fingerprint of its first problem.
+func Fingerprint(d *Description) string {
+	h := sha256.New()
+	field := func(v string) {
+		h.Write([]byte(strconv.Itoa(len(v)) + ":" + v))
+	}
+	for _, v := range []string{d.Versions.Talos, d.Versions.Kubernetes, d.Versions.Contract} {
+		field(v)
+	}
+	layers, problems := d.IntentLayers()
+	if problems != nil {
+		field("does not render")
+		field(problems[0].What)
+	} else {
+		for _, l := range layers {
+			field(l.target())
+			field(l.Text)
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // target names where a rendered layer goes, as the differences say it.

@@ -45,7 +45,7 @@ func (q *Queries) GetClusterDescription(ctx context.Context, clusterID string) (
 }
 
 const getClusterLead = `-- name: GetClusterLead :one
-SELECT cluster_id, lead_by, state, source, token_id, changed_by_kind, changed_by_id, changed_at, etag FROM cluster_leads WHERE cluster_id = ?
+SELECT cluster_id, lead_by, state, source, token_id, changed_by_kind, changed_by_id, changed_at, etag, offer_at, offer_differences, offer_fingerprint, taken_fingerprint FROM cluster_leads WHERE cluster_id = ?
 `
 
 func (q *Queries) GetClusterLead(ctx context.Context, clusterID string) (ClusterLead, error) {
@@ -61,6 +61,10 @@ func (q *Queries) GetClusterLead(ctx context.Context, clusterID string) (Cluster
 		&i.ChangedByID,
 		&i.ChangedAt,
 		&i.Etag,
+		&i.OfferAt,
+		&i.OfferDifferences,
+		&i.OfferFingerprint,
+		&i.TakenFingerprint,
 	)
 	return i, err
 }
@@ -117,24 +121,31 @@ func (q *Queries) PutClusterDescription(ctx context.Context, arg PutClusterDescr
 }
 
 const putClusterLead = `-- name: PutClusterLead :exec
-INSERT INTO cluster_leads (cluster_id, lead_by, state, source, token_id, changed_by_kind, changed_by_id, changed_at, etag)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO cluster_leads (cluster_id, lead_by, state, source, token_id, changed_by_kind, changed_by_id, changed_at, etag,
+    offer_at, offer_differences, offer_fingerprint, taken_fingerprint)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (cluster_id) DO UPDATE SET
     lead_by = excluded.lead_by, state = excluded.state, source = excluded.source, token_id = excluded.token_id,
     changed_by_kind = excluded.changed_by_kind, changed_by_id = excluded.changed_by_id,
-    changed_at = excluded.changed_at, etag = excluded.etag
+    changed_at = excluded.changed_at, etag = excluded.etag,
+    offer_at = excluded.offer_at, offer_differences = excluded.offer_differences,
+    offer_fingerprint = excluded.offer_fingerprint, taken_fingerprint = excluded.taken_fingerprint
 `
 
 type PutClusterLeadParams struct {
-	ClusterID     string
-	LeadBy        string
-	State         string
-	Source        string
-	TokenID       string
-	ChangedByKind string
-	ChangedByID   sql.NullString
-	ChangedAt     int64
-	Etag          string
+	ClusterID        string
+	LeadBy           string
+	State            string
+	Source           string
+	TokenID          string
+	ChangedByKind    string
+	ChangedByID      sql.NullString
+	ChangedAt        int64
+	Etag             string
+	OfferAt          int64
+	OfferDifferences string
+	OfferFingerprint string
+	TakenFingerprint string
 }
 
 func (q *Queries) PutClusterLead(ctx context.Context, arg PutClusterLeadParams) error {
@@ -148,6 +159,10 @@ func (q *Queries) PutClusterLead(ctx context.Context, arg PutClusterLeadParams) 
 		arg.ChangedByID,
 		arg.ChangedAt,
 		arg.Etag,
+		arg.OfferAt,
+		arg.OfferDifferences,
+		arg.OfferFingerprint,
+		arg.TakenFingerprint,
 	)
 	return err
 }

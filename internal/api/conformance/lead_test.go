@@ -317,3 +317,104 @@ func TestLeadBindsTheCallersTokenAndMovesOnACreate(t *testing.T) {
 		t.Errorf("another person's delete: %d", r.StatusCode())
 	}
 }
+
+// A pending writer's version that differs is kept as an offer (the layer
+// to all is a layer per role, so one changed text is two differences): an operator
+// reads its differences, a viewer only how many; a person takes exactly the
+// offer read (its etag), and the writer's next version that compares as it
+// did moves the lead. A new label for an active writer keeps it active.
+func TestLeadTakesTheOfferThatWasSeen(t *testing.T) {
+	ctx := context.Background()
+	h := newHarnessOf(t, stored)
+	cl := attach(t, h, "lead-take")
+	user := h.hub.user(t, "take-operator")
+	bind(t, h, client.SubjectKindUser, user, client.Operator, cl.Id)
+	person := as(t, h, h.hub.session(t, user))
+	viewerID := h.hub.user(t, "take-viewer")
+	bind(t, h, client.SubjectKindUser, viewerID, client.Viewer, cl.Id)
+	viewer := as(t, h, h.hub.session(t, viewerID))
+	if r, err := person.CreateClusterDescriptionWithResponse(ctx, cl.Id, nil, aDescription("1")); err != nil || r.StatusCode() != http.StatusCreated {
+		t.Fatalf("the description: %v %d %s", err, r.StatusCode(), r.Body)
+	}
+	tk := limitedToken(t, person, cl.Id)
+	writer := as(t, h, &credential{bearer: tk.Secret})
+	leadNow := func(c *client.ClientWithResponses) client.ClusterLead {
+		t.Helper()
+		r, _ := c.GetClusterLeadWithResponse(ctx, cl.Id)
+		return *r.JSON200
+	}
+	push := func(value string) *client.ReplaceClusterDescriptionResponse {
+		t.Helper()
+		d, _ := person.GetClusterDescriptionWithResponse(ctx, cl.Id)
+		r, err := writer.ReplaceClusterDescriptionWithResponse(ctx, cl.Id, &client.ReplaceClusterDescriptionParams{IfMatch: quoted(d.JSON200.Etag)}, aDescription(value))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	take := func(etag, source string) *client.ReplaceClusterLeadResponse {
+		t.Helper()
+		body := external(source, tk.Id)
+		body.TakeOffer = ptr(true)
+		r, err := person.ReplaceClusterLeadWithResponse(ctx, cl.Id, &client.ReplaceClusterLeadParams{IfMatch: quoted(etag)}, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	noOffer := func(what string, r *client.ReplaceClusterLeadResponse) {
+		t.Helper()
+		if r.StatusCode() != http.StatusConflict || r.ApplicationproblemJSON409 == nil || r.ApplicationproblemJSON409.Conflict == nil || *r.ApplicationproblemJSON409.Conflict != client.LeadConflictNoOffer {
+			t.Errorf("%s: %d %s", what, r.StatusCode(), r.Body)
+		}
+	}
+	l := leadNow(person)
+	if r, _ := person.ReplaceClusterLeadWithResponse(ctx, cl.Id, &client.ReplaceClusterLeadParams{IfMatch: quoted(l.Etag)}, external("git: lab", tk.Id)); r.JSON200 == nil {
+		t.Fatalf("the move: %d %s", r.StatusCode(), r.Body)
+	}
+	before := leadNow(person)
+	noOffer("a take before any offer", take(before.Etag, "git: lab"))
+
+	if r := push("2"); r.StatusCode() != http.StatusConflict {
+		t.Fatalf("a version that differs: %d %s", r.StatusCode(), r.Body)
+	}
+	seen := leadNow(person)
+	if o := seen.Offer; o == nil || o.Count != 2 || len(o.Differences) != 2 || !strings.Contains(o.Differences[0], "has another text") || o.Taken || seen.Etag == before.Etag {
+		t.Fatalf("the offer: %+v %+v", seen, seen.Offer)
+	}
+	if o := leadNow(viewer).Offer; o == nil || o.Count != 2 || len(o.Differences) != 0 {
+		t.Errorf("a viewer's offer: %+v", o)
+	}
+	if r := take(before.Etag, "git: lab"); r.StatusCode() != http.StatusPreconditionFailed {
+		t.Errorf("a take with the etag from before the offer: %d %s", r.StatusCode(), r.Body)
+	}
+	noOffer("a take with another source", take(seen.Etag, "git: other"))
+	if r := take(seen.Etag, "git: lab"); r.JSON200 == nil || r.JSON200.Offer == nil || !r.JSON200.Offer.Taken || r.JSON200.State != client.LeadPending {
+		t.Fatalf("the take: %d %s", r.StatusCode(), r.Body)
+	}
+
+	// Another version than the one taken is refused, and is the new offer.
+	if r := push("3"); r.StatusCode() != http.StatusConflict {
+		t.Fatalf("another version after the take: %d %s", r.StatusCode(), r.Body)
+	}
+	if o := leadNow(person).Offer; o == nil || o.Taken {
+		t.Fatalf("the new offer: %+v", o)
+	}
+	if r := take(leadNow(person).Etag, "git: lab"); r.JSON200 == nil {
+		t.Fatalf("the second take: %d %s", r.StatusCode(), r.Body)
+	}
+	r := push("3")
+	if r.JSON200 == nil || r.JSON200.Version != 2 {
+		t.Fatalf("the version taken: %d %s", r.StatusCode(), r.Body)
+	}
+	active := leadNow(person)
+	if active.State != client.LeadActive || active.Offer != nil {
+		t.Fatalf("the lead after the version taken: %+v", active)
+	}
+	noOffer("a take of an active lead", take(active.Etag, "git: lab"))
+
+	relabelled, _ := person.ReplaceClusterLeadWithResponse(ctx, cl.Id, &client.ReplaceClusterLeadParams{IfMatch: quoted(active.Etag)}, external("git: renamed", tk.Id))
+	if relabelled.JSON200 == nil || relabelled.JSON200.State != client.LeadActive || *relabelled.JSON200.Source != "git: renamed" {
+		t.Errorf("a new label: %d %s", relabelled.StatusCode(), relabelled.Body)
+	}
+}

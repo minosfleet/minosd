@@ -2717,6 +2717,31 @@ export const LeadState = {
 } as const;
 
 /**
+ * A pending lead's writer sent a version that differed from the hub's reference: it was refused
+ * and nothing of it was saved. A person may take it (takeOffer): the writer's next version that
+ * compares as this one did is then saved and moves the lead.
+ */
+export interface LeadOffer {
+  /** When the version that differed was refused. */
+  at: string;
+  /**
+     * How many ways it differed; at most ten are named.
+     * @minimum 1
+     */
+  count: number;
+  /**
+     * How it differed, at most ten sentences and "and N more": versions, layer numbers and the
+     * machines a layer reaches, never the text of the configuration. Empty for whoever may not read
+     * the description's text (a viewer), as the machines' keys are of that text.
+     * @maxItems 11
+     */
+  differences: string[];
+  /** True once a person took this offer. */
+  taken: boolean;
+  [key: string]: unknown;
+}
+
+/**
  * Who leads a cluster's configuration: one writer at a time. Every cluster has one; the hub leads
  * until it is changed. A move to an external writer waits for its first equal version: it is
  * pending until the writer's token sends a description that renders as the hub's reference does,
@@ -2745,6 +2770,8 @@ export interface ClusterLead {
   writerId?: string;
   /** False when the writer's token is gone (deleted or expired): take the lead back to the hub. */
   readonly writerLive?: boolean;
+  /** The writer's last version that differed, while the lead is pending. */
+  readonly offer?: LeadOffer;
   /** Who changed the lead last; absent while it was never changed. */
   readonly changedBy?: Actor;
   /** When the lead was last changed, or became active; absent while it was never changed. */
@@ -2782,6 +2809,12 @@ export interface ClusterLeadReplace {
      * @maxLength 128
      */
   writerId?: string;
+  /**
+     * True to take the pending lead's offer: send it with the same by, source and writerId and the
+     * etag read with the offer, so that what is taken is what was seen (a newer offer changes the
+     * etag: 412). 409 noOffer when there is none.
+     */
+  takeOffer?: boolean;
   [key: string]: unknown;
 }
 
@@ -5725,6 +5758,7 @@ export type LeadConflict = typeof LeadConflict[keyof typeof LeadConflict];
 export const LeadConflict = {
   LeadConflictNotDescribable: 'notDescribable',
   LeadConflictTokenNotFit: 'tokenNotFit',
+  LeadConflictNoOffer: 'noOffer',
 } as const;
 
 /**

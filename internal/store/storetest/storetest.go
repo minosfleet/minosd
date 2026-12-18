@@ -584,7 +584,8 @@ func Run(t *testing.T, d Dialect) {
 	t.Run("a lead reads back as written; an external one without its token or source is refused; it goes with its cluster", func(t *testing.T) {
 		s := d.Open(t)
 		lead := store.ClusterLead{ClusterID: "cl-l", LeadBy: store.LeadExternal, State: store.LeadPending, Source: "git: lab", TokenID: "tk-1",
-			ChangedByKind: "user", ChangedByID: sql.NullString{String: "u-1", Valid: true}, ChangedAt: 10, Etag: "e1"}
+			ChangedByKind: "user", ChangedByID: sql.NullString{String: "u-1", Valid: true}, ChangedAt: 10, Etag: "e1",
+			OfferAt: 20, OfferDifferences: `["layer 1 (role worker) has another text"]`, OfferFingerprint: "f1", TakenFingerprint: "f1"}
 		write(t, s, func(q store.Queries) error {
 			if err := q.InsertCluster(ctx, cluster("cl-l", "cl-l")); err != nil {
 				return err

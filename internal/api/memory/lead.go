@@ -87,6 +87,11 @@ func (s *Server) ReplaceClusterLead(_ context.Context, req server.ReplaceCluster
 		l = s.withLive(l)
 		return server.ReplaceClusterLead200JSONResponse{Body: l, Headers: server.ReplaceClusterLead200ResponseHeaders{ETag: quoteETag(l.Etag)}}
 	}
+	// No writer authenticates here, so no lead of this server holds an
+	// offer to take.
+	if body.TakeOffer != nil && *body.TakeOffer {
+		return leadConflict(server.LeadConflictNoOffer, "the lead holds no offer to take: it takes one while pending, after its writer sent a version that differed"), nil
+	}
 	if cur.By == body.By && strOf(cur.Source) == strOf(body.Source) && strOf(cur.WriterId) == strOf(body.WriterId) {
 		return answer(cur), nil
 	}
@@ -114,6 +119,10 @@ func (s *Server) ReplaceClusterLead(_ context.Context, req server.ReplaceCluster
 			return leadConflict(server.LeadConflictNotDescribable, "the cluster's intent holds what a description cannot say: "+omitted), nil
 		}
 		next.State, next.Source, next.WriterId = server.LeadPending, body.Source, body.WriterId
+		// Only a new label for the same writer: the lead stays as it is.
+		if cur.By == server.LeadByExternal && strOf(cur.WriterId) == strOf(body.WriterId) {
+			next.State = cur.State
+		}
 	}
 	if cur.WriterId != nil && strOf(cur.WriterId) != strOf(next.WriterId) {
 		if _, ok := s.tokens[*cur.WriterId]; ok {

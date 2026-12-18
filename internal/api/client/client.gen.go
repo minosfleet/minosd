@@ -2249,6 +2249,7 @@ func (e LeadBy) Valid() bool {
 
 // Defines values for LeadConflict.
 const (
+	LeadConflictNoOffer        LeadConflict = "noOffer"
 	LeadConflictNotDescribable LeadConflict = "notDescribable"
 	LeadConflictTokenNotFit    LeadConflict = "tokenNotFit"
 )
@@ -2256,6 +2257,8 @@ const (
 // Valid indicates whether the value is a known member of the LeadConflict enum.
 func (e LeadConflict) Valid() bool {
 	switch e {
+	case LeadConflictNoOffer:
+		return true
 	case LeadConflictNotDescribable:
 		return true
 	case LeadConflictTokenNotFit:
@@ -4845,6 +4848,9 @@ type ClusterLead struct {
 	// Etag Version tag of the lead. To replace, send it back in If-Match in double quotes.
 	Etag string `json:"etag"`
 
+	// Offer The writer's last version that differed, while the lead is pending.
+	Offer *LeadOffer `json:"offer,omitempty"`
+
 	// Source For an external writer: a label of where the configuration is kept, as the owner writes it
 	// ("git: org/repo", "terraform: workspace"), named in every refusal. Absent when the hub leads.
 	Source *string `json:"source,omitempty"`
@@ -4874,6 +4880,11 @@ type ClusterLeadReplace struct {
 	// Source For an external writer: a label of where the configuration is kept, as the owner writes it
 	// ("git: org/repo", "terraform: workspace"), named in every refusal. Absent when the hub leads.
 	Source *string `json:"source,omitempty"`
+
+	// TakeOffer True to take the pending lead's offer: send it with the same by, source and writerId and the
+	// etag read with the offer, so that what is taken is what was seen (a newer offer changes the
+	// etag: 412). 409 noOffer when there is none.
+	TakeOffer *bool `json:"takeOffer,omitempty"`
 
 	// WriterId For an external writer: the id of the token that alone sends the cluster's description, one of
 	// the kind api, limited to the description of this cluster. Absent when the hub leads. Moving the
@@ -6782,6 +6793,25 @@ type LeadBy string
 
 // LeadConflict Why a change of the lead is refused (a write of the description under a lead is refused by its problem type: led-elsewhere or lead-not-equal). Clients must accept values not listed here.
 type LeadConflict string
+
+// LeadOffer A pending lead's writer sent a version that differed from the hub's reference: it was refused
+// and nothing of it was saved. A person may take it (takeOffer): the writer's next version that
+// compares as this one did is then saved and moves the lead.
+type LeadOffer struct {
+	// At When the version that differed was refused.
+	At time.Time `json:"at"`
+
+	// Count How many ways it differed; at most ten are named.
+	Count int32 `json:"count"`
+
+	// Differences How it differed, at most ten sentences and "and N more": versions, layer numbers and the
+	// machines a layer reaches, never the text of the configuration. Empty for whoever may not read
+	// the description's text (a viewer), as the machines' keys are of that text.
+	Differences []string `json:"differences"`
+
+	// Taken True once a person took this offer.
+	Taken bool `json:"taken"`
+}
 
 // LeadProblem A refusal about the lead, with the word that says which.
 type LeadProblem struct {
