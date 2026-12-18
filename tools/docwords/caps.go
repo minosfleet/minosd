@@ -12,7 +12,7 @@ var Caps = map[string]int{
 	"api/README.md":                              400,   // 297 words
 	"api/baseline/accepted-breaks.md":            700,   // 635 words; raised for a target kind added to every response that lists targets (one line per response, as oasdiff matches)
 	"deploy/helm/minosd/README.md":               1650,  // 1361 words
-	"docs/adr/README.md":                         4200,  // 3711 words; an index, one row per record
+	"docs/adr/README.md":                         4600,  // 4207 words at ADR 0188; an index, one row per record, about 22 words a row
 	"docs/agent.md":                              50,    // 8 words
 	"docs/attach.md":                             2450,  // 1981 words; raised for the Nodes right and its detach command
 	"docs/brand/README.md":                       300,   // 246 words
