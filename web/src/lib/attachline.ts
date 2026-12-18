@@ -54,8 +54,8 @@ export function agentsLine(p: { via: AgentsAttach; version?: string }): { lines:
   const attach = `  attach ${args}`;
   const offline = [
     `d=$(mktemp -d) && minosd_sum() { [ "$( (sha256sum "$1" 2>/dev/null || shasum -a 256 "$1") | cut -c1-64)" = "$2" ] || { echo "minosd attach: $1 is not the file the line names; nothing was run" >&2; return 1; }; } && \\`,
-    `  curl -fsSk -o "$d/link-ca.pem" ${origin}/link-ca.pem && minosd_sum "$d/link-ca.pem" ${sum} && \\`,
-    `  curl -fsS --cacert "$d/link-ca.pem" -o "$d/attach.sh" ${origin}/attach.sh && minosd_sum "$d/attach.sh" ${p.via.scriptSha256} && \\`,
+    `  curl -fsSk -o "$d/link-ca.pem" ${shellQuote(`${origin}/link-ca.pem`)} && minosd_sum "$d/link-ca.pem" ${sum} && \\`,
+    `  curl -fsS --cacert "$d/link-ca.pem" -o "$d/attach.sh" ${shellQuote(`${origin}/attach.sh`)} && minosd_sum "$d/attach.sh" ${p.via.scriptSha256} && \\`,
     `  sh "$d/attach.sh" ${args}`,
   ];
   const fromHub = !(p.version && RELEASE.test(p.version));

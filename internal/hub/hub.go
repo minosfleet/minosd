@@ -230,7 +230,9 @@ func NewAPI(o APIOptions) (*API, error) {
 	h = withClients(h, clients)
 	h = outsideChain(h, o, o.TrustedProxies)
 	a := &API{Handler: h, Server: srv, Auth: svc, SignIn: signIn, Audit: rec, Events: log}
-	if o.AttachLinks.AgentsServeAttach && len(o.AttachLinks.LinkCAPEM) > 0 {
+	// Without minosctl to serve, no line names the agents' address, so it
+	// serves nothing of the attach either.
+	if o.AttachLinks.AgentsServeAttach && len(o.AttachLinks.LinkCAPEM) > 0 && o.Clients != nil {
 		// The agents' address: the same fetch and files, with the same
 		// limits per source, and the link CA; nothing of the API. Its
 		// clients connect to it directly: no proxy names them.
@@ -540,6 +542,7 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 		// The agent link of this process serves the attach too, so a
 		// link names the agents' address beside the public one.
 		links.AgentsServeAttach = agents != nil && len(linkCAPEM) > 0
+		// Only with minosctl to serve: set off below when there is none.
 		links.Images = images
 		if linkCAPEM == nil {
 			// No agent link in this process: the link CA certificate is
@@ -566,6 +569,7 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 			return err
 		case clients == nil:
 			log.WarnContext(ctx, why)
+			links.AgentsServeAttach = false
 		default:
 			defer clients.close()
 			log.InfoContext(ctx, "the hub serves minosctl at "+ClientsPath, "dir", clients.dir, "archives", clients.names())
