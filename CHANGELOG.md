@@ -16,6 +16,14 @@ Each release upgrades in place from the previous one. Every version has
 - The hub exports a cluster's intent as description files
   (`GET /clusters/{id}/description/export`); `minosctl describe pull`
   writes the export when the cluster has no description.
+- The console shows a described cluster's description on its
+  Configuration page, closes the page's own edits, and gives the
+  description's files, or the export, as one archive. The Apply
+  confirmation of the patches form groups the machines by what the
+  apply does: restarts a service, acts later, changes in place, passed
+  over.
+- A description read gives its machines and its layers in the file's
+  order (`machines`, `layers`).
 
 ### Upgrade notes
 
