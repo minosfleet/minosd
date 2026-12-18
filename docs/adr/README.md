@@ -187,5 +187,6 @@ paragraph and its status.
 | [0183](0183-no-apply-while-the-agent-cannot-read.md) | No apply while the agent cannot read its cluster | 2026-12-18 | accepted |
 | [0184](0184-the-cluster-description-checked-and-rendered-offline.md) | The cluster description, checked and rendered offline | 2026-12-18 | accepted |
 | [0185](0185-a-cluster-that-went-back-says-so.md) | A cluster that went back says so | 2026-12-18 | accepted |
+| [0186](0186-describe-plan-refuses-an-older-version.md) | describe plan refuses an older version | 2026-12-18 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |
