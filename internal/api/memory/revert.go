@@ -52,6 +52,10 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 	if !matchesIfMatch(req.Params.IfMatch, in.Etag) {
 		return server.RevertClusterIntent412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag; read the intent again")), nil
 	}
+	if in.Form == server.IntentFormWhole {
+		// As the hub: the whole form has no revert yet.
+		return conflict("the intent is the machines' whole configuration, saved from a config import: an apply is not reverted in it yet. Edit the text or a layer, or save a new import", nil), nil
+	}
 	ar, ok := s.applyRequests[body.ApplyRequestId]
 	if !ok || ar.ClusterId != req.ClusterId {
 		return server.RevertClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such apply request of the cluster")), nil
@@ -70,7 +74,8 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 		return conflict("the intent's current version is not the one the request applied: revert the later changes first", &core.RevertError{Reason: string(server.IntentRevertRefusedNotLatest)}), nil
 	}
 	// As the hub: the version the latest earlier request of another
-	// version applied.
+	// version left a machine holding (confirmed, or already meeting it in a
+	// request that ended done).
 	var prior *server.ApplyRequest
 	for _, r := range s.applyRequests {
 		if r.ClusterId != req.ClusterId || r.Id == ar.Id || r.IntentVersion == ar.IntentVersion ||
@@ -78,7 +83,7 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 			continue
 		}
 		for _, m := range r.Machines {
-			if m.State == server.MachineApplyConfirmed {
+			if m.State == server.MachineApplyConfirmed || (r.State == server.ApplyDone && m.State == server.MachineApplyRefused && m.Reason != nil && *m.Reason == server.MachineApplyReasonNoChange) {
 				prior = r
 				break
 			}
@@ -94,7 +99,7 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 		}
 	}
 	if reverted == nil || earlier == nil {
-		return conflict("no earlier apply of another version is kept: a revert would change no machine back", &core.RevertError{Reason: string(server.IntentRevertRefusedNoEarlierVersion)}), nil
+		return conflict("no earlier apply of another version left a machine holding it: a revert would change no machine back", &core.RevertError{Reason: string(server.IntentRevertRefusedNoEarlierVersion)}), nil
 	}
 	eParts, rParts := memoryParts(*earlier), memoryParts(*reverted)
 	for _, p := range append(append([]core.RevertPart{}, eParts...), rParts...) {

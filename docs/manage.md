@@ -182,8 +182,8 @@ ends. Unheard of for ten minutes: `agentLost`.
 The agent's next session takes a run over; a try still pending is kept
 if the machine is healthy.
 
-**Revert** makes a new intent version from the version the latest
-earlier apply applied; with none it is refused (`noEarlierVersion`).
+**Revert** makes a new intent version from the version the machines
+held before the apply; with none it is refused (`noEarlierVersion`).
 A field only the reverted version set is removed only if it is a scalar
 no machine held before.
 Deleting a line removes nothing: give a label's or taint's key the value

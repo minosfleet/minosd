@@ -33,7 +33,7 @@ const refusals: Record<string, string> = {
   valueNotWritable: "the value cannot stand at its path",
   unreadable: "this hub refuses a kept text of these versions",
   applyOpen: "the apply has not ended",
-  noEarlierVersion: "nothing was applied before this apply: a revert would change no machine back",
+  noEarlierVersion: "no earlier apply of another version left a machine holding it: a revert would change no machine back",
   textRefused: "the hub refuses the new text",
   notConfirmed: "no machine was changed by this apply",
   notLatest: "a later version exists: revert it first",
