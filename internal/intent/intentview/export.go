@@ -146,7 +146,9 @@ func ExportOf(name string, in *server.ClusterIntent, layers []server.IntentLayer
 		switch {
 		case o.rank == RankRole:
 			r, _ := l.Target.AsIntentLayerRoleTarget()
-			add(map[string]string{"role": string(r.Role)}, string(r.Role), text)
+			// Not controlplane.yaml or worker.yaml: repositories that keep
+			// talosctl's outputs out of git ignore those names anywhere.
+			add(map[string]string{"role": string(r.Role)}, "role-"+string(r.Role), text)
 		case o.rank == RankLabels:
 			omit(server.ExportOmittedLabelsLayer, l.Id, "", "a layer for node labels: a description has no group by labels yet")
 		case o.t.Match != nil:

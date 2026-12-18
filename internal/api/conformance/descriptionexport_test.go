@@ -85,7 +85,7 @@ func testDescriptionExport(t *testing.T, h *harness) {
 		for _, f := range ex.Files {
 			paths = append(paths, f.Path)
 		}
-		if want := []string{"cluster.yaml", "patches/all.yaml", "patches/worker.yaml", "patches/machines/w-1.yaml"}; !slices.Equal(paths, want) {
+		if want := []string{"cluster.yaml", "patches/all.yaml", "patches/role-worker.yaml", "patches/machines/w-1.yaml"}; !slices.Equal(paths, want) {
 			t.Errorf("files %v, want %v", paths, want)
 		}
 		// Reading the export twice gives the same, and saves nothing.
@@ -118,7 +118,7 @@ func testDescriptionExport(t *testing.T, h *harness) {
 		for _, f := range after.Files {
 			paths = append(paths, f.Path)
 		}
-		if want := []string{"cluster.yaml", "patches/controlplane.yaml", "patches/worker.yaml", "patches/worker-2.yaml"}; !slices.Equal(paths, want) ||
+		if want := []string{"cluster.yaml", "patches/role-controlplane.yaml", "patches/role-worker.yaml", "patches/role-worker-2.yaml"}; !slices.Equal(paths, want) ||
 			len(after.Omitted) != 1 || after.Omitted[0].Omission != client.ExportOmittedMatchUnresolved {
 			t.Errorf("the export of the rendering: %v %+v", paths, after.Omitted)
 		}
