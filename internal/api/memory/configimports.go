@@ -280,6 +280,10 @@ func (s *Server) SaveConfigImport(_ context.Context, req server.SaveConfigImport
 	if _, ok := s.clusters[req.ClusterId]; !ok {
 		return server.SaveConfigImport404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
 	}
+	// Only its description writes a described cluster's intent.
+	if _, ok := s.descriptions[req.ClusterId]; ok {
+		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem(describedCluster, server.ConfigImportConflictDescribedCluster)), nil
+	}
 	body := *req.Body
 	scope := "saveConfigImport/" + req.ClusterId + "/" + req.Id
 	prev, reqHash, mismatch := s.replay(scope, req.Params.IdempotencyKey, body)
@@ -455,6 +459,9 @@ func (s *Server) PlanConfigImportResolution(_ context.Context, req server.PlanCo
 func (s *Server) ResolveConfigImport(_ context.Context, req server.ResolveConfigImportRequestObject) (server.ResolveConfigImportResponseObject, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if _, ok := s.descriptions[req.ClusterId]; ok {
+		return server.ResolveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem(describedCluster, server.ConfigImportConflictDescribedCluster)), nil
+	}
 	if _, ok := s.configImportOf(req.ClusterId, req.Id); !ok {
 		return server.ResolveConfigImport404ApplicationProblemPlusJSONResponse(problem(404, "no such config import")), nil
 	}

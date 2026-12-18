@@ -3539,9 +3539,15 @@ export const getCreateClusterDescriptionUrl = (clusterId: string,) => {
 }
 
 /**
- * Save the cluster's description. Nothing changes in the cluster, and the intent stays as it is.
- * A cluster that already has a description gets 409: the client reads it, and replaces it with
- * its etag. A description with anything refused or invalid gets 422 with every problem.
+ * Save the cluster's description. Nothing changes in the cluster. The cluster's intent becomes the
+ * description's rendering, its next version: the patches form, no text of its own, one layer per
+ * target (a pair of role layers for `to: all`, a match layer for each member of a group and for
+ * each machine), each machine given the layers in the description's order. From then on only the
+ * description writes the intent: every other write of it gets 409 (describedCluster) until the
+ * description is deleted. A cluster that already has a description gets 409: the client reads it,
+ * and replaces it with its etag. An intent of the whole form is not replaced: 409. A description
+ * with anything refused or invalid gets 422 with every problem, also one the intent could not hold
+ * (`replace`, more than 100 layers or 1 MiB of layer text once rendered).
  */
 export const createClusterDescription = async (clusterId: string,
     clusterDescriptionWrite: ClusterDescriptionWrite, options?: Parameters<typeof apiFetch>[1]): Promise<ClusterDescription> => {
@@ -3608,9 +3614,15 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateClusterDescriptionMutationVariables = {clusterId: string;data: ClusterDescriptionWrite}
 
     /**
- * Save the cluster's description. Nothing changes in the cluster, and the intent stays as it is.
- * A cluster that already has a description gets 409: the client reads it, and replaces it with
- * its etag. A description with anything refused or invalid gets 422 with every problem.
+ * Save the cluster's description. Nothing changes in the cluster. The cluster's intent becomes the
+ * description's rendering, its next version: the patches form, no text of its own, one layer per
+ * target (a pair of role layers for `to: all`, a match layer for each member of a group and for
+ * each machine), each machine given the layers in the description's order. From then on only the
+ * description writes the intent: every other write of it gets 409 (describedCluster) until the
+ * description is deleted. A cluster that already has a description gets 409: the client reads it,
+ * and replaces it with its etag. An intent of the whole form is not replaced: 409. A description
+ * with anything refused or invalid gets 422 with every problem, also one the intent could not hold
+ * (`replace`, more than 100 layers or 1 MiB of layer text once rendered).
  */
 export const useCreateClusterDescription = <TError = Problem | DescriptionProblem,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createClusterDescription>>, TError,CreateClusterDescriptionMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
@@ -3752,8 +3764,9 @@ export const getReplaceClusterDescriptionUrl = (clusterId: string,) => {
 
 /**
  * Replace the description: every file at once. If-Match must carry the current etag. The same
- * files, path, text and order, keep the version; anything else gets the next version. A
- * description with anything refused or invalid gets 422 with every problem.
+ * files, path, text and order, keep the version and the intent; anything else gets the next
+ * version, and the intent the rendering of it, as on create (409 over an intent of the whole
+ * form). A description with anything refused or invalid gets 422 with every problem.
  */
 export const replaceClusterDescription = async (clusterId: string,
     clusterDescriptionWrite: ClusterDescriptionWrite, options?: Parameters<typeof apiFetch>[1]): Promise<ClusterDescription> => {
@@ -3821,8 +3834,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     /**
  * Replace the description: every file at once. If-Match must carry the current etag. The same
- * files, path, text and order, keep the version; anything else gets the next version. A
- * description with anything refused or invalid gets 422 with every problem.
+ * files, path, text and order, keep the version and the intent; anything else gets the next
+ * version, and the intent the rendering of it, as on create (409 over an intent of the whole
+ * form). A description with anything refused or invalid gets 422 with every problem.
  */
 export const useReplaceClusterDescription = <TError = Problem | DescriptionProblem,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceClusterDescription>>, TError,ReplaceClusterDescriptionMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
@@ -3845,7 +3859,7 @@ export const getDeleteClusterDescriptionUrl = (clusterId: string,) => {
 
 /**
  * Delete the cluster's description. Nothing changes in the cluster, and the intent stays as it
- * is. A cluster without a description, also a second time, gets 404. With If-Match the delete is
+ * was last rendered; it may then be written again through the intent's own operations. A cluster without a description, also a second time, gets 404. With If-Match the delete is
  * of the version its caller read: a version saved since gets 412, and the description stays.
  */
 export const deleteClusterDescription = async (clusterId: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
@@ -3899,7 +3913,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     /**
  * Delete the cluster's description. Nothing changes in the cluster, and the intent stays as it
- * is. A cluster without a description, also a second time, gets 404. With If-Match the delete is
+ * was last rendered; it may then be written again through the intent's own operations. A cluster without a description, also a second time, gets 404. With If-Match the delete is
  * of the version its caller read: a version saved since gets 412, and the description stays.
  */
 export const useDeleteClusterDescription = <TError = Problem,

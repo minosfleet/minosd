@@ -55,6 +55,8 @@ func (s *Server) EditClusterIntent(ctx context.Context, req server.EditClusterIn
 		return server.EditClusterIntent200JSONResponse{Body: v.Body, Headers: server.EditClusterIntent200ResponseHeaders{ETag: v.Headers.ETag}}, nil
 	case server.ReplaceClusterIntent404ApplicationProblemPlusJSONResponse:
 		return server.EditClusterIntent404ApplicationProblemPlusJSONResponse(v), nil
+	case server.ReplaceClusterIntent409ApplicationProblemPlusJSONResponse:
+		return server.EditClusterIntent409ApplicationProblemPlusJSONResponse(v), nil
 	case server.ReplaceClusterIntent412ApplicationProblemPlusJSONResponse:
 		return server.EditClusterIntent412ApplicationProblemPlusJSONResponse(v), nil
 	case server.ReplaceClusterIntent422ApplicationProblemPlusJSONResponse:

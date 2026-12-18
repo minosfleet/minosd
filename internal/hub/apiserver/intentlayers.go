@@ -221,6 +221,13 @@ func (s *Server) CreateIntentLayer(ctx context.Context, req server.CreateIntentL
 			resp = server.CreateIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
 			return err
 		}
+		// Only its description writes a described cluster's intent.
+		if d, err := described(ctx, q, req.ClusterId); err != nil || d {
+			if d {
+				resp = server.CreateIntentLayer409ApplicationProblemPlusJSONResponse(problem(409, describedCluster))
+			}
+			return err
+		}
 		form, err := formOf(ctx, q, req.ClusterId)
 		if err != nil {
 			return err
@@ -366,6 +373,13 @@ func (s *Server) ReplaceIntentLayer(ctx context.Context, req server.ReplaceInten
 			resp = server.ReplaceIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
 			return err
 		}
+		// Only its description writes a described cluster's intent.
+		if d, err := described(ctx, q, req.ClusterId); err != nil || d {
+			if d {
+				resp = server.ReplaceIntentLayer409ApplicationProblemPlusJSONResponse(problem(409, describedCluster))
+			}
+			return err
+		}
 		form, err := formOf(ctx, q, req.ClusterId)
 		if err != nil {
 			return err
@@ -448,6 +462,13 @@ func (s *Server) DeleteIntentLayer(ctx context.Context, req server.DeleteIntentL
 	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
 		if found, err := clusterExists(ctx, q, req.ClusterId); err != nil || !found {
 			resp = server.DeleteIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
+			return err
+		}
+		// Only its description writes a described cluster's intent.
+		if d, err := described(ctx, q, req.ClusterId); err != nil || d {
+			if d {
+				resp = server.DeleteIntentLayer409ApplicationProblemPlusJSONResponse(problem(409, describedCluster))
+			}
 			return err
 		}
 		if req.Params.IfMatch != nil {

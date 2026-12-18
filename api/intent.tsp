@@ -366,6 +366,7 @@ interface ClusterIntents {
     | ETagged<200, ClusterIntent>
     | CommonErrors
     | ProblemResponse<404>
+    | ProblemResponse<409>
     | ProblemResponse<412>
     | IntentRefusedResponse;
 
@@ -381,6 +382,7 @@ interface ClusterIntents {
     | NoContent
     | CommonErrors
     | ProblemResponse<404>
+    | ProblemResponse<409>
     | ProblemResponse<412>;
 }
 
@@ -683,6 +685,7 @@ interface IntentLayers {
     | NoContent
     | CommonErrors
     | ProblemResponse<404>
+    | ProblemResponse<409>
     | ProblemResponse<412>;
 }
 
@@ -1536,7 +1539,7 @@ model IntentRevert {
 
 /** Why a revert cannot be made. */
 // The Go names say whose values they are.
-@extension("x-enum-varnames", #["IntentRevertRefusedTargetChanged", "IntentRevertRefusedChoiceNotAsked", "IntentRevertRefusedChoiceMissing", "IntentRevertRefusedValueNotWritable", "IntentRevertRefusedUnreadable", "IntentRevertRefusedApplyOpen", "IntentRevertRefusedNoEarlierVersion", "IntentRevertRefusedTextRefused", "IntentRevertRefusedNotConfirmed", "IntentRevertRefusedNotLatest", "IntentRevertRefusedNotRemovable"])
+@extension("x-enum-varnames", #["IntentRevertRefusedTargetChanged", "IntentRevertRefusedChoiceNotAsked", "IntentRevertRefusedChoiceMissing", "IntentRevertRefusedValueNotWritable", "IntentRevertRefusedUnreadable", "IntentRevertRefusedApplyOpen", "IntentRevertRefusedNoEarlierVersion", "IntentRevertRefusedTextRefused", "IntentRevertRefusedNotConfirmed", "IntentRevertRefusedNotLatest", "IntentRevertRefusedNotRemovable", "IntentRevertRefusedDescribedCluster"])
 enum IntentRevertRefusal {
   /** The reverted version changed the target of a layer: revert it by hand. */
   targetChanged,
@@ -1579,6 +1582,12 @@ enum IntentRevertRefusal {
    * it would take what the machines held there besides. Leave it, or write a value.
    */
   notRemovable,
+
+  /**
+   * The cluster has a description: only the description writes its intent. Revert in the
+   * description's files and push, or delete the description first.
+   */
+  describedCluster,
 }
 
 /** Problem details of a refused revert. Never repeats a value. */
@@ -1690,6 +1699,7 @@ interface IntentEdits {
     | ETagged<200, ClusterIntent>
     | CommonErrors
     | ProblemResponse<404>
+    | ProblemResponse<409>
     | ProblemResponse<412>
     | IntentRefusedResponse;
 

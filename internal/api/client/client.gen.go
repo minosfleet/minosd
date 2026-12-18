@@ -1025,24 +1025,27 @@ func (e ConditionStatus) Valid() bool {
 
 // Defines values for ConfigImportConflict.
 const (
-	ConfigImportConflictIntentChanged  ConfigImportConflict = "intentChanged"
-	ConfigImportConflictLineNotManaged ConfigImportConflict = "lineNotManaged"
-	ConfigImportConflictMachineChanged ConfigImportConflict = "machineChanged"
-	ConfigImportConflictMachineCovered ConfigImportConflict = "machineCovered"
-	ConfigImportConflictMachineNotRead ConfigImportConflict = "machineNotRead"
-	ConfigImportConflictNotADifference ConfigImportConflict = "notADifference"
-	ConfigImportConflictNotAvailable   ConfigImportConflict = "notAvailable"
-	ConfigImportConflictNotCompared    ConfigImportConflict = "notCompared"
-	ConfigImportConflictNotPreviewed   ConfigImportConflict = "notPreviewed"
-	ConfigImportConflictNotReady       ConfigImportConflict = "notReady"
-	ConfigImportConflictNotResolved    ConfigImportConflict = "notResolved"
-	ConfigImportConflictNotWhole       ConfigImportConflict = "notWhole"
-	ConfigImportConflictRefusedParts   ConfigImportConflict = "refusedParts"
+	ConfigImportConflictDescribedCluster ConfigImportConflict = "describedCluster"
+	ConfigImportConflictIntentChanged    ConfigImportConflict = "intentChanged"
+	ConfigImportConflictLineNotManaged   ConfigImportConflict = "lineNotManaged"
+	ConfigImportConflictMachineChanged   ConfigImportConflict = "machineChanged"
+	ConfigImportConflictMachineCovered   ConfigImportConflict = "machineCovered"
+	ConfigImportConflictMachineNotRead   ConfigImportConflict = "machineNotRead"
+	ConfigImportConflictNotADifference   ConfigImportConflict = "notADifference"
+	ConfigImportConflictNotAvailable     ConfigImportConflict = "notAvailable"
+	ConfigImportConflictNotCompared      ConfigImportConflict = "notCompared"
+	ConfigImportConflictNotPreviewed     ConfigImportConflict = "notPreviewed"
+	ConfigImportConflictNotReady         ConfigImportConflict = "notReady"
+	ConfigImportConflictNotResolved      ConfigImportConflict = "notResolved"
+	ConfigImportConflictNotWhole         ConfigImportConflict = "notWhole"
+	ConfigImportConflictRefusedParts     ConfigImportConflict = "refusedParts"
 )
 
 // Valid indicates whether the value is a known member of the ConfigImportConflict enum.
 func (e ConfigImportConflict) Valid() bool {
 	switch e {
+	case ConfigImportConflictDescribedCluster:
+		return true
 	case ConfigImportConflictIntentChanged:
 		return true
 	case ConfigImportConflictLineNotManaged:
@@ -1988,6 +1991,7 @@ const (
 	IntentRevertRefusedApplyOpen        IntentRevertRefusal = "applyOpen"
 	IntentRevertRefusedChoiceMissing    IntentRevertRefusal = "choiceMissing"
 	IntentRevertRefusedChoiceNotAsked   IntentRevertRefusal = "choiceNotAsked"
+	IntentRevertRefusedDescribedCluster IntentRevertRefusal = "describedCluster"
 	IntentRevertRefusedNoEarlierVersion IntentRevertRefusal = "noEarlierVersion"
 	IntentRevertRefusedNotConfirmed     IntentRevertRefusal = "notConfirmed"
 	IntentRevertRefusedNotLatest        IntentRevertRefusal = "notLatest"
@@ -2006,6 +2010,8 @@ func (e IntentRevertRefusal) Valid() bool {
 	case IntentRevertRefusedChoiceMissing:
 		return true
 	case IntentRevertRefusedChoiceNotAsked:
+		return true
+	case IntentRevertRefusedDescribedCluster:
 		return true
 	case IntentRevertRefusedNoEarlierVersion:
 		return true
@@ -9499,7 +9505,7 @@ type ClientInterface interface {
 	// DeleteClusterDescription performs a DELETE /api/v1alpha1/clusters/{clusterId}/description (the `DeleteClusterDescription` operationId) request.
 	//
 	// Delete the cluster's description. Nothing changes in the cluster, and the intent stays as it
-	// is. A cluster without a description, also a second time, gets 404. With If-Match the delete is
+	// was last rendered; it may then be written again through the intent's own operations. A cluster without a description, also a second time, gets 404. With If-Match the delete is
 	// of the version its caller read: a version saved since gets 412, and the description stays.
 	DeleteClusterDescription(ctx context.Context, clusterId string, params *DeleteClusterDescriptionParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -9513,33 +9519,47 @@ type ClientInterface interface {
 	// CreateClusterDescriptionWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/description (the `CreateClusterDescription` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// Save the cluster's description. Nothing changes in the cluster, and the intent stays as it is.
-	// A cluster that already has a description gets 409: the client reads it, and replaces it with
-	// its etag. A description with anything refused or invalid gets 422 with every problem.
+	// Save the cluster's description. Nothing changes in the cluster. The cluster's intent becomes the
+	// description's rendering, its next version: the patches form, no text of its own, one layer per
+	// target (a pair of role layers for `to: all`, a match layer for each member of a group and for
+	// each machine), each machine given the layers in the description's order. From then on only the
+	// description writes the intent: every other write of it gets 409 (describedCluster) until the
+	// description is deleted. A cluster that already has a description gets 409: the client reads it,
+	// and replaces it with its etag. An intent of the whole form is not replaced: 409. A description
+	// with anything refused or invalid gets 422 with every problem, also one the intent could not hold
+	// (`replace`, more than 100 layers or 1 MiB of layer text once rendered).
 	CreateClusterDescriptionWithBody(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateClusterDescription performs a POST /api/v1alpha1/clusters/{clusterId}/description (the `CreateClusterDescription` operationId) request.
 	// Takes a body of the `application/json` content type.
 	//
-	// Save the cluster's description. Nothing changes in the cluster, and the intent stays as it is.
-	// A cluster that already has a description gets 409: the client reads it, and replaces it with
-	// its etag. A description with anything refused or invalid gets 422 with every problem.
+	// Save the cluster's description. Nothing changes in the cluster. The cluster's intent becomes the
+	// description's rendering, its next version: the patches form, no text of its own, one layer per
+	// target (a pair of role layers for `to: all`, a match layer for each member of a group and for
+	// each machine), each machine given the layers in the description's order. From then on only the
+	// description writes the intent: every other write of it gets 409 (describedCluster) until the
+	// description is deleted. A cluster that already has a description gets 409: the client reads it,
+	// and replaces it with its etag. An intent of the whole form is not replaced: 409. A description
+	// with anything refused or invalid gets 422 with every problem, also one the intent could not hold
+	// (`replace`, more than 100 layers or 1 MiB of layer text once rendered).
 	CreateClusterDescription(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, body CreateClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReplaceClusterDescriptionWithBody performs a PUT /api/v1alpha1/clusters/{clusterId}/description (the `ReplaceClusterDescription` operationId) request,
 	// with any type of body and a specified content type.
 	//
 	// Replace the description: every file at once. If-Match must carry the current etag. The same
-	// files, path, text and order, keep the version; anything else gets the next version. A
-	// description with anything refused or invalid gets 422 with every problem.
+	// files, path, text and order, keep the version and the intent; anything else gets the next
+	// version, and the intent the rendering of it, as on create (409 over an intent of the whole
+	// form). A description with anything refused or invalid gets 422 with every problem.
 	ReplaceClusterDescriptionWithBody(ctx context.Context, clusterId string, params *ReplaceClusterDescriptionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReplaceClusterDescription performs a PUT /api/v1alpha1/clusters/{clusterId}/description (the `ReplaceClusterDescription` operationId) request.
 	// Takes a body of the `application/json` content type.
 	//
 	// Replace the description: every file at once. If-Match must carry the current etag. The same
-	// files, path, text and order, keep the version; anything else gets the next version. A
-	// description with anything refused or invalid gets 422 with every problem.
+	// files, path, text and order, keep the version and the intent; anything else gets the next
+	// version, and the intent the rendering of it, as on create (409 over an intent of the whole
+	// form). A description with anything refused or invalid gets 422 with every problem.
 	ReplaceClusterDescription(ctx context.Context, clusterId string, params *ReplaceClusterDescriptionParams, body ReplaceClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetClusterHealth performs a GET /api/v1alpha1/clusters/{clusterId}/health (the `GetClusterHealth` operationId) request.
@@ -10952,7 +10972,7 @@ func (c *Client) SaveConfigImport(ctx context.Context, clusterId string, id stri
 // DeleteClusterDescription performs a DELETE /api/v1alpha1/clusters/{clusterId}/description (the `DeleteClusterDescription` operationId) request.
 //
 // Delete the cluster's description. Nothing changes in the cluster, and the intent stays as it
-// is. A cluster without a description, also a second time, gets 404. With If-Match the delete is
+// was last rendered; it may then be written again through the intent's own operations. A cluster without a description, also a second time, gets 404. With If-Match the delete is
 // of the version its caller read: a version saved since gets 412, and the description stays.
 func (c *Client) DeleteClusterDescription(ctx context.Context, clusterId string, params *DeleteClusterDescriptionParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDeleteClusterDescriptionRequest(c.Server, clusterId, params)
@@ -10986,9 +11006,15 @@ func (c *Client) GetClusterDescription(ctx context.Context, clusterId string, re
 // CreateClusterDescriptionWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/description (the `CreateClusterDescription` operationId) request,
 // with any type of body and a specified content type.
 //
-// Save the cluster's description. Nothing changes in the cluster, and the intent stays as it is.
-// A cluster that already has a description gets 409: the client reads it, and replaces it with
-// its etag. A description with anything refused or invalid gets 422 with every problem.
+// Save the cluster's description. Nothing changes in the cluster. The cluster's intent becomes the
+// description's rendering, its next version: the patches form, no text of its own, one layer per
+// target (a pair of role layers for `to: all`, a match layer for each member of a group and for
+// each machine), each machine given the layers in the description's order. From then on only the
+// description writes the intent: every other write of it gets 409 (describedCluster) until the
+// description is deleted. A cluster that already has a description gets 409: the client reads it,
+// and replaces it with its etag. An intent of the whole form is not replaced: 409. A description
+// with anything refused or invalid gets 422 with every problem, also one the intent could not hold
+// (`replace`, more than 100 layers or 1 MiB of layer text once rendered).
 func (c *Client) CreateClusterDescriptionWithBody(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateClusterDescriptionRequestWithBody(c.Server, clusterId, params, contentType, body)
 	if err != nil {
@@ -11004,9 +11030,15 @@ func (c *Client) CreateClusterDescriptionWithBody(ctx context.Context, clusterId
 // CreateClusterDescription performs a POST /api/v1alpha1/clusters/{clusterId}/description (the `CreateClusterDescription` operationId) request.
 // Takes a body of the `application/json` content type.
 //
-// Save the cluster's description. Nothing changes in the cluster, and the intent stays as it is.
-// A cluster that already has a description gets 409: the client reads it, and replaces it with
-// its etag. A description with anything refused or invalid gets 422 with every problem.
+// Save the cluster's description. Nothing changes in the cluster. The cluster's intent becomes the
+// description's rendering, its next version: the patches form, no text of its own, one layer per
+// target (a pair of role layers for `to: all`, a match layer for each member of a group and for
+// each machine), each machine given the layers in the description's order. From then on only the
+// description writes the intent: every other write of it gets 409 (describedCluster) until the
+// description is deleted. A cluster that already has a description gets 409: the client reads it,
+// and replaces it with its etag. An intent of the whole form is not replaced: 409. A description
+// with anything refused or invalid gets 422 with every problem, also one the intent could not hold
+// (`replace`, more than 100 layers or 1 MiB of layer text once rendered).
 func (c *Client) CreateClusterDescription(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, body CreateClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateClusterDescriptionRequest(c.Server, clusterId, params, body)
 	if err != nil {
@@ -11023,8 +11055,9 @@ func (c *Client) CreateClusterDescription(ctx context.Context, clusterId string,
 // with any type of body and a specified content type.
 //
 // Replace the description: every file at once. If-Match must carry the current etag. The same
-// files, path, text and order, keep the version; anything else gets the next version. A
-// description with anything refused or invalid gets 422 with every problem.
+// files, path, text and order, keep the version and the intent; anything else gets the next
+// version, and the intent the rendering of it, as on create (409 over an intent of the whole
+// form). A description with anything refused or invalid gets 422 with every problem.
 func (c *Client) ReplaceClusterDescriptionWithBody(ctx context.Context, clusterId string, params *ReplaceClusterDescriptionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReplaceClusterDescriptionRequestWithBody(c.Server, clusterId, params, contentType, body)
 	if err != nil {
@@ -11041,8 +11074,9 @@ func (c *Client) ReplaceClusterDescriptionWithBody(ctx context.Context, clusterI
 // Takes a body of the `application/json` content type.
 //
 // Replace the description: every file at once. If-Match must carry the current etag. The same
-// files, path, text and order, keep the version; anything else gets the next version. A
-// description with anything refused or invalid gets 422 with every problem.
+// files, path, text and order, keep the version and the intent; anything else gets the next
+// version, and the intent the rendering of it, as on create (409 over an intent of the whole
+// form). A description with anything refused or invalid gets 422 with every problem.
 func (c *Client) ReplaceClusterDescription(ctx context.Context, clusterId string, params *ReplaceClusterDescriptionParams, body ReplaceClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReplaceClusterDescriptionRequest(c.Server, clusterId, params, body)
 	if err != nil {
@@ -19546,7 +19580,7 @@ type ClientWithResponsesInterface interface {
 	// DeleteClusterDescriptionWithResponse performs a DELETE /api/v1alpha1/clusters/{clusterId}/description (the `DeleteClusterDescription` operationId) request.
 	//
 	// Delete the cluster's description. Nothing changes in the cluster, and the intent stays as it
-	// is. A cluster without a description, also a second time, gets 404. With If-Match the delete is
+	// was last rendered; it may then be written again through the intent's own operations. A cluster without a description, also a second time, gets 404. With If-Match the delete is
 	// of the version its caller read: a version saved since gets 412, and the description stays.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -19564,9 +19598,15 @@ type ClientWithResponsesInterface interface {
 	// CreateClusterDescriptionWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/description (the `CreateClusterDescription` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// Save the cluster's description. Nothing changes in the cluster, and the intent stays as it is.
-	// A cluster that already has a description gets 409: the client reads it, and replaces it with
-	// its etag. A description with anything refused or invalid gets 422 with every problem.
+	// Save the cluster's description. Nothing changes in the cluster. The cluster's intent becomes the
+	// description's rendering, its next version: the patches form, no text of its own, one layer per
+	// target (a pair of role layers for `to: all`, a match layer for each member of a group and for
+	// each machine), each machine given the layers in the description's order. From then on only the
+	// description writes the intent: every other write of it gets 409 (describedCluster) until the
+	// description is deleted. A cluster that already has a description gets 409: the client reads it,
+	// and replaces it with its etag. An intent of the whole form is not replaced: 409. A description
+	// with anything refused or invalid gets 422 with every problem, also one the intent could not hold
+	// (`replace`, more than 100 layers or 1 MiB of layer text once rendered).
 	//
 	// Returns a wrapper object for the known response body format(s).
 	CreateClusterDescriptionWithBodyWithResponse(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateClusterDescriptionResponse, error)
@@ -19574,17 +19614,24 @@ type ClientWithResponsesInterface interface {
 	// CreateClusterDescriptionWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/description (the `CreateClusterDescription` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
-	// Save the cluster's description. Nothing changes in the cluster, and the intent stays as it is.
-	// A cluster that already has a description gets 409: the client reads it, and replaces it with
-	// its etag. A description with anything refused or invalid gets 422 with every problem.
+	// Save the cluster's description. Nothing changes in the cluster. The cluster's intent becomes the
+	// description's rendering, its next version: the patches form, no text of its own, one layer per
+	// target (a pair of role layers for `to: all`, a match layer for each member of a group and for
+	// each machine), each machine given the layers in the description's order. From then on only the
+	// description writes the intent: every other write of it gets 409 (describedCluster) until the
+	// description is deleted. A cluster that already has a description gets 409: the client reads it,
+	// and replaces it with its etag. An intent of the whole form is not replaced: 409. A description
+	// with anything refused or invalid gets 422 with every problem, also one the intent could not hold
+	// (`replace`, more than 100 layers or 1 MiB of layer text once rendered).
 	CreateClusterDescriptionWithResponse(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, body CreateClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateClusterDescriptionResponse, error)
 
 	// ReplaceClusterDescriptionWithBodyWithResponse performs a PUT /api/v1alpha1/clusters/{clusterId}/description (the `ReplaceClusterDescription` operationId) request,
 	// with any type of body and a specified content type.
 	//
 	// Replace the description: every file at once. If-Match must carry the current etag. The same
-	// files, path, text and order, keep the version; anything else gets the next version. A
-	// description with anything refused or invalid gets 422 with every problem.
+	// files, path, text and order, keep the version and the intent; anything else gets the next
+	// version, and the intent the rendering of it, as on create (409 over an intent of the whole
+	// form). A description with anything refused or invalid gets 422 with every problem.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ReplaceClusterDescriptionWithBodyWithResponse(ctx context.Context, clusterId string, params *ReplaceClusterDescriptionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceClusterDescriptionResponse, error)
@@ -19593,8 +19640,9 @@ type ClientWithResponsesInterface interface {
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Replace the description: every file at once. If-Match must carry the current etag. The same
-	// files, path, text and order, keep the version; anything else gets the next version. A
-	// description with anything refused or invalid gets 422 with every problem.
+	// files, path, text and order, keep the version and the intent; anything else gets the next
+	// version, and the intent the rendering of it, as on create (409 over an intent of the whole
+	// form). A description with anything refused or invalid gets 422 with every problem.
 	ReplaceClusterDescriptionWithResponse(ctx context.Context, clusterId string, params *ReplaceClusterDescriptionParams, body ReplaceClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceClusterDescriptionResponse, error)
 
 	// GetClusterHealthWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/health (the `GetClusterHealth` operationId) request.
@@ -23497,6 +23545,8 @@ type ReplaceClusterDescriptionResponse struct {
 	ApplicationproblemJSON403 *Problem
 	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
 	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Problem
 	// ApplicationproblemJSON412 the response for an HTTP 412 `application/problem+json` response
 	ApplicationproblemJSON412 *Problem
 	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
@@ -23532,6 +23582,11 @@ func (r ReplaceClusterDescriptionResponse) GetApplicationproblemJSON403() *Probl
 // GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
 func (r ReplaceClusterDescriptionResponse) GetApplicationproblemJSON404() *Problem {
 	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r ReplaceClusterDescriptionResponse) GetApplicationproblemJSON409() *Problem {
+	return r.ApplicationproblemJSON409
 }
 
 // GetApplicationproblemJSON412 returns the response for an HTTP 412 `application/problem+json` response
@@ -23760,6 +23815,8 @@ type DeleteClusterIntentResponse struct {
 	ApplicationproblemJSON403 *Problem
 	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
 	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Problem
 	// ApplicationproblemJSON412 the response for an HTTP 412 `application/problem+json` response
 	ApplicationproblemJSON412 *Problem
 	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
@@ -23786,6 +23843,11 @@ func (r DeleteClusterIntentResponse) GetApplicationproblemJSON403() *Problem {
 // GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
 func (r DeleteClusterIntentResponse) GetApplicationproblemJSON404() *Problem {
 	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r DeleteClusterIntentResponse) GetApplicationproblemJSON409() *Problem {
+	return r.ApplicationproblemJSON409
 }
 
 // GetApplicationproblemJSON412 returns the response for an HTTP 412 `application/problem+json` response
@@ -24045,6 +24107,8 @@ type ReplaceClusterIntentResponse struct {
 	ApplicationproblemJSON403 *Problem
 	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
 	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Problem
 	// ApplicationproblemJSON412 the response for an HTTP 412 `application/problem+json` response
 	ApplicationproblemJSON412 *Problem
 	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
@@ -24080,6 +24144,11 @@ func (r ReplaceClusterIntentResponse) GetApplicationproblemJSON403() *Problem {
 // GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
 func (r ReplaceClusterIntentResponse) GetApplicationproblemJSON404() *Problem {
 	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r ReplaceClusterIntentResponse) GetApplicationproblemJSON409() *Problem {
+	return r.ApplicationproblemJSON409
 }
 
 // GetApplicationproblemJSON412 returns the response for an HTTP 412 `application/problem+json` response
@@ -24149,6 +24218,8 @@ type EditClusterIntentResponse struct {
 	ApplicationproblemJSON403 *Problem
 	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
 	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Problem
 	// ApplicationproblemJSON412 the response for an HTTP 412 `application/problem+json` response
 	ApplicationproblemJSON412 *Problem
 	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
@@ -24184,6 +24255,11 @@ func (r EditClusterIntentResponse) GetApplicationproblemJSON403() *Problem {
 // GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
 func (r EditClusterIntentResponse) GetApplicationproblemJSON404() *Problem {
 	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r EditClusterIntentResponse) GetApplicationproblemJSON409() *Problem {
+	return r.ApplicationproblemJSON409
 }
 
 // GetApplicationproblemJSON412 returns the response for an HTTP 412 `application/problem+json` response
@@ -24614,6 +24690,8 @@ type DeleteIntentLayerResponse struct {
 	ApplicationproblemJSON403 *Problem
 	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
 	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Problem
 	// ApplicationproblemJSON412 the response for an HTTP 412 `application/problem+json` response
 	ApplicationproblemJSON412 *Problem
 	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
@@ -24640,6 +24718,11 @@ func (r DeleteIntentLayerResponse) GetApplicationproblemJSON403() *Problem {
 // GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
 func (r DeleteIntentLayerResponse) GetApplicationproblemJSON404() *Problem {
 	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r DeleteIntentLayerResponse) GetApplicationproblemJSON409() *Problem {
+	return r.ApplicationproblemJSON409
 }
 
 // GetApplicationproblemJSON412 returns the response for an HTTP 412 `application/problem+json` response
@@ -30278,7 +30361,7 @@ func (c *ClientWithResponses) SaveConfigImportWithResponse(ctx context.Context, 
 // DeleteClusterDescriptionWithResponse performs a DELETE /api/v1alpha1/clusters/{clusterId}/description (the `DeleteClusterDescription` operationId) request.
 //
 // Delete the cluster's description. Nothing changes in the cluster, and the intent stays as it
-// is. A cluster without a description, also a second time, gets 404. With If-Match the delete is
+// was last rendered; it may then be written again through the intent's own operations. A cluster without a description, also a second time, gets 404. With If-Match the delete is
 // of the version its caller read: a version saved since gets 412, and the description stays.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -30308,9 +30391,15 @@ func (c *ClientWithResponses) GetClusterDescriptionWithResponse(ctx context.Cont
 // CreateClusterDescriptionWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/description (the `CreateClusterDescription` operationId) request,
 // with any type of body and a specified content type.
 //
-// Save the cluster's description. Nothing changes in the cluster, and the intent stays as it is.
-// A cluster that already has a description gets 409: the client reads it, and replaces it with
-// its etag. A description with anything refused or invalid gets 422 with every problem.
+// Save the cluster's description. Nothing changes in the cluster. The cluster's intent becomes the
+// description's rendering, its next version: the patches form, no text of its own, one layer per
+// target (a pair of role layers for `to: all`, a match layer for each member of a group and for
+// each machine), each machine given the layers in the description's order. From then on only the
+// description writes the intent: every other write of it gets 409 (describedCluster) until the
+// description is deleted. A cluster that already has a description gets 409: the client reads it,
+// and replaces it with its etag. An intent of the whole form is not replaced: 409. A description
+// with anything refused or invalid gets 422 with every problem, also one the intent could not hold
+// (`replace`, more than 100 layers or 1 MiB of layer text once rendered).
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) CreateClusterDescriptionWithBodyWithResponse(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateClusterDescriptionResponse, error) {
@@ -30324,9 +30413,15 @@ func (c *ClientWithResponses) CreateClusterDescriptionWithBodyWithResponse(ctx c
 // CreateClusterDescriptionWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/description (the `CreateClusterDescription` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
-// Save the cluster's description. Nothing changes in the cluster, and the intent stays as it is.
-// A cluster that already has a description gets 409: the client reads it, and replaces it with
-// its etag. A description with anything refused or invalid gets 422 with every problem.
+// Save the cluster's description. Nothing changes in the cluster. The cluster's intent becomes the
+// description's rendering, its next version: the patches form, no text of its own, one layer per
+// target (a pair of role layers for `to: all`, a match layer for each member of a group and for
+// each machine), each machine given the layers in the description's order. From then on only the
+// description writes the intent: every other write of it gets 409 (describedCluster) until the
+// description is deleted. A cluster that already has a description gets 409: the client reads it,
+// and replaces it with its etag. An intent of the whole form is not replaced: 409. A description
+// with anything refused or invalid gets 422 with every problem, also one the intent could not hold
+// (`replace`, more than 100 layers or 1 MiB of layer text once rendered).
 func (c *ClientWithResponses) CreateClusterDescriptionWithResponse(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, body CreateClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateClusterDescriptionResponse, error) {
 	rsp, err := c.CreateClusterDescription(ctx, clusterId, params, body, reqEditors...)
 	if err != nil {
@@ -30339,8 +30434,9 @@ func (c *ClientWithResponses) CreateClusterDescriptionWithResponse(ctx context.C
 // with any type of body and a specified content type.
 //
 // Replace the description: every file at once. If-Match must carry the current etag. The same
-// files, path, text and order, keep the version; anything else gets the next version. A
-// description with anything refused or invalid gets 422 with every problem.
+// files, path, text and order, keep the version and the intent; anything else gets the next
+// version, and the intent the rendering of it, as on create (409 over an intent of the whole
+// form). A description with anything refused or invalid gets 422 with every problem.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) ReplaceClusterDescriptionWithBodyWithResponse(ctx context.Context, clusterId string, params *ReplaceClusterDescriptionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceClusterDescriptionResponse, error) {
@@ -30355,8 +30451,9 @@ func (c *ClientWithResponses) ReplaceClusterDescriptionWithBodyWithResponse(ctx 
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
 // Replace the description: every file at once. If-Match must carry the current etag. The same
-// files, path, text and order, keep the version; anything else gets the next version. A
-// description with anything refused or invalid gets 422 with every problem.
+// files, path, text and order, keep the version and the intent; anything else gets the next
+// version, and the intent the rendering of it, as on create (409 over an intent of the whole
+// form). A description with anything refused or invalid gets 422 with every problem.
 func (c *ClientWithResponses) ReplaceClusterDescriptionWithResponse(ctx context.Context, clusterId string, params *ReplaceClusterDescriptionParams, body ReplaceClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceClusterDescriptionResponse, error) {
 	rsp, err := c.ReplaceClusterDescription(ctx, clusterId, params, body, reqEditors...)
 	if err != nil {
@@ -34406,6 +34503,13 @@ func ParseReplaceClusterDescriptionResponse(rsp *http.Response) (*ReplaceCluster
 		}
 		response.ApplicationproblemJSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
 		var dest Problem
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -34632,6 +34736,13 @@ func ParseDeleteClusterIntentResponse(rsp *http.Response) (*DeleteClusterIntentR
 			return nil, err
 		}
 		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
 		var dest Problem
@@ -34891,6 +35002,13 @@ func ParseReplaceClusterIntentResponse(rsp *http.Response) (*ReplaceClusterInten
 		}
 		response.ApplicationproblemJSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
 		var dest Problem
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -34985,6 +35103,13 @@ func ParseEditClusterIntentResponse(rsp *http.Response) (*EditClusterIntentRespo
 			return nil, err
 		}
 		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
 		var dest Problem
@@ -35396,6 +35521,13 @@ func ParseDeleteIntentLayerResponse(rsp *http.Response) (*DeleteIntentLayerRespo
 			return nil, err
 		}
 		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
 		var dest Problem

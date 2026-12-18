@@ -283,6 +283,13 @@ func (s *Server) CreateClusterIntent(ctx context.Context, req server.CreateClust
 			resp = server.CreateClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
 			return err
 		}
+		// Only its description writes a described cluster's intent.
+		if d, err := described(ctx, q, req.ClusterId); err != nil || d {
+			if d {
+				resp = server.CreateClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, describedCluster))
+			}
+			return err
+		}
 		prev, reqHash, mismatch, err := s.replay(ctx, q, scope, req.Params.IdempotencyKey, body)
 		if err != nil {
 			return err
@@ -420,6 +427,13 @@ func (s *Server) ReplaceClusterIntent(ctx context.Context, req server.ReplaceClu
 			resp = server.ReplaceClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
 			return err
 		}
+		// Only its description writes a described cluster's intent.
+		if d, err := described(ctx, q, req.ClusterId); err != nil || d {
+			if d {
+				resp = server.ReplaceClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, describedCluster))
+			}
+			return err
+		}
 		row, found, err := getIntent(ctx, q, req.ClusterId)
 		if err != nil {
 			return err
@@ -471,6 +485,13 @@ func (s *Server) DeleteClusterIntent(ctx context.Context, req server.DeleteClust
 	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
 		if found, err := clusterExists(ctx, q, req.ClusterId); err != nil || !found {
 			resp = server.DeleteClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
+			return err
+		}
+		// Only its description writes a described cluster's intent.
+		if d, err := described(ctx, q, req.ClusterId); err != nil || d {
+			if d {
+				resp = server.DeleteClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, describedCluster))
+			}
 			return err
 		}
 		row, found, err := getIntent(ctx, q, req.ClusterId)

@@ -2,10 +2,12 @@ package memory
 
 import (
 	"context"
+	"fmt"
 	"slices"
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/describe"
+	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 )
 
 // A cluster's description: the owner's files, held to package describe
@@ -90,7 +92,7 @@ func sameFiles(kept *server.ClusterDescription, w server.ClusterDescriptionWrite
 
 // CreateClusterDescription saves a cluster's first description.
 func (s *Server) CreateClusterDescription(ctx context.Context, req server.CreateClusterDescriptionRequestObject) (server.CreateClusterDescriptionResponseObject, error) {
-	d, problems, err := describe.CheckUpload(ctx, uploadOf(*req.Body))
+	d, problems, err := checkDescription(ctx, uploadOf(*req.Body))
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +117,13 @@ func (s *Server) CreateClusterDescription(ctx context.Context, req server.Create
 	if problems != nil {
 		return server.CreateClusterDescription422ApplicationProblemPlusJSONResponse(descriptionRefused(problems)), nil
 	}
+	if s.wholeIntent(req.ClusterId) {
+		return server.CreateClusterDescription409ApplicationProblemPlusJSONResponse(problem(409, wholeIntentHeld)), nil
+	}
 	v := s.saveDescription(req.ClusterId, *req.Body, d, nil)
+	if err := s.saveDescribed(req.ClusterId, d); err != nil {
+		return nil, err
+	}
 	s.events.publish(server.ResourceKindClusterDescription, v.Id, server.Created, req.ClusterId)
 	resp := server.CreateClusterDescription201JSONResponse{
 		Body:    clone(*v),
@@ -149,7 +157,7 @@ func (s *Server) GetClusterDescription(_ context.Context, req server.GetClusterD
 // ReplaceClusterDescription replaces every file at once; the same files
 // keep the version whatever If-Match says.
 func (s *Server) ReplaceClusterDescription(ctx context.Context, req server.ReplaceClusterDescriptionRequestObject) (server.ReplaceClusterDescriptionResponseObject, error) {
-	d, problems, err := describe.CheckUpload(ctx, uploadOf(*req.Body))
+	d, problems, err := checkDescription(ctx, uploadOf(*req.Body))
 	if err != nil {
 		return nil, err
 	}
@@ -172,7 +180,13 @@ func (s *Server) ReplaceClusterDescription(ctx context.Context, req server.Repla
 		return server.ReplaceClusterDescription422ApplicationProblemPlusJSONResponse(descriptionRefused(problems)), nil
 	}
 	if !same {
+		if s.wholeIntent(req.ClusterId) {
+			return server.ReplaceClusterDescription409ApplicationProblemPlusJSONResponse(problem(409, wholeIntentHeld)), nil
+		}
 		v = s.saveDescription(req.ClusterId, *req.Body, d, v)
+		if err := s.saveDescribed(req.ClusterId, d); err != nil {
+			return nil, err
+		}
 		s.events.publish(server.ResourceKindClusterDescription, v.Id, server.Updated, req.ClusterId)
 	}
 	return server.ReplaceClusterDescription200JSONResponse{Body: clone(*v), Headers: server.ReplaceClusterDescription200ResponseHeaders{ETag: quoteETag(v.Etag)}}, nil
@@ -197,4 +211,62 @@ func (s *Server) DeleteClusterDescription(_ context.Context, req server.DeleteCl
 	delete(s.descriptions, req.ClusterId)
 	s.events.publish(server.ResourceKindClusterDescription, v.Id, server.Deleted, req.ClusterId)
 	return server.DeleteClusterDescription204Response{}, nil
+}
+
+// describedCluster is the hub's answer to a write of a described
+// cluster's intent.
+const describedCluster = "the cluster has a description: its intent is written by the description only. Push the description, or delete it to write the intent here"
+
+// wholeIntentHeld is the hub's answer to a description saved over an
+// intent of the whole form.
+const wholeIntentHeld = "the cluster's intent is the machines' whole configuration; a description renders the patches form and does not replace it: delete the intent first"
+
+// checkDescription is the hub's check of a description it keeps and
+// renders.
+func checkDescription(ctx context.Context, u describe.Upload) (*describe.Description, describe.Problems, error) {
+	d, ps, err := describe.CheckUpload(ctx, u)
+	if err != nil || ps != nil {
+		return nil, ps, err
+	}
+	if ps := intent.RenderProblems(d); ps != nil {
+		for i := range ps {
+			ps[i].Where = u.File + ": " + ps[i].Where
+		}
+		return nil, ps, nil
+	}
+	return d, nil, nil
+}
+
+// saveDescribed replaces the cluster's intent with the rendering of its
+// description, as the hub does.
+func (s *Server) saveDescribed(clusterID string, d *describe.Description) error {
+	rendered, ps := d.IntentLayers()
+	if ps != nil {
+		return fmt.Errorf("memory: a kept description does not render: %v", ps)
+	}
+	for id := range s.intentLayers[clusterID] {
+		s.events.publish(server.ResourceKindIntentLayer, id, server.Deleted, clusterID)
+	}
+	delete(s.intentLayers, clusterID)
+	s.intentLayers[clusterID] = map[string]*server.IntentLayer{}
+	for _, r := range rendered {
+		t, err := intent.DescribedTarget(r)
+		if err != nil {
+			return err
+		}
+		l := &server.IntentLayer{Id: s.nextID("ly"), ClusterId: clusterID, Target: t, Patches: ptr(r.Text), Position: int32(r.Position),
+			SavedBy: server.Actor{Kind: server.ActorKindAnonymous}, SavedAt: s.now(), Etag: s.nextETag()}
+		s.intentLayers[clusterID][l.Id] = l
+		s.events.publish(server.ResourceKindIntentLayer, l.Id, server.Created, clusterID)
+	}
+	prev, has := s.intents[clusterID]
+	action := server.Created
+	if has {
+		action = server.Updated
+	} else {
+		prev = nil
+	}
+	in := s.saveIntentForm(clusterID, "", server.IntentFormPatches, prev)
+	s.events.publish(server.ResourceKindClusterIntent, in.Id, action, clusterID)
+	return nil
 }

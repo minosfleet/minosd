@@ -114,6 +114,10 @@ func (s *Server) CreateClusterIntent(_ context.Context, req server.CreateCluster
 	if _, ok := s.clusters[req.ClusterId]; !ok {
 		return server.CreateClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
 	}
+	// Only its description writes a described cluster's intent.
+	if _, ok := s.descriptions[req.ClusterId]; ok {
+		return server.CreateClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, describedCluster)), nil
+	}
 	scope := "createClusterIntent/" + req.ClusterId
 	prev, reqHash, mismatch := s.replay(scope, req.Params.IdempotencyKey, req.Body)
 	if mismatch {
@@ -232,6 +236,10 @@ func (s *Server) ReplaceClusterIntent(_ context.Context, req server.ReplaceClust
 	if _, ok := s.clusters[req.ClusterId]; !ok {
 		return server.ReplaceClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
 	}
+	// Only its description writes a described cluster's intent.
+	if _, ok := s.descriptions[req.ClusterId]; ok {
+		return server.ReplaceClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, describedCluster)), nil
+	}
 	in, ok := s.intents[req.ClusterId]
 	if !ok {
 		return server.ReplaceClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent")), nil
@@ -267,6 +275,10 @@ func (s *Server) DeleteClusterIntent(_ context.Context, req server.DeleteCluster
 
 	if _, ok := s.clusters[req.ClusterId]; !ok {
 		return server.DeleteClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
+	}
+	// Only its description writes a described cluster's intent.
+	if _, ok := s.descriptions[req.ClusterId]; ok {
+		return server.DeleteClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, describedCluster)), nil
 	}
 	in, ok := s.intents[req.ClusterId]
 	if !ok {

@@ -2913,6 +2913,7 @@ export const ConfigImportConflict = {
   ConfigImportConflictNotADifference: 'notADifference',
   ConfigImportConflictNotResolved: 'notResolved',
   ConfigImportConflictMachineCovered: 'machineCovered',
+  ConfigImportConflictDescribedCluster: 'describedCluster',
 } as const;
 
 /**
@@ -5306,6 +5307,7 @@ export const IntentRevertRefusal = {
   IntentRevertRefusedNotConfirmed: 'notConfirmed',
   IntentRevertRefusedNotLatest: 'notLatest',
   IntentRevertRefusedNotRemovable: 'notRemovable',
+  IntentRevertRefusedDescribedCluster: 'describedCluster',
 } as const;
 
 /**
