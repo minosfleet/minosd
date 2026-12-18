@@ -121,3 +121,15 @@ func describedConfigImportProblem() server.ConfigImportProblem {
 	p.Type = ptr(describedProblemType)
 	return p
 }
+
+// wholeIntentType names the problem of a description saved over an intent
+// of the whole form, so that a client tells it from another 409.
+const wholeIntentType = "https://minosd.io/problems/whole-intent"
+
+// wholeIntentProblem is the answer to a description saved over an intent
+// of the whole form.
+func wholeIntentProblem() server.Problem {
+	p := problem(409, wholeIntentHeld)
+	p.Type = ptr(wholeIntentType)
+	return p
+}

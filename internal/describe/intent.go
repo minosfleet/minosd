@@ -6,14 +6,16 @@ import (
 )
 
 // MaxIntentLayers is the most layers an intent holds, as the hub's store
-// keeps it. MaxIntentText is the most bytes of layer text a rendering may
-// hold: what the agent reads of the intent in one answer (256 KiB of text
-// and 4 KiB besides) less room for the layers' ids, digests and targets,
-// below the 1 MiB the store would take. A description that renders to
-// more is refused, so that the agent can always read its intent.
+// keeps it. A rendering's layer text, with IntentLayerFrame bytes for each
+// layer, is at most MaxIntentAnswer: what the agent reads of an intent in
+// one answer (256 KiB, and 4 KiB more for the answer's own fields). The
+// frame is the most a layer's id, rank, position, digest, key and resolved
+// address take on the link; a test measures it. A description that renders
+// to more is refused, so that the agent can always read its intent.
 const (
-	MaxIntentLayers = 100
-	MaxIntentText   = 224 << 10
+	MaxIntentLayers  = 100
+	MaxIntentAnswer  = 256 << 10
+	IntentLayerFrame = 512
 )
 
 // IntentLayer is one layer of the intent a description renders to: a
@@ -84,8 +86,8 @@ func (d *Description) IntentLayers() ([]IntentLayer, Problems) {
 	switch {
 	case len(out) > MaxIntentLayers:
 		return nil, Problems{{Where: "spec.layers", What: fmt.Sprintf("renders to %d layers of the intent (a pair for each `to: all`, one for each member of a group): a hub keeps at most %d", len(out), MaxIntentLayers)}}
-	case size > MaxIntentText:
-		return nil, Problems{{Where: "spec.layers", What: fmt.Sprintf("renders to %d bytes of layer text in the intent (a copy for each layer it renders to): a hub keeps at most %d", size, MaxIntentText)}}
+	case size+len(out)*IntentLayerFrame > MaxIntentAnswer:
+		return nil, Problems{{Where: "spec.layers", What: fmt.Sprintf("renders to %d bytes of layer text in %d layers of the intent (a copy for each layer it renders to): with %d bytes for each layer's id and key, more than the %d the agent reads of an intent at once", size, len(out), IntentLayerFrame, MaxIntentAnswer)}}
 	}
 	return out, nil
 }

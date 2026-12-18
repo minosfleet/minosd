@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -278,5 +279,45 @@ func TestDescribeFirstPushReplacesAnIntentOnlyWhenAsked(t *testing.T) {
 	}
 	if code, out, errOut := minosctl(append(args, "--replace-intent")...); code != 0 || !strings.Contains(out, "the cluster's intent is its rendering now") {
 		t.Errorf("with it: %d %s %s", code, out, errOut)
+	}
+}
+
+// A first push goes on without --replace-intent only when the hub says
+// the cluster has no intent; and the hub's 409 for an intent of the whole
+// form is told by its problem type, not taken for a description saved
+// since the push began.
+func TestDescribeFirstPushReadsTheHubsAnswers(t *testing.T) {
+	var intentStatus int
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		problem := func(status int, typ string) {
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(status)
+			_, _ = fmt.Fprintf(w, `{"type":%q,"title":"t","status":%d,"detail":"a detail the client does not parse"}`, typ, status)
+		}
+		switch {
+		case r.URL.Path == "/api/v1alpha1/clusters/cl-1/intent" && r.Method == http.MethodGet:
+			problem(intentStatus, "about:blank")
+		case r.URL.Path == "/api/v1alpha1/clusters/cl-1/description" && r.Method == http.MethodPost:
+			problem(http.StatusConflict, "https://minosd.io/problems/whole-intent")
+		case r.URL.Path == "/api/v1alpha1/clusters/cl-1":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":"cl-1","name":"example","etag":"e","createdAt":"2026-12-18T00:00:00Z","attachment":{"state":"connected","mode":"observe"}}`))
+		default:
+			problem(http.StatusNotFound, "about:blank")
+		}
+	}))
+	t.Cleanup(ts.Close)
+	ca := filepath.Join(t.TempDir(), "hub-ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ts.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"describe", "push", "-f", filepath.Join(describedCopy(t, false), "cluster.yaml"), "--cluster-id", "cl-1", "--hub-url", ts.URL, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)}
+	intentStatus = http.StatusInternalServerError
+	if code, _, errOut := minosctl(args...); code != 1 || !strings.Contains(errOut, "could not read the cluster's intent") {
+		t.Errorf("an intent read that fails: %d %s", code, errOut)
+	}
+	intentStatus = http.StatusNotFound
+	if code, _, errOut := minosctl(args...); code != 1 || !strings.Contains(errOut, "whole configuration, which a description does not replace") {
+		t.Errorf("an intent of the whole form: %d %s", code, errOut)
 	}
 }

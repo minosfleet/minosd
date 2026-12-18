@@ -3543,11 +3543,14 @@ export const getCreateClusterDescriptionUrl = (clusterId: string,) => {
  * description's rendering, its next version: the patches form, no text of its own, one layer per
  * target (a pair of role layers for `to: all`, a match layer for each member of a group and for
  * each machine), each machine given the layers in the description's order. From then on only the
- * description writes the intent: every other write of it gets 409 (describedCluster) until the
- * description is deleted. A cluster that already has a description gets 409: the client reads it,
- * and replaces it with its etag. An intent of the whole form is not replaced: 409. A description
- * with anything refused or invalid gets 422 with every problem, also one the intent could not hold
- * (`replace`, more than 100 layers or 1 MiB of layer text once rendered).
+ * description writes the intent: every other write of it gets 409, of the problem type
+ * https://minosd.io/problems/described-cluster (and the word describedCluster where the problem
+ * has one), until the description is deleted. A cluster that already has a description gets 409: the client reads it,
+ * and replaces it with its etag. An intent of the whole form is not replaced: 409, of the problem
+ * type https://minosd.io/problems/whole-intent. A description with anything refused or invalid gets
+ * 422 with every problem, also one the intent could not hold once rendered (`replace`, more than
+ * 100 layers, or layer text that with 512 bytes for each layer passes the 256 KiB the agent reads of
+ * an intent at once).
  */
 export const createClusterDescription = async (clusterId: string,
     clusterDescriptionWrite: ClusterDescriptionWrite, options?: Parameters<typeof apiFetch>[1]): Promise<ClusterDescription> => {
@@ -3618,11 +3621,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * description's rendering, its next version: the patches form, no text of its own, one layer per
  * target (a pair of role layers for `to: all`, a match layer for each member of a group and for
  * each machine), each machine given the layers in the description's order. From then on only the
- * description writes the intent: every other write of it gets 409 (describedCluster) until the
- * description is deleted. A cluster that already has a description gets 409: the client reads it,
- * and replaces it with its etag. An intent of the whole form is not replaced: 409. A description
- * with anything refused or invalid gets 422 with every problem, also one the intent could not hold
- * (`replace`, more than 100 layers or 1 MiB of layer text once rendered).
+ * description writes the intent: every other write of it gets 409, of the problem type
+ * https://minosd.io/problems/described-cluster (and the word describedCluster where the problem
+ * has one), until the description is deleted. A cluster that already has a description gets 409: the client reads it,
+ * and replaces it with its etag. An intent of the whole form is not replaced: 409, of the problem
+ * type https://minosd.io/problems/whole-intent. A description with anything refused or invalid gets
+ * 422 with every problem, also one the intent could not hold once rendered (`replace`, more than
+ * 100 layers, or layer text that with 512 bytes for each layer passes the 256 KiB the agent reads of
+ * an intent at once).
  */
 export const useCreateClusterDescription = <TError = Problem | DescriptionProblem,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createClusterDescription>>, TError,CreateClusterDescriptionMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}

@@ -319,3 +319,29 @@ func TestAUUIDStaysInTheFileAndIsSaid(t *testing.T) {
 		t.Errorf("warnings: %v", warnings)
 	}
 }
+
+// A layer for every machine or for a role is judged for the machines of
+// that role the cluster has, also when the file lists none of them: on
+// the hub it reaches them all. Only listed workers here, and a
+// KubeNodeConfig that Talos refuses on a control plane first configured
+// on 1.13 is still said.
+func TestALayerForAllIsJudgedForEveryRole(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "p.yaml"), []byte("apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  tier: web\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, to := range []string{"all", "{role: controlplane}"} {
+		text := "apiVersion: minosd.io/v1alpha1\nkind: Cluster\nmetadata: {name: c}\nspec:\n  endpoint: https://10.0.0.1:6443\n  versions: {talos: v1.14.7, kubernetes: v1.36.3, contract: v1.14}\n  base: generated\n  machines:\n    - name: m\n      match: {hostname: m}\n      role: worker\n  layers:\n    - to: " + to + "\n      file: p.yaml\n"
+		d, err := Parse([]byte(text), dir, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		problems, warnings, err := Check(context.Background(), d)
+		if err != nil || len(problems) != 0 {
+			t.Fatal(to, problems, err)
+		}
+		if !slices.ContainsFunc(warnings, func(w Problem) bool { return strings.Contains(w.What, "1.13 and upgraded") }) {
+			t.Errorf("to: %s: not judged for a control plane: %v", to, warnings)
+		}
+	}
+}

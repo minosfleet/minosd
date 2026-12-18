@@ -4418,8 +4418,9 @@ type ClusterCreate struct {
 // names, which a pull gives back unchanged. The hub keeps it only when nothing in it is refused or
 // invalid. It holds no secret of the cluster: the files are refused where the intent refuses text
 // (key material anywhere, a field Talos redacts in a layer), a file at the path the description
-// names for its secrets bundle is refused, and so is a machine named by its UUID. The hub does not
-// apply it, and the cluster's intent is not changed by it.
+// names for its secrets bundle is refused, and so is a machine named by its UUID. Saving it makes
+// the cluster's intent its rendering (see createClusterDescription); the hub applies the intent
+// only as an apply request asks.
 type ClusterDescription struct {
 	ClusterId string `json:"clusterId"`
 
@@ -9523,11 +9524,14 @@ type ClientInterface interface {
 	// description's rendering, its next version: the patches form, no text of its own, one layer per
 	// target (a pair of role layers for `to: all`, a match layer for each member of a group and for
 	// each machine), each machine given the layers in the description's order. From then on only the
-	// description writes the intent: every other write of it gets 409 (describedCluster) until the
-	// description is deleted. A cluster that already has a description gets 409: the client reads it,
-	// and replaces it with its etag. An intent of the whole form is not replaced: 409. A description
-	// with anything refused or invalid gets 422 with every problem, also one the intent could not hold
-	// (`replace`, more than 100 layers or 1 MiB of layer text once rendered).
+	// description writes the intent: every other write of it gets 409, of the problem type
+	// https://minosd.io/problems/described-cluster (and the word describedCluster where the problem
+	// has one), until the description is deleted. A cluster that already has a description gets 409: the client reads it,
+	// and replaces it with its etag. An intent of the whole form is not replaced: 409, of the problem
+	// type https://minosd.io/problems/whole-intent. A description with anything refused or invalid gets
+	// 422 with every problem, also one the intent could not hold once rendered (`replace`, more than
+	// 100 layers, or layer text that with 512 bytes for each layer passes the 256 KiB the agent reads of
+	// an intent at once).
 	CreateClusterDescriptionWithBody(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateClusterDescription performs a POST /api/v1alpha1/clusters/{clusterId}/description (the `CreateClusterDescription` operationId) request.
@@ -9537,11 +9541,14 @@ type ClientInterface interface {
 	// description's rendering, its next version: the patches form, no text of its own, one layer per
 	// target (a pair of role layers for `to: all`, a match layer for each member of a group and for
 	// each machine), each machine given the layers in the description's order. From then on only the
-	// description writes the intent: every other write of it gets 409 (describedCluster) until the
-	// description is deleted. A cluster that already has a description gets 409: the client reads it,
-	// and replaces it with its etag. An intent of the whole form is not replaced: 409. A description
-	// with anything refused or invalid gets 422 with every problem, also one the intent could not hold
-	// (`replace`, more than 100 layers or 1 MiB of layer text once rendered).
+	// description writes the intent: every other write of it gets 409, of the problem type
+	// https://minosd.io/problems/described-cluster (and the word describedCluster where the problem
+	// has one), until the description is deleted. A cluster that already has a description gets 409: the client reads it,
+	// and replaces it with its etag. An intent of the whole form is not replaced: 409, of the problem
+	// type https://minosd.io/problems/whole-intent. A description with anything refused or invalid gets
+	// 422 with every problem, also one the intent could not hold once rendered (`replace`, more than
+	// 100 layers, or layer text that with 512 bytes for each layer passes the 256 KiB the agent reads of
+	// an intent at once).
 	CreateClusterDescription(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, body CreateClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReplaceClusterDescriptionWithBody performs a PUT /api/v1alpha1/clusters/{clusterId}/description (the `ReplaceClusterDescription` operationId) request,
@@ -11010,11 +11017,14 @@ func (c *Client) GetClusterDescription(ctx context.Context, clusterId string, re
 // description's rendering, its next version: the patches form, no text of its own, one layer per
 // target (a pair of role layers for `to: all`, a match layer for each member of a group and for
 // each machine), each machine given the layers in the description's order. From then on only the
-// description writes the intent: every other write of it gets 409 (describedCluster) until the
-// description is deleted. A cluster that already has a description gets 409: the client reads it,
-// and replaces it with its etag. An intent of the whole form is not replaced: 409. A description
-// with anything refused or invalid gets 422 with every problem, also one the intent could not hold
-// (`replace`, more than 100 layers or 1 MiB of layer text once rendered).
+// description writes the intent: every other write of it gets 409, of the problem type
+// https://minosd.io/problems/described-cluster (and the word describedCluster where the problem
+// has one), until the description is deleted. A cluster that already has a description gets 409: the client reads it,
+// and replaces it with its etag. An intent of the whole form is not replaced: 409, of the problem
+// type https://minosd.io/problems/whole-intent. A description with anything refused or invalid gets
+// 422 with every problem, also one the intent could not hold once rendered (`replace`, more than
+// 100 layers, or layer text that with 512 bytes for each layer passes the 256 KiB the agent reads of
+// an intent at once).
 func (c *Client) CreateClusterDescriptionWithBody(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateClusterDescriptionRequestWithBody(c.Server, clusterId, params, contentType, body)
 	if err != nil {
@@ -11034,11 +11044,14 @@ func (c *Client) CreateClusterDescriptionWithBody(ctx context.Context, clusterId
 // description's rendering, its next version: the patches form, no text of its own, one layer per
 // target (a pair of role layers for `to: all`, a match layer for each member of a group and for
 // each machine), each machine given the layers in the description's order. From then on only the
-// description writes the intent: every other write of it gets 409 (describedCluster) until the
-// description is deleted. A cluster that already has a description gets 409: the client reads it,
-// and replaces it with its etag. An intent of the whole form is not replaced: 409. A description
-// with anything refused or invalid gets 422 with every problem, also one the intent could not hold
-// (`replace`, more than 100 layers or 1 MiB of layer text once rendered).
+// description writes the intent: every other write of it gets 409, of the problem type
+// https://minosd.io/problems/described-cluster (and the word describedCluster where the problem
+// has one), until the description is deleted. A cluster that already has a description gets 409: the client reads it,
+// and replaces it with its etag. An intent of the whole form is not replaced: 409, of the problem
+// type https://minosd.io/problems/whole-intent. A description with anything refused or invalid gets
+// 422 with every problem, also one the intent could not hold once rendered (`replace`, more than
+// 100 layers, or layer text that with 512 bytes for each layer passes the 256 KiB the agent reads of
+// an intent at once).
 func (c *Client) CreateClusterDescription(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, body CreateClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateClusterDescriptionRequest(c.Server, clusterId, params, body)
 	if err != nil {
@@ -19602,11 +19615,14 @@ type ClientWithResponsesInterface interface {
 	// description's rendering, its next version: the patches form, no text of its own, one layer per
 	// target (a pair of role layers for `to: all`, a match layer for each member of a group and for
 	// each machine), each machine given the layers in the description's order. From then on only the
-	// description writes the intent: every other write of it gets 409 (describedCluster) until the
-	// description is deleted. A cluster that already has a description gets 409: the client reads it,
-	// and replaces it with its etag. An intent of the whole form is not replaced: 409. A description
-	// with anything refused or invalid gets 422 with every problem, also one the intent could not hold
-	// (`replace`, more than 100 layers or 1 MiB of layer text once rendered).
+	// description writes the intent: every other write of it gets 409, of the problem type
+	// https://minosd.io/problems/described-cluster (and the word describedCluster where the problem
+	// has one), until the description is deleted. A cluster that already has a description gets 409: the client reads it,
+	// and replaces it with its etag. An intent of the whole form is not replaced: 409, of the problem
+	// type https://minosd.io/problems/whole-intent. A description with anything refused or invalid gets
+	// 422 with every problem, also one the intent could not hold once rendered (`replace`, more than
+	// 100 layers, or layer text that with 512 bytes for each layer passes the 256 KiB the agent reads of
+	// an intent at once).
 	//
 	// Returns a wrapper object for the known response body format(s).
 	CreateClusterDescriptionWithBodyWithResponse(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateClusterDescriptionResponse, error)
@@ -19618,11 +19634,14 @@ type ClientWithResponsesInterface interface {
 	// description's rendering, its next version: the patches form, no text of its own, one layer per
 	// target (a pair of role layers for `to: all`, a match layer for each member of a group and for
 	// each machine), each machine given the layers in the description's order. From then on only the
-	// description writes the intent: every other write of it gets 409 (describedCluster) until the
-	// description is deleted. A cluster that already has a description gets 409: the client reads it,
-	// and replaces it with its etag. An intent of the whole form is not replaced: 409. A description
-	// with anything refused or invalid gets 422 with every problem, also one the intent could not hold
-	// (`replace`, more than 100 layers or 1 MiB of layer text once rendered).
+	// description writes the intent: every other write of it gets 409, of the problem type
+	// https://minosd.io/problems/described-cluster (and the word describedCluster where the problem
+	// has one), until the description is deleted. A cluster that already has a description gets 409: the client reads it,
+	// and replaces it with its etag. An intent of the whole form is not replaced: 409, of the problem
+	// type https://minosd.io/problems/whole-intent. A description with anything refused or invalid gets
+	// 422 with every problem, also one the intent could not hold once rendered (`replace`, more than
+	// 100 layers, or layer text that with 512 bytes for each layer passes the 256 KiB the agent reads of
+	// an intent at once).
 	CreateClusterDescriptionWithResponse(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, body CreateClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateClusterDescriptionResponse, error)
 
 	// ReplaceClusterDescriptionWithBodyWithResponse performs a PUT /api/v1alpha1/clusters/{clusterId}/description (the `ReplaceClusterDescription` operationId) request,
@@ -30395,11 +30414,14 @@ func (c *ClientWithResponses) GetClusterDescriptionWithResponse(ctx context.Cont
 // description's rendering, its next version: the patches form, no text of its own, one layer per
 // target (a pair of role layers for `to: all`, a match layer for each member of a group and for
 // each machine), each machine given the layers in the description's order. From then on only the
-// description writes the intent: every other write of it gets 409 (describedCluster) until the
-// description is deleted. A cluster that already has a description gets 409: the client reads it,
-// and replaces it with its etag. An intent of the whole form is not replaced: 409. A description
-// with anything refused or invalid gets 422 with every problem, also one the intent could not hold
-// (`replace`, more than 100 layers or 1 MiB of layer text once rendered).
+// description writes the intent: every other write of it gets 409, of the problem type
+// https://minosd.io/problems/described-cluster (and the word describedCluster where the problem
+// has one), until the description is deleted. A cluster that already has a description gets 409: the client reads it,
+// and replaces it with its etag. An intent of the whole form is not replaced: 409, of the problem
+// type https://minosd.io/problems/whole-intent. A description with anything refused or invalid gets
+// 422 with every problem, also one the intent could not hold once rendered (`replace`, more than
+// 100 layers, or layer text that with 512 bytes for each layer passes the 256 KiB the agent reads of
+// an intent at once).
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) CreateClusterDescriptionWithBodyWithResponse(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateClusterDescriptionResponse, error) {
@@ -30417,11 +30439,14 @@ func (c *ClientWithResponses) CreateClusterDescriptionWithBodyWithResponse(ctx c
 // description's rendering, its next version: the patches form, no text of its own, one layer per
 // target (a pair of role layers for `to: all`, a match layer for each member of a group and for
 // each machine), each machine given the layers in the description's order. From then on only the
-// description writes the intent: every other write of it gets 409 (describedCluster) until the
-// description is deleted. A cluster that already has a description gets 409: the client reads it,
-// and replaces it with its etag. An intent of the whole form is not replaced: 409. A description
-// with anything refused or invalid gets 422 with every problem, also one the intent could not hold
-// (`replace`, more than 100 layers or 1 MiB of layer text once rendered).
+// description writes the intent: every other write of it gets 409, of the problem type
+// https://minosd.io/problems/described-cluster (and the word describedCluster where the problem
+// has one), until the description is deleted. A cluster that already has a description gets 409: the client reads it,
+// and replaces it with its etag. An intent of the whole form is not replaced: 409, of the problem
+// type https://minosd.io/problems/whole-intent. A description with anything refused or invalid gets
+// 422 with every problem, also one the intent could not hold once rendered (`replace`, more than
+// 100 layers, or layer text that with 512 bytes for each layer passes the 256 KiB the agent reads of
+// an intent at once).
 func (c *ClientWithResponses) CreateClusterDescriptionWithResponse(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, body CreateClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateClusterDescriptionResponse, error) {
 	rsp, err := c.CreateClusterDescription(ctx, clusterId, params, body, reqEditors...)
 	if err != nil {
