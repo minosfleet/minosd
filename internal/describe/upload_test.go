@@ -84,6 +84,16 @@ func TestAnUploadIsRefused(t *testing.T) {
 			u.Files[0].Text = strings.Replace(u.Files[0].Text, "    zone: eu-1\n", "    zone: eu-1\n    tok: abcdef.0123456789abcdef\n", 1)
 			u.Files[2].Text = "machine:\n  token: !var tok\n"
 		}, "machine.token: refused"},
+		{"a UUID under a key set by a variable", func(u *Upload) {
+			u.Files[0].Text = strings.Replace(u.Files[0].Text, "    zone: eu-1\n", "    zone: eu-1\n    kk: uuid\n", 1)
+			u.Files[0].Text = strings.Replace(u.Files[0].Text, "{serial: CZJ1234X}", "{!var kk: 4c4c4544-0042-3510-8052-b4c04f4e3732}", 1)
+		}, "!var is read on values, never on keys"},
+		{"a UUID under a merge key", func(u *Upload) {
+			u.Files[0].Text = strings.Replace(u.Files[0].Text, "{serial: CZJ1234X}", "{<<: {uuid: 4c4c4544-0042-3510-8052-b4c04f4e3732}}", 1)
+		}, "merge keys are not read"},
+		{"key material as a variable's name in a layer", func(u *Upload) {
+			u.Files[2].Text = "machine:\n  x: !var \"-\\x2D---BEGIN EC PRIVATE KEY-\\x2D---\\nMHcCAQEEIBkg4LVWM9nuwNSk3yBxLzTLmVdW\"\n"
+		}, "!var names no variable"},
 		{"more than 100 layers", func(u *Upload) {
 			u.Files[0].Text += strings.Repeat("    - to: all\n      file: patches/all.yaml\n", 98)
 		}, "102 layers: a hub keeps at most 100"},
