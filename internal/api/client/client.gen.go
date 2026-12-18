@@ -2249,8 +2249,6 @@ func (e LeadBy) Valid() bool {
 
 // Defines values for LeadConflict.
 const (
-	LeadConflictLeadNotEqual   LeadConflict = "leadNotEqual"
-	LeadConflictLedElsewhere   LeadConflict = "ledElsewhere"
 	LeadConflictNotDescribable LeadConflict = "notDescribable"
 	LeadConflictTokenNotFit    LeadConflict = "tokenNotFit"
 )
@@ -2258,10 +2256,6 @@ const (
 // Valid indicates whether the value is a known member of the LeadConflict enum.
 func (e LeadConflict) Valid() bool {
 	switch e {
-	case LeadConflictLeadNotEqual:
-		return true
-	case LeadConflictLedElsewhere:
-		return true
 	case LeadConflictNotDescribable:
 		return true
 	case LeadConflictTokenNotFit:
@@ -6797,9 +6791,6 @@ type LeadProblem struct {
 	// Detail An explanation specific to this occurrence.
 	Detail *string `json:"detail,omitempty"`
 
-	// Lead The lead in effect when the refusal is about it.
-	Lead *ClusterLead `json:"lead,omitempty"`
-
 	// Status The HTTP status code.
 	Status int32 `json:"status"`
 
@@ -10303,8 +10294,9 @@ type ClientInterface interface {
 	// writerId are required; the lead is pending until the writer's first equal version (409
 	// notDescribable when the intent cannot be said as a description, 409 tokenNotFit for a token it
 	// may not hold). Back to the hub: source and writerId must be absent; the lead is active at once,
-	// the writer's token is deleted, and the cluster's description, if any, stays as the hub's. The
-	// same lead again changes nothing and gets 200.
+	// and the cluster's description, if any, stays as the hub's. Any change that leaves a writer's
+	// token (back to the hub, or to another token) deletes that token. Only a person who signed in
+	// may change the lead, not a token. The same lead again changes nothing and gets 200.
 	ReplaceClusterLeadWithBody(ctx context.Context, clusterId string, params *ReplaceClusterLeadParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReplaceClusterLead performs a PUT /api/v1alpha1/clusters/{clusterId}/lead (the `ReplaceClusterLead` operationId) request.
@@ -10314,8 +10306,9 @@ type ClientInterface interface {
 	// writerId are required; the lead is pending until the writer's first equal version (409
 	// notDescribable when the intent cannot be said as a description, 409 tokenNotFit for a token it
 	// may not hold). Back to the hub: source and writerId must be absent; the lead is active at once,
-	// the writer's token is deleted, and the cluster's description, if any, stays as the hub's. The
-	// same lead again changes nothing and gets 200.
+	// and the cluster's description, if any, stays as the hub's. Any change that leaves a writer's
+	// token (back to the hub, or to another token) deletes that token. Only a person who signed in
+	// may change the lead, not a token. The same lead again changes nothing and gets 200.
 	ReplaceClusterLead(ctx context.Context, clusterId string, params *ReplaceClusterLeadParams, body ReplaceClusterLeadJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListClusterMachines performs a GET /api/v1alpha1/clusters/{clusterId}/machines (the `ListClusterMachines` operationId) request.
@@ -12266,8 +12259,9 @@ func (c *Client) GetClusterLead(ctx context.Context, clusterId string, reqEditor
 // writerId are required; the lead is pending until the writer's first equal version (409
 // notDescribable when the intent cannot be said as a description, 409 tokenNotFit for a token it
 // may not hold). Back to the hub: source and writerId must be absent; the lead is active at once,
-// the writer's token is deleted, and the cluster's description, if any, stays as the hub's. The
-// same lead again changes nothing and gets 200.
+// and the cluster's description, if any, stays as the hub's. Any change that leaves a writer's
+// token (back to the hub, or to another token) deletes that token. Only a person who signed in
+// may change the lead, not a token. The same lead again changes nothing and gets 200.
 func (c *Client) ReplaceClusterLeadWithBody(ctx context.Context, clusterId string, params *ReplaceClusterLeadParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReplaceClusterLeadRequestWithBody(c.Server, clusterId, params, contentType, body)
 	if err != nil {
@@ -12287,8 +12281,9 @@ func (c *Client) ReplaceClusterLeadWithBody(ctx context.Context, clusterId strin
 // writerId are required; the lead is pending until the writer's first equal version (409
 // notDescribable when the intent cannot be said as a description, 409 tokenNotFit for a token it
 // may not hold). Back to the hub: source and writerId must be absent; the lead is active at once,
-// the writer's token is deleted, and the cluster's description, if any, stays as the hub's. The
-// same lead again changes nothing and gets 200.
+// and the cluster's description, if any, stays as the hub's. Any change that leaves a writer's
+// token (back to the hub, or to another token) deletes that token. Only a person who signed in
+// may change the lead, not a token. The same lead again changes nothing and gets 200.
 func (c *Client) ReplaceClusterLead(ctx context.Context, clusterId string, params *ReplaceClusterLeadParams, body ReplaceClusterLeadJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReplaceClusterLeadRequest(c.Server, clusterId, params, body)
 	if err != nil {
@@ -20722,8 +20717,9 @@ type ClientWithResponsesInterface interface {
 	// writerId are required; the lead is pending until the writer's first equal version (409
 	// notDescribable when the intent cannot be said as a description, 409 tokenNotFit for a token it
 	// may not hold). Back to the hub: source and writerId must be absent; the lead is active at once,
-	// the writer's token is deleted, and the cluster's description, if any, stays as the hub's. The
-	// same lead again changes nothing and gets 200.
+	// and the cluster's description, if any, stays as the hub's. Any change that leaves a writer's
+	// token (back to the hub, or to another token) deletes that token. Only a person who signed in
+	// may change the lead, not a token. The same lead again changes nothing and gets 200.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ReplaceClusterLeadWithBodyWithResponse(ctx context.Context, clusterId string, params *ReplaceClusterLeadParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceClusterLeadResponse, error)
@@ -20735,8 +20731,9 @@ type ClientWithResponsesInterface interface {
 	// writerId are required; the lead is pending until the writer's first equal version (409
 	// notDescribable when the intent cannot be said as a description, 409 tokenNotFit for a token it
 	// may not hold). Back to the hub: source and writerId must be absent; the lead is active at once,
-	// the writer's token is deleted, and the cluster's description, if any, stays as the hub's. The
-	// same lead again changes nothing and gets 200.
+	// and the cluster's description, if any, stays as the hub's. Any change that leaves a writer's
+	// token (back to the hub, or to another token) deletes that token. Only a person who signed in
+	// may change the lead, not a token. The same lead again changes nothing and gets 200.
 	ReplaceClusterLeadWithResponse(ctx context.Context, clusterId string, params *ReplaceClusterLeadParams, body ReplaceClusterLeadJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceClusterLeadResponse, error)
 
 	// ListClusterMachinesWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/machines (the `ListClusterMachines` operationId) request.
@@ -32127,8 +32124,9 @@ func (c *ClientWithResponses) GetClusterLeadWithResponse(ctx context.Context, cl
 // writerId are required; the lead is pending until the writer's first equal version (409
 // notDescribable when the intent cannot be said as a description, 409 tokenNotFit for a token it
 // may not hold). Back to the hub: source and writerId must be absent; the lead is active at once,
-// the writer's token is deleted, and the cluster's description, if any, stays as the hub's. The
-// same lead again changes nothing and gets 200.
+// and the cluster's description, if any, stays as the hub's. Any change that leaves a writer's
+// token (back to the hub, or to another token) deletes that token. Only a person who signed in
+// may change the lead, not a token. The same lead again changes nothing and gets 200.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) ReplaceClusterLeadWithBodyWithResponse(ctx context.Context, clusterId string, params *ReplaceClusterLeadParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceClusterLeadResponse, error) {
@@ -32146,8 +32144,9 @@ func (c *ClientWithResponses) ReplaceClusterLeadWithBodyWithResponse(ctx context
 // writerId are required; the lead is pending until the writer's first equal version (409
 // notDescribable when the intent cannot be said as a description, 409 tokenNotFit for a token it
 // may not hold). Back to the hub: source and writerId must be absent; the lead is active at once,
-// the writer's token is deleted, and the cluster's description, if any, stays as the hub's. The
-// same lead again changes nothing and gets 200.
+// and the cluster's description, if any, stays as the hub's. Any change that leaves a writer's
+// token (back to the hub, or to another token) deletes that token. Only a person who signed in
+// may change the lead, not a token. The same lead again changes nothing and gets 200.
 func (c *ClientWithResponses) ReplaceClusterLeadWithResponse(ctx context.Context, clusterId string, params *ReplaceClusterLeadParams, body ReplaceClusterLeadJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceClusterLeadResponse, error) {
 	rsp, err := c.ReplaceClusterLead(ctx, clusterId, params, body, reqEditors...)
 	if err != nil {

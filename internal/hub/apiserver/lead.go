@@ -135,13 +135,13 @@ func (s *Server) leadGate(ctx context.Context, q store.Queries, clusterID string
 		caller = p.TokenID
 	}
 	if l.State == store.LeadActive {
-		if d == nil || caller != l.TokenID {
+		if d == nil || caller == "" || caller != l.TokenID {
 			return ledElsewhere(l), false, nil
 		}
 		return nil, false, nil
 	}
 	// Pending: the hub still leads, and only the writer's version is judged.
-	if d == nil || caller != l.TokenID {
+	if d == nil || caller == "" || caller != l.TokenID {
 		return nil, false, nil
 	}
 	ref, omitted, err := leadReference(ctx, q, clusterID)
@@ -267,7 +267,7 @@ func (s *Server) ReplaceClusterLead(ctx context.Context, req server.ReplaceClust
 				why = s.tokenFitsLead(ctx, t, req.ClusterId)
 			}
 			if why != "" {
-				resp = leadConflict(server.LeadConflictTokenNotFit, why, nil)
+				resp = leadConflict(server.LeadConflictTokenNotFit, why)
 				return nil
 			}
 			_, omitted, err := leadReference(ctx, q, req.ClusterId)
@@ -275,7 +275,7 @@ func (s *Server) ReplaceClusterLead(ctx context.Context, req server.ReplaceClust
 				return err
 			}
 			if omitted != nil {
-				resp = leadConflict(server.LeadConflictNotDescribable, "the cluster's intent holds what a description cannot say: "+strings.Join(omitted, "; "), nil)
+				resp = leadConflict(server.LeadConflictNotDescribable, "the cluster's intent holds what a description cannot say: "+strings.Join(omitted, "; "))
 				return nil
 			}
 			next.State, next.Source, next.TokenID = store.LeadPending, *body.Source, *body.WriterId
@@ -297,7 +297,7 @@ func (s *Server) ReplaceClusterLead(ctx context.Context, req server.ReplaceClust
 }
 
 // leadConflict is a 409 of the lead, with the word that says which.
-func leadConflict(c server.LeadConflict, detail string, l *server.ClusterLead) server.ReplaceClusterLead409ApplicationProblemPlusJSONResponse {
+func leadConflict(c server.LeadConflict, detail string) server.ReplaceClusterLead409ApplicationProblemPlusJSONResponse {
 	p := problem(409, detail)
-	return server.ReplaceClusterLead409ApplicationProblemPlusJSONResponse{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail, Conflict: &c, Lead: l}
+	return server.ReplaceClusterLead409ApplicationProblemPlusJSONResponse{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail, Conflict: &c}
 }

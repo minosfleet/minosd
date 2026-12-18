@@ -360,11 +360,6 @@ func (s *Server) ReplaceClusterDescription(ctx context.Context, req server.Repla
 			resp = server.ReplaceClusterDescription409ApplicationProblemPlusJSONResponse(*refusal)
 			return nil
 		}
-		if activate {
-			if err := s.activateLead(ctx, q, req.ClusterId); err != nil {
-				return err
-			}
-		}
 		if !same {
 			prevIntent, conflict, err := describedIntentPrev(ctx, q, req.ClusterId)
 			if err != nil {
@@ -381,6 +376,12 @@ func (s *Server) ReplaceClusterDescription(ctx context.Context, req server.Repla
 				return err
 			}
 			ev.Publish(server.ResourceKindClusterDescription, row.ID, server.Updated, req.ClusterId)
+		}
+		// The lead moves only once the version it was judged on is saved.
+		if activate {
+			if err := s.activateLead(ctx, q, req.ClusterId); err != nil {
+				return err
+			}
 		}
 		view := descriptionView(row, u)
 		if err := nameActors(ctx, q, &view.SavedBy); err != nil {

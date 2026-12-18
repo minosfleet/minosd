@@ -16,7 +16,7 @@ Desktop.ini
 .history/
 
 # --- Local tooling and build output ---
-.tools/
+.tools
 bin/
 dist/
 tmp/

@@ -23,7 +23,8 @@ CREATE TABLE cluster_leads (
     changed_by_id   TEXT,
     changed_at      BIGINT NOT NULL,
     etag            TEXT NOT NULL,
-    CHECK ((lead_by = 'hub') = (token_id = '' AND source = '' AND state = 'active'))
+    CHECK ((lead_by = 'hub' AND token_id = '' AND source = '' AND state = 'active')
+        OR (lead_by = 'external' AND token_id <> '' AND source <> ''))
 );
 
 -- What a token may do beyond its role and scope: '' all its role allows,

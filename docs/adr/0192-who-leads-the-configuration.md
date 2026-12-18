@@ -31,9 +31,10 @@ needs proof that both sides say the same thing.
   The equal push is saved and makes the lead `active`.
 - While an external writer leads, any other create, replace or delete
   of the description is refused (409, `led-elsewhere`) naming the
-  source and the lead.
-- Moving the lead back to the hub always works and deletes the
-  writer's token in the same transaction. A lead whose token expired or
+  source.
+- Only a person who signed in changes the lead, never a token. Moving
+  it back to the hub always works; any change that leaves a writer's
+  token deletes that token in the same transaction. A lead whose token expired or
   was deleted says so (`writerLive: false`) and still refuses others.
 
 ## Consequences

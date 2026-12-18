@@ -154,7 +154,7 @@ var needs = map[string]need{
 	"getClusterLead":              {1, "cluster", false},
 	"replaceClusterDescription":   {2, "cluster", false},
 	"deleteClusterDescription":    {2, "cluster", false},
-	"replaceClusterLead":          {2, "cluster", false},
+	"replaceClusterLead":          {2, "cluster", true},
 
 	// The intent: viewers read it, operators write it, like the cluster.
 	"createClusterIntent":    {2, "cluster", false},

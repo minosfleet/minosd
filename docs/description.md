@@ -158,7 +158,8 @@ layer).
 
 By default the hub leads: a push by any operator of the cluster is
 taken. To make a pipeline the only writer, create a token for it and
-move the lead:
+move the lead, signed in as yourself (the browser, or the token
+`minosctl login` keeps; no other token may move it):
 
 ```sh
 minosctl token create --description CI --role operator --cluster-id ID --limit description
@@ -175,7 +176,8 @@ do not count. A push that differs is refused (409, `lead-not-equal`)
 with the differences, and nothing is saved. Then the lead is `active`,
 and every other push or delete of the description is refused (409,
 `led-elsewhere`, naming the source). `PUT` with `{"by":"hub"}` takes the
-lead back at any time and deletes the writer's token.
+lead back at any time and deletes the writer's token. Do not put a
+credential in `source`: every viewer of the cluster reads it.
 
 ## Not yet
 

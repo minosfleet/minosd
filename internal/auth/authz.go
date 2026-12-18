@@ -104,9 +104,10 @@ var rules = map[string]rule{
 	// The export reads the intent: a viewer gets its paths only.
 	"getClusterDescriptionExport": {role: Viewer, where: onCluster, param: "clusterId"},
 	// Who leads the configuration: read by viewers; changed by operators,
-	// who may write the description themselves.
+	// who may write the description themselves, and only by a person, so
+	// that no token moves the lead or deletes a writer's token.
 	"getClusterLead":            {role: Viewer, where: onCluster, param: "clusterId"},
-	"replaceClusterLead":        {role: Operator, where: onCluster, param: "clusterId"},
+	"replaceClusterLead":        {role: Operator, where: onCluster, param: "clusterId", personOnly: true},
 	"replaceClusterDescription": {role: Operator, where: onCluster, param: "clusterId"},
 	"deleteClusterDescription":  {role: Operator, where: onCluster, param: "clusterId"},
 
