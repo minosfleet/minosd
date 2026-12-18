@@ -3803,9 +3803,14 @@ type AgentUpdateState string
 // AgentsAttach The attach link on the agents' address, and how a fetch trusts that address.
 type AgentsAttach struct {
 	// CaSha256 The SHA-256, in lower-case hex, of the bytes the agents' address serves at /link-ca.pem: the
-	// hub's link CA certificate in PEM form. A fetch reads that file without trusting the address,
-	// compares the sum, and from then on trusts the address by that certificate alone.
+	// hub's link CA certificate in PEM form. A fetch reads that file without trusting the address and
+	// compares the sum; minosctl then trusts the address by that certificate alone. curl adds it to
+	// the authorities it already trusts, so what curl fetches is held by sums, not by that trust.
 	CaSha256 string `json:"caSha256"`
+
+	// ScriptSha256 The SHA-256, in lower-case hex, of the attach.sh the agents' address serves, for a line that
+	// fetches the script from that address: it runs the script only when the sum matches.
+	ScriptSha256 string `json:"scriptSha256"`
 
 	// SecretUrl The link, https://<the agents' address>/attach/<value>.
 	SecretUrl string `json:"secretUrl"`
@@ -4175,7 +4180,8 @@ type AttachLinkIssued struct {
 	// https://<link-public-address>/attach/<value>. That address serves the whole attach
 	// (attach.sh, minosctl, the link, its claim and progress, and the link CA at /link-ca.pem)
 	// to a connection without a client certificate. Absent when this hub's agents' address does
-	// not serve it (the API and the agent link run in different processes). Shown only here.
+	// not serve it (the API and the agent link run in different processes, or the hub carries no
+	// minosctl). Shown only here.
 	ViaAgents *AgentsAttach `json:"viaAgents,omitempty"`
 }
 

@@ -35,25 +35,26 @@ const SUM = /^[0-9a-f]{64}$/;
 
 /**
  * The line for a machine that reaches only the hub's agents' address: the
- * link on that address, trusted by the SHA-256 of the link CA it serves,
- * which the script compares before it fetches anything else. The script
- * comes from the hub's release; `offline` is the form for a machine that
- * reaches nothing else either: the line reads the link CA, compares its sum
- * and fetches the hub's own script trusting that CA alone. [] when the
- * link cannot be carried.
+ * link on that address and the SHA-256 of the link CA it serves, which the
+ * script compares before it fetches anything else; minosctl then trusts
+ * that CA alone. The script comes from the hub's release; `offline` is the
+ * form for a machine that reaches nothing else either: it reads the link CA
+ * and the hub's own attach.sh, and runs the script only when both sums are
+ * the ones the hub gave (curl may trust its system's authorities beside the
+ * CA, so the sums are the check). [] when the link cannot be carried.
  */
 export function agentsLine(p: { via: AgentsAttach; version?: string }): { lines: string[]; offline: string[]; fromHub: boolean } {
-  if (!safeUrl(p.via.secretUrl) || !SUM.test(p.via.caSha256)) {
+  if (!safeUrl(p.via.secretUrl) || !SUM.test(p.via.caSha256) || !SUM.test(p.via.scriptSha256)) {
     return { lines: [], offline: [], fromHub: false };
   }
   const origin = new URL(p.via.secretUrl).origin;
   const sum = p.via.caSha256;
   const attach = `  attach ${shellQuote(p.via.secretUrl)} --ca-sha256 ${sum}`;
   const offline = [
-    `ca=$(mktemp) && curl -fsSk -o "$ca" ${origin}/link-ca.pem && \\`,
-    `  [ "$( (sha256sum "$ca" 2>/dev/null || shasum -a 256 "$ca") | cut -c1-64)" = ${sum} ] && \\`,
-    `  sh -c "$(curl -fsSL --cacert "$ca" ${origin}/attach.sh)" \\`,
-    attach,
+    `d=$(mktemp -d) && minosd_sum() { [ "$( (sha256sum "$1" 2>/dev/null || shasum -a 256 "$1") | cut -c1-64)" = "$2" ] || { echo "minosd attach: $1 is not the file the line names; nothing was run" >&2; return 1; }; } && \\`,
+    `  curl -fsSk -o "$d/link-ca.pem" ${origin}/link-ca.pem && minosd_sum "$d/link-ca.pem" ${sum} && \\`,
+    `  curl -fsS --cacert "$d/link-ca.pem" -o "$d/attach.sh" ${origin}/attach.sh && minosd_sum "$d/attach.sh" ${p.via.scriptSha256} && \\`,
+    `  sh "$d/attach.sh" ${attach.trimStart()}`,
   ];
   const fromHub = !(p.version && RELEASE.test(p.version));
   if (fromHub) {

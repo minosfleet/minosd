@@ -18,7 +18,7 @@ import { ApiError } from "../api/fetcher";
 import { createAttachLink, createCluster, getGetAttachLinkQueryOptions, getGetClusterQueryOptions, getGetHubQueryOptions, getGetTalosAccessPatchesQueryOptions, getListJoinTokensQueryOptions, listAttachLinks } from "../api/gen/minosd";
 import type { AttachLink, AttachLinkIssued, Cluster } from "../api/gen/minosd.schemas";
 import { defaultLine, NS, reportedLine } from "../lib/attachcmds";
-import { addState, countdown, DEFAULT_EXPIRY, EXPIRIES, linkRefusal, stepsSeen, type AddState } from "../lib/attachlink";
+import { addState, countdown, DEFAULT_EXPIRY, EXPIRIES, linkRefusal, safeUrl, stepsSeen, type AddState } from "../lib/attachlink";
 import { agentsLine, attachLine, lineSteps, runStopped } from "../lib/attachline";
 import { parseLabels } from "../lib/labels";
 import { answerLost, idempotent } from "../lib/issue";
@@ -519,7 +519,7 @@ function Run(p: {
   const onAgents = reach === "agents" && agents !== undefined && agents.lines.length > 0;
   const line = onAgents ? { lines: agents.lines, fromHub: agents.fromHub } : consoleLine;
   const reachPick =
-    via && agents && agents.lines.length > 0 ? (
+    via && agents && agents.lines.length > 0 && safeUrl(p.issued.secretUrl) ? (
       <Pick<"console" | "agents">
         label="Reachable from there"
         name="reach"

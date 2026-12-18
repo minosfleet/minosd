@@ -4,35 +4,33 @@ Date: 2026-12-18
 
 ## Context
 
-The attach line fetched the script, minosctl and the attach link from the
-hub's public address. Some clusters' networks reach only the address
-agents connect to, so neither the line nor its flags worked there. That
-address is served with a link certificate whose key changes at every
-issue, so it cannot be pinned in the line.
+The attach line fetched the script, minosctl and the link from the hub's
+public address. Some clusters' networks reach only the agents' address,
+whose certificate key changes at every issue and cannot be pinned.
 
 ## Decision
 
 - The agent link serves, to a connection without a client certificate,
-  a closed list of paths besides the enrolment: `/attach/...` (the link,
-  its claim and progress), `/attach.sh`, `/clients/...` and
-  `/link-ca.pem`. The handlers are the public address's own, with the same
-  limits per source. Every other path is still refused.
-- Only a process that runs both the API and the agent link does so; a new
-  attach link then also returns `viaAgents`: the same link on the agents'
-  address and the SHA-256 of the bytes served at `/link-ca.pem`.
+  a closed list of paths besides the enrolment: `/attach/...`,
+  `/attach.sh`, `/clients/...` and `/link-ca.pem`, with the public
+  address's handlers and limits per source. Every other path is refused.
+- Only a process that runs the API and the agent link and carries
+  minosctl does so. A new link then also returns `viaAgents`: the link on
+  that address, the SHA-256 of the served link CA and of the served
+  attach.sh.
 - `attach.sh --ca-sha256 SUM` reads the link CA without trust, stops
-  unless its sum matches, fetches minosctl trusting that CA alone and
-  passes it as `--link-ca-file`. The panel asks which address the
-  machine reaches and gives one line; a form without the release's script
-  does the same check in the line.
-- The sum is of the served bytes, not of the DER or the public key, so a
-  plain shell can check it; the hub computes it over the bytes the same
-  process serves.
+  unless its sum matches, and passes it to minosctl, which trusts that CA
+  alone. curl may also trust its system's authorities (macOS does), so
+  what curl fetches is held by sums: minosctl by the script's, attach.sh
+  in the form without the release's script by `scriptSha256`.
+- The panel asks which address the machine reaches and gives one line.
+- The sums are of the served bytes, so a plain shell checks them.
 
 ## Consequences
 
-- The link value stays the credential of the fetch on both addresses; it
-  is fetched once, whichever address.
-- A link CA started over makes the sum of a link made before it fail; the
-  script says so and a new link is needed.
-- Split roles keep the old path: the public address, or the join token.
+- The link stays the credential; it is fetched once, whichever address.
+- A link CA started over fails the links made before it.
+- Split roles keep the public address or the join token.
+- The agents' address tells strangers the hub's version, as the public
+  one does; the two share the limits per source, and behind a balancer
+  that hides the source all callers are one source.

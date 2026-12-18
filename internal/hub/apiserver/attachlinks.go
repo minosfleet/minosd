@@ -66,6 +66,10 @@ type AttachLinks struct {
 	// certificate, and the link CA, as given in LinkCAPEM, at
 	// LinkCAPath. A new link then names its address there too.
 	AgentsServeAttach bool
+	// ScriptSHA256 is the hex SHA-256 of the attach.sh the hub serves;
+	// empty when it carries none, and then no link names the agents'
+	// address, where minosctl could not be fetched.
+	ScriptSHA256 string
 }
 
 // LinkCAPath is where the agents' address serves the link CA certificate,
@@ -75,11 +79,11 @@ const LinkCAPath = "/link-ca.pem"
 // viaAgents is the link on the agents' address, or nil when that address
 // does not serve it.
 func (a AttachLinks) viaAgents(secret string, caPEM []byte) *server.AgentsAttach {
-	if !a.AgentsServeAttach || a.LinkURL == "" || len(a.LinkCAPEM) == 0 || !bytes.Equal(caPEM, a.LinkCAPEM) {
+	if !a.AgentsServeAttach || a.LinkURL == "" || len(a.LinkCAPEM) == 0 || !bytes.Equal(caPEM, a.LinkCAPEM) || a.ScriptSHA256 == "" {
 		return nil
 	}
 	sum := sha256.Sum256(a.LinkCAPEM)
-	return &server.AgentsAttach{SecretUrl: a.LinkURL + AttachLinkPath + secret, CaSha256: hex.EncodeToString(sum[:])}
+	return &server.AgentsAttach{SecretUrl: a.LinkURL + AttachLinkPath + secret, CaSha256: hex.EncodeToString(sum[:]), ScriptSha256: a.ScriptSHA256}
 }
 
 // MissingSettings names what the hub's settings lack to serve a manifest,

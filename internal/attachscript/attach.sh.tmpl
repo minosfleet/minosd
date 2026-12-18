@@ -5,8 +5,10 @@
 #
 # --ca-sha256 is for a link on the hub's agents' address: the script reads
 # the hub's link CA certificate from LINK's address (/link-ca.pem) without
-# trusting that address, compares the certificate's SHA-256 with HEX, and
-# from then on trusts the address by that certificate alone.
+# trusting that address and compares its SHA-256 with HEX. minosctl then
+# trusts that address by that certificate alone; curl is given it too, but
+# may also trust its system's authorities, so what curl fetches here is
+# held by the sums written below.
 #
 # LINK may also come in MINOSD_ATTACH_LINK, which keeps it out of the list
 # of processes while the script runs.
@@ -136,7 +138,8 @@ minosd_attach() {
 
 	fetch() {
 		if [ -n "$ca_sum" ]; then
-			# The link CA, read and compared below, is the only authority.
+			# The link CA, read and compared below. curl may trust its
+			# system's authorities beside it: the archive's sum is the check.
 			curl -q -g -sS --proto =https --tlsv1.2 --connect-timeout 15 --max-time 600 --max-filesize 209715200 --cacert "$cache/link-ca.pem" "$@"
 		elif [ -n "$pin" ]; then
 			# The pin is the check: the hub's key must be this one, whoever

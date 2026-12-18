@@ -573,7 +573,19 @@ func TestAttachLinkOnTheAgentsAddress(t *testing.T) {
 		t.Errorf("a hub whose link does not serve the attach names it: %+v", issued.ViaAgents)
 	}
 
-	h := newHarnessOfHub(t, stored, func(o *hub.APIOptions) { o.AttachLinks.AgentsServeAttach = true })
+	// Without the script's sum (a hub that carries no minosctl) no link
+	// names the agents' address: minosctl could not be fetched there.
+	noScript := newHarnessOfHub(t, stored, func(o *hub.APIOptions) { o.AttachLinks.AgentsServeAttach = true })
+	cl = createCluster(t, noScript, "no-script")
+	if issued, _ = newLink(t, noScript, cl.Id); issued.ViaAgents != nil {
+		t.Errorf("a hub without minosctl names its agents' address")
+	}
+
+	script := strings.Repeat("c", 64)
+	h := newHarnessOfHub(t, stored, func(o *hub.APIOptions) {
+		o.AttachLinks.AgentsServeAttach = true
+		o.AttachLinks.ScriptSHA256 = script
+	})
 	cl = createCluster(t, h, "agents")
 	issued, path := newLink(t, h, cl.Id)
 	v := issued.ViaAgents
@@ -588,6 +600,9 @@ func TestAttachLinkOnTheAgentsAddress(t *testing.T) {
 	sum := sha256.Sum256(ca)
 	if v.CaSha256 != hex.EncodeToString(sum[:]) {
 		t.Errorf("caSha256 %s is not the sum of the link CA's PEM", v.CaSha256)
+	}
+	if v.ScriptSha256 != script {
+		t.Errorf("scriptSha256 %s is not the hub's", v.ScriptSha256)
 	}
 	agents := h.hub.api.AgentsAttach
 	if agents == nil {
@@ -615,6 +630,17 @@ func TestAttachLinkOnTheAgentsAddress(t *testing.T) {
 	}
 	if w := serve(http.MethodGet, path); w.Code != http.StatusOK || servedToken(t, w.Body.Bytes()) == "" {
 		t.Fatalf("the link fetched on the agents' address: %d %s", w.Code, w.Body.String())
+	}
+	// Reads of the link CA are limited per source, as the client files are.
+	limited := false
+	for range 100 {
+		if serve(http.MethodGet, apiserver.LinkCAPath).Code == http.StatusTooManyRequests {
+			limited = true
+			break
+		}
+	}
+	if !limited {
+		t.Error("100 reads of the link CA from one address were not limited")
 	}
 	// Once, whichever address: the public one refuses it now.
 	if w := serve(http.MethodGet, path); w.Code != http.StatusNotFound {

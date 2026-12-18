@@ -225,10 +225,10 @@ func TestStandAttachLine(t *testing.T) {
 			t.Fatalf("the agents' link is not on the hub's link address %s: %v", hub.link, err)
 		}
 		origin := "https://" + u.Host
-		pasted = fmt.Sprintf("ca=$(mktemp) && curl -fsSk -o \"$ca\" %s/link-ca.pem && \\\n"+
-			"  [ \"$( (sha256sum \"$ca\" 2>/dev/null || shasum -a 256 \"$ca\") | cut -c1-64)\" = %s ] && \\\n"+
-			"  sh -c \"$(curl -fsSL --cacert \"$ca\" %s/attach.sh)\" \\\n"+
-			"  attach %s --ca-sha256 %s", origin, v.CaSha256, origin, q(v.SecretUrl), v.CaSha256)
+		pasted = fmt.Sprintf("d=$(mktemp -d) && minosd_sum() { [ \"$( (sha256sum \"$1\" 2>/dev/null || shasum -a 256 \"$1\") | cut -c1-64)\" = \"$2\" ] || { echo \"minosd attach: $1 is not the file the line names; nothing was run\" >&2; return 1; }; } && \\\n"+
+			"  curl -fsSk -o \"$d/link-ca.pem\" %s/link-ca.pem && minosd_sum \"$d/link-ca.pem\" %s && \\\n"+
+			"  curl -fsS --cacert \"$d/link-ca.pem\" -o \"$d/attach.sh\" %s/attach.sh && minosd_sum \"$d/attach.sh\" %s && \\\n"+
+			"  sh \"$d/attach.sh\" attach %s --ca-sha256 %s", origin, v.CaSha256, origin, v.ScriptSha256, q(v.SecretUrl), v.CaSha256)
 		closed.Store(true)
 		t.Logf("the public address %s is closed to the line; it runs against %s", front.URL, origin)
 	}
