@@ -1212,6 +1212,39 @@ func (e ConfigImportState) Valid() bool {
 	}
 }
 
+// Defines values for DescriptionExportOmission.
+const (
+	ExportOmittedLabelsLayer       DescriptionExportOmission = "labelsLayer"
+	ExportOmittedMachineGone       DescriptionExportOmission = "machineGone"
+	ExportOmittedMachineWithoutKey DescriptionExportOmission = "machineWithoutKey"
+	ExportOmittedMatchUnresolved   DescriptionExportOmission = "matchUnresolved"
+	ExportOmittedRefusedText       DescriptionExportOmission = "refusedText"
+	ExportOmittedRemovals          DescriptionExportOmission = "removals"
+	ExportOmittedWholeForm         DescriptionExportOmission = "wholeForm"
+)
+
+// Valid indicates whether the value is a known member of the DescriptionExportOmission enum.
+func (e DescriptionExportOmission) Valid() bool {
+	switch e {
+	case ExportOmittedLabelsLayer:
+		return true
+	case ExportOmittedMachineGone:
+		return true
+	case ExportOmittedMachineWithoutKey:
+		return true
+	case ExportOmittedMatchUnresolved:
+		return true
+	case ExportOmittedRefusedText:
+		return true
+	case ExportOmittedRemovals:
+		return true
+	case ExportOmittedWholeForm:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DigestAlgorithm.
 const (
 	HmacSha256 DigestAlgorithm = "hmac-sha256"
@@ -5161,6 +5194,48 @@ type ConfigImportTake struct {
 
 	// Path As the differences name it; empty for a whole document.
 	Path string `json:"path"`
+}
+
+// DescriptionExport A cluster's intent rendered as description files: a starting point the owner reviews, commits and
+// pushes. Nothing is stored. The intent's own text is a layer `to: all`, a role layer `to: {role}`,
+// a layer for one machine `to: {machine}`; every machine the hub sees is listed under
+// spec.machines, named and matched by its host name (by its address when it has none), with its
+// role; `base: imported`; the newest Talos and Kubernetes versions the machines run. What has no
+// place in the format is not guessed: it is listed in omitted, and partial is true.
+type DescriptionExport struct {
+	// File The description file's path among files: "cluster.yaml".
+	File string `json:"file"`
+
+	// Files The description file first, then the layer files it names. A viewer of the cluster reads them
+	// without their text, as for the description.
+	Files []DescriptionFile `json:"files"`
+
+	// IntentVersion The intent's version the export was made from; absent when the cluster has no intent.
+	IntentVersion *int64                     `json:"intentVersion,omitempty"`
+	Omitted       []DescriptionExportOmitted `json:"omitted"`
+
+	// Partial Whether anything of the intent was left out (omitted is not empty).
+	Partial bool `json:"partial"`
+}
+
+// DescriptionExportOmission Why part of a cluster's intent is not in its export. New values may be added; a client shows the
+// detail for a value it does not know.
+type DescriptionExportOmission string
+
+// DescriptionExportOmitted One part of a cluster's intent that its export leaves out. Never repeats a text.
+type DescriptionExportOmitted struct {
+	// Detail What was left out and why, in words.
+	Detail string `json:"detail"`
+
+	// LayerId The layer left out; absent for the intent's own text and for a machine.
+	LayerId *string `json:"layerId,omitempty"`
+
+	// MachineId The machine left out of spec.machines, for machineWithoutKey.
+	MachineId *string `json:"machineId,omitempty"`
+
+	// Omission Why part of a cluster's intent is not in its export. New values may be added; a client shows the
+	// detail for a value it does not know.
+	Omission DescriptionExportOmission `json:"omission"`
 }
 
 // DescriptionFile One file of a cluster's description.
@@ -9569,6 +9644,15 @@ type ClientInterface interface {
 	// form). A description with anything refused or invalid gets 422 with every problem.
 	ReplaceClusterDescription(ctx context.Context, clusterId string, params *ReplaceClusterDescriptionParams, body ReplaceClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetClusterDescriptionExport performs a GET /api/v1alpha1/clusters/{clusterId}/description/export (the `GetClusterDescriptionExport` operationId) request.
+	//
+	// Render the cluster's intent as description files, also when the cluster has no description.
+	// Nothing is stored and nothing changes in the cluster. The first push of the files replaces the
+	// intent with their rendering, which gives every machine the same layers for what was exported
+	// (push with --replace-intent in minosctl). A cluster none of whose machines reports its Talos
+	// and Kubernetes versions yet gets 409: the files would have no versions to name.
+	GetClusterDescriptionExport(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetClusterHealth performs a GET /api/v1alpha1/clusters/{clusterId}/health (the `GetClusterHealth` operationId) request.
 	//
 	// Read the observed health of the cluster.
@@ -11092,6 +11176,25 @@ func (c *Client) ReplaceClusterDescriptionWithBody(ctx context.Context, clusterI
 // form). A description with anything refused or invalid gets 422 with every problem.
 func (c *Client) ReplaceClusterDescription(ctx context.Context, clusterId string, params *ReplaceClusterDescriptionParams, body ReplaceClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReplaceClusterDescriptionRequest(c.Server, clusterId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetClusterDescriptionExport performs a GET /api/v1alpha1/clusters/{clusterId}/description/export (the `GetClusterDescriptionExport` operationId) request.
+//
+// Render the cluster's intent as description files, also when the cluster has no description.
+// Nothing is stored and nothing changes in the cluster. The first push of the files replaces the
+// intent with their rendering, which gives every machine the same layers for what was exported
+// (push with --replace-intent in minosctl). A cluster none of whose machines reports its Talos
+// and Kubernetes versions yet gets 409: the files would have no versions to name.
+func (c *Client) GetClusterDescriptionExport(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetClusterDescriptionExportRequest(c.Server, clusterId)
 	if err != nil {
 		return nil, err
 	}
@@ -15041,6 +15144,40 @@ func NewReplaceClusterDescriptionRequestWithBody(server string, clusterId string
 
 		req.Header.Set("If-Match", headerParam0)
 
+	}
+
+	return req, nil
+}
+
+// NewGetClusterDescriptionExportRequest constructs an http.Request for the GetClusterDescriptionExport method
+func NewGetClusterDescriptionExportRequest(server string, clusterId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/description/export", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
 	}
 
 	return req, nil
@@ -19664,6 +19801,17 @@ type ClientWithResponsesInterface interface {
 	// form). A description with anything refused or invalid gets 422 with every problem.
 	ReplaceClusterDescriptionWithResponse(ctx context.Context, clusterId string, params *ReplaceClusterDescriptionParams, body ReplaceClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceClusterDescriptionResponse, error)
 
+	// GetClusterDescriptionExportWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/description/export (the `GetClusterDescriptionExport` operationId) request.
+	//
+	// Render the cluster's intent as description files, also when the cluster has no description.
+	// Nothing is stored and nothing changes in the cluster. The first push of the files replaces the
+	// intent with their rendering, which gives every machine the same layers for what was exported
+	// (push with --replace-intent in minosctl). A cluster none of whose machines reports its Talos
+	// and Kubernetes versions yet gets 409: the files would have no versions to name.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetClusterDescriptionExportWithResponse(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*GetClusterDescriptionExportResponse, error)
+
 	// GetClusterHealthWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/health (the `GetClusterHealth` operationId) request.
 	//
 	// Read the observed health of the cluster.
@@ -23651,6 +23799,96 @@ func (r ReplaceClusterDescriptionResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ReplaceClusterDescriptionResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetClusterDescriptionExportResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DescriptionExport
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Problem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetClusterDescriptionExportResponse) GetJSON200() *DescriptionExport {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r GetClusterDescriptionExportResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetClusterDescriptionExportResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r GetClusterDescriptionExportResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r GetClusterDescriptionExportResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r GetClusterDescriptionExportResponse) GetApplicationproblemJSON409() *Problem {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r GetClusterDescriptionExportResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r GetClusterDescriptionExportResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetClusterDescriptionExportResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetClusterDescriptionExportResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetClusterDescriptionExportResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetClusterDescriptionExportResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -30487,6 +30725,23 @@ func (c *ClientWithResponses) ReplaceClusterDescriptionWithResponse(ctx context.
 	return ParseReplaceClusterDescriptionResponse(rsp)
 }
 
+// GetClusterDescriptionExportWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/description/export (the `GetClusterDescriptionExport` operationId) request.
+//
+// Render the cluster's intent as description files, also when the cluster has no description.
+// Nothing is stored and nothing changes in the cluster. The first push of the files replaces the
+// intent with their rendering, which gives every machine the same layers for what was exported
+// (push with --replace-intent in minosctl). A cluster none of whose machines reports its Talos
+// and Kubernetes versions yet gets 409: the files would have no versions to name.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetClusterDescriptionExportWithResponse(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*GetClusterDescriptionExportResponse, error) {
+	rsp, err := c.GetClusterDescriptionExport(ctx, clusterId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetClusterDescriptionExportResponse(rsp)
+}
+
 // GetClusterHealthWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/health (the `GetClusterHealth` operationId) request.
 //
 // Read the observed health of the cluster.
@@ -34576,6 +34831,81 @@ func ParseReplaceClusterDescriptionResponse(rsp *http.Response) (*ReplaceCluster
 			headers.ETag = value
 		}
 		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseGetClusterDescriptionExportResponse parses an HTTP response from a GetClusterDescriptionExportWithResponse call
+func ParseGetClusterDescriptionExportResponse(rsp *http.Response) (*GetClusterDescriptionExportResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetClusterDescriptionExportResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DescriptionExport
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
 	}
 
 	return response, nil

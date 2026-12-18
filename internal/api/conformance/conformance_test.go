@@ -57,6 +57,7 @@ func TestContract(t *testing.T) {
 		t.Run("intent", func(t *testing.T) { testIntent(t, h) })
 		t.Run("description", func(t *testing.T) { testDescription(t, h) })
 		t.Run("described intent", func(t *testing.T) { testDescribedIntent(t, h) })
+		t.Run("description export", func(t *testing.T) { testDescriptionExport(t, h) })
 		t.Run("intent layers", func(t *testing.T) { testIntentLayers(t, h) })
 		t.Run("intent edits", func(t *testing.T) { testIntentEdits(t, h) })
 		t.Run("intent validation", func(t *testing.T) { testIntentValidation(t, h) })
@@ -2427,6 +2428,10 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 		},
 		func() (int, []byte, error) {
 			r, err := h.c.GetClusterDescriptionWithResponse(ctx, described.Id)
+			return code(r, err)
+		},
+		func() (int, []byte, error) {
+			r, err := h.c.GetClusterDescriptionExportWithResponse(ctx, cl.Id)
 			return code(r, err)
 		},
 		func() (int, []byte, error) {

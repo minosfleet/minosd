@@ -1,0 +1,334 @@
+package intentview
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+	"golang.org/x/mod/semver"
+
+	"github.com/minosfleet/minosd/internal/api/server"
+	core "github.com/minosfleet/minosd/internal/intent"
+	"github.com/minosfleet/minosd/internal/machinekeys"
+)
+
+// The export renders a cluster's intent as description files, the inverse
+// of DescribedTarget's rendering: the intent's own text as a layer `to:
+// all`, a role layer as `to: {role}`, a layer for one machine (by its id
+// or by keys the agent matched) as `to: {machine}`, every machine the hub
+// sees listed and matched by its host name, or its address when it has
+// none. What has no place in the format (the whole form, a labels layer,
+// removals, a text the hub now refuses, a layer whose machine cannot be
+// named) is left out and said, never guessed.
+
+// ExportFile is the description file's path among an export's files.
+const ExportFile = "cluster.yaml"
+
+// ErrNoVersions is returned when no machine of the cluster reports the
+// Talos and Kubernetes versions it runs: the files would name none.
+var ErrNoVersions = errors.New("no machine of the cluster reports its Talos and Kubernetes versions yet")
+
+// Export is a cluster's intent as description files.
+type Export struct {
+	// Files are the description file first, then the layer files it
+	// names, each with its text.
+	Files   []server.DescriptionFile
+	Omitted []server.DescriptionExportOmitted
+	// IntentVersion is the intent's version; 0 when there is none.
+	IntentVersion int64
+}
+
+// ExportOf renders the intent in (nil for none) with its layers, for the
+// cluster named name whose machines are machines. The layers are as the
+// API lists them, Matched given for a match layer; their order is the
+// order they take effect, whatever order they come in.
+func ExportOf(name string, in *server.ClusterIntent, layers []server.IntentLayer, machines []server.Machine) (Export, error) {
+	var out Export
+	talos, kube := newest(machines)
+	if talos == "" || kube == "" {
+		return out, ErrNoVersions
+	}
+	omit := func(o server.DescriptionExportOmission, layerID, machineID, detail string) {
+		v := server.DescriptionExportOmitted{Omission: o, Detail: detail}
+		if layerID != "" {
+			v.LayerId = &layerID
+		}
+		if machineID != "" {
+			v.MachineId = &machineID
+		}
+		out.Omitted = append(out.Omitted, v)
+	}
+
+	listed, names := exportMachines(machines, omit)
+	f := exportDoc{APIVersion: "minosd.io/v1alpha1", Kind: "Cluster"}
+	f.Metadata.Name = nameOf(name, "cluster")
+	f.Spec.Versions = exportVersions{Talos: talos, Kubernetes: kube, Contract: semver.MajorMinor(talos)}
+	f.Spec.Base = "imported"
+	f.Spec.Machines = listed
+
+	var texts []server.DescriptionFile
+	used := map[string]bool{}
+	add := func(to any, base, text string) {
+		path := "patches/" + base + ".yaml"
+		for n := 2; used[path]; n++ {
+			path = fmt.Sprintf("patches/%s-%d.yaml", base, n)
+		}
+		used[path] = true
+		f.Spec.Layers = append(f.Spec.Layers, exportLayer{To: to, File: path})
+		texts = append(texts, server.DescriptionFile{Path: path, Text: &text})
+	}
+
+	if in != nil {
+		out.IntentVersion = in.Version
+		if in.Form == server.IntentFormWhole {
+			omit(server.ExportOmittedWholeForm, "", "", "the intent is the machines' whole configuration; a description renders the patches form, so nothing of it is exported")
+			layers = nil
+		} else {
+			text := ""
+			if in.Patches != nil {
+				text = *in.Patches
+			}
+			switch {
+			case in.Removals != nil && len(*in.Removals) > 0:
+				omit(server.ExportOmittedRemovals, "", "", "the intent's own text removes fields (the revert of an apply), which a description cannot say: its text is not exported")
+			case refuses(text):
+				omit(server.ExportOmittedRefusedText, "", "", "this hub now refuses the intent's own text: replace it in the intent first")
+			case strings.TrimSpace(text) != "":
+				add(exportAll, "all", text)
+			}
+		}
+	}
+
+	type ordered struct {
+		l    server.IntentLayer
+		t    LayerTarget
+		rank int
+	}
+	var ls []ordered
+	for _, l := range layers {
+		t, problem := ReadTarget(l.Target)
+		if problem != "" {
+			// A kept target is read before it is kept: one that cannot be
+			// read now is said, never guessed.
+			omit(server.ExportOmittedRefusedText, l.Id, "", "this hub cannot read the layer's target")
+			continue
+		}
+		ls = append(ls, ordered{l, t, t.Rank})
+	}
+	slices.SortStableFunc(ls, func(a, b ordered) int {
+		switch {
+		case a.rank != b.rank:
+			return a.rank - b.rank
+		case a.l.Position != b.l.Position:
+			return int(a.l.Position) - int(b.l.Position)
+		}
+		return strings.Compare(a.l.Id, b.l.Id)
+	})
+	for _, o := range ls {
+		l := o.l
+		text := ""
+		if l.Patches != nil {
+			text = *l.Patches
+		}
+		switch {
+		case l.Removals != nil && len(*l.Removals) > 0:
+			omit(server.ExportOmittedRemovals, l.Id, "", "the layer removes fields (the revert of an apply), which a description cannot say")
+			continue
+		case l.Refused != nil || refuses(text):
+			omit(server.ExportOmittedRefusedText, l.Id, "", "this hub now refuses the layer's text: replace it in the intent first")
+			continue
+		}
+		switch {
+		case o.rank == RankRole:
+			r, _ := l.Target.AsIntentLayerRoleTarget()
+			add(map[string]string{"role": string(r.Role)}, string(r.Role), text)
+		case o.rank == RankLabels:
+			omit(server.ExportOmittedLabelsLayer, l.Id, "", "a layer for node labels: a description has no group by labels yet")
+		case o.t.Match != nil:
+			id := ""
+			if l.Matched != nil && l.Matched.State == server.IntentMatchMatched && len(l.Matched.MachineIds) == 1 {
+				id = l.Matched.MachineIds[0]
+			}
+			if id == "" {
+				omit(server.ExportOmittedMatchUnresolved, l.Id, "", "the layer names its machine by keys that the agent has not matched to one machine of the cluster")
+				continue
+			}
+			if n, ok := names[id]; ok {
+				add(map[string]string{"machine": n}, "machines/"+n, text)
+			} else {
+				omit(server.ExportOmittedMachineGone, l.Id, "", "the machine the layer's keys matched is not one the hub sees in the cluster now, or has no name to export")
+			}
+		default:
+			if n, ok := names[o.t.MachineID]; ok {
+				add(map[string]string{"machine": n}, "machines/"+n, text)
+			} else {
+				omit(server.ExportOmittedMachineGone, l.Id, "", "the layer's machine is not one the hub sees in the cluster now, or has no name to export")
+			}
+		}
+	}
+
+	head := "# Exported by the hub from the cluster's intent"
+	if out.IntentVersion > 0 {
+		head += fmt.Sprintf(", version %d", out.IntentVersion)
+	}
+	head += ". Review it before you push.\n"
+	if len(out.Omitted) > 0 {
+		head += "# Partial: the export's answer lists what it left out.\n"
+	}
+	doc, err := yaml.Marshal(&f)
+	if err != nil {
+		return Export{}, err
+	}
+	text := head + string(doc)
+	out.Files = append([]server.DescriptionFile{{Path: ExportFile, Text: &text}}, texts...)
+	if out.Omitted == nil {
+		out.Omitted = []server.DescriptionExportOmitted{}
+	}
+	return out, nil
+}
+
+// exportAll is the target `all`.
+const exportAll = "all"
+
+type (
+	exportDoc struct {
+		APIVersion string `yaml:"apiVersion"`
+		Kind       string `yaml:"kind"`
+		Metadata   struct {
+			Name string `yaml:"name"`
+		} `yaml:"metadata"`
+		Spec exportSpec `yaml:"spec"`
+	}
+	exportSpec struct {
+		Versions exportVersions  `yaml:"versions"`
+		Base     string          `yaml:"base"`
+		Machines []exportMachine `yaml:"machines,omitempty"`
+		Layers   []exportLayer   `yaml:"layers,omitempty"`
+	}
+	exportVersions struct {
+		Talos      string `yaml:"talos"`
+		Kubernetes string `yaml:"kubernetes"`
+		Contract   string `yaml:"contract"`
+	}
+	exportMachine struct {
+		Name  string            `yaml:"name"`
+		Match map[string]string `yaml:"match,flow"`
+		Role  string            `yaml:"role"`
+	}
+	exportLayer struct {
+		To   any    `yaml:"to"`
+		File string `yaml:"file"`
+	}
+)
+
+// refuses says whether the hub refuses a text of the patches form.
+func refuses(text string) bool {
+	if text == "" {
+		return false
+	}
+	_, refused := core.Check(text)
+	return len(refused) > 0
+}
+
+// newest gives the newest Talos and Kubernetes versions the machines run,
+// in the form vX.Y.Z; empty when none reports one.
+func newest(machines []server.Machine) (talos, kube string) {
+	pick := func(cur, v string) string {
+		if !releaseForm.MatchString(v) {
+			return cur
+		}
+		if cur == "" || semver.Compare(v, cur) > 0 {
+			return v
+		}
+		return cur
+	}
+	for _, m := range machines {
+		talos = pick(talos, m.Versions.Talos)
+		if m.Versions.Kubelet != nil {
+			kube = pick(kube, *m.Versions.Kubelet)
+		}
+	}
+	return talos, kube
+}
+
+var (
+	releaseForm = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
+	// exportName is the description's rule for a name.
+	exportName = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,61}[a-z0-9])?$`)
+	notName    = regexp.MustCompile(`[^a-z0-9.-]+`)
+)
+
+// nameOf makes s a name the description takes, or fallback.
+func nameOf(s, fallback string) string {
+	s = notName.ReplaceAllString(strings.ToLower(s), "-")
+	if len(s) > 63 {
+		s = s[:63]
+	}
+	s = strings.Trim(s, ".-")
+	if !exportName.MatchString(s) {
+		return fallback
+	}
+	return s
+}
+
+// exportMachines lists the machines under unique names, each matched by
+// its host name, or by its address where it has none or shares it; names
+// maps a machine's id to its name. A machine with neither is said.
+func exportMachines(machines []server.Machine, omit func(server.DescriptionExportOmission, string, string, string)) ([]exportMachine, map[string]string) {
+	hosts := map[string]int{}
+	for _, m := range machines {
+		// The agent compares host names without case, as keys are read.
+		hosts[strings.ToLower(m.Hostname)]++
+	}
+	sorted := slices.Clone(machines)
+	slices.SortStableFunc(sorted, func(a, b server.Machine) int {
+		if a.Role != b.Role {
+			// Control planes first, as an owner reads a cluster.
+			if a.Role == server.Controlplane {
+				return -1
+			}
+			if b.Role == server.Controlplane {
+				return 1
+			}
+		}
+		return strings.Compare(a.Hostname+"\x00"+a.Id, b.Hostname+"\x00"+b.Id)
+	})
+	var out []exportMachine
+	names := map[string]string{}
+	taken := map[string]bool{}
+	for i, m := range sorted {
+		match := map[string]string{}
+		if k, problem := machinekeys.Check(machinekeys.Keys{Hostname: m.Hostname}); m.Hostname != "" && hosts[strings.ToLower(m.Hostname)] == 1 && problem == "" {
+			match["hostname"] = k.Hostname
+		} else if len(m.Addresses) > 0 {
+			if k, problem := machinekeys.Check(machinekeys.Keys{Address: m.Addresses[0]}); problem == "" {
+				match["address"] = k.Address
+			}
+		}
+		if len(match) == 0 {
+			omit(server.ExportOmittedMachineWithoutKey, "", m.Id, "the machine has no host name and no address the hub could name it by: it is not listed")
+			continue
+		}
+		role := "worker"
+		if m.Role == server.Controlplane {
+			role = "controlplane"
+		}
+		named := m.Hostname
+		if named == "" {
+			named = match["address"]
+		}
+		base := nameOf(named, fmt.Sprintf("machine-%d", i+1))
+		n := base
+		for k := 2; taken[n]; k++ {
+			// Room for the suffix: a cut name would come back taken.
+			n = nameOf(fmt.Sprintf("%s-%d", strings.TrimRight(base[:min(len(base), 56)], ".-"), k), fmt.Sprintf("machine-%d-%d", i+1, k))
+		}
+		taken[n] = true
+		names[m.Id] = n
+		out = append(out, exportMachine{Name: n, Match: match, Role: role})
+	}
+	return out, names
+}

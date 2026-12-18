@@ -1,0 +1,211 @@
+package intentview
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/describe"
+)
+
+func aMachine(id, host, addr string, role server.MachineRole, talos, kube string) server.Machine {
+	m := server.Machine{Id: id, Hostname: host, Role: role, Addresses: []string{addr}}
+	m.Versions.Talos = talos
+	if kube != "" {
+		m.Versions.Kubelet = &kube
+	}
+	return m
+}
+
+func aLayer(t *testing.T, id, target, text string, position int32) server.IntentLayer {
+	t.Helper()
+	tg, _, err := StoredTarget(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := server.IntentLayer{Id: id, Target: tg, Position: position}
+	if text != "" {
+		l.Patches = &text
+	}
+	return l
+}
+
+func sysctl(v string) string { return "machine:\n  sysctls:\n    net.core.somaxconn: \"" + v + "\"\n" }
+
+// An exported intent, pushed as it is, gives every machine it lists the
+// same layers in the same order as the intent did, but for what it says
+// it left out.
+func TestAnExportRendersBackToTheIntent(t *testing.T) {
+	machines := []server.Machine{
+		aMachine("m-w1", "w-1", "10.0.0.11", server.Worker, "v1.14.5", "v1.36.3"),
+		aMachine("m-cp", "cp-1", "10.0.0.1", server.Controlplane, "v1.14.7", "v1.36.3"),
+		aMachine("m-w2", "", "10.0.0.12", server.Worker, "v1.14.7", "v1.35.9"),
+		aMachine("m-w3", "w-3", "10.0.0.13", server.Worker, "v1.14.7", ""),
+	}
+	text := sysctl("1")
+	in := &server.ClusterIntent{Version: 7, Patches: &text}
+	matched := aLayer(t, "ly-match", `{"kind":"match","match":{"mac":"aa:bb:cc:dd:ee:ff"}}`, sysctl("6"), 0)
+	matched.Matched = &server.IntentLayerMatched{State: server.IntentMatchMatched, MachineIds: []string{"m-w2"}}
+	unresolved := aLayer(t, "ly-unres", `{"kind":"match","match":{"serial":"SN-9"}}`, sysctl("7"), 1)
+	unresolved.Matched = &server.IntentLayerMatched{State: server.IntentMatchNone, MachineIds: []string{}}
+	removing := aLayer(t, "ly-rm", `{"kind":"role","role":"worker"}`, "", 9)
+	removing.Removals = &[]server.IntentRemoval{{Document: "v1alpha1", Path: "machine.sysctls"}}
+	layers := []server.IntentLayer{
+		aLayer(t, "ly-m1", `{"kind":"machine","machineId":"m-w1"}`, sysctl("5"), 0),
+		aLayer(t, "ly-w2", `{"kind":"role","role":"worker"}`, sysctl("3"), 2),
+		aLayer(t, "ly-w1", `{"kind":"role","role":"worker"}`, sysctl("2"), 1),
+		aLayer(t, "ly-cp", `{"kind":"role","role":"controlplane"}`, sysctl("4"), 0),
+		aLayer(t, "ly-lab", `{"kind":"labels","labels":{"tier":"web"}}`, sysctl("8"), 0),
+		aLayer(t, "ly-gone", `{"kind":"machine","machineId":"m-gone"}`, sysctl("9"), 1),
+		matched, unresolved, removing,
+	}
+	ex, err := ExportOf("Prod EU", in, layers, machines)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ex.IntentVersion != 7 || ex.Files[0].Path != ExportFile {
+		t.Fatalf("export: %d %s", ex.IntentVersion, ex.Files[0].Path)
+	}
+	omitted := map[string]server.DescriptionExportOmission{}
+	for _, o := range ex.Omitted {
+		if o.LayerId != nil {
+			omitted[*o.LayerId] = o.Omission
+		}
+	}
+	want := map[string]server.DescriptionExportOmission{
+		"ly-lab": server.ExportOmittedLabelsLayer, "ly-gone": server.ExportOmittedMachineGone,
+		"ly-unres": server.ExportOmittedMatchUnresolved, "ly-rm": server.ExportOmittedRemovals,
+	}
+	if len(omitted) != len(want) || len(ex.Omitted) != len(want) {
+		t.Errorf("omitted: %v", ex.Omitted)
+	}
+	for id, o := range want {
+		if omitted[id] != o {
+			t.Errorf("%s: omitted as %q, want %q", id, omitted[id], o)
+		}
+	}
+	head := *ex.Files[0].Text
+	for _, s := range []string{"version 7", "Partial", "name: prod-eu", "talos: v1.14.7", "kubernetes: v1.36.3", "contract: v1.14", "base: imported", "{address: 10.0.0.12}", "{hostname: cp-1}"} {
+		if !strings.Contains(head, s) {
+			t.Errorf("the description file has no %q:\n%s", s, head)
+		}
+	}
+
+	u := describe.Upload{File: ExportFile}
+	for _, f := range ex.Files {
+		u.Files = append(u.Files, describe.UploadFile{Path: f.Path, Text: *f.Text})
+	}
+	d, ps, err := describe.CheckUpload(context.Background(), u)
+	if err != nil || d == nil {
+		t.Fatalf("the export is not a description the hub keeps: %v %v\n%s", ps, err, head)
+	}
+	if _, ps := d.IntentLayers(); ps != nil {
+		t.Fatalf("the export does not render: %v", ps)
+	}
+
+	// What the intent gives each machine, the omitted layers aside.
+	byName := map[string]string{"w-1": "m-w1", "cp-1": "m-cp", "10.0.0.12": "m-w2", "w-3": "m-w3"}
+	roleOf := map[string]server.MachineRole{"m-w1": server.Worker, "m-cp": server.Controlplane, "m-w2": server.Worker, "m-w3": server.Worker}
+	intentGives := func(id string) []string {
+		out := []string{text}
+		ordered := []string{"ly-cp", "ly-w1", "ly-w2", "ly-m1", "ly-match"}
+		reach := map[string]func(string) bool{
+			"ly-cp":    func(id string) bool { return roleOf[id] == server.Controlplane },
+			"ly-w1":    func(id string) bool { return roleOf[id] == server.Worker },
+			"ly-w2":    func(id string) bool { return roleOf[id] == server.Worker },
+			"ly-m1":    func(id string) bool { return id == "m-w1" },
+			"ly-match": func(id string) bool { return id == "m-w2" },
+		}
+		for _, l := range ordered {
+			if reach[l](id) {
+				for _, x := range layers {
+					if x.Id == l {
+						out = append(out, *x.Patches)
+					}
+				}
+			}
+		}
+		return out
+	}
+	if len(d.Machines) != len(machines) {
+		t.Fatalf("machines listed: %d", len(d.Machines))
+	}
+	for _, m := range d.Machines {
+		id, ok := byName[m.Name]
+		if !ok {
+			t.Fatalf("an exported machine named %q", m.Name)
+		}
+		var got []string
+		for _, s := range d.Steps(m) {
+			got = append(got, string(s.Patch))
+		}
+		if w := intentGives(id); !slices.Equal(got, w) {
+			t.Errorf("%s: the export gives\n%q\nthe intent gave\n%q", m.Name, got, w)
+		}
+	}
+}
+
+// The whole form is not exported, and said; a text the hub refuses is
+// not exported; a cluster with no versions to name gets none.
+func TestAnExportSaysWhatItCannotExport(t *testing.T) {
+	machines := []server.Machine{aMachine("m-1", "n-1", "10.0.0.1", server.Controlplane, "v1.14.7", "v1.36.3")}
+	text := sysctl("1")
+	whole := &server.ClusterIntent{Version: 3, Patches: &text, Form: server.IntentFormWhole}
+	ex, err := ExportOf("c", whole, []server.IntentLayer{aLayer(t, "ly-1", `{"kind":"role","role":"worker"}`, sysctl("2"), 0)}, machines)
+	if err != nil || len(ex.Omitted) != 1 || ex.Omitted[0].Omission != server.ExportOmittedWholeForm || len(ex.Files) != 1 {
+		t.Errorf("whole form: %v %v %d", err, ex.Omitted, len(ex.Files))
+	}
+	secret := "machine:\n  token: abcdef.0123456789abcdef\n"
+	ex, err = ExportOf("c", &server.ClusterIntent{Version: 1, Patches: &secret}, nil, machines)
+	if err != nil || len(ex.Omitted) != 1 || ex.Omitted[0].Omission != server.ExportOmittedRefusedText || len(ex.Files) != 1 {
+		t.Errorf("a refused text: %v %v %d", err, ex.Omitted, len(ex.Files))
+	}
+	for _, f := range ex.Files {
+		if strings.Contains(*f.Text, "0123456789") {
+			t.Error("the export repeats a refused text")
+		}
+	}
+	for _, o := range ex.Omitted {
+		if strings.Contains(o.Detail, "0123456789") {
+			t.Error("an omission repeats a refused text")
+		}
+	}
+	noKube := []server.Machine{aMachine("m-1", "n-1", "10.0.0.1", server.Controlplane, "v1.14.7", "")}
+	if _, err := ExportOf("c", nil, nil, noKube); !errors.Is(err, ErrNoVersions) {
+		t.Errorf("no Kubernetes version: %v", err)
+	}
+	// No intent: the machines and versions alone, nothing left out.
+	ex, err = ExportOf("c", nil, nil, machines)
+	if err != nil || ex.IntentVersion != 0 || len(ex.Omitted) != 0 || len(ex.Files) != 1 || strings.Contains(*ex.Files[0].Text, "Partial") {
+		t.Errorf("no intent: %v %+v", err, ex)
+	}
+}
+
+// Machine names are unique and of the description's form, also for host
+// names that are long, shared, or not names at all.
+func TestAnExportNamesEveryMachineOnce(t *testing.T) {
+	long := strings.Repeat("a", 70)
+	machines := []server.Machine{
+		aMachine("m-1", long, "10.0.0.1", server.Worker, "v1.14.7", "v1.36.3"),
+		aMachine("m-2", long+"b", "10.0.0.2", server.Worker, "v1.14.7", "v1.36.3"),
+		aMachine("m-3", "Same", "10.0.0.3", server.Worker, "v1.14.7", "v1.36.3"),
+		aMachine("m-4", "same", "10.0.0.4", server.Worker, "v1.14.7", "v1.36.3"),
+		aMachine("m-5", "", "", server.Worker, "v1.14.7", "v1.36.3"),
+	}
+	machines[4].Addresses = nil
+	ex, err := ExportOf("c", nil, nil, machines)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ex.Omitted) != 1 || ex.Omitted[0].Omission != server.ExportOmittedMachineWithoutKey || *ex.Omitted[0].MachineId != "m-5" {
+		t.Errorf("omitted: %v", ex.Omitted)
+	}
+	u := describe.Upload{File: ExportFile, Files: []describe.UploadFile{{Path: ExportFile, Text: *ex.Files[0].Text}}}
+	d, ps, err := describe.CheckUpload(context.Background(), u)
+	if err != nil || d == nil || len(d.Machines) != 4 {
+		t.Fatalf("%v %v\n%s", ps, err, *ex.Files[0].Text)
+	}
+}

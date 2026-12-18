@@ -148,10 +148,11 @@ var needs = map[string]need{
 	"listClusterMachines":  {1, "cluster", false},
 
 	// The description: like the intent.
-	"createClusterDescription":  {2, "cluster", false},
-	"getClusterDescription":     {1, "cluster", false},
-	"replaceClusterDescription": {2, "cluster", false},
-	"deleteClusterDescription":  {2, "cluster", false},
+	"createClusterDescription":    {2, "cluster", false},
+	"getClusterDescription":       {1, "cluster", false},
+	"getClusterDescriptionExport": {1, "cluster", false},
+	"replaceClusterDescription":   {2, "cluster", false},
+	"deleteClusterDescription":    {2, "cluster", false},
 
 	// The intent: viewers read it, operators write it, like the cluster.
 	"createClusterIntent":    {2, "cluster", false},

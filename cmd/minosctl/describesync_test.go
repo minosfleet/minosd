@@ -321,3 +321,60 @@ func TestDescribeFirstPushReadsTheHubsAnswers(t *testing.T) {
 		t.Errorf("an intent of the whole form: %d %s", code, errOut)
 	}
 }
+
+// With no description on the hub, pull writes the export of the cluster's
+// intent and no record of a pull: the first push of it is a create. A
+// hub that cannot export says why, and a directory that holds a pulled
+// description is not written over with an export.
+func TestDescribePullWritesTheExportWithoutADescription(t *testing.T) {
+	exportStatus := http.StatusOK
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1alpha1/clusters/cl-1":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":"cl-1","name":"example","etag":"e","createdAt":"2026-12-18T00:00:00Z","attachment":{"state":"connected","mode":"observe"}}`))
+		case "/api/v1alpha1/clusters/cl-1/description/export":
+			if exportStatus != http.StatusOK {
+				w.Header().Set("Content-Type", "application/problem+json")
+				w.WriteHeader(exportStatus)
+				_, _ = w.Write([]byte(`{"type":"about:blank","title":"t","status":409,"detail":"no machine of the cluster reports its Talos and Kubernetes versions yet"}`))
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"file":"cluster.yaml","files":[{"path":"cluster.yaml","text":"kind: Cluster\n"},{"path":"patches/all.yaml","text":"machine: {}\n"}],"intentVersion":4,"partial":true,"omitted":[{"omission":"labelsLayer","layerId":"ly-1","detail":"a layer for node labels: a description has no group by labels yet"}]}`))
+		default:
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"type":"about:blank","title":"t","status":404}`))
+		}
+	}))
+	t.Cleanup(ts.Close)
+	ca := filepath.Join(t.TempDir(), "hub-ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ts.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	args := []string{"describe", "pull", "--cluster-id", "cl-1", "--out", out, "--hub-url", ts.URL, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)}
+	code, stdout, errOut := minosctl(args...)
+	if code != 0 || !strings.Contains(stdout, "wrote the export of its intent, 2 files") || !strings.Contains(stdout, "--replace-intent") || !strings.Contains(stdout, "group by labels") {
+		t.Fatalf("%d %s %s", code, stdout, errOut)
+	}
+	if b, err := os.ReadFile(filepath.Join(out, "patches", "all.yaml")); err != nil || string(b) != "machine: {}\n" {
+		t.Errorf("the layer file: %q %v", b, err)
+	}
+	if _, err := os.Stat(filepath.Join(out, pulledFile)); !os.IsNotExist(err) {
+		t.Errorf("a record of a pull was written for an export: %v", err)
+	}
+	// A directory that holds a pulled description is not written over.
+	held := t.TempDir()
+	if err := os.WriteFile(filepath.Join(held, pulledFile), []byte(`{"hub":"x","clusterId":"cl-1","version":2,"etag":"e2"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errOut := minosctl(append(args[:5:5], append([]string{held}, args[6:]...)...)...); code != 1 || !strings.Contains(errOut, "holds one pulled before") {
+		t.Errorf("over a pulled description: %d %s", code, errOut)
+	}
+	exportStatus = http.StatusConflict
+	if code, _, errOut := minosctl(append(args[:5:5], append([]string{t.TempDir()}, args[6:]...)...)...); code != 1 || !strings.Contains(errOut, "cannot export its intent: no machine") {
+		t.Errorf("no versions: %d %s", code, errOut)
+	}
+}

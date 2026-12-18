@@ -98,10 +98,12 @@ var rules = map[string]rule{
 	// caller may read.
 	// A cluster's description is the owner's files, kept and read back:
 	// written like the intent, read like it (a viewer without the text).
-	"createClusterDescription":  {role: Operator, where: onCluster, param: "clusterId"},
-	"getClusterDescription":     {role: Viewer, where: onCluster, param: "clusterId"},
-	"replaceClusterDescription": {role: Operator, where: onCluster, param: "clusterId"},
-	"deleteClusterDescription":  {role: Operator, where: onCluster, param: "clusterId"},
+	"createClusterDescription": {role: Operator, where: onCluster, param: "clusterId"},
+	"getClusterDescription":    {role: Viewer, where: onCluster, param: "clusterId"},
+	// The export reads the intent: a viewer gets its paths only.
+	"getClusterDescriptionExport": {role: Viewer, where: onCluster, param: "clusterId"},
+	"replaceClusterDescription":   {role: Operator, where: onCluster, param: "clusterId"},
+	"deleteClusterDescription":    {role: Operator, where: onCluster, param: "clusterId"},
 
 	"createClusterIntent":  {role: Operator, where: onCluster, param: "clusterId"},
 	"getClusterIntent":     {role: Viewer, where: onCluster, param: "clusterId"},

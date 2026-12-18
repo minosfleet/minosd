@@ -13,6 +13,9 @@ Each release upgrades in place from the previous one. Every version has
   the intent's other writes are refused (409, problem type
   `described-cluster`). The first push over an intent written apart
   needs `--replace-intent`.
+- The hub exports a cluster's intent as description files
+  (`GET /clusters/{id}/description/export`); `minosctl describe pull`
+  writes the export when the cluster has no description.
 
 ### Upgrade notes
 

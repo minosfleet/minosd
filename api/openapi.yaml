@@ -2596,6 +2596,72 @@ paths:
                 $ref: '#/components/schemas/Problem'
       tags:
         - Description
+  /api/v1alpha1/clusters/{clusterId}/description/export:
+    get:
+      operationId: getClusterDescriptionExport
+      description: |-
+        Render the cluster's intent as description files, also when the cluster has no description.
+        Nothing is stored and nothing changes in the cluster. The first push of the files replaces the
+        intent with their rendering, which gives every machine the same layers for what was exported
+        (push with --replace-intent in minosctl). A cluster none of whose machines reports its Talos
+        and Kubernetes versions yet gets 409: the files would have no versions to name.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DescriptionExport'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Description
   /api/v1alpha1/clusters/{clusterId}/health:
     get:
       operationId: getClusterHealth
@@ -10825,6 +10891,92 @@ components:
       unevaluatedProperties:
         not: {}
       description: The cluster's value at one difference, to take into the intent for the machines named.
+    DescriptionExport:
+      type: object
+      required:
+        - file
+        - files
+        - partial
+        - omitted
+      properties:
+        file:
+          type: string
+          maxLength: 1024
+          description: 'The description file''s path among files: "cluster.yaml".'
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/DescriptionFile'
+          maxItems: 102
+          description: |-
+            The description file first, then the layer files it names. A viewer of the cluster reads them
+            without their text, as for the description.
+        intentVersion:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The intent's version the export was made from; absent when the cluster has no intent.
+        partial:
+          type: boolean
+          description: Whether anything of the intent was left out (omitted is not empty).
+        omitted:
+          type: array
+          items:
+            $ref: '#/components/schemas/DescriptionExportOmitted'
+          maxItems: 256
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        A cluster's intent rendered as description files: a starting point the owner reviews, commits and
+        pushes. Nothing is stored. The intent's own text is a layer `to: all`, a role layer `to: {role}`,
+        a layer for one machine `to: {machine}`; every machine the hub sees is listed under
+        spec.machines, named and matched by its host name (by its address when it has none), with its
+        role; `base: imported`; the newest Talos and Kubernetes versions the machines run. What has no
+        place in the format is not guessed: it is listed in omitted, and partial is true.
+    DescriptionExportOmission:
+      type: string
+      enum:
+        - wholeForm
+        - labelsLayer
+        - removals
+        - refusedText
+        - machineGone
+        - matchUnresolved
+        - machineWithoutKey
+      description: |-
+        Why part of a cluster's intent is not in its export. New values may be added; a client shows the
+        detail for a value it does not know.
+      x-enum-varnames:
+        - ExportOmittedWholeForm
+        - ExportOmittedLabelsLayer
+        - ExportOmittedRemovals
+        - ExportOmittedRefusedText
+        - ExportOmittedMachineGone
+        - ExportOmittedMatchUnresolved
+        - ExportOmittedMachineWithoutKey
+    DescriptionExportOmitted:
+      type: object
+      required:
+        - omission
+        - detail
+      properties:
+        omission:
+          $ref: '#/components/schemas/DescriptionExportOmission'
+        layerId:
+          type: string
+          maxLength: 128
+          description: The layer left out; absent for the intent's own text and for a machine.
+        machineId:
+          type: string
+          maxLength: 128
+          description: The machine left out of spec.machines, for machineWithoutKey.
+        detail:
+          type: string
+          maxLength: 1024
+          description: What was left out and why, in words.
+      unevaluatedProperties:
+        not: {}
+      description: One part of a cluster's intent that its export leaves out. Never repeats a text.
     DescriptionFile:
       type: object
       required:
