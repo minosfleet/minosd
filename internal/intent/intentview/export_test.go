@@ -42,7 +42,9 @@ func TestAnExportRendersBackToTheIntent(t *testing.T) {
 	machines := []server.Machine{
 		aMachine("m-w1", "w-1", "10.0.0.11", server.Worker, "v1.14.5", "v1.36.3"),
 		aMachine("m-cp", "cp-1", "10.0.0.1", server.Controlplane, "v1.14.7", "v1.36.3"),
-		aMachine("m-w2", "", "10.0.0.12", server.Worker, "v1.14.7", "v1.35.9"),
+		// The hub shows a machine whose host name did not leave the
+		// cluster by its address.
+		aMachine("m-w2", "10.0.0.12", "10.0.0.12", server.Worker, "v1.14.7", "v1.35.9"),
 		aMachine("m-w3", "w-3", "10.0.0.13", server.Worker, "v1.14.7", ""),
 	}
 	text := sysctl("1")
@@ -174,6 +176,29 @@ func TestAnExportSaysWhatItCannotExport(t *testing.T) {
 		}
 	}
 	noKube := []server.Machine{aMachine("m-1", "n-1", "10.0.0.1", server.Controlplane, "v1.14.7", "")}
+	// A layer this hub now refuses, by its mark or by its text; a
+	// layer whose keys match several machines; the intent's own text with
+	// removals: each left out and said.
+	refusedLayer := aLayer(t, "ly-ref", `{"kind":"role","role":"worker"}`, sysctl("2"), 0)
+	refusedLayer.Refused = &[]server.IntentRefusedPart{}
+	secretLayer := aLayer(t, "ly-sec", `{"kind":"role","role":"worker"}`, secret, 1)
+	several := aLayer(t, "ly-sev", `{"kind":"match","match":{"serial":"SN-1"}}`, sysctl("3"), 0)
+	several.Matched = &server.IntentLayerMatched{State: server.IntentMatchSeveral, MachineIds: []string{"m-1", "m-2"}}
+	ok := sysctl("1")
+	removing := &server.ClusterIntent{Version: 2, Patches: &ok, Removals: &[]server.IntentRemoval{{Document: "v1alpha1", Path: "machine.sysctls"}}}
+	ex, err = ExportOf("c", removing, []server.IntentLayer{refusedLayer, secretLayer, several}, machines)
+	got := map[server.DescriptionExportOmission]int{}
+	for _, o := range ex.Omitted {
+		got[o.Omission]++
+	}
+	if err != nil || len(ex.Files) != 1 || got[server.ExportOmittedRefusedText] != 2 || got[server.ExportOmittedMatchUnresolved] != 1 || got[server.ExportOmittedRemovals] != 1 {
+		t.Errorf("left out: %v %v %d", err, ex.Omitted, len(ex.Files))
+	}
+	for _, f := range ex.Files {
+		if strings.Contains(*f.Text, "0123456789") {
+			t.Error("the export repeats a refused layer")
+		}
+	}
 	if _, err := ExportOf("c", nil, nil, noKube); !errors.Is(err, ErrNoVersions) {
 		t.Errorf("no Kubernetes version: %v", err)
 	}

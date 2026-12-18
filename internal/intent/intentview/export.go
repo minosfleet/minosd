@@ -3,6 +3,7 @@ package intentview
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"regexp"
 	"slices"
 	"strings"
@@ -29,7 +30,7 @@ const ExportFile = "cluster.yaml"
 
 // ErrNoVersions is returned when no machine of the cluster reports the
 // Talos and Kubernetes versions it runs: the files would name none.
-var ErrNoVersions = errors.New("no machine of the cluster reports its Talos and Kubernetes versions yet")
+var ErrNoVersions = errors.New("no machine of the cluster reports a released Talos and Kubernetes version (vX.Y.Z), which the description names")
 
 // Export is a cluster's intent as description files.
 type Export struct {
@@ -176,7 +177,7 @@ func ExportOf(name string, in *server.ClusterIntent, layers []server.IntentLayer
 	}
 	head += ". Review it before you push.\n"
 	if len(out.Omitted) > 0 {
-		head += "# Partial: the export's answer lists what it left out.\n"
+		head += "# Partial: what was left out is listed in the export's answer (pull printed it).\n"
 	}
 	doc, err := yaml.Marshal(&f)
 	if err != nil {
@@ -280,7 +281,8 @@ func nameOf(s, fallback string) string {
 func exportMachines(machines []server.Machine, omit func(server.DescriptionExportOmission, string, string, string)) ([]exportMachine, map[string]string) {
 	hosts := map[string]int{}
 	for _, m := range machines {
-		// The agent compares host names without case, as keys are read.
+		// Counted without case: two names that differ only in it are
+		// both matched by address, the safer way.
 		hosts[strings.ToLower(m.Hostname)]++
 	}
 	sorted := slices.Clone(machines)
@@ -301,7 +303,7 @@ func exportMachines(machines []server.Machine, omit func(server.DescriptionExpor
 	taken := map[string]bool{}
 	for i, m := range sorted {
 		match := map[string]string{}
-		if k, problem := machinekeys.Check(machinekeys.Keys{Hostname: m.Hostname}); m.Hostname != "" && hosts[strings.ToLower(m.Hostname)] == 1 && problem == "" {
+		if k, problem := machinekeys.Check(machinekeys.Keys{Hostname: m.Hostname}); realHost(m) && hosts[strings.ToLower(m.Hostname)] == 1 && problem == "" {
 			match["hostname"] = k.Hostname
 		} else if len(m.Addresses) > 0 {
 			if k, problem := machinekeys.Check(machinekeys.Keys{Address: m.Addresses[0]}); problem == "" {
@@ -316,7 +318,7 @@ func exportMachines(machines []server.Machine, omit func(server.DescriptionExpor
 		if m.Role == server.Controlplane {
 			role = "controlplane"
 		}
-		named := m.Hostname
+		named := match["hostname"]
 		if named == "" {
 			named = match["address"]
 		}
@@ -331,4 +333,15 @@ func exportMachines(machines []server.Machine, omit func(server.DescriptionExpor
 		out = append(out, exportMachine{Name: n, Match: match, Role: role})
 	}
 	return out, names
+}
+
+// realHost says whether a machine's host name is one Talos gave it: the
+// hub shows a machine whose name did not leave its cluster in clear by
+// its address, which no machine has as its host name.
+func realHost(m server.Machine) bool {
+	if m.Hostname == "" || slices.Contains(m.Addresses, m.Hostname) {
+		return false
+	}
+	_, err := netip.ParseAddr(m.Hostname)
+	return err != nil
 }

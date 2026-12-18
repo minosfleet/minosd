@@ -251,7 +251,7 @@ enum DescriptionExportOmission {
   /** The hub now refuses the text: replace it in the intent first. */
   refusedText,
 
-  /** A layer for one machine that the hub no longer sees in the cluster. */
+  /** A layer for one machine that the hub no longer sees in the cluster, or lists under no name. */
   machineGone,
 
   /** A layer for a machine named by keys that the agent has not matched to one machine. */
@@ -282,8 +282,9 @@ model DescriptionExportOmitted {
  * A cluster's intent rendered as description files: a starting point the owner reviews, commits and
  * pushes. Nothing is stored. The intent's own text is a layer `to: all`, a role layer `to: {role}`,
  * a layer for one machine `to: {machine}`; every machine the hub sees is listed under
- * spec.machines, named and matched by its host name (by its address when it has none), with its
- * role; `base: imported`; the newest Talos and Kubernetes versions the machines run. What has no
+ * spec.machines, named and matched by its host name (by its address when its host name did not
+ * leave the cluster in clear, or is shared), with its role; `base: imported`; the newest Talos
+ * version and the newest kubelet version the machines run, released versions only. What has no
  * place in the format is not guessed: it is listed in omitted, and partial is true.
  */
 model DescriptionExport {
@@ -315,9 +316,11 @@ interface ClusterDescriptionExports {
   /**
    * Render the cluster's intent as description files, also when the cluster has no description.
    * Nothing is stored and nothing changes in the cluster. The first push of the files replaces the
-   * intent with their rendering, which gives every machine the same layers for what was exported
-   * (push with --replace-intent in minosctl). A cluster none of whose machines reports its Talos
-   * and Kubernetes versions yet gets 409: the files would have no versions to name.
+   * intent, whatever version it is then, with their rendering, which gives every listed machine the
+   * same layers for what was exported (push with --replace-intent in minosctl). An intent larger
+   * than a description holds (101 files, 100 layers once rendered) exports to files a push refuses,
+   * with the reason. A cluster none of whose machines reports a released Talos and kubelet version
+   * gets 409: the files would have no versions to name.
    */
   @operationId("getClusterDescriptionExport")
   @get

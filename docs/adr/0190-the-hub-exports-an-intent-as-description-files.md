@@ -18,10 +18,10 @@ configuration, Pulumi's import, Kubernetes' `kubectl get -o yaml`.
   role`, and a layer for one machine `to: machine`. A layer by keys is
   exported only when the agent matched it to one machine.
 - Every machine the hub sees is listed with its role. It is named and
-  matched by its host name, or by its address when it has none or
-  shares it.
-- `base: imported`, with the newest Talos and Kubernetes versions the
-  machines run. With no machine reporting both, the answer is 409.
+  matched by its host name, or by its address when the name did not
+  leave the cluster in clear or is shared.
+- `base: imported`, with the newest released Talos and kubelet
+  versions the machines run. With no machine reporting both, the answer is 409.
 - What the format cannot say is not guessed: the whole form, a labels
   layer, removals, a text the hub now refuses, a layer whose machine
   cannot be named. Each is listed with a reason, and the export says it
