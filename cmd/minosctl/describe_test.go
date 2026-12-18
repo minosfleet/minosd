@@ -78,13 +78,18 @@ func TestDescribeRefusesWithoutTheBundleAndWritesNothing(t *testing.T) {
 // into its own imported base would overwrite what it reads.
 func TestDescribeRefusesOneDirectoryTwice(t *testing.T) {
 	dir := t.TempDir()
+	if err := os.Symlink(dir, filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
 	for _, args := range [][]string{
 		{"--out", dir, "--base", dir + "/."},
 		{"--out", dir, "--patches", dir},
 		{"--out", filepath.Join(dir, "o"), "--base", dir, "--patches", dir},
+		{"--out", dir, "--base", filepath.Join(dir, "link")},
+		{"--out", "../../internal/describe/testdata/example"},
 	} {
 		code, _, stderr := minosctl(append([]string{"describe", "render", "-f", exampleDescription, "--secrets", bundleFile(t)}, args...)...)
-		if code != 2 || !strings.Contains(stderr, "three different directories") {
+		if code != 2 || !strings.Contains(stderr, "are different directories") {
 			t.Errorf("%v: exit %d: %s", args, code, stderr)
 		}
 	}

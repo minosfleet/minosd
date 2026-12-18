@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 
 	"go.yaml.in/yaml/v3"
@@ -29,7 +30,7 @@ to no hub and to no cluster, and sends nothing.
 --secrets is the cluster's secrets bundle, as talosctl gen secrets writes
 it (default: spec.secrets.bundle); a generated base needs it, and is made
 for the contract, the Kubernetes version and the endpoint (the Talos
-version is checked, not rendered: Talos 1.14's configuration names no
+version is checked, not rendered: the generated base names no
 installer image). A bundle
 kept under sops is given with: sops exec-file secrets.sops.yaml 'minosctl
 describe render ... --secrets {}'. --base holds each machine's current
@@ -39,7 +40,8 @@ variables, over the file's spec.values.
 
 The configurations hold the cluster's keys: DIR and every file written
 are made readable by you alone, and a file there that this render did not
-write is named. --out, --base and --patches are different directories.
+write is named. --out, --base, --patches and the description's directory are different
+directories.
 
 Exit codes: 0 done; 1 refused or failed; 2 wrong usage.`
 
@@ -119,8 +121,8 @@ func runDescribeRender(ctx context.Context, args []string, stdout, stderr io.Wri
 		fmt.Fprintln(stderr, "usage: minosctl describe render -f FILE --out DIR [--secrets FILE] [--base DIR] [--values FILE] [--patches DIR]")
 		return 2
 	}
-	if same := sameDirs(*out, *baseDir, *patches); same != "" {
-		fmt.Fprintf(stderr, "minosctl describe: %s: --out, --base and --patches are three different directories\n", same)
+	if same := sameDirs(*out, *baseDir, *patches, filepath.Dir(*file)); same != "" {
+		fmt.Fprintf(stderr, "minosctl describe: %s: --out, --base, --patches and the description's directory are different directories\n", same)
 		return 2
 	}
 	d := describeLoad(ctx, *file, *values, stderr)
@@ -181,9 +183,15 @@ func runDescribeRender(ctx context.Context, args []string, stdout, stderr io.Wri
 }
 
 // sameDirs names a directory given twice among the non-empty ones, or is
-// empty.
+// empty. Two names are the same directory when their absolute forms are
+// equal, after links are followed, or when both exist and are one file
+// (another letter case on macOS).
 func sameDirs(dirs ...string) string {
-	seen := map[string]bool{}
+	type seenDir struct {
+		path string
+		info os.FileInfo
+	}
+	var seen []seenDir
 	for _, d := range dirs {
 		if d == "" {
 			continue
@@ -192,10 +200,16 @@ func sameDirs(dirs ...string) string {
 		if err != nil {
 			return d
 		}
-		if seen[abs] {
-			return d
+		if real, err := filepath.EvalSymlinks(abs); err == nil {
+			abs = real
 		}
-		seen[abs] = true
+		info, _ := os.Stat(abs)
+		for _, s := range seen {
+			if s.path == abs || (info != nil && s.info != nil && os.SameFile(info, s.info)) {
+				return d
+			}
+		}
+		seen = append(seen, seenDir{abs, info})
 	}
 	return ""
 }

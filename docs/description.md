@@ -65,10 +65,11 @@ spec:
   or from `--values FILE`, which wins. An unset variable fails.
 - **The base.** `generated` is Talos's generator for the contract, the
   Kubernetes version and the endpoint, with your secrets bundle. The
-  Talos version is checked and not rendered: Talos 1.14's configuration
-  names no installer image. `imported` is each machine's current
+  Talos version is checked and not rendered: the generated base names no
+  installer image. `imported` is each machine's current
   configuration, for a cluster that ran before it was described. Its
-  role, cluster name and endpoint must be the description's.
+  role and cluster name must be the description's, and its endpoint
+  too when `spec.endpoint` is given.
 
 A layer is refused where the hub refuses a secret (a field Talos
 redacts, a private key), and must pass Talos's validation for the
@@ -87,8 +88,10 @@ minosctl describe render -f cluster.yaml --base current/ --out rendered/   # bas
 The same inputs give the same bytes with the same minosctl. The files
 hold the cluster's keys: the directory and the files are made readable
 by you alone. With `--patches`, each machine's patches are written in
-order, a `replace` as a `$patch: delete` file before its layer; the
-patches of an earlier run there are removed. Applied with `talosctl` over the same base, they give the same
+order, a `replace` as a `$patch: delete` file before its layer; a
+machine's patches of an earlier run are removed. `--out`, `--patches`,
+`--base` and the description's directory are different directories,
+and the first two are made readable by you alone. Applied with `talosctl` over the same base, they give the same
 configuration. You can leave minosd at any time with them.
 
 ## Not yet
