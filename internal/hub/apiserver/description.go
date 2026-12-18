@@ -215,7 +215,7 @@ func (s *Server) CreateClusterDescription(ctx context.Context, req server.Create
 			return err
 		}
 		if conflict {
-			resp = server.CreateClusterDescription409ApplicationProblemPlusJSONResponse(problem(409, wholeIntentHeld))
+			resp = server.CreateClusterDescription409ApplicationProblemPlusJSONResponse(wholeIntentProblem())
 			return nil
 		}
 		row, err := s.saveDescription(ctx, q, req.ClusterId, u, nil)
@@ -337,7 +337,7 @@ func (s *Server) ReplaceClusterDescription(ctx context.Context, req server.Repla
 				return err
 			}
 			if conflict {
-				resp = server.ReplaceClusterDescription409ApplicationProblemPlusJSONResponse(problem(409, wholeIntentHeld))
+				resp = server.ReplaceClusterDescription409ApplicationProblemPlusJSONResponse(wholeIntentProblem())
 				return nil
 			}
 			if row, err = s.saveDescription(ctx, q, req.ClusterId, u, &row); err != nil {

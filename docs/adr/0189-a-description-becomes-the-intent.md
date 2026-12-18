@@ -27,15 +27,14 @@ the agent compares and applies, was written apart, with other targets
   gets 409 `describedCluster`. Deleting the description leaves the
   intent as rendered and writable.
 - Refused at save, on the hub and in `push`:
-  - `replace`, which would need `$patch: delete` beyond node labels and
-    taints;
-  - a rendering past 100 layers or 224 KiB of text, what the agent
-    reads of an intent at once;
-  - a machine key the intent's rule refuses, and two keys the agent
-    reads as one.
+  - `replace`, not applied yet;
+  - a rendering past 100 layers, or whose text with 512 bytes a layer
+    passes 256 KiB, what the agent reads of an intent at once;
+  - a machine key the intent's rule refuses.
+- The hub alone refuses two keys the agent reads as one.
 - The first push over an intent written apart needs `--replace-intent`.
-  The 409s carry the problem type `described-cluster`.
-- An intent of the whole form is not replaced: 409.
+  The 409s are of type `described-cluster`.
+- An intent of the whole form is not replaced: 409 `whole-intent`.
 
 ## Consequences
 

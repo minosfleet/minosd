@@ -118,7 +118,7 @@ func (s *Server) CreateClusterDescription(ctx context.Context, req server.Create
 		return server.CreateClusterDescription422ApplicationProblemPlusJSONResponse(descriptionRefused(problems)), nil
 	}
 	if s.wholeIntent(req.ClusterId) {
-		return server.CreateClusterDescription409ApplicationProblemPlusJSONResponse(problem(409, wholeIntentHeld)), nil
+		return server.CreateClusterDescription409ApplicationProblemPlusJSONResponse(wholeIntentProblem()), nil
 	}
 	v := s.saveDescription(req.ClusterId, *req.Body, d, nil)
 	if err := s.saveDescribed(req.ClusterId, d); err != nil {
@@ -181,7 +181,7 @@ func (s *Server) ReplaceClusterDescription(ctx context.Context, req server.Repla
 	}
 	if !same {
 		if s.wholeIntent(req.ClusterId) {
-			return server.ReplaceClusterDescription409ApplicationProblemPlusJSONResponse(problem(409, wholeIntentHeld)), nil
+			return server.ReplaceClusterDescription409ApplicationProblemPlusJSONResponse(wholeIntentProblem()), nil
 		}
 		v = s.saveDescription(req.ClusterId, *req.Body, d, v)
 		if err := s.saveDescribed(req.ClusterId, d); err != nil {
@@ -293,5 +293,17 @@ func describedProblem() server.Problem {
 func describedConfigImportProblem() server.ConfigImportProblem {
 	p := configImportProblem(describedCluster, server.ConfigImportConflictDescribedCluster)
 	p.Type = ptr(describedProblemType)
+	return p
+}
+
+// wholeIntentType names the problem of a description saved over an intent
+// of the whole form, so that a client tells it from another 409.
+const wholeIntentType = "https://minosd.io/problems/whole-intent"
+
+// wholeIntentProblem is the answer to a description saved over an intent
+// of the whole form.
+func wholeIntentProblem() server.Problem {
+	p := problem(409, wholeIntentHeld)
+	p.Type = ptr(wholeIntentType)
 	return p
 }

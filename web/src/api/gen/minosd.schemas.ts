@@ -2032,8 +2032,9 @@ export interface DescriptionVersions {
  * names, which a pull gives back unchanged. The hub keeps it only when nothing in it is refused or
  * invalid. It holds no secret of the cluster: the files are refused where the intent refuses text
  * (key material anywhere, a field Talos redacts in a layer), a file at the path the description
- * names for its secrets bundle is refused, and so is a machine named by its UUID. The hub does not
- * apply it, and the cluster's intent is not changed by it.
+ * names for its secrets bundle is refused, and so is a machine named by its UUID. Saving it makes
+ * the cluster's intent its rendering (see createClusterDescription); the hub applies the intent
+ * only as an apply request asks.
  */
 export interface ClusterDescription {
   /**

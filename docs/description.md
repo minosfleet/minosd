@@ -137,8 +137,9 @@ compare it with the cluster's. The first push over an intent written
 apart needs `--replace-intent`. While a description is kept, only a push
 changes the intent; its other writes are refused until the description
 is deleted, which leaves the intent as last rendered. A push over an
-intent imported whole is refused, as is one that renders to more than
-100 layers or 224 KiB of layer text, what the agent reads at once.
+intent imported whole is refused, as is one rendering to more than 100
+layers, or past the 256 KiB the agent reads at once (with 512 bytes a
+layer).
 
 ## Not yet
 

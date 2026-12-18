@@ -11,7 +11,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 
-import { ApiError } from "../api/fetcher";
+import { ApiError, describedClusterText, isDescribedCluster } from "../api/fetcher";
 import {
   createClusterIntent,
   editClusterIntent,
@@ -253,13 +253,15 @@ function Review({ c, draft, onDone, onBack }: { c: Cluster; draft: Draft; onDone
       onDone();
     } catch (e) {
       setSaid(
-        e instanceof ApiError && e.status === 422
-          ? "The hub refused the text: see the paths in the Configuration editor."
-          : e instanceof ApiError && e.status === 412
-            ? "The text changed meanwhile: review again."
-            : e instanceof Error && e.message === "refused"
-              ? "The cluster's text is refused: replace it under Configuration first."
-              : "Not saved: the hub did not answer.",
+        isDescribedCluster(e)
+          ? `Not saved: ${describedClusterText}.`
+          : e instanceof ApiError && e.status === 422
+            ? "The hub refused the text: see the paths in the Configuration editor."
+            : e instanceof ApiError && e.status === 412
+              ? "The text changed meanwhile: review again."
+              : e instanceof Error && e.message === "refused"
+                ? "The cluster's text is refused: replace it under Configuration first."
+                : "Not saved: the hub did not answer.",
       );
     } finally {
       setBusy(false);

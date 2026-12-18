@@ -216,7 +216,7 @@ func testDescribedIntent(t *testing.T, h *harness) {
 			t.Fatalf("save the import: %v %d %s", err, r.StatusCode(), r.Body)
 		}
 		r, err := h.c.CreateClusterDescriptionWithResponse(ctx, ci.ClusterId, nil, describedWrite())
-		if err != nil || r.StatusCode() != http.StatusConflict || !strings.Contains(string(r.Body), "whole configuration") {
+		if err != nil || r.StatusCode() != http.StatusConflict || r.ApplicationproblemJSON409 == nil || r.ApplicationproblemJSON409.Type == nil || *r.ApplicationproblemJSON409.Type != "https://minosd.io/problems/whole-intent" {
 			t.Errorf("%v %d %s", err, r.StatusCode(), r.Body)
 		}
 		if d, _ := h.c.GetClusterDescriptionWithResponse(ctx, ci.ClusterId); d.StatusCode() != http.StatusNotFound {

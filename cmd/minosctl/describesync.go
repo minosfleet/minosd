@@ -29,6 +29,10 @@ type pulled struct {
 	Etag      string `json:"etag"`
 }
 
+// wholeIntentType is the problem type of the hub's 409 to a description
+// saved over an intent of the whole form.
+const wholeIntentType = "https://minosd.io/problems/whole-intent"
+
 func readPulled(dir string) (*pulled, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -389,10 +393,20 @@ func runDescribePush(ctx context.Context, args []string, stdout, stderr io.Write
 	if etag == "" {
 		// The first push makes the cluster's intent the description's
 		// rendering: an intent written apart is replaced only when asked.
-		if in, err := c.GetClusterIntentWithResponse(ctx, clusterID); err != nil {
+		// Only a clear "no intent" goes on without the flag: an answer that
+		// says neither is no ground to replace one.
+		in, err := c.GetClusterIntentWithResponse(ctx, clusterID)
+		switch {
+		case err != nil:
 			return fail(1, fmt.Errorf("could not ask the hub at %s: %v", base, unwrapURLError(err)))
-		} else if in.JSON200 != nil && !replaceIntent {
+		case replaceIntent || in.StatusCode() == http.StatusNotFound:
+		case in.JSON200 != nil:
 			return fail(1, fmt.Errorf("the cluster has an intent (version %d) written apart from a description: a push makes the description's rendering its intent. Push with --replace-intent to replace it; its versions stay in the intent's history", in.JSON200.Version))
+		default:
+			if e := refusedCredential(in.StatusCode()); e != nil {
+				return fail(1, e)
+			}
+			return fail(1, fmt.Errorf("could not read the cluster's intent from the hub at %s (%d): push again later, or with --replace-intent", base, in.StatusCode()))
 		}
 		key := rand.Text()
 		r, err := c.CreateClusterDescriptionWithResponse(ctx, clusterID, &client.CreateClusterDescriptionParams{IdempotencyKey: &key}, writeOf(u))
@@ -401,10 +415,11 @@ func runDescribePush(ctx context.Context, args []string, stdout, stderr io.Write
 		}
 		saved, status, refused, body = r.JSON201, r.StatusCode(), r.ApplicationproblemJSON422, r.Body
 		if status == http.StatusConflict {
-			// Two conflicts: a description saved since the push began, or
-			// an intent the description may not replace (its detail says).
-			if p := r.ApplicationproblemJSON409; p != nil && p.Detail != nil && !strings.Contains(*p.Detail, "the cluster has a description; read it") {
-				return fail(1, fmt.Errorf("the hub refused it: %s", printable(*p.Detail)))
+			// Two conflicts: an intent of the whole form, which a
+			// description does not replace (its problem type says), or a
+			// description saved since the push began.
+			if p := r.ApplicationproblemJSON409; p != nil && p.Type != nil && *p.Type == wholeIntentType {
+				return fail(1, errors.New("the hub refused it: the cluster's intent is the machines' whole configuration, which a description does not replace: delete the intent first"))
 			}
 			return fail(1, errors.New("the hub has a description of the cluster now, saved since this push began: pull it first"))
 		}
