@@ -15,7 +15,9 @@ owner must be able to say so, without accepting a version nobody saw.
   ten), and a SHA-256 fingerprint of what was compared, the versions and
   the rendered layers, with the fingerprint of the hub's side it was
   compared with. No text of it is kept. A new offer replaces the last
-  and changes the lead's etag; the same version again changes nothing.
+  and changes the lead's etag; the same version again moves only
+  `offer.at`, under the same etag, so that CI on a timer cannot keep a
+  take from landing.
 - The differences name machines' keys, so only those who read the
   description's text see them; viewers see the count.
 - A person takes the offer with `takeOffer: true` on the same lead and

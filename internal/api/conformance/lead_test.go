@@ -425,8 +425,13 @@ func TestLeadTakesTheOfferThatWasSeen(t *testing.T) {
 	if o := leadNow(person).Offer; o == nil || o.Taken {
 		t.Fatalf("the new offer: %+v", o)
 	}
-	if r := push("2"); r.StatusCode() != http.StatusConflict {
-		t.Fatalf("the version taken before the new offer: %d %s", r.StatusCode(), r.Body)
+	for i := range 2 {
+		if r := push("2"); r.StatusCode() != http.StatusConflict {
+			t.Fatalf("the version taken before the new offer, push %d: %d %s", i+1, r.StatusCode(), r.Body)
+		}
+		if o := leadNow(person).Offer; o == nil || o.Taken {
+			t.Fatalf("the offer of the version taken before, push %d: %+v", i+1, o)
+		}
 	}
 
 	// A change of the hub's side since the offer voids it: a take is
@@ -438,8 +443,13 @@ func TestLeadTakesTheOfferThatWasSeen(t *testing.T) {
 	if r, _ := person.ReplaceClusterDescriptionWithResponse(ctx, cl.Id, &client.ReplaceClusterDescriptionParams{IfMatch: quoted(d.JSON200.Etag)}, aDescription("9")); r.JSON200 == nil {
 		t.Fatalf("a person's write while pending: %d %s", r.StatusCode(), r.Body)
 	}
-	if r := push("2"); r.StatusCode() != http.StatusConflict {
-		t.Fatalf("the version taken against the old side: %d %s", r.StatusCode(), r.Body)
+	for i := range 2 {
+		if r := push("2"); r.StatusCode() != http.StatusConflict {
+			t.Fatalf("the version taken against the old side, push %d: %d %s", i+1, r.StatusCode(), r.Body)
+		}
+		if o := leadNow(person).Offer; o == nil || o.Taken {
+			t.Fatalf("the offer against the new side, push %d: %+v", i+1, o)
+		}
 	}
 	if r := push("4"); r.StatusCode() != http.StatusConflict {
 		t.Fatalf("a version that differs: %d %s", r.StatusCode(), r.Body)
