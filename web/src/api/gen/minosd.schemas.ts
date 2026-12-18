@@ -290,6 +290,7 @@ export const ApplyConflict = {
   ApplyConflictIntentNotCompared: 'intentNotCompared',
   ApplyConflictImportNotUsable: 'importNotUsable',
   ApplyConflictAgentCannotCheckReads: 'agentCannotCheckReads',
+  ApplyConflictAgentCannotRead: 'agentCannotRead',
   ApplyConflictMachineNotImported: 'machineNotImported',
   ApplyConflictPreviewChanged: 'previewChanged',
 } as const;

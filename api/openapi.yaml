@@ -7594,6 +7594,7 @@ components:
         - intentNotCompared
         - importNotUsable
         - agentCannotCheckReads
+        - agentCannotRead
         - machineNotImported
         - previewChanged
       description: Why an apply request was not made, or not canceled (409).
@@ -7617,6 +7618,7 @@ components:
         - ApplyConflictIntentNotCompared
         - ApplyConflictImportNotUsable
         - ApplyConflictAgentCannotCheckReads
+        - ApplyConflictAgentCannotRead
         - ApplyConflictMachineNotImported
         - ApplyConflictPreviewChanged
     ApplyCreateProblem:

@@ -752,12 +752,22 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		if err != nil {
 			return err
 		}
+		blind, err := currentReadFailure(ctx, q, req.ClusterId)
+		if err != nil {
+			return err
+		}
 		switch {
 		case c.ApplySetting != store.ApplyOnRequest:
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the cluster's setting apply is report: the hub takes no apply request for it", server.ApplyConflictApplyOff))
 			return nil
 		case c.AgentMode != store.AgentManage:
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the cluster's agent observes: the owner switches it to the manage mode in the cluster", server.ApplyConflictAgentObserves))
+			return nil
+		case blind != nil:
+			// An agent that cannot read its cluster can neither compare
+			// nor apply: every machine would fail. The remedy is the
+			// owner's, in the cluster.
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(fmt.Sprintf("the cluster's agent cannot read it since %s (%s): nothing can be compared or applied until it reads again", store.Time(blind.Since).UTC().Format(time.RFC3339), blind.Reason), server.ApplyConflictAgentCannotRead))
 			return nil
 		case chosen != nil && !c.AgentChooses:
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the cluster's agent has not said in its session that it takes a request limited to chosen machines (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotChoose))

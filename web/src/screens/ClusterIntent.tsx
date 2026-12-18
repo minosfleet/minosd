@@ -27,6 +27,7 @@ import { Gated } from "../ui/gated";
 import { ago, count, plural, utc } from "../lib/format";
 import { streamLostAt } from "../lib/stream";
 import { isLive, viewState } from "../lib/tone";
+import { readFailureWords } from "../lib/readfailure";
 import { useNow } from "../lib/useNow";
 import { loadFiles, withFiles } from "../lib/minosctl";
 import { movedFor, movedText, pathKey, reasonWords, states, worstOf } from "../lib/intent";
@@ -36,6 +37,7 @@ import { useListKeys, useScreenKey } from "../shell/keys";
 import { meQuery } from "../shell/session";
 import { ApplyButton, applyingRow, ConfirmApply, invalidEverywhere } from "../ui/applyConfirm";
 import { Who } from "../ui/who";
+import { Cmds, TERMINAL } from "../ui/cluster";
 import { Rows, Status } from "../ui/bits";
 import { ClusterFrame } from "../ui/ClusterFrame";
 import { PageHead } from "../ui/head";
@@ -199,6 +201,8 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
   // Every compared node invalid for some path: the agent would refuse each, nothing would be applied.
   const current = (reports.data?.items ?? []).filter((r) => r.comparison === "current").length;
   const invalid = paths.data && reports.data ? invalidEverywhere(nodes.invalid ?? 0, compared, items.filter((p) => !p.refused && p.invalid > 0 && p.invalid === current).length) : "";
+  // An agent that cannot read its cluster can neither compare nor apply (blocked says so): the next step is the owner's.
+  const blind = viewState(c.attachment) === "cannotRead" ? c.attachment.readFailure : undefined;
   const canStart = manage && !blocked(c, operator) && !invalid && !openReq;
   useScreenKey("a", () => setConfirming(true), { enabled: canStart && !confirming && ready });
   // "Apply again" on a request's page, and "Save and apply" on the edit page, come here and open the confirmation once.
@@ -358,6 +362,14 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
           </p>
         )}
         {live && compared > 0 && comparedAt && <p className="stw">Checked {ago(comparedAt, now)} ago</p>}
+        {blind && manage && operator && (
+          <div className="stw" data-blind-apply>
+            <p>
+              Nothing can be applied while the agent cannot read the cluster: {readFailureWords(blind.reason).what}. {readFailureWords(blind.reason).next}
+            </p>
+            <Cmds commands={readFailureWords(blind.reason).commands.map((x) => withFiles(x, loadFiles(c.id)))} label={TERMINAL} />
+          </div>
+        )}
         {beside.length > 0 || ((nodes.notCompared ?? 0) > 0 && compared > 0) || (nodes.nothing ?? 0) > 0 || (nodes.notImported ?? 0) > 0 || reports.data?.partial ? (
           <p className="stw">
             {beside.map((x) => (

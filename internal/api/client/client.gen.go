@@ -271,6 +271,7 @@ const (
 	ApplyConflictAgentCannotCheckReads   ApplyConflict = "agentCannotCheckReads"
 	ApplyConflictAgentCannotChoose       ApplyConflict = "agentCannotChoose"
 	ApplyConflictAgentCannotLayer        ApplyConflict = "agentCannotLayer"
+	ApplyConflictAgentCannotRead         ApplyConflict = "agentCannotRead"
 	ApplyConflictAgentCannotRemove       ApplyConflict = "agentCannotRemove"
 	ApplyConflictAgentObserves           ApplyConflict = "agentObserves"
 	ApplyConflictAgentUpdateOpen         ApplyConflict = "agentUpdateOpen"
@@ -301,6 +302,8 @@ func (e ApplyConflict) Valid() bool {
 	case ApplyConflictAgentCannotChoose:
 		return true
 	case ApplyConflictAgentCannotLayer:
+		return true
+	case ApplyConflictAgentCannotRead:
 		return true
 	case ApplyConflictAgentCannotRemove:
 		return true
