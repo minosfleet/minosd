@@ -184,7 +184,9 @@ A pending lead keeps the writer's last refused version as an offer:
 see the count). If the repository is right and the hub is not, take
 it: `PUT` the same lead with `"takeOffer": true` and the etag you read.
 Run the CI job again: the version that compares as the offer did is
-saved and moves the lead; any other becomes the new offer. Nothing is
+saved and moves the lead; any other becomes the new offer. A change on
+the hub's side since the offer voids it. A take binds the versions and
+the rendered layers; the file's other fields are saved as sent. Nothing is
 applied until you ask, as with any version.
 
 ## Not yet

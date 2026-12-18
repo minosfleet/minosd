@@ -43,8 +43,11 @@ func leadView(l store.ClusterLead, tokenLive, readsText bool) server.ClusterLead
 		v.Source, v.WriterId, v.WriterLive = ptr(l.Source), ptr(l.TokenID), ptr(tokenLive)
 	}
 	if l.OfferFingerprint != "" {
-		var diffs []string
+		diffs := []string{}
 		_ = json.Unmarshal([]byte(l.OfferDifferences), &diffs)
+		if diffs == nil {
+			diffs = []string{}
+		}
 		o := server.LeadOffer{At: store.Time(l.OfferAt), Count: int32(offerCount(diffs)), Differences: []string{}, Taken: l.TakenFingerprint == l.OfferFingerprint}
 		if readsText {
 			o.Differences = diffs
@@ -167,16 +170,25 @@ func (s *Server) leadGate(ctx context.Context, q store.Queries, clusterID string
 	if len(diffs) == 0 {
 		return nil, true, nil
 	}
-	fp := describe.Fingerprint(d)
-	if l.TakenFingerprint != "" && fp == l.TakenFingerprint {
+	// A take holds for the version taken, compared with the reference the
+	// person saw it against: a change of the hub's side since voids it.
+	fp, refFP := describe.Fingerprint(d), describe.Fingerprint(ref)
+	sameOffer := fp == l.OfferFingerprint && refFP == l.OfferReference
+	if sameOffer && l.TakenFingerprint == fp {
 		return nil, true, nil
 	}
-	// The version is kept as an offer a person may take; its text is not.
-	raw, err := json.Marshal(diffs)
-	if err != nil {
-		return nil, false, err
+	if sameOffer {
+		// The same version again: the offer the person reads stays theirs
+		// to take, and its etag with it.
+		l.OfferAt = store.Micros(s.now())
+	} else {
+		// The version is kept as an offer a person may take; its text is not.
+		raw, err := json.Marshal(diffs)
+		if err != nil {
+			return nil, false, err
+		}
+		l.OfferAt, l.OfferDifferences, l.OfferFingerprint, l.OfferReference, l.TakenFingerprint, l.Etag = store.Micros(s.now()), string(raw), fp, refFP, "", newETag()
 	}
-	l.OfferAt, l.OfferDifferences, l.OfferFingerprint, l.TakenFingerprint, l.Etag = store.Micros(s.now()), string(raw), fp, "", newETag()
 	if err := q.PutClusterLead(ctx, l); err != nil {
 		return nil, false, err
 	}
@@ -213,7 +225,7 @@ func (s *Server) activateLead(ctx context.Context, q store.Queries, clusterID st
 		return err
 	}
 	l.State, l.ChangedAt, l.Etag = store.LeadActive, store.Micros(s.now()), newETag()
-	l.OfferAt, l.OfferDifferences, l.OfferFingerprint, l.TakenFingerprint = 0, "[]", "", ""
+	l.OfferAt, l.OfferDifferences, l.OfferFingerprint, l.TakenFingerprint, l.OfferReference = 0, "[]", "", "", ""
 	l.ChangedByKind, l.ChangedByID = savedBy(ctx)
 	return q.PutClusterLead(ctx, l)
 }
@@ -300,9 +312,21 @@ func (s *Server) ReplaceClusterLead(ctx context.Context, req server.ReplaceClust
 		}
 		if take {
 			// The If-Match above ties the take to the offer the person read:
-			// a newer offer changed the etag.
+			// a newer offer changed the etag. "*" names no offer.
+			if strings.TrimSpace(string(req.Params.IfMatch)) == "*" {
+				resp = server.ReplaceClusterLead412ApplicationProblemPlusJSONResponse(problem(412, "a take names the offer it takes: send the etag read with it, not *"))
+				return nil
+			}
 			if cur.State != store.LeadPending || cur.OfferFingerprint == "" {
 				resp = leadConflict(server.LeadConflictNoOffer, "the lead holds no offer to take: it takes one while pending, after its writer sent a version that differed")
+				return nil
+			}
+			ref, omitted, err := leadReference(ctx, q, req.ClusterId)
+			if err != nil {
+				return err
+			}
+			if omitted != nil || describe.Fingerprint(ref) != cur.OfferReference {
+				resp = leadConflict(server.LeadConflictNoOffer, "the hub's side changed since this offer was compared with it, so its differences no longer hold: have the writer send its version again")
 				return nil
 			}
 			cur.TakenFingerprint, cur.Etag, cur.ChangedAt = cur.OfferFingerprint, newETag(), store.Micros(s.now())
@@ -339,7 +363,7 @@ func (s *Server) ReplaceClusterLead(ctx context.Context, req server.ReplaceClust
 			// Only a new label for the same writer: the lead stays as it is.
 			if cur.LeadBy == store.LeadExternal && cur.TokenID == next.TokenID {
 				next.State = cur.State
-				next.OfferAt, next.OfferDifferences, next.OfferFingerprint, next.TakenFingerprint = cur.OfferAt, cur.OfferDifferences, cur.OfferFingerprint, cur.TakenFingerprint
+				next.OfferAt, next.OfferDifferences, next.OfferFingerprint, next.TakenFingerprint, next.OfferReference = cur.OfferAt, cur.OfferDifferences, cur.OfferFingerprint, cur.TakenFingerprint, cur.OfferReference
 			}
 		}
 		// The writer's token goes when the lead leaves it.

@@ -645,6 +645,9 @@ type ClusterLead struct {
 	// TakenFingerprint is the offer a person took: the writer's next
 	// version with this fingerprint moves the lead; "" for none.
 	TakenFingerprint string
+	// OfferReference is describe.Fingerprint of the hub's reference the
+	// offer was compared with: a take holds only while it is the same.
+	OfferReference string
 }
 
 // Who leads, and where a lead stands.

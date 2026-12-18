@@ -231,6 +231,7 @@ type ClusterLead struct {
 	OfferDifferences string
 	OfferFingerprint string
 	TakenFingerprint string
+	OfferReference   string
 }
 
 type ClusterObserved struct {
