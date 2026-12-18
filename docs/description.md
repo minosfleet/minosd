@@ -158,13 +158,13 @@ layer).
 
 By default the hub leads: a push by any operator of the cluster is
 taken. To make a pipeline the only writer, create a token for it and
-move the lead, signed in as yourself (the browser, or the token
-`minosctl login` keeps; no other token may move it):
+move the lead, signed in as yourself (`minosctl login`; no other token
+may move it):
 
 ```sh
 minosctl token create --description CI --role operator --cluster-id ID --limit description
-curl -X PUT .../clusters/ID/lead -H 'If-Match: "hub"' -H "Authorization: Bearer $LOGIN_TOKEN" \
-  -d '{"by":"external","source":"git@example.org:fleet.git","writerId":"tk-..."}'
+minosctl lead external --cluster-id ID --source "git: org/fleet" --writer-id tk-...
+minosctl lead show --cluster-id ID
 ```
 
 A token with the `description` limit can read the cluster, its intent
@@ -175,14 +175,15 @@ and the same rendered layers, byte for byte; names, files and comments
 do not count. A push that differs is refused (409, `lead-not-equal`)
 with the differences, and nothing is saved. Then the lead is `active`,
 and every other push or delete of the description is refused (409,
-`led-elsewhere`, naming the source). `PUT` with `{"by":"hub"}` takes the
+`led-elsewhere`, naming the source). `minosctl lead hub` takes the
 lead back at any time and deletes the writer's token. Do not put a
 credential in `source`: every viewer of the cluster reads it.
 
 A pending lead keeps the writer's last refused version as an offer:
-`GET .../lead` shows when, and how it differed (to operators; viewers
-see the count). If the repository is right and the hub is not, take
-it: `PUT` the same lead with `"takeOffer": true` and the etag you read.
+`lead show` says when, and how it differed (to operators; viewers see
+the count). If the repository is right and the hub is not, take it:
+`minosctl lead take --cluster-id ID --etag E`, with the etag `lead
+show` printed.
 Run the CI job again: the version that compares as the offer did is
 saved and moves the lead; any other becomes the new offer. A change on
 the hub's side since the offer voids it. A take binds the versions and

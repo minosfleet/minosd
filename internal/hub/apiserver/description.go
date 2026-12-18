@@ -214,7 +214,7 @@ func (s *Server) CreateClusterDescription(ctx context.Context, req server.Create
 			resp = server.CreateClusterDescription422ApplicationProblemPlusJSONResponse(descriptionRefused(problems))
 			return nil
 		}
-		refusal, activate, err := s.leadGate(ctx, q, req.ClusterId, d)
+		refusal, activate, err := s.leadGate(ctx, q, ev, req.ClusterId, d)
 		if err != nil {
 			return err
 		}
@@ -238,7 +238,7 @@ func (s *Server) CreateClusterDescription(ctx context.Context, req server.Create
 			return err
 		}
 		if activate {
-			if err := s.activateLead(ctx, q, req.ClusterId); err != nil {
+			if err := s.activateLead(ctx, q, ev, req.ClusterId); err != nil {
 				return err
 			}
 		}
@@ -352,7 +352,7 @@ func (s *Server) ReplaceClusterDescription(ctx context.Context, req server.Repla
 			resp = server.ReplaceClusterDescription422ApplicationProblemPlusJSONResponse(descriptionRefused(problems))
 			return nil
 		}
-		refusal, activate, err := s.leadGate(ctx, q, req.ClusterId, d)
+		refusal, activate, err := s.leadGate(ctx, q, ev, req.ClusterId, d)
 		if err != nil {
 			return err
 		}
@@ -379,7 +379,7 @@ func (s *Server) ReplaceClusterDescription(ctx context.Context, req server.Repla
 		}
 		// The lead moves only once the version it was judged on is saved.
 		if activate {
-			if err := s.activateLead(ctx, q, req.ClusterId); err != nil {
+			if err := s.activateLead(ctx, q, ev, req.ClusterId); err != nil {
 				return err
 			}
 		}
@@ -413,7 +413,7 @@ func (s *Server) DeleteClusterDescription(ctx context.Context, req server.Delete
 			resp = server.DeleteClusterDescription412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag: the description changed since it was read; read it again"))
 			return nil
 		}
-		if refusal, _, err := s.leadGate(ctx, q, req.ClusterId, nil); err != nil {
+		if refusal, _, err := s.leadGate(ctx, q, ev, req.ClusterId, nil); err != nil {
 			return err
 		} else if refusal != nil {
 			resp = server.DeleteClusterDescription409ApplicationProblemPlusJSONResponse(*refusal)

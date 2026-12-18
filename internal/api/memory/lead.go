@@ -140,6 +140,7 @@ func (s *Server) ReplaceClusterLead(_ context.Context, req server.ReplaceCluster
 		}
 	}
 	s.leads[req.ClusterId] = &next
+	s.events.publish(server.ResourceKindClusterLead, req.ClusterId, server.Updated, req.ClusterId)
 	return answer(next), nil
 }
 

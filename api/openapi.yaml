@@ -14972,6 +14972,7 @@ components:
         - upgradeRequest
         - configImport
         - clusterDescription
+        - clusterLead
       description: The kinds of object an event can be about.
     Role:
       type: string
