@@ -393,6 +393,11 @@ func runDescribePush(ctx context.Context, args []string, stdout, stderr io.Write
 		}
 		saved, status, refused, body = r.JSON201, r.StatusCode(), r.ApplicationproblemJSON422, r.Body
 		if status == http.StatusConflict {
+			// Two conflicts: a description saved since the push began, or
+			// an intent the description may not replace (its detail says).
+			if p := r.ApplicationproblemJSON409; p != nil && p.Detail != nil && !strings.Contains(*p.Detail, "has a description") {
+				return fail(1, fmt.Errorf("the hub refused it: %s", printable(*p.Detail)))
+			}
 			return fail(1, errors.New("the hub has a description of the cluster now, saved since this push began: pull it first"))
 		}
 	} else {
@@ -406,6 +411,12 @@ func runDescribePush(ctx context.Context, args []string, stdout, stderr io.Write
 			return fail(1, fmt.Errorf("the description on the hub changed since your pull (version %d here): pull again and merge, or push --force to replace it", lastVersion(last)))
 		case http.StatusNotFound:
 			return fail(1, errors.New("the hub has no description of the cluster now (deleted since your pull), or no such cluster: remove "+pulledFile+" and push again"))
+		case http.StatusConflict:
+			detail := "the cluster's intent cannot take this description"
+			if p := r.ApplicationproblemJSON409; p != nil && p.Detail != nil {
+				detail = *p.Detail
+			}
+			return fail(1, fmt.Errorf("the hub refused it: %s", printable(detail)))
 		}
 	}
 	if e := refusedCredential(status); e != nil {
@@ -433,7 +444,7 @@ func runDescribePush(ctx context.Context, args []string, stdout, stderr io.Write
 	if last != nil && last.Version == saved.Version {
 		fmt.Fprintf(stdout, "%s: unchanged, version %d\n", saved.Name, saved.Version)
 	} else {
-		fmt.Fprintf(stdout, "%s: saved as version %d, %d files\n", saved.Name, saved.Version, len(saved.Files))
+		fmt.Fprintf(stdout, "%s: saved as version %d, %d files; the cluster's intent is its rendering now\n", saved.Name, saved.Version, len(saved.Files))
 	}
 	return 0
 }
