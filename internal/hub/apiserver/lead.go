@@ -35,11 +35,21 @@ func leadOf(ctx context.Context, q store.Queries, clusterID string) (store.Clust
 }
 
 // leadView is a lead as the API shows it; tokenLive says whether the
-// writer's token still works.
-func leadView(l store.ClusterLead, tokenLive bool) server.ClusterLead {
+// writer's token still works, readsText whether the caller may read the
+// offer's differences, which name machines' keys of the description.
+func leadView(l store.ClusterLead, tokenLive, readsText bool) server.ClusterLead {
 	v := server.ClusterLead{ClusterId: l.ClusterID, By: server.LeadBy(l.LeadBy), State: server.LeadState(l.State), Etag: l.Etag}
 	if l.LeadBy == store.LeadExternal {
 		v.Source, v.WriterId, v.WriterLive = ptr(l.Source), ptr(l.TokenID), ptr(tokenLive)
+	}
+	if l.OfferFingerprint != "" {
+		var diffs []string
+		_ = json.Unmarshal([]byte(l.OfferDifferences), &diffs)
+		o := server.LeadOffer{At: store.Time(l.OfferAt), Count: int32(offerCount(diffs)), Differences: []string{}, Taken: l.TakenFingerprint == l.OfferFingerprint}
+		if readsText {
+			o.Differences = diffs
+		}
+		v.Offer = &o
 	}
 	if l.ChangedAt != 0 {
 		v.ChangedAt = ptr(store.Time(l.ChangedAt))
@@ -153,12 +163,39 @@ func (s *Server) leadGate(ctx context.Context, q store.Queries, clusterID string
 		p.Type = ptr(leadNotEqualType)
 		return &p, false, nil
 	}
-	if diffs := describe.Differences(ref, d); len(diffs) > 0 {
-		p := problem(409, "this version differs from what the hub holds, so the lead stays with the hub until a version equal to it arrives: "+strings.Join(diffs, "; "))
-		p.Type = ptr(leadNotEqualType)
-		return &p, false, nil
+	diffs := describe.Differences(ref, d)
+	if len(diffs) == 0 {
+		return nil, true, nil
 	}
-	return nil, true, nil
+	fp := describe.Fingerprint(d)
+	if l.TakenFingerprint != "" && fp == l.TakenFingerprint {
+		return nil, true, nil
+	}
+	// The version is kept as an offer a person may take; its text is not.
+	raw, err := json.Marshal(diffs)
+	if err != nil {
+		return nil, false, err
+	}
+	l.OfferAt, l.OfferDifferences, l.OfferFingerprint, l.TakenFingerprint, l.Etag = store.Micros(s.now()), string(raw), fp, "", newETag()
+	if err := q.PutClusterLead(ctx, l); err != nil {
+		return nil, false, err
+	}
+	p := problem(409, "this version differs from what the hub holds, so the lead stays with the hub until a version equal to it arrives, or a person takes this one: "+strings.Join(diffs, "; "))
+	p.Type = ptr(leadNotEqualType)
+	return &p, false, nil
+}
+
+// offerCount is how many ways an offer differed, read back from its
+// sentences: the last may say how many more there are.
+func offerCount(diffs []string) int {
+	n := len(diffs)
+	if n > 0 {
+		var more int
+		if _, err := fmt.Sscanf(diffs[n-1], "and %d more", &more); err == nil {
+			return n - 1 + more
+		}
+	}
+	return max(n, 1)
 }
 
 // ledElsewhere is the refusal of a write while an external writer leads.
@@ -176,6 +213,7 @@ func (s *Server) activateLead(ctx context.Context, q store.Queries, clusterID st
 		return err
 	}
 	l.State, l.ChangedAt, l.Etag = store.LeadActive, store.Micros(s.now()), newETag()
+	l.OfferAt, l.OfferDifferences, l.OfferFingerprint, l.TakenFingerprint = 0, "[]", "", ""
 	l.ChangedByKind, l.ChangedByID = savedBy(ctx)
 	return q.PutClusterLead(ctx, l)
 }
@@ -195,7 +233,7 @@ func (s *Server) GetClusterLead(ctx context.Context, req server.GetClusterLeadRe
 		if err != nil {
 			return err
 		}
-		v := leadView(l, live)
+		v := leadView(l, live, readsText(ctx, req.ClusterId))
 		if v.ChangedBy != nil {
 			if err := nameActors(ctx, q, v.ChangedBy); err != nil {
 				return err
@@ -234,12 +272,13 @@ func (s *Server) ReplaceClusterLead(ctx context.Context, req server.ReplaceClust
 			return err
 		}
 		same := cur.LeadBy == string(body.By) && cur.Source == textOf(body.Source) && cur.TokenID == textOf(body.WriterId)
+		take := body.TakeOffer != nil && *body.TakeOffer
 		answer := func(l store.ClusterLead) error {
 			live, err := s.leadTokenLive(ctx, q, l)
 			if err != nil {
 				return err
 			}
-			v := leadView(l, live)
+			v := leadView(l, live, readsText(ctx, req.ClusterId))
 			if v.ChangedBy != nil {
 				if err := nameActors(ctx, q, v.ChangedBy); err != nil {
 					return err
@@ -248,14 +287,32 @@ func (s *Server) ReplaceClusterLead(ctx context.Context, req server.ReplaceClust
 			resp = server.ReplaceClusterLead200JSONResponse{Body: v, Headers: server.ReplaceClusterLead200ResponseHeaders{ETag: quoteETag(v.Etag)}}
 			return nil
 		}
-		if same {
+		if take && !same {
+			resp = leadConflict(server.LeadConflictNoOffer, "takeOffer takes the offer of the lead as it is: send the same by, source and writerId")
+			return nil
+		}
+		if same && !take {
 			return answer(cur)
 		}
 		if !matchesIfMatch(req.Params.IfMatch, cur.Etag) {
 			resp = server.ReplaceClusterLead412ApplicationProblemPlusJSONResponse(problem(412, leadIfMatchFailed))
 			return nil
 		}
-		next := store.ClusterLead{ClusterID: req.ClusterId, LeadBy: string(body.By), State: store.LeadActive, ChangedAt: store.Micros(s.now()), Etag: newETag()}
+		if take {
+			// The If-Match above ties the take to the offer the person read:
+			// a newer offer changed the etag.
+			if cur.State != store.LeadPending || cur.OfferFingerprint == "" {
+				resp = leadConflict(server.LeadConflictNoOffer, "the lead holds no offer to take: it takes one while pending, after its writer sent a version that differed")
+				return nil
+			}
+			cur.TakenFingerprint, cur.Etag, cur.ChangedAt = cur.OfferFingerprint, newETag(), store.Micros(s.now())
+			cur.ChangedByKind, cur.ChangedByID = savedBy(ctx)
+			if err := q.PutClusterLead(ctx, cur); err != nil {
+				return err
+			}
+			return answer(cur)
+		}
+		next := store.ClusterLead{ClusterID: req.ClusterId, LeadBy: string(body.By), State: store.LeadActive, ChangedAt: store.Micros(s.now()), Etag: newETag(), OfferDifferences: "[]"}
 		next.ChangedByKind, next.ChangedByID = savedBy(ctx)
 		if body.By == server.LeadByExternal {
 			t, err := q.GetToken(ctx, *body.WriterId)
@@ -279,6 +336,11 @@ func (s *Server) ReplaceClusterLead(ctx context.Context, req server.ReplaceClust
 				return nil
 			}
 			next.State, next.Source, next.TokenID = store.LeadPending, *body.Source, *body.WriterId
+			// Only a new label for the same writer: the lead stays as it is.
+			if cur.LeadBy == store.LeadExternal && cur.TokenID == next.TokenID {
+				next.State = cur.State
+				next.OfferAt, next.OfferDifferences, next.OfferFingerprint, next.TakenFingerprint = cur.OfferAt, cur.OfferDifferences, cur.OfferFingerprint, cur.TakenFingerprint
+			}
 		}
 		// The writer's token goes when the lead leaves it.
 		if cur.TokenID != "" && cur.TokenID != next.TokenID {

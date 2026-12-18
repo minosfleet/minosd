@@ -27,6 +27,10 @@ Each release upgrades in place from the previous one. Every version has
   moves on the writer's first push equal to what the hub holds; other
   writes are then refused (409, `led-elsewhere`). Taking it back to the
   hub deletes the writer's token.
+- A pending lead keeps the writer's last version that differed as an
+  offer (when, and how it differed); a person takes it with
+  `takeOffer`, and the writer's next version that compares as it did
+  moves the lead. A new label for the same writer keeps the lead active.
 - Tokens may be limited to a cluster's description (`minosctl token
   create --limit description`).
 - A description read gives its machines and its layers in the file's

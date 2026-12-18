@@ -179,6 +179,14 @@ and every other push or delete of the description is refused (409,
 lead back at any time and deletes the writer's token. Do not put a
 credential in `source`: every viewer of the cluster reads it.
 
+A pending lead keeps the writer's last refused version as an offer:
+`GET .../lead` shows when, and how it differed (to operators; viewers
+see the count). If the repository is right and the hub is not, take
+it: `PUT` the same lead with `"takeOffer": true` and the etag you read.
+Run the CI job again: the version that compares as the offer did is
+saved and moves the lead; any other becomes the new offer. Nothing is
+applied until you ask, as with any version.
+
 ## Not yet
 
 Rendering the Talos version, the rollout, image schematics, groups

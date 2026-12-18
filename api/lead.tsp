@@ -40,6 +40,31 @@ enum LeadState {
 }
 
 /**
+ * A pending lead's writer sent a version that differed from the hub's reference: it was refused
+ * and nothing of it was saved. A person may take it (takeOffer): the writer's next version that
+ * compares as this one did is then saved and moves the lead.
+ */
+model LeadOffer {
+  /** When the version that differed was refused. */
+  at: utcDateTime;
+
+  /** How many ways it differed; at most ten are named. */
+  @minValue(1)
+  count: int32;
+
+  /**
+   * How it differed, at most ten sentences and "and N more": versions, layer numbers and the
+   * machines a layer reaches, never the text of the configuration. Empty for whoever may not read
+   * the description's text (a viewer), as the machines' keys are of that text.
+   */
+  @maxItems(11)
+  differences: string[];
+
+  /** True once a person took this offer. */
+  taken: boolean;
+}
+
+/**
  * Who leads a cluster's configuration: one writer at a time. Every cluster has one; the hub leads
  * until it is changed. A move to an external writer waits for its first equal version: it is
  * pending until the writer's token sends a description that renders as the hub's reference does,
@@ -80,6 +105,18 @@ model ClusterLead {
   @visibility(Lifecycle.Read)
   writerLive?: boolean;
 
+  /** The writer's last version that differed, while the lead is pending. */
+  @visibility(Lifecycle.Read)
+  offer?: LeadOffer;
+
+  /**
+   * True to take the pending lead's offer: send it with the same by, source and writerId and the
+   * etag read with the offer, so that what is taken is what was seen (a newer offer changes the
+   * etag: 412). 409 noOffer when there is none.
+   */
+  @visibility(Lifecycle.Update)
+  takeOffer?: boolean;
+
   /** Who changed the lead last; absent while it was never changed. */
   @visibility(Lifecycle.Read)
   changedBy?: Actor;
@@ -98,7 +135,7 @@ model ClusterLeadReplace is Replace<ClusterLead, "ClusterLeadReplace">;
 
 /** Why a change of the lead is refused (a write of the description under a lead is refused by its problem type: led-elsewhere or lead-not-equal). Clients must accept values not listed here. */
 // The Go names say whose values they are.
-@extension("x-enum-varnames", #["LeadConflictNotDescribable", "LeadConflictTokenNotFit"])
+@extension("x-enum-varnames", #["LeadConflictNotDescribable", "LeadConflictTokenNotFit", "LeadConflictNoOffer"])
 enum LeadConflict {
   /**
    * The cluster's intent holds what a description cannot say (the export omits part of it): a move
@@ -112,6 +149,9 @@ enum LeadConflict {
    * is an admin of the fleet.
    */
   tokenNotFit,
+
+  /** takeOffer was sent and the lead holds no offer to take. */
+  noOffer,
 }
 
 /** A refusal about the lead, with the word that says which. */

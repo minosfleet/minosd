@@ -10171,6 +10171,10 @@ components:
           type: boolean
           description: "False when the writer's token is gone (deleted or expired): take the lead back to the hub."
           readOnly: true
+        offer:
+          $ref: '#/components/schemas/LeadOffer'
+          description: The writer's last version that differed, while the lead is pending.
+          readOnly: true
         changedBy:
           $ref: '#/components/schemas/Actor'
           description: Who changed the lead last; absent while it was never changed.
@@ -10216,6 +10220,12 @@ components:
             For an external writer: the id of the token that alone sends the cluster's description, one of
             the kind api, limited to the description of this cluster. Absent when the hub leads. Moving the
             lead back to the hub deletes this token.
+        takeOffer:
+          type: boolean
+          description: |-
+            True to take the pending lead's offer: send it with the same by, source and writerId and the
+            etag read with the offer, so that what is taken is what was seen (a newer offer changes the
+            etag: 412). 409 noOffer when there is none.
       unevaluatedProperties:
         not: {}
       description: |-
@@ -13865,10 +13875,47 @@ components:
       enum:
         - notDescribable
         - tokenNotFit
+        - noOffer
       description: 'Why a change of the lead is refused (a write of the description under a lead is refused by its problem type: led-elsewhere or lead-not-equal). Clients must accept values not listed here.'
       x-enum-varnames:
         - LeadConflictNotDescribable
         - LeadConflictTokenNotFit
+        - LeadConflictNoOffer
+    LeadOffer:
+      type: object
+      required:
+        - at
+        - count
+        - differences
+        - taken
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: When the version that differed was refused.
+        count:
+          type: integer
+          format: int32
+          minimum: 1
+          description: How many ways it differed; at most ten are named.
+        differences:
+          type: array
+          items:
+            type: string
+          maxItems: 11
+          description: |-
+            How it differed, at most ten sentences and "and N more": versions, layer numbers and the
+            machines a layer reaches, never the text of the configuration. Empty for whoever may not read
+            the description's text (a viewer), as the machines' keys are of that text.
+        taken:
+          type: boolean
+          description: True once a person took this offer.
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        A pending lead's writer sent a version that differed from the hub's reference: it was refused
+        and nothing of it was saved. A person may take it (takeOffer): the writer's next version that
+        compares as this one did is then saved and moves the lead.
     LeadProblem:
       type: object
       required:
