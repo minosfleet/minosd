@@ -100,8 +100,6 @@ func pullable(p string) string {
 		return "is not a clean path inside the directory"
 	case describe.Hidden(p):
 		return "names a hidden file or directory"
-	case strings.Contains(p, "~"):
-		return "holds a ~, which Windows reads as a short name (GIT~1 is .git)"
 	}
 	return ""
 }

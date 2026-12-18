@@ -76,6 +76,10 @@ func TestAnUploadIsRefused(t *testing.T) {
 			u.Files[1].Path = ".git/hooks/pre-commit"
 			u.Files[0].Text = strings.Replace(u.Files[0].Text, "file: patches/w-1.yaml", "file: .git/hooks/pre-commit", 1)
 		}, `".git/hooks/pre-commit" names a hidden file`},
+		{"a Windows short name", func(u *Upload) {
+			u.Files[1].Path = "GIT~1/config"
+			u.Files[0].Text = strings.Replace(u.Files[0].Text, "file: patches/w-1.yaml", "file: GIT~1/config", 1)
+		}, `"GIT~1/config" names a hidden file`},
 		{"the state file's name", func(u *Upload) { u.File, u.Files[0].Path = ".minosd-description.json", ".minosd-description.json" }, "names a hidden file"},
 		{"a key escaped in a value no layer uses", func(u *Upload) {
 			u.Files[0].Text = strings.Replace(u.Files[0].Text, "    zone: eu-1\n", "    zone: eu-1\n    k: \"-\\x2D---BEGIN EC PRIVATE KEY-\\x2D---\\nMHcCAQEEIBkg4LVWM9nuwNSk3yBxLzTLmVdW/TLrE07bv2s/i1YGoAoGCCqGSM49\\n-----END EC PRIVATE KEY-----\\n\"\n", 1)
