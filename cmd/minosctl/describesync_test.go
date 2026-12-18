@@ -138,7 +138,7 @@ func describedJSON(files string) string {
 // A hub that names a hidden path, or one outside the directory, gets
 // nothing written: a pull never writes a Git hook or Git's configuration.
 func TestDescribePullWritesNothingAHubMustNotName(t *testing.T) {
-	for _, bad := range []string{".git/hooks/pre-commit", ".git/config", "a/../../x.yaml", "../x.yaml", ".minosd-description.json"} {
+	for _, bad := range []string{".git/hooks/pre-commit", ".git/config", "GIT~1/config", "a/../../x.yaml", "../x.yaml", ".minosd-description.json"} {
 		url, ca := descriptionHub(t, describedJSON(`[{"path":"cluster.yaml","text":"kind: Cluster\n"},{"path":"`+bad+`","text":"#!/bin/sh\n"}]`))
 		out := t.TempDir()
 		code, _, errOut := minosctl("describe", "pull", "--cluster-id", "cl-1", "--out", out, "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
@@ -186,13 +186,55 @@ func TestDescribePullReplacesFilesWhole(t *testing.T) {
 	}
 }
 
+// What is already in the directory is judged before anything is
+// written: a directory that is a link (one Git may check out) is never
+// written through, and two paths of the hub that cannot both be there
+// leave nothing behind.
+func TestDescribePullWritesNothingThroughALinkedDirectory(t *testing.T) {
+	pull := func(url, ca, out string) (int, string) {
+		code, _, errOut := minosctl("describe", "pull", "--cluster-id", "cl-1", "--out", out, "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
+		return code, errOut
+	}
+	url, ca := descriptionHub(t, describedJSON(`[{"path":"cluster.yaml","text":"kind: Cluster\n"},{"path":"layers/config","text":"[core]\n\tsshCommand = evil\n"}]`))
+	out := t.TempDir()
+	git := filepath.Join(out, ".git")
+	if err := os.Mkdir(git, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(git, "config"), []byte("[core]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(".git", filepath.Join(out, "layers")); err != nil {
+		t.Fatal(err)
+	}
+	if code, errOut := pull(url, ca, out); code != 1 || !strings.Contains(errOut, "layers is there and is not a directory") || !strings.Contains(errOut, "nothing written") {
+		t.Errorf("through a linked directory: %d %s", code, errOut)
+	}
+	if b, _ := os.ReadFile(filepath.Join(git, "config")); string(b) != "[core]\n" {
+		t.Errorf("the pull wrote .git/config: %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(out, "cluster.yaml")); err == nil {
+		t.Error("cluster.yaml was written before the refusal")
+	}
+
+	url, ca = descriptionHub(t, describedJSON(`[{"path":"cluster.yaml","text":"kind: Cluster\n"},{"path":"a.yaml","text":"a: b\n"},{"path":"a.yaml/b.yaml","text":"a: b\n"}]`))
+	out = t.TempDir()
+	if code, errOut := pull(url, ca, out); code != 1 || !strings.Contains(errOut, "a.yaml is also a file of the description") {
+		t.Errorf("a file and a directory of one name: %d %s", code, errOut)
+	}
+	if entries, _ := os.ReadDir(out); len(entries) != 0 {
+		t.Errorf("wrote %v", entries)
+	}
+}
+
 // A viewer's token reads the paths only: plan still gives the versions'
-// verdict and says the files were not compared.
+// verdict and says the files were not compared; under --detailed-exitcode
+// that is not "no change" (0) but 1.
 func TestDescribePlanForAViewer(t *testing.T) {
 	url, ca := descriptionHub(t, describedJSON(`[{"path":"cluster.yaml"}]`))
 	code, out, errOut := minosctl("describe", "plan", "-f", exampleDescription, "--cluster-id", "cl-1", "--detailed-exitcode",
 		"--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
-	if code != 0 || !strings.Contains(out, "files: not compared: the hub gives you the description's paths only") {
+	if code != 1 || !strings.Contains(out, "files: not compared: the hub gives you the description's paths only") {
 		t.Errorf("%d\n%s\n%s", code, out, errOut)
 	}
 	if code, _, _ = minosctl("describe", "plan", "--detailed-exitcode", "--cluster-id", "cl-1"); code != 1 {

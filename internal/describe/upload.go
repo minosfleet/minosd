@@ -204,6 +204,16 @@ func decodedProblems(file string, data []byte) Problems {
 		case yaml.MappingNode:
 			for i := 0; i+1 < len(n.Content); i += 2 {
 				k, v := n.Content[i], n.Content[i+1]
+				// A key is read as written: a key set by a variable or
+				// a merge could make a `match.uuid` this scan does not see.
+				switch {
+				case k.Tag == VarTag:
+					out = append(out, Problem{Where: file, What: fmt.Sprintf("line %d: !var is read on values, never on keys", k.Line)})
+					continue
+				case k.ShortTag() == "!!merge":
+					out = append(out, Problem{Where: file, What: fmt.Sprintf("line %d: anchors, aliases and merge keys are not read in a description", k.Line)})
+					continue
+				}
 				walk(k, false)
 				if inMatch && k.Value == "uuid" {
 					out = append(out, Problem{Where: file, What: fmt.Sprintf("line %d: match.uuid: a hub never keeps a machine's UUID: Talos derives the key of a disk encrypted with nodeID from it; name the machine by hostname, address, mac or serial", k.Line)})

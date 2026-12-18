@@ -105,8 +105,12 @@ func runDescribePlan(ctx context.Context, args []string, stdout, stderr io.Write
 	kept, err := hubDescription(ctx, c, clusterID)
 	switch diff := fileChanges(u, kept); {
 	case errors.Is(err, errNoText):
-		// A read-only token still gets the versions' verdict.
+		// A read-only token still gets the versions' verdict; under
+		// --detailed-exitcode "no change" is not said of files not seen.
 		fmt.Fprintf(stdout, "files: not compared: %v\n", err)
+		if detailed && code == 0 {
+			code = 1
+		}
 	case err != nil:
 		return fail(1, fmt.Errorf("the files: %w", err))
 	case len(diff) == 0:

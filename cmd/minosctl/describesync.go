@@ -100,6 +100,43 @@ func pullable(p string) string {
 		return "is not a clean path inside the directory"
 	case describe.Hidden(p):
 		return "names a hidden file or directory"
+	case strings.Contains(p, "~"):
+		return "holds a ~, which Windows reads as a short name (GIT~1 is .git)"
+	}
+	return ""
+}
+
+// placeable says why a pull cannot put the hub's path p in root as it
+// stands; "" when it can. Every directory on the way exists as a real
+// directory or not at all, never as a link, and no other path of the
+// same pull is one of those directories.
+func placeable(root *os.Root, p string, all []client.DescriptionFile) string {
+	elems := strings.Split(p, "/")
+	for i := 1; i < len(elems); i++ {
+		dir := strings.Join(elems[:i], "/")
+		for _, o := range all {
+			if o.Path == dir {
+				return fmt.Sprintf("%s is also a file of the description", dir)
+			}
+		}
+		st, err := root.Lstat(filepath.FromSlash(dir))
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			return ""
+		case err != nil:
+			return err.Error()
+		case !st.IsDir():
+			return fmt.Sprintf("%s is there and is not a directory", dir)
+		}
+	}
+	st, err := root.Lstat(filepath.FromSlash(p))
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return ""
+	case err != nil:
+		return err.Error()
+	case !st.Mode().IsRegular():
+		return "is there and is not a plain file"
 	}
 	return ""
 }
@@ -253,6 +290,14 @@ func runDescribePull(ctx context.Context, args []string, stdout, stderr io.Write
 		return fail(1, err)
 	}
 	defer root.Close()
+	// What is already there is judged before anything is written too: a
+	// directory on the way that is a link (`layers -> .git`) or a file,
+	// a file where a plain file goes that is not one.
+	for _, f := range d.Files {
+		if why := placeable(root, f.Path, d.Files); why != "" {
+			return fail(1, fmt.Errorf("%s: %s: nothing written", printable(f.Path), why))
+		}
+	}
 	for _, f := range d.Files {
 		if dir := path.Dir(f.Path); dir != "." {
 			if err := root.MkdirAll(filepath.FromSlash(dir), 0o755); err != nil {

@@ -541,6 +541,11 @@ func setVars(n *yaml.Node, vars map[string]string, where string) Problems {
 	var walk func(n *yaml.Node)
 	walk = func(n *yaml.Node) {
 		if n.Kind == yaml.ScalarNode && n.Tag == VarTag {
+			if !varForm.MatchString(n.Value) {
+				// Not quoted: what is not a name may be anything.
+				ps = append(ps, Problem{Where: fmt.Sprintf("%s, line %d", where, n.Line), What: "!var names no variable: a name is letters, digits and _"})
+				return
+			}
 			v, ok := vars[n.Value]
 			if !ok {
 				ps = append(ps, Problem{Where: fmt.Sprintf("%s, line %d", where, n.Line), What: fmt.Sprintf("the variable %q is not set", n.Value)})
@@ -551,6 +556,17 @@ func setVars(n *yaml.Node, vars map[string]string, where string) Problems {
 		}
 		if n.Tag == VarTag {
 			ps = append(ps, Problem{Where: fmt.Sprintf("%s, line %d", where, n.Line), What: "!var names a variable on a plain value"})
+		}
+		if n.Kind == yaml.MappingNode {
+			for i := 0; i+1 < len(n.Content); i += 2 {
+				if k := n.Content[i]; k.Tag == VarTag {
+					ps = append(ps, Problem{Where: fmt.Sprintf("%s, line %d", where, k.Line), What: "!var is read on values, never on keys"})
+				} else {
+					walk(k)
+				}
+				walk(n.Content[i+1])
+			}
+			return
 		}
 		for _, c := range n.Content {
 			walk(c)
@@ -590,8 +606,8 @@ func setVarsIn(text []byte, vars map[string]string, where string) (string, Probl
 }
 
 func refuseAliases(n *yaml.Node, where string) error {
-	if n.Kind == yaml.AliasNode || n.Anchor != "" {
-		return Problems{{Where: fmt.Sprintf("line %d", n.Line), What: "anchors and aliases are not read in a description"}}
+	if n.Kind == yaml.AliasNode || n.Anchor != "" || n.ShortTag() == "!!merge" {
+		return Problems{{Where: fmt.Sprintf("line %d", n.Line), What: "anchors, aliases and merge keys are not read in a description"}}
 	}
 	for _, c := range n.Content {
 		if err := refuseAliases(c, where); err != nil {
