@@ -64,3 +64,32 @@ func RenderProblems(d *describe.Description) describe.Problems {
 	}
 	return out
 }
+
+// DescriptionParts are a description's machines and layers as a read of it
+// lists them, in the file's order.
+func DescriptionParts(d *describe.Description) ([]server.DescriptionMachine, []server.DescriptionLayer) {
+	machines := make([]server.DescriptionMachine, 0, len(d.Machines))
+	for _, m := range d.Machines {
+		role := server.Worker
+		if m.Role == describe.RoleControlPlane {
+			role = server.Controlplane
+		}
+		machines = append(machines, server.DescriptionMachine{Name: m.Name, MatchedBy: m.Match.Key, Value: m.Match.Value, Role: role, Groups: append([]string{}, m.Groups...)})
+	}
+	layers := make([]server.DescriptionLayer, 0, len(d.Layers))
+	for _, l := range d.Layers {
+		v := server.DescriptionLayer{File: l.File, Replace: append([]string{}, l.Replace...)}
+		switch {
+		case l.To.All:
+			v.To = server.DescriptionLayerTargetAll
+		case l.To.Role != "":
+			v.To, v.Name = server.DescriptionLayerTargetRole, &l.To.Role
+		case l.To.Group != "":
+			v.To, v.Name = server.DescriptionLayerTargetGroup, &l.To.Group
+		default:
+			v.To, v.Name = server.DescriptionLayerTargetMachine, &l.To.Machine
+		}
+		layers = append(layers, v)
+	}
+	return machines, layers
+}

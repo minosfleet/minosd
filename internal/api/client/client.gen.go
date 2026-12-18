@@ -1245,6 +1245,30 @@ func (e DescriptionExportOmission) Valid() bool {
 	}
 }
 
+// Defines values for DescriptionLayerTarget.
+const (
+	DescriptionLayerTargetAll     DescriptionLayerTarget = "all"
+	DescriptionLayerTargetGroup   DescriptionLayerTarget = "group"
+	DescriptionLayerTargetMachine DescriptionLayerTarget = "machine"
+	DescriptionLayerTargetRole    DescriptionLayerTarget = "role"
+)
+
+// Valid indicates whether the value is a known member of the DescriptionLayerTarget enum.
+func (e DescriptionLayerTarget) Valid() bool {
+	switch e {
+	case DescriptionLayerTargetAll:
+		return true
+	case DescriptionLayerTargetGroup:
+		return true
+	case DescriptionLayerTargetMachine:
+		return true
+	case DescriptionLayerTargetRole:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DigestAlgorithm.
 const (
 	HmacSha256 DigestAlgorithm = "hmac-sha256"
@@ -4475,6 +4499,14 @@ type ClusterDescription struct {
 	// Id The description's id: a new one each time a description is created for the cluster.
 	Id string `json:"id"`
 
+	// Layers The description's layers, in the file's order, as the hub reads them from the files at each read.
+	// Empty for a description this hub can no longer read or now refuses.
+	Layers []DescriptionLayer `json:"layers"`
+
+	// Machines The machines the description lists, in the file's order, as the hub reads them from the files at
+	// each read. Empty for a description this hub can no longer read or now refuses.
+	Machines []DescriptionMachine `json:"machines"`
+
 	// Name The cluster's name as the description gives it (metadata.name).
 	Name string `json:"name"`
 
@@ -5250,6 +5282,36 @@ type DescriptionFile struct {
 	// Text The file's text, byte for byte as it was saved, comments and order included. Absent for a
 	// viewer: only operators and admins of the cluster read the owner's text.
 	Text *string `json:"text,omitempty"`
+}
+
+// DescriptionLayer A layer of a description: where it goes and the file it names.
+type DescriptionLayer struct {
+	File string `json:"file"`
+
+	// Name The role, group or machine it names; absent for all.
+	Name *string `json:"name,omitempty"`
+
+	// Replace The paths the layer replaces rather than merges.
+	Replace []string `json:"replace"`
+
+	// To Where a description's layer goes.
+	To DescriptionLayerTarget `json:"to"`
+}
+
+// DescriptionLayerTarget Where a description's layer goes.
+type DescriptionLayerTarget string
+
+// DescriptionMachine A machine a description lists: its name, the one key it is matched by, its role and groups.
+type DescriptionMachine struct {
+	Groups []string `json:"groups"`
+
+	// MatchedBy What the machine is matched by: hostname, address, mac or serial (a hub never keeps a UUID).
+	MatchedBy string      `json:"matchedBy"`
+	Name      string      `json:"name"`
+	Role      MachineRole `json:"role"`
+
+	// Value Its value as the file gives it.
+	Value string `json:"value"`
 }
 
 // DescriptionProblem Problem details of a refused save of a description (422): the problems of the first stage that

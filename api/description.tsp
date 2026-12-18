@@ -79,6 +79,22 @@ model ClusterDescription {
   versions: DescriptionVersions;
 
   /**
+   * The machines the description lists, in the file's order, as the hub reads them from the files at
+   * each read. Empty for a description this hub can no longer read or now refuses.
+   */
+  @visibility(Lifecycle.Read)
+  @maxItems(256)
+  machines: DescriptionMachine[];
+
+  /**
+   * The description's layers, in the file's order, as the hub reads them from the files at each read.
+   * Empty for a description this hub can no longer read or now refuses.
+   */
+  @visibility(Lifecycle.Read)
+  @maxItems(100)
+  layers: DescriptionLayer[];
+
+  /**
    * The number of this description among the cluster's: 1 for the first save, one more for each
    * save that changes a file. Never used twice for one cluster, also after a delete.
    */
@@ -105,6 +121,45 @@ model ClusterDescription {
   @visibility(Lifecycle.Read)
   @minLength(1)
   etag: string;
+}
+
+/** A machine a description lists: its name, the one key it is matched by, its role and groups. */
+model DescriptionMachine {
+  @maxLength(63) name: string;
+
+  /** What the machine is matched by: hostname, address, mac or serial (a hub never keeps a UUID). */
+  @maxLength(16) matchedBy: string;
+
+  /** Its value as the file gives it. */
+  @maxLength(253) value: string;
+
+  role: MachineRole;
+
+  @maxItems(64)
+  groups: string[];
+}
+
+/** Where a description's layer goes. */
+enum DescriptionLayerTarget {
+  all,
+  role,
+  group,
+  machine,
+}
+
+/** A layer of a description: where it goes and the file it names. */
+model DescriptionLayer {
+  to: DescriptionLayerTarget;
+
+  /** The role, group or machine it names; absent for all. */
+  @maxLength(63)
+  name?: string;
+
+  @maxLength(1024) file: string;
+
+  /** The paths the layer replaces rather than merges. */
+  @maxItems(64)
+  replace: string[];
 }
 
 /** The fields a client sends to create or replace a description. */

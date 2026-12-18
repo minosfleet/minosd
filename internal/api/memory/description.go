@@ -61,6 +61,7 @@ func (s *Server) saveDescription(clusterID string, w server.ClusterDescriptionWr
 		CreatedAt: now,
 		Etag:      s.nextETag(),
 	}
+	v.Machines, v.Layers = intent.DescriptionParts(d)
 	if prev != nil {
 		v.Id, v.CreatedAt = prev.Id, prev.CreatedAt
 	}
@@ -150,6 +151,7 @@ func (s *Server) GetClusterDescription(_ context.Context, req server.GetClusterD
 		for i := range body.Files {
 			body.Files[i].Text = nil
 		}
+		body.Machines, body.Layers = []server.DescriptionMachine{}, []server.DescriptionLayer{}
 	}
 	return server.GetClusterDescription200JSONResponse{Body: body, Headers: server.GetClusterDescription200ResponseHeaders{ETag: quoteETag(v.Etag)}}, nil
 }

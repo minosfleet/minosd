@@ -8,6 +8,7 @@ import (
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/describe"
 	"github.com/minosfleet/minosd/internal/hub/events"
+	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/store"
 )
 
@@ -75,6 +76,8 @@ func descriptionView(r store.ClusterDescription, u describe.Upload) server.Clust
 		SavedAt:   store.Time(r.SavedAt),
 		CreatedAt: store.Time(r.CreatedAt),
 		Etag:      r.Etag,
+		Machines:  []server.DescriptionMachine{},
+		Layers:    []server.DescriptionLayer{},
 	}
 	for i, f := range u.Files {
 		v.Files[i] = server.DescriptionFile{Path: f.Path, Text: ptr(f.Text)}
@@ -88,6 +91,7 @@ func descriptionView(r store.ClusterDescription, u describe.Upload) server.Clust
 	if d, err := describe.ParseWith(set[u.File], describe.Files(set), nil); err == nil {
 		v.Name = d.Name
 		v.Versions = server.DescriptionVersions{Talos: d.Versions.Talos, Kubernetes: d.Versions.Kubernetes, Contract: d.Versions.Contract}
+		v.Machines, v.Layers = intent.DescriptionParts(d)
 	}
 	return v
 }
@@ -267,6 +271,10 @@ func (s *Server) GetClusterDescription(ctx context.Context, req server.GetCluste
 	view := descriptionView(row, u)
 	if err := s.store.Read(ctx, func(q store.Queries) error { return nameActors(ctx, q, &view.SavedBy) }); err != nil {
 		return nil, err
+	}
+	if describe.Refuses(u) {
+		// Nothing read from files this hub now refuses is shown.
+		view.Machines, view.Layers = []server.DescriptionMachine{}, []server.DescriptionLayer{}
 	}
 	if !readsText(ctx, req.ClusterId) || describe.Refuses(u) {
 		descriptionWithoutText(&view)

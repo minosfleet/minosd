@@ -74,6 +74,11 @@ func testDescription(t *testing.T, h *harness) {
 		if tag := got.HTTPResponse.Header.Get("ETag"); tag != quoted(etag) {
 			t.Errorf("ETag %q", tag)
 		}
+		// Its machines and layers, read from the files, in their order.
+		if len(d.Machines) != 1 || (d.Machines[0].Name != "w-1" || d.Machines[0].MatchedBy != "hostname" || d.Machines[0].Value != "w-1" || d.Machines[0].Role != client.Worker) || len(d.Machines[0].Groups) != 0 ||
+			len(d.Layers) != 1 || d.Layers[0].To != client.DescriptionLayerTargetAll || d.Layers[0].Name != nil || d.Layers[0].File != "layers/all.yaml" || len(d.Layers[0].Replace) != 0 {
+			t.Errorf("machines %+v, layers %+v", d.Machines, d.Layers)
+		}
 		again, err := h.c.CreateClusterDescriptionWithResponse(ctx, cl.Id, nil, aDescription("2048"))
 		if err != nil || again.StatusCode() != http.StatusConflict {
 			t.Errorf("a second create: %v, %d", err, again.StatusCode())
@@ -239,5 +244,8 @@ func TestAKeptDescriptionTheHubRefusesIsReadWithoutText(t *testing.T) {
 	}
 	if strings.Contains(string(got.Body), "MHcCAQEE") {
 		t.Error("the key was read")
+	}
+	if len(got.JSON200.Machines) != 0 || len(got.JSON200.Layers) != 0 {
+		t.Errorf("read from refused files: %+v %+v", got.JSON200.Machines, got.JSON200.Layers)
 	}
 }
