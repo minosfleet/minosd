@@ -1,0 +1,114 @@
+package link
+
+import (
+	"context"
+	"errors"
+	"math"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/link/content"
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
+	"github.com/minosfleet/minosd/internal/pki"
+	"github.com/minosfleet/minosd/internal/store"
+)
+
+// maxIntentMatches bounds the outcomes of one IntentMatch: a cluster has at
+// most 100 layers.
+const maxIntentMatches = 100
+
+// IntentMatchFunc keeps, in the caller's transaction, what the agent of the
+// cluster said of the layers that name their machine by keys: changed when
+// the intent is not of the version and digest said (nothing kept), and
+// what to announce once the transaction is committed. An error that wraps
+// content.ErrRefused refuses the call for what it carries.
+type IntentMatchFunc func(ctx context.Context, q store.Queries, clusterID string, req *linkv1alpha1.IntentMatchRequest, now time.Time) (changed bool, announce func(), err error)
+
+// IntentMatchWords are the states an agent may say, in the words the hub
+// keeps: the protocol's closed list. Any other value is refused.
+var IntentMatchWords = map[linkv1alpha1.IntentMatchState]string{
+	linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_MATCHED: store.IntentMatchMatched,
+	linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_NONE:    store.IntentMatchNone,
+	linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_SEVERAL: store.IntentMatchSeveral,
+	linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_UNREAD:  store.IntentMatchUnread,
+}
+
+// intentMatchForm says whether an IntentMatch is in the form the link
+// takes: each layer once, a state of the list, a machine only when
+// matched and a count of at least two only when several.
+func intentMatchForm(req *linkv1alpha1.IntentMatchRequest) bool {
+	if req.GetEpoch() == 0 || req.GetEpoch() > math.MaxInt64 || !nameRE.MatchString(req.GetStream()) ||
+		req.GetIntentVersion() == 0 || req.GetIntentVersion() > math.MaxInt64 || !digestRE.MatchString(req.GetIntentDigest()) ||
+		len(req.GetOutcomes()) == 0 || len(req.GetOutcomes()) > maxIntentMatches {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, o := range req.GetOutcomes() {
+		if o.GetLayer() == "" || len(o.GetLayer()) > maxIntentLayer || seen[o.GetLayer()] {
+			return false
+		}
+		seen[o.GetLayer()] = true
+		if _, ok := IntentMatchWords[o.GetState()]; !ok {
+			return false
+		}
+		matched := o.GetState() == linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_MATCHED
+		several := o.GetState() == linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_SEVERAL
+		if matched != (o.GetMachine() != "") || len(o.GetMachine()) > maxIntentMachine ||
+			several != (o.GetCount() != 0) || (several && o.GetCount() < 2) {
+			return false
+		}
+	}
+	return true
+}
+
+// intentMatch answers an IntentMatch of the verified identity. It is held
+// against the record as any call of a session is: only the active session
+// of the active binding is taken, any other is Fenced and changes nothing.
+func (s *Server) intentMatch(ctx context.Context, id pki.AgentIdentity, req *linkv1alpha1.IntentMatchRequest, remote string) (*linkv1alpha1.IntentMatchResponse, error) {
+	if s.intentMatchFn == nil {
+		return nil, s.unimplemented()
+	}
+	if !intentMatchForm(req) {
+		return nil, s.refusedError(ctx, RefusedRequest, id.ClusterID, remote)
+	}
+	unlock, err := s.sessions.lock(ctx, id.ClusterID)
+	if err != nil {
+		return nil, s.unavailable(ctx, "a match of the intent's layers gave up waiting for another request of its cluster", id.ClusterID, remote, err)
+	}
+	defer unlock()
+	now := s.now()
+	var (
+		refusal  Refusal
+		fenced   bool
+		over     bool
+		changed  bool
+		announce func()
+	)
+	err = s.store.Write(ctx, func(q store.Queries) error {
+		var err error
+		changed, announce = false, nil
+		if refusal, fenced, over, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
+			return err
+		}
+		changed, announce, err = s.intentMatchFn(ctx, q, id.ClusterID, req, now)
+		return err
+	})
+	switch {
+	case errors.Is(err, content.ErrRefused):
+		return nil, s.intentReportRefused(ctx, id.ClusterID, remote, err)
+	case err != nil:
+		return nil, s.unavailable(ctx, "a match of the intent's layers could not be kept", id.ClusterID, remote, err)
+	case refusal != "":
+		return nil, s.refusedError(ctx, refusal, id.ClusterID, remote)
+	case fenced:
+		s.fencedIntent(ctx, "a match of the intent's layers", id.ClusterID, remote, over)
+		return &linkv1alpha1.IntentMatchResponse{Reply: &linkv1alpha1.IntentMatchResponse_Fenced{Fenced: &linkv1alpha1.Fenced{}}}, nil
+	}
+	s.sessions.hear(id.ClusterID, heard{epoch: int64(req.GetEpoch()), at: now})
+	if changed {
+		return &linkv1alpha1.IntentMatchResponse{Reply: &linkv1alpha1.IntentMatchResponse_Changed{Changed: &linkv1alpha1.IntentChanged{}}}, nil
+	}
+	if announce != nil {
+		announce()
+	}
+	return &linkv1alpha1.IntentMatchResponse{Reply: &linkv1alpha1.IntentMatchResponse_Taken{Taken: &linkv1alpha1.IntentMatchTaken{}}}, nil
+}

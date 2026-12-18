@@ -132,9 +132,10 @@ enum ApplyRequestReason {
   agentCannotChoose,
 
   /**
-   * The intent has targeted layers and the cluster's agent did not say in its session that it
-   * takes them (an agent of an earlier version, or one whose session began before this hub learned
-   * to ask): nothing was given to it, so that the text is never applied without its layers.
+   * The intent has targeted layers, or a layer that names its machine by keys, and the cluster's
+   * agent did not say in its session that it takes them (an agent of an earlier version, or one
+   * whose session began before this hub learned to ask): nothing was given to it, so that the text
+   * is never applied without its layers.
    */
   agentCannotLayer,
 
@@ -148,8 +149,9 @@ enum ApplyRequestReason {
 
   /**
    * A targeted layer of the intent is for a machine the hub cannot name now by the address the
-   * agent knows it by (the machine left the cluster's view, or its address changed): nothing was
-   * given to the agent, so that a layer is never left out of a rollout. The owner replaces or
+   * agent knows it by (the machine left the cluster's view, or its address changed), or names its
+   * machine by keys that match no machine, several, or that the agent has not matched: nothing
+   * was given to the agent, so that a layer is never left out of a rollout. The owner replaces or
    * deletes the layer.
    */
   machineLayerUnresolved,
@@ -989,9 +991,9 @@ enum ApplyConflict {
   agentCannotChoose,
 
   /**
-   * The intent has targeted layers and the cluster's agent has not said in its session that it
-   * takes them: an agent of an earlier version (update it), or one whose session began before this
-   * hub's upgrade (restarting its pod starts one).
+   * The intent has targeted layers, or a layer that names its machine by keys, and the cluster's
+   * agent has not said in its session that it takes them: an agent of an earlier version (update
+   * it), or one whose session began before this hub's upgrade (restarting its pod starts one).
    */
   agentCannotLayer,
 
@@ -1003,7 +1005,8 @@ enum ApplyConflict {
 
   /**
    * A targeted layer of the intent is for a machine the hub cannot name now by the address the
-   * agent knows it by: the owner replaces or deletes the layer first.
+   * agent knows it by, or names its machine by keys that match no machine, several, or that the
+   * agent has not matched yet: the owner replaces or deletes the layer first.
    */
   machineLayerUnresolved,
 

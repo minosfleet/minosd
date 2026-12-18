@@ -11565,6 +11565,10 @@ components:
             directive is refused (patchDirective). A write of this part's text drops them.
             Absent for none.
           readOnly: true
+        matched:
+          $ref: '#/components/schemas/IntentLayerMatched'
+          description: 'Only for a layer whose target is match: which machine its keys match.'
+          readOnly: true
         position:
           type: integer
           format: int32
@@ -11642,6 +11646,86 @@ components:
       unevaluatedProperties:
         not: {}
       description: Reaches one machine. It must be a machine of the cluster when the layer is saved.
+    IntentLayerMatch:
+      type: object
+      properties:
+        hostname:
+          type: string
+          minLength: 1
+          maxLength: 253
+          description: The machine's host name, as Talos says it; compared exactly.
+        address:
+          type: string
+          minLength: 2
+          maxLength: 45
+          description: The address the hub names the machine by (its node IP), an IPv4 or IPv6 address.
+        mac:
+          type: string
+          pattern: ^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$
+          description: |-
+            A MAC address: six pairs of hex digits, separated by colons or dashes, in either case. The
+            permanent address of a physical link of the machine, or its hardware address where the driver
+            gives none. Kept in lowercase with colons.
+        serial:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: |-
+            The system serial number (SMBIOS), compared exactly. A placeholder that many machines carry
+            ("To Be Filled By O.E.M.", "Default string", "0123456789", all zeros) is refused.
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        The keys a machine is named by, the owner's own names for it: each key given must be the
+        machine's, a key not given is not compared. At least one. The agent compares them in the cluster
+        with what it reads of each machine; none of a machine's keys leaves the cluster. A machine's
+        SMBIOS UUID is not a key here: it is the secret input of the key Talos derives for disks
+        encrypted with nodeID, and this hub never takes it.
+    IntentLayerMatchTarget:
+      type: object
+      required:
+        - kind
+        - match
+      properties:
+        kind:
+          type: string
+          enum:
+            - match
+          x-enum-varnames:
+            - IntentLayerTargetMatch
+        match:
+          $ref: '#/components/schemas/IntentLayerMatch'
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        Reaches the one machine that has every key given, as the cluster's agent matches them. When no
+        machine has them, or several do, or the agent has not matched them yet, the layer reaches no
+        machine and no apply request is made on the intent (machineLayerUnresolved). Of the rank of a
+        machine target. Only in an intent of the patches form.
+    IntentLayerMatched:
+      type: object
+      required:
+        - state
+      properties:
+        state:
+          $ref: '#/components/schemas/IntentMatchState'
+        machineId:
+          type: string
+          description: 'Only when matched: the machine.'
+        count:
+          type: integer
+          format: int32
+          minimum: 2
+          description: 'Only when several: how many machines have every key given.'
+        at:
+          type: string
+          format: date-time
+          description: When the agent said it; absent when unknown.
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        Which machine a layer's keys match, as the cluster's agent last said it for the keys as they are
+        now. Values may be added: a client shows one it does not know as unknown.
     IntentLayerPage:
       type: object
       required:
@@ -11692,12 +11776,14 @@ components:
         - $ref: '#/components/schemas/IntentLayerRoleTarget'
         - $ref: '#/components/schemas/IntentLayerLabelsTarget'
         - $ref: '#/components/schemas/IntentLayerMachineTarget'
+        - $ref: '#/components/schemas/IntentLayerMatchTarget'
       discriminator:
         propertyName: kind
         mapping:
           role: '#/components/schemas/IntentLayerRoleTarget'
           labels: '#/components/schemas/IntentLayerLabelsTarget'
           machine: '#/components/schemas/IntentLayerMachineTarget'
+          match: '#/components/schemas/IntentLayerMatchTarget'
       description: Which machines a layer reaches.
     IntentLayerWrite:
       type: object
@@ -11719,6 +11805,21 @@ components:
       unevaluatedProperties:
         not: {}
       description: The fields a client sends to create or replace a layer.
+    IntentMatchState:
+      type: string
+      enum:
+        - matched
+        - none
+        - several
+        - unread
+        - unknown
+      description: How the keys of a layer stand against the cluster's machines.
+      x-enum-varnames:
+        - IntentMatchMatched
+        - IntentMatchNone
+        - IntentMatchSeveral
+        - IntentMatchUnread
+        - IntentMatchUnknown
     IntentNodeCounts:
       type: object
       required:

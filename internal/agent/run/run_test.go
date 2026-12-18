@@ -49,6 +49,10 @@ type scripted struct {
 	// the words one by one, then nil (readfailed_test.go).
 	readFailures bool
 	readFailErrs []error
+	// intentMatch: the sessions take IntentMatch; matchErrs answer the
+	// calls one by one, then nil (intentmatch_test.go).
+	intentMatch bool
+	matchErrs   []error
 
 	// intentErr answers every read of the intent when set; otherwise
 	// intentNow is the intent (nil for none). reportErrs answer the
@@ -310,7 +314,7 @@ func (s *scripted) Hello(_ context.Context, h linkclient.Hello) (linkclient.Sess
 	}
 	s.epoch++
 	return linkclient.Session{Epoch: s.epoch, Snapshot: true, Numbered: s.numbered, Components: s.components, HostNames: s.hostNames, EtcdMemberStatus: s.etcdStatus, KernelAndBoot: s.kernelAndBoot, DrainHolds: s.drainHolds, PinnedPods: s.pinnedPods, ConfigNames: s.configNames, ApplyRequests: s.applyRequests, ApplyTakeover: s.applyTakeover, ApplyWait: s.applyWaits, AgentUpdates: s.agentUpdates,
-		UpgradeRequests: s.upgradeRequests && h.Upgrades, ConfigImports: s.configImports, ReadFailures: s.readFailures}, nil
+		UpgradeRequests: s.upgradeRequests && h.Upgrades, ConfigImports: s.configImports, ReadFailures: s.readFailures, IntentMatch: s.intentMatch}, nil
 }
 
 func (s *scripted) SendSnapshot(_ context.Context, epoch uint64, snap linkclient.Snapshot, from int) (int, error) {

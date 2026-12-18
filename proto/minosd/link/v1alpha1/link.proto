@@ -126,6 +126,14 @@ service AgentLink {
   // nothing of the error or of the cluster; a snapshot the hub publishes
   // ends the state.
   rpc ReadFailed(ReadFailedRequest) returns (ReadFailedResponse);
+
+  // IntentMatch says, in the agent's session, which machine each layer of
+  // the intent that names its machine by keys (IntentLayerMatch) matches:
+  // one machine by the address its snapshots name it by, none, several, or
+  // that the keys of a machine could not be read. Sent before the reports
+  // of a comparison, only to a hub whose Session said intent_match. It
+  // carries no key and nothing a machine holds but its address.
+  rpc IntentMatch(IntentMatchRequest) returns (IntentMatchResponse);
 }
 
 // What the agent says of config imports in its Hello: the owner's setting,
@@ -339,6 +347,16 @@ message HelloRequest {
   // takes such a request only while that session is the cluster's. A hub
   // that does not know the field ignores it.
   bool apply_reads = 20;
+
+  // The agent matches a layer that names its machine by keys
+  // (IntentLayerMatch): it reads the keys of each machine in the cluster,
+  // says which machine each such layer matches (IntentMatch), and holds a
+  // layer to the address the hub resolved only while the keys still match
+  // that machine alone, also before an apply request changes a machine. A
+  // hub gives an intent with such a layer only to the session whose Hello
+  // said so (it keeps the epoch, as for intent_layers), and to any other
+  // answers NoIntent. A hub that does not know the field ignores it.
+  bool intent_match = 21;
 }
 
 message HelloResponse {
@@ -465,6 +483,10 @@ message Session {
   // The hub takes ReadFailed. An agent sends it only when told this in its
   // session.
   bool read_failures = 19;
+
+  // The hub takes IntentMatch. An agent sends it only when told this in
+  // its session.
+  bool intent_match = 20;
 }
 
 // A live session belongs to another stream. Nothing changed; the agent
@@ -712,6 +734,7 @@ message IntentLayer {
     IntentLayerRole role = 4;
     IntentLayerLabels labels = 5;
     IntentLayerMachine machine = 6;
+    IntentLayerMatch match = 10;
   }
   // The text, at most 256 KiB; empty only for a layer of removals only.
   string patches = 7;
@@ -745,6 +768,31 @@ message IntentLayerMachine {
   // resolve it: the layer then reaches no machine in a comparison, and the
   // hub gives no apply request on the intent (machineLayerUnresolved).
   string address = 1;
+}
+
+// Reaches the one machine whose keys are all those given: the owner's way
+// to name a machine that does not depend on the hub's ids. Only to a
+// session whose Hello said intent_match. Each key given is compared with
+// what the agent reads of each machine; a key not given is not compared.
+// The keys reach the agent; nothing of a machine's keys ever leaves it.
+message IntentLayerMatch {
+  // The machine's host name (Talos's HostnameStatus), compared exactly.
+  string hostname = 1;
+  // The address the agent's snapshots name the machine by (its node IP).
+  string address = 2;
+  // A MAC address in lowercase, colon-separated: the permanent address of
+  // a physical link, or its hardware address where the driver gives none.
+  string mac = 3;
+  // The system serial number (SMBIOS), compared exactly.
+  string serial = 4;
+  // The address of the machine the hub holds this layer to: the machine
+  // the agent last said the layer matches, for the layer's keys as they
+  // are now. Empty when the hub holds it to none: the layer then reaches
+  // no machine, and the hub gives no apply request on the intent. The
+  // agent holds the layer to this address only while its own match of the
+  // keys gives that machine alone; otherwise the layer reaches no machine
+  // in a comparison and an apply request is refused.
+  string resolved = 5;
 }
 
 // The cluster has no intent: nothing is compared.
@@ -1659,3 +1707,53 @@ message ReadFailedResponse {
 
 // The hub keeps the reason until the agent's next snapshot.
 message ReadFailureNoted {}
+
+// How the keys of a layer (IntentLayerMatch) stand against the machines.
+enum IntentMatchState {
+  INTENT_MATCH_STATE_UNSPECIFIED = 0;
+  // Exactly one machine has every key given.
+  INTENT_MATCH_STATE_MATCHED = 1;
+  // No machine has every key given.
+  INTENT_MATCH_STATE_NONE = 2;
+  // More than one machine has every key given.
+  INTENT_MATCH_STATE_SEVERAL = 3;
+  // The keys of a machine could not be read: which machine is meant
+  // cannot be told.
+  INTENT_MATCH_STATE_UNREAD = 4;
+}
+
+message IntentMatchOutcome {
+  // The layer's id, as IntentLayer names it.
+  string layer = 1;
+  IntentMatchState state = 2;
+  // Only with MATCHED: the address the agent's snapshots name the machine
+  // by.
+  string machine = 3;
+  // Only with SEVERAL: how many machines have every key given.
+  uint32 count = 4;
+}
+
+message IntentMatchRequest {
+  // The session it is said in: its number and the stream of its Hello.
+  uint64 epoch = 1;
+  string stream = 2;
+  // The version and the digest of the intent the layers are of.
+  uint64 intent_version = 3;
+  string intent_digest = 4;
+  // One entry per layer of the intent that names its machine by keys,
+  // each once, at most 100.
+  repeated IntentMatchOutcome outcomes = 5;
+}
+
+message IntentMatchResponse {
+  oneof reply {
+    IntentMatchTaken taken = 1;
+    // The intent is no longer of that version (or the cluster has none):
+    // nothing was kept.
+    IntentChanged changed = 2;
+    Fenced fenced = 3;
+  }
+}
+
+// The hub keeps each outcome for the layer's keys as they are now.
+message IntentMatchTaken {}

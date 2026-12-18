@@ -11,6 +11,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
+	"github.com/minosfleet/minosd/internal/machinekeys"
 )
 
 var (
@@ -65,7 +66,10 @@ const (
 // Machine says what it reaches: by Rank, a role ("controlplane" or
 // "worker"), node labels (every one equal), or the machine the agent's
 // snapshots name by the address Machine; a machine layer with no address
-// reaches no machine.
+// reaches no machine. A layer that names its machine by keys has Match,
+// and Machine is the address the hub resolved them to: the agent holds the
+// layer to it only while its own match of the keys gives that machine
+// alone (compare.HoldMatches).
 type Layer struct {
 	ID       string
 	Rank     int
@@ -73,6 +77,7 @@ type Layer struct {
 	Role     string
 	Labels   map[string]string
 	Machine  string
+	Match    *machinekeys.Keys
 	Patches  string
 	// Removals are the fields the layer removes; Patches may then be
 	// empty.
@@ -124,6 +129,21 @@ func readLayer(l *linkv1alpha1.IntentLayer) (Layer, bool) {
 		if out.Rank != RankMachine {
 			return Layer{}, false
 		}
+	case *linkv1alpha1.IntentLayer_Match:
+		// Keys in the form the hub keeps them, and nothing else: a key
+		// this agent would read otherwise is not matched.
+		m := t.Match
+		keys := machinekeys.Keys{Hostname: m.GetHostname(), Address: m.GetAddress(), MAC: m.GetMac(), Serial: m.GetSerial()}
+		checked, problem := machinekeys.Check(keys)
+		if out.Rank != RankMachine || problem != "" || checked != keys {
+			return Layer{}, false
+		}
+		if r := m.GetResolved(); r != "" {
+			if a, ok := machinekeys.NormalAddress(r); !ok || a != r {
+				return Layer{}, false
+			}
+		}
+		out.Match, out.Machine = &keys, m.GetResolved()
 	default:
 		return Layer{}, false
 	}
@@ -281,6 +301,58 @@ func (c *Client) ReportIntent(ctx context.Context, epoch uint64, stream string, 
 	case *linkv1alpha1.IntentReportResponse_Changed:
 		return ErrIntentChanged
 	case *linkv1alpha1.IntentReportResponse_Fenced:
+		return ErrFenced
+	}
+	return ErrBadAnswer
+}
+
+// MatchState is how a layer's keys stand against the machines, as
+// IntentMatch says it.
+type MatchState int
+
+// The states of MatchState, as machinekeys.Match gives them.
+const (
+	MatchMatched MatchState = MatchState(linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_MATCHED)
+	MatchNone    MatchState = MatchState(linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_NONE)
+	MatchSeveral MatchState = MatchState(linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_SEVERAL)
+	MatchUnread  MatchState = MatchState(linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_UNREAD)
+)
+
+// MatchOutcome is what the agent says of one layer that names its machine
+// by keys: Machine is the matched machine's address, Count how many have
+// the keys when several. Never a key.
+type MatchOutcome struct {
+	Layer   string
+	State   MatchState
+	Machine string
+	Count   int
+}
+
+// IntentMatch says, in the session of the epoch and the stream, which
+// machine each layer of the intent's version that names its machine by
+// keys matches. nil: kept. ErrIntentChanged: the hub holds another
+// version. ErrReportRefused: the hub refused what it carries. ErrFenced and
+// ErrUnimplemented as for Intent.
+func (c *Client) IntentMatch(ctx context.Context, epoch uint64, stream string, version uint64, digest string, outcomes []MatchOutcome) error {
+	if _, err := c.ready(); err != nil {
+		return err
+	}
+	req := &linkv1alpha1.IntentMatchRequest{Epoch: epoch, Stream: stream, IntentVersion: version, IntentDigest: digest}
+	for _, o := range outcomes {
+		req.Outcomes = append(req.Outcomes, &linkv1alpha1.IntentMatchOutcome{Layer: o.Layer,
+			State: linkv1alpha1.IntentMatchState(o.State), Machine: o.Machine, Count: uint32(o.Count)})
+	}
+	ctx, try := newAttempt(ctx)
+	resp, err := c.link.IntentMatch(ctx, connect.NewRequest(req))
+	if err != nil {
+		return unimplemented(try, "intent match", err)
+	}
+	switch resp.Msg.GetReply().(type) {
+	case *linkv1alpha1.IntentMatchResponse_Taken:
+		return nil
+	case *linkv1alpha1.IntentMatchResponse_Changed:
+		return ErrIntentChanged
+	case *linkv1alpha1.IntentMatchResponse_Fenced:
 		return ErrFenced
 	}
 	return ErrBadAnswer

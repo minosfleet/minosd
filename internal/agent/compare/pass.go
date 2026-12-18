@@ -67,9 +67,12 @@ func (p *Pass) Compare(ctx context.Context, in linkclient.Intent, machines []str
 	}
 	defer r.Close() //nolint:errcheck // a reader that does not close has nothing to lose
 
-	timeout := p.MachineTimeout
-	if timeout <= 0 {
-		timeout = observe.DefaultMachineTimeout
+	timeout := p.timeout()
+	if HasMatch(parts) {
+		// Matched again on what is read now, among the machines compared:
+		// a layer is held to the hub's machine only while its keys give
+		// that machine alone.
+		parts, _ = HoldMatches(parts, ReadKeys(ctx, r, machines, timeout))
 	}
 	var out []linkclient.IntentReport
 	for _, m := range machines {

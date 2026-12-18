@@ -80,6 +80,9 @@ type Link interface {
 	ConfigImportRead(ctx context.Context, epoch uint64, stream, request string, m *linkclient.ConfigImportMachine, total uint32) error
 	// ReadFailed says that the cluster could not be read, and why.
 	ReadFailed(ctx context.Context, epoch uint64, stream string, reason linkclient.ReadFailure) error
+	// IntentMatch says which machine each layer of the intent's version
+	// that names its machine by keys matches.
+	IntentMatch(ctx context.Context, epoch uint64, stream string, version uint64, digest string, outcomes []linkclient.MatchOutcome) error
 	// Binding names the binding of the identity held; empty for none.
 	Binding() string
 	// Close ends the idle connections: the next call dials anew, with the
@@ -180,6 +183,11 @@ type Config struct {
 	// decide. It reads and never writes. Without it the agent never asks
 	// for the intent.
 	Compare func(ctx context.Context, in linkclient.Intent, machines []string) []linkclient.IntentReport
+	// Match, when set, says which machine each layer of the intent that
+	// names its machine by keys matches among the machines named, as
+	// compare.Pass.Match does; it reads and never writes. Its answer goes
+	// to a hub whose session said intent_match, before the comparison.
+	Match func(ctx context.Context, in linkclient.Intent, machines []string) []linkclient.MatchOutcome
 	// ConfigImport is the owner's setting of config imports, from the
 	// agent's Deployment: linkclient.ConfigImportAllowed or
 	// ConfigImportForbidden; "" says nothing. Only an allowed agent asks
@@ -319,6 +327,8 @@ type Agent struct {
 	// the cluster could not be read; failSaid is when it was last taken in
 	// this session (zero for never), failWord which reason it was.
 	readFailures bool
+	// intentMatch says that the hub of the session takes IntentMatch.
+	intentMatch bool
 	failSaid     time.Time
 	failWord     linkclient.ReadFailure
 
@@ -1071,6 +1081,7 @@ func (a *Agent) hello(ctx context.Context) time.Duration {
 	// The word that the cluster cannot be read is said anew in each
 	// session.
 	a.readFailures, a.failSaid, a.failWord = sess.ReadFailures, time.Time{}, 0
+	a.intentMatch = sess.IntentMatch
 	a.applyRequests, a.noApply = sess.ApplyRequests, false
 	a.applyTakeover = sess.ApplyTakeover
 	// A report of an update is sent in the session it was offered in only.

@@ -1,0 +1,228 @@
+// Package machinekeys names a machine by the owner's keys: its host name,
+// its address, a MAC address of one of its links, its system serial number.
+// The hub checks keys a client sends (Check); the agent, which alone reads
+// what a machine holds, says which machine has them (Match). Nothing here
+// reads a machine or keeps a key.
+//
+// A machine's SMBIOS UUID is not a key the hub takes: Talos derives the key
+// of a disk encrypted with nodeID from it and a public partition label, so
+// it is half of a disk key. Only the offline description tools keep it
+// (UUIDPlaceholder), since the file stays with its owner.
+package machinekeys
+
+import (
+	"net/netip"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// Keys are the keys a layer names its machine by; an empty one is not
+// compared. Check gives them in the form Match compares.
+type Keys struct {
+	Hostname string
+	Address  string
+	MAC      string
+	Serial   string
+}
+
+// Empty says that no key is given.
+func (k Keys) Empty() bool { return k == Keys{} }
+
+var macForm = regexp.MustCompile(`^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$`)
+
+// NormalMAC is a MAC address in lowercase with colons; ok is false when s
+// is not six pairs of hex digits separated by colons or dashes.
+func NormalMAC(s string) (string, bool) {
+	if !macForm.MatchString(s) {
+		return "", false
+	}
+	return strings.ToLower(strings.ReplaceAll(s, "-", ":")), true
+}
+
+// NormalAddress is an IP address in its canonical form (an IPv4 address
+// mapped into IPv6 unmapped); ok is false for anything else, a zone
+// included.
+func NormalAddress(s string) (string, bool) {
+	a, err := netip.ParseAddr(s)
+	if err != nil || a.Zone() != "" {
+		return "", false
+	}
+	return a.Unmap().String(), true
+}
+
+// serialPlaceholders are serial numbers that firmware leaves where nobody
+// wrote one, so that many machines carry the same: lowercase, trimmed.
+var serialPlaceholders = map[string]bool{
+	"to be filled by o.e.m.": true,
+	"to be filled by oem":    true,
+	"default string":         true,
+	"system serial number":   true,
+	"not specified":          true,
+	"not applicable":         true,
+	"chassis serial number":  true,
+	"none":                   true,
+	"n/a":                    true,
+	"0123456789":             true,
+	"123456789":              true,
+	"1234567890":             true,
+}
+
+// SerialPlaceholder says whether a serial number is one that many machines
+// carry: empty, a text of the list, or one character repeated (zeros,
+// spaces, dashes, X, F, 9).
+func SerialPlaceholder(s string) bool {
+	t := strings.ToLower(strings.TrimSpace(s))
+	if t == "" || serialPlaceholders[t] {
+		return true
+	}
+	return strings.Trim(t, t[:1]) == "" && strings.ContainsAny(t[:1], "0-x f9.")
+}
+
+// UUIDPlaceholder says whether a system UUID is one that firmware leaves
+// where nobody wrote one: all zeros, all F, or the well-known
+// 03000200-0400-0500-0006-000700080009. Case and dashes are ignored.
+func UUIDPlaceholder(s string) bool {
+	t := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(s), "-", ""))
+	return t == "" || strings.Trim(t, "0") == "" || strings.Trim(t, "f") == "" || t == "03000200040005000006000700080009"
+}
+
+// macPlaceholder says whether a MAC address (normal form) names no
+// interface of one machine: all zeros, or the broadcast address.
+func macPlaceholder(m string) bool {
+	return m == "00:00:00:00:00:00" || m == "ff:ff:ff:ff:ff:ff"
+}
+
+// Check reads the keys a client sent and gives them in the form Match
+// compares. problem says, in words a client is shown, why they are refused:
+// none given, a key out of its form, or a placeholder that many machines
+// carry.
+func Check(k Keys) (Keys, string) {
+	if k.Empty() {
+		return Keys{}, "a match names at least one key: hostname, address, mac or serial"
+	}
+	out := Keys{Hostname: k.Hostname, Serial: k.Serial}
+	if k.Hostname != "" && (strings.TrimSpace(k.Hostname) != k.Hostname || len(k.Hostname) > 253) {
+		return Keys{}, "a match's hostname is 1 to 253 characters, without spaces around it"
+	}
+	if k.Address != "" {
+		a, ok := NormalAddress(k.Address)
+		if !ok {
+			return Keys{}, "a match's address is an IPv4 or IPv6 address"
+		}
+		out.Address = a
+	}
+	if k.MAC != "" {
+		m, ok := NormalMAC(k.MAC)
+		if !ok {
+			return Keys{}, "a match's mac is six pairs of hex digits, separated by colons or dashes"
+		}
+		if macPlaceholder(m) {
+			return Keys{}, "a match's mac names no single interface (all zeros, or broadcast)"
+		}
+		out.MAC = m
+	}
+	if k.Serial != "" {
+		if len(k.Serial) > 128 || strings.TrimSpace(k.Serial) != k.Serial {
+			return Keys{}, "a match's serial is 1 to 128 characters, without spaces around it"
+		}
+		if SerialPlaceholder(k.Serial) {
+			return Keys{}, "a match's serial is a placeholder that many machines carry; name the machine by another key"
+		}
+	}
+	return out, ""
+}
+
+// Seen is what the agent read of one machine, in the agent alone. Name is
+// the address its snapshots name it by. A key not known (its read failed)
+// can be neither matched nor ruled out; a machine that has no serial (no
+// SMBIOS, as a container) is known to have none.
+type Seen struct {
+	Name string
+	// Hostnames are the machine's host name and, when it has a domain,
+	// its full name: a key matches either.
+	Hostnames     []string
+	HostnameKnown bool
+	// MACs are in the form NormalMAC gives.
+	MACs      []string
+	MACsKnown bool
+	Serial    string
+	// SerialKnown is true also when the machine has none ("").
+	SerialKnown bool
+}
+
+// State is how keys stand against the machines.
+type State int
+
+const (
+	// Matched: exactly one machine has every key given, and every other
+	// machine is known not to.
+	Matched State = iota + 1
+	// None: no machine has them, and that is known of each.
+	None
+	// Several: more than one machine has them.
+	Several
+	// Unread: a machine's keys were not read, and no other answer can be
+	// told without them.
+	Unread
+)
+
+// Match says which of the machines has every key given (keys in the form
+// Check gives). A key is compared only where it is given. For each
+// machine, a key it is known not to have rules it out; a key not read
+// leaves it undecided. Several machines that have every key are Several
+// whatever the undecided ones hold; otherwise an undecided machine makes
+// the answer Unread, since it might be the one, or a second one. name is
+// the matched machine's, count how many have every key.
+func Match(k Keys, machines []Seen) (state State, name string, count int) {
+	undecided := false
+	for _, m := range machines {
+		switch has(k, m) {
+		case yes:
+			count++
+			name = m.Name
+		case unknown:
+			undecided = true
+		}
+	}
+	switch {
+	case count >= 2:
+		return Several, "", count
+	case undecided:
+		return Unread, "", 0
+	case count == 1:
+		return Matched, name, 1
+	}
+	return None, "", 0
+}
+
+type answer int
+
+const (
+	no answer = iota
+	yes
+	unknown
+)
+
+func has(k Keys, m Seen) answer {
+	out := yes
+	judge := func(given bool, known bool, equal func() bool) {
+		switch {
+		case !given || out == no:
+		case !known:
+			out = unknown
+		case !equal():
+			out = no
+		}
+	}
+	judge(k.Address != "", true, func() bool {
+		a, ok := NormalAddress(m.Name)
+		return ok && a == k.Address
+	})
+	judge(k.Hostname != "", m.HostnameKnown, func() bool { return slices.Contains(m.Hostnames, k.Hostname) })
+	judge(k.MAC != "", m.MACsKnown, func() bool { return slices.Contains(m.MACs, k.MAC) })
+	judge(k.Serial != "", m.SerialKnown, func() bool {
+		return m.Serial != "" && strings.TrimSpace(m.Serial) == k.Serial
+	})
+	return out
+}

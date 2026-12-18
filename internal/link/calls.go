@@ -434,3 +434,15 @@ func (l linkService) ReadFailed(ctx context.Context, req *connect.Request[linkv1
 	}
 	return connect.NewResponse(resp), nil
 }
+
+func (l linkService) IntentMatch(ctx context.Context, req *connect.Request[linkv1alpha1.IntentMatchRequest]) (*connect.Response[linkv1alpha1.IntentMatchResponse], error) {
+	id, err := l.caller(ctx, req.Peer().Addr)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := l.s.intentMatch(ctx, id, req.Msg, req.Peer().Addr)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(resp), nil
+}

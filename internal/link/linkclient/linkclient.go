@@ -739,6 +739,9 @@ type Session struct {
 	// ReadFailures says that the hub takes ReadFailed. An agent sends it
 	// only to a hub that says so.
 	ReadFailures bool
+	// IntentMatch says that the hub takes IntentMatch. An agent sends it
+	// only to a hub that says so.
+	IntentMatch bool
 }
 
 // Hello asks for a session. ErrBusy says that another stream holds one;
@@ -762,6 +765,9 @@ func (c *Client) Hello(ctx context.Context, h Hello) (Session, error) {
 		IntentRemovals: true,
 		// And the whole form, which it renders and compares in either mode.
 		IntentWhole: true,
+		// And layers that name their machine by keys, which it matches in
+		// either mode.
+		IntentMatch: true,
 		// A manage agent of this version checks each machine of a request
 		// bound to a config import against its read.
 		ApplyReads: h.Manage,
@@ -792,7 +798,7 @@ func (c *Client) Hello(ctx context.Context, h Hello) (Session, error) {
 		return Session{}, ErrBusy
 	case *linkv1alpha1.HelloResponse_Session:
 		s := r.Session
-		out := Session{Epoch: s.GetEpoch(), Position: s.GetPosition(), HasPosition: s.Position != nil, Numbered: s.GetNumberedSnapshots(), Components: s.GetComponents(), Settings: s.GetSettings(), HostNames: s.GetHostNames(), EtcdMemberStatus: s.GetEtcdMemberStatus(), KernelAndBoot: s.GetKernelAndBoot(), DrainHolds: s.GetDrainHolds(), PinnedPods: s.GetPinnedPods(), ConfigNames: s.GetConfigNames(), ApplyRequests: s.GetApplyRequests(), ApplyTakeover: s.GetApplyTakeover(), ApplyWait: s.GetApplyWait(), AgentUpdates: s.GetAgentUpdates(), UpgradeRequests: s.GetUpgradeRequests(), ConfigImports: s.GetConfigImports(), ReadFailures: s.GetReadFailures()}
+		out := Session{Epoch: s.GetEpoch(), Position: s.GetPosition(), HasPosition: s.Position != nil, Numbered: s.GetNumberedSnapshots(), Components: s.GetComponents(), Settings: s.GetSettings(), HostNames: s.GetHostNames(), EtcdMemberStatus: s.GetEtcdMemberStatus(), KernelAndBoot: s.GetKernelAndBoot(), DrainHolds: s.GetDrainHolds(), PinnedPods: s.GetPinnedPods(), ConfigNames: s.GetConfigNames(), ApplyRequests: s.GetApplyRequests(), ApplyTakeover: s.GetApplyTakeover(), ApplyWait: s.GetApplyWait(), AgentUpdates: s.GetAgentUpdates(), UpgradeRequests: s.GetUpgradeRequests(), ConfigImports: s.GetConfigImports(), ReadFailures: s.GetReadFailures(), IntentMatch: s.GetIntentMatch()}
 		switch s.GetResume() {
 		case linkv1alpha1.Resume_RESUME_SNAPSHOT:
 			out.Snapshot = true

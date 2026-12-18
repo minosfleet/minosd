@@ -129,6 +129,7 @@ type Cluster struct {
 	AgentConfigImport           string
 	AgentIntentWholeEpoch       int64
 	AgentApplyReadsEpoch        int64
+	AgentIntentMatchEpoch       int64
 }
 
 type ClusterComponent struct {
@@ -182,6 +183,16 @@ type ClusterIntentLayer struct {
 	SavedAt     int64
 	Etag        string
 	Removals    string
+}
+
+type ClusterIntentMatch struct {
+	LayerID    string
+	ClusterID  string
+	KeysDigest string
+	State      string
+	Machine    sql.NullString
+	Count      sql.NullInt64
+	HeardAt    int64
 }
 
 type ClusterIntentVersion struct {

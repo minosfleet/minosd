@@ -1734,6 +1734,21 @@ func (e IntentLayerMachineTargetKind) Valid() bool {
 	}
 }
 
+// Defines values for IntentLayerMatchTargetKind.
+const (
+	IntentLayerTargetMatch IntentLayerMatchTargetKind = "match"
+)
+
+// Valid indicates whether the value is a known member of the IntentLayerMatchTargetKind enum.
+func (e IntentLayerMatchTargetKind) Valid() bool {
+	switch e {
+	case IntentLayerTargetMatch:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for IntentLayerRoleTargetKind.
 const (
 	IntentLayerTargetRole IntentLayerRoleTargetKind = "role"
@@ -1761,6 +1776,33 @@ func (e IntentLayerSort) Valid() bool {
 	case IntentLayerOrder:
 		return true
 	case IntentLayerOrderDesc:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IntentMatchState.
+const (
+	IntentMatchMatched IntentMatchState = "matched"
+	IntentMatchNone    IntentMatchState = "none"
+	IntentMatchSeveral IntentMatchState = "several"
+	IntentMatchUnknown IntentMatchState = "unknown"
+	IntentMatchUnread  IntentMatchState = "unread"
+)
+
+// Valid indicates whether the value is a known member of the IntentMatchState enum.
+func (e IntentMatchState) Valid() bool {
+	switch e {
+	case IntentMatchMatched:
+		return true
+	case IntentMatchNone:
+		return true
+	case IntentMatchSeveral:
+		return true
+	case IntentMatchUnknown:
+		return true
+	case IntentMatchUnread:
 		return true
 	default:
 		return false
@@ -5699,6 +5741,9 @@ type IntentLayer struct {
 	// Id Identifier assigned by the server; never given to another object.
 	Id string `json:"id"`
 
+	// Matched Only for a layer whose target is match: which machine its keys match.
+	Matched *IntentLayerMatched `json:"matched,omitempty"`
+
 	// Patches The patches, as YAML text in the strategic-merge form of Talos, under the rules of the intent's
 	// text. Returned exactly as it was saved. Absent when this hub refuses the stored text (refused),
 	// for a layer of removals only, which the revert of an apply leaves of a layer the reverted
@@ -5755,6 +5800,62 @@ type IntentLayerMachineTarget struct {
 // IntentLayerMachineTargetKind defines model for IntentLayerMachineTarget.Kind.
 type IntentLayerMachineTargetKind string
 
+// IntentLayerMatch The keys a machine is named by, the owner's own names for it: each key given must be the
+// machine's, a key not given is not compared. At least one. The agent compares them in the cluster
+// with what it reads of each machine; none of a machine's keys leaves the cluster. A machine's
+// SMBIOS UUID is not a key here: it is the secret input of the key Talos derives for disks
+// encrypted with nodeID, and this hub never takes it.
+type IntentLayerMatch struct {
+	// Address The address the hub names the machine by (its node IP), an IPv4 or IPv6 address.
+	Address *string `json:"address,omitempty"`
+
+	// Hostname The machine's host name, as Talos says it; compared exactly.
+	Hostname *string `json:"hostname,omitempty"`
+
+	// Mac A MAC address: six pairs of hex digits, separated by colons or dashes, in either case. The
+	// permanent address of a physical link of the machine, or its hardware address where the driver
+	// gives none. Kept in lowercase with colons.
+	Mac *string `json:"mac,omitempty"`
+
+	// Serial The system serial number (SMBIOS), compared exactly. A placeholder that many machines carry
+	// ("To Be Filled By O.E.M.", "Default string", "0123456789", all zeros) is refused.
+	Serial *string `json:"serial,omitempty"`
+}
+
+// IntentLayerMatchTarget Reaches the one machine that has every key given, as the cluster's agent matches them. When no
+// machine has them, or several do, or the agent has not matched them yet, the layer reaches no
+// machine and no apply request is made on the intent (machineLayerUnresolved). Of the rank of a
+// machine target. Only in an intent of the patches form.
+type IntentLayerMatchTarget struct {
+	Kind IntentLayerMatchTargetKind `json:"kind"`
+
+	// Match The keys a machine is named by, the owner's own names for it: each key given must be the
+	// machine's, a key not given is not compared. At least one. The agent compares them in the cluster
+	// with what it reads of each machine; none of a machine's keys leaves the cluster. A machine's
+	// SMBIOS UUID is not a key here: it is the secret input of the key Talos derives for disks
+	// encrypted with nodeID, and this hub never takes it.
+	Match IntentLayerMatch `json:"match"`
+}
+
+// IntentLayerMatchTargetKind defines model for IntentLayerMatchTarget.Kind.
+type IntentLayerMatchTargetKind string
+
+// IntentLayerMatched Which machine a layer's keys match, as the cluster's agent last said it for the keys as they are
+// now. Values may be added: a client shows one it does not know as unknown.
+type IntentLayerMatched struct {
+	// At When the agent said it; absent when unknown.
+	At *time.Time `json:"at,omitempty"`
+
+	// Count Only when several: how many machines have every key given.
+	Count *int32 `json:"count,omitempty"`
+
+	// MachineId Only when matched: the machine.
+	MachineId *string `json:"machineId,omitempty"`
+
+	// State How the keys of a layer stand against the cluster's machines.
+	State IntentMatchState `json:"state"`
+}
+
 // IntentLayerPage One page of a list.
 type IntentLayerPage struct {
 	Items []IntentLayer `json:"items"`
@@ -5794,6 +5895,9 @@ type IntentLayerWrite struct {
 	// Target Which machines a layer reaches.
 	Target IntentLayerTarget `json:"target"`
 }
+
+// IntentMatchState How the keys of a layer stand against the cluster's machines.
+type IntentMatchState string
 
 // IntentNodeCounts How the machines of a cluster compare with its intent, each counted once by its worst path:
 // invalid before differs before absent before matches. A machine no path of the intent reaches
@@ -8741,6 +8845,40 @@ func (t *IntentLayerTarget) MergeIntentLayerMachineTarget(v IntentLayerMachineTa
 	return err
 }
 
+// AsIntentLayerMatchTarget returns the union data inside the IntentLayerTarget as a IntentLayerMatchTarget
+func (t IntentLayerTarget) AsIntentLayerMatchTarget() (IntentLayerMatchTarget, error) {
+	var body IntentLayerMatchTarget
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromIntentLayerMatchTarget overwrites any union data inside the IntentLayerTarget as the provided IntentLayerMatchTarget
+func (t *IntentLayerTarget) FromIntentLayerMatchTarget(v IntentLayerMatchTarget) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"match"}`))
+	t.union = b
+	return err
+}
+
+// MergeIntentLayerMatchTarget performs a merge with any union data inside the IntentLayerTarget, using the provided IntentLayerMatchTarget
+func (t *IntentLayerTarget) MergeIntentLayerMatchTarget(v IntentLayerMatchTarget) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"match"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t IntentLayerTarget) Discriminator() (string, error) {
 	var discriminator struct {
 		Discriminator string `json:"kind"`
@@ -8759,6 +8897,8 @@ func (t IntentLayerTarget) ValueByDiscriminator() (interface{}, error) {
 		return t.AsIntentLayerLabelsTarget()
 	case "machine":
 		return t.AsIntentLayerMachineTarget()
+	case "match":
+		return t.AsIntentLayerMatchTarget()
 	case "role":
 		return t.AsIntentLayerRoleTarget()
 	default:

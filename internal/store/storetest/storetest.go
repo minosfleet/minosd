@@ -423,6 +423,61 @@ func Run(t *testing.T, d Dialect) {
 		})
 	})
 
+	t.Run("a match of a layer's keys is kept in place of the last, and goes with its layer", func(t *testing.T) {
+		s := d.Open(t)
+		layer := func(id string) store.IntentLayer {
+			return store.IntentLayer{ID: id, ClusterID: "cl-1", Target: `{"kind":"match","match":{"hostname":"w-1"}}`, Patches: "x", SavedByKind: "anonymous", Etag: "e"}
+		}
+		matched := store.IntentMatch{LayerID: "ly-1", ClusterID: "cl-1", KeysDigest: "sha256:a", State: store.IntentMatchMatched,
+			Machine: sql.NullString{String: "10.5.0.3", Valid: true}, HeardAt: 10}
+		several := store.IntentMatch{LayerID: "ly-1", ClusterID: "cl-1", KeysDigest: "sha256:b", State: store.IntentMatchSeveral,
+			Count: sql.NullInt64{Int64: 2, Valid: true}, HeardAt: 20}
+		write(t, s, func(q store.Queries) error {
+			return errors.Join(q.InsertCluster(ctx, cluster("cl-1", "one")),
+				q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Version: 1, SavedByKind: "anonymous", Etag: "e"}),
+				q.PutIntentLayer(ctx, layer("ly-1")), q.PutIntentLayer(ctx, layer("ly-2")),
+				q.UpsertIntentMatch(ctx, matched),
+				q.UpsertIntentMatch(ctx, store.IntentMatch{LayerID: "ly-2", ClusterID: "cl-1", KeysDigest: "sha256:c", State: store.IntentMatchNone, HeardAt: 10}),
+				q.UpsertIntentMatch(ctx, several))
+		})
+		read(t, s, func(q store.Queries) error {
+			all, err := q.ListIntentMatches(ctx, "cl-1")
+			if err != nil || len(all) != 2 || all[0] != several || all[1].State != store.IntentMatchNone {
+				t.Errorf("listed %+v, %v", all, err)
+			}
+			return nil
+		})
+		// What firmware or a bug would write against the checks is refused.
+		for name, bad := range map[string]store.IntentMatch{
+			"matched without a machine": {LayerID: "ly-1", ClusterID: "cl-1", KeysDigest: "d", State: store.IntentMatchMatched, HeardAt: 1},
+			"several without a count":   {LayerID: "ly-1", ClusterID: "cl-1", KeysDigest: "d", State: store.IntentMatchSeveral, HeardAt: 1},
+			"a state off the list":      {LayerID: "ly-1", ClusterID: "cl-1", KeysDigest: "d", State: "maybe", HeardAt: 1},
+			"a layer that is not":       {LayerID: "ly-9", ClusterID: "cl-1", KeysDigest: "d", State: store.IntentMatchNone, HeardAt: 1},
+		} {
+			if err := s.Write(ctx, func(q store.Queries) error { return q.UpsertIntentMatch(ctx, bad) }); err == nil {
+				t.Errorf("%s: kept", name)
+			}
+		}
+		write(t, s, func(q store.Queries) error {
+			if _, err := q.DeleteIntentLayer(ctx, "cl-1", "ly-1"); err != nil {
+				return err
+			}
+			if ok, err := q.SetClusterAgentIntentMatch(ctx, "cl-1", 7); err != nil || !ok {
+				t.Errorf("the epoch: %v %v", ok, err)
+			}
+			return nil
+		})
+		read(t, s, func(q store.Queries) error {
+			if all, err := q.ListIntentMatches(ctx, "cl-1"); err != nil || len(all) != 1 || all[0].LayerID != "ly-2" {
+				t.Errorf("after the layer went: %+v, %v", all, err)
+			}
+			if c, err := q.GetCluster(ctx, "cl-1"); err != nil || c.AgentIntentMatchEpoch != 7 {
+				t.Errorf("the epoch: %d, %v", c.AgentIntentMatchEpoch, err)
+			}
+			return nil
+		})
+	})
+
 	t.Run("a cluster takes its join tokens and its cache with it", func(t *testing.T) {
 		s := d.Open(t)
 		write(t, s, func(q store.Queries) error {

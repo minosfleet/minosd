@@ -68,8 +68,13 @@ func judgeLayer(v *server.IntentLayer, form server.IntentForm) {
 // layerProblem is the answer to a write the store would take but the
 // cluster cannot: a target that names no machine of it, or a full intent.
 // It is empty when the write may go on. old is the layer the write
-// replaces, or nil.
-func layerProblem(ctx context.Context, q store.Queries, clusterID string, target intent.LayerTarget, text string, old *store.IntentLayer) (status int, detail string, err error) {
+// replaces, or nil. A match target is of the patches form only: the whole
+// form's reports and renderings hold a layer for one machine to the hub's
+// own ids.
+func layerProblem(ctx context.Context, q store.Queries, clusterID string, form server.IntentForm, target intent.LayerTarget, text string, old *store.IntentLayer) (status int, detail string, err error) {
+	if target.Match != nil && form == server.IntentFormWhole {
+		return 422, "a layer that names its machine by keys (match) is of an intent of the patches form only; target the machine by its id", nil
+	}
 	if target.MachineID != "" {
 		m, err := q.GetMachine(ctx, target.MachineID)
 		switch {
@@ -157,10 +162,15 @@ func (s *Server) ListIntentLayers(ctx context.Context, req server.ListIntentLaye
 		}
 		items := make([]server.IntentLayer, len(rows))
 		ranks := make(map[string]int, len(rows))
+		views := make([]*server.IntentLayer, len(rows))
 		for i, r := range rows {
 			if items[i], ranks[r.ID], err = layerView(r); err != nil {
 				return err
 			}
+			views[i] = &items[i]
+		}
+		if err := addMatched(ctx, q, req.ClusterId, rows, views); err != nil {
+			return err
 		}
 		spec := sortSpec[server.IntentLayer]{key: func(l server.IntentLayer) string { return intent.LayerOrderKey(ranks[l.Id], l.Position) }, desc: *p.Sort == server.IntentLayerOrderDesc}
 		if *p.Sort != server.IntentLayerOrder && *p.Sort != server.IntentLayerOrderDesc {
@@ -247,7 +257,7 @@ func (s *Server) CreateIntentLayer(ctx context.Context, req server.CreateIntentL
 			resp = server.CreateIntentLayer422ApplicationProblemPlusJSONResponse(intent.Refused(refused))
 			return nil
 		}
-		status, detail, err := layerProblem(ctx, q, req.ClusterId, target, body.Patches, nil)
+		status, detail, err := layerProblem(ctx, q, req.ClusterId, form, target, body.Patches, nil)
 		switch {
 		case err != nil:
 			return err
@@ -268,6 +278,9 @@ func (s *Server) CreateIntentLayer(ctx context.Context, req server.CreateIntentL
 		}
 		view, _, err := layerView(row)
 		if err != nil {
+			return err
+		}
+		if err := addMatched(ctx, q, req.ClusterId, []store.IntentLayer{row}, []*server.IntentLayer{&view}); err != nil {
 			return err
 		}
 		kept := view
@@ -317,6 +330,9 @@ func (s *Server) GetIntentLayer(ctx context.Context, req server.GetIntentLayerRe
 			return err
 		}
 		view = &v
+		if err := addMatched(ctx, q, req.ClusterId, []store.IntentLayer{row}, []*server.IntentLayer{view}); err != nil {
+			return err
+		}
 		return nameActors(ctx, q, &v.SavedBy)
 	})
 	if err != nil || view == nil {
@@ -375,7 +391,7 @@ func (s *Server) ReplaceIntentLayer(ctx context.Context, req server.ReplaceInten
 				return nil
 			}
 			old := row
-			status, detail, err := layerProblem(ctx, q, req.ClusterId, target, body.Patches, &old)
+			status, detail, err := layerProblem(ctx, q, req.ClusterId, form, target, body.Patches, &old)
 			switch {
 			case err != nil:
 				return err
@@ -400,6 +416,9 @@ func (s *Server) ReplaceIntentLayer(ctx context.Context, req server.ReplaceInten
 		}
 		view, _, err := layerView(row)
 		if err != nil {
+			return err
+		}
+		if err := addMatched(ctx, q, req.ClusterId, []store.IntentLayer{row}, []*server.IntentLayer{&view}); err != nil {
 			return err
 		}
 		if err := nameActors(ctx, q, &view.SavedBy); err != nil {

@@ -239,6 +239,10 @@ type Cluster struct {
 	// agent said it checks a machine against its read before it changes
 	// it; 0 when its last Hello did not (SetClusterAgentApplyReads).
 	AgentApplyReadsEpoch int64
+	// AgentIntentMatchEpoch is the session epoch in whose Hello the agent
+	// said it matches a layer that names its machine by keys; 0 when its
+	// last Hello did not (SetClusterAgentIntentMatch).
+	AgentIntentMatchEpoch int64
 }
 
 // The values of Cluster.ApplySetting and Cluster.AgentMode.
@@ -560,6 +564,29 @@ type ClusterReadFailure struct {
 	Since     int64
 	HeardAt   int64
 }
+
+// IntentMatch is which machine a layer that names its machine by keys
+// matches, as the agent last said it (cache): for the keys whose digest is
+// KeysDigest, a state (IntentMatchMatched and the others), the address of
+// the machine when matched, the count when several, and when the hub took
+// it, in microseconds. Never a key.
+type IntentMatch struct {
+	LayerID    string
+	ClusterID  string
+	KeysDigest string
+	State      string
+	Machine    sql.NullString
+	Count      sql.NullInt64
+	HeardAt    int64
+}
+
+// The values of IntentMatch.State.
+const (
+	IntentMatchMatched = "matched"
+	IntentMatchNone    = "none"
+	IntentMatchSeveral = "several"
+	IntentMatchUnread  = "unread"
+)
 
 // ClusterIntent is the intent an owner declared for a cluster through the
 // API (minosd-owned): Talos patches, refused before they are kept when they
@@ -1044,6 +1071,9 @@ type Queries interface {
 	// SetClusterAgentIntentWhole writes the session's epoch when a Hello
 	// said the agent compares the whole form, 0 otherwise.
 	SetClusterAgentIntentWhole(ctx context.Context, id string, epoch int64) (bool, error)
+	// SetClusterAgentIntentMatch writes the session's epoch when a Hello
+	// said the agent matches layers by keys, 0 when it did not.
+	SetClusterAgentIntentMatch(ctx context.Context, id string, epoch int64) (bool, error)
 	// SetClusterAgentApplyReads writes the session's epoch when a Hello
 	// said the agent checks a machine against its read, 0 otherwise.
 	SetClusterAgentApplyReads(ctx context.Context, id string, epoch int64) (bool, error)
@@ -1176,6 +1206,11 @@ type Queries interface {
 	ListClusterReadFailures(ctx context.Context) ([]ClusterReadFailure, error)
 	// DeleteClusterReadFailure ends the word: a snapshot was published.
 	DeleteClusterReadFailure(ctx context.Context, clusterID string) error
+	// UpsertIntentMatch keeps what the agent said of a layer, in place of
+	// what it said before.
+	UpsertIntentMatch(ctx context.Context, m IntentMatch) error
+	// ListIntentMatches lists what the agent said of the cluster's layers.
+	ListIntentMatches(ctx context.Context, clusterID string) ([]IntentMatch, error)
 	UpsertMachine(ctx context.Context, m Machine) error
 	GetMachine(ctx context.Context, id string) (Machine, error)
 	ListMachines(ctx context.Context) ([]Machine, error)

@@ -1,11 +1,15 @@
 package intentview
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"regexp"
 
 	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/machinekeys"
 )
 
 // Targeted layers of a cluster's intent, as the hub and the in-memory
@@ -28,6 +32,68 @@ type LayerTarget struct {
 	Rank int
 	// MachineID is the machine of a machine target.
 	MachineID string
+	// Match are the keys of a match target, in the form
+	// machinekeys.Check gives; nil for any other target.
+	Match *machinekeys.Keys
+}
+
+// KeysDigest is the digest an outcome of the agent's match is kept with:
+// of the target's kept JSON, so that an outcome is of those keys only.
+func KeysDigest(targetJSON string) string {
+	sum := sha256.Sum256([]byte(targetJSON))
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// matchKeys reads a match target's keys strictly: a key the contract does
+// not name is refused, never dropped, and the SMBIOS UUID is refused by
+// name.
+func matchKeys(t server.IntentLayerTarget) (machinekeys.Keys, string) {
+	raw, err := t.MarshalJSON()
+	if err != nil {
+		return machinekeys.Keys{}, "a match target names its keys in match"
+	}
+	var whole struct {
+		Kind  string          `json:"kind"`
+		Match json.RawMessage `json:"match"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&whole); err != nil || len(whole.Match) == 0 {
+		return machinekeys.Keys{}, "a match target has the fields kind and match only"
+	}
+	var names map[string]json.RawMessage
+	if err := json.Unmarshal(whole.Match, &names); err != nil {
+		return machinekeys.Keys{}, "a match target's match is an object of keys"
+	}
+	if _, ok := names["uuid"]; ok {
+		return machinekeys.Keys{}, "a machine's SMBIOS UUID is not taken as a key: Talos derives the key of a disk encrypted with nodeID from it, so this hub never holds it; name the machine by hostname, address, mac or serial"
+	}
+	var k struct {
+		Hostname string `json:"hostname"`
+		Address  string `json:"address"`
+		MAC      string `json:"mac"`
+		Serial   string `json:"serial"`
+	}
+	dec = json.NewDecoder(bytes.NewReader(whole.Match))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&k); err != nil {
+		return machinekeys.Keys{}, "a match names its machine by hostname, address, mac or serial, each a text"
+	}
+	return machinekeys.Check(machinekeys.Keys{Hostname: k.Hostname, Address: k.Address, MAC: k.MAC, Serial: k.Serial})
+}
+
+// MatchOf is the keys of a kept match target; ok is false for any other
+// target, or one that cannot be read.
+func MatchOf(targetJSON string) (machinekeys.Keys, bool) {
+	t, _, err := StoredTarget(targetJSON)
+	if err != nil {
+		return machinekeys.Keys{}, false
+	}
+	read, problem := ReadTarget(t)
+	if problem != "" || read.Match == nil {
+		return machinekeys.Keys{}, false
+	}
+	return *read.Match, true
 }
 
 var (
@@ -47,7 +113,7 @@ const (
 func ReadTarget(t server.IntentLayerTarget) (LayerTarget, string) {
 	kind, err := t.Discriminator()
 	if err != nil {
-		return LayerTarget{}, "a layer's target is an object with a kind: role, labels or machine"
+		return LayerTarget{}, "a layer's target is an object with a kind: role, labels, machine or match"
 	}
 	var (
 		out  LayerTarget
@@ -78,8 +144,25 @@ func ReadTarget(t server.IntentLayerTarget) (LayerTarget, string) {
 		}
 		out.Rank, out.MachineID = RankMachine, m.MachineId
 		kept = server.IntentLayerMachineTarget{Kind: server.IntentLayerTargetMachine, MachineId: m.MachineId}
+	case string(server.IntentLayerTargetMatch):
+		k, problem := matchKeys(t)
+		if problem != "" {
+			return LayerTarget{}, problem
+		}
+		out.Rank, out.Match = RankMachine, &k
+		m := server.IntentLayerMatch{}
+		for _, f := range []struct {
+			v  string
+			to **string
+		}{{k.Hostname, &m.Hostname}, {k.Address, &m.Address}, {k.MAC, &m.Mac}, {k.Serial, &m.Serial}} {
+			if f.v != "" {
+				v := f.v
+				*f.to = &v
+			}
+		}
+		kept = server.IntentLayerMatchTarget{Kind: server.IntentLayerTargetMatch, Match: m}
 	default:
-		return LayerTarget{}, "a layer's target has the kind role, labels or machine"
+		return LayerTarget{}, "a layer's target has the kind role, labels, machine or match"
 	}
 	// Map keys are written in order, so one target has one form.
 	b, err := json.Marshal(kept)
