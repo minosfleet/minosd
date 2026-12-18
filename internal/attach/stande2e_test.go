@@ -302,12 +302,16 @@ func (c *e2eCleanup) guard(t *testing.T, body time.Duration) (stop func()) {
 // secrets, a note in its place: such a text is never printed. hit says that
 // it did.
 func e2eShown(what, text string, secrets []string) (shown string, hit bool) {
+	shown = text
 	for _, s := range secrets {
-		if s != "" && strings.Contains(text, s) {
-			return "(" + what + " is not printed: it holds a token of this run in clear)", true
+		if s != "" && strings.Contains(shown, s) {
+			shown, hit = strings.ReplaceAll(shown, s, "<a token of this run>"), true
 		}
 	}
-	return text, false
+	if hit {
+		shown = "(" + what + " held a token of this run in clear; it is shown with each replaced)\n" + shown
+	}
+	return shown, hit
 }
 
 // hostAddressOn returns the address this machine has in the network of a
