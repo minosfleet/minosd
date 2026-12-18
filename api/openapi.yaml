@@ -9465,6 +9465,8 @@ components:
         - files
         - name
         - versions
+        - machines
+        - layers
         - version
         - savedBy
         - savedAt
@@ -9501,6 +9503,24 @@ components:
           readOnly: true
         versions:
           $ref: '#/components/schemas/DescriptionVersions'
+          readOnly: true
+        machines:
+          type: array
+          items:
+            $ref: '#/components/schemas/DescriptionMachine'
+          maxItems: 256
+          description: |-
+            The machines the description lists, in the file's order, as the hub reads them from the files at
+            each read. Empty for a description this hub can no longer read or now refuses.
+          readOnly: true
+        layers:
+          type: array
+          items:
+            $ref: '#/components/schemas/DescriptionLayer'
+          maxItems: 100
+          description: |-
+            The description's layers, in the file's order, as the hub reads them from the files at each read.
+            Empty for a description this hub can no longer read or now refuses.
           readOnly: true
         version:
           type: integer
@@ -11003,6 +11023,69 @@ components:
       unevaluatedProperties:
         not: {}
       description: One file of a cluster's description.
+    DescriptionLayer:
+      type: object
+      required:
+        - to
+        - file
+        - replace
+      properties:
+        to:
+          $ref: '#/components/schemas/DescriptionLayerTarget'
+        name:
+          type: string
+          maxLength: 63
+          description: The role, group or machine it names; absent for all.
+        file:
+          type: string
+          maxLength: 1024
+        replace:
+          type: array
+          items:
+            type: string
+          maxItems: 64
+          description: The paths the layer replaces rather than merges.
+      unevaluatedProperties:
+        not: {}
+      description: 'A layer of a description: where it goes and the file it names.'
+    DescriptionLayerTarget:
+      type: string
+      enum:
+        - all
+        - role
+        - group
+        - machine
+      description: Where a description's layer goes.
+    DescriptionMachine:
+      type: object
+      required:
+        - name
+        - matchedBy
+        - value
+        - role
+        - groups
+      properties:
+        name:
+          type: string
+          maxLength: 63
+        matchedBy:
+          type: string
+          maxLength: 16
+          description: 'What the machine is matched by: hostname, address, mac or serial (a hub never keeps a UUID).'
+        value:
+          type: string
+          maxLength: 253
+          description: Its value as the file gives it.
+        role:
+          $ref: '#/components/schemas/MachineRole'
+        groups:
+          type: array
+          items:
+            type: string
+          maxItems: 64
+      unevaluatedProperties:
+        not: {}
+      description: 'A machine a description lists: its name, the one key it is matched by, its role and groups.'
     DescriptionProblem:
       type: object
       required:

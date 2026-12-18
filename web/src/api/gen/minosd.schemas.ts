@@ -2028,6 +2028,61 @@ export interface DescriptionVersions {
 }
 
 /**
+ * A machine a description lists: its name, the one key it is matched by, its role and groups.
+ */
+export interface DescriptionMachine {
+  /** @maxLength 63 */
+  name: string;
+  /**
+     * What the machine is matched by: hostname, address, mac or serial (a hub never keeps a UUID).
+     * @maxLength 16
+     */
+  matchedBy: string;
+  /**
+     * Its value as the file gives it.
+     * @maxLength 253
+     */
+  value: string;
+  role: MachineRole;
+  /** @maxItems 64 */
+  groups: string[];
+  [key: string]: unknown;
+}
+
+/**
+ * Where a description's layer goes.
+ */
+export type DescriptionLayerTarget = typeof DescriptionLayerTarget[keyof typeof DescriptionLayerTarget];
+
+
+export const DescriptionLayerTarget = {
+  all: 'all',
+  role: 'role',
+  group: 'group',
+  machine: 'machine',
+} as const;
+
+/**
+ * A layer of a description: where it goes and the file it names.
+ */
+export interface DescriptionLayer {
+  to: DescriptionLayerTarget;
+  /**
+     * The role, group or machine it names; absent for all.
+     * @maxLength 63
+     */
+  name?: string;
+  /** @maxLength 1024 */
+  file: string;
+  /**
+     * The paths the layer replaces rather than merges.
+     * @maxItems 64
+     */
+  replace: string[];
+  [key: string]: unknown;
+}
+
+/**
  * A cluster's description, as its owner wrote it: the description file and the layer files it
  * names, which a pull gives back unchanged. The hub keeps it only when nothing in it is refused or
  * invalid. It holds no secret of the cluster: the files are refused where the intent refuses text
@@ -2063,6 +2118,18 @@ export interface ClusterDescription {
      */
   readonly name: string;
   readonly versions: DescriptionVersions;
+  /**
+     * The machines the description lists, in the file's order, as the hub reads them from the files at
+     * each read. Empty for a description this hub can no longer read or now refuses.
+     * @maxItems 256
+     */
+  readonly machines: readonly DescriptionMachine[];
+  /**
+     * The description's layers, in the file's order, as the hub reads them from the files at each read.
+     * Empty for a description this hub can no longer read or now refuses.
+     * @maxItems 100
+     */
+  readonly layers: readonly DescriptionLayer[];
   /**
      * The number of this description among the cluster's: 1 for the first save, one more for each
      * save that changes a file. Never used twice for one cluster, also after a delete.
