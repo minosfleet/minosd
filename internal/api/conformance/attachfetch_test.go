@@ -3,11 +3,14 @@ package conformance_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -22,6 +25,7 @@ import (
 	"github.com/minosfleet/minosd/internal/auth"
 	"github.com/minosfleet/minosd/internal/hub"
 	"github.com/minosfleet/minosd/internal/hub/agentimages"
+	"github.com/minosfleet/minosd/internal/hub/apiserver"
 	"github.com/minosfleet/minosd/internal/store"
 )
 
@@ -553,5 +557,70 @@ func TestAttachLinkKeepsAForbiddenImport(t *testing.T) {
 		if r.status != http.StatusOK || !strings.Contains(string(r.body), c.want) {
 			t.Errorf("%s: %d, the manifest does not say %s", c.name, r.status, c.want)
 		}
+	}
+}
+
+// TestAttachLinkOnTheAgentsAddress: where the agent link of the same
+// process serves the attach, a new link names its value on the agents'
+// address too, with the SHA-256 of the link CA that address serves; that
+// handler serves the link CA and fetches the same link once, as the public
+// address does. Where it does not, the link names only the public address.
+func TestAttachLinkOnTheAgentsAddress(t *testing.T) {
+	plain := newHarnessOfHub(t, stored, nil)
+	cl := createCluster(t, plain, "public-only")
+	issued, _ := newLink(t, plain, cl.Id)
+	if issued.ViaAgents != nil || plain.hub.api.AgentsAttach != nil {
+		t.Errorf("a hub whose link does not serve the attach names it: %+v", issued.ViaAgents)
+	}
+
+	h := newHarnessOfHub(t, stored, func(o *hub.APIOptions) { o.AttachLinks.AgentsServeAttach = true })
+	cl = createCluster(t, h, "agents")
+	issued, path := newLink(t, h, cl.Id)
+	v := issued.ViaAgents
+	if v == nil {
+		t.Fatal("the link names no address on the agents' side")
+	}
+	value := strings.TrimPrefix(path, "/attach/")
+	if v.SecretUrl != "https://link.example.test:8443/attach/"+value {
+		t.Errorf("the agents' link is not the same value on the link's address")
+	}
+	ca := h.hub.linkCA.CertificatePEM()
+	sum := sha256.Sum256(ca)
+	if v.CaSha256 != hex.EncodeToString(sum[:]) {
+		t.Errorf("caSha256 %s is not the sum of the link CA's PEM", v.CaSha256)
+	}
+	agents := h.hub.api.AgentsAttach
+	if agents == nil {
+		t.Fatal("the API built no handler for the agents' address")
+	}
+	serve := func(method, p string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "https://link.example.test:8443"+p, nil)
+		r.RemoteAddr = "192.0.2.7:4000"
+		w := httptest.NewRecorder()
+		agents.ServeHTTP(w, r)
+		return w
+	}
+	if w := serve(http.MethodGet, apiserver.LinkCAPath); w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), ca) {
+		t.Errorf("the link CA on the agents' address: %d, %d bytes", w.Code, w.Body.Len())
+	} else if got := sha256.Sum256(w.Body.Bytes()); hex.EncodeToString(got[:]) != v.CaSha256 {
+		t.Error("the sum of what is served is not the link's caSha256")
+	}
+	if w := serve(http.MethodPost, apiserver.LinkCAPath); w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST of the link CA: %d", w.Code)
+	}
+	for _, p := range []string{"/api/v1alpha1/clusters", "/", "/auth/login", "/link-ca.pem/"} {
+		if w := serve(http.MethodGet, p); w.Code != http.StatusNotFound {
+			t.Errorf("GET %s on the agents' address: %d, want 404", p, w.Code)
+		}
+	}
+	if w := serve(http.MethodGet, path); w.Code != http.StatusOK || servedToken(t, w.Body.Bytes()) == "" {
+		t.Fatalf("the link fetched on the agents' address: %d %s", w.Code, w.Body.String())
+	}
+	// Once, whichever address: the public one refuses it now.
+	if w := serve(http.MethodGet, path); w.Code != http.StatusNotFound {
+		t.Errorf("the second fetch on the agents' address: %d", w.Code)
+	}
+	if r := fetch(t, h, http.MethodGet, path); r.status != http.StatusNotFound {
+		t.Errorf("the public fetch after the agents' one: %d", r.status)
 	}
 }

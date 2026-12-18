@@ -1,7 +1,12 @@
 #!/bin/sh
 # The attach line of minosd {{.Version}}{{if .FromHub}}, as a hub serves it{{end}}:
 #
-#   sh -c "$(curl -fsSL <this file's address>)" attach LINK [--pin sha256//...]
+#   sh -c "$(curl -fsSL <this file's address>)" attach LINK [--pin sha256//... | --ca-sha256 HEX]
+#
+# --ca-sha256 is for a link on the hub's agents' address: the script reads
+# the hub's link CA certificate from LINK's address (/link-ca.pem) without
+# trusting that address, compares the certificate's SHA-256 with HEX, and
+# from then on trusts the address by that certificate alone.
 #
 # LINK may also come in MINOSD_ATTACH_LINK, which keeps it out of the list
 # of processes while the script runs.
@@ -35,9 +40,10 @@ minosd_attach() {
 	elif [ -n "${MINOSD_ATTACH_LINK:-}" ]; then
 		link=$MINOSD_ATTACH_LINK
 	else
-		die "usage: sh -c \"\$(curl -fsSL URL)\" attach LINK [--pin sha256//...]; copy the line from the hub's Attach panel"
+		die "usage: sh -c \"\$(curl -fsSL URL)\" attach LINK [--pin sha256//... | --ca-sha256 HEX]; copy the line from the hub's Attach panel"
 	fi
 	pin=
+	ca_sum=
 	while [ $# -gt 0 ]; do
 		case $1 in
 		--pin)
@@ -47,6 +53,15 @@ minosd_attach() {
 			;;
 		--pin=*)
 			pin=${1#--pin=}
+			shift
+			;;
+		--ca-sha256)
+			[ $# -ge 2 ] || die "--ca-sha256 needs a value"
+			ca_sum=$2
+			shift 2
+			;;
+		--ca-sha256=*)
+			ca_sum=${1#--ca-sha256=}
 			shift
 			;;
 		*) die "unknown argument '$1'" ;;
@@ -83,6 +98,13 @@ minosd_attach() {
 	sha256//*) ;;
 	*) die "--pin is sha256//BASE64, as the Attach panel shows it" ;;
 	esac
+	if [ -n "$ca_sum" ]; then
+		[ -z "$pin" ] || die "--pin and --ca-sha256 are two ways to trust the hub: give one"
+		case $ca_sum in
+		*[!0-9a-f]*) die "--ca-sha256 is 64 lower-case hex digits, as the Attach panel shows it" ;;
+		esac
+		[ ${#ca_sum} -eq 64 ] || die "--ca-sha256 is 64 lower-case hex digits, as the Attach panel shows it"
+	fi
 
 	case $(uname -s)/$(uname -m) in
 	Linux/x86_64 | Linux/amd64) platform=linux_amd64 ;;
@@ -113,7 +135,10 @@ minosd_attach() {
 	fi
 
 	fetch() {
-		if [ -n "$pin" ]; then
+		if [ -n "$ca_sum" ]; then
+			# The link CA, read and compared below, is the only authority.
+			curl -q -g -sS --proto =https --tlsv1.2 --connect-timeout 15 --max-time 600 --max-filesize 209715200 --cacert "$cache/link-ca.pem" "$@"
+		elif [ -n "$pin" ]; then
 			# The pin is the check: the hub's key must be this one, whoever
 			# signed its certificate.
 			curl -q -g -sS --proto =https --tlsv1.2 --connect-timeout 15 --max-time 600 --max-filesize 209715200 --pinnedpubkey "$pin" -k "$@"
@@ -130,6 +155,26 @@ minosd_attach() {
 	trap 'rm -rf "$work"' EXIT
 	trap 'exit 130' HUP INT TERM
 	name=minosctl_${version#v}_$platform.tar.gz
+	if [ -n "$ca_sum" ]; then
+		# Read without trust: what is read is trusted only once its sum
+		# is the one the line carries.
+		say "reading the hub's link CA from $hub"
+		code=$(curl -q -g -sS --proto =https --tlsv1.2 --connect-timeout 15 --max-time 60 --max-filesize 65536 -k -o "$work/link-ca.pem" -w '%{http_code}' "$hub/link-ca.pem") || {
+			rm -rf "$work"
+			die "could not read the link CA from $hub (curl's word above)"
+		}
+		[ "$code" = 200 ] || {
+			rm -rf "$work"
+			die "the hub at $hub answered $code for its link CA: it does not serve the attach on this address. Copy the line from the hub's Attach panel again"
+		}
+		got=$(sha "$work/link-ca.pem")
+		if [ "$got" != "$ca_sum" ]; then
+			rm -rf "$work"
+			die "the link CA at $hub is not the one the line names (sha256 $got, want $ca_sum): something else answers at that address, or the hub's link CA changed. Nothing was fetched"
+		fi
+		mv -f "$work/link-ca.pem" "$cache/link-ca.pem"
+		say "the link CA matches the line"
+	fi
 	say "fetching $name from $hub"
 	code=$(fetch -o "$work/$name" -w '%{http_code}' "$hub/clients/$name") || {
 		rm -rf "$work"
@@ -173,6 +218,9 @@ minosd_attach() {
 	export MINOSD_ATTACH_LINK
 	if [ -n "$pin" ]; then
 		exec "$cache/minosctl" attach --wizard --pin "$pin"
+	fi
+	if [ -n "$ca_sum" ]; then
+		exec "$cache/minosctl" attach --wizard --link-ca-file "$cache/link-ca.pem"
 	fi
 	exec "$cache/minosctl" attach --wizard
 }

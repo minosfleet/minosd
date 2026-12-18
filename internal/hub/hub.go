@@ -8,6 +8,7 @@
 package hub
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/rand"
@@ -50,11 +51,17 @@ const eventsKept = 1000
 // the parts other modules and tests reach.
 type API struct {
 	Handler http.Handler
-	Server  *apiserver.Server
-	Auth    *auth.Service
-	SignIn  *auth.SignIn
-	Audit   *audit.Recorder
-	Events  *events.Log
+	// AgentsAttach is what the agents' address serves to a connection
+	// without a client certificate (link.Server.ServeAttach): the same
+	// attach link fetch and minosctl files as Handler, and the link CA
+	// certificate at apiserver.LinkCAPath. nil when the link CA is not
+	// held by this process.
+	AgentsAttach http.Handler
+	Server       *apiserver.Server
+	Auth         *auth.Service
+	SignIn       *auth.SignIn
+	Audit        *audit.Recorder
+	Events       *events.Log
 }
 
 // APIOptions is what the public side is built from.
@@ -214,16 +221,59 @@ func NewAPI(o APIOptions) (*API, error) {
 	// The fetch of an attach link is outside the API and its credentials:
 	// the link is the credential. It is answered before the paths of the
 	// mux, which would redirect a path that is not clean.
-	var h http.Handler = withAttachLinks(mux, &attachFetch{srv: srv, log: o.Log, limits: newSourceLimits(o.AttachFetchBurst), reports: newSourceLimits(reportsBurst)})
+	fetch := &attachFetch{srv: srv, log: o.Log, limits: newSourceLimits(o.AttachFetchBurst), reports: newSourceLimits(reportsBurst)}
+	var h http.Handler = withAttachLinks(mux, fetch)
 	// The minosctl of the hub's release, likewise outside the API: the
 	// files of a public release, for the attach line.
-	h = withClients(h, &clientsFetch{files: o.Clients, version: o.Version, limits: newSourceLimits(cmp.Or(o.ClientsFetchBurst, clientsBurst))})
-	h = withPrincipalSlot(h, o.TrustedProxies)
+	clients := &clientsFetch{files: o.Clients, version: o.Version, limits: newSourceLimits(cmp.Or(o.ClientsFetchBurst, clientsBurst))}
+	h = withClients(h, clients)
+	h = outsideChain(h, o, o.TrustedProxies)
+	a := &API{Handler: h, Server: srv, Auth: svc, SignIn: signIn, Audit: rec, Events: log}
+	if o.AttachLinks.AgentsServeAttach && len(o.AttachLinks.LinkCAPEM) > 0 {
+		// The agents' address: the same fetch and files, with the same
+		// limits per source, and the link CA; nothing of the API. Its
+		// clients connect to it directly: no proxy names them.
+		var ah http.Handler = withAttachLinks(linkCAOnly(o.AttachLinks.LinkCAPEM), fetch)
+		ah = withClients(ah, clients)
+		a.AgentsAttach = outsideChain(ah, o, nil)
+	}
+	return a, nil
+}
+
+// outsideChain wraps a handler of the public side with what every request
+// of it gets: the request's client and id, the refusal of bodies that are
+// not JSON and of cross-site writes, the log line and the metric, and
+// nosniff.
+func outsideChain(h http.Handler, o APIOptions, proxies auth.TrustedProxies) http.Handler {
+	h = withPrincipalSlot(h, proxies)
 	h = auth.JSONBodiesOnly(h)
 	h = auth.CrossSiteProtection(h)
 	h = obs.Middleware(o.Log, o.Metrics, o.Tracing, h)
-	h = withNoSniff(h)
-	return &API{Handler: h, Server: srv, Auth: svc, SignIn: signIn, Audit: rec, Events: log}, nil
+	return withNoSniff(h)
+}
+
+// linkCAOperation names a read of the link CA on the agents' address.
+const linkCAOperation = "linkCA"
+
+// linkCAOnly serves GET and HEAD of apiserver.LinkCAPath, the bytes of pem
+// as they are, whose SHA-256 an attach link on the agents' address names;
+// any other path is "no such path".
+func linkCAOnly(pem []byte) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		obs.SetOperation(r.Context(), linkCAOperation)
+		if r.URL.EscapedPath() != apiserver.LinkCAPath {
+			httpapi.WriteProblem(w, http.StatusNotFound, "no such path")
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			httpapi.WriteProblem(w, http.StatusMethodNotAllowed, "the link CA is only read")
+			return
+		}
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Content-Type", "application/x-pem-file")
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(pem))
+	})
 }
 
 // withNoSniff marks every response of the public listener, the API's,
@@ -480,6 +530,9 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 		if err != nil {
 			return err
 		}
+		// The agent link of this process serves the attach too, so a
+		// link names the agents' address beside the public one.
+		links.AgentsServeAttach = agents != nil && len(linkCAPEM) > 0
 		links.Images = images
 		if linkCAPEM == nil {
 			// No agent link in this process: the link CA certificate is
@@ -568,6 +621,10 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 		// A cluster whose agent went quiet changes state with no write:
 		// the streams of this process are told here.
 		goRun("attachment watch", func() error { api.Server.WatchAttachments(runCtx, attachmentWatchEvery(cfg.AgentStale)); return nil })
+		if agents != nil && api.AgentsAttach != nil {
+			agents.ServeAttach(api.AgentsAttach)
+			log.InfoContext(ctx, "the agent link also serves the attach (attach links, attach.sh, minosctl, the link CA) to connections without a client certificate")
+		}
 		apiServer = newServer(cfg.Listen, api.Handler)
 		// The listener is bound and the certificate loaded here, not in
 		// the server's goroutine: the hub is ready only once both are done

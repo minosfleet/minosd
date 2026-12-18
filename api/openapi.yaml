@@ -8139,6 +8139,25 @@ components:
         - AgentUpdateDone
         - AgentUpdateRefused
         - AgentUpdateFailed
+    AgentsAttach:
+      type: object
+      required:
+        - secretUrl
+        - caSha256
+      properties:
+        secretUrl:
+          type: string
+          description: The link, https://<the agents' address>/attach/<value>.
+        caSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+          description: |-
+            The SHA-256, in lower-case hex, of the bytes the agents' address serves at /link-ca.pem: the
+            hub's link CA certificate in PEM form. A fetch reads that file without trusting the address,
+            compares the sum, and from then on trusts the address by that certificate alone.
+      unevaluatedProperties:
+        not: {}
+      description: The attach link on the agents' address, and how a fetch trusts that address.
     ApplyConflict:
       type: string
       enum:
@@ -8931,6 +8950,15 @@ components:
           readOnly: true
         fetchTrust:
           $ref: '#/components/schemas/FetchTrust'
+          readOnly: true
+        viaAgents:
+          $ref: '#/components/schemas/AgentsAttach'
+          description: |-
+            The same link on the agents' address, for a machine that reaches only that address:
+            https://<link-public-address>/attach/<value>. That address serves the whole attach
+            (attach.sh, minosctl, the link, its claim and progress, and the link CA at /link-ca.pem)
+            to a connection without a client certificate. Absent when this hub's agents' address does
+            not serve it (the API and the agent link run in different processes). Shown only here.
           readOnly: true
         agentImage:
           type: string

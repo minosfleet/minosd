@@ -1,8 +1,11 @@
 package apiserver
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"time"
@@ -58,6 +61,25 @@ type AttachLinks struct {
 	// Pin is the SHA-256 of the public key of that certificate, in curl's
 	// form; empty when the hub does not know it.
 	Pin string
+	// AgentsServeAttach: the agent link of this same process serves the
+	// whole attach at LinkURL to a connection without a client
+	// certificate, and the link CA, as given in LinkCAPEM, at
+	// LinkCAPath. A new link then names its address there too.
+	AgentsServeAttach bool
+}
+
+// LinkCAPath is where the agents' address serves the link CA certificate,
+// the bytes of AttachLinks.LinkCAPEM as they are, to anyone.
+const LinkCAPath = "/link-ca.pem"
+
+// viaAgents is the link on the agents' address, or nil when that address
+// does not serve it.
+func (a AttachLinks) viaAgents(secret string, caPEM []byte) *server.AgentsAttach {
+	if !a.AgentsServeAttach || a.LinkURL == "" || len(a.LinkCAPEM) == 0 || !bytes.Equal(caPEM, a.LinkCAPEM) {
+		return nil
+	}
+	sum := sha256.Sum256(a.LinkCAPEM)
+	return &server.AgentsAttach{SecretUrl: a.LinkURL + AttachLinkPath + secret, CaSha256: hex.EncodeToString(sum[:])}
 }
 
 // MissingSettings names what the hub's settings lack to serve a manifest,
@@ -289,7 +311,8 @@ func (s *Server) CreateAttachLink(ctx context.Context, req server.CreateAttachLi
 		resp = server.CreateAttachLink201JSONResponse{
 			Body: server.AttachLinkIssued{Id: v.Id, ClusterId: v.ClusterId, ExpiresAt: v.ExpiresAt, CreatedAt: v.CreatedAt, State: v.State,
 				SecretUrl: s.attach.PublicURL + AttachLinkPath + secret, FetchTrust: trust, AgentImage: img.Observe,
-				TalosPatches: patches, ClusterState: view.Attachment.State, TalosVersions: versions},
+				TalosPatches: patches, ClusterState: view.Attachment.State, TalosVersions: versions,
+				ViaAgents: s.attach.viaAgents(secret, caPEM)},
 			Headers: server.CreateAttachLink201ResponseHeaders{CacheControl: "no-store", Location: apiPrefix + "/clusters/" + v.ClusterId + "/attach-links/" + v.Id},
 		}
 		return nil

@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/minosfleet/minosd/internal/auth"
+	"github.com/minosfleet/minosd/internal/hub/apiserver"
 	"github.com/minosfleet/minosd/internal/link"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1/linkv1alpha1connect"
@@ -873,6 +874,27 @@ func TestRunServesTheAgentLink(t *testing.T) {
 	// else of the link.
 	if code, body, err := whoami(client(), linkAddr); err != nil || code != http.StatusUnauthorized || body["refused"] != "certificate" || len(body) != 1 {
 		t.Errorf("a client without a certificate: %d %v, %v; want 401 refused certificate", code, body, err)
+	}
+	// The same process runs the API, so the link also serves the attach
+	// to such a client: the link CA as its file holds it, and the attach
+	// paths with the public address's own answers.
+	get := func(path string) (int, []byte) {
+		resp, err := client().Get("https://" + linkAddr + path)
+		if err != nil {
+			t.Fatalf("GET %s on the link: %v", path, err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, b
+	}
+	if code, b := get(apiserver.LinkCAPath); code != http.StatusOK || !bytes.Equal(b, mustRead(t, cert)) {
+		t.Errorf("the link CA on the link: %d, %d bytes; want the file's %d", code, len(b), len(mustRead(t, cert)))
+	}
+	if code, b := get("/attach/minosd_attach_" + strings.Repeat("A", 43)); code != http.StatusNotFound || !strings.Contains(string(b), attachRefusal) {
+		t.Errorf("an unknown attach link on the link: %d %s", code, b)
+	}
+	if code, b := get(ScriptPath); code != http.StatusNotFound || !strings.Contains(string(b), "carries no minosctl") {
+		t.Errorf("attach.sh on the link of a hub without minosctl: %d %s", code, b)
 	}
 	// An agent enrols through the running hub: a join token as the API
 	// records one (its hash), a certificate request, and the certificate

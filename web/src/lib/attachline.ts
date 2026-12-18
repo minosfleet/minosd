@@ -1,7 +1,7 @@
 // The attach line of the add panel: one command with the link inside, and
 // the six steps the run reports on the link. Nothing here makes a request.
 
-import type { AttachLink, AttachProgress, Cluster, FetchTrust } from "../api/gen/minosd.schemas";
+import type { AgentsAttach, AttachLink, AttachProgress, Cluster, FetchTrust } from "../api/gen/minosd.schemas";
 import { shellQuote } from "./attachcmds";
 import { safeUrl } from "./attachlink";
 
@@ -29,6 +29,37 @@ export function attachLine(p: { url: string; trust: FetchTrust; version?: string
   const fetch = fromHub ? `curl -fsSL${pin && !p.trust.publiclyTrusted ? ` --pinnedpubkey ${shellQuote(pin)} -k` : ""} ${origin}/attach.sh` : `curl -fsSL ${RELEASES}/${p.version}/attach.sh`;
   const lines = [`sh -c "$(${fetch})" \\`, `  attach ${shellQuote(p.url)}${pin && !p.trust.publiclyTrusted ? ` --pin ${shellQuote(pin)}` : ""}`];
   return { lines, fromHub };
+}
+
+const SUM = /^[0-9a-f]{64}$/;
+
+/**
+ * The line for a machine that reaches only the hub's agents' address: the
+ * link on that address, trusted by the SHA-256 of the link CA it serves,
+ * which the script compares before it fetches anything else. The script
+ * comes from the hub's release; `offline` is the form for a machine that
+ * reaches nothing else either: the line reads the link CA, compares its sum
+ * and fetches the hub's own script trusting that CA alone. [] when the
+ * link cannot be carried.
+ */
+export function agentsLine(p: { via: AgentsAttach; version?: string }): { lines: string[]; offline: string[]; fromHub: boolean } {
+  if (!safeUrl(p.via.secretUrl) || !SUM.test(p.via.caSha256)) {
+    return { lines: [], offline: [], fromHub: false };
+  }
+  const origin = new URL(p.via.secretUrl).origin;
+  const sum = p.via.caSha256;
+  const attach = `  attach ${shellQuote(p.via.secretUrl)} --ca-sha256 ${sum}`;
+  const offline = [
+    `ca=$(mktemp) && curl -fsSk -o "$ca" ${origin}/link-ca.pem && \\`,
+    `  [ "$( (sha256sum "$ca" 2>/dev/null || shasum -a 256 "$ca") | cut -c1-64)" = ${sum} ] && \\`,
+    `  sh -c "$(curl -fsSL --cacert "$ca" ${origin}/attach.sh)" \\`,
+    attach,
+  ];
+  const fromHub = !(p.version && RELEASE.test(p.version));
+  if (fromHub) {
+    return { lines: offline, offline: [], fromHub };
+  }
+  return { lines: [`sh -c "$(curl -fsSL ${RELEASES}/${p.version}/attach.sh)" \\`, attach], offline, fromHub };
 }
 
 /** One of the six steps of the panel. */

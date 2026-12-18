@@ -3800,6 +3800,17 @@ type AgentUpdateSort string
 // AgentUpdateState Where an agent update is.
 type AgentUpdateState string
 
+// AgentsAttach The attach link on the agents' address, and how a fetch trusts that address.
+type AgentsAttach struct {
+	// CaSha256 The SHA-256, in lower-case hex, of the bytes the agents' address serves at /link-ca.pem: the
+	// hub's link CA certificate in PEM form. A fetch reads that file without trusting the address,
+	// compares the sum, and from then on trusts the address by that certificate alone.
+	CaSha256 string `json:"caSha256"`
+
+	// SecretUrl The link, https://<the agents' address>/attach/<value>.
+	SecretUrl string `json:"secretUrl"`
+}
+
 // ApplyConflict Why an apply request was not made, or not canceled (409).
 type ApplyConflict string
 
@@ -4159,6 +4170,13 @@ type AttachLinkIssued struct {
 
 	// UsedAt When the link was fetched.
 	UsedAt *time.Time `json:"usedAt,omitempty"`
+
+	// ViaAgents The same link on the agents' address, for a machine that reaches only that address:
+	// https://<link-public-address>/attach/<value>. That address serves the whole attach
+	// (attach.sh, minosctl, the link, its claim and progress, and the link CA at /link-ca.pem)
+	// to a connection without a client certificate. Absent when this hub's agents' address does
+	// not serve it (the API and the agent link run in different processes). Shown only here.
+	ViaAgents *AgentsAttach `json:"viaAgents,omitempty"`
 }
 
 // AttachLinkPage One page of a list.

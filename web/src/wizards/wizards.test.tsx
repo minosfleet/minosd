@@ -61,6 +61,8 @@ interface Stand {
   links?: unknown[];
   tokens?: unknown[];
   trust?: { publiclyTrusted: boolean; pin?: string };
+  /** The link on the agents' address the hub gives beside the public one. */
+  viaAgents?: { secretUrl: string; caSha256: string };
   createLink?: number;
   /** The status the hub answers a delete with; 204 when not given. */
   deleteStatus?: number;
@@ -98,6 +100,7 @@ function hub(stand: Stand) {
           talosPatches: patches.lines.map((l) => ({ line: l.line, patch: l.attach })),
           clusterState: "pending",
           talosVersions: [],
+          ...(stand.viaAgents ? { viaAgents: stand.viaAgents } : {}),
         });
       }
       if (method === "DELETE") return stand.deleteStatus ? json(stand.deleteStatus, { status: stand.deleteStatus, detail: "refused" }) : json(204, null);
@@ -271,6 +274,30 @@ describe("the add wizard", () => {
     expect(screen.getByText(/On a machine with the cluster's admin kubeconfig and talosconfig/)).toBeTruthy();
     expect(document.body.textContent).toContain("docs/attach.md, “The attach line”");
     expect(document.body.textContent).not.toContain("compares minosctl with the hub only");
+  });
+
+  it("asks which address the machine reaches where the hub serves the attach on its agents' address, and gives that line", async () => {
+    const agentsUrl = ["https:", "", "link.example:8443", "attach", "minosd_attach_x"].join("/");
+    const sum = "ab".repeat(32);
+    hub({ cluster: pending, version: "v0.2.0-alpha.19", viaAgents: { secretUrl: agentsUrl, caSha256: sum } });
+    show({ kind: "add" });
+    await add();
+    await waitFor(() => expect(cmdText("the line")).toContain(`attach '${URL_}' --pin '${PIN}'`));
+    const pick = screen.getByRole("radiogroup", { name: "From where it runs, the hub is reached at" });
+    fireEvent.click(within(pick).getByLabelText(/only the agents' address, link\.example:8443/));
+    await waitFor(() => expect(cmdText("the line")).toBe([`sh -c "$(curl -fsSL https://github.com/minosfleet/minosd/releases/download/v0.2.0-alpha.19/attach.sh)" \\`, `  attach '${agentsUrl}' --ca-sha256 ${sum}`].join("\n")));
+    expect(screen.queryByText("minosctl with flags, for scripts")).toBeNull();
+    expect(screen.getByText("No internet from there")).toBeTruthy();
+    fireEvent.click(within(pick).getByLabelText(/its console/));
+    await waitFor(() => expect(cmdText("the line")).toContain("--pin"));
+  });
+
+  it("asks nothing where the hub gives no link on its agents' address", async () => {
+    hub({ cluster: pending });
+    show({ kind: "add" });
+    await add();
+    await waitFor(() => expect(cmdText("the line")).toContain("--pin"));
+    expect(screen.queryByRole("radiogroup", { name: "From where it runs, the hub is reached at" })).toBeNull();
   });
 
   it("gives a hub that runs no release its own script, pinned, and says so", async () => {

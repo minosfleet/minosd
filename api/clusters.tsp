@@ -675,6 +675,20 @@ model FetchTrust {
   pin?: string;
 }
 
+/** The attach link on the agents' address, and how a fetch trusts that address. */
+model AgentsAttach {
+  /** The link, https://<the agents' address>/attach/<value>. */
+  secretUrl: string;
+
+  /**
+   * The SHA-256, in lower-case hex, of the bytes the agents' address serves at /link-ca.pem: the
+   * hub's link CA certificate in PEM form. A fetch reads that file without trusting the address,
+   * compares the sum, and from then on trusts the address by that certificate alone.
+   */
+  @pattern("^[0-9a-f]{64}$")
+  caSha256: string;
+}
+
 /** The Talos patch that switches on "Talos API access from Kubernetes" for the agent. */
 model TalosPatch {
   /** The Talos minor line it is for, "1.13" or "1.14". */
@@ -697,6 +711,16 @@ model AttachLinkIssued {
 
   @visibility(Lifecycle.Read)
   fetchTrust: FetchTrust;
+
+  /**
+   * The same link on the agents' address, for a machine that reaches only that address:
+   * https://<link-public-address>/attach/<value>. That address serves the whole attach
+   * (attach.sh, minosctl, the link, its claim and progress, and the link CA at /link-ca.pem)
+   * to a connection without a client certificate. Absent when this hub's agents' address does
+   * not serve it (the API and the agent link run in different processes). Shown only here.
+   */
+  @visibility(Lifecycle.Read)
+  viaAgents?: AgentsAttach;
 
   /** The image of the agent the manifest runs, pinned by digest. */
   @visibility(Lifecycle.Read)

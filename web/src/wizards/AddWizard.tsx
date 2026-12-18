@@ -19,7 +19,7 @@ import { createAttachLink, createCluster, getGetAttachLinkQueryOptions, getGetCl
 import type { AttachLink, AttachLinkIssued, Cluster } from "../api/gen/minosd.schemas";
 import { defaultLine, NS, reportedLine } from "../lib/attachcmds";
 import { addState, countdown, DEFAULT_EXPIRY, EXPIRIES, linkRefusal, stepsSeen, type AddState } from "../lib/attachlink";
-import { attachLine, lineSteps, runStopped } from "../lib/attachline";
+import { agentsLine, attachLine, lineSteps, runStopped } from "../lib/attachline";
 import { parseLabels } from "../lib/labels";
 import { answerLost, idempotent } from "../lib/issue";
 import { attachCommand, kubeFlags, loadFiles, saveFiles, type Files } from "../lib/minosctl";
@@ -447,6 +447,8 @@ function Run(p: {
   onExpiry(s: number): void;
   onNewLink(): void;
 }) {
+  // Which of the hub's addresses the machine that runs the line reaches: asked only where the hub serves the attach on its agents' address too.
+  const [reach, setReach] = useState<"console" | "agents">("console");
   if (p.error) {
     return (
       <Live tone="bad" role="alert" onNewLink={p.bound ? undefined : p.onNewLink}>
@@ -511,7 +513,24 @@ function Run(p: {
     );
   }
   const cmd = attachCommand({ url: p.issued.secretUrl, trust: p.issued.fetchTrust, clusterId: p.clusterId, files: p.files });
-  const line = attachLine({ url: p.issued.secretUrl, trust: p.issued.fetchTrust, version: p.version });
+  const consoleLine = attachLine({ url: p.issued.secretUrl, trust: p.issued.fetchTrust, version: p.version });
+  const via = p.issued.viaAgents;
+  const agents = via ? agentsLine({ via, version: p.version }) : undefined;
+  const onAgents = reach === "agents" && agents !== undefined && agents.lines.length > 0;
+  const line = onAgents ? { lines: agents.lines, fromHub: agents.fromHub } : consoleLine;
+  const reachPick =
+    via && agents && agents.lines.length > 0 ? (
+      <Pick<"console" | "agents">
+        label="From where it runs, the hub is reached at"
+        name="reach"
+        options={[
+          ["console", `its console, ${new URL(p.issued.secretUrl).host}`],
+          ["agents", `only the agents' address, ${new URL(via.secretUrl).host}`],
+        ]}
+        value={reach}
+        onChange={setReach}
+      />
+    ) : null;
   const flags = (
     <>
       <FilesFields value={p.files} onChange={p.onFiles} focus={line.lines.length === 0} />
@@ -535,6 +554,7 @@ function Run(p: {
         </span>
         <span>works for one run</span>
       </p>
+      {reachPick}
       {line.lines.length === 0 ? (
         flags
       ) : (
@@ -542,12 +562,22 @@ function Run(p: {
           <Command label="the line" lines={line.lines} stepFocus />
           {line.fromHub && <p className="fwarn">This hub runs no release: its own script compares minosctl with the hub only.</p>}
           <p className="fhint">
-            macOS (Apple silicon) and Linux. <DocRef page="attach.md" section="The attach line" />
+            macOS (Apple silicon) and Linux.{onAgents && " It checks the hub's link CA against the sum it carries first."} The terminal then asks for your files and the mode. <DocRef page="attach.md" section="The attach line" />
           </p>
-          <details className="fold">
-            <summary>minosctl with flags, for scripts</summary>
-            <div className="in">{flags}</div>
-          </details>
+          {onAgents && agents.offline.length > 0 && (
+            <details className="fold">
+              <summary>No internet from there</summary>
+              <div className="in">
+                <Command label="the line without the release's script" lines={agents.offline} />
+              </div>
+            </details>
+          )}
+          {!onAgents && (
+            <details className="fold">
+              <summary>minosctl with flags, for scripts</summary>
+              <div className="in">{flags}</div>
+            </details>
+          )}
         </>
       )}
       <div className="picks">
