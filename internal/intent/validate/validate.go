@@ -1012,29 +1012,42 @@ func where(seen, all []base, line string) string {
 	for _, b := range all {
 		allRoles[b.role], allOrigins[b.origin] = true, true
 	}
-	var parts []string
+	// "only on a control plane first configured on Talos 1.13 and
+	// upgraded": a condition on the machine, never a claim that the
+	// cluster has one.
+	var who []string
 	if len(roles) < len(allRoles) {
 		for r := range roles {
 			if r == machine.TypeControlPlane {
-				parts = append(parts, "on a control plane")
+				who = append(who, "a control plane")
 			} else {
-				parts = append(parts, "on a worker")
+				who = append(who, "a worker")
 			}
 		}
 	}
+	var origin []string
 	if len(origins) < len(allOrigins) {
 		for o := range origins {
 			if o == line {
-				parts = append(parts, "first configured on Talos "+o)
+				origin = append(origin, "first configured on Talos "+o)
 			} else {
-				parts = append(parts, "first configured on Talos "+o+" and upgraded")
+				origin = append(origin, "first configured on Talos "+o+" and upgraded")
 			}
 		}
 	}
-	if len(parts) == 0 {
+	slices.Sort(who)
+	slices.Sort(origin)
+	switch {
+	case len(who) == 0 && len(origin) == 0:
 		return "only on some of the configurations tried"
+	case len(who) == 0:
+		who = []string{"a machine"}
 	}
-	return "only " + strings.Join(parts, ", ")
+	s := "only on " + strings.Join(who, " or ")
+	if len(origin) > 0 {
+		s += " " + strings.Join(origin, " or ")
+	}
+	return s
 }
 
 func sorted(m map[string]bool) []string {
