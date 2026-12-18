@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -345,6 +346,14 @@ func TestALayerForAllIsJudgedForEveryRole(t *testing.T) {
 			t.Fatal(to, problems, err)
 		}
 		said := slices.ContainsFunc(warnings, func(w Problem) bool { return strings.Contains(w.What, "1.13 and upgraded") })
+		// A condition on a machine, and said to be one minosctl cannot
+		// judge offline: never a claim about this cluster.
+		for _, w := range warnings {
+			if strings.Contains(w.What, "1.13 and upgraded") && (!regexp.MustCompile(`only on a (machine|control plane) first configured on Talos 1.13 and upgraded`).MatchString(w.What) ||
+				!strings.Contains(w.What, "minosctl cannot see how this cluster's machines were first configured")) {
+				t.Errorf("to: %s: the warning reads as a claim about the cluster: %s", to, w.What)
+			}
+		}
 		if said != (want != "") {
 			t.Errorf("to: %s: judged for a control plane %v: %v", to, said, warnings)
 		}

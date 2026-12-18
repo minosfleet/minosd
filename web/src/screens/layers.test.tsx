@@ -419,7 +419,7 @@ describe("the Intent tab", () => {
 
   it("shows what the hub says before a quick save: the first press shows it, the next saves", async () => {
     validation = {
-      lines: [{ line: "1.14", validated: true, problems: [{ line: 2, document: "v1alpha1", path: "cluster.apiServer", severity: "warning", kind: "conflict", message: "kube-apiserver config is already set in v1alpha1 config (.cluster.apiServer) (only first configured on Talos 1.14)" }] }],
+      lines: [{ line: "1.14", validated: true, problems: [{ line: 2, document: "v1alpha1", path: "cluster.apiServer", severity: "warning", kind: "conflict", message: "kube-apiserver config is already set in v1alpha1 config (.cluster.apiServer) (only on a machine first configured on Talos 1.14)" }] }],
     };
     hub();
     show("/clusters/cl-a/intent");
