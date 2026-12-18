@@ -368,6 +368,12 @@ func e2eScenKube(t *testing.T, r *e2eScenKubeRun) {
 		t.Errorf("talosctl upgrade-k8s --dry-run after the agent's sync: reached the manifests %v, actions %v, %d diff lines; want only unchanged", inSync, actions, diffLines)
 	}
 
+	// A stale apply (D264's scenario): one worker's kubelet image put back
+	// to the version before the request, as an apply of an older file
+	// would. The hub must say the cluster went back, and stop saying it
+	// once the image is current again.
+	e2eScenWentBack(t, r, plan, from, to, readCluster)
+
 	// Back to observe, and the hub shows it.
 	if err := observeAgain(); err != nil {
 		t.Errorf("THE AGENT MAY STILL BE IN THE MANAGE MODE: %v", err)
@@ -451,6 +457,76 @@ func TestKubeMinorChurn(t *testing.T) {
 	} {
 		if got := kubeMinorChurn(u); got != want {
 			t.Errorf("%q: %v, want %v", u, got, want)
+		}
+	}
+}
+
+// kubeBehind is the kubernetes entry of a cluster's observed behind, or nil.
+func kubeBehind(c client.Cluster) *client.ClusterBehind {
+	if c.Observed == nil || c.Observed.Behind == nil {
+		return nil
+	}
+	for _, b := range *c.Observed.Behind {
+		if b.Kind == client.UpgradeKindKubernetes {
+			return &b
+		}
+	}
+	return nil
+}
+
+func e2eScenWentBack(t *testing.T, r *e2eScenKubeRun, plan *Plan, from, to string, readCluster func() client.Cluster) {
+	t.Helper()
+	var worker *Node
+	for i := range plan.Facts.Nodes {
+		if !plan.Facts.Nodes[i].ControlPlane {
+			worker = &plan.Facts.Nodes[i]
+			break
+		}
+	}
+	if worker == nil {
+		t.Log("went back: no worker, not tried")
+		return
+	}
+	if b := kubeBehind(readCluster()); b != nil {
+		t.Errorf("went back: the hub says the cluster went back right after the upgrade: %+v", *b)
+	}
+	put := func(version string) {
+		t.Helper()
+		image := "ghcr.io/siderolabs/kubelet:" + version
+		dir := t.TempDir()
+		doc, legacy := dir+"/doc.yaml", dir+"/legacy.yaml"
+		if err := os.WriteFile(doc, []byte("apiVersion: v1alpha1\nkind: KubeletConfig\nimage: "+image+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(legacy, []byte("machine:\n  kubelet:\n    image: "+image+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		// Talos 1.14 holds the image in KubeletConfig, 1.13 in machine.kubelet.
+		if _, err := r.a.talosctl(context.Background(), []string{worker.Address}, "patch", "machineconfig", "--patch", "@"+doc, "--mode=no-reboot"); err != nil {
+			mustTalosctl(t, r.a, []string{worker.Address}, "patch", "machineconfig", "--patch", "@"+legacy, "--mode=no-reboot")
+		}
+	}
+	r.cleanup.add(func() { put(to) })
+	put(from)
+	var seen *client.ClusterBehind
+	for deadline := time.Now().Add(5 * time.Minute); seen == nil; time.Sleep(5 * time.Second) {
+		if seen = kubeBehind(readCluster()); seen == nil && time.Now().After(deadline) {
+			t.Errorf("went back: the hub does not say so 5 minutes after %s's kubelet image was put back to %s", worker.Name, from)
+			break
+		}
+	}
+	if seen != nil {
+		if seen.Expected != to || len(seen.Older) != 1 || seen.Older[0] != from {
+			t.Errorf("went back: %+v, want expected %s and older [%s]", *seen, to, from)
+		} else {
+			t.Logf("went back: the hub says %s -> %s, request %s", seen.Expected, seen.Older[0], seen.RequestId)
+		}
+	}
+	put(to)
+	for deadline := time.Now().Add(5 * time.Minute); kubeBehind(readCluster()) != nil; time.Sleep(5 * time.Second) {
+		if time.Now().After(deadline) {
+			t.Errorf("went back: the hub still says so 5 minutes after %s's kubelet image was put back to %s", worker.Name, to)
+			break
 		}
 	}
 }
