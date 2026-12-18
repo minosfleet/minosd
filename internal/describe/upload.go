@@ -143,6 +143,14 @@ func CheckUpload(ctx context.Context, u Upload) (*Description, Problems, error) 
 				"a hub never keeps a machine's UUID: Talos derives the key of a disk encrypted with nodeID from it; name the machine by hostname, address, mac or serial")
 		}
 	}
+	// What the hub keeps it renders into the cluster's intent: a
+	// description it cannot render is not kept.
+	if _, ps := d.IntentLayers(); len(ps) > 0 {
+		for _, p := range ps {
+			add(joinWhere(u.File, p.Where), "%s", p.What)
+		}
+		return nil, out, nil
+	}
 	problems, _, err := Check(ctx, d)
 	if err != nil {
 		return nil, nil, err

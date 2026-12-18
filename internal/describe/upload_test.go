@@ -22,6 +22,8 @@ func exampleUpload(t *testing.T) Upload {
 		text := string(b)
 		if p == "cluster.yaml" {
 			text = strings.Replace(text, "{uuid: 4c4c4544-0042-3510-8052-b4c04f4e3732}", "{serial: CZJ1234X}", 1)
+			// A hub does not apply replace yet.
+			text = strings.Replace(text, "      replace:\n        - ResolverConfig:nameservers\n", "", 1)
 		}
 		u.Files = append(u.Files, UploadFile{Path: p, Text: text})
 	}
@@ -61,7 +63,7 @@ func TestAnUploadIsRefused(t *testing.T) {
 		{"a missing layer file", func(u *Upload) { u.Files = u.Files[:4] }, "patches/gpu.yaml: no such file"},
 		{"key material in the description file", func(u *Upload) {
 			u.Files[0].Text += "# " + strings.ReplaceAll(key, "\n", "\n# ")
-		}, "cluster.yaml: line 39: refused (keyMaterial)"},
+		}, "cluster.yaml: line 37: refused (keyMaterial)"},
 		{"a token in a layer", func(u *Upload) {
 			u.Files[2].Text = "machine:\n  token: abcdef.0123456789abcdef\n"
 		}, "spec.layers[1] (patches/all.yaml): line 2 machine.token: refused"},
@@ -98,6 +100,12 @@ func TestAnUploadIsRefused(t *testing.T) {
 		{"key material as a variable's name in a layer", func(u *Upload) {
 			u.Files[2].Text = "machine:\n  x: !var \"-\\x2D---BEGIN EC PRIVATE KEY-\\x2D---\\nMHcCAQEEIBkg4LVWM9nuwNSk3yBxLzTLmVdW\"\n"
 		}, "!var names no variable"},
+		{"replace", func(u *Upload) {
+			u.Files[0].Text = strings.Replace(u.Files[0].Text, "      file: patches/w-1.yaml\n", "      file: patches/w-1.yaml\n      replace: [ResolverConfig:nameservers]\n", 1)
+		}, "cluster.yaml: spec.layers[0].replace: the hub does not apply replace yet"},
+		{"more layers of the intent than 100", func(u *Upload) {
+			u.Files[0].Text += strings.Repeat("    - to: all\n      file: patches/all.yaml\n", 48)
+		}, "renders to 101 layers of the intent"},
 		{"more than 100 layers", func(u *Upload) {
 			u.Files[0].Text += strings.Repeat("    - to: all\n      file: patches/all.yaml\n", 98)
 		}, "102 layers: a hub keeps at most 100"},
