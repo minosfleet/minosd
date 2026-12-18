@@ -1,0 +1,94 @@
+# The cluster description
+
+A cluster description is one YAML file that says what a cluster should
+be: its versions, its machines and layers of Talos documents for them.
+`minosctl describe` checks it and renders each machine's configuration
+on your machine. It talks to no hub and no cluster, and sends nothing.
+
+This is the first part of the format. The hub does not read
+descriptions yet.
+
+## The file
+
+```yaml
+apiVersion: minosd.io/v1alpha1
+kind: Cluster
+metadata:
+  name: prod-eu
+spec:
+  endpoint: https://10.9.0.10:6443
+  versions:
+    talos: v1.14.7
+    kubernetes: v1.36.3
+    contract: v1.14        # the Talos configuration contract layers are validated for
+  secrets:
+    bundle: secrets.yaml   # as talosctl gen secrets writes it; never sent anywhere
+  base: generated          # or imported
+  values:
+    zone: eu-1
+  machines:
+    - name: cp-1
+      match: {uuid: 4c4c4544-0042-3510-8052-b4c04f4e3732}
+      role: controlplane
+    - name: w-1
+      match: {hostname: w-1}
+      role: worker
+      groups: [gpu]
+  layers:
+    - to: all
+      file: patches/all.yaml
+    - to: {role: worker}
+      file: patches/workers.yaml
+    - to: {group: gpu}
+      file: patches/gpu.yaml
+    - to: {machine: w-1}
+      file: patches/w-1.yaml
+      replace:
+        - ResolverConfig:nameservers
+```
+
+- **Machines** are matched by exactly one key: `uuid`, `hostname`,
+  `address`, `mac` or `serial`. Two machines cannot share a key.
+- **Layers** are plain Talos YAML, one or more documents, in Talos's
+  strategic-merge form, as `talosctl` takes patches. A layer goes to
+  `all`, a `role`, a `group` or one `machine`.
+- **Order.** Each machine gets its base, then the layers that reach it
+  by rank: all, role, group, machine. Within a rank they go in the
+  file's order. Narrower wins, wherever it is listed.
+- **`replace`** names paths the layer replaces whole: what came before
+  is deleted first. Talos appends most lists, so without it a machine
+  layer's nameservers would be added to the shared ones. A path is
+  `machine.network.nameservers` in the machine configuration, or
+  `Kind:path` in another document.
+- **`!var name`** on a value takes it from `spec.values`, or from
+  `--values FILE`, which wins. An unset variable fails.
+- **The base.** `generated` is Talos's generator for the contract,
+  versions and endpoint, with your secrets bundle. `imported` is each
+  machine's current configuration, for a cluster that ran before it was
+  described.
+
+A layer is refused where the hub refuses a secret (a field Talos
+redacts, a private key), and must pass Talos's validation for the
+contract's line.
+
+## Commands
+
+```sh
+minosctl describe validate -f cluster.yaml
+minosctl describe render -f cluster.yaml --out rendered/ --patches patches-out/
+sops exec-file secrets.sops.yaml 'minosctl describe render -f cluster.yaml --out rendered/ --secrets {}'
+minosctl describe render -f cluster.yaml --base current/ --out rendered/   # base: imported
+```
+
+`render` writes `rendered/<machine>.yaml` and `rendered/sha256sums`.
+The same inputs give the same bytes. The files hold the cluster's keys:
+they are readable by you alone. With `--patches`, each machine's patches
+are written in order, a `replace` as a `$patch: delete` file before its
+layer. Applied with `talosctl` over the same base, they give the same
+configuration. You can leave minosd at any time with them.
+
+## Not yet
+
+The rollout, image schematics, groups chosen by node labels, refusing
+an older version, and sending a description to the hub. These come with
+the parts of minosd that act on them.

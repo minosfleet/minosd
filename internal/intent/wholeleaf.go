@@ -30,6 +30,10 @@ func WholeLeaf(p Path, remove bool) (Leaf, bool) {
 	return l, true
 }
 
+// PathNames reads a path as the intent's paths are written: its field
+// names, list elements left out.
+func PathNames(s string) ([]string, bool) { return pathNames(s) }
+
 // pathNames reads a path as render writes it: names joined by dots, a name
 // quoted when it holds a dot, a quote, a bracket or a blank, list elements
 // as "[i]". The list elements are left out.
