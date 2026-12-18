@@ -34,3 +34,7 @@ cluster stays healthy, and it is simply older than they upgraded it to.
   the API server.
 - A bell event for it, and refusing an older version in a cluster
   description, are later changes.
+
+Later: 2026-12-18, the bell rings once when a kind first goes back from
+an upgrade, in the report that shows it (`wentBack`, naming the
+request); not again while it stays back.

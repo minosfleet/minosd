@@ -87,6 +87,12 @@ describe("the list of the bell", () => {
     }
   });
 
+  it("says a cluster went back and leads to the cluster, where the band says from what", () => {
+    const n: Notification = { id: "11", sequence: 11, at: "2026-12-18T11:00:00Z", clusterId: "cl-a", kind: "wentBack", upgradeRequestId: "up-1" };
+    expect(noteWords(n)).toBe("Went back from the last upgrade");
+    expect(noteHref(n)).toBe("/clusters/cl-a");
+  });
+
   it("marks all read up to the newest one shown", async () => {
     const sent: { path: string; ifMatch: string | null; body: unknown }[] = [];
     vi.stubGlobal(

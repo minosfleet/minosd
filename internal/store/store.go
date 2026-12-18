@@ -926,10 +926,12 @@ const (
 	NotificationReconnected  = "reconnected"
 	NotificationGoodbye      = "goodbye"
 	NotificationUpgradeHeld  = "upgradeHeld"
-	// A control plane joined or left; a machine joined on an older Talos.
+	// A control plane joined or left; a machine joined on an older Talos;
+	// the cluster went back from the hub's last upgrade.
 	NotificationControlPlaneJoined = "controlPlaneJoined"
 	NotificationControlPlaneLeft   = "controlPlaneLeft"
 	NotificationJoinedOnOlderTalos = "joinedOnOlderTalos"
+	NotificationWentBack           = "wentBack"
 )
 
 // Notification is one notification of the bell (minosd-owned): an event the
@@ -945,7 +947,7 @@ type Notification struct {
 	// Outcome and ApplyRequestID are of NotificationApplyEnded only.
 	Outcome        sql.NullString
 	ApplyRequestID sql.NullString
-	// UpgradeRequestID is of NotificationUpgradeHeld only.
+	// UpgradeRequestID is of NotificationUpgradeHeld and NotificationWentBack only.
 	UpgradeRequestID sql.NullString
 }
 

@@ -47,6 +47,8 @@ export function noteWords(n: Notification): string {
       return "Control plane left";
     case "joinedOnOlderTalos":
       return "Machine joined on an older Talos";
+    case "wentBack":
+      return "Went back from the last upgrade";
   }
   return n.kind;
 }
@@ -56,6 +58,9 @@ export function noteHref(n: Notification): string {
   const base = `/clusters/${encodeURIComponent(n.clusterId)}`;
   if (n.kind === "applyEnded" && n.applyRequestId) {
     return `${base}/intent/requests/${encodeURIComponent(n.applyRequestId)}`;
+  }
+  if (n.kind === "wentBack") {
+    return base;
   }
   if (n.kind === "upgradeHeld" && n.upgradeRequestId) {
     return `${base}/upgrades/${encodeURIComponent(n.upgradeRequestId)}`;

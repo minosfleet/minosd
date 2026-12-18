@@ -49,6 +49,13 @@ enum NotificationKind {
 
   /** A machine joined the cluster on a Talos older than that of every other machine. Once per machine and report. */
   joinedOnOlderTalos,
+
+  /**
+   * The cluster runs older than the hub's last finished upgrade of a kind left it (the cluster's
+   * observed behind): upgradeRequestId names that upgrade. Once per kind and report in which it
+   * first appears.
+   */
+  wentBack,
 }
 
 /** How an apply request ended, in one word. */
@@ -113,7 +120,7 @@ model Notification {
   @minLength(1)
   applyRequestId?: string;
 
-  /** For upgradeHeld only: the request, which may no longer be kept. */
+  /** For upgradeHeld and wentBack only: the request, which may no longer be kept. */
   @minLength(1)
   upgradeRequestId?: string;
 }

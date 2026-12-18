@@ -2500,6 +2500,7 @@ const (
 	NotificationGoodbye      NotificationKind = "goodbye"
 	NotificationReconnected  NotificationKind = "reconnected"
 	UpgradeHeld              NotificationKind = "upgradeHeld"
+	WentBack                 NotificationKind = "wentBack"
 )
 
 // Valid indicates whether the value is a known member of the NotificationKind enum.
@@ -2520,6 +2521,8 @@ func (e NotificationKind) Valid() bool {
 	case NotificationReconnected:
 		return true
 	case UpgradeHeld:
+		return true
+	case WentBack:
 		return true
 	default:
 		return false
@@ -6576,7 +6579,7 @@ type Notification struct {
 	// Sequence The hub's sequence number: a later notification has a larger one, and none is given twice.
 	Sequence int64 `json:"sequence"`
 
-	// UpgradeRequestId For upgradeHeld only: the request, which may no longer be kept.
+	// UpgradeRequestId For upgradeHeld and wentBack only: the request, which may no longer be kept.
 	UpgradeRequestId *string `json:"upgradeRequestId,omitempty"`
 }
 
