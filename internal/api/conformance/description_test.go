@@ -2,11 +2,14 @@ package conformance_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/minosfleet/minosd/internal/api/client"
+	"github.com/minosfleet/minosd/internal/store"
 )
 
 // descriptionText is a description file of one worker and one layer, its
@@ -45,7 +48,8 @@ func testDescription(t *testing.T, h *harness) {
 		}
 	})
 
-	var etag string
+	var etag, descID string
+	var createdAt time.Time
 	t.Run("created, then read back byte for byte, with its name and versions", func(t *testing.T) {
 		r, err := h.c.CreateClusterDescriptionWithResponse(ctx, cl.Id, nil, aDescription("1024"))
 		if err != nil || r.StatusCode() != http.StatusCreated {
@@ -54,7 +58,7 @@ func testDescription(t *testing.T, h *harness) {
 		if loc := r.HTTPResponse.Header.Get("Location"); !strings.HasSuffix(loc, "/clusters/"+cl.Id+"/description") {
 			t.Errorf("Location %q", loc)
 		}
-		etag = r.JSON201.Etag
+		etag, descID, createdAt = r.JSON201.Etag, r.JSON201.Id, r.JSON201.CreatedAt
 		got, err := h.c.GetClusterDescriptionWithResponse(ctx, cl.Id)
 		if err != nil || got.StatusCode() != http.StatusOK {
 			t.Fatalf("%v, %d", err, got.StatusCode())
@@ -86,7 +90,7 @@ func testDescription(t *testing.T, h *harness) {
 			t.Fatalf("the same files: %v, %d", err, same.StatusCode())
 		}
 		done, err := h.c.ReplaceClusterDescriptionWithResponse(ctx, cl.Id, &client.ReplaceClusterDescriptionParams{IfMatch: quoted(etag)}, aDescription("2048"))
-		if err != nil || done.StatusCode() != http.StatusOK || done.JSON200.Version != 2 || done.JSON200.Etag == etag || done.JSON200.CreatedAt != done.JSON200.CreatedAt {
+		if err != nil || done.StatusCode() != http.StatusOK || done.JSON200.Version != 2 || done.JSON200.Etag == etag || !done.JSON200.CreatedAt.Equal(createdAt) || done.JSON200.Id != descID {
 			t.Fatalf("replace: %v, %d %s", err, done.StatusCode(), done.Body)
 		}
 		if !strings.Contains(*done.JSON200.Files[1].Text, "2048") {
@@ -99,7 +103,7 @@ func testDescription(t *testing.T, h *harness) {
 		bad := aDescription("4096")
 		bad.Files[1].Text = ptr("machine:\n  token: abcdef.0123456789abcdef\n")
 		bad.Files = append(bad.Files, client.DescriptionFile{Path: "secrets.yaml", Text: ptr("cluster: {}\n")})
-		bad.Files[0].Text = ptr(strings.Replace(descriptionText, "{hostname: w-1}", "{uuid: 4c4c4544-0042-3510-8052-b4c04f4e3732}", 1) + "  secrets: {bundle: secrets.yaml}\n")
+		bad.Files[0].Text = ptr(descriptionText + "  secrets: {bundle: secrets.yaml}\n")
 		r, err := h.c.ReplaceClusterDescriptionWithResponse(ctx, cl.Id, &client.ReplaceClusterDescriptionParams{IfMatch: quoted(etag)}, bad)
 		if err != nil || r.StatusCode() != http.StatusUnprocessableEntity || r.ApplicationproblemJSON422 == nil || r.ApplicationproblemJSON422.Problems == nil {
 			t.Fatalf("%v, %d %s", err, r.StatusCode(), r.Body)
@@ -113,13 +117,20 @@ func testDescription(t *testing.T, h *harness) {
 			all = append(all, w+": "+p.What)
 		}
 		text := strings.Join(all, "\n")
-		for _, want := range []string{"secrets bundle", "UUID", "machine.token: refused"} {
+		for _, want := range []string{"secrets bundle", "machine.token: refused"} {
 			if !strings.Contains(text, want) {
 				t.Errorf("no %q in\n%s", want, text)
 			}
 		}
 		if strings.Contains(string(r.Body), "0123456789abcdef") {
 			t.Error("the refusal repeats the token")
+		}
+		// A UUID is refused before the file is read further, by its line.
+		uuid := aDescription("4096")
+		uuid.Files[0].Text = ptr(strings.Replace(descriptionText, "{hostname: w-1}", "{uuid: 4c4c4544-0042-3510-8052-b4c04f4e3732}", 1))
+		r, err = h.c.ReplaceClusterDescriptionWithResponse(ctx, cl.Id, &client.ReplaceClusterDescriptionParams{IfMatch: quoted(etag)}, uuid)
+		if err != nil || r.StatusCode() != http.StatusUnprocessableEntity || !strings.Contains(string(r.Body), "line 11: match.uuid: a hub never keeps") || strings.Contains(string(r.Body), "4c4c4544") {
+			t.Errorf("a UUID: %v, %d %s", err, r.StatusCode(), r.Body)
 		}
 		got, _ := h.c.GetClusterDescriptionWithResponse(ctx, cl.Id)
 		if got.JSON200 == nil || got.JSON200.Version != 2 || got.JSON200.Etag != etag {
@@ -195,5 +206,38 @@ func TestOnlyOperatorsReadTheDescriptionsText(t *testing.T) {
 		if (role == client.Viewer) != hidden {
 			t.Errorf("%s read %s", role, got.Body)
 		}
+	}
+}
+
+// A kept description this hub would now refuse (written before the hub
+// learned to refuse it; here, straight into the store) is read without any
+// file's text, by an operator too.
+func TestAKeptDescriptionTheHubRefusesIsReadWithoutText(t *testing.T) {
+	ctx := context.Background()
+	h := newHarnessOf(t, stored)
+	cl := attach(t, h, "described-before")
+	const escaped = "-\\x2D---BEGIN EC PRIVATE KEY-\\x2D---\\nMHcCAQEEIBkg4LVWM9nuwNSk3yBxLzTLmVdW/TLrE07bv2s/i1YGoAoGCCqGSM49\\n-----END EC PRIVATE KEY-----\\n"
+	text := strings.Replace(descriptionText, "spec:\n", "spec:\n  values: {k: \""+escaped+"\"}\n", 1)
+	files, err := json.Marshal([]map[string]string{{"path": "cluster.yaml", "text": text}, {"path": "layers/all.yaml", "text": "machine:\n  sysctls:\n    a: \"1\"\n"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.hub.store.Write(ctx, func(q store.Queries) error {
+		return q.PutClusterDescription(ctx, store.ClusterDescription{ClusterID: cl.Id, ID: "ds-old", File: "cluster.yaml", Files: string(files),
+			Version: 1, SavedByKind: "anonymous", SavedAt: 1, CreatedAt: 1, Etag: "e-old"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := h.c.GetClusterDescriptionWithResponse(ctx, cl.Id)
+	if err != nil || got.JSON200 == nil {
+		t.Fatalf("%v %s", err, got.Body)
+	}
+	for _, f := range got.JSON200.Files {
+		if f.Text != nil {
+			t.Errorf("%s read with its text", f.Path)
+		}
+	}
+	if strings.Contains(string(got.Body), "MHcCAQEE") {
+		t.Error("the key was read")
 	}
 }

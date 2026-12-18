@@ -1,6 +1,9 @@
 package main
 
 import (
+	"encoding/pem"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -97,10 +100,105 @@ func TestDescribePushPullAndPlan(t *testing.T) {
 
 	// What only the hub refuses comes back whole, and nothing is saved.
 	u := describedCopy(t, true)
-	if code, _, errOut = run("describe", "push", "-f", filepath.Join(u, "cluster.yaml"), "--force"); code != 1 || !strings.Contains(errOut, "a hub never keeps a machine's UUID") {
+	if code, _, errOut = run("describe", "push", "-f", filepath.Join(u, "cluster.yaml"), "--force"); code != 1 || !strings.Contains(errOut, "a hub never keeps a machine's UUID") || !strings.Contains(errOut, "nothing was sent") {
 		t.Errorf("a UUID: %d\n%s", code, errOut)
 	}
 	if code, out, _ = run("describe", "plan", "-f", fileB); !strings.Contains(out, "files: as the hub keeps them, version 3") {
 		t.Errorf("after the refusal: %d\n%s", code, out)
+	}
+}
+
+// descriptionHub answers reads of cluster cl-1 and its description, the
+// description as given: a hub that may lie.
+func descriptionHub(t *testing.T, description string) (url, caFile string) {
+	t.Helper()
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1alpha1/clusters/cl-1/description":
+			_, _ = w.Write([]byte(description))
+		case "/api/v1alpha1/clusters/cl-1":
+			_, _ = w.Write([]byte(`{"id":"cl-1","name":"example","etag":"e","createdAt":"2026-12-18T00:00:00Z","attachment":{"state":"connected","mode":"observe"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(ts.Close)
+	caFile = filepath.Join(t.TempDir(), "hub-ca.pem")
+	if err := os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ts.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return ts.URL, caFile
+}
+
+func describedJSON(files string) string {
+	return `{"id":"ds-1","clusterId":"cl-1","file":"cluster.yaml","files":` + files + `,"name":"example","versions":{"talos":"v1.14.7","kubernetes":"v1.36.3","contract":"v1.14"},"version":4,"savedBy":{"kind":"anonymous"},"savedAt":"2026-12-18T00:00:00Z","createdAt":"2026-12-18T00:00:00Z","etag":"e4"}`
+}
+
+// A hub that names a hidden path, or one outside the directory, gets
+// nothing written: a pull never writes a Git hook or Git's configuration.
+func TestDescribePullWritesNothingAHubMustNotName(t *testing.T) {
+	for _, bad := range []string{".git/hooks/pre-commit", ".git/config", "a/../../x.yaml", "../x.yaml", ".minosd-description.json"} {
+		url, ca := descriptionHub(t, describedJSON(`[{"path":"cluster.yaml","text":"kind: Cluster\n"},{"path":"`+bad+`","text":"#!/bin/sh\n"}]`))
+		out := t.TempDir()
+		code, _, errOut := minosctl("describe", "pull", "--cluster-id", "cl-1", "--out", out, "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
+		if code != 1 || !strings.Contains(errOut, "nothing written") {
+			t.Errorf("%s: %d %s", bad, code, errOut)
+		}
+		if entries, _ := os.ReadDir(out); len(entries) != 0 {
+			t.Errorf("%s: wrote %v", bad, entries)
+		}
+	}
+}
+
+// A pull replaces a file there, never writes through it: an executable
+// file loses its mode, a symbolic link is refused.
+func TestDescribePullReplacesFilesWhole(t *testing.T) {
+	url, ca := descriptionHub(t, describedJSON(`[{"path":"cluster.yaml","text":"kind: Cluster\n"},{"path":"run.yaml","text":"a: b\n"}]`))
+	out := t.TempDir()
+	if err := os.WriteFile(filepath.Join(out, "run.yaml"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pull := func() (int, string) {
+		code, _, errOut := minosctl("describe", "pull", "--cluster-id", "cl-1", "--out", out, "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
+		return code, errOut
+	}
+	if code, errOut := pull(); code != 0 {
+		t.Fatalf("%d %s", code, errOut)
+	}
+	st, err := os.Stat(filepath.Join(out, "run.yaml"))
+	if err != nil || st.Mode().Perm() != 0o644 {
+		t.Errorf("run.yaml is %v, %v", st.Mode(), err)
+	}
+	outside := filepath.Join(t.TempDir(), "kept")
+	if err := os.WriteFile(outside, []byte("kept\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(filepath.Join(out, "run.yaml"))
+	if err := os.Symlink(outside, filepath.Join(out, "run.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if code, errOut := pull(); code != 1 || !strings.Contains(errOut, "not a plain file") {
+		t.Errorf("through a link: %d %s", code, errOut)
+	}
+	if b, _ := os.ReadFile(outside); string(b) != "kept\n" {
+		t.Error("the pull wrote through the link")
+	}
+}
+
+// A viewer's token reads the paths only: plan still gives the versions'
+// verdict and says the files were not compared.
+func TestDescribePlanForAViewer(t *testing.T) {
+	url, ca := descriptionHub(t, describedJSON(`[{"path":"cluster.yaml"}]`))
+	code, out, errOut := minosctl("describe", "plan", "-f", exampleDescription, "--cluster-id", "cl-1", "--detailed-exitcode",
+		"--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
+	if code != 0 || !strings.Contains(out, "files: not compared: the hub gives you the description's paths only") {
+		t.Errorf("%d\n%s\n%s", code, out, errOut)
+	}
+	if code, _, _ = minosctl("describe", "plan", "--detailed-exitcode", "--cluster-id", "cl-1"); code != 1 {
+		t.Errorf("wrong usage with --detailed-exitcode: %d, want 1", code)
+	}
+	if code, _, _ = minosctl("describe", "plan", "--cluster-id", "cl-1"); code != 2 {
+		t.Errorf("wrong usage: %d, want 2", code)
 	}
 }

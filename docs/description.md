@@ -118,11 +118,12 @@ minosctl describe push -f cluster.yaml --cluster-id ID
 minosctl describe pull --cluster-id ID --out cluster/
 ```
 
-`push` sends the description file and the layer files it names, byte
-for byte. The hub refuses them all, and keeps nothing, when one holds
-key material or a secret field, when a machine is named by its UUID,
-or when the secrets bundle's file is among them; it needs every
-variable set in the file. `pull` writes the files back as pushed.
+`push` checks the files as the hub does, then sends the description
+file and the layer files it names, byte for byte. Nothing is sent, and
+the hub keeps nothing, when one holds key material or a secret field,
+when a machine is named by its UUID, when the secrets bundle's file is
+among them, or when a path is hidden (a dot first); every variable is
+set in the file. `pull` writes the files back as pushed.
 Both keep the version in `.minosd-description.json`: a push over a
 description changed since then is refused. Pull again, or `--force`.
 Only operators and admins of the cluster read the files.

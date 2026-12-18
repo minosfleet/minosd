@@ -4427,8 +4427,9 @@ type ClusterDescription struct {
 	// File The path of the description file among files.
 	File string `json:"file"`
 
-	// Files The description file and every layer file it names, each once, in the order they were sent.
-	// At most 1 MiB of text in all. No other file: the hub refuses a file no layer names.
+	// Files The description file and every layer file it names, each once, in the order they were sent, at
+	// most 100 layers. The request is at most 1 MiB whole. No other file: the hub refuses a file no
+	// layer names.
 	Files []DescriptionFile `json:"files"`
 
 	// Id The description's id: a new one each time a description is created for the cluster.
@@ -5158,8 +5159,9 @@ type ConfigImportTake struct {
 // DescriptionFile One file of a cluster's description.
 type DescriptionFile struct {
 	// Path The file's path relative to the description file's directory, as the description names it, in
-	// the clean form (no "." element, no "//", no trailing "/"), never leaving that directory. The
-	// description file is named by its own name.
+	// the clean form (no "." element, no "//", no trailing "/"), never leaving that directory, with no
+	// element that starts with a dot (so that a pull never writes into .git). The description file is
+	// named by its own name.
 	Path string `json:"path"`
 
 	// Text The file's text, byte for byte as it was saved, comments and order included. Absent for a
@@ -5167,8 +5169,10 @@ type DescriptionFile struct {
 	Text *string `json:"text,omitempty"`
 }
 
-// DescriptionProblem Problem details of a refused save of a description (422): every problem found, at most the first
-// 100, the files in the order they were sent. Neither the detail nor a part repeats a refused value.
+// DescriptionProblem Problem details of a refused save of a description (422): the problems of the first stage that
+// has any, at most 100. The stages: the paths and the size; then key material in any file and a
+// machine's UUID, found before the description is read further, so that no later problem quotes
+// them; then the rest. A refused value is never repeated.
 type DescriptionProblem struct {
 	// Detail An explanation specific to this occurrence.
 	Detail   *string                   `json:"detail,omitempty"`
@@ -5186,8 +5190,9 @@ type DescriptionProblem struct {
 
 // DescriptionProblemPart One thing wrong with a description sent.
 type DescriptionProblemPart struct {
-	// What What is wrong. A refusal of text (key material, a field where a cluster secret lives) names
-	// the line and the reason, never a value.
+	// What What is wrong. A refusal of key material, of a field where a cluster secret lives, or of a
+	// machine's UUID names the line and the reason, never a value. Other problems may quote the text
+	// as sent: a name, a key, a message of Talos's validation.
 	What string `json:"what"`
 
 	// Where Where: a file's path, then a field of the description or a layer and its line; absent for the

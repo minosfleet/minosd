@@ -397,3 +397,7 @@ func ScanRaw(text string) []Part {
 	}
 	return parts
 }
+
+// HoldsKeyMaterial says whether a decoded value holds a private key: a PEM
+// block of a private key or its base64, as the intent refuses it.
+func HoldsKeyMaterial(s string) bool { return hasPrivateKey(s) }

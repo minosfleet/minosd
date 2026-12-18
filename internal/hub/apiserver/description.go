@@ -158,6 +158,11 @@ func (s *Server) CreateClusterDescription(ctx context.Context, req server.Create
 	// every layer takes time, and the store has one writer. Its answer is
 	// given where it was, after the cluster, the replay and the conflict.
 	u := uploadOf(body)
+	// The cheap answer first: the check costs Talos's validation of every
+	// layer, and a caller of another cluster's id should not get it.
+	if found, err := s.clusterFound(ctx, req.ClusterId); err != nil || !found {
+		return server.CreateClusterDescription404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), err
+	}
 	_, problems, err := describe.CheckUpload(ctx, u)
 	if err != nil {
 		return nil, err
@@ -187,7 +192,7 @@ func (s *Server) CreateClusterDescription(ctx context.Context, req server.Create
 			if err := json.Unmarshal([]byte(prev.Response), &first); err != nil {
 				return err
 			}
-			first.Files = body.Files
+			first.Files = descriptionView(store.ClusterDescription{}, u).Files
 			if err := nameActors(ctx, q, &first.SavedBy); err != nil {
 				return err
 			}
@@ -262,11 +267,32 @@ func (s *Server) GetClusterDescription(ctx context.Context, req server.GetCluste
 // section 13.1.1).
 func (s *Server) ReplaceClusterDescription(ctx context.Context, req server.ReplaceClusterDescriptionRequestObject) (resp server.ReplaceClusterDescriptionResponseObject, err error) {
 	u := uploadOf(*req.Body)
-	_, problems, err := describe.CheckUpload(ctx, u)
+	files, err := storedFiles(u)
 	if err != nil {
 		return nil, err
 	}
-	files, err := storedFiles(u)
+	// The cheap answers first (404, 412), as the transaction gives them:
+	// the check costs Talos's validation of every layer.
+	var early server.ReplaceClusterDescriptionResponseObject
+	if err := s.store.Read(ctx, func(q store.Queries) error {
+		if found, err := clusterExists(ctx, q, req.ClusterId); err != nil || !found {
+			early = server.ReplaceClusterDescription404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
+			return err
+		}
+		row, found, err := getDescription(ctx, q, req.ClusterId)
+		switch {
+		case err != nil:
+			return err
+		case !found:
+			early = server.ReplaceClusterDescription404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no description"))
+		case !(row.File == u.File && row.Files == files) && !matchesIfMatch(req.Params.IfMatch, row.Etag):
+			early = server.ReplaceClusterDescription412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag: the description changed since it was read; read it again"))
+		}
+		return nil
+	}); err != nil || early != nil {
+		return early, err
+	}
+	_, problems, err := describe.CheckUpload(ctx, u)
 	if err != nil {
 		return nil, err
 	}
@@ -337,4 +363,13 @@ func (s *Server) DeleteClusterDescription(ctx context.Context, req server.Delete
 		return nil
 	})
 	return resp, err
+}
+
+// clusterFound says whether a cluster exists, in a read of its own.
+func (s *Server) clusterFound(ctx context.Context, id string) (found bool, err error) {
+	err = s.store.Read(ctx, func(q store.Queries) error {
+		found, err = clusterExists(ctx, q, id)
+		return err
+	})
+	return found, err
 }

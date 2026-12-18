@@ -1995,8 +1995,9 @@ export interface ClusterCreate {
 export interface DescriptionFile {
   /**
      * The file's path relative to the description file's directory, as the description names it, in
-     * the clean form (no "." element, no "//", no trailing "/"), never leaving that directory. The
-     * description file is named by its own name.
+     * the clean form (no "." element, no "//", no trailing "/"), never leaving that directory, with no
+     * element that starts with a dot (so that a pull never writes into .git). The description file is
+     * named by its own name.
      * @minLength 1
      * @maxLength 1024
      */
@@ -2048,8 +2049,9 @@ export interface ClusterDescription {
      */
   file: string;
   /**
-     * The description file and every layer file it names, each once, in the order they were sent.
-     * At most 1 MiB of text in all. No other file: the hub refuses a file no layer names.
+     * The description file and every layer file it names, each once, in the order they were sent, at
+     * most 100 layers. The request is at most 1 MiB whole. No other file: the hub refuses a file no
+     * layer names.
      * @minItems 1
      * @maxItems 101
      */
@@ -3378,8 +3380,9 @@ export interface DescriptionProblemPart {
      */
   where?: string;
   /**
-     * What is wrong. A refusal of text (key material, a field where a cluster secret lives) names
-     * the line and the reason, never a value.
+     * What is wrong. A refusal of key material, of a field where a cluster secret lives, or of a
+     * machine's UUID names the line and the reason, never a value. Other problems may quote the text
+     * as sent: a name, a key, a message of Talos's validation.
      * @maxLength 4096
      */
   what: string;
@@ -3387,8 +3390,10 @@ export interface DescriptionProblemPart {
 }
 
 /**
- * Problem details of a refused save of a description (422): every problem found, at most the first
- * 100, the files in the order they were sent. Neither the detail nor a part repeats a refused value.
+ * Problem details of a refused save of a description (422): the problems of the first stage that
+ * has any, at most 100. The stages: the paths and the size; then key material in any file and a
+ * machine's UUID, found before the description is read further, so that no later problem quotes
+ * them; then the rest. A refused value is never repeated.
  */
 export interface DescriptionProblem {
   /** A URI reference that identifies the problem type. */

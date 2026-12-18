@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"strings"
 	"unicode/utf8"
+
+	"go.yaml.in/yaml/v3"
 
 	"github.com/minosfleet/minosd/internal/intent"
 )
@@ -29,9 +32,10 @@ type (
 // The bounds of an upload: the intent's own (100 layers, 1 MiB of text in
 // all), with the description file beside the layers.
 const (
-	MaxUploadFiles = 1 + 100
-	MaxUploadBytes = 1 << 20
-	MaxUploadPath  = 1024
+	MaxUploadFiles  = 1 + 100
+	MaxUploadLayers = 100
+	MaxUploadBytes  = 1 << 20
+	MaxUploadPath   = 1024
 )
 
 // CheckUpload judges a description sent to a hub, as a hub keeps it only
@@ -71,6 +75,8 @@ func CheckUpload(ctx context.Context, u Upload) (*Description, Problems, error) 
 			add(where, "the path is not a path of at most %d bytes of UTF-8", MaxUploadPath)
 		case !localPath(f.Path) || path.Clean(f.Path) != f.Path:
 			add(where, "%q is not a clean path inside the description's directory", f.Path)
+		case Hidden(f.Path):
+			add(where, "%q names a hidden file or directory (a dot first): a hub keeps none, so that a pull never writes into .git or over its own state", f.Path)
 		case twice:
 			add(where, "%q is given twice", f.Path)
 		default:
@@ -91,6 +97,13 @@ func CheckUpload(ctx context.Context, u Upload) (*Description, Problems, error) 
 			add(f.Path, "line %d: refused (%s)", p.Line, p.Reason)
 		}
 	}
+	if len(out) > 0 {
+		return nil, out, nil
+	}
+	// The description file is not Talos text: its decoded values are
+	// scanned here, before anything of it is read into a problem that
+	// could quote it.
+	out = append(out, decodedProblems(u.File, set[u.File])...)
 	if len(out) > 0 {
 		return nil, out, nil
 	}
@@ -118,6 +131,10 @@ func CheckUpload(ctx context.Context, u Upload) (*Description, Problems, error) 
 		if !named[f.Path] && f.Path != path.Clean(d.SecretsBundle) {
 			add(f.Path, "no layer names this file: a hub keeps the description's files only")
 		}
+	}
+	if len(d.Layers) > MaxUploadLayers {
+		add(joinWhere(u.File, "spec.layers"), "%d layers: a hub keeps at most %d", len(d.Layers), MaxUploadLayers)
+		return nil, out, nil
 	}
 	for i, m := range d.Machines {
 		if m.Match.Key == "uuid" {
@@ -157,6 +174,54 @@ func (d *Description) Paths(file string) []string {
 	return out
 }
 
+// Hidden says whether a path has an element that starts with a dot.
+func Hidden(p string) bool {
+	for _, e := range strings.Split(p, "/") {
+		if strings.HasPrefix(e, ".") {
+			return true
+		}
+	}
+	return false
+}
+
+// decodedProblems refuses, in the description file, a decoded value or
+// key that holds key material (also through YAML's escapes), a !!binary
+// scalar, and a machine's `match.uuid`: each by its line, never its value.
+// A text that is not YAML is left to the parse, which says so.
+func decodedProblems(file string, data []byte) Problems {
+	var root yaml.Node
+	if err := yaml.Unmarshal(data, &root); err != nil {
+		return nil
+	}
+	var out Problems
+	var walk func(n *yaml.Node, inMatch bool)
+	walk = func(n *yaml.Node, inMatch bool) {
+		switch n.Kind {
+		case yaml.ScalarNode:
+			if n.Tag == "!!binary" || intent.HoldsKeyMaterial(n.Value) {
+				out = append(out, Problem{Where: file, What: fmt.Sprintf("line %d: refused (keyMaterial)", n.Line)})
+			}
+		case yaml.MappingNode:
+			for i := 0; i+1 < len(n.Content); i += 2 {
+				k, v := n.Content[i], n.Content[i+1]
+				walk(k, false)
+				if inMatch && k.Value == "uuid" {
+					out = append(out, Problem{Where: file, What: fmt.Sprintf("line %d: match.uuid: a hub never keeps a machine's UUID: Talos derives the key of a disk encrypted with nodeID from it; name the machine by hostname, address, mac or serial", k.Line)})
+					continue
+				}
+				walk(v, k.Value == "match")
+			}
+		case yaml.DocumentNode, yaml.SequenceNode:
+			for _, c := range n.Content {
+				walk(c, false)
+			}
+		}
+		// An alias is not followed: the parse refuses aliases.
+	}
+	walk(&root, false)
+	return out
+}
+
 // Refuses says whether a hub refuses the text of a kept description now,
 // as it would refuse a new save of it: key material anywhere, or a field
 // where a cluster secret lives in a layer. A later hub may refuse more
@@ -169,6 +234,9 @@ func Refuses(u Upload) bool {
 			return true
 		}
 		set[f.Path] = []byte(f.Text)
+	}
+	if len(decodedProblems(u.File, set[u.File])) > 0 {
+		return true
 	}
 	d, err := ParseWith(set[u.File], Files(set), nil)
 	if err != nil {

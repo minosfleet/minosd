@@ -425,6 +425,7 @@ func ParseWith(data []byte, read FileReader, values map[string]string) (*Descrip
 		add("spec.layers", "more than %d", maxLayers)
 		return nil, out
 	}
+	texts := map[string]string{}
 	for i, rl := range f.Spec.Layers {
 		where := fmt.Sprintf("spec.layers[%d]", i)
 		l := Layer{File: rl.File, Replace: rl.Replace}
@@ -446,6 +447,13 @@ func ParseWith(data []byte, read FileReader, values map[string]string) (*Descrip
 			d.Layers = append(d.Layers, l)
 			continue
 		}
+		// A file named by many layers is read and set once: its text is
+		// shared, not copied per layer.
+		if t, ok := texts[l.File]; ok {
+			l.Text = t
+			d.Layers = append(d.Layers, l)
+			continue
+		}
 		text, err := read(l.File)
 		if err != nil {
 			add(where+".file", "%s: %v", l.File, oneLine(err))
@@ -454,6 +462,7 @@ func ParseWith(data []byte, read FileReader, values map[string]string) (*Descrip
 		}
 		set, ps := setVarsIn(text, vars, l.File)
 		out = append(out, ps...)
+		texts[l.File] = set
 		l.Text = set
 		d.Layers = append(d.Layers, l)
 	}
