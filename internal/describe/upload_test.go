@@ -51,7 +51,7 @@ func TestAnUploadIsRefused(t *testing.T) {
 	}{
 		{"a UUID", func(u *Upload) {
 			u.Files[0].Text = strings.Replace(u.Files[0].Text, "{serial: CZJ1234X}", "{uuid: 4c4c4544-0042-3510-8052-b4c04f4e3732}", 1)
-		}, "cluster.yaml: spec.machines[0].match.uuid: a hub never keeps a machine's UUID"},
+		}, "cluster.yaml: line 18: match.uuid: a hub never keeps a machine's UUID"},
 		{"the bundle", func(u *Upload) {
 			u.Files = append(u.Files, UploadFile{Path: "secrets.yaml", Text: "cluster:\n  id: x\n"})
 		}, "secrets.yaml: is the description's secrets bundle"},
@@ -72,6 +72,21 @@ func TestAnUploadIsRefused(t *testing.T) {
 		{"a variable not set in the file", func(u *Upload) {
 			u.Files[2].Text = "apiVersion: v1alpha1\nkind: ResolverConfig\nnameservers:\n  - address: !var dns\n"
 		}, `the variable "dns" is not set`},
+		{"a hidden path", func(u *Upload) {
+			u.Files[1].Path = ".git/hooks/pre-commit"
+			u.Files[0].Text = strings.Replace(u.Files[0].Text, "file: patches/w-1.yaml", "file: .git/hooks/pre-commit", 1)
+		}, `".git/hooks/pre-commit" names a hidden file`},
+		{"the state file's name", func(u *Upload) { u.File, u.Files[0].Path = ".minosd-description.json", ".minosd-description.json" }, "names a hidden file"},
+		{"a key escaped in a value no layer uses", func(u *Upload) {
+			u.Files[0].Text = strings.Replace(u.Files[0].Text, "    zone: eu-1\n", "    zone: eu-1\n    k: \"-\\x2D---BEGIN EC PRIVATE KEY-\\x2D---\\nMHcCAQEEIBkg4LVWM9nuwNSk3yBxLzTLmVdW/TLrE07bv2s/i1YGoAoGCCqGSM49\\n-----END EC PRIVATE KEY-----\\n\"\n", 1)
+		}, "cluster.yaml: line 16: refused (keyMaterial)"},
+		{"a token through a variable", func(u *Upload) {
+			u.Files[0].Text = strings.Replace(u.Files[0].Text, "    zone: eu-1\n", "    zone: eu-1\n    tok: abcdef.0123456789abcdef\n", 1)
+			u.Files[2].Text = "machine:\n  token: !var tok\n"
+		}, "machine.token: refused"},
+		{"more than 100 layers", func(u *Upload) {
+			u.Files[0].Text += strings.Repeat("    - to: all\n      file: patches/all.yaml\n", 98)
+		}, "102 layers: a hub keeps at most 100"},
 		{"too much text", func(u *Upload) {
 			u.Files[2].Text += "#" + strings.Repeat("x", MaxUploadBytes) + "\n"
 		}, "bytes of text: at most 1048576 in all"},
@@ -92,9 +107,29 @@ func TestAnUploadIsRefused(t *testing.T) {
 			if d != nil || !strings.Contains(ps.Error(), c.want) {
 				t.Errorf("got %v, want %q", ps, c.want)
 			}
-			if strings.Contains(ps.Error(), "MHcCAQEE") || strings.Contains(ps.Error(), "0123456789abcdef") {
+			if strings.Contains(ps.Error(), "MHcCAQEE") || strings.Contains(ps.Error(), "4c4c4544") || strings.Contains(ps.Error(), "0123456789abcdef") {
 				t.Error("a problem repeats a value")
 			}
 		})
+	}
+}
+
+// A kept description that the hub would now refuse is told apart from
+// one it keeps: its files are then read without their text.
+func TestRefusesAKeptDescriptionAsASaveWould(t *testing.T) {
+	u := exampleUpload(t)
+	if Refuses(u) {
+		t.Fatal("the example is refused")
+	}
+	escaped := exampleUpload(t)
+	escaped.Files[0].Text = strings.Replace(escaped.Files[0].Text, "    zone: eu-1\n", "    zone: eu-1\n    k: \"-\\x2D---BEGIN EC PRIVATE KEY-\\x2D---\\nMHcCAQEEIBkg4LVWM9nuwNSk3yBxLzTLmVdW/TLrE07bv2s/i1YGoAoGCCqGSM49\\n-----END EC PRIVATE KEY-----\\n\"\n", 1)
+	token := exampleUpload(t)
+	token.Files[2].Text = "machine:\n  token: abcdef.0123456789abcdef\n"
+	raw := exampleUpload(t)
+	raw.Files[3].Text += "# -----BEGIN RSA PRIVATE KEY-----\n# MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun\n# -----END RSA PRIVATE KEY-----\n"
+	for name, v := range map[string]Upload{"an escaped key": escaped, "a token in a layer": token, "a key in a comment": raw} {
+		if !Refuses(v) {
+			t.Errorf("%s is not refused", name)
+		}
 	}
 }

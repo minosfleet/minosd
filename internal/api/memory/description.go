@@ -137,7 +137,13 @@ func (s *Server) GetClusterDescription(_ context.Context, req server.GetClusterD
 	if !ok {
 		return server.GetClusterDescription404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no description")), nil
 	}
-	return server.GetClusterDescription200JSONResponse{Body: clone(*v), Headers: server.GetClusterDescription200ResponseHeaders{ETag: quoteETag(v.Etag)}}, nil
+	body := clone(*v)
+	if describe.Refuses(uploadOf(server.ClusterDescriptionWrite{File: v.File, Files: v.Files})) {
+		for i := range body.Files {
+			body.Files[i].Text = nil
+		}
+	}
+	return server.GetClusterDescription200JSONResponse{Body: body, Headers: server.GetClusterDescription200ResponseHeaders{ETag: quoteETag(v.Etag)}}, nil
 }
 
 // ReplaceClusterDescription replaces every file at once; the same files

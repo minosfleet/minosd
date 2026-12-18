@@ -16,17 +16,25 @@ regenerate the files lose both.
   exists, `Idempotency-Key`), read, replace with `If-Match` (412 when
   stale; the same files keep the version), delete. It keeps the files
   by path, byte for byte, and gives a viewer the paths only.
-- The hub keeps nothing it refuses, and answers 422 with every
-  problem: key material in any file, a field Talos redacts in a layer,
-  a machine named by UUID, a file at the secrets bundle's path, a file
-  no layer names, a variable the file does not set, Talos's validation
-  of each layer, more than 100 layers or 1 MiB of text. A refusal names
-  a line and a reason, never a value.
+- The hub keeps nothing it refuses, and answers 422 in stages:
+  - the paths (clean, inside the directory, no hidden element, so a
+    pull never writes into `.git`) and the size (101 files, 1 MiB);
+  - key material in any file, raw or decoded through YAML's escapes,
+    and a machine named by UUID: refused by line and reason before the
+    file is read further, so no later problem quotes them;
+  - the rest: a field Talos redacts in a layer, a file at the secrets
+    bundle's path, a file no layer names, a variable the file does not
+    set, more than 100 layers, Talos's validation of each layer (each
+    distinct text and roles once). These may quote the owner's text.
+- The cheap answers (404, 409, 412) come before Talos's validation.
 - A read of a kept description the hub would now refuse gives no text.
-- `minosctl describe push` and `pull` send and write the files, with
-  the version kept in `.minosd-description.json`; a push over a newer
-  version is refused unless `--force`. `plan` lists the files a push
-  would change, and with `--detailed-exitcode` exits 2 on a change.
+- `minosctl describe push` runs the hub's own check first and sends
+  nothing it refuses. `pull` judges every path before it writes, and
+  replaces files rather than writing through them. Both keep the hub,
+  cluster and version in `.minosd-description.json`; a push over a
+  newer version is refused unless `--force`. `plan` lists the files a
+  push would change (a viewer's token gets the versions only), and with
+  `--detailed-exitcode` exits 2 on a change and 1 on wrong usage.
 - The description is not applied, and the intent does not change.
 
 ## Consequences

@@ -33,9 +33,32 @@ func Check(ctx context.Context, d *Description) (problems Problems, warnings []P
 				What: "stays in this file: a hub refuses a machine's UUID, since Talos derives the key of a disk encrypted with nodeID from it; name the machine by hostname, address, mac or serial before the description goes to a hub"})
 		}
 	}
+	// A text reached by the same roles is judged once: many layers may
+	// name one file, and Talos's validation is the cost of a check.
+	type judged struct {
+		paths   []intent.Path
+		refused []intent.Refusal
+		found   []validate.Problem
+	}
+	seen := map[string]*judged{}
 	for i, l := range d.Layers {
 		where := fmt.Sprintf("spec.layers[%d] (%s)", i, l.File)
-		paths, refused := intent.CheckDetailed(l.Text)
+		roles := d.rolesOf(l.To)
+		key := fmt.Sprint(roles) + "\x00" + l.Text
+		j := seen[key]
+		if j == nil {
+			j = &judged{}
+			j.paths, j.refused = intent.CheckDetailed(l.Text)
+			if len(j.refused) == 0 && len(roles) > 0 {
+				found, err := validate.Text(ctx, l.Text, line, roles)
+				if err != nil {
+					return nil, nil, err
+				}
+				j.found = found
+			}
+			seen[key] = j
+		}
+		paths, refused := j.paths, j.refused
 		if len(refused) > 0 {
 			for _, r := range refused {
 				p := ""
@@ -46,16 +69,11 @@ func Check(ctx context.Context, d *Description) (problems Problems, warnings []P
 			}
 			continue
 		}
-		roles := d.rolesOf(l.To)
 		if len(roles) == 0 {
 			problems = append(problems, Problem{Where: where, What: "reaches no machine"})
 			continue
 		}
-		found, err := validate.Text(ctx, l.Text, line, roles)
-		if err != nil {
-			return nil, nil, err
-		}
-		for _, p := range found {
+		for _, p := range j.found {
 			at := where
 			if p.Line > 0 {
 				at = fmt.Sprintf("%s, line %d", where, p.Line)

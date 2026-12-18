@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 
 	"github.com/minosfleet/minosd/internal/api/client"
 	"github.com/minosfleet/minosd/internal/describe"
@@ -22,13 +23,22 @@ import (
 const pulledFile = ".minosd-description.json"
 
 type pulled struct {
+	Hub       string `json:"hub"`
 	ClusterID string `json:"clusterId"`
 	Version   int64  `json:"version"`
 	Etag      string `json:"etag"`
 }
 
 func readPulled(dir string) (*pulled, error) {
-	b, err := os.ReadFile(filepath.Join(dir, pulledFile))
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	if st, err := root.Lstat(pulledFile); err == nil && !st.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a plain file: remove it", pulledFile)
+	}
+	b, err := root.ReadFile(pulledFile)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -42,12 +52,56 @@ func readPulled(dir string) (*pulled, error) {
 	return &p, nil
 }
 
-func writePulled(dir string, d *client.ClusterDescription) error {
-	b, err := json.MarshalIndent(pulled{ClusterID: d.ClusterId, Version: d.Version, Etag: d.Etag}, "", "  ")
+func writePulled(dir, hub string, d *client.ClusterDescription) error {
+	b, err := json.MarshalIndent(pulled{Hub: hub, ClusterID: d.ClusterId, Version: d.Version, Etag: d.Etag}, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, pulledFile), append(b, '\n'), 0o644)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return writeFresh(root, pulledFile, append(b, '\n'))
+}
+
+// writeFresh writes a file inside root as a new plain file of mode 0644:
+// a file there is replaced, never written through (its mode, an
+// executable bit included, does not carry over), and anything that is not
+// a plain file is refused.
+func writeFresh(root *os.Root, name string, b []byte) error {
+	if st, err := root.Lstat(name); err == nil {
+		if !st.Mode().IsRegular() {
+			return fmt.Errorf("%s is not a plain file: not written", name)
+		}
+		if err := root.Remove(name); err != nil {
+			return err
+		}
+	}
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(b); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+// errNoText: the caller's role reads the description's paths only.
+var errNoText = errors.New("the hub gives you the description's paths only: operators and admins of the cluster read its files")
+
+// pullable says why the hub's path cannot be written by a pull; "" when
+// it can: a clean path inside the directory, with no hidden element.
+func pullable(p string) string {
+	switch {
+	case !filepath.IsLocal(filepath.FromSlash(p)) || path.Clean(p) != p || strings.Contains(p, "\\"):
+		return "is not a clean path inside the directory"
+	case describe.Hidden(p):
+		return "names a hidden file or directory"
+	}
+	return ""
 }
 
 // localUpload reads the files a push sends: the description file by its
@@ -142,7 +196,7 @@ func hubDescription(ctx context.Context, c *client.ClientWithResponses, clusterI
 	}
 	for _, f := range r.JSON200.Files {
 		if f.Text == nil {
-			return nil, errors.New("the hub gives you the description's paths only: operators and admins of the cluster read its files")
+			return nil, errNoText
 		}
 	}
 	return r.JSON200, nil
@@ -178,8 +232,19 @@ func runDescribePull(ctx context.Context, args []string, stdout, stderr io.Write
 	if d == nil {
 		return fail(1, errors.New("the cluster has no description on the hub: push one"))
 	}
+	// Every path is judged before anything is written.
+	for _, f := range d.Files {
+		if why := pullable(f.Path); why != "" {
+			return fail(1, fmt.Errorf("the hub names a file %q that %s: nothing written", printable(f.Path), why))
+		}
+	}
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		return fail(1, err)
+	}
+	if last, err := readPulled(out); err != nil {
+		return fail(1, err)
+	} else if last != nil && last.ClusterID != clusterID {
+		return fail(1, fmt.Errorf("%s holds a description of cluster %s: pull into another directory", out, printable(last.ClusterID)))
 	}
 	// Through the directory itself: a path the hub names never leads out
 	// of it, also by a symbolic link already there.
@@ -189,19 +254,16 @@ func runDescribePull(ctx context.Context, args []string, stdout, stderr io.Write
 	}
 	defer root.Close()
 	for _, f := range d.Files {
-		if !filepath.IsLocal(filepath.FromSlash(f.Path)) || path.Clean(f.Path) != f.Path {
-			return fail(1, fmt.Errorf("the hub names a file %q outside the directory", printable(f.Path)))
-		}
 		if dir := path.Dir(f.Path); dir != "." {
 			if err := root.MkdirAll(filepath.FromSlash(dir), 0o755); err != nil {
 				return fail(1, err)
 			}
 		}
-		if err := root.WriteFile(filepath.FromSlash(f.Path), []byte(*f.Text), 0o644); err != nil {
+		if err := writeFresh(root, filepath.FromSlash(f.Path), []byte(*f.Text)); err != nil {
 			return fail(1, err)
 		}
 	}
-	if err := writePulled(out, d); err != nil {
+	if err := writePulled(out, base, d); err != nil {
 		return fail(1, err)
 	}
 	fmt.Fprintf(stdout, "%s: version %d, %d files, in %s\n", d.Name, d.Version, len(d.Files), out)
@@ -227,15 +289,22 @@ func runDescribePush(ctx context.Context, args []string, stdout, stderr io.Write
 	case clusterID == "" || file == "":
 		return fail(2, errors.New("--cluster-id and -f are required"))
 	}
-	// Checked here first, as the hub checks it: nothing is sent when it is
-	// refused.
-	d := describeLoad(ctx, file, "", stderr)
-	if d == nil {
+	// Checked here first, with the hub's own check of what it keeps:
+	// nothing is sent when it is refused.
+	d, err := describe.Load(file, nil)
+	if err != nil {
+		fmt.Fprintf(stderr, "minosctl describe push: %s is refused:\n%s\n", file, indent(err))
 		return 1
 	}
 	u, err := localUpload(file, d)
 	if err != nil {
 		return fail(1, err)
+	}
+	if _, problems, err := describe.CheckUpload(ctx, u); err != nil {
+		return fail(1, err)
+	} else if len(problems) > 0 {
+		fmt.Fprintf(stderr, "minosctl describe push: a hub refuses this description; nothing was sent:\n%s\n", indent(problems))
+		return 1
 	}
 	last, err := readPulled(d.Dir)
 	if err != nil {
@@ -247,6 +316,9 @@ func runDescribePush(ctx context.Context, args []string, stdout, stderr io.Write
 	c, base, err := hub.apiClient()
 	if err != nil {
 		return fail(exitOf(err), err)
+	}
+	if last != nil && last.Hub != "" && last.Hub != base {
+		return fail(1, fmt.Errorf("%s says this directory was pulled from the hub at %s: push it there, or remove the file", pulledFile, printable(last.Hub)))
 	}
 	ctx, cancel := context.WithTimeout(ctx, intentTimeout)
 	defer cancel()
@@ -312,7 +384,7 @@ func runDescribePush(ctx context.Context, args []string, stdout, stderr io.Write
 	case saved == nil:
 		return fail(1, fmt.Errorf("the hub answered %d: %s", status, printable(string(body))))
 	}
-	if err := writePulled(d.Dir, saved); err != nil {
+	if err := writePulled(d.Dir, base, saved); err != nil {
 		return fail(1, err)
 	}
 	if last != nil && last.Version == saved.Version {

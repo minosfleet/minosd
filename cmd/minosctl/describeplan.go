@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
+	"strings"
 
 	"github.com/minosfleet/minosd/internal/api/client"
 	"github.com/minosfleet/minosd/internal/describe"
@@ -27,20 +29,29 @@ func runDescribePlan(ctx context.Context, args []string, stdout, stderr io.Write
 	fs.StringVar(&file, "f", "", "the description `file`")
 	fs.StringVar(&values, "values", "", "a YAML mapping of variables (`file`)")
 	fs.BoolVar(&detailed, "detailed-exitcode", false, "exit 2 when there is a change to make, 0 when there is none")
+	// With --detailed-exitcode, 2 says "a change to make": wrong usage
+	// exits 1 then, as with Terraform's plan, so CI never reads a typo as
+	// a change.
+	usage := 2
+	if slices.ContainsFunc(args, func(a string) bool {
+		return a == "--detailed-exitcode" || a == "-detailed-exitcode" || strings.HasPrefix(a, "--detailed-exitcode=") || strings.HasPrefix(a, "-detailed-exitcode=")
+	}) {
+		usage = 1
+	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
-		return 2
+		return usage
 	}
 	fail := commandFail("describe plan", stderr)
 	switch {
 	case fs.NArg() != 0:
-		return fail(2, fmt.Errorf("unexpected argument %q", fs.Arg(0)))
+		return fail(usage, fmt.Errorf("unexpected argument %q", fs.Arg(0)))
 	case clusterID == "":
-		return fail(2, errors.New("--cluster-id is required"))
+		return fail(usage, errors.New("--cluster-id is required"))
 	case file == "":
-		return fail(2, errors.New("-f is required: the description file"))
+		return fail(usage, errors.New("-f is required: the description file"))
 	}
 	d := describeLoad(ctx, file, values, stderr)
 	if d == nil {
@@ -48,7 +59,11 @@ func runDescribePlan(ctx context.Context, args []string, stdout, stderr io.Write
 	}
 	c, base, err := hub.apiClient()
 	if err != nil {
-		return fail(exitOf(err), err)
+		code := exitOf(err)
+		if code == 2 {
+			code = usage
+		}
+		return fail(code, err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, intentTimeout)
 	defer cancel()
@@ -88,10 +103,12 @@ func runDescribePlan(ctx context.Context, args []string, stdout, stderr io.Write
 		return fail(1, err)
 	}
 	kept, err := hubDescription(ctx, c, clusterID)
-	if err != nil {
-		return fail(1, fmt.Errorf("the files: %w", err))
-	}
 	switch diff := fileChanges(u, kept); {
+	case errors.Is(err, errNoText):
+		// A read-only token still gets the versions' verdict.
+		fmt.Fprintf(stdout, "files: not compared: %v\n", err)
+	case err != nil:
+		return fail(1, fmt.Errorf("the files: %w", err))
 	case len(diff) == 0:
 		fmt.Fprintf(stdout, "files: as the hub keeps them, version %d\n", kept.Version)
 	default:
