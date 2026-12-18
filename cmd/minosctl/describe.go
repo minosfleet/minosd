@@ -53,6 +53,10 @@ agent compares and an apply request applies.
         pushed, and .minosd-description.json. With no description on
         the hub, write the export of the cluster's intent instead, to
         review and push with --replace-intent
+  minosctl describe delete --cluster-id ID --version N
+        delete the description on the hub, the version N you read and
+        no later one. Nothing in the cluster changes; the intent stays
+        as last rendered and can be edited again
 
 --secrets is the cluster's secrets bundle, as talosctl gen secrets writes
 it (default: spec.secrets.bundle); a generated base needs it, and is made
@@ -88,6 +92,8 @@ func runDescribe(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		return runDescribePull(ctx, args[1:], stdout, stderr)
 	case "push":
 		return runDescribePush(ctx, args[1:], stdout, stderr)
+	case "delete":
+		return runDescribeDelete(ctx, args[1:], stdout, stderr)
 	case "-h", "--help", "help":
 		fmt.Fprintln(stdout, describeAbout)
 		return 0

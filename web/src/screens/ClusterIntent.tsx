@@ -392,7 +392,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
           </p>
         ) : null}
       </FirstLine>
-      {described && <DescriptionCard c={c} d={described} machines={machines.data?.items ?? []} />}
+      {described && <DescriptionCard c={c} d={described} machines={machines.data?.items ?? []} operator={operator} />}
       {differing.slice(0, BANDS).map((r) => {
         const off = r.paths.filter((x) => x.state !== "matches");
         const changed = off.some((x) => x.changedOnMachine);

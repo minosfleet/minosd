@@ -1,0 +1,107 @@
+// The description card's delete: an operator deletes the version shown,
+// with that version's etag; a version saved since is said, and nothing is
+// offered to a viewer or while a writer outside leads.
+
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type { Cluster, ClusterDescription } from "../api/gen/minosd.schemas";
+import { DescriptionCard } from "./description";
+
+const api = "/api/v1alpha1";
+const now = "2026-12-18T10:00:00Z";
+const c = { id: "cl-a", name: "alpha", labels: {}, etag: "7", createdAt: now, attachment: { state: "connected", mode: "manage" } } as unknown as Cluster;
+const d = {
+  id: "cd-1",
+  clusterId: "cl-a",
+  name: "alpha",
+  file: "cluster.yaml",
+  files: [],
+  versions: { talos: "v1.14.7", kubernetes: "v1.37.2", contract: "v1.14" },
+  machines: [],
+  layers: [],
+  version: 3,
+  savedBy: { kind: "user", id: "us-1", name: "Ann" },
+  savedAt: now,
+  createdAt: now,
+  etag: "e3",
+} as unknown as ClusterDescription;
+
+interface Sent {
+  method: string;
+  path: string;
+  ifMatch: string | null;
+}
+
+function hub(p: { lead: object; deleteStatus?: number }) {
+  const sent: Sent[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const u = new URL(String(url), location.origin);
+      const method = init?.method ?? "GET";
+      if (method !== "GET") {
+        sent.push({ method, path: u.pathname, ifMatch: new Headers(init?.headers).get("If-Match") });
+        const status = p.deleteStatus ?? 204;
+        return new Response(status === 204 ? null : JSON.stringify({ status, detail: "refused" }), { status, headers: { "Content-Type": "application/problem+json" } });
+      }
+      if (u.pathname === `${api}/clusters/cl-a/lead`) {
+        return new Response(JSON.stringify(p.lead), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return new Response(JSON.stringify({ items: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }),
+  );
+  return sent;
+}
+
+function show(operator: boolean) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <DescriptionCard c={c} d={d} machines={[]} operator={operator} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const hubLead = { clusterId: "cl-a", by: "hub", state: "active", etag: "hub" };
+
+describe("deleting a cluster's description", () => {
+  it("deletes the version shown, with its etag, after one confirmation", async () => {
+    const sent = hub({ lead: hubLead });
+    show(true);
+    fireEvent.click(await screen.findByRole("button", { name: "Delete the description…" }));
+    expect(screen.getByText(/Nothing in the cluster changes/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Delete version 3" }));
+    await waitFor(() => expect(sent).toEqual([{ method: "DELETE", path: `${api}/clusters/cl-a/description`, ifMatch: '"e3"' }]));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+
+  it("says a version saved since, and keeps the dialog", async () => {
+    hub({ lead: hubLead, deleteStatus: 412 });
+    show(true);
+    fireEvent.click(await screen.findByRole("button", { name: "Delete the description…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete version 3" }));
+    await screen.findByText(/a version after 3 was saved since this page read it; nothing deleted/);
+  });
+
+  it("offers nothing to a viewer, or while a writer outside leads", async () => {
+    hub({ lead: hubLead });
+    show(false);
+    await screen.findByText(/version 3/);
+    expect(screen.queryByRole("button", { name: "Delete the description…" })).toBeNull();
+    cleanup();
+    hub({ lead: { clusterId: "cl-a", by: "external", state: "active", source: "git: lab", etag: "e1" } });
+    show(true);
+    await screen.findByText(/led by git: lab/);
+    expect(screen.queryByRole("button", { name: "Delete the description…" })).toBeNull();
+  });
+});

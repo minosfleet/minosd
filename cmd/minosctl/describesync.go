@@ -540,3 +540,70 @@ func lastVersion(p *pulled) int64 {
 	}
 	return p.Version
 }
+
+// runDescribeDelete deletes the cluster's description on the hub, the
+// version the person names and no other: the version is read, compared
+// with --version, and the delete carries that read's etag, so a version
+// saved in between gets 412 and stays. Nothing changes in the cluster, and
+// the intent stays as last rendered; it can then be edited again.
+func runDescribeDelete(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("describe delete", "minosctl describe delete deletes the cluster's description on the hub, so that its intent can be edited again in the console or with minosctl intent.", stderr)
+	var hub hubFlags
+	var clusterID string
+	var version int64
+	hub.register(fs)
+	fs.StringVar(&clusterID, "cluster-id", "", "the cluster `ID`")
+	fs.Int64Var(&version, "version", 0, "the description's `version` to delete, as describe pull or the console shows it")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	fail := commandFail("describe delete", stderr)
+	switch {
+	case fs.NArg() != 0:
+		return fail(2, fmt.Errorf("unexpected argument %q", fs.Arg(0)))
+	case clusterID == "" || version < 1:
+		return fail(2, errors.New("--cluster-id and --version are required: the version is the one describe pull or the console shows"))
+	}
+	c, base, err := hub.apiClient()
+	if err != nil {
+		return fail(exitOf(err), err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, intentTimeout)
+	defer cancel()
+	d, err := hubDescription(ctx, c, clusterID)
+	if err != nil {
+		return fail(1, fmt.Errorf("%s: %w", base, err))
+	}
+	switch {
+	case d == nil:
+		return fail(1, errors.New("the cluster has no description on the hub: nothing to delete"))
+	case d.Version != version:
+		return fail(1, fmt.Errorf("the hub's description is version %d, not %d: read it again (describe pull) and name the version you mean", d.Version, version))
+	}
+	tag := `"` + d.Etag + `"`
+	r, err := c.DeleteClusterDescriptionWithResponse(ctx, clusterID, &client.DeleteClusterDescriptionParams{IfMatch: &tag})
+	if err != nil {
+		return fail(1, fmt.Errorf("could not ask the hub at %s: %v", base, unwrapURLError(err)))
+	}
+	if e := refusedCredential(r.StatusCode()); e != nil {
+		return fail(1, e)
+	}
+	switch r.StatusCode() {
+	case http.StatusNoContent:
+	case http.StatusPreconditionFailed:
+		return fail(1, fmt.Errorf("the description changed since it was read (a version after %d was saved): nothing deleted", version))
+	case http.StatusNotFound:
+		return fail(1, errors.New("the description was deleted in between: nothing to delete"))
+	case http.StatusForbidden:
+		return fail(1, errors.New("you may not delete this cluster's description (403): an operator of the cluster may"))
+	case http.StatusConflict:
+		if p := r.ApplicationproblemJSON409; p != nil && p.Detail != nil {
+			return fail(1, fmt.Errorf("the hub refused it: %s", printable(*p.Detail)))
+		}
+		return fail(1, errors.New("the hub refused it (409)"))
+	default:
+		return fail(1, fmt.Errorf("the hub answered %d", r.StatusCode()))
+	}
+	fmt.Fprintf(stdout, "%s: description version %d deleted; the intent stays as last rendered and can be edited again\n", printable(clusterID), version)
+	return 0
+}
