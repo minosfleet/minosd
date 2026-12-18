@@ -33,6 +33,11 @@ Each release upgrades in place from the previous one. Every version has
   moves the lead. A new label for the same writer keeps the lead active.
 - `minosctl lead show|external|take|hub` reads and changes the lead; a
   change of the lead is an event of the live stream (`clusterLead`).
+- The console shows who changes a cluster's configuration on its
+  Settings tab, moves the lead to Git in four steps (files, a CI token,
+  the CI's steps, the first version), takes a version Git sent that
+  differs, and takes the lead back. While Git leads, the description
+  card says so and the console only reads.
 - Tokens may be limited to a cluster's description (`minosctl token
   create --limit description`).
 - A description read gives its machines and its layers in the file's
