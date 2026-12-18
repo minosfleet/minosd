@@ -521,10 +521,10 @@ function Run(p: {
   const reachPick =
     via && agents && agents.lines.length > 0 ? (
       <Pick<"console" | "agents">
-        label="From where it runs, the hub is reached at"
+        label="Reachable from there"
         name="reach"
         options={[
-          ["console", `its console, ${new URL(p.issued.secretUrl).host}`],
+          ["console", `the console, ${new URL(p.issued.secretUrl).host}`],
           ["agents", `only the agents' address, ${new URL(via.secretUrl).host}`],
         ]}
         value={reach}
@@ -562,7 +562,7 @@ function Run(p: {
           <Command label="the line" lines={line.lines} stepFocus />
           {line.fromHub && <p className="fwarn">This hub runs no release: its own script compares minosctl with the hub only.</p>}
           <p className="fhint">
-            macOS (Apple silicon) and Linux.{onAgents && " It checks the hub's link CA against the sum it carries first."} The terminal then asks for your files and the mode. <DocRef page="attach.md" section="The attach line" />
+            macOS (Apple silicon) and Linux.{onAgents && " It checks the link CA's sum first."} <DocRef page="attach.md" section="The attach line" />
           </p>
           {onAgents && agents.offline.length > 0 && (
             <details className="fold">

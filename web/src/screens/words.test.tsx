@@ -1128,6 +1128,10 @@ const WIZARD_CAPS: Record<string, { view: number; fold?: number }> = {
   // hold minosctl's command with its four fields, for scripts.
   "add-cmd": { view: 132, fold: 47 },
   "add-cmd-113": { view: 131, fold: 46 },
+  // Where the hub serves the attach on its agents' address too: the question of which address
+  // the machine reaches, then the line on the agents' address with its one sentence and its fold.
+  "add-agents": { view: 139, fold: 47 },
+  "add-agents-on": { view: 141, fold: 22 },
   "add-wait": { view: 109, fold: 22 },
   "add-ok": { view: 87, fold: 22 }, // the six steps of the line, each named
   "add-expired": { view: 95, fold: 22 },
@@ -1157,6 +1161,8 @@ interface Scene {
   links?: Record<string, unknown>[];
   tokens?: Record<string, unknown>[];
   createCluster?: number;
+  /** The hub serves the attach on its agents' address too. */
+  agents?: boolean;
 }
 
 const pendingCluster = { ...alpha, id: "cl-n", name: "edge-ams-2", attachment: { state: "pending", mode: "observe" }, observed: undefined };
@@ -1192,6 +1198,7 @@ function wizardHub(scene: Scene) {
           talosPatches: patches.lines.map((l) => ({ line: l.line, patch: l.attach })),
           clusterState: "pending",
           talosVersions: [],
+          ...(scene.agents ? { viaAgents: { secretUrl: ["https:", "", "link.example:8443", "attach", "minosd_attach_SECRET"].join("/"), caSha256: "ab".repeat(32) } } : {}),
         };
         return json(201, made);
       }
@@ -1259,6 +1266,24 @@ const WIZARD_STATES: Record<string, { open: WizardOpen; scene: () => Scene; step
     steps: async () => {
       await addTo();
       await screen.findByText("Link unused");
+    },
+  },
+  "add-agents": {
+    open: { kind: "add" },
+    scene: () => ({ cluster: pendingCluster, agents: true }),
+    steps: async () => {
+      await addTo();
+      await screen.findByText("Link unused");
+    },
+  },
+  "add-agents-on": {
+    open: { kind: "add" },
+    scene: () => ({ cluster: pendingCluster, agents: true }),
+    steps: async () => {
+      await addTo();
+      await screen.findByText("Link unused");
+      fireEvent.click(screen.getByRole("radio", { name: /only the agents' address/ }));
+      await waitFor(() => expect(screen.getByRole("group", { name: "the line" }).textContent).toContain("--ca-sha256"));
     },
   },
   "add-cmd-113": {

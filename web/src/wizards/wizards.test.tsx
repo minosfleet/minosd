@@ -283,12 +283,12 @@ describe("the add wizard", () => {
     show({ kind: "add" });
     await add();
     await waitFor(() => expect(cmdText("the line")).toContain(`attach '${URL_}' --pin '${PIN}'`));
-    const pick = screen.getByRole("radiogroup", { name: "From where it runs, the hub is reached at" });
+    const pick = screen.getByRole("radiogroup", { name: "Reachable from there" });
     fireEvent.click(within(pick).getByLabelText(/only the agents' address, link\.example:8443/));
     await waitFor(() => expect(cmdText("the line")).toBe([`sh -c "$(curl -fsSL https://github.com/minosfleet/minosd/releases/download/v0.2.0-alpha.19/attach.sh)" \\`, `  attach '${agentsUrl}' --ca-sha256 ${sum}`].join("\n")));
     expect(screen.queryByText("minosctl with flags, for scripts")).toBeNull();
     expect(screen.getByText("No internet from there")).toBeTruthy();
-    fireEvent.click(within(pick).getByLabelText(/its console/));
+    fireEvent.click(within(pick).getByLabelText(/the console/));
     await waitFor(() => expect(cmdText("the line")).toContain("--pin"));
   });
 
@@ -297,7 +297,7 @@ describe("the add wizard", () => {
     show({ kind: "add" });
     await add();
     await waitFor(() => expect(cmdText("the line")).toContain("--pin"));
-    expect(screen.queryByRole("radiogroup", { name: "From where it runs, the hub is reached at" })).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "Reachable from there" })).toBeNull();
   });
 
   it("gives a hub that runs no release its own script, pinned, and says so", async () => {
