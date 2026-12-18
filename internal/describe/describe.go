@@ -225,8 +225,13 @@ func Load(path string, values map[string]string) (*Description, error) {
 // are.
 func Parse(data []byte, dir string, values map[string]string) (*Description, error) {
 	var root yaml.Node
-	if err := yaml.Unmarshal(data, &root); err != nil {
+	dec0 := yaml.NewDecoder(bytes.NewReader(data))
+	if err := dec0.Decode(&root); err != nil {
 		return nil, Problems{{What: "not YAML: " + oneLine(err)}}
+	}
+	var second yaml.Node
+	if err := dec0.Decode(&second); !errors.Is(err, io.EOF) {
+		return nil, Problems{{What: "a description is one YAML document"}}
 	}
 	if root.Kind != yaml.DocumentNode || len(root.Content) != 1 || root.Content[0].Kind != yaml.MappingNode {
 		return nil, Problems{{What: "a description is one YAML mapping"}}
@@ -374,7 +379,7 @@ func Parse(data []byte, dir string, values map[string]string) (*Description, err
 			d.Layers = append(d.Layers, l)
 			continue
 		}
-		text, err := readBounded(filepath.Join(dir, filepath.FromSlash(l.File)))
+		text, err := ReadInside(dir, l.File)
 		if err != nil {
 			add(where+".file", "%s: %v", l.File, oneLine(err))
 			d.Layers = append(d.Layers, l)
@@ -541,12 +546,36 @@ func localPath(p string) bool {
 	return filepath.IsLocal(filepath.FromSlash(p))
 }
 
+// ReadInside reads a file the description names, relative to its
+// directory, through the directory itself: a symbolic link that leads
+// out of it is refused.
+func ReadInside(dir, name string) ([]byte, error) {
+	if !localPath(name) {
+		return nil, fmt.Errorf("%q is not a path inside the description's directory", name)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	f, err := root.Open(filepath.FromSlash(name))
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return readAll(f, name)
+}
+
 func readBounded(path string) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
+	return readAll(f, path)
+}
+
+func readAll(f io.Reader, path string) ([]byte, error) {
 	var b bytes.Buffer
 	n, err := b.ReadFrom(io.LimitReader(f, maxFile+1))
 	if err != nil {

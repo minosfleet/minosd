@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
 	"github.com/siderolabs/talos/pkg/machinery/config/validation"
 	"go.yaml.in/yaml/v3"
+	yaml4 "go.yaml.in/yaml/v4"
 )
 
 // Inputs are what a render reads besides the description.
@@ -49,12 +51,27 @@ type Rendered struct {
 	Digest string
 }
 
-// LoadBundle reads a secrets bundle as `talosctl gen secrets` writes it.
-func LoadBundle(path string) (*secrets.Bundle, error) {
-	if _, err := readBounded(path); err != nil {
+// ReadOnce reads a file the owner names (a secrets bundle, variables)
+// once and bounded: a pipe or the FIFO of `sops exec-file` gives its
+// bytes a single time.
+func ReadOnce(path string) ([]byte, error) { return readBounded(path) }
+
+// ParseBundle decodes a secrets bundle as `talosctl gen secrets` writes
+// it, and checks that it holds every secret the contract needs. Its text
+// is never in an error.
+func ParseBundle(data []byte, contractVersion string) (*secrets.Bundle, error) {
+	contract, err := config.ParseContractFromVersion(contractVersion)
+	if err != nil {
 		return nil, err
 	}
-	return secrets.LoadBundle(path)
+	b := &secrets.Bundle{Clock: secrets.NewClock()}
+	if err := yaml4.Unmarshal(data, b); err != nil {
+		return nil, errors.New("it is not a secrets bundle as talosctl gen secrets writes it")
+	}
+	if err := b.Validate(contract); err != nil {
+		return nil, fmt.Errorf("it lacks what the %s contract needs: %s", contractVersion, oneLine(err))
+	}
+	return b, nil
 }
 
 // Render renders every machine of a checked description: its base, then
@@ -79,6 +96,9 @@ func Render(d *Description, in Inputs) ([]Rendered, error) {
 			b, err := readBounded(filepath.Join(in.BaseDir, m.Name+".yaml"))
 			if err != nil {
 				return nil, err
+			}
+			if err := sameMachine(d, m, b); err != nil {
+				return nil, fmt.Errorf("%s.yaml: %w", m.Name, err)
 			}
 			return b, nil
 		default:
@@ -119,6 +139,10 @@ func Render(d *Description, in Inputs) ([]Rendered, error) {
 			continue
 		}
 		r := Rendered{Machine: m.Name, Base: b, Steps: d.Steps(m)}
+		if len(r.Steps) > maxSteps {
+			ps = append(ps, Problem{Where: where, What: fmt.Sprintf("%d patches, more than %d", len(r.Steps), maxSteps)})
+			continue
+		}
 		cur := b
 		for _, s := range r.Steps {
 			if cur, err = applyPatch(cur, s.Patch); err != nil {
@@ -159,9 +183,9 @@ func (d *Description) Steps(m Machine) []Step {
 		l := d.Layers[i]
 		label := fileLabel(l.To)
 		if len(l.Replace) > 0 {
-			out = append(out, Step{Name: fmt.Sprintf("%02d-%s-replace.yaml", len(out)+1, label), Patch: deletions(l.Replace)})
+			out = append(out, Step{Name: fmt.Sprintf("%03d-%s-replace.yaml", len(out)+1, label), Patch: deletions(l.Replace)})
 		}
-		out = append(out, Step{Name: fmt.Sprintf("%02d-%s.yaml", len(out)+1, label), Patch: []byte(l.Text)})
+		out = append(out, Step{Name: fmt.Sprintf("%03d-%s.yaml", len(out)+1, label), Patch: []byte(l.Text)})
 	}
 	return out
 }
@@ -271,34 +295,152 @@ func ApplySteps(base []byte, steps []Step) ([]byte, error) {
 	return cur, nil
 }
 
-// WriteConfigs writes each machine's configuration to dir/<name>.yaml and
-// their digests to dir/sha256sums, as sha256sum writes them.
-func WriteConfigs(dir string, rs []Rendered) error {
+// maxSteps bounds a machine's patches: their names sort as written.
+const maxSteps = 999
+
+// stepName is the form of a step's file name.
+var stepName = regexp.MustCompile(`^[0-9]{3}-[a-z0-9.-]+\.yaml$`)
+
+// sameMachine refuses an imported base that is not of the machine the
+// description says: another role, another cluster, another endpoint.
+// Talos's own text is not said: a base holds the cluster's keys.
+func sameMachine(d *Description, m Machine, b []byte) error {
+	cfg, err := configloader.NewFromBytes(b)
+	if err != nil {
+		return errors.New("it does not load as a Talos configuration this minosctl reads")
+	}
+	if cfg.Machine() == nil || cfg.K8sClusterConfig() == nil {
+		return errors.New("it holds no machine configuration")
+	}
+	if got := cfg.Machine().Type().String(); got != m.Role {
+		return fmt.Errorf("it is a %s's configuration, and the description says %s", got, m.Role)
+	}
+	k := cfg.K8sClusterConfig()
+	if got := k.ClusterName(); got != d.Name {
+		return fmt.Errorf("it is of the cluster %q, and the description is of %q", got, d.Name)
+	}
+	if e := k.ClusterEndpoint(); d.Endpoint != "" && e != nil && e.String() != d.Endpoint {
+		return fmt.Errorf("its endpoint is %s, and the description says %s", e, d.Endpoint)
+	}
+	return nil
+}
+
+// ownDir makes dir a directory only its owner reads: made when missing,
+// refused when it is a symbolic link or not a directory, its mode set to
+// 0700 when it is one.
+func ownDir(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
+	st, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !st.IsDir() {
+		return fmt.Errorf("%s is not a directory", dir)
+	}
+	return os.Chmod(dir, 0o700)
+}
+
+// writeIn writes a file inside root as a new file of mode 0600, then
+// renames it over the name: an existing file's mode and a symbolic link
+// at the name are not followed.
+func writeIn(root *os.Root, name string, data []byte) error {
+	tmp := "." + name + ".new"
+	_ = root.Remove(tmp)
+	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		_ = root.Remove(tmp)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		_ = root.Remove(tmp)
+		return err
+	}
+	return root.Rename(tmp, name)
+}
+
+// WriteConfigs writes each machine's configuration to dir/<name>.yaml and
+// their digests to dir/sha256sums, as sha256sum writes them, in a
+// directory only its owner reads. It returns the other .yaml files it
+// found there, which this render did not write.
+func WriteConfigs(dir string, rs []Rendered) (others []string, err error) {
+	if err := ownDir(dir); err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	written := map[string]bool{}
 	var sums strings.Builder
 	for _, r := range rs {
-		if err := os.WriteFile(filepath.Join(dir, r.Machine+".yaml"), r.Config, 0o600); err != nil {
-			return err
+		if err := writeIn(root, r.Machine+".yaml", r.Config); err != nil {
+			return nil, err
 		}
+		written[r.Machine+".yaml"] = true
 		fmt.Fprintf(&sums, "%s  %s.yaml\n", r.Digest, r.Machine)
 	}
-	return os.WriteFile(filepath.Join(dir, "sha256sums"), []byte(sums.String()), 0o600)
+	if err := writeIn(root, "sha256sums", []byte(sums.String())); err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".yaml") && !written[e.Name()] {
+			others = append(others, e.Name())
+		}
+	}
+	return others, nil
 }
 
 // WriteSteps writes each machine's patches to dir/<name>/, named in their
-// order, for `talosctl` to apply over the machine's base.
+// order, for `talosctl` to apply over the machine's base. Patch files of
+// an earlier run there (named as steps are) are removed first, so that
+// the directory holds this render's steps alone.
 func WriteSteps(dir string, rs []Rendered) error {
+	if err := ownDir(dir); err != nil {
+		return err
+	}
 	for _, r := range rs {
 		md := filepath.Join(dir, r.Machine)
-		if err := os.MkdirAll(md, 0o700); err != nil {
+		if err := ownDir(md); err != nil {
 			return err
 		}
-		for _, s := range r.Steps {
-			if err := os.WriteFile(filepath.Join(md, s.Name), s.Patch, 0o600); err != nil {
+		if err := writeSteps(md, r.Steps); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeSteps(md string, steps []Step) error {
+	root, err := os.OpenRoot(md)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	entries, err := os.ReadDir(md)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if stepName.MatchString(e.Name()) {
+			if err := root.Remove(e.Name()); err != nil {
 				return err
 			}
+		}
+	}
+	for _, s := range steps {
+		if err := writeIn(root, s.Name, s.Patch); err != nil {
+			return err
 		}
 	}
 	return nil
