@@ -7,8 +7,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { Cluster, ClusterDescription } from "../api/gen/minosd.schemas";
-import { DescriptionCard } from "./description";
+import type { Cluster, ClusterDescription, Machine } from "../api/gen/minosd.schemas";
+import { DescriptionCard, upgradeWaiting } from "./description";
 
 const api = "/api/v1alpha1";
 const now = "2026-12-18T10:00:00Z";
@@ -56,12 +56,12 @@ function hub(p: { lead: object; deleteStatus?: number }) {
   return sent;
 }
 
-function show(operator: boolean) {
+function show(operator: boolean, machines: Machine[] = []) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <DescriptionCard c={c} d={d} machines={[]} operator={operator} />
+        <DescriptionCard c={c} d={d} machines={machines} operator={operator} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -103,5 +103,31 @@ describe("deleting a cluster's description", () => {
     show(true);
     await screen.findByText(/led by git: lab/);
     expect(screen.queryByRole("button", { name: "Delete the description…" })).toBeNull();
+  });
+});
+
+describe("an upgrade the description asks for", () => {
+  const on = (kubelet: string) => ({ id: "m-1", versions: { talos: "v1.14.7", kubelet } }) as unknown as Machine;
+
+  it("waits where a machine runs older, never where it runs the same or newer", () => {
+    expect(upgradeWaiting("v1.37.2", ["v1.37.1", "v1.37.2"])).toBe(true);
+    expect(upgradeWaiting("v1.37.2", ["v1.37.2"])).toBe(false);
+    expect(upgradeWaiting("v1.37.2", ["v1.37.10"])).toBe(false);
+    expect(upgradeWaiting("v1.37.2", [undefined])).toBe(false);
+  });
+
+  it("says it waits, and gives an operator the wizard at that version", async () => {
+    hub({ lead: hubLead });
+    show(true, [on("v1.37.1")]);
+    const link = await screen.findByRole("link", { name: "Upgrade to v1.37.2…" });
+    expect(link.getAttribute("href")).toBe("/clusters/cl-a/upgrades/new?kind=kubernetes&step=version&to=v1.37.2");
+    expect(screen.queryByRole("link", { name: "Upgrade to v1.14.7…" })).toBeNull();
+  });
+
+  it("says it waits to a viewer, without the link", async () => {
+    hub({ lead: hubLead });
+    show(false, [on("v1.37.1")]);
+    await screen.findAllByText("waits for a person");
+    expect(screen.queryByRole("link", { name: /^Upgrade to/ })).toBeNull();
   });
 });

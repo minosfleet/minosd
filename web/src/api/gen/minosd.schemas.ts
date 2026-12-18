@@ -5975,6 +5975,7 @@ export const NotificationKind = {
   controlPlaneLeft: 'controlPlaneLeft',
   joinedOnOlderTalos: 'joinedOnOlderTalos',
   wentBack: 'wentBack',
+  upgradeWaits: 'upgradeWaits',
 } as const;
 
 /**

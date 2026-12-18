@@ -2662,6 +2662,7 @@ const (
 	NotificationGoodbye      NotificationKind = "goodbye"
 	NotificationReconnected  NotificationKind = "reconnected"
 	UpgradeHeld              NotificationKind = "upgradeHeld"
+	UpgradeWaits             NotificationKind = "upgradeWaits"
 	WentBack                 NotificationKind = "wentBack"
 )
 
@@ -2683,6 +2684,8 @@ func (e NotificationKind) Valid() bool {
 	case NotificationReconnected:
 		return true
 	case UpgradeHeld:
+		return true
+	case UpgradeWaits:
 		return true
 	case WentBack:
 		return true

@@ -47,7 +47,7 @@ const MIXED_ROWS: [kind: string, name: string, says: string][] = [
 const VERSION = /^v?([0-9]{1,4})\.([0-9]{1,4})\.([0-9]{1,4})(-[0-9A-Za-z.]{1,40})?$/;
 
 /** a against b as versions: by their three numbers, then a pre-release before the release. */
-function versionOrder(a: string, b: string): number {
+export function versionOrder(a: string, b: string): number {
   const x = VERSION.exec(a);
   const y = VERSION.exec(b);
   if (!x || !y) {
