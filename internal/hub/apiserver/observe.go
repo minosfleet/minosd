@@ -335,9 +335,19 @@ func writeObservation(ctx context.Context, q store.Queries, ev *events.Batch, cl
 	}
 	row := store.ClusterObserved{ClusterID: clusterID, LastSeenAt: sql.NullInt64{Int64: store.Micros(now), Valid: true},
 		Observed: sql.NullString{String: mustJSON(observed), Valid: true}}
+	var prevView *server.ClusterObserved
 	if prev, err := q.GetClusterObserved(ctx, clusterID); err == nil {
 		row.AgentVersion = prev.AgentVersion
+		if prev.Observed.Valid {
+			var b server.ClusterObserved
+			if json.Unmarshal([]byte(prev.Observed.String), &b) == nil {
+				prevView = &b
+			}
+		}
 	} else if !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	if err := ringWentBack(ctx, q, ev, clusterID, prevView, &observed, now); err != nil {
 		return err
 	}
 	switch {
@@ -666,4 +676,30 @@ func olderTalos(m server.Machine, reported []server.Machine) bool {
 // membershipKey is one machine joining or leaving in one report.
 func membershipKey(kind, clusterID, machineID string, now time.Time) string {
 	return kind + "/" + clusterID + "/" + machineID + "/" + strconv.FormatInt(store.Micros(now), 10)
+}
+
+// ringWentBack rings the bell for each kind in which the cluster is behind
+// the hub's last finished upgrade in this view and was not in the view
+// before (against the same upgrade request): once per kind and report in
+// which it first appears.
+func ringWentBack(ctx context.Context, q store.Queries, ev *events.Batch, clusterID string, before, now *server.ClusterObserved, at time.Time) error {
+	requests, err := q.ListUpgradeRequests(ctx, clusterID)
+	if err != nil {
+		return err
+	}
+	was := map[server.UpgradeKind]string{}
+	for _, b := range behindOf(before, requests) {
+		was[b.Kind] = b.RequestId
+	}
+	for _, b := range behindOf(now, requests) {
+		if was[b.Kind] == b.RequestId {
+			continue
+		}
+		key := store.NotificationWentBack + "/" + clusterID + "/" + string(b.Kind) + "/" + b.RequestId + "/" + strconv.FormatInt(store.Micros(at), 10)
+		if err := notify(ctx, q, ev, store.Notification{Key: key, At: store.Micros(at), ClusterID: clusterID, Kind: store.NotificationWentBack,
+			UpgradeRequestID: sql.NullString{String: b.RequestId, Valid: true}}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

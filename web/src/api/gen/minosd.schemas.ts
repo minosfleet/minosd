@@ -5420,6 +5420,7 @@ export const NotificationKind = {
   controlPlaneJoined: 'controlPlaneJoined',
   controlPlaneLeft: 'controlPlaneLeft',
   joinedOnOlderTalos: 'joinedOnOlderTalos',
+  wentBack: 'wentBack',
 } as const;
 
 /**
@@ -5467,7 +5468,7 @@ export interface Notification {
      */
   applyRequestId?: string;
   /**
-     * For upgradeHeld only: the request, which may no longer be kept.
+     * For upgradeHeld and wentBack only: the request, which may no longer be kept.
      * @minLength 1
      */
   upgradeRequestId?: string;

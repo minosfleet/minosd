@@ -137,3 +137,71 @@ func TestAClusterReadSaysWhereItIsBehind(t *testing.T) {
 	}
 	check("the list", page.Items[0])
 }
+
+// The bell rings once when the cluster first goes back, not at every
+// report while it stays back, and again when it goes back after it was
+// fixed.
+func TestTheBellRingsWhenTheClusterGoesBack(t *testing.T) {
+	ctx := asFleetAdmin()
+	db, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "minosd.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	ended := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	if err := db.Write(ctx, func(q store.Queries) error {
+		if err := q.InsertCluster(ctx, store.Cluster{ID: "cl-1", Name: "cl-1", Etag: "e", CreatedAt: store.Micros(ended), AttachmentState: string(server.AttachmentStateConnected)}); err != nil {
+			return err
+		}
+		return q.InsertUpgradeRequest(ctx, store.UpgradeRequest{ID: "up-1", ClusterID: "cl-1", Kind: string(server.UpgradeKindKubernetes), ToVersion: "v1.37.3",
+			Drain: true, DrainTimeoutSeconds: 600, State: string(server.UpgradeDone), RequestedByKind: "anonymous",
+			CreatedAt: store.Micros(ended.Add(-time.Hour)), UpdatedAt: store.Micros(ended), EndedAt: sql.NullInt64{Int64: store.Micros(ended), Valid: true}, Machines: "[]"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	view := func(minute int, kube ...string) *server.ClusterObserved {
+		return &server.ClusterObserved{ObservedAt: ended.Add(time.Duration(minute) * time.Minute), KubernetesVersions: &kube}
+	}
+	var last *server.ClusterObserved
+	report := func(v *server.ClusterObserved) {
+		t.Helper()
+		if err := db.Write(ctx, func(q store.Queries) error {
+			return ringWentBack(ctx, q, &events.Batch{}, "cl-1", last, v, v.ObservedAt)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		last = v
+	}
+	rang := func() []string {
+		t.Helper()
+		var out []string
+		if err := db.Read(ctx, func(q store.Queries) error {
+			ns, err := q.ListNotifications(ctx)
+			for _, n := range ns {
+				if n.Kind != store.NotificationWentBack || n.UpgradeRequestID.String != "up-1" {
+					t.Errorf("a notification %+v", n)
+				}
+				out = append(out, n.Kind)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	report(view(-5, "v1.36.3")) // before the upgrade ended: not back
+	report(view(1, "v1.37.3"))
+	if n := len(rang()); n != 0 {
+		t.Fatalf("rang %d times before anything went back", n)
+	}
+	report(view(2, "v1.36.3", "v1.37.3"))
+	report(view(3, "v1.36.3", "v1.37.3"))
+	if n := len(rang()); n != 1 {
+		t.Fatalf("rang %d times, want once while it stays back", n)
+	}
+	report(view(4, "v1.37.3"))
+	report(view(5, "v1.36.3", "v1.37.3"))
+	if n := len(rang()); n != 2 {
+		t.Fatalf("rang %d times, want again after it was fixed and went back", n)
+	}
+}
