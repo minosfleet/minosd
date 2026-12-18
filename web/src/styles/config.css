@@ -121,6 +121,7 @@ details.inl[open] > summary { margin-bottom: 4px; }
 
 /* The whole form's changes per machine, in the Apply confirmation. */
 .pv h3 { font-size: 13px; margin: 0 0 6px; }
+.pv-group h4 { font-size: 12.5px; margin: 8px 0 2px; }
 .pv-cols { display: grid; grid-template-columns: minmax(180px, 280px) 1fr; gap: 10px; min-height: 0; }
 .pv-side { display: flex; flex-direction: column; max-height: 360px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r); }
 .pv-side button { display: flex; justify-content: space-between; gap: 8px; padding: 4px 8px; border: 0; background: none; color: var(--fg); text-align: left; cursor: pointer; font: inherit; }
