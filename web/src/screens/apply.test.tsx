@@ -143,6 +143,8 @@ function hub() {
           return json(200, { items: requests.filter((r) => !states.length || states.includes(String(r.state))).slice(0, size) });
         }
       }
+      // A cluster keeps no description unless a test gives one.
+      if (u.pathname.endsWith("/description")) return json(404, { title: "Not Found", status: 404, detail: "the cluster keeps no description" });
       return json(200, { items: [] });
     }),
   );

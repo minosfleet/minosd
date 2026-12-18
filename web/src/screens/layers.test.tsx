@@ -155,6 +155,8 @@ function hub() {
         const l = layers.find((x) => x.id === u.pathname.split("/").pop());
         return l ? json(200, l) : json(404, { title: "Not Found", status: 404 });
       }
+      // A cluster keeps no description unless a test gives one.
+      if (u.pathname.endsWith("/description")) return json(404, { title: "Not Found", status: 404, detail: "the cluster keeps no description" });
       return json(200, { items: [] });
     }),
   );
