@@ -98,17 +98,8 @@ model ClusterLeadReplace is Replace<ClusterLead, "ClusterLeadReplace">;
 
 /** Why a change of the lead or a write under one is refused. Clients must accept values not listed here. */
 // The Go names say whose values they are.
-@extension("x-enum-varnames", #["LeadConflictLedElsewhere", "LeadConflictLeadNotEqual", "LeadConflictNotDescribable", "LeadConflictTokenNotFit"])
+@extension("x-enum-varnames", #["LeadConflictNotDescribable", "LeadConflictTokenNotFit"])
 enum LeadConflict {
-  /** An external writer leads the cluster: only its token sends the description. */
-  ledElsewhere,
-
-  /**
-   * The pending writer's version differs from the hub's reference: the detail says how. Nothing is
-   * saved and the hub keeps leading.
-   */
-  leadNotEqual,
-
   /**
    * The cluster's intent holds what a description cannot say (the export omits part of it): a move
    * to an external writer would lose it. Simplify the intent first.
@@ -117,7 +108,8 @@ enum LeadConflict {
 
   /**
    * The token named is not one an external writer may hold: it must be of the kind api, limited to
-   * the description of this cluster, and not expired.
+   * the description of this cluster, not expired, and created by the caller unless the caller
+   * is an admin of the fleet.
    */
   tokenNotFit,
 }
@@ -126,9 +118,6 @@ enum LeadConflict {
 model LeadProblem {
   ...Problem;
   conflict?: LeadConflict;
-
-  /** The lead in effect when the refusal is about it. */
-  lead?: ClusterLead;
 }
 
 @error
@@ -151,8 +140,9 @@ interface ClusterLeads {
    * writerId are required; the lead is pending until the writer's first equal version (409
    * notDescribable when the intent cannot be said as a description, 409 tokenNotFit for a token it
    * may not hold). Back to the hub: source and writerId must be absent; the lead is active at once,
-   * the writer's token is deleted, and the cluster's description, if any, stays as the hub's. The
-   * same lead again changes nothing and gets 200.
+   * and the cluster's description, if any, stays as the hub's. Any change that leaves a writer's
+   * token (back to the hub, or to another token) deletes that token. Only a person who signed in
+   * may change the lead, not a token. The same lead again changes nothing and gets 200.
    */
   @operationId("replaceClusterLead")
   @put

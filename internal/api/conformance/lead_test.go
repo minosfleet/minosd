@@ -238,3 +238,82 @@ func TestLeadMovesOnTheWritersFirstEqualVersion(t *testing.T) {
 		}
 	})
 }
+
+// A writer is bound only with a token its caller created for this cluster;
+// on a cluster without a description the writer's first equal create,
+// against the export, moves the lead, and a create that differs saves
+// nothing.
+func TestLeadBindsTheCallersTokenAndMovesOnACreate(t *testing.T) {
+	ctx := context.Background()
+	h := newHarnessOf(t, stored)
+	cl := attach(t, h, "lead-create")
+	other := attach(t, h, "lead-other")
+	if err := h.srv.Observe(cl.Id, observation(cl.Id, time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC))); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr("machine:\n  sysctls:\n    net.core.somaxconn: \"1\"\n")}); err != nil || r.StatusCode() != http.StatusCreated {
+		t.Fatalf("create intent: %v", err)
+	}
+	people := map[string]*client.ClientWithResponses{}
+	for _, name := range []string{"lead-x", "lead-y"} {
+		user := h.hub.user(t, name)
+		bind(t, h, client.SubjectKindUser, user, client.Operator, cl.Id)
+		bind(t, h, client.SubjectKindUser, user, client.Operator, other.Id)
+		people[name] = as(t, h, h.hub.session(t, user))
+	}
+	x, y := people["lead-x"], people["lead-y"]
+	ofX := limitedToken(t, x, cl.Id)
+	ofOther := limitedToken(t, x, other.Id)
+	move := func(c *client.ClientWithResponses, tokenID string) *client.ReplaceClusterLeadResponse {
+		t.Helper()
+		l, _ := c.GetClusterLeadWithResponse(ctx, cl.Id)
+		r, err := c.ReplaceClusterLeadWithResponse(ctx, cl.Id, &client.ReplaceClusterLeadParams{IfMatch: quoted(l.JSON200.Etag)}, external("git: lab", tokenID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	notFit := func(what string, r *client.ReplaceClusterLeadResponse) {
+		t.Helper()
+		if r.StatusCode() != http.StatusConflict || r.ApplicationproblemJSON409 == nil || r.ApplicationproblemJSON409.Conflict == nil || *r.ApplicationproblemJSON409.Conflict != client.LeadConflictTokenNotFit {
+			t.Errorf("%s: %d %s", what, r.StatusCode(), r.Body)
+		}
+	}
+	notFit("another person's token", move(y, ofX.Id))
+	notFit("a token of another cluster", move(x, ofOther.Id))
+	if r := move(x, ofX.Id); r.JSON200 == nil || r.JSON200.State != client.LeadPending {
+		t.Fatalf("the move: %d %s", r.StatusCode(), r.Body)
+	}
+
+	ex, err := x.GetClusterDescriptionExportWithResponse(ctx, cl.Id)
+	if err != nil || ex.JSON200 == nil {
+		t.Fatalf("export: %v", err)
+	}
+	equal := client.ClusterDescriptionWrite{File: ex.JSON200.File}
+	for _, f := range ex.JSON200.Files {
+		equal.Files = append(equal.Files, client.DescriptionFile{Path: f.Path, Text: f.Text})
+	}
+	differs := equal
+	differs.Files = append([]client.DescriptionFile(nil), equal.Files...)
+	for i, f := range differs.Files {
+		if strings.Contains(*f.Text, "somaxconn") {
+			differs.Files[i].Text = ptr(strings.ReplaceAll(*f.Text, `"1"`, `"9"`))
+		}
+	}
+	writer := as(t, h, &credential{bearer: ofX.Secret})
+	if r, _ := writer.CreateClusterDescriptionWithResponse(ctx, cl.Id, nil, differs); r.StatusCode() != http.StatusConflict || !strings.Contains(string(r.Body), "lead-not-equal") {
+		t.Fatalf("a create that differs: %d %s", r.StatusCode(), r.Body)
+	}
+	if d, _ := x.GetClusterDescriptionWithResponse(ctx, cl.Id); d.StatusCode() != http.StatusNotFound {
+		t.Errorf("a create that differs was saved: %d", d.StatusCode())
+	}
+	if r, _ := writer.CreateClusterDescriptionWithResponse(ctx, cl.Id, nil, equal); r.StatusCode() != http.StatusCreated {
+		t.Fatalf("the equal create: %d %s", r.StatusCode(), r.Body)
+	}
+	if l, _ := x.GetClusterLeadWithResponse(ctx, cl.Id); l.JSON200.State != client.LeadActive {
+		t.Errorf("the lead after the equal create: %+v", l.JSON200)
+	}
+	if r, _ := y.DeleteClusterDescriptionWithResponse(ctx, cl.Id, nil); r.StatusCode() != http.StatusConflict {
+		t.Errorf("another person's delete: %d", r.StatusCode())
+	}
+}

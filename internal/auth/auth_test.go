@@ -135,9 +135,14 @@ func TestALimitedTokenCallsOnlyTheDescriptionsOperations(t *testing.T) {
 	limited := &Principal{Kind: KindToken, UserID: "us-1", TokenID: "tk-1", Grants: grants, Limit: store.TokenLimitDescription}
 	whole := &Principal{Kind: KindToken, UserID: "us-1", TokenID: "tk-2", Grants: grants}
 	on := func(id string) func(string) string { return func(string) string { return id } }
+	// The list is written here, not read from the code it checks.
+	want := map[string]bool{"getMe": true, "getCluster": true, "getClusterIntent": true, "getClusterDescription": true,
+		"getClusterDescriptionExport": true, "createClusterDescription": true, "replaceClusterDescription": true, "getClusterLead": true,
+		// Open to anyone, with no credential at all.
+		"exchangeLoginCode": true}
 	for _, op := range Operations() {
 		got, _ := Allowed(limited, op, on("cl-1"))
-		if descriptionOps[op] {
+		if want[op] {
 			if !got {
 				t.Errorf("%s: refused to a token limited to the description", op)
 			}
@@ -147,7 +152,7 @@ func TestALimitedTokenCallsOnlyTheDescriptionsOperations(t *testing.T) {
 			t.Errorf("%s: allowed to a token limited to the description", op)
 		}
 	}
-	for _, op := range []string{"createApplyRequest", "deleteClusterDescription", "replaceClusterIntent", "replaceClusterLead", "createUpgradeRequest"} {
+	for _, op := range []string{"createApplyRequest", "deleteClusterDescription", "replaceClusterIntent", "createUpgradeRequest"} {
 		if ok, _ := Allowed(whole, op, on("cl-1")); !ok {
 			t.Errorf("%s: refused to the same token without a limit", op)
 		}
