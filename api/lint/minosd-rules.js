@@ -496,6 +496,8 @@ const NOT_A_LIST = [
   'getClusterIntent',
   // A cluster's description: at most one per cluster.
   'getClusterDescription',
+  // Who leads one cluster's configuration: one object per cluster.
+  'getClusterLead',
   // The export of a cluster's intent as description files: one per cluster.
   'getClusterDescriptionExport',
   // How one machine stands against its cluster's intent: one per machine.
@@ -679,6 +681,9 @@ const PROBLEM_EXTENSIONS = [
   // A refused save of a cluster's description lists the problems in
   // stages; key material and a UUID are refused by line, never quoted.
   'DescriptionProblem',
+  // A refused change of a cluster's lead names the rule (one word of a
+  // closed list).
+  'LeadProblem',
   // A refused apply request or cancel names the rule that refused it (one
   // word of a closed list).
   'ApplyProblem',
