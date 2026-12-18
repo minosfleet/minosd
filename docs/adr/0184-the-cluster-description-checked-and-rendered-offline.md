@@ -28,7 +28,7 @@ turned into plain Talos configurations at any time.
   Talos's validation and is written with its SHA-256, in a directory and
   files only the owner reads.
 - An imported base must be of the machine's role and the cluster's
-  name, and of its endpoint when given. The Talos version is checked,
+  name, and its endpoint when given. The Talos version is checked,
   not rendered: the generated base names no installer image.
 - `minosctl describe validate` and `render` run on the owner's machine
   only. The secrets bundle is read there and sent nowhere; a sops bundle
