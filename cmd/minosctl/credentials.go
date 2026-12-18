@@ -245,7 +245,7 @@ func commandFail(name string, stderr io.Writer) func(code int, err error) int {
 func refusedCredential(status int) error {
 	switch status {
 	case http.StatusUnauthorized:
-		return errors.New("the hub did not accept the token: it is not one this hub issued, or it expired or was revoked, or the user who created it is disabled or gone (401); run minosctl login again")
+		return errors.New("the hub did not accept the token: it is not one this hub issued, or it expired or was revoked, or the user who created it is disabled or gone (401); run minosctl login again. A token given with --token-file (a CI's) is revoked when the lead of its cluster moves back to the hub: ask for a new one where the lead is set")
 	case http.StatusServiceUnavailable:
 		return errors.New("the hub could not check the token now, so it is neither accepted nor refused; try again later (503)")
 	}

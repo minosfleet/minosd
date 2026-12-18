@@ -126,6 +126,8 @@ among them, or when a path is hidden (a dot first); every variable is
 set in the file. `pull` writes the files back as pushed.
 Both keep the version in `.minosd-description.json`: a push over a
 description changed since then is refused. Pull again, or `--force`.
+Keep that file out of git (`.gitignore`): committed, it makes the next
+CI checkout's push refuse.
 Only operators and admins of the cluster read the files.
 
 A cluster with an intent and no description starts from `pull`: with
