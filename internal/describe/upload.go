@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -174,15 +175,19 @@ func (d *Description) Paths(file string) []string {
 	return out
 }
 
-// Hidden says whether a path has an element that starts with a dot.
+// Hidden says whether a path has an element that starts with a dot, or
+// one Windows may read as a short name (`GIT~1` is `.git`): a ~ followed
+// by a digit.
 func Hidden(p string) bool {
 	for _, e := range strings.Split(p, "/") {
-		if strings.HasPrefix(e, ".") {
+		if strings.HasPrefix(e, ".") || shortName.MatchString(e) {
 			return true
 		}
 	}
 	return false
 }
+
+var shortName = regexp.MustCompile(`~[0-9]`)
 
 // decodedProblems refuses, in the description file, a decoded value or
 // key that holds key material (also through YAML's escapes), a !!binary
