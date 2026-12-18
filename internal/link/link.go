@@ -41,6 +41,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -306,7 +307,48 @@ type Server struct {
 	mu      sync.Mutex
 	cert    *tls.Certificate
 	renewAt time.Time
+
+	// attach serves the attach paths to a connection without a client
+	// certificate; nil: those paths are refused like any other. Set by
+	// ServeAttach before Serve.
+	attach http.Handler
 }
+
+// attachPrefixes are the only paths besides the enrolment that a
+// connection without a client certificate reaches, and only when the hub
+// gave ServeAttach a handler: the attach link with its claim and progress,
+// the attach script, the minosctl files and the link CA certificate. The
+// path is matched as sent; one that becomes one of these only once cleaned
+// is refused here.
+var attachPrefixes = []string{"/attach/", "/clients/"}
+
+// attachPaths are the exact paths of the same list.
+var attachPaths = []string{"/attach.sh", "/link-ca.pem"}
+
+// isAttachPath reports whether r is for one of the attach paths.
+func isAttachPath(r *http.Request) bool {
+	p := r.URL.Path
+	if p != r.URL.EscapedPath() {
+		return false
+	}
+	if slices.Contains(attachPaths, p) {
+		return true
+	}
+	for _, prefix := range attachPrefixes {
+		if strings.HasPrefix(p, prefix) && len(p) > len(prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// ServeAttach makes the listener serve h to a connection without a client
+// certificate, for the attach paths only (the attach link, attach.sh, the
+// minosctl files, the link CA): a machine that reaches only this address
+// attaches through it. The link is the credential of what h serves, as on
+// the public address; nothing of a binding is reached this way. Call it
+// before Serve.
+func (s *Server) ServeAttach(h http.Handler) { s.attach = h }
 
 // serverCertificateRenewal is how long the hub serves with one certificate
 // before it issues the next: a third of the certificate's life.
@@ -555,9 +597,9 @@ func (s *Server) authenticated(next http.Handler) http.Handler {
 
 // Handler returns what the listener serves.
 //
-// A connection that showed no client certificate reaches the enrolment and
-// nothing else: any other path on it is answered "certificate", before a
-// record is read. A connection that showed one reaches every other call,
+// A connection that showed no client certificate reaches the enrolment and,
+// when the hub gave ServeAttach a handler, the attach paths; any other path
+// on it is answered "certificate", before a record is read. A connection that showed one reaches every other call,
 // each behind the check of that certificate against the record; the
 // enrolment is not among them, so a certificate never stands in for a join
 // token.
@@ -587,6 +629,10 @@ func (s *Server) Handler() http.Handler {
 		if r.TLS != nil && len(r.TLS.PeerCertificates) == 0 {
 			if r.URL.Path == EnrolPath {
 				enrol.ServeHTTP(w, r)
+				return
+			}
+			if s.attach != nil && isAttachPath(r) {
+				s.attach.ServeHTTP(w, r)
 				return
 			}
 			s.refuse(w, r, RefusedCertificate, "", nil)

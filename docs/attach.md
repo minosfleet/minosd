@@ -77,6 +77,9 @@ this run, asks for your files and contexts, shows the cluster, asks for
 the mode (observe with Enter; manage only when typed and confirmed), then
 attaches as `--link` does. A stop leaves the link claimed: make a new one.
 
+Reaching only the agents' address, the line takes `--ca-sha256 SUM`:
+`/link-ca.pem` must match it, then is the only trust.
+
 ## From the console: a one-time link
 
 On the Clusters screen, **Attach cluster** asks for the cluster's Talos
@@ -485,3 +488,5 @@ would keep running.
 - The NetworkPolicy needs a plugin that enforces it, and blocks only
   incoming connections.
 - The agent's resource requests and limits are not measured.
+- The agents' address serves the attach only where the API and the agent
+  link run in one process (role `all`).

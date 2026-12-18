@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RELEASES, attachLine, lineSteps, runStopped } from "./attachline";
+import { RELEASES, agentsLine, attachLine, lineSteps, runStopped } from "./attachline";
 
 const URL_ = ["https:", "", "hub.example:8443", "attach", "minosd_attach_x"].join("/");
 const PIN = `sha256//${"q".repeat(43)}=`;
@@ -30,6 +30,41 @@ describe("the attach line", () => {
     expect(attachLine({ url: URL_, trust: { publiclyTrusted: false }, version: "v1.0.0" }).lines).toEqual([]);
     expect(attachLine({ url: URL_, trust: { publiclyTrusted: false, pin: "sha256//short" }, version: "v1.0.0" }).lines).toEqual([]);
     expect(attachLine({ url: ["http:", "", "hub.example", "attach", "x"].join("/"), trust: { publiclyTrusted: true }, version: "v1.0.0" }).lines).toEqual([]);
+  });
+});
+
+describe("the line on the agents' address", () => {
+  const LINK = ["https:", "", "link.example:8443", "attach", "minosd_attach_x"].join("/");
+  const SUM = "0123456789abcdef".repeat(4);
+  const via = { secretUrl: LINK, caSha256: SUM };
+
+  it("takes the release's script and trusts the address by the link CA's sum", () => {
+    const l = agentsLine({ via, version: "v0.2.0-alpha.19" });
+    expect(l.fromHub).toBe(false);
+    expect(l.lines).toEqual([`sh -c "$(curl -fsSL ${RELEASES}/v0.2.0-alpha.19/attach.sh)" \\`, `  attach '${LINK}' --ca-sha256 ${SUM}`]);
+    expect(l.lines.join("\n")).not.toContain("pin");
+  });
+
+  it("offers a form that needs nothing but that address, comparing the CA before the script", () => {
+    const text = agentsLine({ via, version: "v0.2.0-alpha.19" }).offline.join("\n");
+    expect(text).toContain(`curl -fsSk -o "$ca" https://link.example:8443/link-ca.pem`);
+    expect(text.indexOf(`= ${SUM} ]`)).toBeGreaterThan(0);
+    expect(text.indexOf(`= ${SUM} ]`)).toBeLessThan(text.indexOf("attach.sh"));
+    expect(text).toContain(`curl -fsSL --cacert "$ca" https://link.example:8443/attach.sh`);
+    expect(text.endsWith(`  attach '${LINK}' --ca-sha256 ${SUM}`)).toBe(true);
+  });
+
+  it("gives that form as the line for a hub that runs no release", () => {
+    const l = agentsLine({ via, version: "dev" });
+    expect(l.fromHub).toBe(true);
+    expect(l.lines[0]).toContain("link-ca.pem");
+    expect(l.offline).toEqual([]);
+  });
+
+  it("gives no line for a sum or a link it cannot carry", () => {
+    expect(agentsLine({ via: { secretUrl: LINK, caSha256: SUM.toUpperCase() }, version: "v1.0.0" }).lines).toEqual([]);
+    expect(agentsLine({ via: { secretUrl: LINK, caSha256: `${SUM} ; rm` }, version: "v1.0.0" }).lines).toEqual([]);
+    expect(agentsLine({ via: { secretUrl: ["http:", "", "link.example", "attach", "x"].join("/"), caSha256: SUM }, version: "v1.0.0" }).lines).toEqual([]);
   });
 });
 

@@ -1096,3 +1096,52 @@ func TestAnEnrolmentTheHubSignedIsCarriedToItsEnd(t *testing.T) {
 		t.Errorf("the token of a call that was not begun is %q", got)
 	}
 }
+
+// With the hub's attach handler, a connection without a certificate also
+// reaches the attach paths, as sent, and nothing else; without it those
+// paths are refused like any other; a connection with a certificate never
+// reaches them.
+func TestTheAttachPathsWithoutACertificate(t *testing.T) {
+	s := newStand(t)
+	a := s.attach("cl-1")
+	s.join(a)
+	none := s.client()
+	attachPaths := []string{"/attach/minosd_attach_" + strings.Repeat("A", 43), "/attach/minosd_attach_x/claim", "/attach.sh", "/clients/checksums.txt", "/link-ca.pem"}
+	others := []string{"/", "/attach", "/attach/", "/clients/", "/attach.sh/", "/link-ca.pem/x", "//attach/x", "/a/../attach.sh", "/attach%2Fx", "/api/v1alpha1/clusters", WhoAmIPath, linkv1alpha1connect.AgentLinkHelloProcedure}
+
+	// Not given: refused as before.
+	for _, p := range attachPaths {
+		if status, reason, _ := s.post(none, http.MethodGet, p, nil, nil); status != http.StatusUnauthorized || reason != string(RefusedCertificate) {
+			t.Errorf("GET %s with no attach handler: %d %q", p, status, reason)
+		}
+	}
+
+	var got []string
+	s.server.ServeAttach(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.URL.Path)
+		w.WriteHeader(http.StatusTeapot)
+	}))
+	for _, p := range attachPaths {
+		if status, _, _ := s.post(none, http.MethodGet, p, nil, nil); status != http.StatusTeapot {
+			t.Errorf("GET %s without a certificate: %d, want the attach handler", p, status)
+		}
+	}
+	for _, p := range others {
+		if status, reason, _ := s.post(none, http.MethodGet, p, nil, nil); status == http.StatusTeapot || (status != http.StatusUnauthorized && status != http.StatusBadRequest && status != http.StatusMovedPermanently && status != http.StatusNotFound) || (status == http.StatusUnauthorized && reason != string(RefusedCertificate)) {
+			t.Errorf("GET %s without a certificate: %d %q, want refused", p, status, reason)
+		}
+	}
+	// With a certificate the attach paths are no calls of the link.
+	for _, p := range attachPaths {
+		if status, _, _ := s.post(s.client(a.cert), http.MethodGet, p, nil, nil); status == http.StatusTeapot {
+			t.Errorf("GET %s with a certificate reached the attach handler", p)
+		}
+	}
+	if len(got) != len(attachPaths) {
+		t.Errorf("the attach handler was given %v", got)
+	}
+	// The enrolment still answers.
+	if status, reason, _ := s.post(none, http.MethodPost, EnrolPath, nil, nil); status == http.StatusTeapot || reason != string(RefusedJoin) {
+		t.Errorf("the enrolment with an attach handler: %d %q", status, reason)
+	}
+}

@@ -44,6 +44,12 @@ const e2eLineTime = 30 * time.Minute
 // key. The agent must report, the link must hold the run's steps, the
 // cluster must run the mode's image; then the cluster is detached and
 // held against what it was before.
+//
+// With MINOSD_E2E_LINE_VIA=agents the line is the panel's form for a
+// machine that reaches only the hub's agents' address and nothing else:
+// the link CA read there and compared with the link's sum, then the hub's
+// own attach.sh from that address. The public address refuses everything
+// from the link's creation on, and must not have been asked once.
 func TestStandAttachLine(t *testing.T) {
 	mode := os.Getenv("MINOSD_E2E_LINE")
 	if mode == "" {
@@ -86,8 +92,20 @@ func TestStandAttachLine(t *testing.T) {
 
 	// The hub's public address: TLS ends in front of it, as at a proxy,
 	// and the console gives the pin of that key.
+	via := os.Getenv("MINOSD_E2E_LINE_VIA")
+	if via != "" && via != "agents" {
+		t.Fatalf("MINOSD_E2E_LINE_VIA=%q: agents or nothing", via)
+	}
 	var target atomic.Pointer[url.URL]
+	// closed: the public address is out of reach of the line's machine.
+	var closed atomic.Bool
+	var closedHits atomic.Int32
 	front := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if closed.Load() {
+			closedHits.Add(1)
+			http.Error(w, "the public address is closed to this machine", http.StatusServiceUnavailable)
+			return
+		}
 		u := target.Load()
 		if u == nil {
 			http.Error(w, "the hub is not up yet", http.StatusServiceUnavailable)
@@ -194,6 +212,26 @@ func TestStandAttachLine(t *testing.T) {
 	// release (web/src/lib/attachline.ts): the hub's own attach.sh.
 	q := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 	pasted := fmt.Sprintf("sh -c \"$(curl -fsSL --pinnedpubkey %s -k %s/attach.sh)\" \\\n  attach %s --pin %s", q(pin), front.URL, q(link.SecretUrl), q(pin))
+	if via == "agents" {
+		// The panel's form without the release's script
+		// (web/src/lib/attachline.ts agentsLine, offline).
+		v := link.ViaAgents
+		if v == nil {
+			t.Fatalf("the hub gave no link on its agents' address\n%s", hub.logTail())
+		}
+		hub.secrets = append(hub.secrets, v.SecretUrl)
+		u, err := url.Parse(v.SecretUrl)
+		if err != nil || u.Host != hub.link {
+			t.Fatalf("the agents' link is not on the hub's link address %s: %v", hub.link, err)
+		}
+		origin := "https://" + u.Host
+		pasted = fmt.Sprintf("ca=$(mktemp) && curl -fsSk -o \"$ca\" %s/link-ca.pem && \\\n"+
+			"  [ \"$( (sha256sum \"$ca\" 2>/dev/null || shasum -a 256 \"$ca\") | cut -c1-64)\" = %s ] && \\\n"+
+			"  sh -c \"$(curl -fsSL --cacert \"$ca\" %s/attach.sh)\" \\\n"+
+			"  attach %s --ca-sha256 %s", origin, v.CaSha256, origin, q(v.SecretUrl), v.CaSha256)
+		closed.Store(true)
+		t.Logf("the public address %s is closed to the line; it runs against %s", front.URL, origin)
+	}
 	answers := lineAnswers(a, talosCfg.Context, mode)
 	started := time.Now()
 	out, asked, err := runLine(t, pasted, home, answers, 20*time.Minute)
@@ -209,6 +247,9 @@ func TestStandAttachLine(t *testing.T) {
 		t.Fatalf("the line: %v\n%s\n%s", err, shown, hub.logTail())
 	}
 	t.Logf("the line ended in %s; it asked %s; it printed:\n%s", time.Since(started).Round(time.Second), strings.Join(asked, ", "), shown)
+	if n := closedHits.Load(); n != 0 {
+		t.Errorf("the line asked the closed public address %d times", n)
+	}
 	wantAsked := []string{"go on", "kubeconfig", "kube context", "talosconfig", "talos context", "this cluster", "mode"}
 	if mode == string(client.Manage) {
 		wantAsked = append(wantAsked, "manage")

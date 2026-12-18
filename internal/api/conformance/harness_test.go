@@ -84,6 +84,13 @@ var shownOnce = map[string]struct {
 	"createAttachLink":  {http.StatusCreated, "secretUrl"},
 }
 
+// shownOnceWithin lists, per operation of shownOnce, the deeper properties
+// that carry the same value in the same response (api/lint/minosd-rules.js
+// lists them with a depth): the attach link on the agents' address.
+var shownOnceWithin = map[string][]string{
+	"createAttachLink": {".viaAgents.secretUrl"},
+}
+
 // noCredential lists the operations the contract leaves without a
 // credential. The same list, with the reasons, is NO_CREDENTIAL in
 // api/lint/minosd-rules.js.
@@ -283,6 +290,9 @@ func (d *contractDoer) Do(req *http.Request) (*http.Response, error) {
 			}
 		}
 		for _, name := range secretLikeNames(v, "", exempt) {
+			if exempt != "" && slices.Contains(shownOnceWithin[op], name) {
+				continue
+			}
 			d.t.Errorf("%s: response has a field named like a secret: %s", where, name)
 		}
 	}

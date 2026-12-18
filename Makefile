@@ -1650,6 +1650,8 @@ stand-wipe:
 # agent images a release signed, which the wizard checks. E2E_LINE is
 # observe or manage. About 15 minutes.
 E2E_LINE         := observe
+# agents: the line reaches only the hub's agents' address (backlog 36).
+E2E_LINE_VIA     :=
 E2E_LINE_VERSION := v0.0.0-line+e2e
 E2E_LINE_AGENT   := ghcr.io/minosfleet/minosd-agent:v0.2.0-alpha.15@sha256:3aff36d7031ec19c01647f6cb0c0ee57f62e7f9aa215b94b11ffb8f5fdf33a89
 E2E_LINE_MANAGE  := ghcr.io/minosfleet/minosd-agent-manage:v0.2.0-alpha.15@sha256:24b00bcd7143cec4a37c05b85e5071ee3effb2bb1287a8a05a88461341b00592
@@ -1663,7 +1665,7 @@ stand-e2e-line: $(TALOSCTL_113) $(TALOSCTL_114)
 	tar -czf $(E2E_LINE_WORK)/clients/minosctl_$(E2E_LINE_VERSION:v%=%)_linux_amd64.tar.gz -C $(E2E_LINE_WORK) minosctl
 	cd $(E2E_LINE_WORK)/clients && sha256sum minosctl_*.tar.gz > checksums.txt
 	go test -c -tags stand -o $(E2E_LINE_WORK)/attach.test ./internal/attach/
-	cd internal/attach && $(STAND_ENV) MINOSD_STAND_E2E="$(STAND_E2E)" MINOSD_E2E_LINE="$(E2E_LINE)" \
+	cd internal/attach && $(STAND_ENV) MINOSD_STAND_E2E="$(STAND_E2E)" MINOSD_E2E_LINE="$(E2E_LINE)" MINOSD_E2E_LINE_VIA="$(E2E_LINE_VIA)" \
 	  MINOSD_E2E_HUB="$(abspath $(E2E_LINE_WORK)/minosd)" MINOSD_E2E_MINOSCTL="$(abspath $(E2E_LINE_WORK)/minosctl)" \
 	  MINOSD_E2E_CLIENTS="$(abspath $(E2E_LINE_WORK)/clients)" MINOSD_E2E_LINE_AGENT="$(E2E_LINE_AGENT)" MINOSD_E2E_LINE_MANAGE="$(E2E_LINE_MANAGE)" \
 	  $(abspath $(E2E_LINE_WORK)/attach.test) -test.count=1 -test.v -test.timeout 45m -test.run '^TestStandAttachLine$$'

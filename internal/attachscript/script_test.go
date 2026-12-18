@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/pem"
 	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
@@ -377,5 +378,69 @@ func TestTheHubsCopyAsks(t *testing.T) {
 		if r.failed || !strings.HasPrefix(r.ran, "attach\n--wizard\n") || !strings.Contains(r.out, "matches the hub's list") {
 			t.Errorf("%s, yes: failed %v ran %q\n%s", sh[0], r.failed, r.ran, r.out)
 		}
+	}
+}
+
+// TestTheCASumIsTheTrust: with --ca-sha256 the script reads the link CA
+// from the link's address without trust, goes on only when its sum is the
+// line's, then fetches minosctl trusting that certificate alone and hands
+// it to minosctl as --link-ca-file. A sum that differs fetches nothing
+// more.
+func TestTheCASumIsTheTrust(t *testing.T) {
+	good := archive(t)
+	name := Archive(version, "linux_amd64")
+	script, err := Render(Params{Version: version, Sums: []Sum{{"linux_amd64", sumOf(good)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sh := range shells(t) {
+		t.Run(strings.Join(sh, " "), func(t *testing.T) {
+			h := newHub(t, map[string][]byte{name: good})
+			caPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: h.srv.TLS.Certificates[0].Certificate[0]})
+			h.files["/link-ca.pem"] = caPEM
+			sum := sumOf(caPEM)
+
+			r := runScript(t, sh, script, "Linux", "x86_64", "", h.link(), "--ca-sha256", sum)
+			cached := filepath.Join(r.home, ".cache", "minosd", version, "link-ca.pem")
+			want := "attach\n--wizard\n--link-ca-file\n" + cached + "\nlink=" + h.link() + "\n"
+			if r.failed || r.ran != want {
+				t.Fatalf("the CA's sum: failed %v, ran %q, want %q\n%s", r.failed, r.ran, want, r.out)
+			}
+			if b, err := os.ReadFile(cached); err != nil || !bytes.Equal(b, caPEM) {
+				t.Errorf("the kept link CA: %v", err)
+			}
+
+			stops := []struct {
+				name string
+				args []string
+				said string
+				max  int32
+			}{
+				{"another sum", []string{h.link(), "--ca-sha256", strings.Repeat("0", 64)}, "is not the one the line names", 1},
+				{"a sum of another form", []string{h.link(), "--ca-sha256", strings.Repeat("A", 64)}, "64 lower-case hex digits", 0},
+				{"a sum cut short", []string{h.link(), "--ca-sha256", sum[:63]}, "64 lower-case hex digits", 0},
+				{"a pin as well", []string{h.link(), "--ca-sha256", sum, "--pin", h.pin}, "give one", 0},
+			}
+			for _, s := range stops {
+				before := h.requests.Load()
+				r := runScript(t, sh, script, "Linux", "x86_64", "", s.args...)
+				if !r.failed || r.ran != "" || !strings.Contains(r.out, s.said) {
+					t.Errorf("%s: failed %v, ran %q; said:\n%s", s.name, r.failed, r.ran, r.out)
+				}
+				if n := h.requests.Load() - before; n > s.max {
+					t.Errorf("%s: %d requests reached the hub, want at most %d", s.name, n, s.max)
+				}
+				if _, err := os.Stat(filepath.Join(r.home, ".cache", "minosd", version, "minosctl")); err == nil {
+					t.Errorf("%s: a minosctl was kept", s.name)
+				}
+			}
+
+			// A hub that does not serve the CA on that address.
+			delete(h.files, "/link-ca.pem")
+			r = runScript(t, sh, script, "Linux", "x86_64", "", h.link(), "--ca-sha256", sum)
+			if !r.failed || r.ran != "" || !strings.Contains(r.out, "does not serve the attach on this address") {
+				t.Errorf("no CA served: failed %v, ran %q; said:\n%s", r.failed, r.ran, r.out)
+			}
+		})
 	}
 }

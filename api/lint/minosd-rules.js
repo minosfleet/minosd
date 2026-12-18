@@ -30,6 +30,9 @@ const SHOWN_ONCE = [
   // The address of a one-time attach link, whose last part is the value the
   // fetch presents; the hub keeps its hash.
   { operationId: 'createAttachLink', status: '201', schema: '#/components/schemas/AttachLinkIssued', property: 'secretUrl' },
+  // The same attach link on the agents' address, for a machine that reaches
+  // only that address: the same value, in the same one response.
+  { operationId: 'createAttachLink', status: '201', schema: '#/components/schemas/AgentsAttach', property: 'secretUrl', depth: 2 },
 ];
 
 // The response headers of the contract. A header is outside the body, where
@@ -345,7 +348,7 @@ function NoSecretInRead() {
                   e.status === code &&
                   e.schema === owner &&
                   e.property === name &&
-                  depth === 1,
+                  depth === (e.depth || 1),
               );
               if (allowed >= 0) {
                 used.add(allowed);
