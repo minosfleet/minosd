@@ -1,0 +1,69 @@
+package describe
+
+import (
+	"fmt"
+	"slices"
+	"testing"
+)
+
+func sameRef() *Description {
+	return &Description{
+		Name:     "c",
+		Versions: Versions{Talos: "v1.14.7", Kubernetes: "v1.36.3", Contract: "v1.14"},
+		Machines: []Machine{
+			{Name: "cp-1", Match: Match{Key: "hostname", Value: "cp-1"}, Role: "controlplane"},
+			{Name: "w-1", Match: Match{Key: "address", Value: "10.0.0.21"}, Role: "worker", Groups: []string{"edge"}},
+		},
+		Layers: []Layer{
+			{To: Target{All: true}, File: "layers/all.yaml", Text: "machine: {}\n"},
+			{To: Target{Group: "edge"}, File: "layers/edge.yaml", Text: "machine:\n  nodeLabels: {edge: \"true\"}\n"},
+		},
+	}
+}
+
+func TestDifferencesNamesWhatAVersionChanges(t *testing.T) {
+	if d := Differences(sameRef(), sameRef()); d != nil {
+		t.Fatalf("the same: %v", d)
+	}
+	// What is the writer's own counts for nothing: names, files, a group
+	// written as the machine it reaches.
+	own := sameRef()
+	own.Name = "other"
+	own.Machines[0].Name = "first"
+	own.Machines[1].Name, own.Machines[1].Groups = "second", nil
+	own.Layers[0].File = "all.yaml"
+	own.Layers[1] = Layer{To: Target{Machine: "second"}, File: "patches/second.yaml", Text: own.Layers[1].Text}
+	if d := Differences(sameRef(), own); d != nil {
+		t.Fatalf("the writer's own: %v", d)
+	}
+	for _, c := range []struct {
+		name string
+		edit func(*Description)
+		want string
+	}{
+		{"a stale Kubernetes", func(d *Description) { d.Versions.Kubernetes = "v1.35.1" }, "versions.kubernetes is v1.36.3 in the hub, v1.35.1 in the version sent"},
+		{"another contract", func(d *Description) { d.Versions.Contract = "v1.13" }, "versions.contract is v1.14 in the hub, v1.13 in the version sent"},
+		{"another text", func(d *Description) { d.Layers[0].Text = "machine: {}  # a comment\n" }, "layer 1 (role controlplane) has another text"},
+		{"another target", func(d *Description) { d.Layers[0].To = Target{Role: "controlplane"} }, "layer 2 reaches role worker in the hub, machine address 10.0.0.21 in the version sent"},
+		{"a layer gone", func(d *Description) { d.Layers = d.Layers[:1] }, "layer 3 (machine address 10.0.0.21) is in the hub and not in the version sent"},
+		{"a layer more", func(d *Description) { d.Layers = append(d.Layers, Layer{To: Target{Role: "worker"}, Text: "x: 1\n"}) }, "layer 3 reaches machine address 10.0.0.21 in the hub, role worker in the version sent"},
+		{"replace", func(d *Description) { d.Layers[0].Replace = []string{"machine.network"} }, "the version sent does not render: the hub does not apply replace yet: render this description offline, or write the layer without it"},
+	} {
+		got := sameRef()
+		c.edit(got)
+		if d := Differences(sameRef(), got); !slices.Contains(d, c.want) {
+			t.Errorf("%s: %v", c.name, d)
+		}
+	}
+}
+
+func TestDifferencesAreBounded(t *testing.T) {
+	got := sameRef()
+	for i := range 20 {
+		got.Layers = append(got.Layers, Layer{To: Target{Role: "worker"}, Text: fmt.Sprintf("n: %d\n", i)})
+	}
+	d := Differences(sameRef(), got)
+	if len(d) != maxDifferences+1 || d[maxDifferences] != "and 11 more" {
+		t.Fatalf("%d: %v", len(d), d)
+	}
+}

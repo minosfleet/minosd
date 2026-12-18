@@ -230,6 +230,12 @@ interface ClusterDescriptions {
    * 422 with every problem, also one the intent could not hold once rendered (`replace`, more than
    * 100 layers, or layer text that with 512 bytes for each layer passes the 256 KiB the agent reads of
    * an intent at once).
+   *
+   * While an external writer leads the cluster (getClusterLead), only its token writes the
+   * description: any other create, replace or delete gets 409 of the problem type
+   * https://minosd.io/problems/led-elsewhere. While a move to one is pending, its token's version
+   * that differs from the hub's gets 409 of the problem type https://minosd.io/problems/lead-not-equal,
+   * saving nothing; its first equal version is saved and moves the lead.
    */
   @operationId("createClusterDescription")
   @post
@@ -284,6 +290,7 @@ interface ClusterDescriptions {
     | NoContent
     | CommonErrors
     | ProblemResponse<404>
+    | ProblemResponse<409>
     | ProblemResponse<412>;
 }
 

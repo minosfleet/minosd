@@ -136,7 +136,7 @@ func (q *Queries) GetSessionByHash(ctx context.Context, secretHash string) (Sess
 }
 
 const getToken = `-- name: GetToken :one
-SELECT id, secret_hash, description, role, scope, cluster_ids, expires_at, created_at, created_by, last_used_at, kind FROM tokens WHERE id = $1
+SELECT id, secret_hash, description, role, scope, cluster_ids, expires_at, created_at, created_by, last_used_at, kind, limited_to FROM tokens WHERE id = $1
 `
 
 func (q *Queries) GetToken(ctx context.Context, id string) (Token, error) {
@@ -154,12 +154,13 @@ func (q *Queries) GetToken(ctx context.Context, id string) (Token, error) {
 		&i.CreatedBy,
 		&i.LastUsedAt,
 		&i.Kind,
+		&i.LimitedTo,
 	)
 	return i, err
 }
 
 const getTokenByHash = `-- name: GetTokenByHash :one
-SELECT id, secret_hash, description, role, scope, cluster_ids, expires_at, created_at, created_by, last_used_at, kind FROM tokens WHERE secret_hash = $1
+SELECT id, secret_hash, description, role, scope, cluster_ids, expires_at, created_at, created_by, last_used_at, kind, limited_to FROM tokens WHERE secret_hash = $1
 `
 
 func (q *Queries) GetTokenByHash(ctx context.Context, secretHash string) (Token, error) {
@@ -177,6 +178,7 @@ func (q *Queries) GetTokenByHash(ctx context.Context, secretHash string) (Token,
 		&i.CreatedBy,
 		&i.LastUsedAt,
 		&i.Kind,
+		&i.LimitedTo,
 	)
 	return i, err
 }
@@ -293,8 +295,8 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) er
 }
 
 const insertToken = `-- name: InsertToken :exec
-INSERT INTO tokens (id, secret_hash, description, role, scope, cluster_ids, expires_at, created_at, created_by, last_used_at, kind)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+INSERT INTO tokens (id, secret_hash, description, role, scope, cluster_ids, expires_at, created_at, created_by, last_used_at, kind, limited_to)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 `
 
 type InsertTokenParams struct {
@@ -309,6 +311,7 @@ type InsertTokenParams struct {
 	CreatedBy   string
 	LastUsedAt  sql.NullInt64
 	Kind        string
+	LimitedTo   string
 }
 
 func (q *Queries) InsertToken(ctx context.Context, arg InsertTokenParams) error {
@@ -324,6 +327,7 @@ func (q *Queries) InsertToken(ctx context.Context, arg InsertTokenParams) error 
 		arg.CreatedBy,
 		arg.LastUsedAt,
 		arg.Kind,
+		arg.LimitedTo,
 	)
 	return err
 }
@@ -521,7 +525,7 @@ func (q *Queries) ListSessionsOfUser(ctx context.Context, userID string) ([]Sess
 }
 
 const listTokens = `-- name: ListTokens :many
-SELECT id, secret_hash, description, role, scope, cluster_ids, expires_at, created_at, created_by, last_used_at, kind FROM tokens ORDER BY id
+SELECT id, secret_hash, description, role, scope, cluster_ids, expires_at, created_at, created_by, last_used_at, kind, limited_to FROM tokens ORDER BY id
 `
 
 func (q *Queries) ListTokens(ctx context.Context) ([]Token, error) {
@@ -545,6 +549,7 @@ func (q *Queries) ListTokens(ctx context.Context) ([]Token, error) {
 			&i.CreatedBy,
 			&i.LastUsedAt,
 			&i.Kind,
+			&i.LimitedTo,
 		); err != nil {
 			return nil, err
 		}
@@ -560,7 +565,7 @@ func (q *Queries) ListTokens(ctx context.Context) ([]Token, error) {
 }
 
 const listTokensOfUser = `-- name: ListTokensOfUser :many
-SELECT id, secret_hash, description, role, scope, cluster_ids, expires_at, created_at, created_by, last_used_at, kind FROM tokens WHERE created_by = $1 ORDER BY id
+SELECT id, secret_hash, description, role, scope, cluster_ids, expires_at, created_at, created_by, last_used_at, kind, limited_to FROM tokens WHERE created_by = $1 ORDER BY id
 `
 
 func (q *Queries) ListTokensOfUser(ctx context.Context, createdBy string) ([]Token, error) {
@@ -584,6 +589,7 @@ func (q *Queries) ListTokensOfUser(ctx context.Context, createdBy string) ([]Tok
 			&i.CreatedBy,
 			&i.LastUsedAt,
 			&i.Kind,
+			&i.LimitedTo,
 		); err != nil {
 			return nil, err
 		}

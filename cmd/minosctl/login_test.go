@@ -520,3 +520,20 @@ func TestLoginRefused(t *testing.T) {
 		}
 	})
 }
+
+// A token limited to the description is an operator token of one cluster;
+// anything else is wrong usage, refused before the hub is asked.
+func TestTokenCreateLimitIsForOneClustersOperator(t *testing.T) {
+	configIn(t)
+	for name, args := range map[string][]string{
+		"a viewer":      {"--role", "viewer", "--cluster-id", "cl-1", "--limit", "description"},
+		"every cluster": {"--role", "operator", "--limit", "description"},
+		"two clusters":  {"--role", "operator", "--cluster-id", "cl-1", "--cluster-id", "cl-2", "--limit", "description"},
+		"another limit": {"--role", "operator", "--cluster-id", "cl-1", "--limit", "intent"},
+	} {
+		code, _, errOut := minosctl(append([]string{"token", "create", "--description", "ci"}, args...)...)
+		if code != 2 || !strings.Contains(errOut, "--limit description is for an operator token of one cluster") {
+			t.Errorf("%s: exit %d, stderr %q", name, code, errOut)
+		}
+	}
+}

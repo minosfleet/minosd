@@ -293,6 +293,11 @@ type Principal struct {
 	// the end of `minosctl login`: it stands for the person, as a session
 	// does.
 	Login bool
+
+	// Limit is what a token may do beyond its role and scope: "" all its
+	// role allows, store.TokenLimitDescription only the operations of
+	// descriptionOps.
+	Limit string
 }
 
 // IsPerson reports whether the principal is a person who signed in: a

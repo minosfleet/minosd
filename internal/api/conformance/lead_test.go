@@ -1,0 +1,240 @@
+package conformance_test
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/api/client"
+)
+
+// limitedToken issues a token limited to the description of cluster.
+func limitedToken(t *testing.T, c *client.ClientWithResponses, clusterID string) *client.TokenIssued {
+	t.Helper()
+	limit := client.TokenLimitDescription
+	r, err := c.CreateTokenWithResponse(context.Background(), nil, client.TokenCreate{Description: "ci", Role: client.Operator, Scope: client.ScopeClusters,
+		ClusterIds: []string{clusterID}, ExpiresAt: later(time.Hour), Limit: &limit})
+	if err != nil || r.JSON201 == nil {
+		t.Fatalf("a limited token: %v %d %s", err, r.StatusCode(), r.Body)
+	}
+	if r.JSON201.Limit == nil || *r.JSON201.Limit != client.TokenLimitDescription {
+		t.Errorf("the issued token's limit: %v", r.JSON201.Limit)
+	}
+	return r.JSON201
+}
+
+func external(source, tokenID string) client.ClusterLeadReplace {
+	return client.ClusterLeadReplace{By: client.LeadByExternal, Source: &source, WriterId: &tokenID}
+}
+
+func testLead(t *testing.T, h *harness) {
+	ctx := context.Background()
+	cl := attach(t, h, "led")
+
+	var etag string
+	t.Run("the hub leads a cluster whose lead was never changed", func(t *testing.T) {
+		r, err := h.c.GetClusterLeadWithResponse(ctx, cl.Id)
+		if err != nil || r.JSON200 == nil {
+			t.Fatalf("%v %d", err, r.StatusCode())
+		}
+		l := r.JSON200
+		if l.By != client.LeadByHub || l.State != client.LeadActive || l.Source != nil || l.WriterId != nil || l.ChangedBy != nil {
+			t.Errorf("%+v", l)
+		}
+		wantETag(t, "lead", r.HTTPResponse, l.Etag)
+		etag = l.Etag
+	})
+
+	if r, err := h.c.CreateClusterDescriptionWithResponse(ctx, cl.Id, nil, aDescription("1")); err != nil || r.StatusCode() != http.StatusCreated {
+		t.Fatalf("the description: %v %d %s", err, r.StatusCode(), r.Body)
+	}
+	limited := limitedToken(t, h.c, cl.Id)
+
+	t.Run("a token limited to a description is of one cluster, as operator", func(t *testing.T) {
+		limit := client.TokenLimitDescription
+		for what, body := range map[string]client.TokenCreate{
+			"a viewer":    {Role: client.Viewer, Scope: client.ScopeClusters, ClusterIds: []string{cl.Id}},
+			"the fleet":   {Role: client.Operator, Scope: client.ScopeFleet, ClusterIds: []string{}},
+			"no clusters": {Role: client.Operator, Scope: client.ScopeClusters, ClusterIds: []string{}},
+		} {
+			body.Description, body.ExpiresAt, body.Limit = "x", later(time.Hour), &limit
+			r, err := h.c.CreateTokenWithResponse(ctx, nil, body)
+			if err != nil || r.StatusCode() != http.StatusUnprocessableEntity {
+				t.Errorf("%s: %v %d %s", what, err, r.StatusCode(), r.Body)
+			}
+		}
+	})
+
+	t.Run("a lead is refused what does not fit it", func(t *testing.T) {
+		pr, err := h.c.CreateTokenWithResponse(ctx, nil, client.TokenCreate{Description: "plain", Role: client.Operator, Scope: client.ScopeClusters, ClusterIds: []string{cl.Id}, ExpiresAt: later(time.Hour)})
+		if err != nil || pr.JSON201 == nil {
+			t.Fatalf("a plain token: %v %d", err, pr.StatusCode())
+		}
+		plain := pr.JSON201
+		for what, c := range map[string]struct {
+			body   client.ClusterLeadReplace
+			status int
+			word   client.LeadConflict
+		}{
+			"an external writer without a token": {client.ClusterLeadReplace{By: client.LeadByExternal, Source: ptr("git: x")}, http.StatusUnprocessableEntity, ""},
+			"the hub with a source":              {client.ClusterLeadReplace{By: client.LeadByHub, Source: ptr("git: x")}, http.StatusUnprocessableEntity, ""},
+			"a token without the limit":          {external("git: x", plain.Id), http.StatusConflict, client.LeadConflictTokenNotFit},
+			"no such token":                      {external("git: x", "tk-none"), http.StatusConflict, client.LeadConflictTokenNotFit},
+		} {
+			r, err := h.c.ReplaceClusterLeadWithResponse(ctx, cl.Id, &client.ReplaceClusterLeadParams{IfMatch: quoted(etag)}, c.body)
+			if err != nil || r.StatusCode() != c.status {
+				t.Errorf("%s: %v %d %s", what, err, r.StatusCode(), r.Body)
+				continue
+			}
+			if c.word != "" && (r.ApplicationproblemJSON409 == nil || r.ApplicationproblemJSON409.Conflict == nil || *r.ApplicationproblemJSON409.Conflict != c.word) {
+				t.Errorf("%s: %s", what, r.Body)
+			}
+		}
+		r, _ := h.c.ReplaceClusterLeadWithResponse(ctx, cl.Id, &client.ReplaceClusterLeadParams{IfMatch: `"stale"`}, external("git: x", limited.Id))
+		if r.StatusCode() != http.StatusPreconditionFailed {
+			t.Errorf("a stale If-Match: %d %s", r.StatusCode(), r.Body)
+		}
+	})
+
+	t.Run("a move to an external writer waits for its first equal version", func(t *testing.T) {
+		r, err := h.c.ReplaceClusterLeadWithResponse(ctx, cl.Id, &client.ReplaceClusterLeadParams{IfMatch: quoted(etag)}, external("git: org/repo", limited.Id))
+		if err != nil || r.JSON200 == nil {
+			t.Fatalf("%v %d %s", err, r.StatusCode(), r.Body)
+		}
+		l := r.JSON200
+		if l.By != client.LeadByExternal || l.State != client.LeadPending || *l.Source != "git: org/repo" || *l.WriterId != limited.Id || l.WriterLive == nil || !*l.WriterLive || l.ChangedBy == nil || l.ChangedAt == nil {
+			t.Errorf("%+v", l)
+		}
+		again, _ := h.c.ReplaceClusterLeadWithResponse(ctx, cl.Id, &client.ReplaceClusterLeadParams{IfMatch: `"stale"`}, external("git: org/repo", limited.Id))
+		if again.JSON200 == nil || again.JSON200.Etag != l.Etag {
+			t.Errorf("the same lead again: %d %s", again.StatusCode(), again.Body)
+		}
+		etag = l.Etag
+		// Pending, the hub still leads: its own writes go on.
+		d, _ := h.c.GetClusterDescriptionWithResponse(ctx, cl.Id)
+		if w, _ := h.c.ReplaceClusterDescriptionWithResponse(ctx, cl.Id, &client.ReplaceClusterDescriptionParams{IfMatch: quoted(d.JSON200.Etag)}, aDescription("2")); w.StatusCode() != http.StatusOK {
+			t.Errorf("a write of the hub while the move is pending: %d %s", w.StatusCode(), w.Body)
+		}
+	})
+
+	t.Run("back to the hub, the writer's token goes", func(t *testing.T) {
+		r, err := h.c.ReplaceClusterLeadWithResponse(ctx, cl.Id, &client.ReplaceClusterLeadParams{IfMatch: quoted(etag)}, client.ClusterLeadReplace{By: client.LeadByHub})
+		if err != nil || r.JSON200 == nil || r.JSON200.By != client.LeadByHub || r.JSON200.State != client.LeadActive || r.JSON200.WriterId != nil {
+			t.Fatalf("%v %d %s", err, r.StatusCode(), r.Body)
+		}
+		if tk, _ := h.c.GetTokenWithResponse(ctx, limited.Id); tk.StatusCode() != http.StatusNotFound {
+			t.Errorf("the writer's token after the lead came back: %d", tk.StatusCode())
+		}
+	})
+
+	t.Run("a cluster whose intent a description cannot say keeps the hub", func(t *testing.T) {
+		bare := attach(t, h, "led-bare")
+		tk := limitedToken(t, h.c, bare.Id)
+		r, _ := h.c.ReplaceClusterLeadWithResponse(ctx, bare.Id, &client.ReplaceClusterLeadParams{IfMatch: quoted("hub")}, external("git: x", tk.Id))
+		if r.ApplicationproblemJSON409 == nil || r.ApplicationproblemJSON409.Conflict == nil || *r.ApplicationproblemJSON409.Conflict != client.LeadConflictNotDescribable {
+			t.Errorf("%d %s", r.StatusCode(), r.Body)
+		}
+	})
+}
+
+// The writer's token moves the lead with its first version equal to the
+// hub's, and then alone writes the description; the lead back to the hub
+// takes the token away. Only the hub authenticates tokens.
+func TestLeadMovesOnTheWritersFirstEqualVersion(t *testing.T) {
+	ctx := context.Background()
+	h := newHarnessOf(t, stored)
+	cl := attach(t, h, "lead-hub")
+	user := h.hub.user(t, "lead-operator")
+	bind(t, h, client.SubjectKindUser, user, client.Operator, cl.Id)
+	person := as(t, h, h.hub.session(t, user))
+	if r, err := person.CreateClusterDescriptionWithResponse(ctx, cl.Id, nil, aDescription("1")); err != nil || r.StatusCode() != http.StatusCreated {
+		t.Fatalf("the description: %v %d %s", err, r.StatusCode(), r.Body)
+	}
+	tk := limitedToken(t, person, cl.Id)
+	writerCred := &credential{bearer: tk.Secret}
+	writer := as(t, h, writerCred)
+	descEtag := func() string {
+		d, _ := person.GetClusterDescriptionWithResponse(ctx, cl.Id)
+		return quoted(d.JSON200.Etag)
+	}
+	leadNow := func() client.ClusterLead {
+		r, _ := person.GetClusterLeadWithResponse(ctx, cl.Id)
+		return *r.JSON200
+	}
+
+	t.Run("a token limited to the description does nothing else", func(t *testing.T) {
+		for what, call := range map[string][3]string{
+			"an apply":                {http.MethodPost, "/api/v1alpha1/clusters/" + cl.Id + "/apply-requests", `{"intentVersion":1}`},
+			"the description deleted": {http.MethodDelete, "/api/v1alpha1/clusters/" + cl.Id + "/description", ""},
+			"the lead moved":          {http.MethodPut, "/api/v1alpha1/clusters/" + cl.Id + "/lead", `{"by":"external","source":"x","writerId":"` + tk.Id + `"}`},
+			"the intent written":      {http.MethodPost, "/api/v1alpha1/clusters/" + cl.Id + "/intent/layers", `{"target":{"kind":"role","role":"worker"},"patches":"machine: {}\n"}`},
+		} {
+			if got, body := status(t, h, writerCred, call[0], call[1], call[2], "If-Match", `"x"`); got != http.StatusForbidden {
+				t.Errorf("%s with the limited token: %d %s", what, got, body)
+			}
+		}
+		if got, _ := status(t, h, writerCred, http.MethodGet, "/api/v1alpha1/clusters/"+cl.Id+"/description", ""); got != http.StatusOK {
+			t.Errorf("the description read with the limited token: %d", got)
+		}
+	})
+
+	l := leadNow()
+	if r, err := person.ReplaceClusterLeadWithResponse(ctx, cl.Id, &client.ReplaceClusterLeadParams{IfMatch: quoted(l.Etag)}, external("git: lab", tk.Id)); err != nil || r.JSON200 == nil {
+		t.Fatalf("the move: %v %d %s", err, r.StatusCode(), r.Body)
+	}
+
+	t.Run("a version that differs keeps the hub leading and saves nothing", func(t *testing.T) {
+		r, err := writer.ReplaceClusterDescriptionWithResponse(ctx, cl.Id, &client.ReplaceClusterDescriptionParams{IfMatch: descEtag()}, aDescription("2"))
+		if err != nil || r.StatusCode() != http.StatusConflict || !strings.Contains(string(r.Body), "lead-not-equal") || !strings.Contains(string(r.Body), "has another text") {
+			t.Fatalf("%v %d %s", err, r.StatusCode(), r.Body)
+		}
+		if d, _ := person.GetClusterDescriptionWithResponse(ctx, cl.Id); d.JSON200.Version != 1 {
+			t.Errorf("saved: version %d", d.JSON200.Version)
+		}
+		if got := leadNow(); got.State != client.LeadPending {
+			t.Errorf("the lead after a version that differs: %+v", got)
+		}
+	})
+
+	t.Run("its first equal version moves the lead", func(t *testing.T) {
+		// A comment of the writer's own counts for nothing.
+		w := aDescription("1")
+		w.Files[0].Text = ptr("# kept in Git\n" + *w.Files[0].Text)
+		r, err := writer.ReplaceClusterDescriptionWithResponse(ctx, cl.Id, &client.ReplaceClusterDescriptionParams{IfMatch: descEtag()}, w)
+		if err != nil || r.JSON200 == nil {
+			t.Fatalf("%v %d %s", err, r.StatusCode(), r.Body)
+		}
+		if got := leadNow(); got.By != client.LeadByExternal || got.State != client.LeadActive {
+			t.Errorf("the lead after the equal version: %+v", got)
+		}
+	})
+
+	t.Run("then only the writer's token writes the description", func(t *testing.T) {
+		r, _ := person.ReplaceClusterDescriptionWithResponse(ctx, cl.Id, &client.ReplaceClusterDescriptionParams{IfMatch: descEtag()}, aDescription("3"))
+		if r.StatusCode() != http.StatusConflict || !strings.Contains(string(r.Body), "led-elsewhere") || !strings.Contains(string(r.Body), "git: lab") {
+			t.Errorf("a person's write: %d %s", r.StatusCode(), r.Body)
+		}
+		if del, _ := person.DeleteClusterDescriptionWithResponse(ctx, cl.Id, nil); del.StatusCode() != http.StatusConflict {
+			t.Errorf("a person's delete: %d %s", del.StatusCode(), del.Body)
+		}
+		w, _ := writer.ReplaceClusterDescriptionWithResponse(ctx, cl.Id, &client.ReplaceClusterDescriptionParams{IfMatch: descEtag()}, aDescription("3"))
+		if w.JSON200 == nil || w.JSON200.Version != 3 {
+			t.Errorf("the writer's write: %d %s", w.StatusCode(), w.Body)
+		}
+	})
+
+	t.Run("the lead back to the hub takes the writer's token away", func(t *testing.T) {
+		l := leadNow()
+		if r, _ := person.ReplaceClusterLeadWithResponse(ctx, cl.Id, &client.ReplaceClusterLeadParams{IfMatch: quoted(l.Etag)}, client.ClusterLeadReplace{By: client.LeadByHub}); r.JSON200 == nil {
+			t.Fatalf("%d %s", r.StatusCode(), r.Body)
+		}
+		if got, _ := status(t, h, writerCred, http.MethodGet, "/api/v1alpha1/clusters/"+cl.Id+"/description", ""); got != http.StatusUnauthorized {
+			t.Errorf("the writer's token after the lead came back: %d", got)
+		}
+		if r, _ := person.ReplaceClusterDescriptionWithResponse(ctx, cl.Id, &client.ReplaceClusterDescriptionParams{IfMatch: descEtag()}, aDescription("4")); r.JSON200 == nil {
+			t.Errorf("a person's write after the lead came back: %d %s", r.StatusCode(), r.Body)
+		}
+	})
+}

@@ -2303,6 +2303,12 @@ paths:
         422 with every problem, also one the intent could not hold once rendered (`replace`, more than
         100 layers, or layer text that with 512 bytes for each layer passes the 256 KiB the agent reads of
         an intent at once).
+
+        While an external writer leads the cluster (getClusterLead), only its token writes the
+        description: any other create, replace or delete gets 409 of the problem type
+        https://minosd.io/problems/led-elsewhere. While a move to one is pending, its token's version
+        that differs from the hub's gets 409 of the problem type https://minosd.io/problems/lead-not-equal,
+        saving nothing; its first equal version is saved and moves the lead.
       parameters:
         - name: clusterId
           in: path
@@ -2572,6 +2578,12 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '404':
           description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The request conflicts with the current state of the server.
           content:
             application/problem+json:
               schema:
@@ -4663,6 +4675,158 @@ paths:
                 $ref: '#/components/schemas/Problem'
       tags:
         - Join tokens
+  /api/v1alpha1/clusters/{clusterId}/lead:
+    get:
+      operationId: getClusterLead
+      description: Who leads the cluster's configuration. Read by a viewer of the cluster.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          headers:
+            ETag:
+              required: true
+              description: The etag field of the body, in double quotes.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClusterLead'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Description
+    put:
+      operationId: replaceClusterLead
+      description: |-
+        Change who leads. If-Match must carry the current etag. To an external writer: source and
+        writerId are required; the lead is pending until the writer's first equal version (409
+        notDescribable when the intent cannot be said as a description, 409 tokenNotFit for a token it
+        may not hold). Back to the hub: source and writerId must be absent; the lead is active at once,
+        the writer's token is deleted, and the cluster's description, if any, stays as the hub's. The
+        same lead again changes nothing and gets 200.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IfMatchHeader'
+      responses:
+        '200':
+          description: The request has succeeded.
+          headers:
+            ETag:
+              required: true
+              description: The etag field of the body, in double quotes.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClusterLead'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/LeadProblem'
+        '412':
+          description: Precondition failed.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Description
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClusterLeadReplace'
   /api/v1alpha1/clusters/{clusterId}/machines:
     get:
       operationId: listClusterMachines
@@ -9971,6 +10135,95 @@ components:
       description: |-
         What a cluster's labels must hold for a grant of scope labels: every key given, with exactly its
         value. At least one key, at most 16; each key follows the rule of Labels (422 otherwise).
+    ClusterLead:
+      type: object
+      required:
+        - clusterId
+        - by
+        - state
+        - etag
+      properties:
+        clusterId:
+          type: string
+          readOnly: true
+        by:
+          $ref: '#/components/schemas/LeadBy'
+        state:
+          $ref: '#/components/schemas/LeadState'
+          readOnly: true
+        source:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: |-
+            For an external writer: a label of where the configuration is kept, as the owner writes it
+            ("git: org/repo", "terraform: workspace"), named in every refusal. Absent when the hub leads.
+        writerId:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: |-
+            For an external writer: the id of the token that alone sends the cluster's description, one of
+            the kind api, limited to the description of this cluster. Absent when the hub leads. Moving the
+            lead back to the hub deletes this token.
+        writerLive:
+          type: boolean
+          description: "False when the writer's token is gone (deleted or expired): take the lead back to the hub."
+          readOnly: true
+        changedBy:
+          $ref: '#/components/schemas/Actor'
+          description: Who changed the lead last; absent while it was never changed.
+          readOnly: true
+        changedAt:
+          type: string
+          format: date-time
+          description: When the lead was last changed, or became active; absent while it was never changed.
+          readOnly: true
+        etag:
+          type: string
+          minLength: 1
+          description: Version tag of the lead. To replace, send it back in If-Match in double quotes.
+          readOnly: true
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        Who leads a cluster's configuration: one writer at a time. Every cluster has one; the hub leads
+        until it is changed. A move to an external writer waits for its first equal version: it is
+        pending until the writer's token sends a description that renders as the hub's reference does,
+        with the same versions and contract (the reference is the cluster's description, or the export
+        of its intent when it has none). A version that differs is refused (409 leadNotEqual), and the
+        hub keeps leading.
+    ClusterLeadReplace:
+      type: object
+      required:
+        - by
+      properties:
+        by:
+          $ref: '#/components/schemas/LeadBy'
+        source:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: |-
+            For an external writer: a label of where the configuration is kept, as the owner writes it
+            ("git: org/repo", "terraform: workspace"), named in every refusal. Absent when the hub leads.
+        writerId:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: |-
+            For an external writer: the id of the token that alone sends the cluster's description, one of
+            the kind api, limited to the description of this cluster. Absent when the hub leads. Moving the
+            lead back to the hub deletes this token.
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        Who leads a cluster's configuration: one writer at a time. Every cluster has one; the hub leads
+        until it is changed. A move to an external writer waits for its first equal version: it is
+        pending until the writer's token sends a description that renders as the hub's reference does,
+        with the same versions and contract (the reference is the cluster's description, or the export
+        of its intent when it has none). A version that differs is refused (409 leadNotEqual), and the
+        hub keeps leading.
     ClusterObserved:
       type: object
       required:
@@ -13597,6 +13850,67 @@ components:
         name. A key is 1 to 253 letters, digits, dots, dashes, underscores and slashes, and starts and
         ends with a letter or a digit; a request with any other key gets 422. (The rule for keys is
         stated here and enforced by the server: the schema below cannot carry it.)
+    LeadBy:
+      type: string
+      enum:
+        - hub
+        - external
+      description: Who changes a cluster's configuration. Clients must accept values not listed here.
+      x-enum-varnames:
+        - LeadByHub
+        - LeadByExternal
+    LeadConflict:
+      type: string
+      enum:
+        - ledElsewhere
+        - leadNotEqual
+        - notDescribable
+        - tokenNotFit
+      description: Why a change of the lead or a write under one is refused. Clients must accept values not listed here.
+      x-enum-varnames:
+        - LeadConflictLedElsewhere
+        - LeadConflictLeadNotEqual
+        - LeadConflictNotDescribable
+        - LeadConflictTokenNotFit
+    LeadProblem:
+      type: object
+      required:
+        - title
+        - status
+      properties:
+        type:
+          type: string
+          description: A URI reference that identifies the problem type.
+          default: about:blank
+        title:
+          type: string
+          description: A short summary of the problem type.
+        status:
+          type: integer
+          format: int32
+          minimum: 100
+          maximum: 599
+          description: The HTTP status code.
+        detail:
+          type: string
+          description: An explanation specific to this occurrence.
+        conflict:
+          $ref: '#/components/schemas/LeadConflict'
+        lead:
+          $ref: '#/components/schemas/ClusterLead'
+          description: The lead in effect when the refusal is about it.
+      unevaluatedProperties:
+        not: {}
+      description: A refusal about the lead, with the word that says which.
+    LeadState:
+      type: string
+      enum:
+        - active
+        - pending
+      description: Where a lead stands. Clients must accept values not listed here.
+      x-enum-varnames:
+        - LeadActive
+        - LeadPending
     LinkCA:
       type: object
       required:
@@ -15057,6 +15371,13 @@ components:
           type: string
           format: date-time
           description: 'When the token stops working: at most 366 days after it is created.'
+        limit:
+          $ref: '#/components/schemas/TokenLimit'
+          description: |-
+            What the token may do beyond its role and scope: absent, all its role allows; description, only
+            read the cluster, its intent, description and export, and create or replace its description,
+            the writer of an external lead (CI). A token limited to the description is of role operator and
+            scope clusters, with exactly one cluster (422 otherwise).
         createdAt:
           type: string
           format: date-time
@@ -15108,6 +15429,13 @@ components:
           type: string
           format: date-time
           description: 'When the token stops working: at most 366 days after it is created.'
+        limit:
+          $ref: '#/components/schemas/TokenLimit'
+          description: |-
+            What the token may do beyond its role and scope: absent, all its role allows; description, only
+            read the cluster, its intent, description and export, and create or replace its description,
+            the writer of an external lead (CI). A token limited to the description is of role operator and
+            scope clusters, with exactly one cluster (422 otherwise).
       unevaluatedProperties:
         not: {}
       description: |-
@@ -15151,6 +15479,13 @@ components:
           type: string
           format: date-time
           description: 'When the token stops working: at most 366 days after it is created.'
+        limit:
+          $ref: '#/components/schemas/TokenLimit'
+          description: |-
+            What the token may do beyond its role and scope: absent, all its role allows; description, only
+            read the cluster, its intent, description and export, and create or replace its description,
+            the writer of an external lead (CI). A token limited to the description is of role operator and
+            scope clusters, with exactly one cluster (422 otherwise).
         createdAt:
           type: string
           format: date-time
@@ -15180,6 +15515,13 @@ components:
         - api
         - login
       description: What issued a token.
+    TokenLimit:
+      type: string
+      enum:
+        - description
+      description: What a token is limited to beyond its role and scope. Clients must accept values not listed here.
+      x-enum-varnames:
+        - TokenLimitDescription
     TokenPage:
       type: object
       required:

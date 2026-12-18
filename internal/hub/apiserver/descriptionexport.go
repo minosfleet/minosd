@@ -15,56 +15,21 @@ import (
 // text, as the description.
 func (s *Server) GetClusterDescriptionExport(ctx context.Context, req server.GetClusterDescriptionExportRequestObject) (server.GetClusterDescriptionExportResponseObject, error) {
 	var (
-		name     string
-		in       *server.ClusterIntent
-		layers   []server.IntentLayer
-		machines []server.Machine
-		found    bool
+		ex    intent.Export
+		found bool
 	)
-	err := s.store.Read(ctx, func(q store.Queries) error {
-		c, err := q.GetCluster(ctx, req.ClusterId)
-		if errors.Is(err, store.ErrNotFound) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		found, name = true, c.Name
-		if machines, err = clusterMachines(ctx, q, req.ClusterId); err != nil {
-			return err
-		}
-		row, has, err := getIntent(ctx, q, req.ClusterId)
-		if err != nil || !has {
-			return err
-		}
-		v := intentView(row)
-		in = &v
-		rows, err := q.ListIntentLayers(ctx, req.ClusterId)
-		if err != nil {
-			return err
-		}
-		layers = make([]server.IntentLayer, len(rows))
-		views := make([]*server.IntentLayer, len(rows))
-		for i, r := range rows {
-			if layers[i], _, err = layerView(r); err != nil {
-				return err
-			}
-			views[i] = &layers[i]
-		}
-		return addMatched(ctx, q, req.ClusterId, rows, views)
+	err := s.store.Read(ctx, func(q store.Queries) (err error) {
+		ex, found, err = exportIn(ctx, q, req.ClusterId)
+		return err
 	})
-	if err != nil {
-		return nil, err
-	}
-	if !found {
-		return server.GetClusterDescriptionExport404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
-	}
-	ex, err := intent.ExportOf(name, in, layers, machines)
 	if errors.Is(err, intent.ErrNoVersions) {
 		return server.GetClusterDescriptionExport409ApplicationProblemPlusJSONResponse(problem(409, err.Error())), nil
 	}
 	if err != nil {
 		return nil, err
+	}
+	if !found {
+		return server.GetClusterDescriptionExport404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
 	}
 	body := exportView(ex)
 	if !readsText(ctx, req.ClusterId) {
@@ -73,6 +38,50 @@ func (s *Server) GetClusterDescriptionExport(ctx context.Context, req server.Get
 		}
 	}
 	return server.GetClusterDescriptionExport200JSONResponse(body), nil
+}
+
+// exportIn renders a cluster's intent as description files, in the
+// caller's transaction; found is false for no such cluster, and the error
+// intent.ErrNoVersions when the machines report no released versions.
+func exportIn(ctx context.Context, q store.Queries, clusterID string) (ex intent.Export, found bool, err error) {
+	c, err := q.GetCluster(ctx, clusterID)
+	if errors.Is(err, store.ErrNotFound) {
+		return ex, false, nil
+	}
+	if err != nil {
+		return ex, false, err
+	}
+	machines, err := clusterMachines(ctx, q, clusterID)
+	if err != nil {
+		return ex, true, err
+	}
+	var in *server.ClusterIntent
+	var layers []server.IntentLayer
+	row, has, err := getIntent(ctx, q, clusterID)
+	if err != nil {
+		return ex, true, err
+	}
+	if has {
+		v := intentView(row)
+		in = &v
+		rows, err := q.ListIntentLayers(ctx, clusterID)
+		if err != nil {
+			return ex, true, err
+		}
+		layers = make([]server.IntentLayer, len(rows))
+		views := make([]*server.IntentLayer, len(rows))
+		for i, r := range rows {
+			if layers[i], _, err = layerView(r); err != nil {
+				return ex, true, err
+			}
+			views[i] = &layers[i]
+		}
+		if err := addMatched(ctx, q, clusterID, rows, views); err != nil {
+			return ex, true, err
+		}
+	}
+	ex, err = intent.ExportOf(c.Name, in, layers, machines)
+	return ex, true, err
 }
 
 // exportView is an export as the API answers it.

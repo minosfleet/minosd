@@ -543,6 +543,9 @@ func (s *Server) CreateToken(_ context.Context, req server.CreateTokenRequestObj
 	if msg := s.checkScope(body.Scope, body.ClusterIds, nil, false); msg != "" {
 		return server.CreateToken422ApplicationProblemPlusJSONResponse(problem(422, msg)), nil
 	}
+	if body.Limit != nil && (*body.Limit != server.TokenLimitDescription || body.Role != server.Operator || body.Scope != server.ScopeClusters || len(body.ClusterIds) != 1) {
+		return server.CreateToken422ApplicationProblemPlusJSONResponse(problem(422, "a token limited to a description is of role operator and scope clusters, with exactly one cluster")), nil
+	}
 	secret, hash := newSecret("minosd_token_")
 	t := &token{
 		Token: server.Token{
@@ -554,6 +557,7 @@ func (s *Server) CreateToken(_ context.Context, req server.CreateTokenRequestObj
 			ExpiresAt:   body.ExpiresAt.UTC(),
 			CreatedAt:   now,
 			Kind:        server.Api,
+			Limit:       body.Limit,
 		},
 		hash: hash,
 	}
@@ -572,6 +576,7 @@ func (s *Server) CreateToken(_ context.Context, req server.CreateTokenRequestObj
 			ClusterIds:  v.ClusterIds,
 			ExpiresAt:   v.ExpiresAt,
 			CreatedAt:   v.CreatedAt,
+			Limit:       v.Limit,
 			Secret:      secret,
 		},
 		Headers: server.CreateToken201ResponseHeaders{CacheControl: "no-store", Location: apiPrefix + "/tokens/" + t.Id},

@@ -328,6 +328,14 @@ func (q queries) GetClusterIntent(a0 context.Context, a1 string) (store.ClusterI
 	return q.q.GetClusterIntent(a0, a1)
 }
 
+func (q queries) GetClusterLead(a0 context.Context, a1 string) (store.ClusterLead, error) {
+	if err := q.s.step(Statement, "GetClusterLead"); err != nil {
+		var zero store.ClusterLead
+		return zero, err
+	}
+	return q.q.GetClusterLead(a0, a1)
+}
+
 func (q queries) GetClusterObserved(a0 context.Context, a1 string) (store.ClusterObserved, error) {
 	if err := q.s.step(Statement, "GetClusterObserved"); err != nil {
 		var zero store.ClusterObserved
@@ -1019,6 +1027,13 @@ func (q queries) PutClusterIntent(a0 context.Context, a1 store.ClusterIntent) er
 		return err
 	}
 	return q.q.PutClusterIntent(a0, a1)
+}
+
+func (q queries) PutClusterLead(a0 context.Context, a1 store.ClusterLead) error {
+	if err := q.s.step(Statement, "PutClusterLead"); err != nil {
+		return err
+	}
+	return q.q.PutClusterLead(a0, a1)
 }
 
 func (q queries) PutIdempotencyKey(a0 context.Context, a1 store.IdempotencyKey) error {

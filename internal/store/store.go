@@ -616,6 +616,34 @@ type ClusterIntent struct {
 	MachineIds sql.NullString
 }
 
+// ClusterLead is who changes a cluster's configuration (minosd-owned): the
+// hub, or an external writer named by the owner's label and its one token.
+type ClusterLead struct {
+	ClusterID string
+	// LeadBy is LeadHub or LeadExternal.
+	LeadBy string
+	// State is LeadActive, or LeadPending while a move to an external
+	// writer waits for its first version equal to the hub's.
+	State string
+	// Source is the owner's label of where the writer keeps the
+	// configuration; "" for the hub.
+	Source string
+	// TokenID is the writer's token; "" for the hub. The token may be gone.
+	TokenID       string
+	ChangedByKind string
+	ChangedByID   sql.NullString
+	ChangedAt     int64
+	Etag          string
+}
+
+// Who leads, and where a lead stands.
+const (
+	LeadHub      = "hub"
+	LeadExternal = "external"
+	LeadActive   = "active"
+	LeadPending  = "pending"
+)
+
 // ClusterDescription is the description an owner saved for a cluster
 // through the API (minosd-owned): the description file and the layer files
 // it names, as written, refused before they are kept when one carries a
@@ -787,7 +815,15 @@ type Token struct {
 	CreatedBy   string
 	LastUsedAt  sql.NullInt64
 	Kind        string // TokenKindAPI or TokenKindLogin
+	// LimitedTo is what the token may do beyond its role and scope: ""
+	// all its role allows, TokenLimitDescription only the description of
+	// its one cluster.
+	LimitedTo string
 }
+
+// TokenLimitDescription limits a token to the description of its one
+// cluster: the writer of an external lead.
+const TokenLimitDescription = "description"
 
 // What issued a token.
 const (
@@ -1205,6 +1241,10 @@ type Queries interface {
 	// intent was deleted, so that no number is given twice.
 	NextClusterIntentVersion(ctx context.Context, clusterID string) (int64, error)
 
+	// GetClusterLead is ErrNotFound for a cluster the hub leads and never
+	// moved.
+	GetClusterLead(ctx context.Context, clusterID string) (ClusterLead, error)
+	PutClusterLead(ctx context.Context, l ClusterLead) error
 	GetClusterDescription(ctx context.Context, clusterID string) (ClusterDescription, error)
 	// PutClusterDescription creates or replaces the description of a
 	// cluster.

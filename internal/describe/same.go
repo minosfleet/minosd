@@ -1,0 +1,82 @@
+package describe
+
+import "fmt"
+
+// maxDifferences is the most differences Differences names.
+const maxDifferences = 10
+
+// Differences says how got differs from ref, the reference a move of the
+// lead to an external writer waits for: the versions and the contract,
+// then what the hub would write into the intent, layer by layer in the
+// order a machine takes them, each with its target and text byte for byte.
+// Nothing else counts: comments, the files' names and order and the
+// machines' names are the writer's own. Empty when they are the same; at
+// most maxDifferences entries, and a last one that says how many more. A
+// description that does not render (replace) differs by that.
+func Differences(ref, got *Description) []string {
+	var out []string
+	add := func(format string, a ...any) {
+		out = append(out, fmt.Sprintf(format, a...))
+	}
+	for _, v := range []struct{ field, ref, got string }{
+		{"versions.talos", ref.Versions.Talos, got.Versions.Talos},
+		{"versions.kubernetes", ref.Versions.Kubernetes, got.Versions.Kubernetes},
+		{"versions.contract", ref.Versions.Contract, got.Versions.Contract},
+	} {
+		if v.ref != v.got {
+			add("%s is %s in the hub, %s in the version sent", v.field, v.ref, v.got)
+		}
+	}
+	rl, rps := ref.IntentLayers()
+	gl, gps := got.IntentLayers()
+	switch {
+	case rps != nil:
+		add("the hub's reference does not render: %s", rps[0].What)
+	case gps != nil:
+		add("the version sent does not render: %s", gps[0].What)
+	default:
+		for i := 0; i < max(len(rl), len(gl)); i++ {
+			switch {
+			case i >= len(gl):
+				add("layer %d (%s) is in the hub and not in the version sent", i+1, rl[i].target())
+			case i >= len(rl):
+				add("layer %d (%s) is in the version sent and not in the hub", i+1, gl[i].target())
+			case rl[i].target() != gl[i].target():
+				add("layer %d reaches %s in the hub, %s in the version sent", i+1, rl[i].target(), gl[i].target())
+			case rl[i].Text != gl[i].Text:
+				add("layer %d (%s) has another text", i+1, gl[i].target())
+			}
+		}
+	}
+	if len(out) > maxDifferences {
+		more := len(out) - maxDifferences
+		out = append(out[:maxDifferences], fmt.Sprintf("and %d more", more))
+	}
+	return out
+}
+
+// target names where a rendered layer goes, as the differences say it.
+func (l IntentLayer) target() string {
+	if l.Role != "" {
+		return "role " + l.Role
+	}
+	return "machine " + l.Match.Key + " " + l.Match.Value
+}
+
+// ParseUpload reads an upload the hub already checked (a kept description,
+// or an export it wrote) into a description, without Talos's validation:
+// what Differences compares. Its file is read among the upload's files.
+func ParseUpload(u Upload) (*Description, error) {
+	set := make(map[string][]byte, len(u.Files))
+	var main []byte
+	for _, f := range u.Files {
+		set[f.Path] = []byte(f.Text)
+		if f.Path == u.File {
+			main = []byte(f.Text)
+		}
+	}
+	if main == nil {
+		return nil, fmt.Errorf("describe: the upload has no file %q", u.File)
+	}
+	return ParseWith(main, Files(set), nil)
+}

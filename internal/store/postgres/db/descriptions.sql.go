@@ -44,6 +44,27 @@ func (q *Queries) GetClusterDescription(ctx context.Context, clusterID string) (
 	return i, err
 }
 
+const getClusterLead = `-- name: GetClusterLead :one
+SELECT cluster_id, lead_by, state, source, token_id, changed_by_kind, changed_by_id, changed_at, etag FROM cluster_leads WHERE cluster_id = $1
+`
+
+func (q *Queries) GetClusterLead(ctx context.Context, clusterID string) (ClusterLead, error) {
+	row := q.db.QueryRowContext(ctx, getClusterLead, clusterID)
+	var i ClusterLead
+	err := row.Scan(
+		&i.ClusterID,
+		&i.LeadBy,
+		&i.State,
+		&i.Source,
+		&i.TokenID,
+		&i.ChangedByKind,
+		&i.ChangedByID,
+		&i.ChangedAt,
+		&i.Etag,
+	)
+	return i, err
+}
+
 const nextClusterDescriptionVersion = `-- name: NextClusterDescriptionVersion :one
 INSERT INTO cluster_description_versions (cluster_id, last_version) VALUES ($1, 1)
 ON CONFLICT (cluster_id) DO UPDATE SET last_version = cluster_description_versions.last_version + 1
@@ -90,6 +111,42 @@ func (q *Queries) PutClusterDescription(ctx context.Context, arg PutClusterDescr
 		arg.SavedByID,
 		arg.SavedAt,
 		arg.CreatedAt,
+		arg.Etag,
+	)
+	return err
+}
+
+const putClusterLead = `-- name: PutClusterLead :exec
+INSERT INTO cluster_leads (cluster_id, lead_by, state, source, token_id, changed_by_kind, changed_by_id, changed_at, etag)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+ON CONFLICT (cluster_id) DO UPDATE SET
+    lead_by = excluded.lead_by, state = excluded.state, source = excluded.source, token_id = excluded.token_id,
+    changed_by_kind = excluded.changed_by_kind, changed_by_id = excluded.changed_by_id,
+    changed_at = excluded.changed_at, etag = excluded.etag
+`
+
+type PutClusterLeadParams struct {
+	ClusterID     string
+	LeadBy        string
+	State         string
+	Source        string
+	TokenID       string
+	ChangedByKind string
+	ChangedByID   sql.NullString
+	ChangedAt     int64
+	Etag          string
+}
+
+func (q *Queries) PutClusterLead(ctx context.Context, arg PutClusterLeadParams) error {
+	_, err := q.db.ExecContext(ctx, putClusterLead,
+		arg.ClusterID,
+		arg.LeadBy,
+		arg.State,
+		arg.Source,
+		arg.TokenID,
+		arg.ChangedByKind,
+		arg.ChangedByID,
+		arg.ChangedAt,
 		arg.Etag,
 	)
 	return err
