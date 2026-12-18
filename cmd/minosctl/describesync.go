@@ -268,11 +268,20 @@ func runDescribePull(ctx context.Context, args []string, stdout, stderr io.Write
 	if err != nil {
 		return fail(1, fmt.Errorf("%s: %w", base, err))
 	}
+	// With no description on the hub, the export of the cluster's intent
+	// is written instead: files to review, of no version of the hub's.
+	var ex *client.DescriptionExport
+	var files []client.DescriptionFile
 	if d == nil {
-		return fail(1, errors.New("the cluster has no description on the hub: push one"))
+		if ex, err = hubExport(ctx, c, clusterID); err != nil {
+			return fail(1, fmt.Errorf("%s: %w", base, err))
+		}
+		files = ex.Files
+	} else {
+		files = d.Files
 	}
 	// Every path is judged before anything is written.
-	for _, f := range d.Files {
+	for _, f := range files {
 		if why := pullable(f.Path); why != "" {
 			return fail(1, fmt.Errorf("the hub names a file %q that %s: nothing written", printable(f.Path), why))
 		}
@@ -284,6 +293,8 @@ func runDescribePull(ctx context.Context, args []string, stdout, stderr io.Write
 		return fail(1, err)
 	} else if last != nil && last.ClusterID != clusterID {
 		return fail(1, fmt.Errorf("%s holds a description of cluster %s: pull into another directory", out, printable(last.ClusterID)))
+	} else if last != nil && ex != nil {
+		return fail(1, fmt.Errorf("the hub has no description of the cluster now, and %s holds one pulled before: pull the export of its intent into another directory", out))
 	}
 	// Through the directory itself: a path the hub names never leads out
 	// of it, also by a symbolic link already there.
@@ -295,12 +306,12 @@ func runDescribePull(ctx context.Context, args []string, stdout, stderr io.Write
 	// What is already there is judged before anything is written too: a
 	// directory on the way that is a link (`layers -> .git`) or a file,
 	// a file where a plain file goes that is not one.
-	for _, f := range d.Files {
-		if why := placeable(root, f.Path, d.Files); why != "" {
+	for _, f := range files {
+		if why := placeable(root, f.Path, files); why != "" {
 			return fail(1, fmt.Errorf("%s: %s: nothing written", printable(f.Path), why))
 		}
 	}
-	for _, f := range d.Files {
+	for _, f := range files {
 		if dir := path.Dir(f.Path); dir != "." {
 			if err := root.MkdirAll(filepath.FromSlash(dir), 0o755); err != nil {
 				return fail(1, err)
@@ -310,11 +321,47 @@ func runDescribePull(ctx context.Context, args []string, stdout, stderr io.Write
 			return fail(1, err)
 		}
 	}
+	if ex != nil {
+		fmt.Fprintf(stdout, "the hub keeps no description of the cluster: wrote the export of its intent, %d files, in %s. Review it; its first push replaces the intent with its rendering (push --replace-intent)\n", len(files), out)
+		if ex.Partial {
+			fmt.Fprintln(stdout, "partial: not exported:")
+			for _, o := range ex.Omitted {
+				fmt.Fprintf(stdout, "  - %s\n", printable(o.Detail))
+			}
+		}
+		return 0
+	}
 	if err := writePulled(out, base, d); err != nil {
 		return fail(1, err)
 	}
 	fmt.Fprintf(stdout, "%s: version %d, %d files, in %s\n", d.Name, d.Version, len(d.Files), out)
 	return 0
+}
+
+// hubExport reads the export of the cluster's intent, every file with its
+// text.
+func hubExport(ctx context.Context, c *client.ClientWithResponses, clusterID string) (*client.DescriptionExport, error) {
+	r, err := c.GetClusterDescriptionExportWithResponse(ctx, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	if e := refusedCredential(r.StatusCode()); e != nil {
+		return nil, e
+	}
+	switch {
+	case r.StatusCode() == http.StatusForbidden:
+		return nil, errors.New("you may not read this cluster's intent (403)")
+	case r.StatusCode() == http.StatusConflict && r.ApplicationproblemJSON409 != nil && r.ApplicationproblemJSON409.Detail != nil:
+		return nil, fmt.Errorf("the cluster has no description, and the hub cannot export its intent: %s", printable(*r.ApplicationproblemJSON409.Detail))
+	case r.StatusCode() != http.StatusOK || r.JSON200 == nil:
+		return nil, fmt.Errorf("the cluster has no description, and the hub answered %d to the export of its intent", r.StatusCode())
+	}
+	for _, f := range r.JSON200.Files {
+		if f.Text == nil {
+			return nil, errNoText
+		}
+	}
+	return r.JSON200, nil
 }
 
 func runDescribePush(ctx context.Context, args []string, stdout, stderr io.Writer) int {

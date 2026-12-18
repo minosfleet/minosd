@@ -86,6 +86,7 @@ import type {
   ConfigImportResolution,
   ConfigImportResolutionPlan,
   ConfigImportSave,
+  DescriptionExport,
   DescriptionProblem,
   GetUpgradeTargetsParams,
   GroupPage,
@@ -3932,6 +3933,135 @@ export const useDeleteClusterDescription = <TError = Problem,
       > => {
       return useMutation(getDeleteClusterDescriptionMutationOptions(options), queryClient);
     }
+
+export const getGetClusterDescriptionExportUrl = (clusterId: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/description/export`
+}
+
+/**
+ * Render the cluster's intent as description files, also when the cluster has no description.
+ * Nothing is stored and nothing changes in the cluster. The first push of the files replaces the
+ * intent with their rendering, which gives every machine the same layers for what was exported
+ * (push with --replace-intent in minosctl). A cluster none of whose machines reports its Talos
+ * and Kubernetes versions yet gets 409: the files would have no versions to name.
+ */
+export const getClusterDescriptionExport = async (clusterId: string, options?: Parameters<typeof apiFetch>[1]): Promise<DescriptionExport> => {
+
+  return apiFetch<DescriptionExport>(getGetClusterDescriptionExportUrl(clusterId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetClusterDescriptionExportQueryKey = (clusterId: string,) => {
+    return [
+    `/api/v1alpha1/clusters/${clusterId}/description/export`
+    ] as const;
+    }
+
+
+export const getGetClusterDescriptionExportQueryOptions = <TData = Awaited<ReturnType<typeof getClusterDescriptionExport>>, TError = Problem>(clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getClusterDescriptionExport>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetClusterDescriptionExportQueryKey(clusterId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getClusterDescriptionExport>>> = ({ signal }) => getClusterDescriptionExport(clusterId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: clusterId !== null && clusterId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getClusterDescriptionExport>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetClusterDescriptionExportQueryResult = NonNullable<Awaited<ReturnType<typeof getClusterDescriptionExport>>>
+export type GetClusterDescriptionExportQueryError = Problem
+
+
+/**
+ * Render the cluster's intent as description files, also when the cluster has no description.
+ * Nothing is stored and nothing changes in the cluster. The first push of the files replaces the
+ * intent with their rendering, which gives every machine the same layers for what was exported
+ * (push with --replace-intent in minosctl). A cluster none of whose machines reports its Talos
+ * and Kubernetes versions yet gets 409: the files would have no versions to name.
+ */
+export function useGetClusterDescriptionExport<TData = Awaited<ReturnType<typeof getClusterDescriptionExport>>, TError = Problem>(
+ clusterId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getClusterDescriptionExport>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getClusterDescriptionExport>>,
+          TError,
+          Awaited<ReturnType<typeof getClusterDescriptionExport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Render the cluster's intent as description files, also when the cluster has no description.
+ * Nothing is stored and nothing changes in the cluster. The first push of the files replaces the
+ * intent with their rendering, which gives every machine the same layers for what was exported
+ * (push with --replace-intent in minosctl). A cluster none of whose machines reports its Talos
+ * and Kubernetes versions yet gets 409: the files would have no versions to name.
+ */
+export function useGetClusterDescriptionExport<TData = Awaited<ReturnType<typeof getClusterDescriptionExport>>, TError = Problem>(
+ clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getClusterDescriptionExport>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getClusterDescriptionExport>>,
+          TError,
+          Awaited<ReturnType<typeof getClusterDescriptionExport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Render the cluster's intent as description files, also when the cluster has no description.
+ * Nothing is stored and nothing changes in the cluster. The first push of the files replaces the
+ * intent with their rendering, which gives every machine the same layers for what was exported
+ * (push with --replace-intent in minosctl). A cluster none of whose machines reports its Talos
+ * and Kubernetes versions yet gets 409: the files would have no versions to name.
+ */
+export function useGetClusterDescriptionExport<TData = Awaited<ReturnType<typeof getClusterDescriptionExport>>, TError = Problem>(
+ clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getClusterDescriptionExport>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Render the cluster's intent as description files, also when the cluster has no description.
+ * Nothing is stored and nothing changes in the cluster. The first push of the files replaces the
+ * intent with their rendering, which gives every machine the same layers for what was exported
+ * (push with --replace-intent in minosctl). A cluster none of whose machines reports its Talos
+ * and Kubernetes versions yet gets 409: the files would have no versions to name.
+ */
+export function useGetClusterDescriptionExport<TData = Awaited<ReturnType<typeof getClusterDescriptionExport>>, TError = Problem>(
+ clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getClusterDescriptionExport>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetClusterDescriptionExportQueryOptions(clusterId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGetClusterHealthUrl = (clusterId: string,) => {
 

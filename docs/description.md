@@ -128,6 +128,15 @@ Both keep the version in `.minosd-description.json`: a push over a
 description changed since then is refused. Pull again, or `--force`.
 Only operators and admins of the cluster read the files.
 
+A cluster with an intent and no description starts from `pull`: with
+no description on the hub it writes the hub's export of the intent.
+The intent's own text becomes a layer `to: all`, its role layers `to:
+role`, a layer for one machine `to: machine`. Every machine is listed
+by its host name, or its address, with `base: imported` and the newest
+versions the machines run. What the format cannot say (the whole form,
+labels layers, removals) is left out and listed. Review it, then push
+with `--replace-intent`.
+
 Each push makes the cluster's intent its next version: role layers for
 `to: all` and `to: role`, which reach every machine of the cluster of
 that role, listed in the file or not; a layer for each member of a

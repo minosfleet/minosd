@@ -496,6 +496,8 @@ const NOT_A_LIST = [
   'getClusterIntent',
   // A cluster's description: at most one per cluster.
   'getClusterDescription',
+  // The export of a cluster's intent as description files: one per cluster.
+  'getClusterDescriptionExport',
   // How one machine stands against its cluster's intent: one per machine.
   'getMachineIntentReport',
   // The Talos patches of attach and detach: one fixed object, the same for

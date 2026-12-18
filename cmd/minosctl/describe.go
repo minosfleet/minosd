@@ -50,7 +50,9 @@ agent compares and an apply request applies.
         --replace-intent: from then on only pushes change the intent
   minosctl describe pull --cluster-id ID --out DIR
         write the hub's description to DIR, the files as they were
-        pushed, and .minosd-description.json
+        pushed, and .minosd-description.json. With no description on
+        the hub, write the export of the cluster's intent instead, to
+        review and push with --replace-intent
 
 --secrets is the cluster's secrets bundle, as talosctl gen secrets writes
 it (default: spec.secrets.bundle); a generated base needs it, and is made

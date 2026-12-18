@@ -3372,6 +3372,78 @@ export const ConfigImportSort = {
 } as const;
 
 /**
+ * Why part of a cluster's intent is not in its export. New values may be added; a client shows the
+ * detail for a value it does not know.
+ */
+export type DescriptionExportOmission = typeof DescriptionExportOmission[keyof typeof DescriptionExportOmission];
+
+
+export const DescriptionExportOmission = {
+  ExportOmittedWholeForm: 'wholeForm',
+  ExportOmittedLabelsLayer: 'labelsLayer',
+  ExportOmittedRemovals: 'removals',
+  ExportOmittedRefusedText: 'refusedText',
+  ExportOmittedMachineGone: 'machineGone',
+  ExportOmittedMatchUnresolved: 'matchUnresolved',
+  ExportOmittedMachineWithoutKey: 'machineWithoutKey',
+} as const;
+
+/**
+ * One part of a cluster's intent that its export leaves out. Never repeats a text.
+ */
+export interface DescriptionExportOmitted {
+  omission: DescriptionExportOmission;
+  /**
+     * The layer left out; absent for the intent's own text and for a machine.
+     * @maxLength 128
+     */
+  layerId?: string;
+  /**
+     * The machine left out of spec.machines, for machineWithoutKey.
+     * @maxLength 128
+     */
+  machineId?: string;
+  /**
+     * What was left out and why, in words.
+     * @maxLength 1024
+     */
+  detail: string;
+  [key: string]: unknown;
+}
+
+/**
+ * A cluster's intent rendered as description files: a starting point the owner reviews, commits and
+ * pushes. Nothing is stored. The intent's own text is a layer `to: all`, a role layer `to: {role}`,
+ * a layer for one machine `to: {machine}`; every machine the hub sees is listed under
+ * spec.machines, named and matched by its host name (by its address when it has none), with its
+ * role; `base: imported`; the newest Talos and Kubernetes versions the machines run. What has no
+ * place in the format is not guessed: it is listed in omitted, and partial is true.
+ */
+export interface DescriptionExport {
+  /**
+     * The description file's path among files: "cluster.yaml".
+     * @maxLength 1024
+     */
+  file: string;
+  /**
+     * The description file first, then the layer files it names. A viewer of the cluster reads them
+     * without their text, as for the description.
+     * @maxItems 102
+     */
+  files: DescriptionFile[];
+  /**
+     * The intent's version the export was made from; absent when the cluster has no intent.
+     * @minimum 1
+     */
+  intentVersion?: number;
+  /** Whether anything of the intent was left out (omitted is not empty). */
+  partial: boolean;
+  /** @maxItems 256 */
+  omitted: DescriptionExportOmitted[];
+  [key: string]: unknown;
+}
+
+/**
  * One thing wrong with a description sent.
  */
 export interface DescriptionProblemPart {

@@ -231,3 +231,95 @@ interface ClusterDescriptions {
     | ProblemResponse<404>
     | ProblemResponse<412>;
 }
+
+/**
+ * Why part of a cluster's intent is not in its export. New values may be added; a client shows the
+ * detail for a value it does not know.
+ */
+// The Go names say whose values they are.
+@extension("x-enum-varnames", #["ExportOmittedWholeForm", "ExportOmittedLabelsLayer", "ExportOmittedRemovals", "ExportOmittedRefusedText", "ExportOmittedMachineGone", "ExportOmittedMatchUnresolved", "ExportOmittedMachineWithoutKey"])
+enum DescriptionExportOmission {
+  /** The intent is the machines' whole configuration: a description renders the patches form. */
+  wholeForm,
+
+  /** A layer for node labels: a description has no group by labels yet. */
+  labelsLayer,
+
+  /** The text or layer removes fields (the revert of an apply): a description has no removals. */
+  removals,
+
+  /** The hub now refuses the text: replace it in the intent first. */
+  refusedText,
+
+  /** A layer for one machine that the hub no longer sees in the cluster. */
+  machineGone,
+
+  /** A layer for a machine named by keys that the agent has not matched to one machine. */
+  matchUnresolved,
+
+  /** A machine of the cluster with no host name and no address the hub could name it by. */
+  machineWithoutKey,
+}
+
+/** One part of a cluster's intent that its export leaves out. Never repeats a text. */
+model DescriptionExportOmitted {
+  omission: DescriptionExportOmission;
+
+  /** The layer left out; absent for the intent's own text and for a machine. */
+  @maxLength(128)
+  layerId?: string;
+
+  /** The machine left out of spec.machines, for machineWithoutKey. */
+  @maxLength(128)
+  machineId?: string;
+
+  /** What was left out and why, in words. */
+  @maxLength(1024)
+  detail: string;
+}
+
+/**
+ * A cluster's intent rendered as description files: a starting point the owner reviews, commits and
+ * pushes. Nothing is stored. The intent's own text is a layer `to: all`, a role layer `to: {role}`,
+ * a layer for one machine `to: {machine}`; every machine the hub sees is listed under
+ * spec.machines, named and matched by its host name (by its address when it has none), with its
+ * role; `base: imported`; the newest Talos and Kubernetes versions the machines run. What has no
+ * place in the format is not guessed: it is listed in omitted, and partial is true.
+ */
+model DescriptionExport {
+  /** The description file's path among files: "cluster.yaml". */
+  @maxLength(1024)
+  file: string;
+
+  /**
+   * The description file first, then the layer files it names. A viewer of the cluster reads them
+   * without their text, as for the description.
+   */
+  @maxItems(102)
+  files: DescriptionFile[];
+
+  /** The intent's version the export was made from; absent when the cluster has no intent. */
+  @minValue(1)
+  intentVersion?: int64;
+
+  /** Whether anything of the intent was left out (omitted is not empty). */
+  partial: boolean;
+
+  @maxItems(256)
+  omitted: DescriptionExportOmitted[];
+}
+
+@route("/clusters/{clusterId}/description/export")
+@tag("Description")
+interface ClusterDescriptionExports {
+  /**
+   * Render the cluster's intent as description files, also when the cluster has no description.
+   * Nothing is stored and nothing changes in the cluster. The first push of the files replaces the
+   * intent with their rendering, which gives every machine the same layers for what was exported
+   * (push with --replace-intent in minosctl). A cluster none of whose machines reports its Talos
+   * and Kubernetes versions yet gets 409: the files would have no versions to name.
+   */
+  @operationId("getClusterDescriptionExport")
+  @get
+  get(...ClusterPath): DescriptionExport | CommonErrors | ProblemResponse<404> | ProblemResponse<409>;
+}
