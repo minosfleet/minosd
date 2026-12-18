@@ -45,6 +45,7 @@ import { CodeLines } from "../ui/code";
 import { PartLine, shown as stateOf, useIntent, useIntentLayers, useIntentPaths, useIntentReports } from "../ui/intent";
 import { StateBadge } from "../ui/page";
 import { Alert, Card, Details, RowMenu } from "../ui/parts";
+import { DESCRIBED_WHY, DescriptionCard, DownloadFiles, useDescription } from "../ui/description";
 import { useValidation, ValidationLine } from "../ui/validate";
 import { configLine, type Line, type LineKind } from "../lib/cfgline";
 
@@ -57,7 +58,8 @@ function Intent({ c }: { c: Cluster }) {
   const read = useIntent(c.id);
   const onLayer = (id: string) => navigate(`/clusters/${c.id}/intent/layers/${encodeURIComponent(id)}`);
   const operator = canOperate(useQuery(meQuery()).data, c.id);
-  useScreenKey("e", () => navigate(`/clusters/${c.id}/intent/edit`), { enabled: operator && (read.state === "none" || read.state === "declared") });
+  const described = useDescription(c.id).state === "kept";
+  useScreenKey("e", () => navigate(`/clusters/${c.id}/intent/edit`), { enabled: operator && !described && (read.state === "none" || read.state === "declared") });
   return (
     <>
       <PageHead title="Base and layers" trail={[{ label: "Base and layers" }]} />
@@ -150,6 +152,8 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
   const navigate = useNavigate();
   const [search, setSearch] = useSearchParams();
   const operator = canOperate(useQuery(meQuery()).data, c.id);
+  const desc = useDescription(c.id);
+  const described = desc.state === "kept" ? desc.d : undefined;
   const [confirming, setConfirming] = useState(false);
   // The machine "Apply version N to it" chose, when the confirmation was opened from its band.
   const [only, setOnly] = useState<string | undefined>(undefined);
@@ -165,7 +169,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
     }
   };
   // Drawn once every read has answered, so that nothing moves when one arrives last.
-  const ready = [paths, reports, layers, machines, ...(manage ? [newest] : [])].every((q) => q.data || q.isError);
+  const ready = [paths, reports, layers, machines, ...(manage ? [newest] : [])].every((q) => q.data || q.isError) && desc.state !== "loading";
   const items = paths.data?.items ?? [];
   const ordered = useMemo(() => inOrder(layers.data?.items ?? []), [layers.data]);
   const name = (id: string) => hosts.get(id) ?? id;
@@ -308,7 +312,10 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
                 Compare with the cluster
               </Link>
             )}
-            {operator ? (
+            {operator && <DownloadFiles c={c} described={Boolean(described)} />}
+            {operator && described ? (
+              <Gated why={DESCRIBED_WHY}>Change…</Gated>
+            ) : operator ? (
               <>
                 <button type="button" className="btn" onClick={() => onLayer("new")}>
                   <Icon name="plus" />
@@ -384,6 +391,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
           </p>
         ) : null}
       </FirstLine>
+      {described && <DescriptionCard c={c} d={described} machines={machines.data?.items ?? []} />}
       {differing.slice(0, BANDS).map((r) => {
         const off = r.paths.filter((x) => x.state !== "matches");
         const changed = off.some((x) => x.changedOnMachine);
