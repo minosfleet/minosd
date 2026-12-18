@@ -21,6 +21,7 @@ spec:
     talos: v1.14.7
     kubernetes: v1.36.3
     contract: v1.14        # the Talos configuration contract layers are validated for
+    # allowDowngrade: true # only if an older version is meant (see plan)
   secrets:
     bundle: secrets.yaml   # as talosctl gen secrets writes it; never sent anywhere
   base: generated          # or imported
@@ -94,9 +95,21 @@ machine's patches of an earlier run are removed. `--out`, `--patches`,
 and the first two are made readable by you alone. Applied with `talosctl` over the same base, they give the same
 configuration. You can leave minosd at any time with them.
 
+```sh
+minosctl describe plan -f cluster.yaml --cluster-id ID
+```
+
+`plan` reads the cluster from the hub, sends nothing of the file and
+changes nothing. For Talos and Kubernetes it says whether the file's
+version is what the cluster runs, an upgrade, or older. It compares
+with the newest version the machines report, or the hub's last
+finished upgrade when that is newer. An older version exits 1 unless
+`versions.allowDowngrade` is true, so a file nobody updated after an
+upgrade fails in CI before it is applied.
+
 ## Not yet
 
 Rendering the Talos version, the rollout, image schematics, groups
-chosen by node labels, refusing an older version, and sending a
+chosen by node labels, starting an upgrade from the file, and sending a
 description to the hub. These come with
 the parts of minosd that act on them.

@@ -73,6 +73,10 @@ type Versions struct {
 	// Contract is Talos's configuration contract, "v1.14": the line every
 	// layer is validated for and the generator writes for.
 	Contract string `yaml:"contract"`
+	// AllowDowngrade says a version older than the cluster runs is meant:
+	// without it `describe plan` refuses one, so a stale file is caught
+	// before it is applied.
+	AllowDowngrade bool `yaml:"allowDowngrade,omitempty"`
 }
 
 // Machine is one machine of the description.

@@ -15,8 +15,10 @@ import (
 )
 
 const describeAbout = `minosctl describe works on a cluster description (minosd.io/v1alpha1,
-kind Cluster) and the layer files it names, on this machine only: it talks
-to no hub and to no cluster, and sends nothing.
+kind Cluster) and the layer files it names. validate and render work on
+this machine only: they talk to no hub and to no cluster, and send
+nothing. plan reads the cluster from the hub and sends nothing of the
+description.
 
   minosctl describe validate -f FILE [--values FILE]
         check the description and every layer: the hub's refusal of
@@ -26,6 +28,11 @@ to no hub and to no cluster, and sends nothing.
         write each machine's configuration to DIR/<machine>.yaml and their
         SHA-256 to DIR/sha256sums; with --patches also each machine's
         patches, in order, for talosctl to apply over the same base
+  minosctl describe plan -f FILE --cluster-id ID [--values FILE]
+        compare spec.versions with what the hub reads of the cluster and
+        with its last finished upgrade: same, an upgrade, or older; an
+        older version is refused (exit 1) unless versions.allowDowngrade
+        is true, so a stale file fails in CI before it is applied
 
 --secrets is the cluster's secrets bundle, as talosctl gen secrets writes
 it (default: spec.secrets.bundle); a generated base needs it, and is made
@@ -55,6 +62,8 @@ func runDescribe(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		return runDescribeValidate(ctx, args[1:], stdout, stderr)
 	case "render":
 		return runDescribeRender(ctx, args[1:], stdout, stderr)
+	case "plan":
+		return runDescribePlan(ctx, args[1:], stdout, stderr)
 	case "-h", "--help", "help":
 		fmt.Fprintln(stdout, describeAbout)
 		return 0
