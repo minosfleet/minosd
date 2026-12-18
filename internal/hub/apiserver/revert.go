@@ -69,10 +69,33 @@ func anyConfirmed(r store.ApplyRequest) (bool, error) {
 	return false, nil
 }
 
+// anyHeld says whether the request left its machines holding its version:
+// a machine confirmed (as before), or a request that ended done where a
+// machine already met the version and was refused with noChange, as the
+// apply of an imported configuration ends. A request that failed or was
+// called off counts only by a confirmed machine. Like a confirmed one, a
+// request of chosen machines counts for the cluster: the revert's preview
+// shows what each machine would get.
+func anyHeld(r store.ApplyRequest) (bool, error) {
+	var steps []applyStep
+	if err := json.Unmarshal([]byte(r.Machines), &steps); err != nil {
+		return false, err
+	}
+	for _, st := range steps {
+		if st.State == string(server.MachineApplyConfirmed) ||
+			(r.State == string(server.ApplyDone) && st.State == string(server.MachineApplyRefused) && st.Reason == string(server.MachineApplyReasonNoChange)) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // appliedBefore is the version of the latest request of reqs made before
-// ar that ended with a machine confirmed and applied another version than
-// ar's: what the machines held before ar's version reached them. found is
-// false when no kept request did.
+// ar that ended with a machine holding another version than ar's (anyHeld):
+// what the machines held before ar's version reached them. An apply that
+// found its machines already meeting its version counts: the import of a
+// running cluster's configuration is applied so. found is false when no
+// kept request did.
 func appliedBefore(reqs []store.ApplyRequest, ar store.ApplyRequest) (version int64, found bool, err error) {
 	var at int64
 	for _, r := range reqs {
@@ -82,11 +105,11 @@ func appliedBefore(reqs []store.ApplyRequest, ar store.ApplyRequest) (version in
 		if (found && r.CreatedAt <= at) || r.Machines == "" {
 			continue
 		}
-		confirmed, err := anyConfirmed(r)
+		held, err := anyHeld(r)
 		if err != nil {
 			return 0, false, err
 		}
-		if confirmed {
+		if held {
 			version, at, found = r.IntentVersion, r.CreatedAt, true
 		}
 	}
@@ -154,6 +177,12 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 			resp = server.RevertClusterIntent412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag; read the intent again"))
 			return nil
 		}
+		if isWhole(&row) {
+			// Said before anything else, on a dry run too: the earlier
+			// texts would be refused as unreadable, which is not why.
+			resp = server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(409, wholeHeld), nil))
+			return nil
+		}
 		ar, err := requestOf(ctx, q, req.ClusterId, body.ApplyRequestId)
 		if err != nil {
 			return err
@@ -198,7 +227,7 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 			}
 		}
 		if errors.Is(err, store.ErrNotFound) {
-			conflict("no earlier apply of another version is kept: a revert would change no machine back", &core.RevertError{Reason: string(server.IntentRevertRefusedNoEarlierVersion)})
+			conflict("no earlier apply of another version left a machine holding it: a revert would change no machine back", &core.RevertError{Reason: string(server.IntentRevertRefusedNoEarlierVersion)})
 			return nil
 		}
 		if err != nil {

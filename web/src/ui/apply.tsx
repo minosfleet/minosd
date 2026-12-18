@@ -296,6 +296,8 @@ export function RequestPanel(p: {
   hosts: Map<string, string>;
   reports: readonly IntentReport[];
   current: number | undefined;
+  /** The cluster's intent is the whole form, where an apply is not reverted yet. */
+  whole?: boolean;
   operator: boolean;
 }) {
   const { c, r } = p;
@@ -367,6 +369,7 @@ export function RequestPanel(p: {
   // The latest change after version 1, applied to at least one machine, can be reverted: on History, where its panel opens.
   const revert =
     p.operator &&
+    !p.whole &&
     !open &&
     r.intentVersion > 1 &&
     p.current === r.intentVersion &&

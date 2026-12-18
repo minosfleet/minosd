@@ -1419,7 +1419,8 @@ model IntentRevert {
 
   /**
    * The version the machines held before the apply: the one the latest earlier apply request of
-   * another version applied (a machine confirmed), which the new version is made from.
+   * another version left a machine holding (a machine confirmed, or, in a request that ended done,
+   * found already meeting it), which the new version is made from.
    */
   @minValue(1)
   earlierVersion: int64;
@@ -1461,7 +1462,7 @@ enum IntentRevertRefusal {
   applyOpen,
 
   /**
-   * No earlier apply request of another version changed a machine, or its version is not kept
+   * No earlier apply request of another version left a machine holding it, or its version is not kept
    * (beyond the newest 100): a revert would change no machine back.
    */
   noEarlierVersion,

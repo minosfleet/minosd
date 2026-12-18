@@ -33,28 +33,35 @@ func revertHubAged(t *testing.T, age time.Duration) (*chosenHub, string) {
 // kept and before the request is made, with each machine's kept paths.
 func revertHubFed(t *testing.T, age time.Duration, then func(h *chosenHub, paths map[string]string)) (*chosenHub, string) {
 	t.Helper()
-	return revertHubOf(t, age, then, true)
+	return revertHubOf(t, age, then, confirmedSteps())
 }
 
 // revertHubOf is revertHubFed; firstApplied says whether version 1 was
 // applied (a machine confirmed) before version 2 was saved.
-func revertHubOf(t *testing.T, age time.Duration, then func(h *chosenHub, paths map[string]string), firstApplied bool) (*chosenHub, string) {
+// confirmedSteps end a request with both machines confirmed.
+func confirmedSteps() []*linkv1alpha1.MachineStep {
+	return []*linkv1alpha1.MachineStep{{Machine: "10.5.0.2", State: "confirmed"}, {Machine: "10.5.0.3", State: "confirmed"}}
+}
+
+// revertHubOf: first, when not nil, is how the apply of version 1 ended,
+// before version 2 is saved and applied.
+func revertHubOf(t *testing.T, age time.Duration, then func(h *chosenHub, paths map[string]string), first []*linkv1alpha1.MachineStep) (*chosenHub, string) {
 	t.Helper()
 	kept := map[string]string{}
 	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
 	// The hub's counter of versions starts where the intent written
 	// above is.
 	h.write(func(q store.Queries) error { _, err := q.NextClusterIntentVersion(h.ctx, "cl-1"); return err })
-	if firstApplied {
+	if first != nil {
 		// What the machines held before the reverted apply: a revert
 		// goes back to it.
 		key := "k-first"
-		first, err := h.s.CreateApplyRequest(h.ctx, server.CreateApplyRequestRequestObject{ClusterId: "cl-1", Body: &server.ApplyRequestCreate{IntentVersion: 1},
+		made, err := h.s.CreateApplyRequest(h.ctx, server.CreateApplyRequestRequestObject{ClusterId: "cl-1", Body: &server.ApplyRequestCreate{IntentVersion: 1},
 			Params: server.CreateApplyRequestParams{IdempotencyKey: &key}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		h.endConfirmed(h.made(first).Id)
+		h.endWith(h.made(made).Id, first)
 	}
 	resp, err := h.s.ReplaceClusterIntent(h.ctx, server.ReplaceClusterIntentRequestObject{ClusterId: "cl-1",
 		Params: server.ReplaceClusterIntentParams{IfMatch: `"e"`}, Body: &server.ReplaceClusterIntentJSONRequestBody{Patches: ptr(revertedText)}})
@@ -111,15 +118,15 @@ func revertHubOf(t *testing.T, age time.Duration, then func(h *chosenHub, paths 
 
 // endConfirmed offers the request to the agent and ends it with every
 // machine confirmed.
-func (h *chosenHub) endConfirmed(id string) {
+func (h *chosenHub) endConfirmed(id string) { h.t.Helper(); h.endWith(id, confirmedSteps()) }
+
+// endWith ends a request with the machines' steps the agent reports.
+func (h *chosenHub) endWith(id string, steps []*linkv1alpha1.MachineStep) {
 	h.t.Helper()
 	h.offer()
 	if err := h.progress(&linkv1alpha1.ApplyProgressRequest{Epoch: 1, Stream: "s", Request: id, Phase: linkv1alpha1.ApplyPhase_APPLY_PHASE_ENDED,
-		Machines: []*linkv1alpha1.MachineStep{{Machine: "10.5.0.2", State: "confirmed"}, {Machine: "10.5.0.3", State: "confirmed"}}}); err != nil {
+		Machines: steps}); err != nil {
 		h.t.Fatal(err)
-	}
-	if got := h.read(id); got.State != server.ApplyDone {
-		h.t.Fatalf("the request did not end done: %s", got.State)
 	}
 }
 
@@ -558,7 +565,7 @@ func TestALayerWriteDropsItsRemovals(t *testing.T) {
 // request applied; when none did, it would change no machine back and is
 // refused, whatever versions were saved before.
 func TestARevertGoesBackToTheVersionApplied(t *testing.T) {
-	h, id := revertHubOf(t, 0, nil, false)
+	h, id := revertHubOf(t, 0, nil, nil)
 	p, ok := h.revert(id, true).(server.RevertClusterIntent409ApplicationProblemPlusJSONResponse)
 	if !ok || p.RevertRefusal == nil || *p.RevertRefusal != server.IntentRevertRefusedNoEarlierVersion {
 		t.Fatalf("the first apply's revert: %#v, want 409 noEarlierVersion", h.revert(id, true))
@@ -568,6 +575,23 @@ func TestARevertGoesBackToTheVersionApplied(t *testing.T) {
 	dry, ok := h.revert(id, true).(server.RevertClusterIntent200JSONResponse)
 	if !ok || dry.Body.EarlierVersion != 1 {
 		t.Fatalf("a revert after version 1 was applied: %#v, want from version 1", h.revert(id, true))
+	}
+
+	// Version 1 found every machine already meeting it, as the apply of
+	// an imported configuration does: the agent ends each refused with
+	// noChange, and the machines hold version 1 all the same.
+	h, id = revertHubOf(t, 0, nil, []*linkv1alpha1.MachineStep{{Machine: "10.5.0.2", State: "refused", Reason: "noChange"}, {Machine: "10.5.0.3", State: "refused", Reason: "noChange"}})
+	dry, ok = h.revert(id, true).(server.RevertClusterIntent200JSONResponse)
+	if !ok || dry.Body.EarlierVersion != 1 {
+		t.Fatalf("a revert after version 1 met every machine: %#v, want from version 1", h.revert(id, true))
+	}
+
+	// Not when one machine was refused for another reason: the request
+	// failed and that machine does not hold version 1.
+	h, id = revertHubOf(t, 0, nil, []*linkv1alpha1.MachineStep{{Machine: "10.5.0.2", State: "refused", Reason: "noChange"}, {Machine: "10.5.0.3", State: "rolledBack"}})
+	p, ok = h.revert(id, true).(server.RevertClusterIntent409ApplicationProblemPlusJSONResponse)
+	if !ok || p.RevertRefusal == nil || *p.RevertRefusal != server.IntentRevertRefusedNoEarlierVersion {
+		t.Fatalf("a revert after a failed apply of version 1 that changed nothing: %#v, want 409 noEarlierVersion", h.revert(id, true))
 	}
 }
 
@@ -585,6 +609,9 @@ func TestAppliedBeforeIsTheLatestEarlierApplyOfAnotherVersion(t *testing.T) {
 		{"one before", []store.ApplyRequest{done("a", 2, 10, "confirmed"), ar}, 2},
 		{"the latest of two", []store.ApplyRequest{done("a", 2, 10, "confirmed"), done("b", 3, 20, "confirmed"), ar}, 3},
 		{"not one that changed nothing", []store.ApplyRequest{done("a", 2, 10, "confirmed"), done("b", 3, 20, "rolledBack"), ar}, 2},
+		{"one whose machines already met it", []store.ApplyRequest{done("a", 2, 10, "confirmed"), {ID: "b", IntentVersion: 3, CreatedAt: 20, State: string(server.ApplyDone), Machines: `[{"machine":"m","state":"refused","reason":"noChange"}]`}, ar}, 3},
+		{"not one refused for another reason", []store.ApplyRequest{done("a", 2, 10, "confirmed"), {ID: "b", IntentVersion: 3, CreatedAt: 20, State: string(server.ApplyDone), Machines: `[{"machine":"m","state":"refused","reason":"notJudged"}]`}, ar}, 2},
+		{"not one that met some machines and failed", []store.ApplyRequest{done("a", 2, 10, "confirmed"), {ID: "b", IntentVersion: 3, CreatedAt: 20, State: string(server.ApplyFailed), Machines: `[{"machine":"m","state":"refused","reason":"noChange"},{"machine":"n","state":"rolledBack"}]`}, ar}, 2},
 		{"not one of the same version", []store.ApplyRequest{done("a", 2, 10, "confirmed"), done("b", 5, 20, "confirmed"), ar}, 2},
 		{"not one made after", []store.ApplyRequest{done("a", 2, 10, "confirmed"), done("b", 3, 60, "confirmed"), ar}, 2},
 		{"not one still open", []store.ApplyRequest{done("a", 2, 10, "confirmed"), {ID: "b", IntentVersion: 3, CreatedAt: 20, State: string(server.ApplyRunning), Machines: `[{"machine":"m","state":"confirmed"}]`}, ar}, 2},
@@ -593,6 +620,26 @@ func TestAppliedBeforeIsTheLatestEarlierApplyOfAnotherVersion(t *testing.T) {
 		v, found, err := appliedBefore(tc.reqs, ar)
 		if err != nil || v != tc.want || found != (tc.want != 0) {
 			t.Errorf("%s: %d %v %v, want %d", tc.name, v, found, err, tc.want)
+		}
+	}
+}
+
+// An intent of the whole form has no revert yet: the hub says so first,
+// on a dry run too, not that a kept text is unreadable.
+func TestARevertOfTheWholeFormSaysItIsNotBuilt(t *testing.T) {
+	h, id := revertHub(t)
+	h.write(func(q store.Queries) error {
+		row, err := q.GetClusterIntent(h.ctx, "cl-1")
+		if err != nil {
+			return err
+		}
+		row.Form = string(server.IntentFormWhole)
+		return q.PutClusterIntent(h.ctx, row)
+	})
+	for _, dry := range []bool{true, false} {
+		p, ok := h.revert(id, dry).(server.RevertClusterIntent409ApplicationProblemPlusJSONResponse)
+		if !ok || p.Detail == nil || *p.Detail != wholeHeld {
+			t.Fatalf("dry run %v: %#v, want 409 %q", dry, h.revert(id, dry), wholeHeld)
 		}
 	}
 }
