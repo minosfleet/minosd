@@ -111,8 +111,11 @@ model ClusterLead {
 
   /**
    * True to take the pending lead's offer: send it with the same by, source and writerId and the
-   * etag read with the offer, so that what is taken is what was seen (a newer offer changes the
-   * etag: 412). 409 noOffer when there is none.
+   * etag read with the offer, not "*", so that what is taken is what was seen (a newer offer
+   * changes the etag: 412). 409 noOffer when there is none, or when the hub's side (its
+   * description, or the intent when there is none) changed since the offer was compared with it.
+   * A take binds the versions and the rendered layers; the description's other fields are saved
+   * as the writer sends them.
    */
   @visibility(Lifecycle.Update)
   takeOffer?: boolean;

@@ -87,16 +87,16 @@ func (s *Server) ReplaceClusterLead(_ context.Context, req server.ReplaceCluster
 		l = s.withLive(l)
 		return server.ReplaceClusterLead200JSONResponse{Body: l, Headers: server.ReplaceClusterLead200ResponseHeaders{ETag: quoteETag(l.Etag)}}
 	}
-	// No writer authenticates here, so no lead of this server holds an
-	// offer to take.
-	if body.TakeOffer != nil && *body.TakeOffer {
-		return leadConflict(server.LeadConflictNoOffer, "the lead holds no offer to take: it takes one while pending, after its writer sent a version that differed"), nil
-	}
-	if cur.By == body.By && strOf(cur.Source) == strOf(body.Source) && strOf(cur.WriterId) == strOf(body.WriterId) {
+	if cur.By == body.By && strOf(cur.Source) == strOf(body.Source) && strOf(cur.WriterId) == strOf(body.WriterId) && (body.TakeOffer == nil || !*body.TakeOffer) {
 		return answer(cur), nil
 	}
 	if !matchesIfMatch(req.Params.IfMatch, cur.Etag) {
 		return server.ReplaceClusterLead412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag: the lead changed since it was read; read it again")), nil
+	}
+	// No writer authenticates here, so no lead of this server holds an
+	// offer to take.
+	if body.TakeOffer != nil && *body.TakeOffer {
+		return leadConflict(server.LeadConflictNoOffer, "the lead holds no offer to take: it takes one while pending, after its writer sent a version that differed"), nil
 	}
 	next := server.ClusterLead{ClusterId: req.ClusterId, By: body.By, State: server.LeadActive, Etag: s.nextETag(), ChangedAt: ptr(s.now()), ChangedBy: &server.Actor{Kind: server.ActorKindUser, Id: ptr("us-" + Developer)}}
 	if body.By == server.LeadByExternal {
