@@ -192,5 +192,6 @@ paragraph and its status.
 | [0188](0188-the-hub-keeps-a-description-as-written.md) | The hub keeps a description as written | 2026-12-18 | accepted |
 | [0189](0189-a-description-becomes-the-intent.md) | A description becomes the cluster's intent | 2026-12-18 | accepted |
 | [0190](0190-the-hub-exports-an-intent-as-description-files.md) | The hub exports an intent as description files | 2026-12-18 | accepted |
+| [0191](0191-the-console-shows-the-description-and-the-plan-by-effect.md) | The console shows the description and the plan by effect | 2026-12-18 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |
