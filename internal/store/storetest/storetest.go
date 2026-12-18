@@ -429,9 +429,9 @@ func Run(t *testing.T, d Dialect) {
 			return store.IntentLayer{ID: id, ClusterID: "cl-1", Target: `{"kind":"match","match":{"hostname":"w-1"}}`, Patches: "x", SavedByKind: "anonymous", Etag: "e"}
 		}
 		matched := store.IntentMatch{LayerID: "ly-1", ClusterID: "cl-1", KeysDigest: "sha256:a", State: store.IntentMatchMatched,
-			Machine: sql.NullString{String: "10.5.0.3", Valid: true}, HeardAt: 10}
+			Machines: `["10.5.0.3"]`, HeardAt: 10}
 		several := store.IntentMatch{LayerID: "ly-1", ClusterID: "cl-1", KeysDigest: "sha256:b", State: store.IntentMatchSeveral,
-			Count: sql.NullInt64{Int64: 2, Valid: true}, HeardAt: 20}
+			Machines: `["10.5.0.3","10.5.0.4"]`, HeardAt: 20}
 		write(t, s, func(q store.Queries) error {
 			return errors.Join(q.InsertCluster(ctx, cluster("cl-1", "one")),
 				q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Version: 1, SavedByKind: "anonymous", Etag: "e"}),

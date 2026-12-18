@@ -68,7 +68,7 @@ function MachinePatches({ m, c, onPatch }: { m: Machine; c: Cluster; onPatch(): 
     return <p className="note">The hub did not answer: {read.message}.</p>;
   }
   const text = read.state === "declared" ? read.intent.patches : undefined;
-  const parts = inOrder(layers.data?.items ?? []).filter((l) => reaches(l.target, m) !== "no");
+  const parts = inOrder(layers.data?.items ?? []).filter((l) => reaches(l.target, m, l.matched) !== "no");
   // A report read before a save is of the version before, whatever it said when it was read: it is
   // shown as outdated until the agent compares the machine with the version held now.
   const held = read.state === "declared" ? read.intent.version : undefined;

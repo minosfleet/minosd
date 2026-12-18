@@ -172,28 +172,29 @@ const (
 // machine, a key it is known not to have rules it out; a key not read
 // leaves it undecided. Several machines that have every key are Several
 // whatever the undecided ones hold; otherwise an undecided machine makes
-// the answer Unread, since it might be the one, or a second one. name is
-// the matched machine's, count how many have every key.
-func Match(k Keys, machines []Seen) (state State, name string, count int) {
+// the answer Unread, since it might be the one, or a second one. names
+// are the names of the machines that have every key, in the order given:
+// one when Matched, each when Several, none otherwise.
+func Match(k Keys, machines []Seen) (state State, names []string) {
 	undecided := false
+	var have []string
 	for _, m := range machines {
 		switch has(k, m) {
 		case yes:
-			count++
-			name = m.Name
+			have = append(have, m.Name)
 		case unknown:
 			undecided = true
 		}
 	}
 	switch {
-	case count >= 2:
-		return Several, "", count
+	case len(have) >= 2:
+		return Several, have
 	case undecided:
-		return Unread, "", 0
-	case count == 1:
-		return Matched, name, 1
+		return Unread, nil
+	case len(have) == 1:
+		return Matched, have
 	}
-	return None, "", 0
+	return None, nil
 }
 
 type answer int

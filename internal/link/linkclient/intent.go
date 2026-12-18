@@ -319,13 +319,12 @@ const (
 )
 
 // MatchOutcome is what the agent says of one layer that names its machine
-// by keys: Machine is the matched machine's address, Count how many have
-// the keys when several. Never a key.
+// by keys: Machines are the addresses of the machines that have the keys,
+// one when matched, each when several. Never a key.
 type MatchOutcome struct {
-	Layer   string
-	State   MatchState
-	Machine string
-	Count   int
+	Layer    string
+	State    MatchState
+	Machines []string
 }
 
 // IntentMatch says, in the session of the epoch and the stream, which
@@ -340,7 +339,7 @@ func (c *Client) IntentMatch(ctx context.Context, epoch uint64, stream string, v
 	req := &linkv1alpha1.IntentMatchRequest{Epoch: epoch, Stream: stream, IntentVersion: version, IntentDigest: digest}
 	for _, o := range outcomes {
 		req.Outcomes = append(req.Outcomes, &linkv1alpha1.IntentMatchOutcome{Layer: o.Layer,
-			State: linkv1alpha1.IntentMatchState(o.State), Machine: o.Machine, Count: uint32(o.Count)})
+			State: linkv1alpha1.IntentMatchState(o.State), Machines: o.Machines})
 	}
 	ctx, try := newAttempt(ctx)
 	resp, err := c.link.IntentMatch(ctx, connect.NewRequest(req))

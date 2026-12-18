@@ -30,6 +30,7 @@ import { PageHead } from "../ui/head";
 import { useIntent } from "../ui/intent";
 import { Alert, Card } from "../ui/parts";
 import { AddMachine, Differences } from "./ImportDifferences";
+import { targetWords } from "../lib/layers";
 
 /** The most machines a cluster's view holds: their names are read up to it. */
 const MAX_MACHINES = 256;
@@ -261,7 +262,7 @@ function partName(p: ConfigImportPart, name: (id: string) => string): string {
   if (p.target.kind === "role") {
     return p.target.role === "controlplane" ? "Control planes" : "Workers";
   }
-  return p.target.kind === "machine" ? `Machine ${name(p.target.machineId)}` : "Labels";
+  return p.target.kind === "machine" ? `Machine ${name(p.target.machineId)}` : p.target.kind === "labels" ? "Labels" : targetWords(p.target, name);
 }
 
 function Proposal({ c, i, p, name, back }: { c: Cluster; i: ConfigImport; p: ConfigImportProposal; name(id: string): string; back: string }) {

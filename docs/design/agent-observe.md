@@ -50,6 +50,7 @@ never sent
 | The kubelet's image, on Talos 1.14, never its spec | resource `KubeletStatuses` | `talos/kubelet-status` |
 | What etcd says of itself, on control planes, never the errors' text | `EtcdStatus` | `talos/etcd-status` |
 | The Deployments and DaemonSets of `kube-system` | Kubernetes `list` as a Table, without the objects | `kube/deployment`, `kube/daemonset` |
+| A machine's keys, only while the intent has a layer that names its machine by keys | resources `HostnameStatus`, `LinkStatus` (physical links' permanent or hardware address) and `SystemInformation` (its serial only) | nothing: matched in the agent; the hub hears which machines' addresses matched |
 
 Nothing else is called. The observe code has no call that changes a
 machine, and one call that writes to Kubernetes: filling its own, empty

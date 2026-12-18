@@ -4,7 +4,9 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -40,17 +42,17 @@ func TestAMatchLayerIsHeldToTheHubsMachineOnlyWhileItAloneMatches(t *testing.T) 
 		held     string
 		outcome  linkclient.MatchOutcome
 	}{
-		{"its machine", machinekeys.Keys{Hostname: "w-1"}, "10.0.0.2", seen, "10.0.0.2", linkclient.MatchOutcome{Layer: "ly-k", State: linkclient.MatchMatched, Machine: "10.0.0.2"}},
-		{"another machine now", machinekeys.Keys{Hostname: "w-2"}, "10.0.0.2", seen, "", linkclient.MatchOutcome{Layer: "ly-k", State: linkclient.MatchMatched, Machine: "10.0.0.3"}},
-		{"not yet resolved", machinekeys.Keys{Hostname: "w-1"}, "", seen, "", linkclient.MatchOutcome{Layer: "ly-k", State: linkclient.MatchMatched, Machine: "10.0.0.2"}},
-		{"several", machinekeys.Keys{Serial: "SN2"}, "10.0.0.2", seen, "", linkclient.MatchOutcome{Layer: "ly-k", State: linkclient.MatchSeveral, Count: 2}},
+		{"its machine", machinekeys.Keys{Hostname: "w-1"}, "10.0.0.2", seen, "10.0.0.2", linkclient.MatchOutcome{Layer: "ly-k", State: linkclient.MatchMatched, Machines: []string{"10.0.0.2"}}},
+		{"another machine now", machinekeys.Keys{Hostname: "w-2"}, "10.0.0.2", seen, "", linkclient.MatchOutcome{Layer: "ly-k", State: linkclient.MatchMatched, Machines: []string{"10.0.0.3"}}},
+		{"not yet resolved", machinekeys.Keys{Hostname: "w-1"}, "", seen, "", linkclient.MatchOutcome{Layer: "ly-k", State: linkclient.MatchMatched, Machines: []string{"10.0.0.2"}}},
+		{"several", machinekeys.Keys{Serial: "SN2"}, "10.0.0.2", seen, "", linkclient.MatchOutcome{Layer: "ly-k", State: linkclient.MatchSeveral, Machines: []string{"10.0.0.2", "10.0.0.3"}}},
 		{"none", machinekeys.Keys{Serial: "SN9"}, "10.0.0.2", seen, "", linkclient.MatchOutcome{Layer: "ly-k", State: linkclient.MatchNone}},
 		{"unread", machinekeys.Keys{Hostname: "w-1"}, "10.0.0.2", unread, "", linkclient.MatchOutcome{Layer: "ly-k", State: linkclient.MatchUnread}},
 	} {
 		ps := parts(t, label("text"), matchLayer("ly-k", c.keys, c.resolved, label("k")), roleLayer("ly-r", "worker", label("r")))
 		k := slices.IndexFunc(ps, func(p Part) bool { return p.Layer == "ly-k" })
 		held, outcomes := HoldMatches(ps, c.seen)
-		if held[k].target.Machine != c.held || len(outcomes) != 1 || outcomes[0] != c.outcome {
+		if held[k].target.Machine != c.held || len(outcomes) != 1 || !reflect.DeepEqual(outcomes[0], c.outcome) {
 			t.Errorf("%s: held to %q, outcomes %+v; want %q, %+v", c.name, held[k].target.Machine, outcomes, c.held, c.outcome)
 		}
 		if ps[k].target.Machine != c.resolved {
@@ -96,7 +98,7 @@ func TestAPassHoldsAMatchLayerToItsMachine(t *testing.T) {
 		matchLayer("ly-k", machinekeys.Keys{Hostname: "w-1"}, "10.0.0.2", label("k")),
 	}}
 	machines := []string{"10.0.0.2", "10.0.0.3"}
-	if got := p.Match(context.Background(), in, machines); len(got) != 1 || got[0].State != linkclient.MatchMatched || got[0].Machine != "10.0.0.2" {
+	if got := p.Match(context.Background(), in, machines); len(got) != 1 || got[0].State != linkclient.MatchMatched || strings.Join(got[0].Machines, ",") != "10.0.0.2" {
 		t.Errorf("Match = %+v", got)
 	}
 	got := p.Compare(context.Background(), in, machines)
@@ -109,7 +111,7 @@ func TestAPassHoldsAMatchLayerToItsMachine(t *testing.T) {
 	if got := p.Compare(context.Background(), in, machines); len(got) != 2 || !got[0].NotCompared || !got[1].NotCompared {
 		t.Errorf("moved: %+v", got)
 	}
-	if got := p.Match(context.Background(), in, machines); len(got) != 1 || got[0].Machine != "10.0.0.3" {
+	if got := p.Match(context.Background(), in, machines); len(got) != 1 || strings.Join(got[0].Machines, ",") != "10.0.0.3" {
 		t.Errorf("Match after the move = %+v", got)
 	}
 	// No match layer: no key is read, nothing is said.

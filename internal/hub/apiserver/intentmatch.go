@@ -2,7 +2,7 @@ package apiserver
 
 import (
 	"context"
-	"database/sql"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -50,17 +50,21 @@ func IntentMatch(publisher func() events.Publisher) func(ctx context.Context, q 
 			if m.State == "" {
 				return false, nil, fmt.Errorf("%w: a state off the list", content.ErrRefused)
 			}
-			switch m.State {
-			case store.IntentMatchMatched:
-				a, ok := machinekeys.NormalAddress(o.GetMachine())
-				if !ok || a != o.GetMachine() {
-					return false, nil, fmt.Errorf("%w: a matched machine is not named by an address", content.ErrRefused)
+			// The link checked how many and that each is named once.
+			as := make([]string, 0, len(o.GetMachines()))
+			for _, raw := range o.GetMachines() {
+				a, ok := machinekeys.NormalAddress(raw)
+				if !ok || a != raw {
+					return false, nil, fmt.Errorf("%w: a machine is not named by an address", content.ErrRefused)
 				}
-				m.Machine = sql.NullString{String: a, Valid: true}
-			case store.IntentMatchSeveral:
-				m.Count = sql.NullInt64{Int64: int64(o.GetCount()), Valid: true}
+				as = append(as, a)
 			}
-			if prev, had := set.matched[l.ID]; !had || prev.State != m.State || prev.Machine != m.Machine || prev.Count != m.Count {
+			doc, err := json.Marshal(as)
+			if err != nil {
+				return false, nil, err
+			}
+			m.Machines = string(doc)
+			if prev, had := set.matched[l.ID]; !had || prev.State != m.State || prev.Machines != m.Machines {
 				updated = append(updated, l.ID)
 			}
 			if err := q.UpsertIntentMatch(ctx, m); err != nil {
@@ -93,17 +97,12 @@ var matchWords = map[linkv1alpha1.IntentMatchState]string{
 // agent last said of its keys as they are now, or unknown.
 func layerMatched(clusterID string, m store.IntentMatch, said bool) *server.IntentLayerMatched {
 	if !said {
-		return &server.IntentLayerMatched{State: server.IntentMatchUnknown}
+		return &server.IntentLayerMatched{State: server.IntentMatchUnknown, MachineIds: []string{}}
 	}
 	at := store.Time(m.HeardAt)
-	out := &server.IntentLayerMatched{State: server.IntentMatchState(m.State), At: &at}
-	if m.Machine.Valid {
-		id := MachineID(clusterID, m.Machine.String)
-		out.MachineId = &id
-	}
-	if m.Count.Valid {
-		n := int32(m.Count.Int64)
-		out.Count = &n
+	out := &server.IntentLayerMatched{State: server.IntentMatchState(m.State), At: &at, MachineIds: []string{}}
+	for _, a := range matchMachines(m) {
+		out.MachineIds = append(out.MachineIds, MachineID(clusterID, a))
 	}
 	return out
 }

@@ -27,6 +27,12 @@ func Check(ctx context.Context, d *Description) (problems Problems, warnings []P
 	if !validate.Supported(line) {
 		return Problems{{Where: "spec.versions.contract", What: fmt.Sprintf("%s: this minosctl validates for %s", d.Versions.Contract, strings.Join(validate.Lines(), ", "))}}, nil, nil
 	}
+	for i, m := range d.Machines {
+		if m.Match.Key == "uuid" {
+			warnings = append(warnings, Problem{Where: fmt.Sprintf("spec.machines[%d].match.uuid", i),
+				What: "stays in this file: a hub refuses a machine's UUID, since Talos derives the key of a disk encrypted with nodeID from it; name the machine by hostname, address, mac or serial before the description goes to a hub"})
+		}
+	}
 	for i, l := range d.Layers {
 		where := fmt.Sprintf("spec.layers[%d] (%s)", i, l.File)
 		paths, refused := intent.CheckDetailed(l.Text)

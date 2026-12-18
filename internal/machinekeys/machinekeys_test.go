@@ -89,9 +89,13 @@ func TestMatch(t *testing.T) {
 		{"several stays several", Keys{Serial: "SN2"}, []Seen{a, b, unreadMACs, seen("10.5.0.6", "w-4", "SN2")}, Several, "", 3},
 		{"unread MACs", Keys{MAC: "aa:bb:cc:00:00:01"}, []Seen{a, unreadMACs}, Unread, "", 0},
 	} {
-		state, match, count := Match(tc.keys, tc.machines)
-		if state != tc.state || match != tc.match || count != tc.count {
-			t.Errorf("%s: Match = %v %q %d, want %v %q %d", tc.name, state, match, count, tc.state, tc.match, tc.count)
+		state, names := Match(tc.keys, tc.machines)
+		match := ""
+		if state == Matched {
+			match = names[0]
+		}
+		if state != tc.state || match != tc.match || len(names) != tc.count {
+			t.Errorf("%s: Match = %v %v, want %v %q %d", tc.name, state, names, tc.state, tc.match, tc.count)
 		}
 	}
 }

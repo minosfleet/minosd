@@ -258,7 +258,7 @@ function Declared({ m, q }: { m: Machine; q: { data?: IntentReport; isError: boo
 
 /** The parts of the declared configuration that reach the machine, the narrowest last. */
 function Reaches({ m, read, items }: { m: Machine; read: IntentRead; items: IntentLayer[] }) {
-  const parts = inOrder(items).filter((l) => reaches(l.target, m) !== "no");
+  const parts = inOrder(items).filter((l) => reaches(l.target, m, l.matched) !== "no");
   const rows: [string, string][] =
     read.state !== "declared"
       ? []

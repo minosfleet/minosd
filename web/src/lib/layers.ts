@@ -4,7 +4,7 @@
 // contract's unions and enums are open: a target or a severity this
 // interface does not know is shown plainly, never dropped.
 
-import type { ApplyWarningPath, IntentLayer, IntentLayerTarget, IntentPathSummary, IntentReport, IntentValidation, IntentValidationProblem, MachineRole } from "../api/gen/minosd.schemas";
+import type { ApplyWarningPath, IntentLayer, IntentLayerMatch, IntentLayerMatched, IntentLayerTarget, IntentPathSummary, IntentReport, IntentValidation, IntentValidationProblem, MachineRole } from "../api/gen/minosd.schemas";
 
 /** The rank of a target: the cluster's text is 0, then roles, labels and one machine; narrower wins on the same field. */
 export function rankOf(t: IntentLayerTarget | { kind: string }): number {
@@ -14,6 +14,7 @@ export function rankOf(t: IntentLayerTarget | { kind: string }): number {
     case "labels":
       return 2;
     case "machine":
+    case "match":
       return 3;
     default:
       return 4;
@@ -60,6 +61,54 @@ export function parseLabels(text: string): Record<string, string> | null {
   return out;
 }
 
+/** A machine's keys as the owner writes them: key=value, joined by commas, in a fixed order. */
+export function keysText(k: IntentLayerMatch): string {
+  return (["hostname", "address", "mac", "serial"] as const)
+    .filter((n) => k[n])
+    .map((n) => `${n}=${k[n]}`)
+    .join(", ");
+}
+
+/**
+ * What the agent last said of a layer's keys, in words: the machine they
+ * match, or why the layer reaches none. A state this interface does not
+ * know reads as not said.
+ */
+export function matchedWords(m: IntentLayerMatched | undefined, nameOf: (id: string) => string = (id) => id): string {
+  switch (m?.state) {
+    case "matched": {
+      const [one, ...more] = m.machineIds;
+      return one !== undefined && !more.length ? `matches ${nameOf(one)}` : "matches no one machine";
+    }
+    case "none":
+      return "no machine has these keys";
+    case "several":
+      return `${m.machineIds.length} machines have these keys: ${m.machineIds.map(nameOf).join(", ")}`;
+    case "unread":
+      return "a machine's keys could not be read";
+    default:
+      return "not matched by the agent yet";
+  }
+}
+
+/** A target in one line of plain words for a kept version's text: its kind, then what it names. */
+export function targetLine(t: IntentLayerTarget | { kind: string }): string {
+  switch (t.kind) {
+    case "role":
+      return `role ${(t as { role: string }).role}`;
+    case "machine":
+      return `machine ${(t as { machineId: string }).machineId}`;
+    case "labels":
+      return `labels ${Object.entries((t as { labels: Record<string, string> }).labels)
+        .map(([k, v]) => `${k}=${v}`)
+        .join(",")}`;
+    case "match":
+      return `machine by ${keysText((t as { match: IntentLayerMatch }).match).replaceAll(", ", ",")}`;
+    default:
+      return t.kind;
+  }
+}
+
 /** Which machines a target reaches, in words; a machine by the name given for its id. */
 export function targetWords(t: IntentLayerTarget | { kind: string }, nameOf: (id: string) => string = (id) => id): string {
   switch (t.kind) {
@@ -69,6 +118,8 @@ export function targetWords(t: IntentLayerTarget | { kind: string }, nameOf: (id
       return `Machines with ${labelsText((t as { labels: Record<string, string> }).labels)}`;
     case "machine":
       return `Machine ${nameOf((t as { machineId: string }).machineId)}`;
+    case "match":
+      return `Machine by ${keysText((t as { match: IntentLayerMatch }).match)}`;
     default:
       return `Target ${t.kind}`;
   }
@@ -77,10 +128,14 @@ export function targetWords(t: IntentLayerTarget | { kind: string }, nameOf: (id
 /**
  * Whether a target reaches a machine: yes, no, or "labels" when it depends on
  * the labels of the machine's node, which the contract does not give (the
- * agent matches them in the cluster).
+ * agent matches them in the cluster). A target by keys reaches the one
+ * machine the agent last matched them to (matched), and none while it has
+ * not matched one.
  */
-export function reaches(t: IntentLayerTarget | { kind: string }, m: { id: string; role: string }): "yes" | "no" | "labels" {
+export function reaches(t: IntentLayerTarget | { kind: string }, m: { id: string; role: string }, matched?: IntentLayerMatched): "yes" | "no" | "labels" {
   switch (t.kind) {
+    case "match":
+      return matched?.state === "matched" && matched.machineIds.length === 1 && matched.machineIds[0] === m.id ? "yes" : "no";
     case "role":
       return (t as { role: string }).role === m.role ? "yes" : "no";
     case "machine":

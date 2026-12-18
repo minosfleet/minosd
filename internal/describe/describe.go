@@ -20,6 +20,8 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/minosfleet/minosd/internal/machinekeys"
 )
 
 // APIVersion and Kind name the format.
@@ -46,6 +48,32 @@ const (
 
 // MatchKeys are the keys a machine is matched by, one per machine.
 var MatchKeys = []string{"uuid", "hostname", "address", "mac", "serial"}
+
+// keyProblem says why a key's value is refused, in the words a hub gives:
+// out of its form, or a placeholder that many machines carry; "" when it
+// is taken.
+func keyProblem(key, value string) string {
+	var k machinekeys.Keys
+	switch key {
+	case "uuid":
+		if machinekeys.UUIDPlaceholder(value) {
+			return "a placeholder that firmware leaves on many machines; name the machine by another key"
+		}
+		return ""
+	case "hostname":
+		k.Hostname = value
+	case "address":
+		k.Address = value
+	case "mac":
+		k.MAC = value
+	case "serial":
+		k.Serial = value
+	default:
+		return ""
+	}
+	_, problem := machinekeys.Check(k)
+	return problem
+}
 
 // VarTag marks a scalar whose value is a variable's: `!var region`.
 const VarTag = "!var"
@@ -336,6 +364,8 @@ func Parse(data []byte, dir string, values map[string]string) (*Description, err
 				add(where+".match", "%q is not a key: %s", k, strings.Join(MatchKeys, ", "))
 			case strings.TrimSpace(v) == "":
 				add(where+".match."+k, "is empty")
+			case keyProblem(k, v) != "":
+				add(where+".match."+k, "%s", keyProblem(k, v))
 			case keys[k+"\x00"+strings.ToLower(v)] != "":
 				add(where+".match."+k, "%q also matches %s", v, keys[k+"\x00"+strings.ToLower(v)])
 			default:

@@ -13,7 +13,7 @@ func (s *scripted) IntentMatch(_ context.Context, epoch uint64, _ string, versio
 	defer s.mu.Unlock()
 	var said []string
 	for _, o := range outcomes {
-		said = append(said, o.Layer+":"+o.Machine)
+		said = append(said, o.Layer+":"+strings.Join(o.Machines, "+"))
 	}
 	s.note("match epoch=%d version=%d outcomes=%s", epoch, version, strings.Join(said, ","))
 	if len(s.matchErrs) > 0 {
@@ -30,7 +30,7 @@ func matching(f *fixture) *[][]string {
 	var asked [][]string
 	f.agent.cfg.Match = func(_ context.Context, _ linkclient.Intent, machines []string) []linkclient.MatchOutcome {
 		asked = append(asked, append([]string(nil), machines...))
-		return []linkclient.MatchOutcome{{Layer: "ly-1", State: linkclient.MatchMatched, Machine: "10.0.0.1"}}
+		return []linkclient.MatchOutcome{{Layer: "ly-1", State: linkclient.MatchMatched, Machines: []string{"10.0.0.1"}}}
 	}
 	return &asked
 }

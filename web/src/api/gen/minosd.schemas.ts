@@ -2335,10 +2335,66 @@ export interface IntentLayerMachineTarget {
   [key: string]: unknown;
 }
 
+export type IntentLayerMatchTargetKind = typeof IntentLayerMatchTargetKind[keyof typeof IntentLayerMatchTargetKind];
+
+
+export const IntentLayerMatchTargetKind = {
+  IntentLayerTargetMatch: 'match',
+} as const;
+
+/**
+ * The keys a machine is named by, the owner's own names for it: each key given must be the
+ * machine's, a key not given is not compared. At least one. The agent compares them in the cluster
+ * with what it reads of each machine; none of a machine's keys leaves the cluster. A machine's
+ * SMBIOS UUID is not a key here: it is the secret input of the key Talos derives for disks
+ * encrypted with nodeID, and this hub never takes it.
+ */
+export interface IntentLayerMatch {
+  /**
+     * The machine's host name, as Talos says it; compared exactly.
+     * @minLength 1
+     * @maxLength 253
+     */
+  hostname?: string;
+  /**
+     * The address the hub names the machine by (its node IP), an IPv4 or IPv6 address.
+     * @minLength 2
+     * @maxLength 45
+     */
+  address?: string;
+  /**
+     * A MAC address: six pairs of hex digits, separated by colons or dashes, in either case. The
+     * permanent address of a physical link of the machine, or its hardware address where the driver
+     * gives none. Kept in lowercase with colons.
+     * @pattern ^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$
+     */
+  mac?: string;
+  /**
+     * The system serial number (SMBIOS), compared exactly. A placeholder that many machines carry
+     * ("To Be Filled By O.E.M.", "Default string", "0123456789", all zeros) is refused.
+     * @minLength 1
+     * @maxLength 128
+     */
+  serial?: string;
+  [key: string]: unknown;
+}
+
+/**
+ * Reaches the one machine that has every key given, as the cluster's agent matches them. When no
+ * machine has them, or several do, or the agent has not matched them yet, the layer reaches no
+ * machine and no apply request is made on the intent (machineLayerUnresolved). Of the rank of a
+ * machine target. Only in an intent of the patches form.
+ */
+export interface IntentLayerMatchTarget {
+  kind: IntentLayerMatchTargetKind;
+  match: IntentLayerMatch;
+  [key: string]: unknown;
+}
+
 /**
  * Which machines a layer reaches.
  */
-export type IntentLayerTarget = IntentLayerRoleTarget | IntentLayerLabelsTarget | IntentLayerMachineTarget;
+export type IntentLayerTarget = IntentLayerRoleTarget | IntentLayerLabelsTarget | IntentLayerMachineTarget | IntentLayerMatchTarget;
 
 /**
  * A targeted layer as a kept version of the intent holds it. Never changed.
@@ -4566,6 +4622,37 @@ export interface IntentImportProposal {
 }
 
 /**
+ * How the keys of a layer stand against the cluster's machines.
+ */
+export type IntentMatchState = typeof IntentMatchState[keyof typeof IntentMatchState];
+
+
+export const IntentMatchState = {
+  IntentMatchMatched: 'matched',
+  IntentMatchNone: 'none',
+  IntentMatchSeveral: 'several',
+  IntentMatchUnread: 'unread',
+  IntentMatchUnknown: 'unknown',
+} as const;
+
+/**
+ * Which machine a layer's keys match, as the cluster's agent last said it for the keys as they are
+ * now. Values may be added: a client shows one it does not know as unknown.
+ */
+export interface IntentLayerMatched {
+  state: IntentMatchState;
+  /**
+     * The machines that have every key given: the one when matched, each when several (at most 256),
+     * none otherwise.
+     * @maxItems 256
+     */
+  machineIds: string[];
+  /** When the agent said it; absent when unknown. */
+  at?: string;
+  [key: string]: unknown;
+}
+
+/**
  * A targeted layer of a cluster's intent: Talos patches, as the intent's text, that reach only the
  * machines of its target. The intent's own text reaches every machine; layers then take effect by
  * rank, a narrower target over a broader one on the same field: roles, then labels, then a machine;
@@ -4605,6 +4692,8 @@ export interface IntentLayer {
      * @maxItems 1000
      */
   readonly removals?: readonly IntentRemoval[];
+  /** Only for a layer whose target is match: which machine its keys match. */
+  readonly matched?: IntentLayerMatched;
   /** The order among layers of one rank: lower first, so a higher one wins on the same field. */
   position: number;
   /** Who saved the layer last. */
