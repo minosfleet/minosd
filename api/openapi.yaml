@@ -13865,7 +13865,7 @@ components:
       enum:
         - notDescribable
         - tokenNotFit
-      description: Why a change of the lead or a write under one is refused. Clients must accept values not listed here.
+      description: 'Why a change of the lead is refused (a write of the description under a lead is refused by its problem type: led-elsewhere or lead-not-equal). Clients must accept values not listed here.'
       x-enum-varnames:
         - LeadConflictNotDescribable
         - LeadConflictTokenNotFit

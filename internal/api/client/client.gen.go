@@ -6780,12 +6780,12 @@ type Labels map[string]LabelValue
 // LeadBy Who changes a cluster's configuration. Clients must accept values not listed here.
 type LeadBy string
 
-// LeadConflict Why a change of the lead or a write under one is refused. Clients must accept values not listed here.
+// LeadConflict Why a change of the lead is refused (a write of the description under a lead is refused by its problem type: led-elsewhere or lead-not-equal). Clients must accept values not listed here.
 type LeadConflict string
 
 // LeadProblem A refusal about the lead, with the word that says which.
 type LeadProblem struct {
-	// Conflict Why a change of the lead or a write under one is refused. Clients must accept values not listed here.
+	// Conflict Why a change of the lead is refused (a write of the description under a lead is refused by its problem type: led-elsewhere or lead-not-equal). Clients must accept values not listed here.
 	Conflict *LeadConflict `json:"conflict,omitempty"`
 
 	// Detail An explanation specific to this occurrence.

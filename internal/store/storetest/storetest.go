@@ -581,6 +581,51 @@ func Run(t *testing.T, d Dialect) {
 		})
 	})
 
+	t.Run("a lead reads back as written; an external one without its token or source is refused; it goes with its cluster", func(t *testing.T) {
+		s := d.Open(t)
+		lead := store.ClusterLead{ClusterID: "cl-l", LeadBy: store.LeadExternal, State: store.LeadPending, Source: "git: lab", TokenID: "tk-1",
+			ChangedByKind: "user", ChangedByID: sql.NullString{String: "u-1", Valid: true}, ChangedAt: 10, Etag: "e1"}
+		write(t, s, func(q store.Queries) error {
+			if err := q.InsertCluster(ctx, cluster("cl-l", "cl-l")); err != nil {
+				return err
+			}
+			if _, err := q.GetClusterLead(ctx, "cl-l"); !errors.Is(err, store.ErrNotFound) {
+				t.Errorf("a lead never changed: %v, want ErrNotFound", err)
+			}
+			if err := q.PutClusterLead(ctx, lead); err != nil {
+				return err
+			}
+			lead.State, lead.Etag = store.LeadActive, "e2"
+			return q.PutClusterLead(ctx, lead)
+		})
+		read(t, s, func(q store.Queries) error {
+			if got, err := q.GetClusterLead(ctx, "cl-l"); err != nil || got != lead {
+				t.Errorf("read back %+v, %v", got, err)
+			}
+			return nil
+		})
+		for what, bad := range map[string]store.ClusterLead{
+			"external without a token":  {LeadBy: store.LeadExternal, State: store.LeadActive, Source: "git: lab"},
+			"external without a source": {LeadBy: store.LeadExternal, State: store.LeadActive, TokenID: "tk-1"},
+			"the hub with a token":      {LeadBy: store.LeadHub, State: store.LeadActive, TokenID: "tk-1"},
+			"the hub pending":           {LeadBy: store.LeadHub, State: store.LeadPending},
+		} {
+			bad.ClusterID, bad.ChangedByKind, bad.Etag = "cl-l", "user", "e3"
+			if err := s.Write(ctx, func(q store.Queries) error { return q.PutClusterLead(ctx, bad) }); err == nil {
+				t.Errorf("%s was written", what)
+			}
+		}
+		write(t, s, func(q store.Queries) error {
+			if _, err := q.DeleteCluster(ctx, "cl-l"); err != nil {
+				return err
+			}
+			if _, err := q.GetClusterLead(ctx, "cl-l"); !errors.Is(err, store.ErrNotFound) {
+				t.Errorf("lead of a deleted cluster: %v, want ErrNotFound", err)
+			}
+			return nil
+		})
+	})
+
 	t.Run("a description reads back as written, its version is never given twice, and it goes with its cluster", func(t *testing.T) {
 		s := d.Open(t)
 		desc := func(id string, version int64, files string) store.ClusterDescription {
