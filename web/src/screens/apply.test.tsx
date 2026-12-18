@@ -290,6 +290,21 @@ describe("applying the intent", () => {
     expect(sent[0]?.body).toEqual({ intentVersion: 4, acknowledgedWarnings: ["mayCutNetwork", "notUndone"] });
   });
 
+  it("groups the machines by what the apply does to them", async () => {
+    current = {
+      ...intent,
+      applyWarnings: [{ line: "1.14", managed: true, warnings: ["restartsKubelet"], paths: [{ document: "v1alpha1", path: "machine.time.servers", warnings: ["restartsKubelet"], notApplied: false }] }],
+    } as typeof intent;
+    hub();
+    show("/clusters/cl-a/intent");
+    fireEvent.click(await applyButton());
+    const plan = await screen.findByRole("region", { name: "What the apply does, by effect" });
+    expect(plan.textContent).toContain("1 machine changes · 1 restarts a service · 2 passed over.");
+    const restarts = within(plan).getByRole("group", { name: "Restarts a service" });
+    expect(restarts.textContent).toContain("alpha-w-001 · the kubelet v1alpha1 · machine.time.servers");
+    expect(within(plan).getByRole("group", { name: "No change" }).textContent).toContain("alpha-cp-1");
+  });
+
   it("applies a whole form only to the machines its version covers, and says how many it leaves", async () => {
     current = { ...intent, form: "whole", machineIds: ["mc-1", "mc-2"] } as typeof intent;
     cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "forbidden" } };

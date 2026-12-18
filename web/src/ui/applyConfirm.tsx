@@ -22,6 +22,8 @@ import { Alert, Details } from "./parts";
 import { useVersionAdvice, VersionAdvice } from "./versionAdvice";
 import { ResumeLink } from "./ManageSwitch";
 import { WholeChanges } from "./applyPreview";
+import { useIntentReports } from "./intent";
+import { PlanByEffect } from "./planEffect";
 
 /** How the cluster applies its intent, as a row of the Declared card of a manage cluster; the setting itself is changed with the mode, on the Attachment page. */
 export function applyingRow(c: Cluster): [ReactNode, ReactNode] {
@@ -94,6 +96,7 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
   const group = useId();
   const batches = useId();
   const whole = intent.form === "whole";
+  const reports = useIntentReports(c.id);
   const listed = useQuery({ ...getListMachinesQueryOptions({ clusterId: [c.id], pageSize: LISTED }), enabled: pick || whole });
   const all = listed.data?.items ?? [];
   // A whole form reaches only the machines its version covers; a machine that joined later is not in the configuration.
@@ -352,7 +355,11 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
             </p>
           </Alert>
         )}
-        {whole && <WholeChanges c={c} version={version} machines={reached} onRead={setReadId} onPreviewed={setPreviewed} />}
+        {whole ? (
+          <WholeChanges c={c} version={version} machines={reached} onRead={setReadId} onPreviewed={setPreviewed} />
+        ) : (
+          <PlanByEffect reports={reports.data?.items} lines={intent.applyWarnings} version={version} only={pick ? chosen : undefined} />
+        )}
         <VersionAdvice advice={advice} version={version} />
         {baseChanged && picked.length > 0 && others > 0 && (
           <Alert tone="warn">
