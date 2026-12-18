@@ -23,7 +23,7 @@ cannot.
   minosctl token list                  the tokens you may manage, without their values
   minosctl token create --description D --role viewer|operator|admin
         [--cluster-id ID ...] [--expires-in DURATION] [--secret-file FILE]
-                                       issue a token; its value is shown once
+        [--limit description]          issue a token; its value is shown once
   minosctl token revoke ID             revoke a token
 
 A token is created only by a person: in the browser, or with the token of
@@ -134,6 +134,9 @@ func runTokenList(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		if t.Scope == client.ScopeClusters {
 			scope = strings.Join(t.ClusterIds, ",")
 		}
+		if t.Limit != nil {
+			scope += " (" + string(*t.Limit) + " only)"
+		}
 		used := "never"
 		if t.LastUsedAt != nil {
 			used = t.LastUsedAt.UTC().Format(time.RFC3339)
@@ -154,7 +157,7 @@ func (c *clusterIDs) Set(v string) error { *c = append(*c, v); return nil }
 func runTokenCreate(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("token create", "minosctl token create issues a token. Its value is shown once.", stderr)
 	var hub hubFlags
-	var description, role, secretFile string
+	var description, role, secretFile, limit string
 	var clusters clusterIDs
 	var expiresIn time.Duration
 	hub.register(fs)
@@ -162,6 +165,7 @@ func runTokenCreate(ctx context.Context, args []string, stdout, stderr io.Writer
 	fs.StringVar(&role, "role", "", "`role`: viewer, operator or admin (required)")
 	fs.Var(&clusters, "cluster-id", "a cluster the token covers; repeat it for more (default: every cluster)")
 	fs.DurationVar(&expiresIn, "expires-in", 30*24*time.Hour, "how long the token works, at most 366 days (8784h)")
+	fs.StringVar(&limit, "limit", "", "`description`: the token may only read the cluster and push its description (an operator token for one cluster)")
 	fs.StringVar(&secretFile, "secret-file", "", "write the value to this new `file` (mode 0600) instead of standard output")
 	if code, done := parseTokenFlags(fs, args); done {
 		return code
@@ -180,10 +184,17 @@ func runTokenCreate(ctx context.Context, args []string, stdout, stderr io.Writer
 	if expiresIn <= 0 {
 		return fail(2, errors.New("--expires-in must be more than zero"))
 	}
+	if limit != "" && (limit != string(client.TokenLimitDescription) || r != client.Operator || len(clusters) != 1) {
+		return fail(2, errors.New("--limit description is for an operator token of one cluster: --role operator --cluster-id ID"))
+	}
 	body := client.TokenCreate{Description: description, Role: r, Scope: client.ScopeFleet, ClusterIds: []string{},
 		ExpiresAt: time.Now().Add(expiresIn).UTC().Truncate(time.Second)}
 	if len(clusters) > 0 {
 		body.Scope, body.ClusterIds = client.ScopeClusters, clusters
+	}
+	if limit != "" {
+		l := client.TokenLimit(limit)
+		body.Limit = &l
 	}
 	// The file is made before the token, so that a value is never issued
 	// with nowhere to go.

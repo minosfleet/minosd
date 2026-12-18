@@ -2229,6 +2229,66 @@ func (e KubernetesComponentsRead) Valid() bool {
 	}
 }
 
+// Defines values for LeadBy.
+const (
+	LeadByExternal LeadBy = "external"
+	LeadByHub      LeadBy = "hub"
+)
+
+// Valid indicates whether the value is a known member of the LeadBy enum.
+func (e LeadBy) Valid() bool {
+	switch e {
+	case LeadByExternal:
+		return true
+	case LeadByHub:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LeadConflict.
+const (
+	LeadConflictLeadNotEqual   LeadConflict = "leadNotEqual"
+	LeadConflictLedElsewhere   LeadConflict = "ledElsewhere"
+	LeadConflictNotDescribable LeadConflict = "notDescribable"
+	LeadConflictTokenNotFit    LeadConflict = "tokenNotFit"
+)
+
+// Valid indicates whether the value is a known member of the LeadConflict enum.
+func (e LeadConflict) Valid() bool {
+	switch e {
+	case LeadConflictLeadNotEqual:
+		return true
+	case LeadConflictLedElsewhere:
+		return true
+	case LeadConflictNotDescribable:
+		return true
+	case LeadConflictTokenNotFit:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LeadState.
+const (
+	LeadActive  LeadState = "active"
+	LeadPending LeadState = "pending"
+)
+
+// Valid indicates whether the value is a known member of the LeadState enum.
+func (e LeadState) Valid() bool {
+	switch e {
+	case LeadActive:
+		return true
+	case LeadPending:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MachineApplyReason.
 const (
 	MachineApplyReasonAnswerLost             MachineApplyReason = "answerLost"
@@ -3066,6 +3126,21 @@ func (e TokenKind) Valid() bool {
 	case Api:
 		return true
 	case Login:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TokenLimit.
+const (
+	TokenLimitDescription TokenLimit = "description"
+)
+
+// Valid indicates whether the value is a known member of the TokenLimit enum.
+func (e TokenLimit) Valid() bool {
+	switch e {
+	case TokenLimitDescription:
 		return true
 	default:
 		return false
@@ -4755,6 +4830,62 @@ type ClusterIntentVersionPage struct {
 // ClusterLabelMatch What a cluster's labels must hold for a grant of scope labels: every key given, with exactly its
 // value. At least one key, at most 16; each key follows the rule of Labels (422 otherwise).
 type ClusterLabelMatch map[string]LabelValue
+
+// ClusterLead Who leads a cluster's configuration: one writer at a time. Every cluster has one; the hub leads
+// until it is changed. A move to an external writer waits for its first equal version: it is
+// pending until the writer's token sends a description that renders as the hub's reference does,
+// with the same versions and contract (the reference is the cluster's description, or the export
+// of its intent when it has none). A version that differs is refused (409 leadNotEqual), and the
+// hub keeps leading.
+type ClusterLead struct {
+	// By Who changes a cluster's configuration. Clients must accept values not listed here.
+	By LeadBy `json:"by"`
+
+	// ChangedAt When the lead was last changed, or became active; absent while it was never changed.
+	ChangedAt *time.Time `json:"changedAt,omitempty"`
+
+	// ChangedBy Who changed the lead last; absent while it was never changed.
+	ChangedBy *Actor `json:"changedBy,omitempty"`
+	ClusterId string `json:"clusterId"`
+
+	// Etag Version tag of the lead. To replace, send it back in If-Match in double quotes.
+	Etag string `json:"etag"`
+
+	// Source For an external writer: a label of where the configuration is kept, as the owner writes it
+	// ("git: org/repo", "terraform: workspace"), named in every refusal. Absent when the hub leads.
+	Source *string `json:"source,omitempty"`
+
+	// State Where a lead stands. Clients must accept values not listed here.
+	State LeadState `json:"state"`
+
+	// WriterId For an external writer: the id of the token that alone sends the cluster's description, one of
+	// the kind api, limited to the description of this cluster. Absent when the hub leads. Moving the
+	// lead back to the hub deletes this token.
+	WriterId *string `json:"writerId,omitempty"`
+
+	// WriterLive False when the writer's token is gone (deleted or expired): take the lead back to the hub.
+	WriterLive *bool `json:"writerLive,omitempty"`
+}
+
+// ClusterLeadReplace Who leads a cluster's configuration: one writer at a time. Every cluster has one; the hub leads
+// until it is changed. A move to an external writer waits for its first equal version: it is
+// pending until the writer's token sends a description that renders as the hub's reference does,
+// with the same versions and contract (the reference is the cluster's description, or the export
+// of its intent when it has none). A version that differs is refused (409 leadNotEqual), and the
+// hub keeps leading.
+type ClusterLeadReplace struct {
+	// By Who changes a cluster's configuration. Clients must accept values not listed here.
+	By LeadBy `json:"by"`
+
+	// Source For an external writer: a label of where the configuration is kept, as the owner writes it
+	// ("git: org/repo", "terraform: workspace"), named in every refusal. Absent when the hub leads.
+	Source *string `json:"source,omitempty"`
+
+	// WriterId For an external writer: the id of the token that alone sends the cluster's description, one of
+	// the kind api, limited to the description of this cluster. Absent when the hub leads. Moving the
+	// lead back to the hub deletes this token.
+	WriterId *string `json:"writerId,omitempty"`
+}
 
 // ClusterObserved A summary of what the agent last reported. A cache: it is rebuilt from the cluster.
 type ClusterObserved struct {
@@ -6652,6 +6783,36 @@ type LabelValue = string
 // stated here and enforced by the server: the schema below cannot carry it.)
 type Labels map[string]LabelValue
 
+// LeadBy Who changes a cluster's configuration. Clients must accept values not listed here.
+type LeadBy string
+
+// LeadConflict Why a change of the lead or a write under one is refused. Clients must accept values not listed here.
+type LeadConflict string
+
+// LeadProblem A refusal about the lead, with the word that says which.
+type LeadProblem struct {
+	// Conflict Why a change of the lead or a write under one is refused. Clients must accept values not listed here.
+	Conflict *LeadConflict `json:"conflict,omitempty"`
+
+	// Detail An explanation specific to this occurrence.
+	Detail *string `json:"detail,omitempty"`
+
+	// Lead The lead in effect when the refusal is about it.
+	Lead *ClusterLead `json:"lead,omitempty"`
+
+	// Status The HTTP status code.
+	Status int32 `json:"status"`
+
+	// Title A short summary of the problem type.
+	Title string `json:"title"`
+
+	// Type A URI reference that identifies the problem type.
+	Type *string `json:"type,omitempty"`
+}
+
+// LeadState Where a lead stands. Clients must accept values not listed here.
+type LeadState string
+
 // LinkCA The certificate of the hub's link CA: the authority agents check the hub's link address against.
 // It is public; the CA's key is never part of it.
 type LinkCA struct {
@@ -7350,6 +7511,12 @@ type Token struct {
 	Kind       TokenKind  `json:"kind"`
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
 
+	// Limit What the token may do beyond its role and scope: absent, all its role allows; description, only
+	// read the cluster, its intent, description and export, and create or replace its description,
+	// the writer of an external lead (CI). A token limited to the description is of role operator and
+	// scope clusters, with exactly one cluster (422 otherwise).
+	Limit *TokenLimit `json:"limit,omitempty"`
+
 	// Role Roles, each including the one before: viewer reads, operator also changes clusters (attach,
 	// detach, patches, apply, revert, upgrades, the hub's side of the manage switch),
 	// admin also manages access. A role binding grants admin only with scope fleet, because managing
@@ -7371,6 +7538,12 @@ type TokenCreate struct {
 
 	// ExpiresAt When the token stops working: at most 366 days after it is created.
 	ExpiresAt time.Time `json:"expiresAt"`
+
+	// Limit What the token may do beyond its role and scope: absent, all its role allows; description, only
+	// read the cluster, its intent, description and export, and create or replace its description,
+	// the writer of an external lead (CI). A token limited to the description is of role operator and
+	// scope clusters, with exactly one cluster (422 otherwise).
+	Limit *TokenLimit `json:"limit,omitempty"`
 
 	// Role Roles, each including the one before: viewer reads, operator also changes clusters (attach,
 	// detach, patches, apply, revert, upgrades, the hub's side of the manage switch),
@@ -7400,6 +7573,12 @@ type TokenIssued struct {
 	Kind       TokenKind  `json:"kind"`
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
 
+	// Limit What the token may do beyond its role and scope: absent, all its role allows; description, only
+	// read the cluster, its intent, description and export, and create or replace its description,
+	// the writer of an external lead (CI). A token limited to the description is of role operator and
+	// scope clusters, with exactly one cluster (422 otherwise).
+	Limit *TokenLimit `json:"limit,omitempty"`
+
 	// Role Roles, each including the one before: viewer reads, operator also changes clusters (attach,
 	// detach, patches, apply, revert, upgrades, the hub's side of the manage switch),
 	// admin also manages access. A role binding grants admin only with scope fleet, because managing
@@ -7415,6 +7594,9 @@ type TokenIssued struct {
 
 // TokenKind What issued a token.
 type TokenKind string
+
+// TokenLimit What a token is limited to beyond its role and scope. Clients must accept values not listed here.
+type TokenLimit string
 
 // TokenPage One page of a list.
 type TokenPage struct {
@@ -8514,6 +8696,14 @@ type CreateJoinTokenParams struct {
 	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
 }
 
+// ReplaceClusterLeadParams defines parameters for ReplaceClusterLead.
+type ReplaceClusterLeadParams struct {
+	// IfMatch The ETag header of the last read: the etag field in double quotes, or "*". Compared strongly:
+	// a weak tag (W/"...") never matches. A stale tag gets 412, unless the object already is what the
+	// request asks for: then the request has in effect succeeded and gets 200.
+	IfMatch IfMatchHeader `json:"If-Match"`
+}
+
 // ListClusterMachinesParams defines parameters for ListClusterMachines.
 type ListClusterMachinesParams struct {
 	// PageSize Maximum number of items on the page.
@@ -8829,6 +9019,9 @@ type ValidateIntentTextJSONRequestBody = IntentValidationRequest
 
 // CreateJoinTokenJSONRequestBody defines body for CreateJoinToken for application/json ContentType.
 type CreateJoinTokenJSONRequestBody = JoinTokenCreate
+
+// ReplaceClusterLeadJSONRequestBody defines body for ReplaceClusterLead for application/json ContentType.
+type ReplaceClusterLeadJSONRequestBody = ClusterLeadReplace
 
 // CreateUpgradeRequestJSONRequestBody defines body for CreateUpgradeRequest for application/json ContentType.
 type CreateUpgradeRequestJSONRequestBody = UpgradeRequestCreate
@@ -9674,6 +9867,12 @@ type ClientInterface interface {
 	// 422 with every problem, also one the intent could not hold once rendered (`replace`, more than
 	// 100 layers, or layer text that with 512 bytes for each layer passes the 256 KiB the agent reads of
 	// an intent at once).
+	//
+	// While an external writer leads the cluster (getClusterLead), only its token writes the
+	// description: any other create, replace or delete gets 409 of the problem type
+	// https://minosd.io/problems/led-elsewhere. While a move to one is pending, its token's version
+	// that differs from the hub's gets 409 of the problem type https://minosd.io/problems/lead-not-equal,
+	// saving nothing; its first equal version is saved and moves the lead.
 	CreateClusterDescriptionWithBody(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateClusterDescription performs a POST /api/v1alpha1/clusters/{clusterId}/description (the `CreateClusterDescription` operationId) request.
@@ -9691,6 +9890,12 @@ type ClientInterface interface {
 	// 422 with every problem, also one the intent could not hold once rendered (`replace`, more than
 	// 100 layers, or layer text that with 512 bytes for each layer passes the 256 KiB the agent reads of
 	// an intent at once).
+	//
+	// While an external writer leads the cluster (getClusterLead), only its token writes the
+	// description: any other create, replace or delete gets 409 of the problem type
+	// https://minosd.io/problems/led-elsewhere. While a move to one is pending, its token's version
+	// that differs from the hub's gets 409 of the problem type https://minosd.io/problems/lead-not-equal,
+	// saving nothing; its first equal version is saved and moves the lead.
 	CreateClusterDescription(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, body CreateClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReplaceClusterDescriptionWithBody performs a PUT /api/v1alpha1/clusters/{clusterId}/description (the `ReplaceClusterDescription` operationId) request,
@@ -10085,6 +10290,33 @@ type ClientInterface interface {
 	//
 	// Read one join token, without its secret value.
 	GetJoinToken(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetClusterLead performs a GET /api/v1alpha1/clusters/{clusterId}/lead (the `GetClusterLead` operationId) request.
+	//
+	// Who leads the cluster's configuration. Read by a viewer of the cluster.
+	GetClusterLead(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReplaceClusterLeadWithBody performs a PUT /api/v1alpha1/clusters/{clusterId}/lead (the `ReplaceClusterLead` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Change who leads. If-Match must carry the current etag. To an external writer: source and
+	// writerId are required; the lead is pending until the writer's first equal version (409
+	// notDescribable when the intent cannot be said as a description, 409 tokenNotFit for a token it
+	// may not hold). Back to the hub: source and writerId must be absent; the lead is active at once,
+	// the writer's token is deleted, and the cluster's description, if any, stays as the hub's. The
+	// same lead again changes nothing and gets 200.
+	ReplaceClusterLeadWithBody(ctx context.Context, clusterId string, params *ReplaceClusterLeadParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReplaceClusterLead performs a PUT /api/v1alpha1/clusters/{clusterId}/lead (the `ReplaceClusterLead` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Change who leads. If-Match must carry the current etag. To an external writer: source and
+	// writerId are required; the lead is pending until the writer's first equal version (409
+	// notDescribable when the intent cannot be said as a description, 409 tokenNotFit for a token it
+	// may not hold). Back to the hub: source and writerId must be absent; the lead is active at once,
+	// the writer's token is deleted, and the cluster's description, if any, stays as the hub's. The
+	// same lead again changes nothing and gets 200.
+	ReplaceClusterLead(ctx context.Context, clusterId string, params *ReplaceClusterLeadParams, body ReplaceClusterLeadJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListClusterMachines performs a GET /api/v1alpha1/clusters/{clusterId}/machines (the `ListClusterMachines` operationId) request.
 	//
@@ -11178,6 +11410,12 @@ func (c *Client) GetClusterDescription(ctx context.Context, clusterId string, re
 // 422 with every problem, also one the intent could not hold once rendered (`replace`, more than
 // 100 layers, or layer text that with 512 bytes for each layer passes the 256 KiB the agent reads of
 // an intent at once).
+//
+// While an external writer leads the cluster (getClusterLead), only its token writes the
+// description: any other create, replace or delete gets 409 of the problem type
+// https://minosd.io/problems/led-elsewhere. While a move to one is pending, its token's version
+// that differs from the hub's gets 409 of the problem type https://minosd.io/problems/lead-not-equal,
+// saving nothing; its first equal version is saved and moves the lead.
 func (c *Client) CreateClusterDescriptionWithBody(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateClusterDescriptionRequestWithBody(c.Server, clusterId, params, contentType, body)
 	if err != nil {
@@ -11205,6 +11443,12 @@ func (c *Client) CreateClusterDescriptionWithBody(ctx context.Context, clusterId
 // 422 with every problem, also one the intent could not hold once rendered (`replace`, more than
 // 100 layers, or layer text that with 512 bytes for each layer passes the 256 KiB the agent reads of
 // an intent at once).
+//
+// While an external writer leads the cluster (getClusterLead), only its token writes the
+// description: any other create, replace or delete gets 409 of the problem type
+// https://minosd.io/problems/led-elsewhere. While a move to one is pending, its token's version
+// that differs from the hub's gets 409 of the problem type https://minosd.io/problems/lead-not-equal,
+// saving nothing; its first equal version is saved and moves the lead.
 func (c *Client) CreateClusterDescription(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, body CreateClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateClusterDescriptionRequest(c.Server, clusterId, params, body)
 	if err != nil {
@@ -11990,6 +12234,63 @@ func (c *Client) DeleteJoinToken(ctx context.Context, clusterId string, id strin
 // Read one join token, without its secret value.
 func (c *Client) GetJoinToken(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetJoinTokenRequest(c.Server, clusterId, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetClusterLead performs a GET /api/v1alpha1/clusters/{clusterId}/lead (the `GetClusterLead` operationId) request.
+//
+// Who leads the cluster's configuration. Read by a viewer of the cluster.
+func (c *Client) GetClusterLead(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetClusterLeadRequest(c.Server, clusterId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReplaceClusterLeadWithBody performs a PUT /api/v1alpha1/clusters/{clusterId}/lead (the `ReplaceClusterLead` operationId) request,
+// with any type of body and a specified content type.
+//
+// Change who leads. If-Match must carry the current etag. To an external writer: source and
+// writerId are required; the lead is pending until the writer's first equal version (409
+// notDescribable when the intent cannot be said as a description, 409 tokenNotFit for a token it
+// may not hold). Back to the hub: source and writerId must be absent; the lead is active at once,
+// the writer's token is deleted, and the cluster's description, if any, stays as the hub's. The
+// same lead again changes nothing and gets 200.
+func (c *Client) ReplaceClusterLeadWithBody(ctx context.Context, clusterId string, params *ReplaceClusterLeadParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceClusterLeadRequestWithBody(c.Server, clusterId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReplaceClusterLead performs a PUT /api/v1alpha1/clusters/{clusterId}/lead (the `ReplaceClusterLead` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Change who leads. If-Match must carry the current etag. To an external writer: source and
+// writerId are required; the lead is pending until the writer's first equal version (409
+// notDescribable when the intent cannot be said as a description, 409 tokenNotFit for a token it
+// may not hold). Back to the hub: source and writerId must be absent; the lead is active at once,
+// the writer's token is deleted, and the cluster's description, if any, stays as the hub's. The
+// same lead again changes nothing and gets 200.
+func (c *Client) ReplaceClusterLead(ctx context.Context, clusterId string, params *ReplaceClusterLeadParams, body ReplaceClusterLeadJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceClusterLeadRequest(c.Server, clusterId, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -16878,6 +17179,100 @@ func NewGetJoinTokenRequest(server string, clusterId string, id string) (*http.R
 	return req, nil
 }
 
+// NewGetClusterLeadRequest constructs an http.Request for the GetClusterLead method
+func NewGetClusterLeadRequest(server string, clusterId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/lead", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewReplaceClusterLeadRequest calls the generic ReplaceClusterLead builder with application/json body
+func NewReplaceClusterLeadRequest(server string, clusterId string, params *ReplaceClusterLeadParams, body ReplaceClusterLeadJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewReplaceClusterLeadRequestWithBody(server, clusterId, params, "application/json", bodyReader)
+}
+
+// NewReplaceClusterLeadRequestWithBody constructs an http.Request for the ReplaceClusterLead method, with any body, and a specified content type
+func NewReplaceClusterLeadRequestWithBody(server string, clusterId string, params *ReplaceClusterLeadParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/lead", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("If-Match", headerParam0)
+
+	}
+
+	return req, nil
+}
+
 // NewListClusterMachinesRequest constructs an http.Request for the ListClusterMachines method
 func NewListClusterMachinesRequest(server string, clusterId string, params *ListClusterMachinesParams) (*http.Request, error) {
 	var err error
@@ -19832,6 +20227,12 @@ type ClientWithResponsesInterface interface {
 	// 100 layers, or layer text that with 512 bytes for each layer passes the 256 KiB the agent reads of
 	// an intent at once).
 	//
+	// While an external writer leads the cluster (getClusterLead), only its token writes the
+	// description: any other create, replace or delete gets 409 of the problem type
+	// https://minosd.io/problems/led-elsewhere. While a move to one is pending, its token's version
+	// that differs from the hub's gets 409 of the problem type https://minosd.io/problems/lead-not-equal,
+	// saving nothing; its first equal version is saved and moves the lead.
+	//
 	// Returns a wrapper object for the known response body format(s).
 	CreateClusterDescriptionWithBodyWithResponse(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateClusterDescriptionResponse, error)
 
@@ -19850,6 +20251,12 @@ type ClientWithResponsesInterface interface {
 	// 422 with every problem, also one the intent could not hold once rendered (`replace`, more than
 	// 100 layers, or layer text that with 512 bytes for each layer passes the 256 KiB the agent reads of
 	// an intent at once).
+	//
+	// While an external writer leads the cluster (getClusterLead), only its token writes the
+	// description: any other create, replace or delete gets 409 of the problem type
+	// https://minosd.io/problems/led-elsewhere. While a move to one is pending, its token's version
+	// that differs from the hub's gets 409 of the problem type https://minosd.io/problems/lead-not-equal,
+	// saving nothing; its first equal version is saved and moves the lead.
 	CreateClusterDescriptionWithResponse(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, body CreateClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateClusterDescriptionResponse, error)
 
 	// ReplaceClusterDescriptionWithBodyWithResponse performs a PUT /api/v1alpha1/clusters/{clusterId}/description (the `ReplaceClusterDescription` operationId) request,
@@ -20300,6 +20707,37 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetJoinTokenWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*GetJoinTokenResponse, error)
+
+	// GetClusterLeadWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/lead (the `GetClusterLead` operationId) request.
+	//
+	// Who leads the cluster's configuration. Read by a viewer of the cluster.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetClusterLeadWithResponse(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*GetClusterLeadResponse, error)
+
+	// ReplaceClusterLeadWithBodyWithResponse performs a PUT /api/v1alpha1/clusters/{clusterId}/lead (the `ReplaceClusterLead` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Change who leads. If-Match must carry the current etag. To an external writer: source and
+	// writerId are required; the lead is pending until the writer's first equal version (409
+	// notDescribable when the intent cannot be said as a description, 409 tokenNotFit for a token it
+	// may not hold). Back to the hub: source and writerId must be absent; the lead is active at once,
+	// the writer's token is deleted, and the cluster's description, if any, stays as the hub's. The
+	// same lead again changes nothing and gets 200.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ReplaceClusterLeadWithBodyWithResponse(ctx context.Context, clusterId string, params *ReplaceClusterLeadParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceClusterLeadResponse, error)
+
+	// ReplaceClusterLeadWithResponse performs a PUT /api/v1alpha1/clusters/{clusterId}/lead (the `ReplaceClusterLead` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Change who leads. If-Match must carry the current etag. To an external writer: source and
+	// writerId are required; the lead is pending until the writer's first equal version (409
+	// notDescribable when the intent cannot be said as a description, 409 tokenNotFit for a token it
+	// may not hold). Back to the hub: source and writerId must be absent; the lead is active at once,
+	// the writer's token is deleted, and the cluster's description, if any, stays as the hub's. The
+	// same lead again changes nothing and gets 200.
+	ReplaceClusterLeadWithResponse(ctx context.Context, clusterId string, params *ReplaceClusterLeadParams, body ReplaceClusterLeadJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceClusterLeadResponse, error)
 
 	// ListClusterMachinesWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/machines (the `ListClusterMachines` operationId) request.
 	//
@@ -23500,6 +23938,8 @@ type DeleteClusterDescriptionResponse struct {
 	ApplicationproblemJSON403 *Problem
 	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
 	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Problem
 	// ApplicationproblemJSON412 the response for an HTTP 412 `application/problem+json` response
 	ApplicationproblemJSON412 *Problem
 	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
@@ -23526,6 +23966,11 @@ func (r DeleteClusterDescriptionResponse) GetApplicationproblemJSON403() *Proble
 // GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
 func (r DeleteClusterDescriptionResponse) GetApplicationproblemJSON404() *Problem {
 	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r DeleteClusterDescriptionResponse) GetApplicationproblemJSON409() *Problem {
+	return r.ApplicationproblemJSON409
 }
 
 // GetApplicationproblemJSON412 returns the response for an HTTP 412 `application/problem+json` response
@@ -26375,6 +26820,207 @@ func (r GetJoinTokenResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetJoinTokenResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// GetClusterLeadResponse200Headers the declared response headers of an HTTP 200 response for GetClusterLead
+type GetClusterLeadResponse200Headers struct {
+	ETag string
+}
+
+type GetClusterLeadResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ClusterLead
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *GetClusterLeadResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetClusterLeadResponse) GetJSON200() *ClusterLead {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r GetClusterLeadResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetClusterLeadResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r GetClusterLeadResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r GetClusterLeadResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r GetClusterLeadResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r GetClusterLeadResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetClusterLeadResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetClusterLeadResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetClusterLeadResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetClusterLeadResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// ReplaceClusterLeadResponse200Headers the declared response headers of an HTTP 200 response for ReplaceClusterLead
+type ReplaceClusterLeadResponse200Headers struct {
+	ETag string
+}
+
+type ReplaceClusterLeadResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ClusterLead
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *LeadProblem
+	// ApplicationproblemJSON412 the response for an HTTP 412 `application/problem+json` response
+	ApplicationproblemJSON412 *Problem
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *Problem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *ReplaceClusterLeadResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ReplaceClusterLeadResponse) GetJSON200() *ClusterLead {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ReplaceClusterLeadResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ReplaceClusterLeadResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ReplaceClusterLeadResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r ReplaceClusterLeadResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r ReplaceClusterLeadResponse) GetApplicationproblemJSON409() *LeadProblem {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON412 returns the response for an HTTP 412 `application/problem+json` response
+func (r ReplaceClusterLeadResponse) GetApplicationproblemJSON412() *Problem {
+	return r.ApplicationproblemJSON412
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r ReplaceClusterLeadResponse) GetApplicationproblemJSON422() *Problem {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r ReplaceClusterLeadResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r ReplaceClusterLeadResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ReplaceClusterLeadResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ReplaceClusterLeadResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReplaceClusterLeadResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ReplaceClusterLeadResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -30734,6 +31380,12 @@ func (c *ClientWithResponses) GetClusterDescriptionWithResponse(ctx context.Cont
 // 100 layers, or layer text that with 512 bytes for each layer passes the 256 KiB the agent reads of
 // an intent at once).
 //
+// While an external writer leads the cluster (getClusterLead), only its token writes the
+// description: any other create, replace or delete gets 409 of the problem type
+// https://minosd.io/problems/led-elsewhere. While a move to one is pending, its token's version
+// that differs from the hub's gets 409 of the problem type https://minosd.io/problems/lead-not-equal,
+// saving nothing; its first equal version is saved and moves the lead.
+//
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) CreateClusterDescriptionWithBodyWithResponse(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateClusterDescriptionResponse, error) {
 	rsp, err := c.CreateClusterDescriptionWithBody(ctx, clusterId, params, contentType, body, reqEditors...)
@@ -30758,6 +31410,12 @@ func (c *ClientWithResponses) CreateClusterDescriptionWithBodyWithResponse(ctx c
 // 422 with every problem, also one the intent could not hold once rendered (`replace`, more than
 // 100 layers, or layer text that with 512 bytes for each layer passes the 256 KiB the agent reads of
 // an intent at once).
+//
+// While an external writer leads the cluster (getClusterLead), only its token writes the
+// description: any other create, replace or delete gets 409 of the problem type
+// https://minosd.io/problems/led-elsewhere. While a move to one is pending, its token's version
+// that differs from the hub's gets 409 of the problem type https://minosd.io/problems/lead-not-equal,
+// saving nothing; its first equal version is saved and moves the lead.
 func (c *ClientWithResponses) CreateClusterDescriptionWithResponse(ctx context.Context, clusterId string, params *CreateClusterDescriptionParams, body CreateClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateClusterDescriptionResponse, error) {
 	rsp, err := c.CreateClusterDescription(ctx, clusterId, params, body, reqEditors...)
 	if err != nil {
@@ -31447,6 +32105,55 @@ func (c *ClientWithResponses) GetJoinTokenWithResponse(ctx context.Context, clus
 		return nil, err
 	}
 	return ParseGetJoinTokenResponse(rsp)
+}
+
+// GetClusterLeadWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/lead (the `GetClusterLead` operationId) request.
+//
+// Who leads the cluster's configuration. Read by a viewer of the cluster.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetClusterLeadWithResponse(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*GetClusterLeadResponse, error) {
+	rsp, err := c.GetClusterLead(ctx, clusterId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetClusterLeadResponse(rsp)
+}
+
+// ReplaceClusterLeadWithBodyWithResponse performs a PUT /api/v1alpha1/clusters/{clusterId}/lead (the `ReplaceClusterLead` operationId) request,
+// with any type of body and a specified content type.
+//
+// Change who leads. If-Match must carry the current etag. To an external writer: source and
+// writerId are required; the lead is pending until the writer's first equal version (409
+// notDescribable when the intent cannot be said as a description, 409 tokenNotFit for a token it
+// may not hold). Back to the hub: source and writerId must be absent; the lead is active at once,
+// the writer's token is deleted, and the cluster's description, if any, stays as the hub's. The
+// same lead again changes nothing and gets 200.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ReplaceClusterLeadWithBodyWithResponse(ctx context.Context, clusterId string, params *ReplaceClusterLeadParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceClusterLeadResponse, error) {
+	rsp, err := c.ReplaceClusterLeadWithBody(ctx, clusterId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceClusterLeadResponse(rsp)
+}
+
+// ReplaceClusterLeadWithResponse performs a PUT /api/v1alpha1/clusters/{clusterId}/lead (the `ReplaceClusterLead` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Change who leads. If-Match must carry the current etag. To an external writer: source and
+// writerId are required; the lead is pending until the writer's first equal version (409
+// notDescribable when the intent cannot be said as a description, 409 tokenNotFit for a token it
+// may not hold). Back to the hub: source and writerId must be absent; the lead is active at once,
+// the writer's token is deleted, and the cluster's description, if any, stays as the hub's. The
+// same lead again changes nothing and gets 200.
+func (c *ClientWithResponses) ReplaceClusterLeadWithResponse(ctx context.Context, clusterId string, params *ReplaceClusterLeadParams, body ReplaceClusterLeadJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceClusterLeadResponse, error) {
+	rsp, err := c.ReplaceClusterLead(ctx, clusterId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceClusterLeadResponse(rsp)
 }
 
 // ListClusterMachinesWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/machines (the `ListClusterMachines` operationId) request.
@@ -34600,6 +35307,13 @@ func ParseDeleteClusterDescriptionResponse(rsp *http.Response) (*DeleteClusterDe
 		}
 		response.ApplicationproblemJSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
 		var dest Problem
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -37091,6 +37805,189 @@ func ParseGetJoinTokenResponse(rsp *http.Response) (*GetJoinTokenResponse, error
 		}
 		response.ApplicationproblemJSON503 = &dest
 
+	}
+
+	return response, nil
+}
+
+// ParseGetClusterLeadResponse parses an HTTP response from a GetClusterLeadWithResponse call
+func ParseGetClusterLeadResponse(rsp *http.Response) (*GetClusterLeadResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetClusterLeadResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ClusterLead
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers GetClusterLeadResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = value
+		}
+		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseReplaceClusterLeadResponse parses an HTTP response from a ReplaceClusterLeadWithResponse call
+func ParseReplaceClusterLeadResponse(rsp *http.Response) (*ReplaceClusterLeadResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReplaceClusterLeadResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ClusterLead
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest LeadProblem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON412 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers ReplaceClusterLeadResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = value
+		}
+		response.Headers200 = &headers
 	}
 
 	return response, nil

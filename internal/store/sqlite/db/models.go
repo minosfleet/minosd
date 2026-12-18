@@ -217,6 +217,18 @@ type ClusterIntentVersion struct {
 	LastVersion int64
 }
 
+type ClusterLead struct {
+	ClusterID     string
+	LeadBy        string
+	State         string
+	Source        string
+	TokenID       string
+	ChangedByKind string
+	ChangedByID   sql.NullString
+	ChangedAt     int64
+	Etag          string
+}
+
 type ClusterObserved struct {
 	ClusterID    string
 	LastSeenAt   sql.NullInt64
@@ -420,6 +432,7 @@ type Token struct {
 	CreatedBy   string
 	LastUsedAt  sql.NullInt64
 	Kind        string
+	LimitedTo   string
 }
 
 type UpgradeRequest struct {

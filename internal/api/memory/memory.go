@@ -66,7 +66,10 @@ type Server struct {
 	// descriptions are the descriptions by cluster; descriptionVersions the
 	// last version given to a description of each cluster, kept after the
 	// description is deleted.
-	descriptions        map[string]*server.ClusterDescription
+	descriptions map[string]*server.ClusterDescription
+	// leads are who leads each cluster's configuration; a cluster without
+	// one is led by the hub.
+	leads               map[string]*server.ClusterLead
 	descriptionVersions map[string]int64
 	// intentHistory are the kept versions of each cluster's intent with
 	// their text, the oldest first, at most intentVersionsKept; kept
@@ -195,6 +198,7 @@ func New(refreshStep time.Duration) *Server {
 		intents:             map[string]*server.ClusterIntent{},
 		descriptions:        map[string]*server.ClusterDescription{},
 		descriptionVersions: map[string]int64{},
+		leads:               map[string]*server.ClusterLead{},
 		intentVersions:      map[string]int64{},
 		intentHistory:       map[string][]server.ClusterIntentVersion{},
 		intentLayers:        map[string]map[string]*server.IntentLayer{},

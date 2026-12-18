@@ -535,6 +535,15 @@ model Token {
   @visibility(Lifecycle.Read, Lifecycle.Create)
   expiresAt: utcDateTime;
 
+  /**
+   * What the token may do beyond its role and scope: absent, all its role allows; description, only
+   * read the cluster, its intent, description and export, and create or replace its description,
+   * the writer of an external lead (CI). A token limited to the description is of role operator and
+   * scope clusters, with exactly one cluster (422 otherwise).
+   */
+  @visibility(Lifecycle.Read, Lifecycle.Create)
+  limit?: TokenLimit;
+
   @visibility(Lifecycle.Read)
   createdAt: utcDateTime;
 
@@ -548,6 +557,14 @@ model Token {
   /** What issued the token. */
   @visibility(Lifecycle.Read)
   kind: TokenKind;
+}
+
+/** What a token is limited to beyond its role and scope. Clients must accept values not listed here. */
+// The Go names say whose values they are.
+@extension("x-enum-varnames", #["TokenLimitDescription"])
+enum TokenLimit {
+  /** The description of its one cluster: the writer of an external lead. */
+  description,
 }
 
 /** What issued a token. */

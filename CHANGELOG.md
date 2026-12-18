@@ -22,6 +22,13 @@ Each release upgrades in place from the previous one. Every version has
   confirmation of the patches form groups the machines by what the
   apply does: restarts a service, acts later, changes in place, passed
   over.
+- Each cluster has a lead (`/clusters/{id}/lead`): the hub, or an
+  external writer whose token alone pushes the description. The lead
+  moves on the writer's first push equal to what the hub holds; other
+  writes are then refused (409, `led-elsewhere`). Taking it back to the
+  hub deletes the writer's token.
+- Tokens may be limited to a cluster's description (`minosctl token
+  create --limit description`).
 - A description read gives its machines and its layers in the file's
   order (`machines`, `layers`).
 

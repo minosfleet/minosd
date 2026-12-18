@@ -55,8 +55,8 @@ UPDATE role_bindings SET role = $1, scope = $2, cluster_ids = $3, cluster_labels
 DELETE FROM role_bindings WHERE id = $1;
 
 -- name: InsertToken :exec
-INSERT INTO tokens (id, secret_hash, description, role, scope, cluster_ids, expires_at, created_at, created_by, last_used_at, kind)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11);
+INSERT INTO tokens (id, secret_hash, description, role, scope, cluster_ids, expires_at, created_at, created_by, last_used_at, kind, limited_to)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12);
 
 -- name: GetToken :one
 SELECT * FROM tokens WHERE id = $1;

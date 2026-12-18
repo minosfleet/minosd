@@ -316,7 +316,7 @@ func (s *Service) principalOfToken(ctx context.Context, value string) (*Principa
 			return nil
 		}
 		p = &Principal{Kind: KindToken, UserID: t.CreatedBy, TokenID: t.ID, Expires: store.Time(t.ExpiresAt), Grants: narrowed(own, grants),
-			TokenDescription: t.Description, Login: t.Kind == store.TokenKindLogin}
+			TokenDescription: t.Description, Login: t.Kind == store.TokenKindLogin, Limit: t.LimitedTo}
 		touch = !t.LastUsedAt.Valid || now.Sub(store.Time(t.LastUsedAt.Int64)) >= touchEvery
 		return nil
 	})
@@ -553,7 +553,7 @@ func (s *Service) revalidate(ctx context.Context, p *Principal) (*Principal, *re
 				return nil
 			}
 			fresh = &Principal{Kind: KindToken, UserID: p.UserID, TokenID: p.TokenID, Expires: store.Time(t.ExpiresAt), Grants: narrowed(own, grants),
-				TokenDescription: t.Description, Login: t.Kind == store.TokenKindLogin}
+				TokenDescription: t.Description, Login: t.Kind == store.TokenKindLogin, Limit: t.LimitedTo}
 		case KindUser:
 			se, err := q.GetSessionByHash(ctx, p.sessionHash)
 			if errors.Is(err, store.ErrNotFound) || (err == nil && (se.ID != p.SessionID || !now.Before(s.sessionEnd(se)))) {

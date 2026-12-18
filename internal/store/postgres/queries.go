@@ -978,3 +978,12 @@ func (a queries) NextClusterDescriptionVersion(ctx context.Context, clusterID st
 	v, err := a.q.NextClusterDescriptionVersion(ctx, clusterID)
 	return v, wrap(err)
 }
+
+func (a queries) GetClusterLead(ctx context.Context, clusterID string) (store.ClusterLead, error) {
+	r, err := a.q.GetClusterLead(ctx, clusterID)
+	return store.ClusterLead(r), wrap(err)
+}
+
+func (a queries) PutClusterLead(ctx context.Context, l store.ClusterLead) error {
+	return wrap(a.q.PutClusterLead(ctx, db.PutClusterLeadParams(l)))
+}

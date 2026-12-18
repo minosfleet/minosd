@@ -284,10 +284,11 @@ func TestDescribeFirstPushReplacesAnIntentOnlyWhenAsked(t *testing.T) {
 
 // A first push goes on without --replace-intent only when the hub says
 // the cluster has no intent; and the hub's 409 for an intent of the whole
-// form is told by its problem type, not taken for a description saved
-// since the push began.
+// form, or for another writer leading, is told by its problem type, not
+// taken for a description saved since the push began.
 func TestDescribeFirstPushReadsTheHubsAnswers(t *testing.T) {
 	var intentStatus int
+	conflictType := "https://minosd.io/problems/whole-intent"
 	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		problem := func(status int, typ string) {
 			w.Header().Set("Content-Type", "application/problem+json")
@@ -298,7 +299,7 @@ func TestDescribeFirstPushReadsTheHubsAnswers(t *testing.T) {
 		case r.URL.Path == "/api/v1alpha1/clusters/cl-1/intent" && r.Method == http.MethodGet:
 			problem(intentStatus, "about:blank")
 		case r.URL.Path == "/api/v1alpha1/clusters/cl-1/description" && r.Method == http.MethodPost:
-			problem(http.StatusConflict, "https://minosd.io/problems/whole-intent")
+			problem(http.StatusConflict, conflictType)
 		case r.URL.Path == "/api/v1alpha1/clusters/cl-1":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"id":"cl-1","name":"example","etag":"e","createdAt":"2026-12-18T00:00:00Z","attachment":{"state":"connected","mode":"observe"}}`))
@@ -319,6 +320,10 @@ func TestDescribeFirstPushReadsTheHubsAnswers(t *testing.T) {
 	intentStatus = http.StatusNotFound
 	if code, _, errOut := minosctl(args...); code != 1 || !strings.Contains(errOut, "whole configuration, which a description does not replace") {
 		t.Errorf("an intent of the whole form: %d %s", code, errOut)
+	}
+	conflictType = "https://minosd.io/problems/led-elsewhere"
+	if code, _, errOut := minosctl(args...); code != 1 || !strings.Contains(errOut, "the hub refused it: a detail the client does not parse") {
+		t.Errorf("another writer leads: %d %s", code, errOut)
 	}
 }
 

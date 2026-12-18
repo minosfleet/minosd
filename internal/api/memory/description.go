@@ -118,6 +118,9 @@ func (s *Server) CreateClusterDescription(ctx context.Context, req server.Create
 	if problems != nil {
 		return server.CreateClusterDescription422ApplicationProblemPlusJSONResponse(descriptionRefused(problems)), nil
 	}
+	if p := s.ledElsewhere(req.ClusterId); p != nil {
+		return server.CreateClusterDescription409ApplicationProblemPlusJSONResponse(*p), nil
+	}
 	if s.wholeIntent(req.ClusterId) {
 		return server.CreateClusterDescription409ApplicationProblemPlusJSONResponse(wholeIntentProblem()), nil
 	}
@@ -181,6 +184,9 @@ func (s *Server) ReplaceClusterDescription(ctx context.Context, req server.Repla
 	if problems != nil {
 		return server.ReplaceClusterDescription422ApplicationProblemPlusJSONResponse(descriptionRefused(problems)), nil
 	}
+	if p := s.ledElsewhere(req.ClusterId); p != nil {
+		return server.ReplaceClusterDescription409ApplicationProblemPlusJSONResponse(*p), nil
+	}
 	if !same {
 		if s.wholeIntent(req.ClusterId) {
 			return server.ReplaceClusterDescription409ApplicationProblemPlusJSONResponse(wholeIntentProblem()), nil
@@ -209,6 +215,9 @@ func (s *Server) DeleteClusterDescription(_ context.Context, req server.DeleteCl
 	if req.Params.IfMatch != nil && !matchesIfMatch(*req.Params.IfMatch, v.Etag) {
 		return server.DeleteClusterDescription412ApplicationProblemPlusJSONResponse(problem(412,
 			"If-Match does not match the current etag: the description changed since it was read; read it again")), nil
+	}
+	if p := s.ledElsewhere(req.ClusterId); p != nil {
+		return server.DeleteClusterDescription409ApplicationProblemPlusJSONResponse(*p), nil
 	}
 	delete(s.descriptions, req.ClusterId)
 	s.events.publish(server.ResourceKindClusterDescription, v.Id, server.Deleted, req.ClusterId)

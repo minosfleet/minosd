@@ -6,6 +6,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/api/httpapi"
 	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/store"
 )
 
 // where says on what a rule needs its role.
@@ -102,8 +103,12 @@ var rules = map[string]rule{
 	"getClusterDescription":    {role: Viewer, where: onCluster, param: "clusterId"},
 	// The export reads the intent: a viewer gets its paths only.
 	"getClusterDescriptionExport": {role: Viewer, where: onCluster, param: "clusterId"},
-	"replaceClusterDescription":   {role: Operator, where: onCluster, param: "clusterId"},
-	"deleteClusterDescription":    {role: Operator, where: onCluster, param: "clusterId"},
+	// Who leads the configuration: read by viewers; changed by operators,
+	// who may write the description themselves.
+	"getClusterLead":            {role: Viewer, where: onCluster, param: "clusterId"},
+	"replaceClusterLead":        {role: Operator, where: onCluster, param: "clusterId"},
+	"replaceClusterDescription": {role: Operator, where: onCluster, param: "clusterId"},
+	"deleteClusterDescription":  {role: Operator, where: onCluster, param: "clusterId"},
 
 	"createClusterIntent":  {role: Operator, where: onCluster, param: "clusterId"},
 	"getClusterIntent":     {role: Viewer, where: onCluster, param: "clusterId"},
@@ -237,6 +242,21 @@ var rules = map[string]rule{
 	"getTalosLineFields": {role: Viewer, where: anywhere},
 }
 
+// descriptionOps are all a token limited to a description may call, each
+// still under its rule and the token's one cluster: what `minosctl
+// describe pull`, `plan` and `push` need, and asking who it is. Never the
+// description's delete, an apply, or any write of the intent.
+var descriptionOps = map[string]bool{
+	"getMe":                       true,
+	"getCluster":                  true,
+	"getClusterIntent":            true,
+	"getClusterDescription":       true,
+	"getClusterDescriptionExport": true,
+	"createClusterDescription":    true,
+	"replaceClusterDescription":   true,
+	"getClusterLead":              true,
+}
+
 // Allowed reports whether the principal may call an operation; clusterOf
 // returns the value of a path parameter. The reason is for the hub's log,
 // not for the caller.
@@ -255,6 +275,15 @@ func Allowed(p *Principal, operationID string, clusterOf func(param string) stri
 	}
 	if r.personOnly && !p.IsPerson() {
 		return false, "only a signed-in person may do this, not a token of the kind api"
+	}
+	switch p.Limit {
+	case "":
+	case store.TokenLimitDescription:
+		if !descriptionOps[operationID] {
+			return false, "a token limited to a cluster's description may not do this"
+		}
+	default:
+		return false, "a token of a limit this hub does not understand"
 	}
 	var has Role
 	switch r.where {

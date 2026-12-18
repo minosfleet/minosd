@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"github.com/minosfleet/minosd/internal/store"
 	"os"
 	"regexp"
 	"slices"
@@ -123,6 +124,41 @@ func TestAllowedRefusesWhatItCannotDecide(t *testing.T) {
 	}
 	if ok, _ := Allowed(admin, "createToken", cluster); !ok {
 		t.Error("a person may not create a token")
+	}
+}
+
+// A token limited to a description calls only the description's
+// operations of its cluster, whatever its role allows; every other
+// operation of the table is refused, and an unknown limit refuses all.
+func TestALimitedTokenCallsOnlyTheDescriptionsOperations(t *testing.T) {
+	grants := []Grant{{Role: Operator, Clusters: []string{"cl-1"}}}
+	limited := &Principal{Kind: KindToken, UserID: "us-1", TokenID: "tk-1", Grants: grants, Limit: store.TokenLimitDescription}
+	whole := &Principal{Kind: KindToken, UserID: "us-1", TokenID: "tk-2", Grants: grants}
+	on := func(id string) func(string) string { return func(string) string { return id } }
+	for _, op := range Operations() {
+		got, _ := Allowed(limited, op, on("cl-1"))
+		if descriptionOps[op] {
+			if !got {
+				t.Errorf("%s: refused to a token limited to the description", op)
+			}
+			continue
+		}
+		if got {
+			t.Errorf("%s: allowed to a token limited to the description", op)
+		}
+	}
+	for _, op := range []string{"createApplyRequest", "deleteClusterDescription", "replaceClusterIntent", "replaceClusterLead", "createUpgradeRequest"} {
+		if ok, _ := Allowed(whole, op, on("cl-1")); !ok {
+			t.Errorf("%s: refused to the same token without a limit", op)
+		}
+	}
+	if ok, _ := Allowed(limited, "replaceClusterDescription", on("cl-2")); ok {
+		t.Error("a token limited to one cluster's description wrote another's")
+	}
+	odd := *limited
+	odd.Limit = "everything"
+	if ok, _ := Allowed(&odd, "getCluster", on("cl-1")); ok {
+		t.Error("a limit the hub does not know allowed a call")
 	}
 }
 

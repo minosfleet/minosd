@@ -214,6 +214,14 @@ func (s *Server) CreateClusterDescription(ctx context.Context, req server.Create
 			resp = server.CreateClusterDescription422ApplicationProblemPlusJSONResponse(descriptionRefused(problems))
 			return nil
 		}
+		refusal, activate, err := s.leadGate(ctx, q, req.ClusterId, d)
+		if err != nil {
+			return err
+		}
+		if refusal != nil {
+			resp = server.CreateClusterDescription409ApplicationProblemPlusJSONResponse(*refusal)
+			return nil
+		}
 		prevIntent, conflict, err := describedIntentPrev(ctx, q, req.ClusterId)
 		if err != nil {
 			return err
@@ -228,6 +236,11 @@ func (s *Server) CreateClusterDescription(ctx context.Context, req server.Create
 		}
 		if _, err := s.saveDescribed(ctx, q, ev, req.ClusterId, d, prevIntent); err != nil {
 			return err
+		}
+		if activate {
+			if err := s.activateLead(ctx, q, req.ClusterId); err != nil {
+				return err
+			}
 		}
 		view := descriptionView(row, u)
 		// The idempotency record keeps the answer without the text and
@@ -339,6 +352,19 @@ func (s *Server) ReplaceClusterDescription(ctx context.Context, req server.Repla
 			resp = server.ReplaceClusterDescription422ApplicationProblemPlusJSONResponse(descriptionRefused(problems))
 			return nil
 		}
+		refusal, activate, err := s.leadGate(ctx, q, req.ClusterId, d)
+		if err != nil {
+			return err
+		}
+		if refusal != nil {
+			resp = server.ReplaceClusterDescription409ApplicationProblemPlusJSONResponse(*refusal)
+			return nil
+		}
+		if activate {
+			if err := s.activateLead(ctx, q, req.ClusterId); err != nil {
+				return err
+			}
+		}
 		if !same {
 			prevIntent, conflict, err := describedIntentPrev(ctx, q, req.ClusterId)
 			if err != nil {
@@ -384,6 +410,12 @@ func (s *Server) DeleteClusterDescription(ctx context.Context, req server.Delete
 		}
 		if req.Params.IfMatch != nil && !matchesIfMatch(*req.Params.IfMatch, row.Etag) {
 			resp = server.DeleteClusterDescription412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag: the description changed since it was read; read it again"))
+			return nil
+		}
+		if refusal, _, err := s.leadGate(ctx, q, req.ClusterId, nil); err != nil {
+			return err
+		} else if refusal != nil {
+			resp = server.DeleteClusterDescription409ApplicationProblemPlusJSONResponse(*refusal)
 			return nil
 		}
 		if _, err := q.DeleteClusterDescription(ctx, req.ClusterId); err != nil {

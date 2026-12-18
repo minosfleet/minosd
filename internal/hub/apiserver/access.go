@@ -930,6 +930,9 @@ func tokenView(t store.Token) (server.Token, error) {
 		LastUsedAt:  store.NullTime(t.LastUsedAt),
 		Kind:        server.TokenKind(t.Kind),
 	}
+	if t.LimitedTo != "" {
+		out.Limit = ptr(server.TokenLimit(t.LimitedTo))
+	}
 	if err := json.Unmarshal([]byte(t.ClusterIds), &out.ClusterIds); err != nil {
 		return out, fmt.Errorf("clusters of token %s: %w", t.ID, err)
 	}
@@ -957,6 +960,19 @@ func mayManageToken(ctx context.Context, t store.Token) bool {
 		return t.ID == p.TokenID
 	}
 	return false
+}
+
+// tokenLimitProblem is what is wrong with a token's limit, or "": a token
+// limited to a description is of role operator and scope clusters, with
+// exactly one cluster.
+func tokenLimitProblem(l server.TokenLimit, role server.Role, scope server.Scope, clusterIDs []string) string {
+	if l != server.TokenLimitDescription {
+		return fmt.Sprintf("limit %q is not one this hub knows", l)
+	}
+	if role != server.Operator || scope != server.ScopeClusters || len(clusterIDs) != 1 {
+		return "a token limited to a description is of role operator and scope clusters, with exactly one cluster"
+	}
+	return ""
 }
 
 // CreateToken issues a token for the person who asks. Its secret value is in
@@ -998,6 +1014,14 @@ func (s *Server) CreateToken(ctx context.Context, req server.CreateTokenRequestO
 		// Whether the caller holds what the token asks for is decided
 		// before the clusters are looked up, so that the answer does not
 		// say whether a cluster the caller may not see exists.
+		limit := ""
+		if body.Limit != nil {
+			if msg := tokenLimitProblem(*body.Limit, body.Role, body.Scope, body.ClusterIds); msg != "" {
+				resp = server.CreateToken422ApplicationProblemPlusJSONResponse(problem(422, msg))
+				return nil
+			}
+			limit = string(*body.Limit)
+		}
 		if !p.Covers(grant) {
 			resp = server.CreateToken403ApplicationProblemPlusJSONResponse(problem(403, "a token cannot be granted more than its creator holds"))
 			return nil
@@ -1010,7 +1034,7 @@ func (s *Server) CreateToken(ctx context.Context, req server.CreateTokenRequestO
 		}
 		secret, hash := auth.NewSecret(auth.TokenPrefix)
 		row := store.Token{Kind: store.TokenKindAPI, ID: newID("tk"), SecretHash: hash, Description: body.Description, Role: string(body.Role), Scope: string(body.Scope),
-			ClusterIds: mustJSON(nonNil(body.ClusterIds)), ExpiresAt: store.Micros(body.ExpiresAt), CreatedAt: store.Micros(now), CreatedBy: p.UserID}
+			ClusterIds: mustJSON(nonNil(body.ClusterIds)), ExpiresAt: store.Micros(body.ExpiresAt), CreatedAt: store.Micros(now), CreatedBy: p.UserID, LimitedTo: limit}
 		if err := q.InsertToken(ctx, row); err != nil {
 			return err
 		}
@@ -1024,7 +1048,7 @@ func (s *Server) CreateToken(ctx context.Context, req server.CreateTokenRequestO
 		ev.Publish(server.ResourceKindToken, row.ID, server.Created, "")
 		resp = server.CreateToken201JSONResponse{
 			Body: server.TokenIssued{Id: v.Id, Description: v.Description, Role: v.Role, Scope: v.Scope, ClusterIds: v.ClusterIds,
-				ExpiresAt: v.ExpiresAt, CreatedAt: v.CreatedAt, CreatedBy: v.CreatedBy, Kind: v.Kind, Secret: secret},
+				ExpiresAt: v.ExpiresAt, CreatedAt: v.CreatedAt, CreatedBy: v.CreatedBy, Kind: v.Kind, Limit: v.Limit, Secret: secret},
 			Headers: server.CreateToken201ResponseHeaders{CacheControl: "no-store", Location: apiPrefix + "/tokens/" + v.Id},
 		}
 		return nil

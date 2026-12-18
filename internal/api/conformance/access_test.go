@@ -151,8 +151,10 @@ var needs = map[string]need{
 	"createClusterDescription":    {2, "cluster", false},
 	"getClusterDescription":       {1, "cluster", false},
 	"getClusterDescriptionExport": {1, "cluster", false},
+	"getClusterLead":              {1, "cluster", false},
 	"replaceClusterDescription":   {2, "cluster", false},
 	"deleteClusterDescription":    {2, "cluster", false},
+	"replaceClusterLead":          {2, "cluster", false},
 
 	// The intent: viewers read it, operators write it, like the cluster.
 	"createClusterIntent":    {2, "cluster", false},
@@ -366,6 +368,8 @@ func TestPermissions(t *testing.T) {
 		// the next get 409, a replace with a stale If-Match 412.
 		"createClusterDescription":  permDescription("perm.by"),
 		"replaceClusterDescription": permDescription("perm.replaced"),
+		// The hub leads cluster a: the same lead again changes nothing.
+		"replaceClusterLead": `{"by":"hub"}`,
 		// The first caller let through declares cluster a's intent; the
 		// next get 409, a replace with a stale If-Match 412.
 		"createClusterIntent":  `{"patches":"machine:\n  sysctls:\n    perm.by: \"%CALLER%\"\n"}`,

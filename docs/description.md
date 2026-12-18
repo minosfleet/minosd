@@ -154,6 +154,29 @@ intent imported whole is refused, as is one rendering to more than 100
 layers, or past the 256 KiB the agent reads at once (with 512 bytes a
 layer).
 
+## Who leads
+
+By default the hub leads: a push by any operator of the cluster is
+taken. To make a pipeline the only writer, create a token for it and
+move the lead:
+
+```sh
+minosctl token create --description CI --role operator --cluster-id ID --limit description
+curl -X PUT .../clusters/ID/lead -H 'If-Match: "hub"' \
+  -d '{"by":"external","source":"git@example.org:fleet.git","writerId":"tk-..."}'
+```
+
+A token with the `description` limit can read the cluster, its intent
+and its description, and push the description; nothing else. The lead
+stays `pending` until that token pushes a description equal to the one
+on the hub (or to the export, when there is none): the same versions
+and the same rendered layers, byte for byte; names, files and comments
+do not count. A push that differs is refused (409, `lead-not-equal`)
+with the differences, and nothing is saved. Then the lead is `active`,
+and every other push or delete of the description is refused (409,
+`led-elsewhere`, naming the source). `PUT` with `{"by":"hub"}` takes the
+lead back at any time and deletes the writer's token.
+
 ## Not yet
 
 Rendering the Talos version, the rollout, image schematics, groups
