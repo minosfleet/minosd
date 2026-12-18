@@ -5,9 +5,8 @@ Date: 2026-12-18
 ## Context
 
 A description kept on the hub (0188) changed nothing: the intent, which
-the agent compares and the manage mode applies, was written apart. The
-description's layers (all, role, group, machine) are not the intent's
-targets (role, labels, machine), and the agent reads only those.
+the agent compares and applies, was written apart, with other targets
+(role, labels, machine) than the description's.
 
 ## Decision
 
@@ -19,8 +18,10 @@ targets (role, labels, machine), and the agent reads only those.
   - `to: group`: a match layer for each member;
   - `to: machine`: a match layer by the machine's key.
 - Positions put `all` before `role`, and a group before a machine, so
-  every machine gets the layers in the order the offline render gives.
-  A test holds the two orders equal.
+  every listed machine gets the layers in the order the offline render
+  gives; a test holds the two orders equal. `all` and `role` reach every
+  machine of the cluster of that role, listed or not, and are validated
+  for each role they reach.
 - While a description is kept, every other write of the intent (its
   text, its layers, a revert, a config import's save or resolution)
   gets 409 `describedCluster`. Deleting the description leaves the
@@ -28,16 +29,20 @@ targets (role, labels, machine), and the agent reads only those.
 - Refused at save, on the hub and in `push`:
   - `replace`, which would need `$patch: delete` beyond node labels and
     taints;
-  - a rendering past the intent's limits (100 layers, 1 MiB);
-  - a machine key the intent's rule refuses.
+  - a rendering past 100 layers or 224 KiB of text, what the agent
+    reads of an intent at once;
+  - a machine key the intent's rule refuses, and two keys the agent
+    reads as one.
+- The first push over an intent written apart needs `--replace-intent`.
+  The 409s carry the problem type `described-cluster`.
 - An intent of the whole form is not replaced: 409.
 
 ## Consequences
 
-- The agent is unchanged. A described cluster's intent can be read,
-  compared and applied as any other.
-- `to: all` and each group member copy the layer's text into the
-  intent, so a large description reaches the intent's limits sooner
-  than its own.
+- The agent is unchanged: a described intent is read, compared and
+  applied as any other.
+- `to: all` and each group member copy the text, so limits come sooner.
+- A machine's `role` in the file is not compared with the cluster's
+  yet: a wrong one gives it the other role's layers.
 - `replace` stays in the offline render only, until the hub may delete
   more than labels and taints.

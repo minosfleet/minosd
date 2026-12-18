@@ -104,3 +104,20 @@ func describedIntentPrev(ctx context.Context, q store.Queries, clusterID string)
 	}
 	return &cur, isWhole(&cur), nil
 }
+
+// describedProblemType names the problem of a write of a described
+// cluster's intent, so that a client tells it from another 409 of the
+// same operation without reading the detail.
+const describedProblemType = "https://minosd.io/problems/described-cluster"
+
+func describedProblem() server.Problem {
+	p := problem(409, describedCluster)
+	p.Type = ptr(describedProblemType)
+	return p
+}
+
+func describedConfigImportProblem() server.ConfigImportProblem {
+	p := configImportProblem(describedCluster, server.ConfigImportConflictDescribedCluster)
+	p.Type = ptr(describedProblemType)
+	return p
+}

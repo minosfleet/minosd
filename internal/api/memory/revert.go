@@ -47,7 +47,7 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 	}
 	// Only its description writes a described cluster's intent.
 	if _, ok := s.descriptions[req.ClusterId]; ok {
-		return server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(409, describedCluster), &core.RevertError{Reason: string(server.IntentRevertRefusedDescribedCluster)})), nil
+		return server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(describedProblem(), &core.RevertError{Reason: string(server.IntentRevertRefusedDescribedCluster)})), nil
 	}
 	in, ok := s.intents[req.ClusterId]
 	if !ok {

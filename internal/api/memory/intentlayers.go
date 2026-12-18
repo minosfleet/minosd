@@ -145,7 +145,7 @@ func (s *Server) CreateIntentLayer(_ context.Context, req server.CreateIntentLay
 	}
 	// Only its description writes a described cluster's intent.
 	if _, ok := s.descriptions[req.ClusterId]; ok {
-		return server.CreateIntentLayer409ApplicationProblemPlusJSONResponse(problem(409, describedCluster)), nil
+		return server.CreateIntentLayer409ApplicationProblemPlusJSONResponse(describedProblem()), nil
 	}
 	body := *req.Body
 	scope := "createIntentLayer/" + req.ClusterId
@@ -213,7 +213,7 @@ func (s *Server) ReplaceIntentLayer(_ context.Context, req server.ReplaceIntentL
 	}
 	// Only its description writes a described cluster's intent.
 	if _, ok := s.descriptions[req.ClusterId]; ok {
-		return server.ReplaceIntentLayer409ApplicationProblemPlusJSONResponse(problem(409, describedCluster)), nil
+		return server.ReplaceIntentLayer409ApplicationProblemPlusJSONResponse(describedProblem()), nil
 	}
 	l, ok := s.intentLayers[req.ClusterId][req.LayerId]
 	if !ok {
@@ -268,7 +268,7 @@ func (s *Server) DeleteIntentLayer(_ context.Context, req server.DeleteIntentLay
 	}
 	// Only its description writes a described cluster's intent.
 	if _, ok := s.descriptions[req.ClusterId]; ok {
-		return server.DeleteIntentLayer409ApplicationProblemPlusJSONResponse(problem(409, describedCluster)), nil
+		return server.DeleteIntentLayer409ApplicationProblemPlusJSONResponse(describedProblem()), nil
 	}
 	l, ok := s.intentLayers[req.ClusterId][req.LayerId]
 	if !ok {

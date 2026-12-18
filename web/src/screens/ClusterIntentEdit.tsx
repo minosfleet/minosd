@@ -14,7 +14,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 
-import { ApiError } from "../api/fetcher";
+import { ApiError, describedClusterText, isDescribedCluster } from "../api/fetcher";
 import { createClusterIntent, deleteClusterIntent, getGetClusterIntentQueryKey, getGetClusterIntentQueryOptions, replaceClusterIntent } from "../api/gen/minosd";
 import type { Cluster, ClusterIntent, IntentRefusedPart } from "../api/gen/minosd.schemas";
 import { count, plural, utc } from "../lib/format";
@@ -416,6 +416,11 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
                 setOutcome({ kind: "notDeleted" });
                 return;
               }
+              if (isDescribedCluster(e)) {
+                setDeleting(false);
+                setOutcome({ kind: "failed", text: describedClusterText });
+                return;
+              }
               // Already gone (deleted elsewhere, or a first answer was lost): what was asked for is done.
               if (!(e instanceof ApiError && e.status === 404)) {
                 throw e;
@@ -440,6 +445,9 @@ function outcomeOf(e: unknown, replace: boolean): Outcome {
     const refused = (e.problem as { refused?: IntentRefusedPart[] } | undefined)?.refused;
     if (e.status === 422 && Array.isArray(refused) && refused.length) {
       return { kind: "refused", parts: refused };
+    }
+    if (isDescribedCluster(e)) {
+      return { kind: "failed", text: describedClusterText };
     }
     if (e.status === 412 || e.status === 409) {
       return { kind: "moved" };

@@ -139,8 +139,19 @@ func replacePath(r string) (doc string, names []string, ok bool) {
 
 var kindForm = regexp.MustCompile(`^[A-Z][A-Za-z0-9]{0,63}$`)
 
-// rolesOf are the roles of the machines a target reaches.
+// rolesOf are the roles a target's layer is validated for: both for
+// `to: all` and the one for `to: role`, whatever machines the file lists,
+// since on the hub they reach every machine of the cluster of that role;
+// the roles of the listed machines it reaches otherwise.
 func (d *Description) rolesOf(t Target) []machine.Type {
+	switch {
+	case t.All:
+		return []machine.Type{machine.TypeControlPlane, machine.TypeWorker}
+	case t.Role == RoleControlPlane:
+		return []machine.Type{machine.TypeControlPlane}
+	case t.Role != "":
+		return []machine.Type{machine.TypeWorker}
+	}
 	var out []machine.Type
 	for _, m := range d.Machines {
 		if !reaches(t, m) {

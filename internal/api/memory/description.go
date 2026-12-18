@@ -250,7 +250,16 @@ func (s *Server) saveDescribed(clusterID string, d *describe.Description) error 
 	delete(s.intentLayers, clusterID)
 	s.intentLayers[clusterID] = map[string]*server.IntentLayer{}
 	for _, r := range rendered {
-		t, err := intent.DescribedTarget(r)
+		target, err := intent.DescribedTarget(r)
+		if err != nil {
+			return err
+		}
+		// Kept as the hub keeps it: read, as a layer's target is.
+		read, bad := intent.ReadTarget(target)
+		if bad != "" {
+			return fmt.Errorf("memory: a rendered layer's target: %s", bad)
+		}
+		t, _, err := intent.StoredTarget(read.JSON)
 		if err != nil {
 			return err
 		}
@@ -269,4 +278,20 @@ func (s *Server) saveDescribed(clusterID string, d *describe.Description) error 
 	in := s.saveIntentForm(clusterID, "", server.IntentFormPatches, prev)
 	s.events.publish(server.ResourceKindClusterIntent, in.Id, action, clusterID)
 	return nil
+}
+
+// describedProblemType is the hub's type of the problem of a write of a
+// described cluster's intent.
+const describedProblemType = "https://minosd.io/problems/described-cluster"
+
+func describedProblem() server.Problem {
+	p := problem(409, describedCluster)
+	p.Type = ptr(describedProblemType)
+	return p
+}
+
+func describedConfigImportProblem() server.ConfigImportProblem {
+	p := configImportProblem(describedCluster, server.ConfigImportConflictDescribedCluster)
+	p.Type = ptr(describedProblemType)
+	return p
 }

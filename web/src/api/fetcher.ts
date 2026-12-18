@@ -14,10 +14,20 @@ export const FORBIDDEN = "minosd:forbidden";
 
 /** Problem details (RFC 9457), as every error of the API is. */
 export interface ProblemDetails {
+  type?: string;
   title?: string;
   status?: number;
   detail?: string;
 }
+
+/** The problem type of a write of an intent that only the cluster's description writes. */
+export const describedClusterType = "https://minosd.io/problems/described-cluster";
+
+/** What the console says of it. */
+export const describedClusterText = "the cluster has a description: change it in the description's files and push them, or delete the description to edit here";
+
+/** Whether an error is the hub's refusal to write a described cluster's intent. */
+export const isDescribedCluster = (e: unknown): boolean => e instanceof ApiError && e.status === 409 && e.problem?.type === describedClusterType;
 
 /** An answer of the API that is not a success. */
 export class ApiError extends Error {

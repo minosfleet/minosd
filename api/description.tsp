@@ -1,5 +1,5 @@
 // A cluster's description: the owner's files of minosd's own format (minosd.io/v1alpha1, kind
-// Cluster), kept by the hub exactly as written. The hub does not apply it yet.
+// Cluster), kept by the hub exactly as written and rendered into the cluster's intent.
 
 import "@typespec/http";
 import "@typespec/openapi";
@@ -43,8 +43,9 @@ model DescriptionVersions {
  * names, which a pull gives back unchanged. The hub keeps it only when nothing in it is refused or
  * invalid. It holds no secret of the cluster: the files are refused where the intent refuses text
  * (key material anywhere, a field Talos redacts in a layer), a file at the path the description
- * names for its secrets bundle is refused, and so is a machine named by its UUID. The hub does not
- * apply it, and the cluster's intent is not changed by it.
+ * names for its secrets bundle is refused, and so is a machine named by its UUID. Saving it makes
+ * the cluster's intent its rendering (see createClusterDescription); the hub applies the intent
+ * only as an apply request asks.
  */
 model ClusterDescription {
   /** The description's id: a new one each time a description is created for the cluster. */
@@ -166,8 +167,9 @@ interface ClusterDescriptions {
    * description's rendering, its next version: the patches form, no text of its own, one layer per
    * target (a pair of role layers for `to: all`, a match layer for each member of a group and for
    * each machine), each machine given the layers in the description's order. From then on only the
-   * description writes the intent: every other write of it gets 409 (describedCluster) until the
-   * description is deleted. A cluster that already has a description gets 409: the client reads it,
+   * description writes the intent: every other write of it gets 409, of the problem type
+   * https://minosd.io/problems/described-cluster (and the word describedCluster where the problem
+   * has one), until the description is deleted. A cluster that already has a description gets 409: the client reads it,
    * and replaces it with its etag. An intent of the whole form is not replaced: 409. A description
    * with anything refused or invalid gets 422 with every problem, also one the intent could not hold
    * (`replace`, more than 100 layers or 1 MiB of layer text once rendered).

@@ -38,6 +38,7 @@ const refusals: Record<string, string> = {
   notConfirmed: "no machine was changed by this apply",
   notLatest: "a later version exists: revert it first",
   notRemovable: "a map or a list cannot be removed: leave it or write a value",
+  describedCluster: "the cluster has a description: revert in the description's files and push them",
 };
 
 type Choice = { action: IntentRevertChoiceAction; value: string };

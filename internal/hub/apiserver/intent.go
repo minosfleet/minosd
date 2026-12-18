@@ -286,7 +286,7 @@ func (s *Server) CreateClusterIntent(ctx context.Context, req server.CreateClust
 		// Only its description writes a described cluster's intent.
 		if d, err := described(ctx, q, req.ClusterId); err != nil || d {
 			if d {
-				resp = server.CreateClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, describedCluster))
+				resp = server.CreateClusterIntent409ApplicationProblemPlusJSONResponse(describedProblem())
 			}
 			return err
 		}
@@ -430,7 +430,7 @@ func (s *Server) ReplaceClusterIntent(ctx context.Context, req server.ReplaceClu
 		// Only its description writes a described cluster's intent.
 		if d, err := described(ctx, q, req.ClusterId); err != nil || d {
 			if d {
-				resp = server.ReplaceClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, describedCluster))
+				resp = server.ReplaceClusterIntent409ApplicationProblemPlusJSONResponse(describedProblem())
 			}
 			return err
 		}
@@ -490,7 +490,7 @@ func (s *Server) DeleteClusterIntent(ctx context.Context, req server.DeleteClust
 		// Only its description writes a described cluster's intent.
 		if d, err := described(ctx, q, req.ClusterId); err != nil || d {
 			if d {
-				resp = server.DeleteClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, describedCluster))
+				resp = server.DeleteClusterIntent409ApplicationProblemPlusJSONResponse(describedProblem())
 			}
 			return err
 		}

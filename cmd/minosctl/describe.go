@@ -19,7 +19,8 @@ kind Cluster) and the layer files it names. validate and render work on
 this machine only: they talk to no hub and to no cluster, and send
 nothing. plan reads the cluster and its description from the hub and
 sends nothing. push sends the description's files to the hub, which
-keeps them; it does not apply them.
+keeps them and makes their rendering the cluster's intent: what the
+agent compares and an apply request applies.
 
   minosctl describe validate -f FILE [--values FILE]
         check the description and every layer: the hub's refusal of
@@ -44,7 +45,9 @@ keeps them; it does not apply them.
         keeps nothing it refuses. A push replaces the version this
         directory last pulled or pushed, named in
         .minosd-description.json; when the hub's changed since, it is
-        refused (exit 1): pull again, or --force replaces it
+        refused (exit 1): pull again, or --force replaces it. The first
+        push over an intent written apart is refused unless
+        --replace-intent: from then on only pushes change the intent
   minosctl describe pull --cluster-id ID --out DIR
         write the hub's description to DIR, the files as they were
         pushed, and .minosd-description.json

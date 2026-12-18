@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
@@ -245,5 +247,36 @@ func TestDescribePlanForAViewer(t *testing.T) {
 	}
 	if code, _, _ = minosctl("describe", "plan", "--cluster-id", "cl-1"); code != 2 {
 		t.Errorf("wrong usage: %d, want 2", code)
+	}
+}
+
+// The first push over an intent written apart is refused unless asked:
+// it would replace that intent with the description's rendering.
+func TestDescribeFirstPushReplacesAnIntentOnlyWhenAsked(t *testing.T) {
+	url, ca, clusterID, _ := intentHub(t)
+	pemBytes, err := os.ReadFile(ca)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	pool.AppendCertsFromPEM(pemBytes)
+	hc := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}}
+	req, _ := http.NewRequest(http.MethodPost, url+"/api/v1alpha1/clusters/"+clusterID+"/intent", strings.NewReader(`{"patches":"machine:\n  sysctls:\n    a.b: \"1\"\n"}`))
+	req.Header.Set("Authorization", "Bearer "+goodToken)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create intent: %d", resp.StatusCode)
+	}
+	args := []string{"describe", "push", "-f", filepath.Join(describedCopy(t, false), "cluster.yaml"), "--cluster-id", clusterID, "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)}
+	if code, _, errOut := minosctl(args...); code != 1 || !strings.Contains(errOut, "has an intent (version 1) written apart") || !strings.Contains(errOut, "--replace-intent") {
+		t.Errorf("without the flag: %d %s", code, errOut)
+	}
+	if code, out, errOut := minosctl(append(args, "--replace-intent")...); code != 0 || !strings.Contains(out, "the cluster's intent is its rendering now") {
+		t.Errorf("with it: %d %s %s", code, out, errOut)
 	}
 }

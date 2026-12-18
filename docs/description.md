@@ -129,12 +129,16 @@ description changed since then is refused. Pull again, or `--force`.
 Only operators and admins of the cluster read the files.
 
 Each push makes the cluster's intent its next version: role layers for
-`to: all` and `to: role`, a layer for each member of a group and for
-each machine, matched in the cluster by its key, in the order above.
-While a description is kept, only a push changes the intent; its other
-writes are refused until the description is deleted, which leaves the
-intent as it was. A push over an intent imported whole is refused, as
-is one that renders to more than 100 layers or 1 MiB.
+`to: all` and `to: role`, which reach every machine of the cluster of
+that role, listed in the file or not; a layer for each member of a
+group and for each machine, matched in the cluster by its key; in the
+order above. Check a machine's `role` in the file: the hub does not yet
+compare it with the cluster's. The first push over an intent written
+apart needs `--replace-intent`. While a description is kept, only a push
+changes the intent; its other writes are refused until the description
+is deleted, which leaves the intent as last rendered. A push over an
+intent imported whole is refused, as is one that renders to more than
+100 layers or 224 KiB of layer text, what the agent reads at once.
 
 ## Not yet
 
