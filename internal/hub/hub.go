@@ -230,9 +230,10 @@ func NewAPI(o APIOptions) (*API, error) {
 	h = withClients(h, clients)
 	h = outsideChain(h, o, o.TrustedProxies)
 	a := &API{Handler: h, Server: srv, Auth: svc, SignIn: signIn, Audit: rec, Events: log}
-	// Without minosctl to serve, no line names the agents' address, so it
-	// serves nothing of the attach either.
-	if o.AttachLinks.AgentsServeAttach && len(o.AttachLinks.LinkCAPEM) > 0 && o.Clients != nil {
+	// Without the script's sum (Run sets it only when the hub carries
+	// minosctl) no line names the agents' address, so it serves nothing
+	// of the attach either.
+	if o.AttachLinks.AgentsServeAttach && len(o.AttachLinks.LinkCAPEM) > 0 && o.AttachLinks.ScriptSHA256 != "" {
 		// The agents' address: the same fetch and files, with the same
 		// limits per source, and the link CA; nothing of the API. Its
 		// clients connect to it directly: no proxy names them.
