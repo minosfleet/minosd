@@ -356,7 +356,7 @@ func TestDescribePullWritesTheExportWithoutADescription(t *testing.T) {
 	out := t.TempDir()
 	args := []string{"describe", "pull", "--cluster-id", "cl-1", "--out", out, "--hub-url", ts.URL, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)}
 	code, stdout, errOut := minosctl(args...)
-	if code != 0 || !strings.Contains(stdout, "wrote the export of its intent (from the intent's version 4), 2 files") || !strings.Contains(stdout, "--replace-intent") || !strings.Contains(stdout, "group by labels") {
+	if code != 0 || !strings.Contains(stdout, "wrote its export (its intent's version 4), 2 files") || !strings.Contains(stdout, "--replace-intent") || !strings.Contains(stdout, "group by labels") {
 		t.Fatalf("%d %s %s", code, stdout, errOut)
 	}
 	if b, err := os.ReadFile(filepath.Join(out, "patches", "all.yaml")); err != nil || string(b) != "machine: {}\n" {

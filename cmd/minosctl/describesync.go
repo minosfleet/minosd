@@ -322,11 +322,11 @@ func runDescribePull(ctx context.Context, args []string, stdout, stderr io.Write
 		}
 	}
 	if ex != nil {
-		from := "the cluster has no intent"
+		from := "its machines and versions only: the cluster has no intent"
 		if ex.IntentVersion != nil {
-			from = fmt.Sprintf("from the intent's version %d", *ex.IntentVersion)
+			from = fmt.Sprintf("its intent's version %d", *ex.IntentVersion)
 		}
-		fmt.Fprintf(stdout, "the hub keeps no description of the cluster: wrote the export of its intent (%s), %d files, in %s. Review it; its first push replaces the intent, whatever version it is then, with its rendering (push --replace-intent)\n", from, len(files), out)
+		fmt.Fprintf(stdout, "the hub keeps no description of the cluster: wrote its export (%s), %d files, in %s. Review it; its first push replaces the intent, whatever version it is then, with its rendering (push --replace-intent)\n", from, len(files), out)
 		if ex.Partial {
 			fmt.Fprintln(stdout, "partial: not exported:")
 			for _, o := range ex.Omitted {

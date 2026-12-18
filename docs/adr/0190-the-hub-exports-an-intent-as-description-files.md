@@ -21,7 +21,7 @@ configuration, Pulumi's import, Kubernetes' `kubectl get -o yaml`.
   matched by its host name, or by its address when the name did not
   leave the cluster in clear or is shared.
 - `base: imported`, with the newest released Talos and kubelet
-  versions the machines run. With no machine reporting both, the answer is 409.
+  versions the machines run; without either, 409.
 - What the format cannot say is not guessed: the whole form, a labels
   layer, removals, a text the hub now refuses, a layer whose machine
   cannot be named. Each is listed with a reason, and the export says it

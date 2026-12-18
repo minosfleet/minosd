@@ -3948,7 +3948,7 @@ export const getGetClusterDescriptionExportUrl = (clusterId: string,) => {
  * intent, whatever version it is then, with their rendering, which gives every listed machine the
  * same layers for what was exported (push with --replace-intent in minosctl). An intent larger
  * than a description holds (101 files, 100 layers once rendered) exports to files a push refuses,
- * with the reason. A cluster none of whose machines reports a released Talos and kubelet version
+ * with the reason. A cluster where no machine reports a released Talos version, or none a released kubelet version,
  * gets 409: the files would have no versions to name.
  */
 export const getClusterDescriptionExport = async (clusterId: string, options?: Parameters<typeof apiFetch>[1]): Promise<DescriptionExport> => {
@@ -4001,7 +4001,7 @@ export type GetClusterDescriptionExportQueryError = Problem
  * intent, whatever version it is then, with their rendering, which gives every listed machine the
  * same layers for what was exported (push with --replace-intent in minosctl). An intent larger
  * than a description holds (101 files, 100 layers once rendered) exports to files a push refuses,
- * with the reason. A cluster none of whose machines reports a released Talos and kubelet version
+ * with the reason. A cluster where no machine reports a released Talos version, or none a released kubelet version,
  * gets 409: the files would have no versions to name.
  */
 export function useGetClusterDescriptionExport<TData = Awaited<ReturnType<typeof getClusterDescriptionExport>>, TError = Problem>(
@@ -4020,7 +4020,7 @@ export function useGetClusterDescriptionExport<TData = Awaited<ReturnType<typeof
  * intent, whatever version it is then, with their rendering, which gives every listed machine the
  * same layers for what was exported (push with --replace-intent in minosctl). An intent larger
  * than a description holds (101 files, 100 layers once rendered) exports to files a push refuses,
- * with the reason. A cluster none of whose machines reports a released Talos and kubelet version
+ * with the reason. A cluster where no machine reports a released Talos version, or none a released kubelet version,
  * gets 409: the files would have no versions to name.
  */
 export function useGetClusterDescriptionExport<TData = Awaited<ReturnType<typeof getClusterDescriptionExport>>, TError = Problem>(
@@ -4039,7 +4039,7 @@ export function useGetClusterDescriptionExport<TData = Awaited<ReturnType<typeof
  * intent, whatever version it is then, with their rendering, which gives every listed machine the
  * same layers for what was exported (push with --replace-intent in minosctl). An intent larger
  * than a description holds (101 files, 100 layers once rendered) exports to files a push refuses,
- * with the reason. A cluster none of whose machines reports a released Talos and kubelet version
+ * with the reason. A cluster where no machine reports a released Talos version, or none a released kubelet version,
  * gets 409: the files would have no versions to name.
  */
 export function useGetClusterDescriptionExport<TData = Awaited<ReturnType<typeof getClusterDescriptionExport>>, TError = Problem>(
@@ -4052,7 +4052,7 @@ export function useGetClusterDescriptionExport<TData = Awaited<ReturnType<typeof
  * intent, whatever version it is then, with their rendering, which gives every listed machine the
  * same layers for what was exported (push with --replace-intent in minosctl). An intent larger
  * than a description holds (101 files, 100 layers once rendered) exports to files a push refuses,
- * with the reason. A cluster none of whose machines reports a released Talos and kubelet version
+ * with the reason. A cluster where no machine reports a released Talos version, or none a released kubelet version,
  * gets 409: the files would have no versions to name.
  */
 export function useGetClusterDescriptionExport<TData = Awaited<ReturnType<typeof getClusterDescriptionExport>>, TError = Problem>(

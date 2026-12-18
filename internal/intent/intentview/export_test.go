@@ -184,14 +184,19 @@ func TestAnExportSaysWhatItCannotExport(t *testing.T) {
 	secretLayer := aLayer(t, "ly-sec", `{"kind":"role","role":"worker"}`, secret, 1)
 	several := aLayer(t, "ly-sev", `{"kind":"match","match":{"serial":"SN-1"}}`, sysctl("3"), 0)
 	several.Matched = &server.IntentLayerMatched{State: server.IntentMatchSeveral, MachineIds: []string{"m-1", "m-2"}}
+	// Each half of "matched to one machine" alone.
+	severalOne := aLayer(t, "ly-sev1", `{"kind":"match","match":{"serial":"SN-2"}}`, sysctl("3"), 1)
+	severalOne.Matched = &server.IntentLayerMatched{State: server.IntentMatchSeveral, MachineIds: []string{"m-1"}}
+	matchedTwo := aLayer(t, "ly-sev2", `{"kind":"match","match":{"serial":"SN-3"}}`, sysctl("3"), 2)
+	matchedTwo.Matched = &server.IntentLayerMatched{State: server.IntentMatchMatched, MachineIds: []string{"m-1", "m-2"}}
 	ok := sysctl("1")
 	removing := &server.ClusterIntent{Version: 2, Patches: &ok, Removals: &[]server.IntentRemoval{{Document: "v1alpha1", Path: "machine.sysctls"}}}
-	ex, err = ExportOf("c", removing, []server.IntentLayer{refusedLayer, secretLayer, several}, machines)
+	ex, err = ExportOf("c", removing, []server.IntentLayer{refusedLayer, secretLayer, several, severalOne, matchedTwo}, machines)
 	got := map[server.DescriptionExportOmission]int{}
 	for _, o := range ex.Omitted {
 		got[o.Omission]++
 	}
-	if err != nil || len(ex.Files) != 1 || got[server.ExportOmittedRefusedText] != 2 || got[server.ExportOmittedMatchUnresolved] != 1 || got[server.ExportOmittedRemovals] != 1 {
+	if err != nil || len(ex.Files) != 1 || got[server.ExportOmittedRefusedText] != 2 || got[server.ExportOmittedMatchUnresolved] != 3 || got[server.ExportOmittedRemovals] != 1 {
 		t.Errorf("left out: %v %v %d", err, ex.Omitted, len(ex.Files))
 	}
 	for _, f := range ex.Files {
