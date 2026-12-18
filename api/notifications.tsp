@@ -56,6 +56,13 @@ enum NotificationKind {
    * first appears.
    */
   wentBack,
+
+  /**
+   * A description saved for the cluster names a Talos or Kubernetes version newer than a machine of
+   * the cluster runs: an upgrade waits for a person, since a description starts none. Once per
+   * description version; the description's card says which versions.
+   */
+  upgradeWaits,
 }
 
 /** How an apply request ended, in one word. */

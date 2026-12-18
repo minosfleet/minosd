@@ -93,6 +93,12 @@ describe("the list of the bell", () => {
     expect(noteHref(n)).toBe("/clusters/cl-a");
   });
 
+  it("says a description asks for an upgrade and leads to its card, where the upgrade is started", () => {
+    const n: Notification = { id: "12", sequence: 12, at: "2026-12-18T12:00:00Z", clusterId: "cl-a", kind: "upgradeWaits" };
+    expect(noteWords(n)).toBe("Description asks for an upgrade; it waits for you");
+    expect(noteHref(n)).toBe("/clusters/cl-a/intent");
+  });
+
   it("marks all read up to the newest one shown", async () => {
     const sent: { path: string; ifMatch: string | null; body: unknown }[] = [];
     vi.stubGlobal(

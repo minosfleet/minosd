@@ -113,6 +113,12 @@ finished upgrade when that is newer. An older version exits 1 unless
 upgrade fails in CI before it is applied. With `--detailed-exitcode`
 it exits 2 when there is a change to make, as Terraform's plan.
 
+A push starts no upgrade. When the file's version is newer than a
+machine runs, `plan` and `push` say the upgrade waits for a person, the
+bell rings once for that description version, and the description's
+card offers "Upgrade to VERSION…" to operators: the usual wizard, at
+that version, with its checks.
+
 ```sh
 minosctl describe push -f cluster.yaml --cluster-id ID
 minosctl describe pull --cluster-id ID --out cluster/
@@ -196,6 +202,6 @@ applied until you ask, as with any version.
 ## Not yet
 
 Rendering the Talos version, the rollout, image schematics, groups
-chosen by node labels, starting an upgrade from the file, and the hub
+chosen by node labels, an upgrade started by the file alone, and the hub
 applying `replace`. These come with
 the parts of minosd that act on them.

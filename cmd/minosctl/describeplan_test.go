@@ -45,7 +45,7 @@ func TestDescribePlanRefusesAnOlderVersion(t *testing.T) {
 		return `{"observedAt":"2026-12-18T10:00:00Z","talosVersions":["` + talos + `"],"kubernetesVersions":["` + kube + `"],"health":"healthy","machines":{"total":3,"controlPlane":1,"worker":2,"ready":3}}`
 	}
 	code, out, errOut := plan(view("v1.14.7", "v1.35.9"))
-	if code != 0 || !strings.Contains(out, "talos: v1.14.7, as the cluster runs") || !strings.Contains(out, "kubernetes: an upgrade, v1.35.9 -> v1.36.3") {
+	if code != 0 || !strings.Contains(out, "talos: v1.14.7, as the cluster runs") || !strings.Contains(out, "kubernetes: an upgrade, v1.35.9 -> v1.36.3; it waits for a person: a push starts no upgrade") {
 		t.Errorf("an upgrade: exit %d\n%s\n%s", code, out, errOut)
 	}
 	code, out, errOut = plan(view("v1.14.7", "v1.37.0"))

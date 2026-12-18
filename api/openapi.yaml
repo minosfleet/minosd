@@ -14631,6 +14631,7 @@ components:
         - controlPlaneLeft
         - joinedOnOlderTalos
         - wentBack
+        - upgradeWaits
       description: What a notification is about. A later version may add a kind.
       x-enum-varnames:
         - NotificationApplyEnded

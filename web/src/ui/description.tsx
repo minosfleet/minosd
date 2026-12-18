@@ -12,6 +12,7 @@ import { Link } from "react-router";
 import { ApiError } from "../api/fetcher";
 import { deleteClusterDescription, getClusterDescription, getClusterDescriptionExport, getGetClusterDescriptionQueryOptions, getGetClusterLeadQueryOptions } from "../api/gen/minosd";
 import type { Cluster, ClusterDescription, DescriptionFile, DescriptionLayer, Machine } from "../api/gen/minosd.schemas";
+import { versionOrder } from "../lib/components";
 import { count, plural, utc } from "../lib/format";
 import { ledElsewhere } from "../lib/lead";
 import { tar } from "../lib/tar";
@@ -68,6 +69,37 @@ function reachWords(l: DescriptionLayer): string {
   return l.to === "all" ? "all" : `${l.to} ${l.name ?? ""}`;
 }
 
+/**
+ * The upgrade a description asks for, when a machine runs older than its
+ * version: a push starts none, so it waits for a person (the wizard at
+ * its version step, that version picked).
+ */
+export function upgradeWaiting(declared: string, runs: readonly (string | undefined)[]): boolean {
+  return runs.some((v) => v !== undefined && versionOrder(v, declared) < 0);
+}
+
+function Versions({ c, kind, declared, runs, label, operator }: { c: Cluster; kind: "talos" | "kubernetes"; declared: string; runs: (string | undefined)[]; label: string; operator: boolean }) {
+  const waits = upgradeWaiting(declared, runs);
+  const q = new URLSearchParams({ ...(kind === "kubernetes" ? { kind } : {}), step: "version", to: declared });
+  return (
+    <>
+      {declared} · {label} {running(runs)}
+      {waits && (
+        <>
+          {" · "}
+          <b>waits for a person</b>
+          {operator && (
+            <>
+              {": "}
+              <Link to={`/clusters/${encodeURIComponent(c.id)}/upgrades/new?${q.toString()}`}>Upgrade to {declared}…</Link>
+            </>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
 export function DescriptionCard({ c, d, machines, operator = false }: { c: Cluster; d: ClusterDescription; machines: readonly Machine[]; operator?: boolean }) {
   const dir = d.name || c.name;
   const lead = useQuery(getGetClusterLeadQueryOptions(c.id)).data;
@@ -120,8 +152,8 @@ export function DescriptionCard({ c, d, machines, operator = false }: { c: Clust
       <Rows
         label="Versions"
         rows={[
-          ["Talos", `${d.versions.talos} · running ${running(machines.map((m) => m.versions.talos))}`],
-          ["Kubernetes", `${d.versions.kubernetes} · kubelet ${running(machines.map((m) => m.versions.kubelet))}`],
+          ["Talos", <Versions key="t" c={c} kind="talos" declared={d.versions.talos} runs={machines.map((m) => m.versions.talos)} label="running" operator={operator} />],
+          ["Kubernetes", <Versions key="k" c={c} kind="kubernetes" declared={d.versions.kubernetes} runs={machines.map((m) => m.versions.kubelet)} label="kubelet" operator={operator} />],
           ["Config contract", d.versions.contract],
         ]}
       />

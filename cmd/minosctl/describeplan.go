@@ -87,7 +87,7 @@ func runDescribePlan(ctx context.Context, args []string, stdout, stderr io.Write
 		case describe.Same:
 			fmt.Fprintf(stdout, "%s: %s, as the cluster runs\n", p.Kind, p.Declared)
 		case describe.Upgrade:
-			fmt.Fprintf(stdout, "%s: an upgrade, %s -> %s\n", p.Kind, p.Runs, p.Declared)
+			fmt.Fprintf(stdout, "%s: an upgrade, %s -> %s; it %s\n", p.Kind, p.Runs, p.Declared, upgradeWaits)
 			changes = true
 		case describe.OlderAllowed:
 			fmt.Fprintf(stdout, "%s: older than the cluster runs, %s -> %s, allowed by versions.allowDowngrade; the hub does not move a cluster back: use talosctl\n", p.Kind, p.Runs, p.Declared)

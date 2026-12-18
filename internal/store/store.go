@@ -1024,11 +1024,13 @@ const (
 	NotificationGoodbye      = "goodbye"
 	NotificationUpgradeHeld  = "upgradeHeld"
 	// A control plane joined or left; a machine joined on an older Talos;
-	// the cluster went back from the hub's last upgrade.
+	// the cluster went back from the hub's last upgrade; a saved description
+	// names a version newer than a machine runs (an upgrade waits).
 	NotificationControlPlaneJoined = "controlPlaneJoined"
 	NotificationControlPlaneLeft   = "controlPlaneLeft"
 	NotificationJoinedOnOlderTalos = "joinedOnOlderTalos"
 	NotificationWentBack           = "wentBack"
+	NotificationUpgradeWaits       = "upgradeWaits"
 )
 
 // Notification is one notification of the bell (minosd-owned): an event the

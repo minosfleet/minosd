@@ -49,6 +49,8 @@ export function noteWords(n: Notification): string {
       return "Machine joined on an older Talos";
     case "wentBack":
       return "Went back from the last upgrade";
+    case "upgradeWaits":
+      return "Description asks for an upgrade; it waits for you";
   }
   return n.kind;
 }
@@ -61,6 +63,9 @@ export function noteHref(n: Notification): string {
   }
   if (n.kind === "wentBack") {
     return base;
+  }
+  if (n.kind === "upgradeWaits") {
+    return `${base}/intent`;
   }
   if (n.kind === "upgradeHeld" && n.upgradeRequestId) {
     return `${base}/upgrades/${encodeURIComponent(n.upgradeRequestId)}`;

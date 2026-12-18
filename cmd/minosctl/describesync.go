@@ -531,8 +531,28 @@ func runDescribePush(ctx context.Context, args []string, stdout, stderr io.Write
 	} else {
 		fmt.Fprintf(stdout, "%s: saved as version %d, %d files; the cluster's intent is its rendering now\n", saved.Name, saved.Version, len(saved.Files))
 	}
+	sayUpgradesWaiting(ctx, c, clusterID, d, stdout)
 	return 0
 }
+
+// sayUpgradesWaiting says each version of the description newer than the
+// cluster runs: a push starts no upgrade. Nothing when the cluster cannot
+// be read: the push is done either way.
+func sayUpgradesWaiting(ctx context.Context, c *client.ClientWithResponses, clusterID string, d *describe.Description, stdout io.Writer) {
+	resp, err := c.GetClusterWithResponse(ctx, clusterID)
+	if err != nil || resp.JSON200 == nil {
+		return
+	}
+	talos, kube := seenOf(resp.JSON200.Observed)
+	for _, p := range describe.PlanVersions(d, talos, kube) {
+		if p.Verdict == describe.Upgrade {
+			fmt.Fprintf(stdout, "%s: %s -> %s %s\n", p.Kind, p.Runs, p.Declared, upgradeWaits)
+		}
+	}
+}
+
+// upgradeWaits ends a line of plan or push that names an upgrade.
+const upgradeWaits = "waits for a person: a push starts no upgrade; start it from the console's Upgrades tab, or the API (createUpgradeRequest)"
 
 func lastVersion(p *pulled) int64 {
 	if p == nil {
