@@ -2695,6 +2695,97 @@ export interface ClusterIntentVersionPage {
 }
 
 /**
+ * Who changes a cluster's configuration. Clients must accept values not listed here.
+ */
+export type LeadBy = typeof LeadBy[keyof typeof LeadBy];
+
+
+export const LeadBy = {
+  LeadByHub: 'hub',
+  LeadByExternal: 'external',
+} as const;
+
+/**
+ * Where a lead stands. Clients must accept values not listed here.
+ */
+export type LeadState = typeof LeadState[keyof typeof LeadState];
+
+
+export const LeadState = {
+  LeadActive: 'active',
+  LeadPending: 'pending',
+} as const;
+
+/**
+ * Who leads a cluster's configuration: one writer at a time. Every cluster has one; the hub leads
+ * until it is changed. A move to an external writer waits for its first equal version: it is
+ * pending until the writer's token sends a description that renders as the hub's reference does,
+ * with the same versions and contract (the reference is the cluster's description, or the export
+ * of its intent when it has none). A version that differs is refused (409 leadNotEqual), and the
+ * hub keeps leading.
+ */
+export interface ClusterLead {
+  readonly clusterId: string;
+  by: LeadBy;
+  readonly state: LeadState;
+  /**
+     * For an external writer: a label of where the configuration is kept, as the owner writes it
+     * ("git: org/repo", "terraform: workspace"), named in every refusal. Absent when the hub leads.
+     * @minLength 1
+     * @maxLength 200
+     */
+  source?: string;
+  /**
+     * For an external writer: the id of the token that alone sends the cluster's description, one of
+     * the kind api, limited to the description of this cluster. Absent when the hub leads. Moving the
+     * lead back to the hub deletes this token.
+     * @minLength 1
+     * @maxLength 128
+     */
+  writerId?: string;
+  /** False when the writer's token is gone (deleted or expired): take the lead back to the hub. */
+  readonly writerLive?: boolean;
+  /** Who changed the lead last; absent while it was never changed. */
+  readonly changedBy?: Actor;
+  /** When the lead was last changed, or became active; absent while it was never changed. */
+  readonly changedAt?: string;
+  /**
+     * Version tag of the lead. To replace, send it back in If-Match in double quotes.
+     * @minLength 1
+     */
+  readonly etag: string;
+  [key: string]: unknown;
+}
+
+/**
+ * Who leads a cluster's configuration: one writer at a time. Every cluster has one; the hub leads
+ * until it is changed. A move to an external writer waits for its first equal version: it is
+ * pending until the writer's token sends a description that renders as the hub's reference does,
+ * with the same versions and contract (the reference is the cluster's description, or the export
+ * of its intent when it has none). A version that differs is refused (409 leadNotEqual), and the
+ * hub keeps leading.
+ */
+export interface ClusterLeadReplace {
+  by: LeadBy;
+  /**
+     * For an external writer: a label of where the configuration is kept, as the owner writes it
+     * ("git: org/repo", "terraform: workspace"), named in every refusal. Absent when the hub leads.
+     * @minLength 1
+     * @maxLength 200
+     */
+  source?: string;
+  /**
+     * For an external writer: the id of the token that alone sends the cluster's description, one of
+     * the kind api, limited to the description of this cluster. Absent when the hub leads. Moving the
+     * lead back to the hub deletes this token.
+     * @minLength 1
+     * @maxLength 128
+     */
+  writerId?: string;
+  [key: string]: unknown;
+}
+
+/**
  * One page of a list.
  */
 export interface ClusterPage {
@@ -5626,6 +5717,37 @@ export const JoinTokenSort = {
 export type LabelSelector = string;
 
 /**
+ * Why a change of the lead is refused (a write of the description under a lead is refused by its problem type: led-elsewhere or lead-not-equal). Clients must accept values not listed here.
+ */
+export type LeadConflict = typeof LeadConflict[keyof typeof LeadConflict];
+
+
+export const LeadConflict = {
+  LeadConflictNotDescribable: 'notDescribable',
+  LeadConflictTokenNotFit: 'tokenNotFit',
+} as const;
+
+/**
+ * A refusal about the lead, with the word that says which.
+ */
+export interface LeadProblem {
+  /** A URI reference that identifies the problem type. */
+  type?: string;
+  /** A short summary of the problem type. */
+  title: string;
+  /**
+     * The HTTP status code.
+     * @minimum 100
+     * @maximum 599
+     */
+  status: number;
+  /** An explanation specific to this occurrence. */
+  detail?: string;
+  conflict?: LeadConflict;
+  [key: string]: unknown;
+}
+
+/**
  * The certificate of the hub's link CA: the authority agents check the hub's link address against.
  * It is public; the CA's key is never part of it.
  */
@@ -6278,6 +6400,16 @@ export const TalosVersionSource = {
 } as const;
 
 /**
+ * What a token is limited to beyond its role and scope. Clients must accept values not listed here.
+ */
+export type TokenLimit = typeof TokenLimit[keyof typeof TokenLimit];
+
+
+export const TokenLimit = {
+  TokenLimitDescription: 'description',
+} as const;
+
+/**
  * What issued a token.
  */
 export type TokenKind = typeof TokenKind[keyof typeof TokenKind];
@@ -6312,6 +6444,13 @@ export interface Token {
   clusterIds: string[];
   /** When the token stops working: at most 366 days after it is created. */
   expiresAt: string;
+  /**
+     * What the token may do beyond its role and scope: absent, all its role allows; description, only
+     * read the cluster, its intent, description and export, and create or replace its description,
+     * the writer of an external lead (CI). A token limited to the description is of role operator and
+     * scope clusters, with exactly one cluster (422 otherwise).
+     */
+  limit?: TokenLimit;
   readonly createdAt: string;
   /** The user who created it. */
   readonly createdBy?: string;
@@ -6343,6 +6482,13 @@ export interface TokenCreate {
   clusterIds: string[];
   /** When the token stops working: at most 366 days after it is created. */
   expiresAt: string;
+  /**
+     * What the token may do beyond its role and scope: absent, all its role allows; description, only
+     * read the cluster, its intent, description and export, and create or replace its description,
+     * the writer of an external lead (CI). A token limited to the description is of role operator and
+     * scope clusters, with exactly one cluster (422 otherwise).
+     */
+  limit?: TokenLimit;
   [key: string]: unknown;
 }
 
@@ -6367,6 +6513,13 @@ export interface TokenIssued {
   clusterIds: string[];
   /** When the token stops working: at most 366 days after it is created. */
   expiresAt: string;
+  /**
+     * What the token may do beyond its role and scope: absent, all its role allows; description, only
+     * read the cluster, its intent, description and export, and create or replace its description,
+     * the writer of an external lead (CI). A token limited to the description is of role operator and
+     * scope clusters, with exactly one cluster (422 otherwise).
+     */
+  limit?: TokenLimit;
   readonly createdAt: string;
   /** The user who created it. */
   readonly createdBy?: string;

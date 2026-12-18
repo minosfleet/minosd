@@ -73,6 +73,8 @@ import type {
   ClusterIntentReplace,
   ClusterIntentVersion,
   ClusterIntentVersionPage,
+  ClusterLead,
+  ClusterLeadReplace,
   ClusterPage,
   ClusterReplace,
   ClusterSettings,
@@ -114,6 +116,7 @@ import type {
   JoinTokenCreate,
   JoinTokenIssued,
   JoinTokenPage,
+  LeadProblem,
   LinkCA,
   ListAgentUpdatesParams,
   ListApplyRequestsParams,
@@ -3552,6 +3555,12 @@ export const getCreateClusterDescriptionUrl = (clusterId: string,) => {
  * 422 with every problem, also one the intent could not hold once rendered (`replace`, more than
  * 100 layers, or layer text that with 512 bytes for each layer passes the 256 KiB the agent reads of
  * an intent at once).
+ *
+ * While an external writer leads the cluster (getClusterLead), only its token writes the
+ * description: any other create, replace or delete gets 409 of the problem type
+ * https://minosd.io/problems/led-elsewhere. While a move to one is pending, its token's version
+ * that differs from the hub's gets 409 of the problem type https://minosd.io/problems/lead-not-equal,
+ * saving nothing; its first equal version is saved and moves the lead.
  */
 export const createClusterDescription = async (clusterId: string,
     clusterDescriptionWrite: ClusterDescriptionWrite, options?: Parameters<typeof apiFetch>[1]): Promise<ClusterDescription> => {
@@ -3630,6 +3639,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * 422 with every problem, also one the intent could not hold once rendered (`replace`, more than
  * 100 layers, or layer text that with 512 bytes for each layer passes the 256 KiB the agent reads of
  * an intent at once).
+ *
+ * While an external writer leads the cluster (getClusterLead), only its token writes the
+ * description: any other create, replace or delete gets 409 of the problem type
+ * https://minosd.io/problems/led-elsewhere. While a move to one is pending, its token's version
+ * that differs from the hub's gets 409 of the problem type https://minosd.io/problems/lead-not-equal,
+ * saving nothing; its first equal version is saved and moves the lead.
  */
 export const useCreateClusterDescription = <TError = Problem | DescriptionProblem,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createClusterDescription>>, TError,CreateClusterDescriptionMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
@@ -6995,6 +7010,208 @@ export const useDeleteJoinToken = <TError = Problem,
         TContext
       > => {
       return useMutation(getDeleteJoinTokenMutationOptions(options), queryClient);
+    }
+
+export const getGetClusterLeadUrl = (clusterId: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/lead`
+}
+
+/**
+ * Who leads the cluster's configuration. Read by a viewer of the cluster.
+ */
+export const getClusterLead = async (clusterId: string, options?: Parameters<typeof apiFetch>[1]): Promise<ClusterLead> => {
+
+  return apiFetch<ClusterLead>(getGetClusterLeadUrl(clusterId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetClusterLeadQueryKey = (clusterId: string,) => {
+    return [
+    `/api/v1alpha1/clusters/${clusterId}/lead`
+    ] as const;
+    }
+
+
+export const getGetClusterLeadQueryOptions = <TData = Awaited<ReturnType<typeof getClusterLead>>, TError = Problem>(clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getClusterLead>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetClusterLeadQueryKey(clusterId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getClusterLead>>> = ({ signal }) => getClusterLead(clusterId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: clusterId !== null && clusterId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getClusterLead>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetClusterLeadQueryResult = NonNullable<Awaited<ReturnType<typeof getClusterLead>>>
+export type GetClusterLeadQueryError = Problem
+
+
+/** Who leads the cluster's configuration. Read by a viewer of the cluster. */
+export function useGetClusterLead<TData = Awaited<ReturnType<typeof getClusterLead>>, TError = Problem>(
+ clusterId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getClusterLead>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getClusterLead>>,
+          TError,
+          Awaited<ReturnType<typeof getClusterLead>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** Who leads the cluster's configuration. Read by a viewer of the cluster. */
+export function useGetClusterLead<TData = Awaited<ReturnType<typeof getClusterLead>>, TError = Problem>(
+ clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getClusterLead>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getClusterLead>>,
+          TError,
+          Awaited<ReturnType<typeof getClusterLead>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** Who leads the cluster's configuration. Read by a viewer of the cluster. */
+export function useGetClusterLead<TData = Awaited<ReturnType<typeof getClusterLead>>, TError = Problem>(
+ clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getClusterLead>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** Who leads the cluster's configuration. Read by a viewer of the cluster. */
+export function useGetClusterLead<TData = Awaited<ReturnType<typeof getClusterLead>>, TError = Problem>(
+ clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getClusterLead>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetClusterLeadQueryOptions(clusterId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getReplaceClusterLeadUrl = (clusterId: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/lead`
+}
+
+/**
+ * Change who leads. If-Match must carry the current etag. To an external writer: source and
+ * writerId are required; the lead is pending until the writer's first equal version (409
+ * notDescribable when the intent cannot be said as a description, 409 tokenNotFit for a token it
+ * may not hold). Back to the hub: source and writerId must be absent; the lead is active at once,
+ * and the cluster's description, if any, stays as the hub's. Any change that leaves a writer's
+ * token (back to the hub, or to another token) deletes that token. Only a person who signed in
+ * may change the lead, not a token. The same lead again changes nothing and gets 200.
+ */
+export const replaceClusterLead = async (clusterId: string,
+    clusterLeadReplace: ClusterLeadReplace, options?: Parameters<typeof apiFetch>[1]): Promise<ClusterLead> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<ClusterLead>(getReplaceClusterLeadUrl(clusterId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(clusterLeadReplace)
+  }
+);}
+
+
+
+
+
+export const getReplaceClusterLeadMutationKey = () => ['replaceClusterLead'] as const;
+
+export const getReplaceClusterLeadMutationOptions = <TError = Problem | LeadProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceClusterLead>>, TError,ReplaceClusterLeadMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof replaceClusterLead>>, TError,ReplaceClusterLeadMutationVariables, TContext> => {
+
+const mutationKey = getReplaceClusterLeadMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof replaceClusterLead>>, ReplaceClusterLeadMutationVariables> = (props) => {
+          const {clusterId,data} = props ?? {};
+
+          return  replaceClusterLead(clusterId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReplaceClusterLeadMutationResult = NonNullable<Awaited<ReturnType<typeof replaceClusterLead>>>
+    export type ReplaceClusterLeadMutationBody = ClusterLeadReplace
+    export type ReplaceClusterLeadMutationError = Problem | LeadProblem
+    export type ReplaceClusterLeadMutationVariables = {clusterId: string;data: ClusterLeadReplace}
+
+    /**
+ * Change who leads. If-Match must carry the current etag. To an external writer: source and
+ * writerId are required; the lead is pending until the writer's first equal version (409
+ * notDescribable when the intent cannot be said as a description, 409 tokenNotFit for a token it
+ * may not hold). Back to the hub: source and writerId must be absent; the lead is active at once,
+ * and the cluster's description, if any, stays as the hub's. Any change that leaves a writer's
+ * token (back to the hub, or to another token) deletes that token. Only a person who signed in
+ * may change the lead, not a token. The same lead again changes nothing and gets 200.
+ */
+export const useReplaceClusterLead = <TError = Problem | LeadProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceClusterLead>>, TError,ReplaceClusterLeadMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof replaceClusterLead>>,
+        TError,
+        ReplaceClusterLeadMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReplaceClusterLeadMutationOptions(options), queryClient);
     }
 
 export const getListClusterMachinesUrl = (clusterId: string,
