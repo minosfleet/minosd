@@ -40,10 +40,11 @@ func found(n int64, err error) (bool, error) { return n > 0, wrap(err) }
 
 func count(n int64, err error) (int64, error) { return n, wrap(err) }
 
-func toCluster(r db.Cluster) store.Cluster                  { return store.Cluster(r) }
-func toJoinToken(r db.JoinToken) store.JoinToken            { return store.JoinToken(r) }
-func toAttachLink(r db.AttachLink) store.AttachLink         { return store.AttachLink(r) }
-func toObserved(r db.ClusterObserved) store.ClusterObserved { return store.ClusterObserved(r) }
+func toCluster(r db.Cluster) store.Cluster                    { return store.Cluster(r) }
+func toJoinToken(r db.JoinToken) store.JoinToken              { return store.JoinToken(r) }
+func toAttachLink(r db.AttachLink) store.AttachLink           { return store.AttachLink(r) }
+func toObserved(r db.ClusterObserved) store.ClusterObserved   { return store.ClusterObserved(r) }
+func toIntentMatch(r db.ClusterIntentMatch) store.IntentMatch { return store.IntentMatch(r) }
 func toReadFailure(r db.ClusterReadFailure) store.ClusterReadFailure {
 	return store.ClusterReadFailure(r)
 }
@@ -244,6 +245,15 @@ func (a queries) ListClusterReadFailures(ctx context.Context) ([]store.ClusterRe
 
 func (a queries) DeleteClusterReadFailure(ctx context.Context, clusterID string) error {
 	return wrap(a.q.DeleteClusterReadFailure(ctx, clusterID))
+}
+
+func (a queries) UpsertIntentMatch(ctx context.Context, m store.IntentMatch) error {
+	return wrap(a.q.UpsertIntentMatch(ctx, db.UpsertIntentMatchParams(m)))
+}
+
+func (a queries) ListIntentMatches(ctx context.Context, clusterID string) ([]store.IntentMatch, error) {
+	r, err := a.q.ListIntentMatches(ctx, clusterID)
+	return many(r, err, toIntentMatch)
 }
 
 func (a queries) UpsertMachine(ctx context.Context, m store.Machine) error {
@@ -940,6 +950,10 @@ func (a queries) SetClusterAgentApplyReads(ctx context.Context, id string, epoch
 
 func (a queries) SetClusterAgentIntentWhole(ctx context.Context, id string, epoch int64) (bool, error) {
 	return found(a.q.SetClusterAgentIntentWhole(ctx, db.SetClusterAgentIntentWholeParams{AgentIntentWholeEpoch: epoch, ID: id}))
+}
+
+func (a queries) SetClusterAgentIntentMatch(ctx context.Context, id string, epoch int64) (bool, error) {
+	return found(a.q.SetClusterAgentIntentMatch(ctx, db.SetClusterAgentIntentMatchParams{AgentIntentMatchEpoch: epoch, ID: id}))
 }
 
 func (a queries) SetClusterAgentConfigImport(ctx context.Context, id string, epoch int64, setting string) (bool, error) {

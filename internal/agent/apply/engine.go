@@ -660,6 +660,9 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 	}()
 
 	targets, why := e.targets(ctx, chosen, compare.MachineAddresses(parts))
+	if why == "" && compare.HasMatch(parts) {
+		why = e.holdMatches(ctx, targets, parts)
+	}
 	if why != "" {
 		e.cfg.Log.Warn("agent: the apply was refused before any machine was read", "reason", string(why))
 		return Report{Refused: why}
@@ -944,6 +947,28 @@ func (e *Engine) targets(ctx context.Context, chosen []string, layered []string)
 		return a.Less(b)
 	})
 	return out, ""
+}
+
+// holdMatches refuses the rollout (ReasonMembers) when a layer that names
+// its machine by keys no longer gives, matched on every member read now,
+// the machine the hub resolved it to alone: the request was made on that
+// machine, and a layer is never moved to another one, nor left out.
+func (e *Engine) holdMatches(ctx context.Context, targets []target, parts []compare.Part) Reason {
+	t, err := e.cfg.Open(ctx)
+	if err != nil {
+		return ReasonUnreachable
+	}
+	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+	names := make([]string, len(targets))
+	for i, tg := range targets {
+		names[i] = tg.addr
+	}
+	held, _ := compare.HoldMatches(parts, compare.ReadKeys(ctx, t, names, e.cfg.ReadTimeout))
+	if compare.HeldAway(parts, held) {
+		e.cfg.Log.Warn("agent: apply: a layer that names its machine by keys does not match the machine the request was made on alone")
+		return ReasonMembers
+	}
+	return ""
 }
 
 // nodeAddress names a member as the agent's snapshots do: by the first

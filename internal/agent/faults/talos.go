@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/machinekeys"
 )
 
 // The methods of observe.TalosReader, as Talos names them in a fault.
@@ -202,6 +203,16 @@ func (t *Talos) BootTime(ctx context.Context, node string) (time.Time, error) {
 		return time.Time{}, err
 	}
 	return t.Inner.BootTime(ctx, node)
+}
+
+// MachineKeys passes to the reader inside, which must read keys; a reader
+// that does not knows none of them.
+func (t *Talos) MachineKeys(ctx context.Context, node string) machinekeys.Seen {
+	kr, ok := t.Inner.(observe.KeyReader)
+	if !ok {
+		return machinekeys.Seen{Name: node}
+	}
+	return kr.MachineKeys(ctx, node)
 }
 
 // NodeLabels passes to the reader inside, which must read labels; a

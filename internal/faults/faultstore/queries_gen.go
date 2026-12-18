@@ -759,6 +759,14 @@ func (q queries) ListIntentLayers(a0 context.Context, a1 string) ([]store.Intent
 	return q.q.ListIntentLayers(a0, a1)
 }
 
+func (q queries) ListIntentMatches(a0 context.Context, a1 string) ([]store.IntentMatch, error) {
+	if err := q.s.step(Statement, "ListIntentMatches"); err != nil {
+		var zero []store.IntentMatch
+		return zero, err
+	}
+	return q.q.ListIntentMatches(a0, a1)
+}
+
 func (q queries) ListIntentReports(a0 context.Context, a1 string) ([]store.IntentReport, error) {
 	if err := q.s.step(Statement, "ListIntentReports"); err != nil {
 		var zero []store.IntentReport
@@ -1086,6 +1094,14 @@ func (q queries) SetClusterAgentConfigImport(a0 context.Context, a1 string, a2 i
 	return q.q.SetClusterAgentConfigImport(a0, a1, a2, a3)
 }
 
+func (q queries) SetClusterAgentIntentMatch(a0 context.Context, a1 string, a2 int64) (bool, error) {
+	if err := q.s.step(Statement, "SetClusterAgentIntentMatch"); err != nil {
+		var zero bool
+		return zero, err
+	}
+	return q.q.SetClusterAgentIntentMatch(a0, a1, a2)
+}
+
 func (q queries) SetClusterAgentIntentWhole(a0 context.Context, a1 string, a2 int64) (bool, error) {
 	if err := q.s.step(Statement, "SetClusterAgentIntentWhole"); err != nil {
 		var zero bool
@@ -1255,6 +1271,13 @@ func (q queries) UpsertClusterSettings(a0 context.Context, a1 store.ClusterDoc) 
 		return err
 	}
 	return q.q.UpsertClusterSettings(a0, a1)
+}
+
+func (q queries) UpsertIntentMatch(a0 context.Context, a1 store.IntentMatch) error {
+	if err := q.s.step(Statement, "UpsertIntentMatch"); err != nil {
+		return err
+	}
+	return q.q.UpsertIntentMatch(a0, a1)
 }
 
 func (q queries) UpsertMachine(a0 context.Context, a1 store.Machine) error {

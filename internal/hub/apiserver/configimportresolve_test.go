@@ -78,7 +78,7 @@ func (st *resolveStand) compare(machines ...int) {
 		id := st.ids[i]
 		layers := []wholeimport.Layer{{Name: "", Text: st.set.Patches}}
 		for _, l := range st.set.layers {
-			if m, err := machineOf(l); err == nil && m == id {
+			if m, _, err := st.set.machineOf(l); err == nil && m == id {
 				layers = append(layers, wholeimport.Layer{Name: l.ID, Text: l.Patches})
 			}
 		}
@@ -138,7 +138,7 @@ func (st *resolveStand) parts() (map[string]string, []string) {
 		}
 		out[""] = set.Patches
 		for _, l := range set.layers {
-			m, err := machineOf(l)
+			m, _, err := set.machineOf(l)
 			if err != nil {
 				return err
 			}

@@ -5,20 +5,26 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/cosi-project/runtime/pkg/safe"
+	"github.com/cosi-project/runtime/pkg/state"
 	machineapi "github.com/siderolabs/talos/pkg/machinery/api/machine"
 	"github.com/siderolabs/talos/pkg/machinery/client"
 	clientconfig "github.com/siderolabs/talos/pkg/machinery/client/config"
 	"github.com/siderolabs/talos/pkg/machinery/resources/cluster"
 	"github.com/siderolabs/talos/pkg/machinery/resources/config"
+	"github.com/siderolabs/talos/pkg/machinery/resources/hardware"
 	"github.com/siderolabs/talos/pkg/machinery/resources/k8s"
+	"github.com/siderolabs/talos/pkg/machinery/resources/network"
 	"github.com/siderolabs/talos/pkg/machinery/resources/runtime"
 	"google.golang.org/protobuf/types/known/emptypb"
+
+	"github.com/minosfleet/minosd/internal/machinekeys"
 )
 
 // MountedTalosConfig is where a pod finds the credential that its cluster
@@ -332,6 +338,57 @@ func (t *talosClient) NodeIP(ctx context.Context, node string) ([]netip.Addr, er
 		return nil, err
 	}
 	return r.TypedSpec().Addresses, nil
+}
+
+// KeyReader reads the keys a machine is named by: its host name, the MAC
+// addresses of its physical links and its system serial number. The agent
+// reads them only to tell which machine a layer of the intent that names
+// its machine by keys matches; they never leave it. A key whose read fails
+// is not known; a machine that has no system information (a container) is
+// known to have no serial.
+type KeyReader interface {
+	MachineKeys(ctx context.Context, node string) machinekeys.Seen
+}
+
+// MachineKeys reads a machine's keys through the Talos API: HostnameStatus,
+// the LinkStatus of every link and SystemInformation, all NonSensitive.
+// Only the host name, the MACs of physical links (Type ether, no Kind) and
+// the serial number are kept; the rest of the answers is not.
+func (t *talosClient) MachineKeys(ctx context.Context, node string) machinekeys.Seen {
+	out := machinekeys.Seen{Name: node}
+	ctx = client.WithNode(ctx, node)
+	if h, err := safe.StateGetByID[*network.HostnameStatus](ctx, t.c.COSI, network.HostnameID); err == nil {
+		spec := h.TypedSpec()
+		out.Hostnames, out.HostnameKnown = []string{spec.Hostname}, spec.Hostname != ""
+		if f := spec.FQDN(); f != spec.Hostname {
+			out.Hostnames = append(out.Hostnames, f)
+		}
+	}
+	if links, err := safe.StateListAll[*network.LinkStatus](ctx, t.c.COSI); err == nil {
+		out.MACsKnown = true
+		for l := range links.All() {
+			spec := l.TypedSpec()
+			if !spec.Physical() {
+				continue
+			}
+			// The permanent address: a bond or a driver may change the
+			// one in use.
+			addr := spec.PermanentAddr
+			if len(addr) == 0 {
+				addr = spec.HardwareAddr
+			}
+			if m, ok := machinekeys.NormalMAC(net.HardwareAddr(addr).String()); ok {
+				out.MACs = append(out.MACs, m)
+			}
+		}
+	}
+	switch si, err := safe.StateGetByID[*hardware.SystemInformation](ctx, t.c.COSI, hardware.SystemInformationID); {
+	case err == nil:
+		out.Serial, out.SerialKnown = si.TypedSpec().SerialNumber, true
+	case state.IsNotFoundError(err):
+		out.SerialKnown = true
+	}
+	return out
 }
 
 // LabelReader reads the labels of a machine's Kubernetes node. The agent

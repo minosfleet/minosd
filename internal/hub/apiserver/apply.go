@@ -728,6 +728,11 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		if err != nil {
 			return err
 		}
+		if takes && cur.hasMatch() {
+			if takes, err = takesMatch(ctx, q, c); err != nil {
+				return err
+			}
+		}
 		unresolved, err := cur.unresolved(ctx, q)
 		if err != nil {
 			return err
@@ -794,7 +799,7 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		case len(cur.layers) > 0 && !takes:
 			// An agent that does not take layers would apply the text
 			// without them.
-			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent has targeted layers and the cluster's agent has not said in its session that it takes them (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotLayer))
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent has targeted layers, or a layer that names its machine by keys, and the cluster's agent has not said in its session that it takes them (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotLayer))
 			return nil
 		case cur.hasRemovals() && !takesRem:
 			// An agent that does not take removals would apply the rest
@@ -802,7 +807,7 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent has removals (the revert of an apply) and the cluster's agent has not said in its session that it takes them (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotRemove))
 			return nil
 		case unresolved:
-			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("a layer of the intent is for a machine this hub cannot name now by the address the agent knows it by (it left the cluster's view, or its address changed): replace or delete the layer first", server.ApplyConflictMachineLayerUnresolved))
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("a layer of the intent is for a machine this hub cannot name now by the address the agent knows it by (it left the cluster's view, or its address changed), or names its machine by keys that the agent has not said match one machine (see the layer's matched): replace or delete the layer first", server.ApplyConflictMachineLayerUnresolved))
 			return nil
 		case !sameSet(cur, judged) || !served:
 			if sameSet(cur, judged) {
@@ -1472,10 +1477,11 @@ func (a *ApplyLink) offerOf(ctx context.Context, q store.Queries, c store.Cluste
 		// Nor one bound to a read to an agent that did not say it checks
 		// machines against their reads: it would apply what was not shown.
 		why = string(server.ApplyReasonAgentCannotCheckReads)
-	case len(cur.layers) > 0 && c.AgentLayersEpoch != epoch:
+	case len(cur.layers) > 0 && c.AgentLayersEpoch != epoch,
+		cur.hasMatch() && c.AgentIntentMatchEpoch != epoch:
 		// An agent that did not say in this session that it takes layers
 		// is given no request on an intent that has them: it would apply
-		// the text alone.
+		// the text alone. Nor one that did not say it matches keys.
 		why = string(server.ApplyReasonAgentCannotLayer)
 	case cur.hasRemovals() && c.AgentRemovalsEpoch != epoch:
 		// Nor one on an intent with removals to an agent that did not say

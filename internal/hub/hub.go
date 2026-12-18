@@ -376,6 +376,7 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 			// An agent's word that it cannot read its cluster is kept
 			// beside its last view, until its next snapshot.
 			ReadFailure: apiserver.ReadFailure(func() events.Publisher { return linkEvents }),
+			IntentMatch: apiserver.IntentMatch(func() events.Publisher { return linkEvents }),
 			// A published snapshot becomes what the API shows of its
 			// cluster, in the transaction that publishes it.
 			Publish: ViewPublisher(log, func() events.Publisher { return linkEvents }),

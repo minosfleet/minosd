@@ -303,6 +303,41 @@ func (q *Queries) ListClusterReadFailures(ctx context.Context) ([]ClusterReadFai
 	return items, nil
 }
 
+const listIntentMatches = `-- name: ListIntentMatches :many
+SELECT layer_id, cluster_id, keys_digest, state, machine, count, heard_at FROM cluster_intent_matches WHERE cluster_id = ? ORDER BY layer_id
+`
+
+func (q *Queries) ListIntentMatches(ctx context.Context, clusterID string) ([]ClusterIntentMatch, error) {
+	rows, err := q.db.QueryContext(ctx, listIntentMatches, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClusterIntentMatch{}
+	for rows.Next() {
+		var i ClusterIntentMatch
+		if err := rows.Scan(
+			&i.LayerID,
+			&i.ClusterID,
+			&i.KeysDigest,
+			&i.State,
+			&i.Machine,
+			&i.Count,
+			&i.HeardAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMachines = `-- name: ListMachines :many
 SELECT id, cluster_id, doc FROM machines ORDER BY id
 `
@@ -421,6 +456,35 @@ type UpsertClusterSettingsParams struct {
 
 func (q *Queries) UpsertClusterSettings(ctx context.Context, arg UpsertClusterSettingsParams) error {
 	_, err := q.db.ExecContext(ctx, upsertClusterSettings, arg.ClusterID, arg.Doc)
+	return err
+}
+
+const upsertIntentMatch = `-- name: UpsertIntentMatch :exec
+INSERT INTO cluster_intent_matches (layer_id, cluster_id, keys_digest, state, machine, count, heard_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (layer_id) DO UPDATE SET keys_digest = excluded.keys_digest, state = excluded.state,
+    machine = excluded.machine, count = excluded.count, heard_at = excluded.heard_at
+`
+
+type UpsertIntentMatchParams struct {
+	LayerID    string
+	ClusterID  string
+	KeysDigest string
+	State      string
+	Machine    sql.NullString
+	Count      sql.NullInt64
+	HeardAt    int64
+}
+
+func (q *Queries) UpsertIntentMatch(ctx context.Context, arg UpsertIntentMatchParams) error {
+	_, err := q.db.ExecContext(ctx, upsertIntentMatch,
+		arg.LayerID,
+		arg.ClusterID,
+		arg.KeysDigest,
+		arg.State,
+		arg.Machine,
+		arg.Count,
+		arg.HeardAt,
+	)
 	return err
 }
 

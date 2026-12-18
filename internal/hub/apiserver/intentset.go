@@ -23,6 +23,10 @@ type intentSet struct {
 	digest string
 	// removals are the text's removals, read from the row.
 	removals []core.Removal
+	// matched is what the agent last said of each layer that names its
+	// machine by keys, for the keys as they are now; a layer it has not
+	// said it of is not in it. Read by readIntentSet only.
+	matched map[string]store.IntentMatch
 }
 
 // readIntentSet reads a cluster's intent with its layers; found is false
@@ -38,7 +42,62 @@ func readIntentSet(ctx context.Context, q store.Queries, clusterID string) (inte
 		return intentSet{}, false, err
 	}
 	set, err := setOf(row, rows)
-	return set, err == nil, err
+	if err != nil {
+		return set, false, err
+	}
+	if set.hasMatch() {
+		if set.matched, err = matchesOf(ctx, q, set); err != nil {
+			return set, false, err
+		}
+	}
+	return set, true, nil
+}
+
+// isMatch says whether a layer names its machine by keys.
+func isMatch(l store.IntentLayer) bool {
+	_, ok := intent.MatchOf(l.Target)
+	return ok
+}
+
+// hasMatch says whether a layer of the set names its machine by keys.
+func (s intentSet) hasMatch() bool {
+	return slices.ContainsFunc(s.layers, isMatch)
+}
+
+// matchesOf reads what the agent said of the set's match layers, each for
+// the keys the layer holds now: what it said of other keys is no answer.
+func matchesOf(ctx context.Context, q store.Queries, s intentSet) (map[string]store.IntentMatch, error) {
+	rows, err := q.ListIntentMatches(ctx, s.ClusterID)
+	if err != nil {
+		return nil, err
+	}
+	digests := map[string]string{}
+	for _, l := range s.layers {
+		if isMatch(l) {
+			digests[l.ID] = intent.KeysDigest(l.Target)
+		}
+	}
+	out := map[string]store.IntentMatch{}
+	for _, m := range rows {
+		if d, ok := digests[m.LayerID]; ok && d == m.KeysDigest {
+			out[m.LayerID] = m
+		}
+	}
+	return out, nil
+}
+
+// resolvedAddress is the address of the machine the hub holds a match
+// layer to: the one the agent said the keys match, while the cluster's
+// view (addrs, by machine id) still has it; "" for none.
+func (s intentSet) resolvedAddress(layerID string, addrs map[string]string) string {
+	m, ok := s.matched[layerID]
+	if !ok || m.State != store.IntentMatchMatched || !m.Machine.Valid {
+		return ""
+	}
+	if addrs[MachineID(s.ClusterID, m.Machine.String)] != m.Machine.String {
+		return ""
+	}
+	return m.Machine.String
 }
 
 // setOf is a set from the intent's row and its layers, ordered as they
@@ -161,6 +220,22 @@ func takesLayers(ctx context.Context, q store.Queries, c store.Cluster) (bool, e
 	return sess.Epoch == c.AgentLayersEpoch, nil
 }
 
+// takesMatch says whether the cluster's agent matches a layer's keys now,
+// as takesLayers says it of layers.
+func takesMatch(ctx context.Context, q store.Queries, c store.Cluster) (bool, error) {
+	if c.AgentIntentMatchEpoch == 0 {
+		return false, nil
+	}
+	sess, err := q.GetLinkSession(ctx, c.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return sess.Epoch == c.AgentIntentMatchEpoch, nil
+}
+
 // takesRemovals says whether the cluster's agent takes an intent's
 // removals now, as takesLayers says it of layers.
 func takesRemovals(ctx context.Context, q store.Queries, c store.Cluster) (bool, error) {
@@ -182,11 +257,11 @@ func takesRemovals(ctx context.Context, q store.Queries, c store.Cluster) (bool,
 func (s intentSet) wholeParts() ([]intent.WholePart, error) {
 	out := []intent.WholePart{{Text: s.Patches}}
 	for _, l := range s.layers {
-		m, err := machineOf(l)
+		m, one, err := s.machineOf(l)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, intent.WholePart{ID: l.ID, Text: l.Patches, Machine: m, ForMachine: m != ""})
+		out = append(out, intent.WholePart{ID: l.ID, Text: l.Patches, Machine: m, ForMachine: one})
 	}
 	return out, nil
 }
@@ -219,7 +294,9 @@ func (s intentSet) wholeServed() bool {
 		}
 	}
 	for i, l := range s.layers {
-		if len(s.kept[i].Removals) > 0 {
+		// A layer that names its machine by keys is of the patches form
+		// only (layerProblem); one kept beside a whole form is not served.
+		if len(s.kept[i].Removals) > 0 || s.kept[i].Rank == intent.RankMachine && isMatch(l) {
 			return false
 		}
 		if _, refused := intent.CheckWholeLayer(l.Patches); len(refused) > 0 {
@@ -255,17 +332,21 @@ func linkRemovals(rs []core.Removal) []*linkv1alpha1.IntentRemoval {
 }
 
 // unresolved says whether a layer of the set is for a machine the hub
-// cannot resolve now to the address the agent names it by: a rollout would
-// leave that layer out, so no request applies the set.
+// cannot resolve now to the address the agent names it by: a machine that
+// left the cluster's view, or keys the agent did not say match one machine.
+// A rollout would leave that layer out, so no request applies the set.
 func (s intentSet) unresolved(ctx context.Context, q store.Queries) (bool, error) {
 	var addrs map[string]string
 	for _, l := range s.layers {
-		m, err := machineOf(l)
+		m, one, err := s.machineOf(l)
 		if err != nil {
 			return false, err
 		}
-		if m == "" {
+		if !one {
 			continue
+		}
+		if m == "" {
+			return true, nil
 		}
 		if addrs == nil {
 			if addrs, err = machineAddresses(ctx, q, s.ClusterID); err != nil {
@@ -279,25 +360,38 @@ func (s intentSet) unresolved(ctx context.Context, q store.Queries) (bool, error
 	return false, nil
 }
 
-// machineOf is the machine id of a layer for one machine, "" for any other.
-func machineOf(l store.IntentLayer) (string, error) {
+// machineOf is the machine id of a layer for one machine, and whether the
+// layer is one: of a machine target its machine, of a match target the
+// machine the agent said its keys match ("" while none); "", false for any
+// other.
+func (s intentSet) machineOf(l store.IntentLayer) (string, bool, error) {
 	t, _, err := intent.StoredTarget(l.Target)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	kind, err := t.Discriminator()
-	if err != nil || kind != string(server.IntentLayerTargetMachine) {
-		return "", err
+	if err != nil {
+		return "", false, err
 	}
-	m, err := t.AsIntentLayerMachineTarget()
-	return m.MachineId, err
+	switch kind {
+	case string(server.IntentLayerTargetMachine):
+		m, err := t.AsIntentLayerMachineTarget()
+		return m.MachineId, true, err
+	case string(server.IntentLayerTargetMatch):
+		m, ok := s.matched[l.ID]
+		if !ok || m.State != store.IntentMatchMatched || !m.Machine.Valid {
+			return "", true, nil
+		}
+		return MachineID(s.ClusterID, m.Machine.String), true, nil
+	}
+	return "", false, nil
 }
 
 // linkLayer is a layer as the agent is given it: its target resolved to
 // what the agent can match, a machine to the address the agent's snapshots
 // name it by; a machine the hub cannot resolve gets no address, and the
 // layer reaches no machine.
-func linkLayer(l store.IntentLayer, k intent.SetLayer, addrs map[string]string) (*linkv1alpha1.IntentLayer, error) {
+func (s intentSet) linkLayer(l store.IntentLayer, k intent.SetLayer, addrs map[string]string) (*linkv1alpha1.IntentLayer, error) {
 	t, _, err := intent.StoredTarget(l.Target)
 	if err != nil {
 		return nil, err
@@ -326,6 +420,13 @@ func linkLayer(l store.IntentLayer, k intent.SetLayer, addrs map[string]string) 
 			return nil, err
 		}
 		out.Target = &linkv1alpha1.IntentLayer_Machine{Machine: &linkv1alpha1.IntentLayerMachine{Address: addrs[m.MachineId]}}
+	case string(server.IntentLayerTargetMatch):
+		keys, ok := intent.MatchOf(l.Target)
+		if !ok {
+			return nil, fmt.Errorf("layer %s: a match target this hub cannot read", l.ID)
+		}
+		out.Target = &linkv1alpha1.IntentLayer_Match{Match: &linkv1alpha1.IntentLayerMatch{Hostname: keys.Hostname, Address: keys.Address,
+			Mac: keys.MAC, Serial: keys.Serial, Resolved: s.resolvedAddress(l.ID, addrs)}}
 	default:
 		return nil, fmt.Errorf("layer %s: a target of the kind %q", l.ID, kind)
 	}
@@ -350,6 +451,15 @@ func LinkIntent(ctx context.Context, q store.Queries, clusterID string) (*linkv1
 		// is given no intent that has them: it would compare and apply the
 		// rest without them. It is told there is none.
 		takes, err := takesRemovals(ctx, q, c)
+		if err != nil || !takes {
+			return nil, nil, false, err
+		}
+	}
+	if set.hasMatch() {
+		// Nor one with a layer that names its machine by keys to an agent
+		// that did not say it matches them: it could not hold the layer to
+		// its machine.
+		takes, err := takesMatch(ctx, q, c)
 		if err != nil || !takes {
 			return nil, nil, false, err
 		}
@@ -379,7 +489,7 @@ func LinkIntent(ctx context.Context, q store.Queries, clusterID string) (*linkv1
 			return nil, nil, false, err
 		}
 		for i, l := range set.layers {
-			ll, err := linkLayer(l, set.kept[i], addrs)
+			ll, err := set.linkLayer(l, set.kept[i], addrs)
 			if err != nil {
 				return nil, nil, false, err
 			}
@@ -419,11 +529,11 @@ func (s intentSet) reportSources() ([]intent.Source, error) {
 			return nil, err
 		}
 		p = append(p, intent.RemovalPaths(s.kept[i].Removals)...)
-		m, err := machineOf(l)
+		m, one, err := s.machineOf(l)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, intent.Source{ID: l.ID, Paths: p, Machine: m, ForMachine: m != ""})
+		out = append(out, intent.Source{ID: l.ID, Paths: p, Machine: m, ForMachine: one})
 	}
 	return out, nil
 }

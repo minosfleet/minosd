@@ -1,0 +1,121 @@
+package compare
+
+import (
+	"context"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/link/linkclient"
+	"github.com/minosfleet/minosd/internal/machinekeys"
+)
+
+// Layers that name their machine by keys (linkclient.Layer.Match). The hub
+// never reads a machine's keys: it sends the keys and the address it
+// resolved them to from the agent's last answer. The agent matches the
+// keys itself, says what it found (IntentMatch), and holds such a layer to
+// the hub's address only while its own match gives that machine alone, so
+// that neither side guesses.
+
+// HasMatch says whether a part names its machine by keys.
+func HasMatch(parts []Part) bool {
+	for _, p := range parts {
+		if p.target.Match != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// HoldMatches holds each part that names its machine by keys to the
+// address the hub resolved (its Machine) only when the keys, matched
+// against seen, give that machine alone; otherwise the part reaches no
+// machine (Machine ""), as a machine layer the hub could not resolve. It
+// returns the parts so held and one outcome for each such part. The parts
+// given are not changed.
+func HoldMatches(parts []Part, seen []machinekeys.Seen) ([]Part, []linkclient.MatchOutcome) {
+	out := make([]Part, len(parts))
+	copy(out, parts)
+	var outcomes []linkclient.MatchOutcome
+	for i, p := range out {
+		if p.target.Match == nil {
+			continue
+		}
+		state, name, count := machinekeys.Match(*p.target.Match, seen)
+		o := linkclient.MatchOutcome{Layer: p.Layer}
+		switch state {
+		case machinekeys.Matched:
+			o.State, o.Machine = linkclient.MatchMatched, name
+		case machinekeys.Several:
+			o.State, o.Count = linkclient.MatchSeveral, count
+		case machinekeys.None:
+			o.State = linkclient.MatchNone
+		default:
+			o.State = linkclient.MatchUnread
+		}
+		outcomes = append(outcomes, o)
+		if state != machinekeys.Matched || name != p.target.Machine {
+			out[i].target.Machine = ""
+		}
+	}
+	return out, outcomes
+}
+
+// HeldAway says which parts that name their machine by keys HoldMatches
+// held to no machine although the hub had resolved them: the keys no
+// longer give the machine the request was made on.
+func HeldAway(before, after []Part) bool {
+	for i := range before {
+		if before[i].target.Match != nil && before[i].target.Machine != "" && after[i].target.Machine == "" {
+			return true
+		}
+	}
+	return false
+}
+
+// ReadKeys reads the keys of each machine, each within timeout, through r;
+// a reader that cannot read keys knows none of them.
+func ReadKeys(ctx context.Context, r observe.TalosReader, machines []string, timeout time.Duration) []machinekeys.Seen {
+	kr, ok := r.(observe.KeyReader)
+	out := make([]machinekeys.Seen, 0, len(machines))
+	for _, m := range machines {
+		if !ok {
+			out = append(out, machinekeys.Seen{Name: m})
+			continue
+		}
+		mctx, cancel := context.WithTimeout(ctx, timeout)
+		out = append(out, kr.MachineKeys(mctx, m))
+		cancel()
+	}
+	return out
+}
+
+// Match says which machine each layer of the intent that names its
+// machine by keys matches among machines: every machine of the cluster's
+// snapshot, also those under an apply, so that an answer of one machine
+// is never given while a second has the keys. None for an intent of the
+// whole form, one this agent's checks refuse, or one without such a
+// layer. It reads the keys through the Talos API and nothing else.
+func (p *Pass) Match(ctx context.Context, in linkclient.Intent, machines []string) []linkclient.MatchOutcome {
+	if in.Whole {
+		return nil
+	}
+	parts, err := Parts(in)
+	if err != nil || !HasMatch(parts) {
+		return nil
+	}
+	r, err := p.Open(ctx)
+	if err != nil {
+		p.Log.Warn("agent: the Talos API could not be opened; the layers that name their machine by keys are not matched")
+		return nil
+	}
+	defer r.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+	_, outcomes := HoldMatches(parts, ReadKeys(ctx, r, machines, p.timeout()))
+	return outcomes
+}
+
+func (p *Pass) timeout() time.Duration {
+	if p.MachineTimeout > 0 {
+		return p.MachineTimeout
+	}
+	return observe.DefaultMachineTimeout
+}

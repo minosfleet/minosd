@@ -1,0 +1,126 @@
+package compare
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/siderolabs/talos/pkg/machinery/config/machine"
+
+	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/intent"
+	"github.com/minosfleet/minosd/internal/link/linkclient"
+	"github.com/minosfleet/minosd/internal/machinekeys"
+)
+
+func matchLayer(id string, keys machinekeys.Keys, resolved, text string) linkclient.Layer {
+	return linkclient.Layer{ID: id, Rank: linkclient.RankMachine, Match: &keys, Machine: resolved, Patches: text}
+}
+
+func seenAt(name, host, serial string) machinekeys.Seen {
+	return machinekeys.Seen{Name: name, Hostnames: []string{host}, HostnameKnown: true, MACsKnown: true, Serial: serial, SerialKnown: true}
+}
+
+// A layer that names its machine by keys is held to the address the hub
+// resolved only while the keys give that machine alone: another machine,
+// none, several or an unread one hold it to none, and the outcome says
+// what was found. The parts given are left as they were.
+func TestAMatchLayerIsHeldToTheHubsMachineOnlyWhileItAloneMatches(t *testing.T) {
+	seen := []machinekeys.Seen{seenAt("10.0.0.1", "cp-1", "SN1"), seenAt("10.0.0.2", "w-1", "SN2"), seenAt("10.0.0.3", "w-2", "SN2")}
+	unread := append([]machinekeys.Seen(nil), seen...)
+	unread[2].HostnameKnown = false
+	for _, c := range []struct {
+		name     string
+		keys     machinekeys.Keys
+		resolved string
+		seen     []machinekeys.Seen
+		held     string
+		outcome  linkclient.MatchOutcome
+	}{
+		{"its machine", machinekeys.Keys{Hostname: "w-1"}, "10.0.0.2", seen, "10.0.0.2", linkclient.MatchOutcome{Layer: "ly-k", State: linkclient.MatchMatched, Machine: "10.0.0.2"}},
+		{"another machine now", machinekeys.Keys{Hostname: "w-2"}, "10.0.0.2", seen, "", linkclient.MatchOutcome{Layer: "ly-k", State: linkclient.MatchMatched, Machine: "10.0.0.3"}},
+		{"not yet resolved", machinekeys.Keys{Hostname: "w-1"}, "", seen, "", linkclient.MatchOutcome{Layer: "ly-k", State: linkclient.MatchMatched, Machine: "10.0.0.2"}},
+		{"several", machinekeys.Keys{Serial: "SN2"}, "10.0.0.2", seen, "", linkclient.MatchOutcome{Layer: "ly-k", State: linkclient.MatchSeveral, Count: 2}},
+		{"none", machinekeys.Keys{Serial: "SN9"}, "10.0.0.2", seen, "", linkclient.MatchOutcome{Layer: "ly-k", State: linkclient.MatchNone}},
+		{"unread", machinekeys.Keys{Hostname: "w-1"}, "10.0.0.2", unread, "", linkclient.MatchOutcome{Layer: "ly-k", State: linkclient.MatchUnread}},
+	} {
+		ps := parts(t, label("text"), matchLayer("ly-k", c.keys, c.resolved, label("k")), roleLayer("ly-r", "worker", label("r")))
+		k := slices.IndexFunc(ps, func(p Part) bool { return p.Layer == "ly-k" })
+		held, outcomes := HoldMatches(ps, c.seen)
+		if held[k].target.Machine != c.held || len(outcomes) != 1 || outcomes[0] != c.outcome {
+			t.Errorf("%s: held to %q, outcomes %+v; want %q, %+v", c.name, held[k].target.Machine, outcomes, c.held, c.outcome)
+		}
+		if ps[k].target.Machine != c.resolved {
+			t.Errorf("%s: the parts given were changed", c.name)
+		}
+		if HeldAway(ps, held) != (c.resolved != "" && c.held == "") {
+			t.Errorf("%s: HeldAway = %v", c.name, HeldAway(ps, held))
+		}
+	}
+	if !HasMatch(parts(t, "", matchLayer("ly-k", machinekeys.Keys{Hostname: "w"}, "", label("k")))) || HasMatch(parts(t, label("x"), roleLayer("ly-r", "worker", label("r")))) {
+		t.Error("HasMatch")
+	}
+}
+
+// keyReader is the pass's reader with the keys of each machine.
+type keyReader struct {
+	*reader
+	keys  map[string]machinekeys.Seen
+	reads []string
+}
+
+func (r *keyReader) MachineKeys(_ context.Context, n string) machinekeys.Seen {
+	r.reads = append(r.reads, n)
+	if s, ok := r.keys[n]; ok {
+		return s
+	}
+	return machinekeys.Seen{Name: n}
+}
+
+// A pass compares a machine on a match layer only when the keys give it
+// alone and it is the hub's; Match answers among every machine it is given
+// and reads keys only for an intent with such a layer.
+func TestAPassHoldsAMatchLayerToItsMachine(t *testing.T) {
+	worker := node(t, "1.13", machine.TypeWorker, label("k"))
+	r := &keyReader{
+		reader: &reader{tags: map[string]string{"10.0.0.2": "v1.13.12", "10.0.0.3": "v1.13.12"},
+			configs: map[string][]byte{"10.0.0.2": worker, "10.0.0.3": worker}},
+		keys: map[string]machinekeys.Seen{"10.0.0.2": seenAt("10.0.0.2", "w-1", "SN2"), "10.0.0.3": seenAt("10.0.0.3", "w-2", "SN3")},
+	}
+	p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, MachineTimeout: time.Second,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	in := linkclient.Intent{Version: 5, Digest: intent.Digest("set"), Layers: []linkclient.Layer{
+		matchLayer("ly-k", machinekeys.Keys{Hostname: "w-1"}, "10.0.0.2", label("k")),
+	}}
+	machines := []string{"10.0.0.2", "10.0.0.3"}
+	if got := p.Match(context.Background(), in, machines); len(got) != 1 || got[0].State != linkclient.MatchMatched || got[0].Machine != "10.0.0.2" {
+		t.Errorf("Match = %+v", got)
+	}
+	got := p.Compare(context.Background(), in, machines)
+	if len(got) != 2 || got[0].NotCompared || len(got[0].Paths) != 1 || got[0].Paths[0].Layer != "ly-k" || !got[1].NotCompared {
+		t.Errorf("held to its machine: %+v", got)
+	}
+	// The host name moved: the layer reaches neither machine until the hub
+	// resolves it again.
+	r.keys["10.0.0.2"], r.keys["10.0.0.3"] = seenAt("10.0.0.2", "w-9", "SN2"), seenAt("10.0.0.3", "w-1", "SN3")
+	if got := p.Compare(context.Background(), in, machines); len(got) != 2 || !got[0].NotCompared || !got[1].NotCompared {
+		t.Errorf("moved: %+v", got)
+	}
+	if got := p.Match(context.Background(), in, machines); len(got) != 1 || got[0].Machine != "10.0.0.3" {
+		t.Errorf("Match after the move = %+v", got)
+	}
+	// No match layer: no key is read, nothing is said.
+	r.reads = nil
+	text := label("k")
+	plain := linkclient.Intent{Patches: text, Version: 1, Digest: intent.Digest(text)}
+	if got := p.Match(context.Background(), plain, machines); got != nil || len(r.reads) != 0 {
+		t.Errorf("an intent without a match layer: %+v, %d reads", got, len(r.reads))
+	}
+	p.Compare(context.Background(), plain, machines)
+	if len(r.reads) != 0 {
+		t.Errorf("keys were read for an intent that names no machine by keys: %v", r.reads)
+	}
+}

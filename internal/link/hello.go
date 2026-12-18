@@ -238,6 +238,17 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 			if err != nil {
 				return err
 			}
+			// Matching layers by keys is taken in this session only, and
+			// only by a hub that keeps what the agent says of them.
+			if s.intentMatchFn != nil {
+				var matchEpoch int64
+				if req.GetIntentMatch() {
+					matchEpoch = epoch
+				}
+				if _, err = q.SetClusterAgentIntentMatch(ctx, id.ClusterID, matchEpoch); err != nil {
+					return err
+				}
+			}
 			if s.update != nil {
 				// Updates are a word of the manage mode only, taken in this
 				// session only.
@@ -324,7 +335,7 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 		Epoch: uint64(epoch), Resume: linkv1alpha1.Resume_RESUME_SNAPSHOT, NumberedSnapshots: true, Components: true, Settings: true, HostNames: true, EtcdMemberStatus: true, KernelAndBoot: true, DrainHolds: true, PinnedPods: true, ConfigNames: true,
 		ApplyRequests: s.apply != nil, ApplyTakeover: s.apply != nil, ApplyWait: s.apply != nil && s.applyWords,
 		AgentUpdates: s.apply != nil && s.update != nil, UpgradeRequests: s.apply != nil && s.upgrade != nil,
-		ConfigImports: s.configImport != nil, ReadFailures: s.readFailure != nil,
+		ConfigImports: s.configImport != nil, ReadFailures: s.readFailure != nil, IntentMatch: s.intentMatchFn != nil,
 	}}}, nil
 }
 

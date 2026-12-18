@@ -219,6 +219,11 @@ type Options struct {
 	// cluster (ReadFailureFunc). Without it the hub answers ReadFailed
 	// "unimplemented" and its session does not say read_failures.
 	ReadFailure ReadFailureFunc
+	// IntentMatch, when set, keeps what an agent says of the layers that
+	// name their machine by keys (IntentMatchFunc). Without it the hub
+	// answers IntentMatch "unimplemented", its session does not say
+	// intent_match, and no Hello's intent_match is kept.
+	IntentMatch IntentMatchFunc
 	// ApplyHold is how long an ApplyWait is held without a word; zero for
 	// DefaultApplyHold. Tests shorten it.
 	ApplyHold time.Duration
@@ -263,6 +268,9 @@ type Server struct {
 	// readFailure keeps an agent's word that it cannot read its cluster;
 	// nil answers ReadFailed "unimplemented".
 	readFailure ReadFailureFunc
+	// intentMatchFn keeps what an agent says of the layers that name
+	// their machine by keys; nil answers IntentMatch "unimplemented".
+	intentMatchFn IntentMatchFunc
 	// words holds the waits for apply words; applyHold how long one is
 	// held.
 	words      applyWords
@@ -315,7 +323,7 @@ func New(o Options) (*Server, error) {
 		return nil, errors.New("link: the intent calls need IntentServed, which judges a stored text before it is given")
 	}
 	s := &Server{ca: o.CA, store: o.Store, dnsNames: o.DNSNames, ips: o.IPs, log: o.Log, refused: o.OnRefused, now: o.Now,
-		enrolled: o.OnEnrolled, attachment: o.OnAttachment, goodbye: o.Goodbye, sessionTimeout: o.SessionTimeout, publish: o.Publish, intentReport: o.IntentReport, intentServed: o.IntentServed, intentSet: o.IntentSet, apply: o.Apply, update: o.Update, upgrade: o.Upgrade, configImport: o.ConfigImport, readFailure: o.ReadFailure, gateWaited: o.OnGateWaited, gateHeld: o.OnGateHeld,
+		enrolled: o.OnEnrolled, attachment: o.OnAttachment, goodbye: o.Goodbye, sessionTimeout: o.SessionTimeout, publish: o.Publish, intentReport: o.IntentReport, intentServed: o.IntentServed, intentSet: o.IntentSet, apply: o.Apply, update: o.Update, upgrade: o.Upgrade, configImport: o.ConfigImport, readFailure: o.ReadFailure, intentMatchFn: o.IntentMatch, gateWaited: o.OnGateWaited, gateHeld: o.OnGateHeld,
 		assemblies: assemblies{of: map[string]*assembly{}, max: o.MaxAssemblyBytes, published: map[string]publishedIn{}},
 		sessions:   sessions{last: map[string]heard{}, locks: map[string]chan struct{}{}, versions: map[string]saidVersion{}, over: map[string]int64{}}, enrolSlots: make(chan struct{}, enrolments)}
 	if s.refused == nil {

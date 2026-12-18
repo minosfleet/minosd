@@ -221,6 +221,7 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 		Link:    client,
 		Collect: collector.Collect,
 		Compare: comparison.Compare,
+		Match:   comparison.Match,
 		// A config import reads as the comparison does, and only when the
 		// owner did not forbid it.
 		ConfigImport: o.configImport,

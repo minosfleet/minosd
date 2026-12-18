@@ -93,6 +93,8 @@ const (
 	AgentLinkConfigImportReadProcedure = "/minosd.link.v1alpha1.AgentLink/ConfigImportRead"
 	// AgentLinkReadFailedProcedure is the fully-qualified name of the AgentLink's ReadFailed RPC.
 	AgentLinkReadFailedProcedure = "/minosd.link.v1alpha1.AgentLink/ReadFailed"
+	// AgentLinkIntentMatchProcedure is the fully-qualified name of the AgentLink's IntentMatch RPC.
+	AgentLinkIntentMatchProcedure = "/minosd.link.v1alpha1.AgentLink/IntentMatch"
 )
 
 // AgentEnrolmentClient is a client for the minosd.link.v1alpha1.AgentEnrolment service.
@@ -248,6 +250,13 @@ type AgentLinkClient interface {
 	// nothing of the error or of the cluster; a snapshot the hub publishes
 	// ends the state.
 	ReadFailed(context.Context, *connect.Request[linkv1alpha1.ReadFailedRequest]) (*connect.Response[linkv1alpha1.ReadFailedResponse], error)
+	// IntentMatch says, in the agent's session, which machine each layer of
+	// the intent that names its machine by keys (IntentLayerMatch) matches:
+	// one machine by the address its snapshots name it by, none, several, or
+	// that the keys of a machine could not be read. Sent before the reports
+	// of a comparison, only to a hub whose Session said intent_match. It
+	// carries no key and nothing a machine holds but its address.
+	IntentMatch(context.Context, *connect.Request[linkv1alpha1.IntentMatchRequest]) (*connect.Response[linkv1alpha1.IntentMatchResponse], error)
 }
 
 // NewAgentLinkClient constructs a client for the minosd.link.v1alpha1.AgentLink service. By
@@ -351,6 +360,12 @@ func NewAgentLinkClient(httpClient connect.HTTPClient, baseURL string, opts ...c
 			connect.WithSchema(agentLinkMethods.ByName("ReadFailed")),
 			connect.WithClientOptions(opts...),
 		),
+		intentMatch: connect.NewClient[linkv1alpha1.IntentMatchRequest, linkv1alpha1.IntentMatchResponse](
+			httpClient,
+			baseURL+AgentLinkIntentMatchProcedure,
+			connect.WithSchema(agentLinkMethods.ByName("IntentMatch")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -371,6 +386,7 @@ type agentLinkClient struct {
 	configImportPoll  *connect.Client[linkv1alpha1.ConfigImportPollRequest, linkv1alpha1.ConfigImportPollResponse]
 	configImportRead  *connect.Client[linkv1alpha1.ConfigImportReadRequest, linkv1alpha1.ConfigImportReadResponse]
 	readFailed        *connect.Client[linkv1alpha1.ReadFailedRequest, linkv1alpha1.ReadFailedResponse]
+	intentMatch       *connect.Client[linkv1alpha1.IntentMatchRequest, linkv1alpha1.IntentMatchResponse]
 }
 
 // Renew calls minosd.link.v1alpha1.AgentLink.Renew.
@@ -446,6 +462,11 @@ func (c *agentLinkClient) ConfigImportRead(ctx context.Context, req *connect.Req
 // ReadFailed calls minosd.link.v1alpha1.AgentLink.ReadFailed.
 func (c *agentLinkClient) ReadFailed(ctx context.Context, req *connect.Request[linkv1alpha1.ReadFailedRequest]) (*connect.Response[linkv1alpha1.ReadFailedResponse], error) {
 	return c.readFailed.CallUnary(ctx, req)
+}
+
+// IntentMatch calls minosd.link.v1alpha1.AgentLink.IntentMatch.
+func (c *agentLinkClient) IntentMatch(ctx context.Context, req *connect.Request[linkv1alpha1.IntentMatchRequest]) (*connect.Response[linkv1alpha1.IntentMatchResponse], error) {
+	return c.intentMatch.CallUnary(ctx, req)
 }
 
 // AgentLinkHandler is an implementation of the minosd.link.v1alpha1.AgentLink service.
@@ -527,6 +548,13 @@ type AgentLinkHandler interface {
 	// nothing of the error or of the cluster; a snapshot the hub publishes
 	// ends the state.
 	ReadFailed(context.Context, *connect.Request[linkv1alpha1.ReadFailedRequest]) (*connect.Response[linkv1alpha1.ReadFailedResponse], error)
+	// IntentMatch says, in the agent's session, which machine each layer of
+	// the intent that names its machine by keys (IntentLayerMatch) matches:
+	// one machine by the address its snapshots name it by, none, several, or
+	// that the keys of a machine could not be read. Sent before the reports
+	// of a comparison, only to a hub whose Session said intent_match. It
+	// carries no key and nothing a machine holds but its address.
+	IntentMatch(context.Context, *connect.Request[linkv1alpha1.IntentMatchRequest]) (*connect.Response[linkv1alpha1.IntentMatchResponse], error)
 }
 
 // NewAgentLinkHandler builds an HTTP handler from the service implementation. It returns the path
@@ -626,6 +654,12 @@ func NewAgentLinkHandler(svc AgentLinkHandler, opts ...connect.HandlerOption) (s
 		connect.WithSchema(agentLinkMethods.ByName("ReadFailed")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentLinkIntentMatchHandler := connect.NewUnaryHandler(
+		AgentLinkIntentMatchProcedure,
+		svc.IntentMatch,
+		connect.WithSchema(agentLinkMethods.ByName("IntentMatch")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/minosd.link.v1alpha1.AgentLink/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AgentLinkRenewProcedure:
@@ -658,6 +692,8 @@ func NewAgentLinkHandler(svc AgentLinkHandler, opts ...connect.HandlerOption) (s
 			agentLinkConfigImportReadHandler.ServeHTTP(w, r)
 		case AgentLinkReadFailedProcedure:
 			agentLinkReadFailedHandler.ServeHTTP(w, r)
+		case AgentLinkIntentMatchProcedure:
+			agentLinkIntentMatchHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -725,4 +761,8 @@ func (UnimplementedAgentLinkHandler) ConfigImportRead(context.Context, *connect.
 
 func (UnimplementedAgentLinkHandler) ReadFailed(context.Context, *connect.Request[linkv1alpha1.ReadFailedRequest]) (*connect.Response[linkv1alpha1.ReadFailedResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("minosd.link.v1alpha1.AgentLink.ReadFailed is not implemented"))
+}
+
+func (UnimplementedAgentLinkHandler) IntentMatch(context.Context, *connect.Request[linkv1alpha1.IntentMatchRequest]) (*connect.Response[linkv1alpha1.IntentMatchResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("minosd.link.v1alpha1.AgentLink.IntentMatch is not implemented"))
 }

@@ -63,6 +63,26 @@ func (a *Agent) compareIntent(ctx context.Context, machines []string) (wait time
 		a.log.Info("agent: the intent was read; comparing the machines with it", "version", in.Version)
 	}
 	a.intent = &in
+	if a.cfg.Match != nil && a.intentMatch {
+		// What the keys match, among every machine, before the machines
+		// are compared: the hub holds a layer to its machine from it.
+		if outcomes := a.cfg.Match(ctx, in, machines); len(outcomes) > 0 {
+			err := a.call(func() error {
+				return a.cfg.Link.IntentMatch(ctx, a.epoch, a.stream, in.Version, in.Digest, outcomes)
+			})
+			switch {
+			case errors.Is(err, linkclient.ErrIntentChanged):
+				a.log.Info("agent: the intent changed at the hub while its layers were matched; it is read again in the next period")
+				return 0, false
+			case errors.Is(err, linkclient.ErrReportRefused):
+				a.log.Warn("agent: the hub refused what the agent matched the intent's layers to; the machines are compared without it")
+			default:
+				if done, w, ended := a.intentAnswer(ctx, "sending what the intent's layers match", err); done {
+					return w, ended
+				}
+			}
+		}
+	}
 	reports := a.cfg.Compare(ctx, in, a.notUnderApply(machines))
 	for _, r := range reports {
 		err := a.call(func() error { return a.cfg.Link.ReportIntent(ctx, a.epoch, a.stream, r) })

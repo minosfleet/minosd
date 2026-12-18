@@ -1,0 +1,133 @@
+package apiserver
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/hub/events"
+	intent "github.com/minosfleet/minosd/internal/intent/intentview"
+	"github.com/minosfleet/minosd/internal/link/content"
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
+	"github.com/minosfleet/minosd/internal/machinekeys"
+	"github.com/minosfleet/minosd/internal/store"
+)
+
+// IntentMatch is the agent link's hook for what an agent says of the
+// layers that name their machine by keys: one outcome for each such layer
+// of the version it names, each kept for the keys the layer holds now. A
+// layer's event goes to the streams of publisher() when its outcome is new
+// or changed; an outcome said again only moves when it was heard.
+func IntentMatch(publisher func() events.Publisher) func(ctx context.Context, q store.Queries, clusterID string, req *linkv1alpha1.IntentMatchRequest, now time.Time) (bool, func(), error) {
+	return func(ctx context.Context, q store.Queries, clusterID string, req *linkv1alpha1.IntentMatchRequest, now time.Time) (bool, func(), error) {
+		set, found, err := readIntentSet(ctx, q, clusterID)
+		if err != nil {
+			return false, nil, err
+		}
+		if !found || uint64(set.Version) != req.GetIntentVersion() || set.digest != req.GetIntentDigest() {
+			return true, nil, nil
+		}
+		layers := map[string]store.IntentLayer{}
+		for _, l := range set.layers {
+			if isMatch(l) {
+				layers[l.ID] = l
+			}
+		}
+		// Each match layer once, and no other: the link checked the form.
+		if len(req.GetOutcomes()) != len(layers) {
+			return false, nil, fmt.Errorf("%w: it says %d layers of %d that name their machine by keys", content.ErrRefused, len(req.GetOutcomes()), len(layers))
+		}
+		var updated []string
+		for _, o := range req.GetOutcomes() {
+			l, ok := layers[o.GetLayer()]
+			if !ok {
+				return false, nil, fmt.Errorf("%w: it names a layer that does not name its machine by keys", content.ErrRefused)
+			}
+			m := store.IntentMatch{LayerID: l.ID, ClusterID: clusterID, KeysDigest: intent.KeysDigest(l.Target),
+				State: matchWords[o.GetState()], HeardAt: store.Micros(now)}
+			if m.State == "" {
+				return false, nil, fmt.Errorf("%w: a state off the list", content.ErrRefused)
+			}
+			switch m.State {
+			case store.IntentMatchMatched:
+				a, ok := machinekeys.NormalAddress(o.GetMachine())
+				if !ok || a != o.GetMachine() {
+					return false, nil, fmt.Errorf("%w: a matched machine is not named by an address", content.ErrRefused)
+				}
+				m.Machine = sql.NullString{String: a, Valid: true}
+			case store.IntentMatchSeveral:
+				m.Count = sql.NullInt64{Int64: int64(o.GetCount()), Valid: true}
+			}
+			if prev, had := set.matched[l.ID]; !had || prev.State != m.State || prev.Machine != m.Machine || prev.Count != m.Count {
+				updated = append(updated, l.ID)
+			}
+			if err := q.UpsertIntentMatch(ctx, m); err != nil {
+				return false, nil, err
+			}
+		}
+		return false, func() {
+			if len(updated) == 0 || publisher == nil {
+				return
+			}
+			if p := publisher(); p != nil {
+				for _, id := range updated {
+					p.Publish(server.ResourceKindIntentLayer, id, server.Updated, clusterID)
+				}
+			}
+		}, nil
+	}
+}
+
+// matchWords are the states the hub keeps, as the link's IntentMatchWords
+// says them (the link checked the call's form).
+var matchWords = map[linkv1alpha1.IntentMatchState]string{
+	linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_MATCHED: store.IntentMatchMatched,
+	linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_NONE:    store.IntentMatchNone,
+	linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_SEVERAL: store.IntentMatchSeveral,
+	linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_UNREAD:  store.IntentMatchUnread,
+}
+
+// layerMatched is a match layer's matched as a read gives it: what the
+// agent last said of its keys as they are now, or unknown.
+func layerMatched(clusterID string, m store.IntentMatch, said bool) *server.IntentLayerMatched {
+	if !said {
+		return &server.IntentLayerMatched{State: server.IntentMatchUnknown}
+	}
+	at := store.Time(m.HeardAt)
+	out := &server.IntentLayerMatched{State: server.IntentMatchState(m.State), At: &at}
+	if m.Machine.Valid {
+		id := MachineID(clusterID, m.Machine.String)
+		out.MachineId = &id
+	}
+	if m.Count.Valid {
+		n := int32(m.Count.Int64)
+		out.Count = &n
+	}
+	return out
+}
+
+// addMatched gives each view of a layer that names its machine by keys its
+// matched, from what the agent last said; views[i] is of rows[i].
+func addMatched(ctx context.Context, q store.Queries, clusterID string, rows []store.IntentLayer, views []*server.IntentLayer) error {
+	var said map[string]store.IntentMatch
+	for i, r := range rows {
+		if !isMatch(r) {
+			continue
+		}
+		if said == nil {
+			all, err := q.ListIntentMatches(ctx, clusterID)
+			if err != nil {
+				return err
+			}
+			said = map[string]store.IntentMatch{}
+			for _, m := range all {
+				said[m.LayerID] = m
+			}
+		}
+		m, ok := said[r.ID]
+		views[i].Matched = layerMatched(clusterID, m, ok && m.KeysDigest == intent.KeysDigest(r.Target))
+	}
+	return nil
+}
