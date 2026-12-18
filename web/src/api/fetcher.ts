@@ -21,6 +21,7 @@ export interface ProblemDetails {
 }
 
 /** The problem type of a write of an intent that only the cluster's description writes. */
+// eslint-disable-next-line no-restricted-syntax -- a problem type is a name the hub gives, never fetched
 export const describedClusterType = "https://minosd.io/problems/described-cluster";
 
 /** What the console says of it. */
