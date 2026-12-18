@@ -3,10 +3,41 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
-## Unreleased
+## 0.2.0-alpha.18
+
+A pre-release with two parts: an agent that keeps seeing its cluster
+without Talos discovery, and the cluster description, a file of the
+owner's that the hub renders into the cluster's configuration and that
+Git can lead. The contract gains a layer target by machine keys, which
+its breaking-change check rates as an added `oneOf` member; clients must
+accept target kinds they do not know. Agents of this release add a
+read-only right (`list` of Nodes).
 
 ### Changes
 
+- The agent lists machines without Talos discovery: control planes from
+  the API servers' endpoints and etcd, workers from the Nodes, each
+  confirmed by asking the machine. Apply and upgrade refuse a list that
+  is partial or unconfirmed.
+- An apply keeps a change on a machine only if the agent still lists
+  every machine it listed when the request began; otherwise Talos takes
+  the change back (gate `machinesNotListed`).
+- An agent that cannot read its cluster says why, and the hub shows the
+  cluster connected with `attachment.readFailure`; the console shows
+  "Cannot read" with the reason and the next step. No apply is offered
+  meanwhile (409 `agentCannotRead`).
+- Revert counts an apply whose machines already met its version as
+  held.
+- A cluster that runs an older version than the hub's last finished
+  upgrade says so (`observed.behind`, "went back" in the console), and
+  the bell rings.
+- An intent layer may name its machine by keys (`hostname`, `address`,
+  `mac`, `serial`), matched by the agent in the cluster; the keys the
+  agent reads never leave it, and a UUID is refused.
+- `minosctl describe validate`, `render` and `plan`: the description
+  checked and rendered on the owner's machine, and compared with the
+  cluster's versions; an older version is refused unless
+  `allowDowngrade` says it is meant.
 - A cluster description is kept on the hub as written: `minosctl
   describe push`, `pull` and `plan`.
 - A pushed description becomes the cluster's intent; while it is kept,
@@ -45,7 +76,12 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Upgrade notes
 
-- New tables for descriptions; nothing to do.
+- New tables for descriptions and leads; the hub creates them at start.
+- An agent attached before this release lacks the new right to list
+  Nodes until the cluster is attached again: on a cluster without Talos
+  discovery it shows a partial list, and apply and upgrade refuse it.
+- Clients of the API must accept layer target kinds they do not know
+  (`match` is new).
 
 ## 0.2.0-alpha.17
 
