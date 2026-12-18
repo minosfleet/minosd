@@ -1,0 +1,196 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/minosfleet/minosd/internal/describe"
+)
+
+const describeAbout = `minosctl describe works on a cluster description (minosd.io/v1alpha1,
+kind Cluster) and the layer files it names, on this machine only: it talks
+to no hub and to no cluster, and sends nothing.
+
+  minosctl describe validate -f FILE [--values FILE]
+        check the description and every layer: the hub's refusal of
+        secrets, and Talos's validation for the contract's line
+  minosctl describe render -f FILE --out DIR [--secrets FILE] [--base DIR]
+        [--values FILE] [--patches DIR]
+        write each machine's configuration to DIR/<machine>.yaml and their
+        SHA-256 to DIR/sha256sums; with --patches also each machine's
+        patches, in order, for talosctl to apply over the same base
+
+--secrets is the cluster's secrets bundle, as talosctl gen secrets writes
+it (default: spec.secrets.bundle); a generated base needs it. A bundle
+kept under sops is given with: sops exec-file secrets.sops.yaml 'minosctl
+describe render ... --secrets {}'. --base holds each machine's current
+configuration as <machine>.yaml (talosctl get machineconfig -o
+jsonpath='{.spec}'), for an imported base. --values is a YAML mapping of
+variables, over the file's spec.values.
+
+The configurations hold the cluster's keys: DIR is made readable by you
+alone.
+
+Exit codes: 0 done; 1 refused or failed; 2 wrong usage.`
+
+func runDescribe(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, describeAbout)
+		return 2
+	}
+	switch args[0] {
+	case "validate":
+		return runDescribeValidate(ctx, args[1:], stdout, stderr)
+	case "render":
+		return runDescribeRender(ctx, args[1:], stdout, stderr)
+	case "-h", "--help", "help":
+		fmt.Fprintln(stdout, describeAbout)
+		return 0
+	}
+	fmt.Fprintf(stderr, "minosctl describe: unknown command %q\n\n%s\n", args[0], describeAbout)
+	return 2
+}
+
+// describeLoad reads and checks a description: problems and Talos's
+// warnings go to stderr. It returns nil when the description is refused.
+func describeLoad(ctx context.Context, file, valuesFile string, stderr io.Writer) *describe.Description {
+	values, err := readValues(valuesFile)
+	if err != nil {
+		fmt.Fprintf(stderr, "minosctl describe: --values: %v\n", err)
+		return nil
+	}
+	d, err := describe.Load(file, values)
+	if err != nil {
+		fmt.Fprintf(stderr, "minosctl describe: %s is refused:\n%s\n", file, indent(err))
+		return nil
+	}
+	problems, warnings, err := describe.Check(ctx, d)
+	if err != nil {
+		fmt.Fprintf(stderr, "minosctl describe: %v\n", err)
+		return nil
+	}
+	for _, w := range warnings {
+		fmt.Fprintf(stderr, "warning: %s\n", w)
+	}
+	if len(problems) > 0 {
+		fmt.Fprintf(stderr, "minosctl describe: %s is refused:\n%s\n", file, indent(problems))
+		return nil
+	}
+	return d
+}
+
+func runDescribeValidate(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("minosctl describe validate", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	file := fs.String("f", "", "the description file")
+	values := fs.String("values", "", "a YAML mapping of variables")
+	if err := fs.Parse(args); err != nil || fs.NArg() > 0 || *file == "" {
+		fmt.Fprintln(stderr, "usage: minosctl describe validate -f FILE [--values FILE]")
+		return 2
+	}
+	d := describeLoad(ctx, *file, *values, stderr)
+	if d == nil {
+		return 1
+	}
+	fmt.Fprintf(stdout, "%s: valid, %d machines, %d layers, contract %s\n", d.Name, len(d.Machines), len(d.Layers), d.Versions.Contract)
+	return 0
+}
+
+func runDescribeRender(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("minosctl describe render", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	file := fs.String("f", "", "the description file")
+	out := fs.String("out", "", "where each machine's configuration is written")
+	secretsFile := fs.String("secrets", "", "the cluster's secrets bundle (default: spec.secrets.bundle)")
+	baseDir := fs.String("base", "", "each machine's current configuration, for an imported base")
+	values := fs.String("values", "", "a YAML mapping of variables")
+	patches := fs.String("patches", "", "also write each machine's patches here")
+	if err := fs.Parse(args); err != nil || fs.NArg() > 0 || *file == "" || *out == "" {
+		fmt.Fprintln(stderr, "usage: minosctl describe render -f FILE --out DIR [--secrets FILE] [--base DIR] [--values FILE] [--patches DIR]")
+		return 2
+	}
+	d := describeLoad(ctx, *file, *values, stderr)
+	if d == nil {
+		return 1
+	}
+	in := describe.Inputs{BaseDir: *baseDir}
+	if d.Base == describe.BaseGenerated {
+		path := *secretsFile
+		if path == "" && d.SecretsBundle != "" {
+			path = filepath.Join(d.Dir, filepath.FromSlash(d.SecretsBundle))
+		}
+		if path == "" {
+			fmt.Fprintln(stderr, "minosctl describe: a generated base needs the cluster's secrets bundle: --secrets FILE, or spec.secrets.bundle")
+			return 1
+		}
+		b, err := describe.LoadBundle(path)
+		if err != nil {
+			fmt.Fprintf(stderr, "minosctl describe: the secrets bundle %s: %v\n", path, err)
+			return 1
+		}
+		in.Bundle = b
+	}
+	rs, err := describe.Render(d, in)
+	if err != nil {
+		var ps describe.Problems
+		if errors.As(err, &ps) {
+			fmt.Fprintf(stderr, "minosctl describe: nothing is written; the render failed:\n%s\n", indent(ps))
+		} else {
+			fmt.Fprintf(stderr, "minosctl describe: %v\n", err)
+		}
+		return 1
+	}
+	if err := describe.WriteConfigs(*out, rs); err != nil {
+		fmt.Fprintf(stderr, "minosctl describe: %v\n", err)
+		return 1
+	}
+	if *patches != "" {
+		if err := describe.WriteSteps(*patches, rs); err != nil {
+			fmt.Fprintf(stderr, "minosctl describe: %v\n", err)
+			return 1
+		}
+	}
+	for _, r := range rs {
+		fmt.Fprintf(stdout, "%s  %s.yaml  %d patches\n", r.Digest, r.Machine, len(r.Steps))
+	}
+	return 0
+}
+
+// readValues reads a YAML mapping of variable names to values; none for
+// an empty path.
+func readValues(path string) (map[string]string, error) {
+	if path == "" {
+		return nil, nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]string
+	if err := yaml.Unmarshal(b, &out); err != nil {
+		return nil, fmt.Errorf("%s is not a mapping of names to values: %w", path, err)
+	}
+	return out, nil
+}
+
+func indent(err error) string {
+	var ps describe.Problems
+	if !errors.As(err, &ps) {
+		return "  " + err.Error()
+	}
+	s := ""
+	for i, p := range ps {
+		if i > 0 {
+			s += "\n"
+		}
+		s += "  " + p.String()
+	}
+	return s
+}

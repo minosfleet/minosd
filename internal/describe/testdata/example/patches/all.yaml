@@ -1,0 +1,11 @@
+apiVersion: v1alpha1
+kind: ResolverConfig
+nameservers:
+  - address: 10.9.0.1
+  - address: 10.9.0.2
+---
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+labels:
+  topology.kubernetes.io/zone: !var zone
+  example.com/tier: all
