@@ -37,7 +37,7 @@ Each release upgrades in place from the previous one. Every version has
   Settings tab, moves the lead to Git in four steps (files, a CI token,
   the CI's steps, the first version), takes a version Git sent that
   differs, and takes the lead back. While Git leads, the description
-  card says so and the console only reads.
+  card names the writer, and the console does not edit it.
 - Tokens may be limited to a cluster's description (`minosctl token
   create --limit description`).
 - A description read gives its machines and its layers in the file's

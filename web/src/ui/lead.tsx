@@ -58,7 +58,7 @@ export function LeadSection({ c }: { c: Cluster }) {
           <Way
             current={external && !pending}
             title="Git, through your CI"
-            lines={["A merge sends the next version; the console only reads.", "Writer: one CI token for this description."]}
+            lines={["A merge sends the next version; no edits here.", "Writer: one CI token for this description."]}
           >
             {external && <GitFacts l={l} />}
             {operates && !external && (
