@@ -48,8 +48,8 @@ describe("the line on the agents' address", () => {
 
   it("offers a form that needs nothing but that address, and runs the hub's script only when both sums match", () => {
     const text = agentsLine({ via, version: "v0.2.0-alpha.19" }).offline.join("\n");
-    expect(text).toContain(`curl -fsSk -o "$d/link-ca.pem" https://link.example:8443/link-ca.pem && minosd_sum "$d/link-ca.pem" ${SUM}`);
-    expect(text).toContain(`-o "$d/attach.sh" https://link.example:8443/attach.sh && minosd_sum "$d/attach.sh" ${SCRIPT}`);
+    expect(text).toContain(`curl -fsSk -o "$d/link-ca.pem" 'https://link.example:8443/link-ca.pem' && minosd_sum "$d/link-ca.pem" ${SUM}`);
+    expect(text).toContain(`-o "$d/attach.sh" 'https://link.example:8443/attach.sh' && minosd_sum "$d/attach.sh" ${SCRIPT}`);
     expect(text.indexOf(`minosd_sum "$d/link-ca.pem"`)).toBeLessThan(text.indexOf("/attach.sh"));
     expect(text.indexOf(`minosd_sum "$d/attach.sh"`)).toBeLessThan(text.indexOf(`sh "$d/attach.sh"`));
     expect(text.endsWith(`  sh "$d/attach.sh" '${LINK}' --ca-sha256 ${SUM}`)).toBe(true);

@@ -875,9 +875,10 @@ func TestRunServesTheAgentLink(t *testing.T) {
 	if code, body, err := whoami(client(), linkAddr); err != nil || code != http.StatusUnauthorized || body["refused"] != "certificate" || len(body) != 1 {
 		t.Errorf("a client without a certificate: %d %v, %v; want 401 refused certificate", code, body, err)
 	}
-	// The same process runs the API, so the link also serves the attach
-	// to such a client: the link CA as its file holds it, and the attach
-	// paths with the public address's own answers.
+	// The same process runs the API, but this hub carries no minosctl: no
+	// line names the agents' address, so the link serves nothing of the
+	// attach and refuses those paths as any request without a certificate
+	// (the attach on the link is served by the API's tests, conformance).
 	get := func(path string) (int, []byte) {
 		resp, err := client().Get("https://" + linkAddr + path)
 		if err != nil {
@@ -887,14 +888,10 @@ func TestRunServesTheAgentLink(t *testing.T) {
 		b, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, b
 	}
-	if code, b := get(apiserver.LinkCAPath); code != http.StatusOK || !bytes.Equal(b, mustRead(t, cert)) {
-		t.Errorf("the link CA on the link: %d, %d bytes; want the file's %d", code, len(b), len(mustRead(t, cert)))
-	}
-	if code, b := get("/attach/minosd_attach_" + strings.Repeat("A", 43)); code != http.StatusNotFound || !strings.Contains(string(b), attachRefusal) {
-		t.Errorf("an unknown attach link on the link: %d %s", code, b)
-	}
-	if code, b := get(ScriptPath); code != http.StatusNotFound || !strings.Contains(string(b), "carries no minosctl") {
-		t.Errorf("attach.sh on the link of a hub without minosctl: %d %s", code, b)
+	for _, path := range []string{apiserver.LinkCAPath, "/attach/minosd_attach_" + strings.Repeat("A", 43), ScriptPath} {
+		if code, b := get(path); code != http.StatusUnauthorized || !strings.Contains(string(b), "certificate") {
+			t.Errorf("%s on the link of a hub without minosctl: %d %s; want the certificate refusal", path, code, b)
+		}
 	}
 	// An agent enrols through the running hub: a join token as the API
 	// records one (its hash), a certificate request, and the certificate
@@ -975,7 +972,7 @@ func TestRunServesTheAgentLink(t *testing.T) {
 		for _, want := range []string{
 			`minosd_link_refused_total{reason="revoked"} 1`,
 			`minosd_link_refused_total{reason="unknown"} 0`,
-			`minosd_link_refused_total{reason="certificate"} 1`,
+			`minosd_link_refused_total{reason="certificate"} 4`,
 			`minosd_link_refused_total{reason="unavailable"} 0`,
 			`minosd_link_refused_total{reason="join"} 0`,
 			`minosd_link_refused_total{reason="request"} 0`,

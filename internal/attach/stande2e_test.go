@@ -298,9 +298,10 @@ func (c *e2eCleanup) guard(t *testing.T, body time.Duration) (stop func()) {
 	}
 }
 
-// e2eShown returns a text for the test's log, or, when it holds one of the
-// secrets, a note in its place: such a text is never printed. hit says that
-// it did.
+// e2eShown returns a text for the test's log with each of the secrets
+// replaced, and a note above it when one was there; hit says that one was.
+// Only a secret as given is replaced: a derived form (base64) of one would
+// be printed, so the secrets of a stand run are tokens of that run only.
 func e2eShown(what, text string, secrets []string) (shown string, hit bool) {
 	shown = text
 	for _, s := range secrets {
