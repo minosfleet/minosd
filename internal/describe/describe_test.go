@@ -330,7 +330,11 @@ func TestALayerForAllIsJudgedForEveryRole(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "p.yaml"), []byte("apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  tier: web\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, to := range []string{"all", "{role: controlplane}"} {
+	for _, to := range []string{"all", "{role: controlplane}", "{role: worker}"} {
+		want := "1.13 and upgraded"
+		if to == "{role: worker}" {
+			want = ""
+		}
 		text := "apiVersion: minosd.io/v1alpha1\nkind: Cluster\nmetadata: {name: c}\nspec:\n  endpoint: https://10.0.0.1:6443\n  versions: {talos: v1.14.7, kubernetes: v1.36.3, contract: v1.14}\n  base: generated\n  machines:\n    - name: m\n      match: {hostname: m}\n      role: worker\n  layers:\n    - to: " + to + "\n      file: p.yaml\n"
 		d, err := Parse([]byte(text), dir, nil)
 		if err != nil {
@@ -340,8 +344,9 @@ func TestALayerForAllIsJudgedForEveryRole(t *testing.T) {
 		if err != nil || len(problems) != 0 {
 			t.Fatal(to, problems, err)
 		}
-		if !slices.ContainsFunc(warnings, func(w Problem) bool { return strings.Contains(w.What, "1.13 and upgraded") }) {
-			t.Errorf("to: %s: not judged for a control plane: %v", to, warnings)
+		said := slices.ContainsFunc(warnings, func(w Problem) bool { return strings.Contains(w.What, "1.13 and upgraded") })
+		if said != (want != "") {
+			t.Errorf("to: %s: judged for a control plane %v: %v", to, said, warnings)
 		}
 	}
 }

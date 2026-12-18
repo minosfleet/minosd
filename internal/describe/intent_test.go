@@ -102,3 +102,33 @@ func TestADescriptionThatRendersToTooManyLayersIsRefused(t *testing.T) {
 		t.Errorf("100 layers: %d %v", len(ls), ps)
 	}
 }
+
+// The bound counts each layer's frame beside its text: 100 layers whose
+// text alone is under what the agent reads are refused once the frames
+// pass it, and kept a byte below.
+func TestARenderingsBoundCountsEachLayersFrame(t *testing.T) {
+	d, err := Load(filepath.Join("testdata", "example", "cluster.yaml"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	room := MaxIntentAnswer - 100*IntentLayerFrame
+	at := func(total int) []Layer {
+		var ls []Layer
+		for i := range 50 {
+			n := total / 100
+			if i == 0 {
+				n += (total - 100*n) / 2
+			}
+			ls = append(ls, Layer{To: Target{All: true}, Text: "#" + strings.Repeat("x", n-2) + "\n"})
+		}
+		return ls
+	}
+	d.Layers = at(room)
+	if ls, ps := d.IntentLayers(); ps != nil || len(ls) != 100 {
+		t.Errorf("at the bound: %d %v", len(ls), ps)
+	}
+	d.Layers = at(room + 2)
+	if _, ps := d.IntentLayers(); !strings.Contains(ps.Error(), "the agent reads of an intent at once") {
+		t.Errorf("past the bound by its frames: %v", ps)
+	}
+}
