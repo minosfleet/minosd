@@ -36,9 +36,8 @@ after an upgrade from 1.13, and with any version contract.
 
 ## Consequences
 
-- A wrong contract changes no machine. It only writes more of Talos's
-  defaults down as settings, and with a contract of another document
-  layout the settings would carry the cluster's secrets. Settings that
+- A wrong contract changes no machine; it writes more defaults down as
+  settings, and with another document layout, the cluster's secrets. Settings that
   carry a secret are marked so and never leave the agent.
 - Talos's patcher cannot delete a field inside some of its types, such
   as a certificate. A difference that needs such a deletion is refused,

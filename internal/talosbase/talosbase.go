@@ -449,7 +449,6 @@ type Choice struct {
 // an owner's edit could tip a second inference.
 func InferContract(live config.Provider, bundle *secrets.Bundle, role machine.Type) (Choice, error) {
 	ch := Choice{Lines: map[string]int{}, Secret: map[string]bool{}}
-	best, bestSecret := -1, true
 	for _, c := range Contracts() {
 		in, err := InputsOf(live, c)
 		if err != nil {
@@ -463,15 +462,33 @@ func InferContract(live config.Provider, bundle *secrets.Bundle, role machine.Ty
 		if err != nil {
 			return Choice{}, err
 		}
-		n := s.Lines()
-		ch.Lines[c.String()] = n
+		ch.Lines[c.String()] = s.Lines()
 		ch.Secret[c.String()] = s.HoldsSecret
-		better := best < 0 || (bestSecret && !s.HoldsSecret) || (bestSecret == s.HoldsSecret && n <= best)
-		if better {
-			best, bestSecret, ch.Contract = n, s.HoldsSecret, c
+	}
+	ch.Contract = choose(Contracts(), ch.Lines, ch.Secret)
+	return ch, nil
+}
+
+// choose is InferContract's rule on sizes already computed: among the
+// contracts (oldest first) whose settings hold no secret, the fewest lines,
+// the newer on a tie; when every one holds a secret, the fewest lines.
+func choose(cs []*config.VersionContract, lines map[string]int, secret map[string]bool) *config.VersionContract {
+	var best *config.VersionContract
+	for _, c := range cs {
+		k := c.String()
+		if best == nil {
+			best = c
+			continue
+		}
+		b := best.String()
+		switch {
+		case secret[b] && !secret[k]:
+			best = c
+		case secret[b] == secret[k] && lines[k] <= lines[b]:
+			best = c
 		}
 	}
-	return ch, nil
+	return best
 }
 
 // Load reads a configuration as a machine returns it, with Talos's own
