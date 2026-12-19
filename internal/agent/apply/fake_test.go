@@ -72,7 +72,11 @@ type fnode struct {
 	sickKeepAfter time.Duration // ...and this long after it
 	keptAt        time.Time
 	kept          bool
-	podVersion    uint64
+	// sickReadsAfterKeep: so many reads of the machine's status after a
+	// configuration was kept fail the gates, and the reads after them pass.
+	sickReadsAfterKeep int
+	statusReads        int // reads of the machine's status
+	podVersion         uint64
 	// The resources of the configuration: the kept one exists only after
 	// an apply that keeps (none after a boot); the active one's version is
 	// 1 after a boot and grows with every apply and rollback.
@@ -297,6 +301,10 @@ func (f *fake) sick(n *fnode) bool {
 		(n.sickAfterKeep && n.kept && !f.c.clock.Now().Before(n.keptAt.Add(n.sickKeepAfter))) {
 		return true
 	}
+	if n.kept && n.sickReadsAfterKeep > 0 {
+		n.sickReadsAfterKeep--
+		return true
+	}
 	if n.flap && !n.tryUntil.IsZero() {
 		n.flapped++
 		return n.flapped%2 == 0
@@ -309,6 +317,9 @@ func (f *fake) MachineStatus(_ context.Context, a string) (observe.MachineStatus
 	if err != nil || f.deaf(n) {
 		return observe.MachineStatus{}, f.unreachable()
 	}
+	f.c.mu.Lock()
+	n.statusReads++
+	f.c.mu.Unlock()
 	if f.sick(n) {
 		return observe.MachineStatus{Stage: "running", Unmet: []observe.UnmetCondition{{Name: "nodeReady"}}}, nil
 	}
