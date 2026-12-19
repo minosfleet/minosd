@@ -14,6 +14,7 @@ import (
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/content"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1/linkv1alpha1connect"
 	"github.com/minosfleet/minosd/internal/pki"
 	"github.com/minosfleet/minosd/internal/store"
 )
@@ -49,6 +50,9 @@ const (
 	maxConfigImportText      = 1 << 20
 	maxConfigImportMachines  = 256
 	maxConfigImportReadBytes = maxConfigImportText + 64<<10
+	// ConfigImportReadPath is the call's path, which the guard gives the
+	// bound above rather than MaxCallBytes.
+	ConfigImportReadPath = linkv1alpha1connect.AgentLinkConfigImportReadProcedure
 	// maxConfigImportPending bounds what the hub holds of reads it has
 	// not all of, over every cluster.
 	maxConfigImportPending = 64 << 20
