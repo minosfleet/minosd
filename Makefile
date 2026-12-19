@@ -1502,6 +1502,7 @@ E2E_WORK    := tmp/_e2e
 E2E_FAULTS  :=
 E2E_WIPE    :=
 E2E_APPLY   :=
+E2E_MATRIX  :=
 E2E_UPGRADE :=
 E2E_UPGRADE_FIRST  ?= v1.14.6
 E2E_UPGRADE_SECOND ?= v1.14.7
@@ -1556,7 +1557,7 @@ stand-ci-driver: $(TALOSCTL_114) $(KUBECTL_PINNED)
 stand-ci-sweep-driver:
 	STAND_CI_RUN="$(STAND_CI_RUN)" build/stand/ci-driver.sh stop
 
-.PHONY: stand-e2e stand-e2e-line stand-faults stand-wipe stand-e2e-apply stand-e2e-upgrade stand-e2e-kube stand-e2e-dns stand-e2e-drain stand-scenario-kube stand-scenario-talos stand-scenarios
+.PHONY: stand-e2e stand-e2e-line stand-faults stand-wipe stand-e2e-apply stand-e2e-apply-matrix stand-e2e-upgrade stand-e2e-kube stand-e2e-dns stand-e2e-drain stand-scenario-kube stand-scenario-talos stand-scenarios
 # The manage mode through the API (internal/attach/standapply_test.go): the
 # owner's manage.yaml, the setting apply, a request of a node label that
 # must end done, and one that cuts the worker off, which must end failed
@@ -1564,6 +1565,14 @@ stand-ci-sweep-driver:
 # machine's configuration back. About 30 minutes more than stand-e2e.
 stand-e2e-apply:
 	$(MAKE) stand-e2e E2E_APPLY=1 E2E_MINUTES=110
+
+# The apply matrix (internal/attach/standmatrix_test.go) at the start of the
+# apply phase: one request per change of a broad set Talos takes on a running
+# machine (v1alpha1 fields, the multi-documents, removals, the whole form, a
+# revert), each judged against Talos's own dry run of a try and read back on
+# the machine. About three hours more than stand-e2e-apply.
+stand-e2e-apply-matrix:
+	$(MAKE) stand-e2e E2E_APPLY=1 E2E_MATRIX=1 E2E_MINUTES=300
 
 # Upgrade requests through the API (internal/attach/standupgrade_test.go),
 # on a stand of one control plane and one worker of the 1.14 line: a stop
@@ -1676,7 +1685,7 @@ stand-e2e: $(TALOSCTL_113) $(TALOSCTL_114) build agent-image-build $(if $(E2E_AP
 	CGO_ENABLED=0 go build -o $(E2E_WORK)/minosctl ./cmd/minosctl
 	go test -c -tags stand -o $(E2E_WORK)/attach.test ./internal/attach/
 	cd internal/attach && $(STAND_ENV) MINOSD_STAND_E2E="$(STAND_E2E)" MINOSD_E2E_PLANT="$(STAND_PLANT)" MINOSD_E2E_FAULTS="$(E2E_FAULTS)" MINOSD_E2E_WIPE="$(E2E_WIPE)" \
-	  MINOSD_E2E_APPLY="$(E2E_APPLY)" MINOSD_E2E_UPGRADE="$(E2E_UPGRADE)" MINOSD_E2E_UPGRADE_FIRST="$(E2E_UPGRADE_FIRST)" MINOSD_E2E_UPGRADE_SECOND="$(E2E_UPGRADE_SECOND)" MINOSD_E2E_UPGRADE_KILL="$(E2E_UPGRADE_KILL)" MINOSD_E2E_KUBE="$(E2E_KUBE)" MINOSD_E2E_SCEN_KUBE="$(E2E_SCEN_KUBE)" MINOSD_E2E_SCEN_TALOS="$(E2E_SCEN_TALOS)" MINOSD_E2E_TALOS_TO="$(E2E_TALOS_TO)" MINOSD_E2E_DNS="$(E2E_DNS)" MINOSD_E2E_DRAIN="$(E2E_DRAIN)" MINOSD_E2E_KUBE_TO="$(E2E_KUBE_TO)" MINOSD_E2E_KUBE_CUT="$(E2E_KUBE_CUT)" MINOSD_E2E_MANAGE_DIGEST="$(abspath $(IMAGE_WORK)/agent-manage-oci.digest)" \
+	  MINOSD_E2E_APPLY="$(E2E_APPLY)" MINOSD_E2E_MATRIX="$(E2E_MATRIX)" MINOSD_E2E_UPGRADE="$(E2E_UPGRADE)" MINOSD_E2E_UPGRADE_FIRST="$(E2E_UPGRADE_FIRST)" MINOSD_E2E_UPGRADE_SECOND="$(E2E_UPGRADE_SECOND)" MINOSD_E2E_UPGRADE_KILL="$(E2E_UPGRADE_KILL)" MINOSD_E2E_KUBE="$(E2E_KUBE)" MINOSD_E2E_SCEN_KUBE="$(E2E_SCEN_KUBE)" MINOSD_E2E_SCEN_TALOS="$(E2E_SCEN_TALOS)" MINOSD_E2E_TALOS_TO="$(E2E_TALOS_TO)" MINOSD_E2E_DNS="$(E2E_DNS)" MINOSD_E2E_DRAIN="$(E2E_DRAIN)" MINOSD_E2E_KUBE_TO="$(E2E_KUBE_TO)" MINOSD_E2E_KUBE_CUT="$(E2E_KUBE_CUT)" MINOSD_E2E_MANAGE_DIGEST="$(abspath $(IMAGE_WORK)/agent-manage-oci.digest)" \
 	  MINOSD_E2E_MANAGE_KO_FLAGS="$(AGENT_MANAGE_IMAGE_LABELS) $(AGENT_MANAGE_IMAGE_ANNOTATIONS)" MINOSD_E2E_MANAGE_KO_CONFIG="$(abspath build/image/manage/.ko.yaml)" \
 	  MINOSD_E2E_HUB="$(abspath $(STORE_WORK)/minosd)" MINOSD_E2E_MINOSCTL="$(abspath $(E2E_WORK)/minosctl)" \
 	  MINOSD_E2E_AGENT_DIGEST="$(abspath $(IMAGE_WORK)/agent-oci.digest)" MINOSD_E2E_AGENT_MAIN="$(AGENT_IMAGE_MAIN)" \

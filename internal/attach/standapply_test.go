@@ -95,6 +95,9 @@ type e2eApplyRun struct {
 	// (e2ePlantHand, e2ePlantResolve).
 	plantHand, plantResolve bool
 	caught                  map[string]string
+	// matrix runs the apply matrix (standmatrix_test.go) before the
+	// phase's own steps.
+	matrix bool
 }
 
 // e2eLabelIntent is the label intent of a Talos line, as the engine's
@@ -565,6 +568,10 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 			}
 		}
 		return nil
+	}
+
+	if r.matrix {
+		e2eMatrix(t, &e2eMatrixRun{r: r, base: base, cp: cp, w: worker, holderOn: holderOn, restore: restore})
 	}
 
 	// 0. A label on the worker alone: a request of one chosen machine.
