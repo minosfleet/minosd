@@ -55,6 +55,7 @@ func TestCheckSettings(t *testing.T) {
 		"kept alone":                {"apiVersion: v1alpha1\nkind: SideroLinkConfig\napiUrl: !kept\n", ""},
 		"the token kept":            {"machine:\n  token: !kept\n", SettingsSecret},
 		"the bundle's secret kept":  {"cluster:\n  secretboxEncryptionSecret: !kept\n", SettingsSecret},
+		"etcd's secrets kept":       {"apiVersion: v1alpha1\nkind: KubeEtcdEncryptionConfig\nconfig: !kept\n", SettingsSecret},
 		"discovery's secret kept":   {"apiVersion: v1alpha1\nkind: DiscoveryIdentityConfig\nclusterSecret: !kept\n", SettingsSecret},
 		"a credential misspelt":     {"apiVersion: v1alpha1\nkind: RegistryAuthConfig\nname: r.example\nusername: u\npasswrd: hunter2\n", SettingsUnreadable},
 		"a client key in a list":    {"apiVersion: v1alpha1\nkind: RegistryTLSConfig\nname: r.example\nclientIdentity:\n  - key: hunter2\n", SettingsUnreadable},

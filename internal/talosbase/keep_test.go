@@ -1,6 +1,7 @@
 package talosbase
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -199,5 +200,31 @@ func TestKeepLeavesOtherLayouts(t *testing.T) {
 				t.Errorf("made %s, base %s: marked %v %v", made, other, diff, err)
 			}
 		}
+	}
+}
+
+// TestKeepChecksItsOwnResult: a configuration that comes back from Keep's
+// round trip otherwise than where Keep marked is refused, not given.
+func TestKeepChecksItsOwnResult(t *testing.T) {
+	cp, _ := keepCluster(t, config.TalosVersion1_14, "")
+	bundle, err := BundleOf(cp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := InputsOf(cp, config.TalosVersion1_14)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := Base(in, bundle, machine.TypeControlPlane)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func(f func([]byte) (config.Provider, error)) { reload = f }(reload)
+	reload = func(b []byte) (config.Provider, error) {
+		// A round trip that loses a value beside the marks.
+		return Load([]byte(strings.Replace(string(b), "vm.max_map_count", "vm.max_map_counts", 1)))
+	}
+	if _, err := Keep(base, cp); !errors.Is(err, ErrNotFixpoint) {
+		t.Errorf("Keep: %v, want ErrNotFixpoint", err)
 	}
 }
