@@ -20,6 +20,7 @@ package talosbase
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -653,6 +654,7 @@ func Keep(base, live config.Provider) (p config.Provider, err error) {
 		secretsOf(d.body, brd[id].body, own)
 	}
 	changed := false
+	var marked []string
 	var out []map[string]any
 	for _, id := range order {
 		d := ld[id]
@@ -666,6 +668,11 @@ func Keep(base, live config.Provider) (p config.Provider, err error) {
 		}
 		body, c := keep(d.body, r.body, b, own)
 		changed = changed || c
+		if c {
+			for _, at := range paths(d.body, body, "") {
+				marked = append(marked, id+" "+at)
+			}
+		}
 		out = append(out, with(clone(d.head), body.(map[string]any)))
 	}
 	if !changed {
@@ -675,7 +682,22 @@ func Keep(base, live config.Provider) (p config.Provider, err error) {
 	if err != nil {
 		return nil, err
 	}
-	return Load(text)
+	p, err = Load(text)
+	if err != nil {
+		return nil, err
+	}
+	// The configuration Keep gives differs from live exactly where it
+	// marked, and nowhere else: its round trip through YAML lost nothing.
+	got, err := Equal(live, p)
+	if err != nil {
+		return nil, err
+	}
+	slices.Sort(got)
+	slices.Sort(marked)
+	if !slices.Equal(got, marked) {
+		return nil, ErrNotFixpoint
+	}
+	return p, nil
 }
 
 // keep is l with Marker wherever its redaction r differs and b has no
@@ -746,7 +768,13 @@ func secretsOf(b, r any, out map[string]bool) {
 		}
 	case string:
 		if !reflect.DeepEqual(b, r) && bv != "" {
+			// One contract writes a key as PEM, another as its base64:
+			// both forms are the cluster's own.
 			out[bv] = true
+			out[base64.StdEncoding.EncodeToString([]byte(bv))] = true
+			if d, err := base64.StdEncoding.DecodeString(bv); err == nil && len(d) > 0 {
+				out[string(d)] = true
+			}
 		}
 	}
 }

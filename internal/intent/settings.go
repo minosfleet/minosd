@@ -63,11 +63,11 @@ func CheckSettings(text string, redact Redaction) (judged, why string) {
 	if err != nil {
 		return "", SettingsUnreadable
 	}
-	values, why := settingsPaths(s.Sets)
+	values, credentials, why := settingsPaths(s.Sets)
 	if why != "" {
 		return "", why
 	}
-	if _, why := settingsPaths(s.Deletions); why != "" {
+	if _, _, why := settingsPaths(s.Deletions); why != "" {
 		return "", why
 	}
 	// A document removed whole is its header alone: removals inside it
@@ -85,8 +85,14 @@ func CheckSettings(text string, redact Redaction) (judged, why string) {
 			return "", SettingsUnreadable
 		}
 	}
-	if len(values) > 0 {
-		_, refused := CheckDetailedWith(string(values), redact)
+	for _, t := range []struct {
+		text  []byte
+		check func(string, Redaction) ([]Path, []Refusal)
+	}{{values, CheckDetailedWith}, {credentials, CheckWholeDetailedWith}} {
+		if len(t.text) == 0 {
+			continue
+		}
+		_, refused := t.check(string(t.text), redact)
 		for _, r := range refused {
 			switch r.Part.Reason {
 			case ReasonSecretField, ReasonRedactedPath, ReasonKeyMaterial:
@@ -110,9 +116,9 @@ func CheckSettings(text string, redact Redaction) (judged, why string) {
 // settingsPaths walks a patch text of settings: it refuses what touches
 // the identity or SettingsOwned, and gives the text without the documents
 // removed whole, for the values' check (which takes no directive).
-func settingsPaths(text []byte) (values []byte, why string) {
+func settingsPaths(text []byte) (values, credentials []byte, why string) {
 	dec := yaml.NewDecoder(bytes.NewReader(text))
-	var kept []map[string]any
+	var kept, creds []map[string]any
 	for {
 		var d map[string]any
 		err := dec.Decode(&d)
@@ -120,7 +126,7 @@ func settingsPaths(text []byte) (values []byte, why string) {
 			break
 		}
 		if err != nil {
-			return nil, SettingsUnreadable
+			return nil, nil, SettingsUnreadable
 		}
 		if d == nil {
 			continue
@@ -133,7 +139,7 @@ func settingsPaths(text []byte) (values []byte, why string) {
 			// holds what Talos redacts.
 			for k := range d {
 				if k != "apiVersion" && k != "kind" && k != "name" && k != "$patch" {
-					return nil, SettingsUnreadable
+					return nil, nil, SettingsUnreadable
 				}
 			}
 			version, _ := d["apiVersion"].(string)
@@ -141,13 +147,13 @@ func settingsPaths(text []byte) (values []byte, why string) {
 			nameText, _ := name.(string)
 			switch {
 			case version != "v1alpha1", named && !nameForm.MatchString(nameText), tokenForm.MatchString(nameText):
-				return nil, SettingsUnreadable
+				return nil, nil, SettingsUnreadable
 			case !kindForm.MatchString(kind):
-				return nil, SettingsUnreadable
+				return nil, nil, SettingsUnreadable
 			case len(identityFields[docKind(kind)]) > 0:
-				return nil, SettingsIdentity
+				return nil, nil, SettingsIdentity
 			case len(redactedFields[docKind(kind)]) > 0:
-				return nil, SettingsSecret
+				return nil, nil, SettingsSecret
 			}
 			continue
 		}
@@ -158,32 +164,50 @@ func settingsPaths(text []byte) (values []byte, why string) {
 			}
 		}
 		if why := touches(kind, body, nil); why != "" {
-			return nil, why
+			return nil, nil, why
 		}
 		if why := keptPlaces(kind, body, nil); why != "" {
-			return nil, why
+			return nil, nil, why
 		}
 		// The values' check is given the document without what is kept
-		// (judged above). A registry's credentials document, refused whole
-		// in an intent, holds none of them here: its secrets are kept or
-		// refused by touches, the rest is the owner's.
-		if secretDocuments[docKind(kind)] {
+		// (judged above); a document left with its header alone has
+		// nothing to judge. A registry's credentials document, refused
+		// whole in an intent, is judged as the whole form judges it: its
+		// fields are Talos's, and a value Talos redacts is refused.
+		v := withoutMarker(d).(map[string]any)
+		if len(v) == len(d)-len(body) {
 			continue
 		}
-		kept = append(kept, withoutMarker(d).(map[string]any))
+		if secretDocuments[docKind(kind)] {
+			creds = append(creds, v)
+			continue
+		}
+		kept = append(kept, v)
 	}
+	values, err := streamOf(kept)
+	if err != nil {
+		return nil, nil, SettingsUnreadable
+	}
+	credentials, err = streamOf(creds)
+	if err != nil {
+		return nil, nil, SettingsUnreadable
+	}
+	return values, credentials, ""
+}
+
+func streamOf(ds []map[string]any) ([]byte, error) {
 	var buf bytes.Buffer
-	for i, d := range kept {
+	for i, d := range ds {
 		if i > 0 {
 			buf.WriteString("---\n")
 		}
 		b, err := yaml.Marshal(d)
 		if err != nil {
-			return nil, SettingsUnreadable
+			return nil, err
 		}
 		buf.Write(b)
 	}
-	return buf.Bytes(), ""
+	return buf.Bytes(), nil
 }
 
 // touches says whether a value at the path at sets, replaces or removes
@@ -255,6 +279,13 @@ func keptPlaces(kind string, v any, at []string) string {
 				return SettingsIdentity
 			}
 		}
+		for _, f := range bundleFields[docKind(kind)] {
+			if match(f, at) {
+				// The cluster's own secret is in its base: a machine keeps
+				// no other one.
+				return SettingsSecret
+			}
+		}
 		for _, f := range redactedFields[docKind(kind)] {
 			if match(f, at) {
 				return ""
@@ -284,6 +315,19 @@ func withoutMarker(v any) any {
 		return out
 	}
 	return v
+}
+
+// bundleFields are the secrets Talos generates from the cluster's
+// bundle, which every base holds: never kept on a machine, since a machine
+// that holds another one is not of this cluster's settings.
+var bundleFields = map[string][][]string{
+	"v1alpha1": {
+		{"machine", "token"},
+		{"cluster", "token"},
+		{"cluster", "secret"},
+		{"cluster", "secretboxEncryptionSecret"},
+	},
+	"DiscoveryIdentityConfig": {{"clusterSecret"}},
 }
 
 // docIDs gives the kind and name of each document of a patch text; with

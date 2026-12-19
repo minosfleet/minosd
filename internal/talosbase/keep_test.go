@@ -171,3 +171,33 @@ func TestKeepLeavesTheClustersOwn(t *testing.T) {
 		t.Error("a token other than the bundle's was kept")
 	}
 }
+
+// TestKeepLeavesOtherLayouts: a machine laid out by one contract, kept
+// against the base of another, has nothing marked: the cluster's own keys
+// are PEM in one layout and base64 in the other, and both are its own.
+func TestKeepLeavesOtherLayouts(t *testing.T) {
+	for _, made := range []*config.VersionContract{config.TalosVersion1_13, config.TalosVersion1_14} {
+		cp, _ := cluster(t, made, false)
+		bundle, err := BundleOf(cp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, other := range []*config.VersionContract{config.TalosVersion1_13, config.TalosVersion1_14} {
+			in, err := InputsOf(cp, other)
+			if err != nil {
+				t.Fatal(err)
+			}
+			base, err := Base(in, bundle, machine.TypeControlPlane)
+			if err != nil {
+				t.Fatal(err)
+			}
+			kept, err := Keep(base, cp)
+			if err != nil {
+				t.Fatalf("made %s, base %s: %v", made, other, err)
+			}
+			if diff, err := Equal(cp, kept); err != nil || len(diff) > 0 {
+				t.Errorf("made %s, base %s: marked %v %v", made, other, diff, err)
+			}
+		}
+	}
+}
