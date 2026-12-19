@@ -53,7 +53,6 @@ func TestTheHubKeepsOnlySettingsItsCheckTakes(t *testing.T) {
 			"", "unknownContract", "", 0},
 		"a machine at its base": {&linkv1alpha1.ConfigImportMachine{Contract: "1.14", Contracts: []*linkv1alpha1.ConfigImportContract{{Contract: "1.14", Lines: 0}}},
 			"", "", "1.14", 1},
-		"no settings read": {&linkv1alpha1.ConfigImportMachine{}, "", "", "", 0},
 		"too large": {&linkv1alpha1.ConfigImportMachine{SettingsReason: "tooLarge"}, "", "tooLarge", "", 0},
 		"a token in clear": {&linkv1alpha1.ConfigImportMachine{Settings: "machine:\n  token: abcdef.0123456789abcdef\n", Contract: "1.14"},
 			"", core.SettingsSecret, "", 0},

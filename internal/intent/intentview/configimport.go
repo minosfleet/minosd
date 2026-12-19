@@ -38,7 +38,9 @@ type ImportMachine struct {
 	// Settings is the machine's difference from Talos's generated base of
 	// Contract, one text with !replace and !remove, as the agent sent it
 	// and the hub checked it (core.CheckSettings); SettingsReason says why
-	// there is none. Both empty from an agent before them.
+	// there is none. Empty with a Contract: the machine is its base, so a
+	// machine has settings when Contract is set, never by Settings alone.
+	// All three empty from an agent before them.
 	Settings       string `json:"settings,omitempty"`
 	SettingsReason string `json:"settingsReason,omitempty"`
 	Contract       string `json:"contract,omitempty"`
