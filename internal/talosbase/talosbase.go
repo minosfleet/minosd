@@ -10,8 +10,9 @@
 // because Talos's merge appends to a list.
 //
 // The base needs the cluster's secrets bundle, which only a control
-// plane's configuration holds whole. Whatever this package returns can hold
-// those secrets: nothing of it may leave the agent unredacted.
+// plane's configuration holds whole. A base and a render hold those
+// secrets, and so do settings whose HoldsSecret is set: nothing of them may
+// leave the agent unredacted.
 package talosbase
 
 import (
@@ -26,12 +27,14 @@ import (
 	"strings"
 
 	"github.com/siderolabs/talos/pkg/machinery/config"
+	cfgdoc "github.com/siderolabs/talos/pkg/machinery/config/config"
 	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
 	"github.com/siderolabs/talos/pkg/machinery/config/configpatcher"
 	"github.com/siderolabs/talos/pkg/machinery/config/encoder"
 	"github.com/siderolabs/talos/pkg/machinery/config/generate"
 	"github.com/siderolabs/talos/pkg/machinery/config/generate/secrets"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
+	"github.com/siderolabs/talos/pkg/machinery/constants"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -51,6 +54,12 @@ var (
 	ErrNotRendered = errors.New("talosbase: Talos's patcher refused the settings")
 	// ErrUnreadable: a configuration cannot be read or encoded.
 	ErrUnreadable = errors.New("talosbase: a configuration cannot be read")
+	// ErrNotFixpoint: the base patched with the settings found is not the
+	// configuration they were found for; the settings are not given.
+	ErrNotFixpoint = errors.New("talosbase: the base with the settings found is not the configuration")
+	// ErrInternal: the machinery failed on its input (a panic, recovered).
+	// It is not a refusal of the input: it says nothing about it.
+	ErrInternal = errors.New("talosbase: the machinery failed")
 )
 
 // Contracts are the version contracts a base is made for, oldest first:
@@ -70,7 +79,8 @@ type Inputs struct {
 }
 
 // kubeTag finds the version in a Kubernetes component's image reference.
-var kubeTag = regexp.MustCompile(`:v([0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*)$`)
+// A reference pinned by digest keeps its tag before the digest.
+var kubeTag = regexp.MustCompile(`:v([0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*)(@sha256:[0-9a-f]{64})?$`)
 
 // InputsOf reads the generator's inputs from a machine's live configuration:
 // the cluster's name and endpoint, and the Kubernetes version its kubelet
@@ -78,7 +88,7 @@ var kubeTag = regexp.MustCompile(`:v([0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*)$`)
 func InputsOf(live config.Provider, contract *config.VersionContract) (in Inputs, err error) {
 	defer func() {
 		if recover() != nil {
-			in, err = Inputs{}, ErrNoIdentity
+			in, err = Inputs{}, ErrInternal
 		}
 	}()
 	cc := live.K8sClusterConfig()
@@ -107,7 +117,7 @@ func InputsOf(live config.Provider, contract *config.VersionContract) (in Inputs
 func BundleOf(controlPlane config.Provider) (b *secrets.Bundle, err error) {
 	defer func() {
 		if recover() != nil {
-			b, err = nil, ErrNoBundle
+			b, err = nil, ErrInternal
 		}
 	}()
 	b, err = secrets.NewBundleFromConfig(secrets.NewClock(), controlPlane)
@@ -130,7 +140,7 @@ func Base(in Inputs, bundle *secrets.Bundle, role machine.Type) (p config.Provid
 	}
 	defer func() {
 		if recover() != nil {
-			p, err = nil, ErrNotGenerated
+			p, err = nil, ErrInternal
 		}
 	}()
 	gi, err := generate.NewInput(in.ClusterName, in.Endpoint, in.Kubernetes,
@@ -149,6 +159,12 @@ func Base(in Inputs, bundle *secrets.Bundle, role machine.Type) (p config.Provid
 // Talos's strategic merge patches, applied in this order. Either may be
 // empty.
 type Settings struct {
+	// HoldsSecret says that the texts hold a value Talos counts as a
+	// secret, or remove one: the base was made with another layout of
+	// documents than the configuration's (another contract) or with
+	// secrets the configuration does not hold. Such settings never leave
+	// the agent and are never a cluster's settings.
+	HoldsSecret bool
 	// Deletions removes from the base what the configuration lacks, and
 	// every list or value that the Sets state again.
 	Deletions []byte
@@ -233,9 +249,44 @@ func documents(c config.Provider) (map[string]doc, []string, error) {
 	return out, order, nil
 }
 
-// Difference is the settings that turn base into live: base patched with
-// them gives live, every document equal after parsing (Equal).
-func Difference(base, live config.Provider) (Settings, error) {
+// Difference is the settings that turn base into live. It renders them
+// and compares the render with live document by document, on Talos's own
+// encoding of each, and gives ErrNotFixpoint rather than settings that do
+// not give back live.
+func Difference(base, live config.Provider) (s Settings, err error) {
+	defer func() {
+		if recover() != nil {
+			s, err = Settings{}, ErrInternal
+		}
+	}()
+	s, err = difference(base, live)
+	if err != nil {
+		return Settings{}, err
+	}
+	r, err := Render(base, s)
+	if err != nil {
+		return Settings{}, err
+	}
+	same, err := sameEncoding(r, live)
+	if err != nil {
+		return Settings{}, err
+	}
+	if !same {
+		return Settings{}, ErrNotFixpoint
+	}
+	// The same difference with every secret redacted on both sides: a
+	// secret the settings would set, change or remove makes it another
+	// text. Equal secrets are in neither.
+	red, err := difference(base.RedactSecrets(constants.Redacted), live.RedactSecrets(constants.Redacted))
+	if err != nil {
+		return Settings{}, err
+	}
+	s.HoldsSecret = !bytes.Equal(red.Deletions, s.Deletions) || !bytes.Equal(red.Sets, s.Sets)
+	return s, nil
+}
+
+// difference writes the settings that turn base into live, unchecked.
+func difference(base, live config.Provider) (Settings, error) {
 	bd, _, err := documents(base)
 	if err != nil {
 		return Settings{}, err
@@ -304,9 +355,15 @@ func diff(b, l, del, set map[string]any) {
 			}
 			continue
 		}
-		// A list, a value or a change of type: Talos's merge would append
-		// to a list and keep a map's keys, so the old one goes first.
-		del[k] = map[string]any{"$patch": "delete"}
+		// A list, or a change between a map and anything else: Talos's
+		// merge would append to the list and keep the map's keys, so the old
+		// one goes first. A value is overwritten by the merge alone (and
+		// Talos cannot delete a field inside some of its types, such as a
+		// certificate's).
+		_, bList := bv.([]any)
+		if bList || bMap || lMap {
+			del[k] = map[string]any{"$patch": "delete"}
+		}
 		set[k] = lv
 	}
 	for k := range b {
@@ -320,7 +377,7 @@ func diff(b, l, del, set map[string]any) {
 func Render(base config.Provider, s Settings) (p config.Provider, err error) {
 	defer func() {
 		if recover() != nil {
-			p, err = nil, ErrNotRendered
+			p, err = nil, ErrInternal
 		}
 	}()
 	patches, err := s.Patches()
@@ -374,16 +431,25 @@ func Equal(a, b config.Provider) ([]string, error) {
 type Choice struct {
 	Contract *config.VersionContract
 	Lines    map[string]int
+	// Secret names the contracts whose settings would hold a secret (their
+	// base lays the secrets out in other documents). None is chosen while
+	// another is not so.
+	Secret map[string]bool
 }
 
 // InferContract tries every contract of Contracts and takes the one whose
-// base needs the fewest settings to become live; on a tie, the newer. A
-// wrong choice changes no machine: the render of any base with its
-// difference is live. It only writes more of Talos's defaults down as
-// settings.
+// base needs the fewest settings to become live, among those whose
+// settings hold no secret; on a tie, the newer. When every contract's
+// settings hold a secret, the fewest lines win and the caller sees it in
+// Secret. A contract other than the cluster's own changes no machine (the
+// render of a base with its difference is live, Difference checks it), but
+// its settings write more of Talos's defaults down, and a contract of
+// another layout puts the cluster's secrets in them. The choice is the
+// cluster's once made: 1.12 and 1.13 bases differ by a few lines only, and
+// an owner's edit could tip a second inference.
 func InferContract(live config.Provider, bundle *secrets.Bundle, role machine.Type) (Choice, error) {
-	ch := Choice{Lines: map[string]int{}}
-	best := -1
+	ch := Choice{Lines: map[string]int{}, Secret: map[string]bool{}}
+	best, bestSecret := -1, true
 	for _, c := range Contracts() {
 		in, err := InputsOf(live, c)
 		if err != nil {
@@ -399,21 +465,66 @@ func InferContract(live config.Provider, bundle *secrets.Bundle, role machine.Ty
 		}
 		n := s.Lines()
 		ch.Lines[c.String()] = n
-		if best < 0 || n <= best {
-			best, ch.Contract = n, c
+		ch.Secret[c.String()] = s.HoldsSecret
+		better := best < 0 || (bestSecret && !s.HoldsSecret) || (bestSecret == s.HoldsSecret && n <= best)
+		if better {
+			best, bestSecret, ch.Contract = n, s.HoldsSecret, c
 		}
 	}
 	return ch, nil
 }
 
-// Load reads a configuration as a machine returns it, without Talos's
-// validation (a running configuration is not judged here).
+// Load reads a configuration as a machine returns it, with Talos's own
+// loader. (Its unvalidated form is for patches: the machine's and the
+// cluster's accessors do not work on what it gives.)
 func Load(raw []byte) (config.Provider, error) {
-	p, err := configloader.NewFromBytes(raw, configloader.WithNoValidation())
+	p, err := configloader.NewFromBytes(raw)
 	if err != nil {
 		return nil, ErrUnreadable
 	}
 	return p, nil
+}
+
+// sameEncoding compares two configurations document by document, each as
+// Talos's encoder writes it alone, keyed by kind and name. It shares
+// nothing with documents, so that a value both misread alike is still seen.
+func sameEncoding(a, b config.Provider) (bool, error) {
+	ea, err := encodings(a)
+	if err != nil {
+		return false, err
+	}
+	eb, err := encodings(b)
+	if err != nil {
+		return false, err
+	}
+	if len(ea) != len(eb) {
+		return false, nil
+	}
+	for k, v := range ea {
+		if w, ok := eb[k]; !ok || !bytes.Equal(v, w) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func encodings(c config.Provider) (map[string][]byte, error) {
+	out := map[string][]byte{}
+	for _, d := range c.Documents() {
+		key := d.Kind()
+		if n, ok := d.(cfgdoc.NamedDocument); ok {
+			key += "/" + n.Name()
+		}
+		b, err := encoder.NewEncoder(d, encoder.WithComments(encoder.CommentsDisabled)).Encode()
+		if err != nil {
+			return nil, ErrUnreadable
+		}
+		if _, dup := out[key]; dup {
+			return nil, ErrUnreadable
+		}
+		out[key] = b
+	}
+	return out, nil
 }
 
 func with(dst, src map[string]any) map[string]any {

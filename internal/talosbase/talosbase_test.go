@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/siderolabs/talos/pkg/machinery/config"
+	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
 	"github.com/siderolabs/talos/pkg/machinery/config/configpatcher"
 	"github.com/siderolabs/talos/pkg/machinery/config/generate"
 	"github.com/siderolabs/talos/pkg/machinery/config/generate/secrets"
@@ -72,7 +73,7 @@ func cluster(t *testing.T, contract *config.VersionContract, patched bool) (cp, 
 			t.Fatal(err)
 		}
 		if !patched {
-			return p
+			return reread(t, p)
 		}
 		var ps []configpatcher.Patch
 		for _, text := range owner[contract.String()] {
@@ -90,12 +91,31 @@ func cluster(t *testing.T, contract *config.VersionContract, patched bool) (cp, 
 		if err != nil {
 			t.Fatal(err)
 		}
-		return c
+		return reread(t, c)
 	}
 	return make(machine.TypeControlPlane), make(machine.TypeWorker)
 }
 
-var created = []*config.VersionContract{config.TalosVersion1_13, config.TalosVersion1_14}
+// reread is the configuration as a machine returns it: encoded, then read
+// with Load, as the agent will read it.
+func reread(t *testing.T, p config.Provider) config.Provider {
+	t.Helper()
+	b, err := p.EncodeBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(b)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	return c
+}
+
+var created = []*config.VersionContract{config.TalosVersion1_12, config.TalosVersion1_13, config.TalosVersion1_14}
+
+// A 1.12 cluster is laid out as a 1.13 one: the owner's changes are the
+// same.
+func init() { owner["v1.12"] = owner["v1.13"] }
 
 // TestFixpoint: for a cluster created on 1.13 or 1.14, with and without
 // the owner's changes, on both roles, and with the base of every contract
@@ -164,6 +184,7 @@ func TestDeletionsAreNeeded(t *testing.T) {
 	cases := map[string][]string{
 		// certSANs is empty in a base: appending to it is replacing it, so
 		// it needs no deletion and is not among these.
+		"v1.12": {"v1alpha1 .cluster.discovery"},
 		"v1.13": {"v1alpha1 .cluster.discovery"},
 		"v1.14": {"+v1alpha1/DiscoveryServiceConfig/default",
 			"v1alpha1/KubeAdmissionControlConfig/PodSecurity .configuration.exemptions.namespaces"},
@@ -266,37 +287,104 @@ func TestBaseRefusesOtherRoles(t *testing.T) {
 	}
 }
 
-// TestSecretsComeFromTheBundle: a base made with another cluster's bundle
-// is not this cluster's: the difference then holds key material, which a
-// right bundle never puts there.
-func TestSecretsComeFromTheBundle(t *testing.T) {
+// TestHoldsSecret: settings against the cluster's own contract and
+// bundle hold no secret, on both lines and roles; against a base of the
+// other layout of documents, or made with another cluster's bundle, they
+// do, and HoldsSecret says so. InferContract then never picks such a
+// contract.
+func TestHoldsSecret(t *testing.T) {
+	other := map[string]*config.VersionContract{"v1.12": config.TalosVersion1_14, "v1.13": config.TalosVersion1_14, "v1.14": config.TalosVersion1_13}
+	for _, made := range created {
+		for _, patched := range []bool{false, true} {
+			cp, w := cluster(t, made, patched)
+			foreignCP, _ := cluster(t, made, false)
+			own, err := BundleOf(cp)
+			if err != nil {
+				t.Fatal(err)
+			}
+			foreign, err := BundleOf(foreignCP)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for role, live := range map[machine.Type]config.Provider{machine.TypeControlPlane: cp, machine.TypeWorker: w} {
+				for _, c := range []struct {
+					name     string
+					contract *config.VersionContract
+					bundle   *secrets.Bundle
+					want     bool
+				}{
+					{"own", made, own, false},
+					{"other layout", other[made.String()], own, true},
+					{"foreign bundle", made, foreign, true},
+				} {
+					in, err := InputsOf(live, c.contract)
+					if err != nil {
+						t.Fatal(err)
+					}
+					base, err := Base(in, c.bundle, role)
+					if err != nil {
+						t.Fatal(err)
+					}
+					s, err := Difference(base, live)
+					if err != nil {
+						t.Fatalf("%s %s %s: %v", made, role, c.name, err)
+					}
+					if s.HoldsSecret != c.want {
+						t.Errorf("created on %s (patched %v), %s, %s: HoldsSecret %v, want %v", made, patched, role, c.name, s.HoldsSecret, c.want)
+					}
+				}
+				ch, err := InferContract(live, own, role)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if ch.Secret[ch.Contract.String()] {
+					t.Errorf("created on %s, %s: inferred %s, whose settings hold a secret", made, role, ch.Contract)
+				}
+			}
+		}
+	}
+}
+
+// TestPanicsAreNotRefusals: a configuration read with the loader meant for
+// patches lacks the machine's accessors; the machinery's failure on it is
+// ErrInternal, never "not a control plane".
+func TestPanicsAreNotRefusals(t *testing.T) {
 	cp, _ := cluster(t, config.TalosVersion1_14, false)
-	other, _ := cluster(t, config.TalosVersion1_14, false)
-	own, err := BundleOf(cp)
+	b, err := cp.EncodeBytes()
 	if err != nil {
 		t.Fatal(err)
 	}
-	foreign, err := BundleOf(other)
+	patchLike, err := configloader.NewFromBytes(b, configloader.WithNoValidation())
 	if err != nil {
 		t.Fatal(err)
 	}
-	in, err := InputsOf(cp, config.TalosVersion1_14)
+	if _, err := BundleOf(patchLike); !errors.Is(err, ErrInternal) {
+		t.Errorf("BundleOf on a patch-loaded configuration: %v, want ErrInternal", err)
+	}
+}
+
+// TestDigestPinnedKubelet: the Kubernetes version is read from a kubelet
+// image pinned by digest too.
+func TestDigestPinnedKubelet(t *testing.T) {
+	cp, _ := cluster(t, config.TalosVersion1_14, false)
+	pt, err := configpatcher.LoadPatch([]byte("apiVersion: v1alpha1\nkind: KubeletConfig\nimage: ghcr.io/siderolabs/kubelet:v1.36.3@sha256:" + strings.Repeat("ab", 32) + "\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, b := range map[string]*secrets.Bundle{"own": own, "foreign": foreign} {
-		base, err := Base(in, b, machine.TypeControlPlane)
-		if err != nil {
-			t.Fatal(err)
-		}
-		s, err := Difference(base, cp)
-		if err != nil {
-			t.Fatal(err)
-		}
-		holds := strings.Contains(string(s.Sets), "key:") || strings.Contains(string(s.Sets), "token:")
-		if holds != (name == "foreign") {
-			t.Errorf("%s bundle: settings hold key material: %v", name, holds)
-		}
+	out, err := configpatcher.Apply(configpatcher.WithConfig(cp), []configpatcher.Patch{pt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := out.Config()
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := InputsOf(reread(t, c), config.TalosVersion1_14)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in.Kubernetes != "1.36.3" {
+		t.Errorf("Kubernetes %q, want 1.36.3", in.Kubernetes)
 	}
 }
 
