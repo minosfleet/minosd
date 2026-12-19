@@ -4,8 +4,8 @@ import "github.com/minosfleet/minosd/internal/talosbase"
 
 // The reasons CheckSettings gives.
 const (
-	// SettingsSecret: the values hold what Talos redacts, a private key or
-	// the cluster's identity.
+	// SettingsSecret: the values hold what Talos redacts or a private key
+	// (the identity too, where a check calls it so).
 	SettingsSecret = "secretInSettings"
 	// SettingsUnreadable: the text is not settings, or the check refuses
 	// its values for another reason.

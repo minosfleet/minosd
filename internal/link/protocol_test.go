@@ -166,11 +166,13 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// now (a caller paused the request, or ran the rest without
 		// pauses), with the same reach.
 		"AgentLink.UpgradeProgress": "fenced taken.pauses taken.stop unknown",
-		// A config import to read: its id and the machines an operator
-		// asked for, by address. It asks the agent to read, never to
-		// write: the read is Talos's redacted configuration, and the
-		// agent's own setting may forbid it.
-		"AgentLink.ConfigImportPoll": "fenced none offer.machines offer.request",
+		// A config import to read: its id, the machines an operator
+		// asked for, by address, and the contract of the base the
+		// settings are taken from. It asks the agent to read, never to
+		// write: the read is Talos's redacted configuration and the
+		// settings the agent judges itself, and the agent's own setting
+		// may forbid it.
+		"AgentLink.ConfigImportPoll": "fenced none offer.contract offer.machines offer.request",
 		// The receipt of one machine of a read, "unknown" (send no more of
 		// it), or "fenced": nothing the agent is asked to do.
 		"AgentLink.ConfigImportRead": "fenced taken unknown",

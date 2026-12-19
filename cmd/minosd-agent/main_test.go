@@ -48,6 +48,7 @@ var agentPackages = map[string]string{
 	"internal/intent/wholeimport":                    "the rendering of an intent of the whole form and its comparison with a machine, shared with the hub; it reaches nothing",
 	"internal/link/linkclient":                       "the agent's end of the link",
 	"internal/machinekeys":                           "the form of a machine's keys and how they match, in memory: the standard library only",
+	"internal/talosbase":                             "Talos's generated base and a configuration's difference from it, for a config import's settings: Talos's generator, patcher and loader, in memory; it reaches nothing",
 	"internal/link/content":                          "the bounds and the form of what a chunk may carry, shared with the hub; it reaches nothing",
 	"internal/link/linkv1alpha1":                     "the generated protocol",
 	"internal/link/linkv1alpha1/linkv1alpha1connect": "the generated client of the protocol",
