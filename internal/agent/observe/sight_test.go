@@ -27,7 +27,9 @@ type fakeSight struct {
 	// nodeIPs are the node IPs the machine answering at an address picks;
 	// by default the address itself.
 	nodeIPs map[string][]netip.Addr
-	mu      sync.Mutex
+	// nodeIPFails are the addresses whose node IP read fails.
+	nodeIPFails map[string]bool
+	mu          sync.Mutex
 }
 
 func (f *fakeSight) machineType(_ context.Context, node string) (string, error) {
@@ -43,6 +45,9 @@ func (f *fakeSight) machineType(_ context.Context, node string) (string, error) 
 func (f *fakeSight) NodeIP(_ context.Context, node string) ([]netip.Addr, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.nodeIPFails[node] {
+		return nil, errors.New("no answer")
+	}
 	if ips, ok := f.nodeIPs[node]; ok {
 		return ips, nil
 	}
@@ -466,8 +471,9 @@ func TestCollectTakesUncheckedMembersWithoutAProblem(t *testing.T) {
 }
 
 // A control plane whose API server listens on an address its Node does not
-// give is listed twice; both are marked listed without discovery, so no
-// engine names the second by its address (Fable's read of the fix).
+// give is listed once, with both addresses, when its Talos at the second
+// address answers with the same node IP; a list made so is marked listed
+// without discovery for the engines.
 func TestAControlPlaneOnTwoSubnetsIsMarkedForTheEngines(t *testing.T) {
 	src, nodes := nd14()
 	src.cps = addrs("10.122.0.3", "10.122.0.4", "10.122.9.2")
@@ -534,6 +540,32 @@ func TestOneMachineIsOneEntry(t *testing.T) {
 	if !errors.Is(err, ErrRolesConflict) {
 		cp, wk := roles(ms)
 		t.Fatalf("err = %v with %d control planes and %d workers; want ErrRolesConflict", err, cp, wk)
+	}
+}
+
+// A machine whose node IP cannot be read, or is none, cannot be told from
+// another: the list is not confirmed.
+func TestAMachineWithoutANodeIPIsUnconfirmed(t *testing.T) {
+	for name, set := range map[string]func(*fakeSight){
+		"read fails": func(f *fakeSight) { f.nodeIPFails = map[string]bool{"10.122.0.2": true} },
+		"none":       func(f *fakeSight) { f.nodeIPs = map[string][]netip.Addr{"10.122.0.2": nil} },
+	} {
+		src, nodes := nd14()
+		set(src)
+		if _, err := listMachines(context.Background(), src, nodes); !errors.Is(err, ErrRolesUnconfirmed) {
+			t.Errorf("%s: err = %v, want ErrRolesUnconfirmed", name, err)
+		}
+	}
+}
+
+// A Node whose two addresses are answered by two machines of one type is
+// a conflict, though both say the same type.
+func TestANodeAnsweredByTwoMachinesIsAConflict(t *testing.T) {
+	src, nodes := nd14()
+	nodes.list = append(nodes.list, KubeNode{Name: "w3", InternalIPs: addrs("10.122.9.5", "10.122.9.6")})
+	src.types["10.122.9.5"], src.types["10.122.9.6"] = "worker", "worker"
+	if _, err := listMachines(context.Background(), src, nodes); !errors.Is(err, ErrRolesConflict) {
+		t.Errorf("err = %v, want ErrRolesConflict", err)
 	}
 }
 
