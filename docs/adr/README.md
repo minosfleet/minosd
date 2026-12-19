@@ -199,5 +199,6 @@ paragraph and its status.
 | [0195](0195-attach-through-the-agents-address.md) | Attach through the agents' address | 2026-12-18 | accepted |
 | [0196](0196-an-upgrade-from-the-description-waits.md) | An upgrade asked for by a description waits for a person | 2026-12-18 | accepted |
 | [0197](0197-one-configuration-model.md) | One configuration model, rendered from Talos's base | 2026-12-19 | accepted |
+| [0198](0198-the-import-sends-settings.md) | The import sends each machine's settings | 2026-12-19 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |
