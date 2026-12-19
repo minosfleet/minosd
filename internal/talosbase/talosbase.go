@@ -495,6 +495,11 @@ func InferContract(live config.Provider, bundle *secrets.Bundle, role machine.Ty
 		// What the owner wrote where Talos redacts stays on the machine:
 		// it is no secret of the settings, under any contract.
 		kept, err := Keep(base, stripped)
+		if errors.Is(err, ErrNotFixpoint) {
+			// What this contract's base marks does not come back whole:
+			// not a choice, as below.
+			continue
+		}
 		if err != nil {
 			return Choice{}, err
 		}
@@ -682,7 +687,7 @@ func Keep(base, live config.Provider) (p config.Provider, err error) {
 	if err != nil {
 		return nil, err
 	}
-	p, err = Load(text)
+	p, err = reload(text)
 	if err != nil {
 		return nil, err
 	}
@@ -699,6 +704,9 @@ func Keep(base, live config.Provider) (p config.Provider, err error) {
 	}
 	return p, nil
 }
+
+// reload is Load, a variable for the test that Keep's own check is made.
+var reload = Load
 
 // keep is l with Marker wherever its redaction r differs and b has no
 // value; b is nil where base has nothing.

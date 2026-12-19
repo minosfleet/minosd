@@ -328,6 +328,8 @@ var bundleFields = map[string][][]string{
 		{"cluster", "secretboxEncryptionSecret"},
 	},
 	"DiscoveryIdentityConfig": {{"clusterSecret"}},
+	// Under contract 1.14 the bundle's secretbox secret lives here.
+	"KubeEtcdEncryptionConfig": {{"config"}},
 }
 
 // docIDs gives the kind and name of each document of a patch text; with
