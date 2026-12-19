@@ -109,7 +109,13 @@ func TestATermLostDuringTheGatesWaitStopsTheWorkers(t *testing.T) {
 func TestAFlappingControlPlaneStopsTheWorkers(t *testing.T) {
 	c := newCluster(t, "1.13", "cp", "worker")
 	c.byHost("cp-a").sickPattern = "xoo"
+	began := c.clock.Now()
 	r := chosenRun(t, c, c.byHost("worker-b").addr)
 	wantOutcome(t, c, r, "cp-a notChosen", "worker-b skipped controlPlanesUnhealthy")
 	wantApplies(t, c)
+	// It gave up at the bound, never passing: two good reads are not
+	// three.
+	if took := c.clock.Now().Sub(began); took < DefaultSettle-DefaultPoll {
+		t.Errorf("the gate ended after %s, want the whole settling time %s", took, DefaultSettle)
+	}
 }
