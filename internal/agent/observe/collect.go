@@ -83,9 +83,8 @@ type Collector struct {
 	// the agent does.
 	mu      sync.Mutex
 	nodeIPs map[string]netip.Addr
-	// noAPIServers says that the last pass listed the machines without
-	// the API servers' addresses.
-	noAPIServers bool
+	// sightSaid is what sayAPIServers said last.
+	sightSaid int
 }
 
 // The limits of a pass. What Talos answers is not trusted to be small.
@@ -116,19 +115,55 @@ var (
 	ErrNoDigestKey      = errors.New("observe: no digest key; nothing is sent without one")
 )
 
-// sayAPIServers logs that the machines are listed without the API servers'
-// addresses, or no longer, when that changes.
-func (c *Collector) sayAPIServers(missing bool) {
-	if missing == c.noAPIServers || c.Log == nil {
-		c.noAPIServers = missing
+// apiServerAddrsReader is a reader that says in what state its last
+// Members found the API servers' addresses.
+type apiServerAddrsReader interface{ apiServerAddrs() int }
+
+// The states the collector logs, as they change.
+const (
+	sightSaidNone    = iota
+	sightSaidHeld    // Talos holds the addresses
+	sightSaidNodes   // it holds none; the list is made without them and refused by the engines
+	sightSaidMembers // it holds none; discovery's members are used
+)
+
+// sayAPIServers logs, when it changes, what the pass found of the API
+// servers' addresses and what the list is made of. A state it cannot tell
+// changes nothing.
+func (c *Collector) sayAPIServers(r TalosReader, err error) {
+	said := sightSaidNone
+	if a, ok := r.(apiServerAddrsReader); ok {
+		switch a.apiServerAddrs() {
+		case addrsHeld:
+			said = sightSaidHeld
+		case addrsMissing:
+			said = sightSaidMembers
+			if errors.Is(err, ErrNoAPIServerAddresses) {
+				said = sightSaidNodes
+			}
+		}
+	} else if errors.Is(err, ErrNoAPIServerAddresses) {
+		said = sightSaidNodes
+	}
+	if said == sightSaidNone || said == c.sightSaid {
 		return
 	}
-	c.noAPIServers = missing
-	if missing {
-		c.Log.Warn("agent: Talos holds no address of an API server (talosctl get endpoints kube-apiserver on a control plane): the control planes' Talos may not reach the cluster endpoint; a control plane is only a machine whose Talos says it is one, and no apply or upgrade is taken until Talos holds the addresses again")
+	was := c.sightSaid
+	c.sightSaid = said
+	if c.Log == nil {
 		return
 	}
-	c.Log.Info("agent: Talos holds the API servers' addresses again")
+	const missing = "agent: Talos holds no address of an API server (talosctl get endpoints kube-apiserver on a control plane): the control planes' Talos may not reach the cluster endpoint"
+	switch said {
+	case sightSaidNodes:
+		c.Log.Warn(missing + "; the machines are listed without them, a control plane only where its own Talos says it is one, and apply and upgrade refuse the list")
+	case sightSaidMembers:
+		c.Log.Warn(missing + "; Talos discovery's members name every machine and are used")
+	case sightSaidHeld:
+		if was == sightSaidNodes || was == sightSaidMembers {
+			c.Log.Info("agent: Talos holds the API servers' addresses again")
+		}
+	}
 }
 
 // Collect reads the cluster once. An error means that there is no snapshot
@@ -177,8 +212,15 @@ func (c *Collector) Collect(ctx context.Context) (Snapshot, error) {
 		defer cancel()
 		return r.Members(mctx)
 	}()
-	c.sayAPIServers(errors.Is(err, ErrNoAPIServerAddresses))
+	c.sayAPIServers(r, err)
 	switch {
+	case errors.Is(err, ErrNoAPIServerAddresses) && len(members) > 0:
+		// Listed while Talos holds no API server's address: said by its
+		// own code; the engines refuse it.
+		b.limit("", KindMember, ProblemNoAPIServerAddresses)
+		if errors.Is(err, ErrRolesConflict) || errors.Is(err, ErrRolesUnconfirmed) || errors.Is(err, ErrMembersPartial) {
+			b.problem("", KindMember, err)
+		}
 	case errors.Is(err, ErrNodesUnchecked):
 		// Discovery's members, as before the Nodes were read: no
 		// problem for a view; the engines refuse them.
@@ -716,6 +758,21 @@ func optional[T any](ctx context.Context, timeout time.Duration, read func(conte
 // kernelAndBootPaths are the fields, by kind, that an older hub does not
 // take.
 var kernelAndBootPaths = map[[2]string]bool{{KindVersion, "kernel"}: true, {KindMachineStatus, "bootTime"}: true}
+
+// WithoutAPIServerAddressesProblem is the snapshot with the problem
+// ProblemNoAPIServerAddresses told as ProblemRead: for a hub that does
+// not take that code.
+func WithoutAPIServerAddressesProblem(s Snapshot) Snapshot {
+	out := s
+	out.Problems = nil
+	for _, p := range s.Problems {
+		if p.Code == ProblemNoAPIServerAddresses {
+			p.Code = ProblemRead
+		}
+		out.Problems = append(out.Problems, p)
+	}
+	return out
+}
 
 // WithoutKernelAndBoot is the snapshot without a machine's kernel release
 // and boot time: for a hub that does not take them.

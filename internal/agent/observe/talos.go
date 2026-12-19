@@ -199,6 +199,9 @@ type talosClient struct {
 	// nodes lists the Kubernetes Nodes when discovery does not name every
 	// machine (sight.go); nil when the process has no such right.
 	nodes NodeLister
+	// addrs is the state of the API servers' addresses that the last
+	// Members found.
+	addrs int
 }
 
 // OpenTalos returns a reader that uses the credential in the talosconfig
@@ -245,8 +248,14 @@ func (t *talosClient) APIServerAddresses(ctx context.Context) ([]netip.Addr, err
 // where they do not name every control plane, the machines as sight.go
 // lists them without discovery.
 func (t *talosClient) Members(ctx context.Context) ([]Member, error) {
-	return listMachines(ctx, t, t.nodes)
+	ms, addrs, err := listMachinesSaying(ctx, t, t.nodes)
+	t.addrs = addrs
+	return ms, err
 }
+
+// apiServerAddrs is the state of the API servers' addresses that the last
+// Members found (addrsHeld, addrsMissing or addrsUnknown).
+func (t *talosClient) apiServerAddrs() int { return t.addrs }
 
 // machineType reads the machine's own type: the singleton
 // MachineTypes.config.talos.dev of the machine at node.

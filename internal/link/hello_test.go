@@ -348,7 +348,7 @@ func TestHelloSaysWhatTheHubTakes(t *testing.T) {
 	s.join(a)
 	resp, reason := s.hello(a.id, "s1")
 	sess := resp.GetSession()
-	if reason != "" || sess == nil || !sess.GetDrainHolds() || !sess.GetPinnedPods() || !sess.GetKernelAndBoot() || !sess.GetComponents() || !sess.GetConfigNames() {
+	if reason != "" || sess == nil || !sess.GetDrainHolds() || !sess.GetPinnedPods() || !sess.GetKernelAndBoot() || !sess.GetComponents() || !sess.GetConfigNames() || !sess.GetApiServerAddressesProblem() {
 		t.Fatalf("Hello: %v, refused %q", resp, reason)
 	}
 }

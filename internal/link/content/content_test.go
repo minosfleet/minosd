@@ -197,6 +197,10 @@ func TestWhatAChunkMayNotCarry(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	// The member list made while Talos holds no API server's address.
+	if err := Check(nil, []*linkv1alpha1.Problem{{What: KindMember, Code: "no-api-server-addresses"}}); err != nil {
+		t.Errorf("the member list's no-api-server-addresses was refused: %v", err)
+	}
 }
 
 // A chunk is counted on the wire before it is decoded, and what this build

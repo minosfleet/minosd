@@ -234,6 +234,7 @@ var ownInterfaces = map[string]string{
 	modulePath + "/internal/agent/observe.KeyReader {MachineKeys}":                                                                                                                                      "reads a machine's hostname, physical links' addresses and serial, for a layer by keys: reads",
 	modulePath + "/internal/agent/observe.NodeLister {ListNodes}":                                                                                                                                       "lists the Nodes' names and internal addresses: reads",
 	modulePath + "/internal/agent/observe.sightSource {APIServerAddresses EtcdMembers NodeIP discoveryMembers machineType}":                                                                             "what listing the machines reads of Talos: reads",
+	modulePath + "/internal/agent/observe.apiServerAddrsReader {apiServerAddrs}":                                                                                                                        "says what the last member list found of the API servers' addresses: reads nothing",
 	modulePath + "/internal/agent/observe.Sink {Report}":                                                                                                                                                "takes a snapshot; implemented by the link, not called here",
 }
 
@@ -243,6 +244,7 @@ var ownCalls = map[string]string{
 	"(" + modulePath + "/internal/agent/observe.TalosReader).Members":                       "read",
 	"(" + modulePath + "/internal/agent/observe.NodeLister).ListNodes":                      "read",
 	"(" + modulePath + "/internal/agent/observe.sightSource).discoveryMembers":              "read",
+	"(" + modulePath + "/internal/agent/observe.apiServerAddrsReader).apiServerAddrs":       "a value kept by the reader",
 	"(" + modulePath + "/internal/agent/observe.sightSource).APIServerAddresses":            "read",
 	"(" + modulePath + "/internal/agent/observe.sightSource).EtcdMembers":                   "read",
 	"(" + modulePath + "/internal/agent/observe.sightSource).machineType":                   "read",

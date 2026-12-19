@@ -145,7 +145,7 @@ func refused(format string, args ...any) error {
 // problemCodes are the codes of a Problem (internal/agent/observe).
 var problemCodes = map[string]bool{
 	"read-failed": true, "permission-denied": true, "config-not-understood": true, "no-usable-address": true,
-	"too-many": true, "too-large": true, "talos-line-not-supported": true,
+	"too-many": true, "too-large": true, "talos-line-not-supported": true, "no-api-server-addresses": true,
 }
 
 // form is what a value in clear must be at a path of what Talos reports

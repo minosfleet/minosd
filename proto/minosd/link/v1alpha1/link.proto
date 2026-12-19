@@ -488,6 +488,11 @@ message Session {
   // The hub takes IntentMatch. An agent sends it only when told this in
   // its session.
   bool intent_match = 20;
+
+  // The hub takes the problem code "no-api-server-addresses" of the
+  // member list. An agent sends "read-failed" in its place unless told
+  // this in its session.
+  bool api_server_addresses_problem = 21;
 }
 
 // A live session belongs to another stream. Nothing changed; the agent
