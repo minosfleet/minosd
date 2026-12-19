@@ -2,6 +2,7 @@ package wholeimport
 
 import (
 	"errors"
+	"maps"
 	"strings"
 	"testing"
 )
@@ -33,7 +34,7 @@ func TestRenderGivesEachMachineItsConfiguration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !mapsEqual(got, want) {
+		if !maps.Equal(got, want) {
 			t.Errorf("%s: got %v\nwant %v", m.ID, got, want)
 		}
 		if len(r.Sources) != len(want) {
@@ -78,7 +79,7 @@ func TestRenderNamesTheLineOfEachField(t *testing.T) {
 		"machine.token":            "token: !kept <l1>",
 		"ntp.servers":              "servers: <>",
 	}
-	if !mapsEqual(got, want) {
+	if !maps.Equal(got, want) {
 		t.Errorf("got %v\nwant %v\ntext:\n%s", got, want, r.Text)
 	}
 }
