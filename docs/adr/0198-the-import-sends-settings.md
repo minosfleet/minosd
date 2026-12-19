@@ -30,3 +30,6 @@ to the hub without carrying a cluster secret.
 - A machine with a value Talos redacts (a registry password, a WireGuard
   key, a disk passphrase) gives no settings yet.
 - The link guard bounds the text and the settings together.
+
+Later: 2026-12-20. A value Talos redacts that the owner wrote is kept
+on the machine (ADR 0200), so such a machine has settings.
