@@ -42,6 +42,8 @@ func TestCheckSettings(t *testing.T) {
 		"a name of two lines":       {"apiVersion: v1alpha1\nkind: Foo\nname: \"a\\nmachine: {token: x}\"\n$patch: delete\n", SettingsUnreadable},
 		"an interface removed":      {"apiVersion: v1alpha1\nkind: LinkAliasConfig\nname: net0\n$patch: delete\n", ""},
 		"a host removed":            {"apiVersion: v1alpha1\nkind: StaticHostConfig\nname: 10.0.0.5\n$patch: delete\n", ""},
+		"a registry's TLS set":      {"apiVersion: v1alpha1\nkind: RegistryTLSConfig\nname: registry.example\ninsecureSkipVerify: true\n", SettingsSecret},
+		"containerd's credentials":  {"apiVersion: v1alpha1\nkind: CRICustomizationConfig\nname: auth\ncontent: |\n  [plugins.\"io.containerd.cri.v1.images\".registry.configs.\"r.example\".auth]\n    password = \"hunter2\"\n", SettingsSecret},
 		"a kind not Talos's":        {"apiVersion: v1alpha1\nkind: \"KubeAPIServerCAConfig \"\n$patch: delete\n", SettingsUnreadable},
 		"the token removed":         {"machine:\n  token: !remove\n", SettingsSecret},
 		"the secret removed":        {"cluster:\n  secret: !remove\n", SettingsSecret},
