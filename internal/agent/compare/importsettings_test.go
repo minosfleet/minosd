@@ -16,6 +16,7 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/constants"
 
 	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 	"github.com/minosfleet/minosd/internal/talosbase"
 )
@@ -195,5 +196,57 @@ func TestReadImportSettingsOfOwnersClusters(t *testing.T) {
 	got = read(cp, w1, w2)
 	if got[0].Text == "" || got[0].SettingsReason != linkclient.SettingsTooLarge || got[0].Settings != "" || got[1].SettingsReason != "" {
 		t.Errorf("a large control plane: text %d bytes, reason %q; a worker %q", len(got[0].Text), got[0].SettingsReason, got[1].SettingsReason)
+	}
+}
+
+// A cluster without a CNI of Talos's (Cilium and the like): a contract
+// whose base settings cannot turn into the machine is no choice, and the
+// others still are.
+func TestReadImportSettingsWithoutACNI(t *testing.T) {
+	none := "cluster:\n  network:\n    cni:\n      name: none\n"
+	cp, w1, w2, _ := settingsClusterWith(t, none+"  allowSchedulingOnControlPlanes: true\n", none, none)
+	r := &reader{configs: map[string][]byte{"10.0.0.1": cp, "10.0.0.2": w1, "10.0.0.3": w2}}
+	p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	got, _ := p.ReadImport(context.Background(), []string{"10.0.0.1", "10.0.0.2", "10.0.0.3"}, "")
+	for _, m := range got {
+		if m.SettingsReason != "" || !strings.Contains(m.Settings, "none") {
+			t.Errorf("%s: reason %q settings %q", m.Machine, m.SettingsReason, m.Settings)
+		}
+	}
+}
+
+// What is sent must render the machine back: a text that renders another
+// machine is not sent.
+func TestRendersBack(t *testing.T) {
+	cp, _, _, _ := settingsCluster(t)
+	live, err := talosbase.Load(cp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle, err := talosbase.BundleOf(live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := talosbase.InputsOf(live, talosbase.ContractNamed("1.14"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := talosbase.Base(in, bundle, machine.TypeControlPlane)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if base, err = talosbase.Strip(base, intent.SettingsOwned); err != nil {
+		t.Fatal(err)
+	}
+	stripped, err := talosbase.Strip(live, intent.SettingsOwned)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, why := machineSettings(live, "controlplane", bundle, talosbase.ContractNamed("1.14"))
+	if why != "" || !rendersBack(base, stripped, text) {
+		t.Fatalf("the honest settings do not render back (%s)", why)
+	}
+	if rendersBack(base, stripped, strings.Replace(text, "owner.example", "other.example", 1)) {
+		t.Error("a text that renders another machine renders back")
 	}
 }

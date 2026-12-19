@@ -49,6 +49,8 @@ func TestTheHubKeepsOnlySettingsItsCheckTakes(t *testing.T) {
 			"", core.SettingsSecret, "", 0},
 		"the endpoint": {&linkv1alpha1.ConfigImportMachine{Settings: "cluster:\n  controlPlane:\n    endpoint: https://evil.example:6443\n", Contract: "1.14"},
 			"", core.SettingsIdentity, "", 0},
+		"a contract the hub does not know": {&linkv1alpha1.ConfigImportMachine{Settings: "machine:\n  certSANs: [a]\n", Contract: "1.99"},
+			"", "unknownContract", "", 0},
 		"too large": {&linkv1alpha1.ConfigImportMachine{SettingsReason: "tooLarge"}, "", "tooLarge", "", 0},
 		"a token in clear": {&linkv1alpha1.ConfigImportMachine{Settings: "machine:\n  token: abcdef.0123456789abcdef\n", Contract: "1.14"},
 			"", core.SettingsSecret, "", 0},

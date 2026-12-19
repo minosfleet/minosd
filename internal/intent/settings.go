@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"regexp"
 	"slices"
 
 	"go.yaml.in/yaml/v3"
@@ -111,10 +112,22 @@ func settingsPaths(text []byte) (values []byte, why string) {
 		}
 		kind, _ := d["kind"].(string)
 		if d["$patch"] == "delete" {
-			// A document removed whole: never the machine configuration,
-			// never one that holds the identity.
-			if kind == "" || len(identityFields[docKind(kind)]) > 0 {
+			// A document removed whole: its header and the directive
+			// alone, a kind in Talos's form, never the machine
+			// configuration, one that holds the identity or one that
+			// holds what Talos redacts.
+			for k := range d {
+				if k != "apiVersion" && k != "kind" && k != "name" && k != "$patch" {
+					return nil, SettingsUnreadable
+				}
+			}
+			switch {
+			case !kindForm.MatchString(kind):
+				return nil, SettingsUnreadable
+			case len(identityFields[docKind(kind)]) > 0:
 				return nil, SettingsIdentity
+			case len(redactedFields[docKind(kind)]) > 0:
+				return nil, SettingsSecret
 			}
 			continue
 		}
@@ -168,8 +181,19 @@ func touches(kind string, v any, at []string) string {
 			return SettingsUnreadable
 		}
 	}
+	// A field Talos redacts, or a path inside one, is never set, replaced
+	// or removed by settings. (Its parents may be: a list of interfaces
+	// replaced is the owner's, and its values are judged above.)
+	for _, f := range redactedFields[docKind(kind)] {
+		if prefixOf(f, at) {
+			return SettingsSecret
+		}
+	}
 	return ""
 }
+
+// kindForm is a document kind as Talos names them.
+var kindForm = regexp.MustCompile(`^[A-Z][A-Za-z0-9]{0,63}$`)
 
 // prefixOf says whether p is a prefix of q, by field names; "*" on
 // either side matches any name.
