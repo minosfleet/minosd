@@ -88,16 +88,25 @@ func (p *Pass) ReadImport(ctx context.Context, machines []string, contract strin
 	settingsOf(out, live, contract)
 	live = nil //nolint:ineffassign,wastedassign // the configurations are not used again
 	_ = live
-	for _, rm := range out {
-		size := len(rm.Settings) + len(rm.SettingsReason) + len(rm.Contract)
+	// Settings ride beside the text and never fail the read: where a
+	// machine's text and settings together, or the read with them, would
+	// pass the bounds, its settings are dropped and said tooLarge.
+	for i := range out {
+		rm := &out[i]
+		if rm.Settings == "" {
+			continue
+		}
+		size := len(rm.Settings) + len(rm.Contract)
 		for _, c := range rm.Contracts {
 			size += len(c.Contract) + 8
 		}
-		total += size
-		if len(rm.Settings) > linkclient.MaxConfigImportText || total > linkclient.MaxConfigImportRead {
-			p.Log.Warn("agent: the config import is larger than the agent sends; nothing of it is sent")
-			return nil, true
+		if len(rm.Text)+len(rm.Settings) > linkclient.MaxConfigImportText || total+size > linkclient.MaxConfigImportRead {
+			rm.Settings, rm.Contract, rm.Contracts, rm.SettingsReason = "", "", nil, linkclient.SettingsTooLarge
+			size = len(rm.SettingsReason)
 		}
+		total += size
+	}
+	for _, rm := range out {
 		if rm.SettingsReason != "" {
 			p.Log.Info("agent: a machine's settings were not taken for the config import", "machine", rm.Machine, "why", rm.SettingsReason)
 		}

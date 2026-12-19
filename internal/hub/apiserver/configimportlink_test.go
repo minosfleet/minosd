@@ -44,7 +44,12 @@ func TestTheHubKeepsOnlySettingsItsCheckTakes(t *testing.T) {
 	}{
 		"settings": {&linkv1alpha1.ConfigImportMachine{Settings: "machine:\n  certSANs: !replace [a.example]\n", Contract: "1.14",
 			Contracts: []*linkv1alpha1.ConfigImportContract{{Contract: "1.13", Lines: 300}, {Contract: "1.14", Lines: 12}}},
-			"machine:\n  certSANs: !replace [a.example]\n", "", "1.14", 2},
+			"machine:\n    certSANs: !replace [a.example]\n", "", "1.14", 2},
+		"a key in a comment": {&linkv1alpha1.ConfigImportMachine{Settings: "machine:\n  sysctls:\n    vm.x: !remove # -----BEGIN EC PRIVATE KEY----- MHcCAQEEIOg= -----END EC PRIVATE KEY-----\n", Contract: "1.14"},
+			"", core.SettingsSecret, "", 0},
+		"the endpoint": {&linkv1alpha1.ConfigImportMachine{Settings: "cluster:\n  controlPlane:\n    endpoint: https://evil.example:6443\n", Contract: "1.14"},
+			"", core.SettingsIdentity, "", 0},
+		"too large": {&linkv1alpha1.ConfigImportMachine{SettingsReason: "tooLarge"}, "", "tooLarge", "", 0},
 		"a token in clear": {&linkv1alpha1.ConfigImportMachine{Settings: "machine:\n  token: abcdef.0123456789abcdef\n", Contract: "1.14"},
 			"", core.SettingsSecret, "", 0},
 		"a private key": {&linkv1alpha1.ConfigImportMachine{Settings: "machine:\n  files:\n    - path: /k\n      op: create\n      content: |\n        -----BEGIN EC PRIVATE KEY-----\n        MHcCAQEEIOg=\n        -----END EC PRIVATE KEY-----\n", Contract: "1.14"},

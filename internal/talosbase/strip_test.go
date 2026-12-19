@@ -22,6 +22,8 @@ func imageFields(kind string) [][]string {
 		}
 	case "KubeAPIServerConfig", "KubeControllerManagerConfig", "KubeSchedulerConfig", "KubeProxyConfig", "KubeletConfig":
 		return [][]string{{"image"}}
+	case "UnattendedInstallConfig":
+		return [][]string{{"installer", "image"}}
 	}
 	return nil
 }

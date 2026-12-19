@@ -1656,8 +1656,13 @@ message ConfigImportMachine {
   string settings = 7;
   // Why the machine was read and its settings were not taken:
   // noControlPlane (no control plane of the read holds the cluster's
-  // secrets bundle the base needs), noCleanContract, unknownContract,
-  // secretInSettings, notFixpoint or unreadable. settings is then empty.
+  // secrets bundle the base needs), noCleanContract (every contract's
+  // settings would hold a value Talos redacts: an aescbc secret, or a
+  // value the owner wrote in a field Talos redacts, such as a registry
+  // password; settings carry no value that stays on the machine),
+  // unknownContract, secretInSettings, identityInSettings, notFixpoint,
+  // tooLarge (the text and the settings together pass the bound of a
+  // machine, or the read's) or unreadable. settings is then empty.
   string settings_reason = 8;
   // The contract settings was taken from; empty with settings_reason.
   string contract = 9;

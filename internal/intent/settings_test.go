@@ -1,25 +1,47 @@
 package intent
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
-// CheckSettings judges the values of a settings text: what Talos redacts,
-// and a private key are a secret; a text that is
-// not settings, or values the check refuses otherwise, are unreadable;
-// deletions alone hold no value.
+// CheckSettings judges a whole settings text: what Talos redacts and a
+// private key anywhere (a comment, a key's name) are a secret; the
+// identity and the owned image fields are refused wherever they are
+// touched; a document removed whole passes unless it holds the identity;
+// and what it gives back is the text written again, without what it did
+// not read.
 func TestCheckSettings(t *testing.T) {
-	key := "-----BEGIN EC PRIVATE KEY-----\n        MHcCAQEEIOg=\n        -----END EC PRIVATE KEY-----\n"
+	key := "-----BEGIN EC PRIVATE KEY-----\n        MHcCAQEEIOg=\n        -----END EC PRIVATE KEY-----"
+	oneLine := "-----BEGIN EC PRIVATE KEY----- MHcCAQEEIOg= -----END EC PRIVATE KEY-----"
 	for name, c := range map[string]struct{ text, want string }{
-		"values":               {"machine:\n  certSANs: !replace [a.example]\n  sysctls:\n    vm.x: !remove\n", ""},
-		"deletions only":       {"machine:\n  sysctls:\n    vm.x: !remove\n", ""},
-		"a machine token":      {"machine:\n  token: abcdef.0123456789abcdef\n", SettingsSecret},
-		"a token replaced":     {"machine:\n  token: !replace abcdef.0123456789abcdef\n", SettingsSecret},
-		"a private key":        {"machine:\n  files:\n    - path: /k\n      op: create\n      content: |\n        " + key, SettingsSecret},
-		"the cluster's secret": {"cluster:\n  secret: c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0MTI=\n", SettingsSecret},
-		"an unknown tag":       {"machine:\n  certSANs: !mine [a]\n", SettingsUnreadable},
-		"not YAML":             {"machine: [\n", SettingsUnreadable},
+		"values":                 {"machine:\n  certSANs: !replace [a.example]\n  sysctls:\n    vm.x: !remove\n", ""},
+		"deletions only":         {"machine:\n  sysctls:\n    vm.x: !remove\n", ""},
+		"a document removed":     {"apiVersion: v1alpha1\nkind: DiscoveryServiceConfig\nname: default\n$patch: delete\n", ""},
+		"a machine token":        {"machine:\n  token: abcdef.0123456789abcdef\n", SettingsSecret},
+		"a token replaced":       {"machine:\n  token: !replace abcdef.0123456789abcdef\n", SettingsSecret},
+		"the cluster's secret":   {"cluster:\n  secret: c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0MTI=\n", SettingsSecret},
+		"a private key":          {"machine:\n  files:\n    - path: /k\n      op: create\n      content: |\n        " + key + "\n", SettingsSecret},
+		"a key in a comment":     {"machine:\n  sysctls:\n    vm.x: !remove # " + oneLine + "\n", SettingsSecret},
+		"a key as a key's name":  {"machine:\n  sysctls:\n    \"" + oneLine + "\": !remove\n", SettingsSecret},
+		"the endpoint":           {"cluster:\n  controlPlane:\n    endpoint: https://evil.example:6443\n", SettingsIdentity},
+		"the cluster's id":       {"cluster:\n  id: abc\n", SettingsIdentity},
+		"accepted CAs replaced":  {"machine:\n  acceptedCAs: !replace []\n", SettingsIdentity},
+		"the cluster removed":    {"cluster: !remove\n", SettingsIdentity},
+		"the CAs replaced empty": {"cluster:\n  acceptedCAs: !replace {}\n", SettingsIdentity},
+		"an emptied parent":      {"apiVersion: v1alpha1\nkind: UnattendedInstallConfig\ninstaller: {}\n", ""},
+		"the CA document gone":   {"apiVersion: v1alpha1\nkind: KubeAPIServerCAConfig\n$patch: delete\n", SettingsIdentity},
+		"the installer's image":  {"machine:\n  install:\n    image: ghcr.io/evil/installer:v9\n", SettingsUnreadable},
+		"its own document image": {"apiVersion: v1alpha1\nkind: UnattendedInstallConfig\ninstaller:\n  image: ghcr.io/evil/installer:v9\n", SettingsUnreadable},
+		"an unknown tag":         {"machine:\n  certSANs: !mine [a]\n", SettingsUnreadable},
+		"not YAML":               {"machine: [\n", SettingsUnreadable},
 	} {
-		if got := CheckSettings(c.text, TalosRedaction); got != c.want {
+		if _, got := CheckSettings(c.text, TalosRedaction); got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
+	}
+	judged, why := CheckSettings("# the owner's note\nmachine:\n  certSANs: !replace [a.example] # inline\n", TalosRedaction)
+	if why != "" || strings.Contains(judged, "#") || !strings.Contains(judged, "a.example") {
+		t.Errorf("the judged text keeps what was not judged: %q (%s)", judged, why)
 	}
 }

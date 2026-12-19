@@ -283,9 +283,20 @@ func decodeNodes(text []byte) ([]*yaml.Node, error) {
 		if root.Kind != yaml.MappingNode {
 			return nil, ErrNotSettings
 		}
+		// Comments are no part of settings: nothing written from them
+		// keeps one.
+		uncomment(root)
 		out = append(out, root)
 	}
 	return out, nil
+}
+
+// uncomment drops the comments of n and of every node below it.
+func uncomment(n *yaml.Node) {
+	n.HeadComment, n.LineComment, n.FootComment = "", "", ""
+	for _, c := range n.Content {
+		uncomment(c)
+	}
 }
 
 func encodeNodes(ns []*yaml.Node) ([]byte, error) {

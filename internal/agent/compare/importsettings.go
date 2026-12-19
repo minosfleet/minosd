@@ -50,7 +50,7 @@ func settingsOf(out []linkclient.ConfigImportMachine, live []config.Provider, co
 		refuse(linkclient.SettingsNoControlPlane)
 		return
 	}
-	ch, inferred := talosbase.InferContract(cp, bundle, machine.TypeControlPlane, intent.UpgradeOwned)
+	ch, inferred := talosbase.InferContract(cp, bundle, machine.TypeControlPlane, intent.SettingsOwned)
 	var sizes []linkclient.ContractSize
 	for _, c := range talosbase.Contracts() {
 		if n, ok := ch.Lines[c.String()]; ok {
@@ -113,10 +113,10 @@ func machineSettings(live config.Provider, role string, bundle *secrets.Bundle, 
 	if err != nil {
 		return "", reasonOf(err)
 	}
-	if base, err = talosbase.Strip(base, intent.UpgradeOwned); err != nil {
+	if base, err = talosbase.Strip(base, intent.SettingsOwned); err != nil {
 		return "", reasonOf(err)
 	}
-	stripped, err := talosbase.Strip(live, intent.UpgradeOwned)
+	stripped, err := talosbase.Strip(live, intent.SettingsOwned)
 	if err != nil {
 		return "", reasonOf(err)
 	}
@@ -131,14 +131,30 @@ func machineSettings(live config.Provider, role string, bundle *secrets.Bundle, 
 	if err != nil {
 		return "", reasonOf(err)
 	}
-	switch intent.CheckSettings(string(text), intent.TalosRedaction) {
+	judged, why := intent.CheckSettings(string(text), intent.TalosRedaction)
+	switch why {
 	case "":
-		return string(text), ""
 	case intent.SettingsSecret:
 		return "", linkclient.SettingsSecretInSettings
+	case intent.SettingsIdentity:
+		return "", linkclient.SettingsIdentity
 	default:
 		return "", linkclient.SettingsUnreadable
 	}
+	// What is sent must give the machine back: the text, compiled and
+	// rendered on the base, is the machine without the owned fields.
+	c, err := talosbase.Compile([]byte(judged))
+	if err != nil {
+		return "", reasonOf(err)
+	}
+	back, err := talosbase.Render(base, c)
+	if err != nil {
+		return "", reasonOf(err)
+	}
+	if diff, err := talosbase.Equal(back, stripped); err != nil || len(diff) > 0 {
+		return "", linkclient.SettingsNotFixpoint
+	}
+	return judged, ""
 }
 
 // contractName is a contract as the link names it: "1.14", without the

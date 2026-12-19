@@ -428,7 +428,7 @@ func (l *ImportLink) secretIn(clusterID, machineID, text string) string {
 // without settings.
 var settingsReasons = map[string]bool{
 	"noControlPlane": true, "noCleanContract": true, "unknownContract": true,
-	"secretInSettings": true, "notFixpoint": true, "unreadable": true,
+	"secretInSettings": true, "identityInSettings": true, "notFixpoint": true, "unreadable": true, "tooLarge": true,
 }
 
 // keepSettings puts a machine's settings into what the hub keeps of it,
@@ -447,14 +447,16 @@ func (l *ImportLink) keepSettings(clusterID, machineID string, m *linkv1alpha1.C
 	case m.GetSettings() == "":
 		return
 	}
-	if why := core.CheckSettings(m.GetSettings(), core.TalosRedaction); why != "" {
+	judged, why := core.CheckSettings(m.GetSettings(), core.TalosRedaction)
+	if why != "" {
 		if l.Log != nil {
 			l.Log.Warn("a config import's settings are not what the agent sends; they are not kept", "cluster", clusterID, "machine", machineID, "reason", why)
 		}
 		im.SettingsReason = why
 		return
 	}
-	im.Settings, im.Contract = m.GetSettings(), m.GetContract()
+	// What the check read, written again: nothing it did not judge.
+	im.Settings, im.Contract = judged, m.GetContract()
 	for _, c := range m.GetContracts() {
 		im.Contracts = append(im.Contracts, intent.ContractSize{Contract: c.GetContract(), Lines: int(c.GetLines()), Secret: c.GetSecret()})
 	}
