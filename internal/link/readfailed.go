@@ -18,10 +18,11 @@ type ReadFailureFunc func(ctx context.Context, q store.Queries, clusterID, reaso
 // ReadFailureWords are the reasons an agent may give, in the words the hub
 // keeps: the protocol's closed list. Any other value is refused.
 var ReadFailureWords = map[linkv1alpha1.ReadFailure]string{
-	linkv1alpha1.ReadFailure_READ_FAILURE_TALOS_UNREACHABLE:  "talosUnreachable",
-	linkv1alpha1.ReadFailure_READ_FAILURE_NO_MACHINES_LISTED: "noMachinesListed",
-	linkv1alpha1.ReadFailure_READ_FAILURE_NO_DIGEST_KEY:      "noDigestKey",
-	linkv1alpha1.ReadFailure_READ_FAILURE_READ_FAILED:        "readFailed",
+	linkv1alpha1.ReadFailure_READ_FAILURE_TALOS_UNREACHABLE:       "talosUnreachable",
+	linkv1alpha1.ReadFailure_READ_FAILURE_NO_MACHINES_LISTED:      "noMachinesListed",
+	linkv1alpha1.ReadFailure_READ_FAILURE_NO_DIGEST_KEY:           "noDigestKey",
+	linkv1alpha1.ReadFailure_READ_FAILURE_READ_FAILED:             "readFailed",
+	linkv1alpha1.ReadFailure_READ_FAILURE_NO_API_SERVER_ADDRESSES: "noAPIServerAddresses",
 }
 
 // readFailed answers a ReadFailed of the verified identity. It is held

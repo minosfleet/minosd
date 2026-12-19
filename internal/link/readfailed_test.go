@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -74,6 +75,13 @@ func TestAReadFailureIsKeptFromTheLiveSession(t *testing.T) {
 	}
 	if got := s.readFailureRow("cl-1"); got != want {
 		t.Errorf("a refused word wrote: %q", got)
+	}
+	// The word for a cluster whose Talos holds no API server's address.
+	if resp, err := s.readFailed(a.id, live, "s1", linkv1alpha1.ReadFailure_READ_FAILURE_NO_API_SERVER_ADDRESSES); err != nil || resp.GetNoted() == nil {
+		t.Fatalf("the live session's third word: %v, %v", resp, err)
+	}
+	if got := s.readFailureRow("cl-1"); !strings.HasPrefix(got, "noAPIServerAddresses ") {
+		t.Errorf("kept %q, want noAPIServerAddresses", got)
 	}
 }
 

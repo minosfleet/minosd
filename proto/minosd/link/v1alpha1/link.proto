@@ -1725,6 +1725,10 @@ enum ReadFailure {
   READ_FAILURE_NO_DIGEST_KEY = 3;
   // Any other failure of a read.
   READ_FAILURE_READ_FAILED = 4;
+  // The agent found no machine to read, and Talos holds no address of an
+  // API server (Endpoints.kubernetes.talos.dev kube-apiserver): the
+  // control planes' Talos may not reach the cluster endpoint.
+  READ_FAILURE_NO_API_SERVER_ADDRESSES = 5;
 }
 
 message ReadFailedRequest {
