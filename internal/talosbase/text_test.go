@@ -277,6 +277,16 @@ func TestNestedHeaderNames(t *testing.T) {
 	}
 }
 
+// TestTextRefusesWholeAndStated: a document deleted whole and stated again
+// has no text; Text says so instead of writing one Compile refuses.
+func TestTextRefusesWholeAndStated(t *testing.T) {
+	h := "apiVersion: v1alpha1\nkind: KubeAdmissionControlConfig\nname: PodSecurity\n"
+	_, err := Text(Settings{Deletions: []byte(h + "$patch: delete\n"), Sets: []byte(h + "configuration: {}\n")})
+	if !errors.Is(err, ErrRepeated) {
+		t.Errorf("%v, want ErrRepeated", err)
+	}
+}
+
 // TestCompileTakes: valid texts a person may write.
 func TestCompileTakes(t *testing.T) {
 	for name, text := range map[string]string{
@@ -296,23 +306,25 @@ func TestCompileRefuses(t *testing.T) {
 		text string
 		want error
 	}{
-		"tag in a list element":    {"machine:\n  network:\n    interfaces:\n      - interface: eth0\n        mtu: !replace 1500\n", ErrTagInList},
-		"remove in a list element": {"machine:\n  network:\n    interfaces:\n      - interface: eth0\n        mtu: !remove\n", ErrTagInList},
-		"another tag":              {"machine:\n  token: !kept\n", ErrUnknownTag},
-		"a tag inside a replace":   {"machine:\n  sysctls: !replace\n    a: !remove\n", ErrUnknownTag},
-		"remove with a value":      {"machine:\n  certSANs: !remove [a]\n", ErrRemoveValue},
-		"not a mapping":            {"- a\n- b\n", ErrNotSettings},
-		"not YAML":                 {"machine: [\n", ErrNotSettings},
-		"a tag on a key":           {"machine:\n  !replace certSANs: [a]\n", ErrUnknownTag},
-		"a tag on a document":      {"--- !replace\nmachine:\n  certSANs: [a]\n", ErrUnknownTag},
-		"a tag on a header":        {"apiVersion: v1alpha1\nkind: !replace KubeletConfig\n", ErrUnknownTag},
-		"a removed header":         {"apiVersion: v1alpha1\nkind: KubeAdmissionControlConfig\nname: !remove\n", ErrUnknownTag},
-		"a tag through a handle":   {"%TAG !e! tag:example.com,2000:\n---\nmachine:\n  certSANs: !e!replace [a]\n", ErrUnknownTag},
-		"binary":                   {"machine:\n  certSANs: [!!binary aGVsbG8=]\n", ErrUnknownTag},
-		"an alias":                 {"machine:\n  certSANs: &s !replace [a]\ncluster:\n  apiServer:\n    certSANs: *s\n", ErrNotPlain},
-		"a merge key":              {"machine:\n  nodeLabels:\n    <<: {a: b}\n", ErrNotPlain},
-		"a key twice":              {"machine:\n  certSANs: !remove\n  certSANs: [x]\n", ErrRepeated},
-		"a document twice":         {"machine:\n  certSANs: [a]\n---\nmachine:\n  certSANs: !replace [b]\n", ErrRepeated},
+		"tag in a list element":     {"machine:\n  network:\n    interfaces:\n      - interface: eth0\n        mtu: !replace 1500\n", ErrTagInList},
+		"remove in a list element":  {"machine:\n  network:\n    interfaces:\n      - interface: eth0\n        mtu: !remove\n", ErrTagInList},
+		"another tag":               {"machine:\n  token: !kept\n", ErrUnknownTag},
+		"a tag inside a replace":    {"machine:\n  sysctls: !replace\n    a: !remove\n", ErrUnknownTag},
+		"remove with a value":       {"machine:\n  certSANs: !remove [a]\n", ErrRemoveValue},
+		"not a mapping":             {"- a\n- b\n", ErrNotSettings},
+		"not YAML":                  {"machine: [\n", ErrNotSettings},
+		"a tag on a key":            {"machine:\n  !replace certSANs: [a]\n", ErrUnknownTag},
+		"a tag on a document":       {"--- !replace\nmachine:\n  certSANs: [a]\n", ErrUnknownTag},
+		"a tag on a header":         {"apiVersion: v1alpha1\nkind: !replace KubeletConfig\n", ErrUnknownTag},
+		"a removed header":          {"apiVersion: v1alpha1\nkind: KubeAdmissionControlConfig\nname: !remove\n", ErrUnknownTag},
+		"a tag through a handle":    {"%TAG !e! tag:example.com,2000:\n---\nmachine:\n  certSANs: !e!replace [a]\n", ErrUnknownTag},
+		"binary":                    {"machine:\n  certSANs: [!!binary aGVsbG8=]\n", ErrUnknownTag},
+		"an alias":                  {"machine:\n  certSANs: &s !replace [a]\ncluster:\n  apiServer:\n    certSANs: *s\n", ErrNotPlain},
+		"a merge key":               {"machine:\n  nodeLabels:\n    <<: {a: b}\n", ErrNotPlain},
+		"a key twice":               {"machine:\n  certSANs: !remove\n  certSANs: [x]\n", ErrRepeated},
+		"an empty kind is v1alpha1": {"machine:\n  certSANs: [a]\n---\nkind: \"\"\nmachine:\n  certSANs: !replace [b]\n", ErrRepeated},
+		"a header that is a list":   {"apiVersion: v1alpha1\nkind: [a]\n", ErrNotSettings},
+		"a document twice":          {"machine:\n  certSANs: [a]\n---\nmachine:\n  certSANs: !replace [b]\n", ErrRepeated},
 	} {
 		if _, err := Compile([]byte(c.text)); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", name, err, c.want)
