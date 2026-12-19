@@ -250,3 +250,19 @@ func TestRendersBack(t *testing.T) {
 		t.Error("a text that renders another machine renders back")
 	}
 }
+
+// A text that does not render the machine back is not sent, whatever the
+// other checks said.
+func TestReadImportSendsOnlyWhatRendersBack(t *testing.T) {
+	defer func(f func(config.Provider, config.Provider, string) bool) { renders = f }(renders)
+	renders = func(config.Provider, config.Provider, string) bool { return false }
+	cp, w1, w2, _ := settingsCluster(t)
+	r := &reader{configs: map[string][]byte{"10.0.0.1": cp, "10.0.0.2": w1, "10.0.0.3": w2}}
+	p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	got, _ := p.ReadImport(context.Background(), []string{"10.0.0.1", "10.0.0.2", "10.0.0.3"}, "")
+	for _, m := range got {
+		if m.Settings != "" || m.SettingsReason != linkclient.SettingsNotFixpoint {
+			t.Errorf("%s: settings %q, reason %q", m.Machine, m.Settings, m.SettingsReason)
+		}
+	}
+}
