@@ -36,7 +36,7 @@ after a first that passed, control planes always alone.
   where before it was confirmed and silently not applied.
 - The hub is upgraded before the agents.
 
-Later (2026-12-20): a control plane failing the gate before a batch is
-read again every poll within the settling time (80 s) and passes after
-three reads in a row; one missed read no longer skips the workers.
-Unhealthy for the whole time, they are skipped `controlPlanesUnhealthy`.
+Later (2026-12-20): the gate before a batch only: a control plane
+failing it is read every poll for up to 80 s, passing after three
+reads in a row, then once more right before the batch. One that flaps
+with good stretches of three reads now passes, as after a try.
