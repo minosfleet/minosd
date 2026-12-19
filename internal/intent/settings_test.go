@@ -34,6 +34,13 @@ func TestCheckSettings(t *testing.T) {
 		"the installer's image":  {"machine:\n  install:\n    image: ghcr.io/evil/installer:v9\n", SettingsUnreadable},
 		"its own document image": {"apiVersion: v1alpha1\nkind: UnattendedInstallConfig\ninstaller:\n  image: ghcr.io/evil/installer:v9\n", SettingsUnreadable},
 		"an unknown tag":         {"machine:\n  certSANs: !mine [a]\n", SettingsUnreadable},
+		"a removal with a body":  {"apiVersion: v1alpha1\nkind: DiscoveryServiceConfig\nname: default\n$patch: delete\nmachine:\n  token: abcdef.0123456789abcdef\n", SettingsUnreadable},
+		"a kind not Talos's":     {"apiVersion: v1alpha1\nkind: \"KubeAPIServerCAConfig \"\n$patch: delete\n", SettingsUnreadable},
+		"the token removed":      {"machine:\n  token: !remove\n", SettingsSecret},
+		"the secret removed":     {"cluster:\n  secret: !remove\n", SettingsSecret},
+		"an encryption secret":   {"cluster:\n  aescbcEncryptionSecret: !remove\n", SettingsSecret},
+		"secrets removed whole":  {"apiVersion: v1alpha1\nkind: KubeEtcdEncryptionConfig\n$patch: delete\n", SettingsSecret},
+		"interfaces replaced":    {"machine:\n  network:\n    interfaces: !replace\n      - interface: eth0\n        dhcp: true\n", ""},
 		"not YAML":               {"machine: [\n", SettingsUnreadable},
 	} {
 		if _, got := CheckSettings(c.text, TalosRedaction); got != c.want {

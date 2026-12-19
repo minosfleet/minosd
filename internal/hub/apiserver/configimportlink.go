@@ -20,6 +20,7 @@ import (
 	"github.com/minosfleet/minosd/internal/link/content"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/store"
+	"github.com/minosfleet/minosd/internal/talosbase"
 )
 
 // ImportLink is the hub's side of config imports on the agent link. It
@@ -447,6 +448,12 @@ func (l *ImportLink) keepSettings(clusterID, machineID string, m *linkv1alpha1.C
 	case m.GetSettings() == "":
 		return
 	}
+	if talosbase.ContractNamed(m.GetContract()) == nil {
+		// A contract this hub makes no base for (an agent of a newer
+		// machinery): the machine's text stays, its settings go.
+		im.SettingsReason = "unknownContract"
+		return
+	}
 	judged, why := core.CheckSettings(m.GetSettings(), core.TalosRedaction)
 	if why != "" {
 		if l.Log != nil {
@@ -458,6 +465,9 @@ func (l *ImportLink) keepSettings(clusterID, machineID string, m *linkv1alpha1.C
 	// What the check read, written again: nothing it did not judge.
 	im.Settings, im.Contract = judged, m.GetContract()
 	for _, c := range m.GetContracts() {
+		if talosbase.ContractNamed(c.GetContract()) == nil {
+			continue
+		}
 		im.Contracts = append(im.Contracts, intent.ContractSize{Contract: c.GetContract(), Lines: int(c.GetLines()), Secret: c.GetSecret()})
 	}
 }

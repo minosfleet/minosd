@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"regexp"
-	"strings"
 	"sync"
 	"time"
 
@@ -17,7 +16,6 @@ import (
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/pki"
 	"github.com/minosfleet/minosd/internal/store"
-	"github.com/minosfleet/minosd/internal/talosbase"
 )
 
 // ConfigImportHooks is what the link needs of the API's config imports.
@@ -219,16 +217,10 @@ func (s *Server) configImportPoll(ctx context.Context, id pki.AgentIdentity, req
 	return &linkv1alpha1.ConfigImportPollResponse{Reply: &linkv1alpha1.ConfigImportPollResponse_Offer{Offer: offer}}, nil
 }
 
-// knownContract says whether the link names a contract the hub makes
-// bases for: "1.14", without the machinery's "v".
-func knownContract(name string) bool {
-	for _, c := range talosbase.Contracts() {
-		if strings.TrimPrefix(c.String(), "v") == name {
-			return true
-		}
-	}
-	return false
-}
+// contractForm is a contract as the link names one: "1.14". Whether the
+// hub knows it is the hook's to judge: an agent of a newer machinery may
+// name one the hub does not, and only its settings go.
+var contractForm = regexp.MustCompile(`^1\.[0-9]{1,3}$`)
 
 // configImportReadForm says whether a read is in the form the link takes.
 // What the text holds is the hook's to hold.
@@ -257,7 +249,7 @@ func configImportReadForm(req *linkv1alpha1.ConfigImportReadRequest) bool {
 			return false
 		}
 	case m.GetSettings() != "":
-		if !knownContract(m.GetContract()) {
+		if !contractForm.MatchString(m.GetContract()) {
 			return false
 		}
 	default:
@@ -266,7 +258,7 @@ func configImportReadForm(req *linkv1alpha1.ConfigImportReadRequest) bool {
 		}
 	}
 	for _, c := range m.GetContracts() {
-		if !knownContract(c.GetContract()) {
+		if !contractForm.MatchString(c.GetContract()) {
 			return false
 		}
 	}

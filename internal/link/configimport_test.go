@@ -236,7 +236,11 @@ func TestSettingsAreTakenOnlyInTheirForm(t *testing.T) {
 		"settings": with(func(m *linkv1alpha1.ConfigImportMachine) {
 			m.Settings, m.Contract, m.Contracts = "machine: {}\n", "1.14", sizes
 		}),
-		"a reason":           with(func(m *linkv1alpha1.ConfigImportMachine) { m.SettingsReason = "noControlPlane" }),
+		"a reason": with(func(m *linkv1alpha1.ConfigImportMachine) { m.SettingsReason = "noControlPlane" }),
+		// Whether the hub knows it is the hook's: only the settings go.
+		"a contract the hub may not know": with(func(m *linkv1alpha1.ConfigImportMachine) {
+			m.Settings, m.Contract = "machine: {}\n", "1.99"
+		}),
 		"an agent before it": with(func(*linkv1alpha1.ConfigImportMachine) {}),
 	} {
 		if !configImportReadForm(read(m)) {
@@ -250,9 +254,6 @@ func TestSettingsAreTakenOnlyInTheirForm(t *testing.T) {
 		}),
 		"settings beside their reason": with(func(m *linkv1alpha1.ConfigImportMachine) {
 			m.Settings, m.Contract, m.SettingsReason = "machine: {}\n", "1.14", "unreadable"
-		}),
-		"an unknown contract": with(func(m *linkv1alpha1.ConfigImportMachine) {
-			m.Settings, m.Contract = "machine: {}\n", "1.99"
 		}),
 		"text and settings too large together": with(func(m *linkv1alpha1.ConfigImportMachine) {
 			m.Text, m.Settings, m.Contract = strings.Repeat("a", maxConfigImportText/2+1), strings.Repeat("a", maxConfigImportText/2), "1.14"

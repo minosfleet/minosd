@@ -78,6 +78,8 @@ var compareCalls = map[string]string{
 	"github.com/minosfleet/minosd/internal/talosbase.Load":                            "decodes a configuration in memory",
 	"github.com/minosfleet/minosd/internal/talosbase.BundleOf":                        "reads the secrets bundle out of a configuration in memory",
 	"github.com/minosfleet/minosd/internal/talosbase.Contracts":                       "the contracts a base is made for, a table",
+	"github.com/minosfleet/minosd/internal/talosbase.ContractName":                    "a contract's name, text",
+	"github.com/minosfleet/minosd/internal/talosbase.ContractNamed":                   "the contract of a name, a table",
 	"github.com/minosfleet/minosd/internal/talosbase.InferContract":                   "generates bases and measures differences in memory",
 	"github.com/minosfleet/minosd/internal/talosbase.InputsOf":                        "reads a configuration's identity in memory",
 	"github.com/minosfleet/minosd/internal/talosbase.Base":                            "generates a configuration in memory",

@@ -2,7 +2,6 @@ package compare
 
 import (
 	"errors"
-	"strings"
 
 	"github.com/siderolabs/talos/pkg/machinery/config"
 	"github.com/siderolabs/talos/pkg/machinery/config/generate/secrets"
@@ -54,23 +53,16 @@ func settingsOf(out []linkclient.ConfigImportMachine, live []config.Provider, co
 	var sizes []linkclient.ContractSize
 	for _, c := range talosbase.Contracts() {
 		if n, ok := ch.Lines[c.String()]; ok {
-			sizes = append(sizes, linkclient.ContractSize{Contract: contractName(c), Lines: n, Secret: ch.Secret[c.String()]})
+			sizes = append(sizes, linkclient.ContractSize{Contract: talosbase.ContractName(c), Lines: n, Secret: ch.Secret[c.String()]})
 		}
 	}
 	var use *config.VersionContract
 	switch {
 	case contract != "":
-		for _, c := range talosbase.Contracts() {
-			if contractName(c) == contract {
-				use = c
-			}
-		}
-		switch {
-		case use == nil:
+		// A contract named is used as named; each machine's settings are
+		// then judged for secrets as any are.
+		if use = talosbase.ContractNamed(contract); use == nil {
 			refuse(linkclient.SettingsUnknownContract)
-			return
-		case ch.Secret[use.String()]:
-			refuse(linkclient.SettingsSecretInSettings)
 			return
 		}
 	case errors.Is(inferred, talosbase.ErrNoCleanContract):
@@ -91,7 +83,7 @@ func settingsOf(out []linkclient.ConfigImportMachine, live []config.Provider, co
 			out[i].SettingsReason = why
 			continue
 		}
-		out[i].Settings, out[i].Contract, out[i].Contracts = text, contractName(use), sizes
+		out[i].Settings, out[i].Contract, out[i].Contracts = text, talosbase.ContractName(use), sizes
 	}
 }
 
@@ -141,25 +133,27 @@ func machineSettings(live config.Provider, role string, bundle *secrets.Bundle, 
 	default:
 		return "", linkclient.SettingsUnreadable
 	}
-	// What is sent must give the machine back: the text, compiled and
-	// rendered on the base, is the machine without the owned fields.
-	c, err := talosbase.Compile([]byte(judged))
-	if err != nil {
-		return "", reasonOf(err)
-	}
-	back, err := talosbase.Render(base, c)
-	if err != nil {
-		return "", reasonOf(err)
-	}
-	if diff, err := talosbase.Equal(back, stripped); err != nil || len(diff) > 0 {
+	if !rendersBack(base, stripped, judged) {
 		return "", linkclient.SettingsNotFixpoint
 	}
 	return judged, ""
 }
 
-// contractName is a contract as the link names it: "1.14", without the
-// machinery's "v".
-func contractName(c *config.VersionContract) string { return strings.TrimPrefix(c.String(), "v") }
+// rendersBack says whether a settings text, compiled and rendered on the
+// base, is the machine (both without the owned fields): what is sent must
+// give the machine back.
+func rendersBack(base, machine config.Provider, text string) bool {
+	c, err := talosbase.Compile([]byte(text))
+	if err != nil {
+		return false
+	}
+	back, err := talosbase.Render(base, c)
+	if err != nil {
+		return false
+	}
+	diff, err := talosbase.Equal(back, machine)
+	return err == nil && len(diff) == 0
+}
 
 // reasonOf is the closed-list word for a talosbase error; never its text.
 func reasonOf(err error) string {

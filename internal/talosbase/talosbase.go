@@ -492,13 +492,28 @@ func InferContract(live config.Provider, bundle *secrets.Bundle, role machine.Ty
 			return Choice{}, err
 		}
 		s, err := Difference(base, stripped)
+		if errors.Is(err, ErrNotFixpoint) {
+			// This contract's base cannot be turned into live by settings
+			// (Talos's patcher leaves a value of it alone): it is not a
+			// choice, and the others still are.
+			continue
+		}
 		if err != nil {
 			return Choice{}, err
 		}
 		ch.Lines[c.String()] = s.Lines()
 		ch.Secret[c.String()] = s.HoldsSecret
 	}
-	ch.Contract = choose(Contracts(), ch.Lines, ch.Secret)
+	var usable []*config.VersionContract
+	for _, c := range Contracts() {
+		if _, ok := ch.Lines[c.String()]; ok {
+			usable = append(usable, c)
+		}
+	}
+	if len(usable) == 0 {
+		return ch, ErrNotFixpoint
+	}
+	ch.Contract = choose(usable, ch.Lines, ch.Secret)
 	if ch.Secret[ch.Contract.String()] {
 		ch.Contract = nil
 		return ch, ErrNoCleanContract
@@ -526,6 +541,20 @@ func choose(cs []*config.VersionContract, lines map[string]int, secret map[strin
 		}
 	}
 	return best
+}
+
+// ContractName is a contract as minosd names one: "1.14", without the
+// machinery's "v".
+func ContractName(c *config.VersionContract) string { return strings.TrimPrefix(c.String(), "v") }
+
+// ContractNamed is the contract of Contracts with that name, or nil.
+func ContractNamed(name string) *config.VersionContract {
+	for _, c := range Contracts() {
+		if ContractName(c) == name {
+			return c
+		}
+	}
+	return nil
 }
 
 // Owned names fields of a document kind ("" for the machine configuration)
