@@ -15,10 +15,8 @@
 # unsigned. While it is public the images job refuses to run anywhere but on
 # a GitHub-hosted runner. See docs/release.md.
 #
-# Both jobs take the runner rule of ci.yml: while the repository variable
-# MINOSD_HEAVY_RUNNER is "button" they run on a one-job self-hosted runner
-# labelled minosd-heavy, otherwise on a hosted one. Only a tag push starts
-# them, so no pull request from a fork can reach that runner.
+# Both jobs run on a GitHub-hosted runner whatever ci.yml's runner rule
+# says: the release scripts refuse to sign a public release anywhere else.
 name: release
 
 on:
@@ -53,7 +51,7 @@ jobs:
       manage: ${{ steps.images.outputs.minosd-agent-manage }}
       chart: ${{ steps.images.outputs.chart }}
       clients: ${{ steps.clients.outputs.list }}
-    runs-on: ${{ vars.MINOSD_HEAVY_RUNNER == 'button' && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
       contents: read # check out the tag
@@ -147,7 +145,7 @@ jobs:
 
   release:
     name: build and upload
-    runs-on: ${{ vars.MINOSD_HEAVY_RUNNER == 'button' && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: write # create the draft release and upload its files
