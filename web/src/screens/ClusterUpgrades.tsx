@@ -72,6 +72,7 @@ import { StateBadge } from "../ui/page";
 import { Card, Details } from "../ui/parts";
 import { ResumeLink } from "../ui/ManageSwitch";
 import { Who } from "../ui/who";
+import { EndpointHint } from "../ui/endpointhint";
 import { HeldDelete, HeldPods, HeldWait, HoldHints, WaitingPods, type HeldPick } from "./HeldPods";
 
 export default function ClusterUpgrades() {
@@ -506,6 +507,7 @@ export function Progress({
             {line.text}
           </span>
         </div>
+        {r.refusedBecause === "membersUnknown" && <EndpointHint clusterId={c.id} />}
         {pr.n > 0 && (
           <div className={pr.bad ? "bar4 err" : r.state === "done" ? "bar4 ok" : "bar4"} aria-hidden="true">
             <i style={{ width: `${Math.round((100 * (pr.done + pr.active / 2)) / pr.n)}%` }} />
