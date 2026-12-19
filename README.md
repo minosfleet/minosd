@@ -84,6 +84,17 @@ not yet use in the field:
 | Manage (experimental) | Before each release, on three control planes and two workers: an apply and its revert, a Talos upgrade against drains that disruption budgets hold, a Kubernetes upgrade watched for version order, the agent's pod lost mid-run. | Larger clusters, bare metal, long use. Not for production yet. |
 | The hub | Each release upgrades in place from the previous one. A lost store costs the clusters nothing: attach them again. | A restore from a backup; more than one replica of the agent link. |
 
+## How it is made
+
+minosd is written and tested by AI coding agents. The maintainer sets
+its principles, makes the design decisions ([docs/adr](docs/adr)),
+chooses among drafts of every screen and accepts each release on test
+clusters. No person reviews the code line by line. Every change passes
+the checks below instead, and changes to the parts that touch your
+clusters or secrets also get a review by a separate agent that sees the
+code, not its author's reasoning. The maintainer answers security
+reports ([SECURITY.md](SECURITY.md)).
+
 ## How it is checked
 
 - Every change passes `make check` before it reaches `main`: the tests
