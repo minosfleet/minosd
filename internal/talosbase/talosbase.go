@@ -392,13 +392,19 @@ func diff(b, l, del, set map[string]any) {
 	}
 }
 
-// Render is the base with the settings patched in by Talos's patcher.
+// Render is the base with the settings patched in by Talos's patcher. A
+// deletion of a path the base does not hold is dropped first (a !replace
+// of something absent only states it; a !remove of it does nothing): Talos
+// refuses a delete it cannot find.
 func Render(base config.Provider, s Settings) (p config.Provider, err error) {
 	defer func() {
 		if recover() != nil {
 			p, err = nil, ErrInternal
 		}
 	}()
+	if s.Deletions, err = prune(s.Deletions, base); err != nil {
+		return nil, err
+	}
 	patches, err := s.Patches()
 	if err != nil {
 		return nil, err
