@@ -279,6 +279,75 @@ func TestChoose(t *testing.T) {
 	}
 }
 
+// TestNotFixpointRefused: a value Talos's merge does not take (an empty
+// string over a set one, in a free-form part) makes the render differ from
+// live; Difference refuses rather than gives settings that do not give it
+// back. This is the self-check of Difference seen red.
+func TestNotFixpointRefused(t *testing.T) {
+	cp, _ := cluster(t, config.TalosVersion1_14, false)
+	text := strings.Replace(podSecurity("kube-system"), "enforce-version: latest", `enforce-version: ""`, 1)
+	var ps []configpatcher.Patch
+	for _, p := range []string{"apiVersion: v1alpha1\nkind: KubeAdmissionControlConfig\nname: PodSecurity\n$patch: delete\n", text} {
+		pt, err := configpatcher.LoadPatch([]byte(p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ps = append(ps, pt)
+	}
+	out, err := configpatcher.Apply(configpatcher.WithConfig(cp), ps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := out.Config()
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := reread(t, c)
+	bundle, err := BundleOf(live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := InputsOf(live, config.TalosVersion1_14)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := Base(in, bundle, machine.TypeControlPlane)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Difference(base, live); !errors.Is(err, ErrNotFixpoint) {
+		t.Fatalf("Difference: %v, want ErrNotFixpoint", err)
+	}
+}
+
+// TestNoCleanContract: a control plane whose etcd encryption uses an aescbc
+// secret, which no base holds: every contract's settings would carry it,
+// so no contract is given.
+func TestNoCleanContract(t *testing.T) {
+	cp, _ := cluster(t, config.TalosVersion1_13, false)
+	pt, err := configpatcher.LoadPatch([]byte("cluster:\n  aescbcEncryptionSecret: " + strings.Repeat("QUJD", 11) + "\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := configpatcher.Apply(configpatcher.WithConfig(cp), []configpatcher.Patch{pt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := out.Config()
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := reread(t, c)
+	bundle, err := BundleOf(live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch, err := InferContract(live, bundle, machine.TypeControlPlane)
+	if !errors.Is(err, ErrNoCleanContract) || ch.Contract != nil {
+		t.Fatalf("InferContract: %v, contract %v; want ErrNoCleanContract and none", err, ch.Contract)
+	}
+}
+
 // TestWorkerHoldsNoBundle: a worker's configuration has no CA keys, so it
 // gives no bundle; a control plane's does.
 func TestWorkerHoldsNoBundle(t *testing.T) {

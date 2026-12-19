@@ -6,13 +6,16 @@
 // Talos's own generator and patcher do the work; this package only chooses
 // their inputs and writes the difference in Talos's own patch language: a
 // strategic merge patch of deletions (`$patch: delete`), then one of
-// values. A list or a value that differs is deleted and stated again,
-// because Talos's merge appends to a list.
+// values. A list, or a map replaced by something else, is deleted and
+// stated again, because Talos's merge appends to a list; a value is
+// overwritten by the merge alone.
 //
 // The base needs the cluster's secrets bundle, which only a control
-// plane's configuration holds whole. A base and a render hold those
-// secrets, and so do settings whose HoldsSecret is set: nothing of them may
-// leave the agent unredacted.
+// plane's configuration holds whole. Whatever this package returns can hold
+// a secret: a base and a render always do, and settings can hold the
+// owner's own secret text (a file, an environment value, a manifest), which
+// HoldsSecret does not see. Nothing of it may leave the agent without
+// Talos's redaction and the hub's refusal scan.
 package talosbase
 
 import (
@@ -57,6 +60,11 @@ var (
 	// ErrNotFixpoint: the base patched with the settings found is not the
 	// configuration they were found for; the settings are not given.
 	ErrNotFixpoint = errors.New("talosbase: the base with the settings found is not the configuration")
+	// ErrNoCleanContract: every contract's settings would hold a secret,
+	// so no contract makes these the cluster's settings. A cluster whose
+	// etcd encryption still uses an aescbc secret (which Talos no longer
+	// generates) is such a one.
+	ErrNoCleanContract = errors.New("talosbase: every contract's settings would hold a cluster secret")
 	// ErrInternal: the machinery failed on its input (a panic, recovered).
 	// It is not a refusal of the input: it says nothing about it.
 	ErrInternal = errors.New("talosbase: the machinery failed")
@@ -130,6 +138,14 @@ func BundleOf(controlPlane config.Provider) (b *secrets.Bundle, err error) {
 		c.K8sServiceAccount == nil || len(c.K8sServiceAccount.Key) == 0 {
 		return nil, ErrNoBundle
 	}
+	// The values besides the keys: a missing one would leave the base
+	// without it, and the live value would land in the settings.
+	if b.Cluster == nil || b.Cluster.ID == "" || b.Cluster.Secret == "" ||
+		b.TrustdInfo == nil || b.TrustdInfo.Token == "" ||
+		b.Secrets == nil || b.Secrets.BootstrapToken == "" || b.Secrets.BootstrapToken == "." ||
+		(b.Secrets.SecretboxEncryptionSecret == "" && b.Secrets.AESCBCEncryptionSecret == "") {
+		return nil, ErrNoBundle
+	}
 	return b, nil
 }
 
@@ -159,14 +175,15 @@ func Base(in Inputs, bundle *secrets.Bundle, role machine.Type) (p config.Provid
 // Talos's strategic merge patches, applied in this order. Either may be
 // empty.
 type Settings struct {
-	// HoldsSecret says that the texts hold a value Talos counts as a
-	// secret, or remove one: the base was made with another layout of
-	// documents than the configuration's (another contract) or with
-	// secrets the configuration does not hold. Such settings never leave
-	// the agent and are never a cluster's settings.
+	// HoldsSecret says that the texts set or change a value Talos's
+	// redaction hides: the base was made with another layout of documents
+	// than the configuration's (another contract), or with a bundle that
+	// lacks or differs from the configuration's secrets. It sees only what
+	// Talos redacts, and not a secret the settings merely delete (no value
+	// of it is in the text). Such settings are never a cluster's settings.
 	HoldsSecret bool
 	// Deletions removes from the base what the configuration lacks, and
-	// every list or value that the Sets state again.
+	// every list or replaced map that the Sets state again.
 	Deletions []byte
 	// Sets states every value the configuration holds otherwise than the
 	// base, and every document the base lacks.
@@ -328,10 +345,12 @@ func difference(base, live config.Provider) (Settings, error) {
 	return Settings{Deletions: d, Sets: s}, nil
 }
 
-// diff fills del with the keys of b that l lacks, and with every list or
-// value l holds otherwise (so that set states it again whole); and set
-// with every value of l that b lacks or holds otherwise. Maps are compared
-// key by key.
+// diff fills del with the keys of b that l lacks, and with every list, or
+// map replaced by something else, that l holds otherwise (so that set
+// states it again whole); and set with every value of l that b lacks or
+// holds otherwise. Maps are compared key by key. A value that set gives
+// and Talos's merge does not take (an empty string, a type it refuses in a
+// free-form map) makes the render differ, and Difference refuses it.
 func diff(b, l, del, set map[string]any) {
 	for k, lv := range l {
 		bv, ok := b[k]
@@ -440,8 +459,7 @@ type Choice struct {
 // InferContract tries every contract of Contracts and takes the one whose
 // base needs the fewest settings to become live, among those whose
 // settings hold no secret; on a tie, the newer. When every contract's
-// settings hold a secret, the fewest lines win and the caller sees it in
-// Secret. A contract other than the cluster's own changes no machine (the
+// settings hold a secret it gives ErrNoCleanContract and no contract. A contract other than the cluster's own changes no machine (the
 // render of a base with its difference is live, Difference checks it), but
 // its settings write more of Talos's defaults down, and a contract of
 // another layout puts the cluster's secrets in them. The choice is the
@@ -466,6 +484,10 @@ func InferContract(live config.Provider, bundle *secrets.Bundle, role machine.Ty
 		ch.Secret[c.String()] = s.HoldsSecret
 	}
 	ch.Contract = choose(Contracts(), ch.Lines, ch.Secret)
+	if ch.Secret[ch.Contract.String()] {
+		ch.Contract = nil
+		return ch, ErrNoCleanContract
+	}
 	return ch, nil
 }
 
@@ -503,8 +525,9 @@ func Load(raw []byte) (config.Provider, error) {
 }
 
 // sameEncoding compares two configurations document by document, each as
-// Talos's encoder writes it alone, keyed by kind and name. It shares
-// nothing with documents, so that a value both misread alike is still seen.
+// Talos's encoder writes it alone, keyed by kind and name: the bytes a
+// machine would get. It does not go through documents' YAML parsing, so a
+// value both sides misread alike there is still seen.
 func sameEncoding(a, b config.Provider) (bool, error) {
 	ea, err := encodings(a)
 	if err != nil {
