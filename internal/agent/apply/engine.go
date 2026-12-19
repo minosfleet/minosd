@@ -776,9 +776,15 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 		if !e.begin(ctx, rep.Machines, proceed) {
 			return rep
 		}
-		if !e.controlPlanesHealthy(ctx, cps) {
+		healthy, waited := e.controlPlanesSettled(ctx, cps)
+		if !healthy {
 			e.cfg.Log.Warn("agent: apply: the control planes are not healthy; no further worker is touched")
 			e.stop(ctx, rep.Machines, 0, ReasonControlPlanes)
+			return rep
+		}
+		// A wait may have outlasted the run's term: asked again before
+		// any worker is touched.
+		if waited && !e.begin(ctx, rep.Machines, proceed) {
 			return rep
 		}
 		ended := make([]MachineResult, len(group))
@@ -1888,9 +1894,42 @@ func (e *Engine) stillHealthy(ctx context.Context, tg target, cps []target) fail
 	return failedGate{g, at}
 }
 
-// controlPlanesHealthy is one read of the gates of every control plane.
-func (e *Engine) controlPlanesHealthy(ctx context.Context, cps []target) bool {
-	return e.controlPlanesCheck(ctx, cps).gate == ""
+// controlPlanesSettled is the gate of every control plane before a batch
+// of workers. A first read that passes passes. A read that does not is
+// not final: a control plane just confirmed can miss one read on a loaded
+// machine. The gate then reads every control plane afresh each Poll, as a
+// machine's gates do after its try, and passes only after Stable reads
+// in a row, within the settling time (Settle) from its first read; past
+// it, or when the run is called off, it does not pass. waited says that
+// it read more than once.
+func (e *Engine) controlPlanesSettled(ctx context.Context, cps []target) (healthy, waited bool) {
+	deadline := e.cfg.Now().Add(e.cfg.Settle)
+	need, passed := 1, 0
+	for {
+		if ctx.Err() != nil {
+			return false, waited
+		}
+		f := e.controlPlanesCheck(ctx, cps)
+		if f.gate == "" {
+			passed++
+			if passed >= need {
+				return true, waited
+			}
+		} else {
+			if need == 1 {
+				e.cfg.Log.Info("agent: apply: a control plane did not pass the gate before the workers; reading again within the settling time",
+					"gate", f.gate, "machine", f.machine, "settle", e.cfg.Settle)
+			}
+			need, passed = e.cfg.Stable, 0
+		}
+		if !e.cfg.Now().Add(e.cfg.Poll).Before(deadline) {
+			return false, waited
+		}
+		if err := e.cfg.Sleep(ctx, e.cfg.Poll); err != nil {
+			return false, waited
+		}
+		waited = true
+	}
 }
 
 // controlPlanesCheck is one read of the gates of every control plane: the
