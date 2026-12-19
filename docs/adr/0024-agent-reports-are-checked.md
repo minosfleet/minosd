@@ -35,3 +35,8 @@ Later: snapshots are checked against the agent's own lists first, and
 `adUserPortKey` (a 16-bit number) passes by name
 ([0039](0039-snapshot-commits.md)); differences are gone from reports
 ([0051](0051-no-comparison-of-machines-of-a-role.md)).
+
+Later: 2026-12-20: of a config import's read the hub holds nothing until
+it finds that import reading in the agent's session; an id it does not
+have is answered unknown at once, and a read that ends too large or
+unknown frees what was held ([0155](0155-config-imports.md)).
