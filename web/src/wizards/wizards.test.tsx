@@ -63,6 +63,8 @@ interface Stand {
   trust?: { publiclyTrusted: boolean; pin?: string };
   /** The link on the agents' address the hub gives beside the public one. */
   viaAgents?: { secretUrl: string; caSha256: string; scriptSha256: string };
+  /** Why the hub gives no link on its agents' address. */
+  notOffered?: string;
   createLink?: number;
   /** The status the hub answers a delete with; 204 when not given. */
   deleteStatus?: number;
@@ -101,6 +103,7 @@ function hub(stand: Stand) {
           clusterState: "pending",
           talosVersions: [],
           ...(stand.viaAgents ? { viaAgents: stand.viaAgents } : {}),
+          ...(stand.notOffered ? { viaAgentsNotOffered: stand.notOffered } : {}),
         });
       }
       if (method === "DELETE") return stand.deleteStatus ? json(stand.deleteStatus, { status: stand.deleteStatus, detail: "refused" }) : json(204, null);
@@ -298,6 +301,36 @@ describe("the add wizard", () => {
     await add();
     await waitFor(() => expect(cmdText("the line")).toContain("--pin"));
     expect(screen.queryByRole("radiogroup", { name: "Reachable from there" })).toBeNull();
+  });
+
+  it("gives no line where the hub serves no minosctl, and says how to give it one", async () => {
+    hub({ cluster: pending, version: "v0.2.0-alpha.19", notOffered: "noMinosctl" });
+    show({ kind: "add" });
+    await add();
+    await waitFor(() => expect(cmdText("the command")).toContain("minosctl attach --link -"));
+    expect(screen.queryByRole("group", { name: "the line" })).toBeNull();
+    expect(screen.queryByText("minosctl with flags, for scripts")).toBeNull();
+    expect(document.body.textContent).toContain("This hub serves no minosctl, so there is no one-line attach.");
+    expect(document.body.textContent).toContain("docs/install.md, “One machine”");
+    expect(screen.queryByRole("radiogroup", { name: "Reachable from there" })).toBeNull();
+  });
+
+  it("says why the agents' address serves no attach where the hub's API runs apart from its link", async () => {
+    hub({ cluster: pending, notOffered: "otherProcess" });
+    show({ kind: "add" });
+    await add();
+    await waitFor(() => expect(cmdText("the line")).toContain("--pin"));
+    expect(screen.queryByRole("radiogroup", { name: "Reachable from there" })).toBeNull();
+    expect(document.body.textContent).toContain("Here the hub's API and agent link run apart, so that address serves no attach: use a join token");
+  });
+
+  it("says nothing it does not know of a reason the hub gives", async () => {
+    hub({ cluster: pending, notOffered: "somethingNew" });
+    show({ kind: "add" });
+    await add();
+    await waitFor(() => expect(cmdText("the line")).toContain("--pin"));
+    expect(document.body.textContent).not.toContain("run apart");
+    expect(document.body.textContent).not.toContain("serves no minosctl");
   });
 
   it("gives a hub that runs no release its own script, pinned, and says so", async () => {
