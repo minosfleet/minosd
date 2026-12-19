@@ -28,7 +28,9 @@ var (
 	// ErrTagInList: a tag inside a list element; Talos cannot delete
 	// there. The list is replaced whole instead.
 	ErrTagInList = errors.New("talosbase: !replace or !remove inside a list element (replace the list whole)")
-	// ErrUnknownTag: a local tag other than !replace and !remove.
+	// ErrUnknownTag: a tag the settings do not take: one other than
+	// !replace, !remove and YAML's core tags, or any tag on a key, a
+	// document or a header value.
 	ErrUnknownTag = errors.New("talosbase: a tag the settings do not know")
 	// ErrRemoveValue: a value tagged !remove is not empty.
 	ErrRemoveValue = errors.New("talosbase: a value tagged !remove is not empty")
@@ -304,7 +306,9 @@ func encodeNodes(ns []*yaml.Node) ([]byte, error) {
 // Text writes settings as one text: each deletion the values state again
 // becomes the value tagged !replace, each other deletion a key with the
 // value !remove (a whole document stays Talos's `$patch: delete` beside
-// its header). Compile of the text gives settings that render alike.
+// its header). Compile of the text gives settings that render alike. A
+// document deleted whole and stated again is not expressible in one text,
+// and Text refuses it (Difference never gives one).
 // HoldsSecret is not looked at: settings that hold a secret are written
 // like any other, so the caller decides before it asks.
 func Text(s Settings) (_ []byte, err error) {
@@ -333,6 +337,9 @@ func Text(s Settings) (_ []byte, err error) {
 	}
 	for _, d := range dels {
 		if wholeDelete(d) {
+			if _, dup := byID[nodeID(d)]; dup {
+				return nil, ErrRepeated
+			}
 			out = append(out, d)
 			continue
 		}
@@ -413,7 +420,8 @@ func wholeDelete(d *yaml.Node) bool {
 // kind, "kind/name" otherwise.
 func nodeID(d *yaml.Node) string {
 	k := valueOf(d, "kind")
-	if k == nil {
+	// An empty kind is none: Talos reads such a document as v1alpha1.
+	if k == nil || k.Value == "" {
 		return v1alpha1ID
 	}
 	n := ""
