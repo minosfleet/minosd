@@ -840,29 +840,43 @@ func TestTheLogSaysWhatTheAddressesAre(t *testing.T) {
 	c := &Collector{Log: slog.New(slog.NewTextHandler(&buf, nil))}
 	said := func() string { s := buf.String(); buf.Reset(); return s }
 	f := &fakeTalos{}
-	c.sayAPIServers(saying{f, addrsMissing}, ErrNoAPIServerAddresses)
+	c.sayAPIServers(saying{f, addrsMissing}, 2, ErrNoAPIServerAddresses)
 	if s := said(); !strings.Contains(s, "level=WARN") || !strings.Contains(s, "apply and upgrade refuse the list") {
 		t.Errorf("a list made without the addresses: %q", s)
 	}
-	c.sayAPIServers(saying{f, addrsMissing}, nil)
+	c.sayAPIServers(saying{f, addrsMissing}, 2, nil)
 	if s := said(); !strings.Contains(s, "level=WARN") || !strings.Contains(s, "discovery's members name every machine and are used") || strings.Contains(s, "again") || strings.Contains(s, "refuse") {
 		t.Errorf("discovery's members used while the addresses are missing: %q", s)
 	}
-	c.sayAPIServers(saying{f, addrsMissing}, nil)
-	c.sayAPIServers(saying{f, addrsUnknown}, errors.New("x"))
+	c.sayAPIServers(saying{f, addrsMissing}, 2, nil)
+	c.sayAPIServers(saying{f, addrsUnknown}, 2, errors.New("x"))
 	if s := said(); s != "" {
 		t.Errorf("no change, or a state not known, logged: %q", s)
 	}
-	c.sayAPIServers(saying{f, addrsHeld}, nil)
+	c.sayAPIServers(saying{f, addrsHeld}, 2, nil)
 	if s := said(); !strings.Contains(s, "level=INFO") || !strings.Contains(s, "holds the API servers' addresses again") {
 		t.Errorf("the addresses held again: %q", s)
 	}
-	c.sayAPIServers(saying{f, addrsHeld}, nil)
+	c.sayAPIServers(saying{f, addrsHeld}, 2, nil)
 	if s := said(); s != "" {
 		t.Errorf("held twice logged: %q", s)
 	}
+	// No machine listed: nothing is said to be listed or refused.
+	c.sayAPIServers(saying{f, addrsMissing}, 0, &SightFailure{APIServers: "missing"})
+	if s := said(); !strings.Contains(s, "no machine is listed") || strings.Contains(s, "refuse") || strings.Contains(s, "are used") {
+		t.Errorf("nothing listed: %q", s)
+	}
+	// Discovery's members that the Nodes could not check: refused.
+	c.sayAPIServers(saying{f, addrsMissing}, 2, ErrNodesUnchecked)
+	if s := said(); !strings.Contains(s, "apply and upgrade refuse the list") || strings.Contains(s, "name every machine") {
+		t.Errorf("discovery's members unchecked: %q", s)
+	}
+	c.sayAPIServers(saying{f, addrsHeld}, 2, nil)
+	if s := said(); !strings.Contains(s, "again") {
+		t.Errorf("held again after a refused list: %q", s)
+	}
 	c2 := &Collector{Log: slog.New(slog.NewTextHandler(&buf, nil))}
-	c2.sayAPIServers(saying{f, addrsHeld}, nil)
+	c2.sayAPIServers(saying{f, addrsHeld}, 2, nil)
 	if s := said(); s != "" {
 		t.Errorf("held from the start logged: %q", s)
 	}
