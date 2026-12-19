@@ -303,8 +303,8 @@ give it a name, **Next**. The panel shows one line with the link inside
 hub, asks for the files and contexts of step 9 and for the mode, prints
 its plan and applies the agent after your `y`.
 
-Without `clients-dir` (step 7) the line fails with "this hub carries no
-minosctl": use the panel's fold **minosctl with flags, for scripts**.
+Without `clients-dir` (step 7) the hub carries no minosctl: the panel
+gives no line and shows minosctl's command with flags instead.
 
 The panel then ticks its six steps; within a minute the cluster shows
 its machines, versions and health. [Attach](attach.md) says what was
