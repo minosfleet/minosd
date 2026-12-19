@@ -112,6 +112,11 @@ func machineSettings(live config.Provider, role string, bundle *secrets.Bundle, 
 	if err != nil {
 		return "", reasonOf(err)
 	}
+	// What the owner wrote where Talos redacts stays here: the settings
+	// carry it as !kept, and an apply takes it from the machine.
+	if stripped, err = talosbase.Keep(base, stripped); err != nil {
+		return "", reasonOf(err)
+	}
 	d, err := talosbase.Difference(base, stripped)
 	if err != nil {
 		return "", reasonOf(err)
@@ -143,8 +148,8 @@ func machineSettings(live config.Provider, role string, bundle *secrets.Bundle, 
 var renders = rendersBack
 
 // rendersBack says whether a settings text, compiled and rendered on the
-// base, is the machine (both without the owned fields): what is sent must
-// give the machine back.
+// base, is the machine (both without the owned fields, the machine with
+// its kept values as the marker): what is sent must give the machine back.
 func rendersBack(base, machine config.Provider, text string) bool {
 	c, err := talosbase.Compile([]byte(text))
 	if err != nil {

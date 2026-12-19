@@ -160,7 +160,17 @@ func settingsPaths(text []byte) (values []byte, why string) {
 		if why := touches(kind, body, nil); why != "" {
 			return nil, why
 		}
-		kept = append(kept, d)
+		if why := keptPlaces(kind, body, nil); why != "" {
+			return nil, why
+		}
+		// The values' check is given the document without what is kept
+		// (judged above). A registry's credentials document, refused whole
+		// in an intent, holds none of them here: its secrets are kept or
+		// refused by touches, the rest is the owner's.
+		if secretDocuments[docKind(kind)] {
+			continue
+		}
+		kept = append(kept, withoutMarker(d).(map[string]any))
 	}
 	var buf bytes.Buffer
 	for i, d := range kept {
@@ -201,6 +211,10 @@ func touches(kind string, v any, at []string) string {
 			return SettingsUnreadable
 		}
 	}
+	if v == talosbase.Marker {
+		// A value kept on the machine: keptPlaces judges where.
+		return ""
+	}
 	// A field Talos redacts, or a path inside one, is never set, replaced
 	// or removed by settings. (Its parents may be: a list of interfaces
 	// replaced is the owner's, and its values are judged above.)
@@ -210,6 +224,66 @@ func touches(kind string, v any, at []string) string {
 		}
 	}
 	return ""
+}
+
+// keptPlaces refuses a value kept on the machine (Talos's marker, !kept in
+// the text) anywhere but at a field Talos redacts, inside lists too; never
+// at the identity. Lists add no name to the path, as in redactedFields.
+func keptPlaces(kind string, v any, at []string) string {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, c := range x {
+			if why := keptPlaces(kind, c, append(slices.Clone(at), k)); why != "" {
+				return why
+			}
+		}
+	case []any:
+		for _, c := range x {
+			if c == talosbase.Marker {
+				return SettingsUnreadable
+			}
+			if why := keptPlaces(kind, c, at); why != "" {
+				return why
+			}
+		}
+	case string:
+		if x != talosbase.Marker {
+			return ""
+		}
+		for _, f := range identityFields[docKind(kind)] {
+			if prefixOf(f, at) || prefixOf(at, f) {
+				return SettingsIdentity
+			}
+		}
+		for _, f := range redactedFields[docKind(kind)] {
+			if match(f, at) {
+				return ""
+			}
+		}
+		return SettingsUnreadable
+	}
+	return ""
+}
+
+// withoutMarker is v without the values kept on the machine.
+func withoutMarker(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		out := map[string]any{}
+		for k, c := range x {
+			if c != talosbase.Marker {
+				out[k] = withoutMarker(c)
+			}
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, c := range x {
+			out[i] = withoutMarker(c)
+		}
+		return out
+	}
+	return v
 }
 
 // docIDs gives the kind and name of each document of a patch text; with
