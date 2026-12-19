@@ -302,6 +302,17 @@ func TestAnImportReadOnTheWire(t *testing.T) {
 	if len(f.results) != 1 {
 		t.Fatalf("the read was not handed on: %d", len(f.results))
 	}
+	// One machine of a cluster's read at a time: a second at the same
+	// moment is refused before its body is read.
+	s.server.chunksMu.Lock()
+	s.server.chunks[busyKey("cl-1", ConfigImportReadPath)] = true
+	s.server.chunksMu.Unlock()
+	if status, refused, _ := s.post(c, http.MethodPost, ConfigImportReadPath, large, nil); status != http.StatusServiceUnavailable || refused != string(RefusedOverload) {
+		t.Errorf("a second read at the same moment: %d %q", status, refused)
+	}
+	s.server.chunksMu.Lock()
+	delete(s.server.chunks, busyKey("cl-1", ConfigImportReadPath))
+	s.server.chunksMu.Unlock()
 	if status, refused, _ := s.post(c, http.MethodPost, ConfigImportReadPath, make([]byte, maxConfigImportReadBytes+1), nil); status != http.StatusBadRequest || refused != string(RefusedRequest) {
 		t.Errorf("a read above its bound: %d, refused %q; want 400 %q", status, refused, RefusedRequest)
 	}

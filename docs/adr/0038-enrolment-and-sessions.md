@@ -38,4 +38,6 @@ port 443; comparable projects take newcomers on their one port. The protocol
 
 Later: `Leave`
 ([0047](0047-agent-goodbye.md)); `HandOver`
-([0112](0112-the-session-goes-with-the-lease.md)).
+([0112](0112-the-session-goes-with-the-lease.md)). 2026-12-19: a machine of a config import
+read has its own cap, its declared 1 MiB and 64 KiB, beside the chunk's
+and the reports'.
