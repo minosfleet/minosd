@@ -3,6 +3,7 @@ package observe
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/netip"
 	"strings"
 	"sync"
@@ -696,6 +697,17 @@ func TestWhyNoMachineIsListed(t *testing.T) {
 			want:  SightFailure{Discovery: "none", APIServers: "missing", Nodes: "listed", Roles: "noneSaid"},
 			noAPI: true,
 		},
+		"no machine says a type Talos knows": {
+			set: func(s *fakeSight, n *fakeNodes) NodeLister {
+				s.cps = nil
+				for a := range s.types {
+					s.types[a] = "unknown"
+				}
+				return n
+			},
+			want:  SightFailure{Discovery: "none", APIServers: "missing", Nodes: "listed", Roles: "conflict"},
+			noAPI: true,
+		},
 		"the Nodes are refused": {
 			set: func(s *fakeSight, n *fakeNodes) NodeLister {
 				s.cps, s.cerr = nil, notFound{}
@@ -773,10 +785,13 @@ func TestCollectWithoutTheAPIServersAddresses(t *testing.T) {
 	}
 	said := false
 	for _, p := range snap.Problems {
-		said = said || (p.Machine == "" && p.What == KindMember && p.Code == ProblemRead)
+		said = said || (p.Machine == "" && p.What == KindMember && p.Code == ProblemNoAPIServerAddresses)
 	}
 	if !said {
-		t.Errorf("the list made without the API servers' addresses is not said: %+v", snap.Problems)
+		t.Errorf("the list made without the API servers' addresses is not said by its code: %+v", snap.Problems)
+	}
+	if old := WithoutAPIServerAddressesProblem(snap); len(old.Problems) != len(snap.Problems) || old.Problems[0].Code != ProblemRead || snap.Problems[0].Code != ProblemNoAPIServerAddresses {
+		t.Errorf("for an older hub the code is not told as read-failed: %+v, %+v", old.Problems, snap.Problems)
 	}
 
 	f.members, f.membersEr = nil, &SightFailure{Discovery: "none", APIServers: "missing", Nodes: "forbidden"}
@@ -786,5 +801,69 @@ func TestCollectWithoutTheAPIServersAddresses(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "API servers' addresses missing") {
 		t.Errorf("the error does not say why: %q", err.Error())
+	}
+}
+
+// The state of the API servers' addresses a listing found.
+func TestTheListingSaysWhatItFoundOfTheAddresses(t *testing.T) {
+	for name, c := range map[string]struct {
+		set  func(*fakeSight)
+		want int
+	}{
+		"held":       {func(*fakeSight) {}, addrsHeld},
+		"missing":    {func(s *fakeSight) { s.cps, s.cerr = nil, notFound{} }, addrsMissing},
+		"empty":      {func(s *fakeSight) { s.cps = nil }, addrsMissing},
+		"unreadable": {func(s *fakeSight) { s.cps, s.cerr = nil, errors.New("no answer") }, addrsUnknown},
+	} {
+		src, nodes := nd14()
+		c.set(src)
+		if _, got, _ := listMachinesSaying(context.Background(), src, nodes); got != c.want {
+			t.Errorf("%s: state %d, want %d", name, got, c.want)
+		}
+	}
+}
+
+// saying is a reader that says the state of the addresses its Members found.
+type saying struct {
+	*fakeTalos
+	addrs int
+}
+
+func (s saying) apiServerAddrs() int { return s.addrs }
+
+// Each line the collector logs of the API servers' addresses is true when
+// it is said: the list made without them is refused, discovery's members
+// used without them are not said to be refused, and "again" comes only
+// when Talos holds them again.
+func TestTheLogSaysWhatTheAddressesAre(t *testing.T) {
+	var buf strings.Builder
+	c := &Collector{Log: slog.New(slog.NewTextHandler(&buf, nil))}
+	said := func() string { s := buf.String(); buf.Reset(); return s }
+	f := &fakeTalos{}
+	c.sayAPIServers(saying{f, addrsMissing}, ErrNoAPIServerAddresses)
+	if s := said(); !strings.Contains(s, "level=WARN") || !strings.Contains(s, "apply and upgrade refuse the list") {
+		t.Errorf("a list made without the addresses: %q", s)
+	}
+	c.sayAPIServers(saying{f, addrsMissing}, nil)
+	if s := said(); !strings.Contains(s, "level=WARN") || !strings.Contains(s, "discovery's members name every machine and are used") || strings.Contains(s, "again") || strings.Contains(s, "refuse") {
+		t.Errorf("discovery's members used while the addresses are missing: %q", s)
+	}
+	c.sayAPIServers(saying{f, addrsMissing}, nil)
+	c.sayAPIServers(saying{f, addrsUnknown}, errors.New("x"))
+	if s := said(); s != "" {
+		t.Errorf("no change, or a state not known, logged: %q", s)
+	}
+	c.sayAPIServers(saying{f, addrsHeld}, nil)
+	if s := said(); !strings.Contains(s, "level=INFO") || !strings.Contains(s, "holds the API servers' addresses again") {
+		t.Errorf("the addresses held again: %q", s)
+	}
+	c.sayAPIServers(saying{f, addrsHeld}, nil)
+	if s := said(); s != "" {
+		t.Errorf("held twice logged: %q", s)
+	}
+	c2 := &Collector{Log: slog.New(slog.NewTextHandler(&buf, nil))}
+	c2.sayAPIServers(saying{f, addrsHeld}, nil)
+	if s := said(); s != "" {
+		t.Errorf("held from the start logged: %q", s)
 	}
 }
