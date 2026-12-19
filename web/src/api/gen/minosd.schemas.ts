@@ -1190,6 +1190,7 @@ export const ReadFailureReason = {
   ReadFailureNoMachinesListed: 'noMachinesListed',
   ReadFailureNoDigestKey: 'noDigestKey',
   ReadFailureReadFailed: 'readFailed',
+  ReadFailureNoAPIServerAddresses: 'noAPIServerAddresses',
 } as const;
 
 /**

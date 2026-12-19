@@ -102,7 +102,13 @@ model ReadFailure {
 /** Why the agent cannot read its cluster, as the agent says it. New values may be added. */
 @extension(
   "x-enum-varnames",
-  #["ReadFailureTalosUnreachable", "ReadFailureNoMachinesListed", "ReadFailureNoDigestKey", "ReadFailureReadFailed"]
+  #[
+    "ReadFailureTalosUnreachable",
+    "ReadFailureNoMachinesListed",
+    "ReadFailureNoDigestKey",
+    "ReadFailureReadFailed",
+    "ReadFailureNoAPIServerAddresses"
+  ]
 )
 enum ReadFailureReason {
   /** The agent cannot open its connection to the Talos API. */
@@ -116,6 +122,9 @@ enum ReadFailureReason {
 
   /** Any other failure of a read. */
   readFailed,
+
+  /** The agent finds no machine to read, and Talos holds no address of an API server: the control planes' Talos may not reach the cluster endpoint. */
+  noAPIServerAddresses,
 }
 
 /** The owner's setting for config imports, as the agent says it. New values may be added. */

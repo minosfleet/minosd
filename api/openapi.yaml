@@ -14954,12 +14954,14 @@ components:
         - noMachinesListed
         - noDigestKey
         - readFailed
+        - noAPIServerAddresses
       description: Why the agent cannot read its cluster, as the agent says it. New values may be added.
       x-enum-varnames:
         - ReadFailureTalosUnreachable
         - ReadFailureNoMachinesListed
         - ReadFailureNoDigestKey
         - ReadFailureReadFailed
+        - ReadFailureNoAPIServerAddresses
     ResetEvent:
       type: object
       required:

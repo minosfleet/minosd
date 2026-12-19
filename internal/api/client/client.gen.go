@@ -2816,15 +2816,18 @@ func (e OperationState) Valid() bool {
 
 // Defines values for ReadFailureReason.
 const (
-	ReadFailureNoDigestKey      ReadFailureReason = "noDigestKey"
-	ReadFailureNoMachinesListed ReadFailureReason = "noMachinesListed"
-	ReadFailureReadFailed       ReadFailureReason = "readFailed"
-	ReadFailureTalosUnreachable ReadFailureReason = "talosUnreachable"
+	ReadFailureNoAPIServerAddresses ReadFailureReason = "noAPIServerAddresses"
+	ReadFailureNoDigestKey          ReadFailureReason = "noDigestKey"
+	ReadFailureNoMachinesListed     ReadFailureReason = "noMachinesListed"
+	ReadFailureReadFailed           ReadFailureReason = "readFailed"
+	ReadFailureTalosUnreachable     ReadFailureReason = "talosUnreachable"
 )
 
 // Valid indicates whether the value is a known member of the ReadFailureReason enum.
 func (e ReadFailureReason) Valid() bool {
 	switch e {
+	case ReadFailureNoAPIServerAddresses:
+		return true
 	case ReadFailureNoDigestKey:
 		return true
 	case ReadFailureNoMachinesListed:
