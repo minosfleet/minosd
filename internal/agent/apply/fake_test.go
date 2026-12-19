@@ -76,7 +76,10 @@ type fnode struct {
 	// configuration was kept fail the gates, and the reads after them pass.
 	sickReadsAfterKeep int
 	statusReads        int // reads of the machine's status
-	podVersion         uint64
+	// sickPattern, when not empty, is the machine's status read by read,
+	// repeated: 'x' fails the gates, any other letter passes.
+	sickPattern string
+	podVersion  uint64
 	// The resources of the configuration: the kept one exists only after
 	// an apply that keeps (none after a boot); the active one's version is
 	// 1 after a boot and grows with every apply and rollback.
@@ -299,6 +302,9 @@ func (f *fake) Version(_ context.Context, a string) (observe.Version, error) {
 func (f *fake) sick(n *fnode) bool {
 	if n.sickBefore || (n.sickAfterTry && !n.tryUntil.IsZero()) ||
 		(n.sickAfterKeep && n.kept && !f.c.clock.Now().Before(n.keptAt.Add(n.sickKeepAfter))) {
+		return true
+	}
+	if n.sickPattern != "" && n.statusReads > 0 && n.sickPattern[(n.statusReads-1)%len(n.sickPattern)] == 'x' {
 		return true
 	}
 	if n.kept && n.sickReadsAfterKeep > 0 {
