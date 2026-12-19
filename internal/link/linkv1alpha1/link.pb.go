@@ -1611,9 +1611,13 @@ type Session struct {
 	ReadFailures bool `protobuf:"varint,19,opt,name=read_failures,json=readFailures,proto3" json:"read_failures,omitempty"`
 	// The hub takes IntentMatch. An agent sends it only when told this in
 	// its session.
-	IntentMatch   bool `protobuf:"varint,20,opt,name=intent_match,json=intentMatch,proto3" json:"intent_match,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	IntentMatch bool `protobuf:"varint,20,opt,name=intent_match,json=intentMatch,proto3" json:"intent_match,omitempty"`
+	// The hub takes the problem code "no-api-server-addresses" of the
+	// member list. An agent sends "read-failed" in its place unless told
+	// this in its session.
+	ApiServerAddressesProblem bool `protobuf:"varint,21,opt,name=api_server_addresses_problem,json=apiServerAddressesProblem,proto3" json:"api_server_addresses_problem,omitempty"`
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
 }
 
 func (x *Session) Reset() {
@@ -1782,6 +1786,13 @@ func (x *Session) GetReadFailures() bool {
 func (x *Session) GetIntentMatch() bool {
 	if x != nil {
 		return x.IntentMatch
+	}
+	return false
+}
+
+func (x *Session) GetApiServerAddressesProblem() bool {
+	if x != nil {
+		return x.ApiServerAddressesProblem
 	}
 	return false
 }
@@ -8305,7 +8316,7 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\rHelloResponse\x129\n" +
 	"\asession\x18\x01 \x01(\v2\x1d.minosd.link.v1alpha1.SessionH\x00R\asession\x120\n" +
 	"\x04busy\x18\x02 \x01(\v2\x1a.minosd.link.v1alpha1.BusyH\x00R\x04busyB\a\n" +
-	"\x05reply\"\xf4\x05\n" +
+	"\x05reply\"\xb5\x06\n" +
 	"\aSession\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x124\n" +
 	"\x06resume\x18\x02 \x01(\x0e2\x1c.minosd.link.v1alpha1.ResumeR\x06resume\x12\x1f\n" +
@@ -8333,7 +8344,8 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\fconfig_names\x18\x11 \x01(\bR\vconfigNames\x12%\n" +
 	"\x0econfig_imports\x18\x12 \x01(\bR\rconfigImports\x12#\n" +
 	"\rread_failures\x18\x13 \x01(\bR\freadFailures\x12!\n" +
-	"\fintent_match\x18\x14 \x01(\bR\vintentMatchB\v\n" +
+	"\fintent_match\x18\x14 \x01(\bR\vintentMatch\x12?\n" +
+	"\x1capi_server_addresses_problem\x18\x15 \x01(\bR\x19apiServerAddressesProblemB\v\n" +
 	"\t_position\"\x06\n" +
 	"\x04Busy\"\x81\x03\n" +
 	"\x14SnapshotChunkRequest\x12\x14\n" +

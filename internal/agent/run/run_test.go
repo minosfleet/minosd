@@ -109,7 +109,10 @@ type scripted struct {
 	pinnedPods bool
 	// configNames is what the session says of names in the configuration.
 	configNames bool
-	sentPaths   map[string]int
+	// apiServerAddrs is what the session says of the member list's code
+	// no-api-server-addresses.
+	apiServerAddrs bool
+	sentPaths      map[string]int
 	// etcdFields counts the fields of etcd statuses sent, by path.
 	etcdFields map[string]int
 	// clearNames counts host names sent in clear.
@@ -314,7 +317,7 @@ func (s *scripted) Hello(_ context.Context, h linkclient.Hello) (linkclient.Sess
 	}
 	s.epoch++
 	return linkclient.Session{Epoch: s.epoch, Snapshot: true, Numbered: s.numbered, Components: s.components, HostNames: s.hostNames, EtcdMemberStatus: s.etcdStatus, KernelAndBoot: s.kernelAndBoot, DrainHolds: s.drainHolds, PinnedPods: s.pinnedPods, ConfigNames: s.configNames, ApplyRequests: s.applyRequests, ApplyTakeover: s.applyTakeover, ApplyWait: s.applyWaits, AgentUpdates: s.agentUpdates,
-		UpgradeRequests: s.upgradeRequests && h.Upgrades, ConfigImports: s.configImports, ReadFailures: s.readFailures, IntentMatch: s.intentMatch}, nil
+		UpgradeRequests: s.upgradeRequests && h.Upgrades, ConfigImports: s.configImports, ReadFailures: s.readFailures, IntentMatch: s.intentMatch, APIServerAddressesProblem: s.apiServerAddrs}, nil
 }
 
 func (s *scripted) SendSnapshot(_ context.Context, epoch uint64, snap linkclient.Snapshot, from int) (int, error) {
@@ -345,6 +348,7 @@ func (s *scripted) SendSnapshot(_ context.Context, epoch uint64, snap linkclient
 		}
 		for _, p := range c.Problems {
 			s.sentKinds["problem "+p.GetWhat()]++
+			s.sentKinds["problem "+p.GetWhat()+" "+p.GetCode()]++
 		}
 	}
 	if s.lapsed() {

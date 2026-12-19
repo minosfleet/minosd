@@ -141,6 +141,10 @@ const (
 	// ProblemLineNotSupported: the machine runs a Talos line without an
 	// allow-list. Its configuration is sent as digests only.
 	ProblemLineNotSupported = "talos-line-not-supported"
+	// ProblemNoAPIServerAddresses: the member list was made while Talos
+	// held no address of an API server (sight.go); only a hub whose
+	// session says so takes it, any other is sent ProblemRead.
+	ProblemNoAPIServerAddresses = "no-api-server-addresses"
 )
 
 // Snapshot is everything observed in one pass over the cluster.
