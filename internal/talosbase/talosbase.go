@@ -623,8 +623,9 @@ func Strip(c config.Provider, owned Owned) (p config.Provider, err error) {
 // the same place replaced by Marker: what the owner wrote (a registry
 // password, a WireGuard key, a disk passphrase, the SideroLink token),
 // which settings carry as KeptTag and an apply takes from the machine. A
-// value redacted where base holds one (the cluster's own secrets, from the
-// bundle) stays as it is: Difference says when it differs.
+// value redacted where base holds one, or equal to any value base redacts
+// (the cluster's own secrets, from the bundle, wherever another contract
+// lays them out), stays as it is: Difference says when it differs.
 func Keep(base, live config.Provider) (p config.Provider, err error) {
 	defer func() {
 		if recover() != nil {
@@ -643,6 +644,14 @@ func Keep(base, live config.Provider) (p config.Provider, err error) {
 	if err != nil {
 		return nil, err
 	}
+	brd, _, err := documents(base.RedactSecrets(constants.Redacted))
+	if err != nil {
+		return nil, err
+	}
+	own := map[string]bool{}
+	for id, d := range bd {
+		secretsOf(d.body, brd[id].body, own)
+	}
 	changed := false
 	var out []map[string]any
 	for _, id := range order {
@@ -655,7 +664,7 @@ func Keep(base, live config.Provider) (p config.Provider, err error) {
 		if bdoc, ok := bd[id]; ok {
 			b = bdoc.body
 		}
-		body, c := keep(d.body, r.body, b)
+		body, c := keep(d.body, r.body, b, own)
 		changed = changed || c
 		out = append(out, with(clone(d.head), body.(map[string]any)))
 	}
@@ -671,7 +680,7 @@ func Keep(base, live config.Provider) (p config.Provider, err error) {
 
 // keep is l with Marker wherever its redaction r differs and b has no
 // value; b is nil where base has nothing.
-func keep(l, r, b any) (any, bool) {
+func keep(l, r, b any, own map[string]bool) (any, bool) {
 	if reflect.DeepEqual(l, r) {
 		return l, false
 	}
@@ -688,7 +697,7 @@ func keep(l, r, b any) (any, bool) {
 			if bv != nil {
 				bk = bv[k]
 			}
-			nv, c := keep(v, rv[k], bk)
+			nv, c := keep(v, rv[k], bk, own)
 			out[k], changed = nv, changed || c
 		}
 		return out, changed
@@ -704,7 +713,7 @@ func keep(l, r, b any) (any, bool) {
 			if i < len(bv) {
 				bi = bv[i]
 			}
-			nv, c := keep(v, rv[i], bi)
+			nv, c := keep(v, rv[i], bi, own)
 			out[i], changed = nv, changed || c
 		}
 		return out, changed
@@ -712,7 +721,34 @@ func keep(l, r, b any) (any, bool) {
 	if b != nil {
 		return l, false
 	}
+	if str, ok := l.(string); ok && own[str] {
+		return l, false
+	}
 	return Marker, true
+}
+
+// secretsOf adds to out every string of b that its redaction r changes.
+func secretsOf(b, r any, out map[string]bool) {
+	switch bv := b.(type) {
+	case map[string]any:
+		rv, _ := r.(map[string]any)
+		for k, v := range bv {
+			secretsOf(v, rv[k], out)
+		}
+	case []any:
+		rv, _ := r.([]any)
+		for i, v := range bv {
+			var ri any
+			if i < len(rv) {
+				ri = rv[i]
+			}
+			secretsOf(v, ri, out)
+		}
+	case string:
+		if !reflect.DeepEqual(b, r) && bv != "" {
+			out[bv] = true
+		}
+	}
 }
 
 // holds says whether body has a value at the path of field names.

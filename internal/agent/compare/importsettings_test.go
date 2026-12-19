@@ -154,9 +154,10 @@ func TestReadImportSettingsReasons(t *testing.T) {
 // Settings of clusters as owners make them: discovery switched off (a
 // document of the base removed whole) gives settings that remove it; a
 // worker that holds another machine token than the bundle gives none for
-// that worker; a registry password on the control plane, a value Talos
-// redacts in a field the owner writes, gives none for any machine, since
-// settings carry no value that stays on the machine; a control plane whose
+// that worker; a registry password on the control plane and a WireGuard
+// key on a worker, values Talos redacts in fields the owner writes, are
+// kept on their machines (!kept) and every machine has settings that hold
+// neither; a control plane whose
 // text and settings together pass the bound gives none, and the read
 // still goes.
 func TestReadImportSettingsOfOwnersClusters(t *testing.T) {
@@ -184,10 +185,16 @@ func TestReadImportSettingsOfOwnersClusters(t *testing.T) {
 		t.Errorf("another token on a worker: %q %q %q", got[0].SettingsReason, got[1].SettingsReason, got[2].SettingsReason)
 	}
 
-	cp, w1, w2, _ = settingsClusterWith(t, "machine:\n  registries:\n    config:\n      r.example:\n        auth:\n          password: hunter2\n", "", "")
-	for _, m := range read(cp, w1, w2) {
-		if m.SettingsReason != linkclient.SettingsNoCleanContract || strings.Contains(m.Settings+m.SettingsReason, "hunter2") {
-			t.Errorf("a registry password, %s: reason %q", m.Machine, m.SettingsReason)
+	wireguard := "machine:\n  network:\n    interfaces:\n      - interface: wg0\n        addresses: [10.9.0.2/24]\n        wireguard:\n          privateKey: yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=\n"
+	cp, w1, w2, _ = settingsClusterWith(t, "machine:\n  registries:\n    config:\n      r.example:\n        auth:\n          password: hunter2\n", wireguard, "")
+	got = read(cp, w1, w2)
+	for i, m := range got {
+		if m.SettingsReason != "" || strings.Contains(m.Settings, "hunter2") || strings.Contains(m.Settings, "yAnz5TF") {
+			t.Errorf("owner's secrets, %s: reason %q settings %q", m.Machine, m.SettingsReason, m.Settings)
+		}
+		want := []string{"password: !kept", "privateKey: !kept", ""}[i]
+		if want != "" && !strings.Contains(m.Settings, want) {
+			t.Errorf("owner's secrets, %s: settings lack %q:\n%s", m.Machine, want, m.Settings)
 		}
 	}
 
