@@ -308,7 +308,7 @@ func TestCompileRefuses(t *testing.T) {
 	}{
 		"tag in a list element":     {"machine:\n  network:\n    interfaces:\n      - interface: eth0\n        mtu: !replace 1500\n", ErrTagInList},
 		"remove in a list element":  {"machine:\n  network:\n    interfaces:\n      - interface: eth0\n        mtu: !remove\n", ErrTagInList},
-		"another tag":               {"machine:\n  token: !kept\n", ErrUnknownTag},
+		"another tag":               {"machine:\n  token: !keep\n", ErrUnknownTag},
 		"a tag inside a replace":    {"machine:\n  sysctls: !replace\n    a: !remove\n", ErrUnknownTag},
 		"remove with a value":       {"machine:\n  certSANs: !remove [a]\n", ErrRemoveValue},
 		"not a mapping":             {"- a\n- b\n", ErrNotSettings},
@@ -343,4 +343,35 @@ func patch(c config.Provider, text string) (config.Provider, error) {
 		return nil, err
 	}
 	return out.Config()
+}
+
+// TestKeptTag: !kept is the marker in the patches and back; it is an
+// empty value of a mapping only, and the marker is never written bare.
+func TestKeptTag(t *testing.T) {
+	s, err := Compile([]byte("machine:\n  registries:\n    config:\n      r.example:\n        auth:\n          password: !kept\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(s.Sets), Marker) {
+		t.Fatalf("the patches lack the marker:\n%s", s.Sets)
+	}
+	text, err := Text(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(text), "password: "+KeptTag) || strings.Contains(string(text), Marker) {
+		t.Errorf("Text:\n%s", text)
+	}
+	for name, text := range map[string]string{
+		"a value beside it":  "machine:\n  token: !kept x\n",
+		"a map":              "machine:\n  token: !kept {a: b}\n",
+		"a list element":     "machine:\n  certSANs: [!kept ]\n",
+		"the marker bare":    "machine:\n  token: REDACTED\n",
+		"the marker in list": "machine:\n  certSANs: [REDACTED]\n",
+		"a header":           "apiVersion: v1alpha1\nkind: SideroLinkConfig\nname: !kept\n",
+	} {
+		if _, err := Compile([]byte(text)); err == nil {
+			t.Errorf("%s: compiled", name)
+		}
+	}
 }

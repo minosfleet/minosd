@@ -325,7 +325,39 @@ func TestNotFixpointRefused(t *testing.T) {
 // so no contract is given.
 func TestNoCleanContract(t *testing.T) {
 	cp, _ := cluster(t, config.TalosVersion1_13, false)
-	pt, err := configpatcher.LoadPatch([]byte("cluster:\n  aescbcEncryptionSecret: " + strings.Repeat("QUJD", 11) + "\n"))
+	// A token other than the bundle's: every base holds the bundle's.
+	pt, err := configpatcher.LoadPatch([]byte("machine:\n  token: abcdef.0123456789abcdef\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := configpatcher.Apply(configpatcher.WithConfig(cp), []configpatcher.Patch{pt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := out.Config()
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := reread(t, c)
+	// The bundle of another control plane of the cluster, which holds the
+	// cluster's token.
+	bundle, err := BundleOf(cp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch, err := InferContract(live, bundle, machine.TypeControlPlane, nil)
+	if !errors.Is(err, ErrNoCleanContract) || ch.Contract != nil {
+		t.Fatalf("InferContract: %v, contract %v; want ErrNoCleanContract and none", err, ch.Contract)
+	}
+}
+
+// TestKeepAnOldEncryptionSecret: etcd encrypted with an aescbc secret
+// (Talos made one before it moved to secretbox) is a value no base holds:
+// it stays on the machine, and the cluster has settings.
+func TestKeepAnOldEncryptionSecret(t *testing.T) {
+	cp, _ := cluster(t, config.TalosVersion1_13, false)
+	secret := strings.Repeat("QUJD", 11)
+	pt, err := configpatcher.LoadPatch([]byte("cluster:\n  aescbcEncryptionSecret: " + secret + "\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,8 +375,31 @@ func TestNoCleanContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	ch, err := InferContract(live, bundle, machine.TypeControlPlane, nil)
-	if !errors.Is(err, ErrNoCleanContract) || ch.Contract != nil {
-		t.Fatalf("InferContract: %v, contract %v; want ErrNoCleanContract and none", err, ch.Contract)
+	if err != nil {
+		t.Fatalf("InferContract: %v", err)
+	}
+	in, err := InputsOf(live, ch.Contract)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := Base(in, bundle, machine.TypeControlPlane)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, err := Keep(base, live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := Difference(base, kept)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := Text(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.HoldsSecret || strings.Contains(string(text), secret) || !strings.Contains(string(text), "aescbcEncryptionSecret: "+KeptTag) {
+		t.Errorf("secret %v:\n%s", s.HoldsSecret, text)
 	}
 }
 
