@@ -465,7 +465,8 @@ func (l *ImportLink) keepSettings(clusterID, machineID string, m *linkv1alpha1.C
 			im.SettingsReason = core.SettingsUnreadable
 		}
 		return
-	case m.GetSettings() == "":
+	case m.GetSettings() == "" && m.GetContract() == "":
+		// No settings were read (an agent before settings).
 		return
 	}
 	if talosbase.ContractNamed(m.GetContract()) == nil {
@@ -474,7 +475,12 @@ func (l *ImportLink) keepSettings(clusterID, machineID string, m *linkv1alpha1.C
 		im.SettingsReason = "unknownContract"
 		return
 	}
-	judged, why := core.CheckSettings(m.GetSettings(), core.TalosRedaction)
+	// An empty text with a contract is a machine at its base: it has
+	// settings, none of them.
+	judged, why := "", ""
+	if m.GetSettings() != "" {
+		judged, why = core.CheckSettings(m.GetSettings(), core.TalosRedaction)
+	}
 	if why != "" {
 		if l.Log != nil {
 			l.Log.Warn("a config import's settings are not what the agent sends; they are not kept", "cluster", clusterID, "machine", machineID, "reason", why)
