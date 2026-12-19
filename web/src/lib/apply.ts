@@ -142,7 +142,7 @@ export function requestWord(state: ApplyRequestState | string): [string, string]
 const requestReasons: Record<string, [string, string]> = {
   machineNotConfirmed: ["A machine was not kept.", "See the machine below."],
   unreachable: ["The agent could not reach the Talos API.", "Check the agent's Talos access on the Attachment tab."],
-  membersUnknown: ["The agent could not list the cluster's machines whole, or a layer's keys no longer name the machine they matched.", "Read why in the cluster's conditions, check that each layer by keys matches one machine, then apply again."],
+  membersUnknown: ["The agent could not list the cluster's machines whole, or a layer's keys no longer name the machine they matched.", "Read why in the cluster's conditions or the agent's log, check that each layer by keys matches one machine, then apply again."],
   tooManyMachines: ["More machines than one rollout takes (256).", "Not possible in this release."],
   busy: ["Another rollout runs in the agent.", "Wait for it, then apply again."],
   unexpected: ["The agent stopped for a reason it cannot judge.", "Read the agent's Events, then apply again."],

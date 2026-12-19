@@ -125,25 +125,37 @@ const (
 	sightSaidHeld    // Talos holds the addresses
 	sightSaidNodes   // it holds none; the list is made without them and refused by the engines
 	sightSaidMembers // it holds none; discovery's members are used
+	sightSaidRefused // it holds none; discovery's members are listed and refused
+	sightSaidNothing // it holds none; no machine is listed
 )
 
 // sayAPIServers logs, when it changes, what the pass found of the API
 // servers' addresses and what the list is made of. A state it cannot tell
 // changes nothing.
-func (c *Collector) sayAPIServers(r TalosReader, err error) {
+func (c *Collector) sayAPIServers(r TalosReader, listed int, err error) {
+	// whenMissing is what the list is when Talos holds no address.
+	whenMissing := func() int {
+		switch {
+		case listed == 0:
+			return sightSaidNothing
+		case errors.Is(err, ErrNoAPIServerAddresses):
+			return sightSaidNodes
+		case err == nil:
+			return sightSaidMembers
+		default:
+			return sightSaidRefused
+		}
+	}
 	said := sightSaidNone
 	if a, ok := r.(apiServerAddrsReader); ok {
 		switch a.apiServerAddrs() {
 		case addrsHeld:
 			said = sightSaidHeld
 		case addrsMissing:
-			said = sightSaidMembers
-			if errors.Is(err, ErrNoAPIServerAddresses) {
-				said = sightSaidNodes
-			}
+			said = whenMissing()
 		}
 	} else if errors.Is(err, ErrNoAPIServerAddresses) {
-		said = sightSaidNodes
+		said = whenMissing()
 	}
 	if said == sightSaidNone || said == c.sightSaid {
 		return
@@ -159,8 +171,12 @@ func (c *Collector) sayAPIServers(r TalosReader, err error) {
 		c.Log.Warn(missing + "; the machines are listed without them, a control plane only where its own Talos says it is one, and apply and upgrade refuse the list")
 	case sightSaidMembers:
 		c.Log.Warn(missing + "; Talos discovery's members name every machine and are used")
+	case sightSaidRefused:
+		c.Log.Warn(missing + "; Talos discovery's members are listed, and apply and upgrade refuse the list while it cannot be checked")
+	case sightSaidNothing:
+		c.Log.Warn(missing + "; no machine is listed")
 	case sightSaidHeld:
-		if was == sightSaidNodes || was == sightSaidMembers {
+		if was != sightSaidNone {
 			c.Log.Info("agent: Talos holds the API servers' addresses again")
 		}
 	}
@@ -212,7 +228,7 @@ func (c *Collector) Collect(ctx context.Context) (Snapshot, error) {
 		defer cancel()
 		return r.Members(mctx)
 	}()
-	c.sayAPIServers(r, err)
+	c.sayAPIServers(r, len(members), err)
 	switch {
 	case errors.Is(err, ErrNoAPIServerAddresses) && len(members) > 0:
 		// Listed while Talos holds no API server's address: said by its
