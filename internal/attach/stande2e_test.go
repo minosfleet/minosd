@@ -1145,6 +1145,12 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 	if apply {
 		body += e2eApplyTime
 	}
+	// MINOSD_E2E_MATRIX=1 (make stand-e2e-apply-matrix) runs the apply
+	// matrix (standmatrix_test.go) at the start of the apply phase.
+	matrix := apply && os.Getenv("MINOSD_E2E_MATRIX") == "1"
+	if matrix {
+		body += e2eMatrixTime
+	}
 	if upgrade {
 		body += e2eUpgradeTime
 	}
@@ -1626,7 +1632,7 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 	if apply {
 		e2eApply(t, &e2eApplyRun{a: a, facts: plan.Facts, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl,
 			show: show, pods: pods, agentLog: agentLog, manageImage: manageImage, plantNoop: has(e2ePlantNoop),
-			plantHand: has(e2ePlantHand), plantResolve: has(e2ePlantResolve), caught: scenCaught})
+			plantHand: has(e2ePlantHand), plantResolve: has(e2ePlantResolve), caught: scenCaught, matrix: matrix})
 		for _, n := range strings.Fields(string(mustKubectl(t, a, nil, "get", "pods", "--namespace", Namespace,
 			"--selector", "app.kubernetes.io/name="+AgentName, "-o", "jsonpath={.items[*].status.hostIP}"))) {
 			if !contains(agentNodes, n) {
