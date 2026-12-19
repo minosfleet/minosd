@@ -580,6 +580,18 @@ func TestAttachLinkOnTheAgentsAddress(t *testing.T) {
 	if issued, _ = newLink(t, noScript, cl.Id); issued.ViaAgents != nil {
 		t.Errorf("a hub without minosctl names its agents' address")
 	}
+	if w := issued.ViaAgentsNotOffered; w == nil || *w != client.AgentsAttachNoMinosctl {
+		t.Errorf("a hub without minosctl says why not: %v", w)
+	}
+
+	// With minosctl and no agent link of its own, it says that.
+	apart := newHarnessOfHub(t, stored, func(o *hub.APIOptions) { o.AttachLinks.ScriptSHA256 = strings.Repeat("c", 64) })
+	cl = createCluster(t, apart, "apart")
+	if issued, _ = newLink(t, apart, cl.Id); issued.ViaAgents != nil {
+		t.Errorf("a hub whose API runs apart from its link names the agents' address")
+	} else if w := issued.ViaAgentsNotOffered; w == nil || *w != client.AgentsAttachOtherProcess {
+		t.Errorf("a hub whose API runs apart from its link says why not: %v", w)
+	}
 
 	script := strings.Repeat("c", 64)
 	h := newHarnessOfHub(t, stored, func(o *hub.APIOptions) {
@@ -591,6 +603,9 @@ func TestAttachLinkOnTheAgentsAddress(t *testing.T) {
 	v := issued.ViaAgents
 	if v == nil {
 		t.Fatal("the link names no address on the agents' side")
+	}
+	if issued.ViaAgentsNotOffered != nil {
+		t.Errorf("a link on the agents' address says why it is not offered: %s", *issued.ViaAgentsNotOffered)
 	}
 	value := strings.TrimPrefix(path, "/attach/")
 	if v.SecretUrl != "https://link.example.test:8443/attach/"+value {

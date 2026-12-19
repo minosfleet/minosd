@@ -264,6 +264,24 @@ func (e AgentUpdateState) Valid() bool {
 	}
 }
 
+// Defines values for AgentsAttachNotOffered.
+const (
+	AgentsAttachNoMinosctl   AgentsAttachNotOffered = "noMinosctl"
+	AgentsAttachOtherProcess AgentsAttachNotOffered = "otherProcess"
+)
+
+// Valid indicates whether the value is a known member of the AgentsAttachNotOffered enum.
+func (e AgentsAttachNotOffered) Valid() bool {
+	switch e {
+	case AgentsAttachNoMinosctl:
+		return true
+	case AgentsAttachOtherProcess:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ApplyConflict.
 const (
 	ApplyConflictAgentCannotApplyWhole   ApplyConflict = "agentCannotApplyWhole"
@@ -3816,6 +3834,9 @@ type AgentsAttach struct {
 	SecretUrl string `json:"secretUrl"`
 }
 
+// AgentsAttachNotOffered Why a new link names no address on the agents' side. New values may be added.
+type AgentsAttachNotOffered string
+
 // ApplyConflict Why an apply request was not made, or not canceled (409).
 type ApplyConflict string
 
@@ -4183,6 +4204,9 @@ type AttachLinkIssued struct {
 	// not serve it (the API and the agent link run in different processes, or the hub carries no
 	// minosctl). Shown only here.
 	ViaAgents *AgentsAttach `json:"viaAgents,omitempty"`
+
+	// ViaAgentsNotOffered Why viaAgents is absent; absent itself when viaAgents is given.
+	ViaAgentsNotOffered *AgentsAttachNotOffered `json:"viaAgentsNotOffered,omitempty"`
 }
 
 // AttachLinkPage One page of a list.

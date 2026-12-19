@@ -8166,6 +8166,15 @@ components:
       unevaluatedProperties:
         not: {}
       description: The attach link on the agents' address, and how a fetch trusts that address.
+    AgentsAttachNotOffered:
+      type: string
+      enum:
+        - noMinosctl
+        - otherProcess
+      description: Why a new link names no address on the agents' side. New values may be added.
+      x-enum-varnames:
+        - AgentsAttachNoMinosctl
+        - AgentsAttachOtherProcess
     ApplyConflict:
       type: string
       enum:
@@ -8968,6 +8977,10 @@ components:
             to a connection without a client certificate. Absent when this hub's agents' address does
             not serve it (the API and the agent link run in different processes, or the hub carries no
             minosctl). Shown only here.
+          readOnly: true
+        viaAgentsNotOffered:
+          $ref: '#/components/schemas/AgentsAttachNotOffered'
+          description: Why viaAgents is absent; absent itself when viaAgents is given.
           readOnly: true
         agentImage:
           type: string

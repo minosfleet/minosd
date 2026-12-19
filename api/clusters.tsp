@@ -697,6 +697,20 @@ model AgentsAttach {
   scriptSha256: string;
 }
 
+/** Why a new link names no address on the agents' side. New values may be added. */
+// The Go names say whose values they are.
+@extension("x-enum-varnames", #["AgentsAttachNoMinosctl", "AgentsAttachOtherProcess"])
+enum AgentsAttachNotOffered {
+  /**
+   * The hub serves no minosctl (clients-dir): the attach line cannot fetch it from either address,
+   * so only minosctl run with flags attaches.
+   */
+  noMinosctl,
+
+  /** The API and the agent link run in different processes: the agents' address serves no attach. */
+  otherProcess,
+}
+
 /** The Talos patch that switches on "Talos API access from Kubernetes" for the agent. */
 model TalosPatch {
   /** The Talos minor line it is for, "1.13" or "1.14". */
@@ -730,6 +744,10 @@ model AttachLinkIssued {
    */
   @visibility(Lifecycle.Read)
   viaAgents?: AgentsAttach;
+
+  /** Why viaAgents is absent; absent itself when viaAgents is given. */
+  @visibility(Lifecycle.Read)
+  viaAgentsNotOffered?: AgentsAttachNotOffered;
 
   /** The image of the agent the manifest runs, pinned by digest. */
   @visibility(Lifecycle.Read)
