@@ -5,16 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 
 	"github.com/siderolabs/talos/pkg/machinery/config"
 	"go.yaml.in/yaml/v3"
 )
 
-// The tags of a settings text. A value tagged ReplaceTag replaces what is
-// at its path whole (Talos's merge would append to a list and keep a
-// map's keys); a key tagged RemoveTag removes what is at its path. Neither
-// is data: a YAML tag cannot be a field's value.
+// The tags of a settings text, written on a value, never on a key or a
+// document. A value tagged ReplaceTag replaces what is at its path whole
+// (Talos's merge would append to a list and keep a map's keys); an empty
+// value tagged RemoveTag removes what is at its path. Neither is data: a
+// YAML tag cannot be a field's value. Talos itself ignores both, so such a
+// text is not a plain talosctl patch.
 const (
 	ReplaceTag = "!replace"
 	RemoveTag  = "!remove"
@@ -29,20 +30,46 @@ var (
 	ErrTagInList = errors.New("talosbase: !replace or !remove inside a list element (replace the list whole)")
 	// ErrUnknownTag: a local tag other than !replace and !remove.
 	ErrUnknownTag = errors.New("talosbase: a tag the settings do not know")
-	// ErrRemoveValue: a key tagged !remove has a value.
-	ErrRemoveValue = errors.New("talosbase: a key tagged !remove has a value")
+	// ErrRemoveValue: a value tagged !remove is not empty.
+	ErrRemoveValue = errors.New("talosbase: a value tagged !remove is not empty")
+	// ErrNotPlain: an alias, an anchor or a merge key. Two YAML parsers
+	// read the text (this package's and Talos's): it is kept to the YAML
+	// both read alike.
+	ErrNotPlain = errors.New("talosbase: the settings use an alias, an anchor or a merge key")
+	// ErrRepeated: a key twice in one mapping, or a document twice.
+	ErrRepeated = errors.New("talosbase: a key or a document is written twice")
 )
+
+// dataTags are the YAML tags a value may carry; !!binary is not one: a scan
+// of the text would see what Talos decodes differently.
+var dataTags = map[string]bool{"!!str": true, "!!int": true, "!!bool": true, "!!float": true, "!!null": true, "!!map": true, "!!seq": true}
 
 // Compile turns a settings text into Talos's two patches: the deletions
 // its tags ask for, then the values. A hand-written `$patch: delete` stays
 // where it is written, in the values: Talos's patcher reads it there.
-func Compile(text []byte) (Settings, error) {
+// HoldsSecret is never set: whether the text holds a secret is for the
+// caller to judge, on the parsed values.
+func Compile(text []byte) (_ Settings, err error) {
+	defer func() {
+		if recover() != nil {
+			err = ErrInternal
+		}
+	}()
 	docs, err := decodeNodes(text)
 	if err != nil {
 		return Settings{}, err
 	}
 	var dels, sets []*yaml.Node
+	seen := map[string]bool{}
 	for _, d := range docs {
+		if err := plain(d); err != nil {
+			return Settings{}, err
+		}
+		id := nodeID(d)
+		if seen[id] {
+			return Settings{}, ErrRepeated
+		}
+		seen[id] = true
 		del, set, err := split(d)
 		if err != nil {
 			return Settings{}, err
@@ -65,8 +92,48 @@ func Compile(text []byte) (Settings, error) {
 	return Settings{Deletions: d, Sets: s}, nil
 }
 
-// header keys are a document's identity, kept in both patches.
+// header keys are a document's identity, kept in both patches; only at
+// the top of a document.
 func header(k string) bool { return k == "apiVersion" || k == "kind" || k == "name" }
+
+// plain refuses what the settings do not take anywhere under n: aliases,
+// anchors, merge keys, repeated keys, a tag on a key, and a tag other than
+// the settings' two and dataTags.
+func plain(n *yaml.Node) error {
+	if n.Kind == yaml.AliasNode || n.Anchor != "" {
+		return ErrNotPlain
+	}
+	if n.Style&yaml.TaggedStyle != 0 && !dataTags[n.Tag] && n.Tag != ReplaceTag && n.Tag != RemoveTag {
+		return ErrUnknownTag
+	}
+	if n.Kind != yaml.MappingNode {
+		for _, c := range n.Content {
+			if err := plain(c); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	seen := map[string]bool{}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		k := n.Content[i]
+		switch {
+		case k.Kind == yaml.AliasNode || k.Anchor != "" || k.Tag == "!!merge":
+			return ErrNotPlain
+		case k.Kind != yaml.ScalarNode:
+			return ErrNotSettings
+		case k.Style&yaml.TaggedStyle != 0:
+			return ErrUnknownTag
+		case seen[k.Value]:
+			return ErrRepeated
+		}
+		seen[k.Value] = true
+		if err := plain(n.Content[i+1]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // split is one document's deletions and values: nil for either when it
 // holds nothing but the header.
@@ -74,11 +141,20 @@ func split(doc *yaml.Node) (del, set *yaml.Node, err error) {
 	if doc.Kind != yaml.MappingNode {
 		return nil, nil, ErrNotSettings
 	}
+	if doc.Style&yaml.TaggedStyle != 0 {
+		return nil, nil, ErrUnknownTag
+	}
 	del, set = &yaml.Node{Kind: yaml.MappingNode}, &yaml.Node{Kind: yaml.MappingNode}
 	delBody, setBody := 0, 0
 	for i := 0; i+1 < len(doc.Content); i += 2 {
 		k, v := doc.Content[i], doc.Content[i+1]
 		if header(k.Value) {
+			if v.Kind != yaml.ScalarNode {
+				return nil, nil, ErrNotSettings
+			}
+			if v.Style&yaml.TaggedStyle != 0 {
+				return nil, nil, ErrUnknownTag
+			}
 			del.Content = append(del.Content, k, v)
 			set.Content = append(set.Content, k, v)
 			continue
@@ -130,9 +206,6 @@ func splitValue(k, v *yaml.Node) (del, set *yaml.Node, err error) {
 		}
 		return deleteNode(), nil, nil
 	}
-	if err := knownTag(v.Tag); err != nil {
-		return nil, nil, err
-	}
 	switch v.Kind {
 	case yaml.MappingNode:
 		d, s := &yaml.Node{Kind: yaml.MappingNode, Tag: v.Tag, Style: v.Style}, &yaml.Node{Kind: yaml.MappingNode, Tag: v.Tag, Style: v.Style}
@@ -168,26 +241,14 @@ func splitValue(k, v *yaml.Node) (del, set *yaml.Node, err error) {
 	}
 }
 
-// knownTag refuses a local tag (one starting with a single "!") the
-// settings do not know; YAML's own tags ("!!str") are data's.
-func knownTag(tag string) error {
-	if strings.HasPrefix(tag, "!") && !strings.HasPrefix(tag, "!!") {
-		return ErrUnknownTag
-	}
-	return nil
-}
-
 // noTags refuses !replace and !remove under n (inside a list element when
-// inList), and any unknown local tag.
+// inList); plain has refused every other tag.
 func noTags(n *yaml.Node, inList bool) error {
 	for _, c := range n.Content {
-		switch {
-		case c.Tag == ReplaceTag || c.Tag == RemoveTag:
+		if c.Tag == ReplaceTag || c.Tag == RemoveTag {
 			if inList {
 				return ErrTagInList
 			}
-			return ErrUnknownTag
-		case knownTag(c.Tag) != nil:
 			return ErrUnknownTag
 		}
 		if err := noTags(c, inList || n.Kind == yaml.SequenceNode); err != nil {
@@ -213,6 +274,10 @@ func decodeNodes(text []byte) ([]*yaml.Node, error) {
 			continue
 		}
 		root := n.Content[0]
+		// An empty document, as a text ending with "---" has.
+		if root.Kind == yaml.ScalarNode && root.Tag == "!!null" && root.Value == "" && root.Style&yaml.TaggedStyle == 0 {
+			continue
+		}
 		if root.Kind != yaml.MappingNode {
 			return nil, ErrNotSettings
 		}
@@ -237,10 +302,17 @@ func encodeNodes(ns []*yaml.Node) ([]byte, error) {
 }
 
 // Text writes settings as one text: each deletion the values state again
-// becomes the value tagged !replace, each other deletion a key tagged
-// !remove (a whole document stays Talos's `$patch: delete` beside its
-// header). Compile of the text gives settings that render alike.
-func Text(s Settings) ([]byte, error) {
+// becomes the value tagged !replace, each other deletion a key with the
+// value !remove (a whole document stays Talos's `$patch: delete` beside
+// its header). Compile of the text gives settings that render alike.
+// HoldsSecret is not looked at: settings that hold a secret are written
+// like any other, so the caller decides before it asks.
+func Text(s Settings) (_ []byte, err error) {
+	defer func() {
+		if recover() != nil {
+			err = ErrInternal
+		}
+	}()
 	dels, err := decodeNodes(s.Deletions)
 	if err != nil {
 		return nil, err
@@ -275,7 +347,7 @@ func Text(s Settings) ([]byte, error) {
 			byID[nodeID(d)] = target
 			out = append(out, target)
 		}
-		if err := tag(d, target); err != nil {
+		if err := tag(d, target, true); err != nil {
 			return nil, err
 		}
 	}
@@ -283,11 +355,12 @@ func Text(s Settings) ([]byte, error) {
 }
 
 // tag marks in target each `{$patch: delete}` of del: the value target
-// holds there becomes !replace, a missing one a !remove key.
-func tag(del, target *yaml.Node) error {
+// holds there becomes !replace, a missing one a !remove key. top is the
+// top of a document, where the header is.
+func tag(del, target *yaml.Node, top bool) error {
 	for i := 0; i+1 < len(del.Content); i += 2 {
 		k, v := del.Content[i], del.Content[i+1]
-		if header(k.Value) {
+		if top && header(k.Value) {
 			continue
 		}
 		at := valueOf(target, k.Value)
@@ -309,7 +382,7 @@ func tag(del, target *yaml.Node) error {
 		if at.Kind != yaml.MappingNode {
 			return ErrNotSettings
 		}
-		if err := tag(v, at); err != nil {
+		if err := tag(v, at, false); err != nil {
 			return err
 		}
 	}
@@ -386,7 +459,7 @@ func prune(deletions []byte, cfg config.Provider) ([]byte, error) {
 		if !ok {
 			continue
 		}
-		if keepPresent(d, body) {
+		if keepPresent(d, body, true) {
 			out = append(out, d)
 		}
 	}
@@ -394,13 +467,14 @@ func prune(deletions []byte, cfg config.Provider) ([]byte, error) {
 }
 
 // keepPresent keeps in del only the deletions whose path body holds, and
-// says whether any is left.
-func keepPresent(del *yaml.Node, body map[string]any) bool {
+// says whether any is left. top is the top of a document, where the header
+// is.
+func keepPresent(del *yaml.Node, body map[string]any, top bool) bool {
 	var kept []*yaml.Node
 	left := false
 	for i := 0; i+1 < len(del.Content); i += 2 {
 		k, v := del.Content[i], del.Content[i+1]
-		if header(k.Value) {
+		if top && header(k.Value) {
 			kept = append(kept, k, v)
 			continue
 		}
@@ -417,7 +491,7 @@ func keepPresent(del *yaml.Node, body map[string]any) bool {
 		if !isMap || v.Kind != yaml.MappingNode {
 			continue
 		}
-		if keepPresent(v, sub) {
+		if keepPresent(v, sub, false) {
 			kept = append(kept, k, v)
 			left = true
 		}
