@@ -261,7 +261,8 @@ func configImportReadForm(req *linkv1alpha1.ConfigImportReadRequest) bool {
 			m.GetSettings() == "" && m.GetSettingsReason() == "" && m.GetContract() == "" && len(m.GetContracts()) == 0
 	}
 	// Settings, or the reason there are none, or neither from an agent
-	// before them; a contract only beside settings.
+	// before them; a contract beside settings, also empty ones (a machine
+	// at its base), and sizes only beside a contract.
 	switch {
 	case m.GetSettingsReason() != "":
 		if !wordRE.MatchString(m.GetSettingsReason()) || m.GetSettings() != "" || m.GetContract() != "" || len(m.GetContracts()) != 0 {
@@ -271,8 +272,12 @@ func configImportReadForm(req *linkv1alpha1.ConfigImportReadRequest) bool {
 		if !contractForm.MatchString(m.GetContract()) {
 			return false
 		}
+	case m.GetContract() != "":
+		if !contractForm.MatchString(m.GetContract()) {
+			return false
+		}
 	default:
-		if m.GetContract() != "" || len(m.GetContracts()) != 0 {
+		if len(m.GetContracts()) != 0 {
 			return false
 		}
 	}

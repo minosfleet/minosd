@@ -319,6 +319,9 @@ func TestSettingsAreTakenOnlyInTheirForm(t *testing.T) {
 			m.Settings, m.Contract = "machine: {}\n", "1.99"
 		}),
 		"an agent before it": with(func(*linkv1alpha1.ConfigImportMachine) {}),
+		"a machine at its base": with(func(m *linkv1alpha1.ConfigImportMachine) {
+			m.Contract, m.Contracts = "1.14", sizes
+		}),
 	} {
 		if !configImportReadForm(read(m)) {
 			t.Errorf("%s: refused", name)
@@ -335,7 +338,10 @@ func TestSettingsAreTakenOnlyInTheirForm(t *testing.T) {
 		"text and settings too large together": with(func(m *linkv1alpha1.ConfigImportMachine) {
 			m.Text, m.Settings, m.Contract = strings.Repeat("a", maxConfigImportText/2+1), strings.Repeat("a", maxConfigImportText/2), "1.14"
 		}),
-		"a contract alone":      with(func(m *linkv1alpha1.ConfigImportMachine) { m.Contract = "1.14" }),
+		"sizes without a contract": with(func(m *linkv1alpha1.ConfigImportMachine) { m.Contracts = sizes }),
+		"a machine at its base of another form": with(func(m *linkv1alpha1.ConfigImportMachine) {
+			m.Contract, m.Contracts = "v1.14", sizes
+		}),
 		"sizes beside a reason": with(func(m *linkv1alpha1.ConfigImportMachine) { m.SettingsReason, m.Contracts = "unreadable", sizes }),
 		"a size of another form": with(func(m *linkv1alpha1.ConfigImportMachine) {
 			m.Settings, m.Contract, m.Contracts = "machine: {}\n", "1.14", []*linkv1alpha1.ConfigImportContract{{Contract: "latest"}}
