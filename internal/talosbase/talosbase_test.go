@@ -255,6 +255,30 @@ func TestInferContract(t *testing.T) {
 	}
 }
 
+// TestChoose: the rule alone, on sizes where a contract whose settings
+// hold a secret has the fewest lines (an owner who moved documents by
+// hand): it is passed over while another holds none.
+func TestChoose(t *testing.T) {
+	cs := Contracts()
+	v12, v13, v14 := cs[0], cs[1], cs[2]
+	for _, c := range []struct {
+		name   string
+		lines  map[string]int
+		secret map[string]bool
+		want   *config.VersionContract
+	}{
+		{"fewest", map[string]int{"v1.12": 9, "v1.13": 3, "v1.14": 200}, nil, v13},
+		{"tie to the newer", map[string]int{"v1.12": 3, "v1.13": 3, "v1.14": 200}, nil, v13},
+		{"secret passed over", map[string]int{"v1.12": 40, "v1.13": 30, "v1.14": 5}, map[string]bool{"v1.14": true}, v13},
+		{"all secret: fewest", map[string]int{"v1.12": 40, "v1.13": 30, "v1.14": 5}, map[string]bool{"v1.12": true, "v1.13": true, "v1.14": true}, v14},
+		{"only the oldest clean", map[string]int{"v1.12": 50, "v1.13": 3, "v1.14": 2}, map[string]bool{"v1.13": true, "v1.14": true}, v12},
+	} {
+		if got := choose(cs, c.lines, c.secret); got != c.want {
+			t.Errorf("%s: chose %s, want %s", c.name, got, c.want)
+		}
+	}
+}
+
 // TestWorkerHoldsNoBundle: a worker's configuration has no CA keys, so it
 // gives no bundle; a control plane's does.
 func TestWorkerHoldsNoBundle(t *testing.T) {
