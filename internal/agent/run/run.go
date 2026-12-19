@@ -1401,6 +1401,8 @@ func readFailure(err error) linkclient.ReadFailure {
 	switch {
 	case errors.Is(err, observe.ErrTalosUnreachable):
 		return linkclient.ReadFailureTalosUnreachable
+	case errors.Is(err, observe.ErrNoMachines) && errors.Is(err, observe.ErrNoAPIServerAddresses):
+		return linkclient.ReadFailureNoAPIServerAddresses
 	case errors.Is(err, observe.ErrNoMachines):
 		return linkclient.ReadFailureNoMachinesListed
 	case errors.Is(err, observe.ErrNoDigestKey):
@@ -1427,6 +1429,12 @@ func (a *Agent) readFailed(ctx context.Context, cause error) time.Duration {
 	}
 	a.failSaid, a.failWord = now, word
 	err := a.call(func() error { return a.cfg.Link.ReadFailed(ctx, a.epoch, a.stream, word) })
+	if errors.Is(err, linkclient.ErrRequest) && word == linkclient.ReadFailureNoAPIServerAddresses {
+		// A hub older than the word refuses it: it is told the word it
+		// knows for no machine listed.
+		word = linkclient.ReadFailureNoMachinesListed
+		err = a.call(func() error { return a.cfg.Link.ReadFailed(ctx, a.epoch, a.stream, word) })
+	}
 	switch {
 	case err == nil:
 		a.log.Info("agent: the hub was told that the cluster cannot be read", "reason", word.String())

@@ -23,6 +23,9 @@ const (
 	ReadFailureNoDigestKey
 	// ReadFailureReadFailed: any other failure of a read.
 	ReadFailureReadFailed
+	// ReadFailureNoAPIServerAddresses: no machine to read, and Talos holds
+	// no address of an API server.
+	ReadFailureNoAPIServerAddresses
 )
 
 // String is the reason's word, as the hub and the logs say it.
@@ -36,6 +39,8 @@ func (r ReadFailure) String() string {
 		return "noDigestKey"
 	case ReadFailureReadFailed:
 		return "readFailed"
+	case ReadFailureNoAPIServerAddresses:
+		return "noAPIServerAddresses"
 	}
 	return "unknown"
 }
@@ -48,6 +53,8 @@ func (r ReadFailure) wire() linkv1alpha1.ReadFailure {
 		return linkv1alpha1.ReadFailure_READ_FAILURE_NO_MACHINES_LISTED
 	case ReadFailureNoDigestKey:
 		return linkv1alpha1.ReadFailure_READ_FAILURE_NO_DIGEST_KEY
+	case ReadFailureNoAPIServerAddresses:
+		return linkv1alpha1.ReadFailure_READ_FAILURE_NO_API_SERVER_ADDRESSES
 	}
 	return linkv1alpha1.ReadFailure_READ_FAILURE_READ_FAILED
 }

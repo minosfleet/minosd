@@ -794,6 +794,10 @@ const (
 	ReadFailure_READ_FAILURE_NO_DIGEST_KEY ReadFailure = 3
 	// Any other failure of a read.
 	ReadFailure_READ_FAILURE_READ_FAILED ReadFailure = 4
+	// The agent found no machine to read, and Talos holds no address of an
+	// API server (Endpoints.kubernetes.talos.dev kube-apiserver): the
+	// control planes' Talos may not reach the cluster endpoint.
+	ReadFailure_READ_FAILURE_NO_API_SERVER_ADDRESSES ReadFailure = 5
 )
 
 // Enum value maps for ReadFailure.
@@ -804,13 +808,15 @@ var (
 		2: "READ_FAILURE_NO_MACHINES_LISTED",
 		3: "READ_FAILURE_NO_DIGEST_KEY",
 		4: "READ_FAILURE_READ_FAILED",
+		5: "READ_FAILURE_NO_API_SERVER_ADDRESSES",
 	}
 	ReadFailure_value = map[string]int32{
-		"READ_FAILURE_UNSPECIFIED":        0,
-		"READ_FAILURE_TALOS_UNREACHABLE":  1,
-		"READ_FAILURE_NO_MACHINES_LISTED": 2,
-		"READ_FAILURE_NO_DIGEST_KEY":      3,
-		"READ_FAILURE_READ_FAILED":        4,
+		"READ_FAILURE_UNSPECIFIED":             0,
+		"READ_FAILURE_TALOS_UNREACHABLE":       1,
+		"READ_FAILURE_NO_MACHINES_LISTED":      2,
+		"READ_FAILURE_NO_DIGEST_KEY":           3,
+		"READ_FAILURE_READ_FAILED":             4,
+		"READ_FAILURE_NO_API_SERVER_ADDRESSES": 5,
 	}
 )
 
@@ -8798,13 +8804,14 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x19UPGRADE_PHASE_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15UPGRADE_PHASE_RUNNING\x10\x01\x12\x18\n" +
 	"\x14UPGRADE_PHASE_PAUSED\x10\x02\x12\x17\n" +
-	"\x13UPGRADE_PHASE_ENDED\x10\x03*\xb2\x01\n" +
+	"\x13UPGRADE_PHASE_ENDED\x10\x03*\xdc\x01\n" +
 	"\vReadFailure\x12\x1c\n" +
 	"\x18READ_FAILURE_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1eREAD_FAILURE_TALOS_UNREACHABLE\x10\x01\x12#\n" +
 	"\x1fREAD_FAILURE_NO_MACHINES_LISTED\x10\x02\x12\x1e\n" +
 	"\x1aREAD_FAILURE_NO_DIGEST_KEY\x10\x03\x12\x1c\n" +
-	"\x18READ_FAILURE_READ_FAILED\x10\x04*\xb2\x01\n" +
+	"\x18READ_FAILURE_READ_FAILED\x10\x04\x12(\n" +
+	"$READ_FAILURE_NO_API_SERVER_ADDRESSES\x10\x05*\xb2\x01\n" +
 	"\x10IntentMatchState\x12\"\n" +
 	"\x1eINTENT_MATCH_STATE_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aINTENT_MATCH_STATE_MATCHED\x10\x01\x12\x1b\n" +

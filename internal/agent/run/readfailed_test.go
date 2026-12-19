@@ -67,6 +67,10 @@ func TestABlindAgentSaysWhy(t *testing.T) {
 	f.eventually("the third word", func() bool { return link.count("readfailed epoch=1 reason=noDigestKey") >= 1 })
 	set(errors.New("observe: anything else"))
 	f.eventually("the fourth word", func() bool { return link.count("readfailed epoch=1 reason=readFailed") >= 1 })
+	set(fmt.Errorf("%w: %w", observe.ErrNoMachines, &observe.SightFailure{Discovery: "none", APIServers: "missing", Nodes: "forbidden"}))
+	f.eventually("the fifth word, no machine and no API server's address", func() bool {
+		return link.count("readfailed epoch=1 reason=noAPIServerAddresses") >= 1
+	})
 	f.end()
 	log := strings.Join(link.log(), "\n")
 	if !strings.Contains(log, "readfailed epoch=1 reason=noMachinesListed") {
@@ -152,4 +156,19 @@ func TestABlindAgentSaysItEveryPeriodWhateverTheBackoff(t *testing.T) {
 	f.start()
 	f.eventually("words a period apart", func() bool { return link.count("readfailed ") >= 4 })
 	f.end()
+}
+
+// A hub older than the word noAPIServerAddresses refuses it as a request:
+// it is told noMachinesListed at once instead.
+func TestAnOlderHubIsToldTheWordItKnows(t *testing.T) {
+	link := &scripted{has: true, readFailures: true, readFailErrs: []error{linkclient.ErrRequest}}
+	f := newFixture(t, link)
+	failing(f, fmt.Errorf("%w: %w", observe.ErrNoMachines, &observe.SightFailure{Discovery: "none", APIServers: "missing", Nodes: "listed", Roles: "unconfirmed"}))
+	f.start()
+	f.eventually("the known word", func() bool { return link.count("readfailed epoch=1 reason=noMachinesListed") >= 1 })
+	f.end()
+	log := strings.Join(link.log(), "\n")
+	if i, j := strings.Index(log, "reason=noAPIServerAddresses"), strings.Index(log, "reason=noMachinesListed"); i < 0 || j < i {
+		t.Errorf("the new word was not tried first:\n%s", log)
+	}
 }
