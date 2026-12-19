@@ -26,6 +26,9 @@ type fakeImports struct {
 	// notReading names the import ids the cluster has not reading in the
 	// session; every other id is reading.
 	notReading map[string]bool
+	// unknown makes the write of a judged read say the import is not
+	// reading (it ended between the hold and the read's end).
+	unknown bool
 }
 
 func (f *fakeImports) Reading(_ context.Context, _ store.Queries, _ string, _ int64, request string, _ time.Time) (bool, error) {
@@ -46,6 +49,9 @@ func (f *fakeImports) Result(_ context.Context, _ store.Queries, _ string, _ int
 		f.judging()
 	}
 	return func(context.Context, store.Queries) (bool, func(), error) {
+		if f.unknown {
+			return false, nil, nil
+		}
 		f.results = append(f.results, machines)
 		return true, nil, nil
 	}, nil
@@ -161,6 +167,32 @@ func TestTheHubHoldsNothingOfAReadOfAnImportNotReading(t *testing.T) {
 	}
 	if s.server.importReads.bytes != 0 || len(s.server.importReads.by) != 0 || len(f.results) != 0 {
 		t.Errorf("after the import ended: %d bytes, %d reads, %d handed on", s.server.importReads.bytes, len(s.server.importReads.by), len(f.results))
+	}
+}
+
+// A read that ends too large frees what the hub held of it, whether the
+// import takes the end (the hook ends it failed) or no longer has it: no
+// more of it will come, so nothing of it stays for the import's time.
+func TestAReadThatEndsTooLargeHoldsNothing(t *testing.T) {
+	for name, unknown := range map[string]bool{"taken": false, "unknown": true} {
+		s := newStand(t)
+		f := &fakeImports{unknown: unknown}
+		s.server.configImport = f
+		a, e := s.joined("cl-1", "s1")
+		if resp, err := s.importRead(a.id, e, "s1", "10.0.0.1", maxConfigImportMachines); err != nil || resp.GetTaken() == nil {
+			t.Fatalf("%s: the first machine: %v, %v", name, resp, err)
+		}
+		if s.server.importReads.bytes == 0 {
+			t.Fatalf("%s: the first machine was not held", name)
+		}
+		resp, err := s.server.configImportRead(context.Background(), a.id, &linkv1alpha1.ConfigImportReadRequest{
+			Epoch: e, Stream: "s1", Request: importID, TooLarge: true}, "test")
+		if err != nil || (unknown && resp.GetUnknown() == nil) || (!unknown && resp.GetTaken() == nil) {
+			t.Errorf("%s: the end too large: %v, %v", name, resp, err)
+		}
+		if s.server.importReads.bytes != 0 || len(s.server.importReads.by) != 0 {
+			t.Errorf("%s: after the end too large the hub holds %d bytes of %d reads", name, s.server.importReads.bytes, len(s.server.importReads.by))
+		}
 	}
 }
 

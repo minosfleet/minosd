@@ -406,8 +406,15 @@ func (s *Server) configImportRead(ctx context.Context, id pki.AgentIdentity, req
 		announce()
 	}
 	if !known {
+		// A read the import no longer has: what was held of it goes.
+		s.importReads.dropRead(id.ClusterID, epoch, req.GetRequest())
 		s.log.InfoContext(ctx, "link: a config import read names no import given to this session", "cluster", id.ClusterID, "remote", remote)
 		return &linkv1alpha1.ConfigImportReadResponse{Reply: &linkv1alpha1.ConfigImportReadResponse_Unknown{Unknown: &linkv1alpha1.ConfigImportUnknown{}}}, nil
+	}
+	if req.GetTooLarge() {
+		// The read ends too large: nothing more of it comes, so what was
+		// held of it goes.
+		s.importReads.dropRead(id.ClusterID, epoch, req.GetRequest())
 	}
 	if whole != nil || req.GetTooLarge() {
 		s.log.InfoContext(ctx, "link: the cluster's agent sent a config import read", "cluster", id.ClusterID, "request", req.GetRequest(), "machines", len(whole), "tooLarge", req.GetTooLarge(), "remote", remote)
