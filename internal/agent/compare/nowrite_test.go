@@ -28,15 +28,16 @@ var compareImports = map[string]string{
 	"time":               "durations",
 	"go.yaml.in/yaml/v3": "YAML in memory",
 
-	"github.com/siderolabs/talos/pkg/machinery/config":                "the configuration as typed documents, in memory",
-	"github.com/siderolabs/talos/pkg/machinery/config/config":         "the document interfaces",
-	"github.com/siderolabs/talos/pkg/machinery/config/configloader":   "decodes a configuration from bytes",
-	"github.com/siderolabs/talos/pkg/machinery/config/configpatcher":  "applies a patch to a configuration in memory",
-	"github.com/siderolabs/talos/pkg/machinery/config/container":      "a configuration of documents, in memory",
-	"github.com/siderolabs/talos/pkg/machinery/config/encoder":        "encodes a document to bytes in memory",
-	"github.com/siderolabs/talos/pkg/machinery/config/machine":        "the machine's type, which a role layer selects by",
-	"github.com/siderolabs/talos/pkg/machinery/config/types/v1alpha1": "the type of an empty machine configuration",
-	"github.com/siderolabs/talos/pkg/machinery/config/validation":     "the options of a validation in memory",
+	"github.com/siderolabs/talos/pkg/machinery/config":                  "the configuration as typed documents, in memory",
+	"github.com/siderolabs/talos/pkg/machinery/config/config":           "the document interfaces",
+	"github.com/siderolabs/talos/pkg/machinery/config/configloader":     "decodes a configuration from bytes",
+	"github.com/siderolabs/talos/pkg/machinery/config/configpatcher":    "applies a patch to a configuration in memory",
+	"github.com/siderolabs/talos/pkg/machinery/config/container":        "a configuration of documents, in memory",
+	"github.com/siderolabs/talos/pkg/machinery/config/encoder":          "encodes a document to bytes in memory",
+	"github.com/siderolabs/talos/pkg/machinery/config/machine":          "the machine's type, which a role layer selects by",
+	"github.com/siderolabs/talos/pkg/machinery/config/generate/secrets": "the type of the cluster's secrets bundle, held in memory for a base",
+	"github.com/siderolabs/talos/pkg/machinery/config/types/v1alpha1":   "the type of an empty machine configuration",
+	"github.com/siderolabs/talos/pkg/machinery/config/validation":       "the options of a validation in memory",
 
 	"github.com/minosfleet/minosd/internal/agent/allowlist":    "the form of a Talos version, a value of a map",
 	"github.com/minosfleet/minosd/internal/agent/observe":      "TalosReader, its reads only (below), a key's digest in memory, and constants",
@@ -44,6 +45,7 @@ var compareImports = map[string]string{
 	"github.com/minosfleet/minosd/internal/intent/wholeimport": "renders and compares texts of the whole form: in memory",
 	"github.com/minosfleet/minosd/internal/link/linkclient":    "the types of a report; no call (below)",
 	"github.com/minosfleet/minosd/internal/machinekeys":        "matches a layer's keys against machines' keys, in memory",
+	"github.com/minosfleet/minosd/internal/talosbase":          "Talos's generated base and a configuration's difference from it, in memory (Talos's generator, patcher and loader)",
 }
 
 // compareCalls are the functions of the module's other packages that the
@@ -68,6 +70,17 @@ var compareCalls = map[string]string{
 	"github.com/minosfleet/minosd/internal/intent.CheckWholeLayerDetailedWith":        "checks a layer of the whole form",
 	"github.com/minosfleet/minosd/internal/intent.TalosRedaction":                     "the machinery's own redaction, for the checks",
 	"github.com/minosfleet/minosd/internal/intent/wholeimport.Render":                 "renders texts in memory",
+	"github.com/minosfleet/minosd/internal/intent.UpgradeOwned":                       "the image fields upgrades own, a table",
+	"github.com/minosfleet/minosd/internal/intent.CheckSettings":                      "checks a settings text in memory",
+	"github.com/minosfleet/minosd/internal/talosbase.Load":                            "decodes a configuration in memory",
+	"github.com/minosfleet/minosd/internal/talosbase.BundleOf":                        "reads the secrets bundle out of a configuration in memory",
+	"github.com/minosfleet/minosd/internal/talosbase.Contracts":                       "the contracts a base is made for, a table",
+	"github.com/minosfleet/minosd/internal/talosbase.InferContract":                   "generates bases and measures differences in memory",
+	"github.com/minosfleet/minosd/internal/talosbase.InputsOf":                        "reads a configuration's identity in memory",
+	"github.com/minosfleet/minosd/internal/talosbase.Base":                            "generates a configuration in memory",
+	"github.com/minosfleet/minosd/internal/talosbase.Strip":                           "takes fields away in memory",
+	"github.com/minosfleet/minosd/internal/talosbase.Difference":                      "computes a difference in memory",
+	"github.com/minosfleet/minosd/internal/talosbase.Text":                            "writes settings as text in memory",
 	"github.com/minosfleet/minosd/internal/intent/wholeimport.Compare":                "compares two texts in memory",
 }
 

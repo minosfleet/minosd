@@ -219,3 +219,51 @@ func TestOnlyAManageAgentIsTakenToCheckReads(t *testing.T) {
 		}
 	}
 }
+
+// A machine's settings come with their contract, or the reason there are
+// none comes alone; a machine not read carries neither.
+func TestSettingsAreTakenOnlyInTheirForm(t *testing.T) {
+	read := func(m *linkv1alpha1.ConfigImportMachine) *linkv1alpha1.ConfigImportReadRequest {
+		return &linkv1alpha1.ConfigImportReadRequest{Epoch: 1, Stream: "s1", Request: importID, Total: 1, Machine: m}
+	}
+	with := func(f func(m *linkv1alpha1.ConfigImportMachine)) *linkv1alpha1.ConfigImportMachine {
+		m := &linkv1alpha1.ConfigImportMachine{Machine: "10.0.0.1", Role: "worker", Text: "version: v1alpha1\n"}
+		f(m)
+		return m
+	}
+	sizes := []*linkv1alpha1.ConfigImportContract{{Contract: "1.13", Lines: 300}, {Contract: "1.14", Lines: 12}}
+	for name, m := range map[string]*linkv1alpha1.ConfigImportMachine{
+		"settings": with(func(m *linkv1alpha1.ConfigImportMachine) {
+			m.Settings, m.Contract, m.Contracts = "machine: {}\n", "1.14", sizes
+		}),
+		"a reason":           with(func(m *linkv1alpha1.ConfigImportMachine) { m.SettingsReason = "noControlPlane" }),
+		"an agent before it": with(func(*linkv1alpha1.ConfigImportMachine) {}),
+	} {
+		if !configImportReadForm(read(m)) {
+			t.Errorf("%s: refused", name)
+		}
+	}
+	for name, m := range map[string]*linkv1alpha1.ConfigImportMachine{
+		"settings without a contract": with(func(m *linkv1alpha1.ConfigImportMachine) { m.Settings = "machine: {}\n" }),
+		"a contract of another form": with(func(m *linkv1alpha1.ConfigImportMachine) {
+			m.Settings, m.Contract = "machine: {}\n", "v1.14"
+		}),
+		"settings beside their reason": with(func(m *linkv1alpha1.ConfigImportMachine) {
+			m.Settings, m.Contract, m.SettingsReason = "machine: {}\n", "1.14", "unreadable"
+		}),
+		"a contract alone":      with(func(m *linkv1alpha1.ConfigImportMachine) { m.Contract = "1.14" }),
+		"sizes beside a reason": with(func(m *linkv1alpha1.ConfigImportMachine) { m.SettingsReason, m.Contracts = "unreadable", sizes }),
+		"a size of another form": with(func(m *linkv1alpha1.ConfigImportMachine) {
+			m.Settings, m.Contract, m.Contracts = "machine: {}\n", "1.14", []*linkv1alpha1.ConfigImportContract{{Contract: "latest"}}
+		}),
+		"a reason not a word":            with(func(m *linkv1alpha1.ConfigImportMachine) { m.SettingsReason = "no control plane" }),
+		"settings of a machine not read": {Machine: "10.0.0.1", Reason: "unreachable", SettingsReason: "noControlPlane"},
+		"settings too large": with(func(m *linkv1alpha1.ConfigImportMachine) {
+			m.Settings, m.Contract = strings.Repeat("a", maxConfigImportText+1), "1.14"
+		}),
+	} {
+		if configImportReadForm(read(m)) {
+			t.Errorf("%s: taken", name)
+		}
+	}
+}

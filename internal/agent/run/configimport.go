@@ -49,7 +49,7 @@ func (a *Agent) configImport(ctx context.Context, machines []string) (wait time.
 		}
 	}
 	a.log.Info("agent: an operator asked for the machines' configurations; reading them", "import", offer.Request, "machines", len(read), "notInTheSnapshot", len(unknown))
-	got, tooLarge := a.cfg.ReadImport(ctx, read)
+	got, tooLarge := a.cfg.ReadImport(ctx, read, offer.Contract)
 	if ctx.Err() != nil {
 		return 0, true
 	}

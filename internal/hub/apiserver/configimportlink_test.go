@@ -4,6 +4,9 @@ import (
 	"testing"
 
 	"github.com/minosfleet/minosd/internal/api/server"
+	core "github.com/minosfleet/minosd/internal/intent"
+	intent "github.com/minosfleet/minosd/internal/intent/intentview"
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 )
 
 // The hub keeps a machine's read only when the whole form's check takes it
@@ -23,6 +26,38 @@ func TestTheHubKeepsOnlyAReadTheCheckTakesWhole(t *testing.T) {
 	} {
 		if got := l.secretIn("c", "m", c.text); got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// A machine's settings are kept only when the hub's own check takes them:
+// settings that write a value Talos redacts are dropped and kept as the
+// reason, a reason off the closed list is kept as unreadable, and settings
+// the check takes are kept with their contract and sizes.
+func TestTheHubKeepsOnlySettingsItsCheckTakes(t *testing.T) {
+	l := &ImportLink{}
+	for name, c := range map[string]struct {
+		m             *linkv1alpha1.ConfigImportMachine
+		settings, why string
+		contract      string
+		contractsKept int
+	}{
+		"settings": {&linkv1alpha1.ConfigImportMachine{Settings: "machine:\n  certSANs: !replace [a.example]\n", Contract: "1.14",
+			Contracts: []*linkv1alpha1.ConfigImportContract{{Contract: "1.13", Lines: 300}, {Contract: "1.14", Lines: 12}}},
+			"machine:\n  certSANs: !replace [a.example]\n", "", "1.14", 2},
+		"a token in clear": {&linkv1alpha1.ConfigImportMachine{Settings: "machine:\n  token: abcdef.0123456789abcdef\n", Contract: "1.14"},
+			"", core.SettingsSecret, "", 0},
+		"a private key": {&linkv1alpha1.ConfigImportMachine{Settings: "machine:\n  files:\n    - path: /k\n      op: create\n      content: |\n        -----BEGIN EC PRIVATE KEY-----\n        MHcCAQEEIOg=\n        -----END EC PRIVATE KEY-----\n", Contract: "1.14"},
+			"", core.SettingsSecret, "", 0},
+		"not settings":          {&linkv1alpha1.ConfigImportMachine{Settings: "machine:\n  certSANs: !mine [a]\n", Contract: "1.14"}, "", core.SettingsUnreadable, "", 0},
+		"an agent's reason":     {&linkv1alpha1.ConfigImportMachine{SettingsReason: "noControlPlane"}, "", "noControlPlane", "", 0},
+		"a reason off the list": {&linkv1alpha1.ConfigImportMachine{SettingsReason: "whatever"}, "", core.SettingsUnreadable, "", 0},
+		"an agent before them":  {&linkv1alpha1.ConfigImportMachine{}, "", "", "", 0},
+	} {
+		var im intent.ImportMachine
+		l.keepSettings("c", "m", c.m, &im)
+		if im.Settings != c.settings || im.SettingsReason != c.why || im.Contract != c.contract || len(im.Contracts) != c.contractsKept {
+			t.Errorf("%s: settings %q reason %q contract %q sizes %v", name, im.Settings, im.SettingsReason, im.Contract, im.Contracts)
 		}
 	}
 }

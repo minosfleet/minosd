@@ -7175,7 +7175,11 @@ type ConfigImportOffer struct {
 	// The machines to read, by the address a snapshot names each by, each
 	// once, at most 256; empty for every machine of the cluster. The agent
 	// reads no other machine.
-	Machines      []string `protobuf:"bytes,2,rep,name=machines,proto3" json:"machines,omitempty"`
+	Machines []string `protobuf:"bytes,2,rep,name=machines,proto3" json:"machines,omitempty"`
+	// The version contract of Talos's generated base the settings are taken
+	// from ("1.12", "1.13", "1.14"); empty for the agent to infer it on a
+	// control plane of the read.
+	Contract      string `protobuf:"bytes,3,opt,name=contract,proto3" json:"contract,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7222,6 +7226,13 @@ func (x *ConfigImportOffer) GetMachines() []string {
 		return x.Machines
 	}
 	return nil
+}
+
+func (x *ConfigImportOffer) GetContract() string {
+	if x != nil {
+		return x.Contract
+	}
+	return ""
 }
 
 type NoConfigImport struct {
@@ -7331,7 +7342,23 @@ type ConfigImportMachine struct {
 	// leaves the cluster: the key's generation, ":", 64 lowercase hex
 	// digits. An apply request made after this read may carry it back
 	// (MachineShown.read); empty with reason, and from an agent before it.
-	Read          string `protobuf:"bytes,6,opt,name=read,proto3" json:"read,omitempty"`
+	Read string `protobuf:"bytes,6,opt,name=read,proto3" json:"read,omitempty"`
+	// The machine's settings: the difference from Talos's generated base of
+	// contract, as one text of Talos patch documents with the tags !replace
+	// and !remove, the image fields of owned_by_upgrades left out. Empty
+	// with reason or settings_reason, and from an agent before it.
+	Settings string `protobuf:"bytes,7,opt,name=settings,proto3" json:"settings,omitempty"`
+	// Why the machine was read and its settings were not taken:
+	// noControlPlane (no control plane of the read holds the cluster's
+	// secrets bundle the base needs), noCleanContract, unknownContract,
+	// secretInSettings, notFixpoint or unreadable. settings is then empty.
+	SettingsReason string `protobuf:"bytes,8,opt,name=settings_reason,json=settingsReason,proto3" json:"settings_reason,omitempty"`
+	// The contract settings was taken from; empty with settings_reason.
+	Contract string `protobuf:"bytes,9,opt,name=contract,proto3" json:"contract,omitempty"`
+	// The size of the settings for every contract tried, on the control
+	// plane the contract was inferred on; the same on every machine of a
+	// read, empty with settings_reason or when none was tried.
+	Contracts     []*ConfigImportContract `protobuf:"bytes,10,rep,name=contracts,proto3" json:"contracts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7408,6 +7435,98 @@ func (x *ConfigImportMachine) GetRead() string {
 	return ""
 }
 
+func (x *ConfigImportMachine) GetSettings() string {
+	if x != nil {
+		return x.Settings
+	}
+	return ""
+}
+
+func (x *ConfigImportMachine) GetSettingsReason() string {
+	if x != nil {
+		return x.SettingsReason
+	}
+	return ""
+}
+
+func (x *ConfigImportMachine) GetContract() string {
+	if x != nil {
+		return x.Contract
+	}
+	return ""
+}
+
+func (x *ConfigImportMachine) GetContracts() []*ConfigImportContract {
+	if x != nil {
+		return x.Contracts
+	}
+	return nil
+}
+
+// A contract's size, as the agent measured it.
+type ConfigImportContract struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Contract string                 `protobuf:"bytes,1,opt,name=contract,proto3" json:"contract,omitempty"`
+	// Lines of the settings for that contract.
+	Lines uint32 `protobuf:"varint,2,opt,name=lines,proto3" json:"lines,omitempty"`
+	// The settings for that contract would hold a cluster secret (its base
+	// lays the secrets out elsewhere); never chosen while another is not.
+	Secret        bool `protobuf:"varint,3,opt,name=secret,proto3" json:"secret,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConfigImportContract) Reset() {
+	*x = ConfigImportContract{}
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[78]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConfigImportContract) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConfigImportContract) ProtoMessage() {}
+
+func (x *ConfigImportContract) ProtoReflect() protoreflect.Message {
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[78]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConfigImportContract.ProtoReflect.Descriptor instead.
+func (*ConfigImportContract) Descriptor() ([]byte, []int) {
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{78}
+}
+
+func (x *ConfigImportContract) GetContract() string {
+	if x != nil {
+		return x.Contract
+	}
+	return ""
+}
+
+func (x *ConfigImportContract) GetLines() uint32 {
+	if x != nil {
+		return x.Lines
+	}
+	return 0
+}
+
+func (x *ConfigImportContract) GetSecret() bool {
+	if x != nil {
+		return x.Secret
+	}
+	return false
+}
+
 type ConfigImportReadRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The session the read is sent in.
@@ -7429,7 +7548,7 @@ type ConfigImportReadRequest struct {
 
 func (x *ConfigImportReadRequest) Reset() {
 	*x = ConfigImportReadRequest{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[78]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7441,7 +7560,7 @@ func (x *ConfigImportReadRequest) String() string {
 func (*ConfigImportReadRequest) ProtoMessage() {}
 
 func (x *ConfigImportReadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[78]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7454,7 +7573,7 @@ func (x *ConfigImportReadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigImportReadRequest.ProtoReflect.Descriptor instead.
 func (*ConfigImportReadRequest) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{78}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *ConfigImportReadRequest) GetEpoch() uint64 {
@@ -7513,7 +7632,7 @@ type ConfigImportReadResponse struct {
 
 func (x *ConfigImportReadResponse) Reset() {
 	*x = ConfigImportReadResponse{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[79]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7525,7 +7644,7 @@ func (x *ConfigImportReadResponse) String() string {
 func (*ConfigImportReadResponse) ProtoMessage() {}
 
 func (x *ConfigImportReadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[79]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7538,7 +7657,7 @@ func (x *ConfigImportReadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigImportReadResponse.ProtoReflect.Descriptor instead.
 func (*ConfigImportReadResponse) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{79}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *ConfigImportReadResponse) GetReply() isConfigImportReadResponse_Reply {
@@ -7607,7 +7726,7 @@ type ConfigImportReadTaken struct {
 
 func (x *ConfigImportReadTaken) Reset() {
 	*x = ConfigImportReadTaken{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[80]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7619,7 +7738,7 @@ func (x *ConfigImportReadTaken) String() string {
 func (*ConfigImportReadTaken) ProtoMessage() {}
 
 func (x *ConfigImportReadTaken) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[80]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7632,7 +7751,7 @@ func (x *ConfigImportReadTaken) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigImportReadTaken.ProtoReflect.Descriptor instead.
 func (*ConfigImportReadTaken) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{80}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{81}
 }
 
 type ConfigImportUnknown struct {
@@ -7643,7 +7762,7 @@ type ConfigImportUnknown struct {
 
 func (x *ConfigImportUnknown) Reset() {
 	*x = ConfigImportUnknown{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[81]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7655,7 +7774,7 @@ func (x *ConfigImportUnknown) String() string {
 func (*ConfigImportUnknown) ProtoMessage() {}
 
 func (x *ConfigImportUnknown) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[81]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7668,7 +7787,7 @@ func (x *ConfigImportUnknown) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigImportUnknown.ProtoReflect.Descriptor instead.
 func (*ConfigImportUnknown) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{81}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{82}
 }
 
 type ReadFailedRequest struct {
@@ -7683,7 +7802,7 @@ type ReadFailedRequest struct {
 
 func (x *ReadFailedRequest) Reset() {
 	*x = ReadFailedRequest{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[82]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7695,7 +7814,7 @@ func (x *ReadFailedRequest) String() string {
 func (*ReadFailedRequest) ProtoMessage() {}
 
 func (x *ReadFailedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[82]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7708,7 +7827,7 @@ func (x *ReadFailedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadFailedRequest.ProtoReflect.Descriptor instead.
 func (*ReadFailedRequest) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{82}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *ReadFailedRequest) GetEpoch() uint64 {
@@ -7745,7 +7864,7 @@ type ReadFailedResponse struct {
 
 func (x *ReadFailedResponse) Reset() {
 	*x = ReadFailedResponse{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[83]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7757,7 +7876,7 @@ func (x *ReadFailedResponse) String() string {
 func (*ReadFailedResponse) ProtoMessage() {}
 
 func (x *ReadFailedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[83]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7770,7 +7889,7 @@ func (x *ReadFailedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadFailedResponse.ProtoReflect.Descriptor instead.
 func (*ReadFailedResponse) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{83}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *ReadFailedResponse) GetReply() isReadFailedResponse_Reply {
@@ -7823,7 +7942,7 @@ type ReadFailureNoted struct {
 
 func (x *ReadFailureNoted) Reset() {
 	*x = ReadFailureNoted{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[84]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7835,7 +7954,7 @@ func (x *ReadFailureNoted) String() string {
 func (*ReadFailureNoted) ProtoMessage() {}
 
 func (x *ReadFailureNoted) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[84]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7848,7 +7967,7 @@ func (x *ReadFailureNoted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadFailureNoted.ProtoReflect.Descriptor instead.
 func (*ReadFailureNoted) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{84}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{85}
 }
 
 type IntentMatchOutcome struct {
@@ -7866,7 +7985,7 @@ type IntentMatchOutcome struct {
 
 func (x *IntentMatchOutcome) Reset() {
 	*x = IntentMatchOutcome{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[85]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7878,7 +7997,7 @@ func (x *IntentMatchOutcome) String() string {
 func (*IntentMatchOutcome) ProtoMessage() {}
 
 func (x *IntentMatchOutcome) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[85]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7891,7 +8010,7 @@ func (x *IntentMatchOutcome) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IntentMatchOutcome.ProtoReflect.Descriptor instead.
 func (*IntentMatchOutcome) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{85}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{86}
 }
 
 func (x *IntentMatchOutcome) GetLayer() string {
@@ -7932,7 +8051,7 @@ type IntentMatchRequest struct {
 
 func (x *IntentMatchRequest) Reset() {
 	*x = IntentMatchRequest{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[86]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[87]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7944,7 +8063,7 @@ func (x *IntentMatchRequest) String() string {
 func (*IntentMatchRequest) ProtoMessage() {}
 
 func (x *IntentMatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[86]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[87]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7957,7 +8076,7 @@ func (x *IntentMatchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IntentMatchRequest.ProtoReflect.Descriptor instead.
 func (*IntentMatchRequest) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{86}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{87}
 }
 
 func (x *IntentMatchRequest) GetEpoch() uint64 {
@@ -8009,7 +8128,7 @@ type IntentMatchResponse struct {
 
 func (x *IntentMatchResponse) Reset() {
 	*x = IntentMatchResponse{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[87]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[88]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8021,7 +8140,7 @@ func (x *IntentMatchResponse) String() string {
 func (*IntentMatchResponse) ProtoMessage() {}
 
 func (x *IntentMatchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[87]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[88]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8034,7 +8153,7 @@ func (x *IntentMatchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IntentMatchResponse.ProtoReflect.Descriptor instead.
 func (*IntentMatchResponse) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{87}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{88}
 }
 
 func (x *IntentMatchResponse) GetReply() isIntentMatchResponse_Reply {
@@ -8104,7 +8223,7 @@ type IntentMatchTaken struct {
 
 func (x *IntentMatchTaken) Reset() {
 	*x = IntentMatchTaken{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[88]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[89]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8116,7 +8235,7 @@ func (x *IntentMatchTaken) String() string {
 func (*IntentMatchTaken) ProtoMessage() {}
 
 func (x *IntentMatchTaken) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[88]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[89]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8129,7 +8248,7 @@ func (x *IntentMatchTaken) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IntentMatchTaken.ProtoReflect.Descriptor instead.
 func (*IntentMatchTaken) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{88}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{89}
 }
 
 var File_minosd_link_v1alpha1_link_proto protoreflect.FileDescriptor
@@ -8549,21 +8668,31 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x05offer\x18\x01 \x01(\v2'.minosd.link.v1alpha1.ConfigImportOfferH\x00R\x05offer\x12:\n" +
 	"\x04none\x18\x02 \x01(\v2$.minosd.link.v1alpha1.NoConfigImportH\x00R\x04none\x126\n" +
 	"\x06fenced\x18\x03 \x01(\v2\x1c.minosd.link.v1alpha1.FencedH\x00R\x06fencedB\a\n" +
-	"\x05reply\"I\n" +
+	"\x05reply\"e\n" +
 	"\x11ConfigImportOffer\x12\x18\n" +
 	"\arequest\x18\x01 \x01(\tR\arequest\x12\x1a\n" +
-	"\bmachines\x18\x02 \x03(\tR\bmachines\"\x10\n" +
+	"\bmachines\x18\x02 \x03(\tR\bmachines\x12\x1a\n" +
+	"\bcontract\x18\x03 \x01(\tR\bcontract\"\x10\n" +
 	"\x0eNoConfigImport\"B\n" +
 	"\x10ConfigImportPath\x12\x1a\n" +
 	"\bdocument\x18\x01 \x01(\tR\bdocument\x12\x12\n" +
-	"\x04path\x18\x02 \x01(\tR\x04path\"\xd7\x01\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\"\x82\x03\n" +
 	"\x13ConfigImportMachine\x12\x18\n" +
 	"\amachine\x18\x01 \x01(\tR\amachine\x12\x12\n" +
 	"\x04role\x18\x02 \x01(\tR\x04role\x12\x12\n" +
 	"\x04text\x18\x03 \x01(\tR\x04text\x12R\n" +
 	"\x11owned_by_upgrades\x18\x04 \x03(\v2&.minosd.link.v1alpha1.ConfigImportPathR\x0fownedByUpgrades\x12\x16\n" +
 	"\x06reason\x18\x05 \x01(\tR\x06reason\x12\x12\n" +
-	"\x04read\x18\x06 \x01(\tR\x04read\"\xd9\x01\n" +
+	"\x04read\x18\x06 \x01(\tR\x04read\x12\x1a\n" +
+	"\bsettings\x18\a \x01(\tR\bsettings\x12'\n" +
+	"\x0fsettings_reason\x18\b \x01(\tR\x0esettingsReason\x12\x1a\n" +
+	"\bcontract\x18\t \x01(\tR\bcontract\x12H\n" +
+	"\tcontracts\x18\n" +
+	" \x03(\v2*.minosd.link.v1alpha1.ConfigImportContractR\tcontracts\"`\n" +
+	"\x14ConfigImportContract\x12\x1a\n" +
+	"\bcontract\x18\x01 \x01(\tR\bcontract\x12\x14\n" +
+	"\x05lines\x18\x02 \x01(\rR\x05lines\x12\x16\n" +
+	"\x06secret\x18\x03 \x01(\bR\x06secret\"\xd9\x01\n" +
 	"\x17ConfigImportReadRequest\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x12\x16\n" +
 	"\x06stream\x18\x02 \x01(\tR\x06stream\x12\x18\n" +
@@ -8711,7 +8840,7 @@ func file_minosd_link_v1alpha1_link_proto_rawDescGZIP() []byte {
 }
 
 var file_minosd_link_v1alpha1_link_proto_enumTypes = make([]protoimpl.EnumInfo, 15)
-var file_minosd_link_v1alpha1_link_proto_msgTypes = make([]protoimpl.MessageInfo, 90)
+var file_minosd_link_v1alpha1_link_proto_msgTypes = make([]protoimpl.MessageInfo, 91)
 var file_minosd_link_v1alpha1_link_proto_goTypes = []any{
 	(ConfigImportSetting)(0),          // 0: minosd.link.v1alpha1.ConfigImportSetting
 	(AgentMode)(0),                    // 1: minosd.link.v1alpha1.AgentMode
@@ -8806,18 +8935,19 @@ var file_minosd_link_v1alpha1_link_proto_goTypes = []any{
 	(*NoConfigImport)(nil),            // 90: minosd.link.v1alpha1.NoConfigImport
 	(*ConfigImportPath)(nil),          // 91: minosd.link.v1alpha1.ConfigImportPath
 	(*ConfigImportMachine)(nil),       // 92: minosd.link.v1alpha1.ConfigImportMachine
-	(*ConfigImportReadRequest)(nil),   // 93: minosd.link.v1alpha1.ConfigImportReadRequest
-	(*ConfigImportReadResponse)(nil),  // 94: minosd.link.v1alpha1.ConfigImportReadResponse
-	(*ConfigImportReadTaken)(nil),     // 95: minosd.link.v1alpha1.ConfigImportReadTaken
-	(*ConfigImportUnknown)(nil),       // 96: minosd.link.v1alpha1.ConfigImportUnknown
-	(*ReadFailedRequest)(nil),         // 97: minosd.link.v1alpha1.ReadFailedRequest
-	(*ReadFailedResponse)(nil),        // 98: minosd.link.v1alpha1.ReadFailedResponse
-	(*ReadFailureNoted)(nil),          // 99: minosd.link.v1alpha1.ReadFailureNoted
-	(*IntentMatchOutcome)(nil),        // 100: minosd.link.v1alpha1.IntentMatchOutcome
-	(*IntentMatchRequest)(nil),        // 101: minosd.link.v1alpha1.IntentMatchRequest
-	(*IntentMatchResponse)(nil),       // 102: minosd.link.v1alpha1.IntentMatchResponse
-	(*IntentMatchTaken)(nil),          // 103: minosd.link.v1alpha1.IntentMatchTaken
-	nil,                               // 104: minosd.link.v1alpha1.IntentLayerLabels.LabelsEntry
+	(*ConfigImportContract)(nil),      // 93: minosd.link.v1alpha1.ConfigImportContract
+	(*ConfigImportReadRequest)(nil),   // 94: minosd.link.v1alpha1.ConfigImportReadRequest
+	(*ConfigImportReadResponse)(nil),  // 95: minosd.link.v1alpha1.ConfigImportReadResponse
+	(*ConfigImportReadTaken)(nil),     // 96: minosd.link.v1alpha1.ConfigImportReadTaken
+	(*ConfigImportUnknown)(nil),       // 97: minosd.link.v1alpha1.ConfigImportUnknown
+	(*ReadFailedRequest)(nil),         // 98: minosd.link.v1alpha1.ReadFailedRequest
+	(*ReadFailedResponse)(nil),        // 99: minosd.link.v1alpha1.ReadFailedResponse
+	(*ReadFailureNoted)(nil),          // 100: minosd.link.v1alpha1.ReadFailureNoted
+	(*IntentMatchOutcome)(nil),        // 101: minosd.link.v1alpha1.IntentMatchOutcome
+	(*IntentMatchRequest)(nil),        // 102: minosd.link.v1alpha1.IntentMatchRequest
+	(*IntentMatchResponse)(nil),       // 103: minosd.link.v1alpha1.IntentMatchResponse
+	(*IntentMatchTaken)(nil),          // 104: minosd.link.v1alpha1.IntentMatchTaken
+	nil,                               // 105: minosd.link.v1alpha1.IntentLayerLabels.LabelsEntry
 }
 var file_minosd_link_v1alpha1_link_proto_depIdxs = []int32{
 	1,   // 0: minosd.link.v1alpha1.HelloRequest.mode:type_name -> minosd.link.v1alpha1.AgentMode
@@ -8850,7 +8980,7 @@ var file_minosd_link_v1alpha1_link_proto_depIdxs = []int32{
 	45,  // 27: minosd.link.v1alpha1.IntentLayer.machine:type_name -> minosd.link.v1alpha1.IntentLayerMachine
 	46,  // 28: minosd.link.v1alpha1.IntentLayer.match:type_name -> minosd.link.v1alpha1.IntentLayerMatch
 	41,  // 29: minosd.link.v1alpha1.IntentLayer.removals:type_name -> minosd.link.v1alpha1.IntentRemoval
-	104, // 30: minosd.link.v1alpha1.IntentLayerLabels.labels:type_name -> minosd.link.v1alpha1.IntentLayerLabels.LabelsEntry
+	105, // 30: minosd.link.v1alpha1.IntentLayerLabels.labels:type_name -> minosd.link.v1alpha1.IntentLayerLabels.LabelsEntry
 	6,   // 31: minosd.link.v1alpha1.IntentPathResult.state:type_name -> minosd.link.v1alpha1.IntentPathState
 	48,  // 32: minosd.link.v1alpha1.IntentReportRequest.paths:type_name -> minosd.link.v1alpha1.IntentPathResult
 	51,  // 33: minosd.link.v1alpha1.IntentReportResponse.taken:type_name -> minosd.link.v1alpha1.IntentReportTaken
@@ -8901,57 +9031,58 @@ var file_minosd_link_v1alpha1_link_proto_depIdxs = []int32{
 	90,  // 78: minosd.link.v1alpha1.ConfigImportPollResponse.none:type_name -> minosd.link.v1alpha1.NoConfigImport
 	31,  // 79: minosd.link.v1alpha1.ConfigImportPollResponse.fenced:type_name -> minosd.link.v1alpha1.Fenced
 	91,  // 80: minosd.link.v1alpha1.ConfigImportMachine.owned_by_upgrades:type_name -> minosd.link.v1alpha1.ConfigImportPath
-	92,  // 81: minosd.link.v1alpha1.ConfigImportReadRequest.machine:type_name -> minosd.link.v1alpha1.ConfigImportMachine
-	95,  // 82: minosd.link.v1alpha1.ConfigImportReadResponse.taken:type_name -> minosd.link.v1alpha1.ConfigImportReadTaken
-	31,  // 83: minosd.link.v1alpha1.ConfigImportReadResponse.fenced:type_name -> minosd.link.v1alpha1.Fenced
-	96,  // 84: minosd.link.v1alpha1.ConfigImportReadResponse.unknown:type_name -> minosd.link.v1alpha1.ConfigImportUnknown
-	13,  // 85: minosd.link.v1alpha1.ReadFailedRequest.reason:type_name -> minosd.link.v1alpha1.ReadFailure
-	99,  // 86: minosd.link.v1alpha1.ReadFailedResponse.noted:type_name -> minosd.link.v1alpha1.ReadFailureNoted
-	31,  // 87: minosd.link.v1alpha1.ReadFailedResponse.fenced:type_name -> minosd.link.v1alpha1.Fenced
-	14,  // 88: minosd.link.v1alpha1.IntentMatchOutcome.state:type_name -> minosd.link.v1alpha1.IntentMatchState
-	100, // 89: minosd.link.v1alpha1.IntentMatchRequest.outcomes:type_name -> minosd.link.v1alpha1.IntentMatchOutcome
-	103, // 90: minosd.link.v1alpha1.IntentMatchResponse.taken:type_name -> minosd.link.v1alpha1.IntentMatchTaken
-	52,  // 91: minosd.link.v1alpha1.IntentMatchResponse.changed:type_name -> minosd.link.v1alpha1.IntentChanged
-	31,  // 92: minosd.link.v1alpha1.IntentMatchResponse.fenced:type_name -> minosd.link.v1alpha1.Fenced
-	15,  // 93: minosd.link.v1alpha1.AgentEnrolment.Enrol:input_type -> minosd.link.v1alpha1.EnrolRequest
-	17,  // 94: minosd.link.v1alpha1.AgentLink.Renew:input_type -> minosd.link.v1alpha1.RenewRequest
-	19,  // 95: minosd.link.v1alpha1.AgentLink.Hello:input_type -> minosd.link.v1alpha1.HelloRequest
-	23,  // 96: minosd.link.v1alpha1.AgentLink.SnapshotChunk:input_type -> minosd.link.v1alpha1.SnapshotChunkRequest
-	32,  // 97: minosd.link.v1alpha1.AgentLink.Leave:input_type -> minosd.link.v1alpha1.LeaveRequest
-	35,  // 98: minosd.link.v1alpha1.AgentLink.HandOver:input_type -> minosd.link.v1alpha1.HandOverRequest
-	38,  // 99: minosd.link.v1alpha1.AgentLink.Intent:input_type -> minosd.link.v1alpha1.IntentRequest
-	49,  // 100: minosd.link.v1alpha1.AgentLink.IntentReport:input_type -> minosd.link.v1alpha1.IntentReportRequest
-	53,  // 101: minosd.link.v1alpha1.AgentLink.ApplyPoll:input_type -> minosd.link.v1alpha1.ApplyPollRequest
-	67,  // 102: minosd.link.v1alpha1.AgentLink.ApplyProgress:input_type -> minosd.link.v1alpha1.ApplyProgressRequest
-	71,  // 103: minosd.link.v1alpha1.AgentLink.ApplyWait:input_type -> minosd.link.v1alpha1.ApplyWaitRequest
-	75,  // 104: minosd.link.v1alpha1.AgentLink.AgentUpdateReport:input_type -> minosd.link.v1alpha1.AgentUpdateReportRequest
-	82,  // 105: minosd.link.v1alpha1.AgentLink.UpgradeProgress:input_type -> minosd.link.v1alpha1.UpgradeProgressRequest
-	87,  // 106: minosd.link.v1alpha1.AgentLink.ConfigImportPoll:input_type -> minosd.link.v1alpha1.ConfigImportPollRequest
-	93,  // 107: minosd.link.v1alpha1.AgentLink.ConfigImportRead:input_type -> minosd.link.v1alpha1.ConfigImportReadRequest
-	97,  // 108: minosd.link.v1alpha1.AgentLink.ReadFailed:input_type -> minosd.link.v1alpha1.ReadFailedRequest
-	101, // 109: minosd.link.v1alpha1.AgentLink.IntentMatch:input_type -> minosd.link.v1alpha1.IntentMatchRequest
-	16,  // 110: minosd.link.v1alpha1.AgentEnrolment.Enrol:output_type -> minosd.link.v1alpha1.EnrolResponse
-	18,  // 111: minosd.link.v1alpha1.AgentLink.Renew:output_type -> minosd.link.v1alpha1.RenewResponse
-	20,  // 112: minosd.link.v1alpha1.AgentLink.Hello:output_type -> minosd.link.v1alpha1.HelloResponse
-	28,  // 113: minosd.link.v1alpha1.AgentLink.SnapshotChunk:output_type -> minosd.link.v1alpha1.SnapshotChunkResponse
-	33,  // 114: minosd.link.v1alpha1.AgentLink.Leave:output_type -> minosd.link.v1alpha1.LeaveResponse
-	36,  // 115: minosd.link.v1alpha1.AgentLink.HandOver:output_type -> minosd.link.v1alpha1.HandOverResponse
-	39,  // 116: minosd.link.v1alpha1.AgentLink.Intent:output_type -> minosd.link.v1alpha1.IntentResponse
-	50,  // 117: minosd.link.v1alpha1.AgentLink.IntentReport:output_type -> minosd.link.v1alpha1.IntentReportResponse
-	54,  // 118: minosd.link.v1alpha1.AgentLink.ApplyPoll:output_type -> minosd.link.v1alpha1.ApplyPollResponse
-	68,  // 119: minosd.link.v1alpha1.AgentLink.ApplyProgress:output_type -> minosd.link.v1alpha1.ApplyProgressResponse
-	72,  // 120: minosd.link.v1alpha1.AgentLink.ApplyWait:output_type -> minosd.link.v1alpha1.ApplyWaitResponse
-	76,  // 121: minosd.link.v1alpha1.AgentLink.AgentUpdateReport:output_type -> minosd.link.v1alpha1.AgentUpdateReportResponse
-	84,  // 122: minosd.link.v1alpha1.AgentLink.UpgradeProgress:output_type -> minosd.link.v1alpha1.UpgradeProgressResponse
-	88,  // 123: minosd.link.v1alpha1.AgentLink.ConfigImportPoll:output_type -> minosd.link.v1alpha1.ConfigImportPollResponse
-	94,  // 124: minosd.link.v1alpha1.AgentLink.ConfigImportRead:output_type -> minosd.link.v1alpha1.ConfigImportReadResponse
-	98,  // 125: minosd.link.v1alpha1.AgentLink.ReadFailed:output_type -> minosd.link.v1alpha1.ReadFailedResponse
-	102, // 126: minosd.link.v1alpha1.AgentLink.IntentMatch:output_type -> minosd.link.v1alpha1.IntentMatchResponse
-	110, // [110:127] is the sub-list for method output_type
-	93,  // [93:110] is the sub-list for method input_type
-	93,  // [93:93] is the sub-list for extension type_name
-	93,  // [93:93] is the sub-list for extension extendee
-	0,   // [0:93] is the sub-list for field type_name
+	93,  // 81: minosd.link.v1alpha1.ConfigImportMachine.contracts:type_name -> minosd.link.v1alpha1.ConfigImportContract
+	92,  // 82: minosd.link.v1alpha1.ConfigImportReadRequest.machine:type_name -> minosd.link.v1alpha1.ConfigImportMachine
+	96,  // 83: minosd.link.v1alpha1.ConfigImportReadResponse.taken:type_name -> minosd.link.v1alpha1.ConfigImportReadTaken
+	31,  // 84: minosd.link.v1alpha1.ConfigImportReadResponse.fenced:type_name -> minosd.link.v1alpha1.Fenced
+	97,  // 85: minosd.link.v1alpha1.ConfigImportReadResponse.unknown:type_name -> minosd.link.v1alpha1.ConfigImportUnknown
+	13,  // 86: minosd.link.v1alpha1.ReadFailedRequest.reason:type_name -> minosd.link.v1alpha1.ReadFailure
+	100, // 87: minosd.link.v1alpha1.ReadFailedResponse.noted:type_name -> minosd.link.v1alpha1.ReadFailureNoted
+	31,  // 88: minosd.link.v1alpha1.ReadFailedResponse.fenced:type_name -> minosd.link.v1alpha1.Fenced
+	14,  // 89: minosd.link.v1alpha1.IntentMatchOutcome.state:type_name -> minosd.link.v1alpha1.IntentMatchState
+	101, // 90: minosd.link.v1alpha1.IntentMatchRequest.outcomes:type_name -> minosd.link.v1alpha1.IntentMatchOutcome
+	104, // 91: minosd.link.v1alpha1.IntentMatchResponse.taken:type_name -> minosd.link.v1alpha1.IntentMatchTaken
+	52,  // 92: minosd.link.v1alpha1.IntentMatchResponse.changed:type_name -> minosd.link.v1alpha1.IntentChanged
+	31,  // 93: minosd.link.v1alpha1.IntentMatchResponse.fenced:type_name -> minosd.link.v1alpha1.Fenced
+	15,  // 94: minosd.link.v1alpha1.AgentEnrolment.Enrol:input_type -> minosd.link.v1alpha1.EnrolRequest
+	17,  // 95: minosd.link.v1alpha1.AgentLink.Renew:input_type -> minosd.link.v1alpha1.RenewRequest
+	19,  // 96: minosd.link.v1alpha1.AgentLink.Hello:input_type -> minosd.link.v1alpha1.HelloRequest
+	23,  // 97: minosd.link.v1alpha1.AgentLink.SnapshotChunk:input_type -> minosd.link.v1alpha1.SnapshotChunkRequest
+	32,  // 98: minosd.link.v1alpha1.AgentLink.Leave:input_type -> minosd.link.v1alpha1.LeaveRequest
+	35,  // 99: minosd.link.v1alpha1.AgentLink.HandOver:input_type -> minosd.link.v1alpha1.HandOverRequest
+	38,  // 100: minosd.link.v1alpha1.AgentLink.Intent:input_type -> minosd.link.v1alpha1.IntentRequest
+	49,  // 101: minosd.link.v1alpha1.AgentLink.IntentReport:input_type -> minosd.link.v1alpha1.IntentReportRequest
+	53,  // 102: minosd.link.v1alpha1.AgentLink.ApplyPoll:input_type -> minosd.link.v1alpha1.ApplyPollRequest
+	67,  // 103: minosd.link.v1alpha1.AgentLink.ApplyProgress:input_type -> minosd.link.v1alpha1.ApplyProgressRequest
+	71,  // 104: minosd.link.v1alpha1.AgentLink.ApplyWait:input_type -> minosd.link.v1alpha1.ApplyWaitRequest
+	75,  // 105: minosd.link.v1alpha1.AgentLink.AgentUpdateReport:input_type -> minosd.link.v1alpha1.AgentUpdateReportRequest
+	82,  // 106: minosd.link.v1alpha1.AgentLink.UpgradeProgress:input_type -> minosd.link.v1alpha1.UpgradeProgressRequest
+	87,  // 107: minosd.link.v1alpha1.AgentLink.ConfigImportPoll:input_type -> minosd.link.v1alpha1.ConfigImportPollRequest
+	94,  // 108: minosd.link.v1alpha1.AgentLink.ConfigImportRead:input_type -> minosd.link.v1alpha1.ConfigImportReadRequest
+	98,  // 109: minosd.link.v1alpha1.AgentLink.ReadFailed:input_type -> minosd.link.v1alpha1.ReadFailedRequest
+	102, // 110: minosd.link.v1alpha1.AgentLink.IntentMatch:input_type -> minosd.link.v1alpha1.IntentMatchRequest
+	16,  // 111: minosd.link.v1alpha1.AgentEnrolment.Enrol:output_type -> minosd.link.v1alpha1.EnrolResponse
+	18,  // 112: minosd.link.v1alpha1.AgentLink.Renew:output_type -> minosd.link.v1alpha1.RenewResponse
+	20,  // 113: minosd.link.v1alpha1.AgentLink.Hello:output_type -> minosd.link.v1alpha1.HelloResponse
+	28,  // 114: minosd.link.v1alpha1.AgentLink.SnapshotChunk:output_type -> minosd.link.v1alpha1.SnapshotChunkResponse
+	33,  // 115: minosd.link.v1alpha1.AgentLink.Leave:output_type -> minosd.link.v1alpha1.LeaveResponse
+	36,  // 116: minosd.link.v1alpha1.AgentLink.HandOver:output_type -> minosd.link.v1alpha1.HandOverResponse
+	39,  // 117: minosd.link.v1alpha1.AgentLink.Intent:output_type -> minosd.link.v1alpha1.IntentResponse
+	50,  // 118: minosd.link.v1alpha1.AgentLink.IntentReport:output_type -> minosd.link.v1alpha1.IntentReportResponse
+	54,  // 119: minosd.link.v1alpha1.AgentLink.ApplyPoll:output_type -> minosd.link.v1alpha1.ApplyPollResponse
+	68,  // 120: minosd.link.v1alpha1.AgentLink.ApplyProgress:output_type -> minosd.link.v1alpha1.ApplyProgressResponse
+	72,  // 121: minosd.link.v1alpha1.AgentLink.ApplyWait:output_type -> minosd.link.v1alpha1.ApplyWaitResponse
+	76,  // 122: minosd.link.v1alpha1.AgentLink.AgentUpdateReport:output_type -> minosd.link.v1alpha1.AgentUpdateReportResponse
+	84,  // 123: minosd.link.v1alpha1.AgentLink.UpgradeProgress:output_type -> minosd.link.v1alpha1.UpgradeProgressResponse
+	88,  // 124: minosd.link.v1alpha1.AgentLink.ConfigImportPoll:output_type -> minosd.link.v1alpha1.ConfigImportPollResponse
+	95,  // 125: minosd.link.v1alpha1.AgentLink.ConfigImportRead:output_type -> minosd.link.v1alpha1.ConfigImportReadResponse
+	99,  // 126: minosd.link.v1alpha1.AgentLink.ReadFailed:output_type -> minosd.link.v1alpha1.ReadFailedResponse
+	103, // 127: minosd.link.v1alpha1.AgentLink.IntentMatch:output_type -> minosd.link.v1alpha1.IntentMatchResponse
+	111, // [111:128] is the sub-list for method output_type
+	94,  // [94:111] is the sub-list for method input_type
+	94,  // [94:94] is the sub-list for extension type_name
+	94,  // [94:94] is the sub-list for extension extendee
+	0,   // [0:94] is the sub-list for field type_name
 }
 
 func init() { file_minosd_link_v1alpha1_link_proto_init() }
@@ -9033,16 +9164,16 @@ func file_minosd_link_v1alpha1_link_proto_init() {
 		(*ConfigImportPollResponse_None)(nil),
 		(*ConfigImportPollResponse_Fenced)(nil),
 	}
-	file_minosd_link_v1alpha1_link_proto_msgTypes[79].OneofWrappers = []any{
+	file_minosd_link_v1alpha1_link_proto_msgTypes[80].OneofWrappers = []any{
 		(*ConfigImportReadResponse_Taken)(nil),
 		(*ConfigImportReadResponse_Fenced)(nil),
 		(*ConfigImportReadResponse_Unknown)(nil),
 	}
-	file_minosd_link_v1alpha1_link_proto_msgTypes[83].OneofWrappers = []any{
+	file_minosd_link_v1alpha1_link_proto_msgTypes[84].OneofWrappers = []any{
 		(*ReadFailedResponse_Noted)(nil),
 		(*ReadFailedResponse_Fenced)(nil),
 	}
-	file_minosd_link_v1alpha1_link_proto_msgTypes[87].OneofWrappers = []any{
+	file_minosd_link_v1alpha1_link_proto_msgTypes[88].OneofWrappers = []any{
 		(*IntentMatchResponse_Taken)(nil),
 		(*IntentMatchResponse_Changed)(nil),
 		(*IntentMatchResponse_Fenced)(nil),
@@ -9053,7 +9184,7 @@ func file_minosd_link_v1alpha1_link_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_minosd_link_v1alpha1_link_proto_rawDesc), len(file_minosd_link_v1alpha1_link_proto_rawDesc)),
 			NumEnums:      15,
-			NumMessages:   90,
+			NumMessages:   91,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

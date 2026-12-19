@@ -352,7 +352,9 @@ func (l *ImportLink) judgeRead(clusterID string, rd *importRead, reads []*linkv1
 		if !core.ReadDigestForm.MatchString(read) {
 			read = ""
 		}
-		reading.Machines = append(reading.Machines, intent.ImportMachine{ID: mid, Role: m.Role, Text: m.Text, OwnedByUpgrades: owned, Read: read, Addr: m.GetMachine()})
+		im := intent.ImportMachine{ID: mid, Role: m.Role, Text: m.Text, OwnedByUpgrades: owned, Read: read, Addr: m.GetMachine()}
+		l.keepSettings(clusterID, mid, m, &im)
+		reading.Machines = append(reading.Machines, im)
 	}
 	// A machine asked for that the read does not name was not reached.
 	for a, mid := range asked {
@@ -420,6 +422,42 @@ func (l *ImportLink) secretIn(clusterID, machineID, text string) string {
 		l.Log.Warn("a config import's read is not a text the agent sends; the machine is not kept", "cluster", clusterID, "machine", machineID, "reason", why)
 	}
 	return why
+}
+
+// settingsReasons are the reasons an agent gives for a machine read
+// without settings.
+var settingsReasons = map[string]bool{
+	"noControlPlane": true, "noCleanContract": true, "unknownContract": true,
+	"secretInSettings": true, "notFixpoint": true, "unreadable": true,
+}
+
+// keepSettings puts a machine's settings into what the hub keeps of it,
+// once the hub's own check of the settings takes them (as the agent's did
+// before it sent them); settings the check refuses are kept as the reason,
+// and their text is dropped. A reason not of the closed list is kept as
+// "unreadable".
+func (l *ImportLink) keepSettings(clusterID, machineID string, m *linkv1alpha1.ConfigImportMachine, im *intent.ImportMachine) {
+	switch {
+	case m.GetSettingsReason() != "":
+		im.SettingsReason = m.GetSettingsReason()
+		if !settingsReasons[im.SettingsReason] {
+			im.SettingsReason = core.SettingsUnreadable
+		}
+		return
+	case m.GetSettings() == "":
+		return
+	}
+	if why := core.CheckSettings(m.GetSettings(), core.TalosRedaction); why != "" {
+		if l.Log != nil {
+			l.Log.Warn("a config import's settings are not what the agent sends; they are not kept", "cluster", clusterID, "machine", machineID, "reason", why)
+		}
+		im.SettingsReason = why
+		return
+	}
+	im.Settings, im.Contract = m.GetSettings(), m.GetContract()
+	for _, c := range m.GetContracts() {
+		im.Contracts = append(im.Contracts, intent.ContractSize{Contract: c.GetContract(), Lines: int(c.GetLines()), Secret: c.GetSecret()})
+	}
 }
 
 // fitsIntent says whether the proposal of a read can be saved as an

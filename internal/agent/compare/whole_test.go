@@ -24,7 +24,7 @@ import (
 // per role or machine part.
 func wholeIntent(t *testing.T, p *Pass, addrs []string) linkclient.Intent {
 	t.Helper()
-	read, tooLarge := p.ReadImport(context.Background(), addrs)
+	read, tooLarge := p.ReadImport(context.Background(), addrs, "")
 	if tooLarge {
 		t.Fatal("the read is too large")
 	}
