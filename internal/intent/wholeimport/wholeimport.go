@@ -9,6 +9,9 @@
 // Rendering every part that reaches a machine, narrower over broader, gives
 // that machine back its own configuration: Propose checks it for every
 // machine before it answers.
+//
+// ProposeSettings places the machines' settings (talosbase's texts) the
+// same way, a tag travelling with its value.
 package wholeimport
 
 import (
@@ -16,7 +19,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"slices"
 	"strings"
 
@@ -118,10 +120,12 @@ func Propose(machines []Machine, identity IsIdentity) (Proposal, error) {
 	}
 	ms := slices.Clone(machines)
 	slices.SortFunc(ms, func(a, b Machine) int { return strings.Compare(a.ID, b.ID) })
-	for i := 1; i < len(ms); i++ {
-		if ms[i].ID == ms[i-1].ID {
-			return Proposal{}, fmt.Errorf("wholeimport: machine %q twice", ms[i].ID)
-		}
+	ids, roles := make([]string, len(ms)), make([]Role, len(ms))
+	for i, m := range ms {
+		ids[i], roles[i] = m.ID, m.Role
+	}
+	if err := distinct(ids); err != nil {
+		return Proposal{}, err
 	}
 
 	t := newTable(len(ms))
@@ -130,38 +134,67 @@ func Propose(machines []Machine, identity IsIdentity) (Proposal, error) {
 			return Proposal{}, fmt.Errorf("wholeimport: machine %s: %w", m.ID, err)
 		}
 	}
-
-	byRole := map[Role][]int{}
+	p, err := t.propose(ids, roles)
+	if err != nil {
+		return Proposal{}, err
+	}
+	owned := make([][]intent.Path, len(ms))
 	for i, m := range ms {
-		byRole[m.Role] = append(byRole[m.Role], i)
+		owned[i] = m.OwnedByUpgrades
+	}
+	p.Kept = kept(t, owned, identity)
+	if err := t.givesBack(p.Parts, ids, roles); err != nil {
+		return Proposal{}, err
+	}
+	return p, nil
+}
+
+// distinct refuses a machine id given twice; ids are sorted.
+func distinct(ids []string) error {
+	for i := 1; i < len(ids); i++ {
+		if ids[i] == ids[i-1] {
+			return fmt.Errorf("wholeimport: machine %q twice", ids[i])
+		}
+	}
+	return nil
+}
+
+// propose places every leaf the table read once for each machine: the
+// text when every machine holds it alike, a role's layer when every
+// machine of that role does, else the machine's own layer. ids and roles
+// are the table's machines, by index.
+func (t *table) propose(ids []string, roles []Role) (Proposal, error) {
+	byRole := map[Role][]int{}
+	for i, r := range roles {
+		byRole[r] = append(byRole[r], i)
 	}
 
 	base := part{}
-	roles := map[Role]*part{}
-	own := make([]part, len(ms))
+	parts := map[Role]*part{}
+	own := make([]part, len(ids))
 	for _, key := range t.order {
 		l := t.leaves[key]
-		if v, ok := l.sameOn(allOf(len(ms))); ok {
+		if v, ok := l.sameOn(allOf(len(ids))); ok {
 			base.add(l, v)
 			continue
 		}
-		covered := make([]bool, len(ms))
+		covered := make([]bool, len(ids))
 		for _, r := range []Role{ControlPlane, Worker} {
 			idx := byRole[r]
 			if len(idx) == 0 {
 				continue
 			}
 			if v, ok := l.sameOn(idx); ok {
-				if roles[r] == nil {
-					roles[r] = &part{}
+				if parts[r] == nil {
+					parts[r] = &part{}
 				}
-				roles[r].add(l, v)
+				parts[r].add(l, v)
 				for _, i := range idx {
 					covered[i] = true
 				}
 			}
 		}
-		for i := range ms {
+		for i := range ids {
 			if !covered[i] && l.values[i] != nil {
 				own[i].add(l, l.values[i])
 			}
@@ -174,8 +207,8 @@ func Propose(machines []Machine, identity IsIdentity) (Proposal, error) {
 	// still the machine's: it is written as its header, in the broadest
 	// part whose machines all hold it so, or an apply would remove it.
 	for _, id := range t.dorder {
-		bare := make([]bool, len(ms))
-		for i := range ms {
+		bare := make([]bool, len(ids))
+		for i := range ids {
 			bare[i] = t.docs[id].on[i]
 		}
 		for _, l := range t.leaves {
@@ -204,35 +237,32 @@ func Propose(machines []Machine, identity IsIdentity) (Proposal, error) {
 			if !all {
 				continue
 			}
-			if roles[r] == nil {
-				roles[r] = &part{}
+			if parts[r] == nil {
+				parts[r] = &part{}
 			}
-			roles[r].keep(id)
+			parts[r].keep(id)
 			for _, i := range idx {
 				bare[i] = false
 			}
 		}
-		for i := range ms {
+		for i := range ids {
 			if bare[i] {
 				own[i].keep(id)
 			}
 		}
 	}
 
-	var p Proposal
-	for _, m := range ms {
-		p.MachineIDs = append(p.MachineIDs, m.ID)
-	}
+	p := Proposal{MachineIDs: slices.Clone(ids)}
 	layers := 0
 	if !base.empty() {
 		text, err := base.text(t)
 		if err != nil {
 			return Proposal{}, err
 		}
-		p.Parts = append(p.Parts, Part{Target: Target{Kind: All}, Text: text, Paths: len(base.leaves), Machines: len(ms)})
+		p.Parts = append(p.Parts, Part{Target: Target{Kind: All}, Text: text, Paths: len(base.leaves), Machines: len(ids)})
 	}
 	for _, r := range []Role{ControlPlane, Worker} {
-		rp := roles[r]
+		rp := parts[r]
 		if rp == nil || rp.empty() {
 			continue
 		}
@@ -243,7 +273,7 @@ func Propose(machines []Machine, identity IsIdentity) (Proposal, error) {
 		layers++
 		p.Parts = append(p.Parts, Part{Target: Target{Kind: OfRole, Role: r}, Text: text, Paths: len(rp.leaves), Machines: len(byRole[r])})
 	}
-	for i, m := range ms {
+	for i, id := range ids {
 		if own[i].empty() {
 			continue
 		}
@@ -252,46 +282,84 @@ func Propose(machines []Machine, identity IsIdentity) (Proposal, error) {
 			return Proposal{}, err
 		}
 		layers++
-		p.Parts = append(p.Parts, Part{Target: Target{Kind: OneMachine, MachineID: m.ID}, Text: text, Paths: len(own[i].leaves), Machines: 1})
+		p.Parts = append(p.Parts, Part{Target: Target{Kind: OneMachine, MachineID: id}, Text: text, Paths: len(own[i].leaves), Machines: 1})
 	}
 	if layers > MaxLayers {
 		return Proposal{}, ErrTooManyLayers
 	}
+	return p, nil
+}
 
-	p.Kept = kept(t, ms, identity)
+// Reaches says whether a part's target reaches a machine.
+func (t Target) Reaches(id string, role Role) bool {
+	switch t.Kind {
+	case All:
+		return true
+	case OfRole:
+		return t.Role == role
+	case OneMachine:
+		return t.MachineID == id
+	}
+	return false
+}
 
-	// Every machine gets its own configuration back.
-	for i, m := range ms {
-		var reach []string
-		for _, part := range p.Parts {
-			switch {
-			case part.Target.Kind == All,
-				part.Target.Kind == OfRole && part.Target.Role == m.Role,
-				part.Target.Kind == OneMachine && part.Target.MachineID == m.ID:
-				reach = append(reach, part.Text)
-			}
-		}
-		got, gotDocs, err := leavesOf(reach)
+// givesBack holds the parts to the table: every machine gets its own
+// leaves and documents back from the parts that reach it.
+func (t *table) givesBack(parts []Part, ids []string, roles []Role) error {
+	for i, id := range ids {
+		n, err := t.differs(i, reach(parts, id, roles[i]))
 		if err != nil {
-			return Proposal{}, fmt.Errorf("wholeimport: render %s: %w", m.ID, err)
+			return fmt.Errorf("wholeimport: render %s: %w", id, err)
 		}
-		want := map[string]string{}
-		for _, key := range t.order {
-			if v := t.leaves[key].values[i]; v != nil {
-				want[key] = v.canon
-			}
-		}
-		wantDocs := map[string]bool{}
-		for _, id := range t.dorder {
-			if t.docs[id].on[i] {
-				wantDocs[id] = true
-			}
-		}
-		if !mapsEqual(got, want) || !maps.Equal(gotDocs, wantDocs) {
-			return Proposal{}, fmt.Errorf("wholeimport: the parts do not give %s its configuration back", m.ID)
+		if n != 0 {
+			return fmt.Errorf("wholeimport: the parts do not give %s its configuration back", id)
 		}
 	}
-	return p, nil
+	return nil
+}
+
+// reach is the texts of the parts that reach a machine, in their order.
+func reach(parts []Part, id string, role Role) []string {
+	var out []string
+	for _, p := range parts {
+		if p.Target.Reaches(id, role) {
+			out = append(out, p.Text)
+		}
+	}
+	return out
+}
+
+// differs merges texts narrower over broader, as the table reads them,
+// and counts the leaves and documents in which the result and machine i
+// differ.
+func (t *table) differs(i int, texts []string) (int, error) {
+	got, gotDocs, err := leavesIn(texts, t.settings)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, key := range t.order {
+		v := t.leaves[key].values[i]
+		g, ok := got[key]
+		switch {
+		case v == nil && ok, v != nil && (!ok || g != v.canon):
+			n++
+		}
+		delete(got, key)
+	}
+	n += len(got)
+	for _, id := range t.dorder {
+		if t.docs[id].on[i] != gotDocs[id] {
+			n++
+		}
+		delete(gotDocs, id)
+	}
+	for _, on := range gotDocs {
+		if on {
+			n++
+		}
+	}
+	return n, nil
 }
 
 func allOf(n int) []int {
@@ -302,21 +370,9 @@ func allOf(n int) []int {
 	return idx
 }
 
-func mapsEqual(a, b map[string]string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k, v := range a {
-		if w, ok := b[k]; !ok || w != v {
-			return false
-		}
-	}
-	return true
-}
-
 // kept lists the paths marked KeptTag and the image fields left out, by
 // document and path, with how many machines hold each.
-func kept(t *table, ms []Machine, identity IsIdentity) []Kept {
+func kept(t *table, owned [][]intent.Path, identity IsIdentity) []Kept {
 	var out []Kept
 	for _, key := range t.order {
 		l := t.leaves[key]
@@ -337,8 +393,8 @@ func kept(t *table, ms []Machine, identity IsIdentity) []Kept {
 	}
 	images := map[intent.Path]int{}
 	var order []intent.Path
-	for _, m := range ms {
-		for _, p := range m.OwnedByUpgrades {
+	for _, ps := range owned {
+		for _, p := range ps {
 			if images[p] == 0 {
 				order = append(order, p)
 			}
@@ -396,16 +452,30 @@ func (l *leaf) sameOn(idx []int) (*value, bool) {
 }
 
 type table struct {
-	n      int
-	docs   map[string]*doc
-	dorder []string
-	leaves map[string]*leaf
-	order  []string
+	n int
+	// settings reads settings texts (talosbase): a value tagged !replace,
+	// and a map holding `$patch`, is one leaf; a document removed whole
+	// (its header and `$patch: delete`) is one leaf at the document; the
+	// v1alpha1 document may name no version.
+	settings bool
+	docs     map[string]*doc
+	dorder   []string
+	leaves   map[string]*leaf
+	order    []string
 }
 
 func newTable(n int) *table {
 	return &table{n: n, docs: map[string]*doc{}, leaves: map[string]*leaf{}}
 }
+
+func newSettingsTable(n int) *table {
+	t := newTable(n)
+	t.settings = true
+	return t
+}
+
+// patchKey is the key of a document's `$patch`.
+const patchKey = "$patch"
 
 // headerKeys are the fields that name a document rather than set it.
 var headerKeys = map[string]bool{"version": true, "apiVersion": true, "kind": true, "name": true}
@@ -441,6 +511,15 @@ func (t *table) read(i int, text string) error {
 		for j := 0; j+1 < len(m.Content); j += 2 {
 			k := m.Content[j].Value
 			if headerKeys[k] && isHeader(d, k) {
+				continue
+			}
+			if t.settings && k == patchKey {
+				// The document removed whole: one value, at the
+				// document, so that a narrower part's field of it, or
+				// a broader one's, is what it replaces.
+				if err := t.put(i, d, d.id, []string{k}, m.Content[j+1]); err != nil {
+					return err
+				}
 				continue
 			}
 			if err := t.walk(i, d, []string{k}, m.Content[j+1]); err != nil {
@@ -503,6 +582,10 @@ func (t *table) docOf(m *yaml.Node) (*doc, error) {
 	} else if v := get("version"); v != nil && v.Kind == yaml.ScalarNode {
 		id = "v1alpha1"
 		header = str("version", v.Value)
+	} else if t.settings {
+		// A settings text writes the v1alpha1 document without its
+		// version, as Talos's patches do.
+		id = "v1alpha1"
 	} else {
 		return nil, errors.New("a document that names no kind")
 	}
@@ -524,7 +607,7 @@ func (t *table) walk(i int, d *doc, names []string, n *yaml.Node) error {
 	if n.Kind == yaml.AliasNode || n.Anchor != "" {
 		return errors.New("an anchor or alias")
 	}
-	if n.Kind == yaml.MappingNode && len(n.Content) > 0 {
+	if n.Kind == yaml.MappingNode && len(n.Content) > 0 && !t.whole(n) {
 		for j := 0; j+1 < len(n.Content); j += 2 {
 			k := n.Content[j]
 			if k.Kind != yaml.ScalarNode {
@@ -536,11 +619,35 @@ func (t *table) walk(i int, d *doc, names []string, n *yaml.Node) error {
 		}
 		return nil
 	}
+	return t.put(i, d, d.id+"\x00"+strings.Join(names, "\x00"), names, n)
+}
+
+// whole says whether a map is one value: in a settings text, one tagged
+// (!replace) or one holding `$patch` (Talos's delete, written by hand).
+func (t *table) whole(n *yaml.Node) bool {
+	if !t.settings {
+		return false
+	}
+	if n.Tag != "" && n.Tag != "!!map" {
+		return true
+	}
+	for j := 0; j+1 < len(n.Content); j += 2 {
+		if n.Content[j].Value == patchKey {
+			return true
+		}
+	}
+	return false
+}
+
+// put keeps machine i's value of a leaf.
+func (t *table) put(i int, d *doc, key string, names []string, n *yaml.Node) error {
+	if n.Kind == yaml.AliasNode || n.Anchor != "" {
+		return errors.New("an anchor or alias")
+	}
 	canon, err := canonical(n)
 	if err != nil {
 		return err
 	}
-	key := d.id + "\x00" + strings.Join(names, "\x00")
 	l := t.leaves[key]
 	if l == nil {
 		l = &leaf{key: key, doc: d, names: names, values: make([]*value, t.n)}
@@ -674,10 +781,16 @@ func cleanCopy(n *yaml.Node) *yaml.Node {
 // replacing an earlier one's at the same path (a list whole), and gives
 // each leaf's canonical value by its key.
 func leavesOf(texts []string) (map[string]string, map[string]bool, error) {
+	return leavesIn(texts, false)
+}
+
+// leavesIn is leavesOf for texts read as settings when settings is set.
+func leavesIn(texts []string, settings bool) (map[string]string, map[string]bool, error) {
 	out := map[string]string{}
 	docs := map[string]bool{}
 	for _, text := range texts {
 		t := newTable(1)
+		t.settings = settings
 		if err := t.read(0, text); err != nil {
 			return nil, nil, err
 		}

@@ -2,6 +2,7 @@ package wholeimport
 
 import (
 	"errors"
+	"maps"
 	"strings"
 	"testing"
 
@@ -134,7 +135,7 @@ func TestEveryMachineGetsItsConfigurationBack(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !mapsEqual(got, want) {
+		if !maps.Equal(got, want) {
 			t.Errorf("%s: got %v\nwant %v", m.ID, got, want)
 		}
 	}

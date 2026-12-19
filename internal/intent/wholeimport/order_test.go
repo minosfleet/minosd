@@ -1,6 +1,7 @@
 package wholeimport
 
 import (
+	"maps"
 	"strings"
 	"testing"
 )
@@ -83,7 +84,7 @@ func TestOrderLikeMovesOnlyWhereAKeyIsWritten(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !mapsEqual(a, b) {
+	if !maps.Equal(a, b) {
 		t.Errorf("a value changed:\n%v\n%v", a, b)
 	}
 	if _, err := OrderLike("- a\n", like); err == nil || !strings.Contains(err.Error(), "not a mapping") {
