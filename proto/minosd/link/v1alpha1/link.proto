@@ -1617,6 +1617,10 @@ message ConfigImportOffer {
   // once, at most 256; empty for every machine of the cluster. The agent
   // reads no other machine.
   repeated string machines = 2;
+  // The version contract of Talos's generated base the settings are taken
+  // from ("1.12", "1.13", "1.14"); empty for the agent to infer it on a
+  // control plane of the read.
+  string contract = 3;
 }
 
 message NoConfigImport {}
@@ -1645,6 +1649,32 @@ message ConfigImportMachine {
   // digits. An apply request made after this read may carry it back
   // (MachineShown.read); empty with reason, and from an agent before it.
   string read = 6;
+  // The machine's settings: the difference from Talos's generated base of
+  // contract, as one text of Talos patch documents with the tags !replace
+  // and !remove, the image fields of owned_by_upgrades left out. Empty
+  // with reason or settings_reason, and from an agent before it.
+  string settings = 7;
+  // Why the machine was read and its settings were not taken:
+  // noControlPlane (no control plane of the read holds the cluster's
+  // secrets bundle the base needs), noCleanContract, unknownContract,
+  // secretInSettings, notFixpoint or unreadable. settings is then empty.
+  string settings_reason = 8;
+  // The contract settings was taken from; empty with settings_reason.
+  string contract = 9;
+  // The size of the settings for every contract tried, on the control
+  // plane the contract was inferred on; the same on every machine of a
+  // read, empty with settings_reason or when none was tried.
+  repeated ConfigImportContract contracts = 10;
+}
+
+// A contract's size, as the agent measured it.
+message ConfigImportContract {
+  string contract = 1;
+  // Lines of the settings for that contract.
+  uint32 lines = 2;
+  // The settings for that contract would hold a cluster secret (its base
+  // lays the secrets out elsewhere); never chosen while another is not.
+  bool secret = 3;
 }
 
 message ConfigImportReadRequest {

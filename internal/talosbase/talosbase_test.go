@@ -240,7 +240,7 @@ func TestInferContract(t *testing.T) {
 				t.Fatal(err)
 			}
 			for role, live := range map[machine.Type]config.Provider{machine.TypeControlPlane: cp, machine.TypeWorker: w} {
-				ch, err := InferContract(live, bundle, role)
+				ch, err := InferContract(live, bundle, role, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -342,7 +342,7 @@ func TestNoCleanContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ch, err := InferContract(live, bundle, machine.TypeControlPlane)
+	ch, err := InferContract(live, bundle, machine.TypeControlPlane, nil)
 	if !errors.Is(err, ErrNoCleanContract) || ch.Contract != nil {
 		t.Fatalf("InferContract: %v, contract %v; want ErrNoCleanContract and none", err, ch.Contract)
 	}
@@ -426,7 +426,7 @@ func TestHoldsSecret(t *testing.T) {
 						t.Errorf("created on %s (patched %v), %s, %s: HoldsSecret %v, want %v", made, patched, role, c.name, s.HoldsSecret, c.want)
 					}
 				}
-				ch, err := InferContract(live, own, role)
+				ch, err := InferContract(live, own, role, nil)
 				if err != nil {
 					t.Fatal(err)
 				}

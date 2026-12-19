@@ -59,7 +59,7 @@ func (s *scripted) ConfigImportRead(_ context.Context, epoch uint64, stream, req
 
 // importing makes the fixture's agent one that reads imports with the
 // setting, its snapshot naming two machines; read records the machines
-// ReadImport was given.
+// ReadImport was given, each followed by the contract it was given.
 func importing(f *fixture, setting string, tooLarge bool) *[][]string {
 	f.reads = observe.Snapshot{KeyGen: "k1", Objects: []observe.Object{
 		{Machine: "10.0.0.1", Kind: observe.KindVersion, Fields: []observe.Field{{Path: "tag", Value: observe.Value{Kind: observe.KindClear, Clear: "v1.14.5"}}}},
@@ -70,9 +70,9 @@ func importing(f *fixture, setting string, tooLarge bool) *[][]string {
 		read [][]string
 	)
 	f.agent.cfg.ConfigImport = setting
-	f.agent.cfg.ReadImport = func(_ context.Context, machines []string) ([]linkclient.ConfigImportMachine, bool) {
+	f.agent.cfg.ReadImport = func(_ context.Context, machines []string, contract string) ([]linkclient.ConfigImportMachine, bool) {
 		mu.Lock()
-		read = append(read, slices.Clone(machines))
+		read = append(read, append(slices.Clone(machines), "contract="+contract))
 		mu.Unlock()
 		if tooLarge {
 			return nil, true
@@ -99,14 +99,14 @@ func withImports(link *scripted, offer *linkclient.ConfigImportOffer) *importScr
 // its own call with the total.
 func TestAnImportReadsOnlyTheSnapshotsMachines(t *testing.T) {
 	link := &scripted{has: true, configImports: true}
-	sc := withImports(link, &linkclient.ConfigImportOffer{Request: "ci-000000000000000000000001", Machines: []string{"10.0.0.2", "192.0.2.77"}})
+	sc := withImports(link, &linkclient.ConfigImportOffer{Request: "ci-000000000000000000000001", Machines: []string{"10.0.0.2", "192.0.2.77"}, Contract: "1.13"})
 	f := newFixture(t, link)
 	read := importing(f, linkclient.ConfigImportAllowed, false)
 	f.start()
 	f.eventually("the read sent", func() bool { return link.count("importread ") >= 2 })
 	f.end()
-	if len(*read) != 1 || !slices.Equal((*read)[0], []string{"10.0.0.2"}) {
-		t.Errorf("ReadImport was given %v, want only 10.0.0.2", *read)
+	if len(*read) != 1 || !slices.Equal((*read)[0], []string{"10.0.0.2", "contract=1.13"}) {
+		t.Errorf("ReadImport was given %v, want only 10.0.0.2 with the offer's contract", *read)
 	}
 	if len(sc.sent) != 2 || sc.sent[0].Machine != "10.0.0.2" || sc.sent[1].Machine != "192.0.2.77" || sc.sent[1].Reason != linkclient.ImportUnreachable || sc.sent[1].Text != "" {
 		t.Errorf("sent %+v", sc.sent)
@@ -131,7 +131,7 @@ func TestAnImportOfEveryMachine(t *testing.T) {
 	f.start()
 	f.eventually("the read sent", func() bool { return link.count("importread ") >= 2 })
 	f.end()
-	if len(*read) != 1 || !slices.Equal((*read)[0], []string{"10.0.0.1", "10.0.0.2"}) {
+	if len(*read) != 1 || !slices.Equal((*read)[0], []string{"10.0.0.1", "10.0.0.2", "contract="}) {
 		t.Errorf("ReadImport was given %v", *read)
 	}
 	if len(sc.sent) != 2 {

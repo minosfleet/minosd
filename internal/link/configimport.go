@@ -100,9 +100,13 @@ func (r *importReads) dropOf(clusterID string, epoch int64) {
 
 // size is what one machine of a read holds in the pool.
 func importMachineSize(m *linkv1alpha1.ConfigImportMachine) int {
-	n := len(m.GetText()) + len(m.GetMachine()) + len(m.GetRole()) + len(m.GetReason()) + len(m.GetRead())
+	n := len(m.GetText()) + len(m.GetMachine()) + len(m.GetRole()) + len(m.GetReason()) + len(m.GetRead()) +
+		len(m.GetSettings()) + len(m.GetSettingsReason()) + len(m.GetContract())
 	for _, p := range m.GetOwnedByUpgrades() {
 		n += len(p.GetDocument()) + len(p.GetPath())
+	}
+	for _, c := range m.GetContracts() {
+		n += len(c.GetContract()) + 8
 	}
 	return n
 }
@@ -213,6 +217,9 @@ func (s *Server) configImportPoll(ctx context.Context, id pki.AgentIdentity, req
 	return &linkv1alpha1.ConfigImportPollResponse{Reply: &linkv1alpha1.ConfigImportPollResponse_Offer{Offer: offer}}, nil
 }
 
+// contractRE is a version contract as the link names one.
+var contractRE = regexp.MustCompile(`^1\.[0-9]{1,3}$`)
+
 // configImportReadForm says whether a read is in the form the link takes.
 // What the text holds is the hook's to hold.
 func configImportReadForm(req *linkv1alpha1.ConfigImportReadRequest) bool {
@@ -224,11 +231,34 @@ func configImportReadForm(req *linkv1alpha1.ConfigImportReadRequest) bool {
 	}
 	m := req.GetMachine()
 	if m == nil || req.GetTotal() == 0 || req.GetTotal() > maxConfigImportMachines || len(m.GetMachine()) > 64 ||
-		len(m.GetText()) > maxConfigImportText || len(m.GetOwnedByUpgrades()) > 64 {
+		len(m.GetText()) > maxConfigImportText || len(m.GetOwnedByUpgrades()) > 64 ||
+		len(m.GetSettings()) > maxConfigImportText || len(m.GetContracts()) > 8 {
 		return false
 	}
 	if m.GetReason() != "" {
-		return wordRE.MatchString(m.GetReason()) && m.GetText() == "" && m.GetRole() == "" && len(m.GetOwnedByUpgrades()) == 0 && m.GetRead() == ""
+		return wordRE.MatchString(m.GetReason()) && m.GetText() == "" && m.GetRole() == "" && len(m.GetOwnedByUpgrades()) == 0 && m.GetRead() == "" &&
+			m.GetSettings() == "" && m.GetSettingsReason() == "" && m.GetContract() == "" && len(m.GetContracts()) == 0
+	}
+	// Settings, or the reason there are none, or neither from an agent
+	// before them; a contract only beside settings.
+	switch {
+	case m.GetSettingsReason() != "":
+		if !wordRE.MatchString(m.GetSettingsReason()) || m.GetSettings() != "" || m.GetContract() != "" || len(m.GetContracts()) != 0 {
+			return false
+		}
+	case m.GetSettings() != "":
+		if !contractRE.MatchString(m.GetContract()) {
+			return false
+		}
+	default:
+		if m.GetContract() != "" || len(m.GetContracts()) != 0 {
+			return false
+		}
+	}
+	for _, c := range m.GetContracts() {
+		if !contractRE.MatchString(c.GetContract()) {
+			return false
+		}
 	}
 	if m.GetRead() != "" && !intent.ReadDigestForm.MatchString(m.GetRead()) {
 		return false

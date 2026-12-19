@@ -3,6 +3,7 @@ package linkclient
 import (
 	"context"
 	"errors"
+	"math"
 	"regexp"
 
 	"connectrpc.com/connect"
@@ -33,6 +34,20 @@ const (
 	ImportSecretCopied = "secretCopied"
 )
 
+// The reasons a machine is read and its settings are not taken, of the
+// closed list.
+const (
+	SettingsNoControlPlane   = "noControlPlane"
+	SettingsNoCleanContract  = "noCleanContract"
+	SettingsUnknownContract  = "unknownContract"
+	SettingsSecretInSettings = "secretInSettings"
+	SettingsNotFixpoint      = "notFixpoint"
+	SettingsUnreadable       = "unreadable"
+)
+
+// contractForm is a version contract as the link names one.
+var contractForm = regexp.MustCompile(`^1\.[0-9]{1,3}$`)
+
 // ErrImportUnknown says that the hub has no such import offered in this
 // session: the agent sends no more of it.
 var ErrImportUnknown = errors.New("linkclient: the hub has no such config import in this session")
@@ -44,6 +59,16 @@ var configImportForm = regexp.MustCompile(`^ci-[0-9a-f]{24}$`)
 type ConfigImportOffer struct {
 	Request  string
 	Machines []string
+	// Contract is the contract of the base the settings are taken from;
+	// empty for the agent to infer it.
+	Contract string
+}
+
+// ContractSize is a contract's size, as the agent measured it.
+type ContractSize struct {
+	Contract string
+	Lines    int
+	Secret   bool
 }
 
 // ImportPath is a field path of a read, as the intent's paths are written.
@@ -63,6 +88,14 @@ type ConfigImportMachine struct {
 	// Read is the keyed digest of Text (intent.ReadDigestForm); empty with
 	// Reason.
 	Read string
+	// Settings is the difference from Talos's generated base of Contract,
+	// as one text with !replace and !remove; empty with Reason or
+	// SettingsReason.
+	Settings       string
+	SettingsReason string
+	Contract       string
+	// Contracts are the sizes of every contract tried.
+	Contracts []ContractSize
 }
 
 func configImportSetting(s string) linkv1alpha1.ConfigImportSetting {
@@ -95,7 +128,8 @@ func (c *Client) ConfigImportPoll(ctx context.Context, epoch uint64, stream stri
 		return ConfigImportOffer{}, false, ErrFenced
 	case *linkv1alpha1.ConfigImportPollResponse_Offer:
 		o := r.Offer
-		if !configImportForm.MatchString(o.GetRequest()) || len(o.GetMachines()) > MaxConfigImportMachines {
+		if !configImportForm.MatchString(o.GetRequest()) || len(o.GetMachines()) > MaxConfigImportMachines ||
+			(o.GetContract() != "" && !contractForm.MatchString(o.GetContract())) {
 			return ConfigImportOffer{}, false, ErrBadAnswer
 		}
 		seen := map[string]bool{}
@@ -105,7 +139,7 @@ func (c *Client) ConfigImportPoll(ctx context.Context, epoch uint64, stream stri
 			}
 			seen[m] = true
 		}
-		return ConfigImportOffer{Request: o.GetRequest(), Machines: append([]string(nil), o.GetMachines()...)}, true, nil
+		return ConfigImportOffer{Request: o.GetRequest(), Machines: append([]string(nil), o.GetMachines()...), Contract: o.GetContract()}, true, nil
 	}
 	return ConfigImportOffer{}, false, ErrBadAnswer
 }
@@ -123,7 +157,11 @@ func (c *Client) ConfigImportRead(ctx context.Context, epoch uint64, stream, req
 	}
 	req := &linkv1alpha1.ConfigImportReadRequest{Epoch: epoch, Stream: stream, Request: request, Total: total, TooLarge: m == nil}
 	if m != nil {
-		pm := &linkv1alpha1.ConfigImportMachine{Machine: m.Machine, Role: m.Role, Text: m.Text, Reason: m.Reason, Read: m.Read}
+		pm := &linkv1alpha1.ConfigImportMachine{Machine: m.Machine, Role: m.Role, Text: m.Text, Reason: m.Reason, Read: m.Read,
+			Settings: m.Settings, SettingsReason: m.SettingsReason, Contract: m.Contract}
+		for _, c := range m.Contracts {
+			pm.Contracts = append(pm.Contracts, &linkv1alpha1.ConfigImportContract{Contract: c.Contract, Lines: uint32(min(max(c.Lines, 0), math.MaxUint32)), Secret: c.Secret})
+		}
 		for _, p := range m.OwnedByUpgrades {
 			pm.OwnedByUpgrades = append(pm.OwnedByUpgrades, &linkv1alpha1.ConfigImportPath{Document: p.Document, Path: p.Path})
 		}

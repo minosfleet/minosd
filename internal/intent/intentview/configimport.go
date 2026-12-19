@@ -35,6 +35,22 @@ type ImportMachine struct {
 	Read string `json:"read,omitempty"`
 	// Addr is that address.
 	Addr string `json:"addr,omitempty"`
+	// Settings is the machine's difference from Talos's generated base of
+	// Contract, one text with !replace and !remove, as the agent sent it
+	// and the hub checked it (core.CheckSettings); SettingsReason says why
+	// there is none. Both empty from an agent before them.
+	Settings       string `json:"settings,omitempty"`
+	SettingsReason string `json:"settingsReason,omitempty"`
+	Contract       string `json:"contract,omitempty"`
+	// Contracts are the sizes of the contracts the agent tried.
+	Contracts []ContractSize `json:"contracts,omitempty"`
+}
+
+// ContractSize is a contract's size, as the agent measured it.
+type ContractSize struct {
+	Contract string `json:"contract"`
+	Lines    int    `json:"lines"`
+	Secret   bool   `json:"secret,omitempty"`
 }
 
 // ImportPath is a field path of a read.

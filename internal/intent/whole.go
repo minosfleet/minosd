@@ -33,6 +33,8 @@ var upgradeOwned = map[string][][]string{
 	"KubeSchedulerConfig":         {{"image"}},
 	"KubeProxyConfig":             {{"image"}},
 	"KubeletConfig":               {{"image"}},
+	// Since 1.14 the installer's image may stand in its own document.
+	"UnattendedInstallConfig": {{"installer", "image"}},
 }
 
 // UpgradeOwned are the image fields upgrades own in a document of a kind

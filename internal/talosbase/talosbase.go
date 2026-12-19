@@ -471,8 +471,14 @@ type Choice struct {
 // another layout puts the cluster's secrets in them. The choice is the
 // cluster's once made: 1.12 and 1.13 bases differ by a few lines only, and
 // an owner's edit could tip a second inference.
-func InferContract(live config.Provider, bundle *secrets.Bundle, role machine.Type) (Choice, error) {
+func InferContract(live config.Provider, bundle *secrets.Bundle, role machine.Type, owned Owned) (Choice, error) {
 	ch := Choice{Lines: map[string]int{}, Secret: map[string]bool{}}
+	// The inputs are read from live itself: the Kubernetes version is in
+	// an image field owned may name.
+	stripped, err := Strip(live, owned)
+	if err != nil {
+		return Choice{}, err
+	}
 	for _, c := range Contracts() {
 		in, err := InputsOf(live, c)
 		if err != nil {
@@ -482,7 +488,10 @@ func InferContract(live config.Provider, bundle *secrets.Bundle, role machine.Ty
 		if err != nil {
 			return Choice{}, err
 		}
-		s, err := Difference(base, live)
+		if base, err = Strip(base, owned); err != nil {
+			return Choice{}, err
+		}
+		s, err := Difference(base, stripped)
 		if err != nil {
 			return Choice{}, err
 		}
@@ -517,6 +526,77 @@ func choose(cs []*config.VersionContract, lines map[string]int, secret map[strin
 		}
 	}
 	return best
+}
+
+// Owned names fields of a document kind ("" for the machine configuration)
+// as field names from the document's top: the fields Strip takes away.
+type Owned func(kind string) [][]string
+
+// Strip is the configuration without the fields owned names, where it
+// holds them: the image fields upgrades own, which settings never carry
+// (an apply takes them from the machine). Base and live are stripped
+// alike before their difference is computed.
+func Strip(c config.Provider, owned Owned) (p config.Provider, err error) {
+	defer func() {
+		if recover() != nil {
+			p, err = nil, ErrInternal
+		}
+	}()
+	if owned == nil {
+		return c, nil
+	}
+	docs, order, err := documents(c)
+	if err != nil {
+		return nil, err
+	}
+	var dels []map[string]any
+	for _, id := range order {
+		d := docs[id]
+		kind, _ := d.head["kind"].(string)
+		del := map[string]any{}
+		for _, f := range owned(kind) {
+			if !holds(d.body, f) {
+				continue
+			}
+			at := del
+			for _, name := range f[:len(f)-1] {
+				next, ok := at[name].(map[string]any)
+				if !ok {
+					next = map[string]any{}
+					at[name] = next
+				}
+				at = next
+			}
+			at[f[len(f)-1]] = map[string]any{"$patch": "delete"}
+		}
+		if len(del) == 0 {
+			continue
+		}
+		dels = append(dels, with(clone(d.head), del))
+	}
+	if len(dels) == 0 {
+		return c, nil
+	}
+	b, err := stream(dels)
+	if err != nil {
+		return nil, err
+	}
+	return Render(c, Settings{Deletions: b})
+}
+
+// holds says whether body has a value at the path of field names.
+func holds(body map[string]any, f []string) bool {
+	var at any = body
+	for _, name := range f {
+		m, ok := at.(map[string]any)
+		if !ok {
+			return false
+		}
+		if at, ok = m[name]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // Load reads a configuration as a machine returns it, with Talos's own
