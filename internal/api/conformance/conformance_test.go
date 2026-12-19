@@ -1967,7 +1967,7 @@ func testAttachLinks(t *testing.T, h *harness) {
 		}
 		wantStatus(t, "read", read.StatusCode(), http.StatusOK, read.Body)
 		want := asJSON(t, resp.Body).(map[string]any)
-		for _, onlyOnCreate := range []string{"secretUrl", "fetchTrust", "agentImage", "talosPatches", "clusterState", "talosVersions"} {
+		for _, onlyOnCreate := range []string{"secretUrl", "fetchTrust", "viaAgents", "viaAgentsNotOffered", "agentImage", "talosPatches", "clusterState", "talosVersions"} {
 			delete(want, onlyOnCreate)
 		}
 		wantSame(t, "read after create", read.Body, want)
