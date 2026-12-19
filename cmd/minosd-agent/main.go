@@ -189,7 +189,7 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	collector := newCollector(keys, workloads)
+	collector := newCollector(keys, workloads, log)
 	// The engine is built before the loop, and only in the manage mode.
 	applier, err := engineFor(o.mode, func() (run.Applier, error) { return newEngine(log) })
 	if err != nil {
@@ -423,8 +423,9 @@ func term(process, leading context.Context, a reporter) {
 }
 
 // newCollector is the reader of the cluster as the command runs it.
-func newCollector(keys observe.KeyStore, workloads observe.SystemWorkloads) *observe.Collector {
+func newCollector(keys observe.KeyStore, workloads observe.SystemWorkloads, log *slog.Logger) *observe.Collector {
 	return &observe.Collector{
+		Log: log,
 		// The credential is the one the cluster issues to this pod and
 		// renews; it is read for one pass and stays in this process.
 		Open: openMounted,

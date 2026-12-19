@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"strings"
 	"sync"
 	"testing"
 
@@ -186,9 +187,18 @@ func TestOneControlPlanesOwnMemberIsNotTheCluster(t *testing.T) {
 	if cp, wk := roles(ms); cp != 1 || wk != 2 {
 		t.Fatalf("listed %d control planes and %d workers, want 1 and 2: %+v", cp, wk, ms)
 	}
-	// With the API servers' addresses unreadable, the members are said
-	// to be partial.
+	// With the API servers' addresses unreadable, the machines are
+	// listed from the Nodes as their Talos says, and the list says so.
 	src.cerr = errors.New("unreadable")
+	ms, err = listMachines(context.Background(), src, nodes)
+	if !errors.Is(err, errNoControlPlanes) || errors.Is(err, ErrNoAPIServerAddresses) {
+		t.Fatalf("err = %v; want errNoControlPlanes", err)
+	}
+	if cp, wk := roles(ms); cp != 1 || wk != 2 {
+		t.Fatalf("listed %d control planes and %d workers, want 1 and 2: %+v", cp, wk, ms)
+	}
+	// With no machine that answers, the members are said to be partial.
+	src.types = nil
 	if ms, err := listMachines(context.Background(), src, nodes); !errors.Is(err, ErrMembersPartial) || len(ms) != 1 {
 		t.Fatalf("err = %v, %d members; want ErrMembersPartial with the one member", err, len(ms))
 	}
@@ -384,8 +394,9 @@ func TestNoSourceOfControlPlanes(t *testing.T) {
 		t.Fatalf("members that miss Nodes: %v %+v, want ErrMembersPartial", err, ms)
 	}
 	nodes.asks = asks
-	src.members, src.merr = nil, errors.New("members unreadable")
-	if _, err := listMachines(context.Background(), src, nodes); err == nil || err.Error() != "members unreadable" {
+	unreadable := errors.New("members unreadable")
+	src.members, src.merr = nil, unreadable
+	if _, err := listMachines(context.Background(), src, nodes); !errors.Is(err, unreadable) {
 		t.Fatalf("err = %v, want the members' own error", err)
 	}
 }
@@ -585,5 +596,195 @@ func TestANodesLoopbackAddressIsNeverAsked(t *testing.T) {
 				t.Errorf("%s was asked", a)
 			}
 		}
+	}
+}
+
+// notFound is the COSI client's answer for a resource Talos does not hold.
+type notFound struct{}
+
+func (notFound) Error() string {
+	return "resource Endpoints.kubernetes.talos.dev kube-apiserver not found"
+}
+func (notFound) NotFoundError() {}
+
+// The author's cluster after a Talos upgrade (2026-12-19): discovery off,
+// and the control planes' Talos never filled the API servers' addresses,
+// because the cluster endpoint resolved where nothing answered. The
+// machines are listed from the Nodes, each control plane confirmed by its
+// own type read through Talos; the list says how it was made, so that no
+// engine takes it.
+func TestWithoutTheAPIServersAddressesTalosTellsTheControlPlanes(t *testing.T) {
+	for name, set := range map[string]func(*fakeSight){
+		"the resource is missing": func(s *fakeSight) { s.cps, s.cerr = nil, notFound{} },
+		"the resource names none": func(s *fakeSight) { s.cps = nil },
+		"it names none to dial":   func(s *fakeSight) { s.cps = addrs("127.0.0.1") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			src, nodes := nd14()
+			set(src)
+			ms, err := listMachines(context.Background(), src, nodes)
+			if !errors.Is(err, ErrNoAPIServerAddresses) || errors.Is(err, ErrRolesConflict) || errors.Is(err, ErrRolesUnconfirmed) {
+				t.Fatalf("err = %v, want ErrNoAPIServerAddresses alone", err)
+			}
+			if cp, wk := roles(ms); cp != 3 || wk != 2 {
+				t.Fatalf("listed %d control planes and %d workers, want 3 and 2: %+v", cp, wk, ms)
+			}
+			for _, m := range ms {
+				if !m.FromNode || len(m.Addresses) != 1 {
+					t.Errorf("machine %+v is not marked as listed from its Node", m)
+				}
+			}
+		})
+	}
+}
+
+// A Node's name is the kubelet's word: a worker that names itself as a
+// control plane stays a worker, and one that etcd names and whose machine
+// says it is a worker is a conflict.
+func TestWithoutTheAPIServersAddressesANodesNameMakesNoControlPlane(t *testing.T) {
+	src, nodes := nd14()
+	src.cps, src.cerr = nil, notFound{}
+	nodes.list = append(nodes.list, KubeNode{Name: "controlplane-4", InternalIPs: addrs("10.122.0.9")})
+	src.types["10.122.0.9"] = "worker"
+	ms, err := listMachines(context.Background(), src, nodes)
+	if err == nil || errors.Is(err, ErrRolesConflict) {
+		t.Fatalf("err = %v, want ErrNoAPIServerAddresses without a conflict", err)
+	}
+	if cp, wk := roles(ms); cp != 3 || wk != 3 {
+		t.Fatalf("listed %d control planes and %d workers, want 3 and 3: %+v", cp, wk, ms)
+	}
+	src.etcd["10.122.0.2"] = append(src.etcd["10.122.0.2"], EtcdMember{ID: 4, Hostname: "controlplane-4"})
+	if _, err := listMachines(context.Background(), src, nodes); !errors.Is(err, ErrRolesConflict) {
+		t.Fatalf("etcd names a machine that says it is a worker: err = %v, want ErrRolesConflict", err)
+	}
+	// A Node that names a control plane's address is a conflict, not a
+	// second control plane.
+	src, nodes = nd14()
+	src.cps, src.cerr = nil, notFound{}
+	nodes.list = append(nodes.list, KubeNode{Name: "liar", InternalIPs: addrs("10.122.0.2")})
+	if _, err := listMachines(context.Background(), src, nodes); !errors.Is(err, ErrRolesConflict) {
+		t.Fatalf("two Nodes at one address: err = %v, want ErrRolesConflict", err)
+	}
+}
+
+// With no machine that says it is a control plane there is no list, and
+// the failure says why in words: what discovery, the API servers'
+// addresses and the Nodes gave.
+func TestWhyNoMachineIsListed(t *testing.T) {
+	forbidden := apierrors.NewForbidden(schema.GroupResource{Resource: "nodes"}, "", errors.New("no"))
+	for name, c := range map[string]struct {
+		set   func(*fakeSight, *fakeNodes) NodeLister
+		want  SightFailure
+		noAPI bool
+	}{
+		"no machine answers": {
+			set: func(s *fakeSight, n *fakeNodes) NodeLister {
+				s.cps, s.cerr, s.types = nil, notFound{}, nil
+				return n
+			},
+			want:  SightFailure{Discovery: "none", APIServers: "missing", Nodes: "listed", Roles: "unconfirmed"},
+			noAPI: true,
+		},
+		"every machine says it is a worker": {
+			set: func(s *fakeSight, n *fakeNodes) NodeLister {
+				s.cps = nil
+				for a := range s.types {
+					s.types[a] = "worker"
+				}
+				return n
+			},
+			want:  SightFailure{Discovery: "none", APIServers: "missing", Nodes: "listed", Roles: "noneSaid"},
+			noAPI: true,
+		},
+		"the Nodes are refused": {
+			set: func(s *fakeSight, n *fakeNodes) NodeLister {
+				s.cps, s.cerr = nil, notFound{}
+				n.err = forbidden
+				return n
+			},
+			want:  SightFailure{Discovery: "none", APIServers: "missing", Nodes: "forbidden"},
+			noAPI: true,
+		},
+		"no right to the Nodes": {
+			set: func(s *fakeSight, _ *fakeNodes) NodeLister {
+				s.cps, s.cerr = nil, notFound{}
+				return nil
+			},
+			want:  SightFailure{Discovery: "none", APIServers: "missing", Nodes: "forbidden"},
+			noAPI: true,
+		},
+		"Talos times out": {
+			set: func(s *fakeSight, n *fakeNodes) NodeLister {
+				s.cps, s.cerr, s.merr = nil, context.DeadlineExceeded, nil
+				n.err = errors.New("the API server did not answer")
+				return n
+			},
+			want: SightFailure{Discovery: "none", APIServers: "timeout", Nodes: "unreadable"},
+		},
+		"the Node list fails": {
+			set: func(s *fakeSight, n *fakeNodes) NodeLister {
+				n.err = context.DeadlineExceeded
+				return n
+			},
+			want: SightFailure{Discovery: "none", APIServers: "listed", Nodes: "timeout"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			src, nodes := nd14()
+			lister := c.set(src, nodes)
+			ms, err := listMachines(context.Background(), src, lister)
+			var f *SightFailure
+			if ms != nil || !errors.As(err, &f) {
+				t.Fatalf("%d members, err = %v; want no list and a SightFailure", len(ms), err)
+			}
+			if f.Discovery != c.want.Discovery || f.APIServers != c.want.APIServers || f.Nodes != c.want.Nodes || f.Roles != c.want.Roles {
+				t.Errorf("failure %+v, want %+v", *f, c.want)
+			}
+			if errors.Is(err, ErrNoAPIServerAddresses) != c.noAPI {
+				t.Errorf("ErrNoAPIServerAddresses: %v, want %v", errors.Is(err, ErrNoAPIServerAddresses), c.noAPI)
+			}
+			if strings.Contains(err.Error(), "not found") || strings.Contains(err.Error(), "did not answer") {
+				t.Errorf("the failure's text carries a source's own text: %q", err.Error())
+			}
+		})
+	}
+}
+
+// A pass whose list was made without the API servers' addresses reads the
+// machines and says that the list is not whole; a pass that lists nothing
+// keeps why for the hub.
+func TestCollectWithoutTheAPIServersAddresses(t *testing.T) {
+	cp, wk := "10.0.0.2", "10.0.0.5"
+	f := &fakeTalos{
+		members: []Member{
+			{ID: "cp", MachineType: MachineTypeControlPlane, ControlPlane: true, Addresses: addrs(cp), FromNode: true},
+			{ID: "wk", MachineType: MachineTypeWorker, Addresses: addrs(wk), FromNode: true},
+		},
+		membersEr: ErrNoAPIServerAddresses,
+		versions:  map[string]Version{cp: {Tag: "v1.14.7", OS: "linux", Arch: "amd64"}, wk: {Tag: "v1.14.7", OS: "linux", Arch: "amd64"}},
+		configs:   map[string][]byte{cp: generatedConfig(t, machine.TypeControlPlane), wk: generatedConfig(t, machine.TypeWorker)},
+	}
+	snap, err := collector(f, testKey(t)).Collect(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kinds(snap, cp)[KindMember] != 1 || kinds(snap, wk)[KindMember] != 1 {
+		t.Errorf("the machines are not in the snapshot")
+	}
+	said := false
+	for _, p := range snap.Problems {
+		said = said || (p.Machine == "" && p.What == KindMember && p.Code == ProblemRead)
+	}
+	if !said {
+		t.Errorf("the list made without the API servers' addresses is not said: %+v", snap.Problems)
+	}
+
+	f.members, f.membersEr = nil, &SightFailure{Discovery: "none", APIServers: "missing", Nodes: "forbidden"}
+	_, err = collector(f, testKey(t)).Collect(context.Background())
+	if !errors.Is(err, ErrNoMachines) || !errors.Is(err, ErrNoAPIServerAddresses) {
+		t.Fatalf("err = %v, want ErrNoMachines that keeps ErrNoAPIServerAddresses", err)
+	}
+	if !strings.Contains(err.Error(), "API servers' addresses missing") {
+		t.Errorf("the error does not say why: %q", err.Error())
 	}
 }
