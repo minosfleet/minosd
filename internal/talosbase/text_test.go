@@ -56,8 +56,11 @@ func TestTextRoundTrip(t *testing.T) {
 				if !same {
 					t.Errorf("created on %s (patched %v), %s: the text does not render live", made, patched, role)
 				}
-				if len(d.Deletions) > 0 && !strings.Contains(string(text), ReplaceTag) && !strings.Contains(string(text), RemoveTag) && !strings.Contains(string(text), "$patch: delete") {
-					t.Errorf("created on %s, %s: deletions written without a tag", made, role)
+				// Every deletion is written, as a tag or as a whole document.
+				want := strings.Count(string(d.Deletions), "$patch: delete")
+				got := strings.Count(string(text), ReplaceTag) + strings.Count(string(text), RemoveTag) + strings.Count(string(text), "$patch: delete")
+				if got != want {
+					t.Errorf("created on %s, %s: %d deletions written as %d", made, role, want, got)
 				}
 			}
 		}
@@ -107,8 +110,8 @@ func TestTextTags(t *testing.T) {
 // TestCompileWritten: a text as a person writes it. Applied on a
 // configuration that has certSANs and a sysctl, !replace gives exactly
 // the new list, !remove takes the sysctl away, a list in a separate
-// document is replaced, and a !replace or !remove of what is not there
-// only states it or does nothing.
+// document is replaced, a !replace of absent labels states them and a
+// !remove of an absent kubelet section does nothing.
 func TestCompileWritten(t *testing.T) {
 	cp, _ := cluster(t, config.TalosVersion1_14, false)
 	start, err := patch(cp, "machine:\n  certSANs: [old.example]\n  sysctls:\n    net.core.somaxconn: \"4096\"\n    vm.swappiness: \"10\"\n")
@@ -153,6 +156,9 @@ configuration:
 	if sys["vm.swappiness"] != "10" {
 		t.Errorf("a !remove touched another sysctl: %v", sys)
 	}
+	if _, ok := m["kubelet"]; ok {
+		t.Error("a !remove of an absent section left one")
+	}
 	if got := m["nodeLabels"]; !reflect.DeepEqual(got, map[string]any{"pool": "db"}) {
 		t.Errorf("nodeLabels %v", got)
 	}
@@ -185,8 +191,102 @@ func TestDeletionsArePruned(t *testing.T) {
 	if _, err := configpatcher.Apply(configpatcher.WithConfig(cp), ps); err == nil {
 		t.Fatal("Talos took a delete of an absent path: the pruning is not needed, revisit it")
 	}
-	if _, err := Render(cp, s); err != nil {
+	r, err := Render(cp, s)
+	if err != nil {
 		t.Fatalf("Render with pruning: %v", err)
+	}
+	docs, _, err := documents(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var args any
+	for id, d := range docs {
+		if strings.Contains(id, "/KubeletConfig/") {
+			args = d.body["extraArgs"]
+		}
+	}
+	if !reflect.DeepEqual(args, map[string]any{"max-pods": "250"}) {
+		t.Errorf("extraArgs %v, want only max-pods", args)
+	}
+}
+
+// TestNestedHeaderNames: a key named name, kind or apiVersion below the top
+// of a document is a field like any other: compiled, pruned and written.
+func TestNestedHeaderNames(t *testing.T) {
+	cp, _ := cluster(t, config.TalosVersion1_14, false)
+	cni, err := patch(cp, "cluster:\n  network:\n    cni:\n      name: custom\n      urls: [https://cni.example/cni.yaml]\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := Compile([]byte("cluster:\n  network:\n    cni:\n      name: !remove\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := Render(cni, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs, _, err := documents(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := docs[v1alpha1ID].body["cluster"].(map[string]any)["network"].(map[string]any)["cni"].(map[string]any)
+	if _, ok := got["name"]; ok {
+		t.Errorf("a nested name kept after !remove: %v", got)
+	}
+
+	// The difference of a configuration that lost such a key, written and
+	// compiled back.
+	live, err := patch(cp, "apiVersion: v1alpha1\nkind: KubeAdmissionControlConfig\nname: PodSecurity\nconfiguration:\n  kind:\n    $patch: delete\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle, err := BundleOf(cp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := InputsOf(live, config.TalosVersion1_14)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := Base(in, bundle, machine.TypeControlPlane)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := Difference(base, live)
+	if err != nil {
+		t.Fatalf("Difference: %v", err)
+	}
+	text, err := Text(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(text), "kind: "+RemoveTag) {
+		t.Errorf("the nested kind's removal is not in the text:\n%s", text)
+	}
+	c, err := Compile(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := Render(base, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if same, err := sameEncoding(back, live); err != nil || !same {
+		t.Errorf("the text does not render live (%v)", err)
+	}
+}
+
+// TestCompileTakes: valid texts a person may write.
+func TestCompileTakes(t *testing.T) {
+	for name, text := range map[string]string{
+		"ending with ---":  "machine:\n  certSANs: [a.example]\n---\n",
+		"a core tag":       "machine:\n  nodeLabels:\n    zone: !!str 1\n",
+		"a named document": "apiVersion: v1alpha1\nkind: KubeletConfig\n---\napiVersion: v1alpha1\nkind: KubeAdmissionControlConfig\nname: PodSecurity\n",
+	} {
+		if _, err := Compile([]byte(text)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 
@@ -203,6 +303,16 @@ func TestCompileRefuses(t *testing.T) {
 		"remove with a value":      {"machine:\n  certSANs: !remove [a]\n", ErrRemoveValue},
 		"not a mapping":            {"- a\n- b\n", ErrNotSettings},
 		"not YAML":                 {"machine: [\n", ErrNotSettings},
+		"a tag on a key":           {"machine:\n  !replace certSANs: [a]\n", ErrUnknownTag},
+		"a tag on a document":      {"--- !replace\nmachine:\n  certSANs: [a]\n", ErrUnknownTag},
+		"a tag on a header":        {"apiVersion: v1alpha1\nkind: !replace KubeletConfig\n", ErrUnknownTag},
+		"a removed header":         {"apiVersion: v1alpha1\nkind: KubeAdmissionControlConfig\nname: !remove\n", ErrUnknownTag},
+		"a tag through a handle":   {"%TAG !e! tag:example.com,2000:\n---\nmachine:\n  certSANs: !e!replace [a]\n", ErrUnknownTag},
+		"binary":                   {"machine:\n  certSANs: [!!binary aGVsbG8=]\n", ErrUnknownTag},
+		"an alias":                 {"machine:\n  certSANs: &s !replace [a]\ncluster:\n  apiServer:\n    certSANs: *s\n", ErrNotPlain},
+		"a merge key":              {"machine:\n  nodeLabels:\n    <<: {a: b}\n", ErrNotPlain},
+		"a key twice":              {"machine:\n  certSANs: !remove\n  certSANs: [x]\n", ErrRepeated},
+		"a document twice":         {"machine:\n  certSANs: [a]\n---\nmachine:\n  certSANs: !replace [b]\n", ErrRepeated},
 	} {
 		if _, err := Compile([]byte(c.text)); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", name, err, c.want)
