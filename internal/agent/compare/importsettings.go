@@ -133,11 +133,14 @@ func machineSettings(live config.Provider, role string, bundle *secrets.Bundle, 
 	default:
 		return "", linkclient.SettingsUnreadable
 	}
-	if !rendersBack(base, stripped, judged) {
+	if !renders(base, stripped, judged) {
 		return "", linkclient.SettingsNotFixpoint
 	}
 	return judged, ""
 }
+
+// renders is rendersBack, a variable for the test that the check is made.
+var renders = rendersBack
 
 // rendersBack says whether a settings text, compiled and rendered on the
 // base, is the machine (both without the owned fields): what is sent must

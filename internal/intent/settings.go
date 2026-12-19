@@ -70,6 +70,21 @@ func CheckSettings(text string, redact Redaction) (judged, why string) {
 	if _, why := settingsPaths(s.Deletions); why != "" {
 		return "", why
 	}
+	// A document removed whole is its header alone: removals inside it
+	// would be kept beside the directive, and written out with it.
+	wholes, err := docIDs(s.Sets, true)
+	if err != nil {
+		return "", SettingsUnreadable
+	}
+	inside, err := docIDs(s.Deletions, false)
+	if err != nil {
+		return "", SettingsUnreadable
+	}
+	for id := range inside {
+		if wholes[id] {
+			return "", SettingsUnreadable
+		}
+	}
 	if len(values) > 0 {
 		_, refused := CheckDetailedWith(string(values), redact)
 		for _, r := range refused {
@@ -121,7 +136,12 @@ func settingsPaths(text []byte) (values []byte, why string) {
 					return nil, SettingsUnreadable
 				}
 			}
+			version, _ := d["apiVersion"].(string)
+			name, named := d["name"]
+			nameText, _ := name.(string)
 			switch {
+			case version != "v1alpha1", named && !nameForm.MatchString(nameText), tokenForm.MatchString(nameText):
+				return nil, SettingsUnreadable
 			case !kindForm.MatchString(kind):
 				return nil, SettingsUnreadable
 			case len(identityFields[docKind(kind)]) > 0:
@@ -191,6 +211,37 @@ func touches(kind string, v any, at []string) string {
 	}
 	return ""
 }
+
+// docIDs gives the kind and name of each document of a patch text; with
+// wholes, only of those removed whole.
+func docIDs(text []byte, wholes bool) (map[string]bool, error) {
+	out := map[string]bool{}
+	dec := yaml.NewDecoder(bytes.NewReader(text))
+	for {
+		var d map[string]any
+		err := dec.Decode(&d)
+		if errors.Is(err, io.EOF) {
+			return out, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if d == nil || (wholes && d["$patch"] != "delete") {
+			continue
+		}
+		kind, _ := d["kind"].(string)
+		name, _ := d["name"].(string)
+		out[docKind(kind)+"\x00"+name] = true
+	}
+}
+
+// nameForm is a document's name as Talos documents carry them: a word, a
+// host, an address, an interface; no space, no line, no control.
+var nameForm = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@%+-]{0,252}$`)
+
+// tokenForm is a bootstrap token's form, never a name of a removed
+// document.
+var tokenForm = regexp.MustCompile(`^[a-z0-9]{6}\.[a-z0-9]{16}$`)
 
 // kindForm is a document kind as Talos names them.
 var kindForm = regexp.MustCompile(`^[A-Z][A-Za-z0-9]{0,63}$`)
