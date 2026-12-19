@@ -21,8 +21,9 @@ import (
 // The calls of the link are unary calls of the Connect protocol with
 // protobuf messages (proto/minosd/link/v1alpha1/link.proto), and a request
 // has one form: POST, "application/proto", not compressed, at most
-// MaxCallBytes long, or the call's own larger cap for a chunk of a snapshot
-// and for the intent, apply and upgrade reports. Everything else is refused
+// MaxCallBytes long, or the call's own larger cap for a chunk of a snapshot,
+// for the intent, apply and upgrade reports, and for a machine of an import
+// read. Everything else is refused
 // before the library that decodes a call sees it.
 //
 // That is narrower than the library allows, on purpose. Its version here
@@ -203,7 +204,8 @@ func (s *Server) guarded(next http.Handler) http.Handler {
 			// before its body is read: a decoded chunk takes several times
 			// its size, and the agent sends them one after the other. A
 			// second one at the same moment does not wait: it is refused
-			// and comes again.
+			// (a chunk and a report come again; an import read ends, and
+			// the owner asks for another).
 			key := busyKey(clusterID, r.URL.Path)
 			s.chunksMu.Lock()
 			busy := s.chunks[key]
