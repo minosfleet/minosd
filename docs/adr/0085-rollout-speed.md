@@ -35,3 +35,8 @@ after a first that passed, control planes always alone.
 - A label Talos cannot write now fails `nodeNotShown` and is rolled back,
   where before it was confirmed and silently not applied.
 - The hub is upgraded before the agents.
+
+Later (2026-12-20): a control plane failing the gate before a batch is
+read again every poll within the settling time (80 s) and passes after
+three reads in a row; one missed read no longer skips the workers.
+Unhealthy for the whole time, they are skipped `controlPlanesUnhealthy`.
