@@ -61,9 +61,9 @@ var (
 	// configuration they were found for; the settings are not given.
 	ErrNotFixpoint = errors.New("talosbase: the base with the settings found is not the configuration")
 	// ErrNoCleanContract: every contract's settings would hold a secret,
-	// so no contract makes these the cluster's settings. A cluster whose
-	// etcd encryption still uses an aescbc secret (which Talos no longer
-	// generates) is such a one.
+	// so no contract makes these the cluster's settings: a machine whose
+	// secret the base holds (from the bundle) has another one. A value no
+	// base holds is kept instead (Keep).
 	ErrNoCleanContract = errors.New("talosbase: every contract's settings would hold a cluster secret")
 	// ErrInternal: the machinery failed on its input (a panic, recovered).
 	// It is not a refusal of the input: it says nothing about it.
@@ -491,7 +491,13 @@ func InferContract(live config.Provider, bundle *secrets.Bundle, role machine.Ty
 		if base, err = Strip(base, owned); err != nil {
 			return Choice{}, err
 		}
-		s, err := Difference(base, stripped)
+		// What the owner wrote where Talos redacts stays on the machine:
+		// it is no secret of the settings, under any contract.
+		kept, err := Keep(base, stripped)
+		if err != nil {
+			return Choice{}, err
+		}
+		s, err := Difference(base, kept)
 		if errors.Is(err, ErrNotFixpoint) {
 			// This contract's base cannot be turned into live by settings
 			// (Talos's patcher leaves a value of it alone): it is not a
@@ -611,6 +617,102 @@ func Strip(c config.Provider, owned Owned) (p config.Provider, err error) {
 		return nil, err
 	}
 	return Render(c, Settings{Deletions: b})
+}
+
+// Keep is live with each value Talos redacts that base does not hold at
+// the same place replaced by Marker: what the owner wrote (a registry
+// password, a WireGuard key, a disk passphrase, the SideroLink token),
+// which settings carry as KeptTag and an apply takes from the machine. A
+// value redacted where base holds one (the cluster's own secrets, from the
+// bundle) stays as it is: Difference says when it differs.
+func Keep(base, live config.Provider) (p config.Provider, err error) {
+	defer func() {
+		if recover() != nil {
+			p, err = nil, ErrInternal
+		}
+	}()
+	ld, order, err := documents(live)
+	if err != nil {
+		return nil, err
+	}
+	rd, _, err := documents(live.RedactSecrets(constants.Redacted))
+	if err != nil {
+		return nil, err
+	}
+	bd, _, err := documents(base)
+	if err != nil {
+		return nil, err
+	}
+	changed := false
+	var out []map[string]any
+	for _, id := range order {
+		d := ld[id]
+		r, ok := rd[id]
+		if !ok {
+			return nil, ErrUnreadable
+		}
+		var b any
+		if bdoc, ok := bd[id]; ok {
+			b = bdoc.body
+		}
+		body, c := keep(d.body, r.body, b)
+		changed = changed || c
+		out = append(out, with(clone(d.head), body.(map[string]any)))
+	}
+	if !changed {
+		return live, nil
+	}
+	text, err := stream(out)
+	if err != nil {
+		return nil, err
+	}
+	return Load(text)
+}
+
+// keep is l with Marker wherever its redaction r differs and b has no
+// value; b is nil where base has nothing.
+func keep(l, r, b any) (any, bool) {
+	if reflect.DeepEqual(l, r) {
+		return l, false
+	}
+	switch lv := l.(type) {
+	case map[string]any:
+		rv, ok := r.(map[string]any)
+		if !ok {
+			break
+		}
+		bv, _ := b.(map[string]any)
+		out, changed := map[string]any{}, false
+		for k, v := range lv {
+			var bk any
+			if bv != nil {
+				bk = bv[k]
+			}
+			nv, c := keep(v, rv[k], bk)
+			out[k], changed = nv, changed || c
+		}
+		return out, changed
+	case []any:
+		rv, ok := r.([]any)
+		if !ok || len(rv) != len(lv) {
+			break
+		}
+		bv, _ := b.([]any)
+		out, changed := make([]any, len(lv)), false
+		for i, v := range lv {
+			var bi any
+			if i < len(bv) {
+				bi = bv[i]
+			}
+			nv, c := keep(v, rv[i], bi)
+			out[i], changed = nv, changed || c
+		}
+		return out, changed
+	}
+	if b != nil {
+		return l, false
+	}
+	return Marker, true
 }
 
 // holds says whether body has a value at the path of field names.

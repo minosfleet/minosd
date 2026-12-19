@@ -7,6 +7,7 @@ import (
 	"io"
 
 	"github.com/siderolabs/talos/pkg/machinery/config"
+	"github.com/siderolabs/talos/pkg/machinery/constants"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -16,10 +17,19 @@ import (
 // value tagged RemoveTag removes what is at its path. Neither is data: a
 // YAML tag cannot be a field's value. Talos itself ignores both, so such a
 // text is not a plain talosctl patch.
+//
+// A value tagged KeptTag, empty, stays on the machine: a value Talos
+// redacts that the owner wrote (a registry password, a WireGuard key). In
+// the patches Compile gives it is Talos's redaction marker, which an apply
+// fills from the machine and which no machine's configuration holds.
 const (
 	ReplaceTag = "!replace"
 	RemoveTag  = "!remove"
+	KeptTag    = "!kept"
 )
+
+// Marker is what a kept value is in the patches: Talos's redaction marker.
+const Marker = constants.Redacted
 
 // Errors of Compile. None quotes a value of the text.
 var (
@@ -38,6 +48,9 @@ var (
 	// read the text (this package's and Talos's): it is kept to the YAML
 	// both read alike.
 	ErrNotPlain = errors.New("talosbase: the settings use an alias, an anchor or a merge key")
+	// ErrKept: a value tagged !kept is not an empty scalar, or the marker
+	// is written as a value of its own (it is written !kept).
+	ErrKept = errors.New("talosbase: !kept is an empty value, and the marker is written !kept")
 	// ErrRepeated: a key twice in one mapping, or a document twice.
 	ErrRepeated = errors.New("talosbase: a key or a document is written twice")
 )
@@ -72,6 +85,9 @@ func Compile(text []byte) (_ Settings, err error) {
 			return Settings{}, ErrRepeated
 		}
 		seen[id] = true
+		if err := kept(d, true); err != nil {
+			return Settings{}, err
+		}
 		del, set, err := split(d)
 		if err != nil {
 			return Settings{}, err
@@ -94,6 +110,67 @@ func Compile(text []byte) (_ Settings, err error) {
 	return Settings{Deletions: d, Sets: s}, nil
 }
 
+// kept turns each value tagged !kept under a document's top into the
+// marker. A key, a header and a list element are never kept.
+func kept(n *yaml.Node, top bool) error {
+	switch n.Kind {
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			k, v := n.Content[i], n.Content[i+1]
+			if v.Tag == KeptTag {
+				if top && header(k.Value) {
+					return ErrKept
+				}
+				*v = yaml.Node{Kind: yaml.ScalarNode, Value: Marker, Style: yaml.DoubleQuotedStyle}
+				continue
+			}
+			if err := kept(v, false); err != nil {
+				return err
+			}
+		}
+	case yaml.SequenceNode:
+		for _, e := range n.Content {
+			if e.Tag == KeptTag {
+				return ErrKept
+			}
+			if err := kept(e, false); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// unkept is kept undone: the marker as a mapping's value becomes !kept.
+func unkept(n *yaml.Node, top bool) error {
+	switch n.Kind {
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			k, v := n.Content[i], n.Content[i+1]
+			if v.Kind == yaml.ScalarNode && v.Value == Marker {
+				if top && header(k.Value) {
+					return ErrKept
+				}
+				*v = yaml.Node{Kind: yaml.ScalarNode, Tag: KeptTag}
+				continue
+			}
+			if err := unkept(v, false); err != nil {
+				return err
+			}
+		}
+	case yaml.SequenceNode:
+		for _, e := range n.Content {
+			if e.Kind == yaml.ScalarNode && e.Value == Marker {
+				return ErrKept
+			}
+			if err := unkept(e, false); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // header keys are a document's identity, kept in both patches; only at
 // the top of a document.
 func header(k string) bool { return k == "apiVersion" || k == "kind" || k == "name" }
@@ -105,8 +182,14 @@ func plain(n *yaml.Node) error {
 	if n.Kind == yaml.AliasNode || n.Anchor != "" {
 		return ErrNotPlain
 	}
-	if n.Style&yaml.TaggedStyle != 0 && !dataTags[n.Tag] && n.Tag != ReplaceTag && n.Tag != RemoveTag {
+	if n.Style&yaml.TaggedStyle != 0 && !dataTags[n.Tag] && n.Tag != ReplaceTag && n.Tag != RemoveTag && n.Tag != KeptTag {
 		return ErrUnknownTag
+	}
+	if n.Tag == KeptTag && !(n.Kind == yaml.ScalarNode && n.Value == "") {
+		return ErrKept
+	}
+	if n.Kind == yaml.ScalarNode && n.Value == Marker && n.Tag != KeptTag {
+		return ErrKept
 	}
 	if n.Kind != yaml.MappingNode {
 		for _, c := range n.Content {
@@ -366,6 +449,11 @@ func Text(s Settings) (_ []byte, err error) {
 			out = append(out, target)
 		}
 		if err := tag(d, target, true); err != nil {
+			return nil, err
+		}
+	}
+	for _, d := range out {
+		if err := unkept(d, true); err != nil {
 			return nil, err
 		}
 	}
