@@ -1,39 +1,186 @@
 package intent
 
-import "github.com/minosfleet/minosd/internal/talosbase"
+import (
+	"bytes"
+	"errors"
+	"io"
+	"slices"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/minosfleet/minosd/internal/talosbase"
+)
 
 // The reasons CheckSettings gives.
 const (
-	// SettingsSecret: the values hold what Talos redacts or a private key
-	// (the identity too, where a check calls it so).
+	// SettingsSecret: the text holds what Talos redacts, or a private key
+	// anywhere (values, key names, comments).
 	SettingsSecret = "secretInSettings"
-	// SettingsUnreadable: the text is not settings, or the check refuses
-	// its values for another reason.
+	// SettingsIdentity: the text sets, replaces or removes the cluster's
+	// identity (its CAs, id, name, endpoint, a machine's type): settings
+	// never carry it, the base holds it as the cluster has it.
+	SettingsIdentity = "identityInSettings"
+	// SettingsUnreadable: the text is not settings, writes an image field
+	// upgrades own, or the check refuses its values for another reason.
 	SettingsUnreadable = "unreadable"
 )
 
+// SettingsOwned are the fields settings never carry besides the identity:
+// the image fields upgrades own (UpgradeOwned) and, since Talos 1.14, the
+// installer's image in its own document. An apply takes them from the
+// machine.
+func SettingsOwned(kind string) [][]string {
+	out := UpgradeOwned(kind)
+	if kind == "UnattendedInstallConfig" {
+		out = append(out, []string{"installer", "image"})
+	}
+	return out
+}
+
 // CheckSettings judges a settings text (talosbase's form: Talos patch
-// documents with !replace and !remove) as the hub judges an intent's
-// patches before it keeps any: "" when it may be kept, else the reason.
-// Only the values are judged; the deletions hold no value. The agent runs
-// it before it sends settings, and the hub again before it keeps them.
-func CheckSettings(text string, redact Redaction) string {
+// documents with !replace and !remove) before anyone keeps it, and gives
+// it in the form it judged: compiled and written again, so that nothing
+// the check did not read (a comment, a layout) is kept. why is "" when it
+// may be kept. The agent runs it before it sends settings, and the hub
+// again on what it receives.
+//
+// A private key anywhere in the text is a secret, comments and key names
+// included. The values are judged as the hub judges an intent's patches.
+// A path of the identity or of SettingsOwned is refused wherever it is
+// set, replaced or removed, and so is the removal of a whole document
+// that holds the identity.
+func CheckSettings(text string, redact Redaction) (judged, why string) {
+	defer func() {
+		if recover() != nil {
+			judged, why = "", SettingsUnreadable
+		}
+	}()
+	if HoldsKeyMaterial(text) {
+		return "", SettingsSecret
+	}
 	s, err := talosbase.Compile([]byte(text))
 	if err != nil {
-		return SettingsUnreadable
+		return "", SettingsUnreadable
 	}
-	if len(s.Sets) == 0 {
-		return ""
+	values, why := settingsPaths(s.Sets)
+	if why != "" {
+		return "", why
 	}
-	_, refused := CheckDetailedWith(string(s.Sets), redact)
-	why := ""
-	for _, r := range refused {
-		switch r.Part.Reason {
-		case ReasonSecretField, ReasonRedactedPath, ReasonKeyMaterial, ReasonIdentityValue:
-			return SettingsSecret
-		default:
-			why = SettingsUnreadable
+	if _, why := settingsPaths(s.Deletions); why != "" {
+		return "", why
+	}
+	if len(values) > 0 {
+		_, refused := CheckDetailedWith(string(values), redact)
+		for _, r := range refused {
+			switch r.Part.Reason {
+			case ReasonSecretField, ReasonRedactedPath, ReasonKeyMaterial:
+				return "", SettingsSecret
+			}
+		}
+		if len(refused) > 0 {
+			return "", SettingsUnreadable
 		}
 	}
-	return why
+	out, err := talosbase.Text(s)
+	if err != nil {
+		return "", SettingsUnreadable
+	}
+	if HoldsKeyMaterial(string(out)) {
+		return "", SettingsSecret
+	}
+	return string(out), ""
+}
+
+// settingsPaths walks a patch text of settings: it refuses what touches
+// the identity or SettingsOwned, and gives the text without the documents
+// removed whole, for the values' check (which takes no directive).
+func settingsPaths(text []byte) (values []byte, why string) {
+	dec := yaml.NewDecoder(bytes.NewReader(text))
+	var kept []map[string]any
+	for {
+		var d map[string]any
+		err := dec.Decode(&d)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, SettingsUnreadable
+		}
+		if d == nil {
+			continue
+		}
+		kind, _ := d["kind"].(string)
+		if d["$patch"] == "delete" {
+			// A document removed whole: never the machine configuration,
+			// never one that holds the identity.
+			if kind == "" || len(identityFields[docKind(kind)]) > 0 {
+				return nil, SettingsIdentity
+			}
+			continue
+		}
+		body := map[string]any{}
+		for k, v := range d {
+			if k != "apiVersion" && k != "kind" && k != "name" {
+				body[k] = v
+			}
+		}
+		if why := touches(kind, body, nil); why != "" {
+			return nil, why
+		}
+		kept = append(kept, d)
+	}
+	var buf bytes.Buffer
+	for i, d := range kept {
+		if i > 0 {
+			buf.WriteString("---\n")
+		}
+		b, err := yaml.Marshal(d)
+		if err != nil {
+			return nil, SettingsUnreadable
+		}
+		buf.Write(b)
+	}
+	return buf.Bytes(), ""
+}
+
+// touches says whether a value at the path at sets, replaces or removes
+// the identity or an owned field. A map is walked into, and an empty one
+// changes nothing in a merge; at a leaf (a scalar, a list, or a `$patch:
+// delete`) the path counts when it is one of those fields, lies inside
+// one, or holds one. (A !replace of a map is also a deletion, judged
+// there.)
+func touches(kind string, v any, at []string) string {
+	if m, ok := v.(map[string]any); ok && m["$patch"] != "delete" {
+		for k, c := range m {
+			if why := touches(kind, c, append(slices.Clone(at), k)); why != "" {
+				return why
+			}
+		}
+		return ""
+	}
+	for _, f := range identityFields[docKind(kind)] {
+		if prefixOf(f, at) || prefixOf(at, f) {
+			return SettingsIdentity
+		}
+	}
+	for _, f := range SettingsOwned(kind) {
+		if prefixOf(f, at) || prefixOf(at, f) {
+			return SettingsUnreadable
+		}
+	}
+	return ""
+}
+
+// prefixOf says whether p is a prefix of q, by field names; "*" on
+// either side matches any name.
+func prefixOf(p, q []string) bool {
+	if len(p) > len(q) {
+		return false
+	}
+	for i := range p {
+		if p[i] != "*" && q[i] != "*" && p[i] != q[i] {
+			return false
+		}
+	}
+	return true
 }

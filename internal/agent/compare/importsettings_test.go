@@ -25,6 +25,13 @@ import (
 // the control plane an owner's certSAN.
 func settingsCluster(t *testing.T) (cp, w1, w2 []byte, secrets []string) {
 	t.Helper()
+	return settingsClusterWith(t, "machine:\n  certSANs: [owner.example]\n", "", "machine:\n  sysctls:\n    net.core.somaxconn: \"4096\"\n")
+}
+
+// settingsClusterWith is settingsCluster with each machine's own patch
+// ("" for none).
+func settingsClusterWith(t *testing.T, cpPatch, w1Patch, w2Patch string) (cp, w1, w2 []byte, secrets []string) {
+	t.Helper()
 	in, err := generate.NewInput("minosd-settings", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion,
 		generate.WithInstallDisk("/dev/vda"), generate.WithInstallImage("ghcr.io/siderolabs/installer:v1.14.5"))
 	if err != nil {
@@ -54,9 +61,9 @@ func settingsCluster(t *testing.T) (cp, w1, w2 []byte, secrets []string) {
 		}
 		return b, p
 	}
-	cp, cpc := encode(machine.TypeControlPlane, "machine:\n  certSANs: [owner.example]\n")
-	w1, _ = encode(machine.TypeWorker, "")
-	w2, _ = encode(machine.TypeWorker, "machine:\n  sysctls:\n    net.core.somaxconn: \"4096\"\n")
+	cp, cpc := encode(machine.TypeControlPlane, cpPatch)
+	w1, _ = encode(machine.TypeWorker, w1Patch)
+	w2, _ = encode(machine.TypeWorker, w2Patch)
 	b, err := talosbase.BundleOf(cpc)
 	if err != nil {
 		t.Fatal(err)
@@ -140,5 +147,53 @@ func TestReadImportSettingsReasons(t *testing.T) {
 				t.Errorf("%v %q, %s: reason %q contract %q settings %d bytes", c.machines, c.contract, m.Machine, m.SettingsReason, m.Contract, len(m.Settings))
 			}
 		}
+	}
+}
+
+// Settings of clusters as owners make them: discovery switched off (a
+// document of the base removed whole) gives settings that remove it; a
+// worker that holds another machine token than the bundle gives none for
+// that worker; a registry password on the control plane, a value Talos
+// redacts in a field the owner writes, gives none for any machine, since
+// settings carry no value that stays on the machine; a control plane whose
+// text and settings together pass the bound gives none, and the read
+// still goes.
+func TestReadImportSettingsOfOwnersClusters(t *testing.T) {
+	discoveryOff := "apiVersion: v1alpha1\nkind: DiscoveryServiceConfig\nname: default\n$patch: delete\n"
+	read := func(cp, w1, w2 []byte) []linkclient.ConfigImportMachine {
+		r := &reader{configs: map[string][]byte{"10.0.0.1": cp, "10.0.0.2": w1, "10.0.0.3": w2}}
+		p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+		got, tooLarge := p.ReadImport(context.Background(), []string{"10.0.0.1", "10.0.0.2", "10.0.0.3"}, "")
+		if tooLarge || len(got) != 3 {
+			t.Fatalf("too large %v, %d machines", tooLarge, len(got))
+		}
+		return got
+	}
+
+	cp, w1, w2, _ := settingsClusterWith(t, discoveryOff, discoveryOff, discoveryOff)
+	for _, m := range read(cp, w1, w2) {
+		if m.SettingsReason != "" || !strings.Contains(m.Settings, "DiscoveryServiceConfig") {
+			t.Errorf("discovery off, %s: reason %q settings %q", m.Machine, m.SettingsReason, m.Settings)
+		}
+	}
+
+	cp, w1, w2, _ = settingsClusterWith(t, "", "", "machine:\n  token: zzzzzz.zzzzzzzzzzzzzzzz\n")
+	got := read(cp, w1, w2)
+	if got[0].SettingsReason != "" || got[1].SettingsReason != "" || got[2].SettingsReason != linkclient.SettingsSecretInSettings || got[2].Settings != "" {
+		t.Errorf("another token on a worker: %q %q %q", got[0].SettingsReason, got[1].SettingsReason, got[2].SettingsReason)
+	}
+
+	cp, w1, w2, _ = settingsClusterWith(t, "machine:\n  registries:\n    config:\n      r.example:\n        auth:\n          password: hunter2\n", "", "")
+	for _, m := range read(cp, w1, w2) {
+		if m.SettingsReason != linkclient.SettingsNoCleanContract || strings.Contains(m.Settings+m.SettingsReason, "hunter2") {
+			t.Errorf("a registry password, %s: reason %q", m.Machine, m.SettingsReason)
+		}
+	}
+
+	big := "machine:\n  files:\n    - path: /var/big\n      op: create\n      content: " + strings.Repeat("x", 600<<10) + "\n"
+	cp, w1, w2, _ = settingsClusterWith(t, big, "", "")
+	got = read(cp, w1, w2)
+	if got[0].Text == "" || got[0].SettingsReason != linkclient.SettingsTooLarge || got[0].Settings != "" || got[1].SettingsReason != "" {
+		t.Errorf("a large control plane: text %d bytes, reason %q; a worker %q", len(got[0].Text), got[0].SettingsReason, got[1].SettingsReason)
 	}
 }

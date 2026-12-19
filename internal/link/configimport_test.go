@@ -251,6 +251,12 @@ func TestSettingsAreTakenOnlyInTheirForm(t *testing.T) {
 		"settings beside their reason": with(func(m *linkv1alpha1.ConfigImportMachine) {
 			m.Settings, m.Contract, m.SettingsReason = "machine: {}\n", "1.14", "unreadable"
 		}),
+		"an unknown contract": with(func(m *linkv1alpha1.ConfigImportMachine) {
+			m.Settings, m.Contract = "machine: {}\n", "1.99"
+		}),
+		"text and settings too large together": with(func(m *linkv1alpha1.ConfigImportMachine) {
+			m.Text, m.Settings, m.Contract = strings.Repeat("a", maxConfigImportText/2+1), strings.Repeat("a", maxConfigImportText/2), "1.14"
+		}),
 		"a contract alone":      with(func(m *linkv1alpha1.ConfigImportMachine) { m.Contract = "1.14" }),
 		"sizes beside a reason": with(func(m *linkv1alpha1.ConfigImportMachine) { m.SettingsReason, m.Contracts = "unreadable", sizes }),
 		"a size of another form": with(func(m *linkv1alpha1.ConfigImportMachine) {

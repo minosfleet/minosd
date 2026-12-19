@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/pki"
 	"github.com/minosfleet/minosd/internal/store"
+	"github.com/minosfleet/minosd/internal/talosbase"
 )
 
 // ConfigImportHooks is what the link needs of the API's config imports.
@@ -217,8 +219,16 @@ func (s *Server) configImportPoll(ctx context.Context, id pki.AgentIdentity, req
 	return &linkv1alpha1.ConfigImportPollResponse{Reply: &linkv1alpha1.ConfigImportPollResponse_Offer{Offer: offer}}, nil
 }
 
-// contractRE is a version contract as the link names one.
-var contractRE = regexp.MustCompile(`^1\.[0-9]{1,3}$`)
+// knownContract says whether the link names a contract the hub makes
+// bases for: "1.14", without the machinery's "v".
+func knownContract(name string) bool {
+	for _, c := range talosbase.Contracts() {
+		if strings.TrimPrefix(c.String(), "v") == name {
+			return true
+		}
+	}
+	return false
+}
 
 // configImportReadForm says whether a read is in the form the link takes.
 // What the text holds is the hook's to hold.
@@ -232,7 +242,7 @@ func configImportReadForm(req *linkv1alpha1.ConfigImportReadRequest) bool {
 	m := req.GetMachine()
 	if m == nil || req.GetTotal() == 0 || req.GetTotal() > maxConfigImportMachines || len(m.GetMachine()) > 64 ||
 		len(m.GetText()) > maxConfigImportText || len(m.GetOwnedByUpgrades()) > 64 ||
-		len(m.GetSettings()) > maxConfigImportText || len(m.GetContracts()) > 8 {
+		len(m.GetText())+len(m.GetSettings()) > maxConfigImportText || len(m.GetContracts()) > 8 {
 		return false
 	}
 	if m.GetReason() != "" {
@@ -247,7 +257,7 @@ func configImportReadForm(req *linkv1alpha1.ConfigImportReadRequest) bool {
 			return false
 		}
 	case m.GetSettings() != "":
-		if !contractRE.MatchString(m.GetContract()) {
+		if !knownContract(m.GetContract()) {
 			return false
 		}
 	default:
@@ -256,7 +266,7 @@ func configImportReadForm(req *linkv1alpha1.ConfigImportReadRequest) bool {
 		}
 	}
 	for _, c := range m.GetContracts() {
-		if !contractRE.MatchString(c.GetContract()) {
+		if !knownContract(c.GetContract()) {
 			return false
 		}
 	}
