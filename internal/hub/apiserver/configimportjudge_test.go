@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
@@ -104,5 +105,60 @@ func TestAnImportReadIsJudgedOnceWhenNothingChanged(t *testing.T) {
 	}
 	if n := strings.Count(logged.String(), "reason=privateKey"); n != 1 {
 		t.Errorf("the read was judged %d times, want once:\n%s", n, logged.String())
+	}
+}
+
+// The link holds machines of a read only for an import the cluster has
+// reading in the session: not for an id it does not have, another
+// cluster's, one given to another session, one not offered yet, one
+// already read, or one that ran past its time.
+func TestAnImportIsReadingOnlyInItsClusterAndSession(t *testing.T) {
+	h := newChosenHub(t, true, "10.5.0.2")
+	epoch := h.agentSays(true)
+	row := func(id, cluster, state string, sent int64) store.ConfigImport {
+		return store.ConfigImport{ID: id, ClusterID: cluster, State: state, Machines: "[]",
+			RequestedByKind: "anonymous", CreatedAt: store.Micros(h.clock), SentEpoch: sent}
+	}
+	reading := string(server.ConfigImportStateReading)
+	h.write(func(q store.Queries) error {
+		if err := q.InsertCluster(h.ctx, store.Cluster{ID: "cl-2", Name: "two", Etag: "e", CreatedAt: store.Micros(h.clock), AttachmentState: "connected"}); err != nil {
+			return err
+		}
+		for _, r := range []store.ConfigImport{
+			row("ci-000000000000000000000001", "cl-1", reading, epoch),
+			row("ci-000000000000000000000002", "cl-2", reading, epoch),
+			row("ci-000000000000000000000003", "cl-1", reading, epoch+1),
+			row("ci-000000000000000000000004", "cl-1", string(server.ConfigImportStatePending), 0),
+			row("ci-000000000000000000000005", "cl-1", string(server.ConfigImportStateReady), epoch),
+		} {
+			if err := q.InsertConfigImport(h.ctx, r); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	link := &ImportLink{}
+	for name, c := range map[string]struct {
+		id   string
+		at   time.Time
+		want bool
+	}{
+		"reading in the session":     {"ci-000000000000000000000001", h.clock, true},
+		"no such import":             {"ci-00000000000000000000000f", h.clock, false},
+		"another cluster's":          {"ci-000000000000000000000002", h.clock, false},
+		"given to another session":   {"ci-000000000000000000000003", h.clock, false},
+		"not offered yet":            {"ci-000000000000000000000004", h.clock, false},
+		"already read":               {"ci-000000000000000000000005", h.clock, false},
+		"past the time of an import": {"ci-000000000000000000000001", h.clock.Add(ConfigImportLost), false},
+	} {
+		if err := h.db.Read(h.ctx, func(q store.Queries) error {
+			got, err := link.Reading(h.ctx, q, "cl-1", epoch, c.id, c.at)
+			if err == nil && got != c.want {
+				t.Errorf("%s: reading %v, want %v", name, got, c.want)
+			}
+			return err
+		}); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
 	}
 }

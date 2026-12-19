@@ -252,9 +252,18 @@ type importRead struct {
 	asked map[string]string // address -> machine id
 }
 
-// loadRead reads an import that is reading in the session of epoch, or
-// nil for none.
-func (l *ImportLink) loadRead(ctx context.Context, q store.Queries, clusterID string, epoch int64, id string, now time.Time) (*importRead, error) {
+// Reading says whether the cluster has the import id reading in the
+// session of epoch: one read of the import's row, so that the link holds
+// nothing of a read for an id that is not the cluster's, has ended or was
+// not given to this session.
+func (l *ImportLink) Reading(ctx context.Context, q store.Queries, clusterID string, epoch int64, id string, now time.Time) (bool, error) {
+	r, err := l.readingRow(ctx, q, clusterID, epoch, id, now)
+	return r != nil, err
+}
+
+// readingRow reads the import id of the cluster when it is reading in the
+// session of epoch, or nil.
+func (l *ImportLink) readingRow(ctx context.Context, q store.Queries, clusterID string, epoch int64, id string, now time.Time) (*store.ConfigImport, error) {
 	r, err := q.GetConfigImport(ctx, clusterID, id)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, nil
@@ -262,9 +271,20 @@ func (l *ImportLink) loadRead(ctx context.Context, q store.Queries, clusterID st
 	if err != nil {
 		return nil, err
 	}
-	if state, _, _ := configImportDue(r, now, l.lost()); state != string(server.ConfigImportStateReading) || r.SentEpoch != epoch {
+	if state, _, _ := configImportDue(r, now, l.lost()); state != string(server.ConfigImportStateReading) || r.SentEpoch != epoch || epoch == 0 {
 		return nil, nil
 	}
+	return &r, nil
+}
+
+// loadRead reads an import that is reading in the session of epoch, or
+// nil for none.
+func (l *ImportLink) loadRead(ctx context.Context, q store.Queries, clusterID string, epoch int64, id string, now time.Time) (*importRead, error) {
+	rp, err := l.readingRow(ctx, q, clusterID, epoch, id, now)
+	if rp == nil || err != nil {
+		return nil, err
+	}
+	r := *rp
 	addrs, err := machineAddresses(ctx, q, clusterID)
 	if err != nil {
 		return nil, err
