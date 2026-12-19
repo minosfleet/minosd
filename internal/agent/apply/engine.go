@@ -255,7 +255,13 @@ type Config struct {
 	RestartWindow time.Duration
 	RestartSettle time.Duration
 	RestartMargin time.Duration
-	Settle        time.Duration // the wait after the TRY before the first gate: past Talos's and the kubelet's polls
+	// Settle is the wait after the TRY before the first gate, past
+	// Talos's and the kubelet's polls. It also bounds the gate before a
+	// batch of workers: no reading of the control planes begins later
+	// than Settle after its first, so that gate can end one reading
+	// (ReadTimeout per call) past Settle; after a wait, the ask of the
+	// run's term and one more reading come on top.
+	Settle        time.Duration
 	Poll          time.Duration // between two reads of the gates or the configuration
 	Stable        int           // gates passed this many reads in a row
 	Margin        time.Duration // no confirm later than this before the window ends
@@ -777,14 +783,19 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 			return rep
 		}
 		healthy, waited := e.controlPlanesSettled(ctx, cps)
+		if waited && healthy {
+			// The wait may have outlasted the run's term: it is asked
+			// again, and that ask can take minutes itself, so every
+			// control plane is read once more after it, right before the
+			// batch.
+			if !e.begin(ctx, rep.Machines, proceed) {
+				return rep
+			}
+			healthy = e.controlPlanesCheck(ctx, cps).gate == ""
+		}
 		if !healthy {
 			e.cfg.Log.Warn("agent: apply: the control planes are not healthy; no further worker is touched")
 			e.stop(ctx, rep.Machines, 0, ReasonControlPlanes)
-			return rep
-		}
-		// A wait may have outlasted the run's term: asked again before
-		// any worker is touched.
-		if waited && !e.begin(ctx, rep.Machines, proceed) {
 			return rep
 		}
 		ended := make([]MachineResult, len(group))
@@ -1899,9 +1910,10 @@ func (e *Engine) stillHealthy(ctx context.Context, tg target, cps []target) fail
 // not final: a control plane just confirmed can miss one read on a loaded
 // machine. The gate then reads every control plane afresh each Poll, as a
 // machine's gates do after its try, and passes only after Stable reads
-// in a row, within the settling time (Settle) from its first read; past
-// it, or when the run is called off, it does not pass. waited says that
-// it read more than once.
+// in a row, each read begun within the settling time (Settle) from its
+// first read; past it, or when the run is called off, it does not pass.
+// waited says that it read more than once: the caller then asks the
+// run's term again and reads every control plane once more after it.
 func (e *Engine) controlPlanesSettled(ctx context.Context, cps []target) (healthy, waited bool) {
 	deadline := e.cfg.Now().Add(e.cfg.Settle)
 	need, passed := 1, 0

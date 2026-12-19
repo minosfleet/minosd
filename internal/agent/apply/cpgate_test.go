@@ -2,6 +2,7 @@ package apply
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -59,4 +60,56 @@ func TestTheGateBeforeTheWorkersEndsWhenTheRunIsCalledOff(t *testing.T) {
 	if took := c.clock.Now().Sub(began); took != 0 {
 		t.Errorf("the gate went on for %s after the call-off", took)
 	}
+}
+
+// The run's term asked again after a waited gate can itself take minutes:
+// every control plane is read afresh after it, right before the batch,
+// and one that fails then stops the workers.
+func TestTheControlPlanesAreReadAfterTheTermIsAskedAgain(t *testing.T) {
+	c := newCluster(t, "1.13", "cp", "worker")
+	cp := c.byHost("cp-a")
+	cp.sickPattern = "xooooooooooooooooooooooooooooo"
+	asked := 0
+	proceed := func(context.Context) error {
+		asked++
+		if asked == 2 {
+			cp.sickPattern, cp.sickBefore = "", true
+		}
+		return nil
+	}
+	r := c.engine(t, &events{}, nil).RunGated(context.Background(), leaves(t, labels["1.13"]), []string{c.byHost("worker-b").addr}, proceed)
+	wantOutcome(t, c, r, "cp-a notChosen", "worker-b skipped controlPlanesUnhealthy")
+	wantApplies(t, c)
+	if asked != 2 {
+		t.Errorf("the term was asked %d times, want 2: before the gate and after its wait", asked)
+	}
+}
+
+// A term lost during the gate's wait stops the batch: the workers are
+// skipped canceled and nothing is applied.
+func TestATermLostDuringTheGatesWaitStopsTheWorkers(t *testing.T) {
+	c := newCluster(t, "1.13", "cp", "worker")
+	c.byHost("cp-a").sickPattern = "xooooooooooooooooooooooooooooo"
+	asked := 0
+	proceed := func(context.Context) error {
+		asked++
+		if asked == 2 {
+			return errors.New("the term is another session's")
+		}
+		return nil
+	}
+	r := c.engine(t, &events{}, nil).RunGated(context.Background(), leaves(t, labels["1.13"]), []string{c.byHost("worker-b").addr}, proceed)
+	wantOutcome(t, c, r, "cp-a notChosen", "worker-b skipped canceled")
+	wantApplies(t, c)
+}
+
+// After a failed read, one passing read is not enough: a control plane
+// that never passes Stable reads in a row within the settling time stops
+// the workers.
+func TestAFlappingControlPlaneStopsTheWorkers(t *testing.T) {
+	c := newCluster(t, "1.13", "cp", "worker")
+	c.byHost("cp-a").sickPattern = "xoo"
+	r := chosenRun(t, c, c.byHost("worker-b").addr)
+	wantOutcome(t, c, r, "cp-a notChosen", "worker-b skipped controlPlanesUnhealthy")
+	wantApplies(t, c)
 }
