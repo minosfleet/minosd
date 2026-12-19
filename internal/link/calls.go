@@ -193,10 +193,13 @@ func (s *Server) guarded(next http.Handler) http.Handler {
 			limit, large = maxApplyProgressBytes, true
 		case UpgradeProgressPath:
 			limit, large = int64(maxUpgradeProgressBytes), true
+		case ConfigImportReadPath:
+			limit, large = maxConfigImportReadBytes, true
 		}
 		if large && clusterID != "" {
-			// One chunk, one comparison, one apply report and one upgrade
-			// report of a cluster at a time, from
+			// One chunk, one comparison, one apply report, one upgrade
+			// report and one machine of an import read of a cluster at a
+			// time, from
 			// before its body is read: a decoded chunk takes several times
 			// its size, and the agent sends them one after the other. A
 			// second one at the same moment does not wait: it is refused

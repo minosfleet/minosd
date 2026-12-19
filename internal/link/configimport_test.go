@@ -2,11 +2,13 @@ package link
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/pki"
@@ -272,5 +274,35 @@ func TestSettingsAreTakenOnlyInTheirForm(t *testing.T) {
 		if configImportReadForm(read(m)) {
 			t.Errorf("%s: taken", name)
 		}
+	}
+}
+
+// On the wire a machine of an import read may be as large as its bound,
+// far beyond the 16 KiB the other calls take: a configuration with an
+// inline manifest is read whole. Above its bound it is refused before it
+// is read.
+func TestAnImportReadOnTheWire(t *testing.T) {
+	s := newStand(t)
+	f := &fakeImports{}
+	s.server.configImport = f
+	a, epoch := s.joined("cl-1", "s1")
+	c := s.client(a.cert)
+	body := func(text string) []byte {
+		b, err := proto.Marshal(&linkv1alpha1.ConfigImportReadRequest{Epoch: epoch, Stream: "s1", Request: importID, Total: 1,
+			Machine: &linkv1alpha1.ConfigImportMachine{Machine: "10.0.0.1", Role: "worker", Text: text}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	large := body("version: v1alpha1\n# " + strings.Repeat("x", 200<<10) + "\n")
+	if status, refused, text := s.post(c, http.MethodPost, ConfigImportReadPath, large, nil); status != http.StatusOK || refused != "" {
+		t.Fatalf("a read of %d bytes: %d, refused %q: %s", len(large), status, refused, text)
+	}
+	if len(f.results) != 1 {
+		t.Fatalf("the read was not handed on: %d", len(f.results))
+	}
+	if status, refused, _ := s.post(c, http.MethodPost, ConfigImportReadPath, make([]byte, maxConfigImportReadBytes+1), nil); status != http.StatusBadRequest || refused != string(RefusedRequest) {
+		t.Errorf("a read above its bound: %d, refused %q; want 400 %q", status, refused, RefusedRequest)
 	}
 }
