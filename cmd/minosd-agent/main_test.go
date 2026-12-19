@@ -392,7 +392,7 @@ func TestTheManageBuildsHTTPIsStated(t *testing.T) {
 // The reader of the cluster the command runs reads no more machines than
 // the hub takes of one view.
 func TestTheCommandsCollectorHoldsTheHubsBound(t *testing.T) {
-	c := newCollector(nil, nil)
+	c := newCollector(nil, nil, nil)
 	if c.MaxMachines != run.MaxMachines || c.Open == nil {
 		t.Errorf("the collector reads up to %d machines, want %d", c.MaxMachines, run.MaxMachines)
 	}

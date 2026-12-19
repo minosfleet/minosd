@@ -8,6 +8,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/cosi-project/runtime/pkg/state"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 )
 
@@ -121,6 +124,82 @@ var errNoLister = errors.New("observe: no lister of Nodes")
 // errNoNodes is the Node list's error when the API server lists none.
 var errNoNodes = errors.New("observe: the API server lists no Node")
 
+// ErrNoAPIServerAddresses says that Talos holds no address of an API
+// server: the resource Endpoints.kubernetes.talos.dev `kube-apiserver` is
+// missing or names none that may be dialled. Talos fills it from
+// Kubernetes, so the control planes' Talos did not reach the API through
+// the cluster endpoint (a name that resolves where nothing answers, as with
+// split DNS, keeps it empty until the endpoint answers). A list made
+// without it comes with it: shown, and refused by every engine.
+var ErrNoAPIServerAddresses = errors.New("observe: Talos holds no address of an API server (Endpoints.kubernetes.talos.dev kube-apiserver): the control planes' Talos may not reach the cluster endpoint")
+
+// What listing the machines found of each source, in words that name no
+// value of the cluster. They are the agent's log's and the reason the hub
+// is told; nothing of an error's text is kept in them.
+const (
+	sightListed     = "listed"
+	sightNone       = "none"
+	sightMissing    = "missing"
+	sightForbidden  = "forbidden"
+	sightUnreadable = "unreadable"
+	sightTimeout    = "timeout"
+)
+
+// SightFailure says why listing the machines gave none: what each source
+// gave, in the words above, and the errors it gave, for errors.Is. Its
+// text is made of those words only.
+type SightFailure struct {
+	// Discovery is what Talos's Member resources gave.
+	Discovery string
+	// APIServers is what Endpoints.kubernetes.talos.dev kube-apiserver
+	// gave.
+	APIServers string
+	// Nodes is what the Kubernetes Nodes gave.
+	Nodes string
+	// Roles, when the Nodes were listed and no machine said through Talos
+	// that it is a control plane: "unconfirmed" when some did not answer,
+	// "noneSaid" when every one said it is a worker; "" otherwise.
+	Roles string
+	errs  []error
+}
+
+func (e *SightFailure) Error() string {
+	s := "observe: no machine listed: discovery " + e.Discovery + ", API servers' addresses " + e.APIServers + ", Nodes " + e.Nodes
+	if e.Roles != "" {
+		s += ", control planes " + e.Roles
+	}
+	return s
+}
+
+// Unwrap gives the errors of the sources.
+func (e *SightFailure) Unwrap() []error { return e.errs }
+
+// Is says that the failure is ErrNoAPIServerAddresses when Talos holds no
+// API server's address.
+func (e *SightFailure) Is(target error) bool {
+	return target == ErrNoAPIServerAddresses && e.APIServers == sightMissing
+}
+
+// sourceWord is what a source gave, in a word: a timeout, a refusal, or any
+// other failure; n is how many it listed when it did not fail.
+func sourceWord(err error, n int) string {
+	switch {
+	case err == nil && n > 0:
+		return sightListed
+	case err == nil:
+		return sightNone
+	case errors.Is(err, context.DeadlineExceeded) || status.Code(err) == codes.DeadlineExceeded:
+		return sightTimeout
+	case errors.Is(err, errNoLister) || apierrors.IsForbidden(err) || status.Code(err) == codes.PermissionDenied:
+		return sightForbidden
+	case errors.Is(err, errNoNodes):
+		return sightNone
+	case state.IsNotFoundError(err):
+		return sightMissing
+	}
+	return sightUnreadable
+}
+
 // listMachines lists the cluster's machines as the comment above says.
 func listMachines(ctx context.Context, src sightSource, nodes NodeLister) ([]Member, error) {
 	members, merr := src.discoveryMembers(ctx)
@@ -147,6 +226,19 @@ func listMachines(ctx context.Context, src sightSource, nodes NodeLister) ([]Mem
 	// Not allowed to list them: no other answer will come.
 	unseen := kerr != nil && (nodes == nil || apierrors.IsForbidden(kerr))
 	haveMembers := merr == nil && len(members) > 0
+	// failure is the answer when no machine is listed.
+	failure := func(roles string, errs ...error) error {
+		f := &SightFailure{
+			Discovery: sourceWord(merr, len(members)), APIServers: sourceWord(cerr, len(cps)),
+			Nodes: sourceWord(kerr, len(kube)), Roles: roles,
+		}
+		if cerr == nil && len(cps) == 0 {
+			// Read, and naming no address that may be dialled.
+			f.APIServers = sightMissing
+		}
+		f.errs = errs
+		return f
+	}
 
 	if haveMembers && membersCover(members, cps) {
 		if kerr != nil {
@@ -157,21 +249,44 @@ func listMachines(ctx context.Context, src sightSource, nodes NodeLister) ([]Mem
 		}
 	}
 	if len(cps) == 0 {
-		// Nothing tells a control plane but discovery.
+		// Nothing tells a control plane but discovery, or each machine's
+		// own type read through Talos.
+		noAddrs := cerr == nil || state.IsNotFoundError(cerr)
+		if kerr == nil {
+			out, err := fromNodesAlone(ctx, src, kube)
+			if out != nil {
+				if noAddrs {
+					err = errors.Join(ErrNoAPIServerAddresses, err)
+				} else {
+					err = errors.Join(errNoControlPlanes, cerr, err)
+				}
+				return out, err
+			}
+			if !haveMembers && merr == nil {
+				roles := "noneSaid"
+				if errors.Is(err, ErrRolesUnconfirmed) {
+					roles = "unconfirmed"
+				}
+				return nil, failure(roles, errNoControlPlanes, err)
+			}
+		}
 		// Any members cover no address, so those that the Nodes did not
 		// confirm are here.
 		switch {
 		case haveMembers:
 			// It misses Nodes: what it names, said to be not all.
+			if noAddrs {
+				return members, errors.Join(ErrMembersPartial, ErrNoAPIServerAddresses)
+			}
 			return members, ErrMembersPartial
 		case merr != nil:
-			return nil, merr
+			return nil, failure("", merr, cerr, kerr)
 		}
-		return nil, errNoControlPlanes
+		return nil, failure("", errNoControlPlanes, cerr, kerr)
 	}
 	if kerr != nil {
 		if !unseen {
-			return nil, kerr
+			return nil, failure("", kerr)
 		}
 		var out []Member
 		if merr == nil {
@@ -186,6 +301,47 @@ func listMachines(ctx context.Context, src sightSource, nodes NodeLister) ([]Mem
 	}
 	out := fromNodes(kube, cps, etcdHostnames(ctx, src, cps))
 	return confirmRoles(ctx, src, out)
+}
+
+// fromNodesAlone lists the machines from the Nodes when Talos names no API
+// server's address: each machine is asked its type through Talos at every
+// address its Node gives, and only one that says it is a control plane is
+// one (confirmRoles); a Node's label or name never makes one. etcd, as a
+// confirmed control plane lists it, is read after: a Node it names whose
+// machine said it is a worker is ErrRolesConflict, and so is an address
+// that two Nodes name. With no machine that
+// says it is a control plane there is no list: nil, and why.
+func fromNodesAlone(ctx context.Context, src sightSource, kube []KubeNode) ([]Member, error) {
+	out := fromNodes(kube, nil, nil)
+	out, err := confirmRoles(ctx, src, out)
+	// No address of an API server tells which Node truly holds an
+	// address: one that two Nodes name is a conflict.
+	held := map[netip.Addr]bool{}
+	for _, m := range out {
+		for _, a := range m.Addresses {
+			if held[a] {
+				err = errors.Join(err, ErrRolesConflict)
+			}
+			held[a] = true
+		}
+	}
+	var cps []netip.Addr
+	for _, m := range out {
+		if m.ControlPlane {
+			cps = append(cps, m.Addresses...)
+		}
+	}
+	if len(cps) == 0 {
+		return nil, err
+	}
+	names := etcdHostnames(ctx, src, cps)
+	for _, m := range out {
+		if names[m.ID] && !m.ControlPlane {
+			err = errors.Join(err, ErrRolesConflict)
+			break
+		}
+	}
+	return out, err
 }
 
 // membersCover says whether the members name every control plane address:

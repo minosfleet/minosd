@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/netip"
 	"slices"
 	"sort"
@@ -72,6 +73,9 @@ type Collector struct {
 	// Pinned reads the pods a drain cannot move, once a pass: set only in
 	// the manage build. Nil reads none.
 	Pinned PinnedPods
+	// Log says when the machines begin to be listed without the API
+	// servers' addresses, and when that ends. Nil logs nothing.
+	Log *slog.Logger
 
 	// nodeIPs is the last node IP read of each member, by member id, kept
 	// for the passes that cannot read it: a machine is not renamed by a
@@ -79,6 +83,9 @@ type Collector struct {
 	// the agent does.
 	mu      sync.Mutex
 	nodeIPs map[string]netip.Addr
+	// noAPIServers says that the last pass listed the machines without
+	// the API servers' addresses.
+	noAPIServers bool
 }
 
 // The limits of a pass. What Talos answers is not trusted to be small.
@@ -108,6 +115,21 @@ var (
 	ErrNoMachines       = errors.New("observe: no machine to read: the member list is empty or unreadable, and no node was named")
 	ErrNoDigestKey      = errors.New("observe: no digest key; nothing is sent without one")
 )
+
+// sayAPIServers logs that the machines are listed without the API servers'
+// addresses, or no longer, when that changes.
+func (c *Collector) sayAPIServers(missing bool) {
+	if missing == c.noAPIServers || c.Log == nil {
+		c.noAPIServers = missing
+		return
+	}
+	c.noAPIServers = missing
+	if missing {
+		c.Log.Warn("agent: Talos holds no address of an API server (talosctl get endpoints kube-apiserver on a control plane): the control planes' Talos may not reach the cluster endpoint; a control plane is only a machine whose Talos says it is one, and no apply or upgrade is taken until Talos holds the addresses again")
+		return
+	}
+	c.Log.Info("agent: Talos holds the API servers' addresses again")
+}
 
 // Collect reads the cluster once. An error means that there is no snapshot
 // at all; what could not be read on one machine is a Problem in a snapshot
@@ -155,6 +177,7 @@ func (c *Collector) Collect(ctx context.Context) (Snapshot, error) {
 		defer cancel()
 		return r.Members(mctx)
 	}()
+	c.sayAPIServers(errors.Is(err, ErrNoAPIServerAddresses))
 	switch {
 	case errors.Is(err, ErrNodesUnchecked):
 		// Discovery's members, as before the Nodes were read: no
@@ -220,6 +243,10 @@ func (c *Collector) Collect(ctx context.Context) (Snapshot, error) {
 		}
 	}
 	if len(targets) == 0 {
+		// Why the list gave none goes with it, in its words only.
+		if f := (*SightFailure)(nil); errors.As(err, &f) {
+			return Snapshot{}, fmt.Errorf("%w: %w", ErrNoMachines, f)
+		}
 		return Snapshot{}, ErrNoMachines
 	}
 	if len(targets) > maxMachines {
