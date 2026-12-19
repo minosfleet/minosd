@@ -3,6 +3,58 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
+## 0.2.0-alpha.19
+
+A pre-release: the first attach where the cluster's network reaches only
+the agents' address, a description that asks for an upgrade waits for a
+person, and fixes from running the description with Git. The contract
+gains `viaAgents` in a new attach link and the notification kind
+`upgradeWaits`; its breaking-change check against 0.2.0-alpha.18 finds
+no breaking change. One migration widens the notification kinds.
+
+### Changes
+
+- Where the API and the agent link run in one process and the hub
+  carries minosctl, the agents' address serves the whole attach to a
+  connection without a client certificate: the link, `attach.sh`,
+  minosctl and the link CA, with the public address's limits per
+  source. A new link also returns `viaAgents`: the link on that
+  address and the SHA-256 of the link CA and of `attach.sh` served
+  there.
+- `attach.sh --ca-sha256 SUM` stops unless the link CA it reads has that
+  sum; minosctl then trusts that CA alone. What curl fetches is held by
+  sums.
+- The console's attach panel asks which address the machine reaches and
+  gives one line for it.
+- A description that declares a newer Talos or Kubernetes version than
+  the cluster runs starts nothing: the bell rings once per description
+  version ("Description asks for an upgrade; it waits for you"), the
+  description's card says it waits and links operators to the upgrade
+  wizard with that version chosen, and `describe plan` and `push` say
+  so.
+- A description can be deleted from the console and with `minosctl
+  describe delete`, which gives the intent back to the console.
+- The export names its role layers `patches/role-controlplane.yaml` and
+  `patches/role-worker.yaml`, which a repository that ignores talosctl's
+  outputs keeps.
+- The Talos 1.13 note on `machine.nodeLabels` no longer says it of every
+  cluster: `describe validate` and `render` say that the hub judges it
+  on the machines' own configurations.
+- A push with a revoked `--token-file` says that the lead of its cluster
+  may have moved back to the hub.
+- `minosctl detach --cluster-id X --record-file F` takes the record
+  files given when the cluster cannot be checked.
+- The docs say to keep `.minosd-description.json` out of git.
+
+### Upgrade notes
+
+- The notification kinds widen to `upgradeWaits`; the hub migrates its
+  store at start.
+- Clients of the API must accept notification kinds they do not know.
+- Exports made before this release name their role layers
+  `patches/controlplane.yaml` and `patches/worker.yaml`; they keep
+  working, and a new export uses the new names.
+
 ## 0.2.0-alpha.18
 
 A pre-release with two parts: an agent that keeps seeing its cluster
