@@ -513,7 +513,9 @@ function Run(p: {
     );
   }
   const cmd = attachCommand({ url: p.issued.secretUrl, trust: p.issued.fetchTrust, clusterId: p.clusterId, files: p.files });
-  const consoleLine = attachLine({ url: p.issued.secretUrl, trust: p.issued.fetchTrust, version: p.version });
+  // Without minosctl on the hub the line would fail on either address: minosctl with flags only.
+  const whyNot = p.issued.viaAgentsNotOffered;
+  const consoleLine = whyNot === "noMinosctl" ? { lines: [], fromHub: false } : attachLine({ url: p.issued.secretUrl, trust: p.issued.fetchTrust, version: p.version });
   const via = p.issued.viaAgents;
   const agents = via ? agentsLine({ via, version: p.version }) : undefined;
   const onAgents = reach === "agents" && agents !== undefined && agents.lines.length > 0;
@@ -533,6 +535,13 @@ function Run(p: {
     ) : null;
   const flags = (
     <>
+      {whyNot === "noMinosctl" && (
+        <p className="fwarn">
+          <span>
+            This hub serves no minosctl, so there is no one-line attach. Give it the release&apos;s archives (<code>clients-dir</code>, <DocRef page="install.md" section="One machine" />) and make a new link, or run minosctl with these flags.
+          </span>
+        </p>
+      )}
       <FilesFields value={p.files} onChange={p.onFiles} focus={line.lines.length === 0} />
       <Command label="the command" lines={cmd} />
       {cmd.length === 0 ? (
@@ -572,6 +581,7 @@ function Run(p: {
               </div>
             </details>
           )}
+          {whyNot === "otherProcess" && <p className="fhint">Reaching only the agents&apos; address? Here the hub&apos;s API and agent link run apart, so that address serves no attach: use a join token from the cluster&apos;s Attachment tab.</p>}
           {!onAgents && (
             <details className="fold">
               <summary>minosctl with flags, for scripts</summary>

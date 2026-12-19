@@ -1132,6 +1132,11 @@ const WIZARD_CAPS: Record<string, { view: number; fold?: number }> = {
   // the machine reaches, then the line on the agents' address with its one sentence and its fold.
   "add-agents": { view: 139, fold: 47 },
   "add-agents-on": { view: 141, fold: 22 },
+  // A hub without minosctl: no line, minosctl's command with its four fields in view and why, with
+  // where the archives go. A hub whose API runs apart from its link: the line and why the agents'
+  // address serves none.
+  "add-nominosctl": { view: 158, fold: 22 },
+  "add-apart": { view: 160, fold: 47 },
   "add-wait": { view: 109, fold: 22 },
   "add-ok": { view: 87, fold: 22 }, // the six steps of the line, each named
   "add-expired": { view: 95, fold: 22 },
@@ -1163,6 +1168,8 @@ interface Scene {
   createCluster?: number;
   /** The hub serves the attach on its agents' address too. */
   agents?: boolean;
+  /** Why the hub gives no link on its agents' address. */
+  notOffered?: string;
 }
 
 const pendingCluster = { ...alpha, id: "cl-n", name: "edge-ams-2", attachment: { state: "pending", mode: "observe" }, observed: undefined };
@@ -1198,6 +1205,7 @@ function wizardHub(scene: Scene) {
           talosPatches: patches.lines.map((l) => ({ line: l.line, patch: l.attach })),
           clusterState: "pending",
           talosVersions: [],
+          ...(scene.notOffered ? { viaAgentsNotOffered: scene.notOffered } : {}),
           ...(scene.agents ? { viaAgents: { secretUrl: ["https:", "", "link.example:8443", "attach", "minosd_attach_SECRET"].join("/"), caSha256: "ab".repeat(32), scriptSha256: "cd".repeat(32) } } : {}),
         };
         return json(201, made);
@@ -1271,6 +1279,22 @@ const WIZARD_STATES: Record<string, { open: WizardOpen; scene: () => Scene; step
   "add-agents": {
     open: { kind: "add" },
     scene: () => ({ cluster: pendingCluster, agents: true }),
+    steps: async () => {
+      await addTo();
+      await screen.findByText("Link unused");
+    },
+  },
+  "add-nominosctl": {
+    open: { kind: "add" },
+    scene: () => ({ cluster: pendingCluster, notOffered: "noMinosctl" }),
+    steps: async () => {
+      await addTo();
+      await screen.findByText("Link unused");
+    },
+  },
+  "add-apart": {
+    open: { kind: "add" },
+    scene: () => ({ cluster: pendingCluster, notOffered: "otherProcess" }),
     steps: async () => {
       await addTo();
       await screen.findByText("Link unused");

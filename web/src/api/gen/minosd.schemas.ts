@@ -288,6 +288,17 @@ export interface AgentsAttach {
 }
 
 /**
+ * Why a new link names no address on the agents' side. New values may be added.
+ */
+export type AgentsAttachNotOffered = typeof AgentsAttachNotOffered[keyof typeof AgentsAttachNotOffered];
+
+
+export const AgentsAttachNotOffered = {
+  AgentsAttachNoMinosctl: 'noMinosctl',
+  AgentsAttachOtherProcess: 'otherProcess',
+} as const;
+
+/**
  * Why an apply request was not made, or not canceled (409).
  */
 export type ApplyConflict = typeof ApplyConflict[keyof typeof ApplyConflict];
@@ -1124,6 +1135,8 @@ export interface AttachLinkIssued {
      * minosctl). Shown only here.
      */
   readonly viaAgents?: AgentsAttach;
+  /** Why viaAgents is absent; absent itself when viaAgents is given. */
+  readonly viaAgentsNotOffered?: AgentsAttachNotOffered;
   /** The image of the agent the manifest runs, pinned by digest. */
   readonly agentImage: string;
   /** The Talos patch of every supported line, oldest first. */
