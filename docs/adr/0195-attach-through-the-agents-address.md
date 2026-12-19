@@ -34,3 +34,8 @@ whose certificate key changes at every issue and cannot be pinned.
 - The agents' address tells strangers the hub's version, as the public
   one does; the two share the limits per source, and behind a balancer
   that hides the source all callers are one source.
+
+Later: 2026-12-20, a new link without `viaAgents` says why
+(`viaAgentsNotOffered`: `noMinosctl`, `otherProcess`), and the panel says
+it. A hub without minosctl gets no line, which would fail on either
+address, only minosctl with flags.
