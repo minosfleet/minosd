@@ -24,7 +24,10 @@ type fakeSight struct {
 	etcdAsks []string
 	types    map[string]string // the machine's own type, by address
 	typeAsks []string
-	mu       sync.Mutex
+	// nodeIPs are the node IPs the machine answering at an address picks;
+	// by default the address itself.
+	nodeIPs map[string][]netip.Addr
+	mu      sync.Mutex
 }
 
 func (f *fakeSight) machineType(_ context.Context, node string) (string, error) {
@@ -35,6 +38,15 @@ func (f *fakeSight) machineType(_ context.Context, node string) (string, error) 
 		return t, nil
 	}
 	return "", errors.New("no answer")
+}
+
+func (f *fakeSight) NodeIP(_ context.Context, node string) ([]netip.Addr, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if ips, ok := f.nodeIPs[node]; ok {
+		return ips, nil
+	}
+	return []netip.Addr{netip.MustParseAddr(node)}, nil
 }
 
 func (f *fakeSight) discoveryMembers(context.Context) ([]Member, error) { return f.members, f.merr }
@@ -466,7 +478,21 @@ func TestAControlPlaneOnTwoSubnetsIsMarkedForTheEngines(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cp, _ := roles(ms); cp != 4 {
-		t.Fatalf("listed %d control planes, want 4 (one of them twice): %+v", cp, ms)
+		t.Fatalf("listed %d control planes, want 4: %+v", cp, ms)
+	}
+	// The second address is controlplane-2's own: one machine, one entry.
+	src.nodeIPs = map[string][]netip.Addr{"10.122.9.2": addrs("10.122.0.3")}
+	ms, err = listMachines(context.Background(), src, nodes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cp, wk := roles(ms); cp != 3 || wk != 2 {
+		t.Fatalf("listed %d control planes and %d workers, want 3 and 2: %+v", cp, wk, ms)
+	}
+	for _, m := range ms {
+		if m.ID == "minosd-nd14-controlplane-2" && len(m.Addresses) != 2 {
+			t.Errorf("controlplane-2 does not hold its second address: %+v", m)
+		}
 	}
 	for _, m := range ms {
 		if !m.FromNode {
@@ -493,5 +519,39 @@ func TestAnEmptyNodeListLeavesMembersUnchecked(t *testing.T) {
 	ms, err := listMachines(context.Background(), src, &fakeNodes{})
 	if !errors.Is(err, ErrNodesUnchecked) || len(ms) != 1 {
 		t.Fatalf("err = %v, %d members; want ErrNodesUnchecked with the member", err, len(ms))
+	}
+}
+
+// A Node that names an address at which a control plane's Talos answers
+// for itself (its second address) is not a fifth control plane: two
+// Nodes answered by one machine are a conflict, and no engine takes it.
+func TestOneMachineIsOneEntry(t *testing.T) {
+	src, nodes := nd14()
+	nodes.list = append(nodes.list, KubeNode{Name: "ghost", InternalIPs: addrs("10.122.9.2")})
+	src.types["10.122.9.2"] = "controlplane"
+	src.nodeIPs = map[string][]netip.Addr{"10.122.9.2": addrs("10.122.0.3")}
+	ms, err := listMachines(context.Background(), src, nodes)
+	if !errors.Is(err, ErrRolesConflict) {
+		cp, wk := roles(ms)
+		t.Fatalf("err = %v with %d control planes and %d workers; want ErrRolesConflict", err, cp, wk)
+	}
+}
+
+// Only an address that names a machine on a network is asked: at a
+// loopback or link-local address any machine answers for itself.
+func TestANodesLoopbackAddressIsNeverAsked(t *testing.T) {
+	for _, a := range []string{"127.0.0.1", "169.254.3.4", "::1"} {
+		src, nodes := nd14()
+		nodes.list = append(nodes.list, KubeNode{Name: "lo", InternalIPs: addrs(a)})
+		src.types[a] = "controlplane"
+		ms, err := listMachines(context.Background(), src, nodes)
+		if cp, _ := roles(ms); cp != 3 || !errors.Is(err, ErrRolesUnconfirmed) {
+			t.Errorf("%s: %d control planes, err = %v; want 3 and ErrRolesUnconfirmed", a, cp, err)
+		}
+		for _, asked := range src.typeAsks {
+			if asked == a {
+				t.Errorf("%s was asked", a)
+			}
+		}
 	}
 }
