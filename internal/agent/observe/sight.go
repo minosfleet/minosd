@@ -103,6 +103,9 @@ type sightSource interface {
 	// machineType reads the machine's own type at node, in Talos's words
 	// (MachineTypes.config.talos.dev): "controlplane", "init" or "worker".
 	machineType(ctx context.Context, node string) (string, error)
+	// NodeIP reads the kubelet's node IP the machine at node picks: what
+	// tells one machine from another when two entries are answered by it.
+	NodeIP(ctx context.Context, node string) ([]netip.Addr, error)
 }
 
 // MachineTypeControlPlane and MachineTypeWorker are the machine types of
@@ -182,7 +185,7 @@ func listMachines(ctx context.Context, src sightSource, nodes NodeLister) ([]Mem
 		return out, ErrWorkersUnseen
 	}
 	out := fromNodes(kube, cps, etcdHostnames(ctx, src, cps))
-	return out, confirmRoles(ctx, src, out)
+	return confirmRoles(ctx, src, out)
 }
 
 // membersCover says whether the members name every control plane address:
@@ -239,23 +242,37 @@ func membersHoldNodes(members []Member, kube []KubeNode) bool {
 // a control plane is one, whatever the Node says. A Node whose addresses
 // answer apart, or that the API servers or etcd made a control plane and
 // whose machine says it is a worker, is ErrRolesConflict; an address that
-// does not answer is ErrRolesUnconfirmed. The asks run at once, at most
-// confirmWidth together, within ctx.
-func confirmRoles(ctx context.Context, src sightSource, out []Member) error {
+// does not answer, or an entry with no address that may be dialled, is
+// ErrRolesUnconfirmed. The asks run at once, at most confirmWidth
+// together, within ctx.
+//
+// Each answer also names the machine by the kubelet's node IP it picks:
+// one machine is one entry. An entry listed by an API server's address
+// alone that the same machine answers as a Node's entry is folded into
+// that entry; two Nodes answered by one machine (a Node naming another
+// machine's second address, or an address every machine answers for
+// itself) are ErrRolesConflict. It returns the entries left.
+func confirmRoles(ctx context.Context, src sightSource, out []Member) ([]Member, error) {
 	type ask struct {
 		member int
 		addr   netip.Addr
 	}
 	var asks []ask
+	unconfirmed, conflict := false, false
 	for i, m := range out {
 		if !m.FromNode {
 			continue
+		}
+		if len(m.Addresses) == 0 {
+			// Nothing to ask it at: what it is cannot be told.
+			unconfirmed = true
 		}
 		for _, a := range m.Addresses {
 			asks = append(asks, ask{i, a})
 		}
 	}
 	answers := make([]string, len(asks))
+	idents := make([]string, len(asks))
 	failed := make([]bool, len(asks))
 	sem := make(chan struct{}, confirmWidth)
 	var wg sync.WaitGroup
@@ -266,17 +283,25 @@ func confirmRoles(ctx context.Context, src sightSource, out []Member) error {
 			defer wg.Done()
 			defer func() { <-sem }()
 			t, err := src.machineType(ctx, q.addr.String())
-			answers[k], failed[k] = t, err != nil
+			var ips []netip.Addr
+			if err == nil {
+				ips, err = src.NodeIP(ctx, q.addr.String())
+			}
+			answers[k], idents[k], failed[k] = t, identity(ips), err != nil || identity(ips) == ""
 		}()
 	}
 	wg.Wait()
 	said := map[int]map[string]bool{}
-	unconfirmed, conflict := false, false
+	who := map[int]map[string]bool{}
 	for k, q := range asks {
 		if failed[k] {
 			unconfirmed = true
 			continue
 		}
+		if who[q.member] == nil {
+			who[q.member] = map[string]bool{}
+		}
+		who[q.member][idents[k]] = true
 		t := answers[k]
 		if t == "init" {
 			t = MachineTypeControlPlane
@@ -301,13 +326,64 @@ func confirmRoles(ctx context.Context, src sightSource, out []Member) error {
 			conflict = true
 		}
 	}
+	// One machine, one entry.
+	byMachine := map[string]int{}
+	drop := map[int]bool{}
+	for i := range out {
+		ids := who[i]
+		if len(ids) > 1 {
+			// Its addresses are answered by two machines.
+			conflict = true
+			continue
+		}
+		for id := range ids {
+			j, seen := byMachine[id]
+			if !seen {
+				byMachine[id] = i
+				continue
+			}
+			first, second := &out[j], &out[i]
+			switch {
+			case second.ID == "" && first.ControlPlane == second.ControlPlane:
+				first.Addresses = append(first.Addresses, second.Addresses...)
+				drop[i] = true
+			case first.ID == "" && first.ControlPlane == second.ControlPlane:
+				second.Addresses = append(second.Addresses, first.Addresses...)
+				drop[j] = true
+				byMachine[id] = i
+			default:
+				conflict = true
+			}
+		}
+	}
+	if len(drop) > 0 {
+		kept := out[:0:0]
+		for i, m := range out {
+			if !drop[i] {
+				kept = append(kept, m)
+			}
+		}
+		out = kept
+	}
 	switch {
 	case conflict:
-		return ErrRolesConflict
+		return out, ErrRolesConflict
 	case unconfirmed:
-		return ErrRolesUnconfirmed
+		return out, ErrRolesUnconfirmed
 	}
-	return nil
+	return out, nil
+}
+
+// identity names a machine by the node IPs it picks, sorted; "" for none.
+func identity(ips []netip.Addr) string {
+	var s []string
+	for _, a := range ips {
+		if a = a.Unmap(); a.IsValid() {
+			s = append(s, a.String())
+		}
+	}
+	slices.Sort(s)
+	return strings.Join(slices.Compact(s), ",")
 }
 
 // etcdHostnames reads the etcd members' names from the first control
@@ -345,7 +421,10 @@ func fromNodes(list []KubeNode, cps []netip.Addr, etcdNames map[string]bool) []M
 		m := Member{ID: n.Name, Hostname: n.Name, MachineType: MachineTypeWorker, FromNode: true}
 		for _, a := range n.InternalIPs {
 			a = a.Unmap()
-			if !sendable(a) {
+			// Only an address that names a machine on a network is asked:
+			// a Node may name a loopback or link-local address, where any
+			// machine answers for itself.
+			if !dialable(a) {
 				continue
 			}
 			m.Addresses = append(m.Addresses, a)

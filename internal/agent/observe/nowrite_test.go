@@ -233,7 +233,7 @@ var ownInterfaces = map[string]string{
 	modulePath + "/internal/agent/observe.KeyStore {Key}":                                                                                                                                               "gives the digest key",
 	modulePath + "/internal/agent/observe.KeyReader {MachineKeys}":                                                                                                                                      "reads a machine's hostname, physical links' addresses and serial, for a layer by keys: reads",
 	modulePath + "/internal/agent/observe.NodeLister {ListNodes}":                                                                                                                                       "lists the Nodes' names and internal addresses: reads",
-	modulePath + "/internal/agent/observe.sightSource {APIServerAddresses EtcdMembers discoveryMembers machineType}":                                                                                    "what listing the machines reads of Talos: reads",
+	modulePath + "/internal/agent/observe.sightSource {APIServerAddresses EtcdMembers NodeIP discoveryMembers machineType}":                                                                             "what listing the machines reads of Talos: reads",
 	modulePath + "/internal/agent/observe.Sink {Report}":                                                                                                                                                "takes a snapshot; implemented by the link, not called here",
 }
 
@@ -246,6 +246,7 @@ var ownCalls = map[string]string{
 	"(" + modulePath + "/internal/agent/observe.sightSource).APIServerAddresses":            "read",
 	"(" + modulePath + "/internal/agent/observe.sightSource).EtcdMembers":                   "read",
 	"(" + modulePath + "/internal/agent/observe.sightSource).machineType":                   "read",
+	"(" + modulePath + "/internal/agent/observe.sightSource).NodeIP":                        "read",
 	"(" + modulePath + "/internal/agent/observe.TalosReader).Version":                       "read",
 	"(" + modulePath + "/internal/agent/observe.TalosReader).MachineStatus":                 "read",
 	"(" + modulePath + "/internal/agent/observe.TalosReader).Services":                      "read",

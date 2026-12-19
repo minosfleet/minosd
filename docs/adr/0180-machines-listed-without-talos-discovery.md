@@ -41,3 +41,6 @@ the Kubernetes Nodes.
 - A Node left after its machine went stays a machine; the engines refuse
   until it is deleted.
 - A cluster without Kubernetes is not covered.
+
+Later: 2026-12-20. One machine, one entry, told by its node IP; two
+Nodes of one machine conflict. Loopback addresses are not asked.
