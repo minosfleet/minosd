@@ -9,6 +9,7 @@ import { useMemo } from "react";
 import { Link } from "react-router";
 
 import { getGetClusterComponentsQueryOptions, getGetClusterHealthQueryOptions } from "../api/gen/minosd";
+import { EndpointHint } from "../ui/endpointhint";
 import type { Cluster, ClusterComponents, Machine } from "../api/gen/minosd.schemas";
 import { agentTone, conditionWord, issuesOf, lastKnown, machineTone, viewState, type Issue } from "../lib/attention";
 import { componentNotes, mixedControlPlane } from "../lib/components";
@@ -171,6 +172,7 @@ function Summary({ c }: { c: Cluster }) {
       <MachinesCard c={c} machines={all.machines} loaded={all.loaded || !o} partial={all.partial} known={o ? lastKnown(viewState(c.attachment), c.attachment.lastSeenAt, now) : undefined} now={now} />
       <div className="two">
         <Card title="Conditions" actions={notMet > 0 && <span className="tag crit">{plural(notMet, "not met", "not met")}</span>}>
+          <EndpointHint clusterId={c.id} />
           <table className="t" aria-label="Health conditions">
             <thead>
               <tr>

@@ -68,6 +68,7 @@ import { Icon } from "../shell/icons";
 import { conflictOf, useApplyList, useRefresh } from "./applyList";
 import { PageHead } from "./head";
 import { Who } from "./who";
+import { EndpointHint } from "./endpointhint";
 import { StateBadge } from "./page";
 import { Card, Details } from "./parts";
 
@@ -1461,7 +1462,7 @@ function whatToDo(
     ];
   }
   const [said, next] = requestWhy(r.reason);
-  return [said, next].filter(Boolean);
+  return [said, next, r.reason === "membersUnknown" ? <EndpointHint key="endpoint" clusterId={c.id} /> : ""].filter(Boolean);
 }
 
 // ---------------------------------------------------------------- the list
