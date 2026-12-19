@@ -4,11 +4,10 @@ Date: 2026-12-19
 
 ## Context
 
-A cluster's configuration could be written in two forms. Patches were
-applied onto each machine's live configuration, so deleting a line
-removed nothing from a machine. The whole form could remove things, but
-it was a second model, with `!kept` values and its own import. Users
-found the two forms confusing.
+A configuration had two forms. Patches went onto each machine's live
+configuration, so deleting a line removed nothing. The whole form could
+remove things, but was a second model with its own import. Users found
+the two confusing.
 
 Talos's documentation recommends keeping only patches and generating the
 machine configuration from them each time. Trials on Talos 1.13 and 1.14
@@ -32,8 +31,8 @@ after an upgrade from 1.13, and with any version contract.
   inferred as the supported contract whose base needs the fewest
   settings, and never one whose settings would carry a secret. Once
   chosen it is kept, and the owner may name another.
-- The code lives in `internal/talosbase`. This change adds the package
-  only; import, apply and the console follow in later changes.
+- This change adds `internal/talosbase` only; import, apply and the
+  console follow.
 
 ## Consequences
 
