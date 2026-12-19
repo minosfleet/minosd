@@ -23,6 +23,13 @@ type fakeImports struct {
 	applyReads []bool
 	results    [][]*linkv1alpha1.ConfigImportMachine
 	judging    func()
+	// notReading names the import ids the cluster has not reading in the
+	// session; every other id is reading.
+	notReading map[string]bool
+}
+
+func (f *fakeImports) Reading(_ context.Context, _ store.Queries, _ string, _ int64, request string, _ time.Time) (bool, error) {
+	return !f.notReading[request], nil
 }
 
 func (f *fakeImports) Hello(_ context.Context, _ store.Queries, _ string, _ int64, _ bool, _ string, _ bool, applyReads bool) (func(), error) {
@@ -118,6 +125,42 @@ func TestAReadIsJudgedOutsideTheWriteTransaction(t *testing.T) {
 	}
 	if len(f.results) != 1 {
 		t.Fatalf("handed on: %d reads", len(f.results))
+	}
+}
+
+// The hub holds nothing of a read for an import the cluster does not have
+// reading in the session: an id that is not one of its imports, another
+// cluster's, or one not offered in this session is answered "unknown"
+// before any of the pool is taken, so an agent cannot hold the pool with
+// made-up ids.
+func TestTheHubHoldsNothingOfAReadOfAnImportNotReading(t *testing.T) {
+	s := newStand(t)
+	f := &fakeImports{notReading: map[string]bool{importID: true}}
+	s.server.configImport = f
+	a, e := s.joined("cl-1", "s1")
+	resp, err := s.importRead(a.id, e, "s1", "10.0.0.1", maxConfigImportMachines)
+	if err != nil || resp.GetUnknown() == nil {
+		t.Errorf("a read of an import not reading: %v, %v; want unknown", resp, err)
+	}
+	if s.server.importReads.bytes != 0 || len(s.server.importReads.by) != 0 {
+		t.Errorf("the hub holds %d bytes of %d reads for an import not reading", s.server.importReads.bytes, len(s.server.importReads.by))
+	}
+	// The same id once it is reading is held as before.
+	f.notReading = nil
+	if resp, err := s.importRead(a.id, e, "s1", "10.0.0.1", 2); err != nil || resp.GetTaken() == nil {
+		t.Fatalf("a read of an import reading: %v, %v", resp, err)
+	}
+	if s.server.importReads.bytes == 0 {
+		t.Error("a read of an import reading was not held")
+	}
+	// It ends before the read is whole: the next machine is answered
+	// "unknown", and what was held of it goes.
+	f.notReading = map[string]bool{importID: true}
+	if resp, err := s.importRead(a.id, e, "s1", "10.0.0.2", 2); err != nil || resp.GetUnknown() == nil {
+		t.Errorf("a read of an import that ended: %v, %v; want unknown", resp, err)
+	}
+	if s.server.importReads.bytes != 0 || len(s.server.importReads.by) != 0 || len(f.results) != 0 {
+		t.Errorf("after the import ended: %d bytes, %d reads, %d handed on", s.server.importReads.bytes, len(s.server.importReads.by), len(f.results))
 	}
 }
 

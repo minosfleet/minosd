@@ -31,6 +31,10 @@ type ConfigImportHooks interface {
 	// Offer returns the import to give the cluster's agent in the session
 	// of epoch, marked reading, or nil for none.
 	Offer(ctx context.Context, q store.Queries, clusterID string, epoch int64, now time.Time) (offer *linkv1alpha1.ConfigImportOffer, announce func(), err error)
+	// Reading says whether the cluster has the import request reading in
+	// the session of epoch, in the link's write transaction: the hub holds
+	// nothing of a read before it says so.
+	Reading(ctx context.Context, q store.Queries, clusterID string, epoch int64, request string, now time.Time) (bool, error)
 	// Result judges the agent's read of an import offered in the session
 	// of epoch, in a read transaction, and returns what keeps it in the
 	// write transaction: known is false when the cluster has no such
@@ -97,6 +101,17 @@ func (r *importReads) dropOf(clusterID string, epoch int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if p, ok := r.by[clusterID]; ok && p.epoch == epoch {
+		r.bytes -= p.bytes
+		delete(r.by, clusterID)
+	}
+}
+
+// dropRead drops the cluster's read only when it is the read of request
+// in the session of epoch.
+func (r *importReads) dropRead(clusterID string, epoch int64, request string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if p, ok := r.by[clusterID]; ok && p.epoch == epoch && p.request == request {
 		r.bytes -= p.bytes
 		delete(r.by, clusterID)
 	}
@@ -293,15 +308,23 @@ func (s *Server) configImportRead(ctx context.Context, id pki.AgentIdentity, req
 	now := s.now()
 	epoch := int64(req.GetEpoch())
 	// The session first: a call of another session, or of none, never
-	// touches what the live one has sent.
+	// touches what the live one has sent. Then the import: nothing of a
+	// machine is held for an import the cluster does not have reading in
+	// this session, so an id the agent made up holds none of the pool.
 	var (
 		refusal Refusal
 		fenced  bool
 		over    bool
+		reading = true
 	)
 	err = s.store.Write(ctx, func(q store.Queries) error {
 		var err error
-		refusal, fenced, over, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream())
+		if refusal, fenced, over, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
+			return err
+		}
+		if !req.GetTooLarge() {
+			reading, err = s.configImport.Reading(ctx, q, id.ClusterID, epoch, req.GetRequest(), now)
+		}
 		return err
 	})
 	switch {
@@ -312,6 +335,12 @@ func (s *Server) configImportRead(ctx context.Context, id pki.AgentIdentity, req
 	case fenced:
 		s.fencedIntent(ctx, "a config import read", id.ClusterID, remote, over)
 		return &linkv1alpha1.ConfigImportReadResponse{Reply: &linkv1alpha1.ConfigImportReadResponse_Fenced{Fenced: &linkv1alpha1.Fenced{}}}, nil
+	case !reading:
+		// What was held of this read goes with its import.
+		s.importReads.dropRead(id.ClusterID, epoch, req.GetRequest())
+		s.sessions.hear(id.ClusterID, heard{epoch: epoch, at: now})
+		s.log.InfoContext(ctx, "link: a config import read names no import given to this session", "cluster", id.ClusterID, "remote", remote)
+		return &linkv1alpha1.ConfigImportReadResponse{Reply: &linkv1alpha1.ConfigImportReadResponse_Unknown{Unknown: &linkv1alpha1.ConfigImportUnknown{}}}, nil
 	}
 	var whole []*linkv1alpha1.ConfigImportMachine
 	if !req.GetTooLarge() {
