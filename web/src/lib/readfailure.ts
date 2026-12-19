@@ -31,6 +31,11 @@ const words: Record<string, Words> = {
     commands: [logs, "kubectl -n minosd-system get secrets"],
   },
   readFailed: failed,
+  noAPIServerAddresses: {
+    what: "Talos on the control planes cannot reach the cluster endpoint",
+    next: "Talos holds no address of an API server, so the agent cannot tell the control planes. Check that the control planes resolve the cluster endpoint to an address that answers; with split DNS, a StaticHostConfig with the internal address fixes it.",
+    commands: [logs, "talosctl -n CONTROL_PLANE_IP get endpoints kube-apiserver", "talosctl -n CONTROL_PLANE_IP get resolvers"],
+  },
 };
 
 /** The words for a reason; a reason this build does not know is a failed read. */

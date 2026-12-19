@@ -260,6 +260,10 @@ describe("an agent that cannot read its cluster", () => {
     expect(issues[0]?.detail).toBe("Talos does not answer the agent, or lists no machine");
     expect(issues[0]?.commands).toContain("talosctl get networkruleconfigs");
     expect(issuesOf(blind("stale")).map((i) => i.kind)).toEqual(["cannot-read"]);
+    // Talos holds no API server's address: the cluster endpoint.
+    const ep = issuesOf(blind("connected", "noAPIServerAddresses"))[0];
+    expect(ep?.detail).toBe("Talos on the control planes cannot reach the cluster endpoint");
+    expect(ep?.commands).toContain("talosctl -n CONTROL_PLANE_IP get endpoints kube-apiserver");
     // A reason this build does not know is a failed read.
     expect(issuesOf(blind("connected", "somethingNew"))[0]?.detail).toBe("every read of the cluster fails");
   });
