@@ -76,14 +76,22 @@ type AttachLinks struct {
 // the bytes of AttachLinks.LinkCAPEM as they are, to anyone.
 const LinkCAPath = "/link-ca.pem"
 
-// viaAgents is the link on the agents' address, or nil when that address
-// does not serve it.
-func (a AttachLinks) viaAgents(secret string, caPEM []byte) *server.AgentsAttach {
-	if !a.AgentsServeAttach || a.LinkURL == "" || len(a.LinkCAPEM) == 0 || !bytes.Equal(caPEM, a.LinkCAPEM) || a.ScriptSHA256 == "" {
-		return nil
+// agentsAttach is the link on the agents' address, or nil when that address
+// does not serve it, with why. A hub without minosctl says that first: the
+// line then fails on the public address too. A CA other than the one this
+// process's link serves cannot come from linkCA while that link runs; it is
+// refused without a word the contract would have to explain.
+func (a AttachLinks) agentsAttach(secret string, caPEM []byte) (*server.AgentsAttach, *server.AgentsAttachNotOffered) {
+	switch {
+	case a.ScriptSHA256 == "":
+		return nil, ptr(server.AgentsAttachNoMinosctl)
+	case !a.AgentsServeAttach || a.LinkURL == "" || len(a.LinkCAPEM) == 0:
+		return nil, ptr(server.AgentsAttachOtherProcess)
+	case !bytes.Equal(caPEM, a.LinkCAPEM):
+		return nil, nil
 	}
 	sum := sha256.Sum256(a.LinkCAPEM)
-	return &server.AgentsAttach{SecretUrl: a.LinkURL + AttachLinkPath + secret, CaSha256: hex.EncodeToString(sum[:]), ScriptSha256: a.ScriptSHA256}
+	return &server.AgentsAttach{SecretUrl: a.LinkURL + AttachLinkPath + secret, CaSha256: hex.EncodeToString(sum[:]), ScriptSha256: a.ScriptSHA256}, nil
 }
 
 // MissingSettings names what the hub's settings lack to serve a manifest,
@@ -308,6 +316,7 @@ func (s *Server) CreateAttachLink(ctx context.Context, req server.CreateAttachLi
 		if view.Observed != nil && view.Observed.TalosVersions != nil {
 			versions = view.Observed.TalosVersions
 		}
+		via, whyNot := s.attach.agentsAttach(secret, caPEM)
 		trust := server.FetchTrust{PubliclyTrusted: s.attach.PubliclyTrusted}
 		if s.attach.Pin != "" {
 			trust.Pin = ptr(s.attach.Pin)
@@ -316,7 +325,7 @@ func (s *Server) CreateAttachLink(ctx context.Context, req server.CreateAttachLi
 			Body: server.AttachLinkIssued{Id: v.Id, ClusterId: v.ClusterId, ExpiresAt: v.ExpiresAt, CreatedAt: v.CreatedAt, State: v.State,
 				SecretUrl: s.attach.PublicURL + AttachLinkPath + secret, FetchTrust: trust, AgentImage: img.Observe,
 				TalosPatches: patches, ClusterState: view.Attachment.State, TalosVersions: versions,
-				ViaAgents: s.attach.viaAgents(secret, caPEM)},
+				ViaAgents: via, ViaAgentsNotOffered: whyNot},
 			Headers: server.CreateAttachLink201ResponseHeaders{CacheControl: "no-store", Location: apiPrefix + "/clusters/" + v.ClusterId + "/attach-links/" + v.Id},
 		}
 		return nil
