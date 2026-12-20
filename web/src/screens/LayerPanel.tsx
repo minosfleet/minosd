@@ -25,7 +25,7 @@ import {
   getListMachinesQueryOptions,
   replaceIntentLayer,
 } from "../api/gen/minosd";
-import type { Cluster, IntentLayer, IntentLayerMatched, IntentLayerTarget, IntentRefusedPart, MachineRole } from "../api/gen/minosd.schemas";
+import type { Cluster, IntentLayer, IntentLayerMatch, IntentLayerMatched, IntentLayerTarget, IntentRefusedPart, MachineRole } from "../api/gen/minosd.schemas";
 import { blocked, canOperate, failure } from "../lib/applyStart";
 import { useOnceTrue } from "../lib/roles";
 import { ResumeLink } from "../ui/ManageSwitch";
@@ -524,7 +524,7 @@ function KeptTarget({ target, machines, matched }: { target: IntentLayerTarget; 
       <span className="lbl">Reaches</span>
       <p>
         <b>{targetWords(target, nameOf)}</b>
-        {target.kind === "match" && <span className="dim"> · {matchedWords(matched, nameOf, (target as { role?: string }).role)}</span>}
+        {target.kind === "match" && <span className="dim"> · {matchedWords(matched, nameOf, (target as { role?: string }).role, (target as { match: IntentLayerMatch }).match)}</span>}
       </p>
       <p className="dim">The target is kept as it is: change it through the API.</p>
     </div>

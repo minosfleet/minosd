@@ -2137,7 +2137,9 @@ export interface DescriptionLayer {
  */
 export interface IntentLayerMatch {
   /**
-     * The machine's host name, as Talos says it; compared exactly.
+     * The machine's host name, as Talos says it: its short name or its full name with the domain,
+     * compared exactly. A short name that is also another machine's full name matches both, and the
+     * layer reaches neither: give the full name, or another key.
      * @minLength 1
      * @maxLength 253
      */

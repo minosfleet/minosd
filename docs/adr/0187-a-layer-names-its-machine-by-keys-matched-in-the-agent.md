@@ -44,3 +44,5 @@ and MACs are personal data in some readings.
 - A layer by keys reaches nothing while its machine is away or the keys
   are ambiguous; the console says which.
 - A container has no serial: a serial matches `none` there.
+
+Later: [0204](0204-a-shared-short-host-name-reaches-none.md).

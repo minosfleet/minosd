@@ -1,6 +1,9 @@
 package machinekeys
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestCheckGivesTheFormMatchCompares(t *testing.T) {
 	got, problem := Check(Keys{Hostname: "cp-1", Address: "::ffff:10.5.0.2", MAC: "AA-BB-CC-00-11-22", Serial: "SN 42"})
@@ -143,6 +146,31 @@ func TestMatch(t *testing.T) {
 		}
 		if state != tc.state || match != tc.match || len(names) != tc.count {
 			t.Errorf("%s: Match = %v %v, want %v %q %d", tc.name, state, names, tc.state, tc.match, tc.count)
+		}
+	}
+}
+
+// A host name matches a machine's host name or its full name. A short
+// name that is one machine's whole name and another's first label is
+// several, and reaches no machine: preferring the whole name would move a
+// layer to the other machine when that one leaves.
+func TestMatchAShortNameSharedWithAFullName(t *testing.T) {
+	plain := Seen{Name: "10.5.0.2", Hostnames: []string{"node1"}, HostnameKnown: true}
+	full := Seen{Name: "10.5.0.3", Hostnames: []string{"node1", "node1.example.com"}, HostnameKnown: true}
+	for _, tc := range []struct {
+		name     string
+		keys     Keys
+		machines []Seen
+		state    State
+		names    []string
+	}{
+		{"the short name of both", Keys{Hostname: "node1"}, []Seen{plain, full}, Several, []string{"10.5.0.2", "10.5.0.3"}},
+		{"the full name", Keys{Hostname: "node1.example.com"}, []Seen{plain, full}, Matched, []string{"10.5.0.3"}},
+		{"the short name, the full one alone", Keys{Hostname: "node1"}, []Seen{full}, Matched, []string{"10.5.0.3"}},
+	} {
+		state, names := Match(tc.keys, tc.machines)
+		if state != tc.state || !slices.Equal(names, tc.names) {
+			t.Errorf("%s: Match = %v %v, want %v %v", tc.name, state, names, tc.state, tc.names)
 		}
 	}
 }
