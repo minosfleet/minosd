@@ -1865,17 +1865,20 @@ func (e IntentLayerSort) Valid() bool {
 
 // Defines values for IntentMatchState.
 const (
-	IntentMatchMatched   IntentMatchState = "matched"
-	IntentMatchNone      IntentMatchState = "none"
-	IntentMatchOtherRole IntentMatchState = "otherRole"
-	IntentMatchSeveral   IntentMatchState = "several"
-	IntentMatchUnknown   IntentMatchState = "unknown"
-	IntentMatchUnread    IntentMatchState = "unread"
+	IntentMatchAgentOutdated IntentMatchState = "agentOutdated"
+	IntentMatchMatched       IntentMatchState = "matched"
+	IntentMatchNone          IntentMatchState = "none"
+	IntentMatchOtherRole     IntentMatchState = "otherRole"
+	IntentMatchSeveral       IntentMatchState = "several"
+	IntentMatchUnknown       IntentMatchState = "unknown"
+	IntentMatchUnread        IntentMatchState = "unread"
 )
 
 // Valid indicates whether the value is a known member of the IntentMatchState enum.
 func (e IntentMatchState) Valid() bool {
 	switch e {
+	case IntentMatchAgentOutdated:
+		return true
 	case IntentMatchMatched:
 		return true
 	case IntentMatchNone:
@@ -4645,6 +4648,11 @@ type ClusterDescription struct {
 	// Name The cluster's name as the description gives it (metadata.name).
 	Name string `json:"name"`
 
+	// RoleMismatches The described machines whose agent found them of the other role than the description the hub
+	// keeps gives: their own and group layers reach no machine, and the hub makes no apply request
+	// for them. Given by a read of the description only; empty when the agent said none.
+	RoleMismatches *[]DescriptionRoleMismatch `json:"roleMismatches,omitempty"`
+
 	// SavedAt When this version was saved.
 	SavedAt time.Time `json:"savedAt"`
 
@@ -5549,6 +5557,21 @@ type DescriptionProblemPart struct {
 	// Where Where: a file's path, then a field of the description or a layer and its line; absent for the
 	// whole request (its size).
 	Where *string `json:"where,omitempty"`
+}
+
+// DescriptionRoleMismatch A described machine its agent found of the other role than the description gives.
+type DescriptionRoleMismatch struct {
+	// Actual The role the machine is, as its agent read it from Talos.
+	Actual MachineRole `json:"actual"`
+
+	// Described The role the description gives it.
+	Described MachineRole `json:"described"`
+
+	// Match The keys the machine is matched by, as the hub keeps them.
+	Match IntentLayerMatch `json:"match"`
+
+	// Name The machine's name in the description the hub keeps.
+	Name string `json:"name"`
 }
 
 // DescriptionVersions The versions a description names, as written in it.

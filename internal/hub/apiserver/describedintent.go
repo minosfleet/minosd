@@ -79,6 +79,48 @@ func (s *Server) saveDescribed(ctx context.Context, q store.Queries, ev *events.
 	return next, nil
 }
 
+// renderingKept says whether the cluster's layers are the rendering of d
+// as this hub renders it: each rendered layer's target, text and position
+// once, and no other layer. A description kept by an earlier hub may have
+// been rendered without what this one renders (a machine's role), and is
+// rendered again on the next push of the same files.
+func renderingKept(ctx context.Context, q store.Queries, clusterID string, d *describe.Description) (bool, error) {
+	rendered, ps := d.IntentLayers()
+	if ps != nil {
+		return false, fmt.Errorf("apiserver: a kept description does not render: %v", ps)
+	}
+	cur, err := q.ListIntentLayers(ctx, clusterID)
+	if err != nil {
+		return false, err
+	}
+	if len(cur) != len(rendered) {
+		return false, nil
+	}
+	key := func(target, text string, position int64) string {
+		return fmt.Sprintf("%d\x00%s\x00%s", position, target, text)
+	}
+	want := map[string]int{}
+	for _, r := range rendered {
+		t, err := intent.DescribedTarget(r)
+		if err != nil {
+			return false, err
+		}
+		read, bad := intent.ReadTarget(t)
+		if bad != "" {
+			return false, fmt.Errorf("apiserver: a rendered layer's target: %s", bad)
+		}
+		want[key(read.JSON, r.Text, int64(r.Position))]++
+	}
+	for _, l := range cur {
+		k := key(l.Target, l.Patches, l.Position)
+		if want[k] == 0 {
+			return false, nil
+		}
+		want[k]--
+	}
+	return true, nil
+}
+
 // checkDescription is the upload's check, then the rendering's: what it
 // gives no problems for, the hub keeps and renders.
 func checkDescription(ctx context.Context, u describe.Upload) (*describe.Description, describe.Problems, error) {

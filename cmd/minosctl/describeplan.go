@@ -99,7 +99,7 @@ func runDescribePlan(ctx context.Context, args []string, stdout, stderr io.Write
 			fmt.Fprintf(stdout, "%s: %s; the hub has no version of the cluster to compare with\n", p.Kind, p.Declared)
 		}
 	}
-	switch lines, err := otherRoles(ctx, c, clusterID, d); {
+	switch wrong, repaired, err := otherRoles(ctx, c, clusterID, d); {
 	case err != nil:
 		// The versions' and files' verdicts stand; a machine of another
 		// role is then not ruled out.
@@ -107,11 +107,15 @@ func runDescribePlan(ctx context.Context, args []string, stdout, stderr io.Write
 		if detailed && code == 0 {
 			code = 1
 		}
-	case len(lines) > 0:
-		for _, l := range lines {
+	default:
+		for _, l := range wrong {
 			fmt.Fprintf(stdout, "machines: %s\n", l)
+			code = 1
 		}
-		code = 1
+		for _, l := range repaired {
+			fmt.Fprintf(stdout, "machines: %s\n", l)
+			changes = true
+		}
 	}
 	u, err := localUpload(file, d)
 	if err != nil {
@@ -166,66 +170,58 @@ func seenOf(o *client.ClusterObserved) (talos, kube describe.Seen) {
 	return talos, kube
 }
 
-// otherRoles says, for each layer of the cluster's intent whose keys the
-// agent matched to one machine that is not of the role the layer gives,
-// which machine of the description it is and what it is: the layer then
-// reaches no machine and the hub makes no apply request. The machine is
-// named as the description names the one with those keys; the hub's
-// layers are of the description it keeps, which may be older than d.
-func otherRoles(ctx context.Context, c *client.ClientWithResponses, clusterID string, d *describe.Description) ([]string, error) {
-	var out []string
-	var cursor *client.PageParamsCursor
-	for range 100 {
-		resp, err := c.ListIntentLayersWithResponse(ctx, clusterID, &client.ListIntentLayersParams{Cursor: cursor})
-		if err != nil {
-			return nil, fmt.Errorf("could not ask the hub: %v", unwrapURLError(err))
-		}
-		if e := refusedCredential(resp.StatusCode()); e != nil {
-			return nil, e
-		}
-		if resp.StatusCode() != http.StatusOK || resp.JSON200 == nil {
-			return nil, fmt.Errorf("the hub answered %d to the read of the intent's layers", resp.StatusCode())
-		}
-		for _, l := range resp.JSON200.Items {
-			if l.Matched == nil || l.Matched.State != client.IntentMatchOtherRole {
-				continue
+// otherRoles judges the machines the hub's read of the description says
+// its agent found of the other role than the kept description gives,
+// against the file: a machine the file still gives the wrong role is
+// wrong (its layers reach no machine, the hub makes no apply request); one
+// the file gives its real role, or no longer lists, is repaired by the
+// push. The read is the description's, which a token limited to the
+// description may make; a cluster without a description has none.
+func otherRoles(ctx context.Context, c *client.ClientWithResponses, clusterID string, d *describe.Description) (wrong, repaired []string, err error) {
+	r, err := c.GetClusterDescriptionWithResponse(ctx, clusterID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("could not ask the hub: %v", unwrapURLError(err))
+	}
+	if e := refusedCredential(r.StatusCode()); e != nil {
+		return nil, nil, e
+	}
+	switch {
+	case r.StatusCode() == http.StatusNotFound:
+		return nil, nil, nil
+	case r.StatusCode() != http.StatusOK || r.JSON200 == nil:
+		return nil, nil, fmt.Errorf("the hub answered %d to the read of the description", r.StatusCode())
+	case r.JSON200.RoleMismatches == nil:
+		// A hub that does not say roles holds no layer to one.
+		return nil, nil, nil
+	}
+	for _, m := range *r.JSON200.RoleMismatches {
+		keys := keysOf(m.Match)
+		described, is := roleWords(string(m.Described))
+		fm, inFile := fileMachine(d, keys)
+		switch {
+		case !inFile:
+			name := printable(m.Name)
+			if m.Name == "" {
+				name = "the machine with " + keysWords(keys)
 			}
-			mt, err := l.Target.AsIntentLayerMatchTarget()
-			if err != nil || mt.Role == nil {
-				out = append(out, fmt.Sprintf("layer %s: its keys match a machine that is not of the role it gives: it reaches no machine", printable(l.Id)))
-				continue
-			}
-			described, is := roleWords(string(*mt.Role))
-			out = append(out, fmt.Sprintf("%s is described as %s and is %s: its layers reach no machine, and the hub makes no apply request; give it role: %s", describedName(d, mt.Match), described, is, otherRole(string(*mt.Role))))
+			repaired = append(repaired, fmt.Sprintf("%s is %s and the hub's description says %s; this file no longer lists it: the push removes its layers", name, is, described))
+		case fm.Role == string(m.Actual):
+			repaired = append(repaired, fmt.Sprintf("%s is %s and the hub's description says %s; this file gives it role: %s: the push repairs it", printable(fm.Name), is, described, fm.Role))
+		default:
+			wrong = append(wrong, fmt.Sprintf("%s is described as %s and is %s: its layers reach no machine, and the hub makes no apply request; give it role: %s", printable(fm.Name), described, is, string(m.Actual)))
 		}
-		if resp.JSON200.NextCursor == nil {
-			return dedupe(out), nil
-		}
-		next := client.PageParamsCursor(*resp.JSON200.NextCursor)
-		cursor = &next
 	}
-	return nil, errors.New("the hub's list of the intent's layers did not end")
+	return wrong, repaired, nil
 }
 
-// roleWords are a role and the other one, each with its article.
-func roleWords(role string) (described, is string) {
-	if role == describe.RoleControlPlane {
-		return "a control plane", "a worker"
-	}
-	return "a worker", "a control plane"
+// keysOf is the keys of an API match.
+func keysOf(m client.IntentLayerMatch) machinekeys.Keys {
+	return machinekeys.Keys{Hostname: deref(m.Hostname), Address: deref(m.Address), MAC: deref(m.Mac), Serial: deref(m.Serial)}
 }
 
-func otherRole(role string) string {
-	if role == describe.RoleControlPlane {
-		return describe.RoleWorker
-	}
-	return describe.RoleControlPlane
-}
-
-// describedName is the name d gives the machine with the keys of m, in the
-// form the hub keeps keys; the keys themselves when d names none.
-func describedName(d *describe.Description, m client.IntentLayerMatch) string {
-	keys := machinekeys.Keys{Hostname: deref(m.Hostname), Address: deref(m.Address), MAC: deref(m.Mac), Serial: deref(m.Serial)}
+// fileMachine is the machine of d with keys, in the form the hub keeps
+// keys.
+func fileMachine(d *describe.Description, keys machinekeys.Keys) (describe.Machine, bool) {
 	for _, dm := range d.Machines {
 		var k machinekeys.Keys
 		switch dm.Match.Key {
@@ -241,26 +237,27 @@ func describedName(d *describe.Description, m client.IntentLayerMatch) string {
 			continue
 		}
 		if checked, problem := machinekeys.Check(k); problem == "" && checked == keys {
-			return printable(dm.Name)
+			return dm, true
 		}
 	}
+	return describe.Machine{}, false
+}
+
+// keysWords are keys as the plan says them.
+func keysWords(keys machinekeys.Keys) string {
 	var parts []string
 	for _, f := range []struct{ n, v string }{{"hostname", keys.Hostname}, {"address", keys.Address}, {"mac", keys.MAC}, {"serial", keys.Serial}} {
 		if f.v != "" {
 			parts = append(parts, f.n+"="+f.v)
 		}
 	}
-	return "the machine with " + printable(strings.Join(parts, ", "))
+	return printable(strings.Join(parts, ", "))
 }
 
-// dedupe keeps the first of equal lines: a machine with several layers is
-// said once.
-func dedupe(lines []string) []string {
-	var out []string
-	for _, l := range lines {
-		if !slices.Contains(out, l) {
-			out = append(out, l)
-		}
+// roleWords are a role and the other one, each with its article.
+func roleWords(role string) (described, is string) {
+	if role == describe.RoleControlPlane {
+		return "a control plane", "a worker"
 	}
-	return out
+	return "a worker", "a control plane"
 }

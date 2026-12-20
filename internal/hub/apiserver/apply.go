@@ -807,7 +807,11 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent has removals (the revert of an apply) and the cluster's agent has not said in its session that it takes them (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotRemove))
 			return nil
 		case unresolved:
-			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("a layer of the intent is for a machine this hub cannot name now by the address the agent knows it by (it left the cluster's view, or its address changed), or names its machine by keys that the agent has not said match one machine (see the layer's matched): replace or delete the layer first", server.ApplyConflictMachineLayerUnresolved))
+			why, err := cur.unresolvedWhy(ctx, q)
+			if err != nil {
+				return err
+			}
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(why, server.ApplyConflictMachineLayerUnresolved))
 			return nil
 		case !sameSet(cur, judged) || !served:
 			if sameSet(cur, judged) {

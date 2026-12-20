@@ -381,6 +381,37 @@ func (s intentSet) unresolved(ctx context.Context, q store.Queries) (bool, error
 	return false, nil
 }
 
+// unresolvedWhy is the detail of the refusal of a request on a set with a
+// layer the hub cannot resolve, naming the cause the agent said where it
+// is a machine's role or the agent's age; on a described cluster the fix
+// is in the description file.
+func (s intentSet) unresolvedWhy(ctx context.Context, q store.Queries) (string, error) {
+	why := "a layer of the intent is for a machine this hub cannot name now by the address the agent knows it by (it left the cluster's view, or its address changed), or names its machine by keys that the agent has not said match one machine (see the layer's matched)"
+	for _, l := range s.layers {
+		keys, ok := intent.MatchOf(l.Target)
+		if !ok {
+			continue
+		}
+		switch s.matched[l.ID].State {
+		case store.IntentMatchOtherRole:
+			why = fmt.Sprintf("a layer that names its machine by keys gives it the role %s, and the one machine the keys match is not of that role (see the layer's matched): the layer reaches no machine", keys.Role)
+		case store.IntentMatchAgentOutdated:
+			why = "a layer that names its machine by keys gives it a role, and the cluster's agent is older than this hub: it cannot hold the layer to the role, so the layer reaches no machine. Update the agent"
+		default:
+			continue
+		}
+		break
+	}
+	isDescribed, err := described(ctx, q, s.ClusterID)
+	if err != nil {
+		return "", err
+	}
+	if isDescribed {
+		return why + "; the cluster's intent is written by its description: correct the description file and push it", nil
+	}
+	return why + ": replace or delete the layer first", nil
+}
+
 // machineOf is the machine id of a layer for one machine, and whether the
 // layer is one: of a machine target its machine, of a match target the
 // machine the agent said its keys match ("" while none); "", false for any

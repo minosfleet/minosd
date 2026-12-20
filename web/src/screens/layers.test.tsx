@@ -242,6 +242,10 @@ describe("the order of layers", () => {
     expect(matchedWords({ state: "otherRole", machineIds: ["mc-2"] }, undefined, "controlplane")).toBe(
       "mc-2 is described as a control plane and is a worker: the layer reaches no machine",
     );
+    expect(matchedWords({ state: "agentOutdated", machineIds: [] }, undefined, "worker")).toBe(
+      "the agent is older than the hub and cannot hold this layer to its role: the layer reaches no machine until the agent is updated",
+    );
+    expect(reaches(t, m, { state: "agentOutdated", machineIds: [] })).toBe("no");
   });
 
   it("puts the hub's problems at their lines, the worst severity on each", () => {

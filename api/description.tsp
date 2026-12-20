@@ -95,6 +95,15 @@ model ClusterDescription {
   layers: DescriptionLayer[];
 
   /**
+   * The described machines whose agent found them of the other role than the description the hub
+   * keeps gives: their own and group layers reach no machine, and the hub makes no apply request
+   * for them. Given by a read of the description only; empty when the agent said none.
+   */
+  @visibility(Lifecycle.Read)
+  @maxItems(256)
+  roleMismatches?: DescriptionRoleMismatch[];
+
+  /**
    * The number of this description among the cluster's: 1 for the first save, one more for each
    * save that changes a file. Never used twice for one cluster, also after a delete.
    */
@@ -137,6 +146,21 @@ model DescriptionMachine {
 
   @maxItems(64)
   groups: string[];
+}
+
+/** A described machine its agent found of the other role than the description gives. */
+model DescriptionRoleMismatch {
+  /** The machine's name in the description the hub keeps. */
+  @maxLength(63) name: string;
+
+  /** The keys the machine is matched by, as the hub keeps them. */
+  match: IntentLayerMatch;
+
+  /** The role the description gives it. */
+  described: MachineRole;
+
+  /** The role the machine is, as its agent read it from Talos. */
+  actual: MachineRole;
 }
 
 /** Where a description's layer goes. */

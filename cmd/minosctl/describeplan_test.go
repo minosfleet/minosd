@@ -2,10 +2,12 @@ package main
 
 import (
 	"encoding/pem"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -13,31 +15,42 @@ import (
 // planHub answers a read of cluster cl-1 with observed as the hub would.
 func planHub(t *testing.T, observed string) (url, caFile string) {
 	t.Helper()
-	return planHubLayers(t, observed, "")
+	return planHubDescription(t, observed, "")
 }
 
-// planHubLayers is planHub that also lists the intent's layers of cl-1 as
-// the JSON array layers, when it is not empty.
-func planHubLayers(t *testing.T, observed, layers string) (url, caFile string) {
+// planHubDescription is planHub that also answers the read of cl-1's
+// description with description, when it is not empty. It answers as a
+// hub does a token limited to the description: any other operation is
+// 403.
+func planHubDescription(t *testing.T, observed, description string) (url, caFile string) {
 	t.Helper()
 	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+goodToken {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		if layers != "" && r.Method == http.MethodGet && r.URL.Path == "/api/v1alpha1/clusters/cl-1/intent/layers" {
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"items":` + layers + `}`))
-			return
-		}
-		if r.Method != http.MethodGet || r.URL.Path != "/api/v1alpha1/clusters/cl-1" {
+		problem := func(status int) {
 			w.Header().Set("Content-Type", "application/problem+json")
-			w.WriteHeader(http.StatusNotFound)
-			_, _ = w.Write([]byte(`{"title":"Not Found","status":404}`))
-			return
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(`{"title":"` + http.StatusText(status) + `","status":` + strconv.Itoa(status) + `}`))
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"id":"cl-1","name":"example","etag":"e","createdAt":"2026-12-18T00:00:00Z","attachment":{"state":"connected","mode":"observe"},"observed":` + observed + `}`))
+		switch {
+		case r.Method != http.MethodGet:
+			problem(http.StatusForbidden)
+		case r.URL.Path == "/api/v1alpha1/clusters/cl-1":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":"cl-1","name":"example","etag":"e","createdAt":"2026-12-18T00:00:00Z","attachment":{"state":"connected","mode":"observe"},"observed":` + observed + `}`))
+		case r.URL.Path == "/api/v1alpha1/clusters/cl-1/description" && description != "":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(description))
+		case strings.HasPrefix(r.URL.Path, "/api/v1alpha1/clusters/cl-1/description"):
+			problem(http.StatusNotFound)
+		case strings.HasPrefix(r.URL.Path, "/api/v1alpha1/clusters/cl-1/"):
+			// Not an operation of a token limited to the description.
+			problem(http.StatusForbidden)
+		default:
+			problem(http.StatusNotFound)
+		}
 	}))
 	t.Cleanup(ts.Close)
 	caFile = filepath.Join(t.TempDir(), "hub-ca.pem")
@@ -77,28 +90,70 @@ func TestDescribePlanRefusesAnOlderVersion(t *testing.T) {
 	}
 }
 
-// A machine described as a worker that is a control plane: the agent said
-// so of its layer (otherRole), and plan names the machine as the file
-// does, says what it is and refuses (exit 1).
+// keptDescription is the hub's read of cl-1's description, its one file
+// unlike any here, with mismatches as roleMismatches.
+func keptDescription(mismatches string) string {
+	return `{"id":"ds-1","clusterId":"cl-1","file":"cluster.yaml","files":[{"path":"cluster.yaml","text":"kept"}],"name":"example",` +
+		`"versions":{"talos":"v1.14.7","kubernetes":"v1.36.3","contract":"v1.14"},"machines":[],"layers":[],"version":3,` +
+		`"savedBy":{"kind":"anonymous"},"savedAt":"2026-12-18T00:00:00Z","createdAt":"2026-12-18T00:00:00Z","etag":"e","roleMismatches":` + mismatches + `}`
+}
+
+// w1IsAControlPlane is what the hub says of w-1, described as a worker.
+const w1IsAControlPlane = `[{"name":"w-1","match":{"hostname":"w-1"},"described":"worker","actual":"controlplane"}]`
+
+// exampleWith is a copy of the example description in which w-1 has
+// role.
+func exampleWith(t *testing.T, role string) string {
+	t.Helper()
+	src := filepath.Dir(exampleDescription)
+	dst := t.TempDir()
+	err := filepath.WalkDir(src, func(p string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		if e.IsDir() {
+			return os.MkdirAll(filepath.Join(dst, rel), 0o700)
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		if rel == "cluster.yaml" {
+			b = []byte(strings.Replace(string(b), "match: {hostname: w-1}\n      role: worker", "match: {hostname: w-1}\n      role: "+role, 1))
+		}
+		return os.WriteFile(filepath.Join(dst, rel), b, 0o600)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(dst, "cluster.yaml")
+}
+
+// A machine the hub says is of another role than the kept description
+// gives, read with a token limited to the description (its read of the
+// intent's layers is 403): plan refuses (exit 1) while the file still gives
+// the wrong role, and says the push repairs it (a change, exit 2) when the
+// file gives its real role. Without one, the limited token still reaches
+// exit 2.
 func TestDescribePlanSaysAMachineOfAnotherRole(t *testing.T) {
 	view := `{"observedAt":"2026-12-18T10:00:00Z","talosVersions":["v1.14.7"],"kubernetesVersions":["v1.36.3"],"health":"healthy","machines":{"total":3,"controlPlane":1,"worker":2,"ready":3}}`
-	layer := func(state string) string {
-		return `[{"id":"ly-1","clusterId":"cl-1","target":{"kind":"match","match":{"hostname":"w-1"},"role":"worker"},"position":0,"etag":"e",` +
-			`"matched":{"state":"` + state + `","machineIds":["mc-1"]}},` +
-			`{"id":"ly-2","clusterId":"cl-1","target":{"kind":"match","match":{"hostname":"w-1"},"role":"worker"},"position":1,"etag":"e",` +
-			`"matched":{"state":"` + state + `","machineIds":["mc-1"]}}]`
-	}
-	plan := func(layers string) (int, string, string) {
-		url, ca := planHubLayers(t, view, layers)
-		return minosctl("describe", "plan", "-f", exampleDescription, "--cluster-id", "cl-1",
+	plan := func(file, mismatches string) (int, string, string) {
+		url, ca := planHubDescription(t, view, keptDescription(mismatches))
+		return minosctl("describe", "plan", "-f", file, "--cluster-id", "cl-1", "--detailed-exitcode",
 			"--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
 	}
-	code, out, errOut := plan(layer("otherRole"))
+	code, out, errOut := plan(exampleDescription, w1IsAControlPlane)
 	want := "machines: w-1 is described as a worker and is a control plane: its layers reach no machine, and the hub makes no apply request; give it role: controlplane\n"
 	if code != 1 || strings.Count(out, want) != 1 {
-		t.Errorf("a machine of another role: exit %d\n%s\n%s", code, out, errOut)
+		t.Errorf("a file that still gives the wrong role: exit %d\n%s\n%s", code, out, errOut)
 	}
-	if code, out, errOut = plan(layer("matched")); code != 0 || strings.Contains(out, "machines:") {
-		t.Errorf("a machine of its role: exit %d\n%s\n%s", code, out, errOut)
+	code, out, errOut = plan(exampleWith(t, "controlplane"), w1IsAControlPlane)
+	want = "machines: w-1 is a control plane and the hub's description says a worker; this file gives it role: controlplane: the push repairs it\n"
+	if code != 2 || strings.Count(out, want) != 1 || strings.Contains(out, "not compared") {
+		t.Errorf("a file that gives the real role: exit %d\n%s\n%s", code, out, errOut)
+	}
+	if code, out, errOut = plan(exampleDescription, `[]`); code != 2 || strings.Contains(out, "machines:") {
+		t.Errorf("no machine of another role: exit %d\n%s\n%s", code, out, errOut)
 	}
 }

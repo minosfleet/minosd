@@ -3546,9 +3546,9 @@ type IntentLayerMatch struct {
 	// empty when none is said. Not a key: once the keys give one machine,
 	// the agent holds the layer to it only when the machine's own type, read
 	// through Talos, is that role (OTHER_ROLE when it is the other, UNREAD
-	// when it could not be read). A hub gives a layer with a role only an
-	// agent that says roles in its IntentMatch, and keeps no outcome for it
-	// otherwise.
+	// when it could not be read). The hub sends the role to every agent;
+	// an agent that does not say roles in its IntentMatch matched the keys
+	// alone, and the hub holds such a layer to no machine on its word.
 	Role          string `protobuf:"bytes,6,opt,name=role,proto3" json:"role,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -8089,9 +8089,9 @@ type IntentMatchRequest struct {
 	// each once, at most 100.
 	Outcomes []*IntentMatchOutcome `protobuf:"bytes,5,rep,name=outcomes,proto3" json:"outcomes,omitempty"`
 	// The agent held each layer that says a role (IntentLayerMatch.role) to
-	// it. A hub refuses the call when a layer of the intent says a role and
-	// this is not set: an agent that does not read the field matched the
-	// keys alone.
+	// it. When it is not set, an agent that does not read the field matched
+	// the keys alone: the hub keeps the layers that say a role as matched by
+	// an outdated agent, which reach no machine, and the rest as said.
 	Roles         bool `protobuf:"varint,6,opt,name=roles,proto3" json:"roles,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
