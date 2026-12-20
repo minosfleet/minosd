@@ -173,6 +173,18 @@ func (p *Pass) wholeMachine(ctx context.Context, r observe.TalosReader, addr str
 	}
 	f.ControlPlane, f.RoleKnown = Role(raw)
 	rendered, reached, err := render(parts, f, raw)
+	if at, msg := settingsInvalid(err); msg != "" {
+		// Settings that cannot be given to the machine: the report says
+		// where, by the settings' own paths, and nothing else.
+		if len(at) > intent.MaxPaths {
+			return linkclient.IntentReport{}, "its rendering has more paths than a report holds"
+		}
+		rep := linkclient.IntentReport{Machine: addr, TalosVersion: v.Tag, Whole: true, Reached: reached}
+		for _, p := range at {
+			rep.Paths = append(rep.Paths, linkclient.PathResult{Document: p.Document, Path: p.Path, State: linkclient.Invalid, Message: msg})
+		}
+		return rep, ""
+	}
 	switch {
 	case errors.Is(err, ErrNothingReaches):
 		return linkclient.IntentReport{}, "no part of the intent reaches it"
@@ -288,6 +300,21 @@ func (p *Pass) compareSettings(ctx context.Context, in linkclient.Intent, machin
 		out = append(out, rep)
 	}
 	return out
+}
+
+// settingsInvalid are the places and the message of a machine whose
+// settings cannot be given to it: an UnmergedError or a KeptAbsentError;
+// no message for any other error.
+func settingsInvalid(err error) ([]intent.Path, string) {
+	var u *UnmergedError
+	var k *KeptAbsentError
+	switch {
+	case errors.As(err, &u) && len(u.At) > 0:
+		return u.At, intent.MsgSettingsUnmerged
+	case errors.As(err, &k) && len(k.At) > 0:
+		return k.At, intent.MsgSettingsKeptAbsent
+	}
+	return nil, ""
 }
 
 // clusterOf reads the cluster's secrets bundle from the first machine of

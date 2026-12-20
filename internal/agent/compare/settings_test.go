@@ -531,8 +531,14 @@ func TestRenderSettingsRefusesAKeptValueInAListTheMachineLacks(t *testing.T) {
 	}
 	worker := Facts{RoleKnown: true}
 	for name, raw := range map[string][]byte{"no link": machines[1], "another link": machines[2]} {
-		if _, _, err := RenderSettings(parts, worker, c, raw); !errors.Is(err, ErrKeptAbsent) {
+		_, _, err := RenderSettings(parts, worker, c, raw)
+		if !errors.Is(err, ErrKeptAbsent) {
 			t.Errorf("%s: %v, want ErrKeptAbsent", name, err)
+		}
+		// The place is the settings' value that keeps it, by path.
+		var k *KeptAbsentError
+		if !errors.As(err, &k) || len(k.At) != 1 || k.At[0] != (intent.Path{Document: "v1alpha1", Path: "machine.network.interfaces"}) {
+			t.Errorf("%s: the places named: %+v", name, k)
 		}
 	}
 	// The machine's element is the one at the same index, as the apply
@@ -583,6 +589,39 @@ func TestCompareSettingsHoldsAMatchLayerToItsMachine(t *testing.T) {
 	got = p.Compare(context.Background(), in, settingsAddrs)
 	if len(got) != 3 || !(got[1].NotCompared || len(got[1].Paths) > 0) {
 		t.Errorf("the keys moved, and the machine is compared as the layer's: %+v", got[1])
+	}
+}
+
+// Settings that cannot be given to a machine are reported, not left
+// uncompared: a value kept (!kept) that the machine does not hold is an
+// invalid entry at the settings' path with its fixed message, and the
+// machines that hold it are compared as usual.
+func TestCompareSettingsReportsAKeptValueTheMachineLacks(t *testing.T) {
+	key := strings.Repeat("C", 43) + "="
+	held := "machine:\n  network:\n    interfaces:\n      - interface: wg0\n        wireguard:\n          privateKey: " + key + "\n          listenPort: 51820\n"
+	machines := lineCluster(t, "1.14", "", held, "")
+	p := settingsPass(machines, "v1.14.5")
+	text := "machine:\n  network:\n    interfaces: !replace\n      - interface: wg0\n        wireguard:\n          privateKey: !kept\n          listenPort: 51820\n"
+	in := settingsIntent("1.14", "", nil)
+	in.Layers = []linkclient.Layer{{ID: "wg", Rank: linkclient.RankMachine, Machine: "10.0.0.2", Patches: text}, {ID: "wg3", Rank: linkclient.RankMachine, Machine: "10.0.0.3", Patches: text}}
+	in.Digest = intent.Digest("set")
+	got := p.Compare(context.Background(), in, settingsAddrs)
+	if len(got) != 3 {
+		t.Fatalf("reports: %+v", got)
+	}
+	if got[1].NotCompared || len(got[1].Paths) > 0 && got[1].Paths[0].State == linkclient.Invalid {
+		t.Errorf("the machine that holds the key: %+v", got[1])
+	}
+	want := linkclient.PathResult{Document: "v1alpha1", Path: "machine.network.interfaces", State: linkclient.Invalid, Message: intent.MsgSettingsKeptAbsent}
+	if r := got[2]; r.NotCompared || !r.Whole || len(r.Paths) != 1 || r.Paths[0] != want {
+		t.Errorf("the machine without the key: %+v", r)
+	}
+	for _, r := range got {
+		for _, x := range r.Paths {
+			if strings.Contains(x.Path+x.Message, key) {
+				t.Errorf("a value in a report: %+v", x)
+			}
+		}
 	}
 }
 
@@ -766,6 +805,9 @@ func TestRenderSettingsHoldsTheMergeToTalosInTurn(t *testing.T) {
 	}
 	if len(u.Paths) != 1 || u.Paths[0] != "v1alpha1 cluster.controlPlane.localAPIServerPort" {
 		t.Errorf("the paths named: %q", u.Paths)
+	}
+	if len(u.At) != 1 || u.At[0] != (intent.Path{Document: "v1alpha1", Path: "cluster.controlPlane.localAPIServerPort"}) {
+		t.Errorf("the places as a report names them: %+v", u.At)
 	}
 	if strings.Contains(err.Error(), "7443") || !strings.Contains(err.Error(), "!replace") {
 		t.Errorf("the refusal: %q", err.Error())
