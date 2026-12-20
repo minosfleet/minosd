@@ -5722,11 +5722,11 @@ export const getRenderClusterIntentUrl = (clusterId: string,
 }
 
 /**
- * Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
- * the cluster. It answers the intent's texts, as reading the intent does: only operators and
+ * Render a machine's configuration from an intent of the whole form, or the settings that reach
+ * the machine from an intent of the settings form. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
  * admins of the cluster read it. A cluster without an intent, or a machine that is not the
- * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
- * configuration of more than 10000 fields gets 409.
+ * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, layers
+ * that do not merge for the machine, or a configuration of more than 10000 fields gets 409.
  */
 export const renderClusterIntent = async (clusterId: string,
     machineId: string, options?: Parameters<typeof apiFetch>[1]): Promise<IntentRendering> => {
@@ -5776,11 +5776,11 @@ export type RenderClusterIntentQueryError = Problem
 
 
 /**
- * Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
- * the cluster. It answers the intent's texts, as reading the intent does: only operators and
+ * Render a machine's configuration from an intent of the whole form, or the settings that reach
+ * the machine from an intent of the settings form. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
  * admins of the cluster read it. A cluster without an intent, or a machine that is not the
- * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
- * configuration of more than 10000 fields gets 409.
+ * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, layers
+ * that do not merge for the machine, or a configuration of more than 10000 fields gets 409.
  */
 export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderClusterIntent>>, TError = Problem>(
  clusterId: string,
@@ -5794,11 +5794,11 @@ export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderC
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
- * the cluster. It answers the intent's texts, as reading the intent does: only operators and
+ * Render a machine's configuration from an intent of the whole form, or the settings that reach
+ * the machine from an intent of the settings form. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
  * admins of the cluster read it. A cluster without an intent, or a machine that is not the
- * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
- * configuration of more than 10000 fields gets 409.
+ * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, layers
+ * that do not merge for the machine, or a configuration of more than 10000 fields gets 409.
  */
 export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderClusterIntent>>, TError = Problem>(
  clusterId: string,
@@ -5812,11 +5812,11 @@ export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderC
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
- * the cluster. It answers the intent's texts, as reading the intent does: only operators and
+ * Render a machine's configuration from an intent of the whole form, or the settings that reach
+ * the machine from an intent of the settings form. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
  * admins of the cluster read it. A cluster without an intent, or a machine that is not the
- * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
- * configuration of more than 10000 fields gets 409.
+ * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, layers
+ * that do not merge for the machine, or a configuration of more than 10000 fields gets 409.
  */
 export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderClusterIntent>>, TError = Problem>(
  clusterId: string,
@@ -5824,11 +5824,11 @@ export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderC
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
- * the cluster. It answers the intent's texts, as reading the intent does: only operators and
+ * Render a machine's configuration from an intent of the whole form, or the settings that reach
+ * the machine from an intent of the settings form. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
  * admins of the cluster read it. A cluster without an intent, or a machine that is not the
- * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
- * configuration of more than 10000 fields gets 409.
+ * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, layers
+ * that do not merge for the machine, or a configuration of more than 10000 fields gets 409.
  */
 export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderClusterIntent>>, TError = Problem>(
  clusterId: string,

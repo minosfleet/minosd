@@ -5537,7 +5537,10 @@ export interface IntentRenderedField {
  * A machine's configuration as an intent of the whole form gives it: the intent's text and the
  * layers that reach the machine, narrower over broader. Computed by the hub from the texts alone,
  * no value read from the cluster: a value the machine keeps is written `!kept`, and the images
- * upgrades own, which are never in the texts, are the machine's.
+ * upgrades own, which are never in the texts, are the machine's. For an intent of the settings
+ * form it is the settings that reach the machine, merged as the agent merges them (a value tagged
+ * `!replace`, `!remove` or `!kept` keeps its tag); the rest of the machine's configuration is
+ * Talos's base, which the agent makes in the cluster and the hub does not hold.
  */
 export interface IntentRendering {
   /** The machine. */
