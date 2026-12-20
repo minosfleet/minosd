@@ -251,8 +251,10 @@ func TestSettingsPartsRefusals(t *testing.T) {
 // refuse, given here as a part) is not rendered: Talos's marker would be
 // written to the machine as a value.
 func TestRenderSettingsRefusesAMarkerLeftInTheText(t *testing.T) {
-	machines := lineCluster(t, "1.14", "", "")
-	parts := []Part{{Settings: true, contract: "1.14", Text: "machine:\n  nodeLabels:\n    a: !kept\n"}}
+	// The machines hold the value, so that only the marker refuses.
+	held := "machine:\n  sysctls:\n    a: \"1\"\n"
+	machines := lineCluster(t, "1.14", held, held)
+	parts := []Part{{Settings: true, contract: "1.14", Text: "machine:\n  sysctls:\n    a: !kept\n"}}
 	c, err := ClusterOf(parts, machines[0])
 	if err != nil {
 		t.Fatal(err)
