@@ -566,3 +566,38 @@ func TestSettingsAreStable(t *testing.T) {
 		}
 	}
 }
+
+// Diffs names what Equal names: an empty map differs from a missing one,
+// also when it holds nothing but empty maps (an evictionHard of `{}` is
+// no thresholds, a missing one the kubelet's defaults).
+func TestDiffsIsEqual(t *testing.T) {
+	cp, _ := cluster(t, ContractNamed("1.13"), false)
+	pt, err := configpatcher.LoadPatch([]byte("machine:\n  kubelet:\n    extraConfig:\n      evictionHard: {}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := configpatcher.Apply(configpatcher.WithConfig(cp), []configpatcher.Patch{pt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	emptied, err := out.Config()
+	if err != nil {
+		t.Fatal(err)
+	}
+	emptied = reread(t, emptied)
+	want, err := Equal(cp, emptied)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := Diffs(cp, emptied)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, x := range d {
+		got = append(got, x.String())
+	}
+	if len(want) == 0 || !slices.Equal(got, want) {
+		t.Errorf("Diffs %q, Equal %q", got, want)
+	}
+}

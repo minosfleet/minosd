@@ -480,12 +480,9 @@ func (d Diff) String() string {
 }
 
 // Diffs are the places where a and b differ, document by document after
-// parsing. A map one side lacks is named by the paths it holds, so that a
-// map that holds nothing but nulls and maps of the same kind, at any
-// depth, is the map missing: what Talos's patcher leaves of a section
-// once a delete took its last value out. Talos's accessors read such a
-// section as they read a missing one (Install, Network, the control
-// plane's port, the kubelet: an empty value for nil). A list is one value.
+// parsing: Equal's differences, with the field names of each path. An
+// empty map is a value: it differs from a missing one. A list is one
+// value.
 func Diffs(a, b config.Provider) ([]Diff, error) {
 	ad, _, err := documents(a)
 	if err != nil {
@@ -522,20 +519,14 @@ func Diffs(a, b config.Provider) ([]Diff, error) {
 }
 
 // diffNames are the paths, as field names, where a and b differ; a value
-// that is not a map on either side is one path, and a map one side lacks
-// is named by the paths it holds.
+// that is not a map on both sides is one path, a map one side lacks
+// included.
 func diffNames(a, b any, at []string) [][]string {
 	if reflect.DeepEqual(a, b) {
 		return nil
 	}
 	am, aMap := a.(map[string]any)
 	bm, bMap := b.(map[string]any)
-	if aMap && b == nil {
-		bm, bMap = map[string]any{}, true
-	}
-	if bMap && a == nil {
-		am, aMap = map[string]any{}, true
-	}
 	if !aMap || !bMap {
 		return [][]string{at}
 	}
