@@ -143,8 +143,8 @@ role`, a layer for one machine `to: machine`. Each machine is matched
 by host name, or by address where the name stayed in the cluster;
 `base: imported`; the newest versions the machines run. What the format cannot say (the whole form,
 labels layers, removals) is left out and listed. Review it, then push
-with `--replace-intent`: it replaces only the intent's version pulled,
-kept in `.minosd-description.json` (`--force`: any version).
+with `--replace-intent`: it replaces only the version pulled (in
+`.minosd-description.json`; `--force`: any).
 
 In the console, the Configuration page of a described cluster shows its
 machines and layers in the file's order and offers its files, or the
