@@ -31,6 +31,9 @@ import (
 //  3. That sysctl's line deleted from the settings: every machine's
 //     comparison names the path extra and held to Talos's default; once
 //     applied, no machine holds it.
+//  3b. machine.features.hostDNS.forwardKubeDNSToHost, which Talos's base
+//     sets true, set false and applied, then its line deleted and
+//     applied: the request ends done and every machine holds true again.
 //  4. machine.certSANs replaced with a new list (!replace) and applied:
 //     every machine holds exactly that list. Then replaced again by a
 //     shorter list over the values the machines now hold: every machine
@@ -435,6 +438,40 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 	matching("after the deleted line was applied", v3, at)
 	t.Logf("settings: step 3: the line deleted as version %d, applied; no machine holds %s", v3, e2eSettingsSysctl)
 
+	// 3b. A value Talos's base gives (hostDNS.forwardKubeDNSToHost, true)
+	// set otherwise, then its line deleted: the apply puts the default
+	// back, names a path no part of the version names, and must end done.
+	for addr, h := range held() {
+		if h.forward != "true" {
+			t.Fatalf("settings: step 3b: %s holds forwardKubeDNSToHost %q; the step is written for Talos's default true", addr, h.forward)
+		}
+	}
+	withForward, err := settingsEdit(text, func(m *yaml.Node) {
+		settingsPut(m, []string{"machine", "features", "hostDNS", "forwardKubeDNSToHost"}, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"})
+	})
+	if err != nil {
+		t.Fatalf("settings: %v", err)
+	}
+	vf := replaceText("forwardKubeDNSToHost set false", withForward)
+	waitReports(t, hub, r.base, vf, n)
+	at = applied("forwardKubeDNSToHost set false", vf)
+	for addr, h := range held() {
+		if h.forward != "false" {
+			t.Errorf("settings: step 3b: %s holds forwardKubeDNSToHost %q; want false", addr, h.forward)
+		}
+	}
+	matching("after forwardKubeDNSToHost was set", vf, at)
+	vf = replaceText("forwardKubeDNSToHost's line deleted", text)
+	waitReports(t, hub, r.base, vf, n)
+	at = applied("forwardKubeDNSToHost's line deleted", vf)
+	for addr, h := range held() {
+		if h.forward != "true" {
+			t.Errorf("settings: step 3b: %s holds forwardKubeDNSToHost %q after its line was deleted; want Talos's default true", addr, h.forward)
+		}
+	}
+	matching("after forwardKubeDNSToHost's line was deleted", vf, at)
+	t.Logf("settings: step 3b: forwardKubeDNSToHost set false, then its line deleted as version %d: every machine holds Talos's default true", vf)
+
 	// 4. machine.certSANs replaced.
 	for addr, h := range before {
 		t.Logf("settings: step 4: %s held machine.certSANs %v before", addr, h.sans)
@@ -626,6 +663,9 @@ type settingsHeld struct {
 	sysctls map[string]string
 	sans    []string
 	hasSANs bool
+	// forward is machine.features.hostDNS.forwardKubeDNSToHost as held,
+	// "" when absent.
+	forward string
 }
 
 // settingsHeldOf reads machine.sysctls and machine.certSANs from the
@@ -651,6 +691,13 @@ func settingsHeldOf(raw []byte) (settingsHeld, error) {
 		if s, ok := m["sysctls"].(map[string]any); ok {
 			for k, v := range s {
 				h.sysctls[k] = fmt.Sprint(v)
+			}
+		}
+		if f, ok := m["features"].(map[string]any); ok {
+			if d, ok := f["hostDNS"].(map[string]any); ok {
+				if v, ok := d["forwardKubeDNSToHost"]; ok {
+					h.forward = fmt.Sprint(v)
+				}
 			}
 		}
 		if l, ok := m["certSANs"].([]any); ok {
