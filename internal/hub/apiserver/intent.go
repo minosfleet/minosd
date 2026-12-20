@@ -266,7 +266,13 @@ func (s *Server) saveIntentCovering(ctx context.Context, q store.Queries, cluste
 	if form == string(server.IntentFormWhole) {
 		row.MachineIds = covers
 	}
-	return row, q.PutClusterIntent(ctx, row)
+	if err := q.PutClusterIntent(ctx, row); err != nil {
+		return store.ClusterIntent{}, err
+	}
+	// Every write of the intent, its layers' included, ends here: none
+	// keeps an intent its agent could not read. The row is given with the
+	// error, for a write that only makes the intent smaller.
+	return row, answerFits(ctx, q, clusterID)
 }
 
 // CreateClusterIntent declares a cluster's intent.
@@ -345,6 +351,9 @@ func (s *Server) CreateClusterIntent(ctx context.Context, req server.CreateClust
 		resp = server.CreateClusterIntent201JSONResponse{Body: view, Headers: server.CreateClusterIntent201ResponseHeaders{ETag: quoteETag(view.Etag), Location: intentLocation(req.ClusterId)}}
 		return s.remember(ctx, q, scope, req.Params.IdempotencyKey, reqHash, kept, row.ID)
 	})
+	if e, ok := intentTooLarge(err); ok {
+		return server.CreateClusterIntent409ApplicationProblemPlusJSONResponse(e.problem()), nil
+	}
 	return resp, err
 }
 
@@ -481,6 +490,9 @@ func (s *Server) ReplaceClusterIntent(ctx context.Context, req server.ReplaceClu
 		resp = server.ReplaceClusterIntent200JSONResponse{Body: view, Headers: server.ReplaceClusterIntent200ResponseHeaders{ETag: quoteETag(row.Etag)}}
 		return nil
 	})
+	if e, ok := intentTooLarge(err); ok {
+		return server.ReplaceClusterIntent409ApplicationProblemPlusJSONResponse(e.problem()), nil
+	}
 	return resp, err
 }
 

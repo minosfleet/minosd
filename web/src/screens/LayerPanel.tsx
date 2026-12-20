@@ -13,7 +13,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
-import { ApiError, describedClusterText, isDescribedCluster } from "../api/fetcher";
+import { ApiError, describedClusterText, intentTooLargeText, isDescribedCluster, isIntentTooLarge } from "../api/fetcher";
 import {
   createApplyRequest,
   createIntentLayer,
@@ -172,6 +172,9 @@ function outcomeOf(e: unknown): Outcome {
     }
     if (isDescribedCluster(e)) {
       return { kind: "failed", text: describedClusterText };
+    }
+    if (isIntentTooLarge(e)) {
+      return { kind: "failed", text: intentTooLargeText };
     }
     if (e.status === 409) {
       return { kind: "failed", text: "the cluster holds as many patches as it may (100), or their texts would pass 1 MiB" };

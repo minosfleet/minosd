@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/describe"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 )
 
@@ -99,13 +100,40 @@ func (s *Server) layerProblem(clusterID string, target intent.LayerTarget, text 
 			size += len(textOfBody(l.Patches))
 		}
 	}
+	layers := len(s.intentLayers[clusterID])
+	if old == nil {
+		layers++
+	}
 	switch {
 	case old == nil && len(s.intentLayers[clusterID]) >= intentLayersKept:
 		return 409, fmt.Sprintf("the intent holds %d layers, the most it may; delete one first", intentLayersKept)
 	case size > intentLayerTextsMax:
 		return 409, "the texts of the intent's layers would pass 1 MiB together"
+	case !answerFits(textOf(s.intents[clusterID]), size, layers):
+		return 409, answerTooLarge
 	}
 	return 0, ""
+}
+
+// The hub refuses a write that leaves the intent larger than its agent
+// reads of one answer, counted on the link's answer itself. Here it is
+// counted as the offline rendering of a description counts it: the texts,
+// and a frame for each layer (describe.MaxIntentAnswer, IntentLayerFrame).
+const answerTooLarge = "the intent's text and layers would be more than an agent reads at once: make them smaller, or use fewer layers"
+
+// answerFits says whether an intent of the text and of layers whose texts
+// hold layerBytes together is one its agent reads.
+func answerFits(text string, layerBytes, layers int) bool {
+	return len(text)+layerBytes+layers*describe.IntentLayerFrame <= describe.MaxIntentAnswer
+}
+
+// layerBytes is how many bytes the texts of a cluster's layers hold.
+func (s *Server) layerBytes(clusterID string) int {
+	n := 0
+	for _, l := range s.intentLayers[clusterID] {
+		n += len(textOfBody(l.Patches))
+	}
+	return n
 }
 
 // ListIntentLayers lists a cluster's layers in the order they take effect.

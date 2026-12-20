@@ -307,6 +307,9 @@ func (s *Server) CreateIntentLayer(ctx context.Context, req server.CreateIntentL
 		resp = server.CreateIntentLayer201JSONResponse{Body: view, Headers: server.CreateIntentLayer201ResponseHeaders{ETag: quoteETag(view.Etag), Location: layerLocation(req.ClusterId, row.ID)}}
 		return s.remember(ctx, q, scope, req.Params.IdempotencyKey, reqHash, kept, row.ID)
 	})
+	if e, ok := intentTooLarge(err); ok {
+		return server.CreateIntentLayer409ApplicationProblemPlusJSONResponse(e.problem()), nil
+	}
 	return resp, err
 }
 
@@ -454,6 +457,9 @@ func (s *Server) ReplaceIntentLayer(ctx context.Context, req server.ReplaceInten
 		resp = server.ReplaceIntentLayer200JSONResponse{Body: view, Headers: server.ReplaceIntentLayer200ResponseHeaders{ETag: quoteETag(view.Etag)}}
 		return nil
 	})
+	if e, ok := intentTooLarge(err); ok {
+		return server.ReplaceIntentLayer409ApplicationProblemPlusJSONResponse(e.problem()), nil
+	}
 	return resp, err
 }
 
@@ -508,6 +514,11 @@ func (s *Server) DeleteIntentLayer(ctx context.Context, req server.DeleteIntentL
 			form = string(server.IntentFormWhole)
 		}
 		in, err := s.saveIntentWith(ctx, q, req.ClusterId, cur.Patches, cur.Removals, form, &cur)
+		if _, large := intentTooLarge(err); large {
+			// A delete only makes the intent smaller: it is how an intent
+			// an earlier hub kept past the bound is made smaller.
+			err = nil
+		}
 		if err != nil {
 			return err
 		}

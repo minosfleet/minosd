@@ -10,6 +10,7 @@ import (
 	"github.com/minosfleet/minosd/internal/api/server"
 	core "github.com/minosfleet/minosd/internal/intent"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
+	"github.com/minosfleet/minosd/internal/link/intentanswer"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/store"
 )
@@ -495,35 +496,95 @@ func LinkIntent(ctx context.Context, q store.Queries, clusterID string) (*linkv1
 			return nil, nil, false, err
 		}
 	}
-	out := &linkv1alpha1.ClusterIntent{Patches: set.Patches, Version: uint64(set.Version), Digest: set.digest, Removals: linkRemovals(set.removals)}
-	if whole {
-		out.Form = string(server.IntentFormWhole)
-	}
-	var texts []string
-	if set.Patches != "" && !whole {
-		texts = append(texts, set.Patches)
-	}
+	var addrs map[string]string
 	if len(set.layers) > 0 {
-		addrs, err := machineAddresses(ctx, q, clusterID)
-		if err != nil {
+		if addrs, err = machineAddresses(ctx, q, clusterID); err != nil {
 			return nil, nil, false, err
 		}
-		for i, l := range set.layers {
-			ll, err := set.linkLayer(l, set.kept[i], addrs)
-			if err != nil {
-				return nil, nil, false, err
-			}
-			out.Layers = append(out.Layers, ll)
-			if l.Patches != "" && !whole {
-				texts = append(texts, l.Patches)
-			}
-		}
+	}
+	out, texts, err := set.linkSet(addrs)
+	if err != nil {
+		return nil, nil, false, err
 	}
 	takes, err := takesLayers(ctx, q, c)
 	if err != nil {
 		return nil, nil, false, err
 	}
 	return out, texts, takes, nil
+}
+
+// linkSet is the set as the link gives it, with each layer for one
+// machine resolved through addrs (by machine id), and the texts the link
+// judges before it gives it: those of the patches form.
+func (s intentSet) linkSet(addrs map[string]string) (*linkv1alpha1.ClusterIntent, []string, error) {
+	whole := s.Form == string(server.IntentFormWhole)
+	out := &linkv1alpha1.ClusterIntent{Patches: s.Patches, Version: uint64(s.Version), Digest: s.digest, Removals: linkRemovals(s.removals)}
+	if whole {
+		out.Form = string(server.IntentFormWhole)
+	}
+	var texts []string
+	if s.Patches != "" && !whole {
+		texts = append(texts, s.Patches)
+	}
+	for i, l := range s.layers {
+		ll, err := s.linkLayer(l, s.kept[i], addrs)
+		if err != nil {
+			return nil, nil, err
+		}
+		out.Layers = append(out.Layers, ll)
+		if l.Patches != "" && !whole {
+			texts = append(texts, l.Patches)
+		}
+	}
+	return out, texts, nil
+}
+
+// errIntentTooLarge: a write would leave the cluster's intent larger than
+// an agent reads of one answer (intentanswer.MaxBytes), counted by
+// intentanswer.Bound. The write is undone; the API answers 409 with
+// detail.
+type errIntentTooLarge struct{ size int }
+
+func (e errIntentTooLarge) Error() string { return e.detail() }
+
+// detail is what the API says of it.
+func (e errIntentTooLarge) detail() string {
+	return fmt.Sprintf("the intent's text and layers would take %d bytes as the agent reads them, more than the %d an agent reads at once: make them smaller, or use fewer layers",
+		e.size, intentanswer.MaxBytes)
+}
+
+// intentTooLargeType is the problem type of its 409.
+const intentTooLargeType = "https://minosd.io/problems/intent-too-large"
+
+// problem is the API's answer to it.
+func (e errIntentTooLarge) problem() server.Problem {
+	p := problem(409, e.detail())
+	p.Type = ptr(intentTooLargeType)
+	return p
+}
+
+// intentTooLarge is the errIntentTooLarge in err, if there is one.
+func intentTooLarge(err error) (errIntentTooLarge, bool) {
+	var e errIntentTooLarge
+	return e, errors.As(err, &e)
+}
+
+// answerFits checks, in the write that changed it, that the cluster's
+// intent as stored now is one whose answer an agent reads whatever the hub
+// later resolves its layers to; errIntentTooLarge when it is not.
+func answerFits(ctx context.Context, q store.Queries, clusterID string) error {
+	set, found, err := readIntentSet(ctx, q, clusterID)
+	if err != nil || !found {
+		return err
+	}
+	out, _, err := set.linkSet(nil)
+	if err != nil {
+		return err
+	}
+	if size := intentanswer.Bound(out); size > intentanswer.MaxBytes {
+		return errIntentTooLarge{size: size}
+	}
+	return nil
 }
 
 // reportSources are the sources a report of the set is held to, with the

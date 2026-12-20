@@ -18,6 +18,7 @@ import (
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/intent/wholeimport"
 	"github.com/minosfleet/minosd/internal/link/content"
+	"github.com/minosfleet/minosd/internal/link/intentanswer"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/store"
 	"github.com/minosfleet/minosd/internal/talosbase"
@@ -499,8 +500,9 @@ func (l *ImportLink) keepSettings(clusterID, machineID string, m *linkv1alpha1.C
 }
 
 // fitsIntent says whether the proposal of a read can be saved as an
-// intent: its layers within store.IntentLayersKept and its texts within
-// the bounds of the intent's text and of its layers together.
+// intent: its layers within store.IntentLayersKept, its texts within the
+// bounds of the intent's text and of its layers together, and the whole
+// within what an agent reads of one answer, as the save counts it.
 func fitsIntent(id, clusterID string, readAt time.Time, reading intent.ImportReading) bool {
 	_, parts, err := intent.ProposeImport(id, clusterID, readAt, reading)
 	if err != nil {
@@ -517,7 +519,31 @@ func fitsIntent(id, clusterID string, readAt time.Time, reading intent.ImportRea
 		layers++
 		layerBytes += len(p.Text)
 	}
-	return layers <= store.IntentLayersKept && layerBytes <= store.IntentLayerTextsMax
+	return layers <= store.IntentLayersKept && layerBytes <= store.IntentLayerTextsMax &&
+		intentanswer.Bound(proposalAnswer(parts)) <= intentanswer.MaxBytes
+}
+
+// proposalAnswer is the answer the link would give for an intent saved
+// from the parts (saveWhole): the text, and a layer for each part with a
+// target, with an id and digests of the length the save gives them.
+func proposalAnswer(parts []wholeimport.Part) *linkv1alpha1.ClusterIntent {
+	out := &linkv1alpha1.ClusterIntent{Digest: textDigest(""), Form: string(server.IntentFormWhole)}
+	for _, p := range parts {
+		l := &linkv1alpha1.IntentLayer{Id: newID(layerPrefix), Patches: p.Text, Digest: textDigest(p.Text)}
+		switch p.Target.Kind {
+		case wholeimport.All:
+			out.Patches = p.Text
+			continue
+		case wholeimport.OfRole:
+			l.Rank = 1
+			l.Target = &linkv1alpha1.IntentLayer_Role{Role: &linkv1alpha1.IntentLayerRole{Role: string(p.Target.Role)}}
+		default:
+			l.Rank = 3
+			l.Target = &linkv1alpha1.IntentLayer_Machine{Machine: &linkv1alpha1.IntentLayerMachine{}}
+		}
+		out.Layers = append(out.Layers, l)
+	}
+	return out
 }
 
 // intentTextMax is the contract's bound of the intent's text.
