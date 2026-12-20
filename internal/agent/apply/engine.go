@@ -648,7 +648,13 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 			e.cfg.Log.Warn("agent: the digest key could not be read; every machine of the request bound to a read is refused")
 		}
 	}
-	defer func() { e.ack, e.shown, e.reads, e.key, e.proceed = nil, nil, nil, nil, nil }()
+	// What the run held ends with it: the keyed targets carry each
+	// machine's want, and a want of the settings form the cluster's
+	// secrets bundle.
+	defer func() {
+		e.ack, e.shown, e.reads, e.key, e.proceed = nil, nil, nil, nil, nil
+		e.keyed, e.keyedTargets, e.keyedParts = nil, nil, nil
+	}()
 	log := newStepLog(e.cfg.Steps)
 	e.steps.Store(log)
 	defer func() {
@@ -1188,7 +1194,9 @@ func (e *Engine) reach(ctx context.Context, targets []target, parts []compare.Pa
 // clusterOf reads the cluster's secrets bundle for an intent of the
 // settings form from the first control plane among targets whose
 // configuration gives one; nil when none does. The configurations read
-// are not kept, and the bundle stays in this run.
+// are not kept. The bundle is held by the run's wants (targets[i].want,
+// and keyedTargets, which RunBatched clears when the run ends) and by
+// nothing after the run.
 func (e *Engine) clusterOf(ctx context.Context, targets []target, parts []compare.Part) *compare.Cluster {
 	t, err := e.cfg.Open(ctx)
 	if err != nil {
