@@ -12799,7 +12799,10 @@ components:
           type: string
           minLength: 1
           maxLength: 253
-          description: The machine's host name, as Talos says it; compared exactly.
+          description: |-
+            The machine's host name, as Talos says it: its short name or its full name with the domain,
+            compared exactly. A short name that is also another machine's full name matches both, and the
+            layer reaches neither: give the full name, or another key.
         address:
           type: string
           minLength: 2

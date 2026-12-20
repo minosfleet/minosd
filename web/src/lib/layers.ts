@@ -78,9 +78,15 @@ function aRole(role: string): string {
  * What the agent last said of a layer's keys, in words: the machine they
  * match, or why the layer reaches none. role is the role the target gives
  * its machine, if any. A state this interface does not know reads as not
- * said.
+ * said. Several machines by a host name get the way out: the key matches a
+ * host name or a full name.
  */
-export function matchedWords(m: IntentLayerMatched | undefined, nameOf: (id: string) => string = (id) => id, role?: string): string {
+export function matchedWords(
+  m: IntentLayerMatched | undefined,
+  nameOf: (id: string) => string = (id) => id,
+  role?: string,
+  keys?: IntentLayerMatch,
+): string {
   switch (m?.state) {
     case "otherRole": {
       const who = m.machineIds[0] !== undefined ? nameOf(m.machineIds[0]) : "the machine with these keys";
@@ -95,7 +101,10 @@ export function matchedWords(m: IntentLayerMatched | undefined, nameOf: (id: str
     case "none":
       return "no machine has these keys";
     case "several":
-      return `${m.machineIds.length} machines have these keys: ${m.machineIds.map(nameOf).join(", ")}`;
+      return (
+        `${m.machineIds.length} machines have these keys: ${m.machineIds.map(nameOf).join(", ")}` +
+        (keys?.hostname ? "; a host name matches the short or the full name: give the full one, or another key" : "")
+      );
     case "unread":
       return "a machine's keys could not be read";
     case "agentOutdated":

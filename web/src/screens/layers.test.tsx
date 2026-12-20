@@ -233,6 +233,11 @@ describe("the order of layers", () => {
     expect(reaches(t, m, { state: "matched", machineIds: ["mc-3"] })).toBe("no");
     expect(reaches(t, m, { state: "several", machineIds: ["mc-2", "mc-3"] })).toBe("no");
     expect(matchedWords({ state: "several", machineIds: ["mc-2", "mc-3"] })).toBe("2 machines have these keys: mc-2, mc-3");
+    expect(matchedWords({ state: "several", machineIds: ["mc-2", "mc-3"] }, undefined, undefined, { serial: "SN2" })).toBe("2 machines have these keys: mc-2, mc-3");
+    expect(matchedWords({ state: "several", machineIds: ["mc-2", "mc-3"] }, undefined, undefined, { hostname: "node1" })).toBe(
+      "2 machines have these keys: mc-2, mc-3; a host name matches the short or the full name: give the full one, or another key",
+    );
+    expect(matchedWords({ state: "none", machineIds: [] }, undefined, undefined, { hostname: "node1" })).toBe("no machine has these keys");
     expect(matchedWords({ state: "none", machineIds: [] })).toBe("no machine has these keys");
     expect(matchedWords({ state: "later", machineIds: [] } as never)).toBe("not matched by the agent yet");
     expect(matchedWords(undefined)).toBe("not matched by the agent yet");

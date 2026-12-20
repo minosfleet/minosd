@@ -6296,7 +6296,9 @@ type IntentLayerMatch struct {
 	// Address The address the hub names the machine by (its node IP), an IPv4 or IPv6 address.
 	Address *string `json:"address,omitempty"`
 
-	// Hostname The machine's host name, as Talos says it; compared exactly.
+	// Hostname The machine's host name, as Talos says it: its short name or its full name with the domain,
+	// compared exactly. A short name that is also another machine's full name matches both, and the
+	// layer reaches neither: give the full name, or another key.
 	Hostname *string `json:"hostname,omitempty"`
 
 	// Mac A MAC address: six pairs of hex digits, separated by colons or dashes, in either case. The
