@@ -277,7 +277,9 @@ func applyLogStepForm(st *linkv1alpha1.ApplyLogStep) (pathBytes int, ok bool) {
 		return 0, false
 	}
 	for _, p := range st.GetPaths() {
-		if p.GetDocument() == "" || p.GetPath() == "" || len(p.GetDocument()) > maxApplyDocument || len(p.GetPath()) > maxApplyPath {
+		// An empty path is in form: released agents name a document their
+		// change adds so, and the hook leaves it out of the log.
+		if p.GetDocument() == "" || len(p.GetDocument()) > maxApplyDocument || len(p.GetPath()) > maxApplyPath {
 			return 0, false
 		}
 		pathBytes += len(p.GetDocument()) + len(p.GetPath())

@@ -85,7 +85,7 @@ func TestALogOutOfFormIsRefused(t *testing.T) {
 		"a gate machine, no gate": func(r *linkv1alpha1.ApplyProgressRequest) { r.Machines[0].Steps[1].Gate = "" },
 		"no time":                 func(r *linkv1alpha1.ApplyProgressRequest) { r.Machines[0].Steps[1].AtMicros = 0 },
 		"seconds past a day":      func(r *linkv1alpha1.ApplyProgressRequest) { r.Machines[0].Steps[1].Seconds = maxApplySeconds + 1 },
-		"an empty path":           func(r *linkv1alpha1.ApplyProgressRequest) { r.Machines[0].Steps[0].Paths[0].Path = "" },
+		"an empty document":       func(r *linkv1alpha1.ApplyProgressRequest) { r.Machines[0].Steps[0].Paths[0].Document = "" },
 		"a path past its bound": func(r *linkv1alpha1.ApplyProgressRequest) {
 			r.Machines[0].Steps[0].Paths[0].Path = strings.Repeat("p", maxApplyPath+1)
 		},
@@ -110,5 +110,12 @@ func TestALogOutOfFormIsRefused(t *testing.T) {
 		if applyProgressForm(r) {
 			t.Errorf("%s: taken", name)
 		}
+	}
+	// A document named with an empty path is in form: a released agent
+	// names a document its change adds so, and the hub leaves it out.
+	r := good()
+	r.Machines[0].Steps[0].Paths[0].Path = ""
+	if !applyProgressForm(r) {
+		t.Error("a document with an empty path is refused")
 	}
 }

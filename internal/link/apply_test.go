@@ -713,3 +713,52 @@ func TestReportsOfRequestsWithoutARun(t *testing.T) {
 		t.Errorf("a lost request changed after the agent's end: %s", r.Machines)
 	}
 }
+
+// A released agent names a document its whole-form change adds with an
+// empty path in its built step. The report is taken, of either form: the
+// path is left out of the log and counted, and the run goes on.
+func TestAnEmptyPathOfABuiltStepIsLeftOut(t *testing.T) {
+	const whole = "version: v1alpha1\nmachine:\n  token: !kept\n  sysctls:\n    net.core.somaxconn: \"1024\"\n"
+	for _, form := range []string{"patches", "whole"} {
+		t.Run(form, func(t *testing.T) {
+			s := newStand(t)
+			s.withApply(0)
+			a, _ := s.joined("cl-1", "s1")
+			s.machine("cl-1", "10.5.0.2")
+			s.request("cl-1", reqA)
+			e := s.helloMode(a.id, "s1", linkv1alpha1.AgentMode_AGENT_MODE_MANAGE).GetEpoch()
+			if resp, _, _ := s.poll(a.id, e, "s1"); resp.GetOffer() == nil {
+				t.Fatalf("no offer: %v", resp)
+			}
+			if form == "whole" {
+				// The request was given as of a version of the whole form:
+				// the version is replaced in place, and the request's digest
+				// with it, as the hub would have made them.
+				s.write(func(ctx context.Context, q store.Queries) error {
+					if err := q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-cl-1", Patches: whole, Form: form,
+						Version: 1, Digest: intent.Digest(whole), SavedByKind: "anonymous", Etag: "e"}); err != nil {
+						return err
+					}
+					r, err := q.GetApplyRequest(ctx, reqA)
+					if err != nil {
+						return err
+					}
+					r.ID, r.IntentDigest = reqB, intent.Digest(whole)
+					return q.InsertApplyRequest(ctx, r)
+				})
+			}
+			request := map[string]string{"patches": reqA, "whole": reqB}[form]
+			m := machineStep("10.5.0.2", true, "applying", "")
+			m.Steps = []*linkv1alpha1.ApplyLogStep{{Step: "built", Outcome: "done", AtMicros: store.Micros(s.now()),
+				Paths: []*linkv1alpha1.ApplyLogPath{{Document: "HostnameConfig", Path: ""}}}}
+			resp, reason, err := s.progress(a.id, progressOf(e, "s1", request, false, m))
+			if err != nil || resp.GetTaken() == nil {
+				t.Fatalf("a report with an empty path: %v, %q, %v", resp, reason, err)
+			}
+			r := s.applyRow(request)
+			if r.State != "running" || strings.Contains(r.Machines, "HostnameConfig") || !strings.Contains(r.Machines, `"pathsLeftOut":1`) {
+				t.Errorf("the log kept: %s %s", r.State, r.Machines)
+			}
+		})
+	}
+}
