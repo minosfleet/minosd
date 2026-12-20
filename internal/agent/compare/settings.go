@@ -142,10 +142,11 @@ func RenderSettings(parts []Part, f Facts, c *Cluster, raw []byte) (_ wholeimpor
 	if cp, known := Role(raw); !known || cp != f.ControlPlane {
 		return wholeimport.Rendering{}, nil, ErrSettingsRender
 	}
-	merged, leaves, reached, lists, err := mergeSettings(parts, f)
+	m, err := mergeSettings(parts, f)
 	if err != nil {
 		return wholeimport.Rendering{}, nil, err
 	}
+	leaves, reached := m.leaves, m.reached
 	var texts []string
 	for _, p := range parts {
 		if ok, err := p.reaches(f); err != nil {
@@ -159,7 +160,7 @@ func RenderSettings(parts []Part, f Facts, c *Cluster, raw []byte) (_ wholeimpor
 	if ok, err := keptHeld(leaves, raw); err != nil || !ok {
 		return wholeimport.Rendering{}, nil, ErrKeptAbsent
 	}
-	rendered, err := renderSettings(merged, texts, lists, f.ControlPlane, c, raw)
+	rendered, err := renderSettings(m, texts, f.ControlPlane, c, raw)
 	if err != nil {
 		return wholeimport.Rendering{}, nil, err
 	}
@@ -174,12 +175,12 @@ func RenderSettings(parts []Part, f Facts, c *Cluster, raw []byte) (_ wholeimpor
 }
 
 // renderSettings is the base of the machine's role with the merged
-// settings patched in and the fields upgrades own taken from the machine,
-// read as a config import reads a machine. The merged settings must give
-// what the parts' texts give applied one after another by Talos's
-// patcher (crossCheck), but at lists, the paths where a narrower list
-// replaced a broader one whole.
-func renderSettings(merged string, texts, lists []string, controlPlane bool, c *Cluster, raw []byte) (string, error) {
+// settings patched in, then the made text (the maps a removal emptied),
+// and the fields upgrades own taken from the machine, read as a config
+// import reads a machine. The result must be what the parts' texts give
+// applied one after another by Talos's patcher (crossCheck), but at
+// m.lists, the paths where a narrower list replaced a broader one whole.
+func renderSettings(m merge, texts []string, controlPlane bool, c *Cluster, raw []byte) (string, error) {
 	role := machine.TypeWorker
 	if controlPlane {
 		role = machine.TypeControlPlane
@@ -199,15 +200,20 @@ func renderSettings(merged string, texts, lists []string, controlPlane bool, c *
 	if base, err = talosbase.Strip(base, intent.SettingsOwned); err != nil {
 		return "", ErrSettingsRender
 	}
-	s, err := talosbase.Compile([]byte(merged))
-	if err != nil {
-		return "", ErrSettingsRender
+	out := base
+	for _, text := range []string{m.merged, m.made} {
+		if text == "" {
+			continue
+		}
+		s, err := talosbase.Compile([]byte(text))
+		if err != nil {
+			return "", ErrSettingsRender
+		}
+		if out, err = talosbase.Render(out, s); err != nil {
+			return "", ErrSettingsRender
+		}
 	}
-	out, err := talosbase.Render(base, s)
-	if err != nil {
-		return "", ErrSettingsRender
-	}
-	if err := crossCheck(base, out, texts, lists); err != nil {
+	if err := crossCheck(base, out, texts, m.lists); err != nil {
 		return "", err
 	}
 	if out, err = talosbase.Own(out, live, intent.SettingsOwned); err != nil {
@@ -267,8 +273,6 @@ func crossCheck(base, out config.Provider, texts, lists []string) error {
 			return &UnmergedError{}
 		}
 	}
-	// A section a delete emptied is the section missing (Diffs): in turn
-	// the patcher leaves `kubelet: {}` where the merge has none.
 	d, err := talosbase.Diffs(inTurn, out)
 	if err != nil {
 		return ErrSettingsRender
@@ -461,6 +465,11 @@ type SettingsLeaf struct {
 	// empty says the value is an empty map or a null (noValue): it only
 	// states the path, and gives way to any other value.
 	empty bool
+	// made says the value is a map a broader part made and a narrower
+	// !remove emptied: Talos's patcher leaves it there, empty. It is
+	// written in the made text, not in the merged one (a map that holds
+	// only removals gives no value in Compile). It is empty too.
+	made bool
 }
 
 // MergeSettings merges the settings texts of the parts that reach a
@@ -480,7 +489,10 @@ type SettingsLeaf struct {
 // at or under it replaces it.
 //
 // A narrower part's value replaces what a broader part holds at its path
-// and under it. Under a broader map replaced whole (!replace) it is set
+// and under it. A narrower !remove of a value a broader part set leaves
+// the map that held it in place, empty, as Talos's patcher does applying
+// the parts in turn (the made text); Talos's validation then judges that
+// map as it would talosctl's result. Under a broader map replaced whole (!replace) it is set
 // inside that map, which keeps its other keys and stays replaced: a
 // narrower !remove takes the key out of it, a narrower !replace is set
 // there untagged. Under a broader !remove a narrower value makes the path
@@ -493,18 +505,28 @@ type SettingsLeaf struct {
 // each, and the role and label layers that reached the machine, as Render
 // gives them.
 func MergeSettings(parts []Part, f Facts) (merged string, leaves []SettingsLeaf, reached []string, err error) {
-	merged, leaves, reached, _, err = mergeSettings(parts, f)
-	return merged, leaves, reached, err
+	m, err := mergeSettings(parts, f)
+	return m.merged, m.leaves, m.reached, err
 }
 
-// mergeSettings is MergeSettings, and the paths (listKey) where a narrower list replaced a broader one whole and is the
-// value merged.
-func mergeSettings(parts []Part, f Facts) (merged string, leaves []SettingsLeaf, reached, lists []string, err error) {
+// merge is what mergeSettings gives: MergeSettings's results, the made
+// text (the maps a narrower !remove emptied, each `{}`, applied after the
+// merged text), and the paths (listKey) where a narrower list replaced a
+// broader one whole and is the value merged.
+type merge struct {
+	merged, made   string
+	leaves         []SettingsLeaf
+	reached, lists []string
+}
+
+// mergeSettings is MergeSettings with the made text and the lists.
+func mergeSettings(parts []Part, f Facts) (_ merge, err error) {
 	defer func() {
 		if recover() != nil {
-			merged, leaves, reached, lists, err = "", nil, nil, nil, ErrParts
+			err = ErrParts
 		}
 	}()
+	var reached, lists []string
 	listOver := map[string]bool{}
 	type docOf struct {
 		id     string
@@ -515,11 +537,11 @@ func mergeSettings(parts []Part, f Facts) (merged string, leaves []SettingsLeaf,
 	var have []SettingsLeaf
 	for _, p := range parts {
 		if !p.Settings {
-			return "", nil, nil, nil, ErrParts
+			return merge{}, ErrParts
 		}
 		ok, err := p.reaches(f)
 		if err != nil {
-			return "", nil, nil, nil, err
+			return merge{}, err
 		}
 		if !ok {
 			continue
@@ -529,7 +551,7 @@ func mergeSettings(parts []Part, f Facts) (merged string, leaves []SettingsLeaf,
 		}
 		ds, err := settingsDocs(p.Text)
 		if err != nil {
-			return "", nil, nil, nil, ErrParts
+			return merge{}, ErrParts
 		}
 		for _, d := range ds {
 			id, header := settingsDocID(d)
@@ -537,7 +559,7 @@ func mergeSettings(parts []Part, f Facts) (merged string, leaves []SettingsLeaf,
 				byID[id] = &docOf{id: id, header: header}
 				docs = append(docs, byID[id])
 			} else if !sameHeader(old.header, header) {
-				return "", nil, nil, nil, ErrParts
+				return merge{}, ErrParts
 			}
 			var add []SettingsLeaf
 			for i := 0; i+1 < len(d.Content); i += 2 {
@@ -564,7 +586,24 @@ func mergeSettings(parts []Part, f Facts) (merged string, leaves []SettingsLeaf,
 					continue
 				}
 				// A narrower value replaces what a broader part held at
-				// the path and under it, and an empty value above it.
+				// the path and under it, and an empty value above it. A
+				// removal of what a broader part made leaves the map it
+				// was in, empty, as Talos's patcher does: the parent of
+				// the path when a value was at it or under it, or the
+				// empty map above it.
+				var made [][]string
+				if isRemoval(l.node) {
+					for _, h := range have {
+						switch {
+						case (h.key == l.key || strings.HasPrefix(h.key, l.key+"\x00")) && !isRemoval(h.node):
+							if len(l.Names) > 1 {
+								made = append(made, l.Names[:len(l.Names)-1])
+							}
+						case h.empty && strings.HasPrefix(l.key, h.key+"\x00"):
+							made = append(made, h.Names)
+						}
+					}
+				}
 				kept := have[:0]
 				delete(listOver, l.key)
 				for _, h := range have {
@@ -587,7 +626,7 @@ func mergeSettings(parts []Part, f Facts) (merged string, leaves []SettingsLeaf,
 				if above >= 0 {
 					over, err := setUnder(have[above], l)
 					if err != nil {
-						return "", nil, nil, nil, err
+						return merge{}, err
 					}
 					if over {
 						listOver[l.key] = true
@@ -598,34 +637,47 @@ func mergeSettings(parts []Part, f Facts) (merged string, leaves []SettingsLeaf,
 					}
 					l.inside = true
 				}
+				for _, names := range made {
+					key := l.Document + "\x00" + strings.Join(names, "\x00")
+					if slices.ContainsFunc(have, func(h SettingsLeaf) bool {
+						return h.key == key || strings.HasPrefix(h.key, key+"\x00") && !isRemoval(h.node)
+					}) {
+						continue
+					}
+					have = append(have, SettingsLeaf{Document: l.Document, Names: names, Layer: l.Layer,
+						node: &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}, key: key, empty: true, made: true})
+				}
 				have = append(have, l)
 			}
 		}
 	}
-	var out []*yaml.Node
+	var out, madeOut []*yaml.Node
 	for _, d := range docs {
 		root := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 		root.Content = append(root.Content, d.header...)
+		madeRoot := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		madeRoot.Content = append(madeRoot.Content, d.header...)
 		for _, l := range have {
-			if l.Document == d.id && !l.inside {
+			switch {
+			case l.Document != d.id || l.inside:
+			case l.made:
+				putAt(madeRoot, l.Names, l.node)
+			default:
 				putAt(root, l.Names, l.node)
 			}
 		}
 		out = append(out, root)
+		if len(madeRoot.Content) > len(d.header) {
+			madeOut = append(madeOut, madeRoot)
+		}
 	}
-	var b bytes.Buffer
-	for i, d := range out {
-		if i > 0 {
-			b.WriteString("---\n")
-		}
-		enc := yaml.NewEncoder(&b)
-		enc.SetIndent(2)
-		if err := enc.Encode(d); err != nil {
-			return "", nil, nil, nil, ErrParts
-		}
-		if err := enc.Close(); err != nil {
-			return "", nil, nil, nil, ErrParts
-		}
+	merged, err := encodeSettings(out)
+	if err != nil {
+		return merge{}, err
+	}
+	made, err := encodeSettings(madeOut)
+	if err != nil {
+		return merge{}, err
 	}
 	// A list replaced whole stays so only while a list of a narrower part
 	// is the value at its path: every later value at the path clears the
@@ -635,7 +687,26 @@ func mergeSettings(parts []Part, f Facts) (merged string, leaves []SettingsLeaf,
 			lists = append(lists, listKey(listID(byID[h.Document].header, h.Document), h.Names))
 		}
 	}
-	return b.String(), have, reached, lists, nil
+	return merge{merged: merged, made: made, leaves: have, reached: reached, lists: lists}, nil
+}
+
+// encodeSettings writes documents as one settings text.
+func encodeSettings(docs []*yaml.Node) (string, error) {
+	var b bytes.Buffer
+	for i, d := range docs {
+		if i > 0 {
+			b.WriteString("---\n")
+		}
+		enc := yaml.NewEncoder(&b)
+		enc.SetIndent(2)
+		if err := enc.Encode(d); err != nil {
+			return "", ErrParts
+		}
+		if err := enc.Close(); err != nil {
+			return "", ErrParts
+		}
+	}
+	return b.String(), nil
 }
 
 // settingsDocs are the documents of a settings text, each a mapping.
