@@ -321,7 +321,10 @@ type Agent struct {
 	// agent asks no more until its next session. intent is the last intent
 	// read, in memory only; nil for none.
 	noIntent bool
-	intent   *linkclient.Intent
+	// intentTooLarge: the last read of the intent was larger than the
+	// agent reads; it is said once until a read is taken again.
+	intentTooLarge bool
+	intent         *linkclient.Intent
 	// configImports says that the hub of the session takes config imports.
 	configImports bool
 	// apiServerAddressesProblem says that the hub of the session takes the
