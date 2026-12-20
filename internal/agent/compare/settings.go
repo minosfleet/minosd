@@ -276,14 +276,14 @@ func keptUnder(n, m *yaml.Node) bool {
 			}
 		}
 	case n.Kind == yaml.SequenceNode:
-		for _, e := range n.Content {
+		for i, e := range n.Content {
 			if !holdsKeptNode(e) {
 				continue
 			}
-			if m == nil || m.Kind != yaml.SequenceNode {
+			if m == nil || m.Kind != yaml.SequenceNode || i >= len(m.Content) {
 				return false
 			}
-			if !slices.ContainsFunc(m.Content, func(me *yaml.Node) bool { return sameListElement(e, me) && keptUnder(e, me) }) {
+			if me := m.Content[i]; !sameListElement(e, me) || !keptUnder(e, me) {
 				return false
 			}
 		}
@@ -291,9 +291,10 @@ func keptUnder(n, m *yaml.Node) bool {
 	return true
 }
 
-// listElementKeys name the element of a list Talos keeps secrets in, as
-// the apply matches them: a link by its name or its selector, a VLAN by
-// its id, a WireGuard peer by its public key.
+// listElementKeys name the element of a list Talos keeps secrets in: a
+// link by its name or its selector, a VLAN by its id, a WireGuard peer by
+// its public key. As the apply does, the machine's element is the one at
+// the same index, and it must be the same element.
 var listElementKeys = []string{"interface", "deviceSelector", "vlanId", "publicKey"}
 
 // sameListElement says whether the machine's list element m is the
@@ -370,18 +371,25 @@ type SettingsLeaf struct {
 }
 
 // MergeSettings merges the settings texts of the parts that reach a
-// machine, broader first, into one settings text, as applying them one
-// after another with talosctl gives: a value is a scalar, a list, a
-// tagged value (!replace, !remove, !kept) or a map that holds `$patch`;
-// an empty map and a null change nothing: they are kept only where no
-// other part holds a value at their path, under it or above it (there
-// they state the path, as a document that holds only `installer: {}`
-// states the document), and a later value at or under them replaces
-// them; maps merge key by key. A narrower part's value replaces what a broader part holds at
-// its path and under it (a list whole). Under a broader map replaced whole
-// (!replace) it is set inside that map, which keeps its other keys and
-// stays replaced; under a broader !remove it makes the path a map replaced
-// whole that holds it alone. Under any other broader value (a scalar, a
+// machine, broader first, into one settings text. It gives what applying
+// them one after another with talosctl gives, but for lists: a narrower
+// list replaces the broader one whole, where talosctl would append it.
+//
+// A value is a scalar, a list, a tagged value (!replace, !remove, !kept)
+// or a map that holds `$patch`; maps merge key by key. A zero value (an
+// empty map, an empty list, an empty string, a null, none of them tagged)
+// changes nothing, as in Talos's patcher: it is kept only where no other
+// part holds a value at its path, under it or above it (there it states
+// the path, as a document that holds only `installer: {}` states the
+// document), and a later value at or under it replaces it.
+//
+// A narrower part's value replaces what a broader part holds at its path
+// and under it. Under a broader map replaced whole (!replace) it is set
+// inside that map, which keeps its other keys and stays replaced: a
+// narrower !remove takes the key out of it, a narrower !replace is set
+// there as it is, untagged. Under a broader !remove a narrower value makes
+// the path a map replaced whole that holds it alone, and a narrower
+// !remove changes nothing. Under any other broader value (a scalar, a
 // list, !kept, a map that holds `$patch`, a document removed whole) the
 // two cannot be merged and the parts are refused (ErrParts). A document
 // removed whole (`$patch: delete` at its top) is one value at the
@@ -471,6 +479,10 @@ func MergeSettings(parts []Part, f Facts) (merged string, leaves []SettingsLeaf,
 				if above >= 0 {
 					if err := setUnder(have[above], l); err != nil {
 						return "", nil, nil, err
+					}
+					if isRemoval(l.node) {
+						// Nothing is written: the key is out of the map.
+						continue
 					}
 					l.inside = true
 				}
@@ -586,12 +598,22 @@ func settingsLeaves(out []SettingsLeaf, id string, names []string, v *yaml.Node)
 	return append(out, SettingsLeaf{Document: id, Names: names, node: v, key: id + "\x00" + strings.Join(names, "\x00"), empty: noValue(v)})
 }
 
-// noValue says whether v is an empty map or a null, neither tagged: a
-// Talos patch merges it over no value it changes.
+// noValue says whether v is a zero value, not tagged: an empty map, an
+// empty list, an empty string or a null. Talos's patcher merges it over
+// no value it changes.
 func noValue(v *yaml.Node) bool {
-	untagged := v.Tag == "" || v.Tag == "!!map" || v.Tag == "!!null"
-	return untagged && ((v.Kind == yaml.MappingNode && len(v.Content) == 0) || (v.Kind == yaml.ScalarNode && v.Tag == "!!null"))
+	switch v.Kind {
+	case yaml.MappingNode:
+		return (v.Tag == "" || v.Tag == "!!map") && len(v.Content) == 0
+	case yaml.SequenceNode:
+		return (v.Tag == "" || v.Tag == "!!seq") && len(v.Content) == 0
+	case yaml.ScalarNode:
+		return v.Tag == "!!null" || v.Tag == "!!str" && v.Value == ""
+	}
+	return false
 }
+
+func isRemoval(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.Tag == talosbase.RemoveTag }
 
 // ErrSettingsUnmerged says that a narrower part sets a value under a
 // broader value it cannot be set in (a scalar, a list, !kept, a map that
@@ -599,22 +621,70 @@ func noValue(v *yaml.Node) bool {
 var ErrSettingsUnmerged = errors.Join(ErrParts, errors.New("compare: a narrower setting is under a broader value it cannot be set in"))
 
 // setUnder sets l, a narrower value, inside h, the broader value above its
-// path: inside a map replaced whole, or in place of a !remove as a map
-// replaced whole that holds it alone. Nodes are changed in place, so that
-// a value set inside one set inside h is changed where it is written.
+// path: inside a map replaced whole (or a plain map set inside one), or in
+// place of a !remove as a map replaced whole that holds it alone. Inside a
+// replaced map a !remove takes the key out and a !replace is set untagged
+// (Talos takes no tag inside a replaced value). Nodes are changed in
+// place, so that a value set inside one set inside h is changed where it
+// is written.
 func setUnder(h SettingsLeaf, l SettingsLeaf) error {
 	n := h.node
 	if len(h.Names) == 1 && h.Names[0] == "$patch" || len(l.Names) <= len(h.Names) {
 		return ErrSettingsUnmerged
 	}
 	switch {
-	case n.Kind == yaml.ScalarNode && n.Tag == talosbase.RemoveTag:
+	case isRemoval(n):
+		if isRemoval(l.node) {
+			return nil
+		}
 		*n = yaml.Node{Kind: yaml.MappingNode, Tag: talosbase.ReplaceTag}
 	case n.Kind == yaml.MappingNode && n.Tag == talosbase.ReplaceTag:
+	case h.inside && n.Kind == yaml.MappingNode && (n.Tag == "" || n.Tag == "!!map"):
 	default:
 		return ErrSettingsUnmerged
 	}
-	return setInside(n, l.Names[len(h.Names):], l.node)
+	rel := l.Names[len(h.Names):]
+	if isRemoval(l.node) {
+		return removeInside(n, rel)
+	}
+	if l.node.Tag == talosbase.ReplaceTag {
+		switch l.node.Kind {
+		case yaml.MappingNode:
+			l.node.Tag = "!!map"
+		case yaml.SequenceNode:
+			l.node.Tag = "!!seq"
+		default:
+			return ErrSettingsUnmerged
+		}
+	}
+	return setInside(n, rel, l.node)
+}
+
+// removeInside takes the field names out from under m, a map; a path that
+// is not there is already out. A value on the way that is not a plain map
+// cannot be taken from.
+func removeInside(m *yaml.Node, names []string) error {
+	for i, k := range names {
+		if m.Kind != yaml.MappingNode || valueAt(m, "$patch") != nil {
+			return ErrSettingsUnmerged
+		}
+		at := -1
+		for j := 0; j+1 < len(m.Content); j += 2 {
+			if m.Content[j].Value == k {
+				at = j
+				break
+			}
+		}
+		if at < 0 {
+			return nil
+		}
+		if i == len(names)-1 {
+			m.Content = slices.Delete(m.Content, at, at+2)
+			return nil
+		}
+		m = m.Content[at+1]
+	}
+	return ErrSettingsUnmerged
 }
 
 // setInside sets v at the field names under m, a map, replacing what is
