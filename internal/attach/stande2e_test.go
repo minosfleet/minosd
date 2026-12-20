@@ -1175,6 +1175,11 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 			// The apply phase's API server flag, on a stand of one control
 			// plane (standapply_test.go, step 1c).
 			(apply && oneCP && apiServerChurn(u)) ||
+			// The matrix changes the API server's certificate names and
+			// gives them back: Talos issues the certificate again and the
+			// control plane's static pods are made again, as after a
+			// reboot.
+			(matrix && rebootChurn(u)) ||
 			(os.Getenv("MINOSD_E2E_SCEN_KUBE") == "1" && kubeMinorChurn(u)) ||
 			(os.Getenv("MINOSD_E2E_SCEN_KUBE") == "1" && os.Getenv("MINOSD_E2E_SCEN_TALOS") == "1" && talosMinorSyncChurn(u))
 	}
