@@ -444,7 +444,7 @@ func TestTheRoleMigrationKeepsTheMatches(t *testing.T) {
 func TestTheSettingsMigrationKeepsTheIntents(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "minosd.db")
-	old, err := open(ctx, path, migrationsBefore(t, "00055"))
+	old, err := open(ctx, path, migrationsBefore(t, "00056"))
 	if err != nil {
 		t.Fatal(err)
 	}
