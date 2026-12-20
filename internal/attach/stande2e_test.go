@@ -1636,7 +1636,12 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 	if apply {
 		e2eApply(t, &e2eApplyRun{a: a, facts: plan.Facts, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl,
 			show: show, pods: pods, agentLog: agentLog, manageImage: manageImage, plantNoop: has(e2ePlantNoop),
-			plantHand: has(e2ePlantHand), plantResolve: has(e2ePlantResolve), caught: scenCaught, matrix: matrix})
+			plantHand: has(e2ePlantHand), plantResolve: has(e2ePlantResolve), caught: scenCaught, matrix: matrix,
+			// MINOSD_E2E_SETTINGS_FORM=1 (make stand-e2e-settings-form)
+			// runs the settings form's walk (standsettingsform_test.go) in
+			// place of the phase's own steps.
+			settingsForm: os.Getenv("MINOSD_E2E_SETTINGS_FORM") == "1"})
+
 		for _, n := range strings.Fields(string(mustKubectl(t, a, nil, "get", "pods", "--namespace", Namespace,
 			"--selector", "app.kubernetes.io/name="+AgentName, "-o", "jsonpath={.items[*].status.hostIP}"))) {
 			if !contains(agentNodes, n) {

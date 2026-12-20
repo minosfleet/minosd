@@ -1,0 +1,692 @@
+//go:build stand
+
+package attach
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/minosfleet/minosd/internal/api/client"
+)
+
+// The settings form through the API (make stand-e2e-settings-form), in
+// place of the apply phase's own steps, on a stand of one control plane
+// and two workers:
+//
+//  1. A config import is proposed with form=settings and saved in that
+//     form: every machine's comparison of the saved version names
+//     nothing.
+//  2. A sysctl added to the settings and applied: every machine holds it.
+//  3. That sysctl's line deleted from the settings: every machine's
+//     comparison names the path extra and held to Talos's default; once
+//     applied, no machine holds it.
+//  4. machine.certSANs replaced with a new list (!replace) and applied:
+//     every machine holds exactly that list.
+//  5. A second sysctl in the settings, taken away from one worker by a
+//     !remove in a layer of that machine, and applied: every other
+//     machine holds it, that worker does not.
+//  6. The intent deleted and a text of the patches form saved (a node
+//     label): it applies as it did before the settings form.
+//
+// The fields of the settings form are read and sent as JSON of their own,
+// not through the generated client, so that the same test builds against
+// a hub without the form and fails there on the hub's answer.
+//
+// Nothing of a configuration is printed: states, paths, counts and the
+// names this test wrote.
+
+const (
+	// e2eSettingsSysctl is the sysctl of steps 2 and 3, and
+	// e2eSettingsRemoved the one of step 5.
+	e2eSettingsSysctl  = "net.core.somaxconn"
+	e2eSettingsValue   = "4096"
+	e2eSettingsRemoved = "net.ipv4.tcp_keepalive_intvl"
+	e2eSettingsValue5  = "61"
+	// e2eSettingsLabel is the label of step 6.
+	e2eSettingsLabel = "minosd.io/settings-e2e"
+	// e2eFormSettings is the form's name, as a hub without it does not
+	// know it.
+	e2eFormSettings = "settings"
+)
+
+// e2eSettingsSANs is the list step 4 puts in place of machine.certSANs.
+var e2eSettingsSANs = []string{"settings-e2e-a.invalid", "settings-e2e-b.invalid"}
+
+type e2eSettingsRun struct {
+	hub     *e2eHub
+	a       *Access
+	facts   *Facts
+	base    string // the cluster's path in the API
+	cluster string // the cluster's id
+	talos   string // the control plane's Talos version
+	request func(what string, version int64, ids ...string) client.ApplyRequest
+}
+
+// settingsProposal is what this test reads of a proposal: the fields the
+// settings form added beside the generated client's.
+type settingsProposal struct {
+	Form     string  `json:"form"`
+	Contract *string `json:"contract"`
+	Settings *struct {
+		State   string `json:"state"`
+		Without []struct {
+			MachineID string `json:"machineId"`
+			Reason    string `json:"reason"`
+		} `json:"without"`
+		Contracts []string `json:"contracts"`
+	} `json:"settings"`
+	Parts []struct {
+		Machines int32           `json:"machines"`
+		Paths    int32           `json:"paths"`
+		Target   json.RawMessage `json:"target"`
+	} `json:"parts"`
+	MachineIDs []string `json:"machineIds"`
+}
+
+// settingsIntent is what this test reads of the intent beside the
+// generated client.
+type settingsIntent struct {
+	Version  int64   `json:"version"`
+	Etag     string  `json:"etag"`
+	Form     string  `json:"form"`
+	Contract *string `json:"contract"`
+	Patches  *string `json:"patches"`
+}
+
+// settingsReport is a machine's comparison with talosDefault.
+type settingsReport struct {
+	MachineID     string    `json:"machineId"`
+	Comparison    string    `json:"comparison"`
+	IntentVersion *int64    `json:"intentVersion"`
+	ReportedAt    time.Time `json:"reportedAt"`
+	UnnamedExtra  *int32    `json:"unnamedExtra"`
+	Paths         []struct {
+		Document     string  `json:"document"`
+		Path         string  `json:"path"`
+		State        string  `json:"state"`
+		LayerID      *string `json:"layerId"`
+		Message      *string `json:"message"`
+		TalosDefault *bool   `json:"talosDefault"`
+	} `json:"paths"`
+}
+
+func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
+	t.Helper()
+	ctx := context.Background()
+	hub := r.hub
+	n := len(r.facts.Nodes)
+	var cp Node
+	var workers []Node
+	for _, nd := range r.facts.Nodes {
+		if nd.ControlPlane && cp.Address == "" {
+			cp = nd
+		} else if !nd.ControlPlane {
+			workers = append(workers, nd)
+		}
+	}
+	if cp.Address == "" || len(workers) < 2 {
+		t.Fatalf("settings: the walk needs a control plane and two workers; the stand has %d machines, %d workers", n, len(workers))
+	}
+	ids := map[string]string{} // address: the hub's machine id
+	var listed client.MachinePage
+	if code := hub.call(http.MethodGet, "/api/v1alpha1/machines?clusterId="+r.cluster, nil, nil, &listed); code != http.StatusOK {
+		t.Fatalf("settings: listing the machines: %d", code)
+	}
+	for _, m := range listed.Items {
+		if len(m.Addresses) > 0 {
+			ids[m.Addresses[0]] = m.Id
+		}
+	}
+	for _, nd := range r.facts.Nodes {
+		if ids[nd.Address] == "" {
+			t.Fatalf("settings: %s is not among the cluster's machines", nd.Address)
+		}
+	}
+
+	readIntent := func() (settingsIntent, bool) {
+		t.Helper()
+		var raw json.RawMessage
+		switch code := hub.call(http.MethodGet, r.base+"/intent", nil, nil, &raw); code {
+		case http.StatusOK:
+		case http.StatusNotFound:
+			return settingsIntent{}, false
+		default:
+			t.Fatalf("settings: reading the intent: %d", code)
+		}
+		var in settingsIntent
+		if err := json.Unmarshal(raw, &in); err != nil {
+			t.Fatalf("settings: the intent cannot be read: %v", err)
+		}
+		return in, true
+	}
+	reports := func() []settingsReport {
+		t.Helper()
+		var page struct {
+			Items []settingsReport `json:"items"`
+		}
+		if code := hub.call(http.MethodGet, r.base+"/intent/reports", nil, nil, &page); code != http.StatusOK {
+			t.Fatalf("settings: reading the reports: %d", code)
+		}
+		return page.Items
+	}
+	// offOf is what a report names that does not match, as "state
+	// document path [talosDefault]".
+	offOf := func(rep settingsReport) []string {
+		var off []string
+		for _, p := range rep.Paths {
+			if p.State == string(client.IntentMatches) {
+				continue
+			}
+			l := p.State + " " + p.Document + " " + p.Path
+			if p.TalosDefault != nil && *p.TalosDefault {
+				l += " talosDefault"
+			}
+			if p.Message != nil {
+				l += " (" + *p.Message + ")"
+			}
+			off = append(off, l)
+		}
+		if rep.UnnamedExtra != nil && *rep.UnnamedExtra > 0 {
+			off = append(off, fmt.Sprintf("%d unnamed extra fields", *rep.UnnamedExtra))
+		}
+		return off
+	}
+	// fresh waits until every machine's comparison is of the version and
+	// was sent after the time, and returns them.
+	fresh := func(what string, version int64, after time.Time) []settingsReport {
+		t.Helper()
+		for deadline := time.Now().Add(6 * time.Minute); ; time.Sleep(5 * time.Second) {
+			got, ok := reports(), 0
+			for _, rep := range got {
+				if rep.Comparison == string(client.Current) && rep.IntentVersion != nil && *rep.IntentVersion == version && rep.ReportedAt.After(after) {
+					ok++
+				}
+			}
+			if ok == n {
+				return got
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("settings: %s: %d of %d machines compared version %d after %s, 6 minutes on", what, ok, n, version, after.Format(time.RFC3339))
+			}
+		}
+	}
+	// matching holds that every machine's comparison of the version, sent
+	// after the time, names nothing.
+	matching := func(what string, version int64, after time.Time) {
+		t.Helper()
+		for _, rep := range fresh(what, version, after) {
+			if off := offOf(rep); len(off) > 0 {
+				t.Errorf("settings: %s: %s does not match version %d: %s", what, rep.MachineID, version, strings.Join(off, "; "))
+			}
+		}
+	}
+	replaceText := func(what, text string) int64 {
+		t.Helper()
+		cur, ok := readIntent()
+		if !ok {
+			t.Fatalf("settings: %s: the cluster has no intent", what)
+		}
+		var raw json.RawMessage
+		if code := hub.callWith(http.MethodPut, r.base+"/intent", client.ClusterIntentReplace{Patches: &text}, &raw, "If-Match", `"`+cur.Etag+`"`); code != http.StatusOK {
+			t.Fatalf("settings: %s: replacing the text: %d %s", what, code, e2eProblem(raw))
+		}
+		var in settingsIntent
+		if err := json.Unmarshal(raw, &in); err != nil {
+			t.Fatal(err)
+		}
+		if in.Form != e2eFormSettings {
+			t.Fatalf("settings: %s: the text's save is of the %q form; want settings", what, in.Form)
+		}
+		return in.Version
+	}
+	applied := func(what string, version int64) time.Time {
+		t.Helper()
+		ar := r.request("settings: "+what, version)
+		if ar.State != client.ApplyDone {
+			why := ""
+			if ar.Reason != nil {
+				why = string(*ar.Reason)
+			}
+			t.Errorf("settings: %s: the request ended %s %s", what, ar.State, why)
+		}
+		if len(ar.Machines) != n {
+			t.Errorf("settings: %s: the request names %d machines; want %d", what, len(ar.Machines), n)
+		}
+		for _, m := range ar.Machines {
+			// A machine the version does not change ends refused with
+			// noChange: what it holds is checked by the step.
+			noChange := m.State == client.MachineApplyRefused && m.Reason != nil && *m.Reason == client.MachineApplyReasonNoChange
+			if m.State != client.MachineApplyConfirmed && !noChange {
+				t.Errorf("settings: %s: %s ended %s %s: %s", what, m.Machine, m.State, settingsReason(m.Reason), e2eSteps(m))
+			}
+		}
+		return time.Now()
+	}
+	held := func() map[string]settingsHeld {
+		t.Helper()
+		cfgs, err := machineConfigs(ctx, r.a, r.facts)
+		if err != nil {
+			t.Fatalf("settings: %v", err)
+		}
+		out := map[string]settingsHeld{}
+		for addr, raw := range cfgs {
+			h, err := settingsHeldOf(raw)
+			if err != nil {
+				t.Fatalf("settings: the configuration of %s: %v", addr, err)
+			}
+			out[addr] = h
+		}
+		return out
+	}
+
+	// 1. The import, proposed and saved in the settings form.
+	imports := r.base + "/config-imports"
+	var ci client.ConfigImport
+	if code := hub.call(http.MethodPost, imports, nil, client.ConfigImportCreate{}, &ci); code != http.StatusCreated {
+		t.Fatalf("settings: making a config import: %d", code)
+	}
+	for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(3 * time.Second) {
+		if code := hub.call(http.MethodGet, imports+"/"+ci.Id, nil, nil, &ci); code != http.StatusOK {
+			t.Fatalf("settings: reading the config import: %d", code)
+		}
+		if ci.State != client.ConfigImportStatePending && ci.State != client.ConfigImportStateReading {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("settings: the config import is still %s", ci.State)
+		}
+	}
+	if ci.State != client.ConfigImportStateReady {
+		t.Fatalf("settings: the config import ended %s", ci.State)
+	}
+	var rawProp json.RawMessage
+	if code := hub.call(http.MethodGet, imports+"/"+ci.Id+"/proposal?form=settings", nil, nil, &rawProp); code != http.StatusOK {
+		t.Fatalf("settings: the proposal with form=settings: %d %s", code, e2eProblem(rawProp))
+	}
+	hub.scanAnswer(t, "the settings proposal", rawProp)
+	var prop settingsProposal
+	if err := json.Unmarshal(rawProp, &prop); err != nil {
+		t.Fatalf("settings: the proposal cannot be read: %v", err)
+	}
+	if prop.Settings == nil || prop.Settings.State != "ready" || prop.Form != e2eFormSettings || prop.Contract == nil {
+		state := "absent"
+		if prop.Settings != nil {
+			state = fmt.Sprintf("%s, without %+v, contracts %v", prop.Settings.State, prop.Settings.Without, prop.Settings.Contracts)
+		}
+		t.Fatalf("settings: the proposal is of the %q form, contract %v, settings %s; want settings ready with a contract", prop.Form, prop.Contract, state)
+	}
+	var shape []string
+	for _, p := range prop.Parts {
+		target := "the text"
+		if len(p.Target) > 0 && string(p.Target) != "null" {
+			target = string(p.Target)
+		}
+		shape = append(shape, fmt.Sprintf("%s: %d paths, %d machines", target, p.Paths, p.Machines))
+	}
+	t.Logf("settings: the proposal is of contract %s, %d machines read, parts: %s", *prop.Contract, len(prop.MachineIDs), strings.Join(shape, "; "))
+	save := map[string]any{"form": "settings"}
+	if cur, ok := readIntent(); ok {
+		save["intentVersion"] = cur.Version
+	}
+	var rawSaved json.RawMessage
+	if code := hub.call(http.MethodPost, imports+"/"+ci.Id+"/save", nil, save, &rawSaved); code != http.StatusCreated {
+		t.Fatalf("settings: saving the import in the settings form: %d %s", code, e2eProblem(rawSaved))
+	}
+	hub.scanAnswer(t, "the saved settings", rawSaved)
+	var saved settingsIntent
+	if err := json.Unmarshal(rawSaved, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.Form != e2eFormSettings || saved.Contract == nil || *saved.Contract != *prop.Contract {
+		t.Fatalf("settings: the saved intent is of the %q form, contract %v; want settings of %s", saved.Form, saved.Contract, *prop.Contract)
+	}
+	matching("the saved import", saved.Version, time.Time{})
+	t.Logf("settings: step 1: the import saved as version %d of the settings form, contract %s; %d machines compared, nothing differs", saved.Version, *saved.Contract, n)
+	if t.Failed() {
+		t.FailNow()
+	}
+	text := ""
+	if saved.Patches != nil {
+		text = *saved.Patches
+	}
+	// The layers the import saved must not name machine.certSANs: step 4
+	// replaces the list in the text, which a narrower part would add to.
+	var layerPage client.IntentLayerPage
+	if code := hub.call(http.MethodGet, r.base+"/intent/layers?pageSize=200", nil, nil, &layerPage); code != http.StatusOK {
+		t.Fatalf("settings: reading the layers: %d", code)
+	}
+	for _, l := range layerPage.Items {
+		if l.Patches != nil && strings.Contains(*l.Patches, "certSANs") {
+			if h, err := settingsHeldOf([]byte(*l.Patches)); err == nil && h.hasSANs {
+				t.Fatalf("settings: the import placed machine.certSANs in layer %s; step 4 is written for a list in the text", l.Id)
+			}
+		}
+	}
+	before := held()
+
+	// 2. A sysctl added.
+	withSysctl, err := settingsEdit(text, func(m *yaml.Node) {
+		settingsSet(m, []string{"machine", "sysctls", e2eSettingsSysctl}, e2eSettingsValue, "")
+	})
+	if err != nil {
+		t.Fatalf("settings: %v", err)
+	}
+	v2 := replaceText("a sysctl added", withSysctl)
+	waitReports(t, hub, r.base, v2, n)
+	at := applied("a sysctl added", v2)
+	for addr, h := range held() {
+		if h.sysctls[e2eSettingsSysctl] != e2eSettingsValue {
+			t.Errorf("settings: step 2: %s holds %s=%q; want %q", addr, e2eSettingsSysctl, h.sysctls[e2eSettingsSysctl], e2eSettingsValue)
+		}
+	}
+	matching("after the sysctl was applied", v2, at)
+	t.Logf("settings: step 2: %s=%s applied as version %d; every machine holds it", e2eSettingsSysctl, e2eSettingsValue, v2)
+
+	// 3. Its line deleted.
+	v3 := replaceText("the sysctl's line deleted", text)
+	sysctlPath := `machine.sysctls."` + e2eSettingsSysctl + `"`
+	for _, rep := range fresh("the sysctl's line deleted", v3, time.Time{}) {
+		found := false
+		for _, p := range rep.Paths {
+			if p.Document == "v1alpha1" && (p.Path == sysctlPath || p.Path == "machine.sysctls") {
+				found = true
+				if p.State != string(client.IntentExtra) || p.TalosDefault == nil || !*p.TalosDefault {
+					td := "absent"
+					if p.TalosDefault != nil {
+						td = fmt.Sprint(*p.TalosDefault)
+					}
+					t.Errorf("settings: step 3: %s names %s %s with talosDefault %s; want extra with talosDefault", rep.MachineID, p.State, p.Path, td)
+				} else {
+					t.Logf("settings: step 3: %s names %s extra, talosDefault", rep.MachineID, p.Path)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("settings: step 3: %s does not name %s: %s", rep.MachineID, sysctlPath, strings.Join(offOf(rep), "; "))
+		}
+	}
+	at = applied("the sysctl's line deleted", v3)
+	for addr, h := range held() {
+		if v, ok := h.sysctls[e2eSettingsSysctl]; ok {
+			t.Errorf("settings: step 3: %s still holds %s=%q", addr, e2eSettingsSysctl, v)
+		}
+	}
+	matching("after the deleted line was applied", v3, at)
+	t.Logf("settings: step 3: the line deleted as version %d, applied; no machine holds %s", v3, e2eSettingsSysctl)
+
+	// 4. machine.certSANs replaced.
+	for addr, h := range before {
+		t.Logf("settings: step 4: %s held machine.certSANs %v before", addr, h.sans)
+	}
+	withSANs, err := settingsEdit(text, func(m *yaml.Node) { settingsSetList(m, []string{"machine", "certSANs"}, e2eSettingsSANs, "!replace") })
+	if err != nil {
+		t.Fatalf("settings: %v", err)
+	}
+	v4 := replaceText("certSANs replaced", withSANs)
+	waitReports(t, hub, r.base, v4, n)
+	at = applied("certSANs replaced", v4)
+	for addr, h := range held() {
+		if !reflect.DeepEqual(h.sans, e2eSettingsSANs) {
+			t.Errorf("settings: step 4: %s holds machine.certSANs %v; want exactly %v", addr, h.sans, e2eSettingsSANs)
+		}
+	}
+	matching("after certSANs were replaced", v4, at)
+	t.Logf("settings: step 4: machine.certSANs replaced as version %d; every machine holds exactly %v", v4, e2eSettingsSANs)
+
+	// 5. A sysctl in the text, taken away from one worker by its layer.
+	gone := workers[len(workers)-1]
+	withSecond, err := settingsEdit(withSANs, func(m *yaml.Node) {
+		settingsSet(m, []string{"machine", "sysctls", e2eSettingsRemoved}, e2eSettingsValue5, "")
+	})
+	if err != nil {
+		t.Fatalf("settings: %v", err)
+	}
+	replaceText("a second sysctl", withSecond)
+	var target client.IntentLayerTarget
+	if err := target.FromIntentLayerMachineTarget(client.IntentLayerMachineTarget{Kind: client.IntentLayerTargetMachine, MachineId: ids[gone.Address]}); err != nil {
+		t.Fatal(err)
+	}
+	removal := "machine:\n  sysctls:\n    " + e2eSettingsRemoved + ": !remove\n"
+	var rawLayer json.RawMessage
+	if code := hub.call(http.MethodPost, r.base+"/intent/layers", nil, client.IntentLayerWrite{Patches: removal, Target: target}, &rawLayer); code != http.StatusCreated {
+		t.Fatalf("settings: step 5: the machine layer of %s: %d %s", gone.Address, code, e2eProblem(rawLayer))
+	}
+	var layer client.IntentLayer
+	if err := json.Unmarshal(rawLayer, &layer); err != nil {
+		t.Fatal(err)
+	}
+	if layer.Refused != nil && len(*layer.Refused) > 0 {
+		t.Fatalf("settings: step 5: the hub refuses the layer's text: %+v", *layer.Refused)
+	}
+	cur5, _ := readIntent()
+	v5 := cur5.Version
+	waitReports(t, hub, r.base, v5, n)
+	at = applied("a sysctl taken from one worker", v5)
+	for addr, h := range held() {
+		v, ok := h.sysctls[e2eSettingsRemoved]
+		switch {
+		case addr == gone.Address && ok:
+			t.Errorf("settings: step 5: %s, whose layer removes it, holds %s=%q", addr, e2eSettingsRemoved, v)
+		case addr != gone.Address && v != e2eSettingsValue5:
+			t.Errorf("settings: step 5: %s holds %s=%q; want %q", addr, e2eSettingsRemoved, v, e2eSettingsValue5)
+		}
+	}
+	matching("after the removal on one worker", v5, at)
+	t.Logf("settings: step 5: version %d: %s=%s on every machine but %s, whose layer removes it", v5, e2eSettingsRemoved, e2eSettingsValue5, gone.Address)
+
+	// 6. The patches form again on the same cluster.
+	cur6, _ := readIntent()
+	if code := hub.callWith(http.MethodDelete, r.base+"/intent", nil, nil, "If-Match", `"`+cur6.Etag+`"`); code != http.StatusNoContent {
+		t.Fatalf("settings: step 6: deleting the intent: %d", code)
+	}
+	label := "machine:\n  nodeLabels:\n    " + e2eSettingsLabel + ": \"1\"\n"
+	if strings.HasPrefix(r.talos, "v1.14.") {
+		label = "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  " + e2eSettingsLabel + ": \"1\"\n"
+	}
+	var created client.ClusterIntent
+	if code := hub.call(http.MethodPost, r.base+"/intent", nil, client.ClusterIntentCreate{Patches: &label}, &created); code != http.StatusCreated {
+		t.Fatalf("settings: step 6: an intent of the patches form: %d", code)
+	}
+	if created.Form != client.IntentFormPatches {
+		t.Fatalf("settings: step 6: the new intent is of the %q form; want patches", created.Form)
+	}
+	waitReports(t, hub, r.base, created.Version, n)
+	ar := r.request("settings: a patch of the patches form", created.Version)
+	if ar.State != client.ApplyDone || len(ar.Machines) != n {
+		t.Errorf("settings: step 6: the request ended %s with %d machines; want done with %d", ar.State, len(ar.Machines), n)
+	}
+	for _, m := range ar.Machines {
+		if m.State != client.MachineApplyConfirmed {
+			t.Errorf("settings: step 6: %s ended %s %s: %s", m.Machine, m.State, settingsReason(m.Reason), e2eSteps(m))
+		}
+	}
+	on := strings.Fields(string(mustKubectl(t, r.a, nil, "get", "nodes", "-o", `jsonpath={range .items[*]}{.metadata.labels.minosd\.io/settings-e2e}{" "}{end}`)))
+	if len(on) != n || slices.ContainsFunc(on, func(v string) bool { return v != "1" }) {
+		t.Errorf("settings: step 6: the label is %v on the nodes; want 1 on all %d", on, n)
+	}
+	t.Logf("settings: step 6: an intent of the patches form, version %d, applied; the label is on %d nodes", created.Version, len(on))
+}
+
+// settingsReason is a machine's reason, or "" without one.
+func settingsReason(r *client.MachineApplyReason) string {
+	if r == nil {
+		return ""
+	}
+	return string(*r)
+}
+
+// e2eProblem is an answer's problem title and detail, never more of it.
+func e2eProblem(raw json.RawMessage) string {
+	var p struct {
+		Title    string `json:"title"`
+		Detail   string `json:"detail"`
+		Conflict string `json:"conflict"`
+	}
+	if json.Unmarshal(raw, &p) != nil {
+		return ""
+	}
+	return strings.TrimSpace(fmt.Sprintf("%s %s %s", p.Title, p.Conflict, p.Detail))
+}
+
+// settingsHeld is what a machine's configuration holds of the walk's
+// fields.
+type settingsHeld struct {
+	sysctls map[string]string
+	sans    []string
+	hasSANs bool
+}
+
+// settingsHeldOf reads machine.sysctls and machine.certSANs from the
+// documents of a configuration (or a text) without a kind.
+func settingsHeldOf(raw []byte) (settingsHeld, error) {
+	h := settingsHeld{sysctls: map[string]string{}}
+	dec := yaml.NewDecoder(strings.NewReader(string(raw)))
+	for {
+		var d map[string]any
+		if err := dec.Decode(&d); err != nil {
+			if errors.Is(err, io.EOF) {
+				return h, nil
+			}
+			return h, err
+		}
+		if _, ok := d["kind"]; ok {
+			continue
+		}
+		m, _ := d["machine"].(map[string]any)
+		if m == nil {
+			continue
+		}
+		if s, ok := m["sysctls"].(map[string]any); ok {
+			for k, v := range s {
+				h.sysctls[k] = fmt.Sprint(v)
+			}
+		}
+		if l, ok := m["certSANs"].([]any); ok {
+			h.hasSANs = len(l) > 0
+			h.sans = nil
+			for _, v := range l {
+				h.sans = append(h.sans, fmt.Sprint(v))
+			}
+		}
+	}
+}
+
+// settingsEdit changes the text's document without a kind (the v1alpha1
+// patch), adding one when the text has none.
+func settingsEdit(text string, edit func(m *yaml.Node)) (string, error) {
+	var docs []*yaml.Node
+	dec := yaml.NewDecoder(strings.NewReader(text))
+	for {
+		var d yaml.Node
+		if err := dec.Decode(&d); err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			return "", fmt.Errorf("the settings' text cannot be read: %w", err)
+		}
+		docs = append(docs, &d)
+	}
+	var target *yaml.Node
+	for _, d := range docs {
+		if len(d.Content) == 0 || d.Content[0].Kind != yaml.MappingNode {
+			continue
+		}
+		m, kind := d.Content[0], false
+		for i := 0; i+1 < len(m.Content); i += 2 {
+			if m.Content[i].Value == "kind" {
+				kind = true
+			}
+		}
+		if !kind {
+			target = m
+			break
+		}
+	}
+	if target == nil {
+		target = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		docs = append([]*yaml.Node{{Kind: yaml.DocumentNode, Content: []*yaml.Node{target}}}, docs...)
+	}
+	edit(target)
+	var b strings.Builder
+	enc := yaml.NewEncoder(&b)
+	enc.SetIndent(2)
+	for _, d := range docs {
+		if err := enc.Encode(d); err != nil {
+			return "", err
+		}
+	}
+	if err := enc.Close(); err != nil {
+		return "", err
+	}
+	return b.String(), nil
+}
+
+// settingsAt returns the mapping at the path under m, made where missing.
+func settingsAt(m *yaml.Node, path []string) *yaml.Node {
+	for _, k := range path {
+		var next *yaml.Node
+		for j := 0; j+1 < len(m.Content); j += 2 {
+			if m.Content[j].Value == k {
+				next = m.Content[j+1]
+			}
+		}
+		if next == nil || next.Kind != yaml.MappingNode {
+			n := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+			if next != nil {
+				*next = *n
+				n = next
+			} else {
+				m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: k}, n)
+			}
+			next = n
+		}
+		m = next
+	}
+	return m
+}
+
+// settingsPut puts the value node at the last key of the path.
+func settingsPut(m *yaml.Node, path []string, value *yaml.Node) {
+	m = settingsAt(m, path[:len(path)-1])
+	k := path[len(path)-1]
+	for j := 0; j+1 < len(m.Content); j += 2 {
+		if m.Content[j].Value == k {
+			m.Content[j+1] = value
+			return
+		}
+	}
+	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: k}, value)
+}
+
+// settingsSet sets a string at the path, with a tag when one is given.
+func settingsSet(m *yaml.Node, path []string, value, tag string) {
+	n := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: value, Style: yaml.DoubleQuotedStyle}
+	if tag != "" {
+		n.Tag = tag
+	}
+	settingsPut(m, path, n)
+}
+
+// settingsSetList sets a list of strings at the path, with a tag when one
+// is given.
+func settingsSetList(m *yaml.Node, path []string, values []string, tag string) {
+	n := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+	if tag != "" {
+		n.Tag = tag
+	}
+	for _, v := range values {
+		n.Content = append(n.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v})
+	}
+	settingsPut(m, path, n)
+}
