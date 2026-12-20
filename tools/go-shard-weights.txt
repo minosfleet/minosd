@@ -3,58 +3,79 @@
 # Packages run under the race detector; make:TARGET lines are the tests the
 # race run cannot hold. A unit missing here weighs one second.
 #
-# The mean of three CI runs of 2026-12-01 (five shards with a cold build
-# cache, six shards cold, six shards warm). Refresh: save the logs of the
+# The mean of eleven shard jobs of two CI runs of 2026-12-20 (six shards,
+# hosted runners, warm build cache). Refresh: save the logs of the
 # check-go-shard jobs of a CI run and run
 #   tools/go-shard.sh measure <logs> > tools/go-shard-weights.txt
 # then put this header back.
-./internal/agent/apply 319
-./internal/link 267
-./internal/agent/observe 249
-./internal/api/conformance 212
-./internal/attach 192
-./internal/auth 168
-./internal/agent/compare 166
-./internal/agent/run 150
-./internal/hub 144
-./cmd/minosd-agent 121
-make:test-tagged 83
-./internal/hub/apiserver 82
-./internal/store/sqlite 59
-make:test-norace-named 51
-./internal/agent/kube 23
-./internal/intent/intentview 15
-./cmd/minosctl 13
-./internal/agent/report 13
+./internal/link 797
+./internal/hub/apiserver 743
+./internal/api/conformance 720
+./internal/hub 374
+./internal/auth 260
+./internal/agent/apply 238
+./internal/agent/run 219
+./internal/store/sqlite 201
+./internal/agent/observe 199
+./internal/intent/intentview 179
+./cmd/minosd-agent 134
+./internal/attach 123
+./internal/talosbase 104
+./cmd/minosctl 79
+./internal/intent/wholeimport 69
+./internal/agent/msync 63
+./internal/agent/compare 59
+./internal/api/fieldsweep 31
+./internal/audit 30
+make:test-tagged 28
+./internal/agent/kube 26
+make:test-norace-named 25
+./internal/describe 23
+./internal/intent/validate 21
+./internal/agent/nodes 17
+./internal/agent/upgrade 17
+./internal/faults/faultstore 17
+./internal/hub/agentimages 16
+./internal/intent 13
+./internal/agent/report 12
 ./internal/api/httpapi 8
-./internal/intent 8
-./internal/intent/validate 8
-./internal/audit 6
-./tools/doclinks 5
-./internal/faults/faultstore 4
-./internal/pki 4
-./internal/intent/format 3
+./internal/attachscript 7
+./internal/agent/signature 5
+./internal/link/linkclient 3
+./internal/pki 3
+./internal/talostest 3
+./tools/doclinks 3
 ./internal/agent/allowlist 2
-./internal/agent/allowlist/gen 2
+./internal/agent/apigate 2
 ./internal/history 2
+./internal/hub/agentsig 2
+./internal/intent/format 2
 ./internal/link/content 2
-./internal/link/linkclient 2
+./internal/ocisig 2
+./internal/upgradetargets 2
+./internal/agent/allowlist/gen 1
 ./internal/agent/faults 1
 ./internal/agent/livelist 1
+./internal/agent/readyz 1
+./internal/agentimage 1
 ./internal/api/ids 1
 ./internal/api/memory 1
 ./internal/api/search 1
 ./internal/faults 1
 ./internal/faults/faultnet 1
+./internal/machinekeys 1
 ./internal/obs 1
 ./internal/store/postgres 1
 ./tools/dependabot 1
+./tools/docwords 1
 ./web 1
 ./cmd/minosd 0
+./internal/agent/handover 0
 ./internal/api/client 0
 ./internal/api/server 0
 ./internal/hub/events 0
 ./internal/jointoken 0
+./internal/link/intentanswer 0
 ./internal/link/linkv1alpha1 0
 ./internal/link/linkv1alpha1/linkv1alpha1connect 0
 ./internal/link/settingrule 0
