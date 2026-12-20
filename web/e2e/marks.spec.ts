@@ -35,7 +35,7 @@ async function inkOf(page: Page, el: Locator, place: Place): Promise<Ink> {
   const box = await el.boundingBox();
   expect(box, "the mark's place is laid out").toBeTruthy();
   const b = box ?? { x: 0, y: 0, width: 1, height: 1 };
-  let area: { disc: number } | { x0: number; x1: number } = { disc: 0 };
+  let area: { disc: number } | { x0: number; x1: number };
   if ("disc" in place) {
     area = { disc: place.disc };
   } else {
