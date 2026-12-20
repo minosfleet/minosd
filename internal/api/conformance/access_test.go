@@ -301,7 +301,7 @@ func TestPermissions(t *testing.T) {
 		name    string
 		onA     int // role on cluster a
 		fleet   int // role on the whole fleet
-		onB     int // role on cluster b and on its own cluster, not on a
+		onB     int // role on cluster b (and its own cluster, for a person), not on a
 		person  bool
 		cred    *credential
 		ownedID string // the cluster of its own
@@ -342,7 +342,7 @@ func TestPermissions(t *testing.T) {
 	person("viewer-a-by-group", 1, 0, true)
 	person("operator-fleet-by-group", 0, 2, true)
 	// Callers whose grants name other clusters than a.
-	elsewhere := func(name string, onB int, viaGroup bool, also ...string) *caller {
+	elsewhere := func(name string, onB int, viaGroup bool) *caller {
 		c := &caller{name: name, onB: onB, person: true}
 		c.ownedID = createCluster(t, h, "perm-own-"+name).Id
 		groups := []string{}
@@ -354,17 +354,13 @@ func TestPermissions(t *testing.T) {
 		if viaGroup {
 			kind, subject = client.SubjectKindGroup, groups[0]
 		}
-		bind(t, h, kind, subject, roleName[onB], append([]string{b.Id, c.ownedID}, also...)...)
+		bind(t, h, kind, subject, roleName[onB], b.Id, c.ownedID)
 		c.cred = h.hub.session(t, id)
 		callers = append(callers, c)
 		return c
 	}
 	elsewhere("viewer-b", 1, false)
-	// The cluster a token of operator-b names besides b: operator-b
-	// deletes its own cluster during its run, and the token must keep a
-	// cluster of its own to be asked to delete.
-	tokenOwnB := createCluster(t, h, "perm-own-token-operator-b").Id
-	operatorB := elsewhere("operator-b", 2, false, tokenOwnB)
+	operatorB := elsewhere("operator-b", 2, false)
 	elsewhere("operator-b-by-group", 2, true)
 	// A token of each role, made by a person who holds at least that role.
 	opTokenIssued := issue(t, h, operatorA.cred, client.Operator, a.Id, operatorA.ownedID)
@@ -373,8 +369,8 @@ func TestPermissions(t *testing.T) {
 	callers = append(callers, &caller{name: "token-viewer-a", onA: 1, cred: &credential{bearer: viewTokenIssued.Secret}, ownedID: operatorA.ownedID, tokenID: viewTokenIssued.Id})
 	adminTokenIssued := issue(t, h, adminFleet.cred, client.Admin)
 	callers = append(callers, &caller{name: "token-admin-fleet", fleet: 3, cred: &credential{bearer: adminTokenIssued.Secret}, ownedID: adminFleet.ownedID, tokenID: adminTokenIssued.Id})
-	opBTokenIssued := issue(t, h, operatorB.cred, client.Operator, b.Id, tokenOwnB)
-	callers = append(callers, &caller{name: "token-operator-b", onB: 2, cred: &credential{bearer: opBTokenIssued.Secret}, ownedID: tokenOwnB, tokenID: opBTokenIssued.Id})
+	opBTokenIssued := issue(t, h, operatorB.cred, client.Operator, b.Id)
+	callers = append(callers, &caller{name: "token-operator-b", onB: 2, cred: &credential{bearer: opBTokenIssued.Secret}, tokenID: opBTokenIssued.Id})
 
 	if got, want := len(needs), len(h.operations())-len(noCredential); got != want {
 		t.Fatalf("this test knows what %d operations need, the contract has %d", got, want)
@@ -494,13 +490,13 @@ func TestPermissions(t *testing.T) {
 					continue
 				}
 				// The cluster the call names is a, except for the two
-				// calls made on the caller's own cluster.
-				onOwn := call.operationID == "deleteCluster" || call.operationID == "deleteClusterIntent"
-				onCluster := c.onA
-				if onOwn {
-					onCluster = max(c.onA, c.onB)
-				}
-				has := map[string]int{"cluster": max(onCluster, c.fleet), "fleet": c.fleet, "any": max(c.onA, c.fleet, c.onB)}[n.on]
+				// deletes, made on the caller's own cluster. A caller whose
+				// grants do not name a is asked to delete cluster a and its
+				// intent instead, which it must not, as with every other
+				// call about a.
+				isDelete := call.operationID == "deleteCluster" || call.operationID == "deleteClusterIntent"
+				onOwn := isDelete && c.onB == 0
+				has := map[string]int{"cluster": max(c.onA, c.fleet), "fleet": c.fleet, "any": max(c.onA, c.fleet, c.onB)}[n.on]
 				allowed := has >= n.role && (!n.person || c.person)
 
 				callIDs := ids
