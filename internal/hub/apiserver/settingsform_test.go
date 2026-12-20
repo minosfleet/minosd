@@ -1,0 +1,293 @@
+package apiserver
+
+import (
+	"database/sql"
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/auth"
+	"github.com/minosfleet/minosd/internal/intent"
+	view "github.com/minosfleet/minosd/internal/intent/intentview"
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
+	"github.com/minosfleet/minosd/internal/store"
+)
+
+const settingsText = "machine:\n  sysctls:\n    net.core.somaxconn: \"1024\"\n"
+
+// putSettings stores version 1 of an intent of the settings form.
+func (h *chosenHub) putSettings(text, contract string) string {
+	h.t.Helper()
+	digest := intent.Digest(text)
+	h.write(func(q store.Queries) error {
+		return q.PutClusterIntent(h.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: 1, Digest: digest,
+			Form: string(server.IntentFormSettings), Contract: contract, SavedByKind: "anonymous", Etag: "e2"})
+	})
+	return digest
+}
+
+// An intent of the settings form goes to an agent only in a session in
+// which it said that it builds that form, with its contract and the form
+// named; a later session that does not say it is given nothing.
+func TestASettingsIntentGoesOnlyToAnAgentThatBuildsIt(t *testing.T) {
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+	h.putSettings(settingsText, "1.14")
+	epoch := h.agentSays(true)
+	if in, _ := h.linkIntent(); in != nil {
+		t.Fatalf("given to an agent that did not say it builds the form: %v", in)
+	}
+	h.write(func(q store.Queries) error {
+		_, err := q.SetClusterAgentIntentSettings(h.ctx, "cl-1", epoch)
+		return err
+	})
+	in, _ := h.linkIntent()
+	if in == nil || in.GetForm() != "settings" || in.GetContract() != "1.14" || in.GetPatches() != settingsText {
+		t.Fatalf("the settings intent as given: %v", in)
+	}
+	// An agent that said the whole form only is given nothing either.
+	later := h.agentSays(true)
+	h.write(func(q store.Queries) error { _, err := q.SetClusterAgentIntentWhole(h.ctx, "cl-1", later); return err })
+	if in, _ := h.linkIntent(); in != nil {
+		t.Fatalf("given to a later session that did not say it builds the form: %v", in)
+	}
+	// A text the agent's checks refuse is given to no agent.
+	h.write(func(q store.Queries) error {
+		_, err := q.SetClusterAgentIntentSettings(h.ctx, "cl-1", later)
+		return err
+	})
+	h.putSettings("machine:\n  token: abc\n", "1.14")
+	if in, _ := h.linkIntent(); in != nil {
+		t.Fatalf("a text the settings' checks refuse was given: %v", in)
+	}
+}
+
+// An apply request on an intent of the settings form is refused while the
+// agent has not said it builds that form, then judged by what the
+// comparisons name, as one of the whole form, and offered bound to it.
+func TestASettingsApplyIsGatedAndBound(t *testing.T) {
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+	digest := h.putSettings(settingsText, "1.14")
+	create := func(ack []server.ApplyWarning) server.CreateApplyRequestResponseObject {
+		t.Helper()
+		body := &server.ApplyRequestCreate{IntentVersion: 1}
+		if ack != nil {
+			body.AcknowledgedWarnings = &ack
+		}
+		key := "k-" + time.Now().Format("150405.000000000")
+		resp, err := h.s.CreateApplyRequest(h.ctx, server.CreateApplyRequestRequestObject{ClusterId: "cl-1", Body: body,
+			Params: server.CreateApplyRequestParams{IdempotencyKey: &key}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	conflict := func(resp server.CreateApplyRequestResponseObject, want server.ApplyConflict) server.CreateApplyRequest409ApplicationProblemPlusJSONResponse {
+		t.Helper()
+		p, ok := resp.(server.CreateApplyRequest409ApplicationProblemPlusJSONResponse)
+		if !ok || p.Conflict != want {
+			t.Fatalf("want 409 %s, got %#v", want, resp)
+		}
+		return p
+	}
+	report := func(machine string, paths ...server.IntentPathResult) {
+		t.Helper()
+		b, err := json.Marshal(paths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.write(func(q store.Queries) error {
+			return q.PutIntentReport(h.ctx, store.IntentReport{MachineID: machine, ClusterID: "cl-1", IntentVersion: 1, IntentDigest: digest,
+				TalosVersion: "v1.14.5", ReportedAt: store.Micros(h.clock), Paths: string(b)})
+		})
+	}
+	epoch := h.agentSays(true)
+	conflict(create(nil), server.ApplyConflictAgentCannotApplySettings)
+	h.write(func(q store.Queries) error {
+		_, err := q.SetClusterAgentIntentSettings(h.ctx, "cl-1", epoch)
+		return err
+	})
+	conflict(create(nil), server.ApplyConflictIntentNotCompared)
+
+	sysctl := server.IntentPathResult{Document: "v1alpha1", Path: "machine.sysctls.\"net.core.somaxconn\"", State: server.IntentDiffers}
+	report(h.ids[0], sysctl)
+	// Settings that cannot be given to a machine are no comparison to
+	// judge an apply by.
+	msg := intent.MsgSettingsKeptAbsent
+	report(h.ids[1], server.IntentPathResult{Document: "v1alpha1", Path: "machine.sysctls", State: server.IntentInvalid, Message: &msg})
+	conflict(create(nil), server.ApplyConflictIntentNotCompared)
+	report(h.ids[1])
+	resp := create(nil)
+	if p, ok := resp.(server.CreateApplyRequest409ApplicationProblemPlusJSONResponse); ok {
+		if p.Conflict != server.ApplyConflictWarningsNotAcknowledged || p.Warnings == nil {
+			t.Fatalf("want the warnings to acknowledge, got %#v", p)
+		}
+		resp = create(*p.Warnings)
+	}
+	h.made(resp)
+	offerAt := func(epoch int64) *linkv1alpha1.ApplyOffer {
+		t.Helper()
+		var o *linkv1alpha1.ApplyOffer
+		h.write(func(q store.Queries) (err error) {
+			o, _, err = h.link.Offer(h.ctx, q, "cl-1", epoch, h.clock)
+			return err
+		})
+		return o
+	}
+	o := offerAt(epoch)
+	if o == nil || o.GetIntentDigest() != digest {
+		t.Fatalf("not offered to the session that builds the form: %v", o)
+	}
+	want := map[string]string{
+		"10.5.0.2": intent.ShownDigest([]intent.Shown{{Document: sysctl.Document, Path: sysctl.Path, State: string(sysctl.State)}}),
+		"10.5.0.3": intent.ShownDigest(nil),
+	}
+	for _, x := range o.GetShown() {
+		if want[x.GetMachine()] != x.GetDigest() {
+			t.Errorf("machine %s bound to %s, want %s", x.GetMachine(), x.GetDigest(), want[x.GetMachine()])
+		}
+	}
+	if len(o.GetShown()) != 2 {
+		t.Errorf("bound machines: %v", o.GetShown())
+	}
+	// A later session that does not say it builds the form is offered
+	// nothing.
+	if o := offerAt(h.agentSays(true)); o != nil {
+		t.Fatalf("offered to a session that did not say it builds the form: %v", o)
+	}
+}
+
+// A report of the settings form from the link is held to the settings: a
+// path the settings set is named under the part that sets it, one they do
+// not set is marked as Talos's default, and a report of the patches form
+// against it is refused.
+func TestASettingsReportIsHeldToTheSettings(t *testing.T) {
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+	digest := h.putSettings(settingsText, "1.14")
+	reports := &IntentReports{Store: h.db}
+	send := func(whole bool, paths ...*linkv1alpha1.IntentPathResult) error {
+		t.Helper()
+		req := &linkv1alpha1.IntentReportRequest{Epoch: 1, Stream: "s", Machine: "10.5.0.2", IntentVersion: 1, IntentDigest: digest, TalosVersion: "v1.14.5",
+			Whole: whole, Paths: paths}
+		write, err := reports.Prepare(h.ctx, "cl-1", req, h.clock)
+		if err != nil {
+			return err
+		}
+		h.write(func(q store.Queries) error {
+			_, _, err := write(h.ctx, q)
+			return err
+		})
+		return nil
+	}
+	differs := linkv1alpha1.IntentPathState_INTENT_PATH_STATE_DIFFERS
+	if err := send(false, &linkv1alpha1.IntentPathResult{Document: "v1alpha1", Path: "machine.sysctls.\"net.core.somaxconn\"", State: differs}); err == nil {
+		t.Error("a report of the patches form was taken")
+	}
+	if err := send(true,
+		&linkv1alpha1.IntentPathResult{Document: "v1alpha1", Path: "machine.sysctls.\"net.core.somaxconn\"", State: differs},
+		&linkv1alpha1.IntentPathResult{Document: "v1alpha1", Path: "machine.kubelet.extraArgs.max-pods", State: differs},
+	); err != nil {
+		t.Fatal(err)
+	}
+	var kept []server.IntentPathResult
+	h.write(func(q store.Queries) error {
+		r, err := q.GetIntentReport(h.ctx, h.ids[0])
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal([]byte(r.Paths), &kept)
+	})
+	if len(kept) != 2 || kept[0].TalosDefault != nil || kept[1].TalosDefault == nil || !*kept[1].TalosDefault {
+		t.Errorf("the kept report: %+v", kept)
+	}
+	// A path the settings set, named under a part that does not set it.
+	if err := send(true, &linkv1alpha1.IntentPathResult{Document: "v1alpha1", Path: "machine.sysctls.\"net.core.somaxconn\"", State: differs, Layer: "ly-x"}); err == nil {
+		t.Error("a path under a layer the set does not hold was taken")
+	}
+}
+
+// putReadImport stores a ready config import of the read machines.
+func (h *chosenHub) putReadImport(id string, ms []view.ImportMachine) {
+	h.t.Helper()
+	reading, err := json.Marshal(view.ImportReading{Machines: ms})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	h.write(func(q store.Queries) error {
+		return q.InsertConfigImport(h.ctx, store.ConfigImport{ID: id, ClusterID: "cl-1", State: string(server.ConfigImportStateReady), Machines: "[]",
+			RequestedByKind: "anonymous", CreatedAt: store.Micros(h.clock), ReadAt: sql.NullInt64{Int64: store.Micros(h.clock), Valid: true},
+			ExpiresAt: sql.NullInt64{Int64: store.Micros(h.clock.Add(time.Hour)), Valid: true}, Reading: sql.NullString{String: string(reading), Valid: true}})
+	})
+}
+
+// An import is proposed and saved in the settings form only when asked:
+// the save writes that form with the read's contract and no covered
+// machines; a read without settings on every machine is not saved in it;
+// the patches form is not proposed; the whole form stays the default.
+func TestAnImportIsSavedInTheSettingsForm(t *testing.T) {
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+	op := auth.WithPrincipal(h.ctx, &auth.Principal{Kind: auth.KindUser, UserID: "us-1", Grants: []auth.Grant{{Role: auth.Operator, Clusters: []string{"cl-1"}}}})
+	read := "version: v1alpha1\nmachine:\n  type: !kept\n"
+	h.putReadImport("ci-1", []view.ImportMachine{
+		{ID: h.ids[0], Role: "controlplane", Text: read, Settings: settingsText, Contract: "1.14"},
+		{ID: h.ids[1], Role: "worker", Text: read, Settings: settingsText, Contract: "1.14"},
+	})
+	h.putReadImport("ci-2", []view.ImportMachine{
+		{ID: h.ids[0], Role: "controlplane", Text: read, Settings: settingsText, Contract: "1.14"},
+		{ID: h.ids[1], Role: "worker", Text: read, SettingsReason: "secretInSettings"},
+	})
+	propose := func(id string, form *server.IntentForm) server.GetConfigImportProposalResponseObject {
+		t.Helper()
+		resp, err := h.s.GetConfigImportProposal(op, server.GetConfigImportProposalRequestObject{ClusterId: "cl-1", Id: id, Params: server.GetConfigImportProposalParams{Form: form}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	save := func(id string, form *server.IntentForm) server.SaveConfigImportResponseObject {
+		t.Helper()
+		key := "k-" + id + time.Now().Format("150405.000000000")
+		var version *int64
+		h.write(func(q store.Queries) error {
+			if row, err := q.GetClusterIntent(h.ctx, "cl-1"); err == nil {
+				version = &row.Version
+			}
+			return nil
+		})
+		resp, err := h.s.SaveConfigImport(op, server.SaveConfigImportRequestObject{ClusterId: "cl-1", Id: id, Body: &server.ConfigImportSave{Form: form, IntentVersion: version},
+			Params: server.SaveConfigImportParams{IdempotencyKey: &key}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	settings, patches := server.IntentFormSettings, server.IntentFormPatches
+	if p, ok := propose("ci-1", nil).(server.GetConfigImportProposal200JSONResponse); !ok || p.Form != server.IntentFormWhole || p.Settings != nil {
+		t.Errorf("the default proposal: %#v", p)
+	}
+	p, ok := propose("ci-1", &settings).(server.GetConfigImportProposal200JSONResponse)
+	if !ok || p.Form != server.IntentFormSettings || p.Contract == nil || *p.Contract != "1.14" || len(p.Parts) != 1 {
+		t.Fatalf("the settings proposal: %#v", p)
+	}
+	if c, ok := propose("ci-1", &patches).(server.GetConfigImportProposal409ApplicationProblemPlusJSONResponse); !ok || c.Conflict != server.ConfigImportConflictNotThisForm {
+		t.Errorf("a proposal in the patches form: %#v", c)
+	}
+	if c, ok := save("ci-2", &settings).(server.SaveConfigImport409ApplicationProblemPlusJSONResponse); !ok || c.Conflict != server.ConfigImportConflictSettingsNotReady {
+		t.Errorf("a save of a read without settings everywhere: %#v", c)
+	}
+	saved := save("ci-1", &settings)
+	got, ok := saved.(server.SaveConfigImport201JSONResponse)
+	if !ok || got.Body.Form != server.IntentFormSettings || got.Body.Contract == nil || *got.Body.Contract != "1.14" {
+		t.Fatalf("the save in the settings form: %#v", saved)
+	}
+	h.write(func(q store.Queries) error {
+		row, err := q.GetClusterIntent(h.ctx, "cl-1")
+		if err != nil {
+			return err
+		}
+		if row.Form != "settings" || row.Contract != "1.14" || row.MachineIds.Valid || row.Patches != settingsText {
+			t.Errorf("the stored intent: form %s contract %s covers %v text %q", row.Form, row.Contract, row.MachineIds, row.Patches)
+		}
+		return nil
+	})
+}

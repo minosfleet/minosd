@@ -177,6 +177,10 @@ func (s intentSet) served() bool {
 	if s.Form == string(server.IntentFormWhole) {
 		return s.wholeServed()
 	}
+	// So is an intent of the settings form, by the checks of its own.
+	if s.Form == string(server.IntentFormSettings) {
+		return s.settingsServed()
+	}
 	if s.Patches != "" && !intent.Serves(s.Patches) {
 		return false
 	}
@@ -194,7 +198,8 @@ func (s intentSet) current() *intent.Current {
 	if s.none() {
 		return nil
 	}
-	c := &intent.Current{Version: s.Version, Digest: s.digest, Patches: s.Patches, Whole: s.Form == string(server.IntentFormWhole)}
+	c := &intent.Current{Version: s.Version, Digest: s.digest, Patches: s.Patches, Whole: s.Form == string(server.IntentFormWhole),
+		Settings: s.Form == string(server.IntentFormSettings)}
 	for _, l := range s.layers {
 		c.Layers = append(c.Layers, l.Patches)
 	}
@@ -303,6 +308,22 @@ func takesWhole(ctx context.Context, q store.Queries, c store.Cluster) (bool, er
 	return sess.Epoch == c.AgentIntentWholeEpoch, nil
 }
 
+// takesSettings says whether the cluster's agent builds an intent of the
+// settings form now: it said so in the Hello of the live session.
+func takesSettings(ctx context.Context, q store.Queries, c store.Cluster) (bool, error) {
+	if c.AgentIntentSettingsEpoch == 0 {
+		return false, nil
+	}
+	sess, err := q.GetLinkSession(ctx, c.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return sess.Epoch == c.AgentIntentSettingsEpoch, nil
+}
+
 // wholeServed says whether this hub takes every text of a set of the
 // whole form, by the checks of that form; a set with removals is not one.
 func (s intentSet) wholeServed() bool {
@@ -321,6 +342,28 @@ func (s intentSet) wholeServed() bool {
 			return false
 		}
 		if _, refused := intent.CheckWholeLayer(l.Patches); len(refused) > 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// settingsServed says whether this hub takes every text of a set of the
+// settings form, by the checks the agent judges it with
+// (intent.CheckSettings), with its contract; removals and layers that name
+// their machine by keys are not of that form.
+func (s intentSet) settingsServed() bool {
+	if len(s.removals) > 0 || !validContract(s.Contract) {
+		return false
+	}
+	if len(checkSettings(s.Patches)) > 0 {
+		return false
+	}
+	for i, l := range s.layers {
+		if len(s.kept[i].Removals) > 0 || s.kept[i].Rank == intent.RankMachine && isMatch(l) {
+			return false
+		}
+		if len(checkSettings(l.Patches)) > 0 {
 			return false
 		}
 	}
@@ -528,6 +571,17 @@ func LinkIntent(ctx context.Context, q store.Queries, clusterID string) (*linkv1
 			return nil, nil, false, err
 		}
 	}
+	settings := set.Form == string(server.IntentFormSettings)
+	if settings {
+		// So does an intent of the settings form, to an agent that said it
+		// builds that form, judged here by the checks the agent judges it
+		// with. An agent that did not say it is given none: it would
+		// compare the text as patches onto the live configuration.
+		takes, err := takesSettings(ctx, q, c)
+		if err != nil || !takes || !set.settingsServed() {
+			return nil, nil, false, err
+		}
+	}
 	var addrs map[string]string
 	if len(set.layers) > 0 {
 		if addrs, err = machineAddresses(ctx, q, clusterID); err != nil {
@@ -553,6 +607,10 @@ func (s intentSet) linkSet(addrs map[string]string) (*linkv1alpha1.ClusterIntent
 	out := &linkv1alpha1.ClusterIntent{Patches: s.Patches, Version: uint64(s.Version), Digest: s.digest, Removals: linkRemovals(s.removals)}
 	if whole {
 		out.Form = string(server.IntentFormWhole)
+	}
+	if s.Form == string(server.IntentFormSettings) {
+		out.Form, out.Contract = string(server.IntentFormSettings), s.Contract
+		whole = true // its texts are not the link's patches to judge
 	}
 	var texts []string
 	if s.Patches != "" && !whole {
@@ -664,12 +722,19 @@ func (s intentSet) pathSummaries(reports []server.IntentReport, machines []serve
 		return reach.Count(s.kept[i].ID)
 	}
 	var sums []server.IntentPathSummary
-	if s.Form == string(server.IntentFormWhole) {
+	switch s.Form {
+	case string(server.IntentFormWhole):
 		sums = intent.WholeSetSummaries(s.Patches, s.kept, notCompared)
-	} else {
+	case string(server.IntentFormSettings):
+		sums = intent.SettingsSetSummaries(s.Patches, s.kept, notCompared)
+	default:
 		sums = intent.SetSummaries(s.Patches, s.removals, s.kept, notCompared)
 	}
-	intent.CountSet(sums, reports, func(i int, machineID string) bool {
+	count := intent.CountSet
+	if s.Form == string(server.IntentFormSettings) {
+		count = intent.CountSettingsSet
+	}
+	count(sums, reports, func(i int, machineID string) bool {
 		id := ""
 		if sums[i].LayerId != nil {
 			id = *sums[i].LayerId

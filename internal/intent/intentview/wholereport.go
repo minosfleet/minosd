@@ -197,6 +197,18 @@ func ServesWhole(text string, layers []string) bool {
 // for one machine said, one the set does not hold, or no part at all is
 // refused.
 func ReachedLayers(parts []WholePart, machineID string, reached []string) ([]wholeimport.Layer, error) {
+	layers, err := reachedParts(parts, machineID, reached)
+	if err != nil {
+		return nil, err
+	}
+	if len(layers) == 0 {
+		return nil, fmt.Errorf("%w: no part of the intent reaches the machine", ErrReport)
+	}
+	return layers, nil
+}
+
+// reachedParts is ReachedLayers where no part may reach the machine.
+func reachedParts(parts []WholePart, machineID string, reached []string) ([]wholeimport.Layer, error) {
 	said := map[string]bool{}
 	for _, id := range reached {
 		if id == "" || said[id] {
@@ -225,9 +237,6 @@ func ReachedLayers(parts []WholePart, machineID string, reached []string) ([]who
 	}
 	if len(said) > 0 {
 		return nil, fmt.Errorf("%w: it names a layer the intent does not hold", ErrReport)
-	}
-	if len(layers) == 0 {
-		return nil, fmt.Errorf("%w: no part of the intent reaches the machine", ErrReport)
 	}
 	return layers, nil
 }

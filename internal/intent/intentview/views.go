@@ -219,6 +219,9 @@ type Current struct {
 	// Whole says that the intent is of the whole form: its text and layers
 	// are judged by the checks of that form (CheckWhole, CheckWholeLayer).
 	Whole bool
+	// Settings says that the intent is of the settings form: judged by
+	// the checks of that form (ServesSettings). It covers every machine.
+	Settings bool
 	// Covers are the machines a version of the whole form covers (its
 	// machineIds); a machine of the cluster not among them is not in the
 	// configuration: an apply leaves it until it is imported.
@@ -243,6 +246,10 @@ func (c *Current) Covered(machineID string) bool {
 // Judge sets Refused: whether this hub refuses the text or any layer. The
 // verdict of a text is kept by the process.
 func (c *Current) Judge() {
+	if c.Settings {
+		c.Refused = !ServesSettings(c.Patches, c.Layers)
+		return
+	}
 	if c.Whole {
 		c.Refused = !ServesWhole(c.Patches, c.Layers)
 		return

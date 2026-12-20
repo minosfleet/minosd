@@ -137,7 +137,7 @@ func testConfigImports(t *testing.T, h *harness) {
 		other := create(t, cl.Id, client.ConfigImportCreate{MachineIds: &[]string{cp1}}, &key)
 		wantStatus(t, "the same key with another body", other.StatusCode(), http.StatusUnprocessableEntity, other.Body)
 
-		p, err := h.c.GetConfigImportProposalWithResponse(ctx, cl.Id, ci.Id)
+		p, err := h.c.GetConfigImportProposalWithResponse(ctx, cl.Id, ci.Id, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -167,7 +167,7 @@ func testConfigImports(t *testing.T, h *harness) {
 			t.Fatalf("a read import: %s", got.Body)
 		}
 
-		p, err = h.c.GetConfigImportProposalWithResponse(ctx, cl.Id, ci.Id)
+		p, err = h.c.GetConfigImportProposalWithResponse(ctx, cl.Id, ci.Id, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -261,7 +261,7 @@ func testConfigImports(t *testing.T, h *harness) {
 		covers("the saved version", version.JSON200.MachineIds)
 
 		// A proposal now replaces that version; saving it again needs it.
-		p, err = h.c.GetConfigImportProposalWithResponse(ctx, cl.Id, ci.Id)
+		p, err = h.c.GetConfigImportProposalWithResponse(ctx, cl.Id, ci.Id, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -469,7 +469,7 @@ func testConfigImports(t *testing.T, h *harness) {
 			t.Fatal(err)
 		}
 		wantStatus(t, "read a deleted import", g.StatusCode(), http.StatusNotFound, g.Body)
-		p, err := h.c.GetConfigImportProposalWithResponse(ctx, cl.Id, ids[1])
+		p, err := h.c.GetConfigImportProposalWithResponse(ctx, cl.Id, ids[1], nil)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -90,6 +90,7 @@ import type {
   ConfigImportSave,
   DescriptionExport,
   DescriptionProblem,
+  GetConfigImportProposalParams,
   GetUpgradeTargetsParams,
   GroupPage,
   HistoryEntryPage,
@@ -3132,12 +3133,20 @@ export function useGetConfigImportPreview<TData = Awaited<ReturnType<typeof getC
 
 
 export const getGetConfigImportProposalUrl = (clusterId: string,
-    id: string,) => {
+    id: string,
+    params?: GetConfigImportProposalParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/proposal`
+  return stringifiedParams.length > 0 ? `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/proposal?${stringifiedParams}` : `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/proposal`
 }
 
 /**
@@ -3145,9 +3154,10 @@ export const getGetConfigImportProposalUrl = (clusterId: string,
  * configuration in clear, Talos's secrets excepted.
  */
 export const getConfigImportProposal = async (clusterId: string,
-    id: string, options?: Parameters<typeof apiFetch>[1]): Promise<ConfigImportProposal> => {
+    id: string,
+    params?: GetConfigImportProposalParams, options?: Parameters<typeof apiFetch>[1]): Promise<ConfigImportProposal> => {
 
-  return apiFetch<ConfigImportProposal>(getGetConfigImportProposalUrl(clusterId,id),
+  return apiFetch<ConfigImportProposal>(getGetConfigImportProposalUrl(clusterId,id,params),
   {
     ...options,
     method: 'GET'
@@ -3161,24 +3171,26 @@ export const getConfigImportProposal = async (clusterId: string,
 
 
 export const getGetConfigImportProposalQueryKey = (clusterId: string,
-    id: string,) => {
+    id: string,
+    params?: GetConfigImportProposalParams,) => {
     return [
-    `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/proposal`
+    `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/proposal`, ...(params ? [params] : [])
     ] as const;
     }
 
 
 export const getGetConfigImportProposalQueryOptions = <TData = Awaited<ReturnType<typeof getConfigImportProposal>>, TError = Problem | ConfigImportProblem>(clusterId: string,
-    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportProposal>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+    id: string,
+    params?: GetConfigImportProposalParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportProposal>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetConfigImportProposalQueryKey(clusterId,id);
+  const queryKey =  queryOptions?.queryKey ?? getGetConfigImportProposalQueryKey(clusterId,id,params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getConfigImportProposal>>> = ({ signal }) => getConfigImportProposal(clusterId,id, { signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getConfigImportProposal>>> = ({ signal }) => getConfigImportProposal(clusterId,id,params, { signal, ...requestOptions });
 
 
 
@@ -3197,7 +3209,8 @@ export type GetConfigImportProposalQueryError = Problem | ConfigImportProblem
  */
 export function useGetConfigImportProposal<TData = Awaited<ReturnType<typeof getConfigImportProposal>>, TError = Problem | ConfigImportProblem>(
  clusterId: string,
-    id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportProposal>>, TError, TData>> & Pick<
+    id: string,
+    params: undefined |  GetConfigImportProposalParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportProposal>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getConfigImportProposal>>,
           TError,
@@ -3212,7 +3225,8 @@ export function useGetConfigImportProposal<TData = Awaited<ReturnType<typeof get
  */
 export function useGetConfigImportProposal<TData = Awaited<ReturnType<typeof getConfigImportProposal>>, TError = Problem | ConfigImportProblem>(
  clusterId: string,
-    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportProposal>>, TError, TData>> & Pick<
+    id: string,
+    params?: GetConfigImportProposalParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportProposal>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getConfigImportProposal>>,
           TError,
@@ -3227,7 +3241,8 @@ export function useGetConfigImportProposal<TData = Awaited<ReturnType<typeof get
  */
 export function useGetConfigImportProposal<TData = Awaited<ReturnType<typeof getConfigImportProposal>>, TError = Problem | ConfigImportProblem>(
  clusterId: string,
-    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportProposal>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+    id: string,
+    params?: GetConfigImportProposalParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportProposal>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -3236,11 +3251,12 @@ export function useGetConfigImportProposal<TData = Awaited<ReturnType<typeof get
  */
 export function useGetConfigImportProposal<TData = Awaited<ReturnType<typeof getConfigImportProposal>>, TError = Problem | ConfigImportProblem>(
  clusterId: string,
-    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportProposal>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+    id: string,
+    params?: GetConfigImportProposalParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportProposal>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetConfigImportProposalQueryOptions(clusterId,id,options)
+  const queryOptions = getGetConfigImportProposalQueryOptions(clusterId,id,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

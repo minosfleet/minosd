@@ -1983,6 +1983,13 @@ paths:
           required: true
           schema:
             type: string
+        - name: form
+          in: query
+          required: false
+          description: 'settings: propose the settings form; whole (the default): the whole form.'
+          schema:
+            $ref: '#/components/schemas/IntentForm'
+          explode: false
       responses:
         '200':
           description: The request has succeeded.
@@ -8202,6 +8209,7 @@ components:
         - agentCannotRead
         - machineNotImported
         - previewChanged
+        - agentCannotApplySettings
       description: Why an apply request was not made, or not canceled (409).
       x-enum-varnames:
         - ApplyConflictApplyOff
@@ -8226,6 +8234,7 @@ components:
         - ApplyConflictAgentCannotRead
         - ApplyConflictMachineNotImported
         - ApplyConflictPreviewChanged
+        - ApplyConflictAgentCannotApplySettings
     ApplyCreateProblem:
       type: object
       required:
@@ -9912,8 +9921,17 @@ components:
             How the text and layers are read. patches: strategic-merge patches over each machine's own
             configuration, as before config imports. whole: the machines' whole configuration, saved from a
             config import: a line removed is removed from the machines, a narrower layer replaces a
-            broader one's value, and `!kept` marks a value that stays on the machine. Clients must accept
-            values not listed here.
+            broader one's value, and `!kept` marks a value that stays on the machine. settings: differences
+            from Talos's generated base of the intent's contract, saved from a config import: Talos patches
+            with `!replace` (a value replaced whole), `!remove` (a value removed) and `!kept`; a line
+            removed goes back to Talos's default. Clients must accept values not listed here.
+          readOnly: true
+        contract:
+          $ref: '#/components/schemas/TalosLine'
+          description: |-
+            Only for the settings form: the version contract of the Talos base the text and layers are a
+            difference from, a Talos minor line as "1.14". Kept with each version; a save of a config
+            import's settings sets it.
           readOnly: true
         descriptionVersion:
           type: integer
@@ -10064,6 +10082,10 @@ components:
         form:
           $ref: '#/components/schemas/IntentForm'
           description: How this version's text and layers are read, as the intent's form gave it.
+          readOnly: true
+        contract:
+          $ref: '#/components/schemas/TalosLine'
+          description: "Only for the settings form: the version's contract, as the intent's contract gave it."
           readOnly: true
         machineIds:
           type: array
@@ -10652,6 +10674,8 @@ components:
         - machineCovered
         - describedCluster
         - tooLarge
+        - settingsNotReady
+        - notThisForm
       description: Why a config import cannot be read as a proposal or saved (409). New values may be added.
       x-enum-varnames:
         - ConfigImportConflictNotReady
@@ -10669,6 +10693,8 @@ components:
         - ConfigImportConflictMachineCovered
         - ConfigImportConflictDescribedCluster
         - ConfigImportConflictTooLarge
+        - ConfigImportConflictSettingsNotReady
+        - ConfigImportConflictNotThisForm
     ConfigImportCreate:
       type: object
       properties:
@@ -11073,6 +11099,7 @@ components:
         - kept
         - machineIds
         - check
+        - form
       properties:
         importId:
           type: string
@@ -11113,6 +11140,19 @@ components:
         check:
           $ref: '#/components/schemas/ConfigImportCheck'
           description: What applying the proposal would change on the machines read, before it is saved.
+        form:
+          $ref: '#/components/schemas/IntentForm'
+          description: |-
+            The form a save of this proposal writes: whole, or settings when the proposal was asked for in
+            the settings form (form=settings) and every machine read has settings of one contract.
+        contract:
+          $ref: '#/components/schemas/TalosLine'
+          description: 'Only for the settings form: the contract of the Talos base the parts are a difference from.'
+        settings:
+          $ref: '#/components/schemas/ConfigImportSettings'
+          description: |-
+            Only when the proposal was asked for in the settings form: whether settings could be proposed.
+            Absent otherwise. When it is not ready the proposal holds no parts and cannot be saved.
       unevaluatedProperties:
         not: {}
       description: |-
@@ -11206,9 +11246,63 @@ components:
           description: |-
             The cluster's current intent version, when it has one: the save replaces that intent whole
             (its text and every layer). Absent when the cluster has no intent.
+        form:
+          $ref: '#/components/schemas/IntentForm'
+          description: |-
+            The form to save: whole (the default) or settings. A save in the settings form writes the
+            proposal as getConfigImportProposal gives it with form=settings, and the contract with it; it is
+            refused (409 settingsNotReady) when that proposal holds no parts.
       unevaluatedProperties:
         not: {}
       description: The fields a client sends to save an import.
+    ConfigImportSettings:
+      type: object
+      required:
+        - state
+      properties:
+        state:
+          $ref: '#/components/schemas/ConfigImportSettingsState'
+        without:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigImportSettingsWithout'
+          maxItems: 256
+          description: 'On settingsMissing: the machines without settings.'
+        contracts:
+          type: array
+          items:
+            $ref: '#/components/schemas/TalosLine'
+          maxItems: 16
+          description: 'On mixedContracts: the contracts the machines name, sorted.'
+      unevaluatedProperties:
+        not: {}
+      description: What a config import's read gives in the settings form.
+    ConfigImportSettingsState:
+      type: string
+      enum:
+        - ready
+        - settingsMissing
+        - mixedContracts
+      description: Whether a config import's read gives a proposal in the settings form. New values may be added.
+      x-enum-varnames:
+        - ConfigImportSettingsReady
+        - ConfigImportSettingsMissing
+        - ConfigImportSettingsMixedContracts
+    ConfigImportSettingsWithout:
+      type: object
+      required:
+        - machineId
+      properties:
+        machineId:
+          type: string
+          maxLength: 64
+        reason:
+          type: string
+          maxLength: 64
+          description: The agent's or the hub's word for why; absent from an agent that sends no settings.
+      unevaluatedProperties:
+        not: {}
+      description: A machine read without settings.
     ConfigImportSort:
       type: string
       enum:
@@ -12218,10 +12312,12 @@ components:
       enum:
         - patches
         - whole
+        - settings
       description: How an intent's text and layers are read (see ClusterIntent.form).
       x-enum-varnames:
         - IntentFormPatches
         - IntentFormWhole
+        - IntentFormSettings
     IntentFormat:
       type: object
       required:
@@ -13084,6 +13180,14 @@ components:
             the state stays; an apply puts the intent's value over that change. A hint, not a record: a
             pass that could not compare the machine (it rebooted) clears it, and a value changed again in
             the same state is not marked.
+          readOnly: true
+        talosDefault:
+          type: boolean
+          description: |-
+            Only for an intent of the settings form: true where no setting names the path, so the machine is
+            held to Talos's default there (the base of the intent's contract): an apply takes a value only
+            the machine holds away and puts a value that differs back to that default. A line deleted from
+            the settings reads so.
           readOnly: true
       unevaluatedProperties:
         not: {}

@@ -85,10 +85,14 @@ func ExportOf(name string, in *server.ClusterIntent, layers []server.IntentLayer
 
 	if in != nil {
 		out.IntentVersion = in.Version
-		if in.Form == server.IntentFormWhole {
+		switch in.Form {
+		case server.IntentFormWhole:
 			omit(server.ExportOmittedWholeForm, "", "", "the intent is the machines' whole configuration; a description renders the patches form, so nothing of it is exported")
 			layers = nil
-		} else {
+		case server.IntentFormSettings:
+			omit(server.ExportOmittedWholeForm, "", "", "the intent is settings over Talos's base; a description renders the patches form, so nothing of it is exported")
+			layers = nil
+		default:
 			text := ""
 			if in.Patches != nil {
 				text = *in.Patches

@@ -29,6 +29,9 @@ func intentVersionView(r store.IntentVersion) server.ClusterIntentVersion {
 		SavedAt:   store.Time(r.SavedAt),
 		Form:      intentForm(r.Form),
 	}
+	if v.Form == server.IntentFormSettings && r.Contract != "" {
+		v.Contract = ptr(server.TalosLine(r.Contract))
+	}
 	// A list reads no machines; a read of one version does.
 	if v.Form == server.IntentFormWhole && r.MachineIds.Valid {
 		ids := coveredMachines(r.MachineIds)

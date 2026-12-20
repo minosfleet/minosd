@@ -184,7 +184,7 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 			resp = server.RevertClusterIntent412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag; read the intent again"))
 			return nil
 		}
-		if isWhole(&row) {
+		if heldForm(&row) {
 			// Said before anything else, on a dry run too: the earlier
 			// texts would be refused as unreadable, which is not why.
 			resp = server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(409, wholeHeld), nil))

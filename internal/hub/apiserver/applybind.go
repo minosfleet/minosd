@@ -24,7 +24,7 @@ import (
 func (s *Server) boundReads(ctx context.Context, q store.Queries, c store.Cluster, importID string, whole bool, shown map[string]string) (bound map[string]string, conflict server.ApplyConflict, why string, err error) {
 	conflict = server.ApplyConflictImportNotUsable
 	if !whole {
-		return nil, conflict, "the intent is of the patches form: a config import binds only a request of the whole form; leave configImportId out", nil
+		return nil, conflict, "the intent is not of the whole form: a config import binds only a request of the whole form; leave configImportId out", nil
 	}
 	checks, err := checksReads(ctx, q, c)
 	if err != nil {

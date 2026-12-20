@@ -78,7 +78,7 @@ func TestAWholeApplyIsBoundToTheReadItWasShown(t *testing.T) {
 	hello := func(applyReads bool) {
 		t.Helper()
 		h.write(func(q store.Queries) error {
-			_, err := link.Hello(h.ctx, q, "cl-1", epoch, true, store.ConfigImportAllowed, true, applyReads)
+			_, err := link.Hello(h.ctx, q, "cl-1", epoch, true, store.ConfigImportAllowed, true, false, applyReads)
 			return err
 		})
 	}

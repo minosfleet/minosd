@@ -23,8 +23,8 @@ func described(ctx context.Context, q store.Queries, clusterID string) (bool, er
 }
 
 // wholeIntentHeld is the answer to a description saved over an intent of
-// the whole form, which a description does not replace.
-const wholeIntentHeld = "the cluster's intent is the machines' whole configuration; a description renders the patches form and does not replace it: delete the intent first"
+// the whole or the settings form, which a description does not replace.
+const wholeIntentHeld = "the cluster's intent was saved from a config import (the whole or the settings form); a description renders the patches form and does not replace it: delete the intent first"
 
 // saveDescribed replaces the cluster's intent with the rendering of its
 // description, in the caller's transaction: every earlier layer goes,
@@ -32,7 +32,7 @@ const wholeIntentHeld = "the cluster's intent is the machines' whole configurati
 // in the patches form with no text of its own. prev is the intent it
 // replaces, or nil; one of the whole form is refused before this.
 func (s *Server) saveDescribed(ctx context.Context, q store.Queries, ev *events.Batch, clusterID string, d *describe.Description, prev *store.ClusterIntent) (store.ClusterIntent, error) {
-	if isWhole(prev) {
+	if heldForm(prev) {
 		return store.ClusterIntent{}, errWholeHeld
 	}
 	rendered, ps := d.IntentLayers()
@@ -144,7 +144,7 @@ func describedIntentPrev(ctx context.Context, q store.Queries, clusterID string)
 	if err != nil || !found {
 		return nil, false, err
 	}
-	return &cur, isWhole(&cur), nil
+	return &cur, heldForm(&cur), nil
 }
 
 // describedProblemType names the problem of a write of a described

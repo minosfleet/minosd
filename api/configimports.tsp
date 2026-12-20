@@ -229,6 +229,57 @@ model ConfigImportProposal {
 
   /** What applying the proposal would change on the machines read, before it is saved. */
   check: ConfigImportCheck;
+
+  /**
+   * The form a save of this proposal writes: whole, or settings when the proposal was asked for in
+   * the settings form (form=settings) and every machine read has settings of one contract.
+   */
+  form: IntentForm;
+
+  /** Only for the settings form: the contract of the Talos base the parts are a difference from. */
+  contract?: TalosLine;
+
+  /**
+   * Only when the proposal was asked for in the settings form: whether settings could be proposed.
+   * Absent otherwise. When it is not ready the proposal holds no parts and cannot be saved.
+   */
+  settings?: ConfigImportSettings;
+}
+
+/** Whether a config import's read gives a proposal in the settings form. New values may be added. */
+@extension("x-enum-varnames", #["ConfigImportSettingsReady", "ConfigImportSettingsMissing", "ConfigImportSettingsMixedContracts"])
+enum ConfigImportSettingsState {
+  /** Every machine read has settings of one contract: the parts are proposed. */
+  ready,
+
+  /** A machine read has no settings: without lists it with the agent's reason. */
+  settingsMissing,
+
+  /** The machines' settings are of different contracts (contracts lists them): differences from different bases. */
+  mixedContracts,
+}
+
+/** A machine read without settings. */
+model ConfigImportSettingsWithout {
+  @maxLength(64)
+  machineId: string;
+
+  /** The agent's or the hub's word for why; absent from an agent that sends no settings. */
+  @maxLength(64)
+  reason?: string;
+}
+
+/** What a config import's read gives in the settings form. */
+model ConfigImportSettings {
+  state: ConfigImportSettingsState;
+
+  /** On settingsMissing: the machines without settings. */
+  @maxItems(256)
+  without?: ConfigImportSettingsWithout[];
+
+  /** On mixedContracts: the contracts the machines name, sorted. */
+  @maxItems(16)
+  contracts?: TalosLine[];
 }
 
 /**
@@ -260,7 +311,7 @@ model ConfigImportCheckMachine {
 }
 
 /** Why a config import cannot be read as a proposal or saved (409). New values may be added. */
-@extension("x-enum-varnames", #["ConfigImportConflictNotReady", "ConfigImportConflictNotAvailable", "ConfigImportConflictRefusedParts", "ConfigImportConflictIntentChanged", "ConfigImportConflictNotWhole", "ConfigImportConflictNotCompared", "ConfigImportConflictMachineNotRead", "ConfigImportConflictMachineChanged", "ConfigImportConflictLineNotManaged", "ConfigImportConflictNotPreviewed", "ConfigImportConflictNotADifference", "ConfigImportConflictNotResolved", "ConfigImportConflictMachineCovered", "ConfigImportConflictDescribedCluster", "ConfigImportConflictTooLarge"])
+@extension("x-enum-varnames", #["ConfigImportConflictNotReady", "ConfigImportConflictNotAvailable", "ConfigImportConflictRefusedParts", "ConfigImportConflictIntentChanged", "ConfigImportConflictNotWhole", "ConfigImportConflictNotCompared", "ConfigImportConflictMachineNotRead", "ConfigImportConflictMachineChanged", "ConfigImportConflictLineNotManaged", "ConfigImportConflictNotPreviewed", "ConfigImportConflictNotADifference", "ConfigImportConflictNotResolved", "ConfigImportConflictMachineCovered", "ConfigImportConflictDescribedCluster", "ConfigImportConflictTooLarge", "ConfigImportConflictSettingsNotReady", "ConfigImportConflictNotThisForm"])
 enum ConfigImportConflict {
   /** The import is not ready yet. */
   notReady,
@@ -328,6 +379,15 @@ enum ConfigImportConflict {
    * (the detail gives the sizes; the problem type is https://minosd.io/problems/intent-too-large).
    */
   tooLarge,
+
+  /**
+   * A save in the settings form: the read gives no settings to propose (a machine without settings,
+   * or settings of different contracts); the proposal's settings says which.
+   */
+  settingsNotReady,
+
+  /** The form asked for is neither whole nor settings: an import proposes those two. */
+  notThisForm,
 }
 
 /**
@@ -583,6 +643,13 @@ model ConfigImportSave {
    */
   @minValue(1)
   intentVersion?: int64;
+
+  /**
+   * The form to save: whole (the default) or settings. A save in the settings form writes the
+   * proposal as getConfigImportProposal gives it with form=settings, and the contract with it; it is
+   * refused (409 settingsNotReady) when that proposal holds no parts.
+   */
+  form?: IntentForm;
 }
 
 enum ConfigImportSort {
@@ -646,7 +713,13 @@ interface ConfigImports {
   @operationId("getConfigImportProposal")
   @get
   @route("/{id}/proposal")
-  proposal(...ClusterPath, @path id: string):
+  proposal(
+    ...ClusterPath,
+    @path id: string,
+
+    /** settings: propose the settings form; whole (the default): the whole form. */
+    @query form?: IntentForm,
+  ):
     | {
         @statusCode statusCode: 200;
         @body body: ConfigImportProposal;
