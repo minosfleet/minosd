@@ -293,7 +293,7 @@ func TestAMatchLayerThatGivesARoleIsResolvedOnlyOnThatRole(t *testing.T) {
 	}
 	if got, _ := h.linkIntent(); got.GetLayers()[0].GetMatch().GetResolved() != "10.5.0.3" {
 		t.Errorf("of the role it gives: resolved to %q", got.GetLayers()[0].GetMatch().GetResolved())
-	}	// An outdated agent on a described cluster: the description is right,
+	} // An outdated agent on a described cluster: the description is right,
 	// the agent is to be updated.
 	if _, err := h.said(in, matchedAt("10.5.0.2")); err != nil {
 		t.Fatal(err)
