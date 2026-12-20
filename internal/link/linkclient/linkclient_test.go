@@ -567,6 +567,9 @@ func TestTheClientImportsNothingOfTheHub(t *testing.T) {
 		// The form of a machine's keys and how they match, on the standard
 		// library alone: the agent checks a layer's keys as the hub does.
 		module + "internal/machinekeys": true,
+		// The bound of the intent's answer, which the hub keeps every
+		// intent within: protobuf and the link's messages alone.
+		module + "internal/link/intentanswer": true,
 	}
 	files, err := filepath.Glob("*.go")
 	if err != nil {

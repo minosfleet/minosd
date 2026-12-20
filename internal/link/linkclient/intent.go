@@ -22,6 +22,11 @@ var (
 	// intent than the report names, or none: the report was not kept, and
 	// the intent is read again.
 	ErrIntentChanged = errors.New("linkclient: the hub holds another version of the intent")
+	// ErrIntentTooLarge says that the hub's answer to a read of the intent
+	// was larger than the agent reads: nothing of it was taken. A hub of
+	// this version keeps no such intent and gives none; an earlier hub
+	// may have kept one.
+	ErrIntentTooLarge = errors.New("linkclient: the hub's intent is larger than the agent reads of one answer")
 )
 
 // Intent is the owner's intent for this agent's cluster, as the hub holds
@@ -238,6 +243,11 @@ func (c *Client) Intent(ctx context.Context, epoch uint64, stream string) (in In
 	ctx, try := newAttempt(ctx)
 	resp, err := c.intentLink.Intent(ctx, connect.NewRequest(&linkv1alpha1.IntentRequest{Epoch: epoch, Stream: stream}))
 	if err != nil {
+		if try.reason == "" && connect.CodeOf(err) == connect.CodeResourceExhausted {
+			// The answer passed maxIntentAnswerBytes on the agent's side:
+			// the hub refuses with a reason word, never with this code.
+			return Intent{}, false, ErrIntentTooLarge
+		}
 		return Intent{}, false, unimplemented(try, "intent", err)
 	}
 	switch r := resp.Msg.GetReply().(type) {

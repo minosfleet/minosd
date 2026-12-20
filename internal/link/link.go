@@ -283,6 +283,10 @@ type Server struct {
 	// unlayered holds, per cluster, the digest of an intent with layers
 	// last withheld from an agent that does not take them: said once each.
 	unlayered sync.Map
+	// largeIntents holds, per cluster, the digest of an intent last
+	// withheld because its answer passes what an agent reads: said once
+	// each.
+	largeIntents sync.Map
 	// gateWaited and gateHeld are told the times of deriving (never nil).
 	gateWaited, gateHeld func(time.Duration)
 	// gateNow is the clock the gate is timed by: time.Now, which carries
