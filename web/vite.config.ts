@@ -34,13 +34,18 @@ export default defineConfig({
         // which the entry loads at start.
         // Prism's tokenizer and the read views' colours (src/ui/yaml.tsx) go
         // there too: every screen that shows a text uses them.
+        // So do the small parts nearly every screen draws with: the cards,
+        // states and value cells (src/ui/parts.tsx, src/ui/bits.tsx), the
+        // row menu (src/ui/menu.tsx) and the role checks (src/lib/roles.ts).
+        // Left to themselves they are four chunks of a few hundred bytes
+        // each that every screen loads on demand, each compressed apart.
         // The YAML editor (CodeMirror, src/ui/editor.tsx and its completion
         // of Talos fields) is one chunk of its own, loaded with the two
         // screens that edit a text; the budget check holds it to its own
         // limit by this name.
         codeSplitting: {
           groups: [
-            { name: "frame", test: /\/src\/(shell\/Shell\.tsx|ui\/Dialog\.tsx|lib\/issue\.ts|ui\/yaml\.tsx|ui\/prismSetup\.ts|lib\/kept\.ts)$|\/node_modules\/prismjs\// },
+            { name: "frame", test: /\/src\/(shell\/Shell\.tsx|ui\/Dialog\.tsx|lib\/issue\.ts|ui\/yaml\.tsx|ui\/prismSetup\.ts|lib\/kept\.ts|ui\/parts\.tsx|ui\/bits\.tsx|ui\/menu\.tsx|lib\/roles\.ts)$|\/node_modules\/prismjs\// },
             { name: "editor", test: /\/node_modules\/(@codemirror|@lezer|@marijn|style-mod|crelt|w3c-keyname)\/|\/src\/(ui\/editor\.tsx|ui\/fieldCompletion\.ts|lib\/yamlPath\.ts)$/ },
           ],
         },
