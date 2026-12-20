@@ -625,6 +625,85 @@ func Strip(c config.Provider, owned Owned) (p config.Provider, err error) {
 	return Render(c, Settings{Deletions: b})
 }
 
+// Own is c with each field owned names set as live holds it, in every
+// document both hold: the image fields upgrades own, which settings never
+// carry, taken from the machine when a configuration is rendered for it.
+// A field live does not hold stays as c holds it (a stripped base holds
+// none). Only a scalar is taken: an owned field is an image reference.
+func Own(c, live config.Provider, owned Owned) (p config.Provider, err error) {
+	defer func() {
+		if recover() != nil {
+			p, err = nil, ErrInternal
+		}
+	}()
+	if owned == nil {
+		return c, nil
+	}
+	docs, order, err := documents(c)
+	if err != nil {
+		return nil, err
+	}
+	have, _, err := documents(live)
+	if err != nil {
+		return nil, err
+	}
+	var sets []map[string]any
+	for _, id := range order {
+		l, ok := have[id]
+		if !ok {
+			continue
+		}
+		kind, _ := docs[id].head["kind"].(string)
+		set := map[string]any{}
+		for _, f := range owned(kind) {
+			v, ok := valueAt(l.body, f)
+			if !ok {
+				continue
+			}
+			if _, scalar := v.(string); !scalar {
+				return nil, ErrUnreadable
+			}
+			at := set
+			for _, name := range f[:len(f)-1] {
+				next, ok := at[name].(map[string]any)
+				if !ok {
+					next = map[string]any{}
+					at[name] = next
+				}
+				at = next
+			}
+			at[f[len(f)-1]] = v
+		}
+		if len(set) == 0 {
+			continue
+		}
+		sets = append(sets, with(clone(docs[id].head), set))
+	}
+	if len(sets) == 0 {
+		return c, nil
+	}
+	b, err := stream(sets)
+	if err != nil {
+		return nil, err
+	}
+	return Render(c, Settings{Sets: b})
+}
+
+// valueAt is body's value at the path of field names.
+func valueAt(body map[string]any, f []string) (any, bool) {
+	var at any = body
+	for _, name := range f {
+		m, ok := at.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		if at, ok = m[name]; !ok {
+			return nil, false
+		}
+	}
+	return at, true
+}
+
 // Keep is live with each value Talos redacts that base does not hold at
 // the same place replaced by Marker: what the owner wrote (a registry
 // password, a WireGuard key, a disk passphrase, the SideroLink token),
