@@ -95,3 +95,33 @@ func TestExtraAt(t *testing.T) {
 		t.Errorf("under a scalar the settings give: %d", kind)
 	}
 }
+
+// Named gives a leaf's own path and the paths inside a map it gives; an
+// empty map, a null, a made map and a document removed whole name nothing,
+// and a `$patch` key is never a name.
+func TestNamed(t *testing.T) {
+	for name, c := range map[string]struct {
+		text string
+		want []string
+	}{
+		"a value and a list":   {"machine:\n  sysctls:\n    a: \"1\"\n  certSANs: [x]\n", []string{"machine.certSANs", "machine.sysctls.a"}},
+		"a map replaced":       {"machine:\n  nodeLabels: !replace\n    pool: a\n    zone: {r: b}\n", []string{"machine.nodeLabels", "machine.nodeLabels.pool", "machine.nodeLabels.zone", "machine.nodeLabels.zone.r"}},
+		"a removal":            {"machine:\n  features:\n    diskQuotaSupport: !remove\n", []string{"machine.features.diskQuotaSupport"}},
+		"an empty map, a null": {"machine:\n  install: {}\n  kubelet: null\n", nil},
+		"a document removed":   {"apiVersion: v1alpha1\nkind: KmsgLogConfig\nname: remote\n$patch: delete\n", nil},
+		"a dotted key":         {"machine:\n  sysctls:\n    net.core.somaxconn: \"1\"\n", []string{`machine.sysctls."net.core.somaxconn"`}},
+	} {
+		r, err := Merge([]Part{{Text: c.text}})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		var got []string
+		for _, p := range Named(r.Leaves) {
+			got = append(got, p.Path)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
