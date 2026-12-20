@@ -147,7 +147,12 @@ jobs:
   go-test:
     name: make check-go-shard ${{ matrix.shard }}/6
     needs: changes
-    if: needs.changes.outputs.go == 'true'
+    # The race shards run on the merge queue's entry, not on the pull
+    # request's own run, which the entry would repeat: a pull request is
+    # merged only through the queue, so every change still passes them
+    # before it reaches main. The other jobs give the pull request its
+    # early answer.
+    if: needs.changes.outputs.go == 'true' && github.event_name != 'pull_request'
     strategy:
       # Every shard reports its failures, not only the first one.
       fail-fast: false
