@@ -145,5 +145,5 @@ function said(detail: string | undefined): string {
   if (d === "") {
     return "The hub cannot render this machine.";
   }
-  return d[0].toUpperCase() + d.slice(1) + (/[.!?]$/.test(d) ? "" : ".");
+  return d.charAt(0).toUpperCase() + d.slice(1) + (/[.!?]$/.test(d) ? "" : ".");
 }
