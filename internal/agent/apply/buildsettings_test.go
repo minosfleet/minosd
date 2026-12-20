@@ -14,6 +14,7 @@ import (
 	"github.com/minosfleet/minosd/internal/agent/livelist"
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
+	"github.com/minosfleet/minosd/internal/machinekeys"
 	"github.com/minosfleet/minosd/internal/talosbase"
 	"github.com/minosfleet/minosd/internal/talostest"
 )
@@ -323,7 +324,7 @@ func TestBuildSettingsNeverWritesAnotherBundlesSecret(t *testing.T) {
 	wt := settingsWantOf(t, "1.14", "", machineLayer(edited), other, cp)
 	out, why := wt.build(cp, tags["1.14"], livelist.Words)
 	if why != "" {
-		return
+		t.Fatalf("the build is refused (%s): the test would prove nothing", why)
 	}
 	ob, err := talosbase.Load(other)
 	if err != nil {
@@ -456,5 +457,71 @@ func TestASettingsIntentIsApplied(t *testing.T) {
 		if !bytes.Equal(n.stored, wRaw) {
 			t.Errorf("%s changed without a control plane", n.hostname)
 		}
+	}
+}
+
+// wgLink is a WireGuard link of the settings or of a machine: its private
+// key kept (the settings) or the one given (a machine).
+func wgLink(key string) string {
+	if key == "" {
+		key = "!kept"
+	}
+	return "machine:\n  network:\n    interfaces: !replace\n      - interface: wg0\n        wireguard:\n          privateKey: " + key + "\n          listenPort: 51820\n"
+}
+
+// A value kept inside a list element is the machine's only when the
+// machine holds that element with a value there: a machine without the
+// link, or with another link, is refused, never given the link without
+// its key; a machine with the link keeps its own key.
+func TestBuildSettingsRefusesAKeptValueInAListTheMachineLacks(t *testing.T) {
+	cp, w := settingsMachines(t, "1.14", "", "")
+	_, held := settingsMachines(t, "1.14", "", strings.Replace(wgLink(wgKey(3)), " !replace", "", 1))
+	for name, raw := range map[string][]byte{"no link": w, "another link": patched(t, w, "machine:\n  network:\n    interfaces:\n      - interface: eth9\n        mtu: 1400\n")} {
+		wt := settingsWantOf(t, "1.14", "", machineLayer(wgLink("")), cp, raw)
+		if out, why := wt.build(raw, tags["1.14"], livelist.Words); why != ReasonNotJudged {
+			t.Errorf("%s: %q, want %q; the result holds the link: %v", name, why, ReasonNotJudged, bytes.Contains(out, []byte("wg0")))
+		}
+	}
+	wt := settingsWantOf(t, "1.14", "", machineLayer(wgLink("")), cp, held)
+	out, why := wt.build(held, tags["1.14"], livelist.Words)
+	if why != "" && why != ReasonNoChange {
+		t.Fatalf("the machine that holds the link: %q", why)
+	}
+	if why == "" {
+		for _, k := range changedKeys(t, held, out) {
+			if strings.Contains(k, "privateKey") {
+				t.Errorf("the link's key changed: %q", k)
+			}
+		}
+	}
+}
+
+// What a run held ends with it: the targets of a layer that names its
+// machine by keys carry each machine's want, and a want of the settings
+// form the cluster's secrets bundle.
+func TestASettingsRunHoldsNothingAfterItEnds(t *testing.T) {
+	resetSerials(t)
+	c := newCluster(t, "1.14", "cp", "worker", "worker")
+	cpRaw, wRaw := settingsMachines(t, "1.14", settingsOwner["1.14"], settingsOwner["1.14"])
+	for _, n := range c.nodes {
+		raw := wRaw
+		if n.cp {
+			raw = cpRaw
+		}
+		n.active, n.stored = raw, raw
+	}
+	b := c.byHost("worker-b")
+	keys := machinekeys.Keys{Hostname: "worker-b"}
+	in := linkclient.Intent{Settings: true, Contract: "1.14", Version: 3, Digest: "sha256:" + strings.Repeat("0", 64), Layers: []linkclient.Layer{
+		{ID: "ly-k", Rank: linkclient.RankMachine, Match: &keys, Machine: b.addr, Patches: importedSettings(t, "1.14", cpRaw, wRaw)},
+	}}
+	parts, err := compare.SettingsParts(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := c.engineWith(t, &events{}, long)
+	e.RunBatched(context.Background(), parts, nil, Batch{Acknowledged: livelist.Words}, nil)
+	if e.keyedTargets != nil || e.keyedParts != nil || e.keyed != nil {
+		t.Errorf("the run's keyed targets outlive it: %d targets, %d parts", len(e.keyedTargets), len(e.keyedParts))
 	}
 }
