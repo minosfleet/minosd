@@ -45,11 +45,13 @@ type Part struct {
 // narrower !remove emptied, each `{}`, applied after the merged text); the
 // values of the merged text with the part that set each; and the paths
 // (ListKey) where a narrower list replaced a broader one whole and is the
-// value merged.
+// value merged; and the ids of the documents the parts name, a document
+// of its header alone included.
 type Result struct {
 	Merged, Made string
 	Leaves       []Leaf
 	Lists        []string
+	Documents    []string
 }
 
 // Node is the leaf's value as merged.
@@ -268,7 +270,11 @@ func Merge(parts []Part) (_ Result, err error) {
 			lists = append(lists, ListKey(listID(byID[h.Document].header, h.Document), h.Names))
 		}
 	}
-	return Result{Merged: merged, Made: made, Leaves: have, Lists: lists}, nil
+	ids := make([]string, 0, len(docs))
+	for _, d := range docs {
+		ids = append(ids, d.id)
+	}
+	return Result{Merged: merged, Made: made, Leaves: have, Lists: lists, Documents: ids}, nil
 }
 
 // encodeSettings writes documents as one settings text.
@@ -594,4 +600,72 @@ func Sets(leaves []Leaf, p intent.Path) bool {
 		}
 	}
 	return false
+}
+
+// What the settings say of a path or a document a machine holds and its
+// rendering does not (an extra one, which an apply takes away).
+type Extra int
+
+const (
+	// ExtraBase: no value of the settings is at the path or above it, or
+	// only one that states the path (an empty map, a null, a map a removal
+	// emptied): the base does not hold it either, and an apply puts Talos's
+	// default back.
+	ExtraBase Extra = iota
+	// ExtraTaken: the nearest value at the path or above it takes it away:
+	// a !remove, a value replaced whole (!replace), a map that holds
+	// `$patch`, or the document's `$patch: delete`. The layer is the part
+	// that set that value.
+	ExtraTaken
+	// ExtraGiven: a value of the settings gives the path, so a rendering
+	// holds it: a report that names it extra is not true.
+	ExtraGiven
+)
+
+// ExtraAt says what the settings say of p, a path or a document (p.Path
+// "") a machine holds and the rendering does not, and which part takes it
+// away. A value set inside one replaced whole is that value's: the
+// broader replaced value is the one looked at.
+func ExtraAt(leaves []Leaf, p intent.Path) (layer string, kind Extra) {
+	var near *Leaf
+	depth := -1
+	for i := range leaves {
+		l := &leaves[i]
+		if l.Document != p.Document || l.inside {
+			continue
+		}
+		if len(l.Names) == 1 && l.Names[0] == "$patch" {
+			// A document's directive is above every path of it.
+			if depth < 0 {
+				near, depth = l, 0
+			}
+			continue
+		}
+		if p.Path == "" {
+			// A field names the document, which the rendering holds.
+			return "", ExtraGiven
+		}
+		lp := intent.RenderNames(l.Names)
+		if l.made && p.Path != lp {
+			continue
+		}
+		if (p.Path == lp || strings.HasPrefix(p.Path, lp+".") || strings.HasPrefix(p.Path, lp+"[")) && len(l.Names) > depth {
+			near, depth = l, len(l.Names)
+		}
+	}
+	switch {
+	case near == nil:
+		return "", ExtraBase
+	case len(near.Names) == 1 && near.Names[0] == "$patch":
+		if near.node.Kind == yaml.ScalarNode && near.node.Value == "delete" {
+			return near.Layer, ExtraTaken
+		}
+		return "", ExtraGiven
+	case isRemoval(near.node) || near.node.Tag == talosbase.ReplaceTag ||
+		near.node.Kind == yaml.MappingNode && valueAt(near.node, "$patch") != nil:
+		return near.Layer, ExtraTaken
+	case near.empty:
+		return "", ExtraBase
+	}
+	return "", ExtraGiven
 }

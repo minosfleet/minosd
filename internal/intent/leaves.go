@@ -174,11 +174,13 @@ const (
 	MsgInvalid     = "the patched configuration fails Talos validation"
 	msgInvalidAt   = MsgInvalid + " at "
 	MsgWholeIntent = "the intent as a whole fails Talos validation on this machine"
-	// The settings form's two: its parts merge otherwise than Talos
-	// applies them in turn, and a value it keeps (!kept) is not on the
-	// machine. Each stands at a path of the settings or a document.
+	// The settings form's three: its parts merge otherwise than Talos
+	// applies them in turn, a value it keeps (!kept) is not on the
+	// machine, and Talos keeps a field it removes (!remove). Each stands
+	// at a path of the settings or a document.
 	MsgSettingsUnmerged   = "the settings' parts merge otherwise than Talos applies them one after another; say the value exactly with !replace or !remove"
 	MsgSettingsKeptAbsent = "the settings keep (!kept) a value the machine does not hold"
+	MsgSettingsTalosKeeps = "Talos keeps this field: it puts it back, or takes it from another document of the configuration; remove it there"
 )
 
 // MsgUnknownKind is the message of a document the machine's line does not

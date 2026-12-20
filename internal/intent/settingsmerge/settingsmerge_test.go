@@ -54,3 +54,44 @@ func TestMerge(t *testing.T) {
 		t.Errorf("not YAML: %v", err)
 	}
 }
+
+// ExtraAt: what a machine holds and the rendering does not is taken away
+// by the part whose value is nearest above it when that value removes or
+// replaces (!remove, !replace, a map with $patch, a document's $patch:
+// delete); is the base's under no value or one that only states the path;
+// and is given, so not extra, under any other value.
+func TestExtraAt(t *testing.T) {
+	r, err := Merge([]Part{
+		{Text: "machine:\n  sysctls:\n    a: \"1\"\n  kubelet:\n    extraArgs: !replace\n      x: \"1\"\n  install: {}\n"},
+		{Layer: "w", Text: "machine:\n  sysctls:\n    a: !remove\n  kubelet:\n    extraArgs:\n      y: \"2\"\n---\napiVersion: v1alpha1\nkind: KmsgLogConfig\nname: remote\n$patch: delete\n"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		doc, path, layer string
+		kind             Extra
+	}{
+		{"v1alpha1", "machine.sysctls.a", "w", ExtraTaken},
+		{"v1alpha1", "machine.sysctls.b", "", ExtraBase},
+		{"v1alpha1", "machine.kubelet.extraArgs.z", "", ExtraTaken},
+		{"v1alpha1", "machine.install.extraKernelArgs", "", ExtraBase},
+		{"v1alpha1", "machine.network.hostname", "", ExtraBase},
+		{"KmsgLogConfig/remote", "", "w", ExtraTaken},
+		{"KmsgLogConfig/remote", "url", "w", ExtraTaken},
+		{"v1alpha1", "", "", ExtraGiven},
+		{"EthernetConfig/eth0", "", "", ExtraBase},
+	} {
+		layer, kind := ExtraAt(r.Leaves, intent.Path{Document: c.doc, Path: c.path})
+		if layer != c.layer || kind != c.kind {
+			t.Errorf("%s %s: %q %d, want %q %d", c.doc, c.path, layer, kind, c.layer, c.kind)
+		}
+	}
+	r, err = Merge([]Part{{Text: "machine:\n  sysctls:\n    a: \"1\"\n"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, kind := ExtraAt(r.Leaves, intent.Path{Document: "v1alpha1", Path: "machine.sysctls.a.b"}); kind != ExtraGiven {
+		t.Errorf("under a scalar the settings give: %d", kind)
+	}
+}

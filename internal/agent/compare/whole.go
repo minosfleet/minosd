@@ -303,16 +303,20 @@ func (p *Pass) compareSettings(ctx context.Context, in linkclient.Intent, machin
 }
 
 // settingsInvalid are the places and the message of a machine whose
-// settings cannot be given to it: an UnmergedError or a KeptAbsentError;
+// settings cannot be given to it: an UnmergedError, a KeptAbsentError or
+// a TalosKeepsError;
 // no message for any other error.
 func settingsInvalid(err error) ([]intent.Path, string) {
 	var u *UnmergedError
 	var k *KeptAbsentError
+	var t *TalosKeepsError
 	switch {
 	case errors.As(err, &u) && len(u.At) > 0:
 		return u.At, intent.MsgSettingsUnmerged
 	case errors.As(err, &k) && len(k.At) > 0:
 		return k.At, intent.MsgSettingsKeptAbsent
+	case errors.As(err, &t) && len(t.At) > 0:
+		return t.At, intent.MsgSettingsTalosKeeps
 	}
 	return nil, ""
 }

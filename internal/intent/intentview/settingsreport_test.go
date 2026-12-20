@@ -156,3 +156,66 @@ func TestProposeSettingsImport(t *testing.T) {
 		t.Errorf("the whole form's proposal: %v %v", whole.Form, err)
 	}
 }
+
+// What a report says of documents and of what the settings take away: a
+// document the settings name by its header alone, reported absent, is the
+// settings' (not Talos's default), one they do not name is; an extra path
+// a part removes is kept under that part and under no other, and is not
+// Talos's default; a removal Talos keeps is said with its own message.
+func TestCheckSettingsReportDocumentsAndRemovals(t *testing.T) {
+	parts := []WholePart{
+		{Text: "apiVersion: v1alpha1\nkind: KmsgLogConfig\nname: remote\n"},
+		{ID: "cp", Text: "machine:\n  sysctls:\n    a: !remove\n"},
+	}
+	doc := func(id string, state server.IntentPathState) server.IntentPathResult {
+		return server.IntentPathResult{Document: id, State: state}
+	}
+	extra := func(layer string) server.IntentPathResult {
+		e := server.IntentPathResult{Document: "v1alpha1", Path: "machine.sysctls.a", State: server.IntentExtra}
+		if layer != "" {
+			e.LayerId = ptrTo(layer)
+		}
+		return e
+	}
+	got, err := CheckSettingsReport(parts, "m-1", []string{"cp"}, []server.IntentPathResult{
+		doc("KmsgLogConfig/remote", server.IntentAbsent),
+		doc("EthernetConfig/eth0", server.IntentAbsent),
+		extra("cp"),
+	}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].TalosDefault != nil || got[1].TalosDefault == nil || got[2].TalosDefault != nil || deref(got[2].LayerId) != "cp" {
+		t.Errorf("kept %+v", got)
+	}
+	for name, e := range map[string]server.IntentPathResult{"under no part": extra(""), "under another part": extra("m1")} {
+		if _, err := CheckSettingsReport(parts, "m-1", []string{"cp"}, []server.IntentPathResult{e}, true); !errors.Is(err, ErrReport) {
+			t.Errorf("an extra path a part removes, named %s: %v", name, err)
+		}
+	}
+	keeps := core.MsgSettingsTalosKeeps
+	if _, err := CheckSettingsReport(parts, "m-1", []string{"cp"}, []server.IntentPathResult{
+		{Document: "v1alpha1", Path: "machine.sysctls.a", State: server.IntentInvalid, Message: &keeps},
+	}, true); err != nil {
+		t.Errorf("a removal Talos keeps: %v", err)
+	}
+}
+
+// A set of the whole or the settings form reaches only the machines its
+// version covers; one of the patches form, or no set, reaches every one.
+func TestCurrentCovered(t *testing.T) {
+	for _, c := range []struct {
+		cur  *Current
+		want bool
+	}{
+		{nil, true},
+		{&Current{}, true},
+		{&Current{Whole: true, Covers: []string{"m-1"}}, false},
+		{&Current{Settings: true, Covers: []string{"m-1"}}, false},
+		{&Current{Settings: true, Covers: []string{"m-2"}}, true},
+	} {
+		if got := c.cur.Covered("m-2"); got != c.want {
+			t.Errorf("%+v covers m-2: %v, want %v", c.cur, got, c.want)
+		}
+	}
+}
