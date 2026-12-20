@@ -204,9 +204,11 @@ paragraph and its status.
 | [0200](0200-values-kept-on-the-machine.md) | Values the owner wrote where Talos redacts stay on the machine | 2026-12-20 | accepted |
 | [0201](0201-settings-placed-once.md) | The import proposes settings, each placed once | 2026-12-20 | accepted |
 | [0202](0202-the-agent-builds-the-settings-form.md) | The agent builds an intent of the settings form | 2026-12-20 | accepted |
+| [0202](0202-the-agent-builds-the-settings-form.md) | The agent builds an intent of the settings form | 2026-12-20 | accepted, amended by 0207 |
 | [0203](0203-the-intent-fits-the-agents-read.md) | The intent fits what its agent reads | 2026-12-20 | accepted |
 | [0204](0204-a-shared-short-host-name-reaches-none.md) | A short host name shared with another machine's full name reaches none | 2026-12-20 | accepted |
 | [0205](0205-a-described-machine-is-held-to-its-role.md) | A described machine is held to the role the description gives it | 2026-12-20 | accepted |
 | [0206](0206-whole-form-apply-log-paths.md) | The paths of a whole-form apply log | 2026-12-20 | accepted |
+| [0207](0207-the-settings-form-end-to-end.md) | The settings form reaches agents through the API | 2026-12-20 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |

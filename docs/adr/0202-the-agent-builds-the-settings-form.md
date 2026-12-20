@@ -43,3 +43,6 @@ restate back to a Talos default.
   which paths come from the base.
 - A missing `!kept` value is refused as "cannot be compared" until the
   API has a word of its own.
+
+Later: 2026-12-20. ADR 0207 sends both refusals to the hub as invalid
+entries with fixed messages, at the settings' paths.
