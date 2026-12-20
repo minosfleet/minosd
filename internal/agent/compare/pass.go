@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/allowlist"
@@ -29,6 +30,12 @@ type Pass struct {
 	// each machine's read its keyed digest (ReadDigest). Nil, or an
 	// error: the read goes without one, and no request can be bound to it.
 	Key func(ctx context.Context) (*observe.Key, error)
+
+	// said is what the log last said of a machine the settings' merge
+	// refuses (its intent's digest and paths), so that a pass says it
+	// once, not on every pass.
+	saidMu sync.Mutex
+	said   map[string]string
 }
 
 // Compare compares each machine, named by the address it was read at in the

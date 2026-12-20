@@ -452,6 +452,112 @@ func Equal(a, b config.Provider) ([]string, error) {
 	return out, nil
 }
 
+// A Diff is a place where two configurations differ: a document
+// one of them lacks (Only "+" in the second only, "-" in the first
+// only), or the field names of a path inside a document (a list is one
+// value: nothing under it is named).
+type Diff struct {
+	// ID is the document's id: "v1alpha1", or "apiVersion/kind/name".
+	ID string
+	// Kind is "v1alpha1" for the machine configuration, else the
+	// document's kind.
+	Kind  string
+	Only  string
+	Names []string
+}
+
+// String is the difference in Equal's form.
+func (d Diff) String() string {
+	if d.Only != "" {
+		return d.Only + d.ID
+	}
+	var b strings.Builder
+	b.WriteString(d.ID + " ")
+	for _, n := range d.Names {
+		b.WriteString("." + strings.ReplaceAll(n, ".", `\.`))
+	}
+	return b.String()
+}
+
+// Diffs are the places where a and b differ, document by document after
+// parsing. A map one side lacks is named by the paths it holds, so that a
+// map that holds nothing but nulls and maps of the same kind, at any
+// depth, is the map missing: what Talos's patcher leaves of a section
+// once a delete took its last value out. Talos's accessors read such a
+// section as they read a missing one (Install, Network, the control
+// plane's port, the kubelet: an empty value for nil). A list is one value.
+func Diffs(a, b config.Provider) ([]Diff, error) {
+	ad, _, err := documents(a)
+	if err != nil {
+		return nil, err
+	}
+	bd, _, err := documents(b)
+	if err != nil {
+		return nil, err
+	}
+	var out []Diff
+	for _, id := range ids(ad, bd) {
+		x, inA := ad[id]
+		y, inB := bd[id]
+		kind := v1alpha1ID
+		if id != v1alpha1ID {
+			h := x.head
+			if !inA {
+				h = y.head
+			}
+			kind = fmt.Sprint(h["kind"])
+		}
+		switch {
+		case !inB:
+			out = append(out, Diff{ID: id, Kind: kind, Only: "-"})
+		case !inA:
+			out = append(out, Diff{ID: id, Kind: kind, Only: "+"})
+		default:
+			for _, names := range diffNames(x.body, y.body, nil) {
+				out = append(out, Diff{ID: id, Kind: kind, Names: names})
+			}
+		}
+	}
+	return out, nil
+}
+
+// diffNames are the paths, as field names, where a and b differ; a value
+// that is not a map on either side is one path, and a map one side lacks
+// is named by the paths it holds.
+func diffNames(a, b any, at []string) [][]string {
+	if reflect.DeepEqual(a, b) {
+		return nil
+	}
+	am, aMap := a.(map[string]any)
+	bm, bMap := b.(map[string]any)
+	if aMap && b == nil {
+		bm, bMap = map[string]any{}, true
+	}
+	if bMap && a == nil {
+		am, aMap = map[string]any{}, true
+	}
+	if !aMap || !bMap {
+		return [][]string{at}
+	}
+	keys := map[string]bool{}
+	for k := range am {
+		keys[k] = true
+	}
+	for k := range bm {
+		keys[k] = true
+	}
+	sorted := make([]string, 0, len(keys))
+	for k := range keys {
+		sorted = append(sorted, k)
+	}
+	slices.Sort(sorted)
+	var out [][]string
+	for _, k := range sorted {
+		out = append(out, diffNames(am[k], bm[k], append(slices.Clone(at), k))...)
+	}
+	return out
+}
+
 // Choice is the contract whose base needs the fewest settings for a
 // configuration, and the size of the settings for every contract tried.
 type Choice struct {

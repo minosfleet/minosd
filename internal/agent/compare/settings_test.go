@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 
@@ -651,15 +652,89 @@ func TestRenderSettingsHoldsTheMergeToTalosInTurn(t *testing.T) {
 }
 
 // A path is named as the agent may name it: the document's kind and the
-// field names, a dot in a name kept, a name that may hold a key left out.
+// field names, a dot in a name kept, a name that may hold a key left out;
+// a document's own name (a space, a slash in it) never.
 func TestSafePath(t *testing.T) {
-	for in, want := range map[string]string{
-		"v1alpha1 .machine.sysctls.net\\.core\\.somaxconn": `v1alpha1 machine.sysctls."net.core.somaxconn"`,
-		"v1alpha1/KubeNodeConfig/<nil> .labels":            "KubeNodeConfig labels",
-		"+v1alpha1/EtcFileConfig/f":                        "EtcFileConfig",
+	for _, c := range []struct {
+		d    talosbase.Diff
+		want string
+	}{
+		{talosbase.Diff{ID: "v1alpha1", Kind: "v1alpha1", Names: []string{"machine", "sysctls", "net.core.somaxconn"}}, `v1alpha1 machine.sysctls."net.core.somaxconn"`},
+		{talosbase.Diff{ID: "v1alpha1/UserVolumeConfig/b c", Kind: "UserVolumeConfig", Names: []string{"provisioning"}}, "UserVolumeConfig provisioning"},
+		{talosbase.Diff{ID: "v1alpha1/EtcFileConfig/cr/et", Kind: "EtcFileConfig", Only: "+"}, "EtcFileConfig"},
 	} {
-		if got := safePath(in); got != want {
-			t.Errorf("safePath(%q) = %q, want %q", in, got, want)
+		if got := safePath(c.d); got != c.want {
+			t.Errorf("safePath(%+v) = %q, want %q", c.d, got, c.want)
+		}
+	}
+}
+
+// Only a difference exactly at a path where a narrower list replaced a
+// broader one is taken: not one above it, under it, beside it, nor a
+// document only one side holds.
+func TestAcceptedPathIsExact(t *testing.T) {
+	lists := []string{listKey("v1alpha1", []string{"machine", "certSANs"})}
+	at := func(names ...string) talosbase.Diff {
+		return talosbase.Diff{ID: "v1alpha1", Kind: "v1alpha1", Names: names}
+	}
+	if !acceptedPath(lists, at("machine", "certSANs")) {
+		t.Error("the list's own path is not taken")
+	}
+	for name, d := range map[string]talosbase.Diff{
+		"above":    at("machine"),
+		"under":    at("machine", "certSANs", "x"),
+		"beside":   at("machine", "certSANsX"),
+		"document": {ID: "v1alpha1", Kind: "v1alpha1", Only: "+"},
+		"another":  {ID: "v1alpha1/KubeNodeConfig/<nil>", Kind: "KubeNodeConfig", Names: []string{"machine", "certSANs"}},
+	} {
+		if acceptedPath(lists, d) {
+			t.Errorf("%s is taken", name)
+		}
+	}
+}
+
+// What the cross-check takes and refuses besides: a removal of a value a
+// broader part set (the parent Talos leaves empty is the parent missing),
+// a list set inside a replaced map, a text Talos refuses in turn, and a
+// list over a broader removal of a list the base holds (talosctl gives
+// the list alone, the merge the base's with it: refused).
+func TestRenderSettingsCrossCheckCases(t *testing.T) {
+	for name, texts := range map[string][2]string{
+		"install disk":     {"machine:\n  install:\n    disk: /dev/sdz\n", "machine:\n  install:\n    disk: !remove\n"},
+		"kubelet argument": {"machine:\n  kubelet:\n    extraArgs:\n      a: \"1\"\n", "machine:\n  kubelet:\n    extraArgs:\n      a: !remove\n"},
+		"API server port":  {"cluster:\n  controlPlane:\n    localAPIServerPort: 7443\n", "cluster:\n  controlPlane:\n    localAPIServerPort: !remove\n"},
+	} {
+		if _, err := renderOn(t, texts[0], texts[1]); err != nil {
+			t.Errorf("a removal of a value a broader part set (%s): %v", name, err)
+		}
+	}
+	r, err := renderOn(t, "machine:\n  network: !replace\n    nameservers: [1.1.1.1]\n", "machine:\n  network:\n    nameservers: [8.8.8.8]\n")
+	if err != nil || strings.Contains(r.Text, "1.1.1.1") || !strings.Contains(r.Text, "8.8.8.8") {
+		t.Errorf("a list set inside a replaced map: %v\n%s", err, r.Text)
+	}
+	if _, err := renderOn(t, "machine:\n  certSANs: [a.example]\n", "machine:\n  certSANs: {}\n"); !errors.Is(err, ErrSettingsUnmerged) {
+		t.Errorf("a text Talos refuses in turn: %v, want ErrSettingsUnmerged", err)
+	}
+}
+
+// A list is marked replaced whole only while a narrower list replaced a
+// broader list at its path and is the value there: a removal between
+// clears the mark, and the list after it replaces no list.
+func TestMergeSettingsMarksAListReplacedWhole(t *testing.T) {
+	f := Facts{Address: "10.0.0.1", ControlPlane: true, RoleKnown: true}
+	texts := []string{"machine:\n  certSANs: [a.example]\n", "machine:\n  certSANs: [b.example]\n", "machine:\n  certSANs: !remove\n", "machine:\n  certSANs: [c.example]\n"}
+	var parts []Part
+	for i, text := range texts {
+		parts = append(parts, settingsPart("m"+string(rune('a'+i)), linkclient.RankMachine, f.Address, text))
+	}
+	want := listKey("v1alpha1", []string{"machine", "certSANs"})
+	for n, wantMarked := range map[int]bool{2: true, 3: false, 4: false} {
+		_, _, _, lists, err := mergeSettings(parts[:n], f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.Contains(lists, want) != wantMarked {
+			t.Errorf("after %d parts: marked %q, want marked %v", n, lists, wantMarked)
 		}
 	}
 }
