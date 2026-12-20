@@ -103,6 +103,9 @@ type mxCase struct {
 	// documented rule: the case passes when every chosen machine ends
 	// refused with it, whatever Talos says.
 	refusedBy client.MachineApplyReason
+	// saveRefusedBy is a word the hub refuses the save with by its own
+	// documented rule: the case passes when the save is refused with it.
+	saveRefusedBy string
 	// net: the change may cut the machine off; the agent's Lease holder is
 	// moved off it first.
 	net bool
@@ -160,9 +163,12 @@ func e2eMatrix(t *testing.T, m *e2eMatrixRun) {
 		return []Node{m.w}
 	}
 
+	// MINOSD_E2E_MATRIX_ONLY narrows a run to the cases whose name holds
+	// it ("whole" for the whole form's steps): a rerun after a fault.
+	only := os.Getenv("MINOSD_E2E_MATRIX_ONLY")
 	var rows []mxRow
 	for _, c := range mxCases() {
-		if c.line != "" && c.line != line {
+		if c.line != "" && c.line != line || only != "" && !strings.Contains(c.name, only) {
 			continue
 		}
 		if c.net {
@@ -174,7 +180,9 @@ func e2eMatrix(t *testing.T, m *e2eMatrixRun) {
 			rows = append(rows, mxRevert(t, ctx, m, env, c, *ar, targets(c.on)))
 		}
 	}
-	rows = append(rows, mxWhole(t, ctx, m, env, ids)...)
+	if only == "" || strings.Contains("whole", only) {
+		rows = append(rows, mxWhole(t, ctx, m, env, ids)...)
+	}
 
 	t.Logf("matrix on %s (Talos %s), %d rows:", r.facts.Nodes[0].Name, m.cp.Talos, len(rows))
 	t.Logf("%-34s | %-26s | %-40s | %-22s | %-44s | %-10s | %-12s | %s", "change", "hub's validation", "words", "Talos try (dry run)", "minosd", "holds", "acted", "verdict")
@@ -207,10 +215,13 @@ func mxRun(t *testing.T, ctx context.Context, m *e2eMatrixRun, env *mxEnv, c mxC
 	}
 
 	// 1. The hub's validation.
-	valErrs, words, notApplied := mxValidate(t, m, env, text)
+	valErrs, valWarns, words, notApplied := mxValidate(t, m, env, text)
 	row.valid = "ok"
 	if len(valErrs) > 0 {
 		row.valid = fmt.Sprintf("%d errors", len(valErrs))
+	}
+	if len(valWarns) > 0 {
+		row.valid += fmt.Sprintf(", %d warnings", len(valWarns))
 	}
 	if len(notApplied) > 0 {
 		row.valid += fmt.Sprintf(", %d not applied", len(notApplied))
@@ -232,6 +243,10 @@ func mxRun(t *testing.T, ctx context.Context, m *e2eMatrixRun, env *mxEnv, c mxC
 	version, refused := mxSetIntent(t, m, text)
 	if refused != "" {
 		row.outcome = "save refused: " + refused
+		if c.saveRefusedBy != "" && strings.Contains(refused, c.saveRefusedBy) {
+			row.verdict = "ok (minosd's rule: " + c.saveRefusedBy + ")"
+			return row, nil
+		}
 		if talosAll {
 			fault("the hub refuses to save a text Talos takes (%s)", refused)
 		}
@@ -246,6 +261,11 @@ func mxRun(t *testing.T, ctx context.Context, m *e2eMatrixRun, env *mxEnv, c mxC
 			t.Fatalf("matrix: %s is not among the cluster's machines", n.Address)
 		}
 		chosen = append(chosen, ids[n.Address])
+	}
+	if c.revert != nil {
+		// The revert knows what a machine had before the apply only from
+		// the reports the hub holds when the apply is asked for.
+		waitReports(t, m.r.hub, m.base, version, len(m.r.facts.Nodes))
 	}
 	ar, conflict := mxRequest(t, m, c.name, version, chosen)
 	if conflict != "" {
@@ -295,6 +315,12 @@ func mxRun(t *testing.T, ctx context.Context, m *e2eMatrixRun, env *mxEnv, c mxC
 		fault("Talos's dry run of a try refuses it (%s), yet the request ended done", row.talos)
 	case !talosAll:
 		row.verdict = "ok (both refuse)"
+	}
+	// A text Talos refuses on every chosen machine, of a role and line the
+	// validation tries, that the validation passes without a word: the
+	// console's advice says nothing where Talos will refuse.
+	if !talosAll && !slices.Contains(answers, "accepts") && !slices.Contains(answers, "needsReboot") && len(valErrs) == 0 && len(valWarns) == 0 {
+		fault("Talos refuses it (%s) and the hub's validation says nothing", row.talos)
 	}
 	if talosAll && len(valErrs) > 0 {
 		fault("the hub's validation gives %d errors for a text Talos takes: %s", len(valErrs), r.show("the validation's first error", valErrs[0]))
@@ -358,12 +384,17 @@ func mxRevert(t *testing.T, ctx context.Context, m *e2eMatrixRun, env *mxEnv, c 
 	if code := hub.call(http.MethodGet, m.base+"/intent", nil, nil, &cur); code != http.StatusOK {
 		t.Fatalf("matrix: reading the intent: %d", code)
 	}
-	var out client.IntentRevert
+	var raw json.RawMessage
 	no := false
-	if code := hub.callWith(http.MethodPost, m.base+"/intent/reverts", client.IntentRevertRequest{ApplyRequestId: ar.Id, DryRun: &no}, &out, "If-Match", `"`+cur.Etag+`"`); code != http.StatusOK || out.Intent == nil {
-		row.outcome = fmt.Sprintf("revert refused %d", code)
+	code := hub.callWith(http.MethodPost, m.base+"/intent/reverts", client.IntentRevertRequest{ApplyRequestId: ar.Id, DryRun: &no}, &raw, "If-Match", `"`+cur.Etag+`"`)
+	var out client.IntentRevert
+	if code == http.StatusOK {
+		_ = json.Unmarshal(raw, &out)
+	}
+	if code != http.StatusOK || out.Intent == nil {
+		row.outcome = fmt.Sprintf("revert refused %d %s", code, mxRefusals(raw))
 		row.verdict = "FAULT: the revert of a done apply is refused"
-		t.Errorf("MATRIX FAULT %s: the revert is refused: %d", row.name, code)
+		t.Errorf("MATRIX FAULT %s: the revert is refused: %s", row.name, row.outcome)
 		return row
 	}
 	var paths []string
@@ -479,6 +510,19 @@ func mxWhole(t *testing.T, ctx context.Context, m *e2eMatrixRun, env *mxEnv, ids
 			rows = append(rows, row)
 			return
 		}
+		var page client.IntentReportPage
+		if code := hub.call(http.MethodGet, base+"/intent/reports", nil, nil, &page); code == http.StatusOK {
+			for _, rep := range page.Items {
+				if rep.MachineId != cpID {
+					continue
+				}
+				var named []string
+				for _, p := range rep.Paths {
+					named = append(named, p.Document+" "+p.Path+" "+string(p.State))
+				}
+				t.Logf("matrix %s: the control plane's report before the request: %s, %d paths named: %s", row.name, rep.Comparison, len(named), strings.Join(named, "; "))
+			}
+		}
 		ar, conflict := mxRequest(t, m, row.name, version, []string{cpID})
 		if conflict != "" {
 			row.outcome, row.verdict = "request refused: "+conflict, "FAULT: the whole form's request is refused"
@@ -487,6 +531,9 @@ func mxWhole(t *testing.T, ctx context.Context, m *e2eMatrixRun, env *mxEnv, ids
 			return
 		}
 		row.outcome = string(ar.State)
+		if ar.Reason != nil {
+			row.outcome += " " + string(*ar.Reason)
+		}
 		if mp := mxMachine(ar, m.cp.Address); mp != nil {
 			row.outcome += ": " + string(mp.State)
 			if mp.Reason != nil {
@@ -497,7 +544,7 @@ func mxWhole(t *testing.T, ctx context.Context, m *e2eMatrixRun, env *mxEnv, ids
 		row.holds, row.verdict = "yes", "ok"
 		if ar.State != client.ApplyDone {
 			row.verdict = "FAULT: the whole form's request did not end done"
-			t.Errorf("MATRIX FAULT %s: the request ended %s", row.name, row.outcome)
+			t.Errorf("MATRIX FAULT %s: the request ended %s.\nThe hub's log:\n%s\nThe agent's log:\n%s", row.name, row.outcome, hub.logTail(), m.r.agentLog())
 		}
 		cfg := mxConfigs(t, ctx, a, []Node{m.cp})[m.cp.Address]
 		for _, h := range holds {
@@ -562,12 +609,12 @@ func mxWhole(t *testing.T, ctx context.Context, m *e2eMatrixRun, env *mxEnv, ids
 // mxValidate asks the hub's validation of the text for the cluster's line:
 // its errors (Talos's messages, not printed unless shown), its words, and
 // the paths it says are never applied.
-func mxValidate(t *testing.T, m *e2eMatrixRun, env *mxEnv, text string) (errs, words, notApplied []string) {
+func mxValidate(t *testing.T, m *e2eMatrixRun, env *mxEnv, text string) (errs, warns, words, notApplied []string) {
 	t.Helper()
 	var raw json.RawMessage
 	code := m.r.hub.callWith(http.MethodPost, m.base+"/intent/validation", client.IntentValidationRequest{Patches: text}, &raw)
 	if code == http.StatusUnprocessableEntity {
-		return []string{"refused at save: " + mxProblem(raw)}, nil, nil
+		return []string{"refused at save: " + mxProblem(raw)}, nil, nil, nil
 	}
 	if code != http.StatusOK {
 		t.Fatalf("matrix: the validation: %d", code)
@@ -581,15 +628,17 @@ func mxValidate(t *testing.T, m *e2eMatrixRun, env *mxEnv, text string) (errs, w
 			continue
 		}
 		for _, p := range l.Problems {
+			where := ""
+			if p.Document != nil {
+				where = *p.Document
+			}
+			if p.Path != nil {
+				where += " " + *p.Path
+			}
 			if p.Severity == "error" {
-				where := ""
-				if p.Document != nil {
-					where = *p.Document
-				}
-				if p.Path != nil {
-					where += " " + *p.Path
-				}
 				errs = append(errs, where+": "+p.Message)
+			} else {
+				warns = append(warns, where+": "+p.Message)
 			}
 		}
 		if l.Apply != nil {
@@ -610,12 +659,12 @@ func mxValidate(t *testing.T, m *e2eMatrixRun, env *mxEnv, text string) (errs, w
 			}
 		}
 	}
-	return errs, words, notApplied
+	return errs, warns, words, notApplied
 }
 
 // mxTalosTry is Talos's own answer to the text on the machine: a dry run of
 // a patch in the try mode, which changes nothing. "accepts", "needsReboot",
-// or "refuses: " and the first line of Talos's answer, cut short.
+// or "refuses: " and the last line of Talos's answer, cut short.
 func mxTalosTry(t *testing.T, ctx context.Context, m *e2eMatrixRun, n Node, text string) string {
 	t.Helper()
 	f := filepath.Join(t.TempDir(), "patch.yaml")
@@ -632,8 +681,8 @@ func mxTalosTry(t *testing.T, ctx context.Context, m *e2eMatrixRun, n Node, text
 			said = err.Error()
 		}
 		first := strings.TrimSpace(said)
-		if i := strings.IndexByte(first, '\n'); i > 0 {
-			first = first[:i]
+		if i := strings.LastIndexByte(first, '\n'); i > 0 {
+			first = strings.TrimSpace(first[i+1:])
 		}
 		if strings.Contains(strings.ToLower(said), "reboot") {
 			return "needsReboot"
@@ -696,6 +745,20 @@ func mxProblem(raw json.RawMessage) string {
 		return p.Title
 	}
 	return strings.Join(out, ", ")
+}
+
+// mxRefusals are the words of a refusal's body, without its values.
+func mxRefusals(raw json.RawMessage) string {
+	var p struct {
+		Refusal  string `json:"refusal"`
+		Refused  string `json:"refused"`
+		Conflict string `json:"conflict"`
+		Title    string `json:"title"`
+	}
+	if json.Unmarshal(raw, &p) != nil {
+		return ""
+	}
+	return strings.TrimSpace(p.Refusal + " " + p.Refused + " " + p.Conflict + " " + p.Title)
 }
 
 // mxRequest asks for an apply of the version on the machines, its
@@ -1087,7 +1150,9 @@ func mxCases() []mxCase {
 			holds: []mxHold{{kind: "v1alpha1", path: v1("machine", "nodeLabels", "minosd.io/matrix-v1"), want: "1"}}},
 		{name: "v1alpha1 node annotations", on: "w", text: fixed("machine:\n  nodeAnnotations:\n    minosd.io/matrix-v1: \"1\"\n"),
 			holds: []mxHold{{kind: "v1alpha1", path: v1("machine", "nodeAnnotations", "minosd.io/matrix-v1"), want: "1"}}},
-		{name: "v1alpha1 node taint on a worker", on: "w", refusedBy: client.MachineApplyReasonTaintOnWorker,
+		// On 1.14 Talos itself refuses the v1alpha1 form beside the
+		// generated KubeNodeConfig; the 1.14 form is below.
+		{name: "v1alpha1 node taint on a worker", on: "w", line: "1.13", refusedBy: client.MachineApplyReasonTaintOnWorker,
 			text: fixed("machine:\n  nodeTaints:\n    minosd.io/matrix: \"1:NoSchedule\"\n")},
 		{name: "v1alpha1 hostname, the same", on: "w", net: true, text: func(e *mxEnv) string {
 			return "machine:\n  network:\n    hostname: " + e.hostname + "\n"
@@ -1128,7 +1193,8 @@ func mxCases() []mxCase {
 		{name: "HostnameConfig, the same", on: "w", net: true, line: "1.14", text: func(e *mxEnv) string {
 			return "apiVersion: v1alpha1\nkind: HostnameConfig\nauto: off\nhostname: " + e.hostname + "\n"
 		}, holds: []mxHold{{kind: "HostnameConfig", path: v1("hostname")}}},
-		{name: "TimeSyncConfig", on: "w", text: fixed("apiVersion: v1alpha1\nkind: TimeSyncConfig\nntp:\n  servers:\n    - time.cloudflare.com\n    - 0.pool.ntp.org\n"),
+		{name: "TimeSyncConfig", on: "cp", // the worker keeps machine.time of the case above, which Talos refuses beside it
+			text:   fixed("apiVersion: v1alpha1\nkind: TimeSyncConfig\nntp:\n  servers:\n    - time.cloudflare.com\n    - 0.pool.ntp.org\n"),
 			holds:  []mxHold{{kind: "TimeSyncConfig", path: v1("ntp", "servers"), want: "0.pool.ntp.org"}},
 			effect: get("0.pool.ntp.org", true, "timeservers")},
 		{name: "ResolverConfig, a search domain", on: "w", net: true, text: func(e *mxEnv) string {
@@ -1153,12 +1219,18 @@ func mxCases() []mxCase {
 			revert: func(*mxEnv) []mxHold {
 				return []mxHold{{kind: "KubeNodeConfig", path: v1("annotations", "minosd.io/matrix"), absent: true}}
 			}},
+		{name: "KubeNodeConfig taint on a worker", on: "w", line: "1.14", refusedBy: client.MachineApplyReasonTaintOnWorker,
+			text: fixed("apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  minosd.io/matrix: \"1:NoSchedule\"\n")},
 		{name: "KubeAPIServerConfig certExtraSANs", on: "cp", line: "1.14", text: fixed("apiVersion: v1alpha1\nkind: KubeAPIServerConfig\ncertExtraSANs:\n  - matrix-api.minosd.invalid\n"),
 			holds: []mxHold{{kind: "KubeAPIServerConfig", path: v1("certExtraSANs"), want: "matrix-api.minosd.invalid"}}},
 		{name: "SysctlConfig", on: "w", line: "1.14", text: fixed("apiVersion: v1alpha1\nkind: SysctlConfig\nparams:\n  net.ipv4.tcp_keepalive_intvl: \"74\"\n"),
 			holds:  []mxHold{{kind: "SysctlConfig", path: v1("params", "net.ipv4.tcp_keepalive_intvl"), want: "74"}},
 			effect: read("/proc/sys/net/ipv4/tcp_keepalive_intvl", "74", true)},
-		{name: "KernelModuleConfig", on: "w", line: "1.14", text: fixed("apiVersion: v1alpha1\nkind: KernelModuleConfig\nname: vrf\n"),
+		// A document of its header alone brings no field to the patches
+		// form: refused at save, "empty".
+		{name: "KernelModuleConfig, its name alone", on: "w", line: "1.14", saveRefusedBy: "empty",
+			text: fixed("apiVersion: v1alpha1\nkind: KernelModuleConfig\nname: vrf\n")},
+		{name: "KernelModuleConfig", on: "w", line: "1.14", text: fixed("apiVersion: v1alpha1\nkind: KernelModuleConfig\nname: vrf\nparameters: []\n"),
 			holds:  []mxHold{{kind: "KernelModuleConfig", name: "vrf"}},
 			effect: get("vrf", true, "kernelmodulespecs")},
 		{name: "EnvironmentConfig", on: "w", line: "1.14", text: fixed("apiVersion: v1alpha1\nkind: EnvironmentConfig\nvariables:\n  MINOSD_MATRIX_DOC: \"1\"\n"),
