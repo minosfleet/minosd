@@ -322,12 +322,29 @@ const wholeLogIntent = "version: v1alpha1\nmachine:\n  token: !kept\n  sysctls:\
 // the hub would have made it, and gives the path it sets.
 func (st *logStand) toWhole() intent.Path {
 	st.t.Helper()
-	digest := intent.Digest(wholeLogIntent)
+	st.toWholeSet(wholeLogIntent)
+	return intent.Path{Document: "v1alpha1", Path: "machine.sysctls.a"}
+}
+
+// toWholeSet makes the version the request applies one of the whole form
+// with this text and these layers, the request bound to the set's digest.
+func (st *logStand) toWholeSet(text string, layers ...store.IntentLayer) {
+	st.t.Helper()
 	if err := st.db.Write(st.ctx, func(q store.Queries) error {
-		if err := q.PutClusterIntent(st.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: wholeLogIntent, Form: string(server.IntentFormWhole),
-			Version: 1, Digest: digest, SavedByKind: "anonymous", Etag: "e"}); err != nil {
+		if err := q.PutClusterIntent(st.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Form: string(server.IntentFormWhole),
+			Version: 1, Digest: intent.Digest(text), SavedByKind: "anonymous", Etag: "e"}); err != nil {
 			return err
 		}
+		for _, l := range layers {
+			if err := q.PutIntentLayer(st.ctx, l); err != nil {
+				return err
+			}
+		}
+		set, _, err := readIntentSet(st.ctx, q, "cl-1")
+		if err != nil {
+			return err
+		}
+		digest := set.digest
 		r, err := q.GetApplyRequest(st.ctx, st.request)
 		if err != nil {
 			return err
@@ -340,7 +357,6 @@ func (st *logStand) toWhole() intent.Path {
 	}); err != nil {
 		st.t.Fatal(err)
 	}
-	return intent.Path{Document: "v1alpha1", Path: "machine.sysctls.a"}
 }
 
 // built is a built step naming the paths.
@@ -394,6 +410,51 @@ func TestAWholeLogIsHeldToTheVersionsPaths(t *testing.T) {
 	b := (*m.Steps)[0]
 	if b.Paths == nil || len(*b.Paths) != 2 || (*b.Paths)[0].Path != held.Path || (*b.Paths)[1].Path != kept.Path {
 		t.Errorf("the paths kept: %+v", b.Paths)
+	}
+	if b.PathsLeftOut == nil || *b.PathsLeftOut != 1 {
+		t.Errorf("the paths left out: %v", b.PathsLeftOut)
+	}
+}
+
+// A layer's paths are kept too: the log is held to every part of the set,
+// not to the base alone; a path of no part is still left out.
+func TestAWholeLogKeepsALayersPaths(t *testing.T) {
+	st := newLogStand(t)
+	st.toWholeSet(wholeLogIntent, store.IntentLayer{ID: "ly-l", ClusterID: "cl-1", Target: `{"kind":"labels","labels":{"pool":"a"}}`,
+		Patches: "version: v1alpha1\nmachine:\n  sysctls:\n    b: \"3\"\n", SavedByKind: "anonymous", Etag: "e"})
+	layer := intent.Path{Document: "v1alpha1", Path: "machine.sysctls.b"}
+	foreign := intent.Path{Document: "v1alpha1", Path: "machine.sysctls.c"}
+	if err := st.report(st.built(layer, foreign)); err != nil {
+		t.Fatalf("the report is refused: %v", err)
+	}
+	m := st.read()
+	if m.Steps == nil || len(*m.Steps) != 1 {
+		t.Fatalf("the log reads %+v", m.Steps)
+	}
+	b := (*m.Steps)[0]
+	if b.Paths == nil || len(*b.Paths) != 1 || (*b.Paths)[0].Path != layer.Path {
+		t.Errorf("the paths kept: %+v", b.Paths)
+	}
+	if b.PathsLeftOut == nil || *b.PathsLeftOut != 1 {
+		t.Errorf("the paths left out: %v", b.PathsLeftOut)
+	}
+}
+
+// A set of the whole form this hub no longer takes keeps no path of its
+// log: each is counted, though the text names it.
+func TestAWholeSetTheHubRefusesKeepsNoPath(t *testing.T) {
+	st := newLogStand(t)
+	st.toWholeSet("version: v1alpha1\nmachine:\n  token: abcdef.0123456789abcdef\n  sysctls:\n    a: \"2\"\n")
+	if err := st.report(st.built(intent.Path{Document: "v1alpha1", Path: "machine.sysctls.a"})); err != nil {
+		t.Fatalf("the report is refused: %v", err)
+	}
+	m := st.read()
+	if m.Steps == nil || len(*m.Steps) != 1 {
+		t.Fatalf("the log reads %+v", m.Steps)
+	}
+	b := (*m.Steps)[0]
+	if b.Paths != nil && len(*b.Paths) != 0 {
+		t.Errorf("paths kept: %+v", *b.Paths)
 	}
 	if b.PathsLeftOut == nil || *b.PathsLeftOut != 1 {
 		t.Errorf("the paths left out: %v", b.PathsLeftOut)
