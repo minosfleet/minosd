@@ -95,4 +95,14 @@ func TestInstallBesideTheUnattendedInstallConfigIsAnError(t *testing.T) {
 	}) {
 		t.Errorf("no error for machine.install beside the UnattendedInstallConfig the worker holds:%s", show(ps))
 	}
+	// The schema's word on the field is corrected: Talos refuses it here.
+	if !find(ps, func(p Problem) bool {
+		return p.Severity == Warning && p.Path == "machine.install" &&
+			strings.HasSuffix(p.Message, "; Talos refuses it on machines of this cluster (the conflict at machine.install)")
+	}) {
+		t.Errorf("the schema's warning does not say Talos refuses machine.install here:%s", show(ps))
+	}
+	if find(ps, func(p Problem) bool { return strings.Contains(p.Message, "Talos still takes it") }) {
+		t.Errorf("the schema says Talos takes what the cluster refuses:%s", show(ps))
+	}
 }
