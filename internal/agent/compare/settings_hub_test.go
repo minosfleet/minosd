@@ -153,3 +153,28 @@ func TestKeptInRendering(t *testing.T) {
 		t.Errorf("kept %+v, want %+v", got, want)
 	}
 }
+
+// A removal whose path the rendering still holds is said through Compare:
+// on the 1.13 contract `machine.install.wipe` has no omitempty in Talos's
+// types (InstallConfig.InstallWipe), so Talos writes it back however it
+// is removed. Every machine reports the removal invalid, with the
+// message that Talos keeps it, and the hub keeps that report.
+func TestSettingsRemovalTheRenderingHoldsIsSaid(t *testing.T) {
+	machines := lineCluster(t, "1.13", "", "")
+	p := settingsPass(machines, lineTags["1.13"])
+	in := settingsIntent("1.13", "machine:\n  install:\n    wipe: !remove\n", nil)
+	got := p.Compare(context.Background(), in, settingsAddrs[:2])
+	if len(got) != 2 {
+		t.Fatalf("reports %+v", got)
+	}
+	want := linkclient.PathResult{Document: "v1alpha1", Path: "machine.install.wipe", State: linkclient.Invalid, Message: intent.MsgSettingsTalosKeeps}
+	for _, r := range got {
+		if r.NotCompared || len(r.Paths) != 1 || r.Paths[0] != want {
+			t.Errorf("machine %s reports %+v, want %+v", r.Machine, r, want)
+			continue
+		}
+		if _, err := hubHolds(t, in, r); err != nil {
+			t.Errorf("machine %s: the hub refuses the report: %v", r.Machine, err)
+		}
+	}
+}

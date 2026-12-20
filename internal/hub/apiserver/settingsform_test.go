@@ -337,6 +337,27 @@ func TestAnImportIsSavedInTheSettingsForm(t *testing.T) {
 		}
 		return nil
 	})
+	// An edit of the text keeps the form, the contract and the machines
+	// the import read: only an import replaces them.
+	edited := "machine:\n  sysctls:\n    net.core.somaxconn: \"2048\"\n"
+	replaced, err := h.s.ReplaceClusterIntent(op, server.ReplaceClusterIntentRequestObject{ClusterId: "cl-1",
+		Params: server.ReplaceClusterIntentParams{IfMatch: `"` + got.Body.Etag + `"`}, Body: &server.ClusterIntentReplace{Patches: &edited}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := replaced.(server.ReplaceClusterIntent200JSONResponse); !ok {
+		t.Fatalf("the edit: %#v", replaced)
+	}
+	h.write(func(q store.Queries) error {
+		row, err := q.GetClusterIntent(h.ctx, "cl-1")
+		if err != nil {
+			return err
+		}
+		if row.Form != "settings" || row.Contract != "1.14" || !slices.Equal(coveredMachines(row.MachineIds), slices.Sorted(slices.Values(h.ids))) || row.Patches != edited {
+			t.Errorf("the edited intent: form %s contract %s covers %v text %q", row.Form, row.Contract, row.MachineIds, row.Patches)
+		}
+		return nil
+	})
 }
 
 // The link's Hello records the session in which the agent said it builds
