@@ -12,6 +12,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/api/client"
 	"github.com/minosfleet/minosd/internal/describe"
+	"github.com/minosfleet/minosd/internal/machinekeys"
 )
 
 // runDescribePlan compares a description's versions with the cluster as
@@ -98,6 +99,20 @@ func runDescribePlan(ctx context.Context, args []string, stdout, stderr io.Write
 			fmt.Fprintf(stdout, "%s: %s; the hub has no version of the cluster to compare with\n", p.Kind, p.Declared)
 		}
 	}
+	switch lines, err := otherRoles(ctx, c, clusterID, d); {
+	case err != nil:
+		// The versions' and files' verdicts stand; a machine of another
+		// role is then not ruled out.
+		fmt.Fprintf(stdout, "machines: not compared: %v\n", err)
+		if detailed && code == 0 {
+			code = 1
+		}
+	case len(lines) > 0:
+		for _, l := range lines {
+			fmt.Fprintf(stdout, "machines: %s\n", l)
+		}
+		code = 1
+	}
 	u, err := localUpload(file, d)
 	if err != nil {
 		return fail(1, err)
@@ -149,4 +164,103 @@ func seenOf(o *client.ClusterObserved) (talos, kube describe.Seen) {
 		}
 	}
 	return talos, kube
+}
+
+// otherRoles says, for each layer of the cluster's intent whose keys the
+// agent matched to one machine that is not of the role the layer gives,
+// which machine of the description it is and what it is: the layer then
+// reaches no machine and the hub makes no apply request. The machine is
+// named as the description names the one with those keys; the hub's
+// layers are of the description it keeps, which may be older than d.
+func otherRoles(ctx context.Context, c *client.ClientWithResponses, clusterID string, d *describe.Description) ([]string, error) {
+	var out []string
+	var cursor *client.PageParamsCursor
+	for range 100 {
+		resp, err := c.ListIntentLayersWithResponse(ctx, clusterID, &client.ListIntentLayersParams{Cursor: cursor})
+		if err != nil {
+			return nil, fmt.Errorf("could not ask the hub: %v", unwrapURLError(err))
+		}
+		if e := refusedCredential(resp.StatusCode()); e != nil {
+			return nil, e
+		}
+		if resp.StatusCode() != http.StatusOK || resp.JSON200 == nil {
+			return nil, fmt.Errorf("the hub answered %d to the read of the intent's layers", resp.StatusCode())
+		}
+		for _, l := range resp.JSON200.Items {
+			if l.Matched == nil || l.Matched.State != client.IntentMatchOtherRole {
+				continue
+			}
+			mt, err := l.Target.AsIntentLayerMatchTarget()
+			if err != nil || mt.Role == nil {
+				out = append(out, fmt.Sprintf("layer %s: its keys match a machine that is not of the role it gives: it reaches no machine", printable(l.Id)))
+				continue
+			}
+			described, is := roleWords(string(*mt.Role))
+			out = append(out, fmt.Sprintf("%s is described as %s and is %s: its layers reach no machine, and the hub makes no apply request; give it role: %s", describedName(d, mt.Match), described, is, otherRole(string(*mt.Role))))
+		}
+		if resp.JSON200.NextCursor == nil {
+			return dedupe(out), nil
+		}
+		next := client.PageParamsCursor(*resp.JSON200.NextCursor)
+		cursor = &next
+	}
+	return nil, errors.New("the hub's list of the intent's layers did not end")
+}
+
+// roleWords are a role and the other one, each with its article.
+func roleWords(role string) (described, is string) {
+	if role == describe.RoleControlPlane {
+		return "a control plane", "a worker"
+	}
+	return "a worker", "a control plane"
+}
+
+func otherRole(role string) string {
+	if role == describe.RoleControlPlane {
+		return describe.RoleWorker
+	}
+	return describe.RoleControlPlane
+}
+
+// describedName is the name d gives the machine with the keys of m, in the
+// form the hub keeps keys; the keys themselves when d names none.
+func describedName(d *describe.Description, m client.IntentLayerMatch) string {
+	keys := machinekeys.Keys{Hostname: deref(m.Hostname), Address: deref(m.Address), MAC: deref(m.Mac), Serial: deref(m.Serial)}
+	for _, dm := range d.Machines {
+		var k machinekeys.Keys
+		switch dm.Match.Key {
+		case "hostname":
+			k.Hostname = dm.Match.Value
+		case "address":
+			k.Address = dm.Match.Value
+		case "mac":
+			k.MAC = dm.Match.Value
+		case "serial":
+			k.Serial = dm.Match.Value
+		default:
+			continue
+		}
+		if checked, problem := machinekeys.Check(k); problem == "" && checked == keys {
+			return printable(dm.Name)
+		}
+	}
+	var parts []string
+	for _, f := range []struct{ n, v string }{{"hostname", keys.Hostname}, {"address", keys.Address}, {"mac", keys.MAC}, {"serial", keys.Serial}} {
+		if f.v != "" {
+			parts = append(parts, f.n+"="+f.v)
+		}
+	}
+	return "the machine with " + printable(strings.Join(parts, ", "))
+}
+
+// dedupe keeps the first of equal lines: a machine with several layers is
+// said once.
+func dedupe(lines []string) []string {
+	var out []string
+	for _, l := range lines {
+		if !slices.Contains(out, l) {
+			out = append(out, l)
+		}
+	}
+	return out
 }

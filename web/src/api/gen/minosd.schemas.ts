@@ -2614,13 +2614,21 @@ export interface IntentLayerMatch {
 
 /**
  * Reaches the one machine that has every key given, as the cluster's agent matches them. When no
- * machine has them, or several do, or the agent has not matched them yet, the layer reaches no
- * machine and no apply request is made on the intent (machineLayerUnresolved). Of the rank of a
- * machine target. Only in an intent of the patches form.
+ * machine has them, or several do, or the agent has not matched them yet, or the one machine is
+ * not of the role given, the layer reaches no machine and no apply request is made on the intent
+ * (machineLayerUnresolved). Of the rank of a machine target. Only in an intent of the patches
+ * form.
  */
 export interface IntentLayerMatchTarget {
   kind: IntentLayerMatchTargetKind;
   match: IntentLayerMatch;
+  /**
+     * The role the owner says the machine has (a cluster description writes the role it gives the
+     * machine). Not a key: once the keys give one machine, the agent reads the machine's own type
+     * from Talos, and the layer reaches the machine only when it is this role (otherRole when it is
+     * the other).
+     */
+  role?: MachineRole;
   [key: string]: unknown;
 }
 
@@ -5112,6 +5120,7 @@ export const IntentMatchState = {
   IntentMatchSeveral: 'several',
   IntentMatchUnread: 'unread',
   IntentMatchUnknown: 'unknown',
+  IntentMatchOtherRole: 'otherRole',
 } as const;
 
 /**
@@ -5121,8 +5130,8 @@ export const IntentMatchState = {
 export interface IntentLayerMatched {
   state: IntentMatchState;
   /**
-     * The machines that have every key given: the one when matched, each when several (at most 256),
-     * none otherwise.
+     * The machines that have every key given: the one when matched or otherRole, each when several
+     * (at most 256), none otherwise.
      * @maxItems 256
      */
   machineIds: string[];

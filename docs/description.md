@@ -153,8 +153,9 @@ Each push makes the cluster's intent its next version: role layers for
 `to: all` and `to: role`, which reach every machine of the cluster of
 that role, listed in the file or not; a layer for each member of a
 group and for each machine, matched in the cluster by its key; in the
-order above. Check a machine's `role` in the file: the hub does not yet
-compare it with the cluster's. The first push over an intent written
+order above. A machine's own or group layer reaches it only with the
+`role` the file gives; else no apply is made, and `describe plan` says
+so. The first push over an intent written
 apart needs `--replace-intent`. While a description is kept, only a push
 changes the intent; its other writes are refused until the description
 is deleted (the card's "Delete the description…", or `minosctl describe
