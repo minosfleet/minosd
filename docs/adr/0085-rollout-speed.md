@@ -38,5 +38,5 @@ after a first that passed, control planes always alone.
 
 Later (2026-12-20): the gate of every control plane, before a batch or a
 control plane: one failing is read every poll for up to 80 s, passing
-after three reads in a row, then once more. A flap with good stretches
-of three reads passes, as after a try.
+after three reads in a row, then, the run's term asked again, once
+more. A flap with good stretches of three reads passes, as after a try.

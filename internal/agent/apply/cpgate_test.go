@@ -120,6 +120,21 @@ func TestAFlappingControlPlaneStopsTheWorkers(t *testing.T) {
 	}
 }
 
+// At a control plane's turn too, one passing read after a failed one is
+// not enough: a control plane that never passes Stable reads in a row
+// within the settling time refuses the turn, and nothing is applied.
+func TestAFlappingControlPlaneRefusesAControlPlanesTurn(t *testing.T) {
+	c := newCluster(t, "1.13", "cp", "cp")
+	c.byHost("cp-b").sickPattern = "xoo"
+	began := c.clock.Now()
+	r := chosenRun(t, c, c.byHost("cp-a").addr)
+	wantOutcome(t, c, r, "cp-a refused notHealthyBefore", "cp-b notChosen")
+	wantApplies(t, c)
+	if took := c.clock.Now().Sub(began); took < DefaultSettle-DefaultPoll {
+		t.Errorf("the gate ended after %s, want the whole settling time %s", took, DefaultSettle)
+	}
+}
+
 // resultOf is the result of the machine of this host name.
 func resultOf(t *testing.T, c *cluster, r Report, host string) MachineResult {
 	t.Helper()
