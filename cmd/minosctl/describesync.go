@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/minosfleet/minosd/internal/api/client"
@@ -19,9 +22,11 @@ import (
 
 // pulledFile is where pull and push keep what the hub last said of the
 // description in a directory: the version a push is made over. It holds no
-// secret: a cluster id, a version and its tag. For an export (the hub kept
-// no description), it holds the intent's version the export was made from
-// instead, and no tag: the first push replaces that version and no other.
+// secret: a cluster id, a version and its tag, and the SHA-256 of each
+// file written, by which the next pull tells a file edited here. For an
+// export (the hub kept no description), it holds the intent's version the
+// export was made from instead of a version and tag: the first push
+// replaces that version and no other.
 const pulledFile = ".minosd-description.json"
 
 type pulled struct {
@@ -33,6 +38,14 @@ type pulled struct {
 	// intent's version it was made from, absent when there was none.
 	Export        bool   `json:"export,omitempty"`
 	IntentVersion *int64 `json:"intentVersion,omitempty"`
+	// Files maps each path written to the SHA-256 of its text, in hex.
+	// A record of an older minosctl has none.
+	Files map[string]string `json:"files,omitempty"`
+}
+
+func digestOf(text []byte) string {
+	sum := sha256.Sum256(text)
+	return hex.EncodeToString(sum[:])
 }
 
 // wholeIntentType is the problem type of the hub's 409 to a description
@@ -67,26 +80,38 @@ func readPulled(dir string) (*pulled, error) {
 	if err := json.Unmarshal(b, &p); err != nil || p.ClusterID == "" || (p.Etag == "") != p.Export {
 		return nil, fmt.Errorf("%s is not what minosctl writes: remove it, then pull", pulledFile)
 	}
+	// A path no pull writes is never removed on the record's word.
+	for f := range p.Files {
+		if pullable(f) != "" {
+			return nil, fmt.Errorf("%s is not what minosctl writes: remove it, then pull", pulledFile)
+		}
+	}
 	return &p, nil
 }
 
+// writePulled records the description's version and the digest of each
+// of its files: what is in the directory after the pull or push.
 func writePulled(dir, hub string, d *client.ClusterDescription) error {
-	b, err := json.MarshalIndent(pulled{Hub: hub, ClusterID: d.ClusterId, Version: d.Version, Etag: d.Etag}, "", "  ")
-	if err != nil {
-		return err
-	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	return writeFresh(root, pulledFile, append(b, '\n'))
+	return writeRecord(dir, pulled{Hub: hub, ClusterID: d.ClusterId, Version: d.Version, Etag: d.Etag}, d.Files)
 }
 
 // writeExported records in dir that its files are the export of the
-// intent's version v (nil: the cluster had no intent).
-func writeExported(dir, hub, clusterID string, v *int64) error {
-	b, err := json.MarshalIndent(pulled{Hub: hub, ClusterID: clusterID, Export: true, IntentVersion: v}, "", "  ")
+// intent's version v (nil: the cluster had no intent), with the digest
+// of each, as a pull of a description does.
+func writeExported(dir, hub, clusterID string, v *int64, files []client.DescriptionFile) error {
+	return writeRecord(dir, pulled{Hub: hub, ClusterID: clusterID, Export: true, IntentVersion: v}, files)
+}
+
+// writeRecord writes rec with the digest of each file of files that has
+// its text.
+func writeRecord(dir string, rec pulled, files []client.DescriptionFile) error {
+	rec.Files = map[string]string{}
+	for _, f := range files {
+		if f.Text != nil {
+			rec.Files[f.Path] = digestOf([]byte(*f.Text))
+		}
+	}
+	b, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -186,6 +211,94 @@ func placeable(root *os.Root, p string, all []client.DescriptionFile) string {
 		return "is there and is not a plain file"
 	}
 	return ""
+}
+
+// pullPlan is what a pull does to the files already in its directory,
+// besides writing the hub's: the files the last pull wrote, unedited,
+// that the hub no longer names go; those edited stay; and every file
+// whose text would be lost is a refusal, unless the pull is forced.
+type pullPlan struct {
+	remove   []string
+	kept     []string
+	refusals []string
+}
+
+// planPull compares the directory with the record of the last pull and
+// with the files the hub names. Without a record, anything in the
+// directory but hidden entries (.git, .gitignore: a pull writes no hidden
+// path) is a refusal: nothing tells what a pull wrote there.
+func planPull(root *os.Root, last *pulled, files []client.DescriptionFile) (pullPlan, error) {
+	var plan pullPlan
+	if last == nil {
+		f, err := root.Open(".")
+		if err != nil {
+			return plan, err
+		}
+		names, err := f.Readdirnames(-1)
+		f.Close()
+		if err != nil {
+			return plan, err
+		}
+		slices.Sort(names)
+		for _, n := range names {
+			if !describe.Hidden(n) {
+				plan.refusals = append(plan.refusals, n+": here, and the directory holds no record of a pull ("+pulledFile+")")
+			}
+		}
+		return plan, nil
+	}
+	named := map[string]bool{}
+	for _, f := range files {
+		named[f.Path] = true
+		b, err := root.ReadFile(filepath.FromSlash(f.Path))
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			continue
+		case err != nil:
+			return plan, err
+		case string(b) == *f.Text:
+			continue
+		}
+		switch d, ok := last.Files[f.Path]; {
+		case !ok:
+			plan.refusals = append(plan.refusals, f.Path+": not written by the last pull")
+		case d != digestOf(b):
+			plan.refusals = append(plan.refusals, f.Path+": edited since the last pull")
+		}
+	}
+	var gone []string
+	for p := range last.Files {
+		if !named[p] {
+			gone = append(gone, p)
+		}
+	}
+	slices.Sort(gone)
+	for _, p := range gone {
+		st, err := root.Lstat(filepath.FromSlash(p))
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			continue
+		case err != nil:
+			return plan, err
+		}
+		// Removed only as a plain file reached through real directories,
+		// with the text the last pull wrote.
+		edited := !st.Mode().IsRegular() || placeable(root, p, nil) != ""
+		if !edited {
+			b, err := root.ReadFile(filepath.FromSlash(p))
+			if err != nil {
+				return plan, err
+			}
+			edited = digestOf(b) != last.Files[p]
+		}
+		if edited {
+			plan.kept = append(plan.kept, p)
+			plan.refusals = append(plan.refusals, p+": edited since the last pull, and the description no longer names it")
+		} else {
+			plan.remove = append(plan.remove, p)
+		}
+	}
+	return plan, nil
 }
 
 // localUpload reads the files a push sends: the description file by its
@@ -290,9 +403,11 @@ func runDescribePull(ctx context.Context, args []string, stdout, stderr io.Write
 	fs := newFlagSet("describe pull", "minosctl describe pull writes the cluster's description, as the hub keeps it, to a directory.", stderr)
 	var hub hubFlags
 	var clusterID, out string
+	var force bool
 	hub.register(fs)
 	fs.StringVar(&clusterID, "cluster-id", "", "the cluster `ID`")
 	fs.StringVar(&out, "out", "", "the `directory` to write the files to")
+	fs.BoolVar(&force, "force", false, "replace files in the directory that the last pull did not write as they are")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -334,11 +449,13 @@ func runDescribePull(ctx context.Context, args []string, stdout, stderr io.Write
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		return fail(1, err)
 	}
-	if last, err := readPulled(out); err != nil {
+	last, err := readPulled(out)
+	switch {
+	case err != nil:
 		return fail(1, err)
-	} else if last != nil && last.ClusterID != clusterID {
+	case last != nil && last.ClusterID != clusterID:
 		return fail(1, fmt.Errorf("%s holds a description of cluster %s: pull into another directory", out, printable(last.ClusterID)))
-	} else if last != nil && !last.Export && ex != nil {
+	case last != nil && !last.Export && ex != nil:
 		return fail(1, fmt.Errorf("the hub has no description of the cluster now, and %s holds one pulled before: pull the export of its intent into another directory", out))
 	}
 	// Through the directory itself: a path the hub names never leads out
@@ -356,6 +473,21 @@ func runDescribePull(ctx context.Context, args []string, stdout, stderr io.Write
 			return fail(1, fmt.Errorf("%s: %s: nothing written", printable(f.Path), why))
 		}
 	}
+	// Nothing edited here is lost unless asked: a file the hub names is
+	// replaced, and one it no longer names removed, only as the last pull
+	// wrote it.
+	plan, err := planPull(root, last, files)
+	if err != nil {
+		return fail(1, err)
+	}
+	if len(plan.refusals) > 0 && !force {
+		fmt.Fprintf(stderr, "minosctl describe pull: %s holds what this pull would lose; nothing written:\n", out)
+		for _, r := range plan.refusals {
+			fmt.Fprintf(stderr, "  %s\n", printable(r))
+		}
+		fmt.Fprintln(stderr, "Keep your changes elsewhere, or pull into an empty directory; --force replaces them (an edited file the description no longer names stays)")
+		return 1
+	}
 	for _, f := range files {
 		if dir := path.Dir(f.Path); dir != "." {
 			if err := root.MkdirAll(filepath.FromSlash(dir), 0o755); err != nil {
@@ -366,12 +498,21 @@ func runDescribePull(ctx context.Context, args []string, stdout, stderr io.Write
 			return fail(1, err)
 		}
 	}
+	for _, p := range plan.remove {
+		if err := root.Remove(filepath.FromSlash(p)); err != nil {
+			return fail(1, err)
+		}
+		fmt.Fprintf(stdout, "removed %s: the description no longer names it\n", printable(p))
+	}
+	for _, p := range plan.kept {
+		fmt.Fprintf(stdout, "kept %s: edited here, and the description no longer names it\n", printable(p))
+	}
 	if ex != nil {
 		from := "its machines and versions only: the cluster has no intent"
 		if ex.IntentVersion != nil {
 			from = fmt.Sprintf("its intent's version %d", *ex.IntentVersion)
 		}
-		if err := writeExported(out, base, clusterID, ex.IntentVersion); err != nil {
+		if err := writeExported(out, base, clusterID, ex.IntentVersion, files); err != nil {
 			return fail(1, err)
 		}
 		only := "only while the cluster still has no intent"
