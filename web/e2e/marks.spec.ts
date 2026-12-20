@@ -81,7 +81,7 @@ async function inkOf(page: Page, el: Locator): Promise<Ink> {
   );
 }
 
-test("the marks of an apply's circles sit in the middle of their circle", async ({ page, request }) => {
+test("the marks of an apply's circles sit in the middle of their circle", async ({ page, request, browserName }) => {
   const w = watch(page, WRITE);
   // The demo fleet's prod-us-gw has a failed request: a confirmed machine, one Talos took back, and things to do.
   const cl = await clusterId(request, WRITE, "prod-us-gw");
@@ -108,6 +108,9 @@ test("the marks of an apply's circles sit in the middle of their circle", async 
   await expect(rowDots).toHaveCount(2);
   expect(await stepDots.count()).toBeGreaterThan(10);
   expect(await numbers.count()).toBeGreaterThan(0);
+  // The page is clean before any screenshot: in WebKit each screenshot injects a stylesheet of
+  // Playwright's own, which the page's policy refuses, and that refusal alone is set aside below.
+  expect(w.problems).toEqual([]);
   const off: string[] = [];
   let seen = 0;
   for (const [what, all] of [
@@ -118,7 +121,6 @@ test("the marks of an apply's circles sit in the middle of their circle", async 
     for (const el of await all.all()) {
       const m = await inkOf(page, el);
       const said = `${what} ${await el.evaluate((e) => `${e.className} "${e.textContent ?? ""}" ${e.getAttribute("aria-label") ?? ""}`)}: ${m.dx.toFixed(2)}, ${m.dy.toFixed(2)} (${m.ink} px)`;
-      console.log(said);
       if (m.ink === 0) {
         off.push(`${said}: no mark seen`);
         continue;
@@ -131,5 +133,6 @@ test("the marks of an apply's circles sit in the middle of their circle", async 
   }
   expect(seen).toBeGreaterThan(12);
   expect(off).toEqual([]);
-  expect(w.problems).toEqual([]);
+  const own = "console error: Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive";
+  expect(w.problems.filter((p) => !(browserName === "webkit" && p.startsWith(own)))).toEqual([]);
 });
