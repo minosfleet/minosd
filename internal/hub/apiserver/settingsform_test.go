@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -399,5 +400,49 @@ func TestTheHelloRecordsTheSettingsForm(t *testing.T) {
 	}
 	if in, _ := h.linkIntent(); in != nil {
 		t.Fatalf("given to a later session that did not say it: %v", in)
+	}
+}
+
+// A save of an import in the settings form is held to the bound of the
+// agent's read as one of the whole form: two machines whose own settings
+// together pass it are refused with 409 tooLarge, and the intent stays.
+func TestASettingsSaveIsHeldToTheIntentBound(t *testing.T) {
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+	op := auth.WithPrincipal(h.ctx, &auth.Principal{Kind: auth.KindUser, UserID: "us-1", Grants: []auth.Grant{{Role: auth.Operator, Clusters: []string{"cl-1"}}}})
+	read := "version: v1alpha1\nmachine:\n  type: !kept\n"
+	own := func(key string, n int) string {
+		return "machine:\n  sysctls:\n    " + key + ": \"" + strings.Repeat("x", n) + "\"\n"
+	}
+	save := func(id string, n int) server.SaveConfigImportResponseObject {
+		t.Helper()
+		h.putReadImport(id, []view.ImportMachine{
+			{ID: h.ids[0], Role: "controlplane", Text: read, Settings: own("a", n), Contract: "1.14"},
+			{ID: h.ids[1], Role: "worker", Text: read, Settings: own("b", n), Contract: "1.14"},
+		})
+		settings, key := server.IntentFormSettings, "k-"+id
+		var version *int64
+		h.write(func(q store.Queries) error {
+			if row, err := q.GetClusterIntent(h.ctx, "cl-1"); err == nil {
+				version = &row.Version
+			}
+			return nil
+		})
+		resp, err := h.s.SaveConfigImport(op, server.SaveConfigImportRequestObject{ClusterId: "cl-1", Id: id, Body: &server.ConfigImportSave{Form: &settings, IntentVersion: version},
+			Params: server.SaveConfigImportParams{IdempotencyKey: &key}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	if resp, ok := save("ci-small", 1<<10).(server.SaveConfigImport201JSONResponse); !ok || resp.Body.Form != server.IntentFormSettings {
+		t.Fatalf("a save within the bound: %#v", resp)
+	}
+	before := hubIntentOf(t, h).Version
+	p, ok := save("ci-large", 140<<10).(server.SaveConfigImport409ApplicationProblemPlusJSONResponse)
+	if !ok || p.Conflict != server.ConfigImportConflictTooLarge || p.Type == nil || *p.Type != intentTooLargeType {
+		t.Fatalf("a save past the bound: %#v", p)
+	}
+	if v := hubIntentOf(t, h).Version; v != before {
+		t.Errorf("a refused save left version %d, was %d", v, before)
 	}
 }
