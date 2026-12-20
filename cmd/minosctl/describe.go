@@ -52,7 +52,9 @@ agent compares and an apply request applies.
         write the hub's description to DIR, the files as they were
         pushed, and .minosd-description.json. With no description on
         the hub, write the export of the cluster's intent instead, to
-        review and push with --replace-intent
+        review and push with --replace-intent; the file then names the
+        intent's version, and the push is refused when the intent is
+        another version by then (pull again, or --force replaces it)
   minosctl describe delete --cluster-id ID --version N
         delete the description on the hub, the version N you read and
         no later one. Nothing in the cluster changes; the intent stays
