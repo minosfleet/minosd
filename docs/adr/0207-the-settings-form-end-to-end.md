@@ -20,17 +20,19 @@ nor apply it, and the agent's refusals stayed in its log.
   ends it refused.
 - `form=settings` asks the import for that form. The proposal names its
   form and contract, and holds no part unless every machine read has
-  settings of one contract; a save then fails with `settingsNotReady`.
-  The whole form stays the default.
+  settings of one contract (a save fails with `settingsNotReady`).
 - A report names only what does not match. The hub cannot make the base,
-  so it holds each path to the merged settings of the parts that reach
-  the machine: a difference under the part whose value takes effect, a
-  path no setting gives marked `talosDefault`, as every extra path is.
-- Settings the agent cannot give to a machine are invalid entries with
-  one of two fixed messages, at a path the settings name, above one, or
-  a document. Such a machine is not compared for an apply.
-- An apply request is judged and bound as one of the whole form, without
-  covered machines. Render, export, preview and revert refuse the form.
+  so it holds each path to the merged settings that reach the machine: a
+  difference under the part whose value takes effect; an extra path
+  under the part that removes it, or, where none does, as `talosDefault`.
+- Settings the agent cannot give to a machine (parts that merge
+  otherwise than Talos, a kept value the machine lacks, a removal Talos
+  keeps) are invalid entries with a fixed message, at a path the
+  settings name, above one, or a document: not compared for an apply.
+- An apply request is judged and bound as one of the whole form, and
+  reaches only the machines the import read; a re-import covers a new
+  one. Render, preview and revert refuse the form; export leaves it out
+  and says so.
 
 ## Consequences
 

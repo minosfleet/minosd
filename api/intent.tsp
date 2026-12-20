@@ -132,9 +132,10 @@ model ClusterIntent {
   descriptionVersion?: int64;
 
   /**
-   * Only for the whole form: the machines the intent covers, the machines of the config import it
-   * was saved from. An apply reaches no other machine; a machine that joined later is not in the
-   * configuration until the cluster is imported again (which replaces the text and every layer).
+   * Only for the whole and the settings form: the machines the intent covers, the machines of the
+   * config import it was saved from. An apply reaches no other machine; a machine that joined later is
+   * not in the configuration until the cluster is imported again (which replaces the text and every
+   * layer).
    */
   @visibility(Lifecycle.Read)
   @maxItems(256)
@@ -796,7 +797,7 @@ model ClusterIntentVersion {
   @visibility(Lifecycle.Read)
   contract?: TalosLine;
 
-  /** Only for the whole form, in a read of one version: the machines it covers. */
+  /** Only for the whole and the settings form, in a read of one version: the machines it covers. */
   @visibility(Lifecycle.Read)
   @maxItems(256)
   machineIds?: string[];

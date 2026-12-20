@@ -56,14 +56,15 @@ func intentView(r store.ClusterIntent) server.ClusterIntent {
 	if v.Form == server.IntentFormSettings && r.Contract != "" {
 		v.Contract = ptr(server.TalosLine(r.Contract))
 	}
-	if v.Form == server.IntentFormWhole {
+	if v.Form == server.IntentFormWhole || v.Form == server.IntentFormSettings {
 		ids := coveredMachines(r.MachineIds)
 		v.MachineIds = &ids
 	}
 	return v
 }
 
-// coveredMachines are the machines an intent of the whole form covers, as
+// coveredMachines are the machines an intent of the whole or the settings
+// form covers, as
 // stored: none when the list is missing or unreadable (an apply then
 // reaches no machine until the cluster is imported again).
 func coveredMachines(stored sql.NullString) []string {
@@ -264,10 +265,10 @@ func heldForm(in *store.ClusterIntent) bool { return isWhole(in) || isSettings(i
 // saveIntentWith is saveIntent with the text's removals given (stored
 // JSON): only the revert of an apply gives them.
 func (s *Server) saveIntentWith(ctx context.Context, q store.Queries, clusterID, text, removals, form string, prev *store.ClusterIntent) (store.ClusterIntent, error) {
-	// A version of the whole form covers the machines the one before it
-	// covered: only an import replaces the list.
+	// A version of the whole or the settings form covers the machines the
+	// one before it covered: only an import replaces the list.
 	var covers sql.NullString
-	if isWhole(prev) && form == string(server.IntentFormWhole) {
+	if heldForm(prev) && form == prev.Form {
 		covers = prev.MachineIds
 	}
 	return s.saveIntentCovering(ctx, q, clusterID, text, removals, form, prev, covers)
@@ -319,7 +320,7 @@ func (s *Server) saveIntentContract(ctx context.Context, q store.Queries, cluste
 		row.ID, row.CreatedAt = prev.ID, prev.CreatedAt
 	}
 	row.Removals = removals
-	if form == string(server.IntentFormWhole) {
+	if form == string(server.IntentFormWhole) || form == string(server.IntentFormSettings) {
 		row.MachineIds = covers
 	}
 	row.Contract = contract

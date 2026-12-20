@@ -746,8 +746,8 @@ export interface ApplyRequest {
   /**
      * The machines the request is limited to, by their ids (a machine's id as the machines of the
      * cluster read it), in the order they were sent. Absent: every machine of the cluster. On an intent
-     * of the whole form a request is never of every machine: one sent without machines is stored and
-     * read with the machines its version covers that were in the cluster when it was made.
+     * of the whole or the settings form a request is never of every machine: one sent without machines
+     * is stored and read with the machines its version covers that were in the cluster when it was made.
      * @minItems 1
      * @maxItems 256
      */
@@ -2517,9 +2517,10 @@ export interface ClusterIntent {
      */
   readonly descriptionVersion?: number;
   /**
-     * Only for the whole form: the machines the intent covers, the machines of the config import it
-     * was saved from. An apply reaches no other machine; a machine that joined later is not in the
-     * configuration until the cluster is imported again (which replaces the text and every layer).
+     * Only for the whole and the settings form: the machines the intent covers, the machines of the
+     * config import it was saved from. An apply reaches no other machine; a machine that joined later is
+     * not in the configuration until the cluster is imported again (which replaces the text and every
+     * layer).
      * @maxItems 256
      */
   readonly machineIds?: readonly string[];
@@ -2737,7 +2738,7 @@ export interface ClusterIntentVersion {
   /** Only for the settings form: the version's contract, as the intent's contract gave it. */
   readonly contract?: TalosLine;
   /**
-     * Only for the whole form, in a read of one version: the machines it covers.
+     * Only for the whole and the settings form, in a read of one version: the machines it covers.
      * @maxItems 256
      */
   readonly machineIds?: readonly string[];

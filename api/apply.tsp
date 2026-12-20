@@ -599,8 +599,8 @@ model ApplyRequest {
   /**
    * The machines the request is limited to, by their ids (a machine's id as the machines of the
    * cluster read it), in the order they were sent. Absent: every machine of the cluster. On an intent
-   * of the whole form a request is never of every machine: one sent without machines is stored and
-   * read with the machines its version covers that were in the cluster when it was made.
+   * of the whole or the settings form a request is never of every machine: one sent without machines
+   * is stored and read with the machines its version covers that were in the cluster when it was made.
    */
   @minItems(1)
   @maxItems(256)
@@ -1044,9 +1044,10 @@ enum ApplyConflict {
   agentCannotApplyWhole,
 
   /**
-   * The intent is the machines' whole configuration and a chosen machine has no comparison of this
-   * version yet, or its comparison counted paths it did not name: what the apply would change there
-   * cannot be told. Wait for the agent's next comparison, or choose the compared machines.
+   * The intent is the machines' whole configuration, or settings over Talos's base, and a chosen
+   * machine has no comparison of this version yet, or its comparison counted paths it did not name, or
+   * says the settings cannot be given to it: what the apply would change there cannot be told. Wait
+   * for the agent's next comparison, or choose the compared machines.
    */
   intentNotCompared,
 
@@ -1072,9 +1073,10 @@ enum ApplyConflict {
   agentCannotRead,
 
   /**
-   * The intent is the machines' whole configuration and a chosen machine is not among the machines
-   * its version covers (machineIds of the intent), or no machine of the cluster is: leave it out,
-   * or import the cluster again (an import replaces the text and every layer).
+   * The intent is the machines' whole configuration, or settings over Talos's base, and a chosen
+   * machine is not among the machines its version covers (machineIds of the intent), or no machine
+   * of the cluster is: leave it out, or import the cluster again (an import replaces the text and
+   * every layer).
    */
   machineNotImported,
 

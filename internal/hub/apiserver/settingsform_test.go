@@ -3,6 +3,7 @@ package apiserver
 import (
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -16,13 +17,14 @@ import (
 
 const settingsText = "machine:\n  sysctls:\n    net.core.somaxconn: \"1024\"\n"
 
-// putSettings stores version 1 of an intent of the settings form.
+// putSettings stores version 1 of an intent of the settings form, covering
+// every machine of the hub.
 func (h *chosenHub) putSettings(text, contract string) string {
 	h.t.Helper()
 	digest := intent.Digest(text)
 	h.write(func(q store.Queries) error {
 		return q.PutClusterIntent(h.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: 1, Digest: digest,
-			Form: string(server.IntentFormSettings), Contract: contract, SavedByKind: "anonymous", Etag: "e2"})
+			Form: string(server.IntentFormSettings), Contract: contract, SavedByKind: "anonymous", Etag: "e2", MachineIds: h.covers()})
 	})
 	return digest
 }
@@ -136,6 +138,30 @@ func TestASettingsApplyIsGatedAndBound(t *testing.T) {
 		resp = create(acked)
 	}
 	first := h.made(resp)
+	// Stored without what it was judged on (made before the hub kept it),
+	// a request of the settings form is given to no agent.
+	h.write(func(q store.Queries) error {
+		row, err := q.GetApplyRequest(h.ctx, first.Id)
+		if err != nil {
+			return err
+		}
+		c, err := q.GetCluster(h.ctx, "cl-1")
+		if err != nil {
+			return err
+		}
+		if o, why, err := h.link.offerOf(h.ctx, q, c, row, epoch); err != nil || o == nil {
+			t.Errorf("the request as stored is not offered: %v %q %v", o, why, err)
+		}
+		row.Shown = sql.NullString{}
+		o, why, err := h.link.offerOf(h.ctx, q, c, row, epoch)
+		if err != nil {
+			return err
+		}
+		if o != nil || why != string(server.ApplyReasonIntentRefused) {
+			t.Errorf("a settings request without what it was judged on is offered: %v %q", o, why)
+		}
+		return nil
+	})
 	offerAt := func(epoch int64) *linkv1alpha1.ApplyOffer {
 		t.Helper()
 		var o *linkv1alpha1.ApplyOffer
@@ -242,8 +268,8 @@ func (h *chosenHub) putReadImport(id string, ms []view.ImportMachine) {
 }
 
 // An import is proposed and saved in the settings form only when asked:
-// the save writes that form with the read's contract and no covered
-// machines; a read without settings on every machine is not saved in it;
+// the save writes that form with the read's contract, covering the
+// machines the import read; a read without settings on every machine is not saved in it;
 // the patches form is not proposed; the whole form stays the default.
 func TestAnImportIsSavedInTheSettingsForm(t *testing.T) {
 	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
@@ -306,9 +332,51 @@ func TestAnImportIsSavedInTheSettingsForm(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if row.Form != "settings" || row.Contract != "1.14" || row.MachineIds.Valid || row.Patches != settingsText {
+		if row.Form != "settings" || row.Contract != "1.14" || !slices.Equal(coveredMachines(row.MachineIds), slices.Sorted(slices.Values(h.ids))) || row.Patches != settingsText {
 			t.Errorf("the stored intent: form %s contract %s covers %v text %q", row.Form, row.Contract, row.MachineIds, row.Patches)
 		}
 		return nil
 	})
+}
+
+// The link's Hello records the session in which the agent said it builds
+// the settings form, and a later Hello that does not say it takes that
+// back: the settings intent then goes to the first session only.
+func TestTheHelloRecordsTheSettingsForm(t *testing.T) {
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+	h.putSettings(settingsText, "1.14")
+	link := &ImportLink{}
+	hello := func(epoch int64, settings bool) int64 {
+		t.Helper()
+		var got int64
+		h.write(func(q store.Queries) error {
+			if _, err := link.Hello(h.ctx, q, "cl-1", epoch, true, store.ConfigImportAllowed, true, settings, false); err != nil {
+				return err
+			}
+			c, err := q.GetCluster(h.ctx, "cl-1")
+			got = c.AgentIntentSettingsEpoch
+			return err
+		})
+		return got
+	}
+	epoch := h.agentSays(true)
+	if got := hello(epoch, false); got != 0 {
+		t.Fatalf("an agent that did not say it: settings epoch %d", got)
+	}
+	if in, _ := h.linkIntent(); in != nil {
+		t.Fatalf("given before the agent said it builds the form: %v", in)
+	}
+	if got := hello(epoch, true); got != epoch {
+		t.Fatalf("an agent that said it: settings epoch %d, want %d", got, epoch)
+	}
+	if in, _ := h.linkIntent(); in == nil || in.GetForm() != "settings" {
+		t.Fatalf("not given after the agent said it builds the form: %v", in)
+	}
+	later := h.agentSays(true)
+	if got := hello(later, false); got != 0 {
+		t.Fatalf("a later session that did not say it: settings epoch %d", got)
+	}
+	if in, _ := h.linkIntent(); in != nil {
+		t.Fatalf("given to a later session that did not say it: %v", in)
+	}
 }

@@ -436,3 +436,52 @@ func TestTheRoleMigrationKeepsTheMatches(t *testing.T) {
 		t.Errorf("an otherRole after the migration: %v", err)
 	}
 }
+
+// The migration that lets an intent be of the settings form makes both
+// intent tables again: a current intent and a kept version made before it
+// come through whole, their removals, form and machines included, with no
+// contract.
+func TestTheSettingsMigrationKeepsTheIntents(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "minosd.db")
+	old, err := open(ctx, path, migrationsBefore(t, "00055"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const removals = `[{"document":"v1alpha1","path":"machine.sysctls.a"}]`
+	for _, stmt := range []string{
+		`INSERT INTO clusters (id, name, attachment_state, labels, etag, created_at) VALUES ('cl-1', 'one', 'pending', '{}', 'e', 1)`,
+		`INSERT INTO cluster_intents (cluster_id, id, patches, version, digest, saved_by_kind, saved_by_id, saved_at, created_at, etag, removals, form, machine_ids)
+		 VALUES ('cl-1', 'in-1', 'machine: {}', 7, 'sha256:x', 'user', 'us-1', 70, 10, 'et', '` + removals + `', 'whole', '["ma-1"]')`,
+		`INSERT INTO cluster_intent_history (cluster_id, version, patches, digest, saved_by_kind, saved_by_id, saved_at, layers, removals, form, machine_ids)
+		 VALUES ('cl-1', 6, 'machine: {}', 'sha256:y', 'user', 'us-1', 60, '[]', '` + removals + `', 'whole', '["ma-1"]')`,
+	} {
+		if _, err := old.write.ExecContext(ctx, stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	machines := sql.NullString{String: `["ma-1"]`, Valid: true}
+	if err := s.Read(ctx, func(q store.Queries) error {
+		got, err := q.GetClusterIntent(ctx, "cl-1")
+		want := store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: "machine: {}", Version: 7, Digest: "sha256:x", SavedByKind: "user",
+			SavedByID: sql.NullString{String: "us-1", Valid: true}, SavedAt: 70, CreatedAt: 10, Etag: "et", Removals: removals, Form: "whole", MachineIds: machines}
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("the current intent: %+v, %v; want %+v", got, err, want)
+		}
+		v, err := q.GetIntentVersion(ctx, "cl-1", 6)
+		if err != nil || v.Removals != removals || v.Form != "whole" || v.MachineIds != machines || v.Contract != "" || v.Digest != "sha256:y" {
+			t.Errorf("the kept version: %+v, %v", v, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

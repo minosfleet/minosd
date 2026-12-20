@@ -3989,8 +3989,8 @@ type ApplyRequest struct {
 
 	// MachineIds The machines the request is limited to, by their ids (a machine's id as the machines of the
 	// cluster read it), in the order they were sent. Absent: every machine of the cluster. On an intent
-	// of the whole form a request is never of every machine: one sent without machines is stored and
-	// read with the machines its version covers that were in the cluster when it was made.
+	// of the whole or the settings form a request is never of every machine: one sent without machines
+	// is stored and read with the machines its version covers that were in the cluster when it was made.
 	MachineIds *[]string `json:"machineIds,omitempty"`
 
 	// Machines The machines of the rollout as the agent last reported them: control planes first, then
@@ -4804,9 +4804,10 @@ type ClusterIntent struct {
 	// also after the previous one was deleted; never given to another object.
 	Id string `json:"id"`
 
-	// MachineIds Only for the whole form: the machines the intent covers, the machines of the config import it
-	// was saved from. An apply reaches no other machine; a machine that joined later is not in the
-	// configuration until the cluster is imported again (which replaces the text and every layer).
+	// MachineIds Only for the whole and the settings form: the machines the intent covers, the machines of the
+	// config import it was saved from. An apply reaches no other machine; a machine that joined later is
+	// not in the configuration until the cluster is imported again (which replaces the text and every
+	// layer).
 	MachineIds *[]string `json:"machineIds,omitempty"`
 
 	// Patches The patches that reach every machine, as YAML text in the strategic-merge form of Talos.
@@ -4885,7 +4886,7 @@ type ClusterIntentVersion struct {
 	// is served without its text, with its refused parts.
 	Layers *[]ClusterIntentVersionLayer `json:"layers,omitempty"`
 
-	// MachineIds Only for the whole form, in a read of one version: the machines it covers.
+	// MachineIds Only for the whole and the settings form, in a read of one version: the machines it covers.
 	MachineIds *[]string `json:"machineIds,omitempty"`
 
 	// Patches The text as it was saved. Only in the read of one version, never in the list; absent when this
