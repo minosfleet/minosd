@@ -18,7 +18,6 @@ import (
 	"github.com/minosfleet/minosd/internal/audit"
 	"github.com/minosfleet/minosd/internal/auth"
 	"github.com/minosfleet/minosd/internal/hub/events"
-	core "github.com/minosfleet/minosd/internal/intent"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/intent/settingsmerge"
 	"github.com/minosfleet/minosd/internal/link/content"
@@ -1833,23 +1832,24 @@ func requestPaths(cur intentSet, found bool, r store.ApplyRequest) func(intentPa
 	return func(k intentPathKey) bool { return paths[k] }
 }
 
-// settingsRequestPaths says whether a log path of a request of the settings
-// form is given by a setting of one of the set's parts, each read alone: a
-// value at the path or above it, a removal included (settingsmerge.Sets).
-// A narrower part replaces a broader one's value, so a machine's merged
-// settings give no path that no part gives alone; a log does not say which
-// parts reached the machine, so it is held to all of them. nil when this
-// hub does not take every text of the set, or one does not merge alone.
+// settingsRequestPaths are the paths a log of a request of the settings
+// form may keep: those a setting of one of the set's parts names itself,
+// each part read alone (settingsmerge.Named): a leaf's own path, and the
+// paths inside a map it replaces whole. A path under a value or a removal
+// is left out and counted: what Talos's base holds there the hub cannot
+// tell, and a name it cannot make itself is not kept. A log does not say
+// which parts reached the machine, so it is held to all of them. nil when
+// this hub does not serve the set, or a part does not merge alone.
 func settingsRequestPaths(cur intentSet) func(intentPathKey) bool {
+	if !cur.settingsServed() {
+		return nil
+	}
 	texts := []string{cur.Patches}
 	for _, l := range cur.layers {
 		texts = append(texts, l.Patches)
 	}
-	var leaves [][]settingsmerge.Leaf
+	named := map[intentPathKey]bool{}
 	for _, t := range texts {
-		if checkSettings(t) != nil {
-			return nil
-		}
 		if t == "" {
 			continue
 		}
@@ -1857,16 +1857,11 @@ func settingsRequestPaths(cur intentSet) func(intentPathKey) bool {
 		if err != nil {
 			return nil
 		}
-		leaves = append(leaves, r.Leaves)
-	}
-	return func(k intentPathKey) bool {
-		for _, l := range leaves {
-			if settingsmerge.Sets(l, core.Path{Document: k.document, Path: k.path}) {
-				return true
-			}
+		for _, p := range settingsmerge.Named(r.Leaves) {
+			named[intentPathKey{document: p.Document, path: p.Path}] = true
 		}
-		return false
 	}
+	return func(k intentPathKey) bool { return named[k] }
 }
 
 // wholeRequestPaths are the paths a log of a request of the whole form may
