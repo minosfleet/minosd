@@ -5136,7 +5136,11 @@ export interface IntentLayerMatched {
  * rank, a narrower target over a broader one on the same field: roles, then labels, then a machine;
  * inside one rank by position, then by id. Each write of a layer gives the intent its next version.
  * Every rule of the intent's text applies to a layer's text, refusals included. A cluster has at
- * most 100 layers, and their texts hold at most 1 MiB together.
+ * most 100 layers, and their texts hold at most 1 MiB together. The intent's text and its layers,
+ * with each layer's id, target and digest, are at most 266240 bytes as the hub sends them to the
+ * cluster's agent (256 KiB and 4 KiB more), the most an agent reads at once: a write past it gets
+ * 409 of the problem type https://minosd.io/problems/intent-too-large, and the intent stays as it
+ * was. A layer's delete is never refused for it.
  */
 export interface IntentLayer {
   /**

@@ -431,31 +431,52 @@ func testIntentLayers(t *testing.T, h *harness) {
 }
 
 // TestTheLayersOfAnIntentAreBounded: a cluster's intent holds at most 100
-// layers, whose texts hold at most 1 MiB together.
+// layers, and its text and layers no more than its agent reads of one
+// answer (256 KiB of text and 4 KiB more): a write past it is refused
+// with 409, so that no intent is kept that the agent would take nothing
+// of.
 func TestTheLayersOfAnIntentAreBounded(t *testing.T) {
 	eachBackend(t, func(t *testing.T, kind string) {
 		ctx := context.Background()
 		h := newHarnessOf(t, kind)
 		cl := createCluster(t, h, "bounded")
-		// Five texts of 250 KiB pass 1 MiB: the fifth is refused.
+		// Texts of 60 KiB: four fit, the fifth would pass the bound.
 		big := func(n int) string {
-			return fmt.Sprintf("# %d\n%s", n, strings.Repeat("#\n", 125*1024)) + layerText(fmt.Sprint("big", n))
+			return fmt.Sprintf("# %d\n%s", n, strings.Repeat("#\n", 30*1024)) + layerText(fmt.Sprint("big", n))
 		}
 		var last client.IntentLayer
 		for n := range 4 {
 			last = newLayer(t, h, cl.Id, client.IntentLayerWrite{Target: roleTarget(t, client.Worker), Patches: big(n)})
 		}
+		before := intentNow(t, h, cl.Id)
 		r, err := h.c.CreateIntentLayerWithResponse(ctx, cl.Id, nil, client.IntentLayerWrite{Target: roleTarget(t, client.Worker), Patches: big(4)})
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantStatus(t, "past 1 MiB", r.StatusCode(), http.StatusConflict, r.Body)
+		wantStatus(t, "a fifth layer of 60 KiB", r.StatusCode(), http.StatusConflict, r.Body)
+		if now := intentNow(t, h, cl.Id); now.Version != before.Version {
+			t.Errorf("a refused layer gave the intent version %d, was %d", now.Version, before.Version)
+		}
 		// A replace counts the layer it replaces once.
 		rr, err := h.c.ReplaceIntentLayerWithResponse(ctx, cl.Id, last.Id, &client.ReplaceIntentLayerParams{IfMatch: quoted(last.Etag)}, client.IntentLayerWrite{Target: roleTarget(t, client.Worker), Patches: big(5)})
 		if err != nil {
 			t.Fatal(err)
 		}
 		wantStatus(t, "a replace of the same size", rr.StatusCode(), http.StatusOK, rr.Body)
+
+		// The intent's own text counts with the layers.
+		texted := createCluster(t, h, "texted")
+		text := strings.Repeat("#\n", 105*1024) + layerText("text")
+		cr, err := h.c.CreateClusterIntentWithResponse(ctx, texted.Id, nil, client.ClusterIntentCreate{Patches: &text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "an intent of 210 KiB", cr.StatusCode(), http.StatusCreated, cr.Body)
+		r, err = h.c.CreateIntentLayerWithResponse(ctx, texted.Id, nil, client.IntentLayerWrite{Target: roleTarget(t, client.Worker), Patches: big(0)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "a layer of 60 KiB beside a text of 210 KiB", r.StatusCode(), http.StatusConflict, r.Body)
 
 		small := createCluster(t, h, "many")
 		for n := range 100 {

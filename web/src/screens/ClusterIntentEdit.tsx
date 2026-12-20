@@ -14,7 +14,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 
-import { ApiError, describedClusterText, isDescribedCluster } from "../api/fetcher";
+import { ApiError, describedClusterText, intentTooLargeText, isDescribedCluster, isIntentTooLarge } from "../api/fetcher";
 import { createClusterIntent, deleteClusterIntent, getGetClusterIntentQueryKey, getGetClusterIntentQueryOptions, replaceClusterIntent } from "../api/gen/minosd";
 import type { Cluster, ClusterIntent, IntentRefusedPart } from "../api/gen/minosd.schemas";
 import { count, plural, utc } from "../lib/format";
@@ -448,6 +448,9 @@ function outcomeOf(e: unknown, replace: boolean): Outcome {
     }
     if (isDescribedCluster(e)) {
       return { kind: "failed", text: describedClusterText };
+    }
+    if (isIntentTooLarge(e)) {
+      return { kind: "failed", text: intentTooLargeText };
     }
     if (e.status === 412 || e.status === 409) {
       return { kind: "moved" };

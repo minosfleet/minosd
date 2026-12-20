@@ -6182,7 +6182,11 @@ type IntentImportUnreadDocument struct {
 // rank, a narrower target over a broader one on the same field: roles, then labels, then a machine;
 // inside one rank by position, then by id. Each write of a layer gives the intent its next version.
 // Every rule of the intent's text applies to a layer's text, refusals included. A cluster has at
-// most 100 layers, and their texts hold at most 1 MiB together.
+// most 100 layers, and their texts hold at most 1 MiB together. The intent's text and its layers,
+// with each layer's id, target and digest, are at most 266240 bytes as the hub sends them to the
+// cluster's agent (256 KiB and 4 KiB more), the most an agent reads at once: a write past it gets
+// 409 of the problem type https://minosd.io/problems/intent-too-large, and the intent stays as it
+// was. A layer's delete is never refused for it.
 type IntentLayer struct {
 	// ClusterId The cluster the layer is for.
 	ClusterId string `json:"clusterId"`
@@ -10060,7 +10064,8 @@ type ClientInterface interface {
 	//
 	// Replace the text. If-Match must carry the current etag. A text equal to the current one (or
 	// none, when there is none) keeps the version; a different one gets the next version. A text this
-	// hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are.
+	// hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are;
+	// a text that would make the intent pass what its agent reads at once (IntentLayer) gets 409.
 	// The intent keeps its form: on one of the whole form the text is read in the whole form.
 	ReplaceClusterIntentWithBody(ctx context.Context, clusterId string, params *ReplaceClusterIntentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -10069,7 +10074,8 @@ type ClientInterface interface {
 	//
 	// Replace the text. If-Match must carry the current etag. A text equal to the current one (or
 	// none, when there is none) keeps the version; a different one gets the next version. A text this
-	// hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are.
+	// hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are;
+	// a text that would make the intent pass what its agent reads at once (IntentLayer) gets 409.
 	// The intent keeps its form: on one of the whole form the text is read in the whole form.
 	ReplaceClusterIntent(ctx context.Context, clusterId string, params *ReplaceClusterIntentParams, body ReplaceClusterIntentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -10172,7 +10178,8 @@ type ClientInterface interface {
 	// Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
 	// next version. A text that is refused gets 422 with the refused parts; a machine target that names
 	// no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
-	// that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409. On an intent
+	// that holds 100 layers, or whose layers' texts would pass 1 MiB together, or whose intent would
+	// pass what its agent reads at once (IntentLayer), gets 409. On an intent
 	// of the whole form the text is read in the whole form, and may remove what broader parts set
 	// (patchDirective).
 	CreateIntentLayerWithBody(ctx context.Context, clusterId string, params *CreateIntentLayerParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -10183,7 +10190,8 @@ type ClientInterface interface {
 	// Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
 	// next version. A text that is refused gets 422 with the refused parts; a machine target that names
 	// no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
-	// that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409. On an intent
+	// that holds 100 layers, or whose layers' texts would pass 1 MiB together, or whose intent would
+	// pass what its agent reads at once (IntentLayer), gets 409. On an intent
 	// of the whole form the text is read in the whole form, and may remove what broader parts set
 	// (patchDirective).
 	CreateIntentLayer(ctx context.Context, clusterId string, params *CreateIntentLayerParams, body CreateIntentLayerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -11715,7 +11723,8 @@ func (c *Client) CreateClusterIntent(ctx context.Context, clusterId string, para
 //
 // Replace the text. If-Match must carry the current etag. A text equal to the current one (or
 // none, when there is none) keeps the version; a different one gets the next version. A text this
-// hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are.
+// hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are;
+// a text that would make the intent pass what its agent reads at once (IntentLayer) gets 409.
 // The intent keeps its form: on one of the whole form the text is read in the whole form.
 func (c *Client) ReplaceClusterIntentWithBody(ctx context.Context, clusterId string, params *ReplaceClusterIntentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReplaceClusterIntentRequestWithBody(c.Server, clusterId, params, contentType, body)
@@ -11734,7 +11743,8 @@ func (c *Client) ReplaceClusterIntentWithBody(ctx context.Context, clusterId str
 //
 // Replace the text. If-Match must carry the current etag. A text equal to the current one (or
 // none, when there is none) keeps the version; a different one gets the next version. A text this
-// hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are.
+// hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are;
+// a text that would make the intent pass what its agent reads at once (IntentLayer) gets 409.
 // The intent keeps its form: on one of the whole form the text is read in the whole form.
 func (c *Client) ReplaceClusterIntent(ctx context.Context, clusterId string, params *ReplaceClusterIntentParams, body ReplaceClusterIntentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReplaceClusterIntentRequest(c.Server, clusterId, params, body)
@@ -11907,7 +11917,8 @@ func (c *Client) ListIntentLayers(ctx context.Context, clusterId string, params 
 // Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
 // next version. A text that is refused gets 422 with the refused parts; a machine target that names
 // no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
-// that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409. On an intent
+// that holds 100 layers, or whose layers' texts would pass 1 MiB together, or whose intent would
+// pass what its agent reads at once (IntentLayer), gets 409. On an intent
 // of the whole form the text is read in the whole form, and may remove what broader parts set
 // (patchDirective).
 func (c *Client) CreateIntentLayerWithBody(ctx context.Context, clusterId string, params *CreateIntentLayerParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -11928,7 +11939,8 @@ func (c *Client) CreateIntentLayerWithBody(ctx context.Context, clusterId string
 // Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
 // next version. A text that is refused gets 422 with the refused parts; a machine target that names
 // no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
-// that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409. On an intent
+// that holds 100 layers, or whose layers' texts would pass 1 MiB together, or whose intent would
+// pass what its agent reads at once (IntentLayer), gets 409. On an intent
 // of the whole form the text is read in the whole form, and may remove what broader parts set
 // (patchDirective).
 func (c *Client) CreateIntentLayer(ctx context.Context, clusterId string, params *CreateIntentLayerParams, body CreateIntentLayerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -20439,7 +20451,8 @@ type ClientWithResponsesInterface interface {
 	//
 	// Replace the text. If-Match must carry the current etag. A text equal to the current one (or
 	// none, when there is none) keeps the version; a different one gets the next version. A text this
-	// hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are.
+	// hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are;
+	// a text that would make the intent pass what its agent reads at once (IntentLayer) gets 409.
 	// The intent keeps its form: on one of the whole form the text is read in the whole form.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -20450,7 +20463,8 @@ type ClientWithResponsesInterface interface {
 	//
 	// Replace the text. If-Match must carry the current etag. A text equal to the current one (or
 	// none, when there is none) keeps the version; a different one gets the next version. A text this
-	// hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are.
+	// hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are;
+	// a text that would make the intent pass what its agent reads at once (IntentLayer) gets 409.
 	// The intent keeps its form: on one of the whole form the text is read in the whole form.
 	ReplaceClusterIntentWithResponse(ctx context.Context, clusterId string, params *ReplaceClusterIntentParams, body ReplaceClusterIntentJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceClusterIntentResponse, error)
 
@@ -20561,7 +20575,8 @@ type ClientWithResponsesInterface interface {
 	// Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
 	// next version. A text that is refused gets 422 with the refused parts; a machine target that names
 	// no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
-	// that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409. On an intent
+	// that holds 100 layers, or whose layers' texts would pass 1 MiB together, or whose intent would
+	// pass what its agent reads at once (IntentLayer), gets 409. On an intent
 	// of the whole form the text is read in the whole form, and may remove what broader parts set
 	// (patchDirective).
 	//
@@ -20574,7 +20589,8 @@ type ClientWithResponsesInterface interface {
 	// Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
 	// next version. A text that is refused gets 422 with the refused parts; a machine target that names
 	// no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
-	// that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409. On an intent
+	// that holds 100 layers, or whose layers' texts would pass 1 MiB together, or whose intent would
+	// pass what its agent reads at once (IntentLayer), gets 409. On an intent
 	// of the whole form the text is read in the whole form, and may remove what broader parts set
 	// (patchDirective).
 	CreateIntentLayerWithResponse(ctx context.Context, clusterId string, params *CreateIntentLayerParams, body CreateIntentLayerJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateIntentLayerResponse, error)
@@ -31660,7 +31676,8 @@ func (c *ClientWithResponses) CreateClusterIntentWithResponse(ctx context.Contex
 //
 // Replace the text. If-Match must carry the current etag. A text equal to the current one (or
 // none, when there is none) keeps the version; a different one gets the next version. A text this
-// hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are.
+// hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are;
+// a text that would make the intent pass what its agent reads at once (IntentLayer) gets 409.
 // The intent keeps its form: on one of the whole form the text is read in the whole form.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -31677,7 +31694,8 @@ func (c *ClientWithResponses) ReplaceClusterIntentWithBodyWithResponse(ctx conte
 //
 // Replace the text. If-Match must carry the current etag. A text equal to the current one (or
 // none, when there is none) keeps the version; a different one gets the next version. A text this
-// hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are.
+// hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are;
+// a text that would make the intent pass what its agent reads at once (IntentLayer) gets 409.
 // The intent keeps its form: on one of the whole form the text is read in the whole form.
 func (c *ClientWithResponses) ReplaceClusterIntentWithResponse(ctx context.Context, clusterId string, params *ReplaceClusterIntentParams, body ReplaceClusterIntentJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceClusterIntentResponse, error) {
 	rsp, err := c.ReplaceClusterIntent(ctx, clusterId, params, body, reqEditors...)
@@ -31830,7 +31848,8 @@ func (c *ClientWithResponses) ListIntentLayersWithResponse(ctx context.Context, 
 // Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
 // next version. A text that is refused gets 422 with the refused parts; a machine target that names
 // no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
-// that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409. On an intent
+// that holds 100 layers, or whose layers' texts would pass 1 MiB together, or whose intent would
+// pass what its agent reads at once (IntentLayer), gets 409. On an intent
 // of the whole form the text is read in the whole form, and may remove what broader parts set
 // (patchDirective).
 //
@@ -31849,7 +31868,8 @@ func (c *ClientWithResponses) CreateIntentLayerWithBodyWithResponse(ctx context.
 // Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
 // next version. A text that is refused gets 422 with the refused parts; a machine target that names
 // no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
-// that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409. On an intent
+// that holds 100 layers, or whose layers' texts would pass 1 MiB together, or whose intent would
+// pass what its agent reads at once (IntentLayer), gets 409. On an intent
 // of the whole form the text is read in the whole form, and may remove what broader parts set
 // (patchDirective).
 func (c *ClientWithResponses) CreateIntentLayerWithResponse(ctx context.Context, clusterId string, params *CreateIntentLayerParams, body CreateIntentLayerJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateIntentLayerResponse, error) {

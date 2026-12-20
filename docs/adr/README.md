@@ -202,5 +202,6 @@ paragraph and its status.
 | [0198](0198-the-import-sends-settings.md) | The import sends each machine's settings | 2026-12-19 | accepted |
 | [0199](0199-control-planes-without-the-api-servers-addresses.md) | Control planes without the API servers' addresses | 2026-12-20 | accepted |
 | [0200](0200-values-kept-on-the-machine.md) | Values the owner wrote where Talos redacts stay on the machine | 2026-12-20 | accepted |
+| [0203](0203-the-intent-fits-the-agents-read.md) | The intent fits what its agent reads | 2026-12-20 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |

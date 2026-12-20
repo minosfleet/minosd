@@ -751,6 +751,11 @@ func (s *Server) ResolveConfigImport(ctx context.Context, req server.ResolveConf
 		resp = server.ResolveConfigImport201JSONResponse{Body: view, Headers: server.ResolveConfigImport201ResponseHeaders{Location: intentLocation(req.ClusterId)}}
 		return s.remember(ctx, q, scope, req.Params.IdempotencyKey, reqHash, kept, next.ID)
 	})
+	if e, ok := intentTooLarge(err); ok {
+		p := configImportProblem(e.detail(), server.ConfigImportConflictNotResolved)
+		p.Type = ptr(intentTooLargeType)
+		return server.ResolveConfigImport409ApplicationProblemPlusJSONResponse(p), nil
+	}
 	return resp, err
 }
 

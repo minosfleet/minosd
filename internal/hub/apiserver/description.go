@@ -258,6 +258,9 @@ func (s *Server) CreateClusterDescription(ctx context.Context, req server.Create
 		resp = server.CreateClusterDescription201JSONResponse{Body: view, Headers: server.CreateClusterDescription201ResponseHeaders{ETag: quoteETag(view.Etag), Location: descriptionLocation(req.ClusterId)}}
 		return s.remember(ctx, q, scope, req.Params.IdempotencyKey, reqHash, kept, row.ID)
 	})
+	if e, ok := intentTooLarge(err); ok {
+		return server.CreateClusterDescription409ApplicationProblemPlusJSONResponse(e.problem()), nil
+	}
 	return resp, err
 }
 
@@ -396,6 +399,9 @@ func (s *Server) ReplaceClusterDescription(ctx context.Context, req server.Repla
 		resp = server.ReplaceClusterDescription200JSONResponse{Body: view, Headers: server.ReplaceClusterDescription200ResponseHeaders{ETag: quoteETag(row.Etag)}}
 		return nil
 	})
+	if e, ok := intentTooLarge(err); ok {
+		return server.ReplaceClusterDescription409ApplicationProblemPlusJSONResponse(e.problem()), nil
+	}
 	return resp, err
 }
 

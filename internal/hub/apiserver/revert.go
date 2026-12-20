@@ -360,5 +360,8 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 	if errors.Is(err, errWholeHeld) {
 		return server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(409, wholeHeld), nil)), nil
 	}
+	if e, ok := intentTooLarge(err); ok {
+		return server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(e.problem(), nil)), nil
+	}
 	return resp, err
 }

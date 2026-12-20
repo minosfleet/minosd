@@ -4566,7 +4566,8 @@ export const getReplaceClusterIntentUrl = (clusterId: string,) => {
 /**
  * Replace the text. If-Match must carry the current etag. A text equal to the current one (or
  * none, when there is none) keeps the version; a different one gets the next version. A text this
- * hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are.
+ * hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are;
+ * a text that would make the intent pass what its agent reads at once (IntentLayer) gets 409.
  * The intent keeps its form: on one of the whole form the text is read in the whole form.
  */
 export const replaceClusterIntent = async (clusterId: string,
@@ -4636,7 +4637,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     /**
  * Replace the text. If-Match must carry the current etag. A text equal to the current one (or
  * none, when there is none) keeps the version; a different one gets the next version. A text this
- * hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are.
+ * hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are;
+ * a text that would make the intent pass what its agent reads at once (IntentLayer) gets 409.
  * The intent keeps its form: on one of the whole form the text is read in the whole form.
  */
 export const useReplaceClusterIntent = <TError = Problem | IntentProblem,
@@ -5232,7 +5234,8 @@ export const getCreateIntentLayerUrl = (clusterId: string,) => {
  * Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
  * next version. A text that is refused gets 422 with the refused parts; a machine target that names
  * no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
- * that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409. On an intent
+ * that holds 100 layers, or whose layers' texts would pass 1 MiB together, or whose intent would
+ * pass what its agent reads at once (IntentLayer), gets 409. On an intent
  * of the whole form the text is read in the whole form, and may remove what broader parts set
  * (patchDirective).
  */
@@ -5304,7 +5307,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
  * next version. A text that is refused gets 422 with the refused parts; a machine target that names
  * no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
- * that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409. On an intent
+ * that holds 100 layers, or whose layers' texts would pass 1 MiB together, or whose intent would
+ * pass what its agent reads at once (IntentLayer), gets 409. On an intent
  * of the whole form the text is read in the whole form, and may remove what broader parts set
  * (patchDirective).
  */

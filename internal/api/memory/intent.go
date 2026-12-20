@@ -259,6 +259,9 @@ func (s *Server) ReplaceClusterIntent(_ context.Context, req server.ReplaceClust
 		if refused != nil {
 			return server.ReplaceClusterIntent422ApplicationProblemPlusJSONResponse(intent.Refused(refused)), nil
 		}
+		if !answerFits(text, s.layerBytes(req.ClusterId), len(s.intentLayers[req.ClusterId])) {
+			return server.ReplaceClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, answerTooLarge)), nil
+		}
 		// Reports against a text this hub refuses go with it, as the hub's.
 		if !intent.Serves(textOf(in)) {
 			delete(s.intentReports, req.ClusterId)
