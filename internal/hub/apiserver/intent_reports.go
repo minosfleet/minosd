@@ -95,14 +95,18 @@ func (r *IntentReports) Prepare(ctx context.Context, clusterID string, req *link
 		return nil, reportRefused("a version of the intent the hub never gave")
 	case in.digest != cur.digest:
 		return nil, reportRefused("the digest is not that of the version it names")
-	case in.whole != (cur.Form == string(server.IntentFormWhole)) && !in.notCompared:
+	case in.whole != heldForm(&cur.ClusterIntent) && !in.notCompared:
 		return nil, reportRefused("a report of another form than the intent's")
 	case !in.notCompared && in.whole:
 		parts, err := cur.wholeParts()
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", content.ErrRefused, err)
 		}
-		ordered, err := intent.CheckWholeReport(parts, in.machineID, in.reached, in.entries, namesExtra)
+		check := intent.CheckWholeReport
+		if isSettings(&cur.ClusterIntent) {
+			check = intent.CheckSettingsReport
+		}
+		ordered, err := check(parts, in.machineID, in.reached, in.entries, namesExtra)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", content.ErrRefused, err)
 		}
@@ -353,7 +357,7 @@ func (s *Server) ReportIntent(machineID string, r server.IntentReport) error {
 		paths := ""
 		if found {
 			in.digest = cur.digest
-			if !in.notCompared && in.version == cur.Version && cur.Form == string(server.IntentFormWhole) {
+			if !in.notCompared && in.version == cur.Version && heldForm(&cur.ClusterIntent) {
 				// A report of the whole form names only what does not
 				// match, and the role layers that reach the machine; here
 				// no label layer does.
@@ -378,7 +382,11 @@ func (s *Server) ReportIntent(machineID string, r server.IntentReport) error {
 					}
 				}
 				reached := intent.RoleReached(cur.kept, machines, self)
-				ordered, err := intent.CheckWholeReport(parts, machineID, reached, named, true)
+				check := intent.CheckWholeReport
+				if isSettings(&cur.ClusterIntent) {
+					check = intent.CheckSettingsReport
+				}
+				ordered, err := check(parts, machineID, reached, named, true)
 				if err != nil {
 					return fmt.Errorf("%w: %w", content.ErrRefused, err)
 				}

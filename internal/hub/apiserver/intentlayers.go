@@ -65,7 +65,8 @@ func judgeLayer(v *server.IntentLayer, form server.IntentForm) {
 	}
 }
 
-// matchWholeForm refuses a match target on an intent of the whole form.
+// matchWholeForm refuses a match target on an intent of the whole or the
+// settings form.
 const matchWholeForm = "a layer that names its machine by keys (match) is of an intent of the patches form only; target the machine by its id"
 
 // layerProblem is the answer to a write the store would take but the
@@ -75,7 +76,7 @@ const matchWholeForm = "a layer that names its machine by keys (match) is of an 
 // form's reports and renderings hold a layer for one machine to the hub's
 // own ids.
 func layerProblem(ctx context.Context, q store.Queries, clusterID string, form server.IntentForm, target intent.LayerTarget, text string, old *store.IntentLayer) (status int, detail string, err error) {
-	if target.Match != nil && form == server.IntentFormWhole {
+	if target.Match != nil && form != server.IntentFormPatches {
 		return 422, matchWholeForm, nil
 	}
 	if target.MachineID != "" {
@@ -232,7 +233,7 @@ func (s *Server) CreateIntentLayer(ctx context.Context, req server.CreateIntentL
 		if err != nil {
 			return err
 		}
-		if bad == "" && target.Match != nil && form == server.IntentFormWhole {
+		if bad == "" && target.Match != nil && form != server.IntentFormPatches {
 			// Said before the text is judged: the target is wrong whatever
 			// the text holds.
 			bad = matchWholeForm
@@ -387,7 +388,7 @@ func (s *Server) ReplaceIntentLayer(ctx context.Context, req server.ReplaceInten
 		if err != nil {
 			return err
 		}
-		if bad == "" && target.Match != nil && form == server.IntentFormWhole {
+		if bad == "" && target.Match != nil && form != server.IntentFormPatches {
 			// Said before the text is judged: the target is wrong whatever
 			// the text holds.
 			bad = matchWholeForm
@@ -507,11 +508,11 @@ func (s *Server) DeleteIntentLayer(ctx context.Context, req server.DeleteIntentL
 		if !found {
 			return fmt.Errorf("the layer %s of cluster %s had no intent", req.LayerId, req.ClusterId)
 		}
-		// A layer of a whole intent may go: what is left is still the
-		// import's text and layers, of the whole form.
+		// A layer of an intent of the whole or the settings form may go:
+		// what is left is still the import's text and layers, of its form.
 		form := string(server.IntentFormPatches)
-		if isWhole(&cur) {
-			form = string(server.IntentFormWhole)
+		if heldForm(&cur) {
+			form = cur.Form
 		}
 		in, err := s.saveIntentWith(ctx, q, req.ClusterId, cur.Patches, cur.Removals, form, &cur)
 		if _, large := intentTooLarge(err); large {

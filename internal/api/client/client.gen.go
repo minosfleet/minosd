@@ -284,33 +284,36 @@ func (e AgentsAttachNotOffered) Valid() bool {
 
 // Defines values for ApplyConflict.
 const (
-	ApplyConflictAgentCannotApplyWhole   ApplyConflict = "agentCannotApplyWhole"
-	ApplyConflictAgentCannotBatch        ApplyConflict = "agentCannotBatch"
-	ApplyConflictAgentCannotCheckReads   ApplyConflict = "agentCannotCheckReads"
-	ApplyConflictAgentCannotChoose       ApplyConflict = "agentCannotChoose"
-	ApplyConflictAgentCannotLayer        ApplyConflict = "agentCannotLayer"
-	ApplyConflictAgentCannotRead         ApplyConflict = "agentCannotRead"
-	ApplyConflictAgentCannotRemove       ApplyConflict = "agentCannotRemove"
-	ApplyConflictAgentObserves           ApplyConflict = "agentObserves"
-	ApplyConflictAgentUpdateOpen         ApplyConflict = "agentUpdateOpen"
-	ApplyConflictApplyOff                ApplyConflict = "applyOff"
-	ApplyConflictEnded                   ApplyConflict = "ended"
-	ApplyConflictImportNotUsable         ApplyConflict = "importNotUsable"
-	ApplyConflictIntentNotApplied        ApplyConflict = "intentNotApplied"
-	ApplyConflictIntentNotCompared       ApplyConflict = "intentNotCompared"
-	ApplyConflictIntentNotCurrent        ApplyConflict = "intentNotCurrent"
-	ApplyConflictIntentRefused           ApplyConflict = "intentRefused"
-	ApplyConflictMachineLayerUnresolved  ApplyConflict = "machineLayerUnresolved"
-	ApplyConflictMachineNotImported      ApplyConflict = "machineNotImported"
-	ApplyConflictPreviewChanged          ApplyConflict = "previewChanged"
-	ApplyConflictRequestOpen             ApplyConflict = "requestOpen"
-	ApplyConflictUpgradeOpen             ApplyConflict = "upgradeOpen"
-	ApplyConflictWarningsNotAcknowledged ApplyConflict = "warningsNotAcknowledged"
+	ApplyConflictAgentCannotApplySettings ApplyConflict = "agentCannotApplySettings"
+	ApplyConflictAgentCannotApplyWhole    ApplyConflict = "agentCannotApplyWhole"
+	ApplyConflictAgentCannotBatch         ApplyConflict = "agentCannotBatch"
+	ApplyConflictAgentCannotCheckReads    ApplyConflict = "agentCannotCheckReads"
+	ApplyConflictAgentCannotChoose        ApplyConflict = "agentCannotChoose"
+	ApplyConflictAgentCannotLayer         ApplyConflict = "agentCannotLayer"
+	ApplyConflictAgentCannotRead          ApplyConflict = "agentCannotRead"
+	ApplyConflictAgentCannotRemove        ApplyConflict = "agentCannotRemove"
+	ApplyConflictAgentObserves            ApplyConflict = "agentObserves"
+	ApplyConflictAgentUpdateOpen          ApplyConflict = "agentUpdateOpen"
+	ApplyConflictApplyOff                 ApplyConflict = "applyOff"
+	ApplyConflictEnded                    ApplyConflict = "ended"
+	ApplyConflictImportNotUsable          ApplyConflict = "importNotUsable"
+	ApplyConflictIntentNotApplied         ApplyConflict = "intentNotApplied"
+	ApplyConflictIntentNotCompared        ApplyConflict = "intentNotCompared"
+	ApplyConflictIntentNotCurrent         ApplyConflict = "intentNotCurrent"
+	ApplyConflictIntentRefused            ApplyConflict = "intentRefused"
+	ApplyConflictMachineLayerUnresolved   ApplyConflict = "machineLayerUnresolved"
+	ApplyConflictMachineNotImported       ApplyConflict = "machineNotImported"
+	ApplyConflictPreviewChanged           ApplyConflict = "previewChanged"
+	ApplyConflictRequestOpen              ApplyConflict = "requestOpen"
+	ApplyConflictUpgradeOpen              ApplyConflict = "upgradeOpen"
+	ApplyConflictWarningsNotAcknowledged  ApplyConflict = "warningsNotAcknowledged"
 )
 
 // Valid indicates whether the value is a known member of the ApplyConflict enum.
 func (e ApplyConflict) Valid() bool {
 	switch e {
+	case ApplyConflictAgentCannotApplySettings:
+		return true
 	case ApplyConflictAgentCannotApplyWhole:
 		return true
 	case ApplyConflictAgentCannotBatch:
@@ -1055,8 +1058,10 @@ const (
 	ConfigImportConflictNotPreviewed     ConfigImportConflict = "notPreviewed"
 	ConfigImportConflictNotReady         ConfigImportConflict = "notReady"
 	ConfigImportConflictNotResolved      ConfigImportConflict = "notResolved"
+	ConfigImportConflictNotThisForm      ConfigImportConflict = "notThisForm"
 	ConfigImportConflictNotWhole         ConfigImportConflict = "notWhole"
 	ConfigImportConflictRefusedParts     ConfigImportConflict = "refusedParts"
+	ConfigImportConflictSettingsNotReady ConfigImportConflict = "settingsNotReady"
 	ConfigImportConflictTooLarge         ConfigImportConflict = "tooLarge"
 )
 
@@ -1087,9 +1092,13 @@ func (e ConfigImportConflict) Valid() bool {
 		return true
 	case ConfigImportConflictNotResolved:
 		return true
+	case ConfigImportConflictNotThisForm:
+		return true
 	case ConfigImportConflictNotWhole:
 		return true
 	case ConfigImportConflictRefusedParts:
+		return true
+	case ConfigImportConflictSettingsNotReady:
 		return true
 	case ConfigImportConflictTooLarge:
 		return true
@@ -1182,6 +1191,27 @@ func (e ConfigImportPermission) Valid() bool {
 	case ConfigImportPermissionAllowed:
 		return true
 	case ConfigImportPermissionForbidden:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ConfigImportSettingsState.
+const (
+	ConfigImportSettingsMissing        ConfigImportSettingsState = "settingsMissing"
+	ConfigImportSettingsMixedContracts ConfigImportSettingsState = "mixedContracts"
+	ConfigImportSettingsReady          ConfigImportSettingsState = "ready"
+)
+
+// Valid indicates whether the value is a known member of the ConfigImportSettingsState enum.
+func (e ConfigImportSettingsState) Valid() bool {
+	switch e {
+	case ConfigImportSettingsMissing:
+		return true
+	case ConfigImportSettingsMixedContracts:
+		return true
+	case ConfigImportSettingsReady:
 		return true
 	default:
 		return false
@@ -1583,14 +1613,17 @@ func (e IntentFieldType) Valid() bool {
 
 // Defines values for IntentForm.
 const (
-	IntentFormPatches IntentForm = "patches"
-	IntentFormWhole   IntentForm = "whole"
+	IntentFormPatches  IntentForm = "patches"
+	IntentFormSettings IntentForm = "settings"
+	IntentFormWhole    IntentForm = "whole"
 )
 
 // Valid indicates whether the value is a known member of the IntentForm enum.
 func (e IntentForm) Valid() bool {
 	switch e {
 	case IntentFormPatches:
+		return true
+	case IntentFormSettings:
 		return true
 	case IntentFormWhole:
 		return true
@@ -4735,6 +4768,11 @@ type ClusterIntent struct {
 	// ClusterId The cluster the intent is for.
 	ClusterId string `json:"clusterId"`
 
+	// Contract Only for the settings form: the version contract of the Talos base the text and layers are a
+	// difference from, a Talos minor line as "1.14". Kept with each version; a save of a config
+	// import's settings sets it.
+	Contract *TalosLine `json:"contract,omitempty"`
+
 	// CreatedAt When the intent was first created for the cluster.
 	CreatedAt time.Time `json:"createdAt"`
 
@@ -4756,8 +4794,10 @@ type ClusterIntent struct {
 	// Form How the text and layers are read. patches: strategic-merge patches over each machine's own
 	// configuration, as before config imports. whole: the machines' whole configuration, saved from a
 	// config import: a line removed is removed from the machines, a narrower layer replaces a
-	// broader one's value, and `!kept` marks a value that stays on the machine. Clients must accept
-	// values not listed here.
+	// broader one's value, and `!kept` marks a value that stays on the machine. settings: differences
+	// from Talos's generated base of the intent's contract, saved from a config import: Talos patches
+	// with `!replace` (a value replaced whole), `!remove` (a value removed) and `!kept`; a line
+	// removed goes back to Talos's default. Clients must accept values not listed here.
 	Form IntentForm `json:"form"`
 
 	// Id Identifier assigned by the server. A new one each time an intent is created for the cluster,
@@ -4824,6 +4864,9 @@ type ClusterIntentReplace struct {
 type ClusterIntentVersion struct {
 	// ClusterId The cluster the intent is for.
 	ClusterId string `json:"clusterId"`
+
+	// Contract Only for the settings form: the version's contract, as the intent's contract gave it.
+	Contract *TalosLine `json:"contract,omitempty"`
 
 	// Digest The SHA-256 of the text as saved, in the form "sha256:" and 64 hex digits. Absent when this hub
 	// refuses the text (refused), and for a viewer, as on the intent's read.
@@ -5365,7 +5408,14 @@ type ConfigImportProposal struct {
 	// Check What applying the proposal would change on the machines read, before it is saved.
 	Check     ConfigImportCheck `json:"check"`
 	ClusterId string            `json:"clusterId"`
-	ImportId  string            `json:"importId"`
+
+	// Contract Only for the settings form: the contract of the Talos base the parts are a difference from.
+	Contract *TalosLine `json:"contract,omitempty"`
+
+	// Form The form a save of this proposal writes: whole, or settings when the proposal was asked for in
+	// the settings form (form=settings) and every machine read has settings of one contract.
+	Form     IntentForm `json:"form"`
+	ImportId string     `json:"importId"`
 
 	// Kept The paths whose values stay on the machines, by document and path. At most 4096.
 	Kept []ConfigImportKept `json:"kept"`
@@ -5382,6 +5432,10 @@ type ConfigImportProposal struct {
 
 	// ReplacesVersion The intent version the save would replace; absent when the cluster has no intent.
 	ReplacesVersion *int64 `json:"replacesVersion,omitempty"`
+
+	// Settings Only when the proposal was asked for in the settings form: whether settings could be proposed.
+	// Absent otherwise. When it is not ready the proposal holds no parts and cannot be saved.
+	Settings *ConfigImportSettings `json:"settings,omitempty"`
 }
 
 // ConfigImportResolution What to take from an import's read into the intent. A difference not taken keeps the hub's
@@ -5424,9 +5478,37 @@ type ConfigImportResolutionPlan struct {
 
 // ConfigImportSave The fields a client sends to save an import.
 type ConfigImportSave struct {
+	// Form The form to save: whole (the default) or settings. A save in the settings form writes the
+	// proposal as getConfigImportProposal gives it with form=settings, and the contract with it; it is
+	// refused (409 settingsNotReady) when that proposal holds no parts.
+	Form *IntentForm `json:"form,omitempty"`
+
 	// IntentVersion The cluster's current intent version, when it has one: the save replaces that intent whole
 	// (its text and every layer). Absent when the cluster has no intent.
 	IntentVersion *int64 `json:"intentVersion,omitempty"`
+}
+
+// ConfigImportSettings What a config import's read gives in the settings form.
+type ConfigImportSettings struct {
+	// Contracts On mixedContracts: the contracts the machines name, sorted.
+	Contracts *[]TalosLine `json:"contracts,omitempty"`
+
+	// State Whether a config import's read gives a proposal in the settings form. New values may be added.
+	State ConfigImportSettingsState `json:"state"`
+
+	// Without On settingsMissing: the machines without settings.
+	Without *[]ConfigImportSettingsWithout `json:"without,omitempty"`
+}
+
+// ConfigImportSettingsState Whether a config import's read gives a proposal in the settings form. New values may be added.
+type ConfigImportSettingsState string
+
+// ConfigImportSettingsWithout A machine read without settings.
+type ConfigImportSettingsWithout struct {
+	MachineId string `json:"machineId"`
+
+	// Reason The agent's or the hub's word for why; absent from an agent that sends no settings.
+	Reason *string `json:"reason,omitempty"`
 }
 
 // ConfigImportSort defines model for ConfigImportSort.
@@ -6458,6 +6540,12 @@ type IntentPathResult struct {
 
 	// State How one field path of the intent stands on one machine.
 	State IntentPathState `json:"state"`
+
+	// TalosDefault Only for an intent of the settings form: true where no setting names the path, so the machine is
+	// held to Talos's default there (the base of the intent's contract): an apply takes a value only
+	// the machine holds away and puts a value that differs back to that default. A line deleted from
+	// the settings reads so.
+	TalosDefault *bool `json:"talosDefault,omitempty"`
 }
 
 // IntentPathSort defines model for IntentPathSort.
@@ -8591,6 +8679,12 @@ type CreateConfigImportParams struct {
 	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
 }
 
+// GetConfigImportProposalParams defines parameters for GetConfigImportProposal.
+type GetConfigImportProposalParams struct {
+	// Form settings: propose the settings form; whole (the default): the whole form.
+	Form *IntentForm `form:"form,omitempty" json:"form,omitempty"`
+}
+
 // ResolveConfigImportParams defines parameters for ResolveConfigImport.
 type ResolveConfigImportParams struct {
 	// IdempotencyKey Makes a create safe to retry. The same key with the same body, within 24 hours, returns the
@@ -9917,7 +10011,7 @@ type ClientInterface interface {
 	//
 	// The intent the import proposes. Operators and admins of the cluster: it holds the cluster's
 	// configuration in clear, Talos's secrets excepted.
-	GetConfigImportProposal(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+	GetConfigImportProposal(ctx context.Context, clusterId string, id string, params *GetConfigImportProposalParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ResolveConfigImportWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/resolution (the `ResolveConfigImport` operationId) request,
 	// with any type of body and a specified content type.
@@ -11376,8 +11470,8 @@ func (c *Client) GetConfigImportPreview(ctx context.Context, clusterId string, i
 //
 // The intent the import proposes. Operators and admins of the cluster: it holds the cluster's
 // configuration in clear, Talos's secrets excepted.
-func (c *Client) GetConfigImportProposal(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetConfigImportProposalRequest(c.Server, clusterId, id)
+func (c *Client) GetConfigImportProposal(ctx context.Context, clusterId string, id string, params *GetConfigImportProposalParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetConfigImportProposalRequest(c.Server, clusterId, id, params)
 	if err != nil {
 		return nil, err
 	}
@@ -15223,7 +15317,7 @@ func NewGetConfigImportPreviewRequest(server string, clusterId string, id string
 }
 
 // NewGetConfigImportProposalRequest constructs an http.Request for the GetConfigImportProposal method
-func NewGetConfigImportProposalRequest(server string, clusterId string, id string) (*http.Request, error) {
+func NewGetConfigImportProposalRequest(server string, clusterId string, id string, params *GetConfigImportProposalParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -15253,6 +15347,33 @@ func NewGetConfigImportProposalRequest(server string, clusterId string, id strin
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Form != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "form", *params.Form, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -20278,7 +20399,7 @@ type ClientWithResponsesInterface interface {
 	// configuration in clear, Talos's secrets excepted.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	GetConfigImportProposalWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*GetConfigImportProposalResponse, error)
+	GetConfigImportProposalWithResponse(ctx context.Context, clusterId string, id string, params *GetConfigImportProposalParams, reqEditors ...RequestEditorFn) (*GetConfigImportProposalResponse, error)
 
 	// ResolveConfigImportWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/resolution (the `ResolveConfigImport` operationId) request,
 	// with any type of body and a specified content type.
@@ -31383,8 +31504,8 @@ func (c *ClientWithResponses) GetConfigImportPreviewWithResponse(ctx context.Con
 // configuration in clear, Talos's secrets excepted.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) GetConfigImportProposalWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*GetConfigImportProposalResponse, error) {
-	rsp, err := c.GetConfigImportProposal(ctx, clusterId, id, reqEditors...)
+func (c *ClientWithResponses) GetConfigImportProposalWithResponse(ctx context.Context, clusterId string, id string, params *GetConfigImportProposalParams, reqEditors ...RequestEditorFn) (*GetConfigImportProposalResponse, error) {
+	rsp, err := c.GetConfigImportProposal(ctx, clusterId, id, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}

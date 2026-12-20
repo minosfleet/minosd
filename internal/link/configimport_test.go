@@ -21,6 +21,7 @@ const importID = "ci-000000000000000000000001"
 // set, runs while the hook judges a read, before what it returns writes.
 type fakeImports struct {
 	applyReads []bool
+	settings   []bool
 	results    [][]*linkv1alpha1.ConfigImportMachine
 	judging    func()
 	// notReading names the import ids the cluster has not reading in the
@@ -35,8 +36,9 @@ func (f *fakeImports) Reading(_ context.Context, _ store.Queries, _ string, _ in
 	return !f.notReading[request], nil
 }
 
-func (f *fakeImports) Hello(_ context.Context, _ store.Queries, _ string, _ int64, _ bool, _ string, _ bool, applyReads bool) (func(), error) {
+func (f *fakeImports) Hello(_ context.Context, _ store.Queries, _ string, _ int64, _ bool, _ string, _ bool, settings, applyReads bool) (func(), error) {
 	f.applyReads = append(f.applyReads, applyReads)
+	f.settings = append(f.settings, settings)
 	return nil, nil
 }
 
@@ -293,6 +295,34 @@ func TestOnlyAManageAgentIsTakenToCheckReads(t *testing.T) {
 		}
 		if n := len(f.applyReads); n == 0 || f.applyReads[n-1] != c.want {
 			t.Errorf("%v saying %v: the hooks heard %v, want %v", c.mode, c.says, f.applyReads, c.want)
+		}
+	}
+}
+
+// The hooks hear that an agent builds the settings form exactly as its
+// Hello says it, in either mode: comparing changes no machine.
+func TestTheSettingsWordReachesTheHooks(t *testing.T) {
+	s := newStand(t)
+	s.withApply(0)
+	f := &fakeImports{}
+	s.server.configImport = f
+	a, _ := s.joined("cl-1", "s1")
+	for _, c := range []struct {
+		mode linkv1alpha1.AgentMode
+		says bool
+	}{
+		{linkv1alpha1.AgentMode_AGENT_MODE_MANAGE, true},
+		{linkv1alpha1.AgentMode_AGENT_MODE_MANAGE, false},
+		{linkv1alpha1.AgentMode_AGENT_MODE_OBSERVE, true},
+		{linkv1alpha1.AgentMode_AGENT_MODE_OBSERVE, false},
+	} {
+		req := helloOf("s1")
+		req.Mode, req.IntentSettings = c.mode, c.says
+		if resp, reason := helloTo(t, s.server, a.id, req); reason != "" || resp.GetSession() == nil {
+			t.Fatalf("no session: %v, refused %q", resp, reason)
+		}
+		if n := len(f.settings); n == 0 || f.settings[n-1] != c.says {
+			t.Errorf("%v saying %v: the hooks heard %v", c.mode, c.says, f.settings)
 		}
 	}
 }

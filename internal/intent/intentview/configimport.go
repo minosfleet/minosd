@@ -80,6 +80,7 @@ func ProposeImport(importID, clusterID string, readAt time.Time, r ImportReading
 		ImportId:     importID,
 		ClusterId:    clusterID,
 		ReadAt:       readAt,
+		Form:         server.IntentFormWhole,
 		Parts:        make([]server.ConfigImportPart, 0, len(prop.Parts)),
 		RefusedParts: []server.IntentImportRefusedPart{},
 		Kept:         make([]server.ConfigImportKept, 0, len(prop.Kept)),
@@ -157,4 +158,98 @@ func PartTarget(t wholeimport.Target) (*server.IntentLayerTarget, error) {
 		return nil, fmt.Errorf("a proposal part of an unknown target %d", t.Kind)
 	}
 	return &out, err
+}
+
+// CheckSettingsText judges a text of the settings form by the checks the
+// agent judges it with (core.CheckSettings): nil when it is taken, else
+// one refused part on its first line with the reason. No text is taken.
+func CheckSettingsText(text string) []server.IntentRefusedPart {
+	if text == "" {
+		return nil
+	}
+	_, why := core.CheckSettings(text, redaction)
+	if why == "" {
+		return nil
+	}
+	reason := server.NotYaml
+	switch why {
+	case core.SettingsSecret:
+		reason = server.SecretField
+	case core.SettingsIdentity:
+		reason = server.IdentityValue
+	}
+	return []server.IntentRefusedPart{{Line: 1, Reason: reason}}
+}
+
+// ProposeSettingsImport is ProposeImport in the settings form: the parts
+// place the machines' settings (wholeimport.ProposeSettings), held to the
+// machines' settings (wholeimport.CheckSettingsProposal). A read whose
+// machines do not all have settings of one contract proposes no part and
+// says why in its settings.
+func ProposeSettingsImport(importID, clusterID string, readAt time.Time, r ImportReading) (server.ConfigImportProposal, []wholeimport.Part, error) {
+	ms := make([]wholeimport.SettingsMachine, 0, len(r.Machines))
+	for _, m := range r.Machines {
+		w := wholeimport.SettingsMachine{ID: m.ID, Role: wholeimport.Role(m.Role), Settings: m.Settings, Contract: m.Contract, Reason: m.SettingsReason}
+		for _, p := range m.OwnedByUpgrades {
+			w.OwnedByUpgrades = append(w.OwnedByUpgrades, core.Path{Document: p.Document, Path: p.Path})
+		}
+		ms = append(ms, w)
+	}
+	prop, err := wholeimport.ProposeSettings(ms)
+	if err != nil {
+		return server.ConfigImportProposal{}, nil, err
+	}
+	view := server.ConfigImportProposal{
+		ImportId:     importID,
+		ClusterId:    clusterID,
+		ReadAt:       readAt,
+		Form:         server.IntentFormSettings,
+		Parts:        make([]server.ConfigImportPart, 0, len(prop.Parts)),
+		RefusedParts: []server.IntentImportRefusedPart{},
+		Kept:         make([]server.ConfigImportKept, 0, len(prop.Kept)),
+		MachineIds:   append([]string{}, prop.MachineIDs...),
+		Settings:     &server.ConfigImportSettings{State: server.ConfigImportSettingsState(prop.State)},
+	}
+	if prop.State != wholeimport.SettingsReady {
+		if len(prop.Without) > 0 {
+			without := make([]server.ConfigImportSettingsWithout, 0, len(prop.Without))
+			for _, w := range prop.Without {
+				x := server.ConfigImportSettingsWithout{MachineId: w.MachineID}
+				if w.Reason != "" {
+					x.Reason = ptrTo(w.Reason)
+				}
+				without = append(without, x)
+			}
+			view.Settings.Without = &without
+		}
+		if len(prop.Contracts) > 0 {
+			cs := make([]server.TalosLine, 0, len(prop.Contracts))
+			for _, c := range prop.Contracts {
+				cs = append(cs, server.TalosLine(c))
+			}
+			view.Settings.Contracts = &cs
+		}
+		view.Check = server.ConfigImportCheck{Changing: []server.ConfigImportCheckMachine{}, NotChecked: append([]string{}, prop.MachineIDs...)}
+		return view, nil, nil
+	}
+	view.Contract = ptrTo(server.TalosLine(prop.Contract))
+	for _, p := range prop.Parts {
+		target, err := PartTarget(p.Target)
+		if err != nil {
+			return server.ConfigImportProposal{}, nil, err
+		}
+		view.Parts = append(view.Parts, server.ConfigImportPart{Target: target, Patches: p.Text, Paths: int32(p.Paths), Machines: int32(p.Machines)})
+		if refused := CheckSettingsText(p.Text); refused != nil {
+			view.RefusedParts = append(view.RefusedParts, server.IntentImportRefusedPart{Reason: server.IntentImportPartRefused, Refused: refused, Target: target})
+		}
+	}
+	for _, k := range prop.Kept {
+		view.Kept = append(view.Kept, server.ConfigImportKept{Document: k.Path.Document, Path: k.Path.Path, Reason: server.ConfigImportKeptReason(k.Reason), Machines: int32(k.Machines)})
+	}
+	c := wholeimport.CheckSettingsProposal(prop.Parts, ms)
+	view.Check = server.ConfigImportCheck{Unchanged: int32(c.Unchanged), Changing: make([]server.ConfigImportCheckMachine, 0, len(c.Changing)), NotChecked: append([]string{}, c.NotChecked...)}
+	for _, x := range c.Changing {
+		view.Check.Changing = append(view.Check.Changing, server.ConfigImportCheckMachine{MachineId: x.MachineID, Paths: int32(min(x.Paths, math.MaxInt32))})
+	}
+	return view, prop.Parts, nil
 }

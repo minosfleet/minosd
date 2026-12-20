@@ -107,11 +107,21 @@ model ClusterIntent {
    * How the text and layers are read. patches: strategic-merge patches over each machine's own
    * configuration, as before config imports. whole: the machines' whole configuration, saved from a
    * config import: a line removed is removed from the machines, a narrower layer replaces a
-   * broader one's value, and `!kept` marks a value that stays on the machine. Clients must accept
-   * values not listed here.
+   * broader one's value, and `!kept` marks a value that stays on the machine. settings: differences
+   * from Talos's generated base of the intent's contract, saved from a config import: Talos patches
+   * with `!replace` (a value replaced whole), `!remove` (a value removed) and `!kept`; a line
+   * removed goes back to Talos's default. Clients must accept values not listed here.
    */
   @visibility(Lifecycle.Read)
   form: IntentForm;
+
+  /**
+   * Only for the settings form: the version contract of the Talos base the text and layers are a
+   * difference from, a Talos minor line as "1.14". Kept with each version; a save of a config
+   * import's settings sets it.
+   */
+  @visibility(Lifecycle.Read)
+  contract?: TalosLine;
 
   /**
    * The version of the cluster's description, when the hub keeps one: the intent is then the
@@ -173,10 +183,11 @@ model ClusterIntent {
 }
 
 /** How an intent's text and layers are read (see ClusterIntent.form). */
-@extension("x-enum-varnames", #["IntentFormPatches", "IntentFormWhole"])
+@extension("x-enum-varnames", #["IntentFormPatches", "IntentFormWhole", "IntentFormSettings"])
 enum IntentForm {
   patches,
   whole,
+  settings,
 }
 
 /** The fields a client sends to create an intent. */
@@ -781,6 +792,10 @@ model ClusterIntentVersion {
   @visibility(Lifecycle.Read)
   form: IntentForm;
 
+  /** Only for the settings form: the version's contract, as the intent's contract gave it. */
+  @visibility(Lifecycle.Read)
+  contract?: TalosLine;
+
   /** Only for the whole form, in a read of one version: the machines it covers. */
   @visibility(Lifecycle.Read)
   @maxItems(256)
@@ -994,6 +1009,15 @@ model IntentPathResult {
    */
   @visibility(Lifecycle.Read)
   changedOnMachine?: boolean;
+
+  /**
+   * Only for an intent of the settings form: true where no setting names the path, so the machine is
+   * held to Talos's default there (the base of the intent's contract): an apply takes a value only
+   * the machine holds away and puts a value that differs back to that default. A line deleted from
+   * the settings reads so.
+   */
+  @visibility(Lifecycle.Read)
+  talosDefault?: boolean;
 }
 
 /** Against what a machine's report was made. */

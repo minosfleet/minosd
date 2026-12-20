@@ -262,7 +262,17 @@ func (s *Server) GetConfigImportProposal(_ context.Context, req server.GetConfig
 	if c := conflictOf(ci); c != nil {
 		return server.GetConfigImportProposal409ApplicationProblemPlusJSONResponse(*c), nil
 	}
-	view, _, err := intent.ProposeImport(ci.view.Id, ci.view.ClusterId, *ci.view.ReadAt, *ci.reading)
+	propose := intent.ProposeImport
+	if f := req.Params.Form; f != nil {
+		switch *f {
+		case server.IntentFormWhole:
+		case server.IntentFormSettings:
+			propose = intent.ProposeSettingsImport
+		default:
+			return server.GetConfigImportProposal409ApplicationProblemPlusJSONResponse(configImportProblem("an import proposes the whole form or the settings form: ask for form whole or settings", server.ConfigImportConflictNotThisForm)), nil
+		}
+	}
+	view, _, err := propose(ci.view.Id, ci.view.ClusterId, *ci.view.ReadAt, *ci.reading)
 	if err != nil {
 		return nil, err
 	}
@@ -285,6 +295,10 @@ func (s *Server) SaveConfigImport(_ context.Context, req server.SaveConfigImport
 		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(describedConfigImportProblem()), nil
 	}
 	body := *req.Body
+	if body.Form != nil && *body.Form != server.IntentFormWhole {
+		// This server keeps no contract: it saves the whole form only.
+		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("this server saves an import in the whole form only", server.ConfigImportConflictNotThisForm)), nil
+	}
 	scope := "saveConfigImport/" + req.ClusterId + "/" + req.Id
 	prev, reqHash, mismatch := s.replay(scope, req.Params.IdempotencyKey, body)
 	if mismatch {

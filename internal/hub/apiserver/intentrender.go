@@ -41,6 +41,8 @@ func (s *Server) RenderClusterIntent(ctx context.Context, req server.RenderClust
 		return server.RenderClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
 	case !hasIntent:
 		return server.RenderClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent")), nil
+	case isSettings(&set.ClusterIntent):
+		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "the intent is settings over Talos's base, which the agent makes from the cluster's secrets: the hub cannot render it")), nil
 	case !isWhole(&set.ClusterIntent):
 		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "the intent is of the patches form: it changes what machines hold and is not their configuration")), nil
 	}

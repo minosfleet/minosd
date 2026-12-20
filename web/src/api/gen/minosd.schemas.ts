@@ -327,6 +327,7 @@ export const ApplyConflict = {
   ApplyConflictAgentCannotRead: 'agentCannotRead',
   ApplyConflictMachineNotImported: 'machineNotImported',
   ApplyConflictPreviewChanged: 'previewChanged',
+  ApplyConflictAgentCannotApplySettings: 'agentCannotApplySettings',
 } as const;
 
 /**
@@ -2412,6 +2413,7 @@ export type IntentForm = typeof IntentForm[keyof typeof IntentForm];
 export const IntentForm = {
   IntentFormPatches: 'patches',
   IntentFormWhole: 'whole',
+  IntentFormSettings: 'settings',
 } as const;
 
 /**
@@ -2496,10 +2498,18 @@ export interface ClusterIntent {
      * How the text and layers are read. patches: strategic-merge patches over each machine's own
      * configuration, as before config imports. whole: the machines' whole configuration, saved from a
      * config import: a line removed is removed from the machines, a narrower layer replaces a
-     * broader one's value, and `!kept` marks a value that stays on the machine. Clients must accept
-     * values not listed here.
+     * broader one's value, and `!kept` marks a value that stays on the machine. settings: differences
+     * from Talos's generated base of the intent's contract, saved from a config import: Talos patches
+     * with `!replace` (a value replaced whole), `!remove` (a value removed) and `!kept`; a line
+     * removed goes back to Talos's default. Clients must accept values not listed here.
      */
   readonly form: IntentForm;
+  /**
+     * Only for the settings form: the version contract of the Talos base the text and layers are a
+     * difference from, a Talos minor line as "1.14". Kept with each version; a save of a config
+     * import's settings sets it.
+     */
+  readonly contract?: TalosLine;
   /**
      * The version of the cluster's description, when the hub keeps one: the intent is then the
      * rendering of that description and only a push of it writes the intent. Absent otherwise.
@@ -2724,6 +2734,8 @@ export interface ClusterIntentVersion {
   readonly version: number;
   /** How this version's text and layers are read, as the intent's form gave it. */
   readonly form: IntentForm;
+  /** Only for the settings form: the version's contract, as the intent's contract gave it. */
+  readonly contract?: TalosLine;
   /**
      * Only for the whole form, in a read of one version: the machines it covers.
      * @maxItems 256
@@ -3199,6 +3211,8 @@ export const ConfigImportConflict = {
   ConfigImportConflictMachineCovered: 'machineCovered',
   ConfigImportConflictDescribedCluster: 'describedCluster',
   ConfigImportConflictTooLarge: 'tooLarge',
+  ConfigImportConflictSettingsNotReady: 'settingsNotReady',
+  ConfigImportConflictNotThisForm: 'notThisForm',
 } as const;
 
 /**
@@ -3513,6 +3527,50 @@ export interface IntentImportRefusedPart {
 }
 
 /**
+ * Whether a config import's read gives a proposal in the settings form. New values may be added.
+ */
+export type ConfigImportSettingsState = typeof ConfigImportSettingsState[keyof typeof ConfigImportSettingsState];
+
+
+export const ConfigImportSettingsState = {
+  ConfigImportSettingsReady: 'ready',
+  ConfigImportSettingsMissing: 'settingsMissing',
+  ConfigImportSettingsMixedContracts: 'mixedContracts',
+} as const;
+
+/**
+ * A machine read without settings.
+ */
+export interface ConfigImportSettingsWithout {
+  /** @maxLength 64 */
+  machineId: string;
+  /**
+     * The agent's or the hub's word for why; absent from an agent that sends no settings.
+     * @maxLength 64
+     */
+  reason?: string;
+  [key: string]: unknown;
+}
+
+/**
+ * What a config import's read gives in the settings form.
+ */
+export interface ConfigImportSettings {
+  state: ConfigImportSettingsState;
+  /**
+     * On settingsMissing: the machines without settings.
+     * @maxItems 256
+     */
+  without?: ConfigImportSettingsWithout[];
+  /**
+     * On mixedContracts: the contracts the machines name, sorted.
+     * @maxItems 16
+     */
+  contracts?: TalosLine[];
+  [key: string]: unknown;
+}
+
+/**
  * The intent the import proposes, in the whole form: the text and layers that together give every
  * machine read its own configuration back, with `!kept` where a value stays on the machine. A
  * value equal on every machine read goes to the text; equal on every machine of a role but not on
@@ -3548,6 +3606,18 @@ export interface ConfigImportProposal {
   machineIds: string[];
   /** What applying the proposal would change on the machines read, before it is saved. */
   check: ConfigImportCheck;
+  /**
+     * The form a save of this proposal writes: whole, or settings when the proposal was asked for in
+     * the settings form (form=settings) and every machine read has settings of one contract.
+     */
+  form: IntentForm;
+  /** Only for the settings form: the contract of the Talos base the parts are a difference from. */
+  contract?: TalosLine;
+  /**
+     * Only when the proposal was asked for in the settings form: whether settings could be proposed.
+     * Absent otherwise. When it is not ready the proposal holds no parts and cannot be saved.
+     */
+  settings?: ConfigImportSettings;
   [key: string]: unknown;
 }
 
@@ -3644,6 +3714,12 @@ export interface ConfigImportSave {
      * @minimum 1
      */
   intentVersion?: number;
+  /**
+     * The form to save: whole (the default) or settings. A save in the settings form writes the
+     * proposal as getConfigImportProposal gives it with form=settings, and the contract with it; it is
+     * refused (409 settingsNotReady) when that proposal holds no parts.
+     */
+  form?: IntentForm;
   [key: string]: unknown;
 }
 
@@ -5315,6 +5391,13 @@ export interface IntentPathResult {
      * the same state is not marked.
      */
   readonly changedOnMachine?: boolean;
+  /**
+     * Only for an intent of the settings form: true where no setting names the path, so the machine is
+     * held to Talos's default there (the base of the intent's contract): an apply takes a value only
+     * the machine holds away and puts a value that differs back to that default. A line deleted from
+     * the settings reads so.
+     */
+  readonly talosDefault?: boolean;
   [key: string]: unknown;
 }
 
@@ -7523,6 +7606,11 @@ export type ListConfigImportsParams = {
    */
   cursor?: PageParamsCursorParameter;
   sort?: ConfigImportSort;
+};
+
+export type GetConfigImportProposalParams = {
+  /** settings: propose the settings form; whole (the default): the whole form. */
+  form?: IntentForm;
 };
 
 export type ListClusterHistoryParams = {

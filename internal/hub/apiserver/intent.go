@@ -13,6 +13,7 @@ import (
 	core "github.com/minosfleet/minosd/internal/intent"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/store"
+	"github.com/minosfleet/minosd/internal/talosbase"
 )
 
 // A cluster's intent and the agent's reports against it. The text is held
@@ -52,6 +53,9 @@ func intentView(r store.ClusterIntent) server.ClusterIntent {
 		v.Patches, v.Digest = ptr(r.Patches), ptr(r.Digest)
 	}
 	v.Removals = removalViews(r.Removals)
+	if v.Form == server.IntentFormSettings && r.Contract != "" {
+		v.Contract = ptr(server.TalosLine(r.Contract))
+	}
 	if v.Form == server.IntentFormWhole {
 		ids := coveredMachines(r.MachineIds)
 		v.MachineIds = &ids
@@ -75,8 +79,11 @@ func coveredMachines(stored sql.NullString) []string {
 // intentForm is a stored form as the API reads it: an intent saved before
 // forms were kept is of the patches form.
 func intentForm(form string) server.IntentForm {
-	if form == string(server.IntentFormWhole) {
+	switch form {
+	case string(server.IntentFormWhole):
 		return server.IntentFormWhole
+	case string(server.IntentFormSettings):
+		return server.IntentFormSettings
 	}
 	return server.IntentFormPatches
 }
@@ -109,21 +116,36 @@ func checkText(text string) []server.IntentRefusedPart {
 }
 
 // checkTextAs judges a stored text of the given form: a text of the whole
-// form is read with `!kept`, as its save read it.
+// form is read with `!kept`, as its save read it, and one of the settings
+// form as settings.
 func checkTextAs(form server.IntentForm, text string) []server.IntentRefusedPart {
-	if form != server.IntentFormWhole {
-		return checkText(text)
+	switch form {
+	case server.IntentFormWhole:
+		return checkWhole(text, false)
+	case server.IntentFormSettings:
+		return checkSettings(text)
 	}
-	return checkWhole(text, false)
+	return checkText(text)
 }
 
 // checkLayerAs is checkTextAs for a layer's text: a layer of the whole form
 // may also remove what broader parts set.
 func checkLayerAs(form server.IntentForm, text string) []server.IntentRefusedPart {
-	if form != server.IntentFormWhole {
-		return checkText(text)
+	switch form {
+	case server.IntentFormWhole:
+		return checkWhole(text, true)
+	case server.IntentFormSettings:
+		return checkSettings(text)
 	}
-	return checkWhole(text, true)
+	return checkText(text)
+}
+
+// checkSettings judges a text of the settings form, the intent's own or a
+// layer's, as the agent judges it before it builds anything
+// (core.CheckSettings); no text is not refused. The refusal names the
+// reason only: the check says no line or path.
+func checkSettings(text string) []server.IntentRefusedPart {
+	return intent.CheckSettingsText(text)
 }
 
 // checkWhole judges a text of the whole form, the intent's own or a
@@ -143,16 +165,19 @@ func checkWhole(text string, layer bool) []server.IntentRefusedPart {
 // judged is a text a write sends, judged in both forms before the write's
 // transaction (which reads the intent's form): the check loads Talos's
 // machinery, which is not done inside a transaction.
-type judged struct{ patches, whole []server.IntentRefusedPart }
+type judged struct{ patches, whole, settings []server.IntentRefusedPart }
 
 func judgeBoth(text string, layer bool) judged {
-	return judged{patches: checkText(text), whole: checkWhole(text, layer)}
+	return judged{patches: checkText(text), whole: checkWhole(text, layer), settings: checkSettings(text)}
 }
 
 // as is the judgement for an intent of the form.
 func (j judged) as(form server.IntentForm) []server.IntentRefusedPart {
-	if form == server.IntentFormWhole {
+	switch form {
+	case server.IntentFormWhole:
 		return j.whole
+	case server.IntentFormSettings:
+		return j.settings
 	}
 	return j.patches
 }
@@ -203,26 +228,38 @@ func (s *Server) saveIntent(ctx context.Context, q store.Queries, clusterID, tex
 	if prev != nil && prev.Patches == text {
 		removals = prev.Removals
 	}
-	// The intent keeps its form: a text or a layer written over an intent
-	// of the whole form was judged in it.
+	// The intent keeps its form (and the settings form its contract): a
+	// text or a layer written over an intent of the whole or the settings
+	// form was judged in it.
 	form := string(server.IntentFormPatches)
-	if isWhole(prev) {
-		form = string(server.IntentFormWhole)
+	if prev != nil && heldForm(prev) {
+		form = prev.Form
 	}
 	return s.saveIntentWith(ctx, q, clusterID, text, removals, form, prev)
 }
 
 // errWholeHeld: a write of the patches form over an intent of the whole
-// form (the revert of an apply, which the whole form does not have yet).
-var errWholeHeld = errors.New("apiserver: a write of the patches form over an intent of the whole form")
+// or the settings form (the revert of an apply, which those forms do not
+// have yet).
+var errWholeHeld = errors.New("apiserver: a write of the patches form over an intent of the whole or the settings form")
 
 // wholeHeld is what the API says of errWholeHeld.
-const wholeHeld = "the intent is the machines' whole configuration, saved from a config import: an apply is not reverted in it yet. Edit the text or a layer, or save a new import"
+const wholeHeld = "the intent was saved from a config import (the whole or the settings form): an apply is not reverted in it yet. Edit the text or a layer, or save a new import"
 
 // isWhole says whether an intent is of the whole form.
 func isWhole(in *store.ClusterIntent) bool {
 	return in != nil && in.Form == string(server.IntentFormWhole)
 }
+
+// isSettings says whether an intent is of the settings form.
+func isSettings(in *store.ClusterIntent) bool {
+	return in != nil && in.Form == string(server.IntentFormSettings)
+}
+
+// heldForm says whether an intent is of a form a config import saved (the
+// whole form or the settings form): a write of the patches form does not
+// replace it, and only a save of an import changes its form.
+func heldForm(in *store.ClusterIntent) bool { return isWhole(in) || isSettings(in) }
 
 // saveIntentWith is saveIntent with the text's removals given (stored
 // JSON): only the revert of an apply gives them.
@@ -239,8 +276,27 @@ func (s *Server) saveIntentWith(ctx context.Context, q store.Queries, clusterID,
 // saveIntentCovering is saveIntentWith with the machines the version
 // covers given (a JSON list of ids; NULL for none).
 func (s *Server) saveIntentCovering(ctx context.Context, q store.Queries, clusterID, text, removals, form string, prev *store.ClusterIntent, covers sql.NullString) (store.ClusterIntent, error) {
-	if isWhole(prev) && form != string(server.IntentFormWhole) {
+	// A version of the settings form keeps the contract of the one before
+	// it: only a save of an import gives one (saveIntentContract).
+	contract := ""
+	if isSettings(prev) && form == string(server.IntentFormSettings) {
+		contract = prev.Contract
+	}
+	return s.saveIntentContract(ctx, q, clusterID, text, removals, form, prev, covers, contract)
+}
+
+// validContract says whether a contract names one agents make a base for
+// (talosbase.Contracts).
+func validContract(name string) bool { return talosbase.ContractNamed(name) != nil }
+
+// saveIntentContract is saveIntentCovering with the contract of a version
+// of the settings form given ("" for the other forms).
+func (s *Server) saveIntentContract(ctx context.Context, q store.Queries, clusterID, text, removals, form string, prev *store.ClusterIntent, covers sql.NullString, contract string) (store.ClusterIntent, error) {
+	if heldForm(prev) && form == string(server.IntentFormPatches) {
 		return store.ClusterIntent{}, errWholeHeld
+	}
+	if (form == string(server.IntentFormSettings)) != (contract != "") || contract != "" && !validContract(contract) {
+		return store.ClusterIntent{}, fmt.Errorf("apiserver: a version of form %q with contract %q", form, contract)
 	}
 	version, err := q.NextClusterIntentVersion(ctx, clusterID)
 	if err != nil {
@@ -266,6 +322,7 @@ func (s *Server) saveIntentCovering(ctx context.Context, q store.Queries, cluste
 	if form == string(server.IntentFormWhole) {
 		row.MachineIds = covers
 	}
+	row.Contract = contract
 	if err := q.PutClusterIntent(ctx, row); err != nil {
 		return store.ClusterIntent{}, err
 	}
@@ -387,7 +444,7 @@ func (s *Server) GetClusterIntent(ctx context.Context, req server.GetClusterInte
 				return err
 			} else if found && set.served() {
 				warnings := setWarnings
-				if set.Form == string(server.IntentFormWhole) {
+				if heldForm(&set.ClusterIntent) {
 					warnings = wholeSetWarnings
 				}
 				w, err := warnings(ctx, q, set, s.now())

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/minosfleet/minosd/internal/api/server"
@@ -348,6 +349,17 @@ func (r SetReach) ReachesID(layerID, machineID string) bool {
 // whose value is another layer's) it is no longer counted as not compared.
 // Nothing is counted when any part is refused.
 func CountSet(sums []server.IntentPathSummary, reports []server.IntentReport, counts func(i int, machineID string) bool) {
+	countSet(sums, reports, counts, false)
+}
+
+// CountSettingsSet is CountSet for a set of the settings form, whose
+// reports name only what does not match: a path a current report does not
+// name matches on that machine, where the part reaches it.
+func CountSettingsSet(sums []server.IntentPathSummary, reports []server.IntentReport, counts func(i int, machineID string) bool) {
+	countSet(sums, reports, counts, true)
+}
+
+func countSet(sums []server.IntentPathSummary, reports []server.IntentReport, counts func(i int, machineID string) bool, unnamedMatch bool) {
 	at := map[sourcedPath]int{}
 	for i, s := range sums {
 		if s.Refused != nil {
@@ -360,6 +372,8 @@ func CountSet(sums []server.IntentPathSummary, reports []server.IntentReport, co
 			continue
 		}
 		named := make([]bool, len(sums))
+		// Settings that cannot be given to the machine match nowhere.
+		given := !unnamedMatch || !slices.ContainsFunc(r.Paths, func(e server.IntentPathResult) bool { return e.State == server.IntentInvalid })
 		for _, e := range r.Paths {
 			i, ok := at[sourcedPath{layer: deref(e.LayerId), Path: Path{Document: e.Document, Path: e.Path}}]
 			if !ok || sums[i].NotCompared == 0 {
@@ -381,8 +395,11 @@ func CountSet(sums []server.IntentPathSummary, reports []server.IntentReport, co
 			sums[i].NotCompared--
 		}
 		for i := range sums {
-			if !named[i] && sums[i].NotCompared > 0 && (counts == nil || counts(i, r.MachineId)) {
+			if !named[i] && given && sums[i].NotCompared > 0 && (counts == nil || counts(i, r.MachineId)) {
 				sums[i].NotCompared--
+				if unnamedMatch {
+					sums[i].Matches++
+				}
 			}
 		}
 	}

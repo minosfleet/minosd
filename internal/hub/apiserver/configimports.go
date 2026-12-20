@@ -357,22 +357,49 @@ func (s *Server) readyImport(ctx context.Context, q store.Queries, clusterID, id
 	return row, true, &p, nil
 }
 
-// proposeFrom computes the proposal of a read. It is the same for the same
-// read: the proposal is computed again at every read and at the save.
-func proposeFrom(row store.ConfigImport) (importProposal, error) {
+// proposeFrom computes the proposal of a read in a form, whole or
+// settings. It is the same for the same read: the proposal is computed
+// again at every read and at the save.
+func proposeFrom(row store.ConfigImport, form server.IntentForm) (importProposal, error) {
 	var reading intent.ImportReading
 	if err := json.Unmarshal([]byte(row.Reading.String), &reading); err != nil {
 		return importProposal{}, fmt.Errorf("config import %s: reading: %w", row.ID, err)
 	}
-	view, parts, err := intent.ProposeImport(row.ID, row.ClusterID, store.Time(row.ReadAt.Int64), reading)
+	propose := intent.ProposeImport
+	if form == server.IntentFormSettings {
+		propose = intent.ProposeSettingsImport
+	}
+	view, parts, err := propose(row.ID, row.ClusterID, store.Time(row.ReadAt.Int64), reading)
 	if err != nil {
 		return importProposal{}, fmt.Errorf("config import %s: %w", row.ID, err)
 	}
 	return importProposal{view: view, parts: parts, readAt: row.ReadAt.Int64}, nil
 }
 
+// importForm is the form an import is proposed or saved in: whole when
+// none is asked; ok is false for the patches form, which an import does
+// not propose.
+func importForm(f *server.IntentForm) (server.IntentForm, bool) {
+	switch {
+	case f == nil || *f == server.IntentFormWhole:
+		return server.IntentFormWhole, true
+	case *f == server.IntentFormSettings:
+		return server.IntentFormSettings, true
+	}
+	return "", false
+}
+
+// notThisForm is the conflict of a form an import does not propose.
+func notThisForm() server.ConfigImportProblem {
+	return configImportProblem("an import proposes the whole form or the settings form: ask for form whole or settings", server.ConfigImportConflictNotThisForm)
+}
+
 // GetConfigImportProposal reads the intent an import proposes.
 func (s *Server) GetConfigImportProposal(ctx context.Context, req server.GetConfigImportProposalRequestObject) (server.GetConfigImportProposalResponseObject, error) {
+	form, ok := importForm(req.Params.Form)
+	if !ok {
+		return server.GetConfigImportProposal409ApplicationProblemPlusJSONResponse(notThisForm()), nil
+	}
 	var (
 		row      store.ConfigImport
 		found    bool
@@ -399,7 +426,7 @@ func (s *Server) GetConfigImportProposal(ctx context.Context, req server.GetConf
 	case conflict != nil:
 		return server.GetConfigImportProposal409ApplicationProblemPlusJSONResponse(*conflict), nil
 	}
-	p, err := proposeFrom(row)
+	p, err := proposeFrom(row, form)
 	if err != nil {
 		return nil, err
 	}
@@ -412,6 +439,10 @@ func (s *Server) GetConfigImportProposal(ctx context.Context, req server.GetConf
 // intent's earlier layers deleted.
 func (s *Server) SaveConfigImport(ctx context.Context, req server.SaveConfigImportRequestObject) (resp server.SaveConfigImportResponseObject, err error) {
 	body := *req.Body
+	form, ok := importForm(body.Form)
+	if !ok {
+		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(notThisForm()), nil
+	}
 	scope := idemScope(ctx, "saveConfigImport/"+req.ClusterId+"/"+req.Id)
 	// The proposal is computed before the write transaction (it parses
 	// every machine's configuration), and the write takes it only while
@@ -430,7 +461,7 @@ func (s *Server) SaveConfigImport(ctx context.Context, req server.SaveConfigImpo
 	}
 	var prop importProposal
 	if found && conflict == nil {
-		if prop, err = proposeFrom(row); err != nil {
+		if prop, err = proposeFrom(row, form); err != nil {
 			return nil, err
 		}
 	}
@@ -484,6 +515,9 @@ func (s *Server) SaveConfigImport(ctx context.Context, req server.SaveConfigImpo
 			// is not what is there.
 			resp = server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("the import changed while it was being saved: save again", server.ConfigImportConflictNotReady))
 			return nil
+		case prop.view.Settings != nil && prop.view.Settings.State != server.ConfigImportSettingsReady:
+			resp = server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("the read gives no settings to propose: the proposal's settings says why", server.ConfigImportConflictSettingsNotReady))
+			return nil
 		case len(prop.view.RefusedParts) > 0:
 			resp = server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("the proposal holds parts this hub refuses; refusedParts of the proposal lists them", server.ConfigImportConflictRefusedParts))
 			return nil
@@ -500,7 +534,14 @@ func (s *Server) SaveConfigImport(ctx context.Context, req server.SaveConfigImpo
 		if has {
 			replaced = &cur
 		}
-		next, err := s.saveWhole(ctx, q, ev, req.ClusterId, prop.parts, prop.view.MachineIds, replaced)
+		var next store.ClusterIntent
+		if form == server.IntentFormSettings {
+			// Settings reach every machine, a machine that joins
+			// later included: the version covers none by list.
+			next, err = s.saveParts(ctx, q, ev, req.ClusterId, prop.parts, string(form), string(*prop.view.Contract), sql.NullString{}, replaced)
+		} else {
+			next, err = s.saveWhole(ctx, q, ev, req.ClusterId, prop.parts, prop.view.MachineIds, replaced)
+		}
 		if err != nil {
 			return err
 		}
@@ -533,6 +574,17 @@ func (s *Server) SaveConfigImport(ctx context.Context, req server.SaveConfigImpo
 // every earlier layer goes, each part that has a target is a layer, and
 // the text is the next version, in the whole form.
 func (s *Server) saveWhole(ctx context.Context, q store.Queries, ev *events.Batch, clusterID string, parts []wholeimport.Part, machineIDs []string, prev *store.ClusterIntent) (store.ClusterIntent, error) {
+	// The version covers the machines the import read, and no other.
+	covers, err := json.Marshal(slices.Sorted(slices.Values(machineIDs)))
+	if err != nil {
+		return store.ClusterIntent{}, err
+	}
+	return s.saveParts(ctx, q, ev, clusterID, parts, string(server.IntentFormWhole), "", sql.NullString{String: string(covers), Valid: true}, prev)
+}
+
+// saveParts is saveWhole in a form, with its contract and the machines
+// it covers.
+func (s *Server) saveParts(ctx context.Context, q store.Queries, ev *events.Batch, clusterID string, parts []wholeimport.Part, form, contract string, covers sql.NullString, prev *store.ClusterIntent) (store.ClusterIntent, error) {
 	cur, err := q.ListIntentLayers(ctx, clusterID)
 	if err != nil {
 		return store.ClusterIntent{}, err
@@ -565,12 +617,7 @@ func (s *Server) saveWhole(ctx context.Context, q store.Queries, ev *events.Batc
 		}
 		ev.Publish(server.ResourceKindIntentLayer, l.ID, server.Created, clusterID)
 	}
-	// The version covers the machines the import read, and no other.
-	covers, err := json.Marshal(slices.Sorted(slices.Values(machineIDs)))
-	if err != nil {
-		return store.ClusterIntent{}, err
-	}
-	return s.saveIntentCovering(ctx, q, clusterID, text, "", string(server.IntentFormWhole), prev, sql.NullString{String: string(covers), Valid: true})
+	return s.saveIntentContract(ctx, q, clusterID, text, "", form, prev, covers, contract)
 }
 
 // replayText puts back into a replayed answer the text its idempotency

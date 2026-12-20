@@ -961,7 +961,8 @@ model ApplyCreateRefusedResponse {
     "ApplyConflictAgentCannotCheckReads",
     "ApplyConflictAgentCannotRead",
     "ApplyConflictMachineNotImported",
-    "ApplyConflictPreviewChanged"
+    "ApplyConflictPreviewChanged",
+    "ApplyConflictAgentCannotApplySettings"
   ]
 )
 enum ApplyConflict {
@@ -1083,6 +1084,12 @@ enum ApplyConflict {
    * not what was shown. Look at its preview again.
    */
   previewChanged,
+
+  /**
+   * The intent is of the settings form and the cluster's agent has not said in its session that it
+   * builds that form: update the agent, or restart its pod after this hub's upgrade.
+   */
+  agentCannotApplySettings,
 }
 
 /** Problem details of a refused apply request or cancel (409): conflict says which rule refused it. */

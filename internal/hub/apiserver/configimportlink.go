@@ -69,7 +69,7 @@ const (
 
 // Hello records what a Hello said of config imports: reads says the agent
 // reads them, setting is the owner's setting it said.
-func (l *ImportLink) Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, reads bool, setting string, whole, applyReads bool) (func(), error) {
+func (l *ImportLink) Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, reads bool, setting string, whole, settings, applyReads bool) (func(), error) {
 	if setting != store.ConfigImportAllowed && setting != store.ConfigImportForbidden {
 		setting = ""
 	}
@@ -89,6 +89,16 @@ func (l *ImportLink) Hello(ctx context.Context, q store.Queries, clusterID strin
 	}
 	if c.AgentIntentWholeEpoch != wholeEpoch {
 		if _, err := q.SetClusterAgentIntentWhole(ctx, clusterID, wholeEpoch); err != nil {
+			return nil, err
+		}
+	}
+	// So is the settings form.
+	var settingsEpoch int64
+	if settings {
+		settingsEpoch = epoch
+	}
+	if c.AgentIntentSettingsEpoch != settingsEpoch {
+		if _, err := q.SetClusterAgentIntentSettings(ctx, clusterID, settingsEpoch); err != nil {
 			return nil, err
 		}
 	}

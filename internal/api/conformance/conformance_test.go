@@ -2285,7 +2285,7 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 		t.Fatal(err)
 	}
 	wantStatus(t, "save the import", ciSaved.StatusCode(), http.StatusCreated, ciSaved.Body)
-	ciProposal, err := h.c.GetConfigImportProposalWithResponse(ctx, ci.ClusterId, ci.Id)
+	ciProposal, err := h.c.GetConfigImportProposalWithResponse(ctx, ci.ClusterId, ci.Id, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2508,7 +2508,7 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 			return code(r, err)
 		},
 		func() (int, []byte, error) {
-			r, err := h.c.GetConfigImportProposalWithResponse(ctx, ci.ClusterId, ci.Id)
+			r, err := h.c.GetConfigImportProposalWithResponse(ctx, ci.ClusterId, ci.Id, nil)
 			return code(r, err)
 		},
 		func() (int, []byte, error) {
