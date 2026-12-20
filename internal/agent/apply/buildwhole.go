@@ -571,6 +571,9 @@ func (w want) touched(raw []byte, tag string) []PathName {
 	out := []PathName{}
 	if err != nil {
 		for _, s := range w.whole.Sources {
+			// A guard: a rendering's sources are field paths, and no
+			// source of the document alone is known to come here; a path
+			// "" would make the link refuse the report.
 			if s.Path.Path != "" {
 				out = append(out, PathName{Document: s.Path.Document, Path: s.Path.Path})
 			}
