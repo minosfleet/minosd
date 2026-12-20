@@ -105,6 +105,13 @@ const w1IsAControlPlane = `[{"name":"w-1","match":{"hostname":"w-1"},"described"
 // role.
 func exampleWith(t *testing.T, role string) string {
 	t.Helper()
+	return exampleEdited(t, "match: {hostname: w-1}\n      role: worker", "match: {hostname: w-1}\n      role: "+role)
+}
+
+// exampleEdited is a copy of the example description with from replaced
+// by to in its file.
+func exampleEdited(t *testing.T, from, to string) string {
+	t.Helper()
 	src := filepath.Dir(exampleDescription)
 	dst := t.TempDir()
 	err := filepath.WalkDir(src, func(p string, e fs.DirEntry, err error) error {
@@ -120,7 +127,10 @@ func exampleWith(t *testing.T, role string) string {
 			return err
 		}
 		if rel == "cluster.yaml" {
-			b = []byte(strings.Replace(string(b), "match: {hostname: w-1}\n      role: worker", "match: {hostname: w-1}\n      role: "+role, 1))
+			if !strings.Contains(string(b), from) {
+				t.Fatalf("the example has no %q", from)
+			}
+			b = []byte(strings.Replace(string(b), from, to, 1))
 		}
 		return os.WriteFile(filepath.Join(dst, rel), b, 0o600)
 	})
@@ -144,7 +154,7 @@ func TestDescribePlanSaysAMachineOfAnotherRole(t *testing.T) {
 			"--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
 	}
 	code, out, errOut := plan(exampleDescription, w1IsAControlPlane)
-	want := "machines: w-1 is described as a worker and is a control plane: its layers reach no machine, and the hub makes no apply request; give it role: controlplane\n"
+	want := "machines: w-1 is described as a worker and is a control plane: its layers reach no machine, and the hub refuses every apply request of the cluster; give it role: controlplane\n"
 	if code != 1 || strings.Count(out, want) != 1 {
 		t.Errorf("a file that still gives the wrong role: exit %d\n%s\n%s", code, out, errOut)
 	}
@@ -152,6 +162,13 @@ func TestDescribePlanSaysAMachineOfAnotherRole(t *testing.T) {
 	want = "machines: w-1 is a control plane and the hub's description says a worker; this file gives it role: controlplane: the push repairs it\n"
 	if code != 2 || strings.Count(out, want) != 1 || strings.Contains(out, "not compared") {
 		t.Errorf("a file that gives the real role: exit %d\n%s\n%s", code, out, errOut)
+	}
+	// Kept under its name with other keys, still a worker: the same
+	// machine, still wrong.
+	code, out, errOut = plan(exampleEdited(t, "match: {hostname: w-1}", "match: {address: 10.9.0.21}"), w1IsAControlPlane)
+	want = "machines: w-1 is described as a worker and is a control plane: its layers reach no machine, and the hub refuses every apply request of the cluster; give it role: controlplane\n"
+	if code != 1 || strings.Count(out, want) != 1 || strings.Contains(out, "no longer lists") {
+		t.Errorf("a file that changed the machine's keys only: exit %d\n%s\n%s", code, out, errOut)
 	}
 	if code, out, errOut = plan(exampleDescription, `[]`); code != 2 || strings.Contains(out, "machines:") {
 		t.Errorf("no machine of another role: exit %d\n%s\n%s", code, out, errOut)

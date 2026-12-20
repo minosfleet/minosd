@@ -173,9 +173,10 @@ func seenOf(o *client.ClusterObserved) (talos, kube describe.Seen) {
 // otherRoles judges the machines the hub's read of the description says
 // its agent found of the other role than the kept description gives,
 // against the file: a machine the file still gives the wrong role is
-// wrong (its layers reach no machine, the hub makes no apply request); one
-// the file gives its real role, or no longer lists, is repaired by the
-// push. The read is the description's, which a token limited to the
+// wrong (its layers reach no machine, and the hub refuses every apply
+// request of the cluster); one the file gives its real role, or no longer
+// lists, is repaired by the push. The file's machine is the one with the
+// same keys, else the one of the same name. The read is the description's, which a token limited to the
 // description may make; a cluster without a description has none.
 func otherRoles(ctx context.Context, c *client.ClientWithResponses, clusterID string, d *describe.Description) (wrong, repaired []string, err error) {
 	r, err := c.GetClusterDescriptionWithResponse(ctx, clusterID)
@@ -198,6 +199,10 @@ func otherRoles(ctx context.Context, c *client.ClientWithResponses, clusterID st
 		keys := keysOf(m.Match)
 		described, is := roleWords(string(m.Described))
 		fm, inFile := fileMachine(d, keys)
+		if !inFile && m.Name != "" {
+			// Kept under its name with other keys: still the machine.
+			fm, inFile = namedMachine(d, m.Name)
+		}
 		switch {
 		case !inFile:
 			name := printable(m.Name)
@@ -208,7 +213,7 @@ func otherRoles(ctx context.Context, c *client.ClientWithResponses, clusterID st
 		case fm.Role == string(m.Actual):
 			repaired = append(repaired, fmt.Sprintf("%s is %s and the hub's description says %s; this file gives it role: %s: the push repairs it", printable(fm.Name), is, described, fm.Role))
 		default:
-			wrong = append(wrong, fmt.Sprintf("%s is described as %s and is %s: its layers reach no machine, and the hub makes no apply request; give it role: %s", printable(fm.Name), described, is, string(m.Actual)))
+			wrong = append(wrong, fmt.Sprintf("%s is described as %s and is %s: its layers reach no machine, and the hub refuses every apply request of the cluster; give it role: %s", printable(fm.Name), described, is, string(m.Actual)))
 		}
 	}
 	return wrong, repaired, nil
@@ -237,6 +242,16 @@ func fileMachine(d *describe.Description, keys machinekeys.Keys) (describe.Machi
 			continue
 		}
 		if checked, problem := machinekeys.Check(k); problem == "" && checked == keys {
+			return dm, true
+		}
+	}
+	return describe.Machine{}, false
+}
+
+// namedMachine is the machine of d named name.
+func namedMachine(d *describe.Description, name string) (describe.Machine, bool) {
+	for _, dm := range d.Machines {
+		if dm.Name == name {
 			return dm, true
 		}
 	}

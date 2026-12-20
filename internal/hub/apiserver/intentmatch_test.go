@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -260,7 +261,7 @@ func TestAMatchLayerThatGivesARoleIsResolvedOnlyOnThatRole(t *testing.T) {
 	if m := h.layerMatched("ly-k"); m == nil || m.State != server.IntentMatchAgentOutdated || len(m.MachineIds) != 0 {
 		t.Errorf("the read after an agent that does not say roles: %+v", m)
 	}
-	if why := h.unresolvedDetail(); !strings.Contains(why, "agent is older than this hub") || !strings.Contains(why, "replace or delete the layer") {
+	if why := h.unresolvedDetail(); !strings.HasSuffix(why, "Update the agent") || !strings.Contains(why, "agent is older than this hub") {
 		t.Errorf("the refusal after an agent that does not say roles: %q", why)
 	}
 	other := &linkv1alpha1.IntentMatchOutcome{Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_OTHER_ROLE, Machines: []string{"10.5.0.2"}}
@@ -283,6 +284,14 @@ func TestAMatchLayerThatGivesARoleIsResolvedOnlyOnThatRole(t *testing.T) {
 	}
 	if why := h.unresolvedDetail(); !strings.Contains(why, "correct the description file and push it") || strings.Contains(why, "replace or delete") {
 		t.Errorf("the refusal on a described cluster: %q", why)
+	}
+	// An outdated agent on a described cluster: the description is right,
+	// the agent is to be updated.
+	if _, err := h.said(in, matchedAt("10.5.0.2")); err != nil {
+		t.Fatal(err)
+	}
+	if why := h.unresolvedDetail(); !strings.HasSuffix(why, "Update the agent") || strings.Contains(why, "description") {
+		t.Errorf("the refusal after an outdated agent on a described cluster: %q", why)
 	}
 	if m := h.layerMatched("ly-k"); m == nil || m.State != server.IntentMatchOtherRole || len(m.MachineIds) != 1 || m.MachineIds[0] != h.ids[0] {
 		t.Errorf("the read: %+v", m)
@@ -467,6 +476,33 @@ func TestTheDescriptionsReadSaysAMachineOfAnotherRole(t *testing.T) {
 	}
 	if got := read(); len(got) != 0 {
 		t.Errorf("of its role: %+v", got)
+	}
+	// Files this hub now refuses: nothing read from them, nor from the
+	// layers they rendered, is shown.
+	for _, o := range outcomes {
+		o.State = linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_OTHER_ROLE
+	}
+	if err := h.saidRoles(in, outcomes...); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); len(got) != 1 {
+		t.Fatalf("before the files are refused: %+v", got)
+	}
+	refused := "machine:\n  files:\n    - path: /k\n      op: create\n      content: |\n        -----BEGIN EC PRIVATE KEY-----\n        MHcCAQEEIOg=\n        -----END EC PRIVATE KEY-----\n"
+	h.write(func(q store.Queries) error {
+		row, err := q.GetClusterDescription(h.ctx, "cl-1")
+		if err != nil {
+			return err
+		}
+		files, err := json.Marshal([]storedFile{{Path: "cluster.yaml", Text: roleDescribed}, {Path: "m.yaml", Text: refused}, {Path: "g.yaml", Text: "machine: {}\n"}})
+		if err != nil {
+			return err
+		}
+		row.Files = string(files)
+		return q.PutClusterDescription(h.ctx, row)
+	})
+	if got := read(); len(got) != 0 {
+		t.Errorf("of files the hub refuses: %+v", got)
 	}
 }
 

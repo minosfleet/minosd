@@ -4649,8 +4649,9 @@ type ClusterDescription struct {
 	Name string `json:"name"`
 
 	// RoleMismatches The described machines whose agent found them of the other role than the description the hub
-	// keeps gives: their own and group layers reach no machine, and the hub makes no apply request
-	// for them. Given by a read of the description only; empty when the agent said none.
+	// keeps gives: their own and group layers reach no machine, and while such a layer stands the hub
+	// refuses every apply request of the cluster. Given by a read of the description only; empty when
+	// the agent said none, or when the hub now refuses the kept files.
 	RoleMismatches *[]DescriptionRoleMismatch `json:"roleMismatches,omitempty"`
 
 	// SavedAt When this version was saved.
