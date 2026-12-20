@@ -152,6 +152,7 @@ import type {
   Operation,
   OperationPage,
   Problem,
+  RenderClusterIntentParams,
   RoleBinding,
   RoleBindingCreate,
   RoleBindingPage,
@@ -5713,25 +5714,39 @@ export const useEditIntentLayer = <TError = Problem | IntentProblem,
     }
 
 export const getRenderClusterIntentUrl = (clusterId: string,
-    machineId: string,) => {
+    machineId: string,
+    params?: RenderClusterIntentParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/v1alpha1/clusters/${clusterId}/intent/machines/${machineId}/rendering`
+  return stringifiedParams.length > 0 ? `/api/v1alpha1/clusters/${clusterId}/intent/machines/${machineId}/rendering?${stringifiedParams}` : `/api/v1alpha1/clusters/${clusterId}/intent/machines/${machineId}/rendering`
 }
 
 /**
  * Render a machine's configuration from an intent of the whole form, or the settings that reach
- * the machine from an intent of the settings form. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
+ * the machine from an intent of the settings form. With `configImport`, an intent of the settings
+ * form gives the machine's whole configuration as the agent rendered it in that import, from
+ * Talos's base and the settings, with the cluster's secrets `!kept`: each field says whether a
+ * setting or Talos's base gives it. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
  * admins of the cluster read it. A cluster without an intent, or a machine that is not the
  * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, layers
- * that do not merge for the machine, or a configuration of more than 10000 fields gets 409.
+ * that do not merge for the machine, or a configuration of more than 10000 fields gets 409; so does,
+ * with `configImport`, an import that is not ready or not of this cluster's settings intent at
+ * its current version, or that did not render the machine (the reason is in the detail).
  */
 export const renderClusterIntent = async (clusterId: string,
-    machineId: string, options?: Parameters<typeof apiFetch>[1]): Promise<IntentRendering> => {
+    machineId: string,
+    params?: RenderClusterIntentParams, options?: Parameters<typeof apiFetch>[1]): Promise<IntentRendering> => {
 
-  return apiFetch<IntentRendering>(getRenderClusterIntentUrl(clusterId,machineId),
+  return apiFetch<IntentRendering>(getRenderClusterIntentUrl(clusterId,machineId,params),
   {
     ...options,
     method: 'GET'
@@ -5745,24 +5760,26 @@ export const renderClusterIntent = async (clusterId: string,
 
 
 export const getRenderClusterIntentQueryKey = (clusterId: string,
-    machineId: string,) => {
+    machineId: string,
+    params?: RenderClusterIntentParams,) => {
     return [
-    `/api/v1alpha1/clusters/${clusterId}/intent/machines/${machineId}/rendering`
+    `/api/v1alpha1/clusters/${clusterId}/intent/machines/${machineId}/rendering`, ...(params ? [params] : [])
     ] as const;
     }
 
 
 export const getRenderClusterIntentQueryOptions = <TData = Awaited<ReturnType<typeof renderClusterIntent>>, TError = Problem>(clusterId: string,
-    machineId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof renderClusterIntent>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+    machineId: string,
+    params?: RenderClusterIntentParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof renderClusterIntent>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getRenderClusterIntentQueryKey(clusterId,machineId);
+  const queryKey =  queryOptions?.queryKey ?? getRenderClusterIntentQueryKey(clusterId,machineId,params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof renderClusterIntent>>> = ({ signal }) => renderClusterIntent(clusterId,machineId, { signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof renderClusterIntent>>> = ({ signal }) => renderClusterIntent(clusterId,machineId,params, { signal, ...requestOptions });
 
 
 
@@ -5777,14 +5794,20 @@ export type RenderClusterIntentQueryError = Problem
 
 /**
  * Render a machine's configuration from an intent of the whole form, or the settings that reach
- * the machine from an intent of the settings form. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
+ * the machine from an intent of the settings form. With `configImport`, an intent of the settings
+ * form gives the machine's whole configuration as the agent rendered it in that import, from
+ * Talos's base and the settings, with the cluster's secrets `!kept`: each field says whether a
+ * setting or Talos's base gives it. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
  * admins of the cluster read it. A cluster without an intent, or a machine that is not the
  * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, layers
- * that do not merge for the machine, or a configuration of more than 10000 fields gets 409.
+ * that do not merge for the machine, or a configuration of more than 10000 fields gets 409; so does,
+ * with `configImport`, an import that is not ready or not of this cluster's settings intent at
+ * its current version, or that did not render the machine (the reason is in the detail).
  */
 export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderClusterIntent>>, TError = Problem>(
  clusterId: string,
-    machineId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof renderClusterIntent>>, TError, TData>> & Pick<
+    machineId: string,
+    params: undefined |  RenderClusterIntentParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof renderClusterIntent>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof renderClusterIntent>>,
           TError,
@@ -5795,14 +5818,20 @@ export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderC
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * Render a machine's configuration from an intent of the whole form, or the settings that reach
- * the machine from an intent of the settings form. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
+ * the machine from an intent of the settings form. With `configImport`, an intent of the settings
+ * form gives the machine's whole configuration as the agent rendered it in that import, from
+ * Talos's base and the settings, with the cluster's secrets `!kept`: each field says whether a
+ * setting or Talos's base gives it. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
  * admins of the cluster read it. A cluster without an intent, or a machine that is not the
  * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, layers
- * that do not merge for the machine, or a configuration of more than 10000 fields gets 409.
+ * that do not merge for the machine, or a configuration of more than 10000 fields gets 409; so does,
+ * with `configImport`, an import that is not ready or not of this cluster's settings intent at
+ * its current version, or that did not render the machine (the reason is in the detail).
  */
 export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderClusterIntent>>, TError = Problem>(
  clusterId: string,
-    machineId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof renderClusterIntent>>, TError, TData>> & Pick<
+    machineId: string,
+    params?: RenderClusterIntentParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof renderClusterIntent>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof renderClusterIntent>>,
           TError,
@@ -5813,30 +5842,42 @@ export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderC
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * Render a machine's configuration from an intent of the whole form, or the settings that reach
- * the machine from an intent of the settings form. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
+ * the machine from an intent of the settings form. With `configImport`, an intent of the settings
+ * form gives the machine's whole configuration as the agent rendered it in that import, from
+ * Talos's base and the settings, with the cluster's secrets `!kept`: each field says whether a
+ * setting or Talos's base gives it. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
  * admins of the cluster read it. A cluster without an intent, or a machine that is not the
  * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, layers
- * that do not merge for the machine, or a configuration of more than 10000 fields gets 409.
+ * that do not merge for the machine, or a configuration of more than 10000 fields gets 409; so does,
+ * with `configImport`, an import that is not ready or not of this cluster's settings intent at
+ * its current version, or that did not render the machine (the reason is in the detail).
  */
 export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderClusterIntent>>, TError = Problem>(
  clusterId: string,
-    machineId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof renderClusterIntent>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+    machineId: string,
+    params?: RenderClusterIntentParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof renderClusterIntent>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * Render a machine's configuration from an intent of the whole form, or the settings that reach
- * the machine from an intent of the settings form. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
+ * the machine from an intent of the settings form. With `configImport`, an intent of the settings
+ * form gives the machine's whole configuration as the agent rendered it in that import, from
+ * Talos's base and the settings, with the cluster's secrets `!kept`: each field says whether a
+ * setting or Talos's base gives it. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
  * admins of the cluster read it. A cluster without an intent, or a machine that is not the
  * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, layers
- * that do not merge for the machine, or a configuration of more than 10000 fields gets 409.
+ * that do not merge for the machine, or a configuration of more than 10000 fields gets 409; so does,
+ * with `configImport`, an import that is not ready or not of this cluster's settings intent at
+ * its current version, or that did not render the machine (the reason is in the detail).
  */
 export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderClusterIntent>>, TError = Problem>(
  clusterId: string,
-    machineId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof renderClusterIntent>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+    machineId: string,
+    params?: RenderClusterIntentParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof renderClusterIntent>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getRenderClusterIntentQueryOptions(clusterId,machineId,options)
+  const queryOptions = getRenderClusterIntentQueryOptions(clusterId,machineId,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

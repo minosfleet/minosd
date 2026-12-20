@@ -47,6 +47,20 @@ const (
 	SettingsUnreadable       = "unreadable"
 )
 
+// The reasons a machine is read and not rendered from the cluster's
+// intent of the settings form, of the closed list.
+const (
+	RenderedNoCluster  = "noCluster"
+	RenderedUnmerged   = "unmerged"
+	RenderedKeptAbsent = "keptAbsent"
+	RenderedTalosKeeps = "talosKeeps"
+	RenderedNotReached = "notReached"
+	RenderedUnknown    = "unknown"
+	RenderedPrivateKey = "privateKey"
+	RenderedTooLarge   = "tooLarge"
+	RenderedUnreadable = "unreadable"
+)
+
 // contractForm is a version contract as the link names one.
 var contractForm = regexp.MustCompile(`^1\.[0-9]{1,3}$`)
 
@@ -98,6 +112,12 @@ type ConfigImportMachine struct {
 	Contract       string
 	// Contracts are the sizes of every contract tried.
 	Contracts []ContractSize
+	// Rendered is the machine's configuration as the intent of the
+	// settings form, version RenderedVersion, renders it, in Text's form;
+	// empty when the agent holds no such intent, or with RenderedReason.
+	Rendered        string
+	RenderedVersion uint64
+	RenderedReason  string
 }
 
 func configImportSetting(s string) linkv1alpha1.ConfigImportSetting {
@@ -160,7 +180,8 @@ func (c *Client) ConfigImportRead(ctx context.Context, epoch uint64, stream, req
 	req := &linkv1alpha1.ConfigImportReadRequest{Epoch: epoch, Stream: stream, Request: request, Total: total, TooLarge: m == nil}
 	if m != nil {
 		pm := &linkv1alpha1.ConfigImportMachine{Machine: m.Machine, Role: m.Role, Text: m.Text, Reason: m.Reason, Read: m.Read,
-			Settings: m.Settings, SettingsReason: m.SettingsReason, Contract: m.Contract}
+			Settings: m.Settings, SettingsReason: m.SettingsReason, Contract: m.Contract,
+			Rendered: m.Rendered, RenderedVersion: m.RenderedVersion, RenderedReason: m.RenderedReason}
 		for _, c := range m.Contracts {
 			pm.Contracts = append(pm.Contracts, &linkv1alpha1.ConfigImportContract{Contract: c.Contract, Lines: uint32(min(max(c.Lines, 0), math.MaxUint32)), Secret: c.Secret})
 		}

@@ -195,8 +195,9 @@ type Config struct {
 	// for an import.
 	ConfigImport string
 	// ReadImport, when set, reads the machines of a config import, as
-	// compare.Pass.ReadImport does; it reads and never writes.
-	ReadImport func(ctx context.Context, machines []string, contract string) ([]linkclient.ConfigImportMachine, bool)
+	// compare.Pass.ReadImport does, rendering each from in when it is an
+	// intent of the settings form; it reads and never writes.
+	ReadImport func(ctx context.Context, machines []string, contract string, in *linkclient.Intent) ([]linkclient.ConfigImportMachine, bool)
 	// ApplyPoll and ApplyBeat override how often a request is asked for
 	// and how often a run is reported when nothing changed; tests shorten
 	// them.

@@ -46,6 +46,14 @@ type ImportMachine struct {
 	Contract       string `json:"contract,omitempty"`
 	// Contracts are the sizes of the contracts the agent tried.
 	Contracts []ContractSize `json:"contracts,omitempty"`
+	// Rendered is the machine's configuration as the cluster's intent of
+	// the settings form, version RenderedVersion, renders it over Talos's
+	// base, in Text's form, as the agent sent it and the hub checked it as
+	// it checks Text; RenderedReason says why there is none. All empty when
+	// the agent held no such intent, and from an agent before them.
+	Rendered        string `json:"rendered,omitempty"`
+	RenderedVersion int64  `json:"renderedVersion,omitempty"`
+	RenderedReason  string `json:"renderedReason,omitempty"`
 }
 
 // ContractSize is a contract's size, as the agent measured it.

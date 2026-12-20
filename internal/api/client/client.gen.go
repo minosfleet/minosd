@@ -6666,6 +6666,10 @@ type IntentRenderedField struct {
 
 	// Path The field's path in the document, as a path of the intent names it.
 	Path string `json:"path"`
+
+	// TalosDefault True when Talos's generated base gives the value and no setting does: only in the whole
+	// configuration of a machine, read from a config import (`configImport`).
+	TalosDefault *bool `json:"talosDefault,omitempty"`
 }
 
 // IntentRendering A machine's configuration as an intent of the whole form gives it: the intent's text and the
@@ -8843,6 +8847,12 @@ type EditIntentLayerParams struct {
 	IfMatch IfMatchHeader `json:"If-Match"`
 }
 
+// RenderClusterIntentParams defines parameters for RenderClusterIntent.
+type RenderClusterIntentParams struct {
+	// ConfigImport A config import whose read rendered the machine: the whole configuration is answered.
+	ConfigImport *string `form:"configImport,omitempty" json:"configImport,omitempty"`
+}
+
 // ListIntentPathsParams defines parameters for ListIntentPaths.
 type ListIntentPathsParams struct {
 	// PageSize Maximum number of items on the page.
@@ -10379,11 +10389,16 @@ type ClientInterface interface {
 	// RenderClusterIntent performs a GET /api/v1alpha1/clusters/{clusterId}/intent/machines/{machineId}/rendering (the `RenderClusterIntent` operationId) request.
 	//
 	// Render a machine's configuration from an intent of the whole form, or the settings that reach
-	// the machine from an intent of the settings form. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
+	// the machine from an intent of the settings form. With `configImport`, an intent of the settings
+	// form gives the machine's whole configuration as the agent rendered it in that import, from
+	// Talos's base and the settings, with the cluster's secrets `!kept`: each field says whether a
+	// setting or Talos's base gives it. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
 	// admins of the cluster read it. A cluster without an intent, or a machine that is not the
 	// cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, layers
-	// that do not merge for the machine, or a configuration of more than 10000 fields gets 409.
-	RenderClusterIntent(ctx context.Context, clusterId string, machineId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// that do not merge for the machine, or a configuration of more than 10000 fields gets 409; so does,
+	// with `configImport`, an import that is not ready or not of this cluster's settings intent at
+	// its current version, or that did not render the machine (the reason is in the detail).
+	RenderClusterIntent(ctx context.Context, clusterId string, machineId string, params *RenderClusterIntentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListIntentPaths performs a GET /api/v1alpha1/clusters/{clusterId}/intent/paths (the `ListIntentPaths` operationId) request.
 	//
@@ -12198,12 +12213,17 @@ func (c *Client) EditIntentLayer(ctx context.Context, clusterId string, layerId 
 // RenderClusterIntent performs a GET /api/v1alpha1/clusters/{clusterId}/intent/machines/{machineId}/rendering (the `RenderClusterIntent` operationId) request.
 //
 // Render a machine's configuration from an intent of the whole form, or the settings that reach
-// the machine from an intent of the settings form. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
+// the machine from an intent of the settings form. With `configImport`, an intent of the settings
+// form gives the machine's whole configuration as the agent rendered it in that import, from
+// Talos's base and the settings, with the cluster's secrets `!kept`: each field says whether a
+// setting or Talos's base gives it. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
 // admins of the cluster read it. A cluster without an intent, or a machine that is not the
 // cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, layers
-// that do not merge for the machine, or a configuration of more than 10000 fields gets 409.
-func (c *Client) RenderClusterIntent(ctx context.Context, clusterId string, machineId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewRenderClusterIntentRequest(c.Server, clusterId, machineId)
+// that do not merge for the machine, or a configuration of more than 10000 fields gets 409; so does,
+// with `configImport`, an import that is not ready or not of this cluster's settings intent at
+// its current version, or that did not render the machine (the reason is in the detail).
+func (c *Client) RenderClusterIntent(ctx context.Context, clusterId string, machineId string, params *RenderClusterIntentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRenderClusterIntentRequest(c.Server, clusterId, machineId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -16675,7 +16695,7 @@ func NewEditIntentLayerRequestWithBody(server string, clusterId string, layerId 
 }
 
 // NewRenderClusterIntentRequest constructs an http.Request for the RenderClusterIntent method
-func NewRenderClusterIntentRequest(server string, clusterId string, machineId string) (*http.Request, error) {
+func NewRenderClusterIntentRequest(server string, clusterId string, machineId string, params *RenderClusterIntentParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -16705,6 +16725,33 @@ func NewRenderClusterIntentRequest(server string, clusterId string, machineId st
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.ConfigImport != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "configImport", *params.ConfigImport, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -20813,13 +20860,18 @@ type ClientWithResponsesInterface interface {
 	// RenderClusterIntentWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent/machines/{machineId}/rendering (the `RenderClusterIntent` operationId) request.
 	//
 	// Render a machine's configuration from an intent of the whole form, or the settings that reach
-	// the machine from an intent of the settings form. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
+	// the machine from an intent of the settings form. With `configImport`, an intent of the settings
+	// form gives the machine's whole configuration as the agent rendered it in that import, from
+	// Talos's base and the settings, with the cluster's secrets `!kept`: each field says whether a
+	// setting or Talos's base gives it. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
 	// admins of the cluster read it. A cluster without an intent, or a machine that is not the
 	// cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, layers
-	// that do not merge for the machine, or a configuration of more than 10000 fields gets 409.
+	// that do not merge for the machine, or a configuration of more than 10000 fields gets 409; so does,
+	// with `configImport`, an import that is not ready or not of this cluster's settings intent at
+	// its current version, or that did not render the machine (the reason is in the detail).
 	//
 	// Returns a wrapper object for the known response body format(s).
-	RenderClusterIntentWithResponse(ctx context.Context, clusterId string, machineId string, reqEditors ...RequestEditorFn) (*RenderClusterIntentResponse, error)
+	RenderClusterIntentWithResponse(ctx context.Context, clusterId string, machineId string, params *RenderClusterIntentParams, reqEditors ...RequestEditorFn) (*RenderClusterIntentResponse, error)
 
 	// ListIntentPathsWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent/paths (the `ListIntentPaths` operationId) request.
 	//
@@ -32134,14 +32186,19 @@ func (c *ClientWithResponses) EditIntentLayerWithResponse(ctx context.Context, c
 // RenderClusterIntentWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent/machines/{machineId}/rendering (the `RenderClusterIntent` operationId) request.
 //
 // Render a machine's configuration from an intent of the whole form, or the settings that reach
-// the machine from an intent of the settings form. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
+// the machine from an intent of the settings form. With `configImport`, an intent of the settings
+// form gives the machine's whole configuration as the agent rendered it in that import, from
+// Talos's base and the settings, with the cluster's secrets `!kept`: each field says whether a
+// setting or Talos's base gives it. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
 // admins of the cluster read it. A cluster without an intent, or a machine that is not the
 // cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, layers
-// that do not merge for the machine, or a configuration of more than 10000 fields gets 409.
+// that do not merge for the machine, or a configuration of more than 10000 fields gets 409; so does,
+// with `configImport`, an import that is not ready or not of this cluster's settings intent at
+// its current version, or that did not render the machine (the reason is in the detail).
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) RenderClusterIntentWithResponse(ctx context.Context, clusterId string, machineId string, reqEditors ...RequestEditorFn) (*RenderClusterIntentResponse, error) {
-	rsp, err := c.RenderClusterIntent(ctx, clusterId, machineId, reqEditors...)
+func (c *ClientWithResponses) RenderClusterIntentWithResponse(ctx context.Context, clusterId string, machineId string, params *RenderClusterIntentParams, reqEditors ...RequestEditorFn) (*RenderClusterIntentResponse, error) {
+	rsp, err := c.RenderClusterIntent(ctx, clusterId, machineId, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}

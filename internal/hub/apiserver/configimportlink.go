@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -368,7 +369,7 @@ func (l *ImportLink) judgeRead(clusterID string, rd *importRead, reads []*linkv1
 		// The agent sends only a text the whole form's check takes; the
 		// hub holds it to that before it keeps anything, and keeps no
 		// machine whose text the check refuses for any reason.
-		if why := l.secretIn(clusterID, mid, m.Text); why != "" {
+		if why := l.secretIn(clusterID, mid, m.Text, "machine"); why != "" {
 			machines = append(machines, server.ConfigImportMachine{MachineId: mid, Reason: ptr(server.ConfigImportMachineReason(why))})
 			continue
 		}
@@ -386,6 +387,7 @@ func (l *ImportLink) judgeRead(clusterID string, rd *importRead, reads []*linkv1
 		}
 		im := intent.ImportMachine{ID: mid, Role: m.Role, Text: m.Text, OwnedByUpgrades: owned, Read: read, Addr: m.GetMachine()}
 		l.keepSettings(clusterID, mid, m, &im)
+		size += l.keepRendered(clusterID, mid, m, &im, size)
 		reading.Machines = append(reading.Machines, im)
 	}
 	// A machine asked for that the read does not name was not reached.
@@ -439,7 +441,7 @@ func (l *ImportLink) keepRead(ctx context.Context, q store.Queries, clusterID st
 // material, unreadable for any other refusal of the whole form's check (a
 // value Talos redacts written in clear among them: a refusal found first
 // must not hide it). "" when it may.
-func (l *ImportLink) secretIn(clusterID, machineID, text string) string {
+func (l *ImportLink) secretIn(clusterID, machineID, text, what string) string {
 	_, refused := intent.CheckWhole(text)
 	if refused == nil {
 		return ""
@@ -451,9 +453,46 @@ func (l *ImportLink) secretIn(clusterID, machineID, text string) string {
 		}
 	}
 	if l.Log != nil {
-		l.Log.Warn("a config import's read is not a text the agent sends; the machine is not kept", "cluster", clusterID, "machine", machineID, "reason", why)
+		l.Log.Warn("a config import's read is not a text the agent sends; it is not kept", "what", what, "cluster", clusterID, "machine", machineID, "reason", why)
 	}
 	return why
+}
+
+// renderedReasons are the reasons an agent gives for a machine read and
+// not rendered.
+var renderedReasons = map[string]bool{
+	"noCluster": true, "unmerged": true, "keptAbsent": true, "talosKeeps": true, "notReached": true,
+	"unknown": true, "privateKey": true, "tooLarge": true, "unreadable": true,
+}
+
+// keepRendered puts a machine's rendering from the cluster's intent of the
+// settings form into what the hub keeps of it, once the whole form's check
+// takes it as it takes the machine's text; a rendering the check refuses,
+// or one past the bounds of the machine or of the read (size so far), is
+// kept as the reason only. It gives the bytes it added to the read.
+func (l *ImportLink) keepRendered(clusterID, machineID string, m *linkv1alpha1.ConfigImportMachine, im *intent.ImportMachine, size int) int {
+	switch {
+	case m.GetRenderedReason() != "":
+		im.RenderedReason = m.GetRenderedReason()
+		if !renderedReasons[im.RenderedReason] {
+			im.RenderedReason = "unreadable"
+		}
+		return 0
+	case m.GetRendered() == "":
+		return 0
+	case m.GetRenderedVersion() == 0 || m.GetRenderedVersion() > math.MaxInt64:
+		im.RenderedReason = "unreadable"
+		return 0
+	case len(m.GetText())+len(m.GetRendered()) > importTextMax || size+len(m.GetRendered()) > importReadMax:
+		im.RenderedReason = "tooLarge"
+		return 0
+	}
+	if why := l.secretIn(clusterID, machineID, m.GetRendered(), "rendering"); why != "" {
+		im.RenderedReason = why
+		return 0
+	}
+	im.Rendered, im.RenderedVersion = m.GetRendered(), int64(m.GetRenderedVersion())
+	return len(im.Rendered)
 }
 
 // settingsReasons are the reasons an agent gives for a machine read

@@ -1706,6 +1706,20 @@ message ConfigImportMachine {
   // plane the contract was inferred on; the same on every machine of a
   // read, empty with settings_reason or when none was tried.
   repeated ConfigImportContract contracts = 10;
+  // The machine's configuration as the cluster's intent of the settings
+  // form, version rendered_version, renders it over Talos's generated
+  // base, in text's form: Talos's redaction, every secret !kept, the image
+  // fields upgrades own left out. Empty when the agent holds no intent of
+  // that form, with rendered_reason, and from an agent before it.
+  string rendered = 11;
+  // The intent's version rendered; 0 with rendered empty.
+  uint64 rendered_version = 12;
+  // Why the machine was read and not rendered: noCluster (no control
+  // plane gave the cluster's secrets bundle), unmerged, keptAbsent,
+  // talosKeeps, notReached (no part of the intent reaches it), unknown
+  // (which parts reach it cannot be told), privateKey, tooLarge or
+  // unreadable. rendered is then empty.
+  string rendered_reason = 13;
 }
 
 // A contract's size, as the agent measured it.

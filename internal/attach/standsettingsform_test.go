@@ -38,6 +38,10 @@ import (
 //  5. A second sysctl in the settings, taken away from one worker by a
 //     !remove in a layer of that machine, and applied: every other
 //     machine holds it, that worker does not.
+//  5b. A new config import: each machine's whole configuration, as the
+//     agent rendered it from that version, gives the sysctl of step 5 by
+//     the settings (not on that worker) and the rest by Talos's base, and
+//     holds no secret of the cluster.
 //  6. The intent deleted and a text of the patches form saved (a node
 //     label): it applies as it did before the settings form.
 //
@@ -506,6 +510,61 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 	}
 	matching("after the removal on one worker", v5, at)
 	t.Logf("settings: step 5: version %d: %s=%s on every machine but %s, whose layer removes it", v5, e2eSettingsRemoved, e2eSettingsValue5, gone.Address)
+
+	// 5b. A new import: the agent renders every machine from version v5,
+	// and each machine's whole configuration names the sysctl of step 5
+	// as the text's (but on the worker whose layer removes it), the rest
+	// Talos's base, and holds no secret of the cluster.
+	var ci5 client.ConfigImport
+	if code := hub.call(http.MethodPost, imports, nil, client.ConfigImportCreate{}, &ci5); code != http.StatusCreated {
+		t.Fatalf("settings: step 5b: making a config import: %d", code)
+	}
+	for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(3 * time.Second) {
+		if code := hub.call(http.MethodGet, imports+"/"+ci5.Id, nil, nil, &ci5); code != http.StatusOK {
+			t.Fatalf("settings: step 5b: reading the config import: %d", code)
+		}
+		if ci5.State != client.ConfigImportStatePending && ci5.State != client.ConfigImportStateReading {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("settings: step 5b: the config import is still %s", ci5.State)
+		}
+	}
+	if ci5.State != client.ConfigImportStateReady {
+		t.Fatalf("settings: step 5b: the config import ended %s", ci5.State)
+	}
+	removedPath := `machine.sysctls."` + e2eSettingsRemoved + `"`
+	for _, nd := range r.facts.Nodes {
+		var raw json.RawMessage
+		url := r.base + "/intent/machines/" + ids[nd.Address] + "/rendering?configImport=" + ci5.Id
+		if code := hub.call(http.MethodGet, url, nil, nil, &raw); code != http.StatusOK {
+			t.Fatalf("settings: step 5b: the whole configuration of %s: %d %s", nd.Address, code, e2eProblem(raw))
+		}
+		hub.scanAnswer(t, "the whole configuration of "+nd.Address, raw)
+		var whole client.IntentRendering
+		if err := json.Unmarshal(raw, &whole); err != nil {
+			t.Fatal(err)
+		}
+		bases, sets, kept := 0, map[string]bool{}, 0
+		for _, f := range whole.Fields {
+			switch {
+			case f.TalosDefault != nil && *f.TalosDefault:
+				bases++
+				if f.Kept {
+					kept++
+				}
+			default:
+				sets[f.Path] = true
+			}
+		}
+		if whole.Version != v5 || bases == 0 || kept == 0 {
+			t.Errorf("settings: step 5b: %s: version %d, %d fields of the base, %d of them kept; want version %d and both", nd.Address, whole.Version, bases, kept, v5)
+		}
+		if want := nd.Address != gone.Address; sets[removedPath] != want {
+			t.Errorf("settings: step 5b: %s: %s given by a setting %v; want %v", nd.Address, removedPath, sets[removedPath], want)
+		}
+		t.Logf("settings: step 5b: %s: %d fields, %d of Talos's base (%d kept), %d of the settings", nd.Address, len(whole.Fields), bases, kept, len(sets))
+	}
 
 	// 6. The patches form again on the same cluster.
 	cur6, _ := readIntent()

@@ -7,6 +7,8 @@ import (
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/auth"
+	"github.com/minosfleet/minosd/internal/intent"
+	view "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/store"
 )
 
@@ -124,4 +126,85 @@ func equalMaps(a, b map[string]string) bool {
 		}
 	}
 	return true
+}
+
+// With a config import, a rendering of an intent of the settings form is
+// the machine's whole configuration as the agent rendered it in that
+// read, each field with what gives it: a setting (its part) or Talos's
+// base, the cluster's secrets kept. An import that rendered another
+// version, a machine the agent did not render, an import that is not the
+// cluster's, and an intent of another form get no rendering.
+func TestASettingsIntentRendersTheWholeConfigurationFromAnImport(t *testing.T) {
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+	h.putSettings("machine:\n  sysctls:\n    net.core.somaxconn: \"1024\"\n", "1.14")
+	h.write(func(q store.Queries) error {
+		return q.PutIntentLayer(h.ctx, store.IntentLayer{ID: "ly-w", ClusterID: "cl-1", Target: `{"kind":"role","role":"worker"}`,
+			Patches: "machine:\n  sysctls:\n    vm.swappiness: \"10\"\n", SavedByKind: "anonymous", Etag: "e"})
+	})
+	read := "version: v1alpha1\nmachine:\n  type: !kept\n  token: !kept\n"
+	worker := "version: v1alpha1\nmachine:\n  type: !kept\n  token: !kept\n  install:\n    disk: /dev/vda\n  sysctls:\n    net.core.somaxconn: \"1024\"\n    vm.swappiness: \"10\"\n"
+	h.putReadImport("ci-1", []view.ImportMachine{
+		{ID: h.ids[0], Role: "controlplane", Text: read, RenderedReason: "noCluster"},
+		{ID: h.ids[1], Role: "worker", Text: read, Rendered: worker, RenderedVersion: 1},
+	})
+	h.putReadImport("ci-old", []view.ImportMachine{{ID: h.ids[1], Role: "worker", Text: read, Rendered: worker, RenderedVersion: 9}})
+	op := auth.WithPrincipal(h.ctx, &auth.Principal{Kind: auth.KindUser, UserID: "us-1", Grants: []auth.Grant{{Role: auth.Operator, Clusters: []string{"cl-1"}}}})
+	render := func(machine, imp string) server.RenderClusterIntentResponseObject {
+		t.Helper()
+		resp, err := h.s.RenderClusterIntent(op, server.RenderClusterIntentRequestObject{ClusterId: "cl-1", MachineId: machine, Params: server.RenderClusterIntentParams{ConfigImport: &imp}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	w, ok := render(h.ids[1], "ci-1").(server.RenderClusterIntent200JSONResponse)
+	if !ok {
+		t.Fatalf("the worker's whole configuration: %#v", render(h.ids[1], "ci-1"))
+	}
+	got := map[string]string{}
+	for _, f := range w.Fields {
+		what := "text"
+		switch {
+		case f.TalosDefault != nil && *f.TalosDefault:
+			what = "base"
+		case f.LayerId != nil:
+			what = *f.LayerId
+		}
+		if f.Kept {
+			what += ",kept"
+		}
+		got[f.Path] = what
+	}
+	want := map[string]string{
+		"machine.type": "base,kept", "machine.token": "base,kept", "machine.install.disk": "base",
+		`machine.sysctls."net.core.somaxconn"`: "text", `machine.sysctls."vm.swappiness"`: "ly-w",
+	}
+	if !equalMaps(got, want) {
+		t.Errorf("the fields' origins:\n got %v\nwant %v", got, want)
+	}
+	if !strings.Contains(w.Text, "disk: /dev/vda") || w.Version != 1 {
+		t.Errorf("the text or the version: %d\n%s", w.Version, w.Text)
+	}
+	conflict := func(name string, resp server.RenderClusterIntentResponseObject, says string) {
+		t.Helper()
+		c, ok := resp.(server.RenderClusterIntent409ApplicationProblemPlusJSONResponse)
+		if !ok || c.Detail == nil || !strings.Contains(*c.Detail, says) {
+			t.Errorf("%s: %#v", name, resp)
+		}
+	}
+	conflict("a machine the agent did not render", render(h.ids[0], "ci-1"), "noCluster")
+	conflict("an import of another version", render(h.ids[1], "ci-old"), "version 9")
+	if _, ok := render(h.ids[1], "ci-nowhere").(server.RenderClusterIntent404ApplicationProblemPlusJSONResponse); !ok {
+		t.Errorf("an import that is not the cluster's: %#v", render(h.ids[1], "ci-nowhere"))
+	}
+	// An intent of the whole form reads no whole configuration of an import.
+	h.write(func(q store.Queries) error {
+		row, err := q.GetClusterIntent(h.ctx, "cl-1")
+		if err != nil {
+			return err
+		}
+		row.Form, row.Contract, row.Patches, row.Version, row.Digest = string(server.IntentFormWhole), "", read, 2, intent.Digest(read)
+		return q.PutClusterIntent(h.ctx, row)
+	})
+	conflict("an intent of the whole form", render(h.ids[1], "ci-1"), "settings form only")
 }
