@@ -41,13 +41,14 @@ var compareImports = map[string]string{
 	"github.com/siderolabs/talos/pkg/machinery/config/types/v1alpha1":   "the type of an empty machine configuration",
 	"github.com/siderolabs/talos/pkg/machinery/config/validation":       "the options of a validation in memory",
 
-	"github.com/minosfleet/minosd/internal/agent/allowlist":    "the form of a Talos version, a value of a map",
-	"github.com/minosfleet/minosd/internal/agent/observe":      "TalosReader, its reads only (below), a key's digest in memory, and constants",
-	"github.com/minosfleet/minosd/internal/intent":             "the intent's paths, the table of kinds and the fixed messages: in memory",
-	"github.com/minosfleet/minosd/internal/intent/wholeimport": "renders and compares texts of the whole form: in memory",
-	"github.com/minosfleet/minosd/internal/link/linkclient":    "the types of a report; no call (below)",
-	"github.com/minosfleet/minosd/internal/machinekeys":        "matches a layer's keys against machines' keys, in memory",
-	"github.com/minosfleet/minosd/internal/talosbase":          "Talos's generated base and a configuration's difference from it, in memory (Talos's generator, patcher and loader)",
+	"github.com/minosfleet/minosd/internal/agent/allowlist":      "the form of a Talos version, a value of a map",
+	"github.com/minosfleet/minosd/internal/agent/observe":        "TalosReader, its reads only (below), a key's digest in memory, and constants",
+	"github.com/minosfleet/minosd/internal/intent":               "the intent's paths, the table of kinds and the fixed messages: in memory",
+	"github.com/minosfleet/minosd/internal/intent/wholeimport":   "renders and compares texts of the whole form: in memory",
+	"github.com/minosfleet/minosd/internal/intent/settingsmerge": "merges settings texts in memory, as the hub holds them",
+	"github.com/minosfleet/minosd/internal/link/linkclient":      "the types of a report; no call (below)",
+	"github.com/minosfleet/minosd/internal/machinekeys":          "matches a layer's keys against machines' keys, in memory",
+	"github.com/minosfleet/minosd/internal/talosbase":            "Talos's generated base and a configuration's difference from it, in memory (Talos's generator, patcher and loader)",
 }
 
 // compareCalls are the functions of the module's other packages that the
@@ -92,6 +93,12 @@ var compareCalls = map[string]string{
 	"github.com/minosfleet/minosd/internal/talosbase.Difference":                      "computes a difference in memory",
 	"github.com/minosfleet/minosd/internal/talosbase.Text":                            "writes settings as text in memory",
 	"github.com/minosfleet/minosd/internal/intent/wholeimport.Compare":                "compares two texts in memory",
+	"github.com/minosfleet/minosd/internal/intent/settingsmerge.Merge":                "merges settings texts in memory",
+	"github.com/minosfleet/minosd/internal/intent/settingsmerge.ValueAt":              "reads a YAML mapping in memory",
+	"github.com/minosfleet/minosd/internal/intent/settingsmerge.ListKey":              "names a path, text",
+	"github.com/minosfleet/minosd/internal/intent/settingsmerge.SourceOf":             "the part that set a path, in memory",
+	"github.com/minosfleet/minosd/internal/intent/settingsmerge.DocID":                "a document's id, in memory",
+	"(github.com/minosfleet/minosd/internal/intent/settingsmerge.Leaf).Node":          "a merged value, in memory",
 }
 
 // reflectReads are what the comparison may use of package reflect: an
