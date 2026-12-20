@@ -11,6 +11,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/minosfleet/minosd/internal/link/content"
+	"github.com/minosfleet/minosd/internal/link/intentanswer"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1/linkv1alpha1connect"
 	"github.com/minosfleet/minosd/internal/pki"
@@ -167,6 +168,15 @@ func (s *Server) intent(ctx context.Context, id pki.AgentIdentity, req *linkv1al
 			}
 			return none, nil
 		}
+	}
+	// An answer larger than an agent reads is given to none: the agent
+	// would take nothing of it and say nothing. The API keeps no such
+	// intent; one an earlier hub kept is withheld, and said here.
+	if size := intentanswer.Size(set); size > intentanswer.MaxBytes {
+		if last, seen := s.largeIntents.Swap(id.ClusterID, set.GetDigest()); !seen || last != set.GetDigest() {
+			s.log.WarnContext(ctx, "link: the cluster's intent is larger than its agent reads of one answer and is not given to it; make it smaller", "cluster", id.ClusterID, "version", set.GetVersion(), "bytes", size, "limit", intentanswer.MaxBytes, "remote", remote)
+		}
+		return none, nil
 	}
 	return &linkv1alpha1.IntentResponse{Reply: &linkv1alpha1.IntentResponse_Intent{Intent: set}}, nil
 }

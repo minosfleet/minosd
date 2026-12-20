@@ -54,6 +54,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/minosfleet/minosd/internal/link/intentanswer"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1/linkv1alpha1connect"
 	"github.com/minosfleet/minosd/internal/pki"
@@ -226,9 +227,9 @@ const (
 	saveTimeout    = 20 * time.Second
 	callTimeout    = 30 * time.Second
 	maxAnswerBytes = 64 << 10
-	// maxIntentAnswerBytes is the largest answer to a read of the intent:
-	// the API's bound on its text and the rest of the answer.
-	maxIntentAnswerBytes = 256<<10 + 4<<10
+	// maxIntentAnswerBytes is the largest answer to a read of the intent,
+	// the bound the hub keeps every intent within.
+	maxIntentAnswerBytes = intentanswer.MaxBytes
 	maxPinBytes          = 64 << 10
 	maxPins              = 8
 	maxTokenBytes        = 1 << 10

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/minosfleet/minosd/internal/link/intentanswer"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
 
@@ -150,6 +151,10 @@ func (a *Agent) intentAnswer(ctx context.Context, what string, err error) (done 
 	}
 	if errors.Is(err, linkclient.ErrNoIdentity) {
 		a.identity = false
+	}
+	if errors.Is(err, linkclient.ErrIntentTooLarge) {
+		a.log.Warn("agent: the hub's intent is larger than the agent reads of one answer; nothing is compared until the intent is made smaller (an earlier hub kept it)", "while", what, "limit", intentanswer.MaxBytes)
+		return true, 0, false
 	}
 	a.log.Warn("agent: the intent could not be compared in this period", "while", what, "error", err.Error(), "hint", hint(err))
 	return true, 0, false
