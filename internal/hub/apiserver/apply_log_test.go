@@ -460,3 +460,68 @@ func TestAWholeSetTheHubRefusesKeepsNoPath(t *testing.T) {
 		t.Errorf("the paths left out: %v", b.PathsLeftOut)
 	}
 }
+
+// toSettingsSet makes the version the request applies one of the settings
+// form with this text and these layers, the request bound to its digest.
+func (st *logStand) toSettingsSet(text string, layers ...store.IntentLayer) {
+	st.t.Helper()
+	if err := st.db.Write(st.ctx, func(q store.Queries) error {
+		if err := q.PutClusterIntent(st.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Form: string(server.IntentFormSettings), Contract: "1.14",
+			Version: 1, Digest: intent.Digest(text), SavedByKind: "anonymous", Etag: "e"}); err != nil {
+			return err
+		}
+		for _, l := range layers {
+			if err := q.PutIntentLayer(st.ctx, l); err != nil {
+				return err
+			}
+		}
+		set, _, err := readIntentSet(st.ctx, q, "cl-1")
+		if err != nil {
+			return err
+		}
+		r, err := q.GetApplyRequest(st.ctx, st.request)
+		if err != nil {
+			return err
+		}
+		r.ID, r.IntentDigest = "ar-0000000000000000000000fe", set.digest
+		st.request = r.ID
+		return q.InsertApplyRequest(st.ctx, r)
+	}); err != nil {
+		st.t.Fatal(err)
+	}
+}
+
+// A log of the settings form keeps the paths a setting of a part gives
+// (at the path or above it, a removal and a layer's included) and leaves
+// out, counted, a path no part gives: an apply of that form also puts a
+// deleted line's value back to Talos's default, and the report is taken.
+func TestASettingsLogIsHeldToTheSettingsPaths(t *testing.T) {
+	st := newLogStand(t)
+	st.toSettingsSet("machine:\n  sysctls:\n    a: \"1\"\n  nodeLabels: !replace\n    pool: a\n  features:\n    diskQuotaSupport: !remove\n",
+		store.IntentLayer{ID: "ly-w", ClusterID: "cl-1", Target: `{"kind":"role","role":"worker"}`, Patches: "machine:\n  sysctls:\n    b: \"2\"\n", SavedByKind: "anonymous", Etag: "e"})
+	text := intent.Path{Document: "v1alpha1", Path: `machine.sysctls.a`}
+	under := intent.Path{Document: "v1alpha1", Path: "machine.nodeLabels.pool"}
+	removed := intent.Path{Document: "v1alpha1", Path: "machine.features.diskQuotaSupport"}
+	layer := intent.Path{Document: "v1alpha1", Path: "machine.sysctls.b"}
+	back := intent.Path{Document: "v1alpha1", Path: "machine.install.wipe"}
+	if err := st.report(st.built(text, under, removed, layer, back)); err != nil {
+		t.Fatalf("the report is refused: %v", err)
+	}
+	m := st.read()
+	if m.Steps == nil || len(*m.Steps) != 1 {
+		t.Fatalf("the log reads %+v", m.Steps)
+	}
+	b := (*m.Steps)[0]
+	var kept []string
+	if b.Paths != nil {
+		for _, p := range *b.Paths {
+			kept = append(kept, p.Path)
+		}
+	}
+	if want := []string{text.Path, under.Path, removed.Path, layer.Path}; strings.Join(kept, ",") != strings.Join(want, ",") {
+		t.Errorf("the paths kept: %v, want %v", kept, want)
+	}
+	if b.PathsLeftOut == nil || *b.PathsLeftOut != 1 {
+		t.Errorf("the paths left out: %v", b.PathsLeftOut)
+	}
+}
