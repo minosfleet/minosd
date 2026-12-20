@@ -558,9 +558,11 @@ func (w want) build(raw []byte, tag string, ack []livelist.Word) ([]byte, Reason
 }
 
 // touched is the paths a change built on raw touches: for the whole form,
-// the rendering's paths the machine does not hold as rendered (a path only
-// the machine holds is not named: it is a name of the machine's own
-// configuration).
+// the rendering's field paths the machine does not hold as rendered (a path
+// only the machine holds is not named: it is a name of the machine's own
+// configuration). A document the rendering adds is named by its fields:
+// the link takes a step's paths as field paths only, and refuses a report
+// that names a document alone.
 func (w want) touched(raw []byte, tag string) []PathName {
 	if w.whole == nil {
 		return touched(raw, tag, w.leaves)
@@ -569,12 +571,14 @@ func (w want) touched(raw []byte, tag string) []PathName {
 	out := []PathName{}
 	if err != nil {
 		for _, s := range w.whole.Sources {
-			out = append(out, PathName{Document: s.Path.Document, Path: s.Path.Path})
+			if s.Path.Path != "" {
+				out = append(out, PathName{Document: s.Path.Document, Path: s.Path.Path})
+			}
 		}
 		return out
 	}
 	for _, d := range diffs {
-		if d.State != wholeimport.Extra {
+		if d.State != wholeimport.Extra && d.Path.Path != "" {
 			out = append(out, PathName{Document: d.Path.Document, Path: d.Path.Path})
 		}
 	}
