@@ -263,7 +263,14 @@ func (p *Pass) compareSettings(ctx context.Context, in linkclient.Intent, machin
 		if c == nil {
 			return wholeimport.Rendering{}, nil, ErrNoCluster
 		}
-		return RenderSettings(parts, f, c, raw)
+		r, reached, err := RenderSettings(parts, f, c, raw)
+		var u *UnmergedError
+		if errors.As(err, &u) {
+			// Field names only: the owner says the value with !replace or
+			// !remove at these paths.
+			p.Log.Warn("agent: the settings' layers merge otherwise than Talos applies them one after another; say the value exactly with !replace or !remove", "machine", f.Address, "paths", u.Paths)
+		}
+		return r, reached, err
 	}
 	var out []linkclient.IntentReport
 	for _, m := range machines {

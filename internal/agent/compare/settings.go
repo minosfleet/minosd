@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -141,16 +142,24 @@ func RenderSettings(parts []Part, f Facts, c *Cluster, raw []byte) (_ wholeimpor
 	if cp, known := Role(raw); !known || cp != f.ControlPlane {
 		return wholeimport.Rendering{}, nil, ErrSettingsRender
 	}
-	merged, leaves, reached, err := MergeSettings(parts, f)
+	merged, leaves, reached, lists, err := mergeSettings(parts, f)
 	if err != nil {
 		return wholeimport.Rendering{}, nil, err
+	}
+	var texts []string
+	for _, p := range parts {
+		if ok, err := p.reaches(f); err != nil {
+			return wholeimport.Rendering{}, nil, err
+		} else if ok {
+			texts = append(texts, p.Text)
+		}
 	}
 	// A value the settings keep is the machine's: where the machine holds
 	// none there is nothing to keep, and the settings cannot be met.
 	if ok, err := keptHeld(leaves, raw); err != nil || !ok {
 		return wholeimport.Rendering{}, nil, ErrKeptAbsent
 	}
-	rendered, err := renderSettings(merged, f.ControlPlane, c, raw)
+	rendered, err := renderSettings(merged, texts, lists, f.ControlPlane, c, raw)
 	if err != nil {
 		return wholeimport.Rendering{}, nil, err
 	}
@@ -166,8 +175,11 @@ func RenderSettings(parts []Part, f Facts, c *Cluster, raw []byte) (_ wholeimpor
 
 // renderSettings is the base of the machine's role with the merged
 // settings patched in and the fields upgrades own taken from the machine,
-// read as a config import reads a machine.
-func renderSettings(merged string, controlPlane bool, c *Cluster, raw []byte) (string, error) {
+// read as a config import reads a machine. The merged settings must give
+// what the parts' texts give applied one after another by Talos's
+// patcher (crossCheck), but at lists, the paths where a narrower list
+// replaced a broader one whole.
+func renderSettings(merged string, texts, lists []string, controlPlane bool, c *Cluster, raw []byte) (string, error) {
 	role := machine.TypeWorker
 	if controlPlane {
 		role = machine.TypeControlPlane
@@ -195,6 +207,9 @@ func renderSettings(merged string, controlPlane bool, c *Cluster, raw []byte) (s
 	if err != nil {
 		return "", ErrSettingsRender
 	}
+	if err := crossCheck(base, out, texts, lists); err != nil {
+		return "", err
+	}
 	if out, err = talosbase.Own(out, live, intent.SettingsOwned); err != nil {
 		return "", ErrSettingsRender
 	}
@@ -213,6 +228,93 @@ func renderSettings(merged string, controlPlane bool, c *Cluster, raw []byte) (s
 		return "", ErrSettingsRender
 	}
 	return text, nil
+}
+
+// UnmergedError says that the merged settings do not give what Talos's
+// patcher gives applying the parts one after another, at Paths (field
+// names, never a value; a name that may hold a key is left out), or that
+// Talos refuses the parts applied in turn (no path). It is
+// ErrSettingsUnmerged.
+type UnmergedError struct{ Paths []string }
+
+func (e *UnmergedError) Error() string {
+	if len(e.Paths) == 0 {
+		return "compare: Talos refuses the settings' parts applied one after another"
+	}
+	return "compare: the settings' parts merge otherwise than Talos applies them one after another at " +
+		strings.Join(e.Paths, ", ") + "; say the value exactly with !replace or !remove"
+}
+
+func (e *UnmergedError) Is(target error) bool {
+	return target == ErrSettingsUnmerged || target == ErrParts
+}
+
+// crossCheck compares out, the base with the merged settings, with the
+// base with each text patched in after the other by Talos's patcher. A
+// difference is allowed only at lists, the paths where a narrower list
+// replaced a broader one whole (talosctl would append it); any other one,
+// or a text Talos refuses in turn, is an UnmergedError: the merge has no
+// types, Talos's merger has (pointer or value, a list replaced or
+// appended), and only the two agreeing is taken.
+func crossCheck(base, out config.Provider, texts, lists []string) error {
+	inTurn := base
+	for _, text := range texts {
+		s, err := talosbase.Compile([]byte(text))
+		if err != nil {
+			return &UnmergedError{}
+		}
+		if inTurn, err = talosbase.Render(inTurn, s); err != nil {
+			return &UnmergedError{}
+		}
+	}
+	d, err := talosbase.Equal(inTurn, out)
+	if err != nil {
+		return ErrSettingsRender
+	}
+	var paths []string
+	for _, p := range d {
+		if !slices.Contains(lists, p) {
+			paths = append(paths, safePath(p))
+		}
+	}
+	if len(paths) > 0 {
+		return &UnmergedError{Paths: paths}
+	}
+	return nil
+}
+
+// safePath is a path of talosbase.Equal ("id .a.b", "+id", "-id") as the
+// agent may name it: the document's kind and the field names, those that
+// may hold a key left out.
+func safePath(p string) string {
+	id, rest, _ := strings.Cut(p, " ")
+	id = strings.TrimLeft(id, "+-")
+	if parts := strings.Split(id, "/"); len(parts) == 3 {
+		id = parts[1]
+	}
+	var names []string
+	var cur strings.Builder
+	for i := 0; i < len(rest); i++ {
+		switch {
+		case rest[i] == '\\' && i+1 < len(rest):
+			i++
+			cur.WriteByte(rest[i])
+		case rest[i] == '.':
+			if cur.Len() > 0 || len(names) > 0 || i > 0 {
+				names = append(names, cur.String())
+			}
+			cur.Reset()
+		default:
+			cur.WriteByte(rest[i])
+		}
+	}
+	if rest != "" {
+		names = append(names, cur.String())
+	}
+	if len(names) == 0 {
+		return id
+	}
+	return id + " " + intent.RenderNames(names)
 }
 
 // ErrKeptAbsent says that the settings keep a value (!kept) where the
@@ -371,37 +473,49 @@ type SettingsLeaf struct {
 }
 
 // MergeSettings merges the settings texts of the parts that reach a
-// machine, broader first, into one settings text. It gives what applying
-// them one after another with talosctl gives, but for lists: a narrower
-// list replaces the broader one whole, where talosctl would append it.
+// machine, broader first, into one settings text: what applying them one
+// after another with talosctl gives, but that a narrower list replaces a
+// broader one whole where talosctl appends it. The merge has no types;
+// RenderSettings holds its result to Talos's patcher applying the parts
+// in turn, and refuses the machine where the two differ elsewhere than at
+// such a list (UnmergedError).
 //
-// A value is a scalar, a list, a tagged value (!replace, !remove, !kept)
-// or a map that holds `$patch`; maps merge key by key. A zero value (an
-// empty map, an empty list, an empty string, a null, none of them tagged)
-// changes nothing, as in Talos's patcher: it is kept only where no other
-// part holds a value at its path, under it or above it (there it states
-// the path, as a document that holds only `installer: {}` states the
-// document), and a later value at or under it replaces it.
+// A value is a scalar, a list (an empty one too), a tagged value
+// (!replace, !remove, !kept) or a map that holds `$patch`; maps merge key
+// by key. An empty map, an empty string or a null, none of them tagged,
+// changes nothing: it is kept only where no other part holds a value at
+// its path, under it or above it (there it states the path, as a document
+// that holds only `installer: {}` states the document), and a later value
+// at or under it replaces it.
 //
 // A narrower part's value replaces what a broader part holds at its path
 // and under it. Under a broader map replaced whole (!replace) it is set
 // inside that map, which keeps its other keys and stays replaced: a
 // narrower !remove takes the key out of it, a narrower !replace is set
-// there as it is, untagged. Under a broader !remove a narrower value makes
-// the path a map replaced whole that holds it alone, and a narrower
-// !remove changes nothing. Under any other broader value (a scalar, a
-// list, !kept, a map that holds `$patch`, a document removed whole) the
-// two cannot be merged and the parts are refused (ErrParts). A document
+// there untagged. Under a broader !remove a narrower value makes the path
+// a map replaced whole that holds it alone, and a narrower !remove changes
+// nothing. Under any other broader value (a scalar, a list, !kept, a map
+// that holds `$patch`, a document removed whole), and for a `$patch`
+// under a replaced map, the parts are refused (ErrParts). A document
 // removed whole (`$patch: delete` at its top) is one value at the
 // document. It gives the merged text, its values with the part that set
 // each, and the role and label layers that reached the machine, as Render
 // gives them.
 func MergeSettings(parts []Part, f Facts) (merged string, leaves []SettingsLeaf, reached []string, err error) {
+	merged, leaves, reached, _, err = mergeSettings(parts, f)
+	return merged, leaves, reached, err
+}
+
+// mergeSettings is MergeSettings, and the paths, in talosbase.Equal's
+// form, where a narrower list replaced a broader one whole and is the
+// value merged.
+func mergeSettings(parts []Part, f Facts) (merged string, leaves []SettingsLeaf, reached, lists []string, err error) {
 	defer func() {
 		if recover() != nil {
-			merged, leaves, reached, err = "", nil, nil, ErrParts
+			merged, leaves, reached, lists, err = "", nil, nil, nil, ErrParts
 		}
 	}()
+	listOver := map[string]bool{}
 	type docOf struct {
 		id     string
 		header []*yaml.Node
@@ -411,11 +525,11 @@ func MergeSettings(parts []Part, f Facts) (merged string, leaves []SettingsLeaf,
 	var have []SettingsLeaf
 	for _, p := range parts {
 		if !p.Settings {
-			return "", nil, nil, ErrParts
+			return "", nil, nil, nil, ErrParts
 		}
 		ok, err := p.reaches(f)
 		if err != nil {
-			return "", nil, nil, err
+			return "", nil, nil, nil, err
 		}
 		if !ok {
 			continue
@@ -425,7 +539,7 @@ func MergeSettings(parts []Part, f Facts) (merged string, leaves []SettingsLeaf,
 		}
 		ds, err := settingsDocs(p.Text)
 		if err != nil {
-			return "", nil, nil, ErrParts
+			return "", nil, nil, nil, ErrParts
 		}
 		for _, d := range ds {
 			id, header := settingsDocID(d)
@@ -433,7 +547,7 @@ func MergeSettings(parts []Part, f Facts) (merged string, leaves []SettingsLeaf,
 				byID[id] = &docOf{id: id, header: header}
 				docs = append(docs, byID[id])
 			} else if !sameHeader(old.header, header) {
-				return "", nil, nil, ErrParts
+				return "", nil, nil, nil, ErrParts
 			}
 			var add []SettingsLeaf
 			for i := 0; i+1 < len(d.Content); i += 2 {
@@ -462,7 +576,11 @@ func MergeSettings(parts []Part, f Facts) (merged string, leaves []SettingsLeaf,
 				// A narrower value replaces what a broader part held at
 				// the path and under it, and an empty value above it.
 				kept := have[:0]
+				delete(listOver, l.key)
 				for _, h := range have {
+					if h.key == l.key && isList(h.node) && isList(l.node) {
+						listOver[l.key] = true
+					}
 					if h.key == l.key || strings.HasPrefix(h.key, l.key+"\x00") || h.empty && strings.HasPrefix(l.key, h.key+"\x00") {
 						continue
 					}
@@ -477,8 +595,12 @@ func MergeSettings(parts []Part, f Facts) (merged string, leaves []SettingsLeaf,
 					}
 				}
 				if above >= 0 {
-					if err := setUnder(have[above], l); err != nil {
-						return "", nil, nil, err
+					over, err := setUnder(have[above], l)
+					if err != nil {
+						return "", nil, nil, nil, err
+					}
+					if over {
+						listOver[l.key] = true
 					}
 					if isRemoval(l.node) {
 						// Nothing is written: the key is out of the map.
@@ -509,13 +631,20 @@ func MergeSettings(parts []Part, f Facts) (merged string, leaves []SettingsLeaf,
 		enc := yaml.NewEncoder(&b)
 		enc.SetIndent(2)
 		if err := enc.Encode(d); err != nil {
-			return "", nil, nil, ErrParts
+			return "", nil, nil, nil, ErrParts
 		}
 		if err := enc.Close(); err != nil {
-			return "", nil, nil, ErrParts
+			return "", nil, nil, nil, ErrParts
 		}
 	}
-	return b.String(), have, reached, nil
+	// A list replaced whole stays so only while a list of a narrower part
+	// is the value at its path.
+	for _, h := range have {
+		if listOver[h.key] && isList(h.node) {
+			lists = append(lists, equalPath(byID[h.Document].header, h.Document, h.Names))
+		}
+	}
+	return b.String(), have, reached, lists, nil
 }
 
 // settingsDocs are the documents of a settings text, each a mapping.
@@ -598,15 +727,15 @@ func settingsLeaves(out []SettingsLeaf, id string, names []string, v *yaml.Node)
 	return append(out, SettingsLeaf{Document: id, Names: names, node: v, key: id + "\x00" + strings.Join(names, "\x00"), empty: noValue(v)})
 }
 
-// noValue says whether v is a zero value, not tagged: an empty map, an
-// empty list, an empty string or a null. Talos's patcher merges it over
-// no value it changes.
+// noValue says whether v is an empty map, an empty string or a null, none
+// tagged: no value of Talos's patcher's merge over a field of a value
+// type. A list, empty or not, is a value: it replaces a list whole. Where
+// a field is of another type, the cross-check of renderSettings refuses
+// what the merge would get wrong.
 func noValue(v *yaml.Node) bool {
 	switch v.Kind {
 	case yaml.MappingNode:
 		return (v.Tag == "" || v.Tag == "!!map") && len(v.Content) == 0
-	case yaml.SequenceNode:
-		return (v.Tag == "" || v.Tag == "!!seq") && len(v.Content) == 0
 	case yaml.ScalarNode:
 		return v.Tag == "!!null" || v.Tag == "!!str" && v.Value == ""
 	}
@@ -614,6 +743,39 @@ func noValue(v *yaml.Node) bool {
 }
 
 func isRemoval(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.Tag == talosbase.RemoveTag }
+
+// isList says whether n is a list that is merged (untagged): Talos's
+// patcher appends such a list to one already there, where the merge
+// takes it whole.
+func isList(n *yaml.Node) bool {
+	return n.Kind == yaml.SequenceNode && (n.Tag == "" || n.Tag == "!!seq")
+}
+
+// equalPath is the path of field names in a document of the merge as
+// talosbase.Equal names it: "v1alpha1 .a.b", or "apiVersion/kind/name
+// .a.b", a dot in a name escaped.
+func equalPath(header []*yaml.Node, id string, names []string) string {
+	if id != "v1alpha1" {
+		var name any
+		if n := valueAtPairs(header, "name"); n != nil {
+			name = n.Value
+		}
+		var version, kind any
+		if v := valueAtPairs(header, "apiVersion"); v != nil {
+			version = v.Value
+		}
+		if k := valueAtPairs(header, "kind"); k != nil {
+			kind = k.Value
+		}
+		id = fmt.Sprintf("%v/%v/%v", version, kind, name)
+	}
+	var b strings.Builder
+	b.WriteString(id + " ")
+	for _, n := range names {
+		b.WriteString("." + strings.ReplaceAll(n, ".", `\.`))
+	}
+	return b.String()
+}
 
 // ErrSettingsUnmerged says that a narrower part sets a value under a
 // broader value it cannot be set in (a scalar, a list, !kept, a map that
@@ -627,26 +789,32 @@ var ErrSettingsUnmerged = errors.Join(ErrParts, errors.New("compare: a narrower 
 // (Talos takes no tag inside a replaced value). Nodes are changed in
 // place, so that a value set inside one set inside h is changed where it
 // is written.
-func setUnder(h SettingsLeaf, l SettingsLeaf) error {
+// over says that a list of l replaced a list there.
+func setUnder(h SettingsLeaf, l SettingsLeaf) (over bool, err error) {
 	n := h.node
 	if len(h.Names) == 1 && h.Names[0] == "$patch" || len(l.Names) <= len(h.Names) {
-		return ErrSettingsUnmerged
+		return false, ErrSettingsUnmerged
+	}
+	// A directive inside a replaced value is not Talos's to read there.
+	if valueAt(l.node, "$patch") != nil {
+		return false, ErrSettingsUnmerged
 	}
 	switch {
 	case isRemoval(n):
 		if isRemoval(l.node) {
-			return nil
+			return false, nil
 		}
 		*n = yaml.Node{Kind: yaml.MappingNode, Tag: talosbase.ReplaceTag}
 	case n.Kind == yaml.MappingNode && n.Tag == talosbase.ReplaceTag:
 	case h.inside && n.Kind == yaml.MappingNode && (n.Tag == "" || n.Tag == "!!map"):
 	default:
-		return ErrSettingsUnmerged
+		return false, ErrSettingsUnmerged
 	}
 	rel := l.Names[len(h.Names):]
 	if isRemoval(l.node) {
-		return removeInside(n, rel)
+		return false, removeInside(n, rel)
 	}
+	list := isList(l.node)
 	if l.node.Tag == talosbase.ReplaceTag {
 		switch l.node.Kind {
 		case yaml.MappingNode:
@@ -654,10 +822,10 @@ func setUnder(h SettingsLeaf, l SettingsLeaf) error {
 		case yaml.SequenceNode:
 			l.node.Tag = "!!seq"
 		default:
-			return ErrSettingsUnmerged
+			return false, ErrSettingsUnmerged
 		}
 	}
-	return setInside(n, rel, l.node)
+	return setInside(n, rel, l.node, list)
 }
 
 // removeInside takes the field names out from under m, a map; a path that
@@ -691,10 +859,11 @@ func removeInside(m *yaml.Node, names []string) error {
 // there and making the maps on the way; a value on the way that is not a
 // plain map or one replaced whole, or one that holds `$patch`, cannot hold
 // it.
-func setInside(m *yaml.Node, names []string, v *yaml.Node) error {
+// over says that a list v (list) replaced a list there.
+func setInside(m *yaml.Node, names []string, v *yaml.Node, list bool) (over bool, err error) {
 	for i, k := range names {
 		if m.Kind != yaml.MappingNode || !(m.Tag == "" || m.Tag == "!!map" || m.Tag == talosbase.ReplaceTag) || valueAt(m, "$patch") != nil {
-			return ErrSettingsUnmerged
+			return false, ErrSettingsUnmerged
 		}
 		at := -1
 		for j := 0; j+1 < len(m.Content); j += 2 {
@@ -705,11 +874,12 @@ func setInside(m *yaml.Node, names []string, v *yaml.Node) error {
 		}
 		if i == len(names)-1 {
 			if at >= 0 {
+				over = list && isList(m.Content[at+1])
 				m.Content[at+1] = v
 			} else {
 				m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: k}, v)
 			}
-			return nil
+			return over, nil
 		}
 		if at < 0 {
 			next := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
@@ -719,7 +889,7 @@ func setInside(m *yaml.Node, names []string, v *yaml.Node) error {
 		}
 		m = m.Content[at+1]
 	}
-	return ErrSettingsUnmerged
+	return false, ErrSettingsUnmerged
 }
 
 // putAt puts v at the path of field names under root, making the

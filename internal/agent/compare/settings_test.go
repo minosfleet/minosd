@@ -16,6 +16,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/intent"
+	"github.com/minosfleet/minosd/internal/intent/wholeimport"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 	"github.com/minosfleet/minosd/internal/machinekeys"
 	"github.com/minosfleet/minosd/internal/talosbase"
@@ -413,20 +414,23 @@ func TestMergeSettingsIsThePartsAppliedInTurn(t *testing.T) {
 	}
 	f := Facts{Address: "10.0.0.1", ControlPlane: true, RoleKnown: true}
 	for name, texts := range map[string][]string{
-		"inside a replaced map":       {"machine:\n  sysctls: !replace\n    z: \"1\"\n", "machine:\n  sysctls:\n    y: \"2\"\n"},
-		"after a removal":             {"machine:\n  sysctls: !remove\n", "machine:\n  sysctls:\n    y: \"2\"\n"},
-		"an empty map":                {"machine:\n  sysctls:\n    b: \"2\"\n", "machine:\n  sysctls: {}\n"},
-		"a null":                      {"machine:\n  sysctls:\n    b: \"2\"\n", "machine:\n  sysctls:\n"},
-		"a value after an empty map":  {"machine:\n  sysctls: {}\n", "machine:\n  sysctls:\n    y: \"2\"\n"},
-		"an empty string":             {"machine:\n  install:\n    disk: /dev/sdz\n", "machine:\n  install:\n    disk: \"\"\n"},
-		"an empty list":               {"machine:\n  certSANs: [a.example]\n", "machine:\n  certSANs: []\n"},
-		"false over true":             {"machine:\n  install:\n    wipe: true\n", "machine:\n  install:\n    wipe: false\n"},
-		"a removal in a replaced map": {"machine:\n  sysctls: !replace\n    z: \"1\"\n    q: \"2\"\n", "machine:\n  sysctls:\n    z: !remove\n"},
-		"a replace in a replaced map": {"machine:\n  kubelet: !replace\n    extraArgs:\n      a: \"1\"\n", "machine:\n  kubelet:\n    extraArgs: !replace\n      b: \"2\"\n"},
-		"a removal after a removal":   {"machine:\n  sysctls: !remove\n", "machine:\n  sysctls:\n    z: !remove\n"},
-		"an empty machine":            {"machine:\n  sysctls:\n    b: \"2\"\n", "machine: {}\n"},
-		"three on one map":            {"machine:\n  sysctls: !replace\n    z: \"1\"\n", "machine:\n  sysctls:\n    y: \"2\"\n", "machine:\n  sysctls:\n    z: \"3\"\n"},
-		"replaced again":              {"machine:\n  sysctls: !replace\n    z: \"1\"\n", "machine:\n  sysctls:\n    y: \"2\"\n", "machine:\n  sysctls: !replace\n    w: \"4\"\n"},
+		"inside a replaced map":        {"machine:\n  sysctls: !replace\n    z: \"1\"\n", "machine:\n  sysctls:\n    y: \"2\"\n"},
+		"after a removal":              {"machine:\n  sysctls: !remove\n", "machine:\n  sysctls:\n    y: \"2\"\n"},
+		"an empty map":                 {"machine:\n  sysctls:\n    b: \"2\"\n", "machine:\n  sysctls: {}\n"},
+		"a null":                       {"machine:\n  sysctls:\n    b: \"2\"\n", "machine:\n  sysctls:\n"},
+		"a value after an empty map":   {"machine:\n  sysctls: {}\n", "machine:\n  sysctls:\n    y: \"2\"\n"},
+		"an empty string":              {"machine:\n  install:\n    disk: /dev/sdz\n", "machine:\n  install:\n    disk: \"\"\n"},
+		"an empty list Talos replaces": {"cluster:\n  network:\n    podSubnets: [10.9.0.0/16]\n", "cluster:\n  network:\n    podSubnets: []\n"},
+		"false over true":              {"machine:\n  install:\n    wipe: true\n", "machine:\n  install:\n    wipe: false\n"},
+		"a removal in a replaced map":  {"machine:\n  sysctls: !replace\n    z: \"1\"\n    q: \"2\"\n", "machine:\n  sysctls:\n    z: !remove\n"},
+		"a replace in a replaced map":  {"machine:\n  kubelet: !replace\n    extraArgs:\n      a: \"1\"\n", "machine:\n  kubelet:\n    extraArgs: !replace\n      b: \"2\"\n"},
+		"remove, remove, set":          {"machine:\n  sysctls: !remove\n", "machine:\n  sysctls:\n    z: !remove\n", "machine:\n  sysctls:\n    y: \"2\"\n"},
+		"replace, replace, set":        {"machine:\n  kubelet: !replace\n    extraArgs:\n      a: \"1\"\n", "machine:\n  kubelet:\n    extraArgs: !replace\n      b: \"2\"\n      d: \"4\"\n", "machine:\n  kubelet:\n    extraArgs:\n      c: \"3\"\n"},
+		"replace, replace, remove":     {"machine:\n  kubelet: !replace\n    extraArgs:\n      a: \"1\"\n", "machine:\n  kubelet:\n    extraArgs: !replace\n      b: \"2\"\n      d: \"4\"\n", "machine:\n  kubelet:\n    extraArgs:\n      b: !remove\n"},
+		"replace, replace, replace":    {"machine:\n  kubelet: !replace\n    extraArgs:\n      a: \"1\"\n", "machine:\n  kubelet:\n    nodeIP: !replace\n      validSubnets: [10.0.0.0/8]\n", "machine:\n  kubelet:\n    nodeIP:\n      validSubnets: !replace [10.1.0.0/16]\n"},
+		"an empty machine":             {"machine:\n  sysctls:\n    b: \"2\"\n", "machine: {}\n"},
+		"three on one map":             {"machine:\n  sysctls: !replace\n    z: \"1\"\n", "machine:\n  sysctls:\n    y: \"2\"\n", "machine:\n  sysctls:\n    z: \"3\"\n"},
+		"replaced again":               {"machine:\n  sysctls: !replace\n    z: \"1\"\n", "machine:\n  sysctls:\n    y: \"2\"\n", "machine:\n  sysctls: !replace\n    w: \"4\"\n"},
 	} {
 		var parts []Part
 		inTurn := base
@@ -593,5 +597,69 @@ func TestCompareSettingsRefusesAWrongDigest(t *testing.T) {
 	in.Digest = intent.Digest("another text")
 	if got := p.Compare(context.Background(), in, settingsAddrs); got != nil {
 		t.Errorf("a wrong digest: %+v", got)
+	}
+}
+
+// renderOn is RenderSettings of a text and a control planes' layer on the
+// control plane of a 1.14 cluster.
+func renderOn(t *testing.T, common, layer string) (wholeimport.Rendering, error) {
+	t.Helper()
+	machines := lineCluster(t, "1.14", "")
+	parts := []Part{settingsPart("", 0, "", common), settingsPart("cp", linkclient.RankRole, "controlplane", layer)}
+	c, err := ClusterOf(parts, machines[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, _, err := RenderSettings(parts, Facts{Address: "10.0.0.1", ControlPlane: true, RoleKnown: true}, c, machines[0])
+	return r, err
+}
+
+// The merged settings are taken only as Talos's patcher gives the parts
+// applied one after another, but at a list a narrower one replaced whole:
+// a field Talos merges by its type otherwise (a number's zero, which
+// Talos does not merge) refuses the machine and names the path, never a
+// value; an empty list replaces as any list does; a `$patch` inside a
+// replaced map is refused.
+func TestRenderSettingsHoldsTheMergeToTalosInTurn(t *testing.T) {
+	r, err := renderOn(t, "cluster:\n  network:\n    podSubnets: [10.9.0.0/16]\n", "cluster:\n  network:\n    podSubnets: []\n")
+	if err != nil || strings.Contains(r.Text, "10.9.0.0/16") {
+		t.Errorf("an empty list of a field Talos replaces: %v; holds the broader list: %v", err, strings.Contains(r.Text, "10.9.0.0/16"))
+	}
+	r, err = renderOn(t, "machine:\n  certSANs: [a.example]\n", "machine:\n  certSANs: []\n")
+	if err != nil || strings.Contains(r.Text, "a.example") {
+		t.Errorf("an empty list of a field talosctl appends to: %v; holds the broader list: %v", err, strings.Contains(r.Text, "a.example"))
+	}
+	r, err = renderOn(t, "machine:\n  certSANs: [a.example]\n", "machine:\n  certSANs: [b.example]\n")
+	if err != nil || strings.Contains(r.Text, "a.example") || !strings.Contains(r.Text, "b.example") {
+		t.Errorf("a list replaced whole: %v\n%s", err, r.Text)
+	}
+	_, err = renderOn(t, "cluster:\n  controlPlane:\n    localAPIServerPort: 7443\n", "cluster:\n  controlPlane:\n    localAPIServerPort: 0\n")
+	var u *UnmergedError
+	if !errors.As(err, &u) || !errors.Is(err, ErrSettingsUnmerged) || !errors.Is(err, ErrParts) {
+		t.Fatalf("a number's zero over a value: %v, want an UnmergedError", err)
+	}
+	if len(u.Paths) != 1 || u.Paths[0] != "v1alpha1 cluster.controlPlane.localAPIServerPort" {
+		t.Errorf("the paths named: %q", u.Paths)
+	}
+	if strings.Contains(err.Error(), "7443") || !strings.Contains(err.Error(), "!replace") {
+		t.Errorf("the refusal: %q", err.Error())
+	}
+	_, err = renderOn(t, "machine:\n  kubelet: !replace\n    extraArgs:\n      a: \"1\"\n", "machine:\n  kubelet:\n    extraArgs:\n      $patch: delete\n")
+	if !errors.Is(err, ErrSettingsUnmerged) {
+		t.Errorf("a $patch inside a replaced map: %v, want ErrSettingsUnmerged", err)
+	}
+}
+
+// A path is named as the agent may name it: the document's kind and the
+// field names, a dot in a name kept, a name that may hold a key left out.
+func TestSafePath(t *testing.T) {
+	for in, want := range map[string]string{
+		"v1alpha1 .machine.sysctls.net\\.core\\.somaxconn": `v1alpha1 machine.sysctls."net.core.somaxconn"`,
+		"v1alpha1/KubeNodeConfig/<nil> .labels":            "KubeNodeConfig labels",
+		"+v1alpha1/EtcFileConfig/f":                        "EtcFileConfig",
+	} {
+		if got := safePath(in); got != want {
+			t.Errorf("safePath(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
