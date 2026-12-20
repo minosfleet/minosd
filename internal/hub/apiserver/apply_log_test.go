@@ -313,3 +313,89 @@ func TestStepsOnAMachineNotChosenAreRefused(t *testing.T) {
 		t.Error("steps left out on a machine not chosen were taken")
 	}
 }
+
+// wholeLogIntent is a version of the whole form: a value the machine keeps
+// and one the version sets.
+const wholeLogIntent = "version: v1alpha1\nmachine:\n  token: !kept\n  sysctls:\n    a: \"2\"\n"
+
+// toWhole makes the version the request applies one of the whole form, as
+// the hub would have made it, and gives the path it sets.
+func (st *logStand) toWhole() intent.Path {
+	st.t.Helper()
+	digest := intent.Digest(wholeLogIntent)
+	if err := st.db.Write(st.ctx, func(q store.Queries) error {
+		if err := q.PutClusterIntent(st.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: wholeLogIntent, Form: string(server.IntentFormWhole),
+			Version: 1, Digest: digest, SavedByKind: "anonymous", Etag: "e"}); err != nil {
+			return err
+		}
+		r, err := q.GetApplyRequest(st.ctx, st.request)
+		if err != nil {
+			return err
+		}
+		// The request's digest is the whole form's: the row is written
+		// again under a new id, as the store does not change a digest.
+		r.ID, r.IntentDigest = "ar-0000000000000000000000ff", digest
+		st.request = r.ID
+		return q.InsertApplyRequest(st.ctx, r)
+	}); err != nil {
+		st.t.Fatal(err)
+	}
+	return intent.Path{Document: "v1alpha1", Path: "machine.sysctls.a"}
+}
+
+// built is a built step naming the paths.
+func (st *logStand) built(paths ...intent.Path) *linkv1alpha1.ApplyLogStep {
+	s := &linkv1alpha1.ApplyLogStep{Step: "built", Outcome: "done", AtMicros: st.at(-1)}
+	for _, p := range paths {
+		s.Paths = append(s.Paths, &linkv1alpha1.ApplyLogPath{Document: p.Document, Path: p.Path})
+	}
+	return s
+}
+
+// A document a change adds, named with an empty path as a released agent
+// names it, is left out of the log and counted, in either form; the report
+// is taken.
+func TestAnEmptyPathIsLeftOutOfTheLog(t *testing.T) {
+	for _, whole := range []bool{false, true} {
+		st := newLogStand(t)
+		held := st.path
+		if whole {
+			held = st.toWhole()
+		}
+		if err := st.report(st.built(intent.Path{Document: "HostnameConfig"}, held)); err != nil {
+			t.Fatalf("whole %v: the report is refused: %v", whole, err)
+		}
+		m := st.read()
+		if m.Steps == nil || len(*m.Steps) != 1 {
+			t.Fatalf("whole %v: the log reads %+v", whole, m.Steps)
+		}
+		b := (*m.Steps)[0]
+		if b.Paths == nil || len(*b.Paths) != 1 || (*b.Paths)[0].Document != held.Document || (*b.Paths)[0].Path != held.Path ||
+			b.PathsLeftOut == nil || *b.PathsLeftOut != 1 {
+			t.Errorf("whole %v: the built step reads %+v", whole, b)
+		}
+	}
+}
+
+// A path of a whole-form log is held to the paths the version renders: one
+// it renders is kept, one it does not is left out and counted.
+func TestAWholeLogIsHeldToTheVersionsPaths(t *testing.T) {
+	st := newLogStand(t)
+	held := st.toWhole()
+	kept := intent.Path{Document: "v1alpha1", Path: "machine.token"}
+	foreign := intent.Path{Document: "v1alpha1", Path: "machine.nodeLabels.x"}
+	if err := st.report(st.built(held, kept, foreign)); err != nil {
+		t.Fatalf("the report is refused: %v", err)
+	}
+	m := st.read()
+	if m.Steps == nil || len(*m.Steps) != 1 {
+		t.Fatalf("the log reads %+v", m.Steps)
+	}
+	b := (*m.Steps)[0]
+	if b.Paths == nil || len(*b.Paths) != 2 || (*b.Paths)[0].Path != held.Path || (*b.Paths)[1].Path != kept.Path {
+		t.Errorf("the paths kept: %+v", b.Paths)
+	}
+	if b.PathsLeftOut == nil || *b.PathsLeftOut != 1 {
+		t.Errorf("the paths left out: %v", b.PathsLeftOut)
+	}
+}

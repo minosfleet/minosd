@@ -231,3 +231,26 @@ func ReachedLayers(parts []WholePart, machineID string, reached []string) ([]who
 	}
 	return layers, nil
 }
+
+// WholePaths are the paths of each part of a set of the whole form rendered
+// alone, `!kept` values included, as WholeSetSummaries reads them: the
+// paths an apply log of the set may name. The rendering for a machine is of
+// the parts that reach it, a narrower part replacing a value or a list
+// whole, so its paths are among these. An error when a part does not
+// render.
+func WholePaths(parts []WholePart) ([]Path, error) {
+	var out []Path
+	for _, p := range parts {
+		if p.Text == "" {
+			continue
+		}
+		r, err := wholeimport.Render([]wholeimport.Layer{{Text: p.Text}})
+		if err != nil {
+			return nil, fmt.Errorf("%w: a part cannot be rendered", ErrReport)
+		}
+		for _, s := range r.Sources {
+			out = append(out, s.Path)
+		}
+	}
+	return out, nil
+}

@@ -18,6 +18,7 @@ import (
 	"github.com/minosfleet/minosd/internal/audit"
 	"github.com/minosfleet/minosd/internal/auth"
 	"github.com/minosfleet/minosd/internal/hub/events"
+	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/link/content"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/store"
@@ -1718,17 +1719,24 @@ func logStep(ls *linkv1alpha1.ApplyLogStep, keep func(int64) int64) (applyLogSte
 		}
 	}
 	for _, p := range ls.GetPaths() {
+		if p.GetPath() == "" {
+			// A document named whole, as released agents name one their
+			// change adds: no path of the intent, left out and counted.
+			out.PathsLeftOut++
+			continue
+		}
 		out.Paths = append(out.Paths, applyLogPath{Document: p.GetDocument(), Path: p.GetPath()})
 	}
 	return out, nil
 }
 
 // holdPaths holds the paths of the machines' logs to the intent the
-// request applies: a path that is not one of its paths refuses the report.
-// paths is nil when the hub cannot tell the request's paths (the cluster's
-// intent is no longer that version): the paths are then not kept, only
-// counted.
-func holdPaths(steps []applyStep, paths map[intentPathKey]bool) error {
+// request applies. Of the patches form, a path that is not one of its paths
+// refuses the report; of the whole form (whole), such a path is left out
+// and counted. paths is nil when the hub cannot tell the request's paths
+// (the cluster's intent is no longer that version): the paths are then not
+// kept, only counted.
+func holdPaths(steps []applyStep, paths map[intentPathKey]bool, whole bool) error {
 	for i := range steps {
 		for j := range steps[i].Steps {
 			ls := &steps[i].Steps[j]
@@ -1737,24 +1745,47 @@ func holdPaths(steps []applyStep, paths map[intentPathKey]bool) error {
 				ls.Paths = nil
 				continue
 			}
+			var kept []applyLogPath
 			for _, p := range ls.Paths {
-				if !paths[intentPathKey{p.Document, p.Path}] {
+				switch {
+				case paths[intentPathKey{p.Document, p.Path}]:
+					kept = append(kept, p)
+				case whole:
+					ls.PathsLeftOut++
+				default:
 					return applyRefused("a path of a step that is not one of the intent's")
 				}
 			}
+			ls.Paths = kept
 		}
 	}
 	return nil
+}
+
+// logHasPaths says whether a step of the machines' logs names a path.
+func logHasPaths(steps []applyStep) bool {
+	for _, st := range steps {
+		for _, ls := range st.Steps {
+			if len(ls.Paths) > 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // intentPathKey is a path of the intent, its document and its path.
 type intentPathKey struct{ document, path string }
 
 // requestPaths are the paths of the intent a request applies, when the
-// cluster's intent is still that version; nil otherwise.
+// cluster's intent is still that version; nil otherwise. Of the whole form,
+// they are the paths of each of its parts rendered (wholeRequestPaths).
 func requestPaths(cur intentSet, found bool, r store.ApplyRequest) map[intentPathKey]bool {
 	if !found || cur.Version != r.IntentVersion || cur.digest != r.IntentDigest {
 		return nil
+	}
+	if cur.Form == string(server.IntentFormWhole) {
+		return wholeRequestPaths(cur)
 	}
 	sources, err := cur.reportSources()
 	if err != nil {
@@ -1766,6 +1797,32 @@ func requestPaths(cur intentSet, found bool, r store.ApplyRequest) map[intentPat
 		for _, p := range src.Paths {
 			out[intentPathKey{p.Document, p.Path}] = true
 		}
+	}
+	return out
+}
+
+// wholeRequestPaths are the paths a log of a request of the whole form may
+// keep: those of each part of the set rendered alone, `!kept` values
+// included, as the set's summaries read them. A machine's rendering is of
+// the parts that reach it, and a narrower part replaces a value or a list
+// whole, so its paths are among these; a log does not say which parts
+// reached the machine, so it is held to all of them. nil when this hub does
+// not take every text of the set, or a part does not render.
+func wholeRequestPaths(cur intentSet) map[intentPathKey]bool {
+	if !cur.wholeServed() {
+		return nil
+	}
+	parts, err := cur.wholeParts()
+	if err != nil {
+		return nil
+	}
+	paths, err := intent.WholePaths(parts)
+	if err != nil {
+		return nil
+	}
+	out := make(map[intentPathKey]bool, len(paths))
+	for _, p := range paths {
+		out[intentPathKey{p.Document, p.Path}] = true
 	}
 	return out
 }
@@ -1824,8 +1881,10 @@ func (a *ApplyLink) Progress(ctx context.Context, q store.Queries, clusterID str
 	if err != nil {
 		return false, false, nil, err
 	}
-	if err := holdPaths(steps, requestPaths(cur, found, *r)); err != nil {
-		return false, false, nil, err
+	if logHasPaths(steps) {
+		if err := holdPaths(steps, requestPaths(cur, found, *r), found && cur.Form == string(server.IntentFormWhole)); err != nil {
+			return false, false, nil, err
+		}
 	}
 	b, err := json.Marshal(steps)
 	if err != nil {
