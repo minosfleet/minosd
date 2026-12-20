@@ -410,6 +410,26 @@ func TestAWholeTextOfADocumentHeaderIsNotEmpty(t *testing.T) {
 	}
 }
 
+// A document of its header alone beside other fields of the patches form
+// is refused at that document, not passed over: Talos's patcher adds a
+// named document the machine lacks (a kernel module loaded by its name),
+// and a text that passed it over would end done without it (the stand's
+// apply matrix). The same document with a field is taken.
+func TestAPatchesDocumentOfItsHeaderAloneIsRefused(t *testing.T) {
+	const sysctl = "machine:\n  sysctls:\n    net.ipv4.tcp_keepalive_time: \"601\"\n"
+	const module = "apiVersion: v1alpha1\nkind: KernelModuleConfig\nname: vrf\n"
+	for _, text := range []string{sysctl + "---\n" + module, module + "---\n" + sysctl} {
+		_, refused := CheckDetailedWith(text, TalosRedaction)
+		if len(refused) != 1 || refused[0].Part.Reason != ReasonEmpty || refused[0].Document != "KernelModuleConfig/vrf" {
+			t.Errorf("a module's header beside a sysctl: %+v", refused)
+		}
+	}
+	paths, refused := CheckDetailedWith(sysctl+"---\n"+module+"parameters: []\n", TalosRedaction)
+	if refused != nil || len(paths) != 2 {
+		t.Errorf("a module with its parameters beside a sysctl: %v %+v", paths, refused)
+	}
+}
+
 // A document whose name is empty is named by its kind alone.
 func TestADocumentOfAnEmptyNameIsNamedByItsKind(t *testing.T) {
 	paths, refused := CheckWholeDetailedWith("apiVersion: v1alpha1\nkind: LinkConfig\nname: \"\"\nmtu: 1500\n", TalosRedaction)

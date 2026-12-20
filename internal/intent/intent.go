@@ -338,6 +338,17 @@ func (c *checker) document(root *yaml.Node) {
 	if len(c.refused) > before {
 		return
 	}
+	pathsBefore := len(c.paths)
+	defer func() {
+		// The patches form: a document that brings no field, its header
+		// alone, is refused rather than passed over. Talos's patcher adds
+		// such a document where the machine lacks it (a kernel module
+		// loaded by its name), and the text would end applied without it.
+		// The whole form says with a header that the document stays.
+		if !c.whole && kind != "" && len(c.paths) == pathsBefore && len(c.refused) == before {
+			c.refuse(root.Line, "", ReasonEmpty)
+		}
+	}()
 	for _, leaf := range w.leaves {
 		if leaf.remove && c.whole {
 			// A layer's removal of a field: the path is named, the
