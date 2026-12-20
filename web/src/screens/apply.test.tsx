@@ -1309,18 +1309,24 @@ describe("a machine's log", () => {
     expect(button.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getAllByRole("button", { name: /^Steps / })).toHaveLength(1);
     const list = await screen.findByRole("list", { name: /^Steps of / });
+    // Each line as its point's tone, the outcome its point is named by, and its text; the mark is a drawn icon.
     const lines = within(list)
       .getAllByRole("listitem")
-      .map((li) => li.textContent);
+      .map((li) => {
+        const dot = li.querySelector(".dot");
+        expect(dot?.querySelector("svg.mk")).toBeTruthy();
+        expect(dot?.textContent).toBe("");
+        return `${li.className}|${dot?.getAttribute("aria-label") ?? ""}|${li.textContent ?? ""}`;
+      });
     expect(lines).toEqual([
       // Each with how long it took, until the next began; the paths and the try's window beneath the name.
-      "✓Judged before any machine changed09:31:00 · 1 s",
-      "✓Built the change1 path: machine.time.servers09:31:01 · 1 s",
-      "✓Sent in try modeTalos takes it back after 150 s unless kept09:31:02 · 1 min 28 s",
-      "✕Checks after: alpha-w-001 kubelet NotReady09:32:30 · 1 min 30 s",
-      "↺The machine runs its earlier configuration09:34:00 · 1 s",
+      "ok|done|Judged before any machine changed09:31:00 · 1 s",
+      "ok|done|Built the change1 path: machine.time.servers09:31:01 · 1 s",
+      "ok|done|Sent in try modeTalos takes it back after 150 s unless kept09:31:02 · 1 min 28 s",
+      "crit|failed|Checks after: alpha-w-001 kubelet NotReady09:32:30 · 1 min 30 s",
+      "back|done|The machine runs its earlier configuration09:34:00 · 1 s",
       // A step, an outcome and a gate this console does not know: shown by their own words.
-      "–rebooted: diskFull09:34:01",
+      "|maybe|rebooted: diskFull09:34:01",
     ]);
     const area = container.querySelector(".tlw")?.textContent ?? "";
     expect(area).toContain("1 step before the last left out.");

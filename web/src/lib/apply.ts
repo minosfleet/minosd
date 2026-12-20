@@ -230,18 +230,22 @@ export function eventsCommand(context: string): string {
   return `kubectl --context ${shellWord(context)} -n minosd-system get events --sort-by=.lastTimestamp | grep minosd-agent`;
 }
 
-/** A step of a machine's log as a tone and a mark: ✓ done, ✕ failed, ↺ a rollback seen, – skipped. */
-export function stepMark(s: Pick<MachineApplyStep, "step" | "outcome">): [string, string] {
+/**
+ * A step of a machine's log as a tone and the icon of its mark: a tick done, a cross failed, an
+ * arrow back for a rollback seen, a dash for anything else. The marks are drawn, not typed: a text
+ * glyph sits where the system font puts it, off the middle of its circle.
+ */
+export function stepMark(s: Pick<MachineApplyStep, "step" | "outcome">): [string, "tick" | "x" | "rotate-ccw" | "minus"] {
   if (s.step === "rolledBack" && s.outcome === "done") {
-    return ["warn", "↺"];
+    return ["warn", "rotate-ccw"];
   }
   switch (s.outcome) {
     case "done":
-      return ["ok", "✓"];
+      return ["ok", "tick"];
     case "failed":
-      return ["crit", "✕"];
+      return ["crit", "x"];
   }
-  return ["off", "–"];
+  return ["off", "minus"];
 }
 
 const gateWords: Record<string, string> = {
