@@ -871,8 +871,9 @@ func TestMergeSettingsMarksAListReplacedWhole(t *testing.T) {
 
 // A machine the merge refuses is said in the log once, not on every
 // pass, and again when the intent's digest or the paths change, when the
-// machine was rendered in between, or when it left the pass's members and
-// came back. The log names field names, never a value.
+// machine rendered in between (not when it was refused otherwise), or
+// when it left the pass's members and came back. The log names field
+// names, never a value.
 func TestCompareSaysAnUnmergedMachineOnce(t *testing.T) {
 	machines := lineCluster(t, "1.14", "", "", "")
 	p := settingsPass(machines, "v1.14.5")
@@ -902,6 +903,10 @@ func TestCompareSaysAnUnmergedMachineOnce(t *testing.T) {
 	pass("refused after it rendered", zero, "d2", settingsAddrs, 1)
 	p.CompareAmong(context.Background(), settingsIntent("1.14", common, []string{zero}), nil, settingsAddrs[1:])
 	pass("back among the members", zero, "d2", settingsAddrs, 1)
+	// A machine refused otherwise in between did not render: the same
+	// refusal is not said again.
+	pass("refused otherwise", "machine:\n  network:\n    interfaces: !replace\n      - interface: wg0\n        wireguard:\n          privateKey: !kept\n", "d2", settingsAddrs, 0)
+	pass("the same after", zero, "d2", settingsAddrs, 0)
 	// Other paths of the same digest are said again.
 	p.sayUnmerged("10.0.0.1", "d2", []string{"v1alpha1 machine.install.wipe"})
 	p.sayUnmerged("10.0.0.1", "d2", []string{"v1alpha1 machine.install.wipe"})
@@ -933,5 +938,88 @@ func TestMergeSettingsMadeGivesWay(t *testing.T) {
 	m, err = mergeSettings([]Part{twice, role}, f)
 	if err != nil || m.made != "" {
 		t.Errorf("a removal under a removal: made %q (%v)", m.made, err)
+	}
+}
+
+// A removal under a broader null makes no map: Talos's patcher leaves
+// nothing there applying the parts in turn.
+func TestMergeSettingsMakesNoMapOfANull(t *testing.T) {
+	for _, c := range []struct{ name, line, common, layer string }{
+		{"CNI", "1.13", "cluster:\n  network:\n    cni: null\n", "cluster:\n  network:\n    cni:\n      name: !remove\n"},
+		{"time", "1.13", "machine:\n  time: null\n", "machine:\n  time:\n    disabled: !remove\n"},
+		{"time servers", "1.14", "machine:\n  time: null\n", "machine:\n  time:\n    servers: !remove\n"},
+	} {
+		if _, err := renderOnLine(t, c.line, c.common, c.layer); err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		m, err := mergeSettings(linePartsOf(c.line, c.common, c.layer), Facts{Address: "10.0.0.1", ControlPlane: true, RoleKnown: true})
+		if err != nil || m.made != "" {
+			t.Errorf("%s: made %q (%v)", c.name, m.made, err)
+		}
+		out, inTurn := mergedAndInTurn(t, c.line, c.common, c.layer)
+		if d, err := talosbase.Equal(inTurn, out); err != nil || len(d) > 0 {
+			t.Errorf("%s: the merge differs from the parts in turn at %q (%v)", c.name, d, err)
+		}
+	}
+}
+
+// A map a removal emptied is the source of itself only: the base's
+// values under it keep no part as their source.
+func TestSourceOfAMadeMap(t *testing.T) {
+	for _, c := range []struct{ common, layer, under string }{
+		{"cluster:\n  controlPlane:\n    localAPIServerPort: 7443\n", "cluster:\n  controlPlane:\n    localAPIServerPort: !remove\n", "cluster.controlPlane."},
+		{"machine:\n  install:\n    disk: /dev/sdz\n", "machine:\n  install:\n    disk: !remove\n", "machine.install."},
+	} {
+		r, err := renderOn(t, c.common, c.layer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen := 0
+		for _, s := range r.Sources {
+			if s.Path.Document == "v1alpha1" && strings.HasPrefix(s.Path.Path, c.under) {
+				seen++
+				if s.Layer != "" {
+					t.Errorf("%s: source %q, want the base's", s.Path.Path, s.Layer)
+				}
+			}
+		}
+		if seen == 0 {
+			t.Errorf("no path under %s in the rendering", c.under)
+		}
+	}
+}
+
+// A removal that empties a whole document of a broader part is refused:
+// Talos keeps the document with its header alone, which the settings
+// cannot write (a document that holds only removals gives no value).
+// The owner removes the document whole instead.
+func TestRenderSettingsRefusesADocumentARemovalEmptied(t *testing.T) {
+	head := "apiVersion: v1alpha1\nkind: StaticHostConfig\nname: 10.5.0.9\n"
+	_, err := renderOn(t, head+"hostnames: [a.example]\n", head+"hostnames: !remove\n")
+	if !errors.Is(err, ErrSettingsUnmerged) {
+		t.Errorf("a document a removal emptied: %v, want ErrSettingsUnmerged", err)
+	}
+}
+
+// The cross-check tells an empty map from a missing one: a merge that
+// gave an empty evictionHard where the parts in turn give none (no
+// thresholds against the kubelet's defaults) is refused at that path.
+func TestCrossCheckTellsAnEmptyMapFromAMissingOne(t *testing.T) {
+	_, _, base := mergedInTurnAndBase(t, "1.13", "", "")
+	s, err := talosbase.Compile([]byte("machine:\n  kubelet:\n    extraConfig:\n      evictionHard: {}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := talosbase.Render(base, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = crossCheck(base, out, nil, nil)
+	var u *UnmergedError
+	if !errors.As(err, &u) || !slices.Equal(u.Paths, []string{"v1alpha1 machine.kubelet.extraConfig"}) {
+		t.Errorf("an empty map against a missing one: %v", err)
+	}
+	if err := crossCheck(base, base, nil, nil); err != nil {
+		t.Errorf("the same configuration: %v", err)
 	}
 }

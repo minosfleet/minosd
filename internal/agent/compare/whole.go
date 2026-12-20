@@ -269,7 +269,7 @@ func (p *Pass) compareSettings(ctx context.Context, in linkclient.Intent, machin
 		var u *UnmergedError
 		if errors.As(err, &u) {
 			p.sayUnmerged(f.Address, in.Digest, u.Paths)
-		} else {
+		} else if err == nil {
 			p.forgetSaid(f.Address)
 		}
 		return r, reached, err
@@ -318,7 +318,8 @@ func (p *Pass) clusterOf(ctx context.Context, r observe.TalosReader, parts []Par
 // sayUnmerged logs, once per machine, intent digest and paths, that the
 // settings' merge refuses the machine. Field names only: the owner says
 // the value with !replace or !remove at these paths. It is said again
-// once the machine was rendered otherwise in between (forgetSaid).
+// once the machine rendered in between (forgetSaid) or left the pass's
+// members and came back (keepSaid).
 func (p *Pass) sayUnmerged(machine, digest string, paths []string) {
 	key := digest + "\x00" + strings.Join(paths, "\x00")
 	p.saidMu.Lock()
@@ -333,8 +334,8 @@ func (p *Pass) sayUnmerged(machine, digest string, paths []string) {
 	}
 }
 
-// forgetSaid drops what the log said of a machine the merge no longer
-// refuses, so that a later refusal is said again.
+// forgetSaid drops what the log said of a machine that rendered, so that
+// a later refusal is said again.
 func (p *Pass) forgetSaid(machine string) {
 	p.saidMu.Lock()
 	delete(p.said, machine)
