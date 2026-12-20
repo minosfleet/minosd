@@ -51,7 +51,7 @@ func TestReadImport(t *testing.T) {
 	copied := bytes.Replace(encode(machine.TypeWorker), []byte("machine:\n"), []byte("machine:\n    env:\n        JOIN: "+wcfg.Machine().Security().Token()+"\n"), 1)
 	r := &reader{configs: map[string][]byte{"10.0.0.1": cp, "10.0.0.2": withKey, "10.0.0.4": copied}}
 	p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	got, tooLarge := p.ReadImport(context.Background(), []string{"10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4"}, "")
+	got, tooLarge := p.ReadImport(context.Background(), []string{"10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4"}, "", nil)
 	if tooLarge || len(got) != 4 {
 		t.Fatalf("too large %v, %d machines", tooLarge, len(got))
 	}
@@ -105,7 +105,7 @@ func TestReadImportSendsEachReadsKeyedDigest(t *testing.T) {
 	r := &reader{configs: map[string][]byte{"10.0.0.1": w, "10.0.0.2": w}}
 	p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Key: func(context.Context) (*observe.Key, error) { return key, nil }}
-	got, _ := p.ReadImport(context.Background(), []string{"10.0.0.1", "10.0.0.2", "10.0.0.3"}, "")
+	got, _ := p.ReadImport(context.Background(), []string{"10.0.0.1", "10.0.0.2", "10.0.0.3"}, "", nil)
 	if len(got) != 3 {
 		t.Fatalf("%d machines", len(got))
 	}
@@ -121,7 +121,7 @@ func TestReadImportSendsEachReadsKeyedDigest(t *testing.T) {
 		t.Errorf("a machine not read: %+v", got[2])
 	}
 	p.Key = func(context.Context) (*observe.Key, error) { return nil, errors.New("no key") }
-	got, _ = p.ReadImport(context.Background(), []string{"10.0.0.1"}, "")
+	got, _ = p.ReadImport(context.Background(), []string{"10.0.0.1"}, "", nil)
 	if len(got) != 1 || got[0].Text == "" || got[0].Read != "" {
 		t.Errorf("without the key: %+v", got)
 	}
@@ -134,7 +134,7 @@ func TestReadImportOfTooManyMachines(t *testing.T) {
 	for i := range machines {
 		machines[i] = fmt.Sprintf("10.0.%d.%d", i/250, i%250+1)
 	}
-	if got, tooLarge := p.ReadImport(context.Background(), machines, ""); !tooLarge || got != nil {
+	if got, tooLarge := p.ReadImport(context.Background(), machines, "", nil); !tooLarge || got != nil {
 		t.Errorf("too large %v, %d machines", tooLarge, len(got))
 	}
 }

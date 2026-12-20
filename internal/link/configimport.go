@@ -120,7 +120,8 @@ func (r *importReads) dropRead(clusterID string, epoch int64, request string) {
 // size is what one machine of a read holds in the pool.
 func importMachineSize(m *linkv1alpha1.ConfigImportMachine) int {
 	n := len(m.GetText()) + len(m.GetMachine()) + len(m.GetRole()) + len(m.GetReason()) + len(m.GetRead()) +
-		len(m.GetSettings()) + len(m.GetSettingsReason()) + len(m.GetContract())
+		len(m.GetSettings()) + len(m.GetSettingsReason()) + len(m.GetContract()) +
+		len(m.GetRendered()) + len(m.GetRenderedReason()) + 8
 	for _, p := range m.GetOwnedByUpgrades() {
 		n += len(p.GetDocument()) + len(p.GetPath())
 	}
@@ -253,12 +254,27 @@ func configImportReadForm(req *linkv1alpha1.ConfigImportReadRequest) bool {
 	m := req.GetMachine()
 	if m == nil || req.GetTotal() == 0 || req.GetTotal() > maxConfigImportMachines || len(m.GetMachine()) > 64 ||
 		len(m.GetText()) > maxConfigImportText || len(m.GetOwnedByUpgrades()) > 64 ||
-		len(m.GetText())+len(m.GetSettings()) > maxConfigImportText || len(m.GetContracts()) > 8 {
+		len(m.GetText())+len(m.GetSettings())+len(m.GetRendered()) > maxConfigImportText || len(m.GetContracts()) > 8 {
 		return false
 	}
 	if m.GetReason() != "" {
 		return wordRE.MatchString(m.GetReason()) && m.GetText() == "" && m.GetRole() == "" && len(m.GetOwnedByUpgrades()) == 0 && m.GetRead() == "" &&
-			m.GetSettings() == "" && m.GetSettingsReason() == "" && m.GetContract() == "" && len(m.GetContracts()) == 0
+			m.GetSettings() == "" && m.GetSettingsReason() == "" && m.GetContract() == "" && len(m.GetContracts()) == 0 &&
+			m.GetRendered() == "" && m.GetRenderedVersion() == 0 && m.GetRenderedReason() == ""
+	}
+	// A rendering with its version, or the reason there is none, or
+	// neither (no intent of the settings form, or an agent before it).
+	switch {
+	case m.GetRenderedReason() != "":
+		if !wordRE.MatchString(m.GetRenderedReason()) || m.GetRendered() != "" || m.GetRenderedVersion() != 0 {
+			return false
+		}
+	case m.GetRendered() != "":
+		if m.GetRenderedVersion() == 0 || m.GetRenderedVersion() > math.MaxInt64 {
+			return false
+		}
+	case m.GetRenderedVersion() != 0:
+		return false
 	}
 	// Settings, or the reason there are none, or neither from an agent
 	// before them; a contract beside settings, also empty ones (a machine

@@ -49,7 +49,7 @@ func (a *Agent) configImport(ctx context.Context, machines []string) (wait time.
 		}
 	}
 	a.log.Info("agent: an operator asked for the machines' configurations; reading them", "import", offer.Request, "machines", len(read), "notInTheSnapshot", len(unknown))
-	got, tooLarge := a.cfg.ReadImport(ctx, read, offer.Contract)
+	got, tooLarge := a.cfg.ReadImport(ctx, read, offer.Contract, a.importIntent(ctx))
 	if ctx.Err() != nil {
 		return 0, true
 	}
@@ -105,4 +105,26 @@ func (a *Agent) importAnswer(ctx context.Context, what string, err error) (done 
 	}
 	a.log.Warn("agent: the config import could not be done in this period", "while", what, "error", err.Error(), "hint", hint(err))
 	return true, 0, false
+}
+
+// importIntent is the cluster's intent of the settings form, read from the
+// hub for an import's machines to be rendered from it; nil when the
+// session's hub gives this agent no intent of that form, when there is
+// none, or when it cannot be read: the import goes on without renderings.
+func (a *Agent) importIntent(ctx context.Context) *linkclient.Intent {
+	if !a.settings {
+		return nil
+	}
+	var (
+		in linkclient.Intent
+		ok bool
+	)
+	err := a.call(func() (err error) {
+		in, ok, err = a.cfg.Link.Intent(ctx, a.epoch, a.stream)
+		return err
+	})
+	if err != nil || !ok || !in.Settings {
+		return nil
+	}
+	return &in
 }

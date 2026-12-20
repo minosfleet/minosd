@@ -2,6 +2,7 @@ package link
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"strings"
 	"testing"
@@ -352,6 +353,10 @@ func TestSettingsAreTakenOnlyInTheirForm(t *testing.T) {
 		"a machine at its base": with(func(m *linkv1alpha1.ConfigImportMachine) {
 			m.Contract, m.Contracts = "1.14", sizes
 		}),
+		"a rendering": with(func(m *linkv1alpha1.ConfigImportMachine) {
+			m.Rendered, m.RenderedVersion = "version: v1alpha1\n", 3
+		}),
+		"a rendering's reason": with(func(m *linkv1alpha1.ConfigImportMachine) { m.RenderedReason = "noCluster" }),
 	} {
 		if !configImportReadForm(read(m)) {
 			t.Errorf("%s: refused", name)
@@ -380,6 +385,20 @@ func TestSettingsAreTakenOnlyInTheirForm(t *testing.T) {
 		"settings of a machine not read": {Machine: "10.0.0.1", Reason: "unreachable", SettingsReason: "noControlPlane"},
 		"settings too large": with(func(m *linkv1alpha1.ConfigImportMachine) {
 			m.Settings, m.Contract = strings.Repeat("a", maxConfigImportText+1), "1.14"
+		}),
+		"a rendering without its version": with(func(m *linkv1alpha1.ConfigImportMachine) { m.Rendered = "version: v1alpha1\n" }),
+		"a version without a rendering":   with(func(m *linkv1alpha1.ConfigImportMachine) { m.RenderedVersion = 3 }),
+		"a rendering beside its reason": with(func(m *linkv1alpha1.ConfigImportMachine) {
+			m.Rendered, m.RenderedVersion, m.RenderedReason = "version: v1alpha1\n", 3, "unmerged"
+		}),
+		"a version beside a reason":       with(func(m *linkv1alpha1.ConfigImportMachine) { m.RenderedVersion, m.RenderedReason = 3, "unmerged" }),
+		"a rendering's reason not a word": with(func(m *linkv1alpha1.ConfigImportMachine) { m.RenderedReason = "no cluster" }),
+		"a version past the store's": with(func(m *linkv1alpha1.ConfigImportMachine) {
+			m.Rendered, m.RenderedVersion = "version: v1alpha1\n", math.MaxInt64+1
+		}),
+		"a rendering of a machine not read": {Machine: "10.0.0.1", Reason: "unreachable", RenderedReason: "noCluster"},
+		"text, settings and rendering too large together": with(func(m *linkv1alpha1.ConfigImportMachine) {
+			m.Text, m.Rendered, m.RenderedVersion = strings.Repeat("a", maxConfigImportText/2+1), strings.Repeat("a", maxConfigImportText/2), 1
 		}),
 	} {
 		if configImportReadForm(read(m)) {

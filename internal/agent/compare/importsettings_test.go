@@ -87,7 +87,7 @@ func TestReadImportSettings(t *testing.T) {
 	cp, w1, w2, secrets := settingsCluster(t)
 	r := &reader{configs: map[string][]byte{"10.0.0.1": cp, "10.0.0.2": w1, "10.0.0.3": w2}}
 	p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	got, tooLarge := p.ReadImport(context.Background(), []string{"10.0.0.2", "10.0.0.1", "10.0.0.3", "10.0.0.9"}, "")
+	got, tooLarge := p.ReadImport(context.Background(), []string{"10.0.0.2", "10.0.0.1", "10.0.0.3", "10.0.0.9"}, "", nil)
 	if tooLarge || len(got) != 4 {
 		t.Fatalf("too large %v, %d machines", tooLarge, len(got))
 	}
@@ -142,7 +142,7 @@ func TestReadImportSettingsReasons(t *testing.T) {
 		// its secrets in the settings.
 		{[]string{"10.0.0.1", "10.0.0.2"}, "1.13", linkclient.SettingsSecretInSettings, ""},
 	} {
-		got, _ := p.ReadImport(context.Background(), c.machines, c.contract)
+		got, _ := p.ReadImport(context.Background(), c.machines, c.contract, nil)
 		for _, m := range got {
 			if m.SettingsReason != c.reason || m.Contract != c.use || (c.reason != "") != (m.Settings == "") {
 				t.Errorf("%v %q, %s: reason %q contract %q settings %d bytes", c.machines, c.contract, m.Machine, m.SettingsReason, m.Contract, len(m.Settings))
@@ -165,7 +165,7 @@ func TestReadImportSettingsOfOwnersClusters(t *testing.T) {
 	read := func(cp, w1, w2 []byte) []linkclient.ConfigImportMachine {
 		r := &reader{configs: map[string][]byte{"10.0.0.1": cp, "10.0.0.2": w1, "10.0.0.3": w2}}
 		p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-		got, tooLarge := p.ReadImport(context.Background(), []string{"10.0.0.1", "10.0.0.2", "10.0.0.3"}, "")
+		got, tooLarge := p.ReadImport(context.Background(), []string{"10.0.0.1", "10.0.0.2", "10.0.0.3"}, "", nil)
 		if tooLarge || len(got) != 3 {
 			t.Fatalf("too large %v, %d machines", tooLarge, len(got))
 		}
@@ -214,7 +214,7 @@ func TestReadImportSettingsWithoutACNI(t *testing.T) {
 	cp, w1, w2, _ := settingsClusterWith(t, none+"  allowSchedulingOnControlPlanes: true\n", none, none)
 	r := &reader{configs: map[string][]byte{"10.0.0.1": cp, "10.0.0.2": w1, "10.0.0.3": w2}}
 	p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	got, _ := p.ReadImport(context.Background(), []string{"10.0.0.1", "10.0.0.2", "10.0.0.3"}, "")
+	got, _ := p.ReadImport(context.Background(), []string{"10.0.0.1", "10.0.0.2", "10.0.0.3"}, "", nil)
 	for _, m := range got {
 		if m.SettingsReason != "" || !strings.Contains(m.Settings, "none") {
 			t.Errorf("%s: reason %q settings %q", m.Machine, m.SettingsReason, m.Settings)
@@ -266,7 +266,7 @@ func TestReadImportSendsOnlyWhatRendersBack(t *testing.T) {
 	cp, w1, w2, _ := settingsCluster(t)
 	r := &reader{configs: map[string][]byte{"10.0.0.1": cp, "10.0.0.2": w1, "10.0.0.3": w2}}
 	p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	got, _ := p.ReadImport(context.Background(), []string{"10.0.0.1", "10.0.0.2", "10.0.0.3"}, "")
+	got, _ := p.ReadImport(context.Background(), []string{"10.0.0.1", "10.0.0.2", "10.0.0.3"}, "", nil)
 	for _, m := range got {
 		if m.Settings != "" || m.SettingsReason != linkclient.SettingsNotFixpoint {
 			t.Errorf("%s: settings %q, reason %q", m.Machine, m.Settings, m.SettingsReason)

@@ -2,7 +2,9 @@ package apiserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
@@ -27,6 +29,7 @@ func (s *Server) RenderClusterIntent(ctx context.Context, req server.RenderClust
 		found, hasIntent bool
 		set              intentSet
 		machines         []server.Machine
+		imp              renderImport
 	)
 	err := s.store.Read(ctx, func(q store.Queries) (err error) {
 		if found, err = clusterExists(ctx, q, req.ClusterId); err != nil || !found {
@@ -35,7 +38,10 @@ func (s *Server) RenderClusterIntent(ctx context.Context, req server.RenderClust
 		if set, hasIntent, err = readIntentSet(ctx, q, req.ClusterId); err != nil || !hasIntent {
 			return err
 		}
-		machines, err = clusterMachines(ctx, q, req.ClusterId)
+		if machines, err = clusterMachines(ctx, q, req.ClusterId); err != nil || req.Params.ConfigImport == nil {
+			return err
+		}
+		imp.row, imp.found, imp.conflict, err = s.readyImport(ctx, q, req.ClusterId, *req.Params.ConfigImport)
 		return err
 	})
 	switch {
@@ -46,7 +52,12 @@ func (s *Server) RenderClusterIntent(ctx context.Context, req server.RenderClust
 	case !hasIntent:
 		return server.RenderClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent")), nil
 	case isSettings(&set.ClusterIntent):
+		if req.Params.ConfigImport != nil {
+			return renderSettingsWhole(set, machines, req.MachineId, imp)
+		}
 		return renderSettings(set, machines, req.MachineId)
+	case req.Params.ConfigImport != nil:
+		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "a whole configuration is read from an import for an intent of the settings form only")), nil
 	case !isWhole(&set.ClusterIntent):
 		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "the intent is of the patches form: it changes what machines hold and is not their configuration")), nil
 	}
@@ -95,6 +106,75 @@ func renderSettings(set intentSet, machines []server.Machine, machineID string) 
 		// The merge refuses parts the agent would refuse for this machine
 		// too: a narrower value under a broader one it cannot be set in.
 		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "the layers that reach the machine do not merge (a narrower value under a broader one it cannot be set in): change the narrower layer")), nil
+	case err != nil:
+		return nil, err
+	case !ok:
+		return server.RenderClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the machine is not one of the cluster's")), nil
+	}
+	return server.RenderClusterIntent200JSONResponse(out), nil
+}
+
+// renderImport is the config import a rendering reads the machine's whole
+// configuration from.
+type renderImport struct {
+	row      store.ConfigImport
+	found    bool
+	conflict *server.ConfigImportProblem
+}
+
+// renderSettingsWhole answers the machine's whole configuration as the
+// agent rendered it in the import's read, from the intent's current
+// version, each field with what gives it.
+func renderSettingsWhole(set intentSet, machines []server.Machine, machineID string, imp renderImport) (server.RenderClusterIntentResponseObject, error) {
+	conflict := func(detail string) (server.RenderClusterIntentResponseObject, error) {
+		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, detail)), nil
+	}
+	switch {
+	case !imp.found:
+		return server.RenderClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such config import of the cluster")), nil
+	case imp.conflict != nil:
+		detail := "the import is not ready"
+		if imp.conflict.Detail != nil {
+			detail = *imp.conflict.Detail
+		}
+		return conflict(detail)
+	}
+	var reading intent.ImportReading
+	if err := json.Unmarshal([]byte(imp.row.Reading.String), &reading); err != nil {
+		return nil, fmt.Errorf("config import %s: reading: %w", imp.row.ID, err)
+	}
+	var m *intent.ImportMachine
+	for i := range reading.Machines {
+		if reading.Machines[i].ID == machineID {
+			m = &reading.Machines[i]
+		}
+	}
+	switch {
+	case m == nil:
+		return conflict("the import did not read the machine")
+	case m.RenderedReason != "":
+		return conflict("the agent did not render the machine in this import: " + m.RenderedReason)
+	case m.Rendered == "":
+		return conflict("the agent did not render the machine in this import: it held no intent of the settings form, or its version does not render")
+	case m.RenderedVersion != set.Version:
+		return conflict(fmt.Sprintf("the import rendered version %d and the intent is at version %d: import again", m.RenderedVersion, set.Version))
+	}
+	if checkSettings(set.Patches) != nil {
+		return conflict("the intent's text is one this hub refuses; save it again")
+	}
+	for _, l := range set.kept {
+		if checkSettings(l.Patches) != nil {
+			return conflict("layer " + l.ID + " holds a text this hub refuses; save it again")
+		}
+	}
+	out, ok, err := intent.RenderSettingsWhole(set.Patches, set.kept, machines, machineID, set.Version, m.Rendered)
+	switch {
+	case errors.Is(err, intent.ErrLabelLayers):
+		return conflict("the intent has layers targeted by node labels: which reach the machine, and so where its values come from, the hub cannot tell")
+	case errors.Is(err, intent.ErrRenderTooLarge):
+		return conflict("the machine's configuration holds more fields than a rendering answers")
+	case errors.Is(err, settingsmerge.ErrUnder) || errors.Is(err, settingsmerge.ErrUnreadable):
+		return conflict("the layers that reach the machine do not merge (a narrower value under a broader one it cannot be set in): change the narrower layer")
 	case err != nil:
 		return nil, err
 	case !ok:

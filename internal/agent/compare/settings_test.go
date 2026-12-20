@@ -101,7 +101,7 @@ var lineOwner = map[string][]string{
 // importOf is each machine's settings as the import sends them.
 func importOf(t *testing.T, p *Pass, line string) []string {
 	t.Helper()
-	got, tooLarge := p.ReadImport(context.Background(), settingsAddrs, line)
+	got, tooLarge := p.ReadImport(context.Background(), settingsAddrs, line, nil)
 	if tooLarge || len(got) != len(settingsAddrs) {
 		t.Fatalf("too large %v, %d machines", tooLarge, len(got))
 	}

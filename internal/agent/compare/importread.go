@@ -20,9 +20,11 @@ import (
 // was not read; and the settings of each machine read (settings), from
 // Talos's generated base of contract ("" to infer it). tooLarge says that
 // the read is larger than the agent sends; nothing of it is then
-// returned. It reads through the Talos API only, as Compare does, and
-// writes nothing.
-func (p *Pass) ReadImport(ctx context.Context, machines []string, contract string) (out []linkclient.ConfigImportMachine, tooLarge bool) {
+// returned. When in is the cluster's intent of the settings form, each
+// machine read is also rendered from it (importRender), or says why not.
+// It reads through the Talos API only, as Compare does, and writes
+// nothing.
+func (p *Pass) ReadImport(ctx context.Context, machines []string, contract string, in *linkclient.Intent) (out []linkclient.ConfigImportMachine, tooLarge bool) {
 	if len(machines) == 0 {
 		return nil, false
 	}
@@ -57,6 +59,7 @@ func (p *Pass) ReadImport(ctx context.Context, machines []string, contract strin
 			p.Log.Warn("agent: the digest key could not be read; the config import is sent without the reads' digests, and no apply request can be bound to it")
 		}
 	}
+	render := p.importRenderOf(ctx, r, in, machines, timeout)
 	total := 0
 	// The machines read, loaded, for their settings; dropped when they are
 	// computed.
@@ -65,7 +68,15 @@ func (p *Pass) ReadImport(ctx context.Context, machines []string, contract strin
 		if ctx.Err() != nil {
 			return nil, false
 		}
-		rm, cfg := p.importMachine(ctx, r, m, timeout)
+		rm, cfg, raw := p.importMachine(ctx, r, m, timeout)
+		if rm.Reason == "" {
+			rm.Rendered, rm.RenderedVersion, rm.RenderedReason = render.machine(ctx, r, m, raw)
+			if rm.RenderedReason != "" {
+				p.Log.Info("agent: a machine was not rendered from the intent for the config import", "machine", m, "why", rm.RenderedReason)
+			}
+		}
+		raw = nil //nolint:ineffassign,wastedassign // the configuration is not kept
+		_ = raw
 		if rm.Reason == "" && key != nil {
 			rm.Read = ReadDigest(key, m, rm.Text)
 		}
@@ -106,6 +117,19 @@ func (p *Pass) ReadImport(ctx context.Context, machines []string, contract strin
 		}
 		total += size
 	}
+	// So does the rendering, after the settings.
+	for i := range out {
+		rm := &out[i]
+		if rm.Rendered == "" {
+			continue
+		}
+		size := len(rm.Rendered) + 8
+		if len(rm.Text)+len(rm.Settings)+len(rm.Rendered) > linkclient.MaxConfigImportText || total+size > linkclient.MaxConfigImportRead {
+			rm.Rendered, rm.RenderedVersion, rm.RenderedReason = "", 0, linkclient.RenderedTooLarge
+			size = len(rm.RenderedReason) + 8
+		}
+		total += size
+	}
 	for _, rm := range out {
 		if rm.SettingsReason != "" {
 			p.Log.Info("agent: a machine's settings were not taken for the config import", "machine", rm.Machine, "why", rm.SettingsReason)
@@ -114,10 +138,11 @@ func (p *Pass) ReadImport(ctx context.Context, machines []string, contract strin
 	return out, false
 }
 
-// importMachine reads one machine: what is sent of it, and its
-// configuration loaded (secrets included, never sent) for its settings, or
-// nil when it was not read or Talos's loader does not take it.
-func (p *Pass) importMachine(ctx context.Context, r observe.TalosReader, addr string, timeout time.Duration) (linkclient.ConfigImportMachine, config.Provider) {
+// importMachine reads one machine: what is sent of it, its configuration
+// loaded (secrets included, never sent) for its settings, or nil when it
+// was not read or Talos's loader does not take it, and the configuration
+// as read (never sent) for its rendering, nil when it was not read.
+func (p *Pass) importMachine(ctx context.Context, r observe.TalosReader, addr string, timeout time.Duration) (linkclient.ConfigImportMachine, config.Provider, []byte) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	out := linkclient.ConfigImportMachine{Machine: addr}
@@ -125,29 +150,29 @@ func (p *Pass) importMachine(ctx context.Context, r observe.TalosReader, addr st
 	switch {
 	case err != nil:
 		out.Reason = linkclient.ImportUnreachable
-		return out, nil
+		return out, nil, nil
 	case len(raw) > observe.MaxConfigBytes:
 		out.Reason = linkclient.ImportUnreadable
-		return out, nil
+		return out, nil, nil
 	}
 	controlPlane, known := Role(raw)
 	if !known {
 		out.Reason = linkclient.ImportUnreadable
-		return out, nil
+		return out, nil, nil
 	}
 	text, owned, err := intent.ReadWhole(raw)
 	switch {
 	case errors.Is(err, intent.ErrWholeKeyMaterial):
 		out.Reason = linkclient.ImportPrivateKey
-		return out, nil
+		return out, nil, nil
 	case errors.Is(err, intent.ErrWholeSecretElsewhere):
 		// The owner's to fix; which value is never said.
 		p.Log.Warn("agent: a value Talos redacts is also written where Talos does not redact it; the machine is not read for the config import", "machine", addr)
 		out.Reason = linkclient.ImportSecretCopied
-		return out, nil
+		return out, nil, nil
 	case err != nil:
 		out.Reason = linkclient.ImportUnreadable
-		return out, nil
+		return out, nil, nil
 	}
 	// Loaded only for the settings, which judge what they send themselves;
 	// a machine Talos's loader refuses is read without them.
@@ -163,5 +188,5 @@ func (p *Pass) importMachine(ctx context.Context, r observe.TalosReader, addr st
 	for _, o := range owned {
 		out.OwnedByUpgrades = append(out.OwnedByUpgrades, linkclient.ImportPath{Document: o.Document, Path: o.Path})
 	}
-	return out, cfg
+	return out, cfg, raw
 }

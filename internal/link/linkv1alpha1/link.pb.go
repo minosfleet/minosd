@@ -7437,9 +7437,23 @@ type ConfigImportMachine struct {
 	// The size of the settings for every contract tried, on the control
 	// plane the contract was inferred on; the same on every machine of a
 	// read, empty with settings_reason or when none was tried.
-	Contracts     []*ConfigImportContract `protobuf:"bytes,10,rep,name=contracts,proto3" json:"contracts,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Contracts []*ConfigImportContract `protobuf:"bytes,10,rep,name=contracts,proto3" json:"contracts,omitempty"`
+	// The machine's configuration as the cluster's intent of the settings
+	// form, version rendered_version, renders it over Talos's generated
+	// base, in text's form: Talos's redaction, every secret !kept, the image
+	// fields upgrades own left out. Empty when the agent holds no intent of
+	// that form, with rendered_reason, and from an agent before it.
+	Rendered string `protobuf:"bytes,11,opt,name=rendered,proto3" json:"rendered,omitempty"`
+	// The intent's version rendered; 0 with rendered empty.
+	RenderedVersion uint64 `protobuf:"varint,12,opt,name=rendered_version,json=renderedVersion,proto3" json:"rendered_version,omitempty"`
+	// Why the machine was read and not rendered: noCluster (no control
+	// plane gave the cluster's secrets bundle), unmerged, keptAbsent,
+	// talosKeeps, notReached (no part of the intent reaches it), unknown
+	// (which parts reach it cannot be told), privateKey, tooLarge or
+	// unreadable. rendered is then empty.
+	RenderedReason string `protobuf:"bytes,13,opt,name=rendered_reason,json=renderedReason,proto3" json:"rendered_reason,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ConfigImportMachine) Reset() {
@@ -7540,6 +7554,27 @@ func (x *ConfigImportMachine) GetContracts() []*ConfigImportContract {
 		return x.Contracts
 	}
 	return nil
+}
+
+func (x *ConfigImportMachine) GetRendered() string {
+	if x != nil {
+		return x.Rendered
+	}
+	return ""
+}
+
+func (x *ConfigImportMachine) GetRenderedVersion() uint64 {
+	if x != nil {
+		return x.RenderedVersion
+	}
+	return 0
+}
+
+func (x *ConfigImportMachine) GetRenderedReason() string {
+	if x != nil {
+		return x.RenderedReason
+	}
+	return ""
 }
 
 // A contract's size, as the agent measured it.
@@ -8771,7 +8806,7 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x0eNoConfigImport\"B\n" +
 	"\x10ConfigImportPath\x12\x1a\n" +
 	"\bdocument\x18\x01 \x01(\tR\bdocument\x12\x12\n" +
-	"\x04path\x18\x02 \x01(\tR\x04path\"\x82\x03\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\"\xf2\x03\n" +
 	"\x13ConfigImportMachine\x12\x18\n" +
 	"\amachine\x18\x01 \x01(\tR\amachine\x12\x12\n" +
 	"\x04role\x18\x02 \x01(\tR\x04role\x12\x12\n" +
@@ -8783,7 +8818,10 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x0fsettings_reason\x18\b \x01(\tR\x0esettingsReason\x12\x1a\n" +
 	"\bcontract\x18\t \x01(\tR\bcontract\x12H\n" +
 	"\tcontracts\x18\n" +
-	" \x03(\v2*.minosd.link.v1alpha1.ConfigImportContractR\tcontracts\"`\n" +
+	" \x03(\v2*.minosd.link.v1alpha1.ConfigImportContractR\tcontracts\x12\x1a\n" +
+	"\brendered\x18\v \x01(\tR\brendered\x12)\n" +
+	"\x10rendered_version\x18\f \x01(\x04R\x0frenderedVersion\x12'\n" +
+	"\x0frendered_reason\x18\r \x01(\tR\x0erenderedReason\"`\n" +
 	"\x14ConfigImportContract\x12\x1a\n" +
 	"\bcontract\x18\x01 \x01(\tR\bcontract\x12\x14\n" +
 	"\x05lines\x18\x02 \x01(\rR\x05lines\x12\x16\n" +

@@ -35,6 +35,9 @@ func (s *Server) RenderClusterIntent(_ context.Context, req server.RenderCluster
 		return server.RenderClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
 	case !hasIntent:
 		return server.RenderClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent")), nil
+	case req.Params.ConfigImport != nil:
+		// This server keeps no intent of the settings form.
+		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "a whole configuration is read from an import for an intent of the settings form only")), nil
 	case !whole:
 		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "the intent is of the patches form: it changes what machines hold and is not their configuration")), nil
 	}

@@ -5530,6 +5530,11 @@ export interface IntentRenderedField {
      * @minimum 1
      */
   line?: number;
+  /**
+     * True when Talos's generated base gives the value and no setting does: only in the whole
+     * configuration of a machine, read from a config import (`configImport`).
+     */
+  talosDefault?: boolean;
   [key: string]: unknown;
 }
 
@@ -7649,6 +7654,15 @@ export type ListIntentLayersParams = {
    */
   cursor?: PageParamsCursorParameter;
   sort?: IntentLayerSort;
+};
+
+export type RenderClusterIntentParams = {
+  /**
+   * A config import whose read rendered the machine: the whole configuration is answered.
+   * @minLength 1
+   * @maxLength 128
+   */
+  configImport?: string;
 };
 
 export type ListIntentPathsParams = {

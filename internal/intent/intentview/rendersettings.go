@@ -10,6 +10,7 @@ import (
 	"github.com/minosfleet/minosd/internal/api/server"
 	core "github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/intent/settingsmerge"
+	"github.com/minosfleet/minosd/internal/intent/wholeimport"
 	"github.com/minosfleet/minosd/internal/talosbase"
 )
 
@@ -113,4 +114,66 @@ func settingsLines(text string) (func(doc string, names []string) int, error) {
 		}
 		return line
 	}, nil
+}
+
+// ErrLabelLayers says that the intent has layers targeted by node labels:
+// which of them reach the machine, and so where its values come from,
+// the hub cannot tell.
+var ErrLabelLayers = errors.New("intentview: layers targeted by node labels")
+
+// RenderSettingsWhole gives a machine's whole configuration as the agent
+// rendered it from an intent of the settings form (rendered: Talos's base
+// and the settings, the cluster's secrets `!kept`, as a config import's
+// read holds it), each field with what gives it: a part of the intent, by
+// the same merge as RenderSettingsFor, or Talos's base (TalosDefault): a
+// kept value no setting gives is the base's too, from the cluster's
+// secrets, and stays on the machine.
+func RenderSettingsWhole(text string, layers []SetLayer, machines []server.Machine, machineID string, version int64, rendered string) (out server.IntentRendering, found bool, err error) {
+	settings, found, err := RenderSettingsFor(text, layers, machines, machineID, version)
+	if err != nil || !found {
+		return out, found, err
+	}
+	if len(settings.LabelLayerIds) > 0 {
+		return out, true, ErrLabelLayers
+	}
+	var m server.Machine
+	for i := range machines {
+		if machines[i].Id == machineID {
+			m = machines[i]
+		}
+	}
+	reach := NewSetReach(layers, machines)
+	parts := []settingsmerge.Part{{Text: text}}
+	for _, l := range layers {
+		if reach.Reaches(l.ID, m) {
+			parts = append(parts, settingsmerge.Part{Layer: l.ID, Text: l.Patches})
+		}
+	}
+	merged, err := settingsmerge.Merge(parts)
+	if err != nil {
+		return out, true, err
+	}
+	r, err := wholeimport.Render([]wholeimport.Layer{{Text: rendered}})
+	if err != nil {
+		return out, true, err
+	}
+	if len(r.Sources) > MaxRenderedFields {
+		return out, true, ErrRenderTooLarge
+	}
+	out = server.IntentRendering{MachineId: machineID, Version: version, LabelLayerIds: []string{}, Fields: make([]server.IntentRenderedField, 0, len(r.Sources)), Text: r.Text}
+	for _, s := range r.Sources {
+		f := server.IntentRenderedField{Document: s.Path.Document, Path: s.Path.Path, Kept: s.Kept}
+		if s.Line > 0 {
+			f.Line = ptrTo(int32(s.Line))
+		}
+		if settingsmerge.Sets(merged.Leaves, s.Path) {
+			if layer := settingsmerge.SourceOf(merged.Leaves, s.Path); layer != "" {
+				f.LayerId = ptrTo(layer)
+			}
+		} else {
+			f.TalosDefault = ptrTo(true)
+		}
+		out.Fields = append(out.Fields, f)
+	}
+	return out, true, nil
 }

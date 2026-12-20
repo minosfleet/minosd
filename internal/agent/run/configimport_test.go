@@ -70,7 +70,7 @@ func importing(f *fixture, setting string, tooLarge bool) *[][]string {
 		read [][]string
 	)
 	f.agent.cfg.ConfigImport = setting
-	f.agent.cfg.ReadImport = func(_ context.Context, machines []string, contract string) ([]linkclient.ConfigImportMachine, bool) {
+	f.agent.cfg.ReadImport = func(_ context.Context, machines []string, contract string, _ *linkclient.Intent) ([]linkclient.ConfigImportMachine, bool) {
 		mu.Lock()
 		read = append(read, append(slices.Clone(machines), "contract="+contract))
 		mu.Unlock()

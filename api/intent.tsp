@@ -2318,6 +2318,13 @@ model IntentRenderedField {
   /** The line of text, from 1, that holds the field's key; absent when the hub could not place it. */
   @minValue(1)
   line?: int32;
+
+  /**
+   * True when Talos's generated base gives the value and no setting does (with `kept`, a value of
+   * the cluster's secrets that stays on the machine): only in the whole configuration of a
+   * machine, read from a config import (`configImport`).
+   */
+  talosDefault?: boolean;
 }
 
 /**
@@ -2357,10 +2364,15 @@ model IntentRendering {
 interface IntentRenders {
   /**
    * Render a machine's configuration from an intent of the whole form, or the settings that reach
-   * the machine from an intent of the settings form. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
+   * the machine from an intent of the settings form. With `configImport`, an intent of the settings
+   * form gives the machine's whole configuration as the agent rendered it in that import, from
+   * Talos's base and the settings, with the cluster's secrets `!kept`: each field says whether a
+   * setting or Talos's base gives it. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
    * admins of the cluster read it. A cluster without an intent, or a machine that is not the
    * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, layers
-   * that do not merge for the machine, or a configuration of more than 10000 fields gets 409.
+   * that do not merge for the machine, or a configuration of more than 10000 fields gets 409; so does,
+   * with `configImport`, an import that is not ready or not of this cluster's settings intent at
+   * its current version, or that did not render the machine (the reason is in the detail).
    */
   @operationId("renderClusterIntent")
   @get
@@ -2372,5 +2384,11 @@ interface IntentRenders {
     @minLength(1)
     @maxLength(128)
     machineId: string,
+
+    /** A config import whose read rendered the machine: the whole configuration is answered. */
+    @query
+    @minLength(1)
+    @maxLength(128)
+    configImport?: string,
   ): IntentRendering | CommonErrors | ProblemResponse<404> | ProblemResponse<409>;
 }
