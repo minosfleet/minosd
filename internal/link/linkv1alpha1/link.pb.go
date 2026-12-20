@@ -859,8 +859,12 @@ const (
 	// More than one machine has every key given.
 	IntentMatchState_INTENT_MATCH_STATE_SEVERAL IntentMatchState = 3
 	// The keys of a machine could not be read: which machine is meant
-	// cannot be told.
+	// cannot be told. Also when the layer says a role and the type of the
+	// one machine its keys give could not be read.
 	IntentMatchState_INTENT_MATCH_STATE_UNREAD IntentMatchState = 4
+	// Exactly one machine has every key given, and it is not of the role
+	// the layer says: the layer reaches no machine.
+	IntentMatchState_INTENT_MATCH_STATE_OTHER_ROLE IntentMatchState = 5
 )
 
 // Enum value maps for IntentMatchState.
@@ -871,6 +875,7 @@ var (
 		2: "INTENT_MATCH_STATE_NONE",
 		3: "INTENT_MATCH_STATE_SEVERAL",
 		4: "INTENT_MATCH_STATE_UNREAD",
+		5: "INTENT_MATCH_STATE_OTHER_ROLE",
 	}
 	IntentMatchState_value = map[string]int32{
 		"INTENT_MATCH_STATE_UNSPECIFIED": 0,
@@ -878,6 +883,7 @@ var (
 		"INTENT_MATCH_STATE_NONE":        2,
 		"INTENT_MATCH_STATE_SEVERAL":     3,
 		"INTENT_MATCH_STATE_UNREAD":      4,
+		"INTENT_MATCH_STATE_OTHER_ROLE":  5,
 	}
 )
 
@@ -3535,7 +3541,15 @@ type IntentLayerMatch struct {
 	// agent holds the layer to this address only while its own match of the
 	// keys gives that machine alone; otherwise the layer reaches no machine
 	// in a comparison and an apply request is refused.
-	Resolved      string `protobuf:"bytes,5,opt,name=resolved,proto3" json:"resolved,omitempty"`
+	Resolved string `protobuf:"bytes,5,opt,name=resolved,proto3" json:"resolved,omitempty"`
+	// The role the owner says the machine has, "controlplane" or "worker";
+	// empty when none is said. Not a key: once the keys give one machine,
+	// the agent holds the layer to it only when the machine's own type, read
+	// through Talos, is that role (OTHER_ROLE when it is the other, UNREAD
+	// when it could not be read). A hub gives a layer with a role only an
+	// agent that says roles in its IntentMatch, and keeps no outcome for it
+	// otherwise.
+	Role          string `protobuf:"bytes,6,opt,name=role,proto3" json:"role,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3601,6 +3615,13 @@ func (x *IntentLayerMatch) GetSerial() string {
 func (x *IntentLayerMatch) GetResolved() string {
 	if x != nil {
 		return x.Resolved
+	}
+	return ""
+}
+
+func (x *IntentLayerMatch) GetRole() string {
+	if x != nil {
+		return x.Role
 	}
 	return ""
 }
@@ -7998,8 +8019,8 @@ type IntentMatchOutcome struct {
 	Layer string           `protobuf:"bytes,1,opt,name=layer,proto3" json:"layer,omitempty"`
 	State IntentMatchState `protobuf:"varint,2,opt,name=state,proto3,enum=minosd.link.v1alpha1.IntentMatchState" json:"state,omitempty"`
 	// The machines that have every key given, by the address the agent's
-	// snapshots name each by, each once: one with MATCHED, two to 256 with
-	// SEVERAL, none otherwise. Addresses only, never a key.
+	// snapshots name each by, each once: one with MATCHED or OTHER_ROLE,
+	// two to 256 with SEVERAL, none otherwise. Addresses only, never a key.
 	Machines      []string `protobuf:"bytes,3,rep,name=machines,proto3" json:"machines,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -8066,7 +8087,12 @@ type IntentMatchRequest struct {
 	IntentDigest  string `protobuf:"bytes,4,opt,name=intent_digest,json=intentDigest,proto3" json:"intent_digest,omitempty"`
 	// One entry per layer of the intent that names its machine by keys,
 	// each once, at most 100.
-	Outcomes      []*IntentMatchOutcome `protobuf:"bytes,5,rep,name=outcomes,proto3" json:"outcomes,omitempty"`
+	Outcomes []*IntentMatchOutcome `protobuf:"bytes,5,rep,name=outcomes,proto3" json:"outcomes,omitempty"`
+	// The agent held each layer that says a role (IntentLayerMatch.role) to
+	// it. A hub refuses the call when a layer of the intent says a role and
+	// this is not set: an agent that does not read the field matched the
+	// keys alone.
+	Roles         bool `protobuf:"varint,6,opt,name=roles,proto3" json:"roles,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8134,6 +8160,13 @@ func (x *IntentMatchRequest) GetOutcomes() []*IntentMatchOutcome {
 		return x.Outcomes
 	}
 	return nil
+}
+
+func (x *IntentMatchRequest) GetRoles() bool {
+	if x != nil {
+		return x.Roles
+	}
+	return false
 }
 
 type IntentMatchResponse struct {
@@ -8451,13 +8484,14 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\".\n" +
 	"\x12IntentLayerMachine\x12\x18\n" +
-	"\aaddress\x18\x01 \x01(\tR\aaddress\"\x8e\x01\n" +
+	"\aaddress\x18\x01 \x01(\tR\aaddress\"\xa2\x01\n" +
 	"\x10IntentLayerMatch\x12\x1a\n" +
 	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x10\n" +
 	"\x03mac\x18\x03 \x01(\tR\x03mac\x12\x16\n" +
 	"\x06serial\x18\x04 \x01(\tR\x06serial\x12\x1a\n" +
-	"\bresolved\x18\x05 \x01(\tR\bresolved\"\n" +
+	"\bresolved\x18\x05 \x01(\tR\bresolved\x12\x12\n" +
+	"\x04role\x18\x06 \x01(\tR\x04role\"\n" +
 	"\n" +
 	"\bNoIntent\"\xaf\x01\n" +
 	"\x10IntentPathResult\x12\x1a\n" +
@@ -8742,13 +8776,14 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x12IntentMatchOutcome\x12\x14\n" +
 	"\x05layer\x18\x01 \x01(\tR\x05layer\x12<\n" +
 	"\x05state\x18\x02 \x01(\x0e2&.minosd.link.v1alpha1.IntentMatchStateR\x05state\x12\x1a\n" +
-	"\bmachines\x18\x03 \x03(\tR\bmachines\"\xd4\x01\n" +
+	"\bmachines\x18\x03 \x03(\tR\bmachines\"\xea\x01\n" +
 	"\x12IntentMatchRequest\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x12\x16\n" +
 	"\x06stream\x18\x02 \x01(\tR\x06stream\x12%\n" +
 	"\x0eintent_version\x18\x03 \x01(\x04R\rintentVersion\x12#\n" +
 	"\rintent_digest\x18\x04 \x01(\tR\fintentDigest\x12D\n" +
-	"\boutcomes\x18\x05 \x03(\v2(.minosd.link.v1alpha1.IntentMatchOutcomeR\boutcomes\"\xd7\x01\n" +
+	"\boutcomes\x18\x05 \x03(\v2(.minosd.link.v1alpha1.IntentMatchOutcomeR\boutcomes\x12\x14\n" +
+	"\x05roles\x18\x06 \x01(\bR\x05roles\"\xd7\x01\n" +
 	"\x13IntentMatchResponse\x12>\n" +
 	"\x05taken\x18\x01 \x01(\v2&.minosd.link.v1alpha1.IntentMatchTakenH\x00R\x05taken\x12?\n" +
 	"\achanged\x18\x02 \x01(\v2#.minosd.link.v1alpha1.IntentChangedH\x00R\achanged\x126\n" +
@@ -8823,13 +8858,14 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x1fREAD_FAILURE_NO_MACHINES_LISTED\x10\x02\x12\x1e\n" +
 	"\x1aREAD_FAILURE_NO_DIGEST_KEY\x10\x03\x12\x1c\n" +
 	"\x18READ_FAILURE_READ_FAILED\x10\x04\x12(\n" +
-	"$READ_FAILURE_NO_API_SERVER_ADDRESSES\x10\x05*\xb2\x01\n" +
+	"$READ_FAILURE_NO_API_SERVER_ADDRESSES\x10\x05*\xd5\x01\n" +
 	"\x10IntentMatchState\x12\"\n" +
 	"\x1eINTENT_MATCH_STATE_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aINTENT_MATCH_STATE_MATCHED\x10\x01\x12\x1b\n" +
 	"\x17INTENT_MATCH_STATE_NONE\x10\x02\x12\x1e\n" +
 	"\x1aINTENT_MATCH_STATE_SEVERAL\x10\x03\x12\x1d\n" +
-	"\x19INTENT_MATCH_STATE_UNREAD\x10\x042b\n" +
+	"\x19INTENT_MATCH_STATE_UNREAD\x10\x04\x12!\n" +
+	"\x1dINTENT_MATCH_STATE_OTHER_ROLE\x10\x052b\n" +
 	"\x0eAgentEnrolment\x12P\n" +
 	"\x05Enrol\x12\".minosd.link.v1alpha1.EnrolRequest\x1a#.minosd.link.v1alpha1.EnrolResponse2\xb9\f\n" +
 	"\tAgentLink\x12P\n" +

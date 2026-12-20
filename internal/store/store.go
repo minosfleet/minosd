@@ -569,7 +569,7 @@ type ClusterReadFailure struct {
 // matches, as the agent last said it (cache): for the keys whose digest is
 // KeysDigest, a state (IntentMatchMatched and the others), Machines as a
 // JSON array of the addresses of the machines that have every key (one
-// when matched, each when several, none otherwise), and when the hub took
+// when matched or of another role, each when several, none otherwise), and when the hub took
 // it, in microseconds. Never a key.
 type IntentMatch struct {
 	LayerID    string
@@ -586,6 +586,9 @@ const (
 	IntentMatchNone    = "none"
 	IntentMatchSeveral = "several"
 	IntentMatchUnread  = "unread"
+	// IntentMatchOtherRole: the one machine that has the keys is not of
+	// the role the layer says; Machines holds it.
+	IntentMatchOtherRole = "otherRole"
 )
 
 // ClusterIntent is the intent an owner declared for a cluster through the

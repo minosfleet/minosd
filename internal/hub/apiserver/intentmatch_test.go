@@ -58,6 +58,17 @@ func (h *chosenHub) said(in *linkv1alpha1.ClusterIntent, outcomes ...*linkv1alph
 	return changed, err
 }
 
+// saidRoles is said, from an agent that holds each layer to the role it
+// gives.
+func (h *chosenHub) saidRoles(in *linkv1alpha1.ClusterIntent, outcomes ...*linkv1alpha1.IntentMatchOutcome) error {
+	h.t.Helper()
+	write := IntentMatch(nil)
+	return h.db.Write(h.ctx, func(q store.Queries) error {
+		_, _, err := write(h.ctx, q, "cl-1", &linkv1alpha1.IntentMatchRequest{IntentVersion: in.GetVersion(), IntentDigest: in.GetDigest(), Outcomes: outcomes, Roles: true}, h.clock)
+		return err
+	})
+}
+
 func matchedAt(addr string) *linkv1alpha1.IntentMatchOutcome {
 	return &linkv1alpha1.IntentMatchOutcome{Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_MATCHED, Machines: []string{addr}}
 }
@@ -226,6 +237,52 @@ func TestALayersReadSaysWhatItsKeysMatch(t *testing.T) {
 	}
 }
 
+// A layer that gives the role of its machine (a description's machine
+// layer, described as a worker): the agent is given the role; what an
+// agent that does not say roles says of it is refused and not kept; a
+// machine of the other role (a control plane) resolves the layer to none,
+// so no apply request is made, and the layer's read says otherRole with
+// that machine; the role it gives resolves it.
+func TestAMatchLayerThatGivesARoleIsResolvedOnlyOnThatRole(t *testing.T) {
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+	withMatchLayer(h, `{"kind":"match","match":{"hostname":"n1"},"role":"worker"}`)
+	h.agentMatches(h.agentSays(true))
+	in, _ := h.linkIntent()
+	if got := in.GetLayers()[0].GetMatch(); got.GetRole() != "worker" || got.GetHostname() != "n1" {
+		t.Fatalf("the layer to the agent: %v", got)
+	}
+	if _, err := h.said(in, matchedAt("10.5.0.2")); !errors.Is(err, content.ErrRefused) {
+		t.Errorf("an agent that does not say roles: %v, want refused", err)
+	}
+	if got, _ := h.linkIntent(); got.GetLayers()[0].GetMatch().GetResolved() != "" {
+		t.Errorf("resolved on the word of an agent that does not hold roles: %q", got.GetLayers()[0].GetMatch().GetResolved())
+	}
+	other := &linkv1alpha1.IntentMatchOutcome{Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_OTHER_ROLE, Machines: []string{"10.5.0.2"}}
+	if err := h.saidRoles(in, other); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := h.linkIntent(); got.GetLayers()[0].GetMatch().GetResolved() != "" {
+		t.Errorf("resolved on a machine of another role: %q", got.GetLayers()[0].GetMatch().GetResolved())
+	}
+	if p, ok := h.create().(server.CreateApplyRequest409ApplicationProblemPlusJSONResponse); !ok || p.Conflict != server.ApplyConflictMachineLayerUnresolved {
+		t.Errorf("a request on a machine of another role: %#v", p)
+	}
+	resp, err := h.s.GetIntentLayer(h.ctx, server.GetIntentLayerRequestObject{ClusterId: "cl-1", LayerId: "ly-k"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, _ := resp.(server.GetIntentLayer200JSONResponse)
+	if m := l.Body.Matched; m == nil || m.State != server.IntentMatchOtherRole || len(m.MachineIds) != 1 || m.MachineIds[0] != h.ids[0] {
+		t.Errorf("the read: %+v", m)
+	}
+	if err := h.saidRoles(in, matchedAt("10.5.0.3")); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := h.linkIntent(); got.GetLayers()[0].GetMatch().GetResolved() != "10.5.0.3" {
+		t.Errorf("of the role it gives: resolved to %q", got.GetLayers()[0].GetMatch().GetResolved())
+	}
+}
+
 // rawTarget is a target as a client sends it, JSON and all.
 func rawTarget(t *testing.T, raw string) server.IntentLayerTarget {
 	t.Helper()
@@ -251,14 +308,20 @@ func TestAMatchTargetIsKeptInOneFormAndRefusesTheUUID(t *testing.T) {
 	if got.Matched == nil || got.Matched.State != server.IntentMatchUnknown {
 		t.Errorf("matched on create: %+v", got.Matched)
 	}
+	withRole := hubLayer(t, s, "cl-1", server.IntentLayerWrite{Target: rawTarget(t, `{"role":"controlplane","match":{"hostname":"cp-1"},"kind":"match"}`), Patches: "machine: {}\n"})
+	if js, _ := withRole.Target.MarshalJSON(); string(js) != `{"kind":"match","match":{"hostname":"cp-1"},"role":"controlplane"}` {
+		t.Errorf("with a role, kept as %s", js)
+	}
 	for what, raw := range map[string]string{
-		"the UUID":         `{"kind":"match","match":{"uuid":"4c4c4544-0042-3510-8051-c7c04f4b3232"}}`,
-		"the UUID beside":  `{"kind":"match","match":{"hostname":"w-1","uuid":"4c4c4544-0042-3510-8051-c7c04f4b3232"}}`,
-		"an unknown key":   `{"kind":"match","match":{"hostname":"w-1","rack":"r1"}}`,
-		"a placeholder":    `{"kind":"match","match":{"serial":"To Be Filled By O.E.M."}}`,
-		"no key":           `{"kind":"match","match":{}}`,
-		"a field beside":   `{"kind":"match","match":{"hostname":"w-1"},"machineId":"mc-1"}`,
-		"a key not a text": `{"kind":"match","match":{"hostname":7}}`,
+		"the UUID":            `{"kind":"match","match":{"uuid":"4c4c4544-0042-3510-8051-c7c04f4b3232"}}`,
+		"the UUID beside":     `{"kind":"match","match":{"hostname":"w-1","uuid":"4c4c4544-0042-3510-8051-c7c04f4b3232"}}`,
+		"an unknown key":      `{"kind":"match","match":{"hostname":"w-1","rack":"r1"}}`,
+		"a placeholder":       `{"kind":"match","match":{"serial":"To Be Filled By O.E.M."}}`,
+		"no key":              `{"kind":"match","match":{}}`,
+		"a field beside":      `{"kind":"match","match":{"hostname":"w-1"},"machineId":"mc-1"}`,
+		"a key not a text":    `{"kind":"match","match":{"hostname":7}}`,
+		"a role off the list": `{"kind":"match","match":{"hostname":"w-1"},"role":"init"}`,
+		"a role alone":        `{"kind":"match","match":{},"role":"worker"}`,
 	} {
 		w := server.IntentLayerWrite{Target: rawTarget(t, raw), Patches: "machine: {}\n"}
 		resp, err := s.CreateIntentLayer(ctx, server.CreateIntentLayerRequestObject{ClusterId: "cl-1", Body: &w})

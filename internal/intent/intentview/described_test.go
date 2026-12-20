@@ -30,3 +30,16 @@ func TestTwoMachinesOfOneKeyAreRefused(t *testing.T) {
 		t.Errorf("distinct keys: %v", ps)
 	}
 }
+
+// A description's machine layer carries the role the file gives the
+// machine, and is kept with it: the agent holds the layer to that role.
+func TestADescribedMachineLayerKeepsItsRole(t *testing.T) {
+	tg, err := DescribedTarget(describe.IntentLayer{Match: describe.Match{Key: "hostname", Value: "n1"}, MachineRole: "worker"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read, bad := ReadTarget(tg)
+	if bad != "" || read.JSON != `{"kind":"match","match":{"hostname":"n1"},"role":"worker"}` || read.Match == nil || read.Match.Role != "worker" {
+		t.Errorf("kept as %s (%+v), %q", read.JSON, read.Match, bad)
+	}
+}

@@ -89,6 +89,8 @@ func TestTheMatchOfKeysIsTakenFromTheLiveSessionThatSaidIt(t *testing.T) {
 		"several of one":        {Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_SEVERAL, Machines: []string{"10.5.0.3"}},
 		"one named twice":       {Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_SEVERAL, Machines: []string{"10.5.0.3", "10.5.0.3"}},
 		"matched with two":      {Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_MATCHED, Machines: []string{"10.5.0.3", "10.5.0.4"}},
+		"other role, none":      {Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_OTHER_ROLE},
+		"other role, two":       {Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_OTHER_ROLE, Machines: []string{"10.5.0.3", "10.5.0.4"}},
 	} {
 		if _, r, _ := s.intentMatchCall(a.id, call(live, bad)); r != RefusedRequest {
 			t.Errorf("%s: refused %q, want %s", name, r, RefusedRequest)

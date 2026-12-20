@@ -28,8 +28,9 @@ func HasMatch(parts []Part) bool {
 
 // HoldMatches holds each part that names its machine by keys to the
 // address the hub resolved (its Machine) only when the keys, matched
-// against seen, give that machine alone; otherwise the part reaches no
-// machine (Machine ""), as a machine layer the hub could not resolve. It
+// against seen, give that machine alone, of the role the part says if it
+// says one; otherwise the part reaches no machine (Machine ""), as a
+// machine layer the hub could not resolve. It
 // returns the parts so held and one outcome for each such part. The parts
 // given are not changed.
 func HoldMatches(parts []Part, seen []machinekeys.Seen) ([]Part, []linkclient.MatchOutcome) {
@@ -47,6 +48,8 @@ func HoldMatches(parts []Part, seen []machinekeys.Seen) ([]Part, []linkclient.Ma
 			o.State, o.Machines = linkclient.MatchMatched, names
 		case machinekeys.Several:
 			o.State, o.Machines = linkclient.MatchSeveral, names
+		case machinekeys.OtherRole:
+			o.State, o.Machines = linkclient.MatchOtherRole, names
 		case machinekeys.None:
 			o.State = linkclient.MatchNone
 		default:

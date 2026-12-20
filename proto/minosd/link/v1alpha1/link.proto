@@ -799,6 +799,14 @@ message IntentLayerMatch {
   // keys gives that machine alone; otherwise the layer reaches no machine
   // in a comparison and an apply request is refused.
   string resolved = 5;
+  // The role the owner says the machine has, "controlplane" or "worker";
+  // empty when none is said. Not a key: once the keys give one machine,
+  // the agent holds the layer to it only when the machine's own type, read
+  // through Talos, is that role (OTHER_ROLE when it is the other, UNREAD
+  // when it could not be read). A hub gives a layer with a role only an
+  // agent that says roles in its IntentMatch, and keeps no outcome for it
+  // otherwise.
+  string role = 6;
 }
 
 // The cluster has no intent: nothing is compared.
@@ -1763,8 +1771,12 @@ enum IntentMatchState {
   // More than one machine has every key given.
   INTENT_MATCH_STATE_SEVERAL = 3;
   // The keys of a machine could not be read: which machine is meant
-  // cannot be told.
+  // cannot be told. Also when the layer says a role and the type of the
+  // one machine its keys give could not be read.
   INTENT_MATCH_STATE_UNREAD = 4;
+  // Exactly one machine has every key given, and it is not of the role
+  // the layer says: the layer reaches no machine.
+  INTENT_MATCH_STATE_OTHER_ROLE = 5;
 }
 
 message IntentMatchOutcome {
@@ -1772,8 +1784,8 @@ message IntentMatchOutcome {
   string layer = 1;
   IntentMatchState state = 2;
   // The machines that have every key given, by the address the agent's
-  // snapshots name each by, each once: one with MATCHED, two to 256 with
-  // SEVERAL, none otherwise. Addresses only, never a key.
+  // snapshots name each by, each once: one with MATCHED or OTHER_ROLE,
+  // two to 256 with SEVERAL, none otherwise. Addresses only, never a key.
   repeated string machines = 3;
 }
 
@@ -1787,6 +1799,11 @@ message IntentMatchRequest {
   // One entry per layer of the intent that names its machine by keys,
   // each once, at most 100.
   repeated IntentMatchOutcome outcomes = 5;
+  // The agent held each layer that says a role (IntentLayerMatch.role) to
+  // it. A hub refuses the call when a layer of the intent says a role and
+  // this is not set: an agent that does not read the field matched the
+  // keys alone.
+  bool roles = 6;
 }
 
 message IntentMatchResponse {

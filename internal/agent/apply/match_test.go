@@ -45,8 +45,18 @@ func (f *fake) MachineKeys(_ context.Context, a string) machinekeys.Seen {
 	if keyReads++; later != nil && keyReads > len(f.c.nodes) {
 		serials, later = later, nil
 	}
-	return machinekeys.Seen{Name: a, Hostnames: []string{n.hostname}, HostnameKnown: true, MACsKnown: true, Serial: serials[a], SerialKnown: true}
+	role := machinekeys.RoleWorker
+	if n.cp {
+		role = machinekeys.RoleControlPlane
+	}
+	if rolesUnread {
+		role = ""
+	}
+	return machinekeys.Seen{Name: a, Hostnames: []string{n.hostname}, HostnameKnown: true, MACsKnown: true, Serial: serials[a], SerialKnown: true, Role: role}
 }
+
+// rolesUnread, when set, makes every machine's type a failed read.
+var rolesUnread bool
 
 func matchLayer(keys machinekeys.Keys, resolved string) linkclient.Layer {
 	return linkclient.Layer{ID: "ly-k", Rank: linkclient.RankMachine, Match: &keys, Machine: resolved, Patches: set("minosd.io/layer", "keys")}
@@ -148,4 +158,45 @@ func TestAMatchLayerIsHeldOnEveryMemberAndRefusedUnread(t *testing.T) {
 		t.Errorf("the API gone at the match: %q %+v", r.Refused, r.Machines)
 	}
 	wantApplies(t, d)
+}
+
+// A machine described as a worker that is a control plane: the layer for
+// it says the role the description gave, and the agent holds the layer to
+// the machine only when the machine's own type is that role. Otherwise
+// (another role, or a type it could not read) the rollout is refused
+// before any machine is read for a change: the control plane would get
+// the control plane's role layers and a worker's own layer, validated for
+// a worker.
+func TestAMatchLayerIsRefusedOnAMachineOfAnotherRole(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		host   string
+		role   string
+		unread bool
+		want   Reason
+	}{
+		{"described a worker, is a control plane", "cp-a", machinekeys.RoleWorker, false, ReasonMembers},
+		{"described a control plane, is a worker", "worker-b", machinekeys.RoleControlPlane, false, ReasonMembers},
+		{"its type not read", "worker-b", machinekeys.RoleWorker, true, ReasonMembers},
+		{"of the role it is described as", "worker-b", machinekeys.RoleWorker, false, ""},
+	} {
+		resetLabels(t)
+		resetSerials(t)
+		rolesUnread = tc.unread
+		c := newCluster(t, "1.13", "cp", "worker", "worker")
+		r := layersRun(t, c, "", matchLayer(machinekeys.Keys{Hostname: tc.host, Role: tc.role}, c.byHost(tc.host).addr))
+		rolesUnread = false
+		if r.Refused != tc.want {
+			t.Errorf("%s: refused %q %+v, want %q", tc.name, r.Refused, r.Machines, tc.want)
+		}
+		if tc.want == "" {
+			continue
+		}
+		wantApplies(t, c)
+		for _, n := range c.nodes {
+			if n.reads != 0 {
+				t.Errorf("%s: %s was read %d times for a change", tc.name, n.hostname, n.reads)
+			}
+		}
+	}
 }

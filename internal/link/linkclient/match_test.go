@@ -22,6 +22,9 @@ func TestAMatchLayerIsTakenInTheHubsFormOnly(t *testing.T) {
 	if !ok || l.Match == nil || *l.Match != (machinekeys.Keys{Hostname: "w-1", MAC: "aa:bb:cc:00:00:01", Serial: "SN1"}) || l.Machine != "10.5.0.3" {
 		t.Fatalf("a layer in the form: %+v %v", l, ok)
 	}
+	if l, ok := readLayer(matchLayer(&linkv1alpha1.IntentLayerMatch{Hostname: "n1", Role: "worker"})); !ok || l.Match == nil || l.Match.Role != "worker" {
+		t.Errorf("a layer that gives its machine's role: %+v %v", l, ok)
+	}
 	if l, ok := readLayer(matchLayer(&linkv1alpha1.IntentLayerMatch{Address: "10.5.0.3"})); !ok || l.Machine != "" {
 		t.Errorf("a layer not resolved yet: %+v %v", l, ok)
 	}
@@ -32,6 +35,8 @@ func TestAMatchLayerIsTakenInTheHubsFormOnly(t *testing.T) {
 		"a placeholder serial":      {Serial: "Default string"},
 		"a resolved non-address":    {Hostname: "w-1", Resolved: "w-1"},
 		"a resolved, not canonical": {Hostname: "w-1", Resolved: "::ffff:10.5.0.3"},
+		"a role off the list":       {Hostname: "w-1", Role: "init"},
+		"a role and no key":         {Role: "worker"},
 	} {
 		if _, ok := readLayer(matchLayer(m)); ok {
 			t.Errorf("%s: taken", name)

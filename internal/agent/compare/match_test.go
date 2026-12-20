@@ -35,6 +35,8 @@ func TestAMatchLayerIsHeldToTheHubsMachineOnlyWhileItAloneMatches(t *testing.T) 
 	seen := []machinekeys.Seen{seenAt("10.0.0.1", "cp-1", "SN1"), seenAt("10.0.0.2", "w-1", "SN2"), seenAt("10.0.0.3", "w-2", "SN2")}
 	unread := append([]machinekeys.Seen(nil), seen...)
 	unread[2].HostnameKnown = false
+	roles := append([]machinekeys.Seen(nil), seen...)
+	roles[0].Role, roles[1].Role = machinekeys.RoleControlPlane, machinekeys.RoleWorker
 	for _, c := range []struct {
 		name     string
 		keys     machinekeys.Keys
@@ -49,6 +51,9 @@ func TestAMatchLayerIsHeldToTheHubsMachineOnlyWhileItAloneMatches(t *testing.T) 
 		{"several", machinekeys.Keys{Serial: "SN2"}, "10.0.0.2", seen, "", linkclient.MatchOutcome{Layer: "ly-k", State: linkclient.MatchSeveral, Machines: []string{"10.0.0.2", "10.0.0.3"}}},
 		{"none", machinekeys.Keys{Serial: "SN9"}, "10.0.0.2", seen, "", linkclient.MatchOutcome{Layer: "ly-k", State: linkclient.MatchNone}},
 		{"unread", machinekeys.Keys{Hostname: "w-1"}, "10.0.0.2", unread, "", linkclient.MatchOutcome{Layer: "ly-k", State: linkclient.MatchUnread}},
+		{"of the role it says", machinekeys.Keys{Hostname: "w-1", Role: machinekeys.RoleWorker}, "10.0.0.2", roles, "10.0.0.2", linkclient.MatchOutcome{Layer: "ly-k", State: linkclient.MatchMatched, Machines: []string{"10.0.0.2"}}},
+		{"described a worker, is a control plane", machinekeys.Keys{Hostname: "cp-1", Role: machinekeys.RoleWorker}, "10.0.0.1", roles, "", linkclient.MatchOutcome{Layer: "ly-k", State: linkclient.MatchOtherRole, Machines: []string{"10.0.0.1"}}},
+		{"its role not read", machinekeys.Keys{Hostname: "w-2", Role: machinekeys.RoleWorker}, "10.0.0.3", roles, "", linkclient.MatchOutcome{Layer: "ly-k", State: linkclient.MatchUnread}},
 	} {
 		ps := parts(t, label("text"), matchLayer("ly-k", c.keys, c.resolved, label("k")), roleLayer("ly-r", "worker", label("r")))
 		k := slices.IndexFunc(ps, func(p Part) bool { return p.Layer == "ly-k" })

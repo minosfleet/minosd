@@ -19,15 +19,29 @@ import (
 
 // Keys are the keys a layer names its machine by; an empty one is not
 // compared. Check gives them in the form Match compares.
+//
+// Role is not a key: it is the role the owner says the machine has
+// (RoleControlPlane or RoleWorker), or "" when none is said. It does not
+// find the machine; once the keys find one, Match holds the machine to it.
 type Keys struct {
 	Hostname string
 	Address  string
 	MAC      string
 	Serial   string
+	Role     string
 }
 
-// Empty says that no key is given.
-func (k Keys) Empty() bool { return k == Keys{} }
+// The roles a Keys may say, as Talos names a machine's type ("init" is a
+// control plane).
+const (
+	RoleControlPlane = "controlplane"
+	RoleWorker       = "worker"
+)
+
+// Empty says that no key is given; a role alone is no key.
+func (k Keys) Empty() bool {
+	return k.Hostname == "" && k.Address == "" && k.MAC == "" && k.Serial == ""
+}
 
 var macForm = regexp.MustCompile(`^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$`)
 
@@ -112,7 +126,10 @@ func Check(k Keys) (Keys, string) {
 	if k.Empty() {
 		return Keys{}, "a match names at least one key: hostname, address, mac or serial"
 	}
-	out := Keys{Hostname: k.Hostname, Serial: k.Serial}
+	if k.Role != "" && k.Role != RoleControlPlane && k.Role != RoleWorker {
+		return Keys{}, "a match's role is controlplane or worker"
+	}
+	out := Keys{Hostname: k.Hostname, Serial: k.Serial, Role: k.Role}
 	if k.Hostname != "" && (strings.TrimSpace(k.Hostname) != k.Hostname || len(k.Hostname) > 253) {
 		return Keys{}, "a match's hostname is 1 to 253 characters, without spaces around it"
 	}
@@ -163,6 +180,9 @@ type Seen struct {
 	Serial    string
 	// SerialKnown is true also when the machine has none ("").
 	SerialKnown bool
+	// Role is the machine's own type as Talos says it, RoleControlPlane
+	// or RoleWorker; "" when its read failed or gave another.
+	Role string
 }
 
 // State is how keys stand against the machines.
@@ -177,8 +197,13 @@ const (
 	// Several: more than one machine has them.
 	Several
 	// Unread: a machine's keys were not read, and no other answer can be
-	// told without them.
+	// told without them; or the keys say a role, and the role of the one
+	// machine that has them was not read.
 	Unread
+	// OtherRole: exactly one machine has every key given, every other
+	// machine is known not to, and the keys say a role the machine is
+	// known not to have.
+	OtherRole
 )
 
 // Match says which of the machines has every key given (keys in the form
@@ -186,16 +211,22 @@ const (
 // machine, a key it is known not to have rules it out; a key not read
 // leaves it undecided. Several machines that have every key are Several
 // whatever the undecided ones hold; otherwise an undecided machine makes
-// the answer Unread, since it might be the one, or a second one. names
-// are the names of the machines that have every key, in the order given:
-// one when Matched, each when Several, none otherwise.
+// the answer Unread, since it might be the one, or a second one. When the
+// keys say a role, the one machine that has them is Matched only when its
+// role is known and is that role: OtherRole when it is known to be the
+// other, Unread when it is not known. names are the names of the machines
+// that have every key, in the order given: one when Matched or OtherRole,
+// each when Several, none otherwise.
 func Match(k Keys, machines []Seen) (state State, names []string) {
 	undecided := false
-	var have []string
+	var (
+		have []string
+		one  Seen
+	)
 	for _, m := range machines {
 		switch has(k, m) {
 		case yes:
-			have = append(have, m.Name)
+			have, one = append(have, m.Name), m
 		case unknown:
 			undecided = true
 		}
@@ -205,6 +236,12 @@ func Match(k Keys, machines []Seen) (state State, names []string) {
 		return Several, have
 	case undecided:
 		return Unread, nil
+	case len(have) == 1 && k.Role == "":
+		return Matched, have
+	case len(have) == 1 && (one.Role != RoleControlPlane && one.Role != RoleWorker):
+		return Unread, nil
+	case len(have) == 1 && one.Role != k.Role:
+		return OtherRole, have
 	case len(have) == 1:
 		return Matched, have
 	}
