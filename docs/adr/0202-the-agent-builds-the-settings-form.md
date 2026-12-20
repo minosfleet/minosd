@@ -19,8 +19,8 @@ restate back to a Talos default.
   where talosctl appends; a narrower removal leaves the map it empties,
   as Talos does. The agent also applies the parts one after another with
   Talos's patcher and refuses the machine where the two results differ
-  elsewhere, naming the paths in the agent's log; the hub's reason word
-  comes later. `!replace` or `!remove` says such a value exactly. A
+  elsewhere, naming the paths in the agent's log and to the hub (ADR
+  0207). `!replace` or `!remove` says such a value exactly. A
   removal emptying a whole document is refused.
   The text reaches every machine.
 - The agent makes the base from the machine's own inputs, the contract
@@ -41,8 +41,4 @@ restate back to a Talos default.
 - Without a readable control plane nothing is compared or applied.
 - Reports have the whole form's shape; the hub tells from the parts
   which paths come from the base.
-- A missing `!kept` value is refused as "cannot be compared" until the
-  API has a word of its own.
-
-Later: 2026-12-20. ADR 0207 sends both refusals to the hub as invalid
-entries with fixed messages, at the settings' paths.
+- A missing `!kept` value is reported to the hub by its path (ADR 0207).

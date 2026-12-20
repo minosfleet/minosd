@@ -155,7 +155,10 @@ func TestASettingsApplyIsGatedAndBound(t *testing.T) {
 		t.Errorf("the request after the offer: %s %v, want failed %s", r.State, r.Reason, server.ApplyReasonIntentRefused)
 	}
 	// The session that says it is offered the next request.
-	h.write(func(q store.Queries) error { _, err := q.SetClusterAgentIntentSettings(h.ctx, "cl-1", later); return err })
+	h.write(func(q store.Queries) error {
+		_, err := q.SetClusterAgentIntentSettings(h.ctx, "cl-1", later)
+		return err
+	})
 	h.made(create(acked))
 	o := offerAt(later)
 	if o == nil || o.GetIntentDigest() != digest {

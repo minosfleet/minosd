@@ -41,6 +41,7 @@ var unset = map[string]string{
 	"PodPick.PodUid":           "a request body only the console sends",
 	// A save's guard: sent by the console, read by the hub.
 	"ConfigImportSave.IntentVersion":       "a request body only the console sends",
+	"ConfigImportSave.Form":                "a request body an API caller sends; the console does not ask for the settings form yet",
 	"ConfigImportResolution.IntentVersion": "a request body only the console sends",
 	"ConfigImportResolution.Take":          "a request body only the console sends",
 	"ConfigImportResolution.AddMachines":   "a request body only the console sends",
