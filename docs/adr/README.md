@@ -209,6 +209,7 @@ paragraph and its status.
 | [0204](0204-a-shared-short-host-name-reaches-none.md) | A short host name shared with another machine's full name reaches none | 2026-12-20 | accepted |
 | [0205](0205-a-described-machine-is-held-to-its-role.md) | A described machine is held to the role the description gives it | 2026-12-20 | accepted |
 | [0206](0206-whole-form-apply-log-paths.md) | The paths of a whole-form apply log | 2026-12-20 | accepted |
-| [0207](0207-the-settings-form-end-to-end.md) | The settings form reaches agents through the API | 2026-12-20 | accepted |
+| [0207](0207-the-settings-form-end-to-end.md) | The settings form reaches agents through the API | 2026-12-20 | accepted, amended by 0208 |
+| [0208](0208-the-settings-that-reach-a-machine.md) | A rendering of the settings form shows the settings that reach a machine | 2026-12-21 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |

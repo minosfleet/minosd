@@ -6671,7 +6671,10 @@ type IntentRenderedField struct {
 // IntentRendering A machine's configuration as an intent of the whole form gives it: the intent's text and the
 // layers that reach the machine, narrower over broader. Computed by the hub from the texts alone,
 // no value read from the cluster: a value the machine keeps is written `!kept`, and the images
-// upgrades own, which are never in the texts, are the machine's.
+// upgrades own, which are never in the texts, are the machine's. For an intent of the settings
+// form it is the settings that reach the machine, merged as the agent merges them (a value tagged
+// `!replace`, `!remove` or `!kept` keeps its tag); the rest of the machine's configuration is
+// Talos's base, which the agent makes in the cluster and the hub does not hold.
 type IntentRendering struct {
 	// Fields Each field of text, in its order, with the part that set it. At most 10000.
 	Fields []IntentRenderedField `json:"fields"`
@@ -10375,11 +10378,11 @@ type ClientInterface interface {
 
 	// RenderClusterIntent performs a GET /api/v1alpha1/clusters/{clusterId}/intent/machines/{machineId}/rendering (the `RenderClusterIntent` operationId) request.
 	//
-	// Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
-	// the cluster. It answers the intent's texts, as reading the intent does: only operators and
+	// Render a machine's configuration from an intent of the whole form, or the settings that reach
+	// the machine from an intent of the settings form. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
 	// admins of the cluster read it. A cluster without an intent, or a machine that is not the
-	// cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
-	// configuration of more than 10000 fields gets 409.
+	// cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, layers
+	// that do not merge for the machine, or a configuration of more than 10000 fields gets 409.
 	RenderClusterIntent(ctx context.Context, clusterId string, machineId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListIntentPaths performs a GET /api/v1alpha1/clusters/{clusterId}/intent/paths (the `ListIntentPaths` operationId) request.
@@ -12194,11 +12197,11 @@ func (c *Client) EditIntentLayer(ctx context.Context, clusterId string, layerId 
 
 // RenderClusterIntent performs a GET /api/v1alpha1/clusters/{clusterId}/intent/machines/{machineId}/rendering (the `RenderClusterIntent` operationId) request.
 //
-// Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
-// the cluster. It answers the intent's texts, as reading the intent does: only operators and
+// Render a machine's configuration from an intent of the whole form, or the settings that reach
+// the machine from an intent of the settings form. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
 // admins of the cluster read it. A cluster without an intent, or a machine that is not the
-// cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
-// configuration of more than 10000 fields gets 409.
+// cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, layers
+// that do not merge for the machine, or a configuration of more than 10000 fields gets 409.
 func (c *Client) RenderClusterIntent(ctx context.Context, clusterId string, machineId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRenderClusterIntentRequest(c.Server, clusterId, machineId)
 	if err != nil {
@@ -20809,11 +20812,11 @@ type ClientWithResponsesInterface interface {
 
 	// RenderClusterIntentWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent/machines/{machineId}/rendering (the `RenderClusterIntent` operationId) request.
 	//
-	// Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
-	// the cluster. It answers the intent's texts, as reading the intent does: only operators and
+	// Render a machine's configuration from an intent of the whole form, or the settings that reach
+	// the machine from an intent of the settings form. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
 	// admins of the cluster read it. A cluster without an intent, or a machine that is not the
-	// cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
-	// configuration of more than 10000 fields gets 409.
+	// cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, layers
+	// that do not merge for the machine, or a configuration of more than 10000 fields gets 409.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	RenderClusterIntentWithResponse(ctx context.Context, clusterId string, machineId string, reqEditors ...RequestEditorFn) (*RenderClusterIntentResponse, error)
@@ -32130,11 +32133,11 @@ func (c *ClientWithResponses) EditIntentLayerWithResponse(ctx context.Context, c
 
 // RenderClusterIntentWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent/machines/{machineId}/rendering (the `RenderClusterIntent` operationId) request.
 //
-// Render a machine's configuration from an intent of the whole form. Nothing changes, here or in
-// the cluster. It answers the intent's texts, as reading the intent does: only operators and
+// Render a machine's configuration from an intent of the whole form, or the settings that reach
+// the machine from an intent of the settings form. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
 // admins of the cluster read it. A cluster without an intent, or a machine that is not the
-// cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, or a
-// configuration of more than 10000 fields gets 409.
+// cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, layers
+// that do not merge for the machine, or a configuration of more than 10000 fields gets 409.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) RenderClusterIntentWithResponse(ctx context.Context, clusterId string, machineId string, reqEditors ...RequestEditorFn) (*RenderClusterIntentResponse, error) {

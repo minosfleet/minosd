@@ -1,0 +1,116 @@
+package intentview
+
+import (
+	"errors"
+	"io"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/minosfleet/minosd/internal/api/server"
+	core "github.com/minosfleet/minosd/internal/intent"
+	"github.com/minosfleet/minosd/internal/intent/settingsmerge"
+	"github.com/minosfleet/minosd/internal/talosbase"
+)
+
+// RenderSettingsFor gives what an intent of the settings form sets on a
+// machine: the settings texts of its text and of the layers (ordered as
+// they take effect, OrderLayers) that reach the machine, merged by the
+// merge the agent builds with (settingsmerge), narrower over broader, and
+// each value with the part that set it. It is not the machine's
+// configuration: the rest is Talos's base, which only the agent makes,
+// from the cluster's secrets. A layer targeted by node labels is not
+// merged and is named, as in RenderFor. found is false when the machine is
+// not one of machines.
+func RenderSettingsFor(text string, layers []SetLayer, machines []server.Machine, machineID string, version int64) (out server.IntentRendering, found bool, err error) {
+	var m *server.Machine
+	for i := range machines {
+		if machines[i].Id == machineID {
+			m = &machines[i]
+		}
+	}
+	if m == nil {
+		return out, false, nil
+	}
+	reach := NewSetReach(layers, machines)
+	parts := []settingsmerge.Part{{Text: text}}
+	out = server.IntentRendering{MachineId: machineID, Version: version, LabelLayerIds: []string{}, Fields: []server.IntentRenderedField{}}
+	for _, l := range layers {
+		switch {
+		case reach.ByLabels(l.ID):
+			out.LabelLayerIds = append(out.LabelLayerIds, l.ID)
+		case reach.Reaches(l.ID, *m):
+			parts = append(parts, settingsmerge.Part{Layer: l.ID, Text: l.Patches})
+		}
+	}
+	r, err := settingsmerge.Merge(parts)
+	if err != nil {
+		return out, true, err
+	}
+	if len(r.Leaves) > MaxRenderedFields {
+		return out, true, ErrRenderTooLarge
+	}
+	lines, err := settingsLines(r.Merged)
+	if err != nil {
+		return out, true, err
+	}
+	out.Text = r.Merged
+	for _, l := range r.Leaves {
+		// A map a narrower removal emptied is in the made text, which the
+		// agent applies after the merged one: it sets no value.
+		if l.Made() {
+			continue
+		}
+		f := server.IntentRenderedField{Document: l.Document, Path: core.RenderNames(l.Names), Kept: l.Node() != nil && l.Node().Tag == talosbase.KeptTag}
+		if l.Layer != "" {
+			f.LayerId = ptrTo(l.Layer)
+		}
+		if n := lines(l.Document, l.Names); n > 0 {
+			f.Line = ptrTo(int32(n))
+		}
+		out.Fields = append(out.Fields, f)
+	}
+	return out, true, nil
+}
+
+// errSettingsText says that the merged text could not be read back.
+var errSettingsText = errors.New("intentview: the merged settings cannot be read")
+
+// settingsLines reads a merged settings text and gives the line, from 1,
+// of the key at a document's field names; 0 when it is not there.
+func settingsLines(text string) (func(doc string, names []string) int, error) {
+	byID := map[string]*yaml.Node{}
+	dec := yaml.NewDecoder(strings.NewReader(text))
+	for {
+		var d yaml.Node
+		err := dec.Decode(&d)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil || len(d.Content) != 1 {
+			return nil, errSettingsText
+		}
+		id, _ := settingsmerge.DocID(d.Content[0])
+		byID[id] = d.Content[0]
+	}
+	return func(doc string, names []string) int {
+		at, line := byID[doc], 0
+		for _, name := range names {
+			if at == nil || at.Kind != yaml.MappingNode {
+				return 0
+			}
+			var next *yaml.Node
+			for j := 0; j+1 < len(at.Content); j += 2 {
+				if at.Content[j].Value == name {
+					next, line = at.Content[j+1], at.Content[j].Line
+					break
+				}
+			}
+			if next == nil {
+				return 0
+			}
+			at = next
+		}
+		return line
+	}, nil
+}
