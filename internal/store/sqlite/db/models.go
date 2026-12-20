@@ -130,6 +130,7 @@ type Cluster struct {
 	AgentIntentWholeEpoch       int64
 	AgentApplyReadsEpoch        int64
 	AgentIntentMatchEpoch       int64
+	AgentIntentSettingsEpoch    int64
 }
 
 type ClusterComponent struct {
@@ -174,6 +175,7 @@ type ClusterIntent struct {
 	Removals    string
 	Form        string
 	MachineIds  sql.NullString
+	Contract    string
 }
 
 type ClusterIntentHistory struct {
@@ -188,6 +190,7 @@ type ClusterIntentHistory struct {
 	Removals    string
 	Form        string
 	MachineIds  sql.NullString
+	Contract    string
 }
 
 type ClusterIntentLayer struct {

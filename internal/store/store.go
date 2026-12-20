@@ -243,6 +243,10 @@ type Cluster struct {
 	// said it matches a layer that names its machine by keys; 0 when its
 	// last Hello did not (SetClusterAgentIntentMatch).
 	AgentIntentMatchEpoch int64
+	// AgentIntentSettingsEpoch is the session epoch in whose Hello the
+	// agent said it builds an intent of the settings form; 0 when its last
+	// Hello did not (SetClusterAgentIntentSettings).
+	AgentIntentSettingsEpoch int64
 }
 
 // The values of Cluster.ApplySetting and Cluster.AgentMode.
@@ -615,12 +619,17 @@ type ClusterIntent struct {
 	// (intent.RemovalsJSON); "" for none. Only the revert of an apply
 	// writes them; a write of the text drops them.
 	Removals string
-	// Form is how the text and layers are read: "patches" or "whole".
+	// Form is how the text and layers are read: "patches", "whole" or
+	// "settings".
 	Form string
 	// MachineIds are the machines an intent of the whole form covers, as
 	// a JSON list of ids; NULL for the patches form, and for a whole
 	// intent that covers none.
 	MachineIds sql.NullString
+	// Contract is the version contract of the base an intent of the
+	// settings form is a difference from, as "1.14"; "" for the other
+	// forms.
+	Contract string
 }
 
 // ClusterLead is who changes a cluster's configuration (minosd-owned): the
@@ -707,11 +716,14 @@ type IntentVersion struct {
 	// Removals are the text's removals at this version (JSON, "" for none);
 	// a list reads none.
 	Removals string
-	// Form is the intent's form at this version: "patches" or "whole".
+	// Form is the intent's form at this version: "patches", "whole" or
+	// "settings".
 	Form string
 	// MachineIds are the machines the version covers (as on the intent);
 	// a list reads none.
 	MachineIds sql.NullString
+	// Contract is the version's contract (as on the intent).
+	Contract string
 }
 
 // IntentLayer is a targeted layer of a cluster's intent (minosd-owned):
@@ -1150,6 +1162,10 @@ type Queries interface {
 	// SetClusterAgentIntentWhole writes the session's epoch when a Hello
 	// said the agent compares the whole form, 0 otherwise.
 	SetClusterAgentIntentWhole(ctx context.Context, id string, epoch int64) (bool, error)
+	// SetClusterAgentIntentSettings writes the session's epoch when a
+	// Hello says the agent builds an intent of the settings form, 0 when
+	// it does not.
+	SetClusterAgentIntentSettings(ctx context.Context, id string, epoch int64) (bool, error)
 	// SetClusterAgentIntentMatch writes the session's epoch when a Hello
 	// said the agent matches layers by keys, 0 when it did not.
 	SetClusterAgentIntentMatch(ctx context.Context, id string, epoch int64) (bool, error)

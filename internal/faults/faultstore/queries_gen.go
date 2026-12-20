@@ -1148,6 +1148,14 @@ func (q queries) SetClusterAgentIntentMatch(a0 context.Context, a1 string, a2 in
 	return q.q.SetClusterAgentIntentMatch(a0, a1, a2)
 }
 
+func (q queries) SetClusterAgentIntentSettings(a0 context.Context, a1 string, a2 int64) (bool, error) {
+	if err := q.s.step(Statement, "SetClusterAgentIntentSettings"); err != nil {
+		var zero bool
+		return zero, err
+	}
+	return q.q.SetClusterAgentIntentSettings(a0, a1, a2)
+}
+
 func (q queries) SetClusterAgentIntentWhole(a0 context.Context, a1 string, a2 int64) (bool, error) {
 	if err := q.s.step(Statement, "SetClusterAgentIntentWhole"); err != nil {
 		var zero bool

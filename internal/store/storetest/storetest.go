@@ -745,6 +745,32 @@ func Run(t *testing.T, d Dialect) {
 		if err := s.Write(ctx, func(q store.Queries) error { return q.PutClusterIntent(ctx, row(3, "neither")) }); err == nil {
 			t.Error("a form of neither kind was written")
 		}
+		// The settings form is kept with its contract, on the intent and
+		// on the version; the contract belongs to that form alone.
+		settings := row(4, "settings")
+		settings.Contract = "1.14"
+		write(t, s, func(q store.Queries) error { return q.PutClusterIntent(ctx, settings) })
+		read(t, s, func(q store.Queries) error {
+			if got, err := q.GetClusterIntent(ctx, "cl-f"); err != nil || got.Form != "settings" || got.Contract != "1.14" {
+				t.Errorf("a settings intent: %q %q, %v", got.Form, got.Contract, err)
+			}
+			if got, err := q.GetIntentVersion(ctx, "cl-f", 4); err != nil || got.Form != "settings" || got.Contract != "1.14" {
+				t.Errorf("a settings version: %q %q, %v", got.Form, got.Contract, err)
+			}
+			list, err := q.ListIntentVersions(ctx, "cl-f")
+			if err != nil || len(list) != 3 || list[2].Contract != "1.14" || list[0].Contract != "" {
+				t.Errorf("list: %+v, %v", list, err)
+			}
+			return nil
+		})
+		noContract := row(5, "settings")
+		wholeContract := row(6, "whole")
+		wholeContract.Contract = "1.14"
+		for name, r := range map[string]store.ClusterIntent{"settings without a contract": noContract, "a contract beside the whole form": wholeContract} {
+			if err := s.Write(ctx, func(q store.Queries) error { return q.PutClusterIntent(ctx, r) }); err == nil {
+				t.Errorf("%s was written", name)
+			}
+		}
 	})
 
 	t.Run("config imports read back as written, keep their values only while ready, and the newest 20 of a cluster", func(t *testing.T) {

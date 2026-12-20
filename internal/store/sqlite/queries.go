@@ -298,7 +298,7 @@ func (a queries) PutClusterIntent(ctx context.Context, i store.ClusterIntent) er
 	}
 	if err := a.q.InsertClusterIntentHistory(ctx, db.InsertClusterIntentHistoryParams{
 		ClusterID: i.ClusterID, Version: i.Version, Patches: i.Patches, Digest: i.Digest,
-		SavedByKind: i.SavedByKind, SavedByID: i.SavedByID, SavedAt: i.SavedAt, Layers: string(kept), Removals: i.Removals, Form: i.Form, MachineIds: i.MachineIds,
+		SavedByKind: i.SavedByKind, SavedByID: i.SavedByID, SavedAt: i.SavedAt, Layers: string(kept), Removals: i.Removals, Form: i.Form, MachineIds: i.MachineIds, Contract: i.Contract,
 	}); err != nil {
 		return wrap(err)
 	}
@@ -312,7 +312,7 @@ func (a queries) GetIntentVersion(ctx context.Context, clusterID string, version
 		return store.IntentVersion{}, wrap(err)
 	}
 	v := store.IntentVersion{ClusterID: r.ClusterID, Version: r.Version, Patches: r.Patches, Digest: r.Digest,
-		SavedByKind: r.SavedByKind, SavedByID: r.SavedByID, SavedAt: r.SavedAt, Layers: []store.IntentLayer{}, Removals: r.Removals, Form: r.Form, MachineIds: r.MachineIds}
+		SavedByKind: r.SavedByKind, SavedByID: r.SavedByID, SavedAt: r.SavedAt, Layers: []store.IntentLayer{}, Removals: r.Removals, Form: r.Form, MachineIds: r.MachineIds, Contract: r.Contract}
 	if err := json.Unmarshal([]byte(r.Layers), &v.Layers); err != nil {
 		return store.IntentVersion{}, fmt.Errorf("the layers of version %d of the intent of cluster %s: %w", version, clusterID, err)
 	}
@@ -322,7 +322,7 @@ func (a queries) GetIntentVersion(ctx context.Context, clusterID string, version
 func (a queries) ListIntentVersions(ctx context.Context, clusterID string) ([]store.IntentVersion, error) {
 	r, err := a.q.ListClusterIntentHistory(ctx, clusterID)
 	return many(r, err, func(v db.ListClusterIntentHistoryRow) store.IntentVersion {
-		return store.IntentVersion{ClusterID: v.ClusterID, Version: v.Version, Digest: v.Digest, SavedByKind: v.SavedByKind, SavedByID: v.SavedByID, SavedAt: v.SavedAt, Form: v.Form}
+		return store.IntentVersion{ClusterID: v.ClusterID, Version: v.Version, Digest: v.Digest, SavedByKind: v.SavedByKind, SavedByID: v.SavedByID, SavedAt: v.SavedAt, Form: v.Form, Contract: v.Contract}
 	})
 }
 
@@ -950,6 +950,10 @@ func (a queries) SetClusterAgentApplyReads(ctx context.Context, id string, epoch
 
 func (a queries) SetClusterAgentIntentWhole(ctx context.Context, id string, epoch int64) (bool, error) {
 	return found(a.q.SetClusterAgentIntentWhole(ctx, db.SetClusterAgentIntentWholeParams{AgentIntentWholeEpoch: epoch, ID: id}))
+}
+
+func (a queries) SetClusterAgentIntentSettings(ctx context.Context, id string, epoch int64) (bool, error) {
+	return found(a.q.SetClusterAgentIntentSettings(ctx, db.SetClusterAgentIntentSettingsParams{AgentIntentSettingsEpoch: epoch, ID: id}))
 }
 
 func (a queries) SetClusterAgentIntentMatch(ctx context.Context, id string, epoch int64) (bool, error) {
