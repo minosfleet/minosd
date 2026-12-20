@@ -413,14 +413,20 @@ func TestMergeSettingsIsThePartsAppliedInTurn(t *testing.T) {
 	}
 	f := Facts{Address: "10.0.0.1", ControlPlane: true, RoleKnown: true}
 	for name, texts := range map[string][]string{
-		"inside a replaced map":      {"machine:\n  sysctls: !replace\n    z: \"1\"\n", "machine:\n  sysctls:\n    y: \"2\"\n"},
-		"after a removal":            {"machine:\n  sysctls: !remove\n", "machine:\n  sysctls:\n    y: \"2\"\n"},
-		"an empty map":               {"machine:\n  sysctls:\n    b: \"2\"\n", "machine:\n  sysctls: {}\n"},
-		"a null":                     {"machine:\n  sysctls:\n    b: \"2\"\n", "machine:\n  sysctls:\n"},
-		"a value after an empty map": {"machine:\n  sysctls: {}\n", "machine:\n  sysctls:\n    y: \"2\"\n"},
-		"an empty machine":           {"machine:\n  sysctls:\n    b: \"2\"\n", "machine: {}\n"},
-		"three on one map":           {"machine:\n  sysctls: !replace\n    z: \"1\"\n", "machine:\n  sysctls:\n    y: \"2\"\n", "machine:\n  sysctls:\n    z: \"3\"\n"},
-		"replaced again":             {"machine:\n  sysctls: !replace\n    z: \"1\"\n", "machine:\n  sysctls:\n    y: \"2\"\n", "machine:\n  sysctls: !replace\n    w: \"4\"\n"},
+		"inside a replaced map":       {"machine:\n  sysctls: !replace\n    z: \"1\"\n", "machine:\n  sysctls:\n    y: \"2\"\n"},
+		"after a removal":             {"machine:\n  sysctls: !remove\n", "machine:\n  sysctls:\n    y: \"2\"\n"},
+		"an empty map":                {"machine:\n  sysctls:\n    b: \"2\"\n", "machine:\n  sysctls: {}\n"},
+		"a null":                      {"machine:\n  sysctls:\n    b: \"2\"\n", "machine:\n  sysctls:\n"},
+		"a value after an empty map":  {"machine:\n  sysctls: {}\n", "machine:\n  sysctls:\n    y: \"2\"\n"},
+		"an empty string":             {"machine:\n  install:\n    disk: /dev/sdz\n", "machine:\n  install:\n    disk: \"\"\n"},
+		"an empty list":               {"machine:\n  certSANs: [a.example]\n", "machine:\n  certSANs: []\n"},
+		"false over true":             {"machine:\n  install:\n    wipe: true\n", "machine:\n  install:\n    wipe: false\n"},
+		"a removal in a replaced map": {"machine:\n  sysctls: !replace\n    z: \"1\"\n    q: \"2\"\n", "machine:\n  sysctls:\n    z: !remove\n"},
+		"a replace in a replaced map": {"machine:\n  kubelet: !replace\n    extraArgs:\n      a: \"1\"\n", "machine:\n  kubelet:\n    extraArgs: !replace\n      b: \"2\"\n"},
+		"a removal after a removal":   {"machine:\n  sysctls: !remove\n", "machine:\n  sysctls:\n    z: !remove\n"},
+		"an empty machine":            {"machine:\n  sysctls:\n    b: \"2\"\n", "machine: {}\n"},
+		"three on one map":            {"machine:\n  sysctls: !replace\n    z: \"1\"\n", "machine:\n  sysctls:\n    y: \"2\"\n", "machine:\n  sysctls:\n    z: \"3\"\n"},
+		"replaced again":              {"machine:\n  sysctls: !replace\n    z: \"1\"\n", "machine:\n  sysctls:\n    y: \"2\"\n", "machine:\n  sysctls: !replace\n    w: \"4\"\n"},
 	} {
 		var parts []Part
 		inTurn := base
@@ -443,18 +449,59 @@ func TestMergeSettingsIsThePartsAppliedInTurn(t *testing.T) {
 		}
 		merged, _, _, err := MergeSettings(parts, f)
 		if err != nil {
-			t.Fatalf("%s: %v", name, err)
+			t.Errorf("%s: %v", name, err)
+			continue
 		}
 		s, err := talosbase.Compile([]byte(merged))
 		if err != nil {
-			t.Fatalf("%s: the merged text: %v\n%s", name, err, merged)
+			t.Errorf("%s: the merged text: %v\n%s", name, err, merged)
+			continue
 		}
 		once, err := talosbase.Render(base, s)
 		if err != nil {
-			t.Fatalf("%s: merged: %v", name, err)
+			t.Errorf("%s: merged: %v", name, err)
+			continue
 		}
 		if d, err := talosbase.Equal(inTurn, once); err != nil || len(d) != 0 {
 			t.Errorf("%s: the merge differs from the parts in turn at %q (%v)\n%s", name, d, err, merged)
+		}
+	}
+
+	// A list is where the merge and talosctl part: in turn Talos appends
+	// the narrower list, the merge takes it whole.
+	broad, narrow := "machine:\n  certSANs: [a.example]\n", "machine:\n  certSANs: [b.example]\n"
+	inTurn := base
+	for _, text := range []string{broad, narrow} {
+		s, err := talosbase.Compile([]byte(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if inTurn, err = talosbase.Render(inTurn, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	merged, _, _, err := MergeSettings([]Part{settingsPart("", 0, "", broad), settingsPart("cp", linkclient.RankRole, "controlplane", narrow)}, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(merged, "b.example") || strings.Contains(merged, "a.example") {
+		t.Errorf("the narrower list is not taken whole:\n%s", merged)
+	}
+	s, err := talosbase.Compile([]byte(merged))
+	if err != nil {
+		t.Fatal(err)
+	}
+	once, err := talosbase.Render(base, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := talosbase.Equal(inTurn, once)
+	if err != nil || len(d) == 0 {
+		t.Errorf("a list: the merge is the parts in turn (%v); it takes the narrower list whole", err)
+	}
+	for _, p := range d {
+		if !strings.HasPrefix(p, "v1alpha1 .machine.certSANs") {
+			t.Errorf("a list: the merge also differs at %q", p)
 		}
 	}
 }
@@ -482,6 +529,17 @@ func TestRenderSettingsRefusesAKeptValueInAListTheMachineLacks(t *testing.T) {
 		if _, _, err := RenderSettings(parts, worker, c, raw); !errors.Is(err, ErrKeptAbsent) {
 			t.Errorf("%s: %v, want ErrKeptAbsent", name, err)
 		}
+	}
+	// The machine's element is the one at the same index, as the apply
+	// takes it: the link second in the settings is not the machine's
+	// first.
+	second := strings.Replace(link, "      - interface: wg0", "      - interface: eth9\n        mtu: 1400\n      - interface: wg0", 1)
+	moved, err := SettingsParts(linkclient.Intent{Settings: true, Contract: "1.14", Patches: second})
+	if err != nil {
+		t.Fatalf("the settings are refused: %v", err)
+	}
+	if _, _, err := RenderSettings(moved, worker, c, withLink); !errors.Is(err, ErrKeptAbsent) {
+		t.Errorf("the link at another index: %v, want ErrKeptAbsent", err)
 	}
 	if _, _, err := RenderSettings(parts, worker, c, withLink); err != nil {
 		t.Errorf("the machine that holds the link: %v", err)

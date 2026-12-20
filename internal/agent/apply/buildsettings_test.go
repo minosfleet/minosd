@@ -482,6 +482,12 @@ func TestBuildSettingsRefusesAKeptValueInAListTheMachineLacks(t *testing.T) {
 			t.Errorf("%s: %q, want %q; the result holds the link: %v", name, why, ReasonNotJudged, bytes.Contains(out, []byte("wg0")))
 		}
 	}
+	// The machine's link at another index than the settings' is not
+	// theirs: refused, never built with the key left out.
+	second := strings.Replace(wgLink(""), "      - interface: wg0", "      - interface: eth9\n        mtu: 1400\n      - interface: wg0", 1)
+	if _, why := settingsWantOf(t, "1.14", "", machineLayer(second), cp, held).build(held, tags["1.14"], livelist.Words); why != ReasonNotJudged {
+		t.Errorf("the link at another index: %q, want %q", why, ReasonNotJudged)
+	}
 	wt := settingsWantOf(t, "1.14", "", machineLayer(wgLink("")), cp, held)
 	out, why := wt.build(held, tags["1.14"], livelist.Words)
 	if why != "" && why != ReasonNoChange {
