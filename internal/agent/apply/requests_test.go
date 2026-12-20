@@ -196,7 +196,7 @@ func TestAWholeIntentRefusedReachesNoMachine(t *testing.T) {
 // what the parts render for it: what a request is judged on.
 func shownDigest(t *testing.T, parts []compare.Part, addr string, controlPlane bool, raw []byte) string {
 	t.Helper()
-	w, err := wantOf(parts, compare.Facts{Address: addr, ControlPlane: controlPlane, RoleKnown: true})
+	w, err := wantOf(parts, compare.Facts{Address: addr, ControlPlane: controlPlane, RoleKnown: true}, nil)
 	if err != nil || w.whole == nil {
 		t.Fatalf("no rendering for %s: %v", addr, err)
 	}

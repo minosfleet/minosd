@@ -1141,11 +1141,25 @@ func (e *Engine) reach(ctx context.Context, targets []target, parts []compare.Pa
 		}
 		facts[i].Labels, facts[i].LabelsKnown = l, true
 	}
+	// An intent of the settings form is rendered from the cluster's
+	// secrets bundle, read from a control plane of the cluster.
+	var cluster *compare.Cluster
+	if compare.IsSettings(parts) {
+		if cluster = e.clusterOf(ctx, targets, parts); cluster == nil {
+			for i := range ms {
+				if targets[i].chosen {
+					ms[i] = e.planRefused(ctx, ms[i], ReasonNotJudged)
+					break
+				}
+			}
+			return false
+		}
+	}
 	for i, tg := range targets {
 		if !tg.chosen {
 			continue
 		}
-		w, err := wantOf(parts, facts[i])
+		w, err := wantOf(parts, facts[i], cluster)
 		switch {
 		case errors.Is(err, compare.ErrUnknownFacts):
 			ms[i] = e.planRefused(ctx, ms[i], ReasonLabels)
@@ -1156,7 +1170,7 @@ func (e *Engine) reach(ctx context.Context, targets []target, parts []compare.Pa
 		case w.empty() && ms[i].State == Pending:
 			ms[i] = e.planRefused(ctx, ms[i], ReasonNoChange)
 		}
-		if w.whole != nil {
+		if w.whole != nil || w.settings != nil {
 			// Bound to what the request was judged on for this machine:
 			// "" (no entry) matches no digest.
 			w.bound, w.shown = true, e.shown[tg.addr]
@@ -1169,6 +1183,31 @@ func (e *Engine) reach(ctx context.Context, targets []target, parts []compare.Pa
 		targets[i].want = w
 	}
 	return true
+}
+
+// clusterOf reads the cluster's secrets bundle for an intent of the
+// settings form from the first control plane among targets whose
+// configuration gives one; nil when none does. The configurations read
+// are not kept, and the bundle stays in this run.
+func (e *Engine) clusterOf(ctx context.Context, targets []target, parts []compare.Part) *compare.Cluster {
+	t, err := e.cfg.Open(ctx)
+	if err != nil {
+		return nil
+	}
+	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+	for _, tg := range targets {
+		if !tg.controlPlane {
+			continue
+		}
+		raw, why := e.read(ctx, t, tg.addr)
+		if why != "" {
+			continue
+		}
+		if c, err := compare.ClusterOf(parts, raw); err == nil {
+			return c
+		}
+	}
+	return nil
 }
 
 // judge is the plan of one machine: what Build would say, after the

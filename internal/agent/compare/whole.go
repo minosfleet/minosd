@@ -120,7 +120,7 @@ func (p *Pass) compareWhole(ctx context.Context, in linkclient.Intent, machines 
 		if ctx.Err() != nil {
 			return nil
 		}
-		rep, why := p.wholeMachine(ctx, r, m, timeout, parts)
+		rep, why := p.wholeMachine(ctx, r, m, timeout, parts, wholeRender)
 		if why != "" {
 			p.Log.Info("agent: a machine was not compared with the intent", "machine", m, "why", why)
 			rep = linkclient.IntentReport{Machine: m, NotCompared: true}
@@ -131,7 +131,17 @@ func (p *Pass) compareWhole(ctx context.Context, in linkclient.Intent, machines 
 	return out
 }
 
-func (p *Pass) wholeMachine(ctx context.Context, r observe.TalosReader, addr string, timeout time.Duration, parts []Part) (linkclient.IntentReport, string) {
+// wholeRender renders an intent of the whole form for a machine; raw is
+// not read.
+func wholeRender(parts []Part, f Facts, _ []byte) (wholeimport.Rendering, []string, error) {
+	return Render(parts, f)
+}
+
+// renderFunc renders a machine's configuration from the parts that reach
+// it, in the whole form's terms; raw is the machine's configuration.
+type renderFunc func(parts []Part, f Facts, raw []byte) (wholeimport.Rendering, []string, error)
+
+func (p *Pass) wholeMachine(ctx context.Context, r observe.TalosReader, addr string, timeout time.Duration, parts []Part, render renderFunc) (linkclient.IntentReport, string) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	f := Facts{Address: addr}
@@ -161,7 +171,7 @@ func (p *Pass) wholeMachine(ctx context.Context, r observe.TalosReader, addr str
 		return linkclient.IntentReport{}, "its configuration is larger than the agent reads"
 	}
 	f.ControlPlane, f.RoleKnown = Role(raw)
-	rendered, reached, err := Render(parts, f)
+	rendered, reached, err := render(parts, f, raw)
 	switch {
 	case errors.Is(err, ErrNothingReaches):
 		return linkclient.IntentReport{}, "no part of the intent reaches it"
@@ -221,4 +231,77 @@ func (p *Pass) wholeMachine(ctx context.Context, r observe.TalosReader, addr str
 		rep.Paths = append(rep.Paths, res)
 	}
 	return rep, ""
+}
+
+// compareSettings is Compare for an intent of the settings form: each
+// machine is compared as one of the whole form is, with its configuration
+// rendered from Talos's base (RenderSettings). The cluster's secrets
+// bundle is read from the first control plane among all whose
+// configuration gives one; without it nothing is compared.
+func (p *Pass) compareSettings(ctx context.Context, in linkclient.Intent, machines, all []string) []linkclient.IntentReport {
+	parts, err := SettingsParts(in)
+	if err != nil {
+		p.Log.Warn("agent: this agent's checks refuse the intent (its version may be older than the hub's); nothing is compared", "version", in.Version)
+		return nil
+	}
+	if len(machines) == 0 {
+		return nil
+	}
+	r, err := p.Open(ctx)
+	if err != nil {
+		p.Log.Warn("agent: the Talos API could not be opened; nothing is compared")
+		return nil
+	}
+	defer r.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+
+	timeout := p.timeout()
+	c := p.clusterOf(ctx, r, parts, all, timeout)
+	if HasMatch(parts) {
+		parts, _ = HoldMatches(parts, ReadKeys(ctx, r, all, timeout))
+	}
+	render := func(parts []Part, f Facts, raw []byte) (wholeimport.Rendering, []string, error) {
+		if c == nil {
+			return wholeimport.Rendering{}, nil, ErrNoCluster
+		}
+		return RenderSettings(parts, f, c, raw)
+	}
+	var out []linkclient.IntentReport
+	for _, m := range machines {
+		if ctx.Err() != nil {
+			return nil
+		}
+		rep, why := p.wholeMachine(ctx, r, m, timeout, parts, render)
+		if why != "" {
+			p.Log.Info("agent: a machine was not compared with the intent", "machine", m, "why", why)
+			rep = linkclient.IntentReport{Machine: m, NotCompared: true}
+		}
+		rep.IntentVersion, rep.IntentDigest = in.Version, in.Digest
+		out = append(out, rep)
+	}
+	return out
+}
+
+// clusterOf reads the cluster's secrets bundle from the first machine of
+// machines whose configuration is a control plane's and gives one; nil
+// when none does. The configurations read are not kept.
+func (p *Pass) clusterOf(ctx context.Context, r observe.TalosReader, parts []Part, machines []string, timeout time.Duration) *Cluster {
+	for _, m := range machines {
+		if ctx.Err() != nil {
+			return nil
+		}
+		mctx, cancel := context.WithTimeout(ctx, timeout)
+		raw, err := r.MachineConfig(mctx, m)
+		cancel()
+		if err != nil || len(raw) > observe.MaxConfigBytes {
+			continue
+		}
+		if cp, known := Role(raw); !known || !cp {
+			continue
+		}
+		if c, err := ClusterOf(parts, raw); err == nil {
+			return c
+		}
+	}
+	p.Log.Warn("agent: no control plane gave the cluster's secrets bundle; the settings are not compared")
+	return nil
 }

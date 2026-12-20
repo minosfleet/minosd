@@ -49,6 +49,14 @@ type Intent struct {
 	// layers are a machine's configuration, narrower over broader. Given
 	// only to an agent that said in its Hello that it compares it.
 	Whole bool
+	// Settings says that the intent is of the settings form: the text and
+	// the layers are differences from Talos's generated base of Contract
+	// (talosbase's settings texts), narrower over broader. Given only to
+	// an agent that said in its Hello that it builds it.
+	Settings bool
+	// Contract is the base's version contract, as "1.14": only with
+	// Settings, and never empty then.
+	Contract string
 }
 
 // Removal is a field an intent removes (the revert of an apply): the
@@ -223,6 +231,10 @@ type IntentReport struct {
 
 var digestForm = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
+// maxContractBytes bounds an intent's contract: a Talos minor line, as
+// "1.14".
+const maxContractBytes = 16
+
 // unimplemented turns the answer of a hub without the call into
 // ErrUnimplemented; every other failure is the attempt's.
 func unimplemented(try *attempt, call string, err error) error {
@@ -256,33 +268,50 @@ func (c *Client) Intent(ctx context.Context, epoch uint64, stream string) (in In
 	case *linkv1alpha1.IntentResponse_Fenced:
 		return Intent{}, false, ErrFenced
 	case *linkv1alpha1.IntentResponse_Intent:
-		i := r.Intent
-		removals, ok := readRemovals(i.GetRemovals())
-		if !ok || i.GetVersion() == 0 || (i.GetPatches() == "" && len(i.GetLayers()) == 0 && len(removals) == 0) || !digestForm.MatchString(i.GetDigest()) {
+		in, ok := readIntent(r.Intent)
+		if !ok {
 			return Intent{}, false, ErrBadAnswer
-		}
-		switch i.GetForm() {
-		case "", "whole":
-		default:
-			// A form this agent does not know: it compares nothing.
-			return Intent{}, false, ErrBadAnswer
-		}
-		in := Intent{Patches: i.GetPatches(), Version: i.GetVersion(), Digest: i.GetDigest(), Removals: removals, Whole: i.GetForm() == "whole"}
-		if in.Whole && len(removals) > 0 {
-			return Intent{}, false, ErrBadAnswer
-		}
-		seen := map[string]bool{}
-		for _, l := range i.GetLayers() {
-			ly, ok := readLayer(l)
-			if !ok || seen[ly.ID] {
-				return Intent{}, false, ErrBadAnswer
-			}
-			seen[ly.ID] = true
-			in.Layers = append(in.Layers, ly)
 		}
 		return in, true, nil
 	}
 	return Intent{}, false, ErrBadAnswer
+}
+
+// readIntent reads an intent the hub gave; ok is false when it is not one
+// this agent takes: a field out of form, a form it does not know, a
+// contract beside a form other than settings or none beside settings.
+func readIntent(i *linkv1alpha1.ClusterIntent) (Intent, bool) {
+	removals, ok := readRemovals(i.GetRemovals())
+	if !ok || i.GetVersion() == 0 || (i.GetPatches() == "" && len(i.GetLayers()) == 0 && len(removals) == 0) || !digestForm.MatchString(i.GetDigest()) {
+		return Intent{}, false
+	}
+	switch i.GetForm() {
+	case "", "whole", "settings":
+	default:
+		// A form this agent does not know: it compares nothing.
+		return Intent{}, false
+	}
+	in := Intent{Patches: i.GetPatches(), Version: i.GetVersion(), Digest: i.GetDigest(), Removals: removals,
+		Whole: i.GetForm() == "whole", Settings: i.GetForm() == "settings"}
+	if (in.Whole || in.Settings) && len(removals) > 0 {
+		return Intent{}, false
+	}
+	// A contract belongs to the settings form alone, and that form
+	// never comes without one.
+	if in.Settings != (i.GetContract() != "") || len(i.GetContract()) > maxContractBytes {
+		return Intent{}, false
+	}
+	in.Contract = i.GetContract()
+	seen := map[string]bool{}
+	for _, l := range i.GetLayers() {
+		ly, ok := readLayer(l)
+		if !ok || seen[ly.ID] {
+			return Intent{}, false
+		}
+		seen[ly.ID] = true
+		in.Layers = append(in.Layers, ly)
+	}
+	return in, true
 }
 
 // ReportIntent sends one machine's comparison in the session of the epoch

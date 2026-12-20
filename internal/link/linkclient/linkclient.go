@@ -769,6 +769,9 @@ func (c *Client) Hello(ctx context.Context, h Hello) (Session, error) {
 		IntentRemovals: true,
 		// And the whole form, which it renders and compares in either mode.
 		IntentWhole: true,
+		// And the settings form, which it renders from Talos's base and
+		// compares in either mode.
+		IntentSettings: true,
 		// And layers that name their machine by keys, which it matches in
 		// either mode.
 		IntentMatch: true,

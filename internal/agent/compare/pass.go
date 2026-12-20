@@ -62,6 +62,13 @@ func (p *Pass) CompareAmong(ctx context.Context, in linkclient.Intent, machines,
 		}
 		return p.compareWhole(ctx, in, machines)
 	}
+	if in.Settings {
+		if len(in.Layers) == 0 && intent.Digest(in.Patches) != in.Digest {
+			p.Log.Warn("agent: the intent's digest is not that of its text; nothing is compared", "version", in.Version)
+			return nil
+		}
+		return p.compareSettings(ctx, in, machines, all)
+	}
 	if len(in.Layers) == 0 && len(in.Removals) == 0 && intent.Digest(in.Patches) != in.Digest {
 		p.Log.Warn("agent: the intent's digest is not that of its text; nothing is compared", "version", in.Version)
 		return nil

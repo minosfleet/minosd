@@ -97,12 +97,16 @@ func ReadKeys(ctx context.Context, r observe.TalosReader, machines []string, tim
 // snapshot, also those under an apply, so that an answer of one machine
 // is never given while a second has the keys. None for an intent of the
 // whole form, one this agent's checks refuse, or one without such a
-// layer. It reads the keys through the Talos API and nothing else.
+// layer; the layers of the settings form are matched as the patches'. It reads the keys through the Talos API and nothing else.
 func (p *Pass) Match(ctx context.Context, in linkclient.Intent, machines []string) []linkclient.MatchOutcome {
 	if in.Whole {
 		return nil
 	}
-	parts, err := Parts(in)
+	read := Parts
+	if in.Settings {
+		read = SettingsParts
+	}
+	parts, err := read(in)
 	if err != nil || !HasMatch(parts) {
 		return nil
 	}

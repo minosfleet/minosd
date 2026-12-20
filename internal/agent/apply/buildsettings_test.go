@@ -1,0 +1,460 @@
+package apply
+
+import (
+	"bytes"
+	"context"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/siderolabs/talos/pkg/machinery/config/machine"
+	"github.com/siderolabs/talos/pkg/machinery/constants"
+
+	"github.com/minosfleet/minosd/internal/agent/compare"
+	"github.com/minosfleet/minosd/internal/agent/livelist"
+	"github.com/minosfleet/minosd/internal/intent"
+	"github.com/minosfleet/minosd/internal/link/linkclient"
+	"github.com/minosfleet/minosd/internal/talosbase"
+	"github.com/minosfleet/minosd/internal/talostest"
+)
+
+// settingsMachines are a control plane and a worker of one cluster of the
+// line, each with the owner's patch on top ("" for none).
+func settingsMachines(t *testing.T, line, cpPatch, wPatch string) (cp, w []byte) {
+	t.Helper()
+	in, err := talostest.NewInput("minosd-settings", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion, contracts[line])
+	if err != nil {
+		t.Fatal(err)
+	}
+	encode := func(mt machine.Type, patch string) []byte {
+		p, err := in.Config(mt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := p.EncodeBytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if patch == "" {
+			return raw
+		}
+		return patched(t, raw, patch)
+	}
+	return encode(machine.TypeControlPlane, cpPatch), encode(machine.TypeWorker, wPatch)
+}
+
+// importedSettings is a machine's settings as the import sends them: the
+// difference from the base of the line, the fields upgrades own away on
+// both sides, the owner's redacted values kept.
+func importedSettings(t *testing.T, line string, cpRaw, raw []byte) string {
+	t.Helper()
+	cp, err := talosbase.Load(cpRaw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := talosbase.BundleOf(cp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live, err := talosbase.Load(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	role := machine.TypeWorker
+	if live.Machine().Type().IsControlPlane() {
+		role = machine.TypeControlPlane
+	}
+	in, err := talosbase.InputsOf(live, contracts[line])
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := talosbase.Base(in, b, role)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if base, err = talosbase.Strip(base, intent.SettingsOwned); err != nil {
+		t.Fatal(err)
+	}
+	stripped, err := talosbase.Strip(live, intent.SettingsOwned)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stripped, err = talosbase.Keep(base, stripped); err != nil {
+		t.Fatal(err)
+	}
+	d, err := talosbase.Difference(base, stripped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.HoldsSecret {
+		t.Fatal("the settings hold a secret")
+	}
+	text, err := talosbase.Text(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(text)
+}
+
+// settingsWantOf is the want of an intent of the settings form for a
+// machine, the bundle read from cpRaw.
+func settingsWantOf(t *testing.T, line, common string, layers []linkclient.Layer, cpRaw, raw []byte) want {
+	t.Helper()
+	parts, err := compare.SettingsParts(linkclient.Intent{Settings: true, Contract: line, Patches: common, Layers: layers})
+	if err != nil {
+		t.Fatalf("the intent is refused: %v", err)
+	}
+	c, err := compare.ClusterOf(parts, cpRaw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp, known := compare.Role(raw)
+	if !known {
+		t.Fatal("no role")
+	}
+	w, err := wantOf(parts, compare.Facts{Address: "10.0.0.9", ControlPlane: cp, RoleKnown: true}, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+func machineLayer(text string) []linkclient.Layer {
+	return []linkclient.Layer{{ID: "m", Rank: linkclient.RankMachine, Machine: "10.0.0.9", Patches: text}}
+}
+
+// The owner's patches the tests run on, per line.
+var settingsOwner = map[string]string{
+	"1.13": "machine:\n  certSANs: [owner.example]\n  sysctls:\n    net.core.somaxconn: \"4096\"\n  nodeLabels:\n    minosd.io/own: x\n",
+	"1.14": "machine:\n  certSANs: [owner.example]\n  sysctls:\n    net.core.somaxconn: \"4096\"\n---\napiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  minosd.io/own: x\n",
+}
+
+// A machine's own settings, as the import sends them, build no change on
+// both lines and both roles: the base with the settings is the machine
+// (the fixpoint), its secrets and the images upgrades own included.
+func TestBuildSettingsOfTheImportIsNoChange(t *testing.T) {
+	for _, line := range []string{"1.13", "1.14"} {
+		cp, w := settingsMachines(t, line, settingsOwner[line], settingsOwner[line])
+		for name, raw := range map[string][]byte{"controlplane": cp, "worker": w} {
+			text := importedSettings(t, line, cp, raw)
+			if !strings.Contains(text, "somaxconn") {
+				t.Fatalf("%s %s: the import lacks the owner's sysctl:\n%s", line, name, text)
+			}
+			wt := settingsWantOf(t, line, "", machineLayer(text), cp, raw)
+			if _, why := wt.build(raw, tags[line], nil); why != ReasonNoChange {
+				t.Errorf("%s %s: the machine's own settings give %q, want %q", line, name, why, ReasonNoChange)
+			}
+		}
+	}
+}
+
+// A setting taken out of the settings goes back to Talos's default: the
+// result lacks the owner's sysctl and changes nothing else, and built
+// again is no change.
+func TestBuildSettingsDeletedSettingGoesBackToTheDefault(t *testing.T) {
+	for _, line := range []string{"1.13", "1.14"} {
+		cp, w := settingsMachines(t, line, settingsOwner[line], settingsOwner[line])
+		for name, raw := range map[string][]byte{"controlplane": cp, "worker": w} {
+			text := importedSettings(t, line, cp, raw)
+			edited := dropLine(t, text, "somaxconn")
+			wt := settingsWantOf(t, line, "", machineLayer(edited), cp, raw)
+			out, why := wt.build(raw, tags[line], livelist.Words)
+			if why != "" {
+				t.Fatalf("%s %s: refused: %s\n%s", line, name, why, edited)
+			}
+			ch := changedKeys(t, raw, out)
+			if len(ch) != 1 || !strings.Contains(ch[0], "somaxconn") {
+				t.Errorf("%s %s: the result changes %q, want the sysctl alone", line, name, ch)
+			}
+			if bytes.Contains(out, []byte("somaxconn")) {
+				t.Errorf("%s %s: the result still holds the sysctl", line, name)
+			}
+			if _, why := wt.build(out, tags[line], nil); why != ReasonNoChange {
+				t.Errorf("%s %s: the result built again gives %q", line, name, why)
+			}
+		}
+	}
+}
+
+// !replace of certSANs replaces the list whole, also over the list a
+// broader part states: the narrower part's list is the machine's.
+func TestBuildSettingsReplacesCertSANs(t *testing.T) {
+	cp, _ := settingsMachines(t, "1.14", settingsOwner["1.14"], "")
+	sans := func(out []byte) []string {
+		p, err := talosbase.Load(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.Machine().Security().CertSANs()
+	}
+	if got := sans(cp); len(got) != 1 || got[0] != "owner.example" {
+		t.Fatalf("the machine's certSANs: %q", got)
+	}
+	rest := "machine:\n  sysctls:\n    net.core.somaxconn: \"4096\"\n---\napiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  minosd.io/own: x\n"
+	common := "machine:\n  certSANs: !replace [common.example]\n"
+	role := []linkclient.Layer{{ID: "cp", Rank: linkclient.RankRole, Role: "controlplane", Patches: "machine:\n  certSANs: !replace [role.example]\n"}, machineLayer(rest)[0]}
+	wt := settingsWantOf(t, "1.14", common, role, cp, cp)
+	out, why := wt.build(cp, tags["1.14"], livelist.Words)
+	if why != "" {
+		t.Fatalf("refused: %s", why)
+	}
+	if got := sans(out); len(got) != 1 || got[0] != "role.example" {
+		t.Errorf("certSANs %q, want the role layer's list alone", got)
+	}
+	for _, k := range changedKeys(t, cp, out) {
+		if !strings.Contains(k, "certSANs") {
+			t.Errorf("the result also changes %q", k)
+		}
+	}
+}
+
+// A value Talos redacts that the owner wrote, written !kept, is the
+// machine's in the result: the change of another setting keeps it.
+func TestBuildSettingsKeepsAKeptValue(t *testing.T) {
+	registry := "machine:\n  registries:\n    config:\n      r.example:\n        auth:\n          username: u\n          password: hunter2\n"
+	cp, _ := settingsMachines(t, "1.14", settingsOwner["1.14"]+"---\n"+registry, "")
+	text := importedSettings(t, "1.14", cp, cp)
+	if !strings.Contains(text, "password: !kept") || strings.Contains(text, "hunter2") {
+		t.Fatalf("the import does not keep the password:\n%s", text)
+	}
+	edited := replaceOnce(t, text, "minosd.io/own: x", "minosd.io/own: \"y\"")
+	wt := settingsWantOf(t, "1.14", "", machineLayer(edited), cp, cp)
+	out, why := wt.build(cp, tags["1.14"], livelist.Words)
+	if why != "" {
+		t.Fatalf("refused: %s", why)
+	}
+	if !bytes.Contains(out, []byte("password: hunter2")) {
+		t.Errorf("the result lost the machine's password")
+	}
+	ch := changedKeys(t, cp, out)
+	if len(ch) != 1 || !strings.Contains(ch[0], "minosd.io/own") {
+		t.Errorf("the result changes %q, want the label alone", ch)
+	}
+}
+
+// The images upgrades own, and the installer's image of 1.14's own
+// document, are the machine's in the result, whatever the base of the
+// contract says.
+func TestBuildSettingsTakesTheImagesUpgradesOwnFromTheMachine(t *testing.T) {
+	const old = "registry.k8s.io/kube-apiserver:v1.30.0"
+	cp, _ := settingsMachines(t, "1.13", settingsOwner["1.13"]+"---\ncluster:\n  apiServer:\n    image: "+old+"\n", "")
+	text := importedSettings(t, "1.13", cp, cp)
+	if strings.Contains(text, "kube-apiserver") {
+		t.Fatalf("the import holds the API server's image:\n%s", text)
+	}
+	edited := replaceOnce(t, text, "minosd.io/own: x", "minosd.io/own: \"y\"")
+	wt := settingsWantOf(t, "1.13", "", machineLayer(edited), cp, cp)
+	out, why := wt.build(cp, tags["1.13"], livelist.Words)
+	if why != "" {
+		t.Fatalf("refused: %s", why)
+	}
+	if !bytes.Contains(out, []byte(old)) {
+		t.Errorf("the result does not run the machine's API server image")
+	}
+	ch := changedKeys(t, cp, out)
+	if len(ch) != 1 || !strings.Contains(ch[0], "minosd.io/own") {
+		t.Errorf("the result changes %q, want the label alone", ch)
+	}
+}
+
+// The installer's image in 1.14's UnattendedInstallConfig is the
+// machine's: the base of the contract holds another, and the settings
+// never carry it.
+func TestBuildSettingsKeepsTheInstallerImageOfItsOwnDocument(t *testing.T) {
+	const image = "ghcr.io/siderolabs/installer:v1.14.1"
+	doc := "apiVersion: v1alpha1\nkind: UnattendedInstallConfig\ninstaller:\n  image: " + image + "\n"
+	cp, w := settingsMachines(t, "1.14", settingsOwner["1.14"]+"---\n"+doc, settingsOwner["1.14"]+"---\n"+doc)
+	for name, raw := range map[string][]byte{"controlplane": cp, "worker": w} {
+		text := importedSettings(t, "1.14", cp, raw)
+		if strings.Contains(text, "siderolabs/installer") {
+			t.Fatalf("%s: the import holds the installer's image:\n%s", name, text)
+		}
+		wt := settingsWantOf(t, "1.14", "", machineLayer(text), cp, raw)
+		if _, why := wt.build(raw, tags["1.14"], nil); why != ReasonNoChange {
+			t.Errorf("%s: the machine's own settings give %q, want %q", name, why, ReasonNoChange)
+		}
+		edited := replaceOnce(t, text, "minosd.io/own: x", "minosd.io/own: \"y\"")
+		wt = settingsWantOf(t, "1.14", "", machineLayer(edited), cp, raw)
+		out, why := wt.build(raw, tags["1.14"], livelist.Words)
+		if why != "" {
+			t.Fatalf("%s: refused: %s", name, why)
+		}
+		if !bytes.Contains(out, []byte(image)) {
+			t.Errorf("%s: the result does not keep the machine's installer image", name)
+		}
+		if ch := changedKeys(t, raw, out); len(ch) != 1 || !strings.Contains(ch[0], "minosd.io/own") {
+			t.Errorf("%s: the result changes %q, want the label alone", name, ch)
+		}
+	}
+	// A machine without the installer's image keeps none: the base's is
+	// not put in its place.
+	none := patched(t, w, "apiVersion: v1alpha1\nkind: UnattendedInstallConfig\ninstaller:\n  image:\n    $patch: delete\n")
+	if bytes.Contains(none, []byte("siderolabs/installer")) {
+		t.Fatalf("the image is still there:\n%s", none)
+	}
+	text := importedSettings(t, "1.14", cp, none)
+	wt := settingsWantOf(t, "1.14", "", machineLayer(text), cp, none)
+	if _, why := wt.build(none, tags["1.14"], nil); why != ReasonNoChange {
+		t.Errorf("a machine without the installer's image: %q, want %q", why, ReasonNoChange)
+	}
+}
+
+// A settings text that sets a cluster secret is refused before anything
+// is built: the agent's own check of each part.
+func TestSettingsPartsRefuseASecret(t *testing.T) {
+	for _, text := range []string{
+		"cluster:\n  token: abcdef.0123456789abcdef\n",
+		"machine:\n  token: abcdef.0123456789abcdef\n",
+	} {
+		if _, err := compare.SettingsParts(linkclient.Intent{Settings: true, Contract: "1.14", Layers: machineLayer(text)}); err == nil {
+			t.Errorf("a secret in the settings is taken: %q", text)
+		}
+	}
+}
+
+// A control plane whose secrets are not the bundle the base is made from
+// keeps its own: the result never holds another cluster's secret, and
+// changes none of the machine's.
+func TestBuildSettingsNeverWritesAnotherBundlesSecret(t *testing.T) {
+	cp, _ := settingsMachines(t, "1.14", settingsOwner["1.14"], "")
+	other, _ := settingsMachines(t, "1.14", "", "")
+	text := importedSettings(t, "1.14", cp, cp)
+	edited := replaceOnce(t, text, "minosd.io/own: x", "minosd.io/own: \"y\"")
+	wt := settingsWantOf(t, "1.14", "", machineLayer(edited), other, cp)
+	out, why := wt.build(cp, tags["1.14"], livelist.Words)
+	if why != "" {
+		return
+	}
+	ob, err := talosbase.Load(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := talosbase.BundleOf(ob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{b.Secrets.BootstrapToken, b.TrustdInfo.Token, b.Cluster.Secret, b.Secrets.SecretboxEncryptionSecret} {
+		if s != "" && bytes.Contains(out, []byte(s)) {
+			t.Errorf("the result holds the other bundle's secret")
+		}
+	}
+	for _, k := range changedKeys(t, cp, out) {
+		if !strings.Contains(k, "minosd.io/own") {
+			t.Errorf("the result also changes %q", k)
+		}
+	}
+}
+
+// A value the settings keep where the machine holds none cannot be kept:
+// the machine is refused, never given a value made up or left out.
+func TestBuildSettingsRefusesAKeptValueTheMachineLacks(t *testing.T) {
+	cp, _ := settingsMachines(t, "1.14", settingsOwner["1.14"], "")
+	text := importedSettings(t, "1.14", cp, cp)
+	kept := strings.Replace(text, "machine:\n", "machine:\n    registries:\n        config:\n            r.example:\n                auth:\n                    password: !kept\n", 1)
+	if !strings.Contains(kept, "password: !kept") {
+		t.Fatalf("the text:\n%s", kept)
+	}
+	wt := settingsWantOf(t, "1.14", "", machineLayer(kept), cp, cp)
+	if _, why := wt.build(cp, tags["1.14"], livelist.Words); why != ReasonNotJudged {
+		t.Errorf("a kept value the machine lacks: %q, want %q", why, ReasonNotJudged)
+	}
+}
+
+// settingsShown is the digest of the differences a machine of raw holds
+// from its rendering of an intent of the settings form: what a request is
+// judged on.
+func settingsShown(t *testing.T, parts []compare.Part, cpRaw []byte, addr string, controlPlane bool, raw []byte) string {
+	t.Helper()
+	c, err := compare.ClusterOf(parts, cpRaw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := wantOf(parts, compare.Facts{Address: addr, ControlPlane: controlPlane, RoleKnown: true}, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, why := w.rendering(raw)
+	if why != "" {
+		t.Fatalf("no rendering for %s: %s", addr, why)
+	}
+	diffs, err := wholeDifferences(raw, *r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var named []intent.Shown
+	for _, d := range diffs {
+		named = append(named, intent.Shown{Document: d.Path.Document, Path: d.Path.Path, State: d.State, Layer: d.Layer})
+	}
+	return intent.ShownDigest(named)
+}
+
+// An intent of the settings form, the import of the cluster's machines as
+// role layers with one value changed for the workers, is applied as one of
+// the whole form is: bound to what it was judged on, each worker changes
+// the one value, and the control plane, which it reaches unchanged, is no
+// change. A cluster without a control plane gives no bundle: no machine is
+// changed.
+func TestASettingsIntentIsApplied(t *testing.T) {
+	c := newCluster(t, "1.14", "cp", "worker", "worker")
+	cpRaw, wRaw := settingsMachines(t, "1.14", settingsOwner["1.14"], settingsOwner["1.14"])
+	for _, n := range c.nodes {
+		raw := wRaw
+		if n.cp {
+			raw = cpRaw
+		}
+		n.active, n.stored = raw, raw
+		n.other = patched(t, raw, "machine:\n  nodeAnnotations:\n    by-another: \"1\"\n")
+	}
+	workers := replaceOnce(t, importedSettings(t, "1.14", cpRaw, wRaw), "net.core.somaxconn: \"4096\"", "net.core.somaxconn: \"1024\"")
+	in := linkclient.Intent{Settings: true, Contract: "1.14", Version: 3, Digest: "sha256:" + strings.Repeat("0", 64), Layers: []linkclient.Layer{
+		{ID: "cps", Rank: linkclient.RankRole, Role: "controlplane", Patches: importedSettings(t, "1.14", cpRaw, cpRaw)},
+		{ID: "workers", Rank: linkclient.RankRole, Role: "worker", Patches: workers},
+	}}
+	parts, err := compare.SettingsParts(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown := map[string]string{}
+	for _, n := range c.nodes {
+		shown[n.addr] = settingsShown(t, parts, cpRaw, n.addr, n.cp, n.stored)
+	}
+	e := c.engineWith(t, &events{}, long)
+	r := e.RunBatched(context.Background(), parts, nil, Batch{Acknowledged: livelist.Words}, nil)
+	if got := hosts(c, r, Confirmed, ""); len(got) != 0 {
+		t.Fatalf("confirmed without what the request was judged on: %v", got)
+	}
+	r = e.RunBatched(context.Background(), parts, nil, Batch{Acknowledged: livelist.Words, Shown: shown}, nil)
+	if got := hosts(c, r, Confirmed, ""); !slices.Equal(got, []string{"worker-b", "worker-c"}) {
+		t.Fatalf("confirmed: %v; the rollout: %v", got, outcome(c, r))
+	}
+	if got := hosts(c, r, Refused, ReasonNoChange); !slices.Equal(got, []string{"cp-a"}) {
+		t.Errorf("no change: %v; the rollout: %v", got, outcome(c, r))
+	}
+	for _, h := range []string{"worker-b", "worker-c"} {
+		n := c.byHost(h)
+		ch := changedKeys(t, wRaw, n.stored)
+		if len(ch) != 1 || !strings.Contains(ch[0], "somaxconn") {
+			t.Errorf("%s: the apply changed %q, want the one sysctl", h, ch)
+		}
+	}
+	if !bytes.Equal(c.byHost("cp-a").stored, cpRaw) {
+		t.Error("the control plane was changed")
+	}
+
+	w := newCluster(t, "1.14", "worker", "worker")
+	for _, n := range w.nodes {
+		n.active, n.stored = wRaw, wRaw
+	}
+	r = w.engineWith(t, &events{}, long).RunBatched(context.Background(), parts, nil, Batch{Acknowledged: livelist.Words, Shown: shown}, nil)
+	if got := hosts(w, r, Confirmed, ""); len(got) != 0 {
+		t.Errorf("confirmed without a control plane: %v", got)
+	}
+	if got := hosts(w, r, Refused, ReasonNotJudged); len(got) != 1 {
+		t.Errorf("without a control plane: %v", outcome(w, r))
+	}
+	for _, n := range w.nodes {
+		if !bytes.Equal(n.stored, wRaw) {
+			t.Errorf("%s changed without a control plane", n.hostname)
+		}
+	}
+}

@@ -80,8 +80,13 @@ func (r *Requests) ApplyTakeover(ctx context.Context, in linkclient.Intent, chos
 	// An intent of the whole form is the machines' configuration: each
 	// machine gets the rendering of the parts that reach it (BuildWhole).
 	read := compare.Parts
-	if in.Whole {
+	switch {
+	case in.Whole:
 		read = compare.WholeParts
+	case in.Settings:
+		// An intent of the settings form: each machine gets its rendering
+		// over Talos's base, built as the whole form's.
+		read = compare.SettingsParts
 	}
 	parts, err := read(in)
 	if err != nil {
