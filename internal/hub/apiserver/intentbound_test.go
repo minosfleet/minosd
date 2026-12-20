@@ -195,7 +195,7 @@ func TestAnImportIsHeldToTheAgentsReadAsItsSaveCountsIt(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		prop, err := proposeFrom(row)
+		prop, err := proposeFrom(row, server.IntentFormWhole)
 		if err != nil {
 			return err
 		}
@@ -260,7 +260,7 @@ func TestAnImportWithLayersIsHeldAsItsSaveCountsIt(t *testing.T) {
 		if ok, err := q.UpdateConfigImport(st.ctx, row); err != nil || !ok {
 			return fmt.Errorf("the reading's roles: %v %v", ok, err)
 		}
-		prop, err = proposeFrom(row)
+		prop, err = proposeFrom(row, server.IntentFormWhole)
 		return err
 	})
 	kinds := map[wholeimport.TargetKind]int{}
