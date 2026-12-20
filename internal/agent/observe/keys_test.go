@@ -12,7 +12,9 @@ import (
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
 	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"github.com/siderolabs/talos/pkg/machinery/client"
+	"github.com/siderolabs/talos/pkg/machinery/config/machine"
 	"github.com/siderolabs/talos/pkg/machinery/nethelpers"
+	"github.com/siderolabs/talos/pkg/machinery/resources/config"
 	"github.com/siderolabs/talos/pkg/machinery/resources/hardware"
 	"github.com/siderolabs/talos/pkg/machinery/resources/network"
 
@@ -117,3 +119,44 @@ func TestMachineKeysAreReadAsTalosHoldsThem(t *testing.T) {
 		})
 	}
 }
+
+// Beside its keys, a machine's own type, to which a layer that says a role
+// is held: controlplane and init are a control plane, worker a worker; any
+// other type, none at all or a failed read is no role, so such a layer
+// reaches the machine not at all.
+func TestMachineKeysHoldTheMachinesOwnType(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		typ  *machine.Type
+		fail bool
+		want string
+	}{
+		{"a control plane", ptrTo(machine.TypeControlPlane), false, machinekeys.RoleControlPlane},
+		{"the init node", ptrTo(machine.TypeInit), false, machinekeys.RoleControlPlane},
+		{"a worker", ptrTo(machine.TypeWorker), false, machinekeys.RoleWorker},
+		{"an unknown type", ptrTo(machine.TypeUnknown), false, ""},
+		{"no type yet", nil, false, ""},
+		{"a failed read", ptrTo(machine.TypeWorker), true, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			var st state.State = state.WrapCore(namespaced.NewState(inmem.Build))
+			if tc.typ != nil {
+				mt := config.NewMachineType()
+				mt.SetMachineType(*tc.typ)
+				if err := st.Create(ctx, mt); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f := failing{State: st, types: map[resource.Type]bool{}}
+			if tc.fail {
+				f.types[config.MachineTypeType] = true
+			}
+			if got := (&talosClient{c: &client.Client{COSI: f}}).MachineKeys(ctx, "10.0.0.2"); got.Role != tc.want {
+				t.Errorf("role %q, want %q", got.Role, tc.want)
+			}
+		})
+	}
+}
+
+func ptrTo[T any](v T) *T { return &v }

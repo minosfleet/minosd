@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -382,5 +383,56 @@ func TestTheBellMigrationKeepsTheNotificationsAndTheirSequence(t *testing.T) {
 	}
 	if _, err := s.write.ExecContext(ctx, `UPDATE notifications SET at = 9`); err == nil {
 		t.Error("a notification was updated: the trigger did not come back")
+	}
+}
+
+// TestTheRoleMigrationKeepsTheMatches opens a store made before the
+// migration that lets a match be of another role, which SQLite makes by
+// copying the table: what the agent said stays, and the new states are
+// taken.
+func TestTheRoleMigrationKeepsTheMatches(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "minosd.db")
+	old, err := open(ctx, path, upTo(t, 54))
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := []store.IntentMatch{
+		{LayerID: "ly-1", ClusterID: "cl-1", KeysDigest: "sha256:a", State: store.IntentMatchMatched, Machines: `["10.5.0.3"]`, HeardAt: 10},
+		{LayerID: "ly-2", ClusterID: "cl-1", KeysDigest: "sha256:b", State: store.IntentMatchSeveral, Machines: `["10.5.0.3","10.5.0.4"]`, HeardAt: 20},
+	}
+	if err := old.Write(ctx, func(q store.Queries) error {
+		errs := []error{
+			q.InsertCluster(ctx, store.Cluster{ID: "cl-1", Name: "one", AttachmentState: "pending", Etag: "e", CreatedAt: 1}),
+			q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Version: 1, SavedByKind: "anonymous", Etag: "e"}),
+		}
+		for _, id := range []string{"ly-1", "ly-2"} {
+			errs = append(errs, q.PutIntentLayer(ctx, store.IntentLayer{ID: id, ClusterID: "cl-1", Target: `{"kind":"match","match":{"hostname":"w-1"}}`,
+				Patches: "x", SavedByKind: "anonymous", Etag: "e"}))
+		}
+		for _, m := range said {
+			errs = append(errs, q.UpsertIntentMatch(ctx, m))
+		}
+		return errors.Join(errs...)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	if err := s.Write(ctx, func(q store.Queries) error {
+		all, err := q.ListIntentMatches(ctx, "cl-1")
+		if err != nil || !reflect.DeepEqual(all, said) {
+			t.Errorf("after the migration: %+v, %v; want %+v", all, err, said)
+		}
+		return q.UpsertIntentMatch(ctx, store.IntentMatch{LayerID: "ly-1", ClusterID: "cl-1", KeysDigest: "sha256:c",
+			State: store.IntentMatchOtherRole, Machines: `["10.5.0.2"]`, HeardAt: 30})
+	}); err != nil {
+		t.Errorf("an otherRole after the migration: %v", err)
 	}
 }
