@@ -19,14 +19,20 @@ import (
 
 // pulledFile is where pull and push keep what the hub last said of the
 // description in a directory: the version a push is made over. It holds no
-// secret: a cluster id, a version and its tag.
+// secret: a cluster id, a version and its tag. For an export (the hub kept
+// no description), it holds the intent's version the export was made from
+// instead, and no tag: the first push replaces that version and no other.
 const pulledFile = ".minosd-description.json"
 
 type pulled struct {
 	Hub       string `json:"hub"`
 	ClusterID string `json:"clusterId"`
-	Version   int64  `json:"version"`
-	Etag      string `json:"etag"`
+	Version   int64  `json:"version,omitempty"`
+	Etag      string `json:"etag,omitempty"`
+	// Export marks the record of an export; IntentVersion is then the
+	// intent's version it was made from, absent when there was none.
+	Export        bool   `json:"export,omitempty"`
+	IntentVersion *int64 `json:"intentVersion,omitempty"`
 }
 
 // wholeIntentType is the problem type of the hub's 409 to a description
@@ -58,7 +64,7 @@ func readPulled(dir string) (*pulled, error) {
 		return nil, err
 	}
 	var p pulled
-	if err := json.Unmarshal(b, &p); err != nil || p.Etag == "" {
+	if err := json.Unmarshal(b, &p); err != nil || p.ClusterID == "" || (p.Etag == "") != p.Export {
 		return nil, fmt.Errorf("%s is not what minosctl writes: remove it, then pull", pulledFile)
 	}
 	return &p, nil
@@ -75,6 +81,37 @@ func writePulled(dir, hub string, d *client.ClusterDescription) error {
 	}
 	defer root.Close()
 	return writeFresh(root, pulledFile, append(b, '\n'))
+}
+
+// writeExported records in dir that its files are the export of the
+// intent's version v (nil: the cluster had no intent).
+func writeExported(dir, hub, clusterID string, v *int64) error {
+	b, err := json.MarshalIndent(pulled{Hub: hub, ClusterID: clusterID, Export: true, IntentVersion: v}, "", "  ")
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return writeFresh(root, pulledFile, append(b, '\n'))
+}
+
+// intentSince says how the cluster's intent (now; nil when it has none)
+// differs from the one an export was made from (was); "" when a push
+// replaces no version the export was not made from. An intent deleted
+// since is no loss: the push replaces nothing.
+func intentSince(was, now *int64) string {
+	switch {
+	case now == nil:
+		return ""
+	case was == nil:
+		return fmt.Sprintf("the cluster had no intent when this directory was pulled (%s), and has version %d now", pulledFile, *now)
+	case *was != *now:
+		return fmt.Sprintf("the cluster's intent is version %d now, and this directory holds the export of version %d (%s): a push would replace version %d unread", *now, *was, pulledFile, *now)
+	}
+	return ""
 }
 
 // writeFresh writes a file inside root as a new plain file of mode 0644:
@@ -301,7 +338,7 @@ func runDescribePull(ctx context.Context, args []string, stdout, stderr io.Write
 		return fail(1, err)
 	} else if last != nil && last.ClusterID != clusterID {
 		return fail(1, fmt.Errorf("%s holds a description of cluster %s: pull into another directory", out, printable(last.ClusterID)))
-	} else if last != nil && ex != nil {
+	} else if last != nil && !last.Export && ex != nil {
 		return fail(1, fmt.Errorf("the hub has no description of the cluster now, and %s holds one pulled before: pull the export of its intent into another directory", out))
 	}
 	// Through the directory itself: a path the hub names never leads out
@@ -334,7 +371,14 @@ func runDescribePull(ctx context.Context, args []string, stdout, stderr io.Write
 		if ex.IntentVersion != nil {
 			from = fmt.Sprintf("its intent's version %d", *ex.IntentVersion)
 		}
-		fmt.Fprintf(stdout, "the hub keeps no description of the cluster: wrote its export (%s), %d files, in %s. Review it; its first push replaces the intent, whatever version it is then, with its rendering (push --replace-intent)\n", from, len(files), out)
+		if err := writeExported(out, base, clusterID, ex.IntentVersion); err != nil {
+			return fail(1, err)
+		}
+		only := "only while the cluster still has no intent"
+		if ex.IntentVersion != nil {
+			only = fmt.Sprintf("only while it is still version %d", *ex.IntentVersion)
+		}
+		fmt.Fprintf(stdout, "the hub keeps no description of the cluster: wrote its export (%s), %d files, in %s. Review it; its first push replaces the intent with its rendering, %s (push --replace-intent)\n", from, len(files), out, only)
 		if ex.Partial {
 			fmt.Fprintln(stdout, "partial: not exported:")
 			for _, o := range ex.Omitted {
@@ -384,7 +428,7 @@ func runDescribePush(ctx context.Context, args []string, stdout, stderr io.Write
 	hub.register(fs)
 	fs.StringVar(&clusterID, "cluster-id", "", "the cluster `ID`")
 	fs.StringVar(&file, "f", "", "the description `file`")
-	fs.BoolVar(&force, "force", false, "replace the hub's description whatever version it is")
+	fs.BoolVar(&force, "force", false, "replace the hub's description whatever version it is; on the first push of an export, the intent whatever version it is")
 	fs.BoolVar(&replaceIntent, "replace-intent", false, "on the first push, replace the cluster's intent written apart from a description")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -455,9 +499,30 @@ func runDescribePush(ctx context.Context, args []string, stdout, stderr io.Write
 		// Only a clear "no intent" goes on without the flag: an answer that
 		// says neither is no ground to replace one.
 		in, err := c.GetClusterIntentWithResponse(ctx, clusterID)
-		switch {
-		case err != nil:
+		if err != nil {
 			return fail(1, fmt.Errorf("could not ask the hub at %s: %v", base, unwrapURLError(err)))
+		}
+		// An export replaces the intent's version it was made from and no
+		// later one: a version a colleague saved since is not replaced
+		// unread. Read, then created: the hub's create takes no version of
+		// the intent to match, so a save between the two is not caught.
+		if last != nil && last.Export && !force {
+			var now *int64
+			switch {
+			case in.JSON200 != nil:
+				now = &in.JSON200.Version
+			case in.StatusCode() == http.StatusNotFound:
+			default:
+				if e := refusedCredential(in.StatusCode()); e != nil {
+					return fail(1, e)
+				}
+				return fail(1, fmt.Errorf("could not read the cluster's intent from the hub at %s (%d): push again later", base, in.StatusCode()))
+			}
+			if why := intentSince(last.IntentVersion, now); why != "" {
+				return fail(1, fmt.Errorf("%s. Pull the export again into another directory and carry your changes over, or push with --replace-intent --force to replace it", why))
+			}
+		}
+		switch {
 		case replaceIntent || in.StatusCode() == http.StatusNotFound:
 		case in.JSON200 != nil:
 			return fail(1, fmt.Errorf("the cluster has an intent (version %d) written apart from a description: a push makes the description's rendering its intent. Push with --replace-intent to replace it; its versions stay in the intent's history", in.JSON200.Version))

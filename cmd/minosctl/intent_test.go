@@ -69,7 +69,7 @@ func intentHub(t *testing.T) (url, caFile, empty, onLine string) {
 	for i, role := range []server.MachineRole{server.Controlplane, server.Worker, server.Worker} {
 		machines = append(machines, memory.ObservedMachine{UID: "uid-" + string(rune('a'+i)), Machine: server.Machine{
 			Hostname: "m-" + string(rune('a'+i)), Role: role, Stage: server.MachineStageRunning, Ready: true, Addresses: []string{},
-			Versions: server.MachineVersions{Talos: "v1.14.5", Extensions: []server.MachineExtension{}}, LastSeenAt: time.Now(),
+			Versions: server.MachineVersions{Talos: "v1.14.5", Kubelet: new("v1.35.1"), Extensions: []server.MachineExtension{}}, LastSeenAt: time.Now(),
 		}})
 	}
 	err = srv.Observe(onLine, memory.Observation{

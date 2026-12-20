@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"net/http"
@@ -328,7 +329,8 @@ func TestDescribeFirstPushReadsTheHubsAnswers(t *testing.T) {
 }
 
 // With no description on the hub, pull writes the export of the cluster's
-// intent and no record of a pull: the first push of it is a create. A
+// intent and records the intent's version it was made from: the first push
+// of it is a create. A
 // hub that cannot export says why, and a directory that holds a pulled
 // description is not written over with an export.
 func TestDescribePullWritesTheExportWithoutADescription(t *testing.T) {
@@ -367,8 +369,15 @@ func TestDescribePullWritesTheExportWithoutADescription(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(out, "patches", "all.yaml")); err != nil || string(b) != "machine: {}\n" {
 		t.Errorf("the layer file: %q %v", b, err)
 	}
-	if _, err := os.Stat(filepath.Join(out, pulledFile)); !os.IsNotExist(err) {
-		t.Errorf("a record of a pull was written for an export: %v", err)
+	if rec, err := readPulled(out); err != nil || rec == nil || !rec.Export || rec.Etag != "" || rec.IntentVersion == nil || *rec.IntentVersion != 4 || rec.ClusterID != "cl-1" {
+		t.Errorf("the record of an export: %+v %v", rec, err)
+	}
+	if !strings.Contains(stdout, "only while it is still version 4") {
+		t.Errorf("the pull does not say which version a push replaces: %s", stdout)
+	}
+	// An export pulled again over its own record is written again.
+	if code, _, errOut := minosctl(args...); code != 0 {
+		t.Errorf("an export over an export: %d %s", code, errOut)
 	}
 	// A directory that holds a pulled description is not written over.
 	held := t.TempDir()
@@ -411,5 +420,61 @@ func TestDescribeDeleteTakesTheVersionRead(t *testing.T) {
 	}
 	if code, _, errOut := run("describe", "delete", "--version", "1"); code != 1 || !strings.Contains(errOut, "has no description on the hub") {
 		t.Errorf("a second delete: %d %s", code, errOut)
+	}
+}
+
+// An export replaces the intent's version it was made from and no later
+// one: exported at version 1, a colleague saves version 2, and the push
+// of the export is refused, also with --replace-intent; the intent stays
+// version 2. --force with it replaces version 2 on purpose.
+func TestDescribePushOfAnExportReplacesOnlyItsVersion(t *testing.T) {
+	url, ca, _, clusterID := intentHub(t)
+	pemBytes, err := os.ReadFile(ca)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	pool.AppendCertsFromPEM(pemBytes)
+	hc := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}}
+	call := func(method, path, ifMatch, body string, want int) map[string]any {
+		t.Helper()
+		req, _ := http.NewRequest(method, url+"/api/v1alpha1/clusters/"+clusterID+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+goodToken)
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if ifMatch != "" {
+			req.Header.Set("If-Match", `"`+ifMatch+`"`)
+		}
+		resp, err := hc.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var v map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&v)
+		if resp.StatusCode != want {
+			t.Fatalf("%s %s: %d %v", method, path, resp.StatusCode, v)
+		}
+		return v
+	}
+	v1 := call(http.MethodPost, "/intent", "", `{"patches":"machine:\n  sysctls:\n    a.b: \"1\"\n"}`, http.StatusCreated)
+	hub := []string{"--cluster-id", clusterID, "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)}
+	dir := filepath.Join(t.TempDir(), "exported")
+	if code, out, errOut := minosctl(append([]string{"describe", "pull", "--out", dir}, hub...)...); code != 0 || !strings.Contains(out, "its intent's version 1") {
+		t.Fatalf("pull: %d %s %s", code, out, errOut)
+	}
+	// A colleague saves version 2.
+	call(http.MethodPut, "/intent", v1["etag"].(string), `{"patches":"machine:\n  sysctls:\n    a.b: \"2\"\n"}`, http.StatusOK)
+	push := append([]string{"describe", "push", "-f", filepath.Join(dir, "cluster.yaml"), "--replace-intent"}, hub...)
+	if code, _, errOut := minosctl(push...); code != 1 || !strings.Contains(errOut, "the cluster's intent is version 2 now, and this directory holds the export of version 1") || !strings.Contains(errOut, "--replace-intent --force") {
+		t.Errorf("the push over a version saved since: %d %s", code, errOut)
+	}
+	if in := call(http.MethodGet, "/intent", "", "", http.StatusOK); in["version"] != float64(2) {
+		t.Errorf("the colleague's version is not the intent: %v", in["version"])
+	}
+	call(http.MethodGet, "/description", "", "", http.StatusNotFound)
+	if code, out, errOut := minosctl(append(push, "--force")...); code != 0 || !strings.Contains(out, "the cluster's intent is its rendering now") {
+		t.Errorf("with --force: %d %s %s", code, out, errOut)
 	}
 }
