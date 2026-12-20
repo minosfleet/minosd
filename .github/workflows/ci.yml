@@ -5,13 +5,15 @@
 # (make check-go-shard, tools/go-shard.sh), so that the longest job is a
 # fraction of the whole Go run. A pull request
 # runs the groups its changed paths need (tools/ci-changes.sh). "checks passed"
-# is the one result for the whole run. Pull requests only: a branch must be up
-# to date with main before it merges, so the merged tree is the tree its
-# checks ran on, and a push to main runs nothing again.
+# is the one result for the whole run. Pull requests and the merge queue
+# only: a pull request merges through the queue, whose run checks it on top
+# of main and of the requests queued before it, so the merged tree is a tree
+# the checks ran on, and a push to main runs nothing again.
 name: ci
 
 on:
   pull_request:
+  merge_group:
 
 permissions:
   contents: read
@@ -22,9 +24,12 @@ concurrency:
   cancel-in-progress: true
 
 # The project's own runner: while the repository variable MINOSD_HEAVY_RUNNER
-# is "button", the jobs of a run from a branch of this repository run on the
-# project's own machine, each on a one-job runner registered for it from the
-# maintainer's machine; otherwise on hosted runners. Pull requests from forks
+# is "button", the heavy jobs of a run from a branch of this repository (the
+# race shards, the stores, the timing budget, the reproducible release) run
+# on the project's own machine, each on a one-job runner registered for it from the
+# maintainer's machine; otherwise on hosted runners. The light jobs (what
+# changed, the contract, the static checks, the interface's checks, the
+# hub, the result) always run on hosted runners, in parallel. Pull requests from forks
 # and from Dependabot always run on hosted runners: a job there runs the code
 # of a new dependency, and the project's machine gives its jobs the Docker
 # socket.
@@ -50,7 +55,7 @@ jobs:
   # list runs everything).
   changes:
     name: what changed
-    runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       go: ${{ steps.what.outputs.go }}
@@ -68,10 +73,10 @@ jobs:
         id: what
         env:
           EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
           list="$RUNNER_TEMP/changed.txt"
-          if [ "$EVENT" = pull_request ] && [ -n "$BASE" ] &&
+          if { [ "$EVENT" = pull_request ] || [ "$EVENT" = merge_group ]; } && [ -n "$BASE" ] &&
             git diff --name-only --no-renames "$BASE...HEAD" >"$list"; then
             echo "changed since $BASE:"
             sed 's/^/  /' "$list"
@@ -85,7 +90,7 @@ jobs:
   # the docs, the chart, the table of tools/ci-changes.sh: on every change.
   contract:
     name: make check-contract
-    runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -121,7 +126,7 @@ jobs:
     name: make check-go-static
     needs: changes
     if: needs.changes.outputs.go == 'true'
-    runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -204,7 +209,7 @@ jobs:
         # and takes as long as the smoke test, so it gets a runner of its
         # own. The two parts are the prerequisites of check-web.
         part: [check-web-main, web-timing]
-    runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (matrix.part == 'web-timing' && (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository))) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
     timeout-minutes: 30
     # On hosted runners the browser tests run in Playwright's image (see
     # PLAYWRIGHT_IMAGE in the Makefile and docs/dependencies.md): its
@@ -212,7 +217,7 @@ jobs:
     # with it. Not on the project's runner, whose jobs run in a container
     # of their own.
     env:
-      PLAYWRIGHT_IMAGE: ${{ !(vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && 'mcr.microsoft.com/playwright:v1.65.0-noble@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe' || '' }}
+      PLAYWRIGHT_IMAGE: ${{ !(matrix.part == 'web-timing' && (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository))) && 'mcr.microsoft.com/playwright:v1.65.0-noble@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe' || '' }}
     steps:
       # The image is about 1 GB: its pull starts now and runs while the
       # interface builds; make web-browser waits for it.
@@ -246,7 +251,7 @@ jobs:
     name: make check-hub
     needs: changes
     if: needs.changes.outputs.hub == 'true'
-    runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     # On hosted runners the browser tests run in Playwright's image (see
     # PLAYWRIGHT_IMAGE in the Makefile and docs/dependencies.md): its
@@ -254,7 +259,7 @@ jobs:
     # with it. Not on the project's runner, whose jobs run in a container
     # of their own.
     env:
-      PLAYWRIGHT_IMAGE: ${{ !(vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && 'mcr.microsoft.com/playwright:v1.65.0-noble@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe' || '' }}
+      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.65.0-noble@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe
     steps:
       # The image is about 1 GB: its pull starts now and runs while the
       # interface builds; make web-browser waits for it.
@@ -329,7 +334,7 @@ jobs:
     name: checks passed
     needs: [changes, contract, go-static, go-test, stores, web, hub, release-reproducible]
     if: always()
-    runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Nothing failed
