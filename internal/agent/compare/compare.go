@@ -113,6 +113,12 @@ func Machine(raw []byte, tag string, leaves []intent.Leaf) (out []linkclient.Pat
 	absentRemoval := make([]bool, len(leaves))
 	var sameRm config.Provider
 	byValidation := false
+	// aloneInvalid holds, for a part that Talos refuses when it is taken
+	// alone, the message it would be refused with: such a part may be valid
+	// with the rest of the text (two fields that exclude each other, one
+	// turned off as the other is set), so it is judged by its value and
+	// called invalid below only when the whole text is refused too.
+	aloneInvalid := make([]string, len(leaves))
 	for i, l := range leaves {
 		r := linkclient.PathResult{Document: l.Document, Path: l.Path.Path}
 		known, decided := intent.KnownTo(l.Kind, tag)
@@ -171,10 +177,7 @@ func Machine(raw []byte, tag string, leaves []intent.Leaf) (out []linkclient.Pat
 			continue
 		}
 		if added := added(base, problems(patched)); len(added) > 0 {
-			r.State, r.Message = linkclient.Invalid, invalidMessage(l, added)
-			out[i] = r
-			byValidation = true
-			continue
+			aloneInvalid[i] = invalidMessage(l, added)
 		}
 		// What changes nothing on the machine is met by it, whatever the
 		// value: a null or an empty text of a field the machine has, an
@@ -250,8 +253,10 @@ func Machine(raw []byte, tag string, leaves []intent.Leaf) (out []linkclient.Pat
 		out[i] = r
 	}
 
-	// Each part may be taken alone and the whole still be refused (two
-	// parts that conflict). Then every part not judged invalid already is.
+	// The whole text, when no part was refused before validation: each part
+	// may be taken alone and the whole still be refused (two parts that
+	// conflict), and a part refused alone may be valid with the rest.
+	wholeValid := false
 	if !byValidation {
 		var present []intent.Leaf
 		applyWhole := apply
@@ -263,17 +268,27 @@ func Machine(raw []byte, tag string, leaves []intent.Leaf) (out []linkclient.Pat
 				}
 			}
 		}
-		whole := wholePatch(present)
-		if len(present) == 0 {
-			whole = nil
+		if len(present) > 0 {
+			patched, err := applyWhole(red, wholePatch(present))
+			wholeValid = err == nil && len(added(base, problems(patched))) == 0
+		} else {
+			wholeValid = true
 		}
-		if whole != nil {
-			if patched, err := applyWhole(red, whole); err != nil || len(added(base, problems(patched))) > 0 {
-				for i := range out {
-					if out[i].State != linkclient.Invalid {
-						out[i].State, out[i].Message = linkclient.Invalid, intent.MsgWholeIntent
-					}
-				}
+	}
+	// A part refused alone, with a whole that is refused too (or not
+	// judged), is invalid with its own message.
+	for i, msg := range aloneInvalid {
+		if msg != "" && !wholeValid {
+			out[i].State, out[i].Message = linkclient.Invalid, msg
+			byValidation = true
+		}
+	}
+	// A whole refused where every part alone is taken: every part is
+	// invalid, for the whole.
+	if !byValidation && !wholeValid {
+		for i := range out {
+			if out[i].State != linkclient.Invalid {
+				out[i].State, out[i].Message = linkclient.Invalid, intent.MsgWholeIntent
 			}
 		}
 	}
