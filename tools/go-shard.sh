@@ -19,7 +19,9 @@
 #                                       mean of its times
 #
 # The units are every package of "go list ./..." (run under the race
-# detector) and the TARGETs given (the tests the race run cannot hold). Each
+# detector) and the TARGETs given (the tests the race run cannot hold). A
+# package named in tools/go-shard-split.txt (GO_SHARD_SPLIT) is k units,
+# ./pkg#i/k, each a part of its tests. Each
 # unit has a weight in seconds, measured on a hosted runner and committed in
 # tools/go-shard-weights.txt. The assignment is greedy: heaviest unit first,
 # ties by name, each to the shard with the least weight so far, ties to the
@@ -50,7 +52,7 @@ if [ "$1" = measure ]; then
       p = $2; sub("^" mod, "./", p); if (p == mod) p = "."
       t = $3; sub("s$", "", t); w[p] += t; c[p]++; next }
     $1 == "?" { p = $2; sub("^" mod, "./", p); if (!(p in c)) { w[p] = 0; c[p] = 1 }; next }
-    $1 == "check-go-shard:" && $2 ~ /^make:/ && $3 == "took" {
+    $1 == "check-go-shard:" && ($2 ~ /^make:/ || $2 ~ /#[0-9]+\/[0-9]+$/) && $3 == "took" {
       t = $4; sub("s$", "", t); w[$2] += t; c[$2]++ }
     END { for (u in w) printf "%s %d\n", u, w[u] / c[u] + 0.5 }' | sort -k2,2nr -k1,1
   exit 0
@@ -69,6 +71,8 @@ esac
 
 weights=${GO_SHARD_WEIGHTS:-tools/go-shard-weights.txt}
 [ -r "$weights" ] || { echo "go-shard: cannot read $weights" >&2; exit 1; }
+split=${GO_SHARD_SPLIT:-tools/go-shard-split.txt}
+[ -r "$split" ] || { echo "go-shard: cannot read $split" >&2; exit 1; }
 
 if [ -n "${GO_SHARD_PACKAGES:-}" ]; then
   pkgs=$(cat "$GO_SHARD_PACKAGES")
@@ -81,14 +85,28 @@ fi
 {
   printf '%s\n' "$pkgs"
   for t in "$@"; do echo "make:$t"; done
-} | awk -v shard="$shard" -v n="$n" -v wfile="$weights" '
+} | awk -v shard="$shard" -v n="$n" -v wfile="$weights" -v sfile="$split" '
   BEGIN {
     while ((getline line < wfile) > 0) {
       if (line ~ /^[ \t]*(#|$)/) continue
       split(line, f, /[ \t]+/); known[f[1]] = f[2] + 0
     }
+    while ((getline line < sfile) > 0) {
+      if (line ~ /^[ \t]*(#|$)/) continue
+      split(line, f, /[ \t]+/); if (f[2] + 0 >= 2) parts[f[1]] = f[2] + 0
+    }
   }
+  # A package of the split list is k units, pkg#i/k; a part weighs what
+  # was measured for it, or else its share of the package.
   NF { u = $1; if (u in seen) next; seen[u] = 1
+       if (u in parts) {
+         k = parts[u]
+         for (i = 1; i <= k; i++) {
+           p = u "#" i "/" k
+           w[p] = (p in known) ? known[p] : ((u in known) ? known[u] / k : 1); units[++m] = p
+         }
+         next
+       }
        w[u] = (u in known) ? known[u] : 1; units[++m] = u }
   END {
     # Heaviest first, ties by name: an insertion sort, the lists are short.

@@ -4,6 +4,7 @@
 #     the Makefile's targets hold every package of "go list ./..." and every
 #     target exactly once, and nothing else;
 #   - the same input gives the same shards;
+#   - a package of tools/go-shard-split.txt is its parts, each once;
 #   - on a small list the assignment is greedy, heaviest first, and a unit
 #     the weights do not know goes to the lightest shard;
 #   - the CI workflow's matrix is shards 1..N and every job of it passes the
@@ -23,10 +24,17 @@ targets=$(make -s --no-print-directory print-go-shard-targets)
 
 mod=$(go list -m)
 go list ./... | sed "s#^$mod\$#.#; s#^$mod/#./#" >"$tmp/pkgs"
+# A package of the split list is its parts, ./pkg#1/k .. ./pkg#k/k.
 {
-  cat "$tmp/pkgs"
+  awk 'NR == FNR { if ($0 !~ /^[ \t]*(#|$)/ && $2 + 0 >= 2) k[$1] = $2 + 0; next }
+       $1 in k { for (i = 1; i <= k[$1]; i++) print $1 "#" i "/" k[$1]; next }
+       { print }' tools/go-shard-split.txt "$tmp/pkgs"
   for t in $targets; do echo "make:$t"; done
 } | sort >"$tmp/want"
+# Every package the split list names exists.
+for p in $(awk '!/^[ \t]*(#|$)/ {print $1}' tools/go-shard-split.txt); do
+  grep -qx "$p" "$tmp/pkgs" || bad "tools/go-shard-split.txt names $p, which go list does not"
+done
 
 n=1
 while [ "$n" -le 8 ]; do
@@ -69,6 +77,19 @@ if [ "$s1|$s2|$s3" = "./a |./b ./x |./c ./d " ]; then
   ok "greedy, heaviest first; the unknown unit goes to the lightest shard"
 else
   bad "greedy assignment: got '$s1|$s2|$s3', want './a |./b ./x |./c ./d '"
+fi
+
+# A split package: a=12 in 3 parts weighs 4 a part; with b=5 and N=2,
+# heaviest first: b->1 (5), a#1/3->2 (4), a#2/3->2 (8), a#3/3->1 (9).
+printf '%s\n' './a 12' './b 5' >"$tmp/w2"
+printf '%s\n' './a 3' >"$tmp/s2"
+printf '%s\n' ./a ./b >"$tmp/p2"
+t1=$(GO_SHARD_WEIGHTS="$tmp/w2" GO_SHARD_SPLIT="$tmp/s2" GO_SHARD_PACKAGES="$tmp/p2" tools/go-shard.sh 1/2 | tr '\n' ' ')
+t2=$(GO_SHARD_WEIGHTS="$tmp/w2" GO_SHARD_SPLIT="$tmp/s2" GO_SHARD_PACKAGES="$tmp/p2" tools/go-shard.sh 2/2 | tr '\n' ' ')
+if [ "$t1|$t2" = "./b ./a#3/3 |./a#1/3 ./a#2/3 " ]; then
+  ok "a split package is its parts, each its share of the weight"
+else
+  bad "split assignment: got '$t1|$t2', want './b ./a#3/3 |./a#1/3 ./a#2/3 '"
 fi
 
 # A bad shard number is refused.

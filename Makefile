@@ -309,7 +309,10 @@ ci-changes-test:
 # detector and every target of GO_SHARD_TARGETS, each exactly once
 # (go-shard-test proves it). The units are weighed by
 # tools/go-shard-weights.txt. Every unit runs even when an earlier one
-# failed, so that one job reports every failure of its shard.
+# failed, so that one job reports every failure of its shard. A part of a
+# package split by tools/go-shard-split.txt runs beside the race run, as a
+# go test of its own over the tests named at its place in the package's
+# sorted list; its output follows the race run's, with the time it took.
 GO_SHARD_TARGETS := test-tagged test-norace-named
 # go test's own bound per package is 10 minutes; internal/link,
 # internal/api/conformance and internal/hub/apiserver under -race take
@@ -320,12 +323,23 @@ GO_SHARD_TIMEOUT := 25m
 check-go-shard:
 	@[ -n "$(SHARD)" ] || { echo "check-go-shard: give SHARD=I/N"; exit 2; }
 	@units=$$(tools/go-shard.sh $(SHARD) $(GO_SHARD_TARGETS)) || exit 1; \
-	pkgs=$$(printf '%s\n' "$$units" | grep -v '^make:' || true); \
+	pkgs=$$(printf '%s\n' "$$units" | grep -v -e '^make:' -e '#' || true); \
+	parts=$$(printf '%s\n' "$$units" | grep '#' || true); \
 	targets=$$(printf '%s\n' "$$units" | sed -n 's/^make://p'); \
-	echo "check-go-shard $(SHARD):" $$pkgs $$(printf 'make:%s ' $$targets); \
-	rc=0; \
+	echo "check-go-shard $(SHARD):" $$pkgs $$parts $$(printf 'make:%s ' $$targets); \
+	rc=0; out=$$(mktemp -d) || exit 1; pids=; \
+	for u in $$parts; do \
+	  ( pkg=$${u%%#*}; part=$${u#*#}; i=$${part%/*}; k=$${part#*/}; start=$$(date +%s); \
+	    names=$$(CGO_ENABLED=1 go test -race -list '.*' $$pkg | grep -E '^(Test|Example|Fuzz)' | sort | awk -v i=$$i -v k=$$k '(NR - 1) % k == i - 1' | paste -sd '|' -); \
+	    r=0; if [ -n "$$names" ]; then CGO_ENABLED=1 go test -count=1 -race -timeout $(GO_SHARD_TIMEOUT) -run "^($$names)\$$" $$pkg || r=1; \
+	    else echo "check-go-shard: $$u has no tests"; fi; \
+	    echo "check-go-shard: $$u took $$(( $$(date +%s) - start ))s"; exit $$r ) >"$$out/$$(echo $$u | tr '/#' '__')" 2>&1 & \
+	  pids="$$pids $$!"; \
+	done; \
 	if [ -n "$$pkgs" ]; then CGO_ENABLED=1 go test -count=1 -race -timeout $(GO_SHARD_TIMEOUT) $$pkgs || rc=1; fi; \
+	for p in $$pids; do wait $$p || rc=1; done; \
 	echo "check-go-shard: the race run ended"; \
+	for f in "$$out"/*; do [ -e "$$f" ] && cat "$$f"; done; rm -r -- "$${out:?}"; \
 	for t in $$targets; do \
 	  start=$$(date +%s); $(MAKE) --no-print-directory $$t || rc=1; \
 	  echo "check-go-shard: make:$$t took $$(( $$(date +%s) - start ))s"; \
