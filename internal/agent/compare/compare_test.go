@@ -190,7 +190,7 @@ func TestAPartTheMachineWouldRefuse(t *testing.T) {
 func TestPartsValidOnlyTogether(t *testing.T) {
 	raw := node(t, "1.14", machine.TypeWorker, "")
 	if !strings.Contains(string(raw), "kind: HostnameConfig") {
-		t.Skip("the 1.14 contract of this machinery generates no HostnameConfig")
+		t.Fatal("the 1.14 contract of this machinery generates no HostnameConfig: the test would prove nothing")
 	}
 	for _, text := range []string{
 		"apiVersion: v1alpha1\nkind: HostnameConfig\nauto: off\nhostname: worker-1\n",
