@@ -13,6 +13,7 @@ import { createToken, getGetClusterIntentQueryOptions, getGetClusterLeadQueryOpt
 import type { Cluster, ClusterLead } from "../api/gen/minosd.schemas";
 import { utc } from "../lib/format";
 import { ciSteps } from "../lib/lead";
+import { Icon } from "../shell/icons";
 import { Command } from "../wizards/parts";
 import { DownloadFiles } from "./description";
 import { Dialog } from "./Dialog";
@@ -184,7 +185,7 @@ function Step({ n, done, title, children }: { n: number; done: boolean; title: s
     <li className={done ? "done" : undefined}>
       <div className="sh">
         <span className="n" aria-hidden="true">
-          {done ? "✓" : n}
+          {done ? <Icon name="tick" className="i mk" /> : <span className="nb">{n}</span>}
         </span>
         {title}
         {done && <span className="vh"> (done)</span>}

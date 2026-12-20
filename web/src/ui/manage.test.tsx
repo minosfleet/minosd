@@ -320,11 +320,13 @@ describe("a paused cluster's switch", () => {
     expect(seen.where).toBe("/clusters/cl-a/attachment?manage=on");
     // The command and the wait are done: the agent manages already.
     expect(within(panel).queryByText(/^minosctl manage on --/)).toBeNull();
+    expect(stepMarks(panel)).toEqual(["tick", "tick", "3"]);
     expect(puts()).toEqual([]);
     fireEvent.click(await within(panel).findByRole("button", { name: "Apply on request" }));
     await waitFor(() => expect(puts()).toHaveLength(1));
     expect(puts()[0]?.body).toMatchObject({ apply: "onRequest" });
     await within(panel).findByText("Management is on");
+    expect(stepMarks(panel)).toEqual(["tick", "tick", "tick"]);
     expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("true");
   });
 });
@@ -360,3 +362,14 @@ describe("pausing applying on the Attachment tab", () => {
     expect(screen.queryByText(/Applying/)).toBeNull();
   });
 });
+
+/** Each step's mark: a done step's is the drawn tick with no text, the others' their number as text. */
+function stepMarks(root: ParentNode): string[] {
+  return [...root.querySelectorAll("ol.vst > li")].map((li) => {
+    const n = li.querySelector(".sh > .n");
+    if (li.classList.contains("done")) {
+      return n?.querySelector("svg.mk") && n.textContent === "" ? "tick" : `not drawn: "${n?.textContent ?? ""}"`;
+    }
+    return n?.querySelector(":scope > .nb")?.textContent ?? `no number: "${n?.textContent ?? ""}"`;
+  });
+}

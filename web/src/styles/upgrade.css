@@ -86,6 +86,8 @@
 .cs { display: flex; flex-wrap: wrap; gap: 4px; }
 .cs .c { display: inline-flex; align-items: center; font: 11.5px var(--mono); border: 1px solid var(--line-2); border-radius: var(--r); padding: 0 6px 0 2px; color: var(--fg-3); white-space: nowrap; }
 .cs .c > i { display: inline-grid; place-items: center; width: 13px; font-style: normal; }
+/* A chip's tick or cross is drawn, so that it sits in the middle in every engine. */
+.cs .c > i > .mk { width: 10px; height: 10px; }
 .cs .c .spin { width: 8px; height: 8px; border-width: 2px; }
 .cs .c.done { color: var(--ok); border-color: var(--ok-line); }
 .cs .c.now { color: var(--primary); border-color: var(--primary); background: var(--primary-soft); }

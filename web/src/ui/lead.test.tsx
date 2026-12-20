@@ -140,6 +140,8 @@ describe("who changes the configuration", () => {
     show("/clusters/cl-a/settings?lead=git");
     const wizard = await screen.findByRole("dialog", { name: "Lead alpha from Git" });
     expect(within(wizard).getByText(/v1\.35\.1 in the version sent/)).toBeTruthy();
+    expect(stepMarks(wizard)).toContain("tick");
+    expect(stepMarks(wizard).filter((m) => m !== "tick" && !/^\d+$/.test(m))).toEqual([]);
     fireEvent.click(within(wizard).getByRole("button", { name: "Take it" }));
     await waitFor(() => expect(leadPuts()).toHaveLength(1));
     expect(leadPuts()[0]?.body).toEqual({ by: "external", source: "git: lab", writerId: "tk-1", takeOffer: true });
@@ -174,3 +176,14 @@ describe("who changes the configuration", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
+
+/** Each step's mark: a done step's is the drawn tick with no text, the others' their number as text. */
+function stepMarks(root: ParentNode): string[] {
+  return [...root.querySelectorAll("ol.vst > li")].map((li) => {
+    const n = li.querySelector(".sh > .n");
+    if (li.classList.contains("done")) {
+      return n?.querySelector("svg.mk") && n.textContent === "" ? "tick" : `not drawn: "${n?.textContent ?? ""}"`;
+    }
+    return n?.querySelector(":scope > .nb")?.textContent ?? `no number: "${n?.textContent ?? ""}"`;
+  });
+}
