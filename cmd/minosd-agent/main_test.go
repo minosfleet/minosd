@@ -50,6 +50,7 @@ var agentPackages = map[string]string{
 	"internal/machinekeys":                           "the form of a machine's keys and how they match, in memory: the standard library only",
 	"internal/talosbase":                             "Talos's generated base and a configuration's difference from it, for a config import's settings: Talos's generator, patcher and loader, in memory; it reaches nothing",
 	"internal/link/content":                          "the bounds and the form of what a chunk may carry, shared with the hub; it reaches nothing",
+	"internal/link/intentanswer":                     "the bound of one answer to the agent's read of the intent and how its size is counted, shared with the hub; it reaches nothing",
 	"internal/link/linkv1alpha1":                     "the generated protocol",
 	"internal/link/linkv1alpha1/linkv1alpha1connect": "the generated client of the protocol",
 	"internal/pki":                                   "the agent's key and certificate request",
