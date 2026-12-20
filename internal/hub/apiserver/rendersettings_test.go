@@ -138,8 +138,13 @@ func TestASettingsIntentRendersTheWholeConfigurationFromAnImport(t *testing.T) {
 	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
 	h.putSettings("machine:\n  sysctls:\n    net.core.somaxconn: \"1024\"\n", "1.14")
 	h.write(func(q store.Queries) error {
-		return q.PutIntentLayer(h.ctx, store.IntentLayer{ID: "ly-w", ClusterID: "cl-1", Target: `{"kind":"role","role":"worker"}`,
-			Patches: "machine:\n  sysctls:\n    vm.swappiness: \"10\"\n", SavedByKind: "anonymous", Etag: "e"})
+		if err := q.PutIntentLayer(h.ctx, store.IntentLayer{ID: "ly-w", ClusterID: "cl-1", Target: `{"kind":"role","role":"worker"}`,
+			Patches: "machine:\n  sysctls:\n    vm.swappiness: \"10\"\n", SavedByKind: "anonymous", Etag: "e"}); err != nil {
+			return err
+		}
+		// An empty map only states its path: what is under it is the base's.
+		return q.PutIntentLayer(h.ctx, store.IntentLayer{ID: "ly-e", ClusterID: "cl-1", Target: `{"kind":"role","role":"worker"}`,
+			Patches: "machine:\n  install: {}\n", SavedByKind: "anonymous", Etag: "e"})
 	})
 	read := "version: v1alpha1\nmachine:\n  type: !kept\n  token: !kept\n"
 	worker := "version: v1alpha1\nmachine:\n  type: !kept\n  token: !kept\n  install:\n    disk: /dev/vda\n  sysctls:\n    net.core.somaxconn: \"1024\"\n    vm.swappiness: \"10\"\n"
@@ -191,6 +196,9 @@ func TestASettingsIntentRendersTheWholeConfigurationFromAnImport(t *testing.T) {
 		if !ok || c.Detail == nil || !strings.Contains(*c.Detail, says) {
 			t.Errorf("%s: %#v", name, resp)
 		}
+	}
+	if _, ok := render("ma-nowhere", "ci-1").(server.RenderClusterIntent404ApplicationProblemPlusJSONResponse); !ok {
+		t.Errorf("a machine that is not the cluster's: %#v", render("ma-nowhere", "ci-1"))
 	}
 	conflict("a machine the agent did not render", render(h.ids[0], "ci-1"), "noCluster")
 	conflict("an import of another version", render(h.ids[1], "ci-old"), "version 9")

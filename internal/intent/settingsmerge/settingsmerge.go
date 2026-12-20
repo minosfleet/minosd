@@ -60,6 +60,22 @@ func (l Leaf) Node() *yaml.Node { return l.node }
 // Made says the leaf is a map a narrower !remove emptied.
 func (l Leaf) Made() bool { return l.made }
 
+// Empty says the leaf is an empty map or a null: it only states its path
+// and gives no value, under it or at it.
+func (l Leaf) Empty() bool { return l.empty }
+
+// Valued are the leaves that give a value: none that is Empty. A path
+// under an empty map is the base's, as ExtraAt reads it.
+func Valued(leaves []Leaf) []Leaf {
+	var out []Leaf
+	for _, l := range leaves {
+		if !l.empty {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
 // ValueAt is the value at key in the mapping m; nil when m is not a
 // mapping or holds no such key.
 func ValueAt(m *yaml.Node, key string) *yaml.Node { return valueAt(m, key) }

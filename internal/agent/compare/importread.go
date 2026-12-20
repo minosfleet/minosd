@@ -59,8 +59,9 @@ func (p *Pass) ReadImport(ctx context.Context, machines []string, contract strin
 			p.Log.Warn("agent: the digest key could not be read; the config import is sent without the reads' digests, and no apply request can be bound to it")
 		}
 	}
-	render := p.importRenderOf(ctx, r, in, machines, timeout)
 	total := 0
+	// The configurations read, kept only until the machines are rendered.
+	var raws [][]byte
 	// The machines read, loaded, for their settings; dropped when they are
 	// computed.
 	var live []config.Provider
@@ -69,14 +70,9 @@ func (p *Pass) ReadImport(ctx context.Context, machines []string, contract strin
 			return nil, false
 		}
 		rm, cfg, raw := p.importMachine(ctx, r, m, timeout)
-		if rm.Reason == "" {
-			rm.Rendered, rm.RenderedVersion, rm.RenderedReason = render.machine(ctx, r, m, raw)
-			if rm.RenderedReason != "" {
-				p.Log.Info("agent: a machine was not rendered from the intent for the config import", "machine", m, "why", rm.RenderedReason)
-			}
+		if rm.Reason != "" {
+			raw = nil
 		}
-		raw = nil //nolint:ineffassign,wastedassign // the configuration is not kept
-		_ = raw
 		if rm.Reason == "" && key != nil {
 			rm.Read = ReadDigest(key, m, rm.Text)
 		}
@@ -95,7 +91,23 @@ func (p *Pass) ReadImport(ctx context.Context, machines []string, contract strin
 		}
 		out = append(out, rm)
 		live = append(live, cfg)
+		if in != nil && in.Settings {
+			raws = append(raws, raw)
+		}
 	}
+	if render := importRenderOf(in, raws); render != nil {
+		for i := range out {
+			if out[i].Reason != "" {
+				continue
+			}
+			out[i].Rendered, out[i].RenderedVersion, out[i].RenderedReason = render.machine(out[i].Machine, raws[i])
+			if out[i].RenderedReason != "" {
+				p.Log.Info("agent: a machine was not rendered from the intent for the config import", "machine", out[i].Machine, "why", out[i].RenderedReason)
+			}
+		}
+	}
+	raws = nil //nolint:ineffassign,wastedassign // the configurations are not kept
+	_ = raws
 	settingsOf(out, live, contract)
 	live = nil //nolint:ineffassign,wastedassign // the configurations are not used again
 	_ = live
@@ -117,18 +129,24 @@ func (p *Pass) ReadImport(ctx context.Context, machines []string, contract strin
 		}
 		total += size
 	}
-	// So does the rendering, after the settings.
+	// So does the rendering, after the settings, counted as the link's
+	// pool counts it: 8 bytes for every machine and its reason. Each
+	// machine's share is first counted at the most it can take without
+	// its rendering (tooLarge is the longest reason), so that dropping a
+	// rendering never passes the bound.
+	for i := range out {
+		total += 8 + max(len(out[i].RenderedReason), len(linkclient.RenderedTooLarge))
+	}
 	for i := range out {
 		rm := &out[i]
 		if rm.Rendered == "" {
 			continue
 		}
-		size := len(rm.Rendered) + 8
-		if len(rm.Text)+len(rm.Settings)+len(rm.Rendered) > linkclient.MaxConfigImportText || total+size > linkclient.MaxConfigImportRead {
+		if len(rm.Text)+len(rm.Settings)+len(rm.Rendered) > linkclient.MaxConfigImportText || total+len(rm.Rendered) > linkclient.MaxConfigImportRead {
 			rm.Rendered, rm.RenderedVersion, rm.RenderedReason = "", 0, linkclient.RenderedTooLarge
-			size = len(rm.RenderedReason) + 8
+			continue
 		}
-		total += size
+		total += len(rm.Rendered)
 	}
 	for _, rm := range out {
 		if rm.SettingsReason != "" {

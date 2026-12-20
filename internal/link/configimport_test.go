@@ -240,6 +240,15 @@ func TestThePendingReadsAreBounded(t *testing.T) {
 	if whole, err := r.add("cl-2", 1, importID, 2, small, now.Add(configImportPendingFor+time.Second)); err != nil || whole != nil {
 		t.Errorf("a read was made whole across its time: %v, %v", whole, err)
 	}
+	// A rendering and its reason are counted with the machine.
+	rendered := &linkv1alpha1.ConfigImportMachine{Machine: "10.0.0.1", Text: "x", Rendered: strings.Repeat("r", 1000), RenderedVersion: 1}
+	if importMachineSize(rendered) < 1000+len("x") {
+		t.Errorf("the rendering is not counted: %d", importMachineSize(rendered))
+	}
+	reason := &linkv1alpha1.ConfigImportMachine{Machine: "10.0.0.1", Text: "x", RenderedReason: strings.Repeat("u", 64)}
+	if importMachineSize(reason) < 64+len("x") {
+		t.Errorf("the rendering's reason is not counted: %d", importMachineSize(reason))
+	}
 }
 
 // A machine of a read carries its read's digest only in its form, and

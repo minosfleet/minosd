@@ -188,3 +188,52 @@ func TestAHubWithoutImportCallsIsAskedOncePerSession(t *testing.T) {
 		t.Errorf("asked %d times in one session, want 1", n)
 	}
 }
+
+// An import is read with the cluster's intent only from a hub that takes
+// the settings and only when the intent is of the settings form; then the
+// intent ReadImport is given is the hub's, its version included.
+func TestAnImportIsReadWithTheSettingsIntent(t *testing.T) {
+	settingsIntent := &linkclient.Intent{Settings: true, Contract: "1.14", Version: 9, Patches: "machine: {}\n"}
+	for name, c := range map[string]struct {
+		settings bool
+		now      *linkclient.Intent
+		version  uint64
+	}{
+		"the settings form":             {true, settingsIntent, 9},
+		"a hub without the settings":    {false, settingsIntent, 0},
+		"an intent of the patches form": {true, &linkclient.Intent{Version: 3, Patches: "machine: {}\n"}, 0},
+		"no intent":                     {true, nil, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			link := &scripted{has: true, configImports: true, settings: c.settings, intentNow: c.now}
+			withImports(link, &linkclient.ConfigImportOffer{Request: "ci-000000000000000000000003", Machines: []string{"10.0.0.2"}})
+			f := newFixture(t, link)
+			importing(f, linkclient.ConfigImportAllowed, false)
+			var (
+				mu    sync.Mutex
+				given []*linkclient.Intent
+			)
+			read := f.agent.cfg.ReadImport
+			f.agent.cfg.ReadImport = func(ctx context.Context, machines []string, contract string, in *linkclient.Intent) ([]linkclient.ConfigImportMachine, bool) {
+				mu.Lock()
+				given = append(given, in)
+				mu.Unlock()
+				return read(ctx, machines, contract, in)
+			}
+			f.start()
+			f.eventually("the read sent", func() bool { return link.count("importread ") >= 1 })
+			f.end()
+			mu.Lock()
+			defer mu.Unlock()
+			if len(given) != 1 {
+				t.Fatalf("ReadImport was called %d times", len(given))
+			}
+			switch in := given[0]; {
+			case c.version == 0 && in != nil:
+				t.Errorf("ReadImport was given an intent: %+v", *in)
+			case c.version != 0 && (in == nil || in.Version != c.version || !in.Settings):
+				t.Errorf("ReadImport was given %+v, want the settings intent of version %d", in, c.version)
+			}
+		})
+	}
+}

@@ -103,3 +103,81 @@ func TestReadImportDropsARenderingPastTheBound(t *testing.T) {
 		t.Errorf("the text and the settings alone pass the bound: the test reads nothing")
 	}
 }
+
+// countingReader counts the machine reads of each address.
+type countingReader struct {
+	*reader
+	reads map[string]int
+}
+
+func (c *countingReader) MachineConfig(ctx context.Context, n string) ([]byte, error) {
+	c.reads[n]++
+	return c.reader.MachineConfig(ctx, n)
+}
+
+// The rendering reads nothing of its own: the bundle comes from a control
+// plane the import read, so every machine is read once; and an intent
+// with layers targeted by node labels, which the hub cannot show, is
+// rendered on no machine and reads no label.
+func TestReadImportRendersFromTheReadsItMade(t *testing.T) {
+	cp, w1, _, _ := settingsCluster(t)
+	r := &countingReader{reader: &reader{configs: map[string][]byte{"10.0.0.1": w1, "10.0.0.2": cp}}, reads: map[string]int{}}
+	p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	in := &linkclient.Intent{Settings: true, Contract: "1.14", Version: 5, Patches: "machine:\n  sysctls:\n    vm.everywhere: \"1\"\n"}
+	got, _ := p.ReadImport(context.Background(), []string{"10.0.0.1", "10.0.0.2"}, "", in)
+	if len(got) != 2 || got[0].Rendered == "" || got[1].Rendered == "" {
+		t.Fatalf("the machines were not rendered: %+v", got)
+	}
+	if r.reads["10.0.0.1"] != 1 || r.reads["10.0.0.2"] != 1 {
+		t.Errorf("machines read again for the rendering: %v", r.reads)
+	}
+	labels := *in
+	labels.Layers = []linkclient.Layer{{ID: "ly-l", Rank: linkclient.RankLabels, Labels: map[string]string{"pool": "a"}, Patches: "machine:\n  sysctls:\n    vm.l: \"1\"\n"}}
+	got, _ = p.ReadImport(context.Background(), []string{"10.0.0.1", "10.0.0.2"}, "", &labels)
+	for _, m := range got {
+		if m.Rendered != "" || m.RenderedReason != linkclient.RenderedUnknown {
+			t.Errorf("%s with a labels layer: %d bytes, reason %q", m.Machine, len(m.Rendered), m.RenderedReason)
+		}
+	}
+}
+
+// Renderings that would pass the read's bound are dropped and said
+// tooLarge, and the read sent stays within the bound as the hub's link
+// counts it: every field of every machine and 8 bytes each.
+func TestReadImportHoldsTheRenderingsToTheReadsBound(t *testing.T) {
+	file := "machine:\n  files:\n    - path: /var/big\n      op: create\n      permissions: 0o644\n      content: " + strings.Repeat("a", 200<<10) + "\n"
+	cp, _, _, _ := settingsClusterWith(t, file, "", "")
+	r := &reader{configs: map[string][]byte{}}
+	var machines []string
+	for i := range 28 {
+		m := "10.0.1." + string(rune('a'+i))
+		machines = append(machines, m)
+		r.configs[m] = cp
+	}
+	p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	in := &linkclient.Intent{Settings: true, Contract: "1.14", Version: 2, Patches: strings.Replace(file, "/var/big", "/var/other", 1)}
+	got, tooLarge := p.ReadImport(context.Background(), machines, "", in)
+	if tooLarge || len(got) != len(machines) {
+		t.Fatalf("too large %v, %d machines", tooLarge, len(got))
+	}
+	total, rendered, dropped := 0, 0, 0
+	for _, m := range got {
+		total += len(m.Text) + len(m.Machine) + len(m.Role) + len(m.Reason) + len(m.Read) + len(m.Settings) + len(m.SettingsReason) +
+			len(m.Contract) + len(m.Rendered) + len(m.RenderedReason) + 8
+		for _, o := range m.OwnedByUpgrades {
+			total += len(o.Document) + len(o.Path)
+		}
+		for _, c := range m.Contracts {
+			total += len(c.Contract) + 8
+		}
+		switch {
+		case m.Rendered != "":
+			rendered++
+		case m.RenderedReason == linkclient.RenderedTooLarge:
+			dropped++
+		}
+	}
+	if total > linkclient.MaxConfigImportRead || rendered == 0 || dropped == 0 {
+		t.Errorf("%d bytes of %d, %d rendered, %d dropped", total, linkclient.MaxConfigImportRead, rendered, dropped)
+	}
+}

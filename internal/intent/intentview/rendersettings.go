@@ -121,6 +121,10 @@ func settingsLines(text string) (func(doc string, names []string) int, error) {
 // the hub cannot tell.
 var ErrLabelLayers = errors.New("intentview: layers targeted by node labels")
 
+// ErrRenderingUnread says that the agent's rendering kept with an import
+// cannot be read back as a configuration.
+var ErrRenderingUnread = errors.New("intentview: the agent's rendering cannot be read")
+
 // RenderSettingsWhole gives a machine's whole configuration as the agent
 // rendered it from an intent of the settings form (rendered: Talos's base
 // and the settings, the cluster's secrets `!kept`, as a config import's
@@ -153,9 +157,10 @@ func RenderSettingsWhole(text string, layers []SetLayer, machines []server.Machi
 	if err != nil {
 		return out, true, err
 	}
+	valued := settingsmerge.Valued(merged.Leaves)
 	r, err := wholeimport.Render([]wholeimport.Layer{{Text: rendered}})
 	if err != nil {
-		return out, true, err
+		return out, true, ErrRenderingUnread
 	}
 	if len(r.Sources) > MaxRenderedFields {
 		return out, true, ErrRenderTooLarge
@@ -166,8 +171,8 @@ func RenderSettingsWhole(text string, layers []SetLayer, machines []server.Machi
 		if s.Line > 0 {
 			f.Line = ptrTo(int32(s.Line))
 		}
-		if settingsmerge.Sets(merged.Leaves, s.Path) {
-			if layer := settingsmerge.SourceOf(merged.Leaves, s.Path); layer != "" {
+		if settingsmerge.Sets(valued, s.Path) {
+			if layer := settingsmerge.SourceOf(valued, s.Path); layer != "" {
 				f.LayerId = ptrTo(layer)
 			}
 		} else {
