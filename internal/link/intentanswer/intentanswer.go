@@ -29,15 +29,23 @@ func Size(in *linkv1alpha1.ClusterIntent) int {
 	return proto.Size(&linkv1alpha1.IntentResponse{Reply: &linkv1alpha1.IntentResponse_Intent{Intent: in}})
 }
 
+// DigestBytes is the length of a digest on the link: "sha256:" and 64 hex
+// digits.
+const DigestBytes = len("sha256:") + 64
+
 // Bound is the size of the largest answer the hub may give for
 // in, whatever it resolves later: the address of every layer for one
-// machine at LongestAddress bytes, and the version at its widest. A layer
-// that names no machine is counted as it is. in is not changed.
+// machine at LongestAddress bytes, the version at its widest, and every
+// digest at DigestBytes, as the link always carries them. A layer that
+// names no machine is counted as it is. in is not changed.
 func Bound(in *linkv1alpha1.ClusterIntent) int {
 	wide := proto.Clone(in).(*linkv1alpha1.ClusterIntent)
 	wide.Version = math.MaxUint64
+	digest := strings.Repeat("d", DigestBytes)
+	wide.Digest = digest
 	addr := strings.Repeat("a", LongestAddress)
 	for _, l := range wide.GetLayers() {
+		l.Digest = digest
 		switch t := l.GetTarget().(type) {
 		case *linkv1alpha1.IntentLayer_Machine:
 			if t.Machine == nil {

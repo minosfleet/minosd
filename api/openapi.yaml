@@ -10640,6 +10640,7 @@ components:
         - notResolved
         - machineCovered
         - describedCluster
+        - tooLarge
       description: Why a config import cannot be read as a proposal or saved (409). New values may be added.
       x-enum-varnames:
         - ConfigImportConflictNotReady
@@ -10656,6 +10657,7 @@ components:
         - ConfigImportConflictNotResolved
         - ConfigImportConflictMachineCovered
         - ConfigImportConflictDescribedCluster
+        - ConfigImportConflictTooLarge
     ConfigImportCreate:
       type: object
       properties:

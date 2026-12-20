@@ -525,11 +525,12 @@ func fitsIntent(id, clusterID string, readAt time.Time, reading intent.ImportRea
 
 // proposalAnswer is the answer the link would give for an intent saved
 // from the parts (saveWhole): the text, and a layer for each part with a
-// target, with an id and digests of the length the save gives them.
+// target, with an id of the length the save gives it. Bound counts the
+// digests at their length on the link.
 func proposalAnswer(parts []wholeimport.Part) *linkv1alpha1.ClusterIntent {
-	out := &linkv1alpha1.ClusterIntent{Digest: textDigest(""), Form: string(server.IntentFormWhole)}
+	out := &linkv1alpha1.ClusterIntent{Form: string(server.IntentFormWhole)}
 	for _, p := range parts {
-		l := &linkv1alpha1.IntentLayer{Id: newID(layerPrefix), Patches: p.Text, Digest: textDigest(p.Text)}
+		l := &linkv1alpha1.IntentLayer{Id: newID(layerPrefix), Patches: p.Text}
 		switch p.Target.Kind {
 		case wholeimport.All:
 			out.Patches = p.Text

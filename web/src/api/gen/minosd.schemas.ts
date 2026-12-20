@@ -3161,6 +3161,7 @@ export const ConfigImportConflict = {
   ConfigImportConflictNotResolved: 'notResolved',
   ConfigImportConflictMachineCovered: 'machineCovered',
   ConfigImportConflictDescribedCluster: 'describedCluster',
+  ConfigImportConflictTooLarge: 'tooLarge',
 } as const;
 
 /**

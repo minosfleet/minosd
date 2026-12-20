@@ -1057,6 +1057,7 @@ const (
 	ConfigImportConflictNotResolved      ConfigImportConflict = "notResolved"
 	ConfigImportConflictNotWhole         ConfigImportConflict = "notWhole"
 	ConfigImportConflictRefusedParts     ConfigImportConflict = "refusedParts"
+	ConfigImportConflictTooLarge         ConfigImportConflict = "tooLarge"
 )
 
 // Valid indicates whether the value is a known member of the ConfigImportConflict enum.
@@ -1089,6 +1090,8 @@ func (e ConfigImportConflict) Valid() bool {
 	case ConfigImportConflictNotWhole:
 		return true
 	case ConfigImportConflictRefusedParts:
+		return true
+	case ConfigImportConflictTooLarge:
 		return true
 	default:
 		return false
