@@ -17,6 +17,7 @@ import (
 	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
+	"github.com/minosfleet/minosd/internal/machinekeys"
 	"github.com/minosfleet/minosd/internal/talosbase"
 	"github.com/minosfleet/minosd/internal/talostest"
 )
@@ -235,6 +236,7 @@ func TestSettingsPartsRefusals(t *testing.T) {
 		"no contract":     {Settings: true, Patches: ok.Patches},
 		"unknown":         {Settings: true, Contract: "1.99", Patches: ok.Patches},
 		"removal":         {Settings: true, Contract: "1.14", Patches: ok.Patches, Removals: []linkclient.Removal{{Names: []string{"machine", "x"}}}},
+		"layer removal":   {Settings: true, Contract: "1.14", Layers: []linkclient.Layer{{ID: "l", Rank: linkclient.RankMachine, Machine: "x", Patches: ok.Patches, Removals: []linkclient.Removal{{Names: []string{"machine", "x"}}}}}},
 		"secret":          {Settings: true, Contract: "1.14", Patches: "cluster:\n  token: abcdef.0123456789abcdef\n"},
 		"identity":        {Settings: true, Contract: "1.14", Patches: "cluster:\n  clusterName: other\n"},
 		"owned image":     {Settings: true, Contract: "1.14", Patches: "machine:\n  kubelet:\n    image: ghcr.io/siderolabs/kubelet:v1.0.0\n"},
@@ -276,18 +278,23 @@ func TestRenderSettingsRefusesAMarkerLeftInTheText(t *testing.T) {
 	}
 }
 
-// The merge of settings texts, narrower over broader: a narrower value
-// replaces the broader one at its path, under it and above it, maps merge
-// key by key, a document removed whole drops the broader values of it, and
-// a part that does not reach the machine adds nothing.
-func TestMergeSettings(t *testing.T) {
-	part := func(layer string, rank int, target, text string) Part {
-		p := Part{Layer: layer, Settings: true, Text: text, contract: "1.14"}
-		if layer != "" {
-			p.target = linkclient.Layer{ID: layer, Rank: rank, Machine: target, Role: target}
-		}
-		return p
+// settingsPart is a part of the settings form: the text ("" layer) or a
+// layer of the rank, aimed at target (a role or a machine's address).
+func settingsPart(layer string, rank int, target, text string) Part {
+	p := Part{Layer: layer, Settings: true, Text: text, contract: "1.14"}
+	if layer != "" {
+		p.target = linkclient.Layer{ID: layer, Rank: rank, Machine: target, Role: target}
 	}
+	return p
+}
+
+// The merge of settings texts, narrower over broader: a narrower value
+// replaces the broader one at its path and under it, is set inside a
+// broader map replaced whole, maps merge key by key, a document removed
+// whole drops the broader values of it, a part that does not reach the
+// machine adds nothing, and an empty map or a null changes nothing.
+func TestMergeSettings(t *testing.T) {
+	part := settingsPart
 	f := Facts{Address: "10.0.0.1", ControlPlane: true, RoleKnown: true}
 	parts := []Part{
 		part("", 0, "", "machine:\n  sysctls:\n    a: \"1\"\n    b: \"1\"\n  certSANs: [x]\n  kubelet:\n    extraArgs:\n      max-pods: \"10\"\n---\napiVersion: v1alpha1\nkind: EtcFileConfig\nname: f\ncontents: x\n"),
@@ -328,14 +335,45 @@ func TestMergeSettings(t *testing.T) {
 		t.Errorf("the merged text:\n%s", merged)
 	}
 
-	// A narrower value under a broader one replaces it: the broader
-	// value is above the path.
-	merged, _, _, err = MergeSettings([]Part{
+	// A narrower value under a broader map replaced whole is set inside
+	// it: the map keeps its other keys and stays replaced.
+	merged, leaves, _, err = MergeSettings([]Part{
 		part("", 0, "", "machine:\n  sysctls: !replace\n    z: \"1\"\n"),
 		part("cp", linkclient.RankRole, "controlplane", "machine:\n  sysctls:\n    y: \"2\"\n"),
 	}, f)
-	if err != nil || strings.Contains(merged, "z:") || !strings.Contains(merged, "y: \"2\"") || strings.Contains(merged, "!replace") {
-		t.Errorf("a broader value above the narrower one: %v\n%s", err, merged)
+	if err != nil || !strings.Contains(merged, "z: \"1\"") || !strings.Contains(merged, "y: \"2\"") || !strings.Contains(merged, "sysctls: !replace") {
+		t.Errorf("a broader map replaced whole above the narrower value: %v\n%s", err, merged)
+	}
+	if got := sourceOf(leaves, intent.Path{Document: "v1alpha1", Path: "machine.sysctls.y"}); got != "cp" {
+		t.Errorf("the value set inside comes from %q, want cp", got)
+	}
+	if got := sourceOf(leaves, intent.Path{Document: "v1alpha1", Path: "machine.sysctls.z"}); got != "" {
+		t.Errorf("the broader value comes from %q, want the text", got)
+	}
+
+	// An empty map and a null change nothing: the broader values stay.
+	for _, narrow := range []string{"machine:\n  sysctls: {}\n", "machine:\n  sysctls:\n", "machine: {}\n", "machine:\n  sysctls: ~\n"} {
+		merged, _, _, err = MergeSettings([]Part{
+			part("", 0, "", "machine:\n  sysctls:\n    a: \"1\"\n"),
+			part("cp", linkclient.RankRole, "controlplane", narrow),
+		}, f)
+		if err != nil || !strings.Contains(merged, "a: \"1\"") {
+			t.Errorf("%q wiped the broader settings: %v\n%s", narrow, err, merged)
+		}
+	}
+
+	// Under a broader value that cannot hold it, the parts are refused.
+	for name, texts := range map[string][2]string{
+		"a scalar":              {"machine:\n  install:\n    disk: /dev/sda\n", "machine:\n  install:\n    disk:\n      x: \"1\"\n"},
+		"a list":                {"machine:\n  certSANs: [a]\n", "machine:\n  certSANs:\n    x: \"1\"\n"},
+		"a kept value":          {"machine:\n  registries:\n    config:\n      r:\n        auth:\n          password: !kept\n", "machine:\n  registries:\n    config:\n      r:\n        auth:\n          password:\n            x: \"1\"\n"},
+		"a document removed":    {"apiVersion: v1alpha1\nkind: EtcFileConfig\nname: f\n$patch: delete\n", "apiVersion: v1alpha1\nkind: EtcFileConfig\nname: f\ncontents: x\n"},
+		"a map holding a patch": {"machine:\n  sysctls:\n    $patch: replace\n    a: \"1\"\n", "machine:\n  sysctls:\n    b: \"2\"\n"},
+	} {
+		_, _, _, err = MergeSettings([]Part{part("", 0, "", texts[0]), part("cp", linkclient.RankRole, "controlplane", texts[1])}, f)
+		if !errors.Is(err, ErrParts) {
+			t.Errorf("under %s: %v, want ErrParts", name, err)
+		}
 	}
 
 	// Maps merge key by key across parts that do not overlap.
@@ -360,5 +398,142 @@ func TestClusterOfReadsAControlPlane(t *testing.T) {
 	}
 	if c, err := ClusterOf(parts, machines[0]); err != nil || c == nil || c.contract != config.TalosVersion1_14 {
 		t.Errorf("a control plane's: %v", err)
+	}
+}
+
+// The merged settings render what Talos's patcher gives when the parts
+// are applied one after another, broader first: a narrower key under a
+// broader map replaced whole, under a broader removal, an empty map, a
+// null, and three parts on one map.
+func TestMergeSettingsIsThePartsAppliedInTurn(t *testing.T) {
+	raw := lineCluster(t, "1.14", "machine:\n  sysctls:\n    a: \"1\"\n")[0]
+	base, err := talosbase.Load(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := Facts{Address: "10.0.0.1", ControlPlane: true, RoleKnown: true}
+	for name, texts := range map[string][]string{
+		"inside a replaced map":      {"machine:\n  sysctls: !replace\n    z: \"1\"\n", "machine:\n  sysctls:\n    y: \"2\"\n"},
+		"after a removal":            {"machine:\n  sysctls: !remove\n", "machine:\n  sysctls:\n    y: \"2\"\n"},
+		"an empty map":               {"machine:\n  sysctls:\n    b: \"2\"\n", "machine:\n  sysctls: {}\n"},
+		"a null":                     {"machine:\n  sysctls:\n    b: \"2\"\n", "machine:\n  sysctls:\n"},
+		"a value after an empty map": {"machine:\n  sysctls: {}\n", "machine:\n  sysctls:\n    y: \"2\"\n"},
+		"an empty machine":           {"machine:\n  sysctls:\n    b: \"2\"\n", "machine: {}\n"},
+		"three on one map":           {"machine:\n  sysctls: !replace\n    z: \"1\"\n", "machine:\n  sysctls:\n    y: \"2\"\n", "machine:\n  sysctls:\n    z: \"3\"\n"},
+		"replaced again":             {"machine:\n  sysctls: !replace\n    z: \"1\"\n", "machine:\n  sysctls:\n    y: \"2\"\n", "machine:\n  sysctls: !replace\n    w: \"4\"\n"},
+	} {
+		var parts []Part
+		inTurn := base
+		for i, text := range texts {
+			switch i {
+			case 0:
+				parts = append(parts, settingsPart("", 0, "", text))
+			case 1:
+				parts = append(parts, settingsPart("cp", linkclient.RankRole, "controlplane", text))
+			default:
+				parts = append(parts, settingsPart("m", linkclient.RankMachine, f.Address, text))
+			}
+			s, err := talosbase.Compile([]byte(text))
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			if inTurn, err = talosbase.Render(inTurn, s); err != nil {
+				t.Fatalf("%s: in turn: %v", name, err)
+			}
+		}
+		merged, _, _, err := MergeSettings(parts, f)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		s, err := talosbase.Compile([]byte(merged))
+		if err != nil {
+			t.Fatalf("%s: the merged text: %v\n%s", name, err, merged)
+		}
+		once, err := talosbase.Render(base, s)
+		if err != nil {
+			t.Fatalf("%s: merged: %v", name, err)
+		}
+		if d, err := talosbase.Equal(inTurn, once); err != nil || len(d) != 0 {
+			t.Errorf("%s: the merge differs from the parts in turn at %q (%v)\n%s", name, d, err, merged)
+		}
+	}
+}
+
+// A value kept inside a list element must be the machine's: a machine
+// without the element, or with another one, is refused; one that holds
+// it renders.
+func TestRenderSettingsRefusesAKeptValueInAListTheMachineLacks(t *testing.T) {
+	link := "machine:\n  network:\n    interfaces: !replace\n      - interface: wg0\n        wireguard:\n          privateKey: !kept\n          listenPort: 51820\n"
+	key := strings.Repeat("C", 43) + "="
+	held := "machine:\n  network:\n    interfaces:\n      - interface: wg0\n        wireguard:\n          privateKey: " + key + "\n          listenPort: 51820\n"
+	another := "machine:\n  network:\n    interfaces:\n      - interface: eth9\n        mtu: 1400\n"
+	machines := lineCluster(t, "1.14", "", "", another)
+	withLink := lineCluster(t, "1.14", "", held)[1]
+	parts, err := SettingsParts(linkclient.Intent{Settings: true, Contract: "1.14", Patches: link})
+	if err != nil {
+		t.Fatalf("the settings are refused: %v", err)
+	}
+	c, err := ClusterOf(parts, machines[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := Facts{RoleKnown: true}
+	for name, raw := range map[string][]byte{"no link": machines[1], "another link": machines[2]} {
+		if _, _, err := RenderSettings(parts, worker, c, raw); !errors.Is(err, ErrKeptAbsent) {
+			t.Errorf("%s: %v, want ErrKeptAbsent", name, err)
+		}
+	}
+	if _, _, err := RenderSettings(parts, worker, c, withLink); err != nil {
+		t.Errorf("the machine that holds the link: %v", err)
+	}
+}
+
+// compareSettings holds a layer that names its machine by keys to the
+// machine while the keys give it alone: when they move, the machine is not
+// compared as the layer's.
+func TestCompareSettingsHoldsAMatchLayerToItsMachine(t *testing.T) {
+	owner := "machine:\n  sysctls:\n    net.core.somaxconn: \"4096\"\n"
+	machines := lineCluster(t, "1.14", "", owner, "")
+	p := settingsPass(machines, "v1.14.5")
+	imported := importOf(t, p, "1.14")
+	r := &keyReader{reader: &reader{tags: map[string]string{}, configs: map[string][]byte{}},
+		keys: map[string]machinekeys.Seen{"10.0.0.1": seenAt("10.0.0.1", "cp-1", "SN1"), "10.0.0.2": seenAt("10.0.0.2", "w-1", "SN2"), "10.0.0.3": seenAt("10.0.0.3", "w-2", "SN3")}}
+	for i, m := range machines {
+		r.tags[settingsAddrs[i]], r.configs[settingsAddrs[i]] = "v1.14.5", m
+	}
+	p.Open = func(context.Context) (observe.TalosReader, error) { return r, nil }
+	in := settingsIntent("1.14", "", nil)
+	in.Layers = []linkclient.Layer{
+		{ID: "m1", Rank: linkclient.RankMachine, Machine: "10.0.0.1", Patches: imported[0]},
+		matchLayer("ly-k", machinekeys.Keys{Hostname: "w-1"}, "10.0.0.2", imported[1]),
+		{ID: "m3", Rank: linkclient.RankMachine, Machine: "10.0.0.3", Patches: imported[2]},
+	}
+	in.Digest = intent.Digest("set")
+	got := p.Compare(context.Background(), in, settingsAddrs)
+	if len(got) != 3 || got[1].NotCompared || len(got[1].Paths) != 0 {
+		t.Fatalf("held to its machine: %+v", got)
+	}
+	if m := p.Match(context.Background(), in, settingsAddrs); len(m) != 1 || m[0].State != linkclient.MatchMatched || strings.Join(m[0].Machines, ",") != "10.0.0.2" {
+		t.Errorf("Match of a settings intent = %+v", m)
+	}
+	r.keys["10.0.0.2"], r.keys["10.0.0.3"] = seenAt("10.0.0.2", "w-9", "SN2"), seenAt("10.0.0.3", "w-1", "SN3")
+	got = p.Compare(context.Background(), in, settingsAddrs)
+	if len(got) != 3 || !(got[1].NotCompared || len(got[1].Paths) > 0) {
+		t.Errorf("the keys moved, and the machine is compared as the layer's: %+v", got[1])
+	}
+}
+
+// A settings intent without layers whose digest is not that of its text
+// is compared on no machine.
+func TestCompareSettingsRefusesAWrongDigest(t *testing.T) {
+	machines := lineCluster(t, "1.14", "", "", "")
+	p := settingsPass(machines, "v1.14.5")
+	in := settingsIntent("1.14", "machine:\n  sysctls:\n    a: \"1\"\n", nil)
+	if got := p.Compare(context.Background(), in, settingsAddrs); len(got) != 3 {
+		t.Fatalf("the right digest: %d reports", len(got))
+	}
+	in.Digest = intent.Digest("another text")
+	if got := p.Compare(context.Background(), in, settingsAddrs); got != nil {
+		t.Errorf("a wrong digest: %+v", got)
 	}
 }
