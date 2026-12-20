@@ -130,8 +130,13 @@ the hub keeps nothing, when one holds key material or a secret field,
 when a machine is named by its UUID, when the secrets bundle's file is
 among them, or when a path is hidden (a dot first); every variable is
 set in the file. `pull` writes the files back as pushed.
-Both keep the version in `.minosd-description.json`: a push over a
-description changed since then is refused. Pull again, or `--force`.
+Both keep the version and each file's SHA-256 in
+`.minosd-description.json`: a push over a description changed since
+then is refused (pull again, or `--force`). So is a pull that would
+replace a file edited since, or write into a directory that holds files
+and no such record (hidden entries, as `.git`, aside); `pull --force`
+replaces them. A layer file the description no longer names is removed
+when unedited; edited, it is named, and kept under `--force`.
 Keep that file out of git (`.gitignore`): committed, it makes the next
 CI checkout's push refuse.
 Only operators and admins of the cluster read the files.

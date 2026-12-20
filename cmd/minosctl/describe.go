@@ -48,13 +48,19 @@ agent compares and an apply request applies.
         refused (exit 1): pull again, or --force replaces it. The first
         push over an intent written apart is refused unless
         --replace-intent: from then on only pushes change the intent
-  minosctl describe pull --cluster-id ID --out DIR
+  minosctl describe pull --cluster-id ID --out DIR [--force]
         write the hub's description to DIR, the files as they were
-        pushed, and .minosd-description.json. With no description on
-        the hub, write the export of the cluster's intent instead, to
-        review and push with --replace-intent; the file then names the
-        intent's version, and the push is refused when the intent is
-        another version by then (pull again, or --force replaces it)
+        pushed, and .minosd-description.json with each file's SHA-256.
+        A file edited since the last pull, or a DIR with files and no
+        record (hidden entries aside), is refused unless --force; a
+        file the last pull wrote that is no longer named is removed,
+        unless edited. With no description on the hub, write the
+        export of the cluster's intent instead, to review and push
+        with --replace-intent; the record then names the intent's
+        version, and the push is refused when the intent is another
+        version by then (pull again, or push --force replaces it).
+        --force of pull replaces files here; --force of push, the
+        hub's version
   minosctl describe delete --cluster-id ID --version N
         delete the description on the hub, the version N you read and
         no later one. Nothing in the cluster changes; the intent stays

@@ -113,6 +113,12 @@ func TestDescribePushPullAndPlan(t *testing.T) {
 	if code, out, _ = run("describe", "plan", "-f", fileB); !strings.Contains(out, "files: as the hub keeps them, version 3") {
 		t.Errorf("after the refusal: %d\n%s", code, out)
 	}
+
+	// A pushed the files it holds, so a pull over A replaces them: its
+	// record names what the push sent.
+	if code, out, errOut = run("describe", "pull", "--out", a); code != 0 || !strings.Contains(out, "version 3") {
+		t.Errorf("a pull over a pushed directory: %d\n%s\n%s", code, out, errOut)
+	}
 }
 
 // descriptionHub answers reads of cluster cl-1 and its description, the
@@ -166,11 +172,15 @@ func TestDescribePullReplacesFilesWhole(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(out, "run.yaml"), []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	pull := func() (int, string) {
-		code, _, errOut := minosctl("describe", "pull", "--cluster-id", "cl-1", "--out", out, "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
+	pull := func(extra ...string) (int, string) {
+		code, _, errOut := minosctl(append([]string{"describe", "pull", "--cluster-id", "cl-1", "--out", out, "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)}, extra...)...)
 		return code, errOut
 	}
-	if code, errOut := pull(); code != 0 {
+	// run.yaml was not written by a pull: replaced only when forced.
+	if code, errOut := pull(); code != 1 || !strings.Contains(errOut, "run.yaml: here") {
+		t.Fatalf("over a file of yours: %d %s", code, errOut)
+	}
+	if code, errOut := pull("--force"); code != 0 {
 		t.Fatalf("%d %s", code, errOut)
 	}
 	st, err := os.Stat(filepath.Join(out, "run.yaml"))
