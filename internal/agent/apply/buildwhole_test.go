@@ -550,3 +550,27 @@ func TestBuildWholeWritesInTheMachinesOrder(t *testing.T) {
 		t.Errorf("the result is not in the machine's order:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// The built step names the field paths a change of the whole form touches,
+// each with a path, as the link takes a step's paths: a document the
+// rendering adds is named by its fields, not by its document alone (a path
+// "" would make the hub refuse every report of the run).
+func TestTheBuiltStepOfTheWholeFormNamesFields(t *testing.T) {
+	raw := node(t, "1.14", machine.TypeWorker, ownLabel["1.14"])
+	text := imported(t, raw) + "---\napiVersion: v1alpha1\nkind: StaticHostConfig\nname: 10.5.0.203\nhostnames:\n  - whole.example.invalid\n"
+	r := rendered(t, text)
+	w := want{whole: &r}
+	got := w.touched(raw, tags["1.14"])
+	field := false
+	for _, p := range got {
+		if p.Path == "" {
+			t.Errorf("the built step names %q without a field path", p.Document)
+		}
+		if p.Document == "StaticHostConfig/10.5.0.203" && p.Path == "hostnames" {
+			field = true
+		}
+	}
+	if !field {
+		t.Errorf("the added document's field is not named: %v", got)
+	}
+}
