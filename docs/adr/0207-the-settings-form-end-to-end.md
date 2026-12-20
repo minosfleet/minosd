@@ -40,6 +40,3 @@ nor apply it, and the agent's refusals stayed in its log.
   the console does not show them yet.
 - A line deleted from the settings reads as back to Talos's default.
 - An agent of an earlier release is given no settings intent.
-
-Later: 2026-12-21, ADR 0208: a rendering of the settings form answers
-the settings that reach the machine; preview and revert still refuse it.
