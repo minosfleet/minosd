@@ -221,7 +221,8 @@ func plain(n *yaml.Node) error {
 }
 
 // split is one document's deletions and values: nil for either when it
-// holds nothing but the header.
+// gives nothing; a document of its header alone gives its header as the
+// values.
 func split(doc *yaml.Node) (del, set *yaml.Node, err error) {
 	if doc.Kind != yaml.MappingNode {
 		return nil, nil, ErrNotSettings
@@ -260,10 +261,24 @@ func split(doc *yaml.Node) (del, set *yaml.Node, err error) {
 	if delBody == 0 {
 		del = nil
 	}
-	if setBody == 0 {
+	// A document of its header alone states that the machine holds it,
+	// with Talos's defaults: it is a value, kept in the values. A document
+	// with only removals is the base's, and gives none.
+	if setBody == 0 && (delBody > 0 || !namesKind(doc)) {
 		set = nil
 	}
 	return del, set, nil
+}
+
+// namesKind says whether a document's header names its kind: a document
+// other than the machine configuration.
+func namesKind(doc *yaml.Node) bool {
+	for i := 0; i+1 < len(doc.Content); i += 2 {
+		if doc.Content[i].Value == "kind" {
+			return true
+		}
+	}
+	return false
 }
 
 // deleteNode is `{$patch: delete}`.
