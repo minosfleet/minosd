@@ -539,7 +539,11 @@ func TestASettingsLogIsHeldToTheSettingsPaths(t *testing.T) {
 		t.Errorf("the paths kept: %q, want %q", got, want)
 	}
 	if b.PathsLeftOut == nil || int(*b.PathsLeftOut) != len(out) {
-		t.Errorf("the paths left out: %v, want %d", b.PathsLeftOut, len(out))
+		var n int32
+		if b.PathsLeftOut != nil {
+			n = *b.PathsLeftOut
+		}
+		t.Errorf("the paths left out: %d, want %d", n, len(out))
 	}
 }
 
