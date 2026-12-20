@@ -220,9 +220,10 @@ type Current struct {
 	// are judged by the checks of that form (CheckWhole, CheckWholeLayer).
 	Whole bool
 	// Settings says that the intent is of the settings form: judged by
-	// the checks of that form (ServesSettings). It covers every machine.
+	// the checks of that form (ServesSettings).
 	Settings bool
-	// Covers are the machines a version of the whole form covers (its
+	// Covers are the machines a version of the whole or the settings form
+	// covers (its
 	// machineIds); a machine of the cluster not among them is not in the
 	// configuration: an apply leaves it until it is imported.
 	Covers []string
@@ -230,9 +231,9 @@ type Current struct {
 
 // Covered says whether the set reaches the machine: every machine for a
 // set of the patches form or no set, the machines it covers for the whole
-// form.
+// and the settings form.
 func (c *Current) Covered(machineID string) bool {
-	if c == nil || !c.Whole {
+	if c == nil || !c.Whole && !c.Settings {
 		return true
 	}
 	for _, id := range c.Covers {

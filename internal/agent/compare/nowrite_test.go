@@ -99,6 +99,8 @@ var compareCalls = map[string]string{
 	"github.com/minosfleet/minosd/internal/intent/settingsmerge.SourceOf":             "the part that set a path, in memory",
 	"github.com/minosfleet/minosd/internal/intent/settingsmerge.DocID":                "a document's id, in memory",
 	"(github.com/minosfleet/minosd/internal/intent/settingsmerge.Leaf).Node":          "a merged value, in memory",
+	"(github.com/minosfleet/minosd/internal/intent/settingsmerge.Leaf).Made":          "says a merged value is a map a removal emptied",
+	"github.com/minosfleet/minosd/internal/intent/settingsmerge.ExtraAt":              "the part that takes a path away, in memory",
 }
 
 // reflectReads are what the comparison may use of package reflect: an

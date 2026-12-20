@@ -27,8 +27,9 @@ const (
 )
 
 // Difference is a path at which a machine is not what its rendering says,
-// with the part that set the path in the rendering ("" for Extra, and for
-// the intent's text). A Path of the document alone (Path.Path "") says that
+// with the part that set the path in the rendering ("" for the intent's
+// text, and for Extra but where the rendering says which part takes it
+// away, Rendering.TakenBy). A Path of the document alone (Path.Path "") says that
 // the document is on one side only: Absent, the rendering holds it and the
 // machine does not (an apply adds it); Extra, the machine holds it and the
 // rendering does not (an apply removes it). Its fields are listed besides.
@@ -97,6 +98,12 @@ func Compare(r Rendering, machine string) ([]Difference, error) {
 			}
 		}
 	}
+	takenBy := func(p intent.Path) string {
+		if r.TakenBy == nil {
+			return ""
+		}
+		return r.TakenBy(p)
+	}
 	var out []Difference
 	for _, id := range want.dorder {
 		if have.docs[id] == nil {
@@ -105,7 +112,8 @@ func Compare(r Rendering, machine string) ([]Difference, error) {
 	}
 	for _, id := range have.dorder {
 		if want.docs[id] == nil {
-			out = append(out, Difference{Path: intent.Path{Document: id}, State: Extra})
+			p := intent.Path{Document: id}
+			out = append(out, Difference{Path: p, State: Extra, Layer: takenBy(p)})
 		}
 	}
 	for _, key := range want.order {
@@ -142,7 +150,8 @@ func Compare(r Rendering, machine string) ([]Difference, error) {
 		}
 		// A document the rendering removes whole, or never had, holds its
 		// paths as extra too: an apply would remove them.
-		out = append(out, Difference{Path: intent.Path{Document: h.doc.id, Path: intent.RenderNames(h.names)}, State: Extra})
+		p := intent.Path{Document: h.doc.id, Path: intent.RenderNames(h.names)}
+		out = append(out, Difference{Path: p, State: Extra, Layer: takenBy(p)})
 	}
 	return out, nil
 }

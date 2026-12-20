@@ -872,10 +872,13 @@ func TestRenderSettingsCrossCheckCases(t *testing.T) {
 		"API server port":  {"cluster:\n  controlPlane:\n    localAPIServerPort: 7443\n", "cluster:\n  controlPlane:\n    localAPIServerPort: !remove\n"},
 		"a removal twice":  {"cluster:\n  controlPlane:\n    localAPIServerPort: !remove\n", "cluster:\n  controlPlane:\n    localAPIServerPort: !remove\n"},
 	} {
-		if _, err := renderOn(t, texts[0], texts[1]); err != nil {
+		// On the 1.13 contract: from 1.14 Talos takes the kubelet's and
+		// the API server's settings from documents of their own, and keeps
+		// what a removal of the old fields names (keeps.go).
+		if _, err := renderOnLine(t, "1.13", texts[0], texts[1]); err != nil {
 			t.Errorf("a removal of a value a broader part set (%s): %v", name, err)
 		}
-		out, inTurn := mergedAndInTurn(t, "1.14", texts[0], texts[1])
+		out, inTurn := mergedAndInTurn(t, "1.13", texts[0], texts[1])
 		if d, err := talosbase.Equal(inTurn, out); err != nil || len(d) > 0 {
 			t.Errorf("%s: the merge differs from the parts in turn at %q (%v)", name, d, err)
 		}
@@ -1012,7 +1015,7 @@ func TestSourceOfAMadeMap(t *testing.T) {
 		{"cluster:\n  controlPlane:\n    localAPIServerPort: 7443\n", "cluster:\n  controlPlane:\n    localAPIServerPort: !remove\n", "cluster.controlPlane."},
 		{"machine:\n  install:\n    disk: /dev/sdz\n", "machine:\n  install:\n    disk: !remove\n", "machine.install."},
 	} {
-		r, err := renderOn(t, c.common, c.layer)
+		r, err := renderOnLine(t, "1.13", c.common, c.layer)
 		if err != nil {
 			t.Fatal(err)
 		}

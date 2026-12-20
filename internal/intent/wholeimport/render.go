@@ -36,6 +36,11 @@ type Rendering struct {
 	// Documents are the ids of the documents the text holds, in its order,
 	// a document of its header alone included.
 	Documents []string
+	// TakenBy, when set, is the part that takes away a path or a document
+	// a machine holds and the text does not (a removal of the settings
+	// form): Compare names an extra one under it. Nil for the whole form,
+	// whose extra paths are named under no part.
+	TakenBy func(intent.Path) string
 }
 
 // ErrNotRendered says that the parts cannot be rendered: a narrower part

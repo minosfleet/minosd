@@ -164,19 +164,34 @@ func RenderSettings(parts []Part, f Facts, c *Cluster, raw []byte) (_ wholeimpor
 	}
 	rendered, err := renderSettings(m, texts, f.ControlPlane, c, raw)
 	var u *UnmergedError
-	if errors.As(err, &u) {
+	var k *TalosKeepsError
+	switch {
+	case errors.As(err, &u):
 		u.At = unmergedAt(leaves, u.diffs)
 		return wholeimport.Rendering{}, reached, u
-	}
-	if err != nil {
+	case errors.As(err, &k):
+		return wholeimport.Rendering{}, reached, k
+	case err != nil:
 		return wholeimport.Rendering{}, nil, err
 	}
 	r, err := wholeimport.Render([]wholeimport.Layer{{Text: rendered}})
 	if err != nil {
 		return wholeimport.Rendering{}, nil, ErrSettingsRender
 	}
+	if kept := keptInRendering(leaves, r); len(kept) > 0 {
+		return wholeimport.Rendering{}, reached, &TalosKeepsError{At: kept}
+	}
 	for i := range r.Sources {
 		r.Sources[i].Layer = sourceOf(leaves, r.Sources[i].Path)
+	}
+	// What the machine holds and the settings take away (a removal, a
+	// value replaced whole, a document deleted) is named under the part
+	// that takes it, as the hub holds the report to (settingsmerge.ExtraAt).
+	r.TakenBy = func(p intent.Path) string {
+		if layer, kind := settingsmerge.ExtraAt(leaves, p); kind == settingsmerge.ExtraTaken {
+			return layer
+		}
+		return ""
 	}
 	return r, reached, nil
 }
@@ -225,6 +240,11 @@ func renderSettings(m merge, texts []string, controlPlane bool, c *Cluster, raw 
 	}
 	if out, err = talosbase.Own(out, live, intent.SettingsOwned); err != nil {
 		return "", ErrSettingsRender
+	}
+	if kept, err := keptElsewhere(m.leaves, out); err != nil {
+		return "", ErrSettingsRender
+	} else if len(kept) > 0 {
+		return "", &TalosKeepsError{At: kept}
 	}
 	b, err := out.EncodeBytes(encoder.WithComments(encoder.CommentsDisabled))
 	if err != nil {

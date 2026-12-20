@@ -16,13 +16,15 @@ import (
 // them (settingsmerge): a difference is named under the part whose value
 // takes effect there (settingsmerge.SourceOf), and a path no value of the
 // settings gives is Talos's base, marked talosDefault: an apply puts the
-// base's value back there, as it takes away an extra path. The report is kept as named; the matching paths
-// are not listed.
+// base's value back there. An extra path is named under the part that
+// takes it away (a removal, a value replaced whole, a document deleted,
+// settingsmerge.ExtraAt), or, where no part does, marked talosDefault.
+// The report is kept as named; the matching paths are not listed.
 //
 // Settings the agent cannot give to the machine (their parts merge
-// otherwise than Talos applies them in turn, or a value they keep is not
-// on the machine) are a report of invalid entries only, each with one of
-// the two fixed messages, at a path the settings themselves name, a path
+// otherwise than Talos applies them in turn, a value they keep is not on
+// the machine, or Talos keeps a field they remove) are a report of invalid
+// entries only, each with one of the three fixed messages, at a path the settings themselves name, a path
 // above one, or a document alone.
 
 // CheckSettingsReport holds an agent's report of the settings form for one
@@ -61,7 +63,12 @@ func CheckSettingsReport(parts []WholePart, machineID string, reached []string, 
 	if err != nil {
 		return nil, fmt.Errorf("%w: the parts that reach the machine cannot be merged", ErrReport)
 	}
+	// The documents the settings name: by a value, or by their header
+	// alone (which states the document).
 	documents := map[string]bool{}
+	for _, id := range r.Documents {
+		documents[id] = true
+	}
 	for _, l := range r.Leaves {
 		documents[l.Document] = true
 	}
@@ -79,12 +86,21 @@ func CheckSettingsReport(parts []WholePart, machineID string, reached []string, 
 			if !namesExtra {
 				return nil, fmt.Errorf("%w: an extra path named where the cluster does not allow config imports", ErrReport)
 			}
-			if e.LayerId != nil || e.Path != "" && settingsmerge.Sets(r.Leaves, p) || e.Path == "" && documents[e.Document] {
+			switch layer, kind := settingsmerge.ExtraAt(r.Leaves, p); {
+			case kind == settingsmerge.ExtraTaken:
+				// A part takes it away (a removal, a value replaced
+				// whole, a document deleted): named under that part, as
+				// the agent names it, and not Talos's default.
+				if deref(e.LayerId) != layer || (e.LayerId != nil && *e.LayerId == "") {
+					return nil, fmt.Errorf("%w: a path a part takes away named under another part", ErrReport)
+				}
+			case kind == settingsmerge.ExtraBase && e.LayerId == nil:
+				// Neither the settings nor the base give it: an apply
+				// takes it away, back to Talos's default.
+				e.TalosDefault = ptrTo(true)
+			default:
 				return nil, fmt.Errorf("%w: an extra path the settings give, or under a layer", ErrReport)
 			}
-			// Neither the settings nor the base give it: an apply takes
-			// it away, back to Talos's default.
-			e.TalosDefault = ptrTo(true)
 		case e.State == server.IntentAbsent && e.Path == "":
 			// A document the rendering holds and the machine does not:
 			// of the settings, or of Talos's base.
@@ -111,7 +127,7 @@ func CheckSettingsReport(parts []WholePart, machineID string, reached []string, 
 }
 
 // checkSettingsInvalid holds a report of settings that cannot be given to
-// the machine: each entry invalid, with one of the two fixed messages,
+// the machine: each entry invalid, with one of the three fixed messages,
 // under no layer, at a path a part names or above one, or at a document a
 // part names or the machine configuration's. Each part is read alone: the
 // parts may not merge.
@@ -140,7 +156,7 @@ func checkSettingsInvalid(parts []settingsmerge.Part, entries []server.IntentPat
 		return false
 	}
 	for _, e := range entries {
-		if e.Message == nil || (*e.Message != core.MsgSettingsUnmerged && *e.Message != core.MsgSettingsKeptAbsent) {
+		if e.Message == nil || (*e.Message != core.MsgSettingsUnmerged && *e.Message != core.MsgSettingsKeptAbsent && *e.Message != core.MsgSettingsTalosKeeps) {
 			return nil, fmt.Errorf("%w: an invalid path without one of the settings' messages", ErrReport)
 		}
 		if e.LayerId != nil || e.TalosDefault != nil || !named(e) {
