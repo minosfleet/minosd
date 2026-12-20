@@ -32,7 +32,9 @@ import (
 //     comparison names the path extra and held to Talos's default; once
 //     applied, no machine holds it.
 //  4. machine.certSANs replaced with a new list (!replace) and applied:
-//     every machine holds exactly that list.
+//     every machine holds exactly that list. Then replaced again by a
+//     shorter list over the values the machines now hold: every machine
+//     holds exactly the second list, nothing of the first appended.
 //  5. A second sysctl in the settings, taken away from one worker by a
 //     !remove in a layer of that machine, and applied: every other
 //     machine holds it, that worker does not.
@@ -60,8 +62,12 @@ const (
 	e2eFormSettings = "settings"
 )
 
-// e2eSettingsSANs is the list step 4 puts in place of machine.certSANs.
-var e2eSettingsSANs = []string{"settings-e2e-a.invalid", "settings-e2e-b.invalid"}
+// e2eSettingsSANs is the list step 4 puts in place of machine.certSANs,
+// and e2eSettingsSANs2 the one it then puts over it.
+var (
+	e2eSettingsSANs  = []string{"settings-e2e-a.invalid", "settings-e2e-b.invalid"}
+	e2eSettingsSANs2 = []string{"settings-e2e-c.invalid"}
+)
 
 type e2eSettingsRun struct {
 	hub     *e2eHub
@@ -443,6 +449,22 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 	}
 	matching("after certSANs were replaced", v4, at)
 	t.Logf("settings: step 4: machine.certSANs replaced as version %d; every machine holds exactly %v", v4, e2eSettingsSANs)
+	// Over the values the machines now hold: a list Talos's merge would
+	// append to, replaced whole.
+	withSANs, err = settingsEdit(text, func(m *yaml.Node) { settingsSetList(m, []string{"machine", "certSANs"}, e2eSettingsSANs2, "!replace") })
+	if err != nil {
+		t.Fatalf("settings: %v", err)
+	}
+	v4 = replaceText("certSANs replaced again", withSANs)
+	waitReports(t, hub, r.base, v4, n)
+	at = applied("certSANs replaced again", v4)
+	for addr, h := range held() {
+		if !reflect.DeepEqual(h.sans, e2eSettingsSANs2) {
+			t.Errorf("settings: step 4: %s holds machine.certSANs %v after a second !replace; want exactly %v", addr, h.sans, e2eSettingsSANs2)
+		}
+	}
+	matching("after certSANs were replaced again", v4, at)
+	t.Logf("settings: step 4: machine.certSANs replaced again as version %d over held values; every machine holds exactly %v", v4, e2eSettingsSANs2)
 
 	// 5. A sysctl in the text, taken away from one worker by its layer.
 	gone := workers[len(workers)-1]
