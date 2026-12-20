@@ -71,7 +71,7 @@ func TestCheckSettingsReport(t *testing.T) {
 			e.TalosDefault = ptrTo(true)
 			return e
 		}()}, true},
-		"an invalid entry beside a difference":         {[]string{"cp"}, []server.IntentPathResult{msg(core.MsgSettingsUnmerged, at("machine.sysctls.a", server.IntentInvalid, "")), at("machine.sysctls.b", server.IntentAbsent, "")}, true},
+		"an invalid entry beside a difference":         {[]string{"cp"}, []server.IntentPathResult{msg(core.MsgSettingsUnmerged, at("machine.sysctls.a", server.IntentInvalid, "")), msg(core.MsgSettingsUnmerged, at("machine.sysctls.b", server.IntentAbsent, ""))}, true},
 		"an invalid entry with another message":        {[]string{"cp"}, []server.IntentPathResult{msg(core.MsgNotApplied, at("machine.sysctls.a", server.IntentInvalid, ""))}, true},
 		"an invalid entry at a path not named":         {[]string{"cp"}, []server.IntentPathResult{msg(core.MsgSettingsUnmerged, at("machine.kubelet", server.IntentInvalid, ""))}, true},
 		"an invalid entry under a named value":         {[]string{"cp"}, []server.IntentPathResult{msg(core.MsgSettingsUnmerged, at("machine.sysctls.a.b", server.IntentInvalid, ""))}, true},
