@@ -157,10 +157,17 @@ func RenderSettings(parts []Part, f Facts, c *Cluster, raw []byte) (_ wholeimpor
 	}
 	// A value the settings keep is the machine's: where the machine holds
 	// none there is nothing to keep, and the settings cannot be met.
-	if ok, err := keptHeld(leaves, raw); err != nil || !ok {
+	if missing, err := keptMissing(leaves, raw); err != nil {
 		return wholeimport.Rendering{}, nil, ErrKeptAbsent
+	} else if len(missing) > 0 {
+		return wholeimport.Rendering{}, reached, &KeptAbsentError{At: missing}
 	}
 	rendered, err := renderSettings(m, texts, f.ControlPlane, c, raw)
+	var u *UnmergedError
+	if errors.As(err, &u) {
+		u.At = unmergedAt(leaves, u.diffs)
+		return wholeimport.Rendering{}, reached, u
+	}
 	if err != nil {
 		return wholeimport.Rendering{}, nil, err
 	}
@@ -240,8 +247,13 @@ func renderSettings(m merge, texts []string, controlPlane bool, c *Cluster, raw 
 // patcher gives applying the parts one after another, at Paths (field
 // names, never a value; a name that may hold a key is left out), or that
 // Talos refuses the parts applied in turn (no path). It is
-// ErrSettingsUnmerged.
-type UnmergedError struct{ Paths []string }
+// ErrSettingsUnmerged. At are the same places as a report names them
+// (unmergedAt), set by RenderSettings.
+type UnmergedError struct {
+	Paths []string
+	At    []intent.Path
+	diffs []talosbase.Diff
+}
 
 func (e *UnmergedError) Error() string {
 	if len(e.Paths) == 0 {
@@ -277,14 +289,17 @@ func crossCheck(base, out config.Provider, texts, lists []string) error {
 	if err != nil {
 		return ErrSettingsRender
 	}
-	var paths []string
+	var (
+		paths []string
+		diffs []talosbase.Diff
+	)
 	for _, p := range d {
 		if !acceptedPath(lists, p) {
-			paths = append(paths, safePath(p))
+			paths, diffs = append(paths, safePath(p)), append(diffs, p)
 		}
 	}
 	if len(paths) > 0 {
-		return &UnmergedError{Paths: paths}
+		return &UnmergedError{Paths: paths, diffs: diffs}
 	}
 	return nil
 }
@@ -314,14 +329,85 @@ func safePath(d talosbase.Diff) string {
 // machine holds none: the machine cannot be given its settings.
 var ErrKeptAbsent = errors.New("compare: the settings keep a value the machine does not hold")
 
-// keptHeld says whether the machine (raw) holds a value at every place
-// the merged settings write !kept, also inside a value replaced whole and
-// inside a list element: there the machine must hold the same element
-// (sameListElement) with a value at that place. A !kept the machine does
-// not hold would be left out of what is applied, not kept.
-func keptHeld(leaves []SettingsLeaf, raw []byte) (bool, error) {
+// KeptAbsentError is ErrKeptAbsent with the places: the paths of the
+// settings' values that hold the !kept the machine does not hold.
+type KeptAbsentError struct{ At []intent.Path }
+
+func (e *KeptAbsentError) Error() string { return ErrKeptAbsent.Error() }
+
+func (e *KeptAbsentError) Is(target error) bool { return target == ErrKeptAbsent }
+
+// unmergedAt names the places of an UnmergedError as the hub takes them:
+// each at the value of the settings (a leaf) at or above it, or at itself
+// when it is above a value of the settings, or else at its document
+// alone. A name below a value of the settings, or of the base only, is
+// never named. With no place (Talos refused the parts in turn), the
+// machine configuration's document.
+func unmergedAt(leaves []SettingsLeaf, diffs []talosbase.Diff) []intent.Path {
+	var out []intent.Path
+	add := func(p intent.Path) {
+		if !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	for _, d := range diffs {
+		doc := reportDocument(d)
+		at := intent.RenderNames(d.Names)
+		best, depth, above := "", -1, false
+		for _, l := range leaves {
+			if l.Document != doc || len(l.Names) == 1 && l.Names[0] == "$patch" {
+				continue
+			}
+			lp := intent.RenderNames(l.Names)
+			switch {
+			case d.Only == "" && underOrAt(at, lp) && len(l.Names) > depth:
+				best, depth = lp, len(l.Names)
+			case d.Only == "" && underOrAt(lp, at):
+				above = true
+			}
+		}
+		switch {
+		case depth >= 0:
+			add(intent.Path{Document: doc, Path: best})
+		case above:
+			add(intent.Path{Document: doc, Path: at})
+		default:
+			add(intent.Path{Document: doc})
+		}
+	}
+	if len(out) == 0 {
+		out = append(out, intent.Path{Document: "v1alpha1"})
+	}
+	return out
+}
+
+// underOrAt says whether the path p is at q or under it.
+func underOrAt(p, q string) bool {
+	return p == q || strings.HasPrefix(p, q+".") || strings.HasPrefix(p, q+"[")
+}
+
+// reportDocument is a difference's document as a report names it: its
+// kind, "kind/name" for a named one, "v1alpha1" for the machine
+// configuration.
+func reportDocument(d talosbase.Diff) string {
+	if d.Kind == "v1alpha1" {
+		return d.Kind
+	}
+	if s := strings.SplitN(d.ID, "/", 3); len(s) == 3 && s[2] != "" && s[2] != "<nil>" {
+		return d.Kind + "/" + s[2]
+	}
+	return d.Kind
+}
+
+// keptMissing are the paths of the values of the merged settings that
+// write a !kept the machine (raw) does not hold, also inside a value
+// replaced whole and inside a list element: there the machine must hold
+// the same element (sameListElement) with a value at that place. A !kept
+// the machine does not hold would be left out of what is applied, not
+// kept.
+func keptMissing(leaves []SettingsLeaf, raw []byte) ([]intent.Path, error) {
 	if !slices.ContainsFunc(leaves, func(l SettingsLeaf) bool { return holdsKeptNode(l.Node()) }) {
-		return true, nil
+		return nil, nil
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	have := map[string]*yaml.Node{}
@@ -332,11 +418,12 @@ func keptHeld(leaves []SettingsLeaf, raw []byte) (bool, error) {
 			break
 		}
 		if err != nil || d.Kind != yaml.DocumentNode || len(d.Content) != 1 {
-			return false, ErrSettingsRender
+			return nil, ErrSettingsRender
 		}
 		id, _ := settingsmerge.DocID(d.Content[0])
 		have[id] = d.Content[0]
 	}
+	var missing []intent.Path
 	for _, l := range leaves {
 		if !holdsKeptNode(l.Node()) {
 			continue
@@ -346,10 +433,10 @@ func keptHeld(leaves []SettingsLeaf, raw []byte) (bool, error) {
 			at = valueAt(at, k)
 		}
 		if !keptUnder(l.Node(), at) {
-			return false, nil
+			missing = append(missing, intent.Path{Document: l.Document, Path: intent.RenderNames(l.Names)})
 		}
 	}
-	return true, nil
+	return missing, nil
 }
 
 func isKeptNode(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.Tag == talosbase.KeptTag }
