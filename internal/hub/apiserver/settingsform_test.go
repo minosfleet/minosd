@@ -60,6 +60,15 @@ func TestASettingsIntentGoesOnlyToAnAgentThatBuildsIt(t *testing.T) {
 	if in, _ := h.linkIntent(); in != nil {
 		t.Fatalf("a text the settings' checks refuse was given: %v", in)
 	}
+	// Nor is a set whose layer's text those checks refuse.
+	h.putSettings(settingsText, "1.14")
+	h.write(func(q store.Queries) error {
+		return q.PutIntentLayer(h.ctx, store.IntentLayer{ID: "ly-w", ClusterID: "cl-1", Target: `{"kind":"role","role":"worker"}`,
+			Patches: "machine:\n  token: abc\n", SavedByKind: "anonymous", Etag: "e"})
+	})
+	if in, _ := h.linkIntent(); in != nil {
+		t.Fatalf("a layer the settings' checks refuse was given: %v", in)
+	}
 }
 
 // An apply request on an intent of the settings form is refused while the
@@ -117,14 +126,16 @@ func TestASettingsApplyIsGatedAndBound(t *testing.T) {
 	report(h.ids[1], server.IntentPathResult{Document: "v1alpha1", Path: "machine.sysctls", State: server.IntentInvalid, Message: &msg})
 	conflict(create(nil), server.ApplyConflictIntentNotCompared)
 	report(h.ids[1])
+	var acked []server.ApplyWarning
 	resp := create(nil)
 	if p, ok := resp.(server.CreateApplyRequest409ApplicationProblemPlusJSONResponse); ok {
 		if p.Conflict != server.ApplyConflictWarningsNotAcknowledged || p.Warnings == nil {
 			t.Fatalf("want the warnings to acknowledge, got %#v", p)
 		}
-		resp = create(*p.Warnings)
+		acked = *p.Warnings
+		resp = create(acked)
 	}
-	h.made(resp)
+	first := h.made(resp)
 	offerAt := func(epoch int64) *linkv1alpha1.ApplyOffer {
 		t.Helper()
 		var o *linkv1alpha1.ApplyOffer
@@ -134,7 +145,19 @@ func TestASettingsApplyIsGatedAndBound(t *testing.T) {
 		})
 		return o
 	}
-	o := offerAt(epoch)
+	// A later session that does not say it builds the form is offered
+	// nothing, and the request ends refused.
+	later := h.agentSays(true)
+	if o := offerAt(later); o != nil {
+		t.Fatalf("offered to a session that did not say it builds the form: %v", o)
+	}
+	if r := h.read(first.Id); r.State != server.ApplyFailed || r.Reason == nil || *r.Reason != server.ApplyReasonIntentRefused {
+		t.Errorf("the request after the offer: %s %v, want failed %s", r.State, r.Reason, server.ApplyReasonIntentRefused)
+	}
+	// The session that says it is offered the next request.
+	h.write(func(q store.Queries) error { _, err := q.SetClusterAgentIntentSettings(h.ctx, "cl-1", later); return err })
+	h.made(create(acked))
+	o := offerAt(later)
 	if o == nil || o.GetIntentDigest() != digest {
 		t.Fatalf("not offered to the session that builds the form: %v", o)
 	}
@@ -149,11 +172,6 @@ func TestASettingsApplyIsGatedAndBound(t *testing.T) {
 	}
 	if len(o.GetShown()) != 2 {
 		t.Errorf("bound machines: %v", o.GetShown())
-	}
-	// A later session that does not say it builds the form is offered
-	// nothing.
-	if o := offerAt(h.agentSays(true)); o != nil {
-		t.Fatalf("offered to a session that did not say it builds the form: %v", o)
 	}
 }
 
