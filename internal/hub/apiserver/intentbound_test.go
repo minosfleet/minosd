@@ -3,11 +3,17 @@ package apiserver
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"math"
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/minosfleet/minosd/internal/api/server"
 	core "github.com/minosfleet/minosd/internal/intent"
+	intent "github.com/minosfleet/minosd/internal/intent/intentview"
+	"github.com/minosfleet/minosd/internal/intent/wholeimport"
 	"github.com/minosfleet/minosd/internal/link/intentanswer"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/store"
@@ -222,6 +228,93 @@ func TestAnImportIsHeldToTheAgentsReadAsItsSaveCountsIt(t *testing.T) {
 	}
 	if v := hubIntentOf(t, st.chosenHub).Version; v != 1 {
 		t.Errorf("a refused save left version %d", v)
+	}
+}
+
+// An import whose machines differ proposes a layer per role and one for a
+// machine of its own values; the proposal counts its layers as their save
+// counts them, and holds the answer the link gives for the saved intent
+// once it resolves the machine's address.
+func TestAnImportWithLayersIsHeldAsItsSaveCountsIt(t *testing.T) {
+	cp := bigRead(1<<10, "    cp: \"1\"\n")
+	wk := bigRead(1<<10, "    wk: \"1\"\n")
+	own := bigRead(1<<10, "    wk: \"1\"\n    mine: \"1\"\n")
+	st := newResolveStand(t, cp, [4]string{cp, wk, wk, own})
+	var prop importProposal
+	st.write(func(q store.Queries) error {
+		row, err := q.GetConfigImport(st.ctx, "cl-1", "ci-1")
+		if err != nil {
+			return err
+		}
+		// The first machine is the stand's control plane.
+		var reading intent.ImportReading
+		if err := json.Unmarshal([]byte(row.Reading.String), &reading); err != nil {
+			return err
+		}
+		reading.Machines[0].Role = string(server.Controlplane)
+		js, err := json.Marshal(reading)
+		if err != nil {
+			return err
+		}
+		row.Reading.String = string(js)
+		if ok, err := q.UpdateConfigImport(st.ctx, row); err != nil || !ok {
+			return fmt.Errorf("the reading's roles: %v %v", ok, err)
+		}
+		prop, err = proposeFrom(row)
+		return err
+	})
+	kinds := map[wholeimport.TargetKind]int{}
+	for _, p := range prop.parts {
+		kinds[p.Target.Kind]++
+	}
+	if kinds[wholeimport.OfRole] != 2 || kinds[wholeimport.OneMachine] != 1 {
+		t.Fatalf("the proposal's parts by kind: %v, want two roles and one machine", kinds)
+	}
+	bound := intentanswer.Bound(proposalAnswer(prop.parts))
+
+	key := "k-save"
+	resp, err := st.s.SaveConfigImport(st.op(), server.SaveConfigImportRequestObject{ClusterId: "cl-1", Id: "ci-1",
+		Params: server.SaveConfigImportParams{IdempotencyKey: &key}, Body: &server.ConfigImportSave{IntentVersion: ptr(int64(1))}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := resp.(server.SaveConfigImport201JSONResponse); !ok {
+		t.Fatalf("the save: %#v", resp)
+	}
+	if saved := boundNow(t, st.db, "cl-1"); saved != bound {
+		t.Errorf("the proposal counts %d bytes, its save %d", bound, saved)
+	}
+
+	// The answer the link builds resolves the machine layer's address
+	// (LinkIntent gives it only to an agent that said it compares the
+	// whole form); at the widest version it is still within what the
+	// proposal counted.
+	var in *linkv1alpha1.ClusterIntent
+	st.write(func(q store.Queries) error {
+		set, _, err := readIntentSet(st.ctx, q, "cl-1")
+		if err != nil {
+			return err
+		}
+		addrs, err := machineAddresses(st.ctx, q, "cl-1")
+		if err != nil {
+			return err
+		}
+		in, _, err = set.linkSet(addrs)
+		return err
+	})
+	var addrs int
+	for _, l := range in.GetLayers() {
+		if m := l.GetMachine(); m != nil && m.GetAddress() != "" {
+			addrs++
+		}
+	}
+	if addrs != 1 {
+		t.Fatalf("the link resolves %d machine layers' addresses, want 1", addrs)
+	}
+	widest := proto.Clone(in).(*linkv1alpha1.ClusterIntent)
+	widest.Version = math.MaxUint64
+	if n := intentanswer.Size(widest); n > bound {
+		t.Errorf("the link's answer takes %d bytes, more than the %d the proposal counts", n, bound)
 	}
 }
 
