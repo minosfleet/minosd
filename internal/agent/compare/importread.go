@@ -97,6 +97,9 @@ func (p *Pass) ReadImport(ctx context.Context, machines []string, contract strin
 	}
 	if render := importRenderOf(in, raws); render != nil {
 		for i := range out {
+			if ctx.Err() != nil {
+				return nil, false
+			}
 			if out[i].Reason != "" {
 				continue
 			}
@@ -129,14 +132,7 @@ func (p *Pass) ReadImport(ctx context.Context, machines []string, contract strin
 		}
 		total += size
 	}
-	// So does the rendering, after the settings, counted as the link's
-	// pool counts it: 8 bytes for every machine and its reason. Each
-	// machine's share is first counted at the most it can take without
-	// its rendering (tooLarge is the longest reason), so that dropping a
-	// rendering never passes the bound.
-	for i := range out {
-		total += 8 + max(len(out[i].RenderedReason), len(linkclient.RenderedTooLarge))
-	}
+	// So does the rendering, after the settings.
 	for i := range out {
 		rm := &out[i]
 		if rm.Rendered == "" {
@@ -147,6 +143,14 @@ func (p *Pass) ReadImport(ctx context.Context, machines []string, contract strin
 			continue
 		}
 		total += len(rm.Rendered)
+	}
+	// What the link counts decides (ConfigImportMachineSize: every field,
+	// the reasons and 8 bytes a machine included). Past its bound the
+	// largest rendering is dropped, then the largest settings, until the
+	// read fits; a read that does not fit without them is too large.
+	if !fitImport(out) {
+		p.Log.Warn("agent: the config import is larger than the agent sends; nothing of it is sent")
+		return nil, true
 	}
 	for _, rm := range out {
 		if rm.SettingsReason != "" {
@@ -207,4 +211,40 @@ func (p *Pass) importMachine(ctx context.Context, r observe.TalosReader, addr st
 		out.OwnedByUpgrades = append(out.OwnedByUpgrades, linkclient.ImportPath{Document: o.Document, Path: o.Path})
 	}
 	return out, cfg, raw
+}
+
+// fitImport holds a read to the link's bound as the link counts it:
+// renderings first, then settings, the largest first, are dropped and said
+// tooLarge until it fits. False when it does not fit without them.
+func fitImport(out []linkclient.ConfigImportMachine) bool {
+	size := 0
+	for _, m := range out {
+		size += linkclient.ConfigImportMachineSize(m)
+	}
+	for size > linkclient.MaxConfigImportRead {
+		r, s := -1, -1
+		for i, m := range out {
+			if m.Rendered != "" && (r < 0 || len(m.Rendered) > len(out[r].Rendered)) {
+				r = i
+			}
+			if m.Settings != "" && (s < 0 || len(m.Settings) > len(out[s].Settings)) {
+				s = i
+			}
+		}
+		i := r
+		if i < 0 {
+			i = s
+		}
+		if i < 0 {
+			return false
+		}
+		size -= linkclient.ConfigImportMachineSize(out[i])
+		if r >= 0 {
+			out[i].Rendered, out[i].RenderedVersion, out[i].RenderedReason = "", 0, linkclient.RenderedTooLarge
+		} else {
+			out[i].Settings, out[i].Contract, out[i].Contracts, out[i].SettingsReason = "", "", nil, linkclient.SettingsTooLarge
+		}
+		size += linkclient.ConfigImportMachineSize(out[i])
+	}
+	return true
 }

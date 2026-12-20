@@ -205,3 +205,19 @@ func (c *Client) ConfigImportRead(ctx context.Context, epoch uint64, stream, req
 	}
 	return ErrBadAnswer
 }
+
+// ConfigImportMachineSize is what the hub's link counts of a machine of a
+// read against MaxConfigImportRead: every field, and 8 bytes for the
+// machine and for each contract tried.
+func ConfigImportMachineSize(m ConfigImportMachine) int {
+	n := len(m.Text) + len(m.Machine) + len(m.Role) + len(m.Reason) + len(m.Read) +
+		len(m.Settings) + len(m.SettingsReason) + len(m.Contract) +
+		len(m.Rendered) + len(m.RenderedReason) + 8
+	for _, p := range m.OwnedByUpgrades {
+		n += len(p.Document) + len(p.Path)
+	}
+	for _, c := range m.Contracts {
+		n += len(c.Contract) + 8
+	}
+	return n
+}
