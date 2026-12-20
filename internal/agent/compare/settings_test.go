@@ -605,14 +605,139 @@ func TestCompareSettingsRefusesAWrongDigest(t *testing.T) {
 // control plane of a 1.14 cluster.
 func renderOn(t *testing.T, common, layer string) (wholeimport.Rendering, error) {
 	t.Helper()
-	machines := lineCluster(t, "1.14", "")
-	parts := []Part{settingsPart("", 0, "", common), settingsPart("cp", linkclient.RankRole, "controlplane", layer)}
+	return renderOnLine(t, "1.14", common, layer)
+}
+
+// renderOnLine is renderOn on a cluster of the line, made with its
+// contract.
+func renderOnLine(t *testing.T, line, common, layer string) (wholeimport.Rendering, error) {
+	t.Helper()
+	machines := lineCluster(t, line, "")
+	parts := linePartsOf(line, common, layer)
 	c, err := ClusterOf(parts, machines[0])
 	if err != nil {
 		t.Fatal(err)
 	}
 	r, _, err := RenderSettings(parts, Facts{Address: "10.0.0.1", ControlPlane: true, RoleKnown: true}, c, machines[0])
 	return r, err
+}
+
+// linePartsOf are a common part and a control-plane role layer of the
+// line's contract.
+func linePartsOf(line, common, layer string) []Part {
+	parts := []Part{settingsPart("", 0, "", common), settingsPart("cp", linkclient.RankRole, "controlplane", layer)}
+	for i := range parts {
+		parts[i].contract = line
+	}
+	return parts
+}
+
+// mergedAndInTurn are the control plane's base of a cluster of the line
+// with the merge of the two texts patched in as renderSettings patches
+// it (the merged text, then the made one), and with the texts patched in
+// one after another by Talos's patcher.
+func mergedAndInTurn(t *testing.T, line, common, layer string) (merged, inTurn config.Provider) {
+	merged, inTurn, _ = mergedInTurnAndBase(t, line, common, layer)
+	return merged, inTurn
+}
+
+// mergedInTurnAndBase is mergedAndInTurn and the base.
+func mergedInTurnAndBase(t *testing.T, line, common, layer string) (merged, inTurn, base config.Provider) {
+	t.Helper()
+	machines := lineCluster(t, line, "")
+	parts := linePartsOf(line, common, layer)
+	c, err := ClusterOf(parts, machines[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	live, err := talosbase.Load(machines[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := talosbase.InputsOf(live, c.contract)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err = talosbase.Base(in, c.bundle, machine.TypeControlPlane)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if base, err = talosbase.Strip(base, intent.SettingsOwned); err != nil {
+		t.Fatal(err)
+	}
+	m, err := mergeSettings(parts, Facts{Address: "10.0.0.1", ControlPlane: true, RoleKnown: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch := func(c config.Provider, texts ...string) config.Provider {
+		for _, text := range texts {
+			if text == "" {
+				continue
+			}
+			s, err := talosbase.Compile([]byte(text))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c, err = talosbase.Render(c, s); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return c
+	}
+	return patch(base, m.merged, m.made), patch(base, common, layer), base
+}
+
+// A narrower !remove that empties a map a broader part made leaves the
+// map in place, empty, as Talos's patcher does in turn, whatever Talos
+// then makes of it: on 1.13 an emptied CNI section is neither "none" nor
+// the default CNI (Talos's validation refuses the missing name, as in
+// turn); an emptied evictionHard stays `{}` (no thresholds, where a
+// missing one is the kubelet's defaults); on 1.14 an emptied v1alpha1
+// kubelet section beside the KubeletConfig document is refused by
+// Talos's validation, the refusal talosctl would meet applying the parts
+// in turn.
+func TestMergeSettingsLeavesTheMapARemovalEmptied(t *testing.T) {
+	for _, c := range []struct {
+		name, line, common, layer, want string
+		// refusal is a word of Talos's validation refusal, "" for none.
+		refusal string
+	}{
+		{"CNI", "1.13", "cluster:\n  network:\n    cni:\n      name: none\n", "cluster:\n  network:\n    cni:\n      name: !remove\n", "cni: {}", "cni name"},
+		{"evictionHard", "1.13", "machine:\n  kubelet:\n    extraConfig:\n      evictionHard:\n        memory.available: 100Mi\n", "machine:\n  kubelet:\n    extraConfig:\n      evictionHard:\n        memory.available: !remove\n", "evictionHard: {}", ""},
+		{"evictionHard stated", "1.13", "machine:\n  kubelet:\n    extraConfig:\n      evictionHard: {}\n", "machine:\n  kubelet:\n    extraConfig:\n      evictionHard:\n        memory.available: !remove\n", "evictionHard: {}", ""},
+		{"kubelet image", "1.14", "machine:\n  kubelet:\n    image: ghcr.io/siderolabs/kubelet:v1.0.0\n", "machine:\n  kubelet:\n    image: !remove\n", "kubelet: {}", "already set in v1alpha1 config (.machine.kubelet)"},
+	} {
+		out, inTurn, base := mergedInTurnAndBase(t, c.line, c.common, c.layer)
+		if d, err := talosbase.Equal(inTurn, out); err != nil || len(d) > 0 {
+			t.Errorf("%s: the merge differs from the parts in turn at %q (%v)", c.name, d, err)
+		}
+		b, err := out.EncodeBytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), c.want) {
+			t.Errorf("%s: the merge does not hold %q", c.name, c.want)
+		}
+		r, err := renderOnLine(t, c.line, c.common, c.layer)
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		} else if !strings.Contains(r.Text, c.want) {
+			t.Errorf("%s: the rendering does not hold %q", c.name, c.want)
+		}
+		if c.name == "CNI" && strings.Contains(r.Text, "name: none") {
+			t.Errorf("CNI: the rendering keeps the removed name")
+		}
+		if got, want := problems(out), problems(inTurn); !slices.Equal(got, want) {
+			t.Errorf("%s: Talos's validation of the merge %q, of the parts in turn %q", c.name, got, want)
+		}
+		// The base lacks the images upgrades own: what the merge adds to
+		// its refusals is judged.
+		refusals := added(problems(base), problems(out))
+		t.Logf("%s: Talos's validation adds %q", c.name, refusals)
+		if got := strings.Join(refusals, "; "); c.refusal == "" && got != "" || !strings.Contains(got, c.refusal) {
+			t.Errorf("%s: Talos's validation refuses %q, want a refusal of %q", c.name, got, c.refusal)
+		}
+	}
 }
 
 // The merged settings are taken only as Talos's patcher gives the parts
@@ -703,9 +828,14 @@ func TestRenderSettingsCrossCheckCases(t *testing.T) {
 		"install disk":     {"machine:\n  install:\n    disk: /dev/sdz\n", "machine:\n  install:\n    disk: !remove\n"},
 		"kubelet argument": {"machine:\n  kubelet:\n    extraArgs:\n      a: \"1\"\n", "machine:\n  kubelet:\n    extraArgs:\n      a: !remove\n"},
 		"API server port":  {"cluster:\n  controlPlane:\n    localAPIServerPort: 7443\n", "cluster:\n  controlPlane:\n    localAPIServerPort: !remove\n"},
+		"a removal twice":  {"cluster:\n  controlPlane:\n    localAPIServerPort: !remove\n", "cluster:\n  controlPlane:\n    localAPIServerPort: !remove\n"},
 	} {
 		if _, err := renderOn(t, texts[0], texts[1]); err != nil {
 			t.Errorf("a removal of a value a broader part set (%s): %v", name, err)
+		}
+		out, inTurn := mergedAndInTurn(t, "1.14", texts[0], texts[1])
+		if d, err := talosbase.Equal(inTurn, out); err != nil || len(d) > 0 {
+			t.Errorf("%s: the merge differs from the parts in turn at %q (%v)", name, d, err)
 		}
 	}
 	r, err := renderOn(t, "machine:\n  network: !replace\n    nameservers: [1.1.1.1]\n", "machine:\n  network:\n    nameservers: [8.8.8.8]\n")
@@ -729,12 +859,79 @@ func TestMergeSettingsMarksAListReplacedWhole(t *testing.T) {
 	}
 	want := listKey("v1alpha1", []string{"machine", "certSANs"})
 	for n, wantMarked := range map[int]bool{2: true, 3: false, 4: false} {
-		_, _, _, lists, err := mergeSettings(parts[:n], f)
+		m, err := mergeSettings(parts[:n], f)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if slices.Contains(lists, want) != wantMarked {
-			t.Errorf("after %d parts: marked %q, want marked %v", n, lists, wantMarked)
+		if slices.Contains(m.lists, want) != wantMarked {
+			t.Errorf("after %d parts: marked %q, want marked %v", n, m.lists, wantMarked)
 		}
+	}
+}
+
+// A machine the merge refuses is said in the log once, not on every
+// pass, and again when the intent's digest or the paths change, when the
+// machine was rendered in between, or when it left the pass's members and
+// came back. The log names field names, never a value.
+func TestCompareSaysAnUnmergedMachineOnce(t *testing.T) {
+	machines := lineCluster(t, "1.14", "", "", "")
+	p := settingsPass(machines, "v1.14.5")
+	var log bytes.Buffer
+	p.Log = slog.New(slog.NewTextHandler(&log, nil))
+	common := "machine:\n  certSANs: [a.example]\ncluster:\n  controlPlane:\n    localAPIServerPort: 7443\n"
+	const (
+		zero    = "cluster:\n  controlPlane:\n    localAPIServerPort: 0\n"
+		renders = "machine:\n  certSANs: [b.example]\n"
+	)
+	said := 0
+	pass := func(step, layer, digest string, all []string, want int) {
+		t.Helper()
+		in := settingsIntent("1.14", common, []string{layer})
+		in.Digest = digest
+		p.CompareAmong(context.Background(), in, settingsAddrs, all)
+		got := strings.Count(log.String(), "merge otherwise than Talos")
+		if got-said != want {
+			t.Errorf("%s: said %d times, want %d\n%s", step, got-said, want, log.String())
+		}
+		said = got
+	}
+	pass("first", zero, "d1", settingsAddrs, 1)
+	pass("the same again", zero, "d1", settingsAddrs, 0)
+	pass("another digest", zero, "d2", settingsAddrs, 1)
+	pass("rendered", renders, "d2", settingsAddrs, 0)
+	pass("refused after it rendered", zero, "d2", settingsAddrs, 1)
+	p.CompareAmong(context.Background(), settingsIntent("1.14", common, []string{zero}), nil, settingsAddrs[1:])
+	pass("back among the members", zero, "d2", settingsAddrs, 1)
+	// Other paths of the same digest are said again.
+	p.sayUnmerged("10.0.0.1", "d2", []string{"v1alpha1 machine.install.wipe"})
+	p.sayUnmerged("10.0.0.1", "d2", []string{"v1alpha1 machine.install.wipe"})
+	if got := strings.Count(log.String(), "merge otherwise than Talos"); got-said != 1 {
+		t.Errorf("other paths: said %d times, want 1", got-said)
+	}
+	if strings.Contains(log.String(), "a.example") || strings.Contains(log.String(), "7443") {
+		t.Errorf("the log holds a value:\n%s", log.String())
+	}
+}
+
+// The map a removal emptied gives way as an empty map does: a later
+// narrower value under it is set on its own, and a broader removal
+// twice makes no map.
+func TestMergeSettingsMadeGivesWay(t *testing.T) {
+	f := Facts{Address: "10.0.0.1", ControlPlane: true, RoleKnown: true}
+	common := settingsPart("", 0, "", "machine:\n  install:\n    disk: /dev/sdz\n")
+	role := settingsPart("cp", linkclient.RankRole, "controlplane", "machine:\n  install:\n    disk: !remove\n")
+	m, err := mergeSettings([]Part{common, role}, f)
+	if err != nil || m.made != "machine:\n  install: {}\n" {
+		t.Errorf("a removal of a value a broader part set: made %q (%v)", m.made, err)
+	}
+	image := settingsPart("m", linkclient.RankMachine, f.Address, "machine:\n  install:\n    image: example.org/installer:v1\n")
+	m, err = mergeSettings([]Part{common, role, image}, f)
+	if err != nil || m.made != "" || !strings.Contains(m.merged, "image: example.org/installer:v1") {
+		t.Errorf("a value under the emptied map: made %q, merged %q (%v)", m.made, m.merged, err)
+	}
+	twice := settingsPart("", 0, "", "machine:\n  install:\n    disk: !remove\n")
+	m, err = mergeSettings([]Part{twice, role}, f)
+	if err != nil || m.made != "" {
+		t.Errorf("a removal under a removal: made %q (%v)", m.made, err)
 	}
 }

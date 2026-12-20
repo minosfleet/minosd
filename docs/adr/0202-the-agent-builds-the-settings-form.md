@@ -17,10 +17,10 @@ default.
   without a contract it knows. The other forms keep their builds.
 - A machine's settings are the text and the layers that reach it, merged
   narrower over broader; a narrower list replaces the broader one whole,
-  where talosctl appends. The agent also applies the parts one after
-  another with Talos's patcher and refuses the machine where the two
-  results differ elsewhere (a section a removal emptied counts as
-  missing), naming the paths in the agent's log; the hub's reason word
+  where talosctl appends; a narrower removal leaves the map it empties,
+  as Talos does. The agent also applies the parts one after another with
+  Talos's patcher and refuses the machine where the two results differ
+  elsewhere, naming the paths in the agent's log; the hub's reason word
   comes later. `!replace` or `!remove` says such a value exactly.
   The text reaches every machine.
 - The agent makes the base from the machine's own inputs, the contract

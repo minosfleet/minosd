@@ -245,6 +245,7 @@ func (p *Pass) compareSettings(ctx context.Context, in linkclient.Intent, machin
 		p.Log.Warn("agent: this agent's checks refuse the intent (its version may be older than the hub's); nothing is compared", "version", in.Version)
 		return nil
 	}
+	p.keepSaid(all)
 	if len(machines) == 0 {
 		return nil
 	}
@@ -268,6 +269,8 @@ func (p *Pass) compareSettings(ctx context.Context, in linkclient.Intent, machin
 		var u *UnmergedError
 		if errors.As(err, &u) {
 			p.sayUnmerged(f.Address, in.Digest, u.Paths)
+		} else {
+			p.forgetSaid(f.Address)
 		}
 		return r, reached, err
 	}
@@ -314,7 +317,8 @@ func (p *Pass) clusterOf(ctx context.Context, r observe.TalosReader, parts []Par
 
 // sayUnmerged logs, once per machine, intent digest and paths, that the
 // settings' merge refuses the machine. Field names only: the owner says
-// the value with !replace or !remove at these paths.
+// the value with !replace or !remove at these paths. It is said again
+// once the machine was rendered otherwise in between (forgetSaid).
 func (p *Pass) sayUnmerged(machine, digest string, paths []string) {
 	key := digest + "\x00" + strings.Join(paths, "\x00")
 	p.saidMu.Lock()
@@ -327,4 +331,24 @@ func (p *Pass) sayUnmerged(machine, digest string, paths []string) {
 	if !same {
 		p.Log.Warn("agent: the settings' layers merge otherwise than Talos applies them one after another; say the value exactly with !replace or !remove", "machine", machine, "paths", paths)
 	}
+}
+
+// forgetSaid drops what the log said of a machine the merge no longer
+// refuses, so that a later refusal is said again.
+func (p *Pass) forgetSaid(machine string) {
+	p.saidMu.Lock()
+	delete(p.said, machine)
+	p.saidMu.Unlock()
+}
+
+// keepSaid drops what the log said of the machines that are not among
+// members, the machines of the pass: a machine that left is forgotten.
+func (p *Pass) keepSaid(members []string) {
+	p.saidMu.Lock()
+	for m := range p.said {
+		if !slices.Contains(members, m) {
+			delete(p.said, m)
+		}
+	}
+	p.saidMu.Unlock()
 }
