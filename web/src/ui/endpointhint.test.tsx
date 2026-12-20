@@ -43,7 +43,7 @@ describe("the hint for the API servers' addresses", () => {
   it("names the cluster endpoint and the commands when the conditions carry the code", async () => {
     hub(["no-api-server-addresses"]);
     show();
-    expect(await screen.findByText(/Talos holds no address of an API server/)).toBeTruthy();
+    expect(await screen.findByText(/Talos holds no API server address/)).toBeTruthy();
     expect(screen.getByText(/apply and upgrade refuse that list/)).toBeTruthy();
     expect(document.body.textContent).toContain("get endpoints kube-apiserver");
   });
