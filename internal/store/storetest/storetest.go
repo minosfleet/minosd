@@ -458,6 +458,17 @@ func Run(t *testing.T, d Dialect) {
 			}
 			return nil
 		})
+		// The hub's own word for an agent that matches keys only.
+		outdated := store.IntentMatch{LayerID: "ly-2", ClusterID: "cl-1", KeysDigest: "sha256:e", State: store.IntentMatchAgentOutdated,
+			Machines: "[]", HeardAt: 40}
+		write(t, s, func(q store.Queries) error { return q.UpsertIntentMatch(ctx, outdated) })
+		read(t, s, func(q store.Queries) error {
+			all, err := q.ListIntentMatches(ctx, "cl-1")
+			if err != nil || len(all) != 2 || all[1] != outdated {
+				t.Errorf("listed %+v, %v", all, err)
+			}
+			return nil
+		})
 		// What firmware or a bug would write against the checks is refused.
 		for name, bad := range map[string]store.IntentMatch{
 			"matched without a machine": {LayerID: "ly-1", ClusterID: "cl-1", KeysDigest: "d", State: store.IntentMatchMatched, Machines: "[]", HeardAt: 1},
@@ -468,6 +479,7 @@ func Run(t *testing.T, d Dialect) {
 			"a layer that is not":       {LayerID: "ly-9", ClusterID: "cl-1", KeysDigest: "d", State: store.IntentMatchNone, Machines: "[]", HeardAt: 1},
 			"other role, no machine":    {LayerID: "ly-1", ClusterID: "cl-1", KeysDigest: "d", State: store.IntentMatchOtherRole, Machines: "[]", HeardAt: 1},
 			"other role, two":           {LayerID: "ly-1", ClusterID: "cl-1", KeysDigest: "d", State: store.IntentMatchOtherRole, Machines: `["a","b"]`, HeardAt: 1},
+			"outdated with a machine":   {LayerID: "ly-1", ClusterID: "cl-1", KeysDigest: "d", State: store.IntentMatchAgentOutdated, Machines: `["a"]`, HeardAt: 1},
 		} {
 			if err := s.Write(ctx, func(q store.Queries) error { return q.UpsertIntentMatch(ctx, bad) }); err == nil {
 				t.Errorf("%s: kept", name)

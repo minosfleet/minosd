@@ -98,6 +98,8 @@ export function matchedWords(m: IntentLayerMatched | undefined, nameOf: (id: str
       return `${m.machineIds.length} machines have these keys: ${m.machineIds.map(nameOf).join(", ")}`;
     case "unread":
       return "a machine's keys could not be read";
+    case "agentOutdated":
+      return "the agent is older than the hub and cannot hold this layer to its role: the layer reaches no machine until the agent is updated";
     default:
       return "not matched by the agent yet";
   }

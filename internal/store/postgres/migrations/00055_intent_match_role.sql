@@ -17,7 +17,7 @@ $$;
 -- +goose StatementEnd
 
 ALTER TABLE cluster_intent_matches ADD CONSTRAINT cluster_intent_matches_state_check
-    CHECK (state IN ('matched', 'none', 'several', 'unread', 'otherRole'));
+    CHECK (state IN ('matched', 'none', 'several', 'unread', 'otherRole', 'agentOutdated'));
 ALTER TABLE cluster_intent_matches ADD CONSTRAINT cluster_intent_matches_one_check
     CHECK (state NOT IN ('matched', 'otherRole') OR json_array_length(machines::json) = 1);
 ALTER TABLE cluster_intent_matches ADD CONSTRAINT cluster_intent_matches_several_check

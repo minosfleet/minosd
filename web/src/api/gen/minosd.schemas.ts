@@ -2129,6 +2129,61 @@ export interface DescriptionLayer {
 }
 
 /**
+ * The keys a machine is named by, the owner's own names for it: each key given must be the
+ * machine's, a key not given is not compared. At least one. The agent compares them in the cluster
+ * with what it reads of each machine; none of a machine's keys leaves the cluster. A machine's
+ * SMBIOS UUID is not a key here: it is the secret input of the key Talos derives for disks
+ * encrypted with nodeID, and this hub never takes it.
+ */
+export interface IntentLayerMatch {
+  /**
+     * The machine's host name, as Talos says it; compared exactly.
+     * @minLength 1
+     * @maxLength 253
+     */
+  hostname?: string;
+  /**
+     * The address the hub names the machine by (its node IP), an IPv4 or IPv6 address.
+     * @minLength 2
+     * @maxLength 45
+     */
+  address?: string;
+  /**
+     * A MAC address: six pairs of hex digits, separated by colons or dashes, in either case. The
+     * permanent address of a physical link of the machine, or its hardware address where the driver
+     * gives none. Kept in lowercase with colons.
+     * @pattern ^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$
+     */
+  mac?: string;
+  /**
+     * The system serial number (SMBIOS), compared exactly. A placeholder that many machines carry
+     * ("To Be Filled By O.E.M.", "Default string", "0123456789", all zeros) is refused.
+     * @minLength 1
+     * @maxLength 128
+     */
+  serial?: string;
+  [key: string]: unknown;
+}
+
+/**
+ * A described machine its agent found of the other role than the description gives.
+ */
+export interface DescriptionRoleMismatch {
+  /**
+     * The machine's name in the description the hub keeps.
+     * @maxLength 63
+     */
+  name: string;
+  /** The keys the machine is matched by, as the hub keeps them. */
+  match: IntentLayerMatch;
+  /** The role the description gives it. */
+  described: MachineRole;
+  /** The role the machine is, as its agent read it from Talos. */
+  actual: MachineRole;
+  [key: string]: unknown;
+}
+
+/**
  * A cluster's description, as its owner wrote it: the description file and the layer files it
  * names, which a pull gives back unchanged. The hub keeps it only when nothing in it is refused or
  * invalid. It holds no secret of the cluster: the files are refused where the intent refuses text
@@ -2176,6 +2231,13 @@ export interface ClusterDescription {
      * @maxItems 100
      */
   readonly layers: readonly DescriptionLayer[];
+  /**
+     * The described machines whose agent found them of the other role than the description the hub
+     * keeps gives: their own and group layers reach no machine, and the hub makes no apply request
+     * for them. Given by a read of the description only; empty when the agent said none.
+     * @maxItems 256
+     */
+  readonly roleMismatches?: readonly DescriptionRoleMismatch[];
   /**
      * The number of this description among the cluster's: 1 for the first save, one more for each
      * save that changes a file. Never used twice for one cluster, also after a delete.
@@ -2574,43 +2636,6 @@ export type IntentLayerMatchTargetKind = typeof IntentLayerMatchTargetKind[keyof
 export const IntentLayerMatchTargetKind = {
   IntentLayerTargetMatch: 'match',
 } as const;
-
-/**
- * The keys a machine is named by, the owner's own names for it: each key given must be the
- * machine's, a key not given is not compared. At least one. The agent compares them in the cluster
- * with what it reads of each machine; none of a machine's keys leaves the cluster. A machine's
- * SMBIOS UUID is not a key here: it is the secret input of the key Talos derives for disks
- * encrypted with nodeID, and this hub never takes it.
- */
-export interface IntentLayerMatch {
-  /**
-     * The machine's host name, as Talos says it; compared exactly.
-     * @minLength 1
-     * @maxLength 253
-     */
-  hostname?: string;
-  /**
-     * The address the hub names the machine by (its node IP), an IPv4 or IPv6 address.
-     * @minLength 2
-     * @maxLength 45
-     */
-  address?: string;
-  /**
-     * A MAC address: six pairs of hex digits, separated by colons or dashes, in either case. The
-     * permanent address of a physical link of the machine, or its hardware address where the driver
-     * gives none. Kept in lowercase with colons.
-     * @pattern ^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$
-     */
-  mac?: string;
-  /**
-     * The system serial number (SMBIOS), compared exactly. A placeholder that many machines carry
-     * ("To Be Filled By O.E.M.", "Default string", "0123456789", all zeros) is refused.
-     * @minLength 1
-     * @maxLength 128
-     */
-  serial?: string;
-  [key: string]: unknown;
-}
 
 /**
  * Reaches the one machine that has every key given, as the cluster's agent matches them. When no
@@ -5121,6 +5146,7 @@ export const IntentMatchState = {
   IntentMatchUnread: 'unread',
   IntentMatchUnknown: 'unknown',
   IntentMatchOtherRole: 'otherRole',
+  IntentMatchAgentOutdated: 'agentOutdated',
 } as const;
 
 /**

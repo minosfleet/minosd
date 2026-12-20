@@ -116,6 +116,21 @@ const (
 	maxLayerMachineID = 128
 )
 
+// MatchView is keys as the API gives them; the role is not a key.
+func MatchView(k machinekeys.Keys) server.IntentLayerMatch {
+	m := server.IntentLayerMatch{}
+	for _, f := range []struct {
+		v  string
+		to **string
+	}{{k.Hostname, &m.Hostname}, {k.Address, &m.Address}, {k.MAC, &m.Mac}, {k.Serial, &m.Serial}} {
+		if f.v != "" {
+			v := f.v
+			*f.to = &v
+		}
+	}
+	return m
+}
+
 // ReadTarget checks the target a client sent. A target the contract
 // refuses gets the detail of a 422, and nothing else.
 func ReadTarget(t server.IntentLayerTarget) (LayerTarget, string) {
@@ -158,17 +173,7 @@ func ReadTarget(t server.IntentLayerTarget) (LayerTarget, string) {
 			return LayerTarget{}, problem
 		}
 		out.Rank, out.Match = RankMachine, &k
-		m := server.IntentLayerMatch{}
-		for _, f := range []struct {
-			v  string
-			to **string
-		}{{k.Hostname, &m.Hostname}, {k.Address, &m.Address}, {k.MAC, &m.Mac}, {k.Serial, &m.Serial}} {
-			if f.v != "" {
-				v := f.v
-				*f.to = &v
-			}
-		}
-		mt := server.IntentLayerMatchTarget{Kind: server.IntentLayerTargetMatch, Match: m}
+		mt := server.IntentLayerMatchTarget{Kind: server.IntentLayerTargetMatch, Match: MatchView(k)}
 		if k.Role != "" {
 			r := server.MachineRole(k.Role)
 			mt.Role = &r

@@ -30,18 +30,18 @@ func IntentMatch(publisher func() events.Publisher) func(ctx context.Context, q 
 			return true, nil, nil
 		}
 		layers := map[string]store.IntentLayer{}
-		roles := false
+		roled := map[string]bool{}
 		for _, l := range set.layers {
 			if keys, ok := intent.MatchOf(l.Target); ok {
 				layers[l.ID] = l
-				roles = roles || keys.Role != ""
+				roled[l.ID] = keys.Role != ""
 			}
 		}
 		// An agent that does not say roles matched the keys alone: what it
-		// says of a layer that gives a role is no answer, and is not kept.
-		if roles && !req.GetRoles() {
-			return false, nil, fmt.Errorf("%w: a layer gives the role of its machine, and the agent did not say it held the layer to it (an agent older than this hub)", content.ErrRefused)
-		}
+		// says of a layer that gives a role is no answer. The hub keeps
+		// agentOutdated for that layer, which reaches no machine, and what
+		// it says of the other layers as said.
+		outdated := !req.GetRoles()
 		// Each match layer once, and no other: the link checked the form.
 		if len(req.GetOutcomes()) != len(layers) {
 			return false, nil, fmt.Errorf("%w: it says %d layers of %d that name their machine by keys", content.ErrRefused, len(req.GetOutcomes()), len(layers))
@@ -57,9 +57,13 @@ func IntentMatch(publisher func() events.Publisher) func(ctx context.Context, q 
 			if m.State == "" {
 				return false, nil, fmt.Errorf("%w: a state off the list", content.ErrRefused)
 			}
+			said := o.GetMachines()
+			if outdated && roled[l.ID] {
+				m.State, said = store.IntentMatchAgentOutdated, nil
+			}
 			// The link checked how many and that each is named once.
-			as := make([]string, 0, len(o.GetMachines()))
-			for _, raw := range o.GetMachines() {
+			as := make([]string, 0, len(said))
+			for _, raw := range said {
 				a, ok := machinekeys.NormalAddress(raw)
 				if !ok || a != raw {
 					return false, nil, fmt.Errorf("%w: a machine is not named by an address", content.ErrRefused)

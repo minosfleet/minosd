@@ -507,7 +507,7 @@ union IntentLayerTarget {
 
 /** How the keys of a layer stand against the cluster's machines. */
 // The Go names say whose values they are.
-@extension("x-enum-varnames", #["IntentMatchMatched", "IntentMatchNone", "IntentMatchSeveral", "IntentMatchUnread", "IntentMatchUnknown", "IntentMatchOtherRole"])
+@extension("x-enum-varnames", #["IntentMatchMatched", "IntentMatchNone", "IntentMatchSeveral", "IntentMatchUnread", "IntentMatchUnknown", "IntentMatchOtherRole", "IntentMatchAgentOutdated"])
 enum IntentMatchState {
   /** Exactly one machine has every key given. */
   matched,
@@ -536,6 +536,12 @@ enum IntentMatchState {
    * reaches no machine. machineIds names that machine.
    */
   otherRole,
+
+  /**
+   * The target gives a role and the cluster's agent is older than the hub: it matches keys only and
+   * cannot hold the layer to the role, so the layer reaches no machine until the agent is updated.
+   */
+  agentOutdated,
 }
 
 /**

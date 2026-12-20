@@ -21,16 +21,22 @@ for a worker, and nothing said so.
   the layer reaches no machine: no comparison holds it, the hub makes no
   apply request (`machineLayerUnresolved`), and a rollout already asked
   for is refused before any machine is read for a change.
-- An agent says in its match that it held each layer to its role. The
-  hub keeps nothing of an agent that does not, so an older agent leaves
-  such a layer unresolved.
-- `describe plan` names the machine and what it is, and exits 1; the
-  console says the same beside the layer.
+- An agent says in its match that it held each layer to its role. For
+  an agent that does not, the hub keeps `agentOutdated` for each layer
+  that gives a role, which reaches no machine, and the console says the
+  agent must be updated.
+- The read of the description lists the machines of another role
+  (`roleMismatches`), so a token limited to the description sees them.
+  `describe plan` exits 1 while the file still gives the wrong role, and
+  says the push repairs it (a change) when the file gives the real one.
+- A push of the same files renders the intent again when its layers are
+  not what this hub renders, as for a description kept before roles.
 
 ## Consequences
 
-- `otherRole` is a new value of an open enumeration; `role` is an
-  optional field of the match target.
+- `otherRole` and `agentOutdated` are new values of an open
+  enumeration; `role` is an optional field of the match target, and
+  `roleMismatches` of the description's read.
 - A described machine with no machine or group layer has nothing for
   the agent to match, and its role is not compared.
 - The fingerprint of a description with such layers changes once, with

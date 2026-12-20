@@ -9739,6 +9739,16 @@ components:
             The description's layers, in the file's order, as the hub reads them from the files at each read.
             Empty for a description this hub can no longer read or now refuses.
           readOnly: true
+        roleMismatches:
+          type: array
+          items:
+            $ref: '#/components/schemas/DescriptionRoleMismatch'
+          maxItems: 256
+          description: |-
+            The described machines whose agent found them of the other role than the description the hub
+            keeps gives: their own and group layers reach no machine, and the hub makes no apply request
+            for them. Given by a read of the description only; empty when the agent said none.
+          readOnly: true
         version:
           type: integer
           format: int64
@@ -11470,6 +11480,30 @@ components:
       unevaluatedProperties:
         not: {}
       description: One thing wrong with a description sent.
+    DescriptionRoleMismatch:
+      type: object
+      required:
+        - name
+        - match
+        - described
+        - actual
+      properties:
+        name:
+          type: string
+          maxLength: 63
+          description: The machine's name in the description the hub keeps.
+        match:
+          $ref: '#/components/schemas/IntentLayerMatch'
+          description: The keys the machine is matched by, as the hub keeps them.
+        described:
+          $ref: '#/components/schemas/MachineRole'
+          description: The role the description gives it.
+        actual:
+          $ref: '#/components/schemas/MachineRole'
+          description: The role the machine is, as its agent read it from Talos.
+      unevaluatedProperties:
+        not: {}
+      description: A described machine its agent found of the other role than the description gives.
     DescriptionVersions:
       type: object
       required:
@@ -12934,6 +12968,7 @@ components:
         - unread
         - unknown
         - otherRole
+        - agentOutdated
       description: How the keys of a layer stand against the cluster's machines.
       x-enum-varnames:
         - IntentMatchMatched
@@ -12942,6 +12977,7 @@ components:
         - IntentMatchUnread
         - IntentMatchUnknown
         - IntentMatchOtherRole
+        - IntentMatchAgentOutdated
     IntentNodeCounts:
       type: object
       required:

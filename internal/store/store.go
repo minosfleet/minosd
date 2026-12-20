@@ -589,6 +589,10 @@ const (
 	// IntentMatchOtherRole: the one machine that has the keys is not of
 	// the role the layer says; Machines holds it.
 	IntentMatchOtherRole = "otherRole"
+	// IntentMatchAgentOutdated: the layer says a role and the agent
+	// matches keys only; the hub keeps it, no agent says it. Machines is
+	// empty.
+	IntentMatchAgentOutdated = "agentOutdated"
 )
 
 // ClusterIntent is the intent an owner declared for a cluster through the

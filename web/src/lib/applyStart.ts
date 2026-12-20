@@ -43,7 +43,7 @@ export function conflictWords(conflict: ApplyConflict | string | undefined, aske
     case "agentCannotChoose":
       return "The agent has not said it takes chosen machines: update it, or restart its pod after a hub upgrade.";
     case "machineLayerUnresolved":
-      return "A layer is for a machine the hub cannot find now, or its keys match no one machine: replace or delete that layer.";
+      return "A layer reaches no machine now: its machine left, its keys match none or several, its machine is of another role than the layer gives, or the agent must be updated. The layer's line on Configuration says which; on a cluster with a description, correct the description file and push it.";
     case "agentCannotLayer":
       return "The agent has not said it takes these layers: update it, or restart its pod after a hub upgrade.";
     case "agentCannotRemove":

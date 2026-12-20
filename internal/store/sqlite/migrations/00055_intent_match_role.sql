@@ -4,16 +4,18 @@
 -- the machine; the agent then says otherRole when the one machine its keys
 -- give is of the other role, with that machine in machines. SQLite cannot
 -- change a CHECK in place: the table is made again with its rows and its
--- index, as in 00054. Nothing else refers to it.
+-- index, as in 00054. Nothing else refers to it. The hub keeps
+-- agentOutdated, never said by an agent, for such a layer when the agent
+-- matches keys only.
 --
---   state     matched, none, several, unread or otherRole
+--   state     matched, none, several, unread, otherRole or agentOutdated
 --   machines  one with matched or otherRole, each with several, empty
 --             otherwise
 CREATE TABLE cluster_intent_matches_new (
     layer_id    TEXT PRIMARY KEY REFERENCES cluster_intent_layers (id) ON DELETE CASCADE,
     cluster_id  TEXT NOT NULL REFERENCES clusters (id) ON DELETE CASCADE,
     keys_digest TEXT NOT NULL,
-    state       TEXT NOT NULL CHECK (state IN ('matched', 'none', 'several', 'unread', 'otherRole')),
+    state       TEXT NOT NULL CHECK (state IN ('matched', 'none', 'several', 'unread', 'otherRole', 'agentOutdated')),
     machines    TEXT NOT NULL,
     heard_at    INTEGER NOT NULL,
     CHECK (state NOT IN ('matched', 'otherRole') OR json_array_length(machines) = 1),

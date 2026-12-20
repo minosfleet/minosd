@@ -9,6 +9,7 @@ import (
 	"github.com/minosfleet/minosd/internal/describe"
 	"github.com/minosfleet/minosd/internal/hub/events"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
+	"github.com/minosfleet/minosd/internal/machinekeys"
 	"github.com/minosfleet/minosd/internal/store"
 )
 
@@ -295,6 +296,14 @@ func (s *Server) GetClusterDescription(ctx context.Context, req server.GetCluste
 		// Nothing read from files this hub now refuses is shown.
 		view.Machines, view.Layers = []server.DescriptionMachine{}, []server.DescriptionLayer{}
 	}
+	mismatches := []server.DescriptionRoleMismatch{}
+	if err := s.store.Read(ctx, func(q store.Queries) (err error) {
+		mismatches, err = roleMismatches(ctx, q, req.ClusterId, view.Machines)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	view.RoleMismatches = &mismatches
 	if !readsText(ctx, req.ClusterId) || describe.Refuses(u) {
 		descriptionWithoutText(&view)
 	}
@@ -365,6 +374,30 @@ func (s *Server) ReplaceClusterDescription(ctx context.Context, req server.Repla
 		if refusal != nil {
 			resp = server.ReplaceClusterDescription409ApplicationProblemPlusJSONResponse(*refusal)
 			return nil
+		}
+		// The same files whose rendering this hub would give otherwise (one
+		// kept before it rendered a machine's role) are rendered again,
+		// under the same version of the description.
+		rerender := false
+		if same {
+			kept, err := renderingKept(ctx, q, req.ClusterId, d)
+			if err != nil {
+				return err
+			}
+			rerender = !kept
+		}
+		if rerender {
+			prevIntent, conflict, err := describedIntentPrev(ctx, q, req.ClusterId)
+			if err != nil {
+				return err
+			}
+			if conflict {
+				resp = server.ReplaceClusterDescription409ApplicationProblemPlusJSONResponse(wholeIntentProblem())
+				return nil
+			}
+			if _, err := s.saveDescribed(ctx, q, ev, req.ClusterId, d, prevIntent); err != nil {
+				return err
+			}
 		}
 		if !same {
 			prevIntent, conflict, err := describedIntentPrev(ctx, q, req.ClusterId)
@@ -448,4 +481,64 @@ func (s *Server) clusterFound(ctx context.Context, id string) (found bool, err e
 		return err
 	})
 	return found, err
+}
+
+// roleMismatches are the machines of the cluster's intent that the agent
+// said are of the other role than the layer that names them by keys
+// gives, each once, named as machines (the description's) names the one
+// with those keys; a machine it names none gets an empty name and its keys.
+// The read is the description's, which a token limited to the description
+// may make: `minosctl describe plan` says them from it.
+func roleMismatches(ctx context.Context, q store.Queries, clusterID string, machines []server.DescriptionMachine) ([]server.DescriptionRoleMismatch, error) {
+	out := []server.DescriptionRoleMismatch{}
+	set, found, err := readIntentSet(ctx, q, clusterID)
+	if err != nil || !found {
+		return out, err
+	}
+	seen := map[machinekeys.Keys]bool{}
+	for _, l := range set.layers {
+		keys, ok := intent.MatchOf(l.Target)
+		if !ok || keys.Role == "" || set.matched[l.ID].State != store.IntentMatchOtherRole {
+			continue
+		}
+		described := keys.Role
+		keys.Role = ""
+		if seen[keys] {
+			continue
+		}
+		seen[keys] = true
+		actual := machinekeys.RoleWorker
+		if described == machinekeys.RoleWorker {
+			actual = machinekeys.RoleControlPlane
+		}
+		m := server.DescriptionRoleMismatch{Match: intent.MatchView(keys), Described: server.MachineRole(described), Actual: server.MachineRole(actual)}
+		for _, dm := range machines {
+			if k, ok := describedKeys(dm); ok && k == keys {
+				m.Name = dm.Name
+				break
+			}
+		}
+		out = append(out, m)
+	}
+	return out, nil
+}
+
+// describedKeys is the keys of a described machine in the form the hub
+// keeps them.
+func describedKeys(m server.DescriptionMachine) (machinekeys.Keys, bool) {
+	var k machinekeys.Keys
+	switch m.MatchedBy {
+	case "hostname":
+		k.Hostname = m.Value
+	case "address":
+		k.Address = m.Value
+	case "mac":
+		k.MAC = m.Value
+	case "serial":
+		k.Serial = m.Value
+	default:
+		return k, false
+	}
+	checked, problem := machinekeys.Check(k)
+	return checked, problem == ""
 }

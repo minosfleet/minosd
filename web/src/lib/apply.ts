@@ -156,7 +156,10 @@ const requestReasons: Record<string, [string, string]> = {
   chosenMachineGone: ["A chosen machine left the cluster. Nothing changed.", "Choose the machines again."],
   agentCannotChoose: ["The agent has not said it takes chosen machines.", "Update the agent, or restart its pod after a hub upgrade."],
   agentCannotLayer: ["The agent has not said it takes these layers.", "Update the agent, or restart its pod after a hub upgrade."],
-  machineLayerUnresolved: ["A layer is for a machine the hub cannot find now, or its keys match no one machine. Nothing changed.", "Replace or delete that layer, or make its keys name one machine."],
+  machineLayerUnresolved: [
+    "A layer reaches no machine now: its machine left, its keys match none or several, its machine is of another role than the layer gives, or the agent must be updated. Nothing changed.",
+    "The layer's line on Configuration says which. On a cluster with a description, correct the description file and push it.",
+  ],
   agentCannotRemove: ["The agent has not said it takes removals.", "Update the agent, or restart its pod after a hub upgrade."],
   agentCannotBatch: ["The agent has not said it takes workers in batches. Nothing changed.", "Update the agent, or apply one at a time."],
   agentCannotCheckReads: ["The agent has not said it checks machines against the read you were shown. Nothing changed.", "Update the agent, or restart its pod after a hub upgrade."],

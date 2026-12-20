@@ -251,11 +251,17 @@ func TestAMatchLayerThatGivesARoleIsResolvedOnlyOnThatRole(t *testing.T) {
 	if got := in.GetLayers()[0].GetMatch(); got.GetRole() != "worker" || got.GetHostname() != "n1" {
 		t.Fatalf("the layer to the agent: %v", got)
 	}
-	if _, err := h.said(in, matchedAt("10.5.0.2")); !errors.Is(err, content.ErrRefused) {
-		t.Errorf("an agent that does not say roles: %v, want refused", err)
+	if _, err := h.said(in, matchedAt("10.5.0.2")); err != nil {
+		t.Fatalf("an agent that does not say roles: %v", err)
 	}
 	if got, _ := h.linkIntent(); got.GetLayers()[0].GetMatch().GetResolved() != "" {
 		t.Errorf("resolved on the word of an agent that does not hold roles: %q", got.GetLayers()[0].GetMatch().GetResolved())
+	}
+	if m := h.layerMatched("ly-k"); m == nil || m.State != server.IntentMatchAgentOutdated || len(m.MachineIds) != 0 {
+		t.Errorf("the read after an agent that does not say roles: %+v", m)
+	}
+	if why := h.unresolvedDetail(); !strings.Contains(why, "agent is older than this hub") || !strings.Contains(why, "replace or delete the layer") {
+		t.Errorf("the refusal after an agent that does not say roles: %q", why)
 	}
 	other := &linkv1alpha1.IntentMatchOutcome{Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_OTHER_ROLE, Machines: []string{"10.5.0.2"}}
 	if err := h.saidRoles(in, other); err != nil {
@@ -264,15 +270,21 @@ func TestAMatchLayerThatGivesARoleIsResolvedOnlyOnThatRole(t *testing.T) {
 	if got, _ := h.linkIntent(); got.GetLayers()[0].GetMatch().GetResolved() != "" {
 		t.Errorf("resolved on a machine of another role: %q", got.GetLayers()[0].GetMatch().GetResolved())
 	}
-	if p, ok := h.create().(server.CreateApplyRequest409ApplicationProblemPlusJSONResponse); !ok || p.Conflict != server.ApplyConflictMachineLayerUnresolved {
-		t.Errorf("a request on a machine of another role: %#v", p)
+	if why := h.unresolvedDetail(); !strings.Contains(why, "gives it the role worker") || !strings.Contains(why, "is not of that role") {
+		t.Errorf("the refusal on a machine of another role: %q", why)
 	}
-	resp, err := h.s.GetIntentLayer(h.ctx, server.GetIntentLayerRequestObject{ClusterId: "cl-1", LayerId: "ly-k"})
-	if err != nil {
+	// On a described cluster the layer is written by the description: the
+	// refusal points there.
+	if err := h.db.Write(h.ctx, func(q store.Queries) error {
+		return q.PutClusterDescription(h.ctx, store.ClusterDescription{ClusterID: "cl-1", ID: "ds-1", File: "cluster.yaml", Files: `[{"path":"cluster.yaml","text":""}]`,
+			Version: 1, SavedByKind: "anonymous", Etag: "e"})
+	}); err != nil {
 		t.Fatal(err)
 	}
-	l, _ := resp.(server.GetIntentLayer200JSONResponse)
-	if m := l.Body.Matched; m == nil || m.State != server.IntentMatchOtherRole || len(m.MachineIds) != 1 || m.MachineIds[0] != h.ids[0] {
+	if why := h.unresolvedDetail(); !strings.Contains(why, "correct the description file and push it") || strings.Contains(why, "replace or delete") {
+		t.Errorf("the refusal on a described cluster: %q", why)
+	}
+	if m := h.layerMatched("ly-k"); m == nil || m.State != server.IntentMatchOtherRole || len(m.MachineIds) != 1 || m.MachineIds[0] != h.ids[0] {
 		t.Errorf("the read: %+v", m)
 	}
 	if err := h.saidRoles(in, matchedAt("10.5.0.3")); err != nil {
@@ -357,5 +369,201 @@ func TestAMatchTargetIsKeptInOneFormAndRefusesTheUUID(t *testing.T) {
 	}
 	if p, refused := resp.(server.CreateIntentLayer422ApplicationProblemPlusJSONResponse); !refused || p.Detail == nil || !strings.Contains(*p.Detail, "patches form only") {
 		t.Errorf("a match target on an intent of the whole form, not refused for its form: %#v", resp)
+	}
+}
+
+// layerMatched is a layer's matched as the API reads it.
+func (h *chosenHub) layerMatched(id string) *server.IntentLayerMatched {
+	h.t.Helper()
+	resp, err := h.s.GetIntentLayer(h.ctx, server.GetIntentLayerRequestObject{ClusterId: "cl-1", LayerId: id})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	l, ok := resp.(server.GetIntentLayer200JSONResponse)
+	if !ok {
+		h.t.Fatalf("the read of %s: %T", id, resp)
+	}
+	return l.Body.Matched
+}
+
+// unresolvedDetail is the detail of the 409 a request gets while a layer
+// is unresolved.
+func (h *chosenHub) unresolvedDetail() string {
+	h.t.Helper()
+	p, ok := h.create().(server.CreateApplyRequest409ApplicationProblemPlusJSONResponse)
+	if !ok || p.Conflict != server.ApplyConflictMachineLayerUnresolved || p.Detail == nil {
+		h.t.Fatalf("a request with a layer unresolved: %#v", p)
+	}
+	return *p.Detail
+}
+
+// roleDescribed names n1 a worker with a layer of its own and a group.
+const roleDescribed = `apiVersion: minosd.io/v1alpha1
+kind: Cluster
+metadata:
+  name: roles
+spec:
+  endpoint: https://10.9.0.10:6443
+  versions: {talos: v1.14.7, kubernetes: v1.36.3, contract: v1.14}
+  base: imported
+  machines:
+    - {name: n1, match: {hostname: n1}, role: worker, groups: [gpu]}
+  layers:
+    - {to: {machine: n1}, file: m.yaml}
+    - {to: {group: gpu}, file: g.yaml}
+`
+
+// The read of a description, which a token limited to the description
+// may make, says each described machine its agent found of the other
+// role, once, by the description's name: what `minosctl describe plan`
+// says from it.
+func TestTheDescriptionsReadSaysAMachineOfAnotherRole(t *testing.T) {
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+	h.describeRoles()
+	read := func() []server.DescriptionRoleMismatch {
+		t.Helper()
+		r, err := h.s.GetClusterDescription(h.ctx, server.GetClusterDescriptionRequestObject{ClusterId: "cl-1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, ok := r.(server.GetClusterDescription200JSONResponse)
+		if !ok || d.Body.RoleMismatches == nil {
+			t.Fatalf("the read: %#v", r)
+		}
+		return *d.Body.RoleMismatches
+	}
+	if got := read(); len(got) != 0 {
+		t.Errorf("before the agent said: %+v", got)
+	}
+	h.agentMatches(h.agentSays(true))
+	in, _ := h.linkIntent()
+	var outcomes []*linkv1alpha1.IntentMatchOutcome
+	for _, l := range in.GetLayers() {
+		if l.GetMatch() == nil {
+			continue
+		}
+		if l.GetMatch().GetRole() != "worker" {
+			t.Errorf("a described machine's layer to the agent: %v", l.GetMatch())
+		}
+		outcomes = append(outcomes, &linkv1alpha1.IntentMatchOutcome{Layer: l.GetId(), State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_OTHER_ROLE, Machines: []string{"10.5.0.2"}})
+	}
+	if len(outcomes) != 2 {
+		t.Fatalf("the described machine's layers: %d, want 2", len(outcomes))
+	}
+	if err := h.saidRoles(in, outcomes...); err != nil {
+		t.Fatal(err)
+	}
+	got := read()
+	if len(got) != 1 || got[0].Name != "n1" || got[0].Described != server.Worker || got[0].Actual != server.Controlplane ||
+		got[0].Match.Hostname == nil || *got[0].Match.Hostname != "n1" {
+		t.Errorf("the read: %+v", got)
+	}
+	// Of the role the description gives: nothing to say.
+	for _, o := range outcomes {
+		o.State = linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_MATCHED
+	}
+	if err := h.saidRoles(in, outcomes...); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); len(got) != 0 {
+		t.Errorf("of its role: %+v", got)
+	}
+}
+
+// roleDescription is the files of roleDescribed.
+func roleDescription() server.ClusterDescriptionWrite {
+	text := func(v string) *string {
+		s := "machine:\n  sysctls:\n    net.core.somaxconn: \"" + v + "\"\n"
+		return &s
+	}
+	return server.ClusterDescriptionWrite{File: "cluster.yaml", Files: []server.DescriptionFile{
+		{Path: "cluster.yaml", Text: ptr(roleDescribed)}, {Path: "m.yaml", Text: text("1")}, {Path: "g.yaml", Text: text("2")}}}
+}
+
+// describeRoles saves roleDescribed as cl-1's description.
+func (h *chosenHub) describeRoles() {
+	h.t.Helper()
+	body := roleDescription()
+	resp, err := h.s.CreateClusterDescription(h.ctx, server.CreateClusterDescriptionRequestObject{ClusterId: "cl-1", Body: &body})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	if _, ok := resp.(server.CreateClusterDescription201JSONResponse); !ok {
+		h.t.Fatalf("create: %#v", resp)
+	}
+}
+
+// A description kept by a hub that rendered no role: its machine's layers
+// lack the role the files give. A push of the same files renders them
+// again, under the same version of the description; a push after that
+// changes nothing.
+func TestTheSameFilesRenderAgainALayerWithoutItsRole(t *testing.T) {
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+	h.describeRoles()
+	state := func() (intentVersion int64, roles []string) {
+		h.t.Helper()
+		h.write(func(q store.Queries) error {
+			in, _, err := getIntent(h.ctx, q, "cl-1")
+			if err != nil {
+				return err
+			}
+			intentVersion = in.Version
+			ls, err := q.ListIntentLayers(h.ctx, "cl-1")
+			for _, l := range ls {
+				if k, ok := intent.MatchOf(l.Target); ok {
+					roles = append(roles, k.Role)
+				}
+			}
+			return err
+		})
+		return intentVersion, roles
+	}
+	v0, roles := state()
+	if strings.Join(roles, ",") != "worker,worker" {
+		t.Fatalf("the rendering: %v", roles)
+	}
+	// As an earlier hub kept it.
+	h.write(func(q store.Queries) error {
+		ls, err := q.ListIntentLayers(h.ctx, "cl-1")
+		if err != nil {
+			return err
+		}
+		for _, l := range ls {
+			if _, ok := intent.MatchOf(l.Target); ok {
+				l.Target = strings.Replace(l.Target, `,"role":"worker"`, "", 1)
+				if err := q.PutIntentLayer(h.ctx, l); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	if _, roles := state(); strings.Join(roles, ",") != "," {
+		t.Fatalf("as an earlier hub kept it: %v", roles)
+	}
+	push := func() int64 {
+		h.t.Helper()
+		body := roleDescription()
+		resp, err := h.s.ReplaceClusterDescription(h.ctx, server.ReplaceClusterDescriptionRequestObject{ClusterId: "cl-1", Body: &body,
+			Params: server.ReplaceClusterDescriptionParams{IfMatch: `"stale"`}})
+		if err != nil {
+			h.t.Fatal(err)
+		}
+		d, ok := resp.(server.ReplaceClusterDescription200JSONResponse)
+		if !ok {
+			h.t.Fatalf("the push: %#v", resp)
+		}
+		return d.Body.Version
+	}
+	if dv := push(); dv != 1 {
+		t.Errorf("the same files gave description version %d", dv)
+	}
+	v1, roles := state()
+	if strings.Join(roles, ",") != "worker,worker" || v1 != v0+1 {
+		t.Errorf("after the push: intent version %d (was %d), roles %v", v1, v0, roles)
+	}
+	push()
+	if v2, _ := state(); v2 != v1 {
+		t.Errorf("a second push of the same files: intent version %d, want %d", v2, v1)
 	}
 }
