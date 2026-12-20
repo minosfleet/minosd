@@ -4,7 +4,7 @@
 // item in the summary's "Needs attention", and the block on a machine's page.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { marksOf, selectedLine, textOf, typeText } from "../test/editor";
@@ -93,6 +93,10 @@ let validated: unknown = noProblems;
 let validations = 0;
 /** What the stand-in renders for mc-2; a number: that status. */
 let rendered: unknown = { machineId: "mc-2", version: 4, text: "", fields: [], labelLayerIds: [] };
+// The rendering of the whole configuration from an import, and the imports listed.
+let renderedAll: unknown = 409;
+let renderedFrom: string[] = [];
+let imports: object[] = [];
 /** Who the stand-in says the caller is; undefined: a caller with no grant. */
 let me: unknown;
 /** The cluster's attachment as the stand-in returns it; undefined: connected. */
@@ -149,8 +153,14 @@ function hub() {
           return json(200, machine);
         case `${api}/machines`:
           return json(200, { items: [machine] });
-        case `${api}/clusters/cl-a/intent/machines/mc-2/rendering`:
-          return typeof rendered === "number" ? json(rendered, { title: "Conflict", status: rendered }) : json(200, rendered);
+        case `${api}/clusters/cl-a/intent/machines/mc-2/rendering`: {
+          const from = u.searchParams.get("configImport");
+          renderedFrom.push(from ?? "");
+          const r = from ? renderedAll : rendered;
+          return typeof r === "number" ? json(r, { title: "Conflict", status: r, detail: "the import rendered version 3 and the intent is at version 4: import again" }) : json(200, r);
+        }
+        case `${api}/clusters/cl-a/config-imports`:
+          return json(200, { items: imports });
         case `${api}/machines/mc-2/intent-report`:
           return json(200, declared ? reports[1] : { ...reports[1], comparison: "none", paths: [] });
       }
@@ -191,6 +201,9 @@ afterEach(() => {
   attachment = undefined;
   validations = 0;
   rendered = { machineId: "mc-2", version: 4, text: "", fields: [], labelLayerIds: [] };
+  renderedAll = 409;
+  renderedFrom = [];
+  imports = [];
 });
 
 describe("the Intent tab", () => {
@@ -781,5 +794,65 @@ describe("the whole form in the editor", () => {
     hub();
     openEdit();
     expect((await screen.findByText(/puts a value over one the machine keeps: change that layer/)).textContent).toContain("change that layer");
+  });
+});
+
+describe("the settings form in the editor", () => {
+  const settings = { ...intent, form: "settings", contract: "1.14", patches: "machine:\n  sysctls:\n    a: \"1\"\n" };
+  const only = {
+    machineId: "mc-2",
+    version: 4,
+    text: "machine:\n  sysctls:\n    a: \"1\"\n",
+    fields: [{ document: "v1alpha1", path: "machine.sysctls.a", kept: false, line: 3 }],
+    labelLayerIds: [],
+  };
+  const everything = {
+    machineId: "mc-2",
+    version: 4,
+    text: "version: v1alpha1\nmachine:\n  type: worker\n  token: !kept\n  sysctls:\n    a: \"1\"\n",
+    fields: [
+      { document: "v1alpha1", path: "machine.type", kept: false, line: 3, talosDefault: true },
+      { document: "v1alpha1", path: "machine.token", kept: true, line: 4, talosDefault: true },
+      { document: "v1alpha1", path: "machine.sysctls.a", kept: false, line: 6 },
+    ],
+    labelLayerIds: [],
+  };
+  const notes = (g: HTMLElement) => [...g.children].map((l) => l.querySelector(".note-at")?.textContent ?? "");
+
+  it("shows what the settings set, and everything the machine gets from the newest ready import", async () => {
+    declared = settings;
+    rendered = only;
+    renderedAll = everything;
+    imports = [{ id: "ci-9", clusterId: "cl-a", state: "ready", machines: [], requestedBy: { kind: "user", id: "us-1" }, createdAt: now }];
+    hub();
+    openEdit();
+    const result = await screen.findByRole("group", { name: "Result on alpha-w-001" });
+    expect(notes(result)).toEqual(["", "", "Common"]);
+    expect(screen.getByRole("button", { name: "Only what you set" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Everything" }));
+    await waitFor(() => expect(renderedFrom).toContain("ci-9"));
+    const whole = await screen.findByRole("group", { name: "Result on alpha-w-001" });
+    await waitFor(() => expect(notes(whole)).toEqual(["", "", "Talos default", "kept", "", "Common"]));
+    expect(screen.getByText(/Read from the cluster by the newest import/)).toBeTruthy();
+  });
+
+  it("asks for an import when there is none, and says the hub's reason when the import is of another version", async () => {
+    declared = settings;
+    rendered = only;
+    hub();
+    openEdit();
+    await screen.findByRole("group", { name: "Result on alpha-w-001" });
+    fireEvent.click(screen.getByRole("button", { name: "Everything" }));
+    const link = await screen.findByRole("link", { name: "Import from the cluster…" });
+    expect(link.getAttribute("href")).toBe("/clusters/cl-a/intent/config-import");
+    expect(renderedFrom).not.toContain("ci-9");
+    cleanup();
+    imports = [{ id: "ci-9", clusterId: "cl-a", state: "ready", machines: [], requestedBy: { kind: "user", id: "us-1" }, createdAt: now }];
+    hub();
+    openEdit();
+    await screen.findByRole("group", { name: "Result on alpha-w-001" });
+    fireEvent.click(screen.getByRole("button", { name: "Everything" }));
+    expect((await screen.findByText(/The import rendered version 3 and the intent is at version 4: import again\./)).textContent).toContain("import again");
+    expect(screen.getByRole("link", { name: "Import from the cluster…" })).toBeTruthy();
   });
 });

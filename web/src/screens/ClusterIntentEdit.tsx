@@ -30,7 +30,7 @@ import { Confirm } from "../ui/Dialog";
 import { useDraftGuard } from "../ui/draftGuard";
 import { useFormat } from "../ui/format";
 import { useIntent, useIntentLayers } from "../ui/intent";
-import { isWhole, Rendering } from "../ui/rendering";
+import { isRendered, isWhole, Rendering } from "../ui/rendering";
 import { PatchText, type EditorHandle } from "../ui/lazyText";
 import { ProblemTable, selectLine, useValidation, ValidationLine, type Validation } from "../ui/validation";
 import { Who } from "../ui/who";
@@ -394,7 +394,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
               </p>
             )}
           </Card>
-          {whole && base && <Rendering clusterId={c.id} intent={base} layers={layers.data?.items ?? []} />}
+          {base && isRendered(base) && <Rendering clusterId={c.id} intent={base} layers={layers.data?.items ?? []} />}
         </div>
       </div>
       </div>
