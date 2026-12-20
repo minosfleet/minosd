@@ -36,7 +36,7 @@ after a first that passed, control planes always alone.
   where before it was confirmed and silently not applied.
 - The hub is upgraded before the agents.
 
-Later (2026-12-20): the gate before a batch only: a control plane
-failing it is read every poll for up to 80 s, passing after three
-reads in a row, then once more right before the batch. One that flaps
-with good stretches of three reads now passes, as after a try.
+Later (2026-12-20): the gate of every control plane, before a batch or a
+control plane: one failing is read every poll for up to 80 s, passing
+after three reads in a row, then once more. A flap with good stretches
+of three reads passes, as after a try.
