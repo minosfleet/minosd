@@ -519,6 +519,13 @@ func (s *Server) SaveConfigImport(ctx context.Context, req server.SaveConfigImpo
 		resp = server.SaveConfigImport201JSONResponse{Body: view, Headers: server.SaveConfigImport201ResponseHeaders{Location: intentLocation(req.ClusterId)}}
 		return s.remember(ctx, q, scope, req.Params.IdempotencyKey, reqHash, kept, next.ID)
 	})
+	if e, ok := intentTooLarge(err); ok {
+		// An import read by an earlier hub, before its proposal was held
+		// to the agent's read.
+		p := configImportProblem(e.detail(), server.ConfigImportConflictTooLarge)
+		p.Type = ptr(intentTooLargeType)
+		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(p), nil
+	}
 	return resp, err
 }
 
