@@ -5,10 +5,9 @@ Date: 2026-12-20
 ## Context
 
 ADR 0197 makes a machine's configuration Talos's generated base with the
-owner's settings patched in. Stored intents are patches over the live
-configuration or the whole form. Read as differences from the base, a
-stored patch would send every value it does not restate back to a Talos
-default.
+owner's settings patched in. Read as differences from the base, a stored
+patch over the live configuration would send every value it does not
+restate back to a Talos default.
 
 ## Decision
 
@@ -21,10 +20,11 @@ default.
   as Talos does. The agent also applies the parts one after another with
   Talos's patcher and refuses the machine where the two results differ
   elsewhere, naming the paths in the agent's log; the hub's reason word
-  comes later. `!replace` or `!remove` says such a value exactly.
+  comes later. `!replace` or `!remove` says such a value exactly. A
+  removal emptying a whole document is refused.
   The text reaches every machine.
 - The agent makes the base from the machine's own inputs, the contract
-  and the cluster's secrets bundle, read from a control plane. It patches
+  and the cluster's secrets bundle from a control plane. It patches
   the merged settings in and takes the fields upgrades own from the
   machine.
 - The result is read as an import reads a machine: Talos's redaction

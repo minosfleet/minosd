@@ -590,7 +590,7 @@ func mergeSettings(parts []Part, f Facts) (_ merge, err error) {
 				// removal of what a broader part made leaves the map it
 				// was in, empty, as Talos's patcher does: the parent of
 				// the path when a value was at it or under it, or the
-				// empty map above it.
+				// empty map above it (a null above it makes no map).
 				var made [][]string
 				if isRemoval(l.node) {
 					for _, h := range have {
@@ -599,7 +599,7 @@ func mergeSettings(parts []Part, f Facts) (_ merge, err error) {
 							if len(l.Names) > 1 {
 								made = append(made, l.Names[:len(l.Names)-1])
 							}
-						case h.empty && strings.HasPrefix(l.key, h.key+"\x00"):
+						case isEmptyMap(h.node) && strings.HasPrefix(l.key, h.key+"\x00"):
 							made = append(made, h.Names)
 						}
 					}
@@ -637,6 +637,11 @@ func mergeSettings(parts []Part, f Facts) (_ merge, err error) {
 					}
 					l.inside = true
 				}
+				// A made map is left out where the merge already holds it
+				// or a value under it: the result is the same (an empty map
+				// merged into a map changes nothing, and a made map at a
+				// path is dropped by any removal that would make it again),
+				// the text is shorter.
 				for _, names := range made {
 					key := l.Document + "\x00" + strings.Join(names, "\x00")
 					if slices.ContainsFunc(have, func(h SettingsLeaf) bool {
@@ -802,6 +807,11 @@ func noValue(v *yaml.Node) bool {
 		return v.Tag == "!!null" || v.Tag == "!!str" && v.Value == ""
 	}
 	return false
+}
+
+// isEmptyMap says whether n is an empty map, untagged.
+func isEmptyMap(n *yaml.Node) bool {
+	return n.Kind == yaml.MappingNode && (n.Tag == "" || n.Tag == "!!map") && len(n.Content) == 0
 }
 
 func isRemoval(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.Tag == talosbase.RemoveTag }
@@ -978,6 +988,11 @@ func sourceOf(leaves []SettingsLeaf, p intent.Path) string {
 			continue
 		}
 		lp := intent.RenderNames(l.Names)
+		// A map a removal emptied gives only itself: what is under it is
+		// the base's or another part's.
+		if l.made && p.Path != lp {
+			continue
+		}
 		if (p.Path == lp || strings.HasPrefix(p.Path, lp+".") || strings.HasPrefix(p.Path, lp+"[")) && len(l.Names) > depth {
 			source, depth = l.Layer, len(l.Names)
 		}
