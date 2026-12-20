@@ -363,9 +363,19 @@ type KeyReader interface {
 // MachineKeys reads a machine's keys through the Talos API: HostnameStatus,
 // the LinkStatus of every link and SystemInformation, all NonSensitive.
 // Only the host name, the MACs of physical links (Type ether, no Kind) and
-// the serial number are kept; the rest of the answers is not.
+// the serial number are kept; the rest of the answers is not. Beside them,
+// the machine's own type (MachineTypes.config.talos.dev), to which a layer
+// that says a role is held: "init" is a control plane, a failed read or
+// any other type is no role.
 func (t *talosClient) MachineKeys(ctx context.Context, node string) machinekeys.Seen {
 	out := machinekeys.Seen{Name: node}
+	switch mt, err := t.machineType(ctx, node); {
+	case err != nil:
+	case mt == MachineTypeControlPlane || mt == "init":
+		out.Role = machinekeys.RoleControlPlane
+	case mt == MachineTypeWorker:
+		out.Role = machinekeys.RoleWorker
+	}
 	ctx = client.WithNode(ctx, node)
 	if h, err := safe.StateGetByID[*network.HostnameStatus](ctx, t.c.COSI, network.HostnameID); err == nil {
 		spec := h.TypedSpec()

@@ -50,6 +50,7 @@ func TestDifferencesNamesWhatAVersionChanges(t *testing.T) {
 		{"another target", func(d *Description) { d.Layers[0].To = Target{Role: "controlplane"} }, "layer 2 reaches role worker in the hub, machine address 10.0.0.21 in the version sent"},
 		{"a layer gone", func(d *Description) { d.Layers = d.Layers[:1] }, "layer 3 (machine address 10.0.0.21) is in the hub and not in the version sent"},
 		{"a layer more", func(d *Description) { d.Layers = append(d.Layers, Layer{To: Target{Role: "worker"}, Text: "x: 1\n"}) }, "layer 3 reaches machine address 10.0.0.21 in the hub, role worker in the version sent"},
+		{"another role", func(d *Description) { d.Machines[1].Role = "controlplane" }, "layer 3 (machine address 10.0.0.21) is for a machine described as worker in the hub, as controlplane in the version sent"},
 		{"replace", func(d *Description) { d.Layers[0].Replace = []string{"machine.network"} }, "the version sent does not render: the hub does not apply replace yet: render this description offline, or write the layer without it"},
 	} {
 		got := sameRef()

@@ -447,7 +447,7 @@ func (s intentSet) linkLayer(l store.IntentLayer, k intent.SetLayer, addrs map[s
 			return nil, fmt.Errorf("layer %s: a match target this hub cannot read", l.ID)
 		}
 		out.Target = &linkv1alpha1.IntentLayer_Match{Match: &linkv1alpha1.IntentLayerMatch{Hostname: keys.Hostname, Address: keys.Address,
-			Mac: keys.MAC, Serial: keys.Serial, Resolved: s.resolvedAddress(l.ID, addrs)}}
+			Mac: keys.MAC, Serial: keys.Serial, Role: keys.Role, Resolved: s.resolvedAddress(l.ID, addrs)}}
 	default:
 		return nil, fmt.Errorf("layer %s: a target of the kind %q", l.ID, kind)
 	}

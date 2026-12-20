@@ -138,7 +138,7 @@ func readLayer(l *linkv1alpha1.IntentLayer) (Layer, bool) {
 		// Keys in the form the hub keeps them, and nothing else: a key
 		// this agent would read otherwise is not matched.
 		m := t.Match
-		keys := machinekeys.Keys{Hostname: m.GetHostname(), Address: m.GetAddress(), MAC: m.GetMac(), Serial: m.GetSerial()}
+		keys := machinekeys.Keys{Hostname: m.GetHostname(), Address: m.GetAddress(), MAC: m.GetMac(), Serial: m.GetSerial(), Role: m.GetRole()}
 		checked, problem := machinekeys.Check(keys)
 		if out.Rank != RankMachine || problem != "" || checked != keys {
 			return Layer{}, false
@@ -326,11 +326,14 @@ const (
 	MatchNone    MatchState = MatchState(linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_NONE)
 	MatchSeveral MatchState = MatchState(linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_SEVERAL)
 	MatchUnread  MatchState = MatchState(linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_UNREAD)
+	// MatchOtherRole: one machine has the keys and is not of the role the
+	// layer says.
+	MatchOtherRole MatchState = MatchState(linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_OTHER_ROLE)
 )
 
 // MatchOutcome is what the agent says of one layer that names its machine
 // by keys: Machines are the addresses of the machines that have the keys,
-// one when matched, each when several. Never a key.
+// one when matched or of another role, each when several. Never a key.
 type MatchOutcome struct {
 	Layer    string
 	State    MatchState
@@ -346,7 +349,8 @@ func (c *Client) IntentMatch(ctx context.Context, epoch uint64, stream string, v
 	if _, err := c.ready(); err != nil {
 		return err
 	}
-	req := &linkv1alpha1.IntentMatchRequest{Epoch: epoch, Stream: stream, IntentVersion: version, IntentDigest: digest}
+	// This agent holds every layer that says a role to it (HoldMatches).
+	req := &linkv1alpha1.IntentMatchRequest{Epoch: epoch, Stream: stream, IntentVersion: version, IntentDigest: digest, Roles: true}
 	for _, o := range outcomes {
 		req.Outcomes = append(req.Outcomes, &linkv1alpha1.IntentMatchOutcome{Layer: o.Layer,
 			State: linkv1alpha1.IntentMatchState(o.State), Machines: o.Machines})

@@ -30,10 +30,17 @@ func IntentMatch(publisher func() events.Publisher) func(ctx context.Context, q 
 			return true, nil, nil
 		}
 		layers := map[string]store.IntentLayer{}
+		roles := false
 		for _, l := range set.layers {
-			if isMatch(l) {
+			if keys, ok := intent.MatchOf(l.Target); ok {
 				layers[l.ID] = l
+				roles = roles || keys.Role != ""
 			}
+		}
+		// An agent that does not say roles matched the keys alone: what it
+		// says of a layer that gives a role is no answer, and is not kept.
+		if roles && !req.GetRoles() {
+			return false, nil, fmt.Errorf("%w: a layer gives the role of its machine, and the agent did not say it held the layer to it (an agent older than this hub)", content.ErrRefused)
 		}
 		// Each match layer once, and no other: the link checked the form.
 		if len(req.GetOutcomes()) != len(layers) {
@@ -87,10 +94,11 @@ func IntentMatch(publisher func() events.Publisher) func(ctx context.Context, q 
 // matchWords are the states the hub keeps, as the link's IntentMatchWords
 // says them (the link checked the call's form).
 var matchWords = map[linkv1alpha1.IntentMatchState]string{
-	linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_MATCHED: store.IntentMatchMatched,
-	linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_NONE:    store.IntentMatchNone,
-	linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_SEVERAL: store.IntentMatchSeveral,
-	linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_UNREAD:  store.IntentMatchUnread,
+	linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_MATCHED:    store.IntentMatchMatched,
+	linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_NONE:       store.IntentMatchNone,
+	linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_SEVERAL:    store.IntentMatchSeveral,
+	linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_UNREAD:     store.IntentMatchUnread,
+	linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_OTHER_ROLE: store.IntentMatchOtherRole,
 }
 
 // layerMatched is a match layer's matched as a read gives it: what the

@@ -48,6 +48,8 @@ func Differences(ref, got *Description) []string {
 				add("layer %d (%s) is in the version sent and not in the hub", i+1, gl[i].target())
 			case rl[i].target() != gl[i].target():
 				add("layer %d reaches %s in the hub, %s in the version sent", i+1, rl[i].target(), gl[i].target())
+			case rl[i].MachineRole != gl[i].MachineRole:
+				add("layer %d (%s) is for a machine described as %s in the hub, as %s in the version sent", i+1, gl[i].target(), rl[i].MachineRole, gl[i].MachineRole)
 			case rl[i].Text != gl[i].Text:
 				add("layer %d (%s) has another text", i+1, gl[i].target())
 			}
@@ -80,6 +82,10 @@ func Fingerprint(d *Description) string {
 	} else {
 		for _, l := range layers {
 			field(l.target())
+			if l.MachineRole != "" {
+				// The role a machine layer is held to renders with it.
+				field("role " + l.MachineRole)
+			}
 			field(l.Text)
 		}
 	}

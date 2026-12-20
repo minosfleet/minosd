@@ -475,9 +475,10 @@ model IntentLayerMatch {
 
 /**
  * Reaches the one machine that has every key given, as the cluster's agent matches them. When no
- * machine has them, or several do, or the agent has not matched them yet, the layer reaches no
- * machine and no apply request is made on the intent (machineLayerUnresolved). Of the rank of a
- * machine target. Only in an intent of the patches form.
+ * machine has them, or several do, or the agent has not matched them yet, or the one machine is
+ * not of the role given, the layer reaches no machine and no apply request is made on the intent
+ * (machineLayerUnresolved). Of the rank of a machine target. Only in an intent of the patches
+ * form.
  */
 model IntentLayerMatchTarget {
   // The Go names say whose values they are: "match" alone is also a name of other resources.
@@ -485,6 +486,14 @@ model IntentLayerMatchTarget {
   kind: "match";
 
   match: IntentLayerMatch;
+
+  /**
+   * The role the owner says the machine has (a cluster description writes the role it gives the
+   * machine). Not a key: once the keys give one machine, the agent reads the machine's own type
+   * from Talos, and the layer reaches the machine only when it is this role (otherRole when it is
+   * the other).
+   */
+  role?: MachineRole;
 }
 
 /** Which machines a layer reaches. */
@@ -498,7 +507,7 @@ union IntentLayerTarget {
 
 /** How the keys of a layer stand against the cluster's machines. */
 // The Go names say whose values they are.
-@extension("x-enum-varnames", #["IntentMatchMatched", "IntentMatchNone", "IntentMatchSeveral", "IntentMatchUnread", "IntentMatchUnknown"])
+@extension("x-enum-varnames", #["IntentMatchMatched", "IntentMatchNone", "IntentMatchSeveral", "IntentMatchUnread", "IntentMatchUnknown", "IntentMatchOtherRole"])
 enum IntentMatchState {
   /** Exactly one machine has every key given. */
   matched,
@@ -509,7 +518,10 @@ enum IntentMatchState {
   /** More than one machine has every key given. */
   several,
 
-  /** The keys of a machine could not be read: which machine is meant cannot be told. */
+  /**
+   * The keys of a machine could not be read: which machine is meant cannot be told. Also when the
+   * target gives a role and the type of the one machine the keys give could not be read.
+   */
   unread,
 
   /**
@@ -517,6 +529,13 @@ enum IntentMatchState {
    * compared since.
    */
   `unknown`,
+
+  /**
+   * Exactly one machine has every key given, and it is not of the role the target gives (a
+   * machine described as a worker that is a control plane, or the other way round): the layer
+   * reaches no machine. machineIds names that machine.
+   */
+  otherRole,
 }
 
 /**
@@ -527,8 +546,8 @@ model IntentLayerMatched {
   state: IntentMatchState;
 
   /**
-   * The machines that have every key given: the one when matched, each when several (at most 256),
-   * none otherwise.
+   * The machines that have every key given: the one when matched or otherRole, each when several
+   * (at most 256), none otherwise.
    */
   @maxItems(256)
   machineIds: string[];

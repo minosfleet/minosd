@@ -1865,11 +1865,12 @@ func (e IntentLayerSort) Valid() bool {
 
 // Defines values for IntentMatchState.
 const (
-	IntentMatchMatched IntentMatchState = "matched"
-	IntentMatchNone    IntentMatchState = "none"
-	IntentMatchSeveral IntentMatchState = "several"
-	IntentMatchUnknown IntentMatchState = "unknown"
-	IntentMatchUnread  IntentMatchState = "unread"
+	IntentMatchMatched   IntentMatchState = "matched"
+	IntentMatchNone      IntentMatchState = "none"
+	IntentMatchOtherRole IntentMatchState = "otherRole"
+	IntentMatchSeveral   IntentMatchState = "several"
+	IntentMatchUnknown   IntentMatchState = "unknown"
+	IntentMatchUnread    IntentMatchState = "unread"
 )
 
 // Valid indicates whether the value is a known member of the IntentMatchState enum.
@@ -1878,6 +1879,8 @@ func (e IntentMatchState) Valid() bool {
 	case IntentMatchMatched:
 		return true
 	case IntentMatchNone:
+		return true
+	case IntentMatchOtherRole:
 		return true
 	case IntentMatchSeveral:
 		return true
@@ -6283,9 +6286,10 @@ type IntentLayerMatch struct {
 }
 
 // IntentLayerMatchTarget Reaches the one machine that has every key given, as the cluster's agent matches them. When no
-// machine has them, or several do, or the agent has not matched them yet, the layer reaches no
-// machine and no apply request is made on the intent (machineLayerUnresolved). Of the rank of a
-// machine target. Only in an intent of the patches form.
+// machine has them, or several do, or the agent has not matched them yet, or the one machine is
+// not of the role given, the layer reaches no machine and no apply request is made on the intent
+// (machineLayerUnresolved). Of the rank of a machine target. Only in an intent of the patches
+// form.
 type IntentLayerMatchTarget struct {
 	Kind IntentLayerMatchTargetKind `json:"kind"`
 
@@ -6295,6 +6299,12 @@ type IntentLayerMatchTarget struct {
 	// SMBIOS UUID is not a key here: it is the secret input of the key Talos derives for disks
 	// encrypted with nodeID, and this hub never takes it.
 	Match IntentLayerMatch `json:"match"`
+
+	// Role The role the owner says the machine has (a cluster description writes the role it gives the
+	// machine). Not a key: once the keys give one machine, the agent reads the machine's own type
+	// from Talos, and the layer reaches the machine only when it is this role (otherRole when it is
+	// the other).
+	Role *MachineRole `json:"role,omitempty"`
 }
 
 // IntentLayerMatchTargetKind defines model for IntentLayerMatchTarget.Kind.
@@ -6306,8 +6316,8 @@ type IntentLayerMatched struct {
 	// At When the agent said it; absent when unknown.
 	At *time.Time `json:"at,omitempty"`
 
-	// MachineIds The machines that have every key given: the one when matched, each when several (at most 256),
-	// none otherwise.
+	// MachineIds The machines that have every key given: the one when matched or otherRole, each when several
+	// (at most 256), none otherwise.
 	MachineIds []string `json:"machineIds"`
 
 	// State How the keys of a layer stand against the cluster's machines.

@@ -7,7 +7,8 @@ import (
 	"github.com/minosfleet/minosd/internal/describe"
 )
 
-// DescribedTarget is the intent's target of a rendered layer.
+// DescribedTarget is the intent's target of a rendered layer; a match
+// target carries the role the description gives the machine.
 func DescribedTarget(l describe.IntentLayer) (server.IntentLayerTarget, error) {
 	var t server.IntentLayerTarget
 	if l.Role != "" {
@@ -28,7 +29,12 @@ func DescribedTarget(l describe.IntentLayer) (server.IntentLayerTarget, error) {
 		// The upload's check refuses every other key, the UUID included.
 		return t, fmt.Errorf("intentview: a description names a machine by %q", l.Match.Key)
 	}
-	return t, t.FromIntentLayerMatchTarget(server.IntentLayerMatchTarget{Kind: server.IntentLayerTargetMatch, Match: m})
+	mt := server.IntentLayerMatchTarget{Kind: server.IntentLayerTargetMatch, Match: m}
+	if l.MachineRole != "" {
+		r := server.MachineRole(l.MachineRole)
+		mt.Role = &r
+	}
+	return t, t.FromIntentLayerMatchTarget(mt)
 }
 
 // RenderProblems are what keeps a description from rendering into an

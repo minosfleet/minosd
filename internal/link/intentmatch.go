@@ -34,12 +34,14 @@ var IntentMatchWords = map[linkv1alpha1.IntentMatchState]string{
 	linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_NONE:    store.IntentMatchNone,
 	linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_SEVERAL: store.IntentMatchSeveral,
 	linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_UNREAD:  store.IntentMatchUnread,
+	// Of a layer that says a role: its one machine is of the other.
+	linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_OTHER_ROLE: store.IntentMatchOtherRole,
 }
 
 // intentMatchForm says whether an IntentMatch is in the form the link
-// takes: each layer once, a state of the list, one machine when matched,
-// two to maxIntentMatchMachines when several, none otherwise, each named
-// once.
+// takes: each layer once, a state of the list, one machine when matched
+// or of another role, two to maxIntentMatchMachines when several, none
+// otherwise, each named once.
 func intentMatchForm(req *linkv1alpha1.IntentMatchRequest) bool {
 	if req.GetEpoch() == 0 || req.GetEpoch() > math.MaxInt64 || !nameRE.MatchString(req.GetStream()) ||
 		req.GetIntentVersion() == 0 || req.GetIntentVersion() > math.MaxInt64 || !digestRE.MatchString(req.GetIntentDigest()) ||
@@ -57,7 +59,7 @@ func intentMatchForm(req *linkv1alpha1.IntentMatchRequest) bool {
 		}
 		n := len(o.GetMachines())
 		switch o.GetState() {
-		case linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_MATCHED:
+		case linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_MATCHED, linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_OTHER_ROLE:
 			if n != 1 {
 				return false
 			}

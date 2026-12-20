@@ -77,10 +77,19 @@ func TestTheIntentGivesEachMachineTheDescriptionsSteps(t *testing.T) {
 			t.Errorf("%s: only %d layers: the case proves little", m.Name, len(want))
 		}
 	}
-	// Every layer is a role layer or a match layer by a key the file gave.
+	// Every layer is a role layer or a match layer by a key the file gave,
+	// held to the role the file gives that machine.
 	for _, l := range ls {
 		if (l.Role == "") == (l.Match == Match{}) {
 			t.Errorf("layer %d: role %q, match %v", l.Position, l.Role, l.Match)
+		}
+		if l.Role != "" && l.MachineRole != "" {
+			t.Errorf("layer %d: a role layer held to a machine's role %q", l.Position, l.MachineRole)
+		}
+		for _, m := range d.Machines {
+			if l.Role == "" && m.Match == l.Match && l.MachineRole != m.Role {
+				t.Errorf("layer %d for %s: held to %q, the file says %q", l.Position, m.Name, l.MachineRole, m.Role)
+			}
 		}
 	}
 }

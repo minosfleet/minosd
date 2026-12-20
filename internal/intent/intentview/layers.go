@@ -55,11 +55,19 @@ func matchKeys(t server.IntentLayerTarget) (machinekeys.Keys, string) {
 	var whole struct {
 		Kind  string          `json:"kind"`
 		Match json.RawMessage `json:"match"`
+		Role  *string         `json:"role"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&whole); err != nil || len(whole.Match) == 0 {
-		return machinekeys.Keys{}, "a match target has the fields kind and match only"
+		return machinekeys.Keys{}, "a match target has the fields kind, match and role only"
+	}
+	role := ""
+	if whole.Role != nil {
+		if *whole.Role != string(server.Controlplane) && *whole.Role != string(server.Worker) {
+			return machinekeys.Keys{}, "a match target's role is controlplane or worker"
+		}
+		role = *whole.Role
 	}
 	var names map[string]json.RawMessage
 	if err := json.Unmarshal(whole.Match, &names); err != nil {
@@ -79,7 +87,7 @@ func matchKeys(t server.IntentLayerTarget) (machinekeys.Keys, string) {
 	if err := dec.Decode(&k); err != nil {
 		return machinekeys.Keys{}, "a match names its machine by hostname, address, mac or serial, each a text"
 	}
-	return machinekeys.Check(machinekeys.Keys{Hostname: k.Hostname, Address: k.Address, MAC: k.MAC, Serial: k.Serial})
+	return machinekeys.Check(machinekeys.Keys{Hostname: k.Hostname, Address: k.Address, MAC: k.MAC, Serial: k.Serial, Role: role})
 }
 
 // MatchOf is the keys of a kept match target; ok is false for any other
@@ -160,7 +168,12 @@ func ReadTarget(t server.IntentLayerTarget) (LayerTarget, string) {
 				*f.to = &v
 			}
 		}
-		kept = server.IntentLayerMatchTarget{Kind: server.IntentLayerTargetMatch, Match: m}
+		mt := server.IntentLayerMatchTarget{Kind: server.IntentLayerTargetMatch, Match: m}
+		if k.Role != "" {
+			r := server.MachineRole(k.Role)
+			mt.Role = &r
+		}
+		kept = mt
 	default:
 		return LayerTarget{}, "a layer's target has the kind role, labels, machine or match"
 	}

@@ -26,6 +26,8 @@ func TestCheckRefusesWhatNamesNoSingleMachine(t *testing.T) {
 		"serial bare uuid":    {Serial: "4C4C4544004235108056B4C04F4A3432"},
 		"serial vmware":       {Serial: "VMware-42 1c 5e 9a 0b 7d 3c 11-aa 22 bb 33 cc 44 dd 55"},
 		"hostname spaces":     {Hostname: "cp-1 "},
+		"a role alone":        {Role: RoleWorker},
+		"a role off the list": {Hostname: "cp-1", Role: "init"},
 	} {
 		if _, problem := Check(k); problem == "" {
 			t.Errorf("%s: Check took %+v", name, k)
@@ -56,6 +58,48 @@ func TestPlaceholders(t *testing.T) {
 
 func seen(name, host, serial string, macs ...string) Seen {
 	return Seen{Name: name, Hostnames: []string{host, host + ".lab.example"}, HostnameKnown: true, MACs: macs, MACsKnown: true, Serial: serial, SerialKnown: true}
+}
+
+func TestCheckKeepsTheRole(t *testing.T) {
+	got, problem := Check(Keys{Hostname: "cp-1", Role: RoleControlPlane})
+	if problem != "" || got != (Keys{Hostname: "cp-1", Role: RoleControlPlane}) {
+		t.Fatalf("Check = %+v, %q", got, problem)
+	}
+}
+
+// A role does not find the machine: the keys do, and then the one machine
+// they give is held to the role, decided only on a role read.
+func TestMatchHoldsTheOneMachineToItsRole(t *testing.T) {
+	cp := seen("10.5.0.2", "n1", "SN1")
+	cp.Role = RoleControlPlane
+	w := seen("10.5.0.3", "n2", "SN2")
+	w.Role = RoleWorker
+	unknown := seen("10.5.0.4", "n3", "SN3")
+	w2 := seen("10.5.0.5", "n4", "SN4")
+	w2.Role = RoleWorker
+	for _, tc := range []struct {
+		name  string
+		keys  Keys
+		state State
+		count int
+	}{
+		{"described a worker, is a control plane", Keys{Hostname: "n1", Role: RoleWorker}, OtherRole, 1},
+		{"described a control plane, is a worker", Keys{Hostname: "n2", Role: RoleControlPlane}, OtherRole, 1},
+		{"the role it is", Keys{Hostname: "n1", Role: RoleControlPlane}, Matched, 1},
+		{"no role said", Keys{Hostname: "n1"}, Matched, 1},
+		{"a role not read", Keys{Hostname: "n3", Role: RoleWorker}, Unread, 0},
+		{"nobody stays nobody", Keys{Hostname: "n9", Role: RoleWorker}, None, 0},
+	} {
+		state, names := Match(tc.keys, []Seen{cp, w, unknown, w2})
+		if state != tc.state || len(names) != tc.count {
+			t.Errorf("%s: Match = %v %v, want %v %d", tc.name, state, names, tc.state, tc.count)
+		}
+	}
+	twins := []Seen{w, w2}
+	twins[1].Serial = "SN2"
+	if state, names := Match(Keys{Serial: "SN2", Role: RoleControlPlane}, twins); state != Several || len(names) != 2 {
+		t.Errorf("two with the keys: Match = %v %v, want several", state, names)
+	}
 }
 
 func TestMatch(t *testing.T) {

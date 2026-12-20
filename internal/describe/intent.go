@@ -19,15 +19,18 @@ const (
 )
 
 // IntentLayer is one layer of the intent a description renders to: a
-// role layer when Role is set, else a match layer by Match. Position is
-// its order among the intent's layers; From is the index of the
+// role layer when Role is set, else a match layer by Match, held to
+// MachineRole, the role the description gives that machine: the agent
+// lets the layer reach the machine only when it is of that role. Position
+// is its order among the intent's layers; From is the index of the
 // description's layer it comes from.
 type IntentLayer struct {
-	Role     string
-	Match    Match
-	Text     string
-	Position int
-	From     int
+	Role        string
+	Match       Match
+	MachineRole string
+	Text        string
+	Position    int
+	From        int
 }
 
 // IntentLayers renders the description into the layers of an intent of
@@ -67,13 +70,13 @@ func (d *Description) IntentLayers() ([]IntentLayer, Problems) {
 			case l.To.Group != "":
 				for _, m := range d.Machines {
 					if slices.Contains(m.Groups, l.To.Group) {
-						add(IntentLayer{Match: m.Match, Text: l.Text, From: i})
+						add(IntentLayer{Match: m.Match, MachineRole: m.Role, Text: l.Text, From: i})
 					}
 				}
 			default:
 				for _, m := range d.Machines {
 					if m.Name == l.To.Machine {
-						add(IntentLayer{Match: m.Match, Text: l.Text, From: i})
+						add(IntentLayer{Match: m.Match, MachineRole: m.Role, Text: l.Text, From: i})
 					}
 				}
 			}
