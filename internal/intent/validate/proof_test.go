@@ -82,3 +82,17 @@ func TestAConflictOfAFieldProvesNothing(t *testing.T) {
 		t.Errorf("errors:%s", show(ps))
 	}
 }
+
+// machine.install on a worker first configured on 1.14, which holds an
+// UnattendedInstallConfig: Talos refuses it ("... is incompatible with
+// v1alpha1 config (.machine.install)"), so the validation says so.
+func TestInstallBesideTheUnattendedInstallConfigIsAnError(t *testing.T) {
+	text := "machine:\n  install:\n    extraKernelArgs:\n      - console=ttyS1\n"
+	held := Held{Role: machine.TypeWorker, Kinds: []string{"v1alpha1", "HostnameConfig", "KubeNodeConfig", "UnattendedInstallConfig"}}
+	ps := on(t, text, "1.14", workers, []Held{held})
+	if !find(ps, func(p Problem) bool {
+		return p.Severity == Error && p.Kind == Conflict && p.Path == "machine.install" && strings.Contains(p.Message, "an UnattendedInstallConfig document")
+	}) {
+		t.Errorf("no error for machine.install beside the UnattendedInstallConfig the worker holds:%s", show(ps))
+	}
+}

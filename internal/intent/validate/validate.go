@@ -646,8 +646,12 @@ func configOf(b base) (*baseConfig, error) {
 		}
 		generated.bundles[b.origin] = bundle
 	}
+	// The install disk is talosctl gen config's default: with it a line
+	// whose contract has the UnattendedInstallConfig document writes it, as
+	// the configurations of machines installed with talosctl hold it, and
+	// Talos's conflict of machine.install beside it is seen.
 	in, err := generate.NewInput("minosd-validation", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion,
-		generate.WithVersionContract(contracts[b.origin]), generate.WithSecretsBundle(bundle))
+		generate.WithVersionContract(contracts[b.origin]), generate.WithSecretsBundle(bundle), generate.WithInstallDisk("/dev/sda"))
 	if err != nil {
 		return nil, err
 	}
@@ -976,6 +980,9 @@ func plural(n int, word string) string {
 // article names documents by kind: "a KubeAPIServerConfig document".
 func article(kinds []string) string {
 	if len(kinds) == 1 {
+		if strings.ContainsRune("AEIOU", rune(kinds[0][0])) {
+			return "an " + kinds[0] + " document"
+		}
 		return "a " + kinds[0] + " document"
 	}
 	return strings.Join(kinds, ", ") + " documents"
@@ -992,7 +999,7 @@ var namedPath = regexp.MustCompile(`\(\.((?:machine|cluster)(?:\.[A-Za-z0-9]+)+)
 
 func conflictMessage(m string) bool {
 	m = strings.ToLower(m)
-	for _, s := range []string{"already set", "conflict", "mutually exclusive", "cannot be used together"} {
+	for _, s := range []string{"already set", "conflict", "mutually exclusive", "cannot be used together", "incompatible with"} {
 		if strings.Contains(m, s) {
 			return true
 		}
