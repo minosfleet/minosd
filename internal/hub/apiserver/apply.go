@@ -18,7 +18,9 @@ import (
 	"github.com/minosfleet/minosd/internal/audit"
 	"github.com/minosfleet/minosd/internal/auth"
 	"github.com/minosfleet/minosd/internal/hub/events"
+	core "github.com/minosfleet/minosd/internal/intent"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
+	"github.com/minosfleet/minosd/internal/intent/settingsmerge"
 	"github.com/minosfleet/minosd/internal/link/content"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/store"
@@ -1748,16 +1750,19 @@ func logStep(ls *linkv1alpha1.ApplyLogStep, keep func(int64) int64) (applyLogSte
 }
 
 // holdPaths holds the paths of the machines' logs to the intent the
-// request applies. Of the patches form, a path that is not one of its paths
-// refuses the report; of the whole form (whole), such a path is left out
-// and counted. paths is nil when the hub cannot tell the request's paths
-// (the cluster's intent is no longer that version): the paths are then not
-// kept, only counted.
-func holdPaths(steps []applyStep, paths map[intentPathKey]bool, whole bool) error {
+// request applies (keep says whether a path is one of its own). Of the
+// patches form, a path that is not one refuses the report; of the whole and
+// the settings form (lenient), such a path is left out and counted: an
+// apply of those forms also changes what no part of the version names (a
+// value back to Talos's default, a path the version no longer holds).
+// keep is nil when the hub cannot tell the request's paths (the cluster's
+// intent is no longer that version): the paths are then not kept, only
+// counted.
+func holdPaths(steps []applyStep, keep func(intentPathKey) bool, lenient bool) error {
 	for i := range steps {
 		for j := range steps[i].Steps {
 			ls := &steps[i].Steps[j]
-			if paths == nil {
+			if keep == nil {
 				ls.PathsLeftOut += int64(len(ls.Paths))
 				ls.Paths = nil
 				continue
@@ -1765,9 +1770,9 @@ func holdPaths(steps []applyStep, paths map[intentPathKey]bool, whole bool) erro
 			var kept []applyLogPath
 			for _, p := range ls.Paths {
 				switch {
-				case paths[intentPathKey{p.Document, p.Path}]:
+				case keep(intentPathKey{p.Document, p.Path}):
 					kept = append(kept, p)
-				case whole:
+				case lenient:
 					ls.PathsLeftOut++
 				default:
 					return applyRefused("a path of a step that is not one of the intent's")
@@ -1794,28 +1799,74 @@ func logHasPaths(steps []applyStep) bool {
 // intentPathKey is a path of the intent, its document and its path.
 type intentPathKey struct{ document, path string }
 
-// requestPaths are the paths of the intent a request applies, when the
-// cluster's intent is still that version; nil otherwise. Of the whole form,
-// they are the paths of each of its parts rendered (wholeRequestPaths).
-func requestPaths(cur intentSet, found bool, r store.ApplyRequest) map[intentPathKey]bool {
+// requestPaths says which paths of a log are the intent's that a request
+// applies, when the cluster's intent is still that version; nil otherwise.
+// Of the whole form, they are the paths of each of its parts rendered
+// (wholeRequestPaths); of the settings form, a path a setting of one of
+// its parts gives (settingsRequestPaths).
+func requestPaths(cur intentSet, found bool, r store.ApplyRequest) func(intentPathKey) bool {
 	if !found || cur.Version != r.IntentVersion || cur.digest != r.IntentDigest {
 		return nil
 	}
-	if cur.Form == string(server.IntentFormWhole) {
-		return wholeRequestPaths(cur)
-	}
-	sources, err := cur.reportSources()
-	if err != nil {
-		// The hub's own intent does not read: nothing can be held to it.
-		return nil
-	}
-	out := map[intentPathKey]bool{}
-	for _, src := range sources {
-		for _, p := range src.Paths {
-			out[intentPathKey{p.Document, p.Path}] = true
+	var paths map[intentPathKey]bool
+	switch cur.Form {
+	case string(server.IntentFormWhole):
+		paths = wholeRequestPaths(cur)
+	case string(server.IntentFormSettings):
+		return settingsRequestPaths(cur)
+	default:
+		sources, err := cur.reportSources()
+		if err != nil {
+			// The hub's own intent does not read: nothing can be held to it.
+			return nil
+		}
+		paths = map[intentPathKey]bool{}
+		for _, src := range sources {
+			for _, p := range src.Paths {
+				paths[intentPathKey{p.Document, p.Path}] = true
+			}
 		}
 	}
-	return out
+	if paths == nil {
+		return nil
+	}
+	return func(k intentPathKey) bool { return paths[k] }
+}
+
+// settingsRequestPaths says whether a log path of a request of the settings
+// form is given by a setting of one of the set's parts, each read alone: a
+// value at the path or above it, a removal included (settingsmerge.Sets).
+// A narrower part replaces a broader one's value, so a machine's merged
+// settings give no path that no part gives alone; a log does not say which
+// parts reached the machine, so it is held to all of them. nil when this
+// hub does not take every text of the set, or one does not merge alone.
+func settingsRequestPaths(cur intentSet) func(intentPathKey) bool {
+	texts := []string{cur.Patches}
+	for _, l := range cur.layers {
+		texts = append(texts, l.Patches)
+	}
+	var leaves [][]settingsmerge.Leaf
+	for _, t := range texts {
+		if checkSettings(t) != nil {
+			return nil
+		}
+		if t == "" {
+			continue
+		}
+		r, err := settingsmerge.Merge([]settingsmerge.Part{{Text: t}})
+		if err != nil {
+			return nil
+		}
+		leaves = append(leaves, r.Leaves)
+	}
+	return func(k intentPathKey) bool {
+		for _, l := range leaves {
+			if settingsmerge.Sets(l, core.Path{Document: k.document, Path: k.path}) {
+				return true
+			}
+		}
+		return false
+	}
 }
 
 // wholeRequestPaths are the paths a log of a request of the whole form may
@@ -1899,7 +1950,8 @@ func (a *ApplyLink) Progress(ctx context.Context, q store.Queries, clusterID str
 		return false, false, nil, err
 	}
 	if logHasPaths(steps) {
-		if err := holdPaths(steps, requestPaths(cur, found, *r), found && cur.Form == string(server.IntentFormWhole)); err != nil {
+		lenient := found && (cur.Form == string(server.IntentFormWhole) || cur.Form == string(server.IntentFormSettings))
+		if err := holdPaths(steps, requestPaths(cur, found, *r), lenient); err != nil {
 			return false, false, nil, err
 		}
 	}
