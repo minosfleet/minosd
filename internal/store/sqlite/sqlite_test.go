@@ -401,11 +401,19 @@ func TestTheRoleMigrationKeepsTheMatches(t *testing.T) {
 		{LayerID: "ly-1", ClusterID: "cl-1", KeysDigest: "sha256:a", State: store.IntentMatchMatched, Machines: `["10.5.0.3"]`, HeardAt: 10},
 		{LayerID: "ly-2", ClusterID: "cl-1", KeysDigest: "sha256:b", State: store.IntentMatchSeveral, Machines: `["10.5.0.3","10.5.0.4"]`, HeardAt: 20},
 	}
-	if err := old.Write(ctx, func(q store.Queries) error {
-		errs := []error{
-			q.InsertCluster(ctx, store.Cluster{ID: "cl-1", Name: "one", AttachmentState: "pending", Etag: "e", CreatedAt: 1}),
-			q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Version: 1, SavedByKind: "anonymous", Etag: "e"}),
+	// The cluster and its intent are written as the schema of then holds
+	// them: the store's queries of now write columns added later.
+	for _, stmt := range []string{
+		`INSERT INTO clusters (id, name, attachment_state, labels, etag, created_at) VALUES ('cl-1', 'one', 'pending', '{}', 'e', 1)`,
+		`INSERT INTO cluster_intents (cluster_id, id, patches, version, digest, saved_by_kind, saved_at, created_at, etag)
+		 VALUES ('cl-1', 'in-1', '', 1, '', 'anonymous', 0, 0, 'e')`,
+	} {
+		if _, err := old.write.ExecContext(ctx, stmt); err != nil {
+			t.Fatal(err)
 		}
+	}
+	if err := old.Write(ctx, func(q store.Queries) error {
+		var errs []error
 		for _, id := range []string{"ly-1", "ly-2"} {
 			errs = append(errs, q.PutIntentLayer(ctx, store.IntentLayer{ID: id, ClusterID: "cl-1", Target: `{"kind":"match","match":{"hostname":"w-1"}}`,
 				Patches: "x", SavedByKind: "anonymous", Etag: "e"}))
