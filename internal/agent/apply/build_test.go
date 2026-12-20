@@ -249,6 +249,11 @@ func TestBuildRefuses(t *testing.T) {
 		{name: "a new route of an empty metric on 1.13", line: "1.13", intent: "apiVersion: v1alpha1\nkind: BlackholeRouteConfig\nname: 10.96.0.0/12\nmetric: 0\n", want: ""},
 		{name: "a new kernel module of no parameters on 1.14", line: "1.14", intent: "apiVersion: v1alpha1\nkind: KernelModuleConfig\nname: nbd\nparameters: []\n", want: ""},
 		{name: "a time sync of a zero timeout on 1.13", line: "1.13", intent: "apiVersion: v1alpha1\nkind: TimeSyncConfig\nbootTimeout: 0s\n", want: ""},
+		// Two parts each refused alone and valid together (the stand's
+		// apply matrix): a host name with auto turned off.
+		{name: "a host name with auto off on 1.14", line: "1.14", intent: "apiVersion: v1alpha1\nkind: HostnameConfig\nauto: off\nhostname: worker-1\n", want: ""},
+		{name: "a firewall rule on 1.14", line: "1.14", intent: "apiVersion: v1alpha1\nkind: NetworkRuleConfig\nname: r\nportSelector:\n  ports:\n    - 9999\n  protocol: tcp\ningress:\n  - subnet: 10.0.0.0/24\n", want: ""},
+		{name: "a firewall rule on 1.13", line: "1.13", intent: "apiVersion: v1alpha1\nkind: NetworkRuleConfig\nname: r\nportSelector:\n  ports:\n    - 9999\n  protocol: tcp\ningress:\n  - subnet: 10.0.0.0/24\n", want: ""},
 		{name: "a node config onto a 1.14 machine without one", line: "1.14", raw: dropDocument("KubeNodeConfig"), intent: "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  team: x\n", want: ""},
 		{name: "a CRI fragment on 1.13", line: "1.13", intent: "apiVersion: v1alpha1\nkind: CRICustomizationConfig\nname: spegel\ncontent: |\n  [plugins.\"io.containerd.cri.v1.images\"]\n    discard_unpacked_layers = false\n", want: ReasonInvalid},
 		{name: "a CRI fragment on 1.14", line: "1.14", intent: "apiVersion: v1alpha1\nkind: CRICustomizationConfig\nname: spegel\ncontent: |\n  [plugins.\"io.containerd.cri.v1.images\"]\n    discard_unpacked_layers = false\n", want: ""},
@@ -614,9 +619,9 @@ func TestTheOwnersTextIsApplied(t *testing.T) {
 		var want Reason
 		switch {
 		case name == "KubeExternalManifestConfig":
-			// Refused too; the build of the document is invalid on this
-			// machinery before that is read.
-			want = ReasonInvalid
+			// Refused by the rule on its headers: the document is valid
+			// as a whole, though each of its fields alone is not.
+			want = ReasonNotLive
 		case codeOfTheHub[name]:
 			want = ReasonNotLive
 		}

@@ -182,6 +182,44 @@ func TestAPartTheMachineWouldRefuse(t *testing.T) {
 	})
 }
 
+// Two parts that Talos takes only together: a host name set where the
+// machine has its host name made (HostnameConfig's auto and hostname are
+// exclusive). Each alone is refused; the text, which turns auto off and
+// sets the name, is valid, and Talos takes it. The parts are judged by
+// their values, not as invalid, in either order.
+func TestPartsValidOnlyTogether(t *testing.T) {
+	raw := node(t, "1.14", machine.TypeWorker, "")
+	if !strings.Contains(string(raw), "kind: HostnameConfig") {
+		t.Skip("the 1.14 contract of this machinery generates no HostnameConfig")
+	}
+	for _, text := range []string{
+		"apiVersion: v1alpha1\nkind: HostnameConfig\nauto: off\nhostname: worker-1\n",
+		"apiVersion: v1alpha1\nkind: HostnameConfig\nhostname: worker-1\nauto: off\n",
+	} {
+		got, err := Machine(raw, "v1.14.5", leaves(t, text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wants []want
+		for _, l := range leaves(t, text) {
+			w := want{path: l.Document + " " + l.Path.Path, state: linkclient.Differs}
+			if l.Path.Path == "hostname" {
+				w.state = linkclient.Absent
+			}
+			wants = append(wants, w)
+		}
+		check(t, got, wants)
+	}
+	// Still invalid when the whole is: a name beside a stable name.
+	got, err := Machine(raw, "v1.14.5", leaves(t, "apiVersion: v1alpha1\nkind: HostnameConfig\nhostname: worker-1\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].State != linkclient.Invalid {
+		t.Errorf("a name beside a stable name: %+v, want invalid", got)
+	}
+}
+
 // A machine that cannot be judged gets no report: a version that is not
 // one, a line older than the table, a configuration that is not one.
 func TestWhatCannotBeDecided(t *testing.T) {
