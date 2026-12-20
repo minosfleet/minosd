@@ -509,7 +509,9 @@ export function RequestPanel(p: {
               <ol className="todo">
                 {todo.map((t, i) => (
                   <li key={i}>
-                    <span className="rk">{i + 1}</span>
+                    <span className="rk">
+                      <span className="nb">{i + 1}</span>
+                    </span>
                     <div>{t}</div>
                   </li>
                 ))}
@@ -1043,11 +1045,11 @@ function Machines({
                           className={`dot ${applying && live ? "now" : (dotOf[tone] ?? "")}`}
                           aria-hidden="true"
                         >
-                          {tone === "ok"
-                            ? "✓"
-                            : tone === "crit" || tone === "warn"
-                              ? "✕"
-                              : ""}
+                          {tone === "ok" ? (
+                            <Icon name="tick" className="i mk" />
+                          ) : tone === "crit" || tone === "warn" ? (
+                            <Icon name="x" className="i mk" />
+                          ) : null}
                         </span>
                       </td>
                       <td className="host">
@@ -1216,8 +1218,9 @@ function StepLog({
           const d = until ? lasted(Date.parse(until) - Date.parse(s.at)) : "";
           return (
             <li key={`${i} ${s.step}`} className={stepClass(s)}>
-              <span className="dot" aria-label={s.outcome}>
-                {mark}
+              {/* The drawn mark is the point's picture; the outcome is its name. */}
+              <span className="dot" role="img" aria-label={s.outcome}>
+                <Icon name={mark} className="i mk" />
               </span>
               <span className="nm">
                 {title}

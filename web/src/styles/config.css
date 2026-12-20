@@ -36,6 +36,11 @@ pre.cbody { white-space: pre-wrap; }
 .parts .tg { display: inline-block; max-width: 100%; overflow-wrap: anywhere; vertical-align: bottom; }
 .parts .lst .mono { overflow-wrap: anywhere; }
 .rk, .dot { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line-2); background: var(--panel); font-size: 11px; font-weight: 700; }
+/* A circle's mark is drawn (the Minos icons), so that it sits in the middle in every engine. */
+.dot > .mk { width: 12px; height: 12px; }
+/* A number is text: its box is trimmed to the digits' height (cap height to baseline), so that
+   the centre of the box is the centre of the ink whatever the font's ascent and descent. */
+.rk > .nb { text-box: trim-both cap alphabetic; line-height: 1; }
 .tg { font: 12px var(--mono); padding: 1px 6px; border-radius: var(--r-s); background: var(--surface-3); }
 .chain .i { width: 13px; color: var(--fg-3); }
 

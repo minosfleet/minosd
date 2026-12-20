@@ -136,6 +136,24 @@
       "file": "svg/eye-off.svg",
       "symbol": "minos-eye-off"
     },
+    "tick": {
+      "title": "Done",
+      "group": "State",
+      "file": "svg/tick.svg",
+      "symbol": "minos-tick"
+    },
+    "rotate-ccw": {
+      "title": "Rolled back",
+      "group": "State",
+      "file": "svg/rotate-ccw.svg",
+      "symbol": "minos-rotate-ccw"
+    },
+    "minus": {
+      "title": "Skipped",
+      "group": "State",
+      "file": "svg/minus.svg",
+      "symbol": "minos-minus"
+    },
     "user": {
       "title": "User",
       "group": "Access",

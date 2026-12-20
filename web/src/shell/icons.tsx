@@ -62,6 +62,14 @@ const shapes = {
   ),
   "clock": <path d="M7 2H17L22 7V17L17 22H7L2 17V7ZM12 6V12L16 15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
   "eye-off": <path d="M3 3L21 21M5 8L2 12L8 18H14M19 16L22 12L16 6H10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
+  "tick": <path d="M3 11.25L9.5 17.75L21 5.25" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="square" strokeLinejoin="miter" />,
+  "rotate-ccw": (
+    <>
+      <path d="M4 13V17L8 21H16L20 17V10L16 6H9" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />
+      <path d="M3 6L9 2V10Z" fill="currentColor" stroke="none" fillRule="evenodd" />
+    </>
+  ),
+  "minus": <path d="M5 12H19" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="square" strokeLinejoin="miter" />,
   "user": <path d="M12 1.8l4.136 2.35v4.7l-4.136 2.35l-4.136 -2.35v-4.7zM3 21V18L7 14H17L21 18V21" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
   "users": <path d="M8.5 2L13 4.5V9.5L8.5 12L4 9.5V4.5ZM2 21V18L5 15H12L15 18V21M16 3L20 5V9L16 11M18 15L22 18V21" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
   "key-round": (
