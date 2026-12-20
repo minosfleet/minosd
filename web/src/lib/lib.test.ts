@@ -7,7 +7,7 @@ import { setStreamLost } from "./stream";
 import { agentTone, lastKnown, viewState } from "./tone";
 import { blocked } from "./applyStart";
 import { clusterState } from "../ui/clusterCells";
-import { movedFields, movedFor, movedText } from "./intent";
+import { movedFields, movedFor, movedText, reasonWords } from "./intent";
 import { parseClusterFilter } from "./query";
 
 describe("parseClusterFilter", () => {
@@ -287,5 +287,12 @@ describe("an agent that cannot read its cluster", () => {
     const c = blind("disconnected");
     expect(clusterState(c).word).toBe("Agent offline");
     expect(issuesOf(c).map((i) => i.kind)).toEqual(["agent-offline"]);
+  });
+});
+
+describe("reasonWords", () => {
+  it("tells a document of its header alone from a text with no document", () => {
+    expect(reasonWords("headerOnly")).toBe("A document of its header alone sets nothing. Give it a field (for a kernel module, parameters: []).");
+    expect(reasonWords("empty")).toBe("No document, only comments or blank lines.");
   });
 });

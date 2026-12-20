@@ -51,6 +51,8 @@ export function reasonWords(reason: IntentRefusalReason | string): string {
       return "A second document of this kind. Merge it into the first.";
     case "empty":
       return "No document, only comments or blank lines.";
+    case "headerOnly":
+      return "A document of its header alone sets nothing. Give it a field (for a kernel module, parameters: []).";
     case "patchDirective":
       return "A merge directive. Only a node label or taint key may hold one: $patch: delete removes it.";
     case "limit":

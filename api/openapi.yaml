@@ -13249,6 +13249,7 @@ components:
         - keptMisplaced
         - identityValue
         - ownedByUpgrades
+        - headerOnly
       description: Why a part of an intent's text was refused.
     IntentRefusedPart:
       type: object

@@ -2360,6 +2360,7 @@ export const IntentRefusalReason = {
   keptMisplaced: 'keptMisplaced',
   identityValue: 'identityValue',
   ownedByUpgrades: 'ownedByUpgrades',
+  headerOnly: 'headerOnly',
 } as const;
 
 /**

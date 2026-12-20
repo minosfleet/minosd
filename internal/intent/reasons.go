@@ -20,6 +20,7 @@ const (
 	ReasonKeptMisplaced     Reason = "keptMisplaced"
 	ReasonIdentityValue     Reason = "identityValue"
 	ReasonOwnedByUpgrades   Reason = "ownedByUpgrades"
+	ReasonHeaderOnly        Reason = "headerOnly"
 )
 
 // Part is a refused part of a text: its line, its field path when known,

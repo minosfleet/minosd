@@ -396,7 +396,8 @@ func TestAWholeTextOfKeptValuesIsNotEmpty(t *testing.T) {
 
 // A document of its header alone in a text of the whole form says that the
 // machine holds the document: the text is not empty, as a text and as a
-// layer. In the patches form the same text changes nothing and is empty.
+// layer. In the patches form the same text changes nothing and is refused
+// as a header alone, at its first line.
 func TestAWholeTextOfADocumentHeaderIsNotEmpty(t *testing.T) {
 	const head = "apiVersion: v1alpha1\nkind: KubeAPIServerConfig\n"
 	if _, refused := CheckWholeDetailedWith(head, TalosRedaction); refused != nil {
@@ -405,7 +406,7 @@ func TestAWholeTextOfADocumentHeaderIsNotEmpty(t *testing.T) {
 	if _, refused := CheckWholeLayerDetailedWith(head, TalosRedaction); refused != nil {
 		t.Errorf("a header alone, a layer of the whole form: %+v", refused)
 	}
-	if _, refused := CheckDetailedWith(head, TalosRedaction); len(refused) != 1 || refused[0].Part.Reason != ReasonEmpty {
+	if _, refused := CheckDetailedWith(head, TalosRedaction); len(refused) != 1 || refused[0].Part.Reason != ReasonHeaderOnly || refused[0].Part.Line != 1 {
 		t.Errorf("a header alone, patches: %+v", refused)
 	}
 }
@@ -418,10 +419,17 @@ func TestAWholeTextOfADocumentHeaderIsNotEmpty(t *testing.T) {
 func TestAPatchesDocumentOfItsHeaderAloneIsRefused(t *testing.T) {
 	const sysctl = "machine:\n  sysctls:\n    net.ipv4.tcp_keepalive_time: \"601\"\n"
 	const module = "apiVersion: v1alpha1\nkind: KernelModuleConfig\nname: vrf\n"
-	for _, text := range []string{sysctl + "---\n" + module, module + "---\n" + sysctl} {
-		_, refused := CheckDetailedWith(text, TalosRedaction)
-		if len(refused) != 1 || refused[0].Part.Reason != ReasonEmpty || refused[0].Document != "KernelModuleConfig/vrf" {
-			t.Errorf("a module's header beside a sysctl: %+v", refused)
+	for _, c := range []struct {
+		text string
+		line int32
+	}{
+		{sysctl + "---\n" + module, 5},
+		{module + "---\n" + sysctl, 1},
+	} {
+		_, refused := CheckDetailedWith(c.text, TalosRedaction)
+		if len(refused) != 1 || refused[0].Part.Reason != ReasonHeaderOnly || refused[0].Part.Line != c.line ||
+			refused[0].Part.Path != nil || refused[0].Document != "KernelModuleConfig/vrf" {
+			t.Errorf("a module's header beside a sysctl, want headerOnly at line %d: %+v", c.line, refused)
 		}
 	}
 	paths, refused := CheckDetailedWith(sysctl+"---\n"+module+"parameters: []\n", TalosRedaction)

@@ -294,6 +294,14 @@ enum IntentRefusalReason {
    * In an intent of the whole form: an image the Talos and Kubernetes upgrades own is written.
    */
   ownedByUpgrades,
+
+  /**
+   * In an intent of the patches form: a document of its header alone (apiVersion, kind, and its
+   * name when the kind has one), which sets nothing. Give it a field (for a kernel module,
+   * "parameters: []"). The part's line is the document's first line. Before this hub such a
+   * document was passed over, and Talos's patcher could add it to a machine with nothing applied.
+   */
+  headerOnly,
 }
 
 /** One refused part of an intent's text. Never carries the refused value. */

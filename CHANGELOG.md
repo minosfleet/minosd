@@ -3,6 +3,25 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
+## Unreleased
+
+### Changes
+
+- An intent of the patches form refuses a document of its header alone
+  with the reason `headerOnly`, at the document's first line. Before, it
+  was passed over, and Talos could add the document to a machine (a
+  kernel module loaded by its name) while the apply said nothing was
+  applied. The contract gains the value `headerOnly`.
+
+### Upgrade notes
+
+- A patches intent saved before this release that holds a document of
+  its header alone is refused after the upgrade: the hub sends it to no
+  agent, and that cluster is not compared until it is fixed. Give the document a field (for a
+  kernel module, `parameters: []`) or remove it, and save the intent
+  again.
+- Clients of the API must accept refusal reasons they do not know.
+
 ## 0.2.0-alpha.19
 
 A pre-release: the first attach where the cluster's network reaches only
