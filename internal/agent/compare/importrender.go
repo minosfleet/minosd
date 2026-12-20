@@ -1,11 +1,8 @@
 package compare
 
 import (
-	"context"
 	"errors"
-	"time"
 
-	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
 
@@ -19,16 +16,17 @@ type importRender struct {
 	parts   []Part
 	c       *Cluster
 	version uint64
-	labels  bool
 	// reason, when set, is every machine's: nothing is rendered.
 	reason string
 }
 
 // importRenderOf prepares the rendering of an import's machines from in;
 // nil when in is not an intent of the settings form, so that no machine
-// says anything of a rendering. machines are the import's, among which
-// the bundle is read from the first control plane that gives it.
-func (p *Pass) importRenderOf(ctx context.Context, r observe.TalosReader, in *linkclient.Intent, machines []string, timeout time.Duration) *importRender {
+// says anything of a rendering. raws are the configurations the import's
+// read took, in its order (nil for a machine not read): the cluster's
+// secrets bundle is read from the first control plane among them that
+// gives it, and no machine is read again.
+func importRenderOf(in *linkclient.Intent, raws [][]byte) *importRender {
 	if in == nil || !in.Settings {
 		return nil
 	}
@@ -36,22 +34,31 @@ func (p *Pass) importRenderOf(ctx context.Context, r observe.TalosReader, in *li
 	if err != nil {
 		return &importRender{reason: linkclient.RenderedUnreadable}
 	}
-	// Layers matched by keys are of the patches form; the settings form
-	// takes none (its comparison holds them to keys it reads besides).
-	if HasMatch(parts) {
+	// Layers matched by keys are of the patches form; and which layers
+	// targeted by node labels reach a machine the hub cannot tell, so it
+	// shows no rendering of such an intent: none is made, and no label
+	// is read.
+	if HasMatch(parts) || NeedsLabels(parts) {
 		return &importRender{reason: linkclient.RenderedUnknown}
 	}
-	c := p.clusterOf(ctx, r, parts, machines, timeout)
-	if c == nil {
-		return &importRender{reason: linkclient.RenderedNoCluster}
+	for _, raw := range raws {
+		if raw == nil {
+			continue
+		}
+		if cp, known := Role(raw); !known || !cp {
+			continue
+		}
+		if c, err := ClusterOf(parts, raw); err == nil {
+			return &importRender{parts: parts, c: c, version: in.Version}
+		}
 	}
-	return &importRender{parts: parts, c: c, version: in.Version, labels: NeedsLabels(parts)}
+	return &importRender{reason: linkclient.RenderedNoCluster}
 }
 
 // machine renders one machine read at addr (raw: as it holds its
 // configuration, secrets included, never kept): the rendering and its
 // version, or the reason there is none. Nothing when ir is nil.
-func (ir *importRender) machine(ctx context.Context, r observe.TalosReader, addr string, raw []byte) (rendered string, version uint64, reason string) {
+func (ir *importRender) machine(addr string, raw []byte) (rendered string, version uint64, reason string) {
 	if ir == nil {
 		return "", 0, ""
 	}
@@ -60,17 +67,6 @@ func (ir *importRender) machine(ctx context.Context, r observe.TalosReader, addr
 	}
 	f := Facts{Address: addr}
 	f.ControlPlane, f.RoleKnown = Role(raw)
-	if ir.labels {
-		lr, ok := r.(observe.LabelReader)
-		if !ok {
-			return "", 0, linkclient.RenderedUnknown
-		}
-		labels, err := lr.NodeLabels(ctx, addr)
-		if err != nil {
-			return "", 0, linkclient.RenderedUnknown
-		}
-		f.Labels, f.LabelsKnown = labels, true
-	}
 	out, _, err := RenderSettings(ir.parts, f, ir.c, raw)
 	var (
 		u *UnmergedError

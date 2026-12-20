@@ -5531,8 +5531,9 @@ export interface IntentRenderedField {
      */
   line?: number;
   /**
-     * True when Talos's generated base gives the value and no setting does: only in the whole
-     * configuration of a machine, read from a config import (`configImport`).
+     * True when Talos's generated base gives the value and no setting does (with `kept`, a value of
+     * the cluster's secrets that stays on the machine): only in the whole configuration of a
+     * machine, read from a config import (`configImport`).
      */
   talosDefault?: boolean;
   [key: string]: unknown;

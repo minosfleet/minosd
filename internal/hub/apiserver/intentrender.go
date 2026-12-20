@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
@@ -129,6 +130,9 @@ func renderSettingsWhole(set intentSet, machines []server.Machine, machineID str
 	conflict := func(detail string) (server.RenderClusterIntentResponseObject, error) {
 		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, detail)), nil
 	}
+	if !slices.ContainsFunc(machines, func(m server.Machine) bool { return m.Id == machineID }) {
+		return server.RenderClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the machine is not one of the cluster's")), nil
+	}
 	switch {
 	case !imp.found:
 		return server.RenderClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such config import of the cluster")), nil
@@ -169,6 +173,8 @@ func renderSettingsWhole(set intentSet, machines []server.Machine, machineID str
 	}
 	out, ok, err := intent.RenderSettingsWhole(set.Patches, set.kept, machines, machineID, set.Version, m.Rendered)
 	switch {
+	case errors.Is(err, intent.ErrRenderingUnread):
+		return conflict("the agent's rendering in this import cannot be read as a configuration: import again")
 	case errors.Is(err, intent.ErrLabelLayers):
 		return conflict("the intent has layers targeted by node labels: which reach the machine, and so where its values come from, the hub cannot tell")
 	case errors.Is(err, intent.ErrRenderTooLarge):

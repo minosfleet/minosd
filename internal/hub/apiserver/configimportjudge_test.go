@@ -162,3 +162,52 @@ func TestAnImportIsReadingOnlyInItsClusterAndSession(t *testing.T) {
 		}
 	}
 }
+
+// A machine's rendering rides through the judging into the import kept:
+// the rendering and its version, or the agent's reason for none.
+func TestAnImportKeepsTheRenderingsItsReadCarries(t *testing.T) {
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+	epoch := h.agentSays(true)
+	both, err := json.Marshal(h.ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.write(func(q store.Queries) error {
+		return q.InsertConfigImport(h.ctx, store.ConfigImport{ID: "ci-1", ClusterID: "cl-1", State: string(server.ConfigImportStateReading), Machines: "[]",
+			RequestedByKind: "anonymous", CreatedAt: store.Micros(h.clock), SentEpoch: epoch, MachineIds: sql.NullString{String: string(both), Valid: true}})
+	})
+	text := "version: v1alpha1\nmachine:\n  token: !kept\n"
+	rendered := "version: v1alpha1\nmachine:\n  token: !kept\n  sysctls:\n    a: \"1\"\n"
+	reads := []*linkv1alpha1.ConfigImportMachine{
+		{Machine: "10.5.0.2", Role: "controlplane", Text: text, Rendered: rendered, RenderedVersion: 3},
+		{Machine: "10.5.0.3", Role: "worker", Text: text, RenderedReason: "noCluster"},
+	}
+	link := &ImportLink{}
+	if err := h.db.Write(h.ctx, func(q store.Queries) error {
+		w, err := link.Result(h.ctx, q, "cl-1", epoch, "ci-1", reads, false, h.clock)
+		if err != nil {
+			return err
+		}
+		_, _, err = w(h.ctx, q)
+		return err
+	}); err != nil {
+		t.Fatalf("the read: %v", err)
+	}
+	if err := h.db.Read(h.ctx, func(q store.Queries) error {
+		r, err := q.GetConfigImport(h.ctx, "cl-1", "ci-1")
+		if err != nil {
+			return err
+		}
+		if r.State != string(server.ConfigImportStateReady) || !r.Reading.Valid {
+			t.Fatalf("the import is %s", r.State)
+		}
+		for _, want := range []string{`"renderedVersion":3`, `sysctls`, `"renderedReason":"noCluster"`} {
+			if !strings.Contains(r.Reading.String, want) {
+				t.Errorf("the reading kept lacks %s: %s", want, r.Reading.String)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

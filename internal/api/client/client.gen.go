@@ -6667,8 +6667,9 @@ type IntentRenderedField struct {
 	// Path The field's path in the document, as a path of the intent names it.
 	Path string `json:"path"`
 
-	// TalosDefault True when Talos's generated base gives the value and no setting does: only in the whole
-	// configuration of a machine, read from a config import (`configImport`).
+	// TalosDefault True when Talos's generated base gives the value and no setting does (with `kept`, a value of
+	// the cluster's secrets that stays on the machine): only in the whole configuration of a
+	// machine, read from a config import (`configImport`).
 	TalosDefault *bool `json:"talosDefault,omitempty"`
 }
 
