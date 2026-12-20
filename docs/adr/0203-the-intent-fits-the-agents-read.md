@@ -24,11 +24,12 @@ the hub would still keep intents an older agent cannot take.
   undone and answered 409 of the problem type
   `https://minosd.io/problems/intent-too-large`, with the sizes. A
   layer's delete is never refused for it.
-- An import whose proposal would pass the bound fails as too large.
+- An import whose proposal would pass the bound fails as too large; a
+  save of one an earlier hub read is refused with 409 `tooLarge`.
 - The link gives no agent an answer past the bound, as one an earlier
   hub kept, and says so in the hub's log once per version.
-- An agent given an answer past the bound says so in its log. The link
-  carries no new word for it.
+- An agent given an answer past the bound says so in its log, once
+  until it takes a read again. The link carries no new word for it.
 
 ## Consequences
 
