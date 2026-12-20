@@ -267,13 +267,15 @@ func crossCheck(base, out config.Provider, texts, lists []string) error {
 			return &UnmergedError{}
 		}
 	}
-	d, err := talosbase.Equal(inTurn, out)
+	// A section a delete emptied is the section missing (Diffs): in turn
+	// the patcher leaves `kubelet: {}` where the merge has none.
+	d, err := talosbase.Diffs(inTurn, out)
 	if err != nil {
 		return ErrSettingsRender
 	}
 	var paths []string
 	for _, p := range d {
-		if !slices.Contains(lists, p) {
+		if !acceptedPath(lists, p) {
 			paths = append(paths, safePath(p))
 		}
 	}
@@ -283,38 +285,27 @@ func crossCheck(base, out config.Provider, texts, lists []string) error {
 	return nil
 }
 
-// safePath is a path of talosbase.Equal ("id .a.b", "+id", "-id") as the
-// agent may name it: the document's kind and the field names, those that
-// may hold a key left out.
-func safePath(p string) string {
-	id, rest, _ := strings.Cut(p, " ")
-	id = strings.TrimLeft(id, "+-")
-	if parts := strings.Split(id, "/"); len(parts) == 3 {
-		id = parts[1]
+// acceptedPath says whether the difference d is one taken by design: d
+// is exactly at a path where a narrower list replaced a broader one whole
+// (lists, listKey), not above it or under it.
+func acceptedPath(lists []string, d talosbase.Diff) bool {
+	return d.Only == "" && slices.Contains(lists, listKey(d.ID, d.Names))
+}
+
+// listKey names a path of a document by the document's id (as
+// talosbase.Diff has it) and its field names.
+func listKey(id string, names []string) string {
+	return id + "\x00" + strings.Join(names, "\x00")
+}
+
+// safePath is a difference as the agent may name it: the document's kind
+// and the field names, a name that may hold a key left out. A document's
+// own name is never named.
+func safePath(d talosbase.Diff) string {
+	if len(d.Names) == 0 {
+		return d.Kind
 	}
-	var names []string
-	var cur strings.Builder
-	for i := 0; i < len(rest); i++ {
-		switch {
-		case rest[i] == '\\' && i+1 < len(rest):
-			i++
-			cur.WriteByte(rest[i])
-		case rest[i] == '.':
-			if cur.Len() > 0 || len(names) > 0 || i > 0 {
-				names = append(names, cur.String())
-			}
-			cur.Reset()
-		default:
-			cur.WriteByte(rest[i])
-		}
-	}
-	if rest != "" {
-		names = append(names, cur.String())
-	}
-	if len(names) == 0 {
-		return id
-	}
-	return id + " " + intent.RenderNames(names)
+	return d.Kind + " " + intent.RenderNames(d.Names)
 }
 
 // ErrKeptAbsent says that the settings keep a value (!kept) where the
@@ -506,8 +497,7 @@ func MergeSettings(parts []Part, f Facts) (merged string, leaves []SettingsLeaf,
 	return merged, leaves, reached, err
 }
 
-// mergeSettings is MergeSettings, and the paths, in talosbase.Equal's
-// form, where a narrower list replaced a broader one whole and is the
+// mergeSettings is MergeSettings, and the paths (listKey) where a narrower list replaced a broader one whole and is the
 // value merged.
 func mergeSettings(parts []Part, f Facts) (merged string, leaves []SettingsLeaf, reached, lists []string, err error) {
 	defer func() {
@@ -638,10 +628,11 @@ func mergeSettings(parts []Part, f Facts) (merged string, leaves []SettingsLeaf,
 		}
 	}
 	// A list replaced whole stays so only while a list of a narrower part
-	// is the value at its path.
+	// is the value at its path: every later value at the path clears the
+	// mark, and one above it drops the leaf.
 	for _, h := range have {
-		if listOver[h.key] && isList(h.node) {
-			lists = append(lists, equalPath(byID[h.Document].header, h.Document, h.Names))
+		if listOver[h.key] {
+			lists = append(lists, listKey(listID(byID[h.Document].header, h.Document), h.Names))
 		}
 	}
 	return b.String(), have, reached, lists, nil
@@ -751,30 +742,23 @@ func isList(n *yaml.Node) bool {
 	return n.Kind == yaml.SequenceNode && (n.Tag == "" || n.Tag == "!!seq")
 }
 
-// equalPath is the path of field names in a document of the merge as
-// talosbase.Equal names it: "v1alpha1 .a.b", or "apiVersion/kind/name
-// .a.b", a dot in a name escaped.
-func equalPath(header []*yaml.Node, id string, names []string) string {
-	if id != "v1alpha1" {
-		var name any
-		if n := valueAtPairs(header, "name"); n != nil {
-			name = n.Value
-		}
-		var version, kind any
-		if v := valueAtPairs(header, "apiVersion"); v != nil {
-			version = v.Value
-		}
-		if k := valueAtPairs(header, "kind"); k != nil {
-			kind = k.Value
-		}
-		id = fmt.Sprintf("%v/%v/%v", version, kind, name)
+// listID is a document's id of the merge as talosbase.Diff has it:
+// "v1alpha1", or "apiVersion/kind/name".
+func listID(header []*yaml.Node, id string) string {
+	if id == "v1alpha1" {
+		return id
 	}
-	var b strings.Builder
-	b.WriteString(id + " ")
-	for _, n := range names {
-		b.WriteString("." + strings.ReplaceAll(n, ".", `\.`))
+	var version, kind, name any
+	if v := valueAtPairs(header, "apiVersion"); v != nil {
+		version = v.Value
 	}
-	return b.String()
+	if k := valueAtPairs(header, "kind"); k != nil {
+		kind = k.Value
+	}
+	if n := valueAtPairs(header, "name"); n != nil {
+		name = n.Value
+	}
+	return fmt.Sprintf("%v/%v/%v", version, kind, name)
 }
 
 // ErrSettingsUnmerged says that a narrower part sets a value under a

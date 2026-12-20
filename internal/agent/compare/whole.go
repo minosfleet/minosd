@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/allowlist"
@@ -266,9 +267,7 @@ func (p *Pass) compareSettings(ctx context.Context, in linkclient.Intent, machin
 		r, reached, err := RenderSettings(parts, f, c, raw)
 		var u *UnmergedError
 		if errors.As(err, &u) {
-			// Field names only: the owner says the value with !replace or
-			// !remove at these paths.
-			p.Log.Warn("agent: the settings' layers merge otherwise than Talos applies them one after another; say the value exactly with !replace or !remove", "machine", f.Address, "paths", u.Paths)
+			p.sayUnmerged(f.Address, in.Digest, u.Paths)
 		}
 		return r, reached, err
 	}
@@ -311,4 +310,21 @@ func (p *Pass) clusterOf(ctx context.Context, r observe.TalosReader, parts []Par
 	}
 	p.Log.Warn("agent: no control plane gave the cluster's secrets bundle; the settings are not compared")
 	return nil
+}
+
+// sayUnmerged logs, once per machine, intent digest and paths, that the
+// settings' merge refuses the machine. Field names only: the owner says
+// the value with !replace or !remove at these paths.
+func (p *Pass) sayUnmerged(machine, digest string, paths []string) {
+	key := digest + "\x00" + strings.Join(paths, "\x00")
+	p.saidMu.Lock()
+	if p.said == nil {
+		p.said = map[string]string{}
+	}
+	same := p.said[machine] == key
+	p.said[machine] = key
+	p.saidMu.Unlock()
+	if !same {
+		p.Log.Warn("agent: the settings' layers merge otherwise than Talos applies them one after another; say the value exactly with !replace or !remove", "machine", machine, "paths", paths)
+	}
 }
