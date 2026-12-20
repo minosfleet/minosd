@@ -152,6 +152,7 @@ func TestASettingsIntentRendersTheWholeConfigurationFromAnImport(t *testing.T) {
 		{ID: h.ids[0], Role: "controlplane", Text: read, RenderedReason: "noCluster"},
 		{ID: h.ids[1], Role: "worker", Text: read, Rendered: worker, RenderedVersion: 1},
 	})
+	h.putReadImport("ci-bad", []view.ImportMachine{{ID: h.ids[1], Role: "worker", Text: read, Rendered: "machine: [\n", RenderedVersion: 1}})
 	h.putReadImport("ci-old", []view.ImportMachine{{ID: h.ids[1], Role: "worker", Text: read, Rendered: worker, RenderedVersion: 9}})
 	op := auth.WithPrincipal(h.ctx, &auth.Principal{Kind: auth.KindUser, UserID: "us-1", Grants: []auth.Grant{{Role: auth.Operator, Clusters: []string{"cl-1"}}}})
 	render := func(machine, imp string) server.RenderClusterIntentResponseObject {
@@ -201,6 +202,7 @@ func TestASettingsIntentRendersTheWholeConfigurationFromAnImport(t *testing.T) {
 		t.Errorf("a machine that is not the cluster's: %#v", render("ma-nowhere", "ci-1"))
 	}
 	conflict("a machine the agent did not render", render(h.ids[0], "ci-1"), "noCluster")
+	conflict("a rendering that cannot be read", render(h.ids[1], "ci-bad"), "cannot be read")
 	conflict("an import of another version", render(h.ids[1], "ci-old"), "version 9")
 	if _, ok := render(h.ids[1], "ci-nowhere").(server.RenderClusterIntent404ApplicationProblemPlusJSONResponse); !ok {
 		t.Errorf("an import that is not the cluster's: %#v", render(h.ids[1], "ci-nowhere"))

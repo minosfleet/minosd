@@ -11,6 +11,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/minosfleet/minosd/internal/link/linkclient"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/pki"
 	"github.com/minosfleet/minosd/internal/store"
@@ -244,6 +245,19 @@ func TestThePendingReadsAreBounded(t *testing.T) {
 	rendered := &linkv1alpha1.ConfigImportMachine{Machine: "10.0.0.1", Text: "x", Rendered: strings.Repeat("r", 1000), RenderedVersion: 1}
 	if importMachineSize(rendered) < 1000+len("x") {
 		t.Errorf("the rendering is not counted: %d", importMachineSize(rendered))
+	}
+	// The agent counts as the link does.
+	full := linkclient.ConfigImportMachine{Machine: "10.0.0.1", Role: "worker", Text: "abc", Read: "r", Settings: "s:", SettingsReason: "", Contract: "1.14",
+		Contracts: []linkclient.ContractSize{{Contract: "1.13"}}, Rendered: "rr", RenderedVersion: 1, OwnedByUpgrades: []linkclient.ImportPath{{Document: "v1alpha1", Path: "machine.install.image"}}}
+	wire := &linkv1alpha1.ConfigImportMachine{Machine: full.Machine, Role: full.Role, Text: full.Text, Read: full.Read, Settings: full.Settings, Contract: full.Contract,
+		Contracts: []*linkv1alpha1.ConfigImportContract{{Contract: "1.13"}}, Rendered: full.Rendered, RenderedVersion: 1,
+		OwnedByUpgrades: []*linkv1alpha1.ConfigImportPath{{Document: "v1alpha1", Path: "machine.install.image"}}}
+	if a, l := linkclient.ConfigImportMachineSize(full), importMachineSize(wire); a != l {
+		t.Errorf("the agent counts %d, the link %d", a, l)
+	}
+	unread := linkclient.ConfigImportMachine{Machine: "10.0.0.2", Reason: "unreachable", SettingsReason: "noControlPlane", RenderedReason: "noCluster"}
+	if a, l := linkclient.ConfigImportMachineSize(unread), importMachineSize(&linkv1alpha1.ConfigImportMachine{Machine: unread.Machine, Reason: unread.Reason, SettingsReason: unread.SettingsReason, RenderedReason: unread.RenderedReason}); a != l {
+		t.Errorf("a machine with reasons: the agent counts %d, the link %d", a, l)
 	}
 	reason := &linkv1alpha1.ConfigImportMachine{Machine: "10.0.0.1", Text: "x", RenderedReason: strings.Repeat("u", 64)}
 	if importMachineSize(reason) < 64+len("x") {

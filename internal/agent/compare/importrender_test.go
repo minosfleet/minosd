@@ -1,6 +1,7 @@
 package compare
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"log/slog"
@@ -115,6 +116,12 @@ func (c *countingReader) MachineConfig(ctx context.Context, n string) ([]byte, e
 	return c.reader.MachineConfig(ctx, n)
 }
 
+// NodeLabels answers labels no layer matches, and counts the call.
+func (c *countingReader) NodeLabels(_ context.Context, n string) (map[string]string, error) {
+	c.reads["labels "+n]++
+	return map[string]string{"pool": "other"}, nil
+}
+
 // The rendering reads nothing of its own: the bundle comes from a control
 // plane the import read, so every machine is read once; and an intent
 // with layers targeted by node labels, which the hub cannot show, is
@@ -137,6 +144,11 @@ func TestReadImportRendersFromTheReadsItMade(t *testing.T) {
 	for _, m := range got {
 		if m.Rendered != "" || m.RenderedReason != linkclient.RenderedUnknown {
 			t.Errorf("%s with a labels layer: %d bytes, reason %q", m.Machine, len(m.Rendered), m.RenderedReason)
+		}
+	}
+	for k, n := range r.reads {
+		if strings.HasPrefix(k, "labels ") {
+			t.Errorf("a label was read for the rendering: %s, %d times", k, n)
 		}
 	}
 }
@@ -162,14 +174,7 @@ func TestReadImportHoldsTheRenderingsToTheReadsBound(t *testing.T) {
 	}
 	total, rendered, dropped := 0, 0, 0
 	for _, m := range got {
-		total += len(m.Text) + len(m.Machine) + len(m.Role) + len(m.Reason) + len(m.Read) + len(m.Settings) + len(m.SettingsReason) +
-			len(m.Contract) + len(m.Rendered) + len(m.RenderedReason) + 8
-		for _, o := range m.OwnedByUpgrades {
-			total += len(o.Document) + len(o.Path)
-		}
-		for _, c := range m.Contracts {
-			total += len(c.Contract) + 8
-		}
+		total += linkclient.ConfigImportMachineSize(m)
 		switch {
 		case m.Rendered != "":
 			rendered++
@@ -179,5 +184,61 @@ func TestReadImportHoldsTheRenderingsToTheReadsBound(t *testing.T) {
 	}
 	if total > linkclient.MaxConfigImportRead || rendered == 0 || dropped == 0 {
 		t.Errorf("%d bytes of %d, %d rendered, %d dropped", total, linkclient.MaxConfigImportRead, rendered, dropped)
+	}
+}
+
+// A read near the link's bound stays within it as the link counts it,
+// also when every machine carries a rendering's reason and no rendering
+// (here an intent with a labels layer): the reasons and each machine's 8
+// bytes are counted, and what passes the bound is dropped.
+func TestReadImportNearTheBoundStaysWithinItWithReasons(t *testing.T) {
+	file := func(n int) string {
+		return "machine:\n  files:\n    - path: /var/big\n      op: create\n      permissions: 0o644\n      content: " + strings.Repeat("a", n) + "\n"
+	}
+	big, _, _, _ := settingsClusterWith(t, file(1000<<10), "", "")
+	small, _, _, _ := settingsClusterWith(t, file(1000), "", "")
+	marker := []byte("content: " + strings.Repeat("a", 1000) + "\n")
+	if !bytes.Contains(small, marker) {
+		t.Fatal("the marker is not in the small machine's configuration")
+	}
+	const n = 17
+	var machines []string
+	for i := range n {
+		machines = append(machines, "10.0.1."+string(rune('a'+i)))
+	}
+	measure := func(d int, in *linkclient.Intent) (int, bool) {
+		r := &reader{configs: map[string][]byte{}}
+		for i, m := range machines {
+			r.configs[m] = big
+			if i == n-1 {
+				r.configs[m] = bytes.Replace(small, marker, []byte("content: "+strings.Repeat("a", d)+"\n"), 1)
+			}
+		}
+		p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+		got, tooLarge := p.ReadImport(context.Background(), machines, "", in)
+		total := 0
+		for _, m := range got {
+			total += linkclient.ConfigImportMachineSize(m)
+		}
+		return total, tooLarge
+	}
+	// The last machine's file is sized so that the read without an intent
+	// ends a few bytes a machine under the bound.
+	bound := linkclient.MaxConfigImportRead
+	target, d := bound-3*n, 1000
+	for range 8 {
+		l, tooLarge := measure(d, nil)
+		if tooLarge {
+			t.Fatalf("the read without an intent is too large at %d", d)
+		}
+		if l == target {
+			break
+		}
+		d += target - l
+	}
+	in := &linkclient.Intent{Settings: true, Contract: "1.14", Version: 5, Patches: "machine:\n  sysctls:\n    vm.everywhere: \"1\"\n",
+		Layers: []linkclient.Layer{{ID: "ly-l", Rank: linkclient.RankLabels, Labels: map[string]string{"pool": "a"}, Patches: "machine:\n  sysctls:\n    vm.l: \"1\"\n"}}}
+	if l, tooLarge := measure(d, in); !tooLarge && l > bound {
+		t.Errorf("the agent sends a read of %d bytes as the link counts it, %d past its bound", l, l-bound)
 	}
 }
