@@ -150,14 +150,14 @@ func TestSettingsADocumentRemovedWholeIsOneValue(t *testing.T) {
 	}
 
 	// A broader removal and a narrower field of the same document: the
-	// field replaces the removal at the document, as a narrower value
-	// replaces what is above it.
+	// agent's merge refuses a value under a document removed whole, so the
+	// machines it reaches are not checked, never unchanged.
 	parts := []Part{
 		{Target: Target{Kind: All}, Text: removed},
 		{Target: Target{Kind: OfRole, Role: ControlPlane}, Text: set},
 	}
 	c := CheckSettingsProposal(parts, settings(set, set, removed, removed))
-	if c.Unchanged != 4 || len(c.Changing) != 0 || len(c.NotChecked) != 0 {
+	if c.Unchanged != 2 || len(c.Changing) != 0 || !slices.Equal(c.NotChecked, []string{"cp-1", "cp-2"}) {
 		t.Errorf("check %+v", c)
 	}
 }
@@ -279,5 +279,47 @@ func TestCheckSettingsProposal(t *testing.T) {
 	bad := append(slices.Clone(p.Parts), Part{Target: Target{Kind: All}, Text: "machine: [\n"})
 	if c := CheckSettingsProposal(bad, ms); len(c.NotChecked) != 4 {
 		t.Errorf("a part that cannot be read: %+v", c)
+	}
+}
+
+// The check merges parts as the agent merges an intent's parts
+// (settingsmerge), not leaf by leaf: a narrower value under a broader map
+// replaced whole is set inside that map, which stays one value; a
+// narrower !remove of a value a broader part set leaves an emptied map
+// that no one text's settings hold, so the machine is changing; a narrower
+// value under a broader scalar is not merged at all.
+// Mutant seen red: differs reading the texts leaf by leaf (the
+// settingsmerge branch taken out).
+func TestCheckSettingsProposalMergesAsTheAgent(t *testing.T) {
+	replaced := "machine:\n  sysctls: !replace\n    a: \"1\"\n    b: \"2\"\n"
+	ms := settings(replaced, replaced, replaced, replaced)
+	parts := []Part{
+		{Target: Target{Kind: All}, Text: "machine:\n  sysctls: !replace\n    a: \"1\"\n"},
+		{Target: Target{Kind: OneMachine, MachineID: "cp-1"}, Text: "machine:\n  sysctls:\n    b: \"2\"\n"},
+	}
+	c := CheckSettingsProposal(parts, ms)
+	if c.Unchanged != 1 || len(c.Changing) != 3 || slices.ContainsFunc(c.Changing, func(x SettingsChange) bool { return x.MachineID == "cp-1" }) {
+		t.Errorf("a value set inside a replaced map: %+v", c)
+	}
+
+	removed := "machine:\n  sysctls:\n    a: !remove\n"
+	ms = settings(removed, removed, removed, removed)
+	parts = []Part{
+		{Target: Target{Kind: All}, Text: "machine:\n  sysctls:\n    a: \"1\"\n"},
+		{Target: Target{Kind: OfRole, Role: ControlPlane}, Text: removed},
+	}
+	c = CheckSettingsProposal(parts, ms)
+	if slices.ContainsFunc(c.Changing, func(x SettingsChange) bool { return x.MachineID == "cp-1" }) == false || c.Unchanged != 0 {
+		t.Errorf("a removal that empties a map a broader part made: %+v", c)
+	}
+
+	ms = settings(replaced, replaced, replaced, replaced)
+	parts = []Part{
+		{Target: Target{Kind: All}, Text: "machine:\n  sysctls: \"x\"\n"},
+		{Target: Target{Kind: OfRole, Role: Worker}, Text: "machine:\n  sysctls:\n    b: \"2\"\n"},
+	}
+	c = CheckSettingsProposal(parts, ms)
+	if !slices.Equal(c.NotChecked, []string{"w-1", "w-2"}) {
+		t.Errorf("a value under a broader scalar: %+v", c)
 	}
 }

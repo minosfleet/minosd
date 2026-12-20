@@ -161,10 +161,9 @@ type SettingsCheck struct {
 }
 
 // CheckSettingsProposal holds parts to the machines' settings: for each
-// machine, the parts that reach it, merged narrower over broader (a
-// narrower value replaces what a broader part holds at its path or under
-// it, a list whole), give back exactly its settings, compared parsed,
-// tags included. A machine is unchanged only when nothing differs.
+// machine, the parts that reach it, merged as the agent merges an intent's
+// parts (settingsmerge.Merge), give back exactly its settings, compared
+// parsed, tags included. A machine is unchanged only when nothing differs.
 func CheckSettingsProposal(parts []Part, machines []SettingsMachine) SettingsCheck {
 	out := SettingsCheck{}
 	ms := slices.Clone(machines)

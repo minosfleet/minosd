@@ -25,6 +25,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/minosfleet/minosd/internal/intent"
+	"github.com/minosfleet/minosd/internal/intent/settingsmerge"
 )
 
 // KeptTag marks a value that stays on the machine: a field Talos's own
@@ -331,13 +332,30 @@ func reach(parts []Part, id string, role Role) []string {
 
 // differs merges texts narrower over broader, as the table reads them,
 // and counts the leaves and documents in which the result and machine i
-// differ.
+// differ. Settings texts are merged as the agent merges an intent's parts
+// (settingsmerge), then read as one text; a merge that empties a map a
+// broader part made (the made text) differs from any one text's settings.
 func (t *table) differs(i int, texts []string) (int, error) {
+	made := 0
+	if t.settings {
+		ps := make([]settingsmerge.Part, 0, len(texts))
+		for _, x := range texts {
+			ps = append(ps, settingsmerge.Part{Text: x})
+		}
+		r, err := settingsmerge.Merge(ps)
+		if err != nil {
+			return 0, err
+		}
+		texts = []string{r.Merged}
+		if r.Made != "" {
+			made = 1
+		}
+	}
 	got, gotDocs, err := leavesIn(texts, t.settings)
 	if err != nil {
 		return 0, err
 	}
-	n := 0
+	n := made
 	for _, key := range t.order {
 		v := t.leaves[key].values[i]
 		g, ok := got[key]
