@@ -560,7 +560,7 @@ function targetCell(l: IntentLayer | undefined, machines: readonly Machine[], na
     case "machine":
       return [<span className="tg">{name(t.machineId ?? "")}</span>, "1 machine"];
     case "match":
-      return [<span className="tg">{keysText((l.target as { match: IntentLayerMatch }).match)}</span>, matchedWords(l.matched, name)];
+      return [<span className="tg">{keysText((l.target as { match: IntentLayerMatch }).match)}</span>, matchedWords(l.matched, name, (l.target as { role?: string }).role)];
   }
   return [t.kind, ""];
 }
@@ -725,7 +725,7 @@ function LayerDetails({ l, part, items, name, machines, onLayer }: { l: IntentLa
             l.target.kind === "labels" ? (
               "the machines whose node has these labels"
             ) : l.target.kind === "match" && !reached.length ? (
-              matchedWords(l.matched, name)
+              matchedWords(l.matched, name, (l.target as { role?: string }).role)
             ) : (
               <span className="mono" data-row>
                 {reached

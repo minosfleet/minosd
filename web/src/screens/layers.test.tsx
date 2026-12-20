@@ -236,6 +236,12 @@ describe("the order of layers", () => {
     expect(matchedWords({ state: "none", machineIds: [] })).toBe("no machine has these keys");
     expect(matchedWords({ state: "later", machineIds: [] } as never)).toBe("not matched by the agent yet");
     expect(matchedWords(undefined)).toBe("not matched by the agent yet");
+    expect(matchedWords({ state: "otherRole", machineIds: ["mc-1"] }, (id) => (id === "mc-1" ? "n1" : id), "worker")).toBe(
+      "n1 is described as a worker and is a control plane: the layer reaches no machine",
+    );
+    expect(matchedWords({ state: "otherRole", machineIds: ["mc-2"] }, undefined, "controlplane")).toBe(
+      "mc-2 is described as a control plane and is a worker: the layer reaches no machine",
+    );
   });
 
   it("puts the hub's problems at their lines, the worst severity on each", () => {

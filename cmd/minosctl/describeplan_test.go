@@ -13,9 +13,21 @@ import (
 // planHub answers a read of cluster cl-1 with observed as the hub would.
 func planHub(t *testing.T, observed string) (url, caFile string) {
 	t.Helper()
+	return planHubLayers(t, observed, "")
+}
+
+// planHubLayers is planHub that also lists the intent's layers of cl-1 as
+// the JSON array layers, when it is not empty.
+func planHubLayers(t *testing.T, observed, layers string) (url, caFile string) {
+	t.Helper()
 	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+goodToken {
 			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if layers != "" && r.Method == http.MethodGet && r.URL.Path == "/api/v1alpha1/clusters/cl-1/intent/layers" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"items":` + layers + `}`))
 			return
 		}
 		if r.Method != http.MethodGet || r.URL.Path != "/api/v1alpha1/clusters/cl-1" {
@@ -62,5 +74,31 @@ func TestDescribePlanRefusesAnOlderVersion(t *testing.T) {
 	if code, _, errOut = minosctl("describe", "plan", "-f", exampleDescription, "--cluster-id", "cl-9",
 		"--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)); code != 1 || !strings.Contains(errOut, "no cluster cl-9") {
 		t.Errorf("another cluster: exit %d %s", code, errOut)
+	}
+}
+
+// A machine described as a worker that is a control plane: the agent said
+// so of its layer (otherRole), and plan names the machine as the file
+// does, says what it is and refuses (exit 1).
+func TestDescribePlanSaysAMachineOfAnotherRole(t *testing.T) {
+	view := `{"observedAt":"2026-12-18T10:00:00Z","talosVersions":["v1.14.7"],"kubernetesVersions":["v1.36.3"],"health":"healthy","machines":{"total":3,"controlPlane":1,"worker":2,"ready":3}}`
+	layer := func(state string) string {
+		return `[{"id":"ly-1","clusterId":"cl-1","target":{"kind":"match","match":{"hostname":"w-1"},"role":"worker"},"position":0,"etag":"e",` +
+			`"matched":{"state":"` + state + `","machineIds":["mc-1"]}},` +
+			`{"id":"ly-2","clusterId":"cl-1","target":{"kind":"match","match":{"hostname":"w-1"},"role":"worker"},"position":1,"etag":"e",` +
+			`"matched":{"state":"` + state + `","machineIds":["mc-1"]}}]`
+	}
+	plan := func(layers string) (int, string, string) {
+		url, ca := planHubLayers(t, view, layers)
+		return minosctl("describe", "plan", "-f", exampleDescription, "--cluster-id", "cl-1",
+			"--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
+	}
+	code, out, errOut := plan(layer("otherRole"))
+	want := "machines: w-1 is described as a worker and is a control plane: its layers reach no machine, and the hub makes no apply request; give it role: controlplane\n"
+	if code != 1 || strings.Count(out, want) != 1 {
+		t.Errorf("a machine of another role: exit %d\n%s\n%s", code, out, errOut)
+	}
+	if code, out, errOut = plan(layer("matched")); code != 0 || strings.Contains(out, "machines:") {
+		t.Errorf("a machine of its role: exit %d\n%s\n%s", code, out, errOut)
 	}
 }

@@ -69,13 +69,25 @@ export function keysText(k: IntentLayerMatch): string {
     .join(", ");
 }
 
+/** A role as a noun with its article: "a control plane", "a worker". */
+function aRole(role: string): string {
+  return role === "controlplane" ? "a control plane" : "a worker";
+}
+
 /**
  * What the agent last said of a layer's keys, in words: the machine they
- * match, or why the layer reaches none. A state this interface does not
- * know reads as not said.
+ * match, or why the layer reaches none. role is the role the target gives
+ * its machine, if any. A state this interface does not know reads as not
+ * said.
  */
-export function matchedWords(m: IntentLayerMatched | undefined, nameOf: (id: string) => string = (id) => id): string {
+export function matchedWords(m: IntentLayerMatched | undefined, nameOf: (id: string) => string = (id) => id, role?: string): string {
   switch (m?.state) {
+    case "otherRole": {
+      const who = m.machineIds[0] !== undefined ? nameOf(m.machineIds[0]) : "the machine with these keys";
+      return role
+        ? `${who} is described as ${aRole(role)} and is ${aRole(role === "controlplane" ? "worker" : "controlplane")}: the layer reaches no machine`
+        : `${who} is not of the role the layer gives: the layer reaches no machine`;
+    }
     case "matched": {
       const [one, ...more] = m.machineIds;
       return one !== undefined && !more.length ? `matches ${nameOf(one)}` : "matches no one machine";
@@ -118,8 +130,10 @@ export function targetWords(t: IntentLayerTarget | { kind: string }, nameOf: (id
       return `Machines with ${labelsText((t as { labels: Record<string, string> }).labels)}`;
     case "machine":
       return `Machine ${nameOf((t as { machineId: string }).machineId)}`;
-    case "match":
-      return `Machine by ${keysText((t as { match: IntentLayerMatch }).match)}`;
+    case "match": {
+      const role = (t as { role?: string }).role;
+      return `Machine by ${keysText((t as { match: IntentLayerMatch }).match)}${role ? `, ${aRole(role)}` : ""}`;
+    }
     default:
       return `Target ${t.kind}`;
   }
