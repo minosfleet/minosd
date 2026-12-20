@@ -482,6 +482,11 @@ func equalNodes(a, b *yaml.Node) bool {
 type want struct {
 	leaves []intent.Leaf
 	whole  *wholeimport.Rendering
+	// settings, for an intent of the settings form, is what the machine's
+	// rendering is made from: the rendering depends on the machine's own
+	// configuration (its inputs to Talos's base), so it is made from the
+	// configuration each build reads (rendering).
+	settings *settingsWant
 	// bound, for the whole form, says that the machine's differences must
 	// be those of shown, the digest the request was judged on (the engine
 	// always binds; a want not bound is a test's).
@@ -512,9 +517,30 @@ func (b *readBound) holds(raw []byte) bool {
 	return compare.ReadDigest(b.key, b.addr, text) == b.digest
 }
 
+// settingsWant is what a machine's rendering of an intent of the settings
+// form is made from.
+type settingsWant struct {
+	parts   []compare.Part
+	facts   compare.Facts
+	cluster *compare.Cluster
+}
+
 // wantOf is what the parts that reach a machine of facts f hold it to.
-// Nothing reaches it: an empty want.
-func wantOf(parts []compare.Part, f compare.Facts) (want, error) {
+// Nothing reaches it: an empty want. cluster is the cluster an intent of
+// the settings form is rendered for (nil for the other forms): every
+// machine is held to it, the base reaching every machine.
+func wantOf(parts []compare.Part, f compare.Facts, cluster *compare.Cluster) (want, error) {
+	if compare.IsSettings(parts) {
+		if cluster == nil {
+			return want{}, compare.ErrNoCluster
+		}
+		// Which parts reach the machine is told now, as for the other
+		// forms, before anything is read.
+		if _, _, _, err := compare.MergeSettings(parts, f); err != nil {
+			return want{}, err
+		}
+		return want{settings: &settingsWant{parts: parts, facts: f, cluster: cluster}}, nil
+	}
 	if len(parts) > 0 && parts[0].Whole {
 		r, _, err := compare.Render(parts, f)
 		switch {
@@ -532,10 +558,32 @@ func wantOf(parts []compare.Part, f compare.Facts) (want, error) {
 	return want{leaves: leaves}, nil
 }
 
-func (w want) empty() bool { return w.whole == nil && len(w.leaves) == 0 }
+func (w want) empty() bool { return w.whole == nil && w.settings == nil && len(w.leaves) == 0 }
 
-// build is Build or BuildWhole, as the intent's form is.
+// rendering is the machine's rendering for the whole form's build: the
+// whole form's own, or the settings form's made from raw, the machine's
+// configuration the build reads; nil for the patches form.
+func (w want) rendering(raw []byte) (*wholeimport.Rendering, Reason) {
+	if w.settings == nil {
+		return w.whole, ""
+	}
+	r, _, err := compare.RenderSettings(w.settings.parts, w.settings.facts, w.settings.cluster, raw)
+	if err != nil {
+		return nil, ReasonNotJudged
+	}
+	return &r, ""
+}
+
+// build is Build or BuildWhole, as the intent's form is: an intent of the
+// settings form is built as one of the whole form, on its rendering.
 func (w want) build(raw []byte, tag string, ack []livelist.Word) ([]byte, Reason) {
+	if w.settings != nil {
+		r, why := w.rendering(raw)
+		if why != "" {
+			return nil, why
+		}
+		w.whole, w.settings = r, nil
+	}
 	if w.whole != nil {
 		// A machine no longer as its owner was shown it is not changed,
 		// whatever it differs in: checked on the configuration the change
@@ -562,6 +610,13 @@ func (w want) build(raw []byte, tag string, ack []livelist.Word) ([]byte, Reason
 // the machine holds is not named: it is a name of the machine's own
 // configuration).
 func (w want) touched(raw []byte, tag string) []PathName {
+	if w.settings != nil {
+		r, why := w.rendering(raw)
+		if why != "" {
+			return []PathName{}
+		}
+		w.whole, w.settings = r, nil
+	}
 	if w.whole == nil {
 		return touched(raw, tag, w.leaves)
 	}

@@ -1,0 +1,362 @@
+package compare
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"strings"
+	"testing"
+
+	"github.com/siderolabs/talos/pkg/machinery/config"
+	"github.com/siderolabs/talos/pkg/machinery/config/configpatcher"
+	"github.com/siderolabs/talos/pkg/machinery/config/machine"
+	"github.com/siderolabs/talos/pkg/machinery/constants"
+
+	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/intent"
+	"github.com/minosfleet/minosd/internal/link/linkclient"
+	"github.com/minosfleet/minosd/internal/talosbase"
+	"github.com/minosfleet/minosd/internal/talostest"
+)
+
+// lineCluster is a control plane and two workers of one cluster made with
+// the contract of the line, each with its own patch ("" for none).
+func lineCluster(t *testing.T, line string, patches ...string) [][]byte {
+	t.Helper()
+	in, err := talostest.NewInput("minosd-settings", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion, talosbase.ContractNamed(line))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out [][]byte
+	for i, patch := range patches {
+		mt := machine.TypeWorker
+		if i == 0 {
+			mt = machine.TypeControlPlane
+		}
+		p, err := in.Config(mt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := p.EncodeBytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if patch != "" {
+			pt, err := configpatcher.LoadPatch([]byte(patch))
+			if err != nil {
+				t.Fatal(err)
+			}
+			o, err := configpatcher.Apply(configpatcher.WithBytes(raw), []configpatcher.Patch{pt})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if raw, err = o.Bytes(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out = append(out, raw)
+	}
+	return out
+}
+
+var settingsAddrs = []string{"10.0.0.1", "10.0.0.2", "10.0.0.3"}
+
+// settingsPass is a pass over the machines, at settingsAddrs in order.
+func settingsPass(machines [][]byte, tag string) *Pass {
+	r := &reader{tags: map[string]string{}, configs: map[string][]byte{}}
+	for i, m := range machines {
+		r.tags[settingsAddrs[i]] = tag
+		r.configs[settingsAddrs[i]] = m
+	}
+	return &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, NamesExtra: true,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+}
+
+// settingsIntent is an intent of the settings form with a text and one
+// machine layer per machine (the text of index i for settingsAddrs[i]).
+func settingsIntent(line, common string, perMachine []string) linkclient.Intent {
+	in := linkclient.Intent{Settings: true, Contract: line, Patches: common, Version: 7, Digest: intent.Digest(common)}
+	for i, text := range perMachine {
+		in.Layers = append(in.Layers, linkclient.Layer{ID: "m" + settingsAddrs[i], Rank: linkclient.RankMachine, Machine: settingsAddrs[i], Patches: text})
+	}
+	if len(in.Layers) > 0 {
+		in.Digest = intent.Digest("set")
+	}
+	return in
+}
+
+var lineTags = map[string]string{"1.13": "v1.13.12", "1.14": "v1.14.5"}
+
+// lineOwner are the owner's patches of the machines of a line.
+var lineOwner = map[string][]string{
+	"1.13": {"machine:\n  certSANs: [owner.example]\n", "", "machine:\n  sysctls:\n    net.core.somaxconn: \"4096\"\n"},
+	"1.14": {"machine:\n  certSANs: [owner.example]\n", "", "machine:\n  sysctls:\n    net.core.somaxconn: \"4096\"\n---\napiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  minosd.io/own: x\n"},
+}
+
+// importOf is each machine's settings as the import sends them.
+func importOf(t *testing.T, p *Pass, line string) []string {
+	t.Helper()
+	got, tooLarge := p.ReadImport(context.Background(), settingsAddrs, line)
+	if tooLarge || len(got) != len(settingsAddrs) {
+		t.Fatalf("too large %v, %d machines", tooLarge, len(got))
+	}
+	var out []string
+	for _, m := range got {
+		if m.SettingsReason != "" {
+			t.Fatalf("%s: no settings: %s", m.Machine, m.SettingsReason)
+		}
+		out = append(out, m.Settings)
+	}
+	return out
+}
+
+// An intent of the settings form made of each machine's import compares
+// equal on every machine, both lines and both roles: the base with the
+// settings is the machine. Nothing of a secret is in a report.
+func TestCompareSettingsOfTheImportMatches(t *testing.T) {
+	for _, line := range []string{"1.13", "1.14"} {
+		machines := lineCluster(t, line, lineOwner[line]...)
+		p := settingsPass(machines, lineTags[line])
+		in := settingsIntent(line, "", importOf(t, p, line))
+		got := p.Compare(context.Background(), in, settingsAddrs)
+		if len(got) != len(settingsAddrs) {
+			t.Fatalf("%s: %d reports", line, len(got))
+		}
+		for _, rep := range got {
+			if rep.NotCompared || !rep.Whole || len(rep.Paths) != 0 || rep.Unnamed != 0 || rep.IntentVersion != 7 {
+				t.Errorf("%s %s: %+v", line, rep.Machine, rep)
+			}
+		}
+		wire := encoded(t, nil)
+		for _, rep := range got {
+			wire = append(wire, encoded(t, rep.Paths)...)
+		}
+		for _, m := range machines {
+			for _, s := range secretValues(t, m) {
+				if bytes.Contains(wire, []byte(s.value)) {
+					t.Errorf("%s: the value at %s left in a report", line, s.path)
+				}
+			}
+		}
+	}
+}
+
+// A setting taken out of the settings is a difference: the machine holds
+// a path the rendering (the base) does not, named extra; a value the
+// common text changes differs, with the part that set it.
+func TestCompareSettingsNamesWhatGoesBackToTheBase(t *testing.T) {
+	machines := lineCluster(t, "1.14", lineOwner["1.14"]...)
+	p := settingsPass(machines, "v1.14.5")
+	texts := importOf(t, p, "1.14")
+	if !strings.Contains(texts[2], "somaxconn") {
+		t.Fatalf("the worker's import lacks the sysctl:\n%s", texts[2])
+	}
+	texts[2] = strings.Replace(texts[2], "machine:\n    sysctls:\n        net.core.somaxconn: \"4096\"\n---\n", "", 1)
+	if strings.Contains(texts[2], "somaxconn") {
+		t.Fatalf("the sysctl is still in the text:\n%s", texts[2])
+	}
+	texts[0] = strings.Replace(texts[0], "owner.example", "changed.example", 1)
+	common := "machine:\n  kubelet:\n    extraArgs:\n      max-pods: \"99\"\n"
+	got := p.Compare(context.Background(), settingsIntent("1.14", common, texts), settingsAddrs)
+	if len(got) != len(settingsAddrs) {
+		t.Fatalf("%d reports", len(got))
+	}
+	var paths []string
+	for _, rep := range got {
+		if rep.NotCompared {
+			t.Fatalf("%s not compared", rep.Machine)
+		}
+		for _, pr := range rep.Paths {
+			paths = append(paths, rep.Machine+" "+pr.Document+" "+pr.Path+" "+pr.State.String()+" "+pr.Layer)
+		}
+	}
+	want := map[string]bool{
+		"10.0.0.3 v1alpha1 machine.sysctls.\"net.core.somaxconn\" extra ": false,
+	}
+	certSANs := false
+	for _, s := range paths {
+		if _, ok := want[s]; ok {
+			want[s] = true
+			continue
+		}
+		if strings.HasPrefix(s, "10.0.0.1 v1alpha1 machine.certSANs") {
+			// The machine layer's list differs, and the report says so.
+			if !strings.HasSuffix(s, " differs m10.0.0.1") {
+				t.Errorf("the control plane's certSANs: %s", s)
+			}
+			certSANs = true
+			continue
+		}
+		if !strings.Contains(s, "max-pods") {
+			t.Errorf("an unexpected difference: %s", s)
+		}
+	}
+	if !certSANs {
+		t.Errorf("the control plane's certSANs are not reported: %q", paths)
+	}
+	for s, seen := range want {
+		if !seen {
+			t.Errorf("not reported: %q; reported %q", s, paths)
+		}
+	}
+	if n := strings.Count(strings.Join(paths, "\n"), "max-pods"); n != 3 {
+		t.Errorf("max-pods differs on %d machines, want 3: %q", n, paths)
+	}
+}
+
+// Without a control plane among the machines there is no bundle: no
+// machine is compared, and each is said not compared.
+func TestCompareSettingsWithoutAControlPlane(t *testing.T) {
+	machines := lineCluster(t, "1.14", "", "", "")
+	p := settingsPass(machines[1:], "v1.14.5")
+	got := p.Compare(context.Background(), settingsIntent("1.14", "", nil), settingsAddrs[:2])
+	if len(got) != 2 {
+		t.Fatalf("%d reports", len(got))
+	}
+	for _, rep := range got {
+		if !rep.NotCompared {
+			t.Errorf("%s compared without a bundle: %+v", rep.Machine, rep)
+		}
+	}
+}
+
+// What SettingsParts refuses: another form, a contract this agent makes
+// no base for, a removal, a part the settings check refuses (a secret, an
+// identity, an image upgrades own).
+func TestSettingsPartsRefusals(t *testing.T) {
+	ok := linkclient.Intent{Settings: true, Contract: "1.14", Patches: "machine:\n  sysctls:\n    a: \"1\"\n"}
+	if _, err := SettingsParts(ok); err != nil {
+		t.Fatalf("a good intent is refused: %v", err)
+	}
+	for name, in := range map[string]linkclient.Intent{
+		"not settings":    {Contract: "1.14", Patches: ok.Patches},
+		"no contract":     {Settings: true, Patches: ok.Patches},
+		"unknown":         {Settings: true, Contract: "1.99", Patches: ok.Patches},
+		"removal":         {Settings: true, Contract: "1.14", Patches: ok.Patches, Removals: []linkclient.Removal{{Names: []string{"machine", "x"}}}},
+		"secret":          {Settings: true, Contract: "1.14", Patches: "cluster:\n  token: abcdef.0123456789abcdef\n"},
+		"identity":        {Settings: true, Contract: "1.14", Patches: "cluster:\n  clusterName: other\n"},
+		"owned image":     {Settings: true, Contract: "1.14", Patches: "machine:\n  kubelet:\n    image: ghcr.io/siderolabs/kubelet:v1.0.0\n"},
+		"kept elsewhere":  {Settings: true, Contract: "1.14", Patches: "machine:\n  nodeLabels:\n    a: !kept\n"},
+		"secret in layer": {Settings: true, Contract: "1.14", Layers: []linkclient.Layer{{ID: "l", Rank: linkclient.RankMachine, Machine: "x", Patches: "machine:\n  token: abcdef.0123456789abcdef\n"}}},
+	} {
+		if _, err := SettingsParts(in); !errors.Is(err, ErrParts) {
+			t.Errorf("%s: %v, want ErrParts", name, err)
+		}
+	}
+}
+
+// A kept value where Talos does not redact (a part the agent's check would
+// refuse, given here as a part) is not rendered: Talos's marker would be
+// written to the machine as a value.
+func TestRenderSettingsRefusesAMarkerLeftInTheText(t *testing.T) {
+	machines := lineCluster(t, "1.14", "", "")
+	parts := []Part{{Settings: true, contract: "1.14", Text: "machine:\n  nodeLabels:\n    a: !kept\n"}}
+	c, err := ClusterOf(parts, machines[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range machines {
+		cp, _ := Role(raw)
+		if _, _, err := RenderSettings(parts, Facts{ControlPlane: cp, RoleKnown: true}, c, raw); !errors.Is(err, ErrSettingsRender) {
+			t.Errorf("a marker left in the text: %v, want ErrSettingsRender", err)
+		}
+	}
+	// A role other than the machine's is refused; the machine's own is
+	// rendered.
+	clean := []Part{{Settings: true, contract: "1.14", Text: "machine:\n  sysctls:\n    a: \"1\"\n"}}
+	if _, _, err := RenderSettings(clean, Facts{ControlPlane: true, RoleKnown: true}, c, machines[0]); err != nil {
+		t.Errorf("the machine's own role: %v", err)
+	}
+	if _, _, err := RenderSettings(clean, Facts{ControlPlane: false, RoleKnown: true}, c, machines[0]); !errors.Is(err, ErrSettingsRender) {
+		t.Errorf("another role: %v", err)
+	}
+}
+
+// The merge of settings texts, narrower over broader: a narrower value
+// replaces the broader one at its path, under it and above it, maps merge
+// key by key, a document removed whole drops the broader values of it, and
+// a part that does not reach the machine adds nothing.
+func TestMergeSettings(t *testing.T) {
+	part := func(layer string, rank int, target, text string) Part {
+		p := Part{Layer: layer, Settings: true, Text: text, contract: "1.14"}
+		if layer != "" {
+			p.target = linkclient.Layer{ID: layer, Rank: rank, Machine: target, Role: target}
+		}
+		return p
+	}
+	f := Facts{Address: "10.0.0.1", ControlPlane: true, RoleKnown: true}
+	parts := []Part{
+		part("", 0, "", "machine:\n  sysctls:\n    a: \"1\"\n    b: \"1\"\n  certSANs: [x]\n  kubelet:\n    extraArgs:\n      max-pods: \"10\"\n---\napiVersion: v1alpha1\nkind: EtcFileConfig\nname: f\ncontents: x\n"),
+		part("cp", linkclient.RankRole, "controlplane", "machine:\n  sysctls:\n    a: \"2\"\n  certSANs: [y]\n  kubelet: !remove\n"),
+		part("w", linkclient.RankRole, "worker", "machine:\n  sysctls:\n    c: \"9\"\n"),
+		part("m", linkclient.RankMachine, "10.0.0.1", "machine:\n  sysctls: !replace\n    d: \"4\"\n---\napiVersion: v1alpha1\nkind: EtcFileConfig\nname: f\n$patch: delete\n"),
+	}
+	merged, leaves, reached, err := MergeSettings(parts, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reached) != 1 || reached[0] != "cp" {
+		t.Errorf("reached %q, want the control planes' role layer", reached)
+	}
+	got := map[string]string{}
+	for _, l := range leaves {
+		got[l.Document+" "+strings.Join(l.Names, ".")] = l.Layer
+	}
+	want := map[string]string{
+		"v1alpha1 machine.sysctls":  "m",
+		"v1alpha1 machine.certSANs": "cp",
+		"v1alpha1 machine.kubelet":  "cp",
+		"EtcFileConfig/f $patch":    "m",
+	}
+	if len(got) != len(want) {
+		t.Errorf("merged values %v, want %v\n%s", got, want, merged)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s: from %q, want %q\n%s", k, got[k], v, merged)
+		}
+	}
+	s, err := talosbase.Compile([]byte(merged))
+	if err != nil {
+		t.Fatalf("the merged text does not compile: %v\n%s", err, merged)
+	}
+	if !strings.Contains(string(s.Sets), "d: \"4\"") || strings.Contains(string(s.Sets), "a: \"2\"") || strings.Contains(merged, "c: \"9\"") {
+		t.Errorf("the merged text:\n%s", merged)
+	}
+
+	// A narrower value under a broader one replaces it: the broader
+	// value is above the path.
+	merged, _, _, err = MergeSettings([]Part{
+		part("", 0, "", "machine:\n  sysctls: !replace\n    z: \"1\"\n"),
+		part("cp", linkclient.RankRole, "controlplane", "machine:\n  sysctls:\n    y: \"2\"\n"),
+	}, f)
+	if err != nil || strings.Contains(merged, "z:") || !strings.Contains(merged, "y: \"2\"") || strings.Contains(merged, "!replace") {
+		t.Errorf("a broader value above the narrower one: %v\n%s", err, merged)
+	}
+
+	// Maps merge key by key across parts that do not overlap.
+	merged, _, _, err = MergeSettings([]Part{
+		part("", 0, "", "machine:\n  sysctls:\n    a: \"1\"\n"),
+		part("cp", linkclient.RankRole, "controlplane", "machine:\n  sysctls:\n    b: \"2\"\n"),
+	}, f)
+	if err != nil || !strings.Contains(merged, "a: \"1\"") || !strings.Contains(merged, "b: \"2\"") {
+		t.Errorf("maps do not merge: %v\n%s", err, merged)
+	}
+}
+
+// The cluster's bundle is read only from a control plane's configuration.
+func TestClusterOfReadsAControlPlane(t *testing.T) {
+	machines := lineCluster(t, "1.14", "", "")
+	parts, err := SettingsParts(linkclient.Intent{Settings: true, Contract: "1.14"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ClusterOf(parts, machines[1]); !errors.Is(err, ErrNoCluster) {
+		t.Errorf("a worker's configuration: %v, want ErrNoCluster", err)
+	}
+	if c, err := ClusterOf(parts, machines[0]); err != nil || c == nil || c.contract != config.TalosVersion1_14 {
+		t.Errorf("a control plane's: %v", err)
+	}
+}

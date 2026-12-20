@@ -358,6 +358,18 @@ message HelloRequest {
   // said so (it keeps the epoch, as for intent_layers), and to any other
   // answers NoIntent. A hub that does not know the field ignores it.
   bool intent_match = 21;
+
+  // The agent compares an intent of the settings form (ClusterIntent.form
+  // "settings"): it renders each machine's configuration from Talos's
+  // generated base of the intent's contract, with the cluster's secrets
+  // read from a control plane in the cluster, and the parts that reach the
+  // machine over it, and reports only the paths that do not match
+  // (IntentReportRequest.whole); in the manage mode it also applies it. A
+  // hub gives an intent of the settings form, and offers an apply request
+  // of it, only to the session whose Hello said so (it keeps the epoch, as
+  // for intent_whole), and to any other answers NoIntent. A hub that does
+  // not know the field ignores it.
+  bool intent_settings = 22;
 }
 
 message HelloResponse {
@@ -707,8 +719,17 @@ message ClusterIntent {
   // "whole" for an intent of the whole form: the text and the layers are a
   // machine's configuration, narrower over broader, with `!kept` where the
   // machine's own value stays. Only to a session whose Hello said
-  // intent_whole. Empty for patches.
+  // intent_whole. "settings" for an intent of the settings form: the text
+  // and the layers are differences from Talos's generated base (Talos
+  // patches with `!replace`, `!remove` and `!kept`), narrower over
+  // broader; only to a session whose Hello said intent_settings. Empty for
+  // patches.
   string form = 6;
+  // Only with form "settings": the version contract of the base, as
+  // "1.14" (a Talos minor line, without "v"). An agent refuses an intent
+  // of the settings form without one, or with one it does not make bases
+  // for.
+  string contract = 7;
 }
 
 // A field an intent removes: Talos's "$patch: delete" on that field of
@@ -871,7 +892,8 @@ message IntentReportRequest {
   // compared". A hub that does not know the field refuses a report without
   // paths.
   bool not_compared = 8;
-  // A report of the whole form (ClusterIntent.form "whole"): paths lists
+  // A report of the whole form (ClusterIntent.form "whole", and the
+  // settings form, whose report has the same shape): paths lists
   // only what does not match (DIFFERS, ABSENT, EXTRA), each once, at most
   // 1000; it may be empty, the machine then matches. The hub renders the
   // rest from the texts it holds and holds the report to that rendering.
@@ -1209,7 +1231,8 @@ message ApplyOffer {
   // poll that said takes_takeover.
   bool takeover = 8;
   repeated MachineStep last = 9;
-  // Only for an intent of the whole form: what the request was judged on,
+  // Only for an intent of the whole form or of the settings form: what the
+  // request was judged on,
   // one entry per machine the hub judged, at most 256: the digest of the
   // differences the machine's comparison named then (paths, states and
   // layers, in the form the hub computes it, never a value). The agent

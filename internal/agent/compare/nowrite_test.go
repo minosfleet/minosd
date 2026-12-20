@@ -27,6 +27,7 @@ var compareImports = map[string]string{
 	"encoding/hex":       "a digest written in hex",
 	"time":               "durations",
 	"go.yaml.in/yaml/v3": "YAML in memory",
+	"io":                 "io.EOF, the end of a YAML stream read in memory",
 
 	"github.com/siderolabs/talos/pkg/machinery/config":                  "the configuration as typed documents, in memory",
 	"github.com/siderolabs/talos/pkg/machinery/config/config":           "the document interfaces",
@@ -85,6 +86,7 @@ var compareCalls = map[string]string{
 	"github.com/minosfleet/minosd/internal/talosbase.InputsOf":                        "reads a configuration's identity in memory",
 	"github.com/minosfleet/minosd/internal/talosbase.Base":                            "generates a configuration in memory",
 	"github.com/minosfleet/minosd/internal/talosbase.Strip":                           "takes fields away in memory",
+	"github.com/minosfleet/minosd/internal/talosbase.Own":                             "takes the fields upgrades own from the machine's configuration, in memory",
 	"github.com/minosfleet/minosd/internal/talosbase.Difference":                      "computes a difference in memory",
 	"github.com/minosfleet/minosd/internal/talosbase.Text":                            "writes settings as text in memory",
 	"github.com/minosfleet/minosd/internal/intent/wholeimport.Compare":                "compares two texts in memory",

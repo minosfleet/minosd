@@ -1260,9 +1260,20 @@ type HelloRequest struct {
 	// hub gives an intent with such a layer only to the session whose Hello
 	// said so (it keeps the epoch, as for intent_layers), and to any other
 	// answers NoIntent. A hub that does not know the field ignores it.
-	IntentMatch   bool `protobuf:"varint,21,opt,name=intent_match,json=intentMatch,proto3" json:"intent_match,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	IntentMatch bool `protobuf:"varint,21,opt,name=intent_match,json=intentMatch,proto3" json:"intent_match,omitempty"`
+	// The agent compares an intent of the settings form (ClusterIntent.form
+	// "settings"): it renders each machine's configuration from Talos's
+	// generated base of the intent's contract, with the cluster's secrets
+	// read from a control plane in the cluster, and the parts that reach the
+	// machine over it, and reports only the paths that do not match
+	// (IntentReportRequest.whole); in the manage mode it also applies it. A
+	// hub gives an intent of the settings form, and offers an apply request
+	// of it, only to the session whose Hello said so (it keeps the epoch, as
+	// for intent_whole), and to any other answers NoIntent. A hub that does
+	// not know the field ignores it.
+	IntentSettings bool `protobuf:"varint,22,opt,name=intent_settings,json=intentSettings,proto3" json:"intent_settings,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *HelloRequest) Reset() {
@@ -1438,6 +1449,13 @@ func (x *HelloRequest) GetApplyReads() bool {
 func (x *HelloRequest) GetIntentMatch() bool {
 	if x != nil {
 		return x.IntentMatch
+	}
+	return false
+}
+
+func (x *HelloRequest) GetIntentSettings() bool {
+	if x != nil {
+		return x.IntentSettings
 	}
 	return false
 }
@@ -3047,8 +3065,17 @@ type ClusterIntent struct {
 	// "whole" for an intent of the whole form: the text and the layers are a
 	// machine's configuration, narrower over broader, with `!kept` where the
 	// machine's own value stays. Only to a session whose Hello said
-	// intent_whole. Empty for patches.
-	Form          string `protobuf:"bytes,6,opt,name=form,proto3" json:"form,omitempty"`
+	// intent_whole. "settings" for an intent of the settings form: the text
+	// and the layers are differences from Talos's generated base (Talos
+	// patches with `!replace`, `!remove` and `!kept`), narrower over
+	// broader; only to a session whose Hello said intent_settings. Empty for
+	// patches.
+	Form string `protobuf:"bytes,6,opt,name=form,proto3" json:"form,omitempty"`
+	// Only with form "settings": the version contract of the base, as
+	// "1.14" (a Talos minor line, without "v"). An agent refuses an intent
+	// of the settings form without one, or with one it does not make bases
+	// for.
+	Contract      string `protobuf:"bytes,7,opt,name=contract,proto3" json:"contract,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3121,6 +3148,13 @@ func (x *ClusterIntent) GetRemovals() []*IntentRemoval {
 func (x *ClusterIntent) GetForm() string {
 	if x != nil {
 		return x.Form
+	}
+	return ""
+}
+
+func (x *ClusterIntent) GetContract() string {
+	if x != nil {
+		return x.Contract
 	}
 	return ""
 }
@@ -3771,7 +3805,8 @@ type IntentReportRequest struct {
 	// compared". A hub that does not know the field refuses a report without
 	// paths.
 	NotCompared bool `protobuf:"varint,8,opt,name=not_compared,json=notCompared,proto3" json:"not_compared,omitempty"`
-	// A report of the whole form (ClusterIntent.form "whole"): paths lists
+	// A report of the whole form (ClusterIntent.form "whole", and the
+	// settings form, whose report has the same shape): paths lists
 	// only what does not match (DIFFERS, ABSENT, EXTRA), each once, at most
 	// 1000; it may be empty, the machine then matches. The hub renders the
 	// rest from the texts it holds and holds the report to that rendering.
@@ -4989,7 +5024,8 @@ type ApplyOffer struct {
 	// poll that said takes_takeover.
 	Takeover bool           `protobuf:"varint,8,opt,name=takeover,proto3" json:"takeover,omitempty"`
 	Last     []*MachineStep `protobuf:"bytes,9,rep,name=last,proto3" json:"last,omitempty"`
-	// Only for an intent of the whole form: what the request was judged on,
+	// Only for an intent of the whole form or of the settings form: what the
+	// request was judged on,
 	// one entry per machine the hub judged, at most 256: the digest of the
 	// differences the machine's comparison named then (paths, states and
 	// layers, in the form the hub computes it, never a value). The agent
@@ -8320,7 +8356,7 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\fRenewRequest\x12/\n" +
 	"\x13certificate_request\x18\x01 \x01(\fR\x12certificateRequest\"1\n" +
 	"\rRenewResponse\x12 \n" +
-	"\vcertificate\x18\x01 \x01(\fR\vcertificate\"\xe4\x06\n" +
+	"\vcertificate\x18\x01 \x01(\fR\vcertificate\"\x8d\a\n" +
 	"\fHelloRequest\x12\x16\n" +
 	"\x06stream\x18\x01 \x01(\tR\x06stream\x12%\n" +
 	"\x0ekey_generation\x18\x02 \x01(\tR\rkeyGeneration\x12!\n" +
@@ -8345,7 +8381,8 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\fintent_whole\x18\x13 \x01(\bR\vintentWhole\x12\x1f\n" +
 	"\vapply_reads\x18\x14 \x01(\bR\n" +
 	"applyReads\x12!\n" +
-	"\fintent_match\x18\x15 \x01(\bR\vintentMatch\"\x85\x01\n" +
+	"\fintent_match\x18\x15 \x01(\bR\vintentMatch\x12'\n" +
+	"\x0fintent_settings\x18\x16 \x01(\bR\x0eintentSettings\"\x85\x01\n" +
 	"\rHelloResponse\x129\n" +
 	"\asession\x18\x01 \x01(\v2\x1d.minosd.link.v1alpha1.SessionH\x00R\asession\x120\n" +
 	"\x04busy\x18\x02 \x01(\v2\x1a.minosd.link.v1alpha1.BusyH\x00R\x04busyB\a\n" +
@@ -8449,14 +8486,15 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x06intent\x18\x01 \x01(\v2#.minosd.link.v1alpha1.ClusterIntentH\x00R\x06intent\x124\n" +
 	"\x04none\x18\x02 \x01(\v2\x1e.minosd.link.v1alpha1.NoIntentH\x00R\x04none\x126\n" +
 	"\x06fenced\x18\x03 \x01(\v2\x1c.minosd.link.v1alpha1.FencedH\x00R\x06fencedB\a\n" +
-	"\x05reply\"\xeb\x01\n" +
+	"\x05reply\"\x87\x02\n" +
 	"\rClusterIntent\x12\x18\n" +
 	"\apatches\x18\x01 \x01(\tR\apatches\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\x04R\aversion\x12\x16\n" +
 	"\x06digest\x18\x03 \x01(\tR\x06digest\x129\n" +
 	"\x06layers\x18\x04 \x03(\v2!.minosd.link.v1alpha1.IntentLayerR\x06layers\x12?\n" +
 	"\bremovals\x18\x05 \x03(\v2#.minosd.link.v1alpha1.IntentRemovalR\bremovals\x12\x12\n" +
-	"\x04form\x18\x06 \x01(\tR\x04form\"n\n" +
+	"\x04form\x18\x06 \x01(\tR\x04form\x12\x1a\n" +
+	"\bcontract\x18\a \x01(\tR\bcontract\"n\n" +
 	"\rIntentRemoval\x12\x1f\n" +
 	"\vapi_version\x18\x01 \x01(\tR\n" +
 	"apiVersion\x12\x12\n" +

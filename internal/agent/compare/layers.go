@@ -26,9 +26,13 @@ type Part struct {
 	Layer  string
 	Leaves []intent.Leaf
 	// Whole says the part is of the whole form; Text is its text then.
-	Whole  bool
-	Text   string
-	target linkclient.Layer
+	Whole bool
+	// Settings says the part is of the settings form (SettingsParts);
+	// Text is its text then, and contract the intent's contract.
+	Settings bool
+	Text     string
+	contract string
+	target   linkclient.Layer
 }
 
 // ErrParts says that a part of the intent is refused by this agent's

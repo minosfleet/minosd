@@ -78,8 +78,11 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// The layers are data to compare and to apply on the owner's
 		// request, as the text is: each with its target, which machines it
 		// reaches (a match's role only narrows them), and nothing the
-		// agent is asked to do.
-		"AgentLink.Intent": "fenced intent.digest intent.form intent.layers.digest intent.layers.id intent.layers.labels.labels.key intent.layers.labels.labels.value intent.layers.machine.address intent.layers.match.address intent.layers.match.hostname intent.layers.match.mac intent.layers.match.resolved intent.layers.match.role intent.layers.match.serial intent.layers.patches intent.layers.position intent.layers.rank intent.layers.removals.api_version intent.layers.removals.kind intent.layers.removals.name intent.layers.removals.names intent.layers.role.role intent.patches intent.removals.api_version intent.removals.kind intent.removals.name intent.removals.names intent.version none",
+		// agent is asked to do. The contract of an intent of the settings
+		// form is data of the same kind: which of Talos's generated bases
+		// the settings are a difference from; the agent takes only one it
+		// makes bases for.
+		"AgentLink.Intent": "fenced intent.contract intent.digest intent.form intent.layers.digest intent.layers.id intent.layers.labels.labels.key intent.layers.labels.labels.value intent.layers.machine.address intent.layers.match.address intent.layers.match.hostname intent.layers.match.mac intent.layers.match.resolved intent.layers.match.role intent.layers.match.serial intent.layers.patches intent.layers.position intent.layers.rank intent.layers.removals.api_version intent.layers.removals.kind intent.layers.removals.name intent.layers.removals.names intent.layers.role.role intent.patches intent.removals.api_version intent.removals.kind intent.removals.name intent.removals.names intent.version none",
 		// The receipt of a comparison, "the intent changed" (read it again
 		// in the next period, which the agent does anyway), or "fenced".
 		"AgentLink.IntentReport": "changed fenced taken",
