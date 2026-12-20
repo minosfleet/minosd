@@ -535,12 +535,17 @@ func (s *Server) SaveConfigImport(ctx context.Context, req server.SaveConfigImpo
 			replaced = &cur
 		}
 		var next store.ClusterIntent
+		// The version covers the machines the import read, and no other:
+		// an apply reaches no machine whose configuration nobody saw.
+		covers, err := json.Marshal(slices.Sorted(slices.Values(prop.view.MachineIds)))
+		if err != nil {
+			return err
+		}
+		coversJSON := sql.NullString{String: string(covers), Valid: true}
 		if form == server.IntentFormSettings {
-			// Settings reach every machine, a machine that joins
-			// later included: the version covers none by list.
-			next, err = s.saveParts(ctx, q, ev, req.ClusterId, prop.parts, string(form), string(*prop.view.Contract), sql.NullString{}, replaced)
+			next, err = s.saveParts(ctx, q, ev, req.ClusterId, prop.parts, string(form), string(*prop.view.Contract), coversJSON, replaced)
 		} else {
-			next, err = s.saveWhole(ctx, q, ev, req.ClusterId, prop.parts, prop.view.MachineIds, replaced)
+			next, err = s.saveParts(ctx, q, ev, req.ClusterId, prop.parts, string(server.IntentFormWhole), "", coversJSON, replaced)
 		}
 		if err != nil {
 			return err
@@ -570,20 +575,10 @@ func (s *Server) SaveConfigImport(ctx context.Context, req server.SaveConfigImpo
 	return resp, err
 }
 
-// saveWhole replaces the cluster's intent with the parts of a proposal:
-// every earlier layer goes, each part that has a target is a layer, and
-// the text is the next version, in the whole form.
-func (s *Server) saveWhole(ctx context.Context, q store.Queries, ev *events.Batch, clusterID string, parts []wholeimport.Part, machineIDs []string, prev *store.ClusterIntent) (store.ClusterIntent, error) {
-	// The version covers the machines the import read, and no other.
-	covers, err := json.Marshal(slices.Sorted(slices.Values(machineIDs)))
-	if err != nil {
-		return store.ClusterIntent{}, err
-	}
-	return s.saveParts(ctx, q, ev, clusterID, parts, string(server.IntentFormWhole), "", sql.NullString{String: string(covers), Valid: true}, prev)
-}
-
-// saveParts is saveWhole in a form, with its contract and the machines
-// it covers.
+// saveParts replaces the cluster's intent with the parts of a proposal,
+// in a form, with its contract and the machines it covers: every earlier
+// layer goes, each part that has a target is a layer, and the text is the
+// next version.
 func (s *Server) saveParts(ctx context.Context, q store.Queries, ev *events.Batch, clusterID string, parts []wholeimport.Part, form, contract string, covers sql.NullString, prev *store.ClusterIntent) (store.ClusterIntent, error) {
 	cur, err := q.ListIntentLayers(ctx, clusterID)
 	if err != nil {

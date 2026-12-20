@@ -12,14 +12,24 @@ import (
 	"github.com/minosfleet/minosd/internal/store"
 )
 
-// A request of the whole form reaches only the machines its version
-// covers: a request of every machine is stored as the covered machines of
+// A request of the whole or the settings form reaches only the machines
+// its version covers (the machines of the config import it was saved
+// from): a request of every machine is stored as the covered machines of
 // the cluster, a chosen machine not covered is refused, and a version that
 // covers none of the cluster's machines takes no request. A machine that
 // joined after the import is never reached.
-func TestAWholeApplyReachesOnlyTheMachinesTheVersionCovers(t *testing.T) {
+func TestAnImportedApplyReachesOnlyTheMachinesTheVersionCovers(t *testing.T) {
+	for _, form := range []string{"whole", "settings"} {
+		t.Run(form, func(t *testing.T) { importedApplyReachesCovered(t, form) })
+	}
+}
+
+func importedApplyReachesCovered(t *testing.T, form string) {
 	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3", "10.5.0.4")
-	text := "version: v1alpha1\nmachine:\n  token: !kept\n  sysctls:\n    net.core.somaxconn: \"1024\"\n"
+	text, contract := "version: v1alpha1\nmachine:\n  token: !kept\n  sysctls:\n    net.core.somaxconn: \"1024\"\n", ""
+	if form == "settings" {
+		text, contract = settingsText, "1.14"
+	}
 	digest := intent.Digest(text)
 	covering := func(ids ...string) sql.NullString {
 		b, err := json.Marshal(ids)
@@ -30,14 +40,21 @@ func TestAWholeApplyReachesOnlyTheMachinesTheVersionCovers(t *testing.T) {
 	}
 	put := func(covers sql.NullString) {
 		h.write(func(q store.Queries) error {
-			return q.PutClusterIntent(h.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: 1, Digest: digest, Form: "whole", SavedByKind: "anonymous", Etag: "e2", MachineIds: covers})
+			return q.PutClusterIntent(h.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: 1, Digest: digest, Form: form, Contract: contract, SavedByKind: "anonymous", Etag: "e2", MachineIds: covers})
 		})
 	}
 	// The third machine joined after the import: the version covers the
 	// first two.
 	put(covering(h.ids[0], h.ids[1]))
 	epoch := h.agentSays(true)
-	h.write(func(q store.Queries) error { _, err := q.SetClusterAgentIntentWhole(h.ctx, "cl-1", epoch); return err })
+	h.write(func(q store.Queries) error {
+		if form == "settings" {
+			_, err := q.SetClusterAgentIntentSettings(h.ctx, "cl-1", epoch)
+			return err
+		}
+		_, err := q.SetClusterAgentIntentWhole(h.ctx, "cl-1", epoch)
+		return err
+	})
 	sysctl := server.IntentPathResult{Document: "v1alpha1", Path: "machine.sysctls.vm.max_map_count", State: server.IntentDiffers}
 	b, err := json.Marshal([]server.IntentPathResult{sysctl})
 	if err != nil {

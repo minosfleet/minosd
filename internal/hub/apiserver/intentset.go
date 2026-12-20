@@ -203,7 +203,7 @@ func (s intentSet) current() *intent.Current {
 	for _, l := range s.layers {
 		c.Layers = append(c.Layers, l.Patches)
 	}
-	if c.Whole {
+	if c.Whole || c.Settings {
 		c.Covers = coveredMachines(s.MachineIds)
 	}
 	return c

@@ -229,7 +229,8 @@ func chooseMachines(ctx context.Context, q store.Queries, clusterID string, ids 
 	return addrs, "", nil
 }
 
-// coveredChoice is the machines a request of the whole form reaches:
+// coveredChoice is the machines a request of the whole or the settings
+// form reaches:
 // those it chose, each covered by the version, or, for a request of every
 // machine, the covered machines that are in the cluster now. why is the
 // refusal's detail when a chosen machine is not covered, or when no
@@ -697,15 +698,15 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		if err != nil {
 			return err
 		}
-		// A request of the whole form reaches only the machines the
-		// version covers: one of every machine is stored as those that are
+		// A request of the whole or the settings form reaches only the
+		// machines the version covers: one of every machine is stored as those that are
 		// in the cluster now (a machine joining during the run is not
 		// taken), and one that chooses another machine is refused.
 		// It is judged after the version: a caller holding an old version
 		// is told to read the intent again, not to import.
 		var wholeIDs []string
 		notCovered := ""
-		if found && cur.Version == body.IntentVersion && cur.Form == string(server.IntentFormWhole) {
+		if found && cur.Version == body.IntentVersion && heldForm(&cur.ClusterIntent) {
 			ids, why, err := coveredChoice(ctx, q, req.ClusterId, cur.MachineIds, body.MachineIds)
 			if err != nil {
 				return err
@@ -870,7 +871,11 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 				return err
 			}
 			if !compared {
-				resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent is the machines' whole configuration and a chosen machine has no comparison of this version yet, or one that counted paths it did not name or named paths this hub cannot judge: what the apply would change there cannot be told; wait for the agent's next comparison, or choose the compared machines", server.ApplyConflictIntentNotCompared))
+				what := "the intent is the machines' whole configuration"
+				if cur.Form == string(server.IntentFormSettings) {
+					what = "the intent is settings over Talos's base"
+				}
+				resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(what+" and a chosen machine has no comparison of this version yet, or one that counted paths it did not name or named paths this hub cannot judge, or says the settings cannot be given to it: what the apply would change there cannot be told; wait for the agent's next comparison, or choose the compared machines", server.ApplyConflictIntentNotCompared))
 				return nil
 			}
 		} else {
@@ -1530,12 +1535,11 @@ func (a *ApplyLink) offerOf(ctx context.Context, q store.Queries, c store.Cluste
 	if err != nil {
 		return nil, "", err
 	}
-	if cur.Form == string(server.IntentFormWhole) && (shown == nil || chosen == nil) ||
-		cur.Form == string(server.IntentFormSettings) && shown == nil {
-		// A request of the whole form is bound to what it was judged on and
-		// to the machines its version covers; one the store holds without
-		// either (made before the hub kept them) is given to no agent: it
-		// would reach a machine that was never read.
+	if (cur.Form == string(server.IntentFormWhole) || cur.Form == string(server.IntentFormSettings)) && (shown == nil || chosen == nil) {
+		// A request of the whole or the settings form is bound to what it
+		// was judged on and to the machines its version covers; one the
+		// store holds without either (made before the hub kept them) is
+		// given to no agent: it would reach a machine that was never read.
 		return nil, string(server.ApplyReasonIntentRefused), nil
 	}
 	return &linkv1alpha1.ApplyOffer{Request: r.ID, IntentVersion: uint64(r.IntentVersion), IntentDigest: r.IntentDigest, Machines: chosen,
