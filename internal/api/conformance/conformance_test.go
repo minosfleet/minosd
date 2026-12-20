@@ -2512,7 +2512,7 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 			return code(r, err)
 		},
 		func() (int, []byte, error) {
-			r, err := h.c.RenderClusterIntentWithResponse(ctx, ci.ClusterId, ciProposal.JSON200.MachineIds[0])
+			r, err := h.c.RenderClusterIntentWithResponse(ctx, ci.ClusterId, ciProposal.JSON200.MachineIds[0], nil)
 			return code(r, err)
 		},
 		func() (int, []byte, error) {
