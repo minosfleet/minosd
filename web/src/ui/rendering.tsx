@@ -12,7 +12,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 
 import { ApiError } from "../api/fetcher";
 import { getListConfigImportsQueryOptions, getListMachinesQueryOptions, getRenderClusterIntentQueryOptions } from "../api/gen/minosd";
