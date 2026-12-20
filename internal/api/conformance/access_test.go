@@ -293,11 +293,15 @@ func TestPermissions(t *testing.T) {
 	audit := auditLog(t, h)
 
 	// The callers. Each has a role on cluster a and on a cluster of its own
-	// that it may lose (the one it is asked to delete), or on the fleet.
+	// that it may lose (the one it is asked to delete), or on the fleet, or
+	// on cluster b and a cluster of its own and not on cluster a: every
+	// call about cluster a must refuse that last kind, whatever role it
+	// holds elsewhere.
 	type caller struct {
 		name    string
 		onA     int // role on cluster a
 		fleet   int // role on the whole fleet
+		onB     int // role on cluster b and on its own cluster, not on a
 		person  bool
 		cred    *credential
 		ownedID string // the cluster of its own
@@ -337,6 +341,31 @@ func TestPermissions(t *testing.T) {
 	adminFleet := person("admin-fleet", 0, 3, false)
 	person("viewer-a-by-group", 1, 0, true)
 	person("operator-fleet-by-group", 0, 2, true)
+	// Callers whose grants name other clusters than a.
+	elsewhere := func(name string, onB int, viaGroup bool, also ...string) *caller {
+		c := &caller{name: name, onB: onB, person: true}
+		c.ownedID = createCluster(t, h, "perm-own-"+name).Id
+		groups := []string{}
+		if viaGroup {
+			groups = []string{"group-of-" + name}
+		}
+		id := h.hub.user(t, "perm-"+name, groups...)
+		kind, subject := client.SubjectKindUser, id
+		if viaGroup {
+			kind, subject = client.SubjectKindGroup, groups[0]
+		}
+		bind(t, h, kind, subject, roleName[onB], append([]string{b.Id, c.ownedID}, also...)...)
+		c.cred = h.hub.session(t, id)
+		callers = append(callers, c)
+		return c
+	}
+	elsewhere("viewer-b", 1, false)
+	// The cluster a token of operator-b names besides b: operator-b
+	// deletes its own cluster during its run, and the token must keep a
+	// cluster of its own to be asked to delete.
+	tokenOwnB := createCluster(t, h, "perm-own-token-operator-b").Id
+	operatorB := elsewhere("operator-b", 2, false, tokenOwnB)
+	elsewhere("operator-b-by-group", 2, true)
 	// A token of each role, made by a person who holds at least that role.
 	opTokenIssued := issue(t, h, operatorA.cred, client.Operator, a.Id, operatorA.ownedID)
 	callers = append(callers, &caller{name: "token-operator-a", onA: 2, cred: &credential{bearer: opTokenIssued.Secret}, ownedID: operatorA.ownedID, tokenID: opTokenIssued.Id})
@@ -344,6 +373,8 @@ func TestPermissions(t *testing.T) {
 	callers = append(callers, &caller{name: "token-viewer-a", onA: 1, cred: &credential{bearer: viewTokenIssued.Secret}, ownedID: operatorA.ownedID, tokenID: viewTokenIssued.Id})
 	adminTokenIssued := issue(t, h, adminFleet.cred, client.Admin)
 	callers = append(callers, &caller{name: "token-admin-fleet", fleet: 3, cred: &credential{bearer: adminTokenIssued.Secret}, ownedID: adminFleet.ownedID, tokenID: adminTokenIssued.Id})
+	opBTokenIssued := issue(t, h, operatorB.cred, client.Operator, b.Id, tokenOwnB)
+	callers = append(callers, &caller{name: "token-operator-b", onB: 2, cred: &credential{bearer: opBTokenIssued.Secret}, ownedID: tokenOwnB, tokenID: opBTokenIssued.Id})
 
 	if got, want := len(needs), len(h.operations())-len(noCredential); got != want {
 		t.Fatalf("this test knows what %d operations need, the contract has %d", got, want)
@@ -363,7 +394,7 @@ func TestPermissions(t *testing.T) {
 		"replaceUser":                 `{"disabled":true}`,
 		"createRoleBinding":           `{"subject":{"kind":"group","id":"perm-unused-group-2"},"role":"viewer","scope":"fleet","clusterIds":[]}`,
 		"replaceRoleBinding":          `{"role":"operator","scope":"fleet","clusterIds":[]}`,
-		"createToken":                 `{"description":"by %CALLER%","role":"viewer","scope":"clusters","clusterIds":["%A%"],"expiresAt":"%LATER%"}`,
+		"createToken":                 `{"description":"by %CALLER%","role":"viewer","scope":"clusters","clusterIds":["%HELD%"],"expiresAt":"%LATER%"}`,
 		// The first caller let through saves cluster a's description;
 		// the next get 409, a replace with a stale If-Match 412.
 		"createClusterDescription":  permDescription("perm.by"),
@@ -449,20 +480,33 @@ func TestPermissions(t *testing.T) {
 			if c.tokenID == "" {
 				ids["tokens"] = "tk-none"
 			}
-			fill := strings.NewReplacer("%LATER%", later(time.Hour).Format(time.RFC3339), "%CALLER%", c.name, "%A%", a.Id)
+			// A token is asked for on a cluster the caller holds: a, or b
+			// for a caller whose grants do not name a.
+			held := a.Id
+			if c.onB > 0 {
+				held = b.Id
+			}
+			fill := strings.NewReplacer("%LATER%", later(time.Hour).Format(time.RFC3339), "%CALLER%", c.name, "%HELD%", held)
 			for _, call := range calls {
 				n, ok := needs[call.operationID]
 				if !ok {
 					t.Errorf("%s: this test does not know what the operation needs", call.operationID)
 					continue
 				}
-				has := map[string]int{"cluster": max(c.onA, c.fleet), "fleet": c.fleet, "any": max(c.onA, c.fleet)}[n.on]
+				// The cluster the call names is a, except for the two
+				// calls made on the caller's own cluster.
+				onOwn := call.operationID == "deleteCluster" || call.operationID == "deleteClusterIntent"
+				onCluster := c.onA
+				if onOwn {
+					onCluster = max(c.onA, c.onB)
+				}
+				has := map[string]int{"cluster": max(onCluster, c.fleet), "fleet": c.fleet, "any": max(c.onA, c.fleet, c.onB)}[n.on]
 				allowed := has >= n.role && (!n.person || c.person)
 
 				callIDs := ids
 				var header []string
 				switch {
-				case call.operationID == "deleteCluster" || call.operationID == "deleteClusterIntent":
+				case onOwn:
 					// Its own cluster, which has no intent: let
 					// through, deleting the intent answers 404.
 					callIDs = map[string]string{"clusters": c.ownedID}
