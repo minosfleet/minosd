@@ -98,6 +98,9 @@ type e2eApplyRun struct {
 	// matrix runs the apply matrix (standmatrix_test.go) before the
 	// phase's own steps.
 	matrix bool
+	// settingsForm runs the settings form's walk (standsettingsform_test.go)
+	// in place of the phase's own steps.
+	settingsForm bool
 }
 
 // e2eLabelIntent is the label intent of a Talos line, as the engine's
@@ -574,374 +577,379 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 		e2eMatrix(t, &e2eMatrixRun{r: r, base: base, cp: cp, w: worker, holderOn: holderOn, restore: restore})
 	}
 
-	// 0. A label on the worker alone: a request of one chosen machine.
-	// The control plane is not chosen and keeps no such label.
-	var listed client.MachinePage
-	if code := hub.call(http.MethodGet, "/api/v1alpha1/machines?clusterId="+r.clusterID, nil, nil, &listed); code != http.StatusOK {
-		t.Fatalf("listing the machines: %d", code)
+	if r.settingsForm {
+		e2eSettingsForm(t, e2eSettingsRun{hub: hub, a: a, facts: r.facts, base: base, cluster: r.clusterID, talos: cp.Talos, request: request})
 	}
-	workerID, cpID := "", ""
-	for _, m := range listed.Items {
-		// Found by its address, which stands first; its name is its host
-		// name.
-		if len(m.Addresses) > 0 && m.Addresses[0] == worker.Address {
-			workerID = m.Id
+	if !r.settingsForm {
+		// 0. A label on the worker alone: a request of one chosen machine.
+		// The control plane is not chosen and keeps no such label.
+		var listed client.MachinePage
+		if code := hub.call(http.MethodGet, "/api/v1alpha1/machines?clusterId="+r.clusterID, nil, nil, &listed); code != http.StatusOK {
+			t.Fatalf("listing the machines: %d", code)
 		}
-		if len(m.Addresses) > 0 && m.Addresses[0] == cp.Address {
-			cpID = m.Id
-		}
-	}
-	if workerID == "" {
-		t.Fatalf("the worker %s is not among the cluster's machines", worker.Address)
-	}
-	ar := request("a node label on the worker alone", setIntent(e2eLabelIntent(t, cp.Talos, "0")), workerID)
-	if ar.State != client.ApplyDone || ar.MachineIds == nil || len(*ar.MachineIds) != 1 || (*ar.MachineIds)[0] != workerID {
-		t.Errorf("a label on the worker alone: %s for %v; want done for the worker", ar.State, ar.MachineIds)
-	}
-	if m := machineOf(ar, worker.Address); m == nil || m.State != client.MachineApplyConfirmed {
-		t.Errorf("a label on the worker alone: the worker did not end confirmed: %+v", m)
-	} else {
-		lastStep("a label on the worker alone", m, client.ApplyStepKept, client.ApplyStepDone, false)
-	}
-	if m := machineOf(ar, cp.Address); m == nil || m.State != client.MachineApplyNotChosen {
-		t.Errorf("a label on the worker alone: the control plane did not end notChosen: %+v", m)
-	} else if m.Steps != nil && len(*m.Steps) > 0 {
-		t.Errorf("a label on the worker alone: the control plane, not chosen, has a log: %+v", *m.Steps)
-	}
-	alone := strings.Fields(string(mustKubectl(t, a, nil, "get", "nodes", "-o", `jsonpath={range .items[*]}{.metadata.labels.minosd\.io/apply-e2e}{" "}{end}`)))
-	if len(alone) != 1 || alone[0] != "0" {
-		t.Errorf("the label of the worker alone is on %v; want one node with 0", alone)
-	}
-
-	// 1. A label, with workers one at a time said explicitly: a change of
-	// node labels only waits for the Node, not the settling time.
-	atOnce = "1"
-	ar = request("a node label", setIntent(e2eLabelIntent(t, cp.Talos, "1")))
-	if ar.State != client.ApplyDone || len(ar.Machines) != len(r.facts.Nodes) {
-		t.Errorf("a node label: %s with %d machines; want done with %d", ar.State, len(ar.Machines), len(r.facts.Nodes))
-	}
-	if ar.WorkersAtOnce == nil || *ar.WorkersAtOnce != "1" {
-		t.Errorf("a node label: workersAtOnce read back as %v; want 1", ar.WorkersAtOnce)
-	}
-	for _, m := range ar.Machines {
-		steps := e2eStepsOf(m)
-		var shows *client.MachineApplyStep
-		for i := range steps {
-			switch steps[i].Step {
-			case client.ApplyStepNodeShows:
-				shows = &steps[i]
-			case client.ApplyStepSettled:
-				t.Errorf("a node label: %s waited the settling time: %s", m.Machine, e2eSteps(m))
+		workerID, cpID := "", ""
+		for _, m := range listed.Items {
+			// Found by its address, which stands first; its name is its host
+			// name.
+			if len(m.Addresses) > 0 && m.Addresses[0] == worker.Address {
+				workerID = m.Id
+			}
+			if len(m.Addresses) > 0 && m.Addresses[0] == cp.Address {
+				cpID = m.Id
 			}
 		}
-		if shows == nil || shows.Outcome != client.ApplyStepDone {
-			t.Errorf("a node label: %s has no wait for its Node that passed: %s", m.Machine, e2eSteps(m))
+		if workerID == "" {
+			t.Fatalf("the worker %s is not among the cluster's machines", worker.Address)
 		}
-		if m.StartedAt == nil || m.EndedAt == nil {
-			t.Errorf("a node label: %s has no start or end", m.Machine)
-			continue
+		ar := request("a node label on the worker alone", setIntent(e2eLabelIntent(t, cp.Talos, "0")), workerID)
+		if ar.State != client.ApplyDone || ar.MachineIds == nil || len(*ar.MachineIds) != 1 || (*ar.MachineIds)[0] != workerID {
+			t.Errorf("a label on the worker alone: %s for %v; want done for the worker", ar.State, ar.MachineIds)
 		}
-		// The settling time alone is 80 s: a machine of this change ends
-		// well within it.
-		took := m.EndedAt.Sub(*m.StartedAt)
-		seen := -1
-		if shows != nil && shows.Seconds != nil {
-			seen = int(*shows.Seconds)
-		}
-		t.Logf("a node label: %s (control plane %v) took %s, its Node showed the change %d s after the try", m.Machine, m.ControlPlane, took.Round(time.Second), seen)
-		if took >= 60*time.Second {
-			t.Errorf("a node label: %s took %s; a change of node labels only should not wait the settling time", m.Machine, took)
-		}
-	}
-	for _, m := range ar.Machines {
-		if m.State != client.MachineApplyConfirmed || m.MachineId == nil {
-			t.Errorf("a node label: %s ended %s", m.Machine, m.State)
-		}
-		lastStep("a node label", &m, client.ApplyStepKept, client.ApplyStepDone, false)
-	}
-	labels := strings.Fields(string(mustKubectl(t, a, nil, "get", "nodes", "-o", `jsonpath={range .items[*]}{.metadata.labels.minosd\.io/apply-e2e}{" "}{end}`)))
-	if len(labels) != len(r.facts.Nodes) {
-		t.Errorf("the label is on %d of %d nodes", len(labels), len(r.facts.Nodes))
-	}
-
-	// 1b. A second label added, then the revert of that apply: the hub
-	// removes the label no machine had before (its reports said absent),
-	// the agent deletes it with Talos's patcher, and the first label stays.
-	added := e2eLabelIntent(t, cp.Talos, "1") + "  " + e2eRevertLabel + ": \"1\"\n"
-	if cp.Talos[:5] == "v1.13" {
-		added = e2eLabelIntent(t, cp.Talos, "1") + "    " + e2eRevertLabel + ": \"1\"\n"
-	}
-	addedVersion := setIntent(added)
-	waitReports(t, hub, base, addedVersion, len(r.facts.Nodes))
-	ar = request("a second node label", addedVersion)
-	if ar.State != client.ApplyDone {
-		t.Errorf("a second node label: %s", ar.State)
-	}
-	revertLabels := func() []string {
-		return strings.Fields(string(mustKubectl(t, a, nil, "get", "nodes", "-o", `jsonpath={range .items[*]}{.metadata.labels.minosd\.io/apply-e2e-revert}{" "}{end}`)))
-	}
-	if got := revertLabels(); len(got) != len(r.facts.Nodes) {
-		t.Errorf("the second label is on %d of %d nodes", len(got), len(r.facts.Nodes))
-	}
-	revert := func(dryRun bool) client.IntentRevert {
-		t.Helper()
-		var cur client.ClusterIntent
-		if code := hub.call(http.MethodGet, base+"/intent", nil, nil, &cur); code != http.StatusOK {
-			t.Fatalf("reading the intent: %d", code)
-		}
-		var out client.IntentRevert
-		if code := hub.callWith(http.MethodPost, base+"/intent/reverts", client.IntentRevertRequest{ApplyRequestId: ar.Id, DryRun: &dryRun}, &out, "If-Match", `"`+cur.Etag+`"`); code != http.StatusOK {
-			t.Fatalf("the revert (dry run %v): %d\n%s", dryRun, code, hub.logTail())
-		}
-		return out
-	}
-	dry := revert(true)
-	var removes []string
-	for _, p := range dry.Paths {
-		if p.Action == client.IntentRevertRemoves {
-			removes = append(removes, p.Path)
+		if m := machineOf(ar, worker.Address); m == nil || m.State != client.MachineApplyConfirmed {
+			t.Errorf("a label on the worker alone: the worker did not end confirmed: %+v", m)
 		} else {
-			t.Errorf("the revert's dry run: %s %s, want only the added label removed", p.Path, p.Action)
+			lastStep("a label on the worker alone", m, client.ApplyStepKept, client.ApplyStepDone, false)
 		}
-	}
-	if len(removes) != 1 || !strings.Contains(removes[0], e2eRevertLabel) {
-		t.Errorf("the revert removes %v, want the added label", removes)
-	}
-	if r.plantNoop {
-		ar = request("the revert of the second label (planted: the added version again)", addedVersion)
-	} else {
-		made := revert(false)
-		if made.Intent == nil || made.Intent.Removals == nil || len(*made.Intent.Removals) != 1 {
-			t.Fatalf("the revert's version: %+v", made.Intent)
+		if m := machineOf(ar, cp.Address); m == nil || m.State != client.MachineApplyNotChosen {
+			t.Errorf("a label on the worker alone: the control plane did not end notChosen: %+v", m)
+		} else if m.Steps != nil && len(*m.Steps) > 0 {
+			t.Errorf("a label on the worker alone: the control plane, not chosen, has a log: %+v", *m.Steps)
 		}
-		ar = request("the revert of the second label", made.Intent.Version)
-	}
-	if ar.State != client.ApplyDone {
-		t.Errorf("the revert of the second label: %s", ar.State)
-	}
-	// Never "done" with no change: every machine built the removal (one
-	// path at least) and confirmed it.
-	unchanged := 0
-	for _, m := range ar.Machines {
-		built := 0
-		for _, st := range e2eStepsOf(m) {
-			if st.Step == client.ApplyStepBuilt && st.Paths != nil {
-				built += len(*st.Paths)
-			}
+		alone := strings.Fields(string(mustKubectl(t, a, nil, "get", "nodes", "-o", `jsonpath={range .items[*]}{.metadata.labels.minosd\.io/apply-e2e}{" "}{end}`)))
+		if len(alone) != 1 || alone[0] != "0" {
+			t.Errorf("the label of the worker alone is on %v; want one node with 0", alone)
 		}
-		if built == 0 || m.State != client.MachineApplyConfirmed {
-			unchanged++
-			t.Errorf("the revert of the second label ended %s on %s with %d paths built: a revert that changed nothing", m.State, m.Machine, built)
-		}
-	}
-	if got := revertLabels(); len(got) != 0 {
-		unchanged++
-		t.Errorf("the reverted label is still on %d nodes: %v", len(got), got)
-	}
-	if r.plantNoop && unchanged > 0 && r.caught != nil && r.caught[e2ePlantNoop] == "" {
-		r.caught[e2ePlantNoop] = "the revert's change checks"
-	}
-	if got := strings.Fields(string(mustKubectl(t, a, nil, "get", "nodes", "-o", `jsonpath={range .items[*]}{.metadata.labels.minosd\.io/apply-e2e}{" "}{end}`))); len(got) != len(r.facts.Nodes) {
-		t.Errorf("after the revert the first label is on %d of %d nodes", len(got), len(r.facts.Nodes))
-	}
-	cfgs, err := machineConfigs(ctx, a, r.facts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for addr, raw := range cfgs {
-		if bytes.Contains(raw, []byte(e2eRevertLabel)) {
-			t.Errorf("%s still holds the reverted label in its configuration", addr)
-		}
-	}
 
-	// 1c. On Talos 1.14, the text's own removal of the control plane's
-	// taint, as for a single control plane that takes workloads: the
-	// request ends done, Talos takes the taint off the Node and the key is
-	// gone from the configuration. Then the taint is set again, on the
-	// control plane alone, so that detach finds the configuration attach
-	// found.
-	if strings.HasPrefix(cp.Talos, "v1.14.") {
-		if cpID == "" {
-			t.Fatalf("the control plane %s is not among the cluster's machines", cp.Address)
+		// 1. A label, with workers one at a time said explicitly: a change of
+		// node labels only waits for the Node, not the settling time.
+		atOnce = "1"
+		ar = request("a node label", setIntent(e2eLabelIntent(t, cp.Talos, "1")))
+		if ar.State != client.ApplyDone || len(ar.Machines) != len(r.facts.Nodes) {
+			t.Errorf("a node label: %s with %d machines; want done with %d", ar.State, len(ar.Machines), len(r.facts.Nodes))
 		}
-		tainted := func() int {
-			out := mustKubectl(t, a, nil, "get", "nodes", "-l", "node-role.kubernetes.io/control-plane", "-o", `jsonpath={range .items[*]}{range .spec.taints[*]}{.key}{"="}{.effect}{" "}{end}{end}`)
-			return strings.Count(string(out), "node-role.kubernetes.io/control-plane=NoSchedule")
+		if ar.WorkersAtOnce == nil || *ar.WorkersAtOnce != "1" {
+			t.Errorf("a node label: workersAtOnce read back as %v; want 1", ar.WorkersAtOnce)
 		}
-		waitTainted := func(what string, want func(int) bool) {
-			t.Helper()
-			for end := time.Now().Add(2 * time.Minute); ; time.Sleep(3 * time.Second) {
-				if want(tainted()) {
-					return
-				}
-				if time.Now().After(end) {
-					t.Errorf("%s: the control planes' taint is on %d nodes after two minutes", what, tainted())
-					return
+		for _, m := range ar.Machines {
+			steps := e2eStepsOf(m)
+			var shows *client.MachineApplyStep
+			for i := range steps {
+				switch steps[i].Step {
+				case client.ApplyStepNodeShows:
+					shows = &steps[i]
+				case client.ApplyStepSettled:
+					t.Errorf("a node label: %s waited the settling time: %s", m.Machine, e2eSteps(m))
 				}
 			}
+			if shows == nil || shows.Outcome != client.ApplyStepDone {
+				t.Errorf("a node label: %s has no wait for its Node that passed: %s", m.Machine, e2eSteps(m))
+			}
+			if m.StartedAt == nil || m.EndedAt == nil {
+				t.Errorf("a node label: %s has no start or end", m.Machine)
+				continue
+			}
+			// The settling time alone is 80 s: a machine of this change ends
+			// well within it.
+			took := m.EndedAt.Sub(*m.StartedAt)
+			seen := -1
+			if shows != nil && shows.Seconds != nil {
+				seen = int(*shows.Seconds)
+			}
+			t.Logf("a node label: %s (control plane %v) took %s, its Node showed the change %d s after the try", m.Machine, m.ControlPlane, took.Round(time.Second), seen)
+			if took >= 60*time.Second {
+				t.Errorf("a node label: %s took %s; a change of node labels only should not wait the settling time", m.Machine, took)
+			}
 		}
-		if tainted() == 0 {
-			t.Fatal("the control plane holds no taint before its removal")
+		for _, m := range ar.Machines {
+			if m.State != client.MachineApplyConfirmed || m.MachineId == nil {
+				t.Errorf("a node label: %s ended %s", m.Machine, m.State)
+			}
+			lastStep("a node label", &m, client.ApplyStepKept, client.ApplyStepDone, false)
 		}
-		const taintKey = "\n  node-role.kubernetes.io/control-plane:"
-		ar = request("the control plane's taint removed", setIntent(e2eLabelIntent(t, cp.Talos, "1")+"taints:"+taintKey+"\n    $patch: delete\n"))
+		labels := strings.Fields(string(mustKubectl(t, a, nil, "get", "nodes", "-o", `jsonpath={range .items[*]}{.metadata.labels.minosd\.io/apply-e2e}{" "}{end}`)))
+		if len(labels) != len(r.facts.Nodes) {
+			t.Errorf("the label is on %d of %d nodes", len(labels), len(r.facts.Nodes))
+		}
+
+		// 1b. A second label added, then the revert of that apply: the hub
+		// removes the label no machine had before (its reports said absent),
+		// the agent deletes it with Talos's patcher, and the first label stays.
+		added := e2eLabelIntent(t, cp.Talos, "1") + "  " + e2eRevertLabel + ": \"1\"\n"
+		if cp.Talos[:5] == "v1.13" {
+			added = e2eLabelIntent(t, cp.Talos, "1") + "    " + e2eRevertLabel + ": \"1\"\n"
+		}
+		addedVersion := setIntent(added)
+		waitReports(t, hub, base, addedVersion, len(r.facts.Nodes))
+		ar = request("a second node label", addedVersion)
 		if ar.State != client.ApplyDone {
-			t.Errorf("the control plane's taint removed: %s", ar.State)
+			t.Errorf("a second node label: %s", ar.State)
 		}
-		waitTainted("the control plane's taint removed", func(n int) bool { return n == 0 })
+		revertLabels := func() []string {
+			return strings.Fields(string(mustKubectl(t, a, nil, "get", "nodes", "-o", `jsonpath={range .items[*]}{.metadata.labels.minosd\.io/apply-e2e-revert}{" "}{end}`)))
+		}
+		if got := revertLabels(); len(got) != len(r.facts.Nodes) {
+			t.Errorf("the second label is on %d of %d nodes", len(got), len(r.facts.Nodes))
+		}
+		revert := func(dryRun bool) client.IntentRevert {
+			t.Helper()
+			var cur client.ClusterIntent
+			if code := hub.call(http.MethodGet, base+"/intent", nil, nil, &cur); code != http.StatusOK {
+				t.Fatalf("reading the intent: %d", code)
+			}
+			var out client.IntentRevert
+			if code := hub.callWith(http.MethodPost, base+"/intent/reverts", client.IntentRevertRequest{ApplyRequestId: ar.Id, DryRun: &dryRun}, &out, "If-Match", `"`+cur.Etag+`"`); code != http.StatusOK {
+				t.Fatalf("the revert (dry run %v): %d\n%s", dryRun, code, hub.logTail())
+			}
+			return out
+		}
+		dry := revert(true)
+		var removes []string
+		for _, p := range dry.Paths {
+			if p.Action == client.IntentRevertRemoves {
+				removes = append(removes, p.Path)
+			} else {
+				t.Errorf("the revert's dry run: %s %s, want only the added label removed", p.Path, p.Action)
+			}
+		}
+		if len(removes) != 1 || !strings.Contains(removes[0], e2eRevertLabel) {
+			t.Errorf("the revert removes %v, want the added label", removes)
+		}
+		if r.plantNoop {
+			ar = request("the revert of the second label (planted: the added version again)", addedVersion)
+		} else {
+			made := revert(false)
+			if made.Intent == nil || made.Intent.Removals == nil || len(*made.Intent.Removals) != 1 {
+				t.Fatalf("the revert's version: %+v", made.Intent)
+			}
+			ar = request("the revert of the second label", made.Intent.Version)
+		}
+		if ar.State != client.ApplyDone {
+			t.Errorf("the revert of the second label: %s", ar.State)
+		}
+		// Never "done" with no change: every machine built the removal (one
+		// path at least) and confirmed it.
+		unchanged := 0
+		for _, m := range ar.Machines {
+			built := 0
+			for _, st := range e2eStepsOf(m) {
+				if st.Step == client.ApplyStepBuilt && st.Paths != nil {
+					built += len(*st.Paths)
+				}
+			}
+			if built == 0 || m.State != client.MachineApplyConfirmed {
+				unchanged++
+				t.Errorf("the revert of the second label ended %s on %s with %d paths built: a revert that changed nothing", m.State, m.Machine, built)
+			}
+		}
+		if got := revertLabels(); len(got) != 0 {
+			unchanged++
+			t.Errorf("the reverted label is still on %d nodes: %v", len(got), got)
+		}
+		if r.plantNoop && unchanged > 0 && r.caught != nil && r.caught[e2ePlantNoop] == "" {
+			r.caught[e2ePlantNoop] = "the revert's change checks"
+		}
+		if got := strings.Fields(string(mustKubectl(t, a, nil, "get", "nodes", "-o", `jsonpath={range .items[*]}{.metadata.labels.minosd\.io/apply-e2e}{" "}{end}`))); len(got) != len(r.facts.Nodes) {
+			t.Errorf("after the revert the first label is on %d of %d nodes", len(got), len(r.facts.Nodes))
+		}
 		cfgs, err := machineConfigs(ctx, a, r.facts)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if bytes.Contains(cfgs[cp.Address], []byte("control-plane: NoSchedule")) {
-			t.Error("the control plane's configuration still holds the taint")
+		for addr, raw := range cfgs {
+			if bytes.Contains(raw, []byte(e2eRevertLabel)) {
+				t.Errorf("%s still holds the reverted label in its configuration", addr)
+			}
 		}
-		ar = request("the control plane's taint set again", setIntent(e2eLabelIntent(t, cp.Talos, "1")+"taints:"+taintKey+" NoSchedule\n"), cpID)
-		if ar.State != client.ApplyDone {
-			t.Errorf("the control plane's taint set again: %s", ar.State)
-		}
-		waitTainted("the control plane's taint set again", func(n int) bool { return n > 0 })
-	}
 
-	// 1c. A flag of the API server on the only control plane: the API
-	// server restarts under the try, the agent cannot renew its Lease and
-	// its term ends with the machine under the try. The next session takes
-	// the request over and keeps the change; nothing is canceled.
-	if cps := slices.DeleteFunc(slices.Clone(r.facts.Nodes), func(n Node) bool { return !n.ControlPlane }); len(cps) == 1 {
-		// The control plane alone: on 1.14 a worker refuses a KubeAPIServerConfig.
-		ar = request("an API server flag on the only control plane", setIntent(e2eAPIServerIntent(t, cp.Talos)), cpID)
-		if ar.State != client.ApplyDone {
-			t.Errorf("an API server flag on the only control plane: the request ended %s; want done.\nThe agent's log:\n%s", ar.State, r.agentLog())
-		}
-		if m := machineOf(ar, cp.Address); m == nil || m.State != client.MachineApplyConfirmed {
-			t.Errorf("an API server flag on the only control plane: the control plane did not end confirmed: %+v", m)
-		} else {
-			lastStep("an API server flag on the only control plane", m, client.ApplyStepKept, client.ApplyStepDone, false)
-		}
-		if log := r.agentLog(); strings.Contains(log, "left to the next session, which takes it over") {
-			t.Logf("an API server flag on the only control plane: the run was taken over, as planned")
-		} else {
-			t.Logf("an API server flag on the only control plane: the agent kept its Lease through the restart; the takeover was not exercised")
-		}
-		now, err := machineConfigs(ctx, a, r.facts)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Contains(now[cp.Address], []byte("audit-log-maxage")) {
-			t.Error("an API server flag on the only control plane: the control plane does not keep the flag")
-		}
-	}
-
-	// 1d. A flag the API server cannot start with, on the only control
-	// plane: the API server stays down under the try, so no term can hold
-	// the Lease until Talos takes the try back. The request ends failed (a
-	// takeover runs a machine whose try went back once more), and what Talos
-	// renders for the API server goes back with the configuration: no
-	// static pod keeps the flag (the hand test saw one keep it for minutes).
-	if cps := slices.DeleteFunc(slices.Clone(r.facts.Nodes), func(n Node) bool { return !n.ControlPlane }); len(cps) == 1 {
-		const what = "a flag the API server refuses on the only control plane"
-		ar = request(what, setIntent(e2eAPIServerIntentOf(t, cp.Talos, "notanumber")), cpID)
-		if ar.State != client.ApplyFailed {
-			t.Errorf("%s: the request ended %s; want failed.\nThe agent's log:\n%s", what, ar.State, r.agentLog())
-		}
-		// The takeover's second try finds the machine either back and
-		// healthy (then Talos takes that try back too: rolledBack) or not
-		// ready yet after the first (then it refuses before sending:
-		// refused notHealthyBefore). Either way the configuration is the
-		// machine's own; the static pod below is what this step checks.
-		if m := machineOf(ar, cp.Address); m == nil {
-			t.Errorf("%s: no control plane in the request", what)
-		} else if m.State != client.MachineApplyRolledBack &&
-			(m.State != client.MachineApplyRefused || m.Reason == nil || *m.Reason != client.MachineApplyReasonNotHealthyBefore) {
-			t.Errorf("%s: the control plane ended %s; want rolledBack, or refused notHealthyBefore: %+v", what, m.State, m)
-		}
-		var pods []byte
-		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(10 * time.Second) {
-			out, err := a.talosctl(ctx, []string{cp.Address}, "get", "staticpods", "-o", "json")
-			if err == nil && !bytes.Contains(out, []byte("audit-log-maxage=notanumber")) && bytes.Contains(out, []byte("audit-log-maxage=7")) {
-				t.Logf("%s: the static pod of the API server is back to what the machine holds", what)
-				break
+		// 1c. On Talos 1.14, the text's own removal of the control plane's
+		// taint, as for a single control plane that takes workloads: the
+		// request ends done, Talos takes the taint off the Node and the key is
+		// gone from the configuration. Then the taint is set again, on the
+		// control plane alone, so that detach finds the configuration attach
+		// found.
+		if strings.HasPrefix(cp.Talos, "v1.14.") {
+			if cpID == "" {
+				t.Fatalf("the control plane %s is not among the cluster's machines", cp.Address)
 			}
-			pods = out
-			if time.Now().After(deadline) {
-				t.Errorf("%s: 3 minutes after the request ended the static pods are not what the machine holds (%v):\n%s", what, err, pods)
-				break
+			tainted := func() int {
+				out := mustKubectl(t, a, nil, "get", "nodes", "-l", "node-role.kubernetes.io/control-plane", "-o", `jsonpath={range .items[*]}{range .spec.taints[*]}{.key}{"="}{.effect}{" "}{end}{end}`)
+				return strings.Count(string(out), "node-role.kubernetes.io/control-plane=NoSchedule")
 			}
-		}
-		now, err := machineConfigs(ctx, a, r.facts)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if bytes.Contains(now[cp.Address], []byte("notanumber")) {
-			t.Errorf("%s: the control plane keeps the flag", what)
-		}
-		// The next step's gates read Talos's own word on the machine: wait
-		// for it too, not only for the API server.
-		for deadline := time.Now().Add(5 * time.Minute); ; time.Sleep(10 * time.Second) {
-			_, err := a.kubectl(ctx, nil, "get", "--raw", "/readyz")
-			var status struct {
-				Spec struct {
-					Stage  string `json:"stage"`
-					Status struct {
-						Ready bool `json:"ready"`
-					} `json:"status"`
-				} `json:"spec"`
-			}
-			if err == nil {
-				var out []byte
-				if out, err = a.talosctl(ctx, []string{cp.Address}, "get", "machinestatus", "-o", "json"); err == nil {
-					err = json.Unmarshal(out, &status)
+			waitTainted := func(what string, want func(int) bool) {
+				t.Helper()
+				for end := time.Now().Add(2 * time.Minute); ; time.Sleep(3 * time.Second) {
+					if want(tainted()) {
+						return
+					}
+					if time.Now().After(end) {
+						t.Errorf("%s: the control planes' taint is on %d nodes after two minutes", what, tainted())
+						return
+					}
 				}
 			}
-			if err == nil && status.Spec.Status.Ready {
-				break
+			if tainted() == 0 {
+				t.Fatal("the control plane holds no taint before its removal")
 			}
-			if time.Now().After(deadline) {
-				t.Fatalf("%s: the control plane is not ready 5 minutes after the request ended (Talos: stage %q, ready %t): %v", what, status.Spec.Stage, status.Spec.Status.Ready, err)
+			const taintKey = "\n  node-role.kubernetes.io/control-plane:"
+			ar = request("the control plane's taint removed", setIntent(e2eLabelIntent(t, cp.Talos, "1")+"taints:"+taintKey+"\n    $patch: delete\n"))
+			if ar.State != client.ApplyDone {
+				t.Errorf("the control plane's taint removed: %s", ar.State)
+			}
+			waitTainted("the control plane's taint removed", func(n int) bool { return n == 0 })
+			cfgs, err := machineConfigs(ctx, a, r.facts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Contains(cfgs[cp.Address], []byte("control-plane: NoSchedule")) {
+				t.Error("the control plane's configuration still holds the taint")
+			}
+			ar = request("the control plane's taint set again", setIntent(e2eLabelIntent(t, cp.Talos, "1")+"taints:"+taintKey+" NoSchedule\n"), cpID)
+			if ar.State != client.ApplyDone {
+				t.Errorf("the control plane's taint set again: %s", ar.State)
+			}
+			waitTainted("the control plane's taint set again", func(n int) bool { return n > 0 })
+		}
+
+		// 1c. A flag of the API server on the only control plane: the API
+		// server restarts under the try, the agent cannot renew its Lease and
+		// its term ends with the machine under the try. The next session takes
+		// the request over and keeps the change; nothing is canceled.
+		if cps := slices.DeleteFunc(slices.Clone(r.facts.Nodes), func(n Node) bool { return !n.ControlPlane }); len(cps) == 1 {
+			// The control plane alone: on 1.14 a worker refuses a KubeAPIServerConfig.
+			ar = request("an API server flag on the only control plane", setIntent(e2eAPIServerIntent(t, cp.Talos)), cpID)
+			if ar.State != client.ApplyDone {
+				t.Errorf("an API server flag on the only control plane: the request ended %s; want done.\nThe agent's log:\n%s", ar.State, r.agentLog())
+			}
+			if m := machineOf(ar, cp.Address); m == nil || m.State != client.MachineApplyConfirmed {
+				t.Errorf("an API server flag on the only control plane: the control plane did not end confirmed: %+v", m)
+			} else {
+				lastStep("an API server flag on the only control plane", m, client.ApplyStepKept, client.ApplyStepDone, false)
+			}
+			if log := r.agentLog(); strings.Contains(log, "left to the next session, which takes it over") {
+				t.Logf("an API server flag on the only control plane: the run was taken over, as planned")
+			} else {
+				t.Logf("an API server flag on the only control plane: the agent kept its Lease through the restart; the takeover was not exercised")
+			}
+			now, err := machineConfigs(ctx, a, r.facts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Contains(now[cp.Address], []byte("audit-log-maxage")) {
+				t.Error("an API server flag on the only control plane: the control plane does not keep the flag")
 			}
 		}
-	}
 
-	// 2. The worker cut off. The agent's pod that holds the Lease runs off
-	// that worker: on it, the cut would take its link and its Lease, and
-	// the request would fail across a hand-over instead.
-	holderOn("the worker cut off", worker.Address)
-	mac, err := physicalAddress(ctx, a, worker.Address)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ar = request("the worker cut off", setIntent(e2eCutIntent(netip.MustParseAddr(worker.Address), mac)))
-	if ar.State != client.ApplyFailed || ar.Reason == nil || *ar.Reason != client.ApplyReasonMachineNotConfirmed {
-		t.Errorf("the worker cut off: the request ended %s; want failed machineNotConfirmed", ar.State)
-	}
-	if m := machineOf(ar, cp.Address); m == nil || m.State != client.MachineApplyConfirmed {
-		t.Errorf("the worker cut off: the control plane did not end confirmed: %+v", m)
-	}
-	if m := machineOf(ar, worker.Address); m == nil || m.State != client.MachineApplyRolledBack {
-		t.Errorf("the worker cut off: the worker did not end rolledBack: %+v", m)
-	} else {
-		lastStep("the worker cut off", m, client.ApplyStepRolledBack, client.ApplyStepDone, true)
-	}
-	// The cut's own value, the worker's hardware address, is nowhere in
-	// the request.
-	if b, _ := json.Marshal(ar); strings.Contains(strings.ToLower(string(b)), strings.ToLower(mac)) {
-		t.Error("the worker cut off: the request carries a value of the intent")
-	}
-	now, err := machineConfigs(ctx, a, r.facts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bytes.Contains(now[worker.Address], []byte(mac)) {
-		t.Error("the worker still holds the cut after its window")
-	}
-	if !bytes.Contains(now[cp.Address], []byte(mac)) {
-		t.Error("the control plane does not hold the confirmed change")
-	}
+		// 1d. A flag the API server cannot start with, on the only control
+		// plane: the API server stays down under the try, so no term can hold
+		// the Lease until Talos takes the try back. The request ends failed (a
+		// takeover runs a machine whose try went back once more), and what Talos
+		// renders for the API server goes back with the configuration: no
+		// static pod keeps the flag (the hand test saw one keep it for minutes).
+		if cps := slices.DeleteFunc(slices.Clone(r.facts.Nodes), func(n Node) bool { return !n.ControlPlane }); len(cps) == 1 {
+			const what = "a flag the API server refuses on the only control plane"
+			ar = request(what, setIntent(e2eAPIServerIntentOf(t, cp.Talos, "notanumber")), cpID)
+			if ar.State != client.ApplyFailed {
+				t.Errorf("%s: the request ended %s; want failed.\nThe agent's log:\n%s", what, ar.State, r.agentLog())
+			}
+			// The takeover's second try finds the machine either back and
+			// healthy (then Talos takes that try back too: rolledBack) or not
+			// ready yet after the first (then it refuses before sending:
+			// refused notHealthyBefore). Either way the configuration is the
+			// machine's own; the static pod below is what this step checks.
+			if m := machineOf(ar, cp.Address); m == nil {
+				t.Errorf("%s: no control plane in the request", what)
+			} else if m.State != client.MachineApplyRolledBack &&
+				(m.State != client.MachineApplyRefused || m.Reason == nil || *m.Reason != client.MachineApplyReasonNotHealthyBefore) {
+				t.Errorf("%s: the control plane ended %s; want rolledBack, or refused notHealthyBefore: %+v", what, m.State, m)
+			}
+			var pods []byte
+			for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(10 * time.Second) {
+				out, err := a.talosctl(ctx, []string{cp.Address}, "get", "staticpods", "-o", "json")
+				if err == nil && !bytes.Contains(out, []byte("audit-log-maxage=notanumber")) && bytes.Contains(out, []byte("audit-log-maxage=7")) {
+					t.Logf("%s: the static pod of the API server is back to what the machine holds", what)
+					break
+				}
+				pods = out
+				if time.Now().After(deadline) {
+					t.Errorf("%s: 3 minutes after the request ended the static pods are not what the machine holds (%v):\n%s", what, err, pods)
+					break
+				}
+			}
+			now, err := machineConfigs(ctx, a, r.facts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Contains(now[cp.Address], []byte("notanumber")) {
+				t.Errorf("%s: the control plane keeps the flag", what)
+			}
+			// The next step's gates read Talos's own word on the machine: wait
+			// for it too, not only for the API server.
+			for deadline := time.Now().Add(5 * time.Minute); ; time.Sleep(10 * time.Second) {
+				_, err := a.kubectl(ctx, nil, "get", "--raw", "/readyz")
+				var status struct {
+					Spec struct {
+						Stage  string `json:"stage"`
+						Status struct {
+							Ready bool `json:"ready"`
+						} `json:"status"`
+					} `json:"spec"`
+				}
+				if err == nil {
+					var out []byte
+					if out, err = a.talosctl(ctx, []string{cp.Address}, "get", "machinestatus", "-o", "json"); err == nil {
+						err = json.Unmarshal(out, &status)
+					}
+				}
+				if err == nil && status.Spec.Status.Ready {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("%s: the control plane is not ready 5 minutes after the request ended (Talos: stage %q, ready %t): %v", what, status.Spec.Stage, status.Spec.Status.Ready, err)
+				}
+			}
+		}
 
-	// 3. The whole form (standwhole_test.go): an import saved, a label
-	// applied and taken out through its text.
-	e2eWhole(t, e2eWholeRun{hub: hub, a: a, facts: r.facts, base: base, talos: cp.Talos, request: request,
-		plantHand: r.plantHand, plantResolve: r.plantResolve, caught: r.caught})
+		// 2. The worker cut off. The agent's pod that holds the Lease runs off
+		// that worker: on it, the cut would take its link and its Lease, and
+		// the request would fail across a hand-over instead.
+		holderOn("the worker cut off", worker.Address)
+		mac, err := physicalAddress(ctx, a, worker.Address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ar = request("the worker cut off", setIntent(e2eCutIntent(netip.MustParseAddr(worker.Address), mac)))
+		if ar.State != client.ApplyFailed || ar.Reason == nil || *ar.Reason != client.ApplyReasonMachineNotConfirmed {
+			t.Errorf("the worker cut off: the request ended %s; want failed machineNotConfirmed", ar.State)
+		}
+		if m := machineOf(ar, cp.Address); m == nil || m.State != client.MachineApplyConfirmed {
+			t.Errorf("the worker cut off: the control plane did not end confirmed: %+v", m)
+		}
+		if m := machineOf(ar, worker.Address); m == nil || m.State != client.MachineApplyRolledBack {
+			t.Errorf("the worker cut off: the worker did not end rolledBack: %+v", m)
+		} else {
+			lastStep("the worker cut off", m, client.ApplyStepRolledBack, client.ApplyStepDone, true)
+		}
+		// The cut's own value, the worker's hardware address, is nowhere in
+		// the request.
+		if b, _ := json.Marshal(ar); strings.Contains(strings.ToLower(string(b)), strings.ToLower(mac)) {
+			t.Error("the worker cut off: the request carries a value of the intent")
+		}
+		now, err := machineConfigs(ctx, a, r.facts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(now[worker.Address], []byte(mac)) {
+			t.Error("the worker still holds the cut after its window")
+		}
+		if !bytes.Contains(now[cp.Address], []byte(mac)) {
+			t.Error("the control plane does not hold the confirmed change")
+		}
+
+		// 3. The whole form (standwhole_test.go): an import saved, a label
+		// applied and taken out through its text.
+		e2eWhole(t, e2eWholeRun{hub: hub, a: a, facts: r.facts, base: base, talos: cp.Talos, request: request,
+			plantHand: r.plantHand, plantResolve: r.plantResolve, caught: r.caught})
+	}
 
 	// Back to the observe mode in one command, as the owner without
 	// minosctl: manage-off.yaml empties the six objects and applies the
