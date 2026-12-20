@@ -1951,6 +1951,7 @@ func (e IntentPathState) Valid() bool {
 const (
 	DuplicateDocument IntentRefusalReason = "duplicateDocument"
 	Empty             IntentRefusalReason = "empty"
+	HeaderOnly        IntentRefusalReason = "headerOnly"
 	IdentityValue     IntentRefusalReason = "identityValue"
 	Json6902          IntentRefusalReason = "json6902"
 	KeptMisplaced     IntentRefusalReason = "keptMisplaced"
@@ -1970,6 +1971,8 @@ func (e IntentRefusalReason) Valid() bool {
 	case DuplicateDocument:
 		return true
 	case Empty:
+		return true
+	case HeaderOnly:
 		return true
 	case IdentityValue:
 		return true

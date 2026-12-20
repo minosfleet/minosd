@@ -346,7 +346,7 @@ func (c *checker) document(root *yaml.Node) {
 		// loaded by its name), and the text would end applied without it.
 		// The whole form says with a header that the document stays.
 		if !c.whole && kind != "" && len(c.paths) == pathsBefore && len(c.refused) == before {
-			c.refuse(root.Line, "", ReasonEmpty)
+			c.refuse(root.Line, "", ReasonHeaderOnly)
 		}
 	}()
 	for _, leaf := range w.leaves {
