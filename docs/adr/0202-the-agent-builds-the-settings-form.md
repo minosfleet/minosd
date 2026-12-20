@@ -13,16 +13,16 @@ default.
 ## Decision
 
 - An intent has a third form, `settings`, with its contract. The link
-  gives it only to an agent that says it builds it, and the agent refuses
-  one without a contract it knows. The patches and whole forms keep their
-  builds.
+  gives it only to an agent that builds it, and the agent refuses one
+  without a contract it knows. The other forms keep their builds.
 - A machine's settings are the text and the layers that reach it, merged
-  narrower over broader as applying them in turn with talosctl would: a
-  narrower value replaces a broader one at its path and under it, a list
-  whole; under a broader map replaced whole it is set inside that map;
-  maps merge key by key; an empty map or a null changes nothing. A key
-  under a broader scalar or list refuses the intent. The text reaches
-  every machine.
+  narrower over broader as applying them in turn with talosctl would,
+  except that a narrower list replaces the broader one whole where
+  talosctl appends. A narrower value replaces a broader one at its path
+  and under it; under a broader map replaced whole it is set inside;
+  maps merge key by key; a zero value changes nothing. A key under a
+  broader scalar or list refuses the intent. The text reaches every
+  machine.
 - The agent makes the base from the machine's own inputs, the contract
   and the cluster's secrets bundle, read from a control plane. It patches
   the merged settings in and takes the fields upgrades own from the
