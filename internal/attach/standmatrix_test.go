@@ -557,41 +557,47 @@ func mxWhole(t *testing.T, ctx context.Context, m *e2eMatrixRun, env *mxEnv, ids
 		rows = append(rows, row)
 	}
 
-	added, err := mxEditWhole(importText, func(docs *[]*yaml.Node) error {
-		v1 := mxDoc(*docs, "v1alpha1", "")
-		if v1 == nil {
-			return errors.New("no machine configuration in the text")
-		}
-		mxSet(v1, []string{"machine", "sysctls", "net.ipv4.tcp_fin_timeout"}, mxStr("41"))
-		mxSet(v1, []string{"machine", "certSANs"}, mxSeq(append(mxSeqOf(v1, "machine", "certSANs"), "whole-a.minosd.invalid", "whole-b.minosd.invalid")...))
-		var d yaml.Node
-		if err := yaml.Unmarshal([]byte("apiVersion: v1alpha1\nkind: StaticHostConfig\nname: "+env.net+".203\nhostnames:\n  - whole.minosd.invalid\n"), &d); err != nil {
-			return err
-		}
-		*docs = append(*docs, &d)
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("matrix whole: %v", err)
+	// The import places a value that differs between machines in their
+	// own layers (machine.certSANs among them), which win over the text:
+	// the steps change only what the text holds, a document of their own.
+	hosts := func(names ...string) string {
+		return "apiVersion: v1alpha1\nkind: StaticHostConfig\nname: " + env.net + ".203\nhostnames:\n  - " + strings.Join(names, "\n  - ") + "\n"
 	}
-	step("a document, a field and a list added", added, []mxHold{
-		{kind: "StaticHostConfig", name: env.net + ".203", path: []string{"hostnames"}, want: "whole.minosd.invalid"},
+	edit := func(doc string, sysctl bool) string {
+		t.Helper()
+		out, err := mxEditWhole(importText, func(docs *[]*yaml.Node) error {
+			v1 := mxDoc(*docs, "v1alpha1", "")
+			if v1 == nil {
+				return errors.New("no machine configuration in the text")
+			}
+			if sysctl {
+				mxSet(v1, []string{"machine", "sysctls", "net.ipv4.tcp_fin_timeout"}, mxStr("41"))
+			}
+			if doc != "" {
+				var d yaml.Node
+				if err := yaml.Unmarshal([]byte(doc), &d); err != nil {
+					return err
+				}
+				*docs = append(*docs, &d)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("matrix whole: %v", err)
+		}
+		return out
+	}
+	step("a document and a field added", edit(hosts("whole-a.minosd.invalid", "whole-b.minosd.invalid"), true), []mxHold{
+		{kind: "StaticHostConfig", name: env.net + ".203", path: []string{"hostnames"}, want: "whole-b.minosd.invalid"},
 		{kind: "v1alpha1", path: []string{"machine", "sysctls", "net.ipv4.tcp_fin_timeout"}, want: "41"},
-		{kind: "v1alpha1", path: []string{"machine", "certSANs"}, want: "whole-b.minosd.invalid"},
 	})
-	taken, err := mxEditWhole(importText, func(docs *[]*yaml.Node) error {
-		v1 := mxDoc(*docs, "v1alpha1", "")
-		mxSet(v1, []string{"machine", "certSANs"}, mxSeq(append(mxSeqOf(v1, "machine", "certSANs"), "whole-c.minosd.invalid")...))
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("matrix whole: %v", err)
-	}
-	step("the document and the field taken out, the list replaced", taken, []mxHold{
-		{kind: "StaticHostConfig", name: env.net + ".203", absent: true},
+	step("the field taken out, a list replaced", edit(hosts("whole-c.minosd.invalid"), false), []mxHold{
+		{kind: "StaticHostConfig", name: env.net + ".203", path: []string{"hostnames"}, want: "whole-c.minosd.invalid"},
+		{kind: "StaticHostConfig", name: env.net + ".203", path: []string{"hostnames"}, want: "whole-a.minosd.invalid", absent: true},
 		{kind: "v1alpha1", path: []string{"machine", "sysctls", "net.ipv4.tcp_fin_timeout"}, absent: true},
-		{kind: "v1alpha1", path: []string{"machine", "certSANs"}, want: "whole-c.minosd.invalid"},
-		{kind: "v1alpha1", path: []string{"machine", "certSANs"}, want: "whole-a.minosd.invalid", absent: true},
+	})
+	step("the document taken out", importText, []mxHold{
+		{kind: "StaticHostConfig", name: env.net + ".203", absent: true},
 	})
 
 	// Back to the patches form for the steps that follow.
@@ -1217,7 +1223,10 @@ func mxCases() []mxCase {
 		{name: "KubeNodeConfig annotation, reverted", on: "w", line: "1.14", text: fixed("apiVersion: v1alpha1\nkind: KubeNodeConfig\nannotations:\n  minosd.io/matrix: \"1\"\n"),
 			holds: []mxHold{{kind: "KubeNodeConfig", path: v1("annotations", "minosd.io/matrix"), want: "1"}},
 			revert: func(*mxEnv) []mxHold {
-				return []mxHold{{kind: "KubeNodeConfig", path: v1("annotations", "minosd.io/matrix"), absent: true}}
+				// The version before it took the label away: a revert to it
+				// brings no label back.
+				return []mxHold{{kind: "KubeNodeConfig", path: v1("annotations", "minosd.io/matrix"), absent: true},
+					{kind: "KubeNodeConfig", path: v1("labels", "minosd.io/matrix"), absent: true}}
 			}},
 		{name: "KubeNodeConfig taint on a worker", on: "w", line: "1.14", refusedBy: client.MachineApplyReasonTaintOnWorker,
 			text: fixed("apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  minosd.io/matrix: \"1:NoSchedule\"\n")},
