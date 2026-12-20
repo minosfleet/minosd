@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -465,8 +466,14 @@ func TestAWholeSetTheHubRefusesKeepsNoPath(t *testing.T) {
 // form with this text and these layers, the request bound to its digest.
 func (st *logStand) toSettingsSet(text string, layers ...store.IntentLayer) {
 	st.t.Helper()
+	st.toSettingsSetOf("1.14", text, layers...)
+}
+
+// toSettingsSetOf is toSettingsSet with the set's contract.
+func (st *logStand) toSettingsSetOf(contract, text string, layers ...store.IntentLayer) {
+	st.t.Helper()
 	if err := st.db.Write(st.ctx, func(q store.Queries) error {
-		if err := q.PutClusterIntent(st.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Form: string(server.IntentFormSettings), Contract: "1.14",
+		if err := q.PutClusterIntent(st.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Form: string(server.IntentFormSettings), Contract: contract,
 			Version: 1, Digest: intent.Digest(text), SavedByKind: "anonymous", Etag: "e"}); err != nil {
 			return err
 		}
@@ -491,20 +498,26 @@ func (st *logStand) toSettingsSet(text string, layers ...store.IntentLayer) {
 	}
 }
 
-// A log of the settings form keeps the paths a setting of a part gives
-// (at the path or above it, a removal and a layer's included) and leaves
-// out, counted, a path no part gives: an apply of that form also puts a
-// deleted line's value back to Talos's default, and the report is taken.
+// A log of a request of the settings form keeps only the paths a setting
+// of a part names itself: a leaf's own path, a removal's, and those inside
+// a map replaced whole. Under a value, a removal or a map that only states
+// its path, the name is the agent's, never the hub's: it is left out and
+// counted, like a path no part names (a value Talos's base puts back), and
+// the report is taken.
 func TestASettingsLogIsHeldToTheSettingsPaths(t *testing.T) {
 	st := newLogStand(t)
-	st.toSettingsSet("machine:\n  sysctls:\n    a: \"1\"\n  nodeLabels: !replace\n    pool: a\n  features:\n    diskQuotaSupport: !remove\n",
+	st.toSettingsSet("machine:\n  sysctls:\n    a: \"1\"\n  nodeLabels: !replace\n    pool: a\n  features:\n    diskQuotaSupport: !remove\n  install: {}\n",
 		store.IntentLayer{ID: "ly-w", ClusterID: "cl-1", Target: `{"kind":"role","role":"worker"}`, Patches: "machine:\n  sysctls:\n    b: \"2\"\n", SavedByKind: "anonymous", Etag: "e"})
-	text := intent.Path{Document: "v1alpha1", Path: `machine.sysctls.a`}
-	under := intent.Path{Document: "v1alpha1", Path: "machine.nodeLabels.pool"}
-	removed := intent.Path{Document: "v1alpha1", Path: "machine.features.diskQuotaSupport"}
-	layer := intent.Path{Document: "v1alpha1", Path: "machine.sysctls.b"}
-	back := intent.Path{Document: "v1alpha1", Path: "machine.install.wipe"}
-	if err := st.report(st.built(text, under, removed, layer, back)); err != nil {
+	v := func(p string) intent.Path { return intent.Path{Document: "v1alpha1", Path: p} }
+	kept := []intent.Path{v("machine.sysctls.a"), v("machine.nodeLabels.pool"), v("machine.features.diskQuotaSupport"), v("machine.sysctls.b")}
+	out := []intent.Path{
+		v("machine.install.wipe"),
+		v("machine.sysctls.a.-----BEGIN EC PRIVATE KEY-----\nMHcCAQEEIOg=\n-----END EC PRIVATE KEY-----"),
+		v("machine.sysctls.a[token=abcdef.0123456789abcdef]"),
+		v("machine.features.diskQuotaSupport.whatever the agent says"),
+		v("machine.install.disk"),
+	}
+	if err := st.report(st.built(append(slices.Clone(kept), out...)...)); err != nil {
 		t.Fatalf("the report is refused: %v", err)
 	}
 	m := st.read()
@@ -512,16 +525,43 @@ func TestASettingsLogIsHeldToTheSettingsPaths(t *testing.T) {
 		t.Fatalf("the log reads %+v", m.Steps)
 	}
 	b := (*m.Steps)[0]
-	var kept []string
+	var got []string
 	if b.Paths != nil {
 		for _, p := range *b.Paths {
-			kept = append(kept, p.Path)
+			got = append(got, p.Path)
 		}
 	}
-	if want := []string{text.Path, under.Path, removed.Path, layer.Path}; strings.Join(kept, ",") != strings.Join(want, ",") {
-		t.Errorf("the paths kept: %v, want %v", kept, want)
+	var want []string
+	for _, p := range kept {
+		want = append(want, p.Path)
 	}
-	if b.PathsLeftOut == nil || *b.PathsLeftOut != 1 {
-		t.Errorf("the paths left out: %v", b.PathsLeftOut)
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("the paths kept: %q, want %q", got, want)
+	}
+	if b.PathsLeftOut == nil || int(*b.PathsLeftOut) != len(out) {
+		t.Errorf("the paths left out: %v, want %d", b.PathsLeftOut, len(out))
+	}
+}
+
+// A set of the settings form the hub does not serve (here a layer whose
+// text it refuses, or a contract it does not know) keeps no path of a log:
+// each is counted, and the report is taken.
+func TestASettingsSetTheHubDoesNotServeKeepsNoPath(t *testing.T) {
+	for name, c := range map[string]struct{ contract, layer string }{
+		"a refused layer":                  {"1.14", "machine:\n  token: abcdef.0123456789abcdef\n"},
+		"a contract the hub does not know": {"9.99", "machine:\n  sysctls:\n    b: \"2\"\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := newLogStand(t)
+			st.toSettingsSetOf(c.contract, "machine:\n  sysctls:\n    a: \"1\"\n",
+				store.IntentLayer{ID: "ly-w", ClusterID: "cl-1", Target: `{"kind":"role","role":"worker"}`, Patches: c.layer, SavedByKind: "anonymous", Etag: "e"})
+			if err := st.report(st.built(intent.Path{Document: "v1alpha1", Path: "machine.sysctls.a"})); err != nil {
+				t.Fatalf("the report is refused: %v", err)
+			}
+			b := (*st.read().Steps)[0]
+			if b.Paths != nil && len(*b.Paths) > 0 || b.PathsLeftOut == nil || *b.PathsLeftOut != 1 {
+				t.Errorf("kept %v, left out %v", b.Paths, b.PathsLeftOut)
+			}
+		})
 	}
 }

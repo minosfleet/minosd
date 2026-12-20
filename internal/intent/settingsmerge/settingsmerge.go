@@ -685,3 +685,35 @@ func ExtraAt(leaves []Leaf, p intent.Path) (layer string, kind Extra) {
 	}
 	return "", ExtraGiven
 }
+
+// Named are the paths the leaves name themselves, in their documents: each
+// leaf's own path, and under a map it gives (one replaced whole), the
+// paths of that map's values, a list's own path only. A leaf that only
+// states its path (an empty map, a null) or a map a removal emptied names
+// nothing, nor does a document removed whole: what is under them is the
+// base's. These are the only paths a reader of the leaves can tell are
+// the settings', with nothing taken from elsewhere.
+func Named(leaves []Leaf) []intent.Path {
+	var out []intent.Path
+	var walk func(doc string, names []string, n *yaml.Node)
+	walk = func(doc string, names []string, n *yaml.Node) {
+		out = append(out, intent.Path{Document: doc, Path: intent.RenderNames(names)})
+		if n == nil || n.Kind != yaml.MappingNode {
+			return
+		}
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			k := n.Content[i]
+			if k.Kind != yaml.ScalarNode || k.Value == "$patch" {
+				continue
+			}
+			walk(doc, append(slices.Clone(names), k.Value), n.Content[i+1])
+		}
+	}
+	for _, l := range leaves {
+		if l.empty || l.made || len(l.Names) == 1 && l.Names[0] == "$patch" {
+			continue
+		}
+		walk(l.Document, l.Names, l.node)
+	}
+	return out
+}
