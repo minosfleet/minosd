@@ -142,3 +142,55 @@ func TestDNSChurn(t *testing.T) {
 		}
 	}
 }
+
+// matrixChurn is what the apply matrix leaves on a stand whose
+// configuration it gave back: its certificate names went and came, so
+// Talos issued the control plane's certificates again and made its static
+// pods again, with new config and secrets versions. Nothing else.
+func matrixChurn(u string) bool {
+	if u == "changed: endpointslices.discovery.k8s.io default/kubernetes at .metadata.generation" {
+		return true
+	}
+	rest, ok := strings.CutPrefix(u, "changed: pods kube-system/")
+	if !ok {
+		return false
+	}
+	name, at, ok := strings.Cut(rest, " at ")
+	if !ok || strings.ContainsAny(name, " /") {
+		return false
+	}
+	static := false
+	for _, p := range []string{"kube-apiserver-", "kube-controller-manager-", "kube-scheduler-"} {
+		static = static || strings.HasPrefix(name, p)
+	}
+	if !static {
+		return false
+	}
+	for _, f := range strings.Split(at, ", ") {
+		switch f {
+		case ".metadata.annotations.kubernetes.io/config.hash", ".metadata.annotations.kubernetes.io/config.mirror",
+			".metadata.annotations.kubernetes.io/config.seen", ".metadata.annotations.talos.dev/config-version",
+			".metadata.annotations.talos.dev/secrets-version", ".metadata.uid", ".metadata.creationTimestamp":
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func TestMatrixChurn(t *testing.T) {
+	versions := " at .metadata.annotations.kubernetes.io/config.hash, .metadata.annotations.kubernetes.io/config.mirror, .metadata.annotations.kubernetes.io/config.seen, .metadata.annotations.talos.dev/config-version, .metadata.annotations.talos.dev/secrets-version, .metadata.creationTimestamp, .metadata.uid"
+	for u, want := range map[string]bool{
+		"changed: pods kube-system/kube-apiserver-minosd-hc-controlplane-1" + versions:          true,
+		"changed: pods kube-system/kube-controller-manager-minosd-hc-controlplane-1" + versions: true,
+		"changed: pods kube-system/kube-scheduler-minosd-hc-controlplane-1" + versions:          true,
+		"changed: endpointslices.discovery.k8s.io default/kubernetes at .metadata.generation":   true,
+		"changed: pods kube-system/coredns-abc" + versions:                                      false,
+		"changed: pods kube-system/kube-apiserver-cp-1 at .spec.containers[0].command":          false,
+		"added: pods kube-system/kube-apiserver-cp-2":                                           false,
+	} {
+		if got := matrixChurn(u); got != want {
+			t.Errorf("matrixChurn(%q) = %v, want %v", u, got, want)
+		}
+	}
+}
