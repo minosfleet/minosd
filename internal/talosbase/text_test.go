@@ -375,3 +375,52 @@ func TestKeptTag(t *testing.T) {
 		}
 	}
 }
+
+// TestHeaderOnlyDocumentIsKept: a document of its header alone states
+// that the machine holds it with Talos's defaults. Compile keeps it in the
+// values, Text writes it again, and the render adds it to a base that
+// lacks it; the machine configuration's empty document gives nothing.
+func TestHeaderOnlyDocumentIsKept(t *testing.T) {
+	cp, _ := cluster(t, config.TalosVersion1_14, false)
+	text := "machine:\n  sysctls:\n    vm.swappiness: \"10\"\n---\napiVersion: v1alpha1\nkind: EthernetConfig\nname: eth0\n"
+	s, err := Compile([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(s.Sets), "kind: EthernetConfig") {
+		t.Fatalf("Compile dropped the document of its header alone:\n%s", s.Sets)
+	}
+	back, err := Text(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(back), "kind: EthernetConfig") || !strings.Contains(string(back), "name: eth0") {
+		t.Fatalf("Text dropped the document of its header alone:\n%s", back)
+	}
+	r, err := Render(cp, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs, _, err := documents(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := docs["v1alpha1/EthernetConfig/eth0"]; !ok {
+		t.Errorf("the render lacks the document of its header alone: %v", keysOf(docs))
+	}
+	empty, err := Compile([]byte("{}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !empty.Empty() {
+		t.Errorf("an empty machine configuration gave settings: %+v", empty)
+	}
+}
+
+func keysOf(m map[string]doc) []string {
+	var out []string
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}

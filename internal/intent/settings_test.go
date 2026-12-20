@@ -75,4 +75,10 @@ func TestCheckSettings(t *testing.T) {
 	if why != "" || strings.Contains(judged, "#") || !strings.Contains(judged, "a.example") {
 		t.Errorf("the judged text keeps what was not judged: %q (%s)", judged, why)
 	}
+	// A document of its header alone is a value: the machine holds it
+	// with Talos's defaults, and the judged text keeps it.
+	judged, why = CheckSettings("machine:\n  sysctls:\n    vm.x: \"1\"\n---\napiVersion: v1alpha1\nkind: EthernetConfig\nname: eth0\n", TalosRedaction)
+	if why != "" || !strings.Contains(judged, "kind: EthernetConfig") || !strings.Contains(judged, "name: eth0") {
+		t.Errorf("the judged text lost a document of its header alone: %q (%s)", judged, why)
+	}
 }
