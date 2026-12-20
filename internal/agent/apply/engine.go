@@ -353,6 +353,10 @@ type Engine struct {
 	keyed        map[string]bool
 	keyedTargets []target
 	keyedParts   []compare.Part
+	// proceed is the term of the rollout that runs (RunBatched's proceed),
+	// asked again by a control plane's gate after it waited; nil for none.
+	// Set and read as ack is.
+	proceed func(context.Context) error
 }
 
 // note records a step of a machine in the log of the rollout that runs,
@@ -633,6 +637,7 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 	defer e.running.Store(false)
 	e.ack = slices.Clone(batch.Acknowledged)
 	e.shown = maps.Clone(batch.Shown)
+	e.proceed = proceed
 	e.reads = maps.Clone(batch.Reads)
 	// The key the reads are checked with, read once for the run: without
 	// it every machine bound to a read is refused.
@@ -643,7 +648,7 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 			e.cfg.Log.Warn("agent: the digest key could not be read; every machine of the request bound to a read is refused")
 		}
 	}
-	defer func() { e.ack, e.shown, e.reads, e.key = nil, nil, nil, nil }()
+	defer func() { e.ack, e.shown, e.reads, e.key, e.proceed = nil, nil, nil, nil, nil }()
 	log := newStepLog(e.cfg.Steps)
 	e.steps.Store(log)
 	defer func() {
@@ -755,6 +760,12 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 			rep.Machines[i] = e.machine(ctx, t, cps, t.want, nil)
 		}
 		if halts(rep.Machines[i]) {
+			if ctx.Err() == nil && rep.Machines[i].State == Refused && rep.Machines[i].Reason == ReasonCanceled {
+				// The term was lost at the machine's gate, after a wait:
+				// the rest stop as at a term lost before the machine.
+				e.stop(context.WithoutCancel(ctx), rep.Machines, 0, ReasonCanceled)
+				return rep
+			}
 			e.stop(ctx, rep.Machines, 0, ReasonHalted)
 			return rep
 		}
@@ -782,7 +793,7 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 		if !e.begin(ctx, rep.Machines, proceed) {
 			return rep
 		}
-		healthy, waited := e.controlPlanesSettled(ctx, cps)
+		healthy, _, waited := e.controlPlanesSettled(ctx, cps, "workers")
 		if waited && healthy {
 			// The wait may have outlasted the run's term: it is asked
 			// again, and that ask can take minutes itself, so every
@@ -1297,7 +1308,20 @@ func (e *Engine) machine(ctx context.Context, tg target, cps []target, w want, p
 		return e.end(ctx, r, Refused, ReasonNotHealthy)
 	}
 	if tg.controlPlane {
-		if f := e.controlPlanesCheck(ctx, cps); f.gate != "" {
+		ok, f, waited := e.controlPlanesSettled(ctx, cps, tg.addr)
+		if ok && waited {
+			// The wait may have outlasted the run's term: it is asked
+			// again, as before a batch, and every control plane is read
+			// once more after it, right before this machine's own gates.
+			if e.proceed != nil {
+				if err := e.proceed(ctx); err != nil {
+					return refuse(StepChecksBefore, ReasonCanceled)
+				}
+			}
+			f = e.controlPlanesCheck(ctx, cps)
+			ok = f.gate == ""
+		}
+		if !ok {
 			return notHealthy(f)
 		}
 	}
@@ -1906,39 +1930,42 @@ func (e *Engine) stillHealthy(ctx context.Context, tg target, cps []target) fail
 }
 
 // controlPlanesSettled is the gate of every control plane before a batch
-// of workers. A first read that passes passes. A read that does not is
-// not final: a control plane just confirmed can miss one read on a loaded
-// machine. The gate then reads every control plane afresh each Poll, as a
-// machine's gates do after its try, and passes only after Stable reads
-// in a row, each read begun within the settling time (Settle) from its
-// first read; past it, or when the run is called off, it does not pass.
-// waited says that it read more than once: the caller then asks the
-// run's term again and reads every control plane once more after it.
-func (e *Engine) controlPlanesSettled(ctx context.Context, cps []target) (healthy, waited bool) {
+// of workers and before each control plane's own gates (before names
+// which, for the log: "workers" or the control plane's address). A first
+// read that passes passes. A read that does not is not final: a control
+// plane just confirmed can miss one read on a loaded machine. The gate
+// then reads every control plane afresh each Poll, as a machine's gates do
+// after its try, and passes only after Stable reads in a row, each read
+// begun within the settling time (Settle) from its first read; past it, or
+// when the run is called off, it does not pass, and failed is the last
+// gate that did not pass. waited says that it read more than once: the
+// caller then asks the run's term again and reads every control plane once
+// more after it.
+func (e *Engine) controlPlanesSettled(ctx context.Context, cps []target, before string) (healthy bool, failed failedGate, waited bool) {
 	deadline := e.cfg.Now().Add(e.cfg.Settle)
 	need, passed := 1, 0
 	for {
 		if ctx.Err() != nil {
-			return false, waited
+			return false, failed, waited
 		}
 		f := e.controlPlanesCheck(ctx, cps)
 		if f.gate == "" {
 			passed++
 			if passed >= need {
-				return true, waited
+				return true, failedGate{}, waited
 			}
 		} else {
 			if need == 1 {
-				e.cfg.Log.Info("agent: apply: a control plane did not pass the gate before the workers; reading again within the settling time",
-					"gate", f.gate, "machine", f.machine, "settle", e.cfg.Settle)
+				e.cfg.Log.Info("agent: apply: a control plane did not pass the gate; reading again within the settling time",
+					"before", before, "gate", f.gate, "machine", f.machine, "settle", e.cfg.Settle)
 			}
-			need, passed = e.cfg.Stable, 0
+			need, passed, failed = e.cfg.Stable, 0, f
 		}
 		if !e.cfg.Now().Add(e.cfg.Poll).Before(deadline) {
-			return false, waited
+			return false, failed, waited
 		}
 		if err := e.cfg.Sleep(ctx, e.cfg.Poll); err != nil {
-			return false, waited
+			return false, failed, waited
 		}
 		waited = true
 	}
