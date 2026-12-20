@@ -307,11 +307,12 @@ ci-changes-test:
 # tools/go-shard-weights.txt. Every unit runs even when an earlier one
 # failed, so that one job reports every failure of its shard.
 GO_SHARD_TARGETS := test-tagged test-norace-named
-# go test's own bound per package is 10 minutes; internal/link under -race
-# takes 510-600 s on the runners, so a busy runner timed it out. The bound
-# stays a bound under the job's own 20 minutes: a package that hangs still
-# fails, and says where.
-GO_SHARD_TIMEOUT := 15m
+# go test's own bound per package is 10 minutes; internal/link,
+# internal/api/conformance and internal/hub/apiserver under -race take
+# 720-800 s on the runners, and two of them were timed out at 15 minutes.
+# The bound stays a bound under the job's own 30 minutes: a package that
+# hangs still fails, and says where.
+GO_SHARD_TIMEOUT := 25m
 check-go-shard:
 	@[ -n "$(SHARD)" ] || { echo "check-go-shard: give SHARD=I/N"; exit 2; }
 	@units=$$(tools/go-shard.sh $(SHARD) $(GO_SHARD_TARGETS)) || exit 1; \
