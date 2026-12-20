@@ -219,28 +219,13 @@ func renderSettings(merged string, controlPlane bool, c *Cluster, raw []byte) (s
 // machine holds none: the machine cannot be given its settings.
 var ErrKeptAbsent = errors.New("compare: the settings keep a value the machine does not hold")
 
-// keptHeld says whether the machine (raw) holds a value at every path the
-// merged settings write !kept, also inside a value replaced whole.
+// keptHeld says whether the machine (raw) holds a value at every place
+// the merged settings write !kept, also inside a value replaced whole and
+// inside a list element: there the machine must hold the same element
+// (sameListElement) with a value at that place. A !kept the machine does
+// not hold would be left out of what is applied, not kept.
 func keptHeld(leaves []SettingsLeaf, raw []byte) (bool, error) {
-	var kept [][]string
-	var walk func(names []string, n *yaml.Node)
-	walk = func(names []string, n *yaml.Node) {
-		switch {
-		case n.Kind == yaml.ScalarNode && n.Tag == talosbase.KeptTag:
-			kept = append(kept, names)
-		case n.Kind == yaml.MappingNode:
-			for i := 0; i+1 < len(n.Content); i += 2 {
-				walk(append(slices.Clone(names), n.Content[i].Value), n.Content[i+1])
-			}
-		}
-	}
-	docs := map[string][][]string{}
-	for _, l := range leaves {
-		kept = nil
-		walk(l.Names, l.node)
-		docs[l.Document] = append(docs[l.Document], kept...)
-	}
-	if len(docs) == 0 {
+	if !slices.ContainsFunc(leaves, func(l SettingsLeaf) bool { return holdsKeptNode(l.node) }) {
 		return true, nil
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
@@ -257,18 +242,114 @@ func keptHeld(leaves []SettingsLeaf, raw []byte) (bool, error) {
 		id, _ := settingsDocID(d.Content[0])
 		have[id] = d.Content[0]
 	}
-	for id, paths := range docs {
-		for _, names := range paths {
-			at := have[id]
-			for _, k := range names {
-				at = valueAt(at, k)
-			}
-			if at == nil || (at.Kind == yaml.ScalarNode && at.Value == "") {
-				return false, nil
-			}
+	for _, l := range leaves {
+		if !holdsKeptNode(l.node) {
+			continue
+		}
+		at := have[l.Document]
+		for _, k := range l.Names {
+			at = valueAt(at, k)
+		}
+		if !keptUnder(l.node, at) {
+			return false, nil
 		}
 	}
 	return true, nil
+}
+
+func isKeptNode(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.Tag == talosbase.KeptTag }
+
+func holdsKeptNode(n *yaml.Node) bool {
+	return isKeptNode(n) || slices.ContainsFunc(n.Content, holdsKeptNode)
+}
+
+// keptUnder says whether m, the machine's value where the settings hold n,
+// holds a value at every !kept under n.
+func keptUnder(n, m *yaml.Node) bool {
+	switch {
+	case isKeptNode(n):
+		return m != nil && !(m.Kind == yaml.ScalarNode && (m.Value == "" || m.Tag == "!!null"))
+	case n.Kind == yaml.MappingNode:
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			if v := n.Content[i+1]; holdsKeptNode(v) && !keptUnder(v, valueAt(m, n.Content[i].Value)) {
+				return false
+			}
+		}
+	case n.Kind == yaml.SequenceNode:
+		for _, e := range n.Content {
+			if !holdsKeptNode(e) {
+				continue
+			}
+			if m == nil || m.Kind != yaml.SequenceNode {
+				return false
+			}
+			if !slices.ContainsFunc(m.Content, func(me *yaml.Node) bool { return sameListElement(e, me) && keptUnder(e, me) }) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// listElementKeys name the element of a list Talos keeps secrets in, as
+// the apply matches them: a link by its name or its selector, a VLAN by
+// its id, a WireGuard peer by its public key.
+var listElementKeys = []string{"interface", "deviceSelector", "vlanId", "publicKey"}
+
+// sameListElement says whether the machine's list element m is the
+// settings' element e: equal at every key of listElementKeys either holds,
+// with at least one such key; for elements without one, equal at every
+// value but the !kept ones.
+func sameListElement(e, m *yaml.Node) bool {
+	if e.Kind != yaml.MappingNode || m.Kind != yaml.MappingNode {
+		return equalButKept(e, m)
+	}
+	named := false
+	for _, k := range listElementKeys {
+		a, b := valueAt(e, k), valueAt(m, k)
+		if a == nil && b == nil {
+			continue
+		}
+		if a == nil || b == nil || !equalButKept(a, b) {
+			return false
+		}
+		named = true
+	}
+	return named || equalButKept(e, m)
+}
+
+// equalButKept says whether n and m are equal, a !kept in n equal to any
+// value of m.
+func equalButKept(n, m *yaml.Node) bool {
+	switch {
+	case isKeptNode(n):
+		return m != nil
+	case m == nil || n.Kind != m.Kind:
+		return false
+	case n.Kind == yaml.ScalarNode:
+		return n.Value == m.Value
+	case n.Kind == yaml.MappingNode:
+		if len(n.Content) != len(m.Content) {
+			return false
+		}
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			if !equalButKept(n.Content[i+1], valueAt(m, n.Content[i].Value)) {
+				return false
+			}
+		}
+		return true
+	case n.Kind == yaml.SequenceNode:
+		if len(n.Content) != len(m.Content) {
+			return false
+		}
+		for i := range n.Content {
+			if !equalButKept(n.Content[i], m.Content[i]) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // SettingsLeaf is one value of the merged settings: the document's id
@@ -280,18 +361,33 @@ type SettingsLeaf struct {
 	Layer    string
 	node     *yaml.Node
 	key      string
+	// inside says the value was set inside a broader one replaced whole
+	// (setUnder): it is written there, not on its own.
+	inside bool
+	// empty says the value is an empty map or a null (noValue): it only
+	// states the path, and gives way to any other value.
+	empty bool
 }
 
 // MergeSettings merges the settings texts of the parts that reach a
-// machine, broader first, into one settings text, the rule the hub's
-// check of an import proposal holds parts to: a value is a scalar, a list,
-// an empty map, a tagged value (!replace, !remove, !kept) or a map that
-// holds `$patch`; a narrower part's value replaces what a broader part
-// holds at its path, under it or above it (a list whole); maps merge key
-// by key. A document removed whole (`$patch: delete` at its top) is one
-// value at the document. It gives the merged text, its values with the
-// part that set each, and the role and label layers that reached the
-// machine, as Render gives them.
+// machine, broader first, into one settings text, as applying them one
+// after another with talosctl gives: a value is a scalar, a list, a
+// tagged value (!replace, !remove, !kept) or a map that holds `$patch`;
+// an empty map and a null change nothing: they are kept only where no
+// other part holds a value at their path, under it or above it (there
+// they state the path, as a document that holds only `installer: {}`
+// states the document), and a later value at or under them replaces
+// them; maps merge key by key. A narrower part's value replaces what a broader part holds at
+// its path and under it (a list whole). Under a broader map replaced whole
+// (!replace) it is set inside that map, which keeps its other keys and
+// stays replaced; under a broader !remove it makes the path a map replaced
+// whole that holds it alone. Under any other broader value (a scalar, a
+// list, !kept, a map that holds `$patch`, a document removed whole) the
+// two cannot be merged and the parts are refused (ErrParts). A document
+// removed whole (`$patch: delete` at its top) is one value at the
+// document. It gives the merged text, its values with the part that set
+// each, and the role and label layers that reached the machine, as Render
+// gives them.
 func MergeSettings(parts []Part, f Facts) (merged string, leaves []SettingsLeaf, reached []string, err error) {
 	defer func() {
 		if recover() != nil {
@@ -345,16 +441,40 @@ func MergeSettings(parts []Part, f Facts) (merged string, leaves []SettingsLeaf,
 			}
 			for _, l := range add {
 				l.Layer = p.Layer
+				if l.empty {
+					// An empty map or a null changes nothing held.
+					if slices.ContainsFunc(have, func(h SettingsLeaf) bool {
+						return h.key == l.key || strings.HasPrefix(h.key, l.key+"\x00") || strings.HasPrefix(l.key, h.key+"\x00")
+					}) {
+						continue
+					}
+					have = append(have, l)
+					continue
+				}
 				// A narrower value replaces what a broader part held at
-				// the path, under it or above it.
+				// the path and under it, and an empty value above it.
 				kept := have[:0]
 				for _, h := range have {
-					if h.key == l.key || strings.HasPrefix(h.key, l.key+"\x00") || strings.HasPrefix(l.key, h.key+"\x00") {
+					if h.key == l.key || strings.HasPrefix(h.key, l.key+"\x00") || h.empty && strings.HasPrefix(l.key, h.key+"\x00") {
 						continue
 					}
 					kept = append(kept, h)
 				}
-				have = append(kept, l)
+				have = kept
+				// Above it, it is set inside the nearest broader value.
+				above := -1
+				for i, h := range have {
+					if strings.HasPrefix(l.key, h.key+"\x00") && (above < 0 || len(h.key) > len(have[above].key)) {
+						above = i
+					}
+				}
+				if above >= 0 {
+					if err := setUnder(have[above], l); err != nil {
+						return "", nil, nil, err
+					}
+					l.inside = true
+				}
+				have = append(have, l)
 			}
 		}
 	}
@@ -363,7 +483,7 @@ func MergeSettings(parts []Part, f Facts) (merged string, leaves []SettingsLeaf,
 		root := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 		root.Content = append(root.Content, d.header...)
 		for _, l := range have {
-			if l.Document == d.id {
+			if l.Document == d.id && !l.inside {
 				putAt(root, l.Names, l.node)
 			}
 		}
@@ -463,7 +583,73 @@ func settingsLeaves(out []SettingsLeaf, id string, names []string, v *yaml.Node)
 		}
 		return out
 	}
-	return append(out, SettingsLeaf{Document: id, Names: names, node: v, key: id + "\x00" + strings.Join(names, "\x00")})
+	return append(out, SettingsLeaf{Document: id, Names: names, node: v, key: id + "\x00" + strings.Join(names, "\x00"), empty: noValue(v)})
+}
+
+// noValue says whether v is an empty map or a null, neither tagged: a
+// Talos patch merges it over no value it changes.
+func noValue(v *yaml.Node) bool {
+	untagged := v.Tag == "" || v.Tag == "!!map" || v.Tag == "!!null"
+	return untagged && ((v.Kind == yaml.MappingNode && len(v.Content) == 0) || (v.Kind == yaml.ScalarNode && v.Tag == "!!null"))
+}
+
+// ErrSettingsUnmerged says that a narrower part sets a value under a
+// broader value it cannot be set in (a scalar, a list, !kept, a map that
+// holds `$patch`, a document removed whole).
+var ErrSettingsUnmerged = errors.Join(ErrParts, errors.New("compare: a narrower setting is under a broader value it cannot be set in"))
+
+// setUnder sets l, a narrower value, inside h, the broader value above its
+// path: inside a map replaced whole, or in place of a !remove as a map
+// replaced whole that holds it alone. Nodes are changed in place, so that
+// a value set inside one set inside h is changed where it is written.
+func setUnder(h SettingsLeaf, l SettingsLeaf) error {
+	n := h.node
+	if len(h.Names) == 1 && h.Names[0] == "$patch" || len(l.Names) <= len(h.Names) {
+		return ErrSettingsUnmerged
+	}
+	switch {
+	case n.Kind == yaml.ScalarNode && n.Tag == talosbase.RemoveTag:
+		*n = yaml.Node{Kind: yaml.MappingNode, Tag: talosbase.ReplaceTag}
+	case n.Kind == yaml.MappingNode && n.Tag == talosbase.ReplaceTag:
+	default:
+		return ErrSettingsUnmerged
+	}
+	return setInside(n, l.Names[len(h.Names):], l.node)
+}
+
+// setInside sets v at the field names under m, a map, replacing what is
+// there and making the maps on the way; a value on the way that is not a
+// plain map or one replaced whole, or one that holds `$patch`, cannot hold
+// it.
+func setInside(m *yaml.Node, names []string, v *yaml.Node) error {
+	for i, k := range names {
+		if m.Kind != yaml.MappingNode || !(m.Tag == "" || m.Tag == "!!map" || m.Tag == talosbase.ReplaceTag) || valueAt(m, "$patch") != nil {
+			return ErrSettingsUnmerged
+		}
+		at := -1
+		for j := 0; j+1 < len(m.Content); j += 2 {
+			if m.Content[j].Value == k {
+				at = j
+				break
+			}
+		}
+		if i == len(names)-1 {
+			if at >= 0 {
+				m.Content[at+1] = v
+			} else {
+				m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: k}, v)
+			}
+			return nil
+		}
+		if at < 0 {
+			next := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+			m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: k}, next)
+			m = next
+			continue
+		}
+		m = m.Content[at+1]
+	}
+	return ErrSettingsUnmerged
 }
 
 // putAt puts v at the path of field names under root, making the
@@ -485,9 +671,10 @@ func putAt(root *yaml.Node, names []string, v *yaml.Node) {
 }
 
 // sourceOf is the part that set a rendering's path: the one whose merged
-// value is at the path or above it; "" when the base gives it (or the
-// text).
+// value is nearest at the path or above it; "" when the base gives it (or
+// the text).
 func sourceOf(leaves []SettingsLeaf, p intent.Path) string {
+	source, depth := "", -1
 	for _, l := range leaves {
 		if l.Document != p.Document {
 			continue
@@ -496,9 +683,9 @@ func sourceOf(leaves []SettingsLeaf, p intent.Path) string {
 			continue
 		}
 		lp := intent.RenderNames(l.Names)
-		if p.Path == lp || strings.HasPrefix(p.Path, lp+".") || strings.HasPrefix(p.Path, lp+"[") {
-			return l.Layer
+		if (p.Path == lp || strings.HasPrefix(p.Path, lp+".") || strings.HasPrefix(p.Path, lp+"[")) && len(l.Names) > depth {
+			source, depth = l.Layer, len(l.Names)
 		}
 	}
-	return ""
+	return source
 }
