@@ -396,7 +396,8 @@ func (s intentSet) unresolvedWhy(ctx context.Context, q store.Queries) (string, 
 		case store.IntentMatchOtherRole:
 			why = fmt.Sprintf("a layer that names its machine by keys gives it the role %s, and the one machine the keys match is not of that role (see the layer's matched): the layer reaches no machine", keys.Role)
 		case store.IntentMatchAgentOutdated:
-			why = "a layer that names its machine by keys gives it a role, and the cluster's agent is older than this hub: it cannot hold the layer to the role, so the layer reaches no machine. Update the agent"
+			// Neither the layer nor the description is wrong: the agent is.
+			return "a layer that names its machine by keys gives it a role, and the cluster's agent is older than this hub: it cannot hold the layer to the role, so the layer reaches no machine. Update the agent", nil
 		default:
 			continue
 		}

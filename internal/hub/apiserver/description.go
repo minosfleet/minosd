@@ -297,11 +297,14 @@ func (s *Server) GetClusterDescription(ctx context.Context, req server.GetCluste
 		view.Machines, view.Layers = []server.DescriptionMachine{}, []server.DescriptionLayer{}
 	}
 	mismatches := []server.DescriptionRoleMismatch{}
-	if err := s.store.Read(ctx, func(q store.Queries) (err error) {
-		mismatches, err = roleMismatches(ctx, q, req.ClusterId, view.Machines)
-		return err
-	}); err != nil {
-		return nil, err
+	if !describe.Refuses(u) {
+		// Nor what the kept layers say of machines of files it refuses.
+		if err := s.store.Read(ctx, func(q store.Queries) (err error) {
+			mismatches, err = roleMismatches(ctx, q, req.ClusterId, view.Machines)
+			return err
+		}); err != nil {
+			return nil, err
+		}
 	}
 	view.RoleMismatches = &mismatches
 	if !readsText(ctx, req.ClusterId) || describe.Refuses(u) {

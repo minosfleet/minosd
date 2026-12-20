@@ -36,3 +36,6 @@ nothing said so.
   the agent to match, and its role is not compared.
 - The fingerprint of a description with such layers changes once: an
   offer kept from before is taken only after the writer sends again.
+- After the upgrade, the first push of unchanged files renders the
+  intent again once (new layer ids, intent version one more), and
+  `describe push` reports it as unchanged.
