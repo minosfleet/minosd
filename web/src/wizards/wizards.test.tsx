@@ -422,6 +422,7 @@ describe("the add wizard", () => {
     await act(() => client.invalidateQueries());
     await screen.findByText("Link claimed");
     expect(ticked()).toEqual(["Link claimed by a run on bastion-1:done", "Cluster checked: 4 machines, Talos 1.14.7:done", "Waiting for your yes in the terminal:now", "Talos access switched on:later", "Agent connected:later", "Mode, as chosen there:later"]);
+    expect(stepMarks(document)).toEqual(["tick", "tick", "3", "4", "5", "6"]);
     expect(document.body.textContent).toContain("a copy of the line is worthless now");
     // The yes, the fetch, Talos access on, the manifest applied.
     stand.linkState = "used";
@@ -434,6 +435,7 @@ describe("the add wizard", () => {
     await act(() => client.invalidateQueries());
     await screen.findByText("Connected ✓");
     expect(ticked()).toEqual(["Link claimed by a run on bastion-1:done", "Cluster checked: 4 machines, Talos 1.14.7:done", "Your yes in the terminal:done", "Talos access switched on:done", "Agent connected:done", "Mode: observe:done"]);
+    expect(stepMarks(document)).toEqual(["tick", "tick", "tick", "tick", "tick", "tick"]);
     await waitFor(() => expect(document.activeElement?.textContent).toBe("Open edge"));
   });
 
@@ -685,3 +687,14 @@ describe("the remove wizard", () => {
     expect(undo.textContent).toContain("docs/attach.md, “Detach by hand”");
   });
 });
+
+/** Each step's mark: a done step's is the drawn tick with no text, the others' their number as text. */
+function stepMarks(root: ParentNode): string[] {
+  return [...root.querySelectorAll("ol.vst > li")].map((li) => {
+    const n = li.querySelector(".sh > .n");
+    if (li.classList.contains("done")) {
+      return n?.querySelector("svg.mk") && n.textContent === "" ? "tick" : `not drawn: "${n?.textContent ?? ""}"`;
+    }
+    return n?.querySelector(":scope > .nb")?.textContent ?? `no number: "${n?.textContent ?? ""}"`;
+  });
+}

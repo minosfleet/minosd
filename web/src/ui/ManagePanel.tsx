@@ -21,6 +21,7 @@ import { useId, useState, type ReactNode } from "react";
 import { getGetAgentImagesQueryOptions } from "../api/gen/minosd";
 import type { AgentMode, Cluster } from "../api/gen/minosd.schemas";
 import { imageFlag, loadWhere, manageCommand, operates, saveWhere, type Where } from "../lib/manage";
+import { Icon } from "../shell/icons";
 import { meQuery } from "../shell/session";
 import { Command } from "../wizards/parts";
 import { useApplyWrite } from "./applyWrite";
@@ -142,7 +143,7 @@ function Step({ n, done, now, title, children }: { n: number; done: boolean; now
     <li className={done ? "done" : undefined} aria-current={now && !done ? "step" : undefined}>
       <div className="sh">
         <span className="n" aria-hidden="true">
-          {done ? "✓" : n}
+          {done ? <Icon name="tick" className="i mk" /> : <span className="nb">{n}</span>}
         </span>
         {title}
         {done && <span className="vh"> (done)</span>}

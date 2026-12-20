@@ -106,7 +106,7 @@ export function Checklist({ items }: { items: { title: string; done: boolean; hi
         <li key={it.title} aria-current={i === current ? "step" : undefined} className={it.done ? "done" : undefined}>
           <div className="sh">
             <span className="n" aria-hidden="true">
-              {it.done ? "\u2713" : i + 1}
+              {it.done ? <Icon name="tick" className="i mk" /> : <span className="nb">{i + 1}</span>}
             </span>
             {it.title}
             {it.done && <span className="vh">, done</span>}

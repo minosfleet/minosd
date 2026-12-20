@@ -298,7 +298,7 @@ function Chips({ chips }: { chips: { name: string; state: string }[] }) {
     <span className="cs" data-row>
       {chips.map((c) => (
         <span key={c.name} className={`c ${c.state}`}>
-          <i aria-hidden="true">{c.state === "done" ? "✓" : c.state === "fail" ? "✕" : c.state === "now" ? <span className="spin" /> : ""}</i>
+          <i aria-hidden="true">{c.state === "done" ? <Icon name="tick" className="i mk" /> : c.state === "fail" ? <Icon name="x" className="i mk" /> : c.state === "now" ? <span className="spin" /> : ""}</i>
           {c.name}
           {c.state !== "todo" && <span className="vh">, {c.state === "now" ? "now" : c.state === "fail" ? "failed" : "done"}</span>}
         </span>

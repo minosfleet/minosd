@@ -553,6 +553,9 @@ button.lk { border: 0; padding: 0; background: none; color: var(--accent); font:
 .vst .sh .n { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--line-2); font-size: 11px; flex: none; }
 .vst .sh .sum { color: var(--fg-2); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vst li.done .sh .n { color: var(--ok); }
+/* A step's tick is drawn, its number trimmed to the digits' height: both sit in the middle in every engine. */
+.vst .sh .n > .mk { width: 10px; height: 10px; }
+.vst .sh .n > .nb { text-box: trim-both cap alphabetic; line-height: 1; }
 .vst li[aria-current="step"] .sh { color: var(--fg); }
 .vst li[aria-current="step"] .sh .n { background: var(--accent-solid); color: var(--accent-ink); box-shadow: none; }
 .sb { padding: 0 20px 16px; }
