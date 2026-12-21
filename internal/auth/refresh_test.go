@@ -546,6 +546,55 @@ func TestARefusalOutlivesAFailingStore(t *testing.T) {
 	s.noProviderTokenInLog()
 }
 
+// writeHook runs hook once, ahead of the next write once it is armed: as when
+// another write that waited for the store's one writer got it first.
+type writeHook struct {
+	store.Store
+	hook atomic.Pointer[func()]
+}
+
+func (w *writeHook) Write(ctx context.Context, fn func(store.Queries) error) error {
+	if h := w.hook.Swap(nil); h != nil {
+		(*h)()
+	}
+	return w.Store.Write(ctx, fn)
+}
+
+// TestASignInBeforeARefreshIsStored: a person signs in again after the
+// provider has answered a refresh and before the store has written what it
+// came to. The sign-in is the newer word: a refusal does not end its session,
+// and the groups of the refresh do not replace the ones it read.
+func TestASignInBeforeARefreshIsStored(t *testing.T) {
+	for _, wrong := range []string{"invalid_grant", ""} {
+		t.Run("refresh "+wrong, func(t *testing.T) {
+			wh := &writeHook{}
+			s, c := cliRefreshStand(t, func(st store.Store) store.Store { wh.Store = st; return wh })
+			old := s.signIn().session
+			var second *http.Cookie
+			hook := func() {
+				s.idp.set(func(p *idp) { p.extra = map[string]any{"groups": []string{"ops"}} })
+				second = s.signIn().session
+			}
+			s.idp.set(func(p *idp) {
+				p.refreshWrong = wrong
+				p.onRefresh = func() { wh.hook.Store(&hook) }
+			})
+			c.add(refreshAge + time.Minute)
+			s.api_(http.MethodGet, clusters, old)
+			if second == nil {
+				t.Fatal("the sign-in did not run between the answer and the write")
+			}
+			if got := s.api_(http.MethodGet, clusters, second); got != http.StatusOK || s.refreshed() != 1 {
+				t.Errorf("the sign-in that came meanwhile, a member of ops: %d after %d refreshes, want 200 after 1", got, s.refreshed())
+			}
+			held := s.issuedRefresh()
+			if got := s.revokedSoon(2); slices.Contains(got, held[len(held)-1]) {
+				t.Error("the refresh token of the sign-in that came meanwhile is revoked")
+			}
+		})
+	}
+}
+
 // TestNoCredentialFollowsARedirect: a revocation endpoint that answers 307
 // to another server: the hub does not follow it, so the refresh token and
 // the client secret reach nobody else.

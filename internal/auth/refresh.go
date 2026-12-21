@@ -252,13 +252,13 @@ func (s *SignIn) refreshOnce(ctx context.Context, p *heldPerson, gen uint64, ref
 	var all map[string]json.RawMessage
 	_ = idToken.Claims(&all)
 	gc := readGroups(all, s.cfg.GroupsClaim)
-	if !s.mem.current(p, gen+1) {
-		return refreshDropped, "", nil // a sign-in came meanwhile and read the groups itself
-	}
 	now := s.svc.now().Truncate(time.Microsecond)
 	changed := false
 	err = s.svc.store.Write(ctx, func(q store.Queries) error {
 		changed = false
+		if !s.mem.current(p, gen+1) {
+			return nil // a sign-in came meanwhile and read the groups itself
+		}
 		u, err := q.GetUser(ctx, p.userID)
 		if errors.Is(err, store.ErrNotFound) {
 			return nil
@@ -313,7 +313,10 @@ func (s *SignIn) rotate(p *heldPerson, gen uint64, refresh string) bool {
 }
 
 // current reports whether p is still held and no sign-in or rotation has
-// changed it since gen.
+// changed it since gen. A write to the store that acts on a refresh asks it
+// inside the write: writes run one at a time and a sign-in changes gen before
+// its own (signingIn), so a sign-in stored earlier is always seen, and one
+// stored later finds the write done.
 func (t *providerTokens) current(p *heldPerson, gen uint64) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -326,14 +329,15 @@ func (t *providerTokens) current(p *heldPerson, gen uint64) bool {
 // grants of the role bindings that name the person. Nothing is done when a
 // sign-in has come since the refresh started.
 func (s *SignIn) dropGroups(p *heldPerson, gen uint64, why string, args []any) (refreshResult, string, []any) {
-	if !s.mem.current(p, gen) {
-		return refreshDropped, "", nil
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), dropTimeout)
 	defer cancel()
 	var ended int64
+	superseded := false
 	err := s.svc.store.Write(ctx, func(q store.Queries) error {
 		ended = 0
+		if superseded = !s.mem.current(p, gen); superseded {
+			return nil
+		}
 		u, err := q.GetUser(ctx, p.userID)
 		if errors.Is(err, store.ErrNotFound) {
 			return nil
@@ -365,7 +369,10 @@ func (s *SignIn) dropGroups(p *heldPerson, gen uint64, why string, args []any) (
 		s.mem.mu.Unlock()
 		return refreshDropPending, why, append(args, "error", err.Error())
 	}
-	s.mem.forget(p.userID)
+	if superseded {
+		return refreshDropped, "", nil
+	}
+	s.mem.forgetIfCurrent(p, gen)
 	s.events.Publish(server.ResourceKindUser, p.userID, server.Updated, "")
 	return refreshRefused, why, append(args, "sessionsEnded", ended)
 }

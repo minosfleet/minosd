@@ -84,7 +84,9 @@ type idp struct {
 	refreshes    map[string]string
 	refreshWrong string
 	refreshed    int
-	release      chan struct{}
+	// onRefresh, when set, runs before a refresh is answered.
+	onRefresh func()
+	release   chan struct{}
 	// revoked holds the tokens sent to the revocation endpoint;
 	// revokeTo, when set, is where that endpoint redirects with 307.
 	revoked  []string
@@ -336,8 +338,11 @@ func (p *idp) refresh(w http.ResponseWriter, r *http.Request, id, secret string)
 	p.refreshed++
 	subject, ok := p.refreshes[r.PostForm.Get("refresh_token")]
 	delete(p.refreshes, r.PostForm.Get("refresh_token"))
-	wrong, extra := p.refreshWrong, p.extra
+	wrong, extra, before := p.refreshWrong, p.extra, p.onRefresh
 	p.mu.Unlock()
+	if before != nil {
+		before()
+	}
 	if r.PostForm.Get("nonce") != "" || r.PostForm.Get("code") != "" {
 		p.t.Error("a refresh request carries a nonce or a code")
 	}
