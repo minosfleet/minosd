@@ -2,8 +2,13 @@ package link
 
 import (
 	"context"
+	"fmt"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
+
+	"google.golang.org/protobuf/proto"
 
 	"connectrpc.com/connect"
 
@@ -118,5 +123,135 @@ func TestTheMatchOfKeysIsTakenFromTheLiveSessionThatSaidIt(t *testing.T) {
 	hr, _ = helloTo(t, s.server, a.id, req)
 	if resp, _, err := s.readIntent(a.id, hr.GetSession().GetEpoch(), "s1"); err != nil || resp.GetNone() == nil {
 		t.Errorf("a match layer after a Hello that did not say it: %v %v; want none", resp, err)
+	}
+}
+
+// The Hello's word that the agent matches members is kept for its session
+// by a hub that takes IntentMatch, and taken back by a Hello that does not
+// say it.
+func TestTheWordThatTheAgentMatchesMembersIsKeptForItsSession(t *testing.T) {
+	s := newStand(t)
+	s.withIntents()
+	s.withApply(time.Minute)
+	s.server.intentSet = apiserver.LinkIntent
+	s.server.intentMatchFn = apiserver.IntentMatch(nil)
+	a, _ := s.joined("cl-1", "s1")
+	epochOf := func() int64 {
+		t.Helper()
+		var c store.Cluster
+		s.write(func(ctx context.Context, q store.Queries) (err error) {
+			c, err = q.GetCluster(ctx, "cl-1")
+			return err
+		})
+		return c.AgentIntentMembersEpoch
+	}
+	req := helloOf("s1")
+	req.IntentLayers, req.IntentMatch, req.IntentMembers = true, true, true
+	hr, reason := helloTo(t, s.server, a.id, req)
+	if reason != "" {
+		t.Fatalf("hello: %q", reason)
+	}
+	if got := epochOf(); got != int64(hr.GetSession().GetEpoch()) {
+		t.Errorf("the members epoch: %d, want %d", got, hr.GetSession().GetEpoch())
+	}
+	req.IntentMembers = false
+	if _, reason = helloTo(t, s.server, a.id, req); reason != "" {
+		t.Fatalf("hello: %q", reason)
+	}
+	if got := epochOf(); got != 0 {
+		t.Errorf("the members epoch after a Hello that does not say it: %d, want 0", got)
+	}
+}
+
+// An IntentMatch says at least one outcome, of a layer or of a member; at
+// most 1000 members, each once, a member's several naming at most eight
+// machines.
+func TestTheFormOfAMatchOfMembers(t *testing.T) {
+	member := func(id string, state linkv1alpha1.IntentMatchState, machines ...string) *linkv1alpha1.IntentMatchOutcome {
+		return &linkv1alpha1.IntentMatchOutcome{Layer: id, State: state, Machines: machines}
+	}
+	matched := linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_MATCHED
+	several := linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_SEVERAL
+	req := func(members ...*linkv1alpha1.IntentMatchOutcome) *linkv1alpha1.IntentMatchRequest {
+		return &linkv1alpha1.IntentMatchRequest{Epoch: 1, Stream: "s1", IntentVersion: 1, IntentDigest: "sha256:" + strings.Repeat("a", 64), Members: members}
+	}
+	many := func(n int) []*linkv1alpha1.IntentMatchOutcome {
+		out := make([]*linkv1alpha1.IntentMatchOutcome, n)
+		for i := range out {
+			out[i] = member(fmt.Sprintf("m-%d", i), matched, fmt.Sprintf("10.0.%d.%d", i/250, i%250+1))
+		}
+		return out
+	}
+	machines := func(n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = fmt.Sprintf("10.1.0.%d", i+1)
+		}
+		return out
+	}
+	for name, c := range map[string]struct {
+		req  *linkv1alpha1.IntentMatchRequest
+		took bool
+	}{
+		"members alone":          {req(member("cp-0", matched, "10.5.0.2")), true},
+		"none at all":            {req(), false},
+		"a member twice":         {req(member("cp-0", matched, "10.5.0.2"), member("cp-0", matched, "10.5.0.3")), false},
+		"a thousand":             {req(many(1000)...), true},
+		"a thousand and one":     {req(many(1001)...), false},
+		"several of eight":       {req(member("cp-0", several, machines(8)...)), true},
+		"several of nine":        {req(member("cp-0", several, machines(9)...)), false},
+		"matched with two":       {req(member("cp-0", matched, machines(2)...)), false},
+		"a member without an id": {req(member("", matched, "10.5.0.2")), false},
+	} {
+		if got := intentMatchForm(c.req); got != c.took {
+			t.Errorf("%s: taken %v, want %v", name, got, c.took)
+		}
+	}
+	// The largest call of that form is within what the link reads of it.
+	big := req()
+	for i := range maxIntentMembers {
+		big.Members = append(big.Members, member(fmt.Sprintf("%0*d", maxIntentLayer, i), several, func() []string {
+			out := make([]string, maxMemberSeveral)
+			for j := range out {
+				out[j] = fmt.Sprintf("%0*d", maxIntentMachine, j)
+			}
+			return out
+		}()...))
+	}
+	if !intentMatchForm(big) {
+		t.Fatal("the largest call is not of the form")
+	}
+	if size := proto.Size(big); size > maxIntentMatchBytes {
+		t.Errorf("the largest call takes %d bytes, more than the %d the link reads", size, maxIntentMatchBytes)
+	}
+}
+
+// A match of members is read up to its own bound, past the one of an
+// ordinary call: a call of the form above MaxCallBytes is answered; a body
+// above the bound is refused before it is read.
+func TestAMatchOfMembersOnTheWire(t *testing.T) {
+	s := newStand(t)
+	s.withIntents()
+	s.server.intentMatchFn = apiserver.IntentMatch(nil)
+	a, e := s.joined("cl-1", "s1")
+	c := s.client(a.cert)
+	req := &linkv1alpha1.IntentMatchRequest{Epoch: e, Stream: "s1", IntentVersion: 1, IntentDigest: "sha256:" + strings.Repeat("a", 64)}
+	for i := range maxIntentMembers {
+		req.Members = append(req.Members, &linkv1alpha1.IntentMatchOutcome{Layer: fmt.Sprintf("member-%04d", i),
+			State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_MATCHED, Machines: []string{fmt.Sprintf("10.0.%d.%d", i/250, i%250+1)}})
+	}
+	body, err := proto.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(body) <= MaxCallBytes {
+		t.Fatalf("the call takes %d bytes, not past an ordinary call's bound", len(body))
+	}
+	if status, refused, text := s.post(c, http.MethodPost, IntentMatchPath, body, nil); status != http.StatusOK || refused != "" {
+		t.Errorf("a match of a thousand members: %d %q %s", status, refused, text)
+	}
+	big := make([]byte, maxIntentMatchBytes+1)
+	if status, refused, _ := s.post(c, http.MethodPost, IntentMatchPath, big, nil); refused != string(RefusedRequest) {
+		t.Errorf("a match over its bound: %d %q", status, refused)
 	}
 }

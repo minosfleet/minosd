@@ -1,6 +1,8 @@
 package linkclient
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
@@ -46,5 +48,57 @@ func TestAMatchLayerIsTakenInTheHubsFormOnly(t *testing.T) {
 	wrong.Rank = RankRole
 	if _, ok := readLayer(wrong); ok {
 		t.Error("a match layer at the rank of a role: taken")
+	}
+}
+
+// Members are taken only on an intent of the settings form, each once,
+// with an id of a described machine's name, keys in the hub's form with a
+// role, and a resolved address in its canonical form or none; an intent
+// of members alone is one.
+func TestMembersAreTakenInTheHubsFormOnly(t *testing.T) {
+	digest := "sha256:" + strings.Repeat("a", 64)
+	of := func(form string, ms ...*linkv1alpha1.IntentMember) *linkv1alpha1.ClusterIntent {
+		in := &linkv1alpha1.ClusterIntent{Version: 3, Digest: digest, Form: form, Members: ms}
+		if form == "settings" {
+			in.Contract = "1.14"
+		}
+		return in
+	}
+	m := func(id string, k *linkv1alpha1.IntentLayerMatch) *linkv1alpha1.IntentMember {
+		return &linkv1alpha1.IntentMember{Id: id, Match: k}
+	}
+	cp := m("cp-0", &linkv1alpha1.IntentLayerMatch{Hostname: "node-0", Role: "controlplane", Resolved: "10.5.0.2"})
+	in, ok := readIntent(of("settings", cp, m("wk-1", &linkv1alpha1.IntentLayerMatch{Serial: "SN1", Role: "worker"})))
+	if !ok || len(in.Members) != 2 || in.Members[0] != (Member{ID: "cp-0", Keys: machinekeys.Keys{Hostname: "node-0", Role: "controlplane"}, Machine: "10.5.0.2"}) ||
+		in.Members[1].Machine != "" {
+		t.Fatalf("an intent of members alone: %+v %v", in, ok)
+	}
+	for name, i := range map[string]*linkv1alpha1.ClusterIntent{
+		"members of the patches form": of("", cp),
+		"members of the whole form":   of("whole", cp),
+		"a member twice":              of("settings", cp, cp),
+		"a member without a role":     of("settings", m("cp-0", &linkv1alpha1.IntentLayerMatch{Hostname: "node-0"})),
+		"a member without a key":      of("settings", m("cp-0", &linkv1alpha1.IntentLayerMatch{Role: "worker"})),
+		"an id not of a name":         of("settings", m("CP_0", &linkv1alpha1.IntentLayerMatch{Hostname: "node-0", Role: "worker"})),
+		"a resolved non-address":      of("settings", m("cp-0", &linkv1alpha1.IntentLayerMatch{Hostname: "node-0", Role: "worker", Resolved: "node-0"})),
+		"no member and nothing else":  of("settings"),
+	} {
+		if _, ok := readIntent(i); ok {
+			t.Errorf("%s: taken", name)
+		}
+	}
+	many := of("settings")
+	for i := range maxMembers + 1 {
+		many.Members = append(many.Members, m(fmt.Sprintf("m-%d", i), &linkv1alpha1.IntentLayerMatch{Hostname: fmt.Sprintf("n-%d", i), Role: "worker"}))
+	}
+	if _, ok := readIntent(many); ok {
+		t.Errorf("%d members: taken", maxMembers+1)
+	}
+	// What the outcomes say of a member is held against it, as of a layer.
+	if !in.Agrees([]MatchOutcome{{Layer: "cp-0", State: MatchMatched, Machines: []string{"10.5.0.2"}, Member: true}, {Layer: "wk-1", State: MatchNone, Member: true}}) {
+		t.Error("outcomes that say what the members hold: not agreed")
+	}
+	if in.Agrees([]MatchOutcome{{Layer: "cp-0", State: MatchMatched, Machines: []string{"10.5.0.9"}, Member: true}}) {
+		t.Error("an outcome that moves a member: agreed")
 	}
 }

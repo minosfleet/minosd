@@ -133,11 +133,15 @@ func TestTheAgentSaysItHoldsLayersToTheirRole(t *testing.T) {
 		t.Fatalf("load: %v %v", ok, err)
 	}
 	if err := c.IntentMatch(context.Background(), 1, "s1", 2, "sha256:"+strings.Repeat("0", 64),
-		[]MatchOutcome{{Layer: "ly-1", State: MatchOtherRole, Machines: []string{"10.0.0.1"}}}); err != nil {
+		[]MatchOutcome{{Layer: "ly-1", State: MatchOtherRole, Machines: []string{"10.0.0.1"}}, {Layer: "cp-0", State: MatchMatched, Machines: []string{"10.0.0.2"}, Member: true}}); err != nil {
 		t.Fatal(err)
 	}
 	got := <-h.got
 	if !got.GetRoles() || len(got.GetOutcomes()) != 1 || got.GetOutcomes()[0].GetState() != linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_OTHER_ROLE {
 		t.Errorf("the call: %v", got)
+	}
+	// A member's outcome goes with the members, not with the layers.
+	if len(got.GetMembers()) != 1 || got.GetMembers()[0].GetLayer() != "cp-0" || got.GetMembers()[0].GetMachines()[0] != "10.0.0.2" {
+		t.Errorf("the members of the call: %v", got.GetMembers())
 	}
 }
