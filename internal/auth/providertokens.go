@@ -198,6 +198,16 @@ func (t *providerTokens) forget(userID string) {
 	}
 }
 
+// forgetIfCurrent forgets p unless a sign-in has come since gen: what is held
+// then belongs to that one.
+func (t *providerTokens) forgetIfCurrent(p *heldPerson, gen uint64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.people[p.userID] == p && p.gen == gen {
+		t.forgetLocked(p)
+	}
+}
+
 func (t *providerTokens) forgetLocked(p *heldPerson) {
 	for _, id := range append([]string(nil), p.sessions...) {
 		t.dropSessionLocked(id)
