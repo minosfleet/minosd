@@ -305,6 +305,34 @@ describe("applying the intent", () => {
     expect(within(plan).getByRole("group", { name: "No change" }).textContent).toContain("alpha-cp-1");
   });
 
+  it("says which paths go back to Talos's default, on how many machines, and none that a machine of another version or a path without a default names", async () => {
+    current = { ...intent, form: "settings", contract: "1.14" } as typeof intent;
+    const back = (id: string, host: string, extra: { path: string; talosDefault?: boolean }[], version = 4) => ({
+      ...report(id, host, "matches"),
+      intentVersion: version,
+      paths: [{ document: "v1alpha1", path: "machine.time.servers", state: "matches" }, ...extra.map((x) => ({ document: "v1alpha1", state: "extra", ...x }))],
+    });
+    reports.splice(
+      0,
+      reports.length,
+      back("mc-1", "alpha-cp-1", [{ path: 'machine.sysctls."net.core.somaxconn"', talosDefault: true }]),
+      back("mc-2", "alpha-w-001", [{ path: 'machine.sysctls."net.core.somaxconn"', talosDefault: true }, { path: "machine.sysctls.own" }]),
+      back("mc-3", "alpha-w-002", [{ path: "machine.kernel.modules", talosDefault: true }], 3),
+    );
+    try {
+      hub();
+      show("/clusters/cl-a/intent");
+      fireEvent.click(await applyButton());
+      const plan = await screen.findByRole("region", { name: "What the apply does, by effect" });
+      const line = within(plan).getByLabelText("Back to Talos's default");
+      expect(line.textContent).toContain('Goes back to Talos\'s default: machine.sysctls."net.core.somaxconn" on 2 machines. No setting names it any more');
+      expect(line.textContent).not.toContain("machine.sysctls.own");
+      expect(line.textContent).not.toContain("kernel.modules");
+    } finally {
+      reports.splice(0, reports.length, report("mc-1", "alpha-cp-1", "matches"), report("mc-2", "alpha-w-001", "differs"), report("mc-3", "alpha-w-002", "matches"));
+    }
+  });
+
   it("applies a whole form only to the machines its version covers, and says how many it leaves", async () => {
     current = { ...intent, form: "whole", machineIds: ["mc-1", "mc-2"] } as typeof intent;
     cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "forbidden" } };
