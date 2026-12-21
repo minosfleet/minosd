@@ -509,6 +509,18 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 		decisions = append(decisions, d)
 		record.Machines = append(record.Machines, d.Record)
 	}
+	// A machine of the old record that is no control plane node now, one
+	// that is off and whose Node was deleted, may come back as attach left
+	// it: detach needs what the record says of it.
+	var notSeen []string
+	if old != nil {
+		for _, m := range old.Machines {
+			if record.machine(m.Name) == nil {
+				record.Machines = append(record.Machines, m)
+				notSeen = append(notSeen, fmt.Sprintf("%s (%s)", m.Address, m.Name))
+			}
+		}
+	}
 	recordManifest, err := record.manifest()
 	if err != nil {
 		return err
@@ -775,6 +787,9 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 		fmt.Fprintf(w, "no %s was written: this run found no machine without attach's form, and so has nothing of its own to say of one\n", FileRecord)
 	case old != nil:
 		fmt.Fprintf(w, "%s was written for the machines this run itself read and decided about. Keep it together with the %s of every earlier attach: detach takes them all\n", FileRecord, FileRecord)
+	}
+	if len(notSeen) > 0 {
+		fmt.Fprintf(a.notices(w), "NOT A CONTROL PLANE NODE OF THIS CLUSTER NOW: %s. This run read and changed nothing there; what the record of the earlier attach says of it is kept, so that detach can put it back if it returns\n", strings.Join(notSeen, ", "))
 	}
 	if len(notVouched) > 0 {
 		fmt.Fprintf(a.notices(w), "NOT IN THE %s OF THIS RUN: %s. Such a machine already held exactly what attach writes, and this run did not switch it on: what it held before that is nothing this run read, and the record in the cluster can be edited in the cluster. Nothing about it is written into your file. Detach changes such a machine back only with the %s of the attach that switched it on; without that file detach leaves it, prints the patch and exits with 1\n",
