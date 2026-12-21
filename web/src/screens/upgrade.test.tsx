@@ -88,6 +88,8 @@ let targets: () => Response = () => json(200, baseTargets);
 let kubeAnswer: () => Response = () => json(200, kubeTargets);
 let targetReads = 0;
 let requests: Record<string, unknown>[] = [];
+/** The read of the cluster's machines fails (503) while set. */
+let machinesFail = false;
 const noComponents = { clusterId: "cl-a", kubernetes: "read", talosNotRead: [] as string[], components: [] as unknown[] };
 let components: object = noComponents;
 let listed: URLSearchParams[] = [];
@@ -119,7 +121,7 @@ function hub() {
         case `${api}/clusters/cl-a`:
           return json(200, cluster);
         case `${api}/clusters/cl-a/machines`:
-          return json(200, { items: machines });
+          return machinesFail ? json(503, { title: "Service Unavailable", status: 503 }) : json(200, { items: machines });
         case `${api}/clusters/cl-a/components`:
           return json(200, components);
         case `${api}/clusters/cl-a/upgrade-targets`:
@@ -171,6 +173,7 @@ afterEach(() => {
   kubeAnswer = () => json(200, kubeTargets);
   targetReads = 0;
   requests = [];
+  machinesFail = false;
   components = noComponents;
   listed = [];
   answer = () => json(500, { title: "Internal Server Error", status: 500 });
@@ -408,6 +411,21 @@ describe("the wizard", () => {
       pauseAfterFirstWorker: true,
       allowTwoControlPlanes: false,
     });
+  });
+
+  it("Options and Review: machines that were not read are said so, never as none or as upgraded already", async () => {
+    machinesFail = true;
+    hub();
+    await toOptions();
+    fireEvent.click(screen.getByRole("radio", { name: "Chosen" }));
+    expect(screen.getByRole("group", { name: "Chosen machines" }).textContent).toBe("The machines were not read: the hub did not answer.");
+    fireEvent.click(screen.getByRole("radio", { name: /^All/ }));
+    next("Next: review");
+    await screen.findByRole("heading", { name: "Review" });
+    expect(screen.getByText("The machines were not read: the hub did not answer.")).toBeTruthy();
+    expect(screen.queryByText("Every chosen machine runs it already.")).toBeNull();
+    expect(document.body.textContent).not.toContain("0 machines");
+    expect((screen.getByRole("button", { name: "Upgrade Talos to v1.14.7" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("Start refused: a 409 names its rule, a 422 its rule, a lost answer sends the same key again", async () => {

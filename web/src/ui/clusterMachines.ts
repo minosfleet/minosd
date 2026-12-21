@@ -17,6 +17,7 @@ export interface ClusterMachines {
   hostnames: Map<string, string>;
   /** More machines exist than were read. */
   partial: boolean;
+  /** Machines were read, and are kept when a later read fails. Settled and not loaded: the hub did not answer. */
   loaded: boolean;
   /** Read, or failed to be read: nothing more will come of this read. */
   settled: boolean;
@@ -45,7 +46,7 @@ export function useClusterMachines(clusterId: string, enabled = true): ClusterMa
       machines: q.data?.machines ?? [],
       hostnames: new Map((q.data?.machines ?? []).map((m) => [m.id, m.hostname])),
       partial: q.data?.partial ?? false,
-      loaded: q.isSuccess,
+      loaded: q.data !== undefined,
       settled: q.isSuccess || q.isError,
     }),
     [q.data, q.isSuccess, q.isError],
