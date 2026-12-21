@@ -145,11 +145,11 @@ func TestTheEngineAsksTheAPIServersThroughReadyz(t *testing.T) {
 	refusal := errors.New("no reader")
 	asked := false
 	apiServerOf = func() (upgrade.APIServer, error) { asked = true; return nil, refusal }
-	if _, err := newEngine(slog.New(slog.DiscardHandler)); !asked || !errors.Is(err, refusal) {
+	if _, err := newEngine(slog.New(slog.DiscardHandler), true); !asked || !errors.Is(err, refusal) {
 		t.Errorf("newEngine: asked %v, %v", asked, err)
 	}
 	podAsked := false
-	if _, err := engineConfig(func() (enginePod, error) { podAsked = true; return enginePod{}, nil }, slog.New(slog.DiscardHandler)); !errors.Is(err, refusal) || podAsked {
+	if _, err := engineConfig(func() (enginePod, error) { podAsked = true; return enginePod{}, nil }, slog.New(slog.DiscardHandler), true); !errors.Is(err, refusal) || podAsked {
 		t.Errorf("a refused reader: %v, the pod asked %v", err, podAsked)
 	}
 	api, roles := &stubReader{}, &stubRoles{}
@@ -159,9 +159,14 @@ func TestTheEngineAsksTheAPIServersThroughReadyz(t *testing.T) {
 			taints: func(context.Context, string) (map[string][]apply.Taint, error) {
 				return map[string][]apply.Taint{"the pod's": nil}, nil
 			}}, nil
-	}, slog.New(slog.DiscardHandler))
+	}, slog.New(slog.DiscardHandler), true)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The built step names the paths back to Talos's base only where the
+	// command was told config imports are allowed.
+	if !cfg.NamesExtra {
+		t.Error("the engine does not name the paths back to Talos's base where config imports are allowed")
 	}
 	// The engine reads the Nodes' taints through the pod's reader: without
 	// it a change of a taint is said confirmed on the settle alone.
@@ -181,7 +186,8 @@ func TestTheEngineAsksTheAPIServersThroughReadyz(t *testing.T) {
 	}
 }
 
-// newEngine is one call, requestsOf(engineConfig(inClusterPod, log)): it
+// newEngine is one call, requestsOf(engineConfig(inClusterPod, log,
+// namesExtra)): it
 // cannot change the configuration the test above holds before the engine
 // is made.
 func TestNewEngineIsTheTestedConfig(t *testing.T) {
@@ -202,14 +208,14 @@ func TestNewEngineIsTheTestedConfig(t *testing.T) {
 	if len(fn.Body.List) == 1 {
 		if ret, isRet := fn.Body.List[0].(*ast.ReturnStmt); isRet && len(ret.Results) == 1 {
 			if outer, isCall := ret.Results[0].(*ast.CallExpr); isCall && isIdent(outer.Fun, "requestsOf") && len(outer.Args) == 1 {
-				if inner, isCall := outer.Args[0].(*ast.CallExpr); isCall && isIdent(inner.Fun, "engineConfig") && len(inner.Args) == 2 && isIdent(inner.Args[0], "inClusterPod") {
+				if inner, isCall := outer.Args[0].(*ast.CallExpr); isCall && isIdent(inner.Fun, "engineConfig") && len(inner.Args) == 3 && isIdent(inner.Args[0], "inClusterPod") && isIdent(inner.Args[2], "namesExtra") {
 					ok = true
 				}
 			}
 		}
 	}
 	if !ok {
-		t.Error("newEngine is not the one statement return requestsOf(engineConfig(inClusterPod, log))")
+		t.Error("newEngine is not the one statement return requestsOf(engineConfig(inClusterPod, log, namesExtra))")
 	}
 }
 

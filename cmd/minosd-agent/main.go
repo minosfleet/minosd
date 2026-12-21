@@ -191,7 +191,7 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 	}
 	collector := newCollector(keys, workloads, log)
 	// The engine is built before the loop, and only in the manage mode.
-	applier, err := engineFor(o.mode, func() (run.Applier, error) { return newEngine(log) })
+	applier, err := engineFor(o.mode, func() (run.Applier, error) { return newEngine(log, o.configImport == linkclient.ConfigImportAllowed) })
 	if err != nil {
 		return err
 	}

@@ -15,7 +15,7 @@ import (
 
 // The observe build refuses the manage mode: it has no engine to build.
 func TestTheObserveBuildRefusesTheManageMode(t *testing.T) {
-	if ok, err := newEngine(slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))); ok != nil || !errors.Is(err, errObserveOnly) {
+	if ok, err := newEngine(slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)), true); ok != nil || !errors.Is(err, errObserveOnly) {
 		t.Errorf("the observe build's engine: %v, %v", ok, err)
 	}
 	if buildKind != "observe" {

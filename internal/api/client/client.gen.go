@@ -4108,6 +4108,11 @@ type ApplyStepOutcome string
 type ApplyStepPath struct {
 	Document string `json:"document"`
 	Path     string `json:"path"`
+
+	// TalosDefault True when the change takes the path back to Talos's default (an intent of the settings form):
+	// the machine's comparison with the request's intent marked it so. Named only where the agent
+	// names the paths only a machine holds (config imports allowed).
+	TalosDefault *bool `json:"talosDefault,omitempty"`
 }
 
 // ApplyWarning One risk of applying a change to a running machine, of a closed list the hub and the agent share.

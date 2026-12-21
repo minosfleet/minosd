@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"path/filepath"
@@ -567,5 +568,71 @@ func TestASettingsSetTheHubDoesNotServeKeepsNoPath(t *testing.T) {
 				t.Errorf("kept %v, left out %v", b.Paths, b.PathsLeftOut)
 			}
 		})
+	}
+}
+
+// A log of a request of the settings form keeps, and marks, a path no part
+// names when the machine's report of the request's intent marked it
+// talosDefault (a value the change takes back to Talos's base): the agent
+// names it only where it names such paths to the hub anyway. A path
+// another machine's report marks, or a report of another version, is left
+// out and counted.
+func TestASettingsLogKeepsAPathBackToTheDefault(t *testing.T) {
+	st := newLogStand(t)
+	st.toSettingsSet("machine:\n  sysctls:\n    a: \"1\"\n")
+	entries := func(paths ...string) string {
+		var es []server.IntentPathResult
+		for _, p := range paths {
+			es = append(es, server.IntentPathResult{Document: "v1alpha1", Path: p, State: server.IntentExtra, TalosDefault: ptr(true)})
+		}
+		b, err := json.Marshal(es)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	if err := st.db.Write(st.ctx, func(q store.Queries) error {
+		set, _, err := readIntentSet(st.ctx, q, "cl-1")
+		if err != nil {
+			return err
+		}
+		for _, r := range []store.IntentReport{
+			{MachineID: MachineID("cl-1", "10.5.0.2"), IntentVersion: set.Version, IntentDigest: set.digest, Paths: entries("machine.sysctls.gone")},
+			{MachineID: MachineID("cl-1", "10.5.0.3"), IntentVersion: set.Version, IntentDigest: set.digest, Paths: entries("machine.sysctls.other")},
+		} {
+			r.ClusterID, r.TalosVersion, r.ReportedAt = "cl-1", "v1.14.6", store.Micros(st.clock)
+			if err := q.UpsertMachine(st.ctx, store.Machine{ID: r.MachineID, ClusterID: "cl-1", Doc: "{}"}); err != nil {
+				return err
+			}
+			if err := q.PutIntentReport(st.ctx, r); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	v := func(p string) intent.Path { return intent.Path{Document: "v1alpha1", Path: p} }
+	if err := st.report(st.built(v("machine.sysctls.a"), v("machine.sysctls.gone"), v("machine.sysctls.other"))); err != nil {
+		t.Fatalf("the report is refused: %v", err)
+	}
+	b := (*st.read().Steps)[0]
+	got := map[string]bool{}
+	if b.Paths != nil {
+		for _, p := range *b.Paths {
+			got[p.Path] = p.TalosDefault != nil && *p.TalosDefault
+		}
+	}
+	if d, ok := got["machine.sysctls.a"]; !ok || d {
+		t.Errorf("the part's own path: kept %v, marked %v", ok, d)
+	}
+	if d, ok := got["machine.sysctls.gone"]; !ok || !d {
+		t.Errorf("the path back to the default: kept %v, marked %v", ok, d)
+	}
+	if _, ok := got["machine.sysctls.other"]; ok {
+		t.Error("a path another machine's report marks is kept")
+	}
+	if b.PathsLeftOut == nil || *b.PathsLeftOut != 1 {
+		t.Errorf("the paths left out: %v, want 1", b.PathsLeftOut)
 	}
 }

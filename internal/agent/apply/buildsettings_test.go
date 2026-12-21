@@ -177,6 +177,29 @@ func TestBuildSettingsDeletedSettingGoesBackToTheDefault(t *testing.T) {
 	}
 }
 
+// The built step of the settings form names a path the change takes back
+// to Talos's base (the machine holds it, the rendering does not) only
+// where the owner allows config imports, as the comparison names it; the
+// owner's other paths are named either way.
+func TestTheBuiltStepOfTheSettingsFormNamesAPathBackToTheDefault(t *testing.T) {
+	for _, line := range []string{"1.13", "1.14"} {
+		cp, w := settingsMachines(t, line, settingsOwner[line], settingsOwner[line])
+		raw := w
+		text := importedSettings(t, line, cp, raw)
+		edited := dropLine(t, text, "somaxconn")
+		wt := settingsWantOf(t, line, "", machineLayer(edited), cp, raw)
+		names := func(ps []PathName) bool {
+			return slices.ContainsFunc(ps, func(p PathName) bool { return strings.Contains(p.Path, "somaxconn") })
+		}
+		if got := wt.touched(raw, tags[line], true); !names(got) {
+			t.Errorf("%s: the step does not name the sysctl back to the default: %v", line, got)
+		}
+		if got := wt.touched(raw, tags[line], false); names(got) {
+			t.Errorf("%s: the step names the sysctl where config imports are forbidden: %v", line, got)
+		}
+	}
+}
+
 // !replace of certSANs replaces the list whole, also over the list a
 // broader part states: the narrower part's list is the machine's.
 func TestBuildSettingsReplacesCertSANs(t *testing.T) {

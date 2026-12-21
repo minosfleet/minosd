@@ -610,14 +610,18 @@ func (w want) build(raw []byte, tag string, ack []livelist.Word) ([]byte, Reason
 // only the machine holds is not named: it is a name of the machine's own
 // configuration). A document the rendering adds is named by its fields:
 // the link takes a step's paths as field paths only, and refuses a report
-// that names a document alone.
-func (w want) touched(raw []byte, tag string) []PathName {
+// that names a document alone. Of the settings form, a path only the
+// machine holds is one the change takes back to Talos's base: it is named
+// when namesExtra, as the comparison names it to the hub (the owner allows
+// config imports), so that the log says what went back to a default.
+func (w want) touched(raw []byte, tag string, namesExtra bool) []PathName {
+	settings := false
 	if w.settings != nil {
 		r, why := w.rendering(raw)
 		if why != "" {
 			return []PathName{}
 		}
-		w.whole, w.settings = r, nil
+		w.whole, w.settings, settings = r, nil, true
 	}
 	if w.whole == nil {
 		return touched(raw, tag, w.leaves)
@@ -636,9 +640,10 @@ func (w want) touched(raw []byte, tag string) []PathName {
 		return out
 	}
 	for _, d := range diffs {
-		if d.State != wholeimport.Extra && d.Path.Path != "" {
-			out = append(out, PathName{Document: d.Path.Document, Path: d.Path.Path})
+		if d.Path.Path == "" || (d.State == wholeimport.Extra && !(settings && namesExtra)) {
+			continue
 		}
+		out = append(out, PathName{Document: d.Path.Document, Path: d.Path.Path})
 	}
 	return out
 }

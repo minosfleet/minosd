@@ -273,6 +273,11 @@ type Config struct {
 	LockRetries   int           // further tries of an apply that finds the machine locked
 	LockBackoff   time.Duration // the first wait between them, doubled each time
 	MaxMachines   int
+	// NamesExtra says that the built step of the settings form names the
+	// paths the change takes back to Talos's base, which only the machine
+	// holds: only where the owner allows config imports, as the
+	// comparison names them (compare.Pass.NamesExtra).
+	NamesExtra bool
 	// The node metadata class (nodemeta.go): the longest wait after the try
 	// for the Node to show the change, and the time between two reads.
 	NodeWait time.Duration
@@ -1474,7 +1479,7 @@ func (e *Engine) machine(ctx context.Context, tg target, cps []target, w want, p
 		if sent, why = w.build(before, tag, e.ack); why != "" {
 			return refuse(StepBuilt, why)
 		}
-		e.note(tg.addr, LogStep{Kind: StepBuilt, Outcome: OutcomeDone, Paths: w.touched(before, tag)})
+		e.note(tg.addr, LogStep{Kind: StepBuilt, Outcome: OutcomeDone, Paths: w.touched(before, tag, e.cfg.NamesExtra)})
 		// A change of node labels, annotations and taints alone waits for the
 		// Node; any other waits the settling time, which is read before the
 		// last read of the machine, so that its reads do not lengthen the
