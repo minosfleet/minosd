@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -505,5 +506,101 @@ func TestAThousandDescribedMachinesFitTheAgentsRead(t *testing.T) {
 	// The bound counts each member resolved to the longest address.
 	if wide := size - intentanswer.Size(out); wide < len(members)*intentanswer.LongestAddress {
 		t.Errorf("the bound adds %d bytes for the members' addresses, fewer than %d", wide, len(members)*intentanswer.LongestAddress)
+	}
+}
+
+// An apply of an intent saved from a description of base generated names
+// each path it returns to Talos's base, one no layer sets, with
+// returnsToDefault, and waits for a person to acknowledge it; a path a
+// layer sets is not one, nor is any path of an intent an import saved.
+func TestAnApplyOfADescriptionNamesWhatGoesBackToTalossDefaults(t *testing.T) {
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+	if r, ok := h.describeGenerated().(server.CreateClusterDescription201JSONResponse); !ok {
+		t.Fatalf("the push: %#v", r)
+	}
+	h.agentBuildsMembers(true)
+	in, _ := h.linkIntent()
+	if err := h.membersSaid(in, true, memberAt("cp-0", "10.5.0.2"), memberAt("wk-1", "10.5.0.3")); err != nil {
+		t.Fatal(err)
+	}
+	var layer string
+	h.write(func(q store.Queries) error {
+		ls, err := q.ListIntentLayers(h.ctx, "cl-1")
+		if len(ls) > 0 {
+			layer = ls[0].ID
+		}
+		return err
+	})
+	if layer == "" {
+		t.Fatal("the description saved no layer")
+	}
+	// Each machine reports against the set as it is now: none, then the
+	// worker a path of the base and one of the layer.
+	reportAll := func() intentSet {
+		t.Helper()
+		var set intentSet
+		h.write(func(q store.Queries) (err error) {
+			set, _, err = readIntentSet(h.ctx, q, "cl-1")
+			return err
+		})
+		entries := map[string][]server.IntentPathResult{h.ids[0]: {}, h.ids[1]: {
+			{Document: "v1alpha1", Path: "machine.sysctls.a", State: server.IntentDiffers},
+			{Document: "v1alpha1", Path: "machine.sysctls.b", State: server.IntentDiffers, LayerId: &layer},
+		}}
+		for id, e := range entries {
+			b, err := json.Marshal(e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.write(func(q store.Queries) error {
+				return q.PutIntentReport(h.ctx, store.IntentReport{MachineID: id, ClusterID: "cl-1", IntentVersion: set.Version, IntentDigest: set.digest,
+					TalosVersion: "v1.14.5", ReportedAt: store.Micros(h.clock), Paths: string(b)})
+			})
+		}
+		return set
+	}
+	named := func(set intentSet) (paths []string, word bool) {
+		t.Helper()
+		var lines []server.ApplyWarningsLine
+		h.write(func(q store.Queries) (err error) {
+			lines, err = wholeSetWarnings(h.ctx, q, set, h.clock)
+			return err
+		})
+		for _, l := range lines {
+			word = word || slices.Contains(l.Warnings, server.ApplyWarningReturnsToDefault)
+			for _, p := range l.Paths {
+				if slices.Contains(p.Warnings, server.ApplyWarningReturnsToDefault) {
+					paths = append(paths, pathText(p.Path))
+				}
+			}
+		}
+		return paths, word
+	}
+	set := reportAll()
+	if paths, word := named(set); !word || !slices.Equal(paths, []string{"machine.sysctls.a"}) {
+		t.Errorf("the paths back to Talos's default: %v (the word %v), want the one no layer sets", paths, word)
+	}
+	key := "k-" + t.Name()
+	resp, err := h.s.CreateApplyRequest(h.ctx, server.CreateApplyRequestRequestObject{ClusterId: "cl-1", Body: &server.ApplyRequestCreate{IntentVersion: set.Version},
+		Params: server.CreateApplyRequestParams{IdempotencyKey: &key}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, ok := resp.(server.CreateApplyRequest409ApplicationProblemPlusJSONResponse); !ok || p.Conflict != server.ApplyConflictWarningsNotAcknowledged ||
+		p.Warnings == nil || !slices.Contains(*p.Warnings, server.ApplyWarningReturnsToDefault) {
+		t.Errorf("a request without the word acknowledged: %#v", resp)
+	}
+
+	// An import's intent has a text of its own: no path of it is said to
+	// go back to the default.
+	row := h.intentRow()
+	ids, err := json.Marshal(h.ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row.CoversBy, row.Members, row.MachineIds = store.CoversImport, "[]", sql.NullString{String: string(ids), Valid: true}
+	h.write(func(q store.Queries) error { return q.PutClusterIntent(h.ctx, row) })
+	if paths, word := named(reportAll()); word || len(paths) > 0 {
+		t.Errorf("an import's intent says returnsToDefault: %v", paths)
 	}
 }

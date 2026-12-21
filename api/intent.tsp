@@ -135,7 +135,9 @@ model ClusterIntent {
    * Only for the whole and the settings form: the machines the intent covers, the machines of the
    * config import it was saved from. An apply reaches no other machine; a machine that joined later is
    * not in the configuration until the cluster is imported again (which replaces the text and every
-   * layer).
+   * layer). An intent saved from a cluster description of `base: generated` covers instead the
+   * machines its described machines match now, as the agent last said: the list is read at each
+   * read, and a machine that matches a described machine later is covered from then.
    */
   @visibility(Lifecycle.Read)
   @maxItems(256)
@@ -797,7 +799,11 @@ model ClusterIntentVersion {
   @visibility(Lifecycle.Read)
   contract?: TalosLine;
 
-  /** Only for the whole and the settings form, in a read of one version: the machines it covers. */
+  /**
+   * Only for the whole and the settings form, in a read of one version: the machines it covers. For a
+   * version saved from a cluster description of `base: generated`, the machines its described
+   * machines match now, not when it was saved.
+   */
   @visibility(Lifecycle.Read)
   @maxItems(256)
   machineIds?: string[];

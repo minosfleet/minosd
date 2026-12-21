@@ -211,7 +211,7 @@ func TestAPreviewDiffsAMachineAgainstWhatReachesIt(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			_, shown, _, compared, err := wholeChanging(h.ctx, q, set, machines, []string{worker}, h.clock)
+			_, shown, _, _, compared, err := wholeChanging(h.ctx, q, set, machines, []string{worker}, h.clock)
 			if err != nil || !compared {
 				t.Fatalf("not compared: %v", err)
 			}

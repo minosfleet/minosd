@@ -79,7 +79,11 @@ enum ApplyRequestReason {
   /** The agent refused the rollout before it read any machine: it could not reach the Talos API. */
   unreachable,
 
-  /** The agent refused the rollout: it could not read the cluster's members, or could not name one. */
+  /**
+   * The agent refused the rollout: it could not read the cluster's members, or could not name one;
+   * or, for an intent saved from a cluster description, the request chose no machine, or a chosen
+   * machine is held by no described machine alone when the agent read the keys again.
+   */
   membersUnknown,
 
   /** The agent refused the rollout: the cluster has more machines than one rollout takes. */
@@ -119,7 +123,8 @@ enum ApplyRequestReason {
 
   /**
    * The agent refused the rollout before it changed any machine: a chosen machine is not a member
-   * of the cluster now, or is no longer known by that address. A new request names the machines
+   * of the cluster now, or is no longer known by that address, or, for an intent saved from a
+   * cluster description, no described machine holds it alone. A new request names the machines
    * again.
    */
   chosenMachineGone,
@@ -132,10 +137,11 @@ enum ApplyRequestReason {
   agentCannotChoose,
 
   /**
-   * The intent has targeted layers, or a layer that names its machine by keys, and the cluster's
-   * agent did not say in its session that it takes them (an agent of an earlier version, or one
-   * whose session began before this hub learned to ask): nothing was given to it, so that the text
-   * is never applied without its layers.
+   * The intent has targeted layers, a layer that names its machine by keys, or described machines
+   * (an intent saved from a cluster description), and the cluster's agent did not say in its session
+   * that it takes them (an agent of an earlier version, or one whose session began before this hub
+   * learned to ask): nothing was given to it, so that the text is never applied without its layers
+   * and never to a machine no described machine holds.
    */
   agentCannotLayer,
 
@@ -150,9 +156,10 @@ enum ApplyRequestReason {
   /**
    * A targeted layer of the intent is for a machine the hub cannot name now by the address the
    * agent knows it by (the machine left the cluster's view, or its address changed), or names its
-   * machine by keys that match no machine, several, or that the agent has not matched: nothing
+   * machine by keys that match no machine, several, or that the agent has not matched; or a chosen
+   * machine is held by no described machine of an intent saved from a cluster description: nothing
    * was given to the agent, so that a layer is never left out of a rollout. The owner replaces or
-   * deletes the layer.
+   * deletes the layer, or describes the machine.
    */
   machineLayerUnresolved,
 
@@ -773,6 +780,7 @@ model ApplyPreviewed {
     "ApplyWarningNotUndone",
     "ApplyWarningRemovesDocument",
     "ApplyWarningOverwritesChange",
+    "ApplyWarningReturnsToDefault",
     "ApplyWarningMayBlockImages",
     "ApplyWarningCreatedOnlyIfMissing",
     "ApplyWarningNoEffect",
@@ -823,6 +831,13 @@ enum ApplyWarning {
    * import's differences) to keep it.
    */
   overwritesChange,
+
+  /**
+   * A path the intent does not state goes back to Talos's base for the contract: the intent was saved
+   * from a cluster description of `base: generated`, which states the cluster as that base and its
+   * layers. Describe the value to keep it.
+   */
+  returnsToDefault,
 
   /** The change can stop images from being pulled or trusted: registries, mirrors, image verification. */
   mayBlockImages,
@@ -992,9 +1007,10 @@ enum ApplyConflict {
   agentCannotChoose,
 
   /**
-   * The intent has targeted layers, or a layer that names its machine by keys, and the cluster's
-   * agent has not said in its session that it takes them: an agent of an earlier version (update
-   * it), or one whose session began before this hub's upgrade (restarting its pod starts one).
+   * The intent has targeted layers, a layer that names its machine by keys, or described machines,
+   * and the cluster's agent has not said in its session that it takes them: an agent of an earlier
+   * version (update it), or one whose session began before this hub's upgrade (restarting its pod
+   * starts one).
    */
   agentCannotLayer,
 
@@ -1007,7 +1023,9 @@ enum ApplyConflict {
   /**
    * A targeted layer of the intent is for a machine the hub cannot name now by the address the
    * agent knows it by, or names its machine by keys that match no machine, several, or that the
-   * agent has not matched yet: the owner replaces or deletes the layer first.
+   * agent has not matched yet; or a chosen machine is held by no described machine of an intent
+   * saved from a cluster description: the owner replaces or deletes the layer, or describes the
+   * machine, first.
    */
   machineLayerUnresolved,
 
