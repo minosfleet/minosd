@@ -1,13 +1,19 @@
 // The machines of a cluster (ADR 0088): a card with the filter
 // and its quick filters, the table sorted, filtered and paged by the server,
 // and the rows of machines that are not ready tinted. Each row has the
-// menu (src/ui/machineMenu.tsx).
+// menu (src/ui/machineMenu.tsx). With an intent, a column says how each
+// machine stands against it, read for the rows loaded only (ADR 0212).
 
-import { useCallback, useMemo, useState } from "react";
+import { useQueries } from "@tanstack/react-query";
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 
-import { getListClusterMachinesQueryKey, listClusterMachines } from "../api/gen/minosd";
-import type { Cluster, MachineSort } from "../api/gen/minosd.schemas";
+import { getListClusterMachinesQueryKey, getListIntentReportsQueryOptions, listClusterMachines } from "../api/gen/minosd";
+import type { Cluster, IntentReport, Machine, MachineSort } from "../api/gen/minosd.schemas";
+import type { Column } from "../table/VirtualTable";
+import { Status } from "../ui/bits";
+import { useIntent } from "../ui/intent";
+import { states, worstOf } from "../lib/intent";
 import { parseMachineFilter, type MachineFilter } from "../lib/filters";
 import { useNow } from "../lib/useNow";
 import { VirtualTable } from "../table/VirtualTable";
@@ -41,12 +47,24 @@ function Machines({ c }: { c: Cluster }) {
   const [loaded, setLoaded] = useState<{ n: number; more: boolean } | null>(null);
   const onLoaded = useCallback((n: number, more: boolean) => setLoaded({ n, more }), []);
   const state = viewState(c.attachment);
-  const columns = useMemo(() => machineColumns(now, (_m, cell) => cell(state)), [now, state]);
+  const [ids, setIds] = useState("");
+  const onRows = useCallback((rows: Machine[]) => setIds(rows.map((m) => m.id).join(" ")), []);
+  const { declared, byId } = useConfigReports(c.id, ids);
+  const columns = useMemo(() => {
+    const all = machineColumns(now, (_m, cell) => cell(state));
+    if (!declared) {
+      return all;
+    }
+    // After Kubelet: what runs, then what was declared.
+    const at = all.findIndex((col) => col.id === "kubelet") + 1;
+    return [...all.slice(0, at), configColumn, ...all.slice(at)];
+  }, [now, state, declared]);
   // A machine that is not ready is tinted while what it says is current.
   const live = state === "connected";
   const o = c.observed?.machines;
   const down = o ? o.total - o.ready : 0;
   return (
+    <Reports.Provider value={byId}>
     <section className="panel cl-ms" aria-label="Machines">
       <PageHead
         badge={o && <StateBadge tone={down ? "crit" : "ok"} word={down ? `${count(down)} not ready` : "all ready"} known={lastKnown(state, c.attachment.lastSeenAt, now)} />}
@@ -77,7 +95,63 @@ function Machines({ c }: { c: Cluster }) {
         height="calc(100vh - 400px)"
         empty={filter.q ? <NoMatch things="machines" filter={filter} /> : c.observed ? "The agent reported no machine." : "Nothing is observed until the agent reports."}
         onLoaded={onLoaded}
+        onRows={onRows}
       />
     </section>
+    </Reports.Provider>
   );
+}
+
+/** A request names at most this many machines: the API pages its answer at 100. */
+const CHUNK = 100;
+
+/** The reports read for the column, by machine id. */
+const Reports = createContext(new Map<string, IntentReport>());
+
+/** The column "Configuration", shown when the cluster has an intent. */
+const configColumn: Column<Machine> = { id: "config", header: "Configuration", width: "168px", cell: (m) => <ConfigCell id={m.id} /> };
+
+/**
+ * Whether the cluster has an intent and, when it has, each loaded
+ * machine's report, asked by machine id a hundred at a time, so that a
+ * list of a thousand machines reads only what the viewer has scrolled to.
+ */
+function useConfigReports(clusterId: string, ids: string): { declared: boolean; byId: Map<string, IntentReport> } {
+  const declared = useIntent(clusterId).state === "declared";
+  const all = ids ? ids.split(" ") : [];
+  const chunks: string[][] = [];
+  for (let i = 0; declared && i < all.length; i += CHUNK) {
+    chunks.push(all.slice(i, i + CHUNK));
+  }
+  const reports = useQueries({
+    queries: chunks.map((machineId) => getListIntentReportsQueryOptions(clusterId, { machineId, pageSize: CHUNK })),
+  });
+  const byId = new Map<string, IntentReport>();
+  for (const q of reports) {
+    for (const r of q.data?.items ?? []) {
+      byId.set(r.machineId, r);
+    }
+  }
+  return { declared, byId };
+}
+
+/** One machine against the intent: its version when every path matches, its worst state and how many paths are in it otherwise. */
+function ConfigCell({ id }: { id: string }): ReactNode {
+  const r = useContext(Reports).get(id);
+  if (!r) {
+    return <span className="dim">…</span>;
+  }
+  if (r.comparison === "none") {
+    return <span className="dim">not compared</span>;
+  }
+  if (r.comparison === "outdated") {
+    return <span className="dim">older version {r.intentVersion}</span>;
+  }
+  const w = worstOf(r);
+  if (w === "matches" || w === "notCompared") {
+    return <span>version {r.intentVersion}</span>;
+  }
+  const s = states.find((x) => x.state === w);
+  const n = r.paths.filter((p) => p.state === w).length + (w === "extra" ? (r.unnamedExtra ?? 0) : 0);
+  return <Status tone={s?.tone ?? "warn"} word={`${s?.word ?? w} · ${plural(n, "setting")}`} />;
 }

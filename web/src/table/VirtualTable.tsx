@@ -80,6 +80,8 @@ export interface VirtualTableProps<T> {
   empty: ReactNode;
   /** Told how many rows are loaded and whether the server has more. */
   onLoaded?(loaded: number, more: boolean): void;
+  /** Told the rows read so far, each time they change: for a column that reads more about them. */
+  onRows?(rows: T[]): void;
   /** Whether j, k and Enter act on this table. */
   keyboard?: boolean;
   /** A last row, shown once the server has no more pages: what lies beyond the list. */
@@ -156,6 +158,10 @@ export function VirtualTable<T>(p: VirtualTableProps<T>) {
       onLoaded?.(rows.length, Boolean(hasNextPage));
     }
   }, [onLoaded, ready, rows.length, hasNextPage]);
+  const { onRows } = p;
+  useEffect(() => {
+    onRows?.(rows);
+  }, [onRows, rows]);
 
   // A new sort or filter starts at the top with no row chosen.
   const keyText = JSON.stringify(p.queryKey);
