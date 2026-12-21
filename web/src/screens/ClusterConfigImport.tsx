@@ -180,7 +180,11 @@ function Import({ c }: { c: Cluster }) {
         error={error}
         readAgainst={(line) => {
           // The new read is made first; only then is the one shown dropped (the hub would drop it within the hour).
-          void start(line).then((made) => made && deleteConfigImport(c.id, shown).catch(() => undefined));
+          void start(line).then(async (made) => {
+            if (made) {
+              await deleteConfigImport(c.id, shown).catch(() => undefined);
+            }
+          });
         }}
         intent={intent}
         known={read.state !== "loading"}
