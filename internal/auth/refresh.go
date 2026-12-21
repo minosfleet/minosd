@@ -207,9 +207,7 @@ func (s *SignIn) refreshOnce(ctx context.Context, p *heldPerson, gen uint64, ref
 			offline := p.offline
 			s.mem.mu.Unlock()
 			if !offline {
-				if s.mem.current(p, gen) {
-					s.mem.forget(p.userID)
-				}
+				s.rotate(p, gen, "") // the sessions keep their ID tokens, for the sign-out
 				return refreshForgotten, "invalid_grant on a refresh token got without offline_access", args
 			}
 			return s.dropGroups(p, gen, "invalid_grant", args)
@@ -295,7 +293,8 @@ func (s *SignIn) refreshOnce(ctx context.Context, p *heldPerson, gen uint64, ref
 }
 
 // rotate keeps the refresh token the provider sent back, which replaces the
-// one used (RFC 6749 6), when no sign-in has replaced it meanwhile.
+// one used (RFC 6749 6), or none when it is empty, when no sign-in has
+// replaced it meanwhile.
 func (s *SignIn) rotate(p *heldPerson, gen uint64, refresh string) bool {
 	s.mem.mu.Lock()
 	defer s.mem.mu.Unlock()

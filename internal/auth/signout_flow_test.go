@@ -95,6 +95,37 @@ func TestSignOutAfterARestartGoesToTheProviderWithoutTheHint(t *testing.T) {
 	}
 }
 
+// TestARefusedOnlineRefreshKeepsTheWayBack: without offline_access a refused
+// refresh ends the reading of the groups and nothing else: the session's ID
+// token is still there for the sign-out, which comes back to the hub.
+func TestARefusedOnlineRefreshKeepsTheWayBack(t *testing.T) {
+	s := newStand(t)
+	s.opts.Auth.GroupsRefresh = refreshAge
+	s.opts.OIDC.OfflineAccess = false
+	s.restart()
+	c := &clock{at: time.Now().UTC()}
+	auth.SetNow(s.api.SignIn, c.now)
+	s.idp.set(func(p *idp) {
+		p.endSession = p.srv.URL + "/logout"
+		p.refreshWrong = "invalid_grant"
+	})
+	session := s.signIn().session
+	c.add(refreshAge + time.Minute)
+	for range 2 {
+		if got := s.api_(http.MethodGet, "/api/v1alpha1/me", session); got != http.StatusOK || s.refreshed() != 1 {
+			t.Fatalf("the session after a refused online token: %d after %d refreshes, want 200 after 1", got, s.refreshed())
+		}
+	}
+	resp := s.do(http.MethodPost, s.hub.URL+auth.LogoutPath, session)
+	to, err := url.Parse(resp.Header.Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !to.Query().Has("id_token_hint") || !to.Query().Has("post_logout_redirect_uri") {
+		t.Errorf("the sign-out goes to %s, without the way back", redacted(to.String()))
+	}
+}
+
 // TestSignOutWhileTheProviderHangs: after a restart the hub has no discovery
 // document, and the provider takes longer to fail than the pause between two
 // attempts. Several people open the sign-in and one signs out: they share one
