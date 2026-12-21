@@ -43,6 +43,12 @@ in use. Offline: unpack
 fill the module cache once online first. The same commit can fail later as
 the database grows.
 
+**The licence gate.** `make licences`, part of `make check`, fails when a
+Go module's licence text is not in `tools/licences/texts.txt`, the texts
+someone has read, when an npm tool of `api/` declares a licence off its
+list, or when a module comes from a place ADR 0001 rules out. `web-check`
+holds the interface's packages.
+
 ## Continuous integration
 
 Actions are pinned by commit hash. Linters, Node.js, the TLA+ jar and images

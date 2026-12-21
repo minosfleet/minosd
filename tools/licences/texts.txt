@@ -1,0 +1,49 @@
+# The licence texts someone has read and this project takes: the hash of the
+# text's words (see normal in licences.go), the licence, and the module it
+# was first seen in. A module whose licence file is not here fails
+# "make licences": read the text, then add its line. "go run
+# ./tools/licences -list" prints what is missing. The Business Source
+# License has no name here and cannot be added.
+95f35d79ea3bab75c250549d Apache-2.0  # github.com/google/go-containerregistry LICENSE
+7a46cf4a5d56898d746584f4 Apache-2.0  # github.com/in-toto/attestation LICENSE
+e87dea5078ce2faaea46d347 Apache-2.0  # github.com/theupdateframework/go-tuf/v2 LICENSE
+37599287c15c2f2ec060c3c3 Apache-2.0  # github.com/santhosh-tekuri/jsonschema/v6 LICENSE
+a1842c9877d844572273681d Apache-2.0  # github.com/opencontainers/go-digest LICENSE
+a695632dae7eddc45ee7cf02 Apache-2.0  # github.com/opencontainers/runtime-spec LICENSE
+a6fb6ca70ec9c7650d702d50 Apache-2.0  # k8s.io/klog/v2 LICENSE
+c40235f98e8998f2e4f5fc51 Apache-2.0  # github.com/cyberphone/json-canonicalization LICENSE
+e5fda6ef8edd97f17a32bcf6 Apache-2.0  # github.com/vmware-labs/yaml-jsonpath LICENSE
+986c3c3199a93b916c8f2e0a BSD-2-Clause  # github.com/pkg/errors LICENSE
+447686a56472ea2e9713ca89 BSD-2-Clause  # github.com/digitorus/timestamp LICENSE
+7f9ae9a981eb5753ece64c3f BSD-2-Clause  # github.com/russross/blackfriday/v2 LICENSE.txt
+526279aa5ce65fb23ffd45ae BSD-3-Clause  # google.golang.org/protobuf LICENSE
+cb1ce31a60c2422f9056e5e2 BSD-3-Clause  # golang.org/x/crypto LICENSE
+244cd1245182820b04e86233 BSD-3-Clause  # github.com/evanphx/json-patch LICENSE
+33a6705182ebb94db9880127 BSD-3-Clause  # modernc.org/libc LICENSE
+0184c7d3ee3785faae8a8ffc BSD-3-Clause  # github.com/pmezard/go-difflib LICENSE
+0bb2ccd6c864bf6242f16bd3 BSD-3-Clause  # github.com/grpc-ecosystem/grpc-gateway/v2 LICENSE
+13b601762540e3a8baf273ff BSD-3-Clause  # gopkg.in/inf.v0 LICENSE
+34d0057c4e053d058c956303 BSD-3-Clause  # modernc.org/memory LICENSE-MMAP-GO
+6f86b632f5ec3b21ce014b8f BSD-3-Clause  # github.com/antlr4-go/antlr/v4 LICENSE
+8bceb257922358c20afe598c BSD-3-Clause  # github.com/cloudflare/circl LICENSE
+9b83d3dee0616d07b82a272d BSD-3-Clause  # modernc.org/sqlite LICENSE
+9c1c2bcc686d76b34b8ac8a1 BSD-3-Clause  # github.com/munnerz/goautoneg LICENSE
+f172f90a892d869d5d840d5f ISC  # github.com/davecgh/go-spew LICENSE
+0cf21bdfd1964a97a8615e12 MIT  # github.com/secure-systems-lab/go-securesystemslib LICENSE
+af3d38a774a9d3be249308bb MIT  # gopkg.in/yaml.v2 LICENSE.libyaml
+118b356b24ba58c067c4155f MIT  # github.com/pelletier/go-toml/v2 LICENSE
+e031e289a8e5e80cb8eb4787 MIT  # github.com/dustin/go-humanize LICENSE
+95f6a0d094cf3da6a1403105 MPL-2.0  # github.com/cosi-project/runtime LICENSE
+f82071285728ca3ec7685ee9 MPL-2.0  # github.com/hashicorp/errwrap LICENSE
+93523447ecebd6250d44a2ec Public-Domain  # modernc.org/sqlite LICENSE-SQLITE
+834532c6bcb0e5a43b005f58 not-code  # github.com/opencontainers/go-digest LICENSE.docs
+ed524f6159618ddc4e3b2eab not-code  # modernc.org/memory LICENSE-LOGO
+4b65446dc65c9d3cd8dca809 Apache-2.0 + BSD-3-Clause  # go.opentelemetry.io/otel LICENSE
+a3c3bce2ba134013963d1c9e Apache-2.0 + BSD-3-Clause  # sigs.k8s.io/json LICENSE
+bdc1b46db2d03af93d82a70f Apache-2.0 + BSD-3-Clause  # github.com/google/cel-go LICENSE
+63d16b444fbb87be12a7d105 Apache-2.0 + MIT  # go.yaml.in/yaml/v3 LICENSE
+7f27fc58ee76da800d3318a7 MIT + BSD-3-Clause  # modernc.org/libc LICENSE-3RD-PARTY.md
+a7d20398d7aa4c16e2e64b6b MIT + BSD-3-Clause  # github.com/ghodss/yaml LICENSE
+8a5a776425c7f9935dbc6697 Apache-2.0 + MIT + BSD-3-Clause  # github.com/klauspost/compress LICENSE
+e5d598d4cfb6a81d4d34bbf0 Apache-2.0 + MIT + BSD-3-Clause  # sigs.k8s.io/yaml LICENSE
+ef4126a8b6f332686d7daa67 MPL-2.0 + Apache-2.0 + MIT + BSD-3-Clause + Public-Domain  # modernc.org/sqlite LICENSE-3RD-PARTY.md
