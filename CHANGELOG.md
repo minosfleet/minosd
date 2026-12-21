@@ -3,7 +3,17 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
-## Unreleased
+## 0.2.0-alpha.20
+
+A pre-release of the one configuration model, for testing: a cluster's
+settings are layers on Talos's generated base, a description of `base:
+generated` is saved in that form and reaches only its described
+machines, an apply that returns a value to Talos's default warns before
+and names the path after. The contract gains `talosDefault` on a step's
+path, `returnsToDefault`, `headerOnly` and the problem
+`settings-not-built`; its breaking-change check against 0.2.0-alpha.19
+finds no breaking change. This release was cut before its stand
+scenarios ran; the next one carries them.
 
 ### Changes
 
