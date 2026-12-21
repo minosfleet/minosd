@@ -158,7 +158,7 @@ tar -xzf $(@D)/download.tar.gz -C $(@D) $(@F) || exit 1; \
 rm -f $(@D)/download.tar.gz
 endef
 
-.PHONY: check api-gen api-check api-lint api-breaking test test-tagged test-norace test-one test-pkg ci-lint docs-links docs-words
+.PHONY: check api-gen api-check api-lint api-breaking test test-tagged test-norace test-one test-pkg ci-lint docs-links docs-words quick quick-api
 
 # make check is the whole set, in five groups. CI runs each group as a job
 # of its own, in parallel, and tools/ci-changes.sh says which groups a change
@@ -437,13 +437,34 @@ build: web-build
 	build/interface-check.sh $(WEB_DIR)/dist $(STORE_WORK)/minosd
 	@echo "build: cmd/minosd builds without cgo, with the interface"
 
+# gofmt of the Go toolchain that builds the tree: another gofmt on the
+# PATH (a package manager's, of another Go version) formats otherwise.
+GOFMT := $(shell go env GOROOT)/bin/gofmt
+
+# quick: what a push runs first (the pre-push hook of the workspace runs
+# `make quick` when the target exists), each check a few seconds and safe
+# on a laptop: Go formatting, the word caps of the docs, and, when the
+# branch changes api/ against origin/main, the contract's lint and its
+# generated files. The rest is CI's. No $(MAKE) in a recipe: the hook
+# asks `make -n quick` first, and make -n runs a recipe line that holds
+# $(MAKE).
+quick: fmt-check docs-words quick-api
+	@echo "quick: passed"
+
+quick-api:
+	@if git diff --quiet origin/main...HEAD -- api/ 2>/dev/null; then \
+	  echo "quick-api: api/ unchanged against origin/main"; \
+	else \
+	  make --no-print-directory api-lint api-check; \
+	fi
+
 # Every Go file git tracks is as gofmt writes it. The list comes from git so
 # that node_modules and downloaded tools are not read; a failure of git or of
 # gofmt itself fails the target, not only a file that differs.
 fmt-check:
 	@files=$$(git ls-files '*.go') || { echo "fmt-check: git ls-files failed"; exit 1; }; \
 	[ -n "$$files" ] || { echo "fmt-check: git lists no Go files"; exit 1; }; \
-	bad=$$(gofmt -l $$files) || { echo "fmt-check: gofmt failed"; exit 1; }; \
+	bad=$$($(GOFMT) -l $$files) || { echo "fmt-check: gofmt failed"; exit 1; }; \
 	if [ -n "$$bad" ]; then echo "fmt-check: not formatted (run gofmt -w):"; echo "$$bad"; exit 1; fi; \
 	echo "fmt-check: every tracked Go file is gofmt-clean"
 
