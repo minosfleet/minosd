@@ -106,12 +106,13 @@ minosctl describe plan -f cluster.yaml --cluster-id ID
 `plan` reads the cluster and its description from the hub, sends
 nothing and changes nothing. It lists the files a push would add,
 change or remove. For Talos and Kubernetes it says whether the file's
-version is what the cluster runs, an upgrade, or older. It compares
-with the newest version the machines report, or the hub's last
-finished upgrade when that is newer. An older version exits 1 unless
-`versions.allowDowngrade` is true, so a file nobody updated after an
-upgrade fails in CI before it is applied. With `--detailed-exitcode`
-it exits 2 when there is a change to make, as Terraform's plan.
+version is what the cluster runs, an upgrade, or older than the newest
+version the machines report (or the hub's last finished upgrade, when
+that is newer). Older exits 1 unless `versions.allowDowngrade` is true,
+so a file nobody updated after an upgrade fails in CI before it is
+applied. The newest, while a machine runs an older one, is an upgrade.
+With `--detailed-exitcode` it exits 2 when there is a change to make,
+as Terraform's plan.
 
 A push starts no upgrade. When the file's version is newer than a
 machine runs, `plan` and `push` say the upgrade waits for a person, the
@@ -216,5 +217,4 @@ applied until you ask, as with any version.
 
 Rendering the Talos version, the rollout, image schematics, groups
 chosen by node labels, an upgrade started by the file alone, and the hub
-applying `replace`. These come with
-the parts of minosd that act on them.
+applying `replace`.

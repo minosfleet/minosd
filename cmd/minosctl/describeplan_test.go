@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"encoding/pem"
 	"io/fs"
 	"net/http"
@@ -138,6 +139,38 @@ func exampleEdited(t *testing.T, from, to string) string {
 		t.Fatal(err)
 	}
 	return filepath.Join(dst, "cluster.yaml")
+}
+
+// An upgrade that stopped half-way: one machine runs the file's version,
+// the others an older one. The plan says the rest of the upgrade waits,
+// and --detailed-exitcode that there is a change to make; with every
+// machine on the version there is none.
+func TestDescribePlanSaysTheRestOfAnUpgradeWaits(t *testing.T) {
+	dir := filepath.Dir(exampleDescription)
+	var files []map[string]string
+	for _, p := range []string{"cluster.yaml", "patches/w-1.yaml", "patches/all.yaml", "patches/workers.yaml", "patches/gpu.yaml"} {
+		files = append(files, map[string]string{"path": p, "text": readText(t, filepath.Join(dir, p))})
+	}
+	b, err := json.Marshal(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := strings.Replace(keptDescription(`[]`), `[{"path":"cluster.yaml","text":"kept"}]`, string(b), 1)
+	for _, c := range []struct {
+		talos string
+		code  int
+		says  string
+	}{
+		{`"v1.14.7"`, 0, "talos: v1.14.7, as the cluster runs"},
+		{`"v1.14.5","v1.14.7"`, 2, "talos: an upgrade, v1.14.5 -> v1.14.7; it waits for a person"},
+	} {
+		url, ca := planHubDescription(t, `{"observedAt":"2026-12-18T10:00:00Z","talosVersions":[`+c.talos+`],"kubernetesVersions":["v1.36.3"],"health":"healthy","machines":{"total":3,"controlPlane":1,"worker":2,"ready":3}}`, kept)
+		code, out, errOut := minosctl("describe", "plan", "-f", exampleDescription, "--cluster-id", "cl-1", "--detailed-exitcode",
+			"--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
+		if code != c.code || !strings.Contains(out, c.says) {
+			t.Errorf("machines on %s: exit %d, want %d and %q\n%s%s", c.talos, code, c.code, c.says, out, errOut)
+		}
+	}
 }
 
 // A machine the hub says is of another role than the kept description
