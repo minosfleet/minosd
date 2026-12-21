@@ -13,9 +13,9 @@ Each release upgrades in place from the previous one. Every version has
   kernel module loaded by its name) while the apply said nothing was
   applied. The contract gains the value `headerOnly`.
 - A request of the whole or settings form that acknowledged
-  `overwritesChange` (an apply over a value changed on the machine) failed
-  with 500 once saved, and its agent was never offered it: the hub did not
-  read back a warning of its own. It is now made and offered.
+  `overwritesChange` (an apply over a value changed on the machine) was
+  refused with 500 and not made: the hub did not read back a warning of
+  its own. It is now made and offered to the agent.
 
 ### Upgrade notes
 

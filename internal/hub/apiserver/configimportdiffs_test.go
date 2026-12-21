@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/minosfleet/minosd/internal/agent/livelist"
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/auth"
 	core "github.com/minosfleet/minosd/internal/intent"
@@ -337,6 +338,17 @@ func TestAChangeOnTheMachineIsToldFromASave(t *testing.T) {
 	epoch := h.agentSays(true)
 	h.write(func(q store.Queries) error { _, err := q.SetClusterAgentIntentWhole(h.ctx, "cl-1", epoch); return err })
 	key := "k-" + t.Name()
+	keyNone := key + "-none"
+	none, err := h.s.CreateApplyRequest(h.ctx, server.CreateApplyRequestRequestObject{ClusterId: "cl-1",
+		Body:   &server.ApplyRequestCreate{IntentVersion: set.Version, MachineIds: &[]string{a}},
+		Params: server.CreateApplyRequestParams{IdempotencyKey: &keyNone}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, ok := none.(server.CreateApplyRequest409ApplicationProblemPlusJSONResponse); !ok || p.Conflict != server.ApplyConflictWarningsNotAcknowledged ||
+		p.Warnings == nil || !slices.Contains(*p.Warnings, server.ApplyWarningOverwritesChange) {
+		t.Errorf("a request that does not acknowledge overwritesChange: %#v", none)
+	}
 	var ack []server.ApplyWarning
 	h.write(func(q store.Queries) (err error) {
 		ack, _, _, _, err = wholeRequestWarnings(h.ctx, q, set, machines, []string{a}, h.clock)
@@ -348,9 +360,29 @@ func TestAChangeOnTheMachineIsToldFromASave(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a request acknowledging overwritesChange: %v", err)
 	}
-	if made := h.made(resp); !slices.Contains(made.AcknowledgedWarnings, server.ApplyWarningOverwritesChange) {
+	made := h.made(resp)
+	if !slices.Contains(made.AcknowledgedWarnings, server.ApplyWarningOverwritesChange) {
 		t.Errorf("the request made acknowledges %v; want overwritesChange among them", made.AcknowledgedWarnings)
 	}
+	// Its offer carries the word to the agent, which passes it over.
+	h.write(func(q store.Queries) error {
+		r, err := q.GetApplyRequest(h.ctx, made.Id)
+		if err != nil {
+			return err
+		}
+		c, err := q.GetCluster(h.ctx, "cl-1")
+		if err != nil {
+			return err
+		}
+		o, why, err := h.link.offerOf(h.ctx, q, c, r, epoch)
+		if err != nil {
+			return err
+		}
+		if o == nil || !slices.Contains(o.GetAcknowledgedWarnings(), string(server.ApplyWarningOverwritesChange)) {
+			t.Errorf("the offer: %v %q; want overwritesChange among its acknowledged words", o, why)
+		}
+		return nil
+	})
 	// A new version: the mark of a change stays while its state does, and
 	// what comes with the version is not marked.
 	put(2, text+"    w: \"1\"\n")
@@ -454,5 +486,15 @@ func TestADifferenceOfALayerThatJustReachedIsNotTheMachines(t *testing.T) {
 	}
 	if m := marked(out); len(m) != 2 || !m[base.Path] || !m[old.Path] {
 		t.Errorf("the patches form: %v", m)
+	}
+}
+
+// The hub's own warnings are no word of the agent's list: each is read
+// back as the hub's.
+func TestTheHubsWordsAreNoneOfTheAgents(t *testing.T) {
+	for _, w := range hubWords {
+		if livelist.IsWord(string(w)) {
+			t.Errorf("%s is a word of the agent's list too", w)
+		}
 	}
 }
