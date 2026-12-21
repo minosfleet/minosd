@@ -38,11 +38,5 @@ counted.
   name of the version.
 - The parts are rendered for a report only when its log names a path.
 
-Later: 2026-12-21. Of the settings form, the agent's built step also
-names the paths its change takes back to Talos's default (the machine
-holds them, the rendering does not), and only where config imports are
-allowed, as its comparison names them to the hub. The hub keeps such a
-path, marked `talosDefault`, when the machine's report of the request's
-intent named it as only the machine's and marked it so, and keeps it on
-the run's later reports (the comparison after the change no longer names
-it); otherwise it is left out and counted as before.
+Later: 2026-12-21. The settings form also names paths back to Talos's
+default: ADR 0220.
