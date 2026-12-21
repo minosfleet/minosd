@@ -313,7 +313,8 @@ function MachinesCard({ c, machines, loaded, partial, known, now }: { c: Cluster
           {!loaded ? (
             <tr key="load">
               <td colSpan={7} className="load">
-                Loading…
+                {/* The page is drawn once the read has ended: not loaded is not read. */}
+                The hub did not answer.
               </td>
             </tr>
           ) : !rows.length ? (
@@ -496,7 +497,7 @@ function Versions({
         {!loaded ? (
           <tr key="load">
             <td colSpan={3} className="load">
-              Loading…
+              The hub did not answer.
             </td>
           </tr>
         ) : !rows.length ? (

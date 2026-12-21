@@ -14,6 +14,7 @@ import { agentTone, isLive, lastKnown } from "../lib/attention";
 import { parseClusterFilter } from "../lib/query";
 import ClusterMachines from "./ClusterMachines";
 import ClusterSummary from "./ClusterSummary";
+import Changes from "./Changes";
 import Clusters from "./Clusters";
 import MachineDetail from "./MachineDetail";
 import Machines from "./Machines";
@@ -116,6 +117,7 @@ function show(path: string) {
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
+          <Route path="/changes" element={<Changes />} />
           <Route path="/clusters" element={<Clusters />} />
           <Route path="/clusters/:id" element={<ClusterSummary />} />
           <Route path="/clusters/:id/machines" element={<ClusterMachines />} />
@@ -190,6 +192,25 @@ describe("what the agent reported, by the state of its cluster", () => {
     expectLastKnown(head.querySelector(".sub .s"));
     expect(await screen.findByText("Detached: what is shown is the agent's last report.")).toBeTruthy();
     expect(screen.queryByText("Nothing needs attention in the last report.")).toBeNull();
+  });
+
+  it("machines that were not read are said so, not as loading", async () => {
+    const inner = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string | URL | Request, init?: RequestInit) =>
+      new URL(String(url), location.origin).pathname === `${api}/clusters/cl-connected/machines` ? new Response("{}", { status: 503 }) : inner(url, init),
+    );
+    show("/clusters/cl-connected");
+    const machines = await screen.findByRole("table", { name: "Machines of alpha, not ready first" });
+    expect(machines.textContent).toContain("The hub did not answer.");
+    expect(screen.getByRole("table", { name: "Versions on the machines" }).textContent).toContain("The hub did not answer.");
+    expect(screen.queryByText("Loading…")).toBeNull();
+  });
+
+  it("a cluster the changes are filtered by that cannot be looked up is said so, not as being looked up", async () => {
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 503 }));
+    show("/changes?q=cluster:alpha");
+    await waitFor(() => expect(screen.getAllByText("The hub did not answer.").length).toBeGreaterThan(0));
+    expect(screen.queryByText("Looking the cluster up…")).toBeNull();
   });
 
   it("the browser tab names the cluster's page and the cluster", async () => {

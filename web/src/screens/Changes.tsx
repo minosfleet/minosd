@@ -89,7 +89,7 @@ export default function Changes() {
         showCluster={!cluster}
         clusterNames={names}
         enabled={ready}
-        disabledText={typed.error || parsed.error || unknown ? undefined : "Looking the cluster up…"}
+        disabledText={typed.error || parsed.error || unknown ? undefined : named.isError ? "The hub did not answer." : "Looking the cluster up…"}
         height="calc(100vh - 280px)"
         empty={filter.q ? <NoMatch things="changes" filter={filter} /> : sentence(empty)}
         onLoaded={onLoaded}

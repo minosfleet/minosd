@@ -75,7 +75,7 @@ export default function Overview() {
   const plus = partial ? "+" : "";
   const me = useQuery(meQuery());
 
-  const changes = <RecentChanges items={recent.data?.items} names={names} now={now} />;
+  const changes = <RecentChanges items={recent.data?.items} failed={recent.isError} names={names} now={now} />;
   const table = <ClusterTable clusters={list} partial={partial} now={now} />;
   return (
     <>
@@ -122,7 +122,7 @@ export default function Overview() {
         )
       ) : (
         <Card title="Alerts">
-          <p className="load">Loading…</p>
+          <p className="load">{clusters.isError ? "The hub did not answer." : "Loading…"}</p>
         </Card>
       )}
     </>
@@ -413,7 +413,7 @@ function ClusterTable({ clusters, partial, now }: { clusters: Cluster[]; partial
   );
 }
 
-function RecentChanges({ items, names, now }: { items: Change[] | undefined; names: Map<string, string>; now: number }) {
+function RecentChanges({ items, failed, names, now }: { items: Change[] | undefined; failed: boolean; names: Map<string, string>; now: number }) {
   const empty = useFleetEmpty(Boolean(items) && !items?.length, "No change observed yet.");
   return (
     <Card
@@ -441,7 +441,7 @@ function RecentChanges({ items, names, now }: { items: Change[] | undefined; nam
           {!items ? (
             <tr>
               <td colSpan={6} className="load">
-                Loading…
+                {failed ? "The hub did not answer." : "Loading…"}
               </td>
             </tr>
           ) : !items.length ? (
