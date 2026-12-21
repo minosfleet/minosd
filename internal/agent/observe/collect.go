@@ -209,8 +209,6 @@ func (c *Collector) Collect(ctx context.Context) (Snapshot, error) {
 	if c.nodeIPs == nil {
 		c.nodeIPs = map[string]netip.Addr{}
 	}
-	b.nodeIPs = c.nodeIPs
-	b.crowded = map[string]bool{}
 
 	timeout := c.MachineTimeout
 	if timeout <= 0 {
@@ -280,7 +278,7 @@ func (c *Collector) Collect(ctx context.Context) (Snapshot, error) {
 			b.limit("", KindMember, ProblemNoAddress)
 			continue
 		}
-		// Two members at one address are read once (machine).
+		// Of two members at one address the first is shown (join).
 		targets = append(targets, target{addr: addr, controlPlane: m.ControlPlane, name: m.ID, member: &m})
 		// A node named to the collector by any of a member's addresses is
 		// that member, whichever address the member is named by.
@@ -312,10 +310,7 @@ func (c *Collector) Collect(ctx context.Context) (Snapshot, error) {
 		b.limit("", KindMember, ProblemTooMany)
 	}
 
-	named := map[string]bool{}
-	for _, t := range targets {
-		b.machine(ctx, r, t, timeout, named)
-	}
+	b.join(targets, c.machines(ctx, r, key, targets, timeout), c.nodeIPs)
 	if c.Workloads != nil {
 		b.workloads(ctx, c.Workloads, timeout)
 	}
@@ -364,32 +359,78 @@ type target struct {
 	member *Member
 }
 
+// readWidth bounds the machines read at once.
+const readWidth = 16
+
+// machines reads the targets side by side, at most readWidth at once, each
+// into a builder of its own: a machine that does not answer costs its own
+// deadline and not the others' turn, so that many of them (a rack without
+// power) do not make the pass longer than the hub waits for an agent. The
+// builders come back in the order of the targets.
+func (c *Collector) machines(ctx context.Context, r TalosReader, key *Key, targets []target, timeout time.Duration) []*builder {
+	out := make([]*builder, len(targets))
+	var decode sync.Mutex
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, readWidth)
+	for i, t := range targets {
+		one := &builder{key: key, decode: &decode}
+		if t.member != nil {
+			one.kept = c.nodeIPs[t.member.ID]
+		}
+		out[i] = one
+		sem <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-sem }()
+			one.machine(ctx, r, t, timeout)
+		})
+	}
+	wg.Wait()
+	return out
+}
+
+// join takes what each target's machine was read as, in the order of the
+// targets, so that a snapshot does not depend on which machine answered
+// first, and keeps the members' node IPs for the next pass. A second member
+// at a taken address leaves nothing: the hub refuses a snapshot in which
+// one machine has two member objects. The problem too-many of the kind
+// member at that machine says that another member stands there.
+func (b *builder) join(targets []target, read []*builder, nodeIPs map[string]netip.Addr) {
+	named, crowded := map[string]bool{}, map[string]bool{}
+	for i, t := range targets {
+		one := read[i]
+		if t.member != nil {
+			if one.kept.IsValid() {
+				nodeIPs[t.member.ID] = one.kept
+			} else {
+				delete(nodeIPs, t.member.ID)
+			}
+		}
+		if named[one.at] {
+			if t.member != nil && !crowded[one.at] {
+				crowded[one.at] = true
+				b.limit(one.at, KindMember, ProblemTooMany)
+			}
+			continue
+		}
+		named[one.at] = true
+		b.snap.Objects = append(b.snap.Objects, one.snap.Objects...)
+		b.snap.Problems = append(b.snap.Problems, one.snap.Problems...)
+	}
+}
+
 // machine reads one machine. All its reads share one deadline: a machine
 // that does not answer leaves problems behind and the pass goes on. A
-// member is first named by its node IP (nodeAddress); named holds the
-// addresses already taken in this pass. A second member at a taken address
-// is not read and sends no member object: the hub refuses a snapshot in
-// which one machine has two. The problem too-many of the kind member at
-// that machine says that another member stands there.
-func (b *builder) machine(ctx context.Context, r TalosReader, t target, timeout time.Duration, named map[string]bool) {
+// member is first named by its node IP (nodeAddress); at is the address the
+// machine is named by.
+func (b *builder) machine(ctx context.Context, r TalosReader, t target, timeout time.Duration) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	if t.member != nil {
 		t.addr = b.nodeAddress(ctx, r, t.addr, *t.member, timeout)
-		if named[t.addr] {
-			if !b.crowded[t.addr] {
-				b.crowded[t.addr] = true
-				b.limit(t.addr, KindMember, ProblemTooMany)
-			}
-			return
-		}
 		b.member(t.addr, *t.member)
 	}
-	if named[t.addr] {
-		return
-	}
-	named[t.addr] = true
+	b.at = t.addr
 
 	var list *allowlist.List
 	v, err := r.Version(ctx, t.addr)
@@ -458,6 +499,10 @@ func (b *builder) machine(ctx context.Context, r TalosReader, t target, timeout 
 		// configuration leaves as digests only.
 		b.limit(t.addr, WhatConfig, ProblemLineNotSupported)
 	}
+	// One configuration is decoded at a time: decoded it takes many times
+	// its size in memory, and the machines are read side by side.
+	b.decode.Lock()
+	defer b.decode.Unlock()
 	objects, err := ConfigObjects(t.addr, raw, list, b.key, ConfigNamesTaken(ctx))
 	if err != nil {
 		code := ProblemRead
@@ -536,15 +581,14 @@ func (b *builder) nodeAddress(ctx context.Context, r TalosReader, at string, m M
 	asked, ip, err := AskNodeIP(rctx, r.NodeIP, own, m.Addresses)
 	switch {
 	case ip.IsValid():
-		b.nodeIPs[m.ID] = ip
+		b.kept = ip
 		return ip.String()
 	case err != nil:
-		kept := b.nodeIPs[m.ID]
-		if i := slices.Index(own, kept); i >= 0 && i >= slices.Index(own, asked) {
-			return kept.String()
+		if i := slices.Index(own, b.kept); i >= 0 && i >= slices.Index(own, asked) {
+			return b.kept.String()
 		}
 	default:
-		delete(b.nodeIPs, m.ID)
+		b.kept = netip.Addr{}
 	}
 	return asked.String()
 }
@@ -567,10 +611,12 @@ func talosLine(tag string) (string, bool) {
 type builder struct {
 	key  *Key
 	snap Snapshot
-	// nodeIPs are the collector's kept node IPs, by member id.
-	nodeIPs map[string]netip.Addr
-	// crowded are the machines at whose address a second member was found.
-	crowded map[string]bool
+	// A machine's own builder: at is the address it is named by, kept the
+	// node IP kept of its member (not valid for none), decode is held while
+	// a configuration is decoded, by one machine of the pass at a time.
+	at     string
+	kept   netip.Addr
+	decode *sync.Mutex
 }
 
 // problem records a failed read by its class. The error's text is dropped:

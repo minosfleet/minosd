@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"sync"
 	"testing"
 	"time"
 
@@ -27,18 +28,39 @@ type wireMachine struct {
 type wireNet struct {
 	members []Member
 	at      map[string]*wireMachine
+	// refusedAfter, when set, is how long after the first call to an
+	// address nobody holds every call to it fails, as Talos's proxy has it:
+	// it gives a connection 20 s, then fails the calls while it backs off.
+	refusedAfter time.Duration
+	mu           sync.Mutex
+	first        map[string]time.Time
 }
 
 func (n *wireNet) who(ctx context.Context, node string) (*wireMachine, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	m := n.at[node]
-	if m == nil {
-		<-ctx.Done()
+	if m := n.at[node]; m != nil {
+		return m, nil
+	}
+	refused := make(<-chan time.Time)
+	if n.refusedAfter > 0 {
+		n.mu.Lock()
+		if n.first == nil {
+			n.first = map[string]time.Time{}
+		}
+		if n.first[node].IsZero() {
+			n.first[node] = time.Now()
+		}
+		refused = time.After(n.refusedAfter - time.Since(n.first[node]))
+		n.mu.Unlock()
+	}
+	select {
+	case <-refused:
+		return nil, errDown
+	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	return m, nil
 }
 
 func (n *wireNet) Close() error                              { return nil }

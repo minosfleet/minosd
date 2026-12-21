@@ -63,14 +63,18 @@ the pods disruption budgets hold and the pods a drain cannot move
 
 A pass has limits of its own. All reads of one machine share a deadline
 (30 seconds unless the collector is told otherwise), so a machine that
-accepts a call and never answers costs that long and the pass goes on with
-the next. One pass reads at most 1,024 machines (the package's default;
+accepts a call and never answers costs that long and no other machine its
+turn: sixteen machines are read side by side, so a pass costs at most one
+deadline for the member list and one for every sixteen machines, beside the
+lists read from Kubernetes. One configuration is decoded at a time, for
+the memory it takes. One pass reads at most 1,024 machines (the package's default;
 the shipped agent asks for at most 256, the most the hub takes of one
 view: `internal/agent/run`), 256 services and 64 etcd
 members per machine, and a configuration of at most 8 MiB; what is over a
 limit is not in the snapshot, and a problem (`too-many`, `too-large`) says
-so. A pass that is called off gives no snapshot at all. The machines are
-read one after another.
+so. A pass that is called off gives no snapshot at all. What was read is
+joined in the order of the members, so the snapshot of a cluster that did
+not change is the same, whichever machine answered first.
 
 ## A value has three possible forms
 
@@ -318,6 +322,7 @@ Each test was seen failing once with the control removed.
 | A failed node IP read does not rename a machine; a kept node IP is used only while the member has it, forgotten when the member leaves the list, kept when the list cannot be read; the read has a quarter of the machine's deadline | `TestAMachineKeepsItsNameWhenItsNodeIPCannotBeRead`, `TestTheKeptNodeIPs`, `TestASlowNodeIPLeavesTheMachineItsDeadline` | the kept node IP not used; used without the member's addresses; never forgotten; forgotten on a failed list; the whole deadline |
 | Two members at one address: one machine, one member object, the problem `too-many` of the kind member there; the hub takes the snapshot whole | `TestTwoMembersAtOneNodeIP`, `TestTheHubTakesTwoMembersAtOneAddress` | the second member read at its first address; a second member object |
 | One silent machine does not hold a pass; answers are bounded | `TestCollectLimits` | no deadline per machine (the test does not end) |
+| Ten machines that do not answer do not make a pass longer than the hub waits; the snapshot does not depend on who answers first | `TestARackThatDoesNotAnswerLeavesTheOthersSeen`, `TestASnapshotDoesNotDependOnWhoAnswersFirst` | the machines read one after another; joined as they end |
 | Text of an allowed form leaves only at paths the list allows | `TestShapedMarkers` | - |
 | Every path that can hold text got a marker | the coverage check in `TestMarkers` | a planter that skipped self-reading lists |
 | A new or changed path is noticed | `make allowlist-check` for both lines; `TestCommittedListMatchesLinkedMachinery` for the newest | a path deleted from a committed list; a self-writing type removed from the table |

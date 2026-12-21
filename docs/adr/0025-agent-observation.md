@@ -41,3 +41,10 @@ Later: the Secret is in the attach inventory; members named by node IP
 ([0094](0094-member-host-names-in-clear.md)); the keys of the sysctl,
 sysfs and mirrors maps and a mirror's name in clear
 ([0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md)).
+
+Later: 2026-12-22: the machines are read side by side, sixteen at once,
+each within its own 30 seconds, and joined in the members' order. A pass
+takes at most 30 seconds for the member list and 30 for every sixteen
+machines, beside the lists from Kubernetes: one after another, ten machines
+without power held it for over three minutes, and the hub showed the
+whole cluster disconnected.
