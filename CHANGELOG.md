@@ -17,9 +17,10 @@ Each release upgrades in place from the previous one. Every version has
   refused with 500 and not made: the hub did not read back a warning of
   its own. It is now made and offered to the agent.
 - An apply request of an intent with a layer that names its machine by
-  keys ended `membersUnknown` on every machine, also when the keys gave
-  the machine: the agent's rollout did not read the machines' keys. It
-  now reads them as its comparison does.
+  host name, MAC or serial, or says a role, ended `membersUnknown` on
+  every machine, also when the keys gave the machine: the agent's
+  rollout did not read the machines' keys. It now reads them as its
+  comparison does. A layer by address alone was not affected.
 
 ### Upgrade notes
 

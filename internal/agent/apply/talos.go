@@ -146,6 +146,14 @@ func wrapTalos(r observe.TalosReader, c *client.Client) Talos {
 	return t
 }
 
+// The Talos API the engine opens reads keys and Nodes' labels: a wrapper
+// that lost either would refuse every rollout of a layer by keys.
+var (
+	_ observe.KeyReader   = (*talos)(nil)
+	_ observe.KeyReader   = (*metaTalos)(nil)
+	_ observe.LabelReader = (*talos)(nil)
+)
+
 // MachineKeys reads a machine's keys through the reader
 // (observe.KeyReader), so that a layer that names its machine by keys and
 // a described machine are held to the machine in a rollout as in a

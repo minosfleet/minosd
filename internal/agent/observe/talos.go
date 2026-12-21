@@ -360,6 +360,10 @@ type KeyReader interface {
 	MachineKeys(ctx context.Context, node string) machinekeys.Seen
 }
 
+// The agent's reader reads keys: without them no layer by keys is held
+// to a machine in a rollout.
+var _ KeyReader = (*talosClient)(nil)
+
 // MachineKeys reads a machine's keys through the Talos API: HostnameStatus,
 // the LinkStatus of every link and SystemInformation, all NonSensitive.
 // Only the host name, the MACs of physical links (Type ether, no Kind) and
