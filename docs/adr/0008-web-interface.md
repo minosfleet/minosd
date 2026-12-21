@@ -38,4 +38,5 @@ Later: server rendering weighed again and set aside (2026-11-21); look in
 on 2026-12-01 (shell 140 kB, screen 50 kB, direct link 190 kB, styles
 20 kB, 2 s on 9 Mbit/s); the YAML editor's own 150 kB for the two
 screens that edit a text, and 6.5 s on 1 Mbit/s for a direct link to
-them ([0170](0170-the-yaml-editor-is-codemirror.md)).
+them ([0170](0170-the-yaml-editor-is-codemirror.md)). The processor slowdown is calibrated to a reference machine
+([0218](0218-the-timing-gate-calibrates-its-processor-slowdown.md)).

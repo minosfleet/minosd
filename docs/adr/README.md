@@ -219,5 +219,6 @@ later record that amends one is named in its "Later" paragraph.
 | [0215](0215-each-view-of-the-configuration-page-loads-on-demand.md) | Each view of the configuration page loads on demand | 2026-12-21 | accepted |
 | [0216](0216-an-intent-of-an-old-form-is-converted-by-an-import.md) | An intent of an old form is converted by an import | 2026-12-21 | accepted |
 | [0217](0217-a-layer-by-keys-in-the-settings-form.md) | A layer by keys in the settings form | 2026-12-21 | accepted |
+| [0218](0218-the-timing-gate-calibrates-its-processor-slowdown.md) | The timing gate calibrates its processor slowdown | 2026-12-21 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |
