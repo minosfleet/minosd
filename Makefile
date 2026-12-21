@@ -265,7 +265,7 @@ test: test-tagged
 # the agent's image); the agent's manage mode.
 test-tagged:
 	go test -count=1 -tags devserver ./web/devserver
-	go test -count=1 -tags devtool ./build/chart/netpol ./tools/unpackzip ./build/image/agentcheck ./build/image/clientscheck ./build/release/draftcheck
+	go test -count=1 -tags devtool ./build/chart/netpol ./tools/unpackzip ./build/image/agentcheck ./build/image/clientscheck ./build/release/draftcheck ./tools/licences
 	go test -count=1 -tags manage ./cmd/minosd-agent/
 
 # What the race run of check cannot hold: the tagged tests, and the tests
@@ -1984,6 +1984,15 @@ vulncheck:
 	rc=0; $(GOVULNCHECK) -db '$(VULNCHECK_DB)' -mode binary $(VULN_ALLOWLIST_113) || rc=$$?; \
 	  verdict $$rc "the Talos 1.13 allow-list generator (binary)" links; \
 	if [ "$$fail" -ne 0 ]; then exit 1; fi
+
+# The licences of the dependencies: every licence file that covers a package
+# built here, on every platform and with every build tag, is a text someone
+# has read (tools/licences/texts.txt), and no module comes from the places
+# ADR 0001 rules out. The interface's npm packages are held by web-check.
+.PHONY: licences
+check-go-static: licences
+licences:
+	go run -tags devtool ./tools/licences
 
 # ---------------------------------------------------------------------------
 # The agent link's protocol (proto/): generated Go code that is committed.
