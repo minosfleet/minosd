@@ -3,6 +3,7 @@ package compare
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"reflect"
@@ -130,6 +131,54 @@ func TestAPassHoldsAMatchLayerToItsMachine(t *testing.T) {
 	p.Compare(context.Background(), plain, machines)
 	if len(r.reads) != 0 {
 		t.Errorf("keys were read for an intent that names no machine by keys: %v", r.reads)
+	}
+}
+
+// A member is held to the hub's machine only while its keys give that
+// machine alone, of its role; a member that matches several names its
+// first eight; a pass says the members' outcomes after the layers', also
+// for an intent without a layer by keys, and unread when nothing can be
+// read.
+func TestAMemberIsHeldToTheHubsMachineOnlyWhileItAloneMatches(t *testing.T) {
+	seen := []machinekeys.Seen{seenAt("10.0.0.1", "cp-1", "SN1"), seenAt("10.0.0.2", "w-1", "SN2")}
+	seen[0].Role, seen[1].Role = machinekeys.RoleControlPlane, machinekeys.RoleWorker
+	for i := range 9 {
+		s := seenAt(fmt.Sprintf("10.0.1.%d", i+1), fmt.Sprintf("x-%d", i), "SN-X")
+		s.Role = machinekeys.RoleWorker
+		seen = append(seen, s)
+	}
+	members := []linkclient.Member{
+		{ID: "cp", Keys: machinekeys.Keys{Hostname: "cp-1", Role: machinekeys.RoleControlPlane}, Machine: "10.0.0.1"},
+		{ID: "moved", Keys: machinekeys.Keys{Hostname: "w-1", Role: machinekeys.RoleWorker}, Machine: "10.0.0.9"},
+		{ID: "other-role", Keys: machinekeys.Keys{Hostname: "cp-1", Role: machinekeys.RoleWorker}, Machine: "10.0.0.1"},
+		{ID: "several", Keys: machinekeys.Keys{Serial: "SN-X", Role: machinekeys.RoleWorker}, Machine: "10.0.1.1"},
+		{ID: "none", Keys: machinekeys.Keys{Serial: "SN-9", Role: machinekeys.RoleWorker}, Machine: "10.0.0.2"},
+	}
+	held, outcomes := HoldMembers(members, seen)
+	if len(held) != 1 || !held["10.0.0.1"] {
+		t.Errorf("held: %v, want 10.0.0.1 alone", held)
+	}
+	want := []linkclient.MatchOutcome{
+		{Layer: "cp", State: linkclient.MatchMatched, Machines: []string{"10.0.0.1"}, Member: true},
+		{Layer: "moved", State: linkclient.MatchMatched, Machines: []string{"10.0.0.2"}, Member: true},
+		{Layer: "other-role", State: linkclient.MatchOtherRole, Machines: []string{"10.0.0.1"}, Member: true},
+		{Layer: "several", State: linkclient.MatchSeveral, Machines: []string{"10.0.1.1", "10.0.1.2", "10.0.1.3", "10.0.1.4", "10.0.1.5", "10.0.1.6", "10.0.1.7", "10.0.1.8"}, Member: true},
+		{Layer: "none", State: linkclient.MatchNone, Member: true},
+	}
+	if !reflect.DeepEqual(outcomes, want) {
+		t.Errorf("outcomes:\n got %+v\nwant %+v", outcomes, want)
+	}
+
+	r := &keyReader{reader: &reader{}, keys: map[string]machinekeys.Seen{"10.0.0.1": seen[0], "10.0.0.2": seen[1]}}
+	p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, MachineTimeout: time.Second,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	in := linkclient.Intent{Version: 5, Digest: intent.Digest("set"), Settings: true, Contract: "1.14", Members: members[:1]}
+	if got := p.Match(context.Background(), in, []string{"10.0.0.1", "10.0.0.2"}); len(got) != 1 || !got[0].Member || got[0].State != linkclient.MatchMatched {
+		t.Errorf("Match of members alone = %+v", got)
+	}
+	p.Open = func(context.Context) (observe.TalosReader, error) { return nil, errors.New("gone") }
+	if got := p.Match(context.Background(), in, []string{"10.0.0.1"}); len(got) != 1 || !got[0].Member || got[0].State != linkclient.MatchUnread {
+		t.Errorf("Match with nothing read = %+v", got)
 	}
 }
 

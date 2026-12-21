@@ -187,11 +187,6 @@ func checkDescription(ctx context.Context, u describe.Upload) (*describe.Descrip
 	if err != nil || ps != nil {
 		return nil, ps, err
 	}
-	// A description of base generated is built by the agents from Talos's
-	// base for its contract: one they make no base for is refused.
-	if generated(d) && !validContract(d.Line()) {
-		return nil, describe.Problems{{Where: u.File + ": spec.versions.contract", What: fmt.Sprintf("%q: the agents build Talos's base for no such contract", d.Versions.Contract)}}, nil
-	}
 	if ps := intent.RenderProblems(d); ps != nil {
 		for i := range ps {
 			ps[i].Where = u.File + ": " + ps[i].Where

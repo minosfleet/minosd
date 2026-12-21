@@ -1,0 +1,509 @@
+package apiserver
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/minosfleet/minosd/internal/api/server"
+	intent "github.com/minosfleet/minosd/internal/intent/intentview"
+	"github.com/minosfleet/minosd/internal/intent/validate"
+	"github.com/minosfleet/minosd/internal/link/content"
+	"github.com/minosfleet/minosd/internal/link/intentanswer"
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
+	"github.com/minosfleet/minosd/internal/store"
+)
+
+// genDescribed names the chosen hub's two machines by their host names,
+// with their roles, over Talos's base; its one layer is for the workers.
+const genDescribed = `apiVersion: minosd.io/v1alpha1
+kind: Cluster
+metadata:
+  name: gen
+spec:
+  endpoint: https://10.9.0.10:6443
+  versions: {talos: v1.14.7, kubernetes: v1.36.3, contract: v1.14}
+  base: generated
+  machines:
+    - {name: cp-0, match: {hostname: node-0}, role: controlplane}
+    - {name: wk-1, match: {hostname: node-1}, role: worker}
+  layers:
+    - {to: {role: worker}, file: w.yaml}
+`
+
+func genDescription() server.ClusterDescriptionWrite {
+	w := "machine:\n  sysctls:\n    net.core.somaxconn: \"2048\"\n"
+	return server.ClusterDescriptionWrite{File: "cluster.yaml", Files: []server.DescriptionFile{
+		{Path: "cluster.yaml", Text: ptr(genDescribed)}, {Path: "w.yaml", Text: &w}}}
+}
+
+// describeGenerated pushes genDescribed as cl-1's first description.
+func (h *chosenHub) describeGenerated() server.CreateClusterDescriptionResponseObject {
+	h.t.Helper()
+	body := genDescription()
+	resp, err := h.s.CreateClusterDescription(h.ctx, server.CreateClusterDescriptionRequestObject{ClusterId: "cl-1", Body: &body})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return resp
+}
+
+// agentBuildsMembers is a Hello of an agent that takes layers, matches
+// keys and members, and builds the settings form; it returns the epoch.
+func (h *chosenHub) agentBuildsMembers(members bool) int64 {
+	h.t.Helper()
+	epoch := h.agentSays(true)
+	h.agentMatches(epoch)
+	h.write(func(q store.Queries) error {
+		if _, err := q.SetClusterAgentIntentSettings(h.ctx, "cl-1", epoch); err != nil {
+			return err
+		}
+		var said int64
+		if members {
+			said = epoch
+		}
+		_, err := q.SetClusterAgentIntentMembers(h.ctx, "cl-1", said)
+		return err
+	})
+	return epoch
+}
+
+// membersSaid is what an agent that says roles says of the members of the
+// set in.
+func (h *chosenHub) membersSaid(in *linkv1alpha1.ClusterIntent, roles bool, members ...*linkv1alpha1.IntentMatchOutcome) error {
+	h.t.Helper()
+	write := IntentMatch(nil)
+	return h.db.Write(h.ctx, func(q store.Queries) error {
+		_, _, err := write(h.ctx, q, "cl-1", &linkv1alpha1.IntentMatchRequest{IntentVersion: in.GetVersion(), IntentDigest: in.GetDigest(), Members: members, Roles: roles}, h.clock)
+		return err
+	})
+}
+
+func memberAt(id, addr string) *linkv1alpha1.IntentMatchOutcome {
+	return &linkv1alpha1.IntentMatchOutcome{Layer: id, State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_MATCHED, Machines: []string{addr}}
+}
+
+func memberNone(id string) *linkv1alpha1.IntentMatchOutcome {
+	return &linkv1alpha1.IntentMatchOutcome{Layer: id, State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_NONE}
+}
+
+// coveredNow is the machines the cluster's intent covers, as its read
+// says.
+func (h *chosenHub) coveredNow() []string {
+	h.t.Helper()
+	resp, err := h.s.GetClusterIntent(h.ctx, server.GetClusterIntentRequestObject{ClusterId: "cl-1"})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	r, ok := resp.(server.GetClusterIntent200JSONResponse)
+	if !ok || r.Body.MachineIds == nil {
+		h.t.Fatalf("the intent's read: %#v", resp)
+	}
+	return *r.Body.MachineIds
+}
+
+func (h *chosenHub) intentRow() store.ClusterIntent {
+	h.t.Helper()
+	var row store.ClusterIntent
+	h.write(func(q store.Queries) (err error) {
+		row, _, err = getIntent(h.ctx, q, "cl-1")
+		return err
+	})
+	return row
+}
+
+// A description of base generated is saved as an intent of the settings
+// form over its contract, its machines as members by keys and role, no
+// list of machines: it covers the machines the agent matched the members
+// to, read when asked. It goes only to an agent that matches members; an
+// agent's word is held to the intent's members, each once; an agent that
+// does not say roles matches none; deleting the description keeps what is
+// matched then.
+func TestADescriptionOfBaseGeneratedCoversTheMachinesItsMembersMatch(t *testing.T) {
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+	// No session yet: the push is taken.
+	if r, ok := h.describeGenerated().(server.CreateClusterDescription201JSONResponse); !ok {
+		t.Fatalf("the push: %#v", r)
+	}
+	row := h.intentRow()
+	var members []struct{ ID string }
+	if err := json.Unmarshal([]byte(row.Members), &members); err != nil {
+		t.Fatal(err)
+	}
+	if row.Form != string(server.IntentFormSettings) || row.Contract != "1.14" || row.CoversBy != store.CoversMatch || row.MachineIds.Valid ||
+		len(members) != 2 || members[0].ID != "cp-0" || members[1].ID != "wk-1" {
+		t.Fatalf("the intent saved: form %q contract %q covers by %q ids %v members %s", row.Form, row.Contract, row.CoversBy, row.MachineIds, row.Members)
+	}
+	if got := h.coveredNow(); len(got) != 0 {
+		t.Errorf("covered before the agent said: %v", got)
+	}
+
+	epoch := h.agentBuildsMembers(false)
+	if in, _ := h.linkIntent(); in != nil {
+		t.Fatalf("given to an agent that does not match members: %v", in)
+	}
+	h.write(func(q store.Queries) error {
+		_, err := q.SetClusterAgentIntentMembers(h.ctx, "cl-1", epoch)
+		return err
+	})
+	in, _ := h.linkIntent()
+	if in == nil || len(in.GetMembers()) != 2 || in.GetMembers()[0].GetId() != "cp-0" || in.GetMembers()[0].GetMatch().GetHostname() != "node-0" ||
+		in.GetMembers()[0].GetMatch().GetRole() != "controlplane" || in.GetMembers()[1].GetMatch().GetResolved() != "" {
+		t.Fatalf("the intent as given: %v", in)
+	}
+
+	// Each member once, and no other.
+	for name, said := range map[string][]*linkv1alpha1.IntentMatchOutcome{
+		"one of two":      {memberAt("cp-0", "10.5.0.2")},
+		"another member":  {memberAt("cp-0", "10.5.0.2"), memberAt("wk-9", "10.5.0.3")},
+		"a layer's place": nil,
+	} {
+		if name == "a layer's place" {
+			// Said as layers' outcomes, members are no answer.
+			write := IntentMatch(nil)
+			err := h.db.Write(h.ctx, func(q store.Queries) error {
+				_, _, err := write(h.ctx, q, "cl-1", &linkv1alpha1.IntentMatchRequest{IntentVersion: in.GetVersion(), IntentDigest: in.GetDigest(),
+					Outcomes: []*linkv1alpha1.IntentMatchOutcome{memberAt("cp-0", "10.5.0.2"), memberAt("wk-1", "10.5.0.3")}, Roles: true}, h.clock)
+				return err
+			})
+			if !errors.Is(err, content.ErrRefused) {
+				t.Errorf("%s: %v, want a refusal", name, err)
+			}
+			continue
+		}
+		if err := h.membersSaid(in, true, said...); !errors.Is(err, content.ErrRefused) {
+			t.Errorf("%s: %v, want a refusal", name, err)
+		}
+	}
+
+	if err := h.membersSaid(in, true, memberAt("cp-0", "10.5.0.2"), memberNone("wk-1")); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.coveredNow(); !slices.Equal(got, []string{h.ids[0]}) {
+		t.Errorf("covered with one member matched: %v, want %v", got, h.ids[:1])
+	}
+	if in, _ = h.linkIntent(); in.GetMembers()[0].GetMatch().GetResolved() != "10.5.0.2" || in.GetMembers()[1].GetMatch().GetResolved() != "" {
+		t.Errorf("resolved: %v", in.GetMembers())
+	}
+	// An agent that does not say roles matched keys alone: no member is
+	// held to a machine.
+	if err := h.membersSaid(in, false, memberAt("cp-0", "10.5.0.2"), memberAt("wk-1", "10.5.0.3")); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.coveredNow(); len(got) != 0 {
+		t.Errorf("covered from an agent that does not say roles: %v", got)
+	}
+	if err := h.membersSaid(in, true, memberAt("cp-0", "10.5.0.2"), memberAt("wk-1", "10.5.0.3")); err != nil {
+		t.Fatal(err)
+	}
+	want := slices.Sorted(slices.Values(h.ids))
+	if got := h.coveredNow(); !slices.Equal(got, want) {
+		t.Errorf("covered with both matched: %v, want %v", got, want)
+	}
+
+	// Deleted, the description leaves its intent covering what is matched
+	// now, as an import's list.
+	resp, err := h.s.DeleteClusterDescription(h.ctx, server.DeleteClusterDescriptionRequestObject{ClusterId: "cl-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := resp.(server.DeleteClusterDescription204Response); !ok {
+		t.Fatalf("the delete: %#v", resp)
+	}
+	after := h.intentRow()
+	if after.Version != row.Version+1 || after.CoversBy != store.CoversImport || after.Members != "[]" || after.Form != string(server.IntentFormSettings) {
+		t.Errorf("the intent after the delete: version %d (was %d) covers by %q members %s form %q", after.Version, row.Version, after.CoversBy, after.Members, after.Form)
+	}
+	if got := h.coveredNow(); !slices.Equal(got, want) {
+		t.Errorf("covered after the delete: %v, want %v", got, want)
+	}
+}
+
+// Deleted while the agent has said nothing, the description leaves its
+// intent covering no machine, never every machine.
+func TestADescriptionDeletedBeforeAnyMatchLeavesNoMachineCovered(t *testing.T) {
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+	if r, ok := h.describeGenerated().(server.CreateClusterDescription201JSONResponse); !ok {
+		t.Fatalf("the push: %#v", r)
+	}
+	if _, err := h.s.DeleteClusterDescription(h.ctx, server.DeleteClusterDescriptionRequestObject{ClusterId: "cl-1"}); err != nil {
+		t.Fatal(err)
+	}
+	after := h.intentRow()
+	if after.CoversBy != store.CoversImport || !after.MachineIds.Valid || after.MachineIds.String != "[]" {
+		t.Errorf("the intent after the delete: covers by %q, ids %v", after.CoversBy, after.MachineIds)
+	}
+}
+
+// A push of base generated is refused while the cluster's last session
+// did not say that its agent builds the settings form and matches members;
+// it is taken once the session says both.
+func TestAPushOfBaseGeneratedWaitsForAnAgentThatBuildsIt(t *testing.T) {
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+	refused := func(when string) {
+		t.Helper()
+		p, ok := h.describeGenerated().(server.CreateClusterDescription409ApplicationProblemPlusJSONResponse)
+		if !ok || p.Type == nil || *p.Type != settingsNotBuiltType {
+			t.Fatalf("%s: %#v, want %s", when, p, settingsNotBuiltType)
+		}
+	}
+	h.agentSays(true)
+	refused("an agent that said neither")
+	h.agentBuildsMembers(false)
+	refused("an agent that builds the form and does not match members")
+	epoch := h.agentBuildsMembers(true)
+	// A word of an earlier session is no word of the last one.
+	h.agentSays(true)
+	refused("an agent whose words were of the session before")
+	h.write(func(q store.Queries) error {
+		sess, err := q.GetLinkSession(h.ctx, "cl-1")
+		if err != nil {
+			return err
+		}
+		epoch = sess.Epoch
+		if _, err := q.SetClusterAgentIntentSettings(h.ctx, "cl-1", epoch); err != nil {
+			return err
+		}
+		_, err = q.SetClusterAgentIntentMembers(h.ctx, "cl-1", epoch)
+		return err
+	})
+	if r, ok := h.describeGenerated().(server.CreateClusterDescription201JSONResponse); !ok {
+		t.Fatalf("the push to an agent that builds it: %#v", r)
+	}
+}
+
+// An apply of an intent of described machines is made only for an agent
+// that matches members, and offered only while every chosen machine is
+// the one a member is matched to now.
+func TestAnApplyOfDescribedMachinesReachesOnlyMatchedMembers(t *testing.T) {
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+	if r, ok := h.describeGenerated().(server.CreateClusterDescription201JSONResponse); !ok {
+		t.Fatalf("the push: %#v", r)
+	}
+	epoch := h.agentBuildsMembers(true)
+	in, _ := h.linkIntent()
+	if err := h.membersSaid(in, true, memberAt("cp-0", "10.5.0.2"), memberAt("wk-1", "10.5.0.3")); err != nil {
+		t.Fatal(err)
+	}
+	version := h.intentRow().Version
+	for _, id := range h.ids {
+		h.write(func(q store.Queries) error {
+			return q.PutIntentReport(h.ctx, store.IntentReport{MachineID: id, ClusterID: "cl-1", IntentVersion: version, IntentDigest: in.GetDigest(),
+				TalosVersion: "v1.14.5", ReportedAt: store.Micros(h.clock), Paths: "[]"})
+		})
+	}
+	tries := 0
+	create := func() server.CreateApplyRequestResponseObject {
+		t.Helper()
+		var resp server.CreateApplyRequestResponseObject
+		body := &server.ApplyRequestCreate{IntentVersion: version}
+		for range 2 {
+			tries++
+			key := "k-" + t.Name() + "-" + strconv.Itoa(tries)
+			var err error
+			if resp, err = h.s.CreateApplyRequest(h.ctx, server.CreateApplyRequestRequestObject{ClusterId: "cl-1", Body: body,
+				Params: server.CreateApplyRequestParams{IdempotencyKey: &key}}); err != nil {
+				t.Fatal(err)
+			}
+			p, ok := resp.(server.CreateApplyRequest409ApplicationProblemPlusJSONResponse)
+			if !ok || p.Conflict != server.ApplyConflictWarningsNotAcknowledged || p.Warnings == nil {
+				break
+			}
+			body.AcknowledgedWarnings = p.Warnings
+		}
+		return resp
+	}
+
+	// Without the agent's word of members, no request.
+	h.write(func(q store.Queries) error { _, err := q.SetClusterAgentIntentMembers(h.ctx, "cl-1", 0); return err })
+	if p, ok := create().(server.CreateApplyRequest409ApplicationProblemPlusJSONResponse); !ok || p.Conflict != server.ApplyConflictAgentCannotLayer {
+		t.Fatalf("a request for an agent that does not match members: %#v", p)
+	}
+	h.write(func(q store.Queries) error {
+		_, err := q.SetClusterAgentIntentMembers(h.ctx, "cl-1", epoch)
+		return err
+	})
+	made := h.made(create())
+	if made.MachineIds == nil || len(*made.MachineIds) != 2 {
+		t.Fatalf("the request's machines: %v", made.MachineIds)
+	}
+	offer := func() (*linkv1alpha1.ApplyOffer, string) {
+		t.Helper()
+		var (
+			o   *linkv1alpha1.ApplyOffer
+			why string
+		)
+		h.write(func(q store.Queries) error {
+			r, err := q.GetApplyRequest(h.ctx, made.Id)
+			if err != nil {
+				return err
+			}
+			c, err := q.GetCluster(h.ctx, "cl-1")
+			if err != nil {
+				return err
+			}
+			o, why, err = h.link.offerOf(h.ctx, q, c, r, epoch)
+			return err
+		})
+		return o, why
+	}
+	if o, why := offer(); o == nil || why != "" {
+		t.Fatalf("not offered while both members are matched: %v %q", o, why)
+	}
+	// The worker's keys now match none: the intent is the same set, and
+	// the request is not offered.
+	if err := h.membersSaid(in, true, memberAt("cp-0", "10.5.0.2"), memberNone("wk-1")); err != nil {
+		t.Fatal(err)
+	}
+	if o, why := offer(); o != nil || why != string(server.ApplyReasonMachineLayerUnresolved) {
+		t.Errorf("offered after a chosen machine's member matched none: %v %q", o, why)
+	}
+	// Nor to a session that did not say it matches members.
+	if err := h.membersSaid(in, true, memberAt("cp-0", "10.5.0.2"), memberAt("wk-1", "10.5.0.3")); err != nil {
+		t.Fatal(err)
+	}
+	h.write(func(q store.Queries) error { _, err := q.SetClusterAgentIntentMembers(h.ctx, "cl-1", 0); return err })
+	if o, why := offer(); o != nil || why != string(server.ApplyReasonAgentCannotLayer) {
+		t.Errorf("offered to a session that does not match members: %v %q", o, why)
+	}
+}
+
+// A request of the settings form is refused for a machine whose Talos line
+// is older than the intent's contract, or not known yet.
+func TestAnApplyOfTheSettingsFormRefusesAMachineOlderThanItsContract(t *testing.T) {
+	for talos, want := range map[string]string{"v1.13.4": "older than the intent's contract", "": "is not known yet"} {
+		h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+		h.putSettings(settingsText, "1.14")
+		h.write(func(q store.Queries) error {
+			m, err := q.GetMachine(h.ctx, h.ids[1])
+			if err != nil {
+				return err
+			}
+			var doc server.Machine
+			if err := json.Unmarshal([]byte(m.Doc), &doc); err != nil {
+				return err
+			}
+			doc.Versions.Talos = talos
+			b, err := json.Marshal(doc)
+			if err != nil {
+				return err
+			}
+			m.Doc = string(b)
+			return q.UpsertMachine(h.ctx, m)
+		})
+		p, ok := h.create().(server.CreateApplyRequest409ApplicationProblemPlusJSONResponse)
+		if !ok || p.Conflict != server.ApplyConflictIntentRefused || p.Detail == nil || !strings.Contains(*p.Detail, want) || !strings.Contains(*p.Detail, h.ids[1]) {
+			t.Errorf("Talos %q: %#v, want a refusal that says %q of %s", talos, p, want, h.ids[1])
+		}
+		// Left out, the machine is no reason to refuse.
+		if p, ok := h.create(h.ids[0]).(server.CreateApplyRequest409ApplicationProblemPlusJSONResponse); ok && p.Conflict == server.ApplyConflictIntentRefused {
+			t.Errorf("Talos %q: a request of the other machine refused: %v", talos, *p.Detail)
+		}
+	}
+}
+
+// A description is checked against the lines this hub validates; each is
+// a contract the agents build Talos's base for, so that an intent saved
+// from one is one an agent can build.
+func TestEveryValidatedLineIsAContractTheAgentsBuild(t *testing.T) {
+	for _, line := range validate.Lines() {
+		if !validContract(line) {
+			t.Errorf("the hub validates descriptions for %s, and the agents build no base for it", line)
+		}
+	}
+}
+
+// A description of base generated kept by an earlier hub in the patches
+// form is saved again, in the settings form with its members, on the next
+// push of the same files; a push after that changes nothing.
+func TestTheSameFilesOfBaseGeneratedAreSavedAgainInTheSettingsForm(t *testing.T) {
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+	if r, ok := h.describeGenerated().(server.CreateClusterDescription201JSONResponse); !ok {
+		t.Fatalf("the push: %#v", r)
+	}
+	// As an earlier hub kept it.
+	h.write(func(q store.Queries) error {
+		row, _, err := getIntent(h.ctx, q, "cl-1")
+		if err != nil {
+			return err
+		}
+		row.Form, row.Contract, row.CoversBy, row.Members = string(server.IntentFormPatches), "", store.CoversImport, "[]"
+		return q.PutClusterIntent(h.ctx, row)
+	})
+	v0 := h.intentRow().Version
+	push := func() {
+		t.Helper()
+		body := genDescription()
+		resp, err := h.s.ReplaceClusterDescription(h.ctx, server.ReplaceClusterDescriptionRequestObject{ClusterId: "cl-1", Body: &body,
+			Params: server.ReplaceClusterDescriptionParams{IfMatch: `"stale"`}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := resp.(server.ReplaceClusterDescription200JSONResponse); !ok {
+			t.Fatalf("the push: %#v", resp)
+		}
+	}
+	push()
+	row := h.intentRow()
+	if row.Version != v0+1 || row.Form != string(server.IntentFormSettings) || row.CoversBy != store.CoversMatch || !strings.Contains(row.Members, `"cp-0"`) {
+		t.Errorf("after the push: version %d (was %d) form %q covers by %q members %s", row.Version, v0, row.Form, row.CoversBy, row.Members)
+	}
+	push()
+	if again := h.intentRow(); again.Version != row.Version {
+		t.Errorf("a second push of the same files saved version %d", again.Version)
+	}
+}
+
+// Members are in the set's digest: a set without them is named as before,
+// and one whose members' keys or roles change is another set.
+func TestMembersAreInTheSetsDigest(t *testing.T) {
+	text := "machine: {}\n"
+	if got := intent.SetDigest(text, nil, nil, nil); got != intent.Digest(text) {
+		t.Errorf("a set without members or layers: %s, want the text's digest", got)
+	}
+	cp := intent.SetMember{ID: "cp-0", Target: `{"kind":"match","match":{"hostname":"node-0"},"role":"controlplane"}`}
+	wk := cp
+	wk.Target = strings.Replace(cp.Target, "controlplane", "worker", 1)
+	with := intent.SetDigest(text, nil, nil, []intent.SetMember{cp})
+	if with == intent.Digest(text) || with == intent.SetDigest(text, nil, nil, []intent.SetMember{wk}) {
+		t.Errorf("the members are not in the digest: %s", with)
+	}
+}
+
+// A thousand described machines, each by a host name of 63 characters and
+// a name of 63, fit with their addresses in what the agent reads of an
+// intent at once.
+func TestAThousandDescribedMachinesFitTheAgentsRead(t *testing.T) {
+	members := make([]intent.SetMember, 1000)
+	for i := range members {
+		host := fmt.Sprintf("%s%04d", strings.Repeat("h", 59), i)
+		members[i] = intent.SetMember{ID: fmt.Sprintf("%s%04d", strings.Repeat("m", 59), i),
+			Target: matchTarget(t, `{"kind":"match","match":{"hostname":"`+host+`"},"role":"controlplane"}`)}
+	}
+	b, err := json.Marshal(members)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := setOf(store.ClusterIntent{ClusterID: "cl-1", Version: 1, Form: string(server.IntentFormSettings), Contract: "1.14",
+		CoversBy: store.CoversMatch, Members: string(b)}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := set.linkSet(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	size := intentanswer.Bound(out)
+	t.Logf("a thousand members take %d bytes of the %d an agent reads", size, intentanswer.MaxBytes)
+	if size > intentanswer.MaxBytes {
+		t.Errorf("a thousand members take %d bytes, more than the %d an agent reads", size, intentanswer.MaxBytes)
+	}
+	// The bound counts each member resolved to the longest address.
+	if wide := size - intentanswer.Size(out); wide < len(members)*intentanswer.LongestAddress {
+		t.Errorf("the bound adds %d bytes for the members' addresses, fewer than %d", wide, len(members)*intentanswer.LongestAddress)
+	}
+}

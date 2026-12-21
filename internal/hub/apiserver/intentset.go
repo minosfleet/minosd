@@ -840,7 +840,7 @@ func (e errIntentTooLarge) Error() string { return e.detail() }
 
 // detail is what the API says of it.
 func (e errIntentTooLarge) detail() string {
-	return fmt.Sprintf("the intent's text and layers would take %d bytes as the agent reads them, more than the %d an agent reads at once: make them smaller, or use fewer layers; deleting a layer is always taken",
+	return fmt.Sprintf("the intent's text, layers and described machines would take %d bytes as the agent reads them, more than the %d an agent reads at once: make them smaller, or use fewer layers or machines; deleting a layer is always taken",
 		e.size, intentanswer.MaxBytes)
 }
 
