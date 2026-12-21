@@ -271,9 +271,12 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 		}
 		return in.Version
 	}
+	// last is the request the latest applied read.
+	var last client.ApplyRequest
 	applied := func(what string, version int64) time.Time {
 		t.Helper()
 		ar := r.request("settings: "+what, version)
+		last = ar
 		if ar.State != client.ApplyDone {
 			why := ""
 			if ar.Reason != nil {
@@ -438,6 +441,30 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 		}
 	}
 	at = applied("the sysctl's line deleted", v3)
+	// Each machine the deletion changed names the path in its built
+	// step, marked back to Talos's default (the agent names it where
+	// config imports are allowed, as on this stand).
+	for _, m := range last.Machines {
+		if m.State != client.MachineApplyConfirmed {
+			continue
+		}
+		named := false
+		for _, st := range e2eStepsOf(m) {
+			if st.Step != client.ApplyStepBuilt || st.Paths == nil {
+				continue
+			}
+			for _, p := range *st.Paths {
+				if p.Document == "v1alpha1" && p.Path == sysctlPath && p.TalosDefault != nil && *p.TalosDefault {
+					named = true
+				}
+			}
+		}
+		if !named {
+			t.Errorf("settings: step 3: %s's log does not name %s back to Talos's default: %s", m.Machine, sysctlPath, e2eSteps(m))
+		} else {
+			t.Logf("settings: step 3: %s's log names %s back to Talos's default", m.Machine, sysctlPath)
+		}
+	}
 	for addr, h := range held() {
 		if v, ok := h.sysctls[e2eSettingsSysctl]; ok {
 			t.Errorf("settings: step 3: %s still holds %s=%q", addr, e2eSettingsSysctl, v)
