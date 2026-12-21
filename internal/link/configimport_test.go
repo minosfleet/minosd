@@ -32,6 +32,8 @@ type fakeImports struct {
 	// unknown makes the write of a judged read say the import is not
 	// reading (it ended between the hold and the read's end).
 	unknown bool
+	// offer is given at every poll.
+	offer *linkv1alpha1.ConfigImportOffer
 }
 
 func (f *fakeImports) Reading(_ context.Context, _ store.Queries, _ string, _ int64, request string, _ time.Time) (bool, error) {
@@ -45,7 +47,7 @@ func (f *fakeImports) Hello(_ context.Context, _ store.Queries, _ string, _ int6
 }
 
 func (f *fakeImports) Offer(context.Context, store.Queries, string, int64, time.Time) (*linkv1alpha1.ConfigImportOffer, func(), error) {
-	return nil, nil, nil
+	return f.offer, nil, nil
 }
 
 func (f *fakeImports) Result(_ context.Context, _ store.Queries, _ string, _ int64, _ string, machines []*linkv1alpha1.ConfigImportMachine, _ bool, _ time.Time) (func(context.Context, store.Queries) (bool, func(), error), error) {
@@ -96,6 +98,57 @@ func TestAReadIsTakenWholeOnlyFromTheLiveSession(t *testing.T) {
 		t.Fatalf("the live session's second machine: %v, %v", resp, err)
 	}
 	if len(f.results) != 1 || len(f.results[0]) != 2 || f.results[0][0].GetMachine() != "10.0.0.1" || f.results[0][1].GetMachine() != "10.0.0.2" {
+		t.Fatalf("handed on: %v", f.results)
+	}
+}
+
+// An import given again in its session is read from its beginning: what
+// came of the read the agent gave up is dropped at the offer, so that no
+// machine of it is there twice in the read handed on. A poll that is
+// given nothing, and one of an older session, drop nothing.
+func TestAnImportGivenAgainIsReadFromItsBeginning(t *testing.T) {
+	s := newStand(t)
+	f := &fakeImports{}
+	s.server.configImport = f
+	a, old := s.joined("cl-1", "s1")
+	live := s.granted("a new session", a.id, "s1")
+	poll := func(epoch uint64) *linkv1alpha1.ConfigImportPollResponse {
+		t.Helper()
+		resp, err := s.server.configImportPoll(context.Background(), a.id, &linkv1alpha1.ConfigImportPollRequest{Epoch: epoch, Stream: "s1"}, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	read := func(machine string) {
+		t.Helper()
+		if resp, err := s.importRead(a.id, live, "s1", machine, 3); err != nil || resp.GetTaken() == nil {
+			t.Fatalf("the machine %s: %v, %v", machine, resp, err)
+		}
+	}
+	read("10.0.0.1")
+	held := s.server.importReads.bytes
+	if resp := poll(live); resp.GetNone() == nil || s.server.importReads.bytes != held {
+		t.Errorf("a poll given nothing: %v, %d bytes held of %d", resp, s.server.importReads.bytes, held)
+	}
+	f.offer = &linkv1alpha1.ConfigImportOffer{Request: importID}
+	if resp := poll(old); resp.GetFenced() == nil || s.server.importReads.bytes != held {
+		t.Errorf("a poll of an older session: %v, %d bytes held of %d", resp, s.server.importReads.bytes, held)
+	}
+	read("10.0.0.2")
+	if resp := poll(live); resp.GetOffer().GetRequest() != importID {
+		t.Fatalf("the import was not given again: %v", resp)
+	}
+	if s.server.importReads.bytes != 0 || len(s.server.importReads.by) != 0 {
+		t.Errorf("after the import was given again the hub holds %d bytes of %d reads", s.server.importReads.bytes, len(s.server.importReads.by))
+	}
+	for _, m := range []string{"10.0.0.1", "10.0.0.2", "10.0.0.3"} {
+		if len(f.results) != 0 {
+			t.Fatalf("a read was handed on before %s: %v", m, f.results)
+		}
+		read(m)
+	}
+	if len(f.results) != 1 || len(f.results[0]) != 3 || f.results[0][0].GetMachine() != "10.0.0.1" || f.results[0][2].GetMachine() != "10.0.0.3" {
 		t.Fatalf("handed on: %v", f.results)
 	}
 }

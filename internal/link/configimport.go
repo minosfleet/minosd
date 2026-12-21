@@ -70,7 +70,8 @@ const (
 
 // importReads holds the machines of reads that have not all come yet, by
 // cluster, in memory: a read is taken whole or not at all. A new session
-// drops what an older one sent (the import is offered again).
+// drops what an older one sent, and an offer what came of the read before
+// it: the agent reads the import from its beginning.
 type importReads struct {
 	mu    sync.Mutex
 	bytes int
@@ -233,6 +234,9 @@ func (s *Server) configImportPoll(ctx context.Context, id pki.AgentIdentity, req
 	if offer == nil {
 		return &linkv1alpha1.ConfigImportPollResponse{Reply: &linkv1alpha1.ConfigImportPollResponse_None{None: &linkv1alpha1.NoConfigImport{}}}, nil
 	}
+	// The agent asks only when it sends no read: one that did not come whole
+	// was given up, and a machine of it would be there twice in the next.
+	s.importReads.dropOf(id.ClusterID, int64(req.GetEpoch()))
 	s.log.InfoContext(ctx, "link: a config import was given to the cluster's agent", "cluster", id.ClusterID, "request", offer.GetRequest(), "remote", remote)
 	return &linkv1alpha1.ConfigImportPollResponse{Reply: &linkv1alpha1.ConfigImportPollResponse_Offer{Offer: offer}}, nil
 }
