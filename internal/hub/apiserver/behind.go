@@ -56,6 +56,30 @@ func behindOf(o *server.ClusterObserved, requests []store.UpgradeRequest) []serv
 	return out
 }
 
+// readSince keeps, of what behindOf found, what was read after the upgrade
+// ended. A view gives a machine that did not answer the Talos version it was
+// last seen with. Seen before the upgrade ended, that version says nothing
+// of what came after; seen since, it goes on saying that the cluster went
+// back while the machine does not answer. The Kubernetes versions of a view
+// are only those of machines read for it.
+func readSince(behind []server.ClusterBehind, machines []server.Machine) []server.ClusterBehind {
+	var out []server.ClusterBehind
+	for _, b := range behind {
+		if b.Kind == server.UpgradeKindTalos {
+			b.Older = slices.DeleteFunc(b.Older, func(v string) bool {
+				return !slices.ContainsFunc(machines, func(m server.Machine) bool {
+					return m.Versions.Talos == v && m.LastSeenAt.After(b.EndedAt)
+				})
+			})
+			if len(b.Older) == 0 {
+				continue
+			}
+		}
+		out = append(out, b)
+	}
+	return out
+}
+
 // lastDone is the request of the kind that ended done over every machine
 // most recently, or nil.
 func lastDone(requests []store.UpgradeRequest, kind string) *store.UpgradeRequest {
@@ -80,8 +104,9 @@ func versionsOf(p *[]string) []string {
 }
 
 // withBehind sets each cluster's observed behind from the hub's upgrade
-// requests. A cluster whose requests cannot be read is left without it, and
-// the failure is logged: the read of the clusters does not fail for it.
+// requests and its machines. A cluster whose requests or machines cannot be
+// read is left without it, and the failure is logged: the read of the
+// clusters does not fail for it.
 func (s *Server) withBehind(ctx context.Context, clusters []server.Cluster) {
 	err := s.store.Read(ctx, func(q store.Queries) error {
 		for i := range clusters {
@@ -95,6 +120,15 @@ func (s *Server) withBehind(ctx context.Context, clusters []server.Cluster) {
 				continue
 			}
 			b := behindOf(o, requests)
+			if len(b) == 0 {
+				continue
+			}
+			machines, err := clusterMachines(ctx, q, clusters[i].Id)
+			if err != nil {
+				s.log.WarnContext(ctx, "the machines of a cluster could not be read", "cluster", clusters[i].Id, "error", err.Error())
+				continue
+			}
+			b = readSince(b, machines)
 			for j := range b {
 				if err := nameActors(ctx, q, &b[j].RequestedBy); err != nil {
 					return err

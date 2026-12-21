@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -347,7 +348,7 @@ func writeObservation(ctx context.Context, q store.Queries, ev *events.Batch, cl
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
-	if err := ringWentBack(ctx, q, ev, clusterID, prevView, &observed, now); err != nil {
+	if err := ringWentBack(ctx, q, ev, clusterID, prevView, &observed, slices.Collect(maps.Values(earlier)), reported, now); err != nil {
 		return err
 	}
 	switch {
@@ -681,17 +682,17 @@ func membershipKey(kind, clusterID, machineID string, now time.Time) string {
 // ringWentBack rings the bell for each kind in which the cluster is behind
 // the hub's last finished upgrade in this view and was not in the view
 // before (against the same upgrade request): once per kind and report in
-// which it first appears.
-func ringWentBack(ctx context.Context, q store.Queries, ev *events.Batch, clusterID string, before, now *server.ClusterObserved, at time.Time) error {
+// which it first appears. had and has are the machines of the two views.
+func ringWentBack(ctx context.Context, q store.Queries, ev *events.Batch, clusterID string, before, now *server.ClusterObserved, had, has []server.Machine, at time.Time) error {
 	requests, err := q.ListUpgradeRequests(ctx, clusterID)
 	if err != nil {
 		return err
 	}
 	was := map[server.UpgradeKind]string{}
-	for _, b := range behindOf(before, requests) {
+	for _, b := range readSince(behindOf(before, requests), had) {
 		was[b.Kind] = b.RequestId
 	}
-	for _, b := range behindOf(now, requests) {
+	for _, b := range readSince(behindOf(now, requests), has) {
 		if was[b.Kind] == b.RequestId {
 			continue
 		}

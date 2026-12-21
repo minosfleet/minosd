@@ -1,14 +1,18 @@
 package apiserver
 
 import (
+	"context"
 	"database/sql"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/hub/events"
+	"github.com/minosfleet/minosd/internal/link/content"
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/store"
 	"github.com/minosfleet/minosd/internal/store/sqlite"
 )
@@ -166,7 +170,7 @@ func TestTheBellRingsWhenTheClusterGoesBack(t *testing.T) {
 	report := func(v *server.ClusterObserved) {
 		t.Helper()
 		if err := db.Write(ctx, func(q store.Queries) error {
-			return ringWentBack(ctx, q, &events.Batch{}, "cl-1", last, v, v.ObservedAt)
+			return ringWentBack(ctx, q, &events.Batch{}, "cl-1", last, v, nil, nil, v.ObservedAt)
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -203,5 +207,101 @@ func TestTheBellRingsWhenTheClusterGoesBack(t *testing.T) {
 	report(view(5, "v1.36.3", "v1.37.3"))
 	if n := len(rang()); n != 2 {
 		t.Fatalf("rang %d times, want again after it was fixed and went back", n)
+	}
+}
+
+// reportView gives cluster cl-1 the view a snapshot of its agent makes, a
+// minute after the one before.
+func reportView(t *testing.T, s *Server, c *clock, v View) {
+	t.Helper()
+	c.t = c.t.Add(time.Minute)
+	o, _, err := ObservationOf(context.Background(), "cl-1", v, c.t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Observe(context.Background(), "cl-1", o); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A machine that did not answer keeps the Talos version it was last seen
+// with. Only a version read after the upgrade ended says that the cluster
+// went back: one from before it says nothing, and one from after it keeps
+// saying so while the machine does not answer, with one ring of the bell.
+func TestTalosWentBackOnlyByAVersionReadAfterTheUpgrade(t *testing.T) {
+	const old, upgraded, first, second = "v1.14.6", "v1.14.7", "10.0.0.1", "10.0.0.2"
+	// view is what the two machines answered: "" for one that did not answer.
+	view := func(one, two string) View {
+		v := View{}
+		for i, a := range []string{first, second} {
+			v.Objects = append(v.Objects, obj(a, content.KindMember, "", "controlPlane", "true", "addresses[0]", a))
+			if tag := []string{one, two}[i]; tag != "" {
+				v.Objects = append(v.Objects, obj(a, content.KindVersion, "", "tag", tag))
+			} else {
+				v.Problems = append(v.Problems, &linkv1alpha1.Problem{Machine: a, What: content.KindVersion, Code: "read-failed"})
+			}
+		}
+		return v
+	}
+	type step struct {
+		what     string
+		one, two string
+		back     bool
+		rings    int
+	}
+	for _, c := range []struct {
+		name  string
+		steps []step
+	}{
+		{"not read since the upgrade", []step{
+			{"one machine did not answer after the upgrade", upgraded, "", false, 0},
+			{"nor in the next report", upgraded, "", false, 0},
+			{"it answers", upgraded, upgraded, false, 0},
+		}},
+		{"read older since the upgrade", []step{
+			{"one machine went back", upgraded, old, true, 1},
+			{"it does not answer", upgraded, "", true, 1},
+			{"it answers, still back", upgraded, old, true, 1},
+			{"it is upgraded again", upgraded, upgraded, false, 1},
+			{"it does not answer after that", upgraded, "", false, 1},
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, clock := quietCluster(t, time.Minute, 2*time.Minute)
+			ctx := asFleetAdmin()
+			reportView(t, s, clock, view(old, old))
+			clock.t = clock.t.Add(10 * time.Minute)
+			if err := s.store.Write(ctx, func(q store.Queries) error {
+				return q.InsertUpgradeRequest(ctx, store.UpgradeRequest{ID: "up-1", ClusterID: "cl-1", Kind: string(server.UpgradeKindTalos), ToVersion: upgraded,
+					Drain: true, DrainTimeoutSeconds: 600, State: string(server.UpgradeDone), RequestedByKind: "anonymous", Machines: "[]",
+					CreatedAt: store.Micros(clock.t.Add(-10 * time.Minute)), UpdatedAt: store.Micros(clock.t), EndedAt: sql.NullInt64{Int64: store.Micros(clock.t), Valid: true}})
+			}); err != nil {
+				t.Fatal(err)
+			}
+			for _, st := range c.steps {
+				reportView(t, s, clock, view(st.one, st.two))
+				resp, err := s.GetCluster(ctx, server.GetClusterRequestObject{Id: "cl-1"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				b := resp.(server.GetCluster200JSONResponse).Body.Observed.Behind
+				if (b != nil) != st.back || (b != nil && (len(*b) != 1 || !slices.Equal((*b)[0].Older, []string{old}))) {
+					t.Errorf("%s: behind %+v, want %v", st.what, b, st.back)
+				}
+				var kinds []string
+				if err := s.store.Read(ctx, func(q store.Queries) error {
+					ns, err := q.ListNotifications(ctx)
+					for _, n := range ns {
+						kinds = append(kinds, n.Kind)
+					}
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if len(kinds) != st.rings {
+					t.Errorf("%s: the bell rang %v, want %d", st.what, kinds, st.rings)
+				}
+			}
+		})
 	}
 }
