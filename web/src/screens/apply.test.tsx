@@ -343,7 +343,7 @@ describe("applying the intent", () => {
     expect(screen.getByRole("button", { name: "Apply version 4 to 2 machines" })).toBeTruthy();
     // A text of the whole form is not validated as patches, which would refuse its `!kept`: the dialog says what holds.
     expect(screen.getByText(/Version 4 is of the whole form: the hub checked its text when it was saved/)).toBeTruthy();
-    expect(screen.getAllByText("checked when saved").length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("checked when saved")).length).toBeGreaterThan(0);
     expect(screen.queryByText(/did not answer/)).toBeNull();
     expect(validations).toBe(0);
   });
