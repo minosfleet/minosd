@@ -1100,12 +1100,9 @@ function TextFold({ intent, parts, open, hidden, children }: { intent: ClusterIn
   );
 }
 
-/** Why a node differs on a path, when the comparison says: a change made on the machine, or a value no setting names any more. */
+/** Why a node differs on a path, when the comparison says: a change made on the machine (talosctl, a person), not a save. */
 function whyOf(e: IntentReport["paths"][number], now: number): string {
-  if (e.changedOnMachine) {
-    return `changed outside minosd${e.since ? `, ${ago(e.since, now)} ago` : ""}`;
-  }
-  return e.state === "extra" && e.talosDefault ? "Talos's default at the next apply" : "";
+  return e.changedOnMachine ? `changed outside minosd${e.since ? `, ${ago(e.since, now)} ago` : ""}` : "";
 }
 
 /** The nodes behind a row's counts, by state, with their Talos versions, why each differs and the agent's messages. */
