@@ -375,7 +375,7 @@ func TestAMatchTargetIsKeptInOneFormAndRefusesTheUUID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p, refused := resp.(server.CreateIntentLayer422ApplicationProblemPlusJSONResponse); !refused || p.Detail == nil || !strings.Contains(*p.Detail, "patches form only") {
+	if p, refused := resp.(server.CreateIntentLayer422ApplicationProblemPlusJSONResponse); !refused || p.Detail == nil || *p.Detail != matchWholeForm {
 		t.Errorf("a match target on an intent of the whole form, not refused for its form: %#v", resp)
 	}
 }
