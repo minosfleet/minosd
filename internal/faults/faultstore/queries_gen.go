@@ -128,6 +128,14 @@ func (q queries) DeleteIntentLayer(a0 context.Context, a1 string, a2 string) (bo
 	return q.q.DeleteIntentLayer(a0, a1, a2)
 }
 
+func (q queries) DeleteIntentMemberMatch(a0 context.Context, a1 string, a2 string) (bool, error) {
+	if err := q.s.step(Statement, "DeleteIntentMemberMatch"); err != nil {
+		var zero bool
+		return zero, err
+	}
+	return q.q.DeleteIntentMemberMatch(a0, a1, a2)
+}
+
 func (q queries) DeleteIntentReport(a0 context.Context, a1 string) (bool, error) {
 	if err := q.s.step(Statement, "DeleteIntentReport"); err != nil {
 		var zero bool
@@ -791,6 +799,14 @@ func (q queries) ListIntentMatches(a0 context.Context, a1 string) ([]store.Inten
 	return q.q.ListIntentMatches(a0, a1)
 }
 
+func (q queries) ListIntentMemberMatches(a0 context.Context, a1 string) ([]store.IntentMemberMatch, error) {
+	if err := q.s.step(Statement, "ListIntentMemberMatches"); err != nil {
+		var zero []store.IntentMemberMatch
+		return zero, err
+	}
+	return q.q.ListIntentMemberMatches(a0, a1)
+}
+
 func (q queries) ListIntentReports(a0 context.Context, a1 string) ([]store.IntentReport, error) {
 	if err := q.s.step(Statement, "ListIntentReports"); err != nil {
 		var zero []store.IntentReport
@@ -1148,6 +1164,14 @@ func (q queries) SetClusterAgentIntentMatch(a0 context.Context, a1 string, a2 in
 	return q.q.SetClusterAgentIntentMatch(a0, a1, a2)
 }
 
+func (q queries) SetClusterAgentIntentMembers(a0 context.Context, a1 string, a2 int64) (bool, error) {
+	if err := q.s.step(Statement, "SetClusterAgentIntentMembers"); err != nil {
+		var zero bool
+		return zero, err
+	}
+	return q.q.SetClusterAgentIntentMembers(a0, a1, a2)
+}
+
 func (q queries) SetClusterAgentIntentSettings(a0 context.Context, a1 string, a2 int64) (bool, error) {
 	if err := q.s.step(Statement, "SetClusterAgentIntentSettings"); err != nil {
 		var zero bool
@@ -1332,6 +1356,13 @@ func (q queries) UpsertIntentMatch(a0 context.Context, a1 store.IntentMatch) err
 		return err
 	}
 	return q.q.UpsertIntentMatch(a0, a1)
+}
+
+func (q queries) UpsertIntentMemberMatch(a0 context.Context, a1 store.IntentMemberMatch) error {
+	if err := q.s.step(Statement, "UpsertIntentMemberMatch"); err != nil {
+		return err
+	}
+	return q.q.UpsertIntentMemberMatch(a0, a1)
 }
 
 func (q queries) UpsertMachine(a0 context.Context, a1 store.Machine) error {

@@ -131,6 +131,7 @@ type Cluster struct {
 	AgentApplyReadsEpoch        int64
 	AgentIntentMatchEpoch       int64
 	AgentIntentSettingsEpoch    int64
+	AgentIntentMembersEpoch     int64
 }
 
 type ClusterComponent struct {
@@ -176,6 +177,8 @@ type ClusterIntent struct {
 	Form        string
 	MachineIds  sql.NullString
 	Contract    string
+	Members     string
+	CoversBy    string
 }
 
 type ClusterIntentHistory struct {
@@ -191,6 +194,8 @@ type ClusterIntentHistory struct {
 	Form        string
 	MachineIds  sql.NullString
 	Contract    string
+	Members     string
+	CoversBy    string
 }
 
 type ClusterIntentLayer struct {
@@ -209,6 +214,15 @@ type ClusterIntentLayer struct {
 type ClusterIntentMatch struct {
 	LayerID    string
 	ClusterID  string
+	KeysDigest string
+	State      string
+	Machines   string
+	HeardAt    int64
+}
+
+type ClusterIntentMemberMatch struct {
+	ClusterID  string
+	MemberID   string
 	KeysDigest string
 	State      string
 	Machines   string

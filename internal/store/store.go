@@ -247,6 +247,10 @@ type Cluster struct {
 	// agent said it builds an intent of the settings form; 0 when its last
 	// Hello did not (SetClusterAgentIntentSettings).
 	AgentIntentSettingsEpoch int64
+	// AgentIntentMembersEpoch is the session epoch in whose Hello the
+	// agent said it matches the members of an intent; 0 when its last
+	// Hello did not (SetClusterAgentIntentMembers).
+	AgentIntentMembersEpoch int64
 }
 
 // The values of Cluster.ApplySetting and Cluster.AgentMode.
@@ -585,6 +589,17 @@ type IntentMatch struct {
 	HeardAt    int64
 }
 
+// IntentMemberMatch is what the agent last said of a member of the
+// cluster's intent (a cache): as IntentMatch, by the member's id.
+type IntentMemberMatch struct {
+	ClusterID  string
+	MemberID   string
+	KeysDigest string
+	State      string
+	Machines   string
+	HeardAt    int64
+}
+
 // The values of IntentMatch.State.
 const (
 	IntentMatchMatched = "matched"
@@ -631,7 +646,20 @@ type ClusterIntent struct {
 	// settings form is a difference from, as "1.14"; "" for the other
 	// forms.
 	Contract string
+	// Members are the machines an intent of the settings form is of, named
+	// by keys, as JSON (IntentMembersJSON): "[]" for none.
+	Members string
+	// CoversBy says how the machines a version covers are read: CoversImport
+	// (MachineIds) or CoversMatch (the machines its members are matched to,
+	// read when asked); any other value covers none.
+	CoversBy string
 }
+
+// The values of ClusterIntent.CoversBy.
+const (
+	CoversImport = "import"
+	CoversMatch  = "match"
+)
 
 // ClusterLead is who changes a cluster's configuration (minosd-owned): the
 // hub, or an external writer named by the owner's label and its one token.
@@ -725,6 +753,9 @@ type IntentVersion struct {
 	MachineIds sql.NullString
 	// Contract is the version's contract (as on the intent).
 	Contract string
+	// Members and CoversBy are the version's (as on the intent).
+	Members  string
+	CoversBy string
 }
 
 // IntentLayer is a targeted layer of a cluster's intent (minosd-owned):
@@ -1170,6 +1201,9 @@ type Queries interface {
 	// SetClusterAgentIntentMatch writes the session's epoch when a Hello
 	// said the agent matches layers by keys, 0 when it did not.
 	SetClusterAgentIntentMatch(ctx context.Context, id string, epoch int64) (bool, error)
+	// SetClusterAgentIntentMembers writes the session's epoch when a Hello
+	// said the agent matches members, 0 when it did not.
+	SetClusterAgentIntentMembers(ctx context.Context, id string, epoch int64) (bool, error)
 	// SetClusterAgentApplyReads writes the session's epoch when a Hello
 	// said the agent checks a machine against its read, 0 otherwise.
 	SetClusterAgentApplyReads(ctx context.Context, id string, epoch int64) (bool, error)
@@ -1321,6 +1355,15 @@ type Queries interface {
 	UpsertIntentMatch(ctx context.Context, m IntentMatch) error
 	// ListIntentMatches lists what the agent said of the cluster's layers.
 	ListIntentMatches(ctx context.Context, clusterID string) ([]IntentMatch, error)
+	// UpsertIntentMemberMatch keeps what the agent said of a member, in
+	// place of what it said before.
+	UpsertIntentMemberMatch(ctx context.Context, m IntentMemberMatch) error
+	// ListIntentMemberMatches lists what the agent said of the cluster's
+	// members.
+	ListIntentMemberMatches(ctx context.Context, clusterID string) ([]IntentMemberMatch, error)
+	// DeleteIntentMemberMatch drops what the agent said of a member the
+	// intent no longer has.
+	DeleteIntentMemberMatch(ctx context.Context, clusterID, memberID string) (bool, error)
 	UpsertMachine(ctx context.Context, m Machine) error
 	GetMachine(ctx context.Context, id string) (Machine, error)
 	ListMachines(ctx context.Context) ([]Machine, error)

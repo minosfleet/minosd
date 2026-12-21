@@ -55,6 +55,23 @@ func (q *Queries) DeleteClusterReadFailure(ctx context.Context, clusterID string
 	return err
 }
 
+const deleteIntentMemberMatch = `-- name: DeleteIntentMemberMatch :execrows
+DELETE FROM cluster_intent_member_matches WHERE cluster_id = ? AND member_id = ?
+`
+
+type DeleteIntentMemberMatchParams struct {
+	ClusterID string
+	MemberID  string
+}
+
+func (q *Queries) DeleteIntentMemberMatch(ctx context.Context, arg DeleteIntentMemberMatchParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteIntentMemberMatch, arg.ClusterID, arg.MemberID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteMachine = `-- name: DeleteMachine :execrows
 DELETE FROM machines WHERE id = ?
 `
@@ -337,6 +354,40 @@ func (q *Queries) ListIntentMatches(ctx context.Context, clusterID string) ([]Cl
 	return items, nil
 }
 
+const listIntentMemberMatches = `-- name: ListIntentMemberMatches :many
+SELECT cluster_id, member_id, keys_digest, state, machines, heard_at FROM cluster_intent_member_matches WHERE cluster_id = ? ORDER BY member_id
+`
+
+func (q *Queries) ListIntentMemberMatches(ctx context.Context, clusterID string) ([]ClusterIntentMemberMatch, error) {
+	rows, err := q.db.QueryContext(ctx, listIntentMemberMatches, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClusterIntentMemberMatch{}
+	for rows.Next() {
+		var i ClusterIntentMemberMatch
+		if err := rows.Scan(
+			&i.ClusterID,
+			&i.MemberID,
+			&i.KeysDigest,
+			&i.State,
+			&i.Machines,
+			&i.HeardAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMachines = `-- name: ListMachines :many
 SELECT id, cluster_id, doc FROM machines ORDER BY id
 `
@@ -477,6 +528,33 @@ func (q *Queries) UpsertIntentMatch(ctx context.Context, arg UpsertIntentMatchPa
 	_, err := q.db.ExecContext(ctx, upsertIntentMatch,
 		arg.LayerID,
 		arg.ClusterID,
+		arg.KeysDigest,
+		arg.State,
+		arg.Machines,
+		arg.HeardAt,
+	)
+	return err
+}
+
+const upsertIntentMemberMatch = `-- name: UpsertIntentMemberMatch :exec
+INSERT INTO cluster_intent_member_matches (cluster_id, member_id, keys_digest, state, machines, heard_at) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (cluster_id, member_id) DO UPDATE SET keys_digest = excluded.keys_digest, state = excluded.state,
+    machines = excluded.machines, heard_at = excluded.heard_at
+`
+
+type UpsertIntentMemberMatchParams struct {
+	ClusterID  string
+	MemberID   string
+	KeysDigest string
+	State      string
+	Machines   string
+	HeardAt    int64
+}
+
+func (q *Queries) UpsertIntentMemberMatch(ctx context.Context, arg UpsertIntentMemberMatchParams) error {
+	_, err := q.db.ExecContext(ctx, upsertIntentMemberMatch,
+		arg.ClusterID,
+		arg.MemberID,
 		arg.KeysDigest,
 		arg.State,
 		arg.Machines,
