@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1558,5 +1559,34 @@ func TestDetachNamesTheMachinesItDidNotComeTo(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestAttachAgainKeepsTheRecordOfAMachineThatIsAway: a control plane
+// machine that is off, its Node deleted, while attach runs again stays in
+// the record, and attach says so; when it returns, detach puts it back.
+func TestAttachAgainKeepsTheRecordOfAMachineThatIsAway(t *testing.T) {
+	f, a := attachedThree(t)
+	all := f.nodes
+	f.nodes = slices.DeleteFunc(slices.Clone(all), func(n Node) bool { return n.Name == "cp-3" })
+	m, dir := writtenMaterial(t, Line114)
+	var out bytes.Buffer
+	if err := a.Apply(context.Background(), m, dir, &out); err != nil {
+		t.Fatalf("attach again: %v", err)
+	}
+	if !strings.Contains(out.String(), "NOT A CONTROL PLANE NODE OF THIS CLUSTER NOW: 10.6.0.5 (cp-3)") {
+		t.Errorf("attach says nothing of the machine that is away:\n%s", out.String())
+	}
+	if own, err := LoadRecordFile(filepath.Join(dir, FileRecord)); err == nil && own.machine("cp-3") != nil {
+		t.Error("the owner's file of this run names a machine this run did not read")
+	}
+	f.nodes = all
+	plan, err := a.BuildPlan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := a.Detach(context.Background(), plan, &out); err != nil || f.state("10.6.0.5").Enabled || f.nsExists {
+		t.Errorf("detach: %v; cp-3 on: %v, the namespace there: %v\n%s", err, f.state("10.6.0.5").Enabled, f.nsExists, out.String())
 	}
 }
