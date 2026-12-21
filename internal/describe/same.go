@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"strconv"
 )
 
@@ -11,13 +12,15 @@ import (
 const maxDifferences = 10
 
 // Differences says how got differs from ref, the reference a move of the
-// lead to an external writer waits for: the versions and the contract,
-// then what the hub would write into the intent, layer by layer in the
-// order a machine takes them, each with its target and text byte for byte.
-// Nothing else counts: comments, the files' names and order and the
-// machines' names are the writer's own. Empty when they are the same; at
-// most maxDifferences entries, and a last one that says how many more. A
-// description that does not render (replace) differs by that.
+// lead to an external writer waits for: the versions and the contract, the
+// base, with a generated one the machines described (their keys and roles:
+// the intent covers those machines alone), then what the hub would write
+// into the intent, layer by layer in the order a machine takes them, each
+// with its target and text byte for byte. Nothing else counts: comments,
+// the files' names and order and the machines' names are the writer's own.
+// Empty when they are the same; at most maxDifferences entries, and a last
+// one that says how many more. A description that does not render (replace)
+// differs by that.
 func Differences(ref, got *Description) []string {
 	var out []string
 	add := func(format string, a ...any) {
@@ -27,9 +30,23 @@ func Differences(ref, got *Description) []string {
 		{"versions.talos", ref.Versions.Talos, got.Versions.Talos},
 		{"versions.kubernetes", ref.Versions.Kubernetes, got.Versions.Kubernetes},
 		{"versions.contract", ref.Versions.Contract, got.Versions.Contract},
+		{"base", ref.Base, got.Base},
 	} {
 		if v.ref != v.got {
 			add("%s is %s in the hub, %s in the version sent", v.field, v.ref, v.got)
+		}
+	}
+	if ref.Base == BaseGenerated && got.Base == BaseGenerated {
+		rm, gm := ref.covered(), got.covered()
+		for _, m := range rm {
+			if !slices.Contains(gm, m) {
+				add("machine %s is described in the hub and not in the version sent", m)
+			}
+		}
+		for _, m := range gm {
+			if !slices.Contains(rm, m) {
+				add("machine %s is described in the version sent and not in the hub", m)
+			}
 		}
 	}
 	rl, rps := ref.IntentLayers()
@@ -62,9 +79,9 @@ func Differences(ref, got *Description) []string {
 	return out
 }
 
-// Fingerprint is SHA-256 over what Differences compares: the versions and
-// the contract, then each rendered layer's target and text in order, each
-// field prefixed with its length, so that two descriptions with one
+// Fingerprint is SHA-256 over what Differences compares: the versions, the
+// contract and the base, a generated one's machines, then each rendered
+// layer's target and text in order, each field prefixed with its length, so that two descriptions with one
 // fingerprint have no differences. A description that does not render has
 // the fingerprint of its first problem.
 func Fingerprint(d *Description) string {
@@ -72,8 +89,15 @@ func Fingerprint(d *Description) string {
 	field := func(v string) {
 		h.Write([]byte(strconv.Itoa(len(v)) + ":" + v))
 	}
-	for _, v := range []string{d.Versions.Talos, d.Versions.Kubernetes, d.Versions.Contract} {
+	for _, v := range []string{d.Versions.Talos, d.Versions.Kubernetes, d.Versions.Contract, d.Base} {
 		field(v)
+	}
+	if d.Base == BaseGenerated {
+		ms := d.covered()
+		field(strconv.Itoa(len(ms)))
+		for _, m := range ms {
+			field(m)
+		}
 	}
 	layers, problems := d.IntentLayers()
 	if problems != nil {
@@ -90,6 +114,17 @@ func Fingerprint(d *Description) string {
 		}
 	}
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// covered are the machines described, by key and role, in one order
+// whatever the file's.
+func (d *Description) covered() []string {
+	out := make([]string, 0, len(d.Machines))
+	for _, m := range d.Machines {
+		out = append(out, fmt.Sprintf("%s %s (%s)", m.Match.Key, m.Match.Value, m.Role))
+	}
+	slices.Sort(out)
+	return out
 }
 
 // target names where a rendered layer goes, as the differences say it.

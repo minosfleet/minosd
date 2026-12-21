@@ -5016,8 +5016,8 @@ type ClusterLeadReplace struct {
 	// etag read with the offer, not "*", so that what is taken is what was seen (a newer offer
 	// changes the etag: 412). 409 noOffer when there is none, or when the hub's side (its
 	// description, or the intent when there is none) changed since the offer was compared with it.
-	// A take binds the versions and the rendered layers; the description's other fields are saved
-	// as the writer sends them.
+	// A take binds the versions, the base, the machines of a generated one and the rendered layers;
+	// the description's other fields are saved as the writer sends them.
 	TakeOffer *bool `json:"takeOffer,omitempty"`
 
 	// WriterId For an external writer: the id of the token that alone sends the cluster's description, one of

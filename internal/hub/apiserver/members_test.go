@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/auth"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/intent/validate"
 	"github.com/minosfleet/minosd/internal/link/content"
@@ -731,5 +732,64 @@ func TestAnApplyOfARefusedDescribedIntentDoesNotSayToWait(t *testing.T) {
 	p, ok := h.createVersion(h.intentRow().Version).(server.CreateApplyRequest409ApplicationProblemPlusJSONResponse)
 	if !ok || p.Conflict != server.ApplyConflictIntentRefused || p.Detail == nil || !strings.Contains(*p.Detail, "correct that file and push it") {
 		t.Errorf("the apply: %#v, want 409 %s that names the description", p, server.ApplyConflictIntentRefused)
+	}
+}
+
+// The lead moves to a writer only on a version that gives the same
+// intent: one of another base, or with a generated base of other machines,
+// is refused with the difference named, and nothing is saved.
+func TestTheLeadStaysOnAVersionOfAnotherBaseOrOtherMachines(t *testing.T) {
+	base := func(from string) server.ClusterDescriptionWrite {
+		body := genDescription()
+		*body.Files[0].Text = strings.Replace(*body.Files[0].Text, "base: generated", "base: "+from, 1)
+		return body
+	}
+	more := genDescription()
+	*more.Files[0].Text = strings.Replace(*more.Files[0].Text, "  layers:", "    - {name: wk-2, match: {hostname: node-2}, role: worker}\n  layers:", 1)
+	for _, c := range []struct {
+		name      string
+		hub, sent server.ClusterDescriptionWrite
+		want      string
+	}{
+		{"another base", base("imported"), base("generated"), "base is imported in the hub, generated in the version sent"},
+		{"a machine more", base("generated"), more, "machine hostname node-2 (worker) is described in the version sent and not in the hub"},
+		{"the same", base("generated"), base("generated"), ""},
+	} {
+		h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3", "10.5.0.4")
+		h.agentBuildsMembers(true)
+		made, err := h.s.CreateClusterDescription(h.ctx, server.CreateClusterDescriptionRequestObject{ClusterId: "cl-1", Body: &c.hub})
+		if err != nil {
+			t.Fatal(err)
+		}
+		kept, ok := made.(server.CreateClusterDescription201JSONResponse)
+		if !ok {
+			t.Fatalf("%s: the hub's description: %#v", c.name, made)
+		}
+		h.write(func(q store.Queries) error {
+			return q.PutClusterLead(h.ctx, store.ClusterLead{ClusterID: "cl-1", LeadBy: store.LeadExternal, State: store.LeadPending, Source: "git", TokenID: "tk-1",
+				ChangedByKind: "anonymous", ChangedAt: store.Micros(h.clock), OfferDifferences: "[]", Etag: "l1"})
+		})
+		before := h.intentRow()
+		writer := auth.WithPrincipal(h.ctx, &auth.Principal{Kind: auth.KindToken, UserID: "us-1", TokenID: "tk-1", Grants: []auth.Grant{{Role: auth.Operator, Clusters: []string{"cl-1"}}}})
+		resp, err := h.s.ReplaceClusterDescription(writer, server.ReplaceClusterDescriptionRequestObject{ClusterId: "cl-1",
+			Params: server.ReplaceClusterDescriptionParams{IfMatch: quoteETag(kept.Body.Etag)}, Body: &c.sent})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var l store.ClusterLead
+		h.write(func(q store.Queries) (err error) { l, err = leadOf(h.ctx, q, "cl-1"); return err })
+		if c.want == "" {
+			if _, ok := resp.(server.ReplaceClusterDescription200JSONResponse); !ok || l.State != store.LeadActive {
+				t.Errorf("%s: %T, lead %s, want 200 and active", c.name, resp, l.State)
+			}
+			continue
+		}
+		p, ok := resp.(server.ReplaceClusterDescription409ApplicationProblemPlusJSONResponse)
+		if !ok || p.Type == nil || *p.Type != leadNotEqualType || !strings.Contains(*p.Detail, c.want) || !strings.Contains(l.OfferDifferences, c.want) {
+			t.Errorf("%s: %T, lead %s, offer %s, want 409 and an offer that say %q", c.name, resp, l.State, l.OfferDifferences, c.want)
+		}
+		if after := h.intentRow(); l.State != store.LeadPending || after.Version != before.Version || after.Form != before.Form {
+			t.Errorf("%s: lead %s, intent version %d of form %q, was %d of %q", c.name, l.State, after.Version, after.Form, before.Version, before.Form)
+		}
 	}
 }
