@@ -318,9 +318,14 @@ func requestWarnings(machines []server.Machine, ids []string, s intentSet, held 
 	return intent.Warnings(livelist.Union(classes...)), notApplied, true
 }
 
-// acknowledgedOf are the warnings a request acknowledged, in the list's
-// order; a word this hub does not know is an error (the column holds only
-// words the hub wrote).
+// hubWords are the warnings the hub alone gives, of what it read of the
+// machines (overwritesChange): no change of the agent carries one, and the
+// agent passes them over (livelist.Known).
+var hubWords = []livelist.Word{livelist.Word(server.ApplyWarningOverwritesChange)}
+
+// acknowledgedOf are the warnings a request acknowledged: the agent's in
+// the list's order, then the hub's own; a word this hub does not know is
+// an error (the column holds only words the hub wrote).
 func acknowledgedOf(r store.ApplyRequest) ([]livelist.Word, error) {
 	if !r.AcknowledgedWarnings.Valid {
 		return nil, nil
@@ -330,13 +335,24 @@ func acknowledgedOf(r store.ApplyRequest) ([]livelist.Word, error) {
 		return nil, err
 	}
 	var cs []livelist.Class
+	hub := map[livelist.Word]bool{}
 	for _, w := range words {
-		if !livelist.IsWord(w) {
+		switch {
+		case livelist.IsWord(w):
+			cs = append(cs, livelist.Class{Words: []livelist.Word{livelist.Word(w)}})
+		case slices.Contains(hubWords, livelist.Word(w)):
+			hub[livelist.Word(w)] = true
+		default:
 			return nil, fmt.Errorf("apply request %s: an acknowledged warning the hub does not know", r.ID)
 		}
-		cs = append(cs, livelist.Class{Words: []livelist.Word{livelist.Word(w)}})
 	}
-	return livelist.Union(cs...), nil
+	out := livelist.Union(cs...)
+	for _, w := range hubWords {
+		if hub[w] {
+			out = append(out, w)
+		}
+	}
+	return out, nil
 }
 
 func pathText(p *string) string {
