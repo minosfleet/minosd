@@ -28,3 +28,7 @@ updated still names the old ones. Applied, it puts the old images back
   names `talosctl` for it.
 - Starting the upgrade from the file waits for the description as an
   API resource.
+
+Later: 2026-12-22: a version equal to the newest while a machine still
+runs an older one is "an upgrade", from the oldest version, and no
+longer "as the cluster runs".

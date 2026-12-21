@@ -10,9 +10,10 @@ import (
 type Verdict string
 
 const (
-	// Same: the cluster runs the declared version.
+	// Same: every machine of the cluster runs the declared version.
 	Same Verdict = "same"
-	// Upgrade: the declared version is newer than the cluster runs.
+	// Upgrade: the declared version is newer than the cluster runs, or than
+	// some machines run while others are on it: an upgrade half done.
 	Upgrade Verdict = "upgrade"
 	// Older: the declared version is older than the cluster runs, and the
 	// description does not say allowDowngrade.
@@ -29,7 +30,9 @@ type VersionPlan struct {
 	Declared string
 	// Runs is the newest version the cluster reports, or the version the
 	// hub's last finished upgrade of the kind went to when that is newer:
-	// a cluster that went back is judged by where it was upgraded to.
+	// a cluster that went back is judged by where it was upgraded to. When
+	// that is the declared version and machines are left on older ones, it
+	// is the oldest of those.
 	Runs    string
 	Verdict Verdict
 }
@@ -65,6 +68,11 @@ func planOne(kind, declared string, s Seen, allow bool) VersionPlan {
 		p.Verdict = Unknown
 	case c == 0:
 		p.Verdict = Same
+		for _, v := range s.Versions {
+			if semver.IsValid(v) && semver.Compare(v, p.Runs) < 0 {
+				p.Runs, p.Verdict = v, Upgrade
+			}
+		}
 	case c > 0:
 		p.Verdict = Upgrade
 	case allow:
