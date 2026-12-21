@@ -370,6 +370,16 @@ message HelloRequest {
   // for intent_whole), and to any other answers NoIntent. A hub that does
   // not know the field ignores it.
   bool intent_settings = 22;
+
+  // The agent matches the members of an intent of the settings form
+  // (ClusterIntent.members) as it matches layers by keys, roles included,
+  // says each member's outcome in IntentMatch (members), and in the manage
+  // mode writes a machine of such an intent only while a member's keys
+  // give that machine alone, read again before each machine's write. A hub
+  // gives an intent with members only to the session whose Hello said so
+  // (it keeps the epoch, as for intent_match), and to any other answers
+  // NoIntent. A hub that does not know the field ignores it.
+  bool intent_members = 23;
 }
 
 message HelloResponse {
@@ -730,6 +740,25 @@ message ClusterIntent {
   // of the settings form without one, or with one it does not make bases
   // for.
   string contract = 7;
+  // Only with form "settings", and only to a session whose Hello said
+  // intent_members: the machines the intent is of, named by keys (a
+  // cluster description's machines). The intent then reaches only the
+  // machines its members are matched to: a machine no member names is not
+  // compared against it and never written by an apply of it. At most
+  // 1000.
+  repeated IntentMember members = 8;
+}
+
+// A machine an intent of the settings form is of, named by keys: no text,
+// it writes nothing by itself. A member whose keys match no machine, or
+// several, or one of the other role, reaches none, and blocks nothing.
+message IntentMember {
+  // The member's id, as the hub names it: 1 to 64 characters, never a
+  // layer's id.
+  string id = 1;
+  // Its keys and role, and the machine the hub holds it to (resolved), as
+  // for a layer by keys.
+  IntentLayerMatch match = 2;
 }
 
 // A field an intent removes: Talos's "$patch: delete" on that field of
@@ -1841,6 +1870,10 @@ message IntentMatchRequest {
   // the keys alone: the hub keeps the layers that say a role as matched by
   // an outdated agent, which reach no machine, and the rest as said.
   bool roles = 6;
+  // One entry per member of the intent (ClusterIntent.members), each
+  // once, at most 1000; `layer` names the member's id. Only for an intent
+  // with members.
+  repeated IntentMatchOutcome members = 7;
 }
 
 message IntentMatchResponse {
