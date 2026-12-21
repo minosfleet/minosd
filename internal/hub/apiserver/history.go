@@ -2,8 +2,8 @@ package apiserver
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/history"
@@ -79,21 +79,11 @@ func (s *Server) ListClusterHistory(ctx context.Context, req server.ListClusterH
 				SavedAt: store.Time(r.SavedAt),
 			}
 		}
-		all, err := q.ListChanges(ctx)
-		if err != nil {
+		var changes []server.Change
+		if err := eachChange(ctx, q, req.ClusterId, store.ChangesFromStart(false, changesBatch), nil, func(c server.Change) { changes = append(changes, c) }); err != nil {
 			return err
 		}
-		var changes []server.Change
-		for _, row := range all {
-			if row.ClusterID != req.ClusterId {
-				continue
-			}
-			var c server.Change
-			if err := json.Unmarshal([]byte(row.Doc), &c); err != nil {
-				return fmt.Errorf("change %s: %w", row.ID, err)
-			}
-			changes = append(changes, c)
-		}
+		slices.SortFunc(changes, func(a, b server.Change) int { return strings.Compare(a.Id, b.Id) })
 		machines, err := clusterMachines(ctx, q, req.ClusterId)
 		if err != nil {
 			return err

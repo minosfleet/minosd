@@ -197,12 +197,81 @@ func (q *Queries) InsertChange(ctx context.Context, arg InsertChangeParams) erro
 	return err
 }
 
-const listChanges = `-- name: ListChanges :many
-SELECT id, cluster_id, observed_at, doc FROM changes ORDER BY id
+const listClusterChangesNewestFirst = `-- name: ListClusterChangesNewestFirst :many
+SELECT id, cluster_id, observed_at, doc FROM changes
+WHERE cluster_id = $1 AND observed_at <= $2
+  AND (observed_at < $2 OR id > $3)
+ORDER BY observed_at DESC, id
+LIMIT $4::bigint
 `
 
-func (q *Queries) ListChanges(ctx context.Context) ([]Change, error) {
-	rows, err := q.db.QueryContext(ctx, listChanges)
+type ListClusterChangesNewestFirstParams struct {
+	ClusterID string
+	AfterTime int64
+	AfterID   string
+	MaxRows   int64
+}
+
+func (q *Queries) ListClusterChangesNewestFirst(ctx context.Context, arg ListClusterChangesNewestFirstParams) ([]Change, error) {
+	rows, err := q.db.QueryContext(ctx, listClusterChangesNewestFirst,
+		arg.ClusterID,
+		arg.AfterTime,
+		arg.AfterID,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Change{}
+	for rows.Next() {
+		var i Change
+		if err := rows.Scan(
+			&i.ID,
+			&i.ClusterID,
+			&i.ObservedAt,
+			&i.Doc,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listClusterChangesOldestFirst = `-- name: ListClusterChangesOldestFirst :many
+
+SELECT id, cluster_id, observed_at, doc FROM changes
+WHERE cluster_id = $1 AND observed_at >= $2
+  AND (observed_at > $2 OR id > $3)
+ORDER BY observed_at, id
+LIMIT $4::bigint
+`
+
+type ListClusterChangesOldestFirstParams struct {
+	ClusterID string
+	AfterTime int64
+	AfterID   string
+	MaxRows   int64
+}
+
+// The changes of a cluster are read a bounded number at a time, in the order
+// of the time they were observed and then of id, from the change after
+// (after_time, after_id). The first bound on the time is what the index on
+// (cluster_id, observed_at) starts at.
+func (q *Queries) ListClusterChangesOldestFirst(ctx context.Context, arg ListClusterChangesOldestFirstParams) ([]Change, error) {
+	rows, err := q.db.QueryContext(ctx, listClusterChangesOldestFirst,
+		arg.ClusterID,
+		arg.AfterTime,
+		arg.AfterID,
+		arg.MaxRows,
+	)
 	if err != nil {
 		return nil, err
 	}

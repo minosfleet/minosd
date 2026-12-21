@@ -62,8 +62,24 @@ RETURNING id;
 -- name: GetChange :one
 SELECT * FROM changes WHERE id = $1;
 
--- name: ListChanges :many
-SELECT * FROM changes ORDER BY id;
+-- The changes of a cluster are read a bounded number at a time, in the order
+-- of the time they were observed and then of id, from the change after
+-- (after_time, after_id). The first bound on the time is what the index on
+-- (cluster_id, observed_at) starts at.
+
+-- name: ListClusterChangesOldestFirst :many
+SELECT * FROM changes
+WHERE cluster_id = sqlc.arg(cluster_id) AND observed_at >= sqlc.arg(after_time)
+  AND (observed_at > sqlc.arg(after_time) OR id > sqlc.arg(after_id))
+ORDER BY observed_at, id
+LIMIT sqlc.arg(max_rows)::bigint;
+
+-- name: ListClusterChangesNewestFirst :many
+SELECT * FROM changes
+WHERE cluster_id = sqlc.arg(cluster_id) AND observed_at <= sqlc.arg(after_time)
+  AND (observed_at < sqlc.arg(after_time) OR id > sqlc.arg(after_id))
+ORDER BY observed_at DESC, id
+LIMIT sqlc.arg(max_rows)::bigint;
 
 -- name: UpsertClusterReadFailure :exec
 -- A word heard again keeps when the failure began.
