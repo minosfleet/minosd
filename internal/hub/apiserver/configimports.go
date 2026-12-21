@@ -568,7 +568,10 @@ func (s *Server) SaveConfigImport(ctx context.Context, req server.SaveConfigImpo
 			action = server.Updated
 		}
 		ev.Publish(server.ResourceKindClusterIntent, next.ID, action, req.ClusterId)
-		view := intentView(next)
+		view, err := intentViewIn(ctx, q, next)
+		if err != nil {
+			return err
+		}
 		// The record keeps no text: a replay reads it from the version.
 		kept := view
 		kept.Patches = nil
@@ -625,7 +628,7 @@ func (s *Server) saveParts(ctx context.Context, q store.Queries, ev *events.Batc
 		}
 		ev.Publish(server.ResourceKindIntentLayer, l.ID, server.Created, clusterID)
 	}
-	return s.saveIntentContract(ctx, q, clusterID, text, "", form, prev, covers, contract)
+	return s.saveIntentContract(ctx, q, clusterID, text, "", form, prev, imported(covers), contract)
 }
 
 // replayText puts back into a replayed answer the text its idempotency

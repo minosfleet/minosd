@@ -377,7 +377,7 @@ func (s *Server) planResolution(ctx context.Context, clusterID, importID string,
 	for _, rep := range reports {
 		byMachine[rep.MachineID] = rep
 	}
-	covered := coveredMachines(set.MachineIds)
+	covered := set.covered()
 	r := &resolver{texts: map[string]string{}, own: map[string]string{}, machines: map[string]*resolveMachine{}, expect: map[string][]wholeimport.Valued{}, broadOK: true}
 	out := &resolution{version: set.Version, digest: set.digest, text: set.Patches, readAt: row.ReadAt.Int64, r: r, layers: map[string]store.IntentLayer{}}
 	for _, l := range set.layers {
@@ -736,12 +736,15 @@ func (s *Server) ResolveConfigImport(ctx context.Context, req server.ResolveConf
 		if err != nil {
 			return err
 		}
-		next, err := s.saveIntentCovering(ctx, q, req.ClusterId, text, "", string(server.IntentFormWhole), &cur.ClusterIntent, store.NullString(ptr(string(covers))))
+		next, err := s.saveIntentCovering(ctx, q, req.ClusterId, text, "", string(server.IntentFormWhole), &cur.ClusterIntent, imported(store.NullString(ptr(string(covers)))))
 		if err != nil {
 			return err
 		}
 		ev.Publish(server.ResourceKindClusterIntent, next.ID, server.Updated, req.ClusterId)
-		view := intentView(next)
+		view, err := intentViewIn(ctx, q, next)
+		if err != nil {
+			return err
+		}
 		// The record keeps no text: a replay reads it from the version.
 		kept := view
 		kept.Patches = nil

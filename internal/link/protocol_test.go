@@ -82,7 +82,10 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// form is data of the same kind: which of Talos's generated bases
 		// the settings are a difference from; the agent takes only one it
 		// makes bases for.
-		"AgentLink.Intent": "fenced intent.contract intent.digest intent.form intent.layers.digest intent.layers.id intent.layers.labels.labels.key intent.layers.labels.labels.value intent.layers.machine.address intent.layers.match.address intent.layers.match.hostname intent.layers.match.mac intent.layers.match.resolved intent.layers.match.role intent.layers.match.serial intent.layers.patches intent.layers.position intent.layers.rank intent.layers.removals.api_version intent.layers.removals.kind intent.layers.removals.name intent.layers.removals.names intent.layers.role.role intent.patches intent.removals.api_version intent.removals.kind intent.removals.name intent.removals.names intent.version none",
+		// The members of an intent saved from a description are data too:
+		// which machines, by keys and role, the intent is of. They narrow
+		// what an apply may reach; they ask nothing of the agent.
+		"AgentLink.Intent": "fenced intent.contract intent.digest intent.form intent.layers.digest intent.layers.id intent.layers.labels.labels.key intent.layers.labels.labels.value intent.layers.machine.address intent.layers.match.address intent.layers.match.hostname intent.layers.match.mac intent.layers.match.resolved intent.layers.match.role intent.layers.match.serial intent.layers.patches intent.layers.position intent.layers.rank intent.layers.removals.api_version intent.layers.removals.kind intent.layers.removals.name intent.layers.removals.names intent.layers.role.role intent.members.id intent.members.match.address intent.members.match.hostname intent.members.match.mac intent.members.match.resolved intent.members.match.role intent.members.match.serial intent.patches intent.removals.api_version intent.removals.kind intent.removals.name intent.removals.names intent.version none",
 		// The receipt of a comparison, "the intent changed" (read it again
 		// in the next period, which the agent does anyway), or "fenced".
 		"AgentLink.IntentReport": "changed fenced taken",

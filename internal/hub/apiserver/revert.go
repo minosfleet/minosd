@@ -349,7 +349,10 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 			return err
 		}
 		ev.Publish(server.ResourceKindClusterIntent, next.ID, server.Updated, req.ClusterId)
-		view := intentView(next)
+		view, err := intentViewIn(ctx, q, next)
+		if err != nil {
+			return err
+		}
 		if err := nameActors(ctx, q, &view.SavedBy); err != nil {
 			return err
 		}

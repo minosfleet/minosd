@@ -248,6 +248,15 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 				if _, err = q.SetClusterAgentIntentMatch(ctx, id.ClusterID, matchEpoch); err != nil {
 					return err
 				}
+				// So is matching an intent's members, which says roles
+				// too: an agent that matches members says each one's role.
+				var membersEpoch int64
+				if req.GetIntentMembers() {
+					membersEpoch = epoch
+				}
+				if _, err = q.SetClusterAgentIntentMembers(ctx, id.ClusterID, membersEpoch); err != nil {
+					return err
+				}
 			}
 			if s.update != nil {
 				// Updates are a word of the manage mode only, taken in this

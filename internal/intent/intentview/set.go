@@ -58,8 +58,13 @@ func OrderLayers(ls []SetLayer) {
 //
 // A set with removals anywhere (the revert of an apply) is named in a form
 // of its own that hashes them too, so that a set without any is named as
-// before.
-func SetDigest(text string, removals []core.Removal, layers []SetLayer) string {
+// before. So is a set with members (an intent of the settings form saved
+// from a description): it hashes them too, in their order, so that a set
+// whose described machines change is another set.
+func SetDigest(text string, removals []core.Removal, layers []SetLayer, members []SetMember) string {
+	if len(members) > 0 {
+		return digestOf(setWithMembers(text, removals, layers, members))
+	}
 	has := len(removals) > 0
 	for _, l := range layers {
 		has = has || len(l.Removals) > 0
@@ -101,6 +106,40 @@ func setWithRemovals(text string, removals []core.Removal, layers []SetLayer) an
 	}{Form: "minosd-intent-set-2", Patches: text, Removals: removals, Layers: []part{}}
 	for _, l := range layers {
 		whole.Layers = append(whole.Layers, part{ID: l.ID, Target: l.Target, Patches: l.Patches, Removals: l.Removals})
+	}
+	return whole
+}
+
+// SetMember is a member of a set: a machine the intent is of, named by
+// keys (Target, a kept match target as JSON), with no text.
+type SetMember struct {
+	ID     string `json:"id"`
+	Target string `json:"target"`
+}
+
+func setWithMembers(text string, removals []core.Removal, layers []SetLayer, members []SetMember) any {
+	type part struct {
+		ID       string         `json:"id"`
+		Target   string         `json:"target"`
+		Patches  string         `json:"patches"`
+		Removals []core.Removal `json:"removals"`
+	}
+	whole := struct {
+		Form     string         `json:"form"`
+		Patches  string         `json:"patches"`
+		Removals []core.Removal `json:"removals"`
+		Layers   []part         `json:"layers"`
+		Members  []SetMember    `json:"members"`
+	}{Form: "minosd-intent-set-3", Patches: text, Removals: removals, Layers: []part{}, Members: members}
+	if whole.Removals == nil {
+		whole.Removals = []core.Removal{}
+	}
+	for _, l := range layers {
+		rs := l.Removals
+		if rs == nil {
+			rs = []core.Removal{}
+		}
+		whole.Layers = append(whole.Layers, part{ID: l.ID, Target: l.Target, Patches: l.Patches, Removals: rs})
 	}
 	return whole
 }

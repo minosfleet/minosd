@@ -62,7 +62,10 @@ func exportIn(ctx context.Context, q store.Queries, clusterID string) (ex intent
 		return ex, true, err
 	}
 	if has {
-		v := intentView(row)
+		v, err := intentViewIn(ctx, q, row)
+		if err != nil {
+			return ex, true, err
+		}
 		in = &v
 		rows, err := q.ListIntentLayers(ctx, clusterID)
 		if err != nil {

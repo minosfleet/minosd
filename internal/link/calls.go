@@ -196,6 +196,9 @@ func (s *Server) guarded(next http.Handler) http.Handler {
 			limit, large = int64(maxUpgradeProgressBytes), true
 		case ConfigImportReadPath:
 			limit, large = maxConfigImportReadBytes, true
+		case IntentMatchPath:
+			// A match of members: one of a cluster at a time, as a report.
+			limit, large = maxIntentMatchBytes, true
 		}
 		if large && clusterID != "" {
 			// One chunk, one comparison, one apply report, one upgrade
@@ -279,7 +282,7 @@ func (s *Server) enrolHandler() http.Handler {
 // limit is that of the largest call; the cap on the body in guarded is each
 // call's own.
 func (s *Server) linkHandler() (string, http.Handler) {
-	path, calls := linkv1alpha1connect.NewAgentLinkHandler(linkService{s}, s.handlerOptions(max(maxChunkCallBytes, maxIntentReportBytes, maxApplyProgressBytes, maxUpgradeProgressBytes, maxConfigImportReadBytes))...)
+	path, calls := linkv1alpha1connect.NewAgentLinkHandler(linkService{s}, s.handlerOptions(max(maxChunkCallBytes, maxIntentReportBytes, maxApplyProgressBytes, maxUpgradeProgressBytes, maxConfigImportReadBytes, maxIntentMatchBytes))...)
 	return path, s.guarded(calls)
 }
 

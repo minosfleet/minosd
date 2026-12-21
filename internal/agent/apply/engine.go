@@ -57,6 +57,7 @@ import (
 	"github.com/minosfleet/minosd/internal/agent/livelist"
 	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/intent"
+	"github.com/minosfleet/minosd/internal/link/linkclient"
 	"github.com/siderolabs/talos/pkg/machinery/config/config"
 	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
 	"github.com/siderolabs/talos/pkg/machinery/config/types/v1alpha1"
@@ -353,6 +354,12 @@ type Engine struct {
 	keyed        map[string]bool
 	keyedTargets []target
 	keyedParts   []compare.Part
+	// members are the members of the intent of the rollout that runs
+	// (Batch.Members), matched again on every member of the cluster
+	// (keyedTargets' kin, memberTargets) right before each machine's try;
+	// nil for an intent without members. Set with sight.
+	members       []linkclient.Member
+	memberTargets []target
 	// proceed is the term of the rollout that runs (RunBatched's proceed),
 	// asked again by a control plane's gate after it waited; nil for none.
 	// Set and read as ack is.
@@ -654,6 +661,7 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 	defer func() {
 		e.ack, e.shown, e.reads, e.key, e.proceed = nil, nil, nil, nil, nil
 		e.keyed, e.keyedTargets, e.keyedParts = nil, nil, nil
+		e.members, e.memberTargets = nil, nil
 	}()
 	log := newStepLog(e.cfg.Steps)
 	e.steps.Store(log)
@@ -688,6 +696,22 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 	if why == "" && compare.HasMatch(parts) {
 		why = e.holdMatches(ctx, targets, parts)
 		e.keyed, e.keyedTargets, e.keyedParts = compare.KeyedMachines(parts), targets, parts
+	}
+	e.members, e.memberTargets = nil, nil
+	if why == "" && batch.Members != nil {
+		// An intent of described machines writes only a chosen machine a
+		// member holds; a rollout of every machine is not one of it.
+		e.members, e.memberTargets = batch.Members, targets
+		var held map[string]bool
+		if held, why = e.heldMembers(ctx); why == "" && len(chosen) == 0 {
+			why = ReasonMembers
+		}
+		for _, t := range targets {
+			if why == "" && t.chosen && !held[t.addr] {
+				e.cfg.Log.Warn("agent: apply: no member of the described machines holds a chosen machine", "machine", t.addr)
+				why = ReasonMembers
+			}
+		}
 	}
 	if why != "" {
 		e.cfg.Log.Warn("agent: the apply was refused before any machine was read", "reason", string(why))
@@ -1012,6 +1036,38 @@ func (e *Engine) holdMatches(ctx context.Context, targets []target, parts []comp
 		return ReasonMembers
 	}
 	return ""
+}
+
+// holdMember refuses a machine (ReasonMembers) of an intent of described
+// machines unless a member's keys, matched on every member of the cluster
+// read now, give it alone and the hub resolved the member to it. A member
+// whose keys cannot be read holds nothing: the machine is refused.
+func (e *Engine) holdMember(ctx context.Context, addr string) Reason {
+	held, why := e.heldMembers(ctx)
+	if why != "" {
+		return why
+	}
+	if !held[addr] {
+		e.cfg.Log.Warn("agent: apply: no member of the described machines holds a chosen machine now", "machine", addr)
+		return ReasonMembers
+	}
+	return ""
+}
+
+// heldMembers are the machines the run's members hold now
+// (compare.HoldMembers), read on every member of the cluster.
+func (e *Engine) heldMembers(ctx context.Context) (map[string]bool, Reason) {
+	t, err := e.cfg.Open(ctx)
+	if err != nil {
+		return nil, ReasonUnreachable
+	}
+	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+	names := make([]string, len(e.memberTargets))
+	for i, tg := range e.memberTargets {
+		names[i] = tg.addr
+	}
+	held, _ := compare.HoldMembers(e.members, compare.ReadKeys(ctx, t, names, e.cfg.ReadTimeout))
+	return held, ""
 }
 
 // nodeAddress names a member as the agent's snapshots do: by the first
@@ -1379,6 +1435,12 @@ func (e *Engine) machine(ctx context.Context, tg target, cps []target, w want, p
 	// alone now, at its turn, not only when the rollout began.
 	if e.keyed[tg.addr] {
 		if why := e.holdMatches(ctx, e.keyedTargets, e.keyedParts); why != "" {
+			return refuse(StepChecksBefore, why)
+		}
+	}
+	// So must a member's keys, in an intent of described machines.
+	if e.members != nil {
+		if why := e.holdMember(ctx, tg.addr); why != "" {
 			return refuse(StepChecksBefore, why)
 		}
 	}

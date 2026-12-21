@@ -8,6 +8,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/link/content"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1/linkv1alpha1connect"
 	"github.com/minosfleet/minosd/internal/pki"
 	"github.com/minosfleet/minosd/internal/store"
 )
@@ -19,6 +20,23 @@ const maxIntentMatches = 100
 // maxIntentMatchMachines bounds the machines one outcome names: the agent
 // takes a cluster of at most 256 machines.
 const maxIntentMatchMachines = 256
+
+// maxIntentMembers bounds the members' outcomes of one IntentMatch: a
+// description names at most 1000 machines. A member that matches several
+// names at most maxMemberSeveral of them: which machines it is of is not
+// one of them, and the owner reads the rest in the cluster.
+const (
+	maxIntentMembers = 1000
+	maxMemberSeveral = 8
+)
+
+// IntentMatchPath is the path of the call, and maxIntentMatchBytes the
+// largest body it takes: the layers' outcomes within MaxCallBytes, as
+// before members, and every member's at its bounds.
+const (
+	IntentMatchPath     = linkv1alpha1connect.AgentLinkIntentMatchProcedure
+	maxIntentMatchBytes = MaxCallBytes + maxIntentMembers*(maxIntentLayer+maxMemberSeveral*(maxIntentMachine+2)+16)
+)
 
 // IntentMatchFunc keeps, in the caller's transaction, what the agent of the
 // cluster said of the layers that name their machine by keys: changed when
@@ -39,17 +57,24 @@ var IntentMatchWords = map[linkv1alpha1.IntentMatchState]string{
 }
 
 // intentMatchForm says whether an IntentMatch is in the form the link
-// takes: each layer once, a state of the list, one machine when matched
-// or of another role, two to maxIntentMatchMachines when several, none
-// otherwise, each named once.
+// takes: at least one outcome, of a layer or of a member; each layer once
+// and each member once, a state of the list, one machine when matched or
+// of another role, two to maxIntentMatchMachines when several (a member's
+// two to maxMemberSeveral), none otherwise, each named once.
 func intentMatchForm(req *linkv1alpha1.IntentMatchRequest) bool {
 	if req.GetEpoch() == 0 || req.GetEpoch() > math.MaxInt64 || !nameRE.MatchString(req.GetStream()) ||
 		req.GetIntentVersion() == 0 || req.GetIntentVersion() > math.MaxInt64 || !digestRE.MatchString(req.GetIntentDigest()) ||
-		len(req.GetOutcomes()) == 0 || len(req.GetOutcomes()) > maxIntentMatches {
+		len(req.GetOutcomes())+len(req.GetMembers()) == 0 || len(req.GetOutcomes()) > maxIntentMatches || len(req.GetMembers()) > maxIntentMembers {
 		return false
 	}
+	return outcomesForm(req.GetOutcomes(), maxIntentMatchMachines) && outcomesForm(req.GetMembers(), maxMemberSeveral)
+}
+
+// outcomesForm is intentMatchForm of one list of outcomes, several naming
+// at most most machines.
+func outcomesForm(outcomes []*linkv1alpha1.IntentMatchOutcome, most int) bool {
 	seen := map[string]bool{}
-	for _, o := range req.GetOutcomes() {
+	for _, o := range outcomes {
 		if o.GetLayer() == "" || len(o.GetLayer()) > maxIntentLayer || seen[o.GetLayer()] {
 			return false
 		}
@@ -64,7 +89,7 @@ func intentMatchForm(req *linkv1alpha1.IntentMatchRequest) bool {
 				return false
 			}
 		case linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_SEVERAL:
-			if n < 2 || n > maxIntentMatchMachines {
+			if n < 2 || n > most {
 				return false
 			}
 		default:

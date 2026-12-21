@@ -92,7 +92,7 @@ func (s *Server) GetConfigImportDifferences(ctx context.Context, req server.GetC
 	for _, r := range reports {
 		byMachine[r.MachineID] = r
 	}
-	covered := coveredMachines(set.MachineIds)
+	covered := set.covered()
 	out := server.ConfigImportDifferences{ImportId: row.ID, IntentVersion: set.Version, ReadAt: store.Time(row.ReadAt.Int64),
 		Differences: []server.ConfigImportDifference{}, NotCovered: []string{}, NotRead: []string{}, NotCompared: []string{}}
 	read := map[string]bool{}

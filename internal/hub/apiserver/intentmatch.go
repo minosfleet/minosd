@@ -82,17 +82,88 @@ func IntentMatch(publisher func() events.Publisher) func(ctx context.Context, q 
 				return false, nil, err
 			}
 		}
+		membersChanged, err := keepMembers(ctx, q, set, req, outdated, now)
+		if err != nil {
+			return false, nil, err
+		}
 		return false, func() {
-			if len(updated) == 0 || publisher == nil {
+			if (len(updated) == 0 && !membersChanged) || publisher == nil {
 				return
 			}
 			if p := publisher(); p != nil {
 				for _, id := range updated {
 					p.Publish(server.ResourceKindIntentLayer, id, server.Updated, clusterID)
 				}
+				if membersChanged {
+					// The machines the intent covers are read from them.
+					p.Publish(server.ResourceKindClusterIntent, set.ID, server.Updated, clusterID)
+				}
 			}
 		}, nil
 	}
+}
+
+// keepMembers keeps what the agent said of the set's members: each member
+// once and no other, as of layers; an agent that does not say roles
+// matched the keys alone, and a member's outcome is agentOutdated then.
+// What it said before of a member the set no longer has is dropped.
+// changed says that an outcome is new or changed.
+func keepMembers(ctx context.Context, q store.Queries, set intentSet, req *linkv1alpha1.IntentMatchRequest, outdated bool, now time.Time) (bool, error) {
+	clusterID := set.ClusterID
+	members := map[string]intent.SetMember{}
+	for _, m := range set.members {
+		members[m.ID] = m
+	}
+	if len(req.GetMembers()) != len(members) {
+		return false, fmt.Errorf("%w: it says %d members of %d", content.ErrRefused, len(req.GetMembers()), len(members))
+	}
+	changed := false
+	for _, o := range req.GetMembers() {
+		mem, ok := members[o.GetLayer()]
+		if !ok {
+			return false, fmt.Errorf("%w: it names a member the intent does not have", content.ErrRefused)
+		}
+		m := store.IntentMemberMatch{ClusterID: clusterID, MemberID: mem.ID, KeysDigest: intent.KeysDigest(mem.Target),
+			State: matchWords[o.GetState()], HeardAt: store.Micros(now)}
+		if m.State == "" {
+			return false, fmt.Errorf("%w: a state off the list", content.ErrRefused)
+		}
+		said := o.GetMachines()
+		if outdated {
+			m.State, said = store.IntentMatchAgentOutdated, nil
+		}
+		as := make([]string, 0, len(said))
+		for _, raw := range said {
+			a, ok := machinekeys.NormalAddress(raw)
+			if !ok || a != raw {
+				return false, fmt.Errorf("%w: a machine is not named by an address", content.ErrRefused)
+			}
+			as = append(as, a)
+		}
+		doc, err := json.Marshal(as)
+		if err != nil {
+			return false, err
+		}
+		m.Machines = string(doc)
+		if prev, had := set.memberMatched[mem.ID]; !had || prev.State != m.State || prev.Machines != m.Machines {
+			changed = true
+		}
+		if err := q.UpsertIntentMemberMatch(ctx, m); err != nil {
+			return false, err
+		}
+	}
+	kept, err := q.ListIntentMemberMatches(ctx, clusterID)
+	if err != nil {
+		return false, err
+	}
+	for _, k := range kept {
+		if _, ok := members[k.MemberID]; !ok {
+			if _, err := q.DeleteIntentMemberMatch(ctx, clusterID, k.MemberID); err != nil {
+				return false, err
+			}
+		}
+	}
+	return changed, nil
 }
 
 // matchWords are the states the hub keeps, as the link's IntentMatchWords

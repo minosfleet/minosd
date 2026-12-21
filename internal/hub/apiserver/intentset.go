@@ -29,6 +29,12 @@ type intentSet struct {
 	// machine by keys, for the keys as they are now; a layer it has not
 	// said it of is not in it. Read by readIntentSet only.
 	matched map[string]store.IntentMatch
+	// members are the machines an intent of the settings form saved from
+	// a description is of, by keys, in the order kept; memberMatched is
+	// what the agent last said of each, for its keys as they are now, as
+	// matched is of layers. Read by readIntentSet only.
+	members       []intent.SetMember
+	memberMatched map[string]store.IntentMemberMatch
 }
 
 // readIntentSet reads a cluster's intent with its layers; found is false
@@ -52,7 +58,106 @@ func readIntentSet(ctx context.Context, q store.Queries, clusterID string) (inte
 			return set, false, err
 		}
 	}
+	if len(set.members) > 0 {
+		if set.memberMatched, err = memberMatchesOf(ctx, q, clusterID, set.members); err != nil {
+			return set, false, err
+		}
+	}
 	return set, true, nil
+}
+
+// membersOf reads an intent's members as stored: none for "" or "[]". A
+// member the hub cannot read (not a match target, an id twice) is an
+// error: nothing is given or held against a set the hub cannot read.
+func membersOf(stored string) ([]intent.SetMember, error) {
+	if stored == "" {
+		return nil, nil
+	}
+	var ms []intent.SetMember
+	if err := json.Unmarshal([]byte(stored), &ms); err != nil {
+		return nil, fmt.Errorf("the intent's members: %w", err)
+	}
+	seen := map[string]bool{}
+	for _, m := range ms {
+		if _, ok := intent.MatchOf(m.Target); !ok || m.ID == "" || seen[m.ID] {
+			return nil, fmt.Errorf("the intent's members: member %q is not one this hub reads", m.ID)
+		}
+		seen[m.ID] = true
+	}
+	return ms, nil
+}
+
+// memberMatchesOf reads what the agent said of members, each for the keys
+// the member holds now: what it said of other keys is no answer.
+func memberMatchesOf(ctx context.Context, q store.Queries, clusterID string, members []intent.SetMember) (map[string]store.IntentMemberMatch, error) {
+	rows, err := q.ListIntentMemberMatches(ctx, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	digests := map[string]string{}
+	for _, m := range members {
+		digests[m.ID] = intent.KeysDigest(m.Target)
+	}
+	out := map[string]store.IntentMemberMatch{}
+	for _, m := range rows {
+		if d, ok := digests[m.MemberID]; ok && d == m.KeysDigest {
+			out[m.MemberID] = m
+		}
+	}
+	return out, nil
+}
+
+// memberAddress is the address of the one machine a member is matched to,
+// or "" when it is not matched to one.
+func memberAddress(m store.IntentMemberMatch, said bool) string {
+	if !said {
+		return ""
+	}
+	return matchedAddress(store.IntentMatch{State: m.State, Machines: m.Machines})
+}
+
+// covered are the ids of the machines the set covers, by its mark:
+// CoversImport, those stored; CoversMatch, those its members are matched
+// to now (sorted, each once); any other mark, none.
+func (s intentSet) covered() []string {
+	return coveredBy(s.ClusterIntent, s.members, s.memberMatched)
+}
+
+// coveredBy is covered for a row of an intent or of a version, with its
+// members and what the agent said of them.
+func coveredBy(row store.ClusterIntent, members []intent.SetMember, said map[string]store.IntentMemberMatch) []string {
+	switch row.CoversBy {
+	case store.CoversImport, "":
+		return coveredMachines(row.MachineIds)
+	case store.CoversMatch:
+		ids := []string{}
+		for _, m := range members {
+			got, ok := said[m.ID]
+			if a := memberAddress(got, ok); a != "" {
+				ids = append(ids, MachineID(row.ClusterID, a))
+			}
+		}
+		slices.Sort(ids)
+		return slices.Compact(ids)
+	}
+	return []string{}
+}
+
+// coveredOf is covered for a row read outside a set: it reads the row's
+// members and what the agent said of them.
+func coveredOf(ctx context.Context, q store.Queries, row store.ClusterIntent) ([]string, error) {
+	if row.CoversBy != store.CoversMatch {
+		return coveredBy(row, nil, nil), nil
+	}
+	members, err := membersOf(row.Members)
+	if err != nil {
+		return nil, err
+	}
+	said, err := memberMatchesOf(ctx, q, row.ClusterID, members)
+	if err != nil {
+		return nil, err
+	}
+	return coveredBy(row, members, said), nil
 }
 
 // isMatch says whether a layer names its machine by keys.
@@ -145,16 +250,23 @@ func setOf(row store.ClusterIntent, rows []store.IntentLayer) (intentSet, error)
 	if err != nil {
 		return intentSet{}, fmt.Errorf("the intent's removals: %w", err)
 	}
-	set := intentSet{ClusterIntent: row, kept: kept, removals: removals}
+	members, err := membersOf(row.Members)
+	if err != nil {
+		return intentSet{}, err
+	}
+	set := intentSet{ClusterIntent: row, kept: kept, removals: removals, members: members}
 	for _, k := range kept {
 		set.layers = append(set.layers, byID[k.ID])
 	}
-	set.digest = intent.SetDigest(row.Patches, removals, kept)
+	set.digest = intent.SetDigest(row.Patches, removals, kept, members)
 	return set, nil
 }
 
-// none says that the set holds nothing to compare or apply.
-func (s intentSet) none() bool { return s.Patches == "" && len(s.removals) == 0 && len(s.layers) == 0 }
+// none says that the set holds nothing to compare or apply. A set with
+// members holds Talos's base for them, even with no text and no layer.
+func (s intentSet) none() bool {
+	return s.Patches == "" && len(s.removals) == 0 && len(s.layers) == 0 && len(s.members) == 0
+}
 
 // hasRemovals says whether a part of the set removes a field.
 func (s intentSet) hasRemovals() bool {
@@ -204,7 +316,7 @@ func (s intentSet) current() *intent.Current {
 		c.Layers = append(c.Layers, l.Patches)
 	}
 	if c.Whole || c.Settings {
-		c.Covers = coveredMachines(s.MachineIds)
+		c.Covers = s.covered()
 	}
 	return c
 }
@@ -260,6 +372,22 @@ func takesMatch(ctx context.Context, q store.Queries, c store.Cluster) (bool, er
 		return false, err
 	}
 	return sess.Epoch == c.AgentIntentMatchEpoch, nil
+}
+
+// takesMembers says whether the cluster's agent matches the members of an
+// intent now, as takesMatch says it of layers.
+func takesMembers(ctx context.Context, q store.Queries, c store.Cluster) (bool, error) {
+	if c.AgentIntentMembersEpoch == 0 {
+		return false, nil
+	}
+	sess, err := q.GetLinkSession(ctx, c.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return sess.Epoch == c.AgentIntentMembersEpoch, nil
 }
 
 // takesRemovals says whether the cluster's agent takes an intent's
@@ -592,6 +720,14 @@ func LinkIntent(ctx context.Context, q store.Queries, clusterID string) (*linkv1
 			return nil, nil, false, err
 		}
 	}
+	if len(set.members) > 0 {
+		// Nor one with members to an agent that did not say it matches
+		// them: it could not tell which machines the intent is of.
+		takes, err := takesMembers(ctx, q, c)
+		if err != nil || !takes {
+			return nil, nil, false, err
+		}
+	}
 	settings := set.Form == string(server.IntentFormSettings)
 	if settings {
 		// So does an intent of the settings form, to an agent that said it
@@ -604,7 +740,7 @@ func LinkIntent(ctx context.Context, q store.Queries, clusterID string) (*linkv1
 		}
 	}
 	var addrs map[string]string
-	if len(set.layers) > 0 {
+	if len(set.layers) > 0 || len(set.members) > 0 {
 		if addrs, err = machineAddresses(ctx, q, clusterID); err != nil {
 			return nil, nil, false, err
 		}
@@ -647,7 +783,51 @@ func (s intentSet) linkSet(addrs map[string]string) (*linkv1alpha1.ClusterIntent
 			texts = append(texts, l.Patches)
 		}
 	}
+	for _, m := range s.members {
+		keys, ok := intent.MatchOf(m.Target)
+		if !ok {
+			return nil, nil, fmt.Errorf("member %s: a match target this hub cannot read", m.ID)
+		}
+		out.Members = append(out.Members, &linkv1alpha1.IntentMember{Id: m.ID, Match: &linkv1alpha1.IntentLayerMatch{Hostname: keys.Hostname, Address: keys.Address,
+			Mac: keys.MAC, Serial: keys.Serial, Role: keys.Role, Resolved: s.resolvedMember(m.ID, addrs)}})
+	}
 	return out, texts, nil
+}
+
+// membersHold says whether every chosen machine (by address) is the
+// machine of a member matched now, and in the cluster's view: false for
+// none chosen.
+func (s intentSet) membersHold(ctx context.Context, q store.Queries, chosen []string) (bool, error) {
+	if len(chosen) == 0 {
+		return false, nil
+	}
+	addrs, err := machineAddresses(ctx, q, s.ClusterID)
+	if err != nil {
+		return false, err
+	}
+	held := map[string]bool{}
+	for _, m := range s.members {
+		if a := s.resolvedMember(m.ID, addrs); a != "" {
+			held[a] = true
+		}
+	}
+	for _, a := range chosen {
+		if !held[a] {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// resolvedMember is the address of the machine the hub holds a member to,
+// as resolvedAddress is of a layer.
+func (s intentSet) resolvedMember(id string, addrs map[string]string) string {
+	got, ok := s.memberMatched[id]
+	a := memberAddress(got, ok)
+	if a == "" || addrs[MachineID(s.ClusterID, a)] != a {
+		return ""
+	}
+	return a
 }
 
 // errIntentTooLarge: a write would leave the cluster's intent larger than

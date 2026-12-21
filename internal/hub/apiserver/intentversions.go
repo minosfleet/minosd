@@ -179,6 +179,15 @@ func (s *Server) GetClusterIntentVersion(ctx context.Context, req server.GetClus
 			return err
 		}
 		v := intentVersionView(r)
+		if v.Form == server.IntentFormSettings && r.CoversBy == store.CoversMatch {
+			// A version saved from a description covers the machines its
+			// members are matched to now: read now, not kept with it.
+			ids, err := coveredOf(ctx, q, store.ClusterIntent{ClusterID: r.ClusterID, CoversBy: r.CoversBy, Members: r.Members})
+			if err != nil {
+				return err
+			}
+			v.MachineIds = &ids
+		}
 		v.Removals = removalViews(r.Removals)
 		view, text = &v, r.Patches
 		layers, err := intentVersionLayers(r.Layers)

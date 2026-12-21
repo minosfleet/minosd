@@ -236,11 +236,16 @@ func chooseMachines(ctx context.Context, q store.Queries, clusterID string, ids 
 // machine, the covered machines that are in the cluster now. why is the
 // refusal's detail when a chosen machine is not covered, or when no
 // machine of the cluster is.
-func coveredChoice(ctx context.Context, q store.Queries, clusterID string, stored sql.NullString, asked *[]string) (ids []string, why string, err error) {
-	covered := coveredMachines(stored)
+func coveredChoice(ctx context.Context, q store.Queries, set intentSet, asked *[]string) (ids []string, why string, err error) {
+	clusterID := set.ClusterID
+	covered := set.covered()
+	byMatch := set.CoversBy == store.CoversMatch
 	if asked != nil {
 		for _, id := range *asked {
 			if !slices.Contains(covered, id) {
+				if byMatch {
+					return nil, "a chosen machine is not in the configuration: the intent's version covers the machines the agent matched the description's machines to; leave it out, or describe it", nil
+				}
 				return nil, "a chosen machine is not in the configuration: the intent's version covers the machines of the config import it was saved from; leave it out, or import the cluster again (an import replaces the text and every layer)", nil
 			}
 		}
@@ -256,6 +261,9 @@ func coveredChoice(ctx context.Context, q store.Queries, clusterID string, store
 		}
 	}
 	if len(ids) == 0 {
+		if byMatch {
+			return nil, "no machine of the cluster is in the configuration: the agent has not matched the described machines yet, or none of them is in the cluster", nil
+		}
 		return nil, "no machine of the cluster is in the configuration: import the cluster again", nil
 	}
 	return ids, "", nil
@@ -708,7 +716,7 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		var wholeIDs []string
 		notCovered := ""
 		if found && cur.Version == body.IntentVersion && heldForm(&cur.ClusterIntent) {
-			ids, why, err := coveredChoice(ctx, q, req.ClusterId, cur.MachineIds, body.MachineIds)
+			ids, why, err := coveredChoice(ctx, q, cur, body.MachineIds)
 			if err != nil {
 				return err
 			}
@@ -756,6 +764,23 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		if err != nil {
 			return err
 		}
+		// A machine of the settings form is built from Talos's base for
+		// the contract: one whose Talos line is older, or not known, is
+		// refused before a run (S4).
+		tooOld := ""
+		if notCovered == "" && found && cur.Version == body.IntentVersion && isSettings(&cur.ClusterIntent) {
+			machines, err := clusterMachines(ctx, q, req.ClusterId)
+			if err != nil {
+				return err
+			}
+			tooOld = olderThanContract(machines, wholeIDs, cur.Contract)
+		}
+		takesM := true
+		if len(cur.members) > 0 {
+			if takesM, err = takesMembers(ctx, q, c); err != nil {
+				return err
+			}
+		}
 		updating, err := openAgentUpdate(ctx, q, req.ClusterId, now, s.agentUpdateLost())
 		if err != nil {
 			return err
@@ -795,6 +820,9 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		case notCovered != "":
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(notCovered, server.ApplyConflictMachineNotImported))
 			return nil
+		case tooOld != "":
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(tooOld, server.ApplyConflictIntentRefused))
+			return nil
 		case cur.Form == string(server.IntentFormWhole) && !takesW:
 			// An agent that does not say it takes the whole form would
 			// refuse every machine.
@@ -807,6 +835,11 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 			return nil
 		case cur.none():
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent has neither a text nor a layer: there is nothing to apply", server.ApplyConflictIntentRefused))
+			return nil
+		case !takesM:
+			// Nor one with members to an agent that does not match them:
+			// it could not tell which machines the intent is of.
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent is of the machines its description names, and the cluster's agent has not said in its session that it matches them (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotLayer))
 			return nil
 		case len(cur.layers) > 0 && !takes:
 			// An agent that does not take layers would apply the text
@@ -1485,6 +1518,12 @@ func (a *ApplyLink) offerOf(ctx context.Context, q store.Queries, c store.Cluste
 		// The store holds only the texts parseBatch reads.
 		return nil, "", fmt.Errorf("apply request %s: workersAtOnce is not one of the texts the store takes", r.ID)
 	}
+	membersHeld := true
+	if found && cur.CoversBy == store.CoversMatch {
+		if membersHeld, err = cur.membersHold(ctx, q, chosen); err != nil {
+			return nil, "", err
+		}
+	}
 	why := ""
 	switch {
 	case !found || cur.Version != r.IntentVersion || cur.digest != r.IntentDigest:
@@ -1501,7 +1540,8 @@ func (a *ApplyLink) offerOf(ctx context.Context, q store.Queries, c store.Cluste
 		// machines against their reads: it would apply what was not shown.
 		why = string(server.ApplyReasonAgentCannotCheckReads)
 	case len(cur.layers) > 0 && c.AgentLayersEpoch != epoch,
-		cur.hasMatch() && c.AgentIntentMatchEpoch != epoch:
+		cur.hasMatch() && c.AgentIntentMatchEpoch != epoch,
+		len(cur.members) > 0 && c.AgentIntentMembersEpoch != epoch:
 		// An agent that did not say in this session that it takes layers
 		// is given no request on an intent that has them: it would apply
 		// the text alone. Nor one that did not say it matches keys.
@@ -1511,6 +1551,12 @@ func (a *ApplyLink) offerOf(ctx context.Context, q store.Queries, c store.Cluste
 		// it takes them: it would apply the rest without them.
 		why = string(server.ApplyReasonAgentCannotRemove)
 	case unresolved:
+		why = string(server.ApplyReasonMachineLayerUnresolved)
+	case !membersHeld:
+		// A request of a version saved from a description reaches only
+		// machines its members are matched to; one whose chosen machine
+		// no matched member names now (its keys match another machine,
+		// or none, or the machine left) is given to no agent.
 		why = string(server.ApplyReasonMachineLayerUnresolved)
 	case chosen != nil && !c.AgentChooses:
 		// An agent that does not take chosen machines is given no such
