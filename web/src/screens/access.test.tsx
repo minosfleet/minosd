@@ -144,8 +144,12 @@ function hub() {
   );
 }
 
+let client: QueryClient;
+/** The live stream says the bindings changed: they are read again. */
+const bindingsChanged = () => act(async () => void (await client.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith(`${api}/role-bindings`) })));
+
 function show(path: string) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
@@ -618,6 +622,18 @@ describe("what the review asked to hold", () => {
     fireEvent.click(within(line).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0]!.body).toEqual({ role: "operator", scope: "fleet", clusterIds: [] });
+  });
+
+  it("a user's own line follows the role another admin gave meanwhile, and offers no Save of the old one", async () => {
+    hub();
+    show("/access/users/us-1");
+    const line = await screen.findByRole("row", { name: "viewer, own binding" });
+    expect((within(line).getByLabelText("Role") as HTMLSelectElement).value).toBe("viewer");
+    bindings = bindings.map((b) => (b.id === "rb-4" ? { ...b, role: "operator", etag: "e-2" } : b));
+    await bindingsChanged();
+    const after = await screen.findByRole("row", { name: "operator, own binding" });
+    expect((within(after).getByLabelText("Role") as HTMLSelectElement).value).toBe("operator");
+    expect(within(after).queryByRole("button", { name: "Save" })).toBeNull();
   });
 
   it("on one's own page there is no Disable and no Delete, and neither d nor Shift+Delete sends or opens anything", async () => {
