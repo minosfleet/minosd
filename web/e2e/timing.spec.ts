@@ -1,6 +1,6 @@
 // The timing half of the interface's budget (docs/adr/0008), on the
 // production build in a headless browser with the processor slowed four
-// times: each screen opened from a direct link on a typical link
+// times (calibrated: below): each screen opened from a direct link on a typical link
 // (9 Mbit/s, 100 ms) and on a slow one (1 Mbit/s, 150 ms), a repeat visit
 // with a warm cache, and moving between screens inside the application
 // (a first visit of each screen, then a second). It runs alone, one worker
@@ -12,12 +12,45 @@
 
 import { expect, test, type CDPSession, type Page } from "@playwright/test";
 
+import { benchmarkIndex, calibrate, REFERENCE_SCORE, SLOWDOWN } from "../scripts/cpu-calibrate";
 import { DEMO, LARGE } from "./servers";
 
 test.setTimeout(5 * 60_000);
 
 const API = "/api/v1alpha1";
-const CPU = 4;
+// The processor is slowed to the reference machine slowed four times: the
+// rate is calibrated once, before the tests, on this browser
+// (scripts/cpu-calibrate.ts). MINOSD_TIMING_RATE fixes it instead (the
+// reference machine itself is measured so, with 4).
+let CPU = 0;
+
+test.beforeAll(async ({ browser }) => {
+  const page = await browser.newPage();
+  const cdp = await page.context().newCDPSession(page);
+  const score = async (rate: number) => {
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate });
+    return page.evaluate(benchmarkIndex);
+  };
+  // V8 warms up on the first run; the unslowed score is the median of three.
+  await score(1);
+  const measure = async (rate: number) => {
+    if (rate !== 1) {
+      return score(rate);
+    }
+    const xs = [await score(1), await score(1), await score(1)];
+    return xs.sort((a, b) => a - b)[1];
+  };
+  const fixed = Number(process.env.MINOSD_TIMING_RATE ?? "");
+  if (fixed > 0) {
+    CPU = fixed;
+    console.log(`cpu: rate fixed at ${fixed}; this browser scores ${await measure(1)} unslowed and ${await measure(fixed)} at that rate`);
+  } else {
+    const c = await calibrate(measure, REFERENCE_SCORE / SLOWDOWN);
+    CPU = c.rate;
+    console.log(`cpu: this browser scores ${c.host} unslowed; rate ${c.rate} gives ${c.score}, the reference's ${REFERENCE_SCORE} slowed ${SLOWDOWN} times is ${c.target}`);
+  }
+  await page.close();
+});
 // Each link with the most a direct link may take until the screen is
 // usable, and the most a repeat visit on that link may take (none: not
 // held on that link).
