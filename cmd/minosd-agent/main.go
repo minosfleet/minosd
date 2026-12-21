@@ -191,7 +191,7 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 	}
 	collector := newCollector(keys, workloads, log)
 	// The engine is built before the loop, and only in the manage mode.
-	applier, err := engineFor(o.mode, func() (run.Applier, error) { return newEngine(log, o.configImport == linkclient.ConfigImportAllowed) })
+	applier, err := engineFor(o.mode, func() (run.Applier, error) { return newEngine(log, namesExtraOf(o.configImport)) })
 	if err != nil {
 		return err
 	}
@@ -216,7 +216,7 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 	// names of the machine's own configuration.
 	// Each machine's read goes with its digest, keyed as the snapshot's
 	// digests are: an apply request made after the read is bound to it.
-	comparison := &compare.Pass{Open: collector.Open, Log: log, NamesExtra: o.configImport == linkclient.ConfigImportAllowed, Key: keys.Key}
+	comparison := &compare.Pass{Open: collector.Open, Log: log, NamesExtra: namesExtraOf(o.configImport), Key: keys.Key}
 	agent, err := run.New(run.Config{
 		Link:    client,
 		Collect: collector.Collect,
@@ -504,4 +504,12 @@ func processIdentity() (string, error) {
 		return "", errors.New("no random bytes from the system")
 	}
 	return host + "_" + hex.EncodeToString(b[:]), nil
+}
+
+// namesExtraOf says whether the agent names to the hub the paths only a
+// machine holds, in its comparisons and in an apply's log: only where the
+// owner allows config imports. Both read it from here
+// (TestNamesExtraFollowsConfigImport).
+func namesExtraOf(configImport string) bool {
+	return configImport == linkclient.ConfigImportAllowed
 }

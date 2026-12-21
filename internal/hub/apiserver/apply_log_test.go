@@ -572,67 +572,92 @@ func TestASettingsSetTheHubDoesNotServeKeepsNoPath(t *testing.T) {
 }
 
 // A log of a request of the settings form keeps, and marks, a path no part
-// names when the machine's report of the request's intent marked it
-// talosDefault (a value the change takes back to Talos's base): the agent
-// names it only where it names such paths to the hub anyway. A path
-// another machine's report marks, or a report of another version, is left
-// out and counted.
+// names when the machine's report of the request's intent names it extra
+// and marks it talosDefault (a value the change takes back to Talos's
+// base): the agent names it only where it names such paths to the hub
+// anyway. A marked path of another state, one another machine's report
+// marks, or one a report of another digest marks is left out and counted.
+// A path kept so stays kept on the run's later reports, after the
+// machine's comparison of its new configuration no longer names it.
 func TestASettingsLogKeepsAPathBackToTheDefault(t *testing.T) {
 	st := newLogStand(t)
 	st.toSettingsSet("machine:\n  sysctls:\n    a: \"1\"\n")
-	entries := func(paths ...string) string {
-		var es []server.IntentPathResult
-		for _, p := range paths {
-			es = append(es, server.IntentPathResult{Document: "v1alpha1", Path: p, State: server.IntentExtra, TalosDefault: ptr(true)})
-		}
+	entry := func(p string, state server.IntentPathState) server.IntentPathResult {
+		return server.IntentPathResult{Document: "v1alpha1", Path: p, State: state, TalosDefault: ptr(true)}
+	}
+	put := func(machine string, digest func(intentSet) string, es ...server.IntentPathResult) {
+		t.Helper()
 		b, err := json.Marshal(es)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return string(b)
-	}
-	if err := st.db.Write(st.ctx, func(q store.Queries) error {
-		set, _, err := readIntentSet(st.ctx, q, "cl-1")
-		if err != nil {
-			return err
-		}
-		for _, r := range []store.IntentReport{
-			{MachineID: MachineID("cl-1", "10.5.0.2"), IntentVersion: set.Version, IntentDigest: set.digest, Paths: entries("machine.sysctls.gone")},
-			{MachineID: MachineID("cl-1", "10.5.0.3"), IntentVersion: set.Version, IntentDigest: set.digest, Paths: entries("machine.sysctls.other")},
-		} {
-			r.ClusterID, r.TalosVersion, r.ReportedAt = "cl-1", "v1.14.6", store.Micros(st.clock)
-			if err := q.UpsertMachine(st.ctx, store.Machine{ID: r.MachineID, ClusterID: "cl-1", Doc: "{}"}); err != nil {
+		if err := st.db.Write(st.ctx, func(q store.Queries) error {
+			set, _, err := readIntentSet(st.ctx, q, "cl-1")
+			if err != nil {
 				return err
 			}
-			if err := q.PutIntentReport(st.ctx, r); err != nil {
+			id := MachineID("cl-1", machine)
+			if err := q.UpsertMachine(st.ctx, store.Machine{ID: id, ClusterID: "cl-1", Doc: "{}"}); err != nil {
 				return err
 			}
+			return q.PutIntentReport(st.ctx, store.IntentReport{MachineID: id, ClusterID: "cl-1", IntentVersion: set.Version, IntentDigest: digest(set),
+				TalosVersion: "v1.14.6", ReportedAt: store.Micros(st.clock), Paths: string(b)})
+		}); err != nil {
+			t.Fatal(err)
 		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
 	}
+	own := func(s intentSet) string { return s.digest }
+	put("10.5.0.2", own, entry("machine.sysctls.gone", server.IntentExtra), entry("machine.sysctls.differs", server.IntentDiffers))
+	put("10.5.0.3", own, entry("machine.sysctls.other", server.IntentExtra))
 	v := func(p string) intent.Path { return intent.Path{Document: "v1alpha1", Path: p} }
-	if err := st.report(st.built(v("machine.sysctls.a"), v("machine.sysctls.gone"), v("machine.sysctls.other"))); err != nil {
+	read := func() (map[string]bool, int32) {
+		t.Helper()
+		b := (*st.read().Steps)[0]
+		got := map[string]bool{}
+		if b.Paths != nil {
+			for _, p := range *b.Paths {
+				got[p.Path] = p.TalosDefault != nil && *p.TalosDefault
+			}
+		}
+		var n int32
+		if b.PathsLeftOut != nil {
+			n = *b.PathsLeftOut
+		}
+		return got, n
+	}
+	if err := st.report(st.built(v("machine.sysctls.a"), v("machine.sysctls.gone"), v("machine.sysctls.differs"), v("machine.sysctls.other"))); err != nil {
 		t.Fatalf("the report is refused: %v", err)
 	}
-	b := (*st.read().Steps)[0]
-	got := map[string]bool{}
-	if b.Paths != nil {
-		for _, p := range *b.Paths {
-			got[p.Path] = p.TalosDefault != nil && *p.TalosDefault
-		}
-	}
+	got, out := read()
 	if d, ok := got["machine.sysctls.a"]; !ok || d {
 		t.Errorf("the part's own path: kept %v, marked %v", ok, d)
 	}
 	if d, ok := got["machine.sysctls.gone"]; !ok || !d {
 		t.Errorf("the path back to the default: kept %v, marked %v", ok, d)
 	}
+	if _, ok := got["machine.sysctls.differs"]; ok {
+		t.Error("a marked path the report does not name extra is kept")
+	}
 	if _, ok := got["machine.sysctls.other"]; ok {
 		t.Error("a path another machine's report marks is kept")
 	}
-	if b.PathsLeftOut == nil || *b.PathsLeftOut != 1 {
-		t.Errorf("the paths left out: %v, want 1", b.PathsLeftOut)
+	if out != 2 {
+		t.Errorf("the paths left out: %d, want 2", out)
+	}
+	// The machine's next comparison is of another digest and marks another
+	// path; the run reports the whole log again.
+	put("10.5.0.2", func(intentSet) string { return "another" }, entry("machine.sysctls.stale", server.IntentExtra))
+	if err := st.report(st.built(v("machine.sysctls.a"), v("machine.sysctls.gone"), v("machine.sysctls.stale"))); err != nil {
+		t.Fatalf("the second report is refused: %v", err)
+	}
+	got, out = read()
+	if d, ok := got["machine.sysctls.gone"]; !ok || !d {
+		t.Errorf("the path kept before is lost on the next report: kept %v, marked %v", ok, d)
+	}
+	if _, ok := got["machine.sysctls.stale"]; ok {
+		t.Error("a path a report of another digest marks is kept")
+	}
+	if out != 1 {
+		t.Errorf("the paths left out on the second report: %d, want 1", out)
 	}
 }
