@@ -606,11 +606,31 @@ func TestAnApplyOfADescriptionNamesWhatGoesBackToTalossDefaults(t *testing.T) {
 	if paths, word := named(reportAll()); !word || !slices.Equal(paths, []string{"machine.sysctls.a"}) {
 		t.Errorf("the intent kept after the delete: %v (the word %v)", paths, word)
 	}
-	// An import's intent has a text of its own: a path no layer sets may
-	// be the text's, and none is said to go back to the default.
-	row.Patches = "machine:\n  sysctls:\n    a: \"1\"\n"
+	// A text that sets nothing, or sets another path, leaves the path to
+	// the base; a text that states the path, or the field that holds it,
+	// keeps it from the base.
+	for _, tc := range []struct {
+		text string
+		want []string
+	}{
+		{"   \n", []string{"machine.sysctls.a"}},
+		{"# a comment\n", []string{"machine.sysctls.a"}},
+		{"{}\n", []string{"machine.sysctls.a"}},
+		{"machine: {}\n", []string{"machine.sysctls.a"}},
+		{"machine:\n  sysctls:\n    c: \"1\"\n", []string{"machine.sysctls.a"}},
+		{"machine:\n  sysctls:\n    a: \"1\"\n", nil},
+	} {
+		row.Patches = tc.text
+		h.write(func(q store.Queries) error { return q.PutClusterIntent(h.ctx, row) })
+		if paths, word := named(reportAll()); !slices.Equal(paths, tc.want) || word != (len(tc.want) > 0) {
+			t.Errorf("the text %q: %v (the word %v), want %v", tc.text, paths, word, tc.want)
+		}
+	}
+	// An intent of the whole form is the machines' configuration, not
+	// Talos's base: no path of it goes back to a default.
+	row.Patches, row.Form, row.Contract = "", string(server.IntentFormWhole), ""
 	h.write(func(q store.Queries) error { return q.PutClusterIntent(h.ctx, row) })
 	if paths, word := named(reportAll()); word || len(paths) > 0 {
-		t.Errorf("an intent with a text says returnsToDefault: %v", paths)
+		t.Errorf("an intent of the whole form says returnsToDefault: %v", paths)
 	}
 }

@@ -240,3 +240,39 @@ func settingsSummaries(text string) []server.IntentPathSummary {
 	}
 	return Summaries(paths, 0)
 }
+
+// SettingsTextStates says, of an intent of the settings form, whether its
+// own text states a path: the path itself, a field within it or a field
+// that holds it, or the whole document. A text the agent's checks refuse
+// states every path (it is applied to no machine); an empty text, or one
+// that sets nothing, none.
+func SettingsTextStates(text string) func(document, path string) bool {
+	if _, why := core.CheckSettings(text, redaction); why != "" {
+		return func(string, string) bool { return true }
+	}
+	r, err := settingsmerge.Merge([]settingsmerge.Part{{Text: text}})
+	if err != nil {
+		return func(string, string) bool { return true }
+	}
+	// An empty map or a null gives no value: a path under it is the
+	// base's.
+	var paths []Path
+	for _, l := range settingsmerge.Valued(r.Leaves) {
+		if len(l.Names) == 1 && l.Names[0] == "$patch" {
+			paths = append(paths, Path{Document: l.Document})
+			continue
+		}
+		paths = append(paths, Path{Document: l.Document, Path: core.RenderNames(l.Names)})
+	}
+	return func(document, path string) bool {
+		for _, p := range paths {
+			if p.Document != document {
+				continue
+			}
+			if p.Path == "" || p.Path == path || hasPrefixPath(path, p.Path) || hasPrefixPath(p.Path, path) {
+				return true
+			}
+		}
+		return false
+	}
+}
