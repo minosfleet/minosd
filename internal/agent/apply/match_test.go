@@ -3,10 +3,13 @@ package apply
 import (
 	"context"
 	"errors"
+	"reflect"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/compare"
+	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 	"github.com/minosfleet/minosd/internal/machinekeys"
 )
@@ -197,6 +200,31 @@ func TestAMatchLayerIsRefusedOnAMachineOfAnotherRole(t *testing.T) {
 			if n.reads != 0 {
 				t.Errorf("%s: %s was read %d times for a change", tc.name, n.hostname, n.reads)
 			}
+		}
+	}
+}
+
+// The Talos API the agent opens reads the machines' keys through its
+// reader, with the Nodes or without: a rollout holds a layer that names its
+// machine by keys, and a described machine, to the machine only with them,
+// and refuses every one when they are unread. A reader that reads no keys
+// gives none.
+func TestTheTalosAPIReadsKeysThroughItsReader(t *testing.T) {
+	resetSerials(t)
+	c := newCluster(t, "1.13", "cp", "worker")
+	c.x = newExt()
+	for name, w := range map[string]Talos{"without Nodes": wrapTalos(&fake{c: c}, nil), "with Nodes": wrapTalos(&xfake{fake: &fake{c: c}}, nil)} {
+		for i, s := range compare.ReadKeys(context.Background(), w, c.order, time.Second) {
+			want := (&fake{c: c}).MachineKeys(context.Background(), c.order[i])
+			if !reflect.DeepEqual(s, want) || !s.HostnameKnown || s.Role == "" {
+				t.Errorf("%s: %s's keys read through the Talos API: %+v, want %+v", name, c.order[i], s, want)
+			}
+		}
+	}
+	bare := wrapTalos(struct{ observe.TalosReader }{&fake{c: c}}, nil)
+	for _, s := range compare.ReadKeys(context.Background(), bare, c.order, time.Second) {
+		if !reflect.DeepEqual(s, machinekeys.Seen{Name: s.Name}) {
+			t.Errorf("a reader without keys: %+v, want none known", s)
 		}
 	}
 }
