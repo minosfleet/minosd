@@ -22,7 +22,8 @@ that only the machine holds.
   cluster without an intent has no column and asks for no report.
 - On a machine's page, a path only the machine holds and that no setting
   names, where Talos has a default, says that the next apply puts
-  Talos's default back.
+  Talos's default back; the Apply plan names such paths, each with how
+  many machines, as what deleting a line means.
 
 ## Consequences
 
