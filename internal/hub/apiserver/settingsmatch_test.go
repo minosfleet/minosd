@@ -157,6 +157,27 @@ func TestASettingsIntentHoldsAKeyedLayerToItsMachine(t *testing.T) {
 		return resp
 	}
 	made := h.made(create())
+	h.write(func(q store.Queries) error {
+		row, err := q.GetApplyRequest(h.ctx, made.Id)
+		if err != nil {
+			return err
+		}
+		c, err := q.GetCluster(h.ctx, "cl-1")
+		if err != nil {
+			return err
+		}
+		o, why, err := h.link.offerOf(h.ctx, q, c, row, epoch)
+		if err != nil {
+			return err
+		}
+		if o == nil || why != "" {
+			t.Fatalf("not offered while the keys match the machine: %v %q", o, why)
+		}
+		if o.GetIntentDigest() != in.GetDigest() || len(o.GetShown()) != 2 {
+			t.Errorf("the offer: digest %q (want %q), shown %v", o.GetIntentDigest(), in.GetDigest(), o.GetShown())
+		}
+		return nil
+	})
 	if _, err := h.said(in, &linkv1alpha1.IntentMatchOutcome{Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_NONE}); err != nil {
 		t.Fatal(err)
 	}
