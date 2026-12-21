@@ -512,15 +512,14 @@ func TestNativePatchComparesWithWhatWasFound(t *testing.T) {
 	}
 }
 
-// TestNativeNamesTheNamespaceOfWhatItChanges: a delete, a label or a patch
-// of an object of a namespaced kind without --namespace is refused, and no
+// TestNativeNamesTheNamespaceOfWhatItChanges: a delete or a patch of
+// an object of a namespaced kind without --namespace is refused, and no
 // request is made: no namespace is taken from a default.
 func TestNativeNamesTheNamespaceOfWhatItChanges(t *testing.T) {
 	k := &fakeKube{objs: map[string]map[string]any{"secrets//x": {"metadata": map[string]any{"name": "x"}}}}
 	r := nativeWith(k, nil)
 	for _, args := range [][]string{
 		kc("delete", "secrets.v1.", "x", "--ignore-not-found", "--wait=false"),
-		kc("label", "secrets.v1.", "x", "--overwrite", "a=b"),
 		kc("patch", "secrets.v1.", "x", "--type=merge", "-p", "{}"),
 		kc("delete", "namespaces.v1.", "x", "--namespace", "ns", "--ignore-not-found", "--wait=false"),
 	} {

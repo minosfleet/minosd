@@ -129,7 +129,6 @@ func TestApply(t *testing.T) {
 				"apply NetworkPolicy/minosd-agent",
 				"talos " + map[Line]string{Line113: "field", Line114: "document"}[m.Line] + " 10.6.0.2",
 				"feed secret minosd-agent-join-token",
-				"label secret minosd-agent-join-token",
 				// Then the rest, the agent itself last.
 				"apply ServiceAccount/minosd-agent-talos-secrets",
 				"apply Secret/minosd-agent-link",

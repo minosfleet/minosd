@@ -86,14 +86,67 @@ func TestAJoinTokenIsNeverPrinted(t *testing.T) {
 	}
 }
 
-// TestTheSecretIsKubectls: the Secret made from a token given by value is
-// the one kubectl makes from a file that holds it ("kubectl create secret
+// TestTheSecretIsKubectls: the Secret attach applies is the one kubectl
+// makes from a file that holds the token, with attach's labels ("kubectl create secret
 // generic ... --from-file=token=FILE --dry-run=client -o yaml", kubectl
 // 1.37.1, which writes the namespace quoted only when YAML would misread it).
 func TestTheSecretIsKubectls(t *testing.T) {
-	want := "apiVersion: v1\nkind: Secret\nmetadata:\n  name: minosd-agent-join-token\n  namespace: minosd-system\ndata:\n  token: eA==\n"
+	want := "apiVersion: v1\nkind: Secret\nmetadata:\n  name: minosd-agent-join-token\n  namespace: minosd-system\n  labels:\n    app.kubernetes.io/part-of: minosd\n    app.kubernetes.io/managed-by: minosctl\ndata:\n  token: eA==\n"
 	if got := string(kubectlJoinTokenSecret([]byte("x"))); got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// afterFeed is a run that ends right after the join token Secret was
+// applied: no command after it is answered.
+type afterFeed struct {
+	*fakeCluster
+	cut bool
+}
+
+func (r *afterFeed) Feed(ctx context.Context, bin string, args []string, secret []byte) error {
+	r.cut = true
+	return r.fakeCluster.Feed(ctx, bin, args, secret)
+}
+
+func (r *afterFeed) Run(ctx context.Context, bin string, args []string, stdin []byte) ([]byte, error) {
+	if r.cut {
+		return nil, errors.New("connection refused")
+	}
+	return r.fakeCluster.Run(ctx, bin, args, stdin)
+}
+
+// TestAttachCutAfterTheJoinToken: an attach that ends right after the join
+// token's Secret can be run again, and can be detached, with nothing left:
+// the Secret, which holds a live token, is known for attach's.
+func TestAttachCutAfterTheJoinToken(t *testing.T) {
+	for _, next := range []string{"attach again", "detach"} {
+		t.Run(next, func(t *testing.T) {
+			f := newFakeCluster(t, "v1.14.5")
+			a := f.access1()
+			m, dir := writtenMaterial(t, Line114)
+			r := &afterFeed{fakeCluster: f}
+			a.Runner = r
+			if err := a.Apply(context.Background(), m, dir, &bytes.Buffer{}); err == nil || !r.cut {
+				t.Fatalf("attach returned %v; the Secret was applied: %v", err, r.cut)
+			}
+			a.Runner = f
+			ownersCopy(t, a, dir)
+			if next == "attach again" {
+				m, dir := writtenMaterial(t, Line114)
+				if err := a.Apply(context.Background(), m, dir, &bytes.Buffer{}); err != nil {
+					t.Errorf("attach again: %v", err)
+				}
+				return
+			}
+			plan, err := a.BuildPlan(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := a.Detach(context.Background(), plan, &bytes.Buffer{}); err != nil || f.nsExists || f.state(cp1).Enabled {
+				t.Errorf("detach: %v; the namespace there: %v, the machine on: %v", err, f.nsExists, f.state(cp1).Enabled)
+			}
+		})
 	}
 }
 
@@ -136,9 +189,8 @@ func TestApplyWithATokenByValue(t *testing.T) {
 			if !bytes.Equal(f.feeds[0].stdin, kubectlJoinTokenSecret([]byte(tokenValue))) {
 				t.Errorf("kubectl was given:\n%s", f.feeds[0].stdin)
 			}
-			i := strings.Index(strings.Join(f.mutations, "\n"), "feed secret "+JoinTokenSecret+"\nlabel secret "+JoinTokenSecret)
-			if i < 0 {
-				t.Errorf("the Secret is not made and labelled as from a file:\n%s", strings.Join(f.mutations, "\n"))
+			if s := f.find("v1", "Secret", JoinTokenSecret); s == nil || !s.entry().marked() {
+				t.Errorf("the Secret is not in the cluster with attach's mark: %+v", s)
 			}
 			f.neverSaw(tokenRandom())
 			all := out.String() + notices.String() + f.record
