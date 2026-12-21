@@ -1282,6 +1282,7 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 				t.Errorf("THE STAND STILL HOLDS IMAGES OF THIS TEST on %s: %v", n.Address, refs)
 			}
 		}
+		logCSRs(t, a, unexpected)
 		t.Logf("at the end: %d objects and the configuration of %d machines, compared with the start: %d differences", len(end.objects), len(end.configs), len(unexpected))
 	})
 	if plant != e2ePlantMirror {
@@ -1812,6 +1813,7 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 		}
 		t.Errorf("after detach the cluster differs from the snapshot before attach: %s", u)
 	}
+	logCSRs(t, a, unexpected)
 	left := marks(after)
 	for _, m := range left {
 		t.Errorf("after detach an object carries a mark of minosd: %s", m)
@@ -1833,5 +1835,19 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 func freshTarget(out any) {
 	if v := reflect.ValueOf(out); v.Kind() == reflect.Pointer && !v.IsNil() {
 		v.Elem().SetZero()
+	}
+}
+
+// logCSRs says who asked for each certificate signing request among the
+// differences, for which signer, when, and how it stands: a CSR is made by
+// a kubelet or another client of the cluster, and the log tells whose.
+func logCSRs(t *testing.T, a *Access, differences []string) {
+	t.Helper()
+	for _, u := range differences {
+		if strings.Contains(u, "certificatesigningrequests.certificates.k8s.io") {
+			t.Logf("the cluster's certificate signing requests:\n%s", mustKubectl(t, a, nil, "get", "csr", "-o",
+				"custom-columns=NAME:.metadata.name,REQUESTOR:.spec.username,SIGNER:.spec.signerName,CREATED:.metadata.creationTimestamp,CONDITIONS:.status.conditions[*].type"))
+			return
+		}
 	}
 }
