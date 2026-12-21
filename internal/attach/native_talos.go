@@ -41,9 +41,9 @@ type talosAPI interface {
 // run does what the command says, and prints what talosctl prints for it in
 // the form this package reads: one JSON value per machine, with the machine
 // that answered.
-func (t *talosctlCmd) run(ctx context.Context, api talosAPI) ([]byte, error) {
+func (t *talosctlCmd) run(ctx context.Context, api talosAPI, stdin []byte) ([]byte, error) {
 	if t.verb == "patch" {
-		return nil, t.patch(ctx, api)
+		return nil, t.patch(ctx, api, stdin)
 	}
 	var vs []any
 	for _, n := range t.nodes {
@@ -103,7 +103,12 @@ func talosRefused(node string, err error) error {
 // API access from Kubernetes, the one thing attach and detach change: the
 // patcher of this minosctl's Talos library re-encodes the whole
 // configuration, and nothing else of it may change by that.
-func (t *talosctlCmd) patch(ctx context.Context, api talosAPI) error {
+//
+// found, when given, is the feature the patches were decided on, maybe
+// minutes ago: the configuration read here must still hold it. Talos has no
+// conditional apply, so only a change between this read and the send, with
+// nothing but the patching between them, can still go unseen.
+func (t *talosctlCmd) patch(ctx context.Context, api talosAPI, found []byte) error {
 	node := t.nodes[0]
 	var patches []configpatcher.Patch
 	for _, f := range t.patches {
@@ -122,6 +127,11 @@ func (t *talosctlCmd) patch(ctx context.Context, api talosAPI) error {
 		return fmt.Errorf("the machine configuration of %s could not be read", node)
 	}
 	defer wipe(raw)
+	if found != nil {
+		if err := stillAsFound(node, raw, found); err != nil {
+			return err
+		}
+	}
 	out, err := patchQuiet(raw, patches)
 	if err != nil {
 		return err

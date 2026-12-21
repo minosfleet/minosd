@@ -1405,3 +1405,58 @@ func TestTheResultOfAPatchIsReadBack(t *testing.T) {
 		}
 	})
 }
+
+// TestAttachDoesNotEditWhatWasSwitchedOnMeanwhile: attach decides about a
+// machine before it asks, and the answer may take minutes. A feature that
+// someone switches on in that time is not edited: attach's patch merged into
+// it would give their namespace os:admin.
+func TestAttachDoesNotEditWhatWasSwitchedOnMeanwhile(t *testing.T) {
+	for _, version := range []string{"v1.13.12", "v1.14.5"} {
+		t.Run(version, func(t *testing.T) {
+			f := newFakeCluster(t, version)
+			a := f.access1()
+			line, _ := LineOf(version)
+			m, dir := writtenMaterial(t, line)
+			a.Confirm = func(*ChangePlan) error {
+				f.setOn(cp1, []string{"os:reader"}, []string{"ci"})
+				return nil
+			}
+			err := a.Apply(context.Background(), m, dir, &bytes.Buffer{})
+			if err == nil || !strings.Contains(err.Error(), "the Talos configuration of "+cp1+" was changed by someone else after it was read") ||
+				!strings.Contains(err.Error(), `namespaces ["ci"]`) || !strings.Contains(err.Error(), "run attach again") {
+				t.Errorf("attach: %v", err)
+			}
+			if got, want := f.state(cp1).String(), `on, roles ["os:reader"], namespaces ["ci"]`; got != want || len(talosChanges(f)) != 0 {
+				t.Errorf("the machine holds %s, not %s; changes %v", got, want, talosChanges(f))
+			}
+		})
+	}
+}
+
+// TestTwoAttachesAtOnce: another attach is done while this one waits for its
+// yes. This one changes no machine and says why; the machine holds attach's
+// form once, and attaching again goes on from there.
+func TestTwoAttachesAtOnce(t *testing.T) {
+	f := newFakeCluster(t, "v1.14.5")
+	a := f.access1()
+	m, dir := writtenMaterial(t, Line114)
+	a.Confirm = func(*ChangePlan) error {
+		m2, dir2 := writtenMaterial(t, Line114)
+		if err := f.access1().Apply(context.Background(), m2, dir2, &bytes.Buffer{}); err != nil {
+			t.Fatalf("the other attach: %v", err)
+		}
+		return nil
+	}
+	err := a.Apply(context.Background(), m, dir, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "was changed by someone else after it was read") {
+		t.Errorf("attach: %v", err)
+	}
+	if got, want := f.state(cp1).String(), `on, roles ["os:admin"], namespaces ["minosd-system"]`; got != want {
+		t.Errorf("the machine holds %s, not %s", got, want)
+	}
+	a.Confirm = nil
+	m, dir = writtenMaterial(t, Line114)
+	if err := a.Apply(context.Background(), m, dir, &bytes.Buffer{}); err != nil {
+		t.Errorf("attach again: %v", err)
+	}
+}

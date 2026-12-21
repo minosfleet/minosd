@@ -125,7 +125,10 @@ func decideAttach(n Node, found Feature, line Line, old *MachineRecord) (nodeAtt
 
 // applyChange applies the patches of a change to one machine with one call
 // of talosctl, without a reboot: the machine goes from what it was to the
-// result, with no state in between, or stays as it was.
+// result, with no state in between, or stays as it was. What the change was
+// decided on goes with it on standard input: NativeRunner compares it with
+// the very configuration it patches, and sends nothing when the feature is
+// another one by then.
 func (a *Access) applyChange(ctx context.Context, node string, c *change) error {
 	dir, err := os.MkdirTemp("", "minosctl-patch-")
 	if err != nil {
@@ -141,9 +144,19 @@ func (a *Access) applyChange(ctx context.Context, node string, c *change) error 
 		args = append(args, "--patch", "@"+file)
 	}
 	args = append(args, "--mode=no-reboot")
+	var found []byte
+	if c.Found != nil {
+		if found, err = json.Marshal(c.Found); err != nil {
+			return errors.New("what the patches were decided on cannot be written")
+		}
+	}
 	// What talosctl prints is not relayed: it works on the full
 	// configuration.
-	if _, err := a.talosctl(ctx, []string{node}, args...); err != nil {
+	if _, err := a.Runner.Run(ctx, a.talosctlBin(), a.talosctlArgs([]string{node}, args...), found); err != nil {
+		var changed *featureChangedError
+		if errors.As(err, &changed) {
+			return changed
+		}
 		var te *ToolError
 		if errors.As(err, &te) {
 			te.Stderr = "(its message is not shown: the command handles the machine configuration; run it yourself to see it)"
@@ -821,6 +834,10 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 			continue
 		}
 		if err := a.applyChange(ctx, d.Node.Address, d.Change); err != nil {
+			var changed *featureChangedError
+			if errors.As(err, &changed) {
+				return fmt.Errorf("%w; run attach again, which decides on what is there now. %s", err, notStarted)
+			}
 			return fmt.Errorf("%w. %s", err, notStarted)
 		}
 		if err := a.waitFeature(ctx, d.Node, d.Change.To); err != nil {

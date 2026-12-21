@@ -153,8 +153,7 @@ func (a *Access) kubectl(ctx context.Context, stdin []byte, args ...string) ([]b
 	return a.Runner.Run(ctx, a.kubectlBin(), a.kubectlArgs(args...), stdin)
 }
 
-// talosctl runs talosctl against the given nodes of the named cluster.
-func (a *Access) talosctl(ctx context.Context, nodes []string, args ...string) ([]byte, error) {
+func (a *Access) talosctlArgs(nodes []string, args ...string) []string {
 	full := []string{"--talosconfig", a.Talosconfig}
 	if a.TalosContext != "" {
 		full = append(full, "--context", a.TalosContext)
@@ -162,7 +161,12 @@ func (a *Access) talosctl(ctx context.Context, nodes []string, args ...string) (
 	if len(nodes) > 0 {
 		full = append(full, "--nodes", strings.Join(nodes, ","))
 	}
-	return a.Runner.Run(ctx, a.talosctlBin(), append(full, args...), nil)
+	return append(full, args...)
+}
+
+// talosctl runs talosctl against the given nodes of the named cluster.
+func (a *Access) talosctl(ctx context.Context, nodes []string, args ...string) ([]byte, error) {
+	return a.Runner.Run(ctx, a.talosctlBin(), a.talosctlArgs(nodes, args...), nil)
 }
 
 // ToolError is a failed command of kubectl or talosctl. With Native, no

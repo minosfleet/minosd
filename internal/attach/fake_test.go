@@ -963,13 +963,13 @@ func (f *fakeCluster) Run(_ context.Context, bin string, args []string, stdin []
 		if len(args) < 4 || args[0] != "--talosconfig" || args[2] != "--nodes" {
 			f.t.Fatalf("talosctl called without the named file and nodes: %s", cmd)
 		}
-		return f.talosctl(strings.Split(args[3], ","), args[4:])
+		return f.talosctl(strings.Split(args[3], ","), args[4:], stdin)
 	}
 	f.t.Fatalf("unknown tool %s", bin)
 	return nil, nil
 }
 
-func (f *fakeCluster) talosctl(nodes, args []string) ([]byte, error) {
+func (f *fakeCluster) talosctl(nodes, args []string, stdin []byte) ([]byte, error) {
 	cmd := strings.Join(args, " ")
 	for _, addr := range nodes {
 		if f.down[addr] {
@@ -1038,6 +1038,13 @@ func (f *fakeCluster) talosctl(nodes, args []string) ([]byte, error) {
 			}
 			f.seen = append(f.seen, patch)
 			patches = append(patches, patch)
+		}
+		// As NativeRunner does: what the patches were decided on is compared
+		// with the configuration they are applied to.
+		if stdin != nil {
+			if err := stillAsFound(nodes[0], []byte(f.machineConfig(nodes[0])), stdin); err != nil {
+				return nil, err
+			}
 		}
 		was := f.state(nodes[0]).Enabled
 		what, err := f.patchMachine(nodes[0], patches)
