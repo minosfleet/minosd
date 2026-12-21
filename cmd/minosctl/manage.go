@@ -110,6 +110,7 @@ func runManage(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		verbose            bool
 	)
 	c.registerKube(fs)
+	ask.stop = ctx.Done()
 	ask.register(fs)
 	fs.StringVar(&clusterID, "cluster-id", "", "the hub's `id` of the cluster; it must be the one the agent in the cluster was started with")
 	if on {

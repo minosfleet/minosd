@@ -36,9 +36,15 @@ var errTypeAhead = errors.New("what was typed after the value cannot be dropped 
 // processes. Whatever came after its line (more pasted lines) is dropped,
 // unread: it would otherwise answer the questions that follow, or run in
 // the shell once minosctl ends, all unseen.
-func askHidden(f *os.File, stderr io.Writer, what string) ([]byte, error) {
+// When stop closes first, the terminal shows again what is typed.
+func askHidden(stop <-chan struct{}, f *os.File, stderr io.Writer, what string) ([]byte, error) {
 	fmt.Fprintf(stderr, "Paste the %s and press Enter (it is not shown): ", what)
-	b, err := readHidden(f)
+	shown, serr := term.GetState(int(f.Fd()))
+	read := readHidden
+	b, err := untilStopped(stop, func() ([]byte, error) { return read(f) })
+	if errors.Is(err, errStopped) && serr == nil {
+		_ = term.Restore(int(f.Fd()), shown)
+	}
 	fmt.Fprintln(stderr)
 	if err != nil {
 		return b, err

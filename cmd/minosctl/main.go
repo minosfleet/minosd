@@ -276,7 +276,7 @@ func shownArg(s string) string {
 // joinToken takes the join token from the one place the owner gave it.
 // The variable is taken out of this process's environment whatever
 // happens, so that no tool started later inherits it.
-func joinToken(p *attach.Params, set map[string]bool, value string, apply bool, stderr io.Writer) (code int, err error) {
+func joinToken(ctx context.Context, p *attach.Params, set map[string]bool, value string, apply bool, stderr io.Writer) (code int, err error) {
 	env, inEnv := os.LookupEnv(attach.JoinTokenEnv)
 	attach.UnsetJoinTokenEnv()
 	inEnv = inEnv && env != ""
@@ -316,8 +316,8 @@ func joinToken(p *attach.Params, set map[string]bool, value string, apply bool, 
 		from = "standard input"
 		if f, ok := stdin.(*os.File); ok && isTerminal(f) {
 			from = "the terminal"
-			raw, rerr := askHidden(f, stderr, "join token")
-			if errors.Is(rerr, errTypeAhead) {
+			raw, rerr := askHidden(ctx.Done(), f, stderr, "join token")
+			if errors.Is(rerr, errTypeAhead) || errors.Is(rerr, errStopped) {
 				return 1, rerr
 			} else if rerr != nil {
 				clear(raw)
@@ -326,7 +326,11 @@ func joinToken(p *attach.Params, set map[string]bool, value string, apply bool, 
 			tok, err = attach.NewJoinToken(raw)
 			clear(raw)
 		} else {
-			tok, err = attach.ReadJoinToken(stdin)
+			in := stdin
+			tok, err = untilStopped(ctx.Done(), func() (*attach.JoinToken, error) { return attach.ReadJoinToken(in) })
+			if errors.Is(err, errStopped) {
+				return 1, err
+			}
 		}
 	default:
 		fmt.Fprintf(stderr, "note: a join token on the command line is kept in your shell's history and shown in the list of processes; --join-token - or %s avoid that\n", attach.JoinTokenEnv)
@@ -375,6 +379,7 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	fs.BoolVar(&verbose, "verbose", false, "print every step on standard error")
 	fs.BoolVar(&walk, "wizard", false, "the attach line's walk-through, on a terminal: the link from "+attach.LinkEnv+" (the line the hub's Attach panel gives sets it), claimed for this run; your files, contexts and the mode asked for. Scripts give --link and the files instead")
 	c.register(fs)
+	ask.stop = ctx.Done()
 	ask.register(fs)
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -482,7 +487,9 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		}
 		var err error
 		if !walk {
-			if link, err = attachLink(set, link, linkFile, stderr); err != nil {
+			if link, err = attachLink(ctx, set, link, linkFile, stderr); errors.Is(err, errStopped) {
+				return fail(1, err, "")
+			} else if err != nil {
 				return fail(2, err, "")
 			}
 		}
@@ -508,7 +515,7 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 				return fail(2, err, "")
 			}
 		}
-		if code, err := joinToken(&p, set, token, apply || ask.dryRun, stderr); err != nil {
+		if code, err := joinToken(ctx, &p, set, token, apply || ask.dryRun, stderr); err != nil {
 			return fail(code, err, "")
 		}
 	}
@@ -750,7 +757,7 @@ const maxLink = 4096
 // attachLink takes the one-time attach link from the one place the owner
 // gave it: a file, standard input, or the command line, which is warned
 // about. Its value is in no error.
-func attachLink(set map[string]bool, link, linkFile string, stderr io.Writer) (string, error) {
+func attachLink(ctx context.Context, set map[string]bool, link, linkFile string, stderr io.Writer) (string, error) {
 	switch {
 	case set["link-file"]:
 		if linkFile == "" {
@@ -760,16 +767,19 @@ func attachLink(set map[string]bool, link, linkFile string, stderr io.Writer) (s
 	case link == "-":
 		var raw []byte
 		if f, ok := stdin.(*os.File); ok && isTerminal(f) {
-			b, err := askHidden(f, stderr, "attach link")
-			if errors.Is(err, errTypeAhead) {
+			b, err := askHidden(ctx.Done(), f, stderr, "attach link")
+			if errors.Is(err, errTypeAhead) || errors.Is(err, errStopped) {
 				return "", err
 			} else if err != nil {
 				return "", errors.New("cannot read the link from the terminal")
 			}
 			raw = b
 		} else {
-			b, err := io.ReadAll(io.LimitReader(stdin, maxLink+1))
-			if err != nil {
+			in := stdin
+			b, err := untilStopped(ctx.Done(), func() ([]byte, error) { return io.ReadAll(io.LimitReader(in, maxLink+1)) })
+			if errors.Is(err, errStopped) {
+				return "", err
+			} else if err != nil {
 				return "", errors.New("cannot read the link from standard input")
 			}
 			raw = b
@@ -1003,6 +1013,7 @@ func runDetach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	c.register(fs)
 	fs.Var(&recordFiles, "record-file", "your own copy of the record of attach: the `file` "+attach.FileRecord+" that \"attach --apply\" wrote into its --out directory. Give the flag once for every such file, if attach ran more than once. Without it no Talos configuration is changed")
 	fs.StringVar(&clusterID, "cluster-id", "", "the hub's `id` of the cluster: takes every "+attach.FileRecord+" that \"attach --apply\" wrote for it into its default directory, ~/.local/state/minosd/attach/ID/, as if each were given with --record-file, skipping runs marked .detached. Refused when the cluster's agent was not started with this id or is gone, or no record file is found; the runs it took are renamed to end with .detached after a detach that ended well")
+	ask.stop = ctx.Done()
 	ask.register(fs)
 	fs.BoolVar(&verbose, "verbose", false, "print what detach finds and does on standard error")
 	if err := fs.Parse(args); err != nil {

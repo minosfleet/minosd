@@ -18,6 +18,9 @@ import (
 // askFlags are --yes and --dry-run.
 type askFlags struct {
 	yes, dryRun bool
+	// stop ends the wait for an answer as a no: the end of the run's
+	// context, which Ctrl-C brings.
+	stop <-chan struct{}
 }
 
 func (a *askFlags) register(fs *flag.FlagSet) {
@@ -93,7 +96,8 @@ func (a *askFlags) ask(stderr io.Writer, prompt string) error {
 		}
 	}
 	fmt.Fprint(stderr, "\n"+prompt)
-	answer, err := readLine(stdin, 64)
+	in := stdin
+	answer, err := untilStopped(a.stop, func() (string, error) { return readLine(in, 64) })
 	if err != nil && answer == "" {
 		fmt.Fprintln(stderr)
 		return attach.ErrDeclined
@@ -103,6 +107,43 @@ func (a *askFlags) ask(stderr io.Writer, prompt string) error {
 		return nil
 	}
 	return attach.ErrDeclined
+}
+
+// errStopped ends a run that was stopped (Ctrl-C) while it waited for input.
+var errStopped = errors.New("stopped: nothing was changed")
+
+// untilStopped waits for read, which reads standard input, and no longer
+// than until stop closes: a blocked read does not see a context's end. The
+// read left waiting ends with the process, and what it gets is dropped.
+func untilStopped[T any](stop <-chan struct{}, read func() (T, error)) (T, error) {
+	type result struct {
+		v   T
+		err error
+	}
+	stopped := func() bool {
+		select {
+		case <-stop:
+			return true
+		default:
+			return false
+		}
+	}
+	got := make(chan result, 1)
+	if !stopped() {
+		go func() {
+			v, err := read()
+			got <- result{v, err}
+		}()
+		select {
+		case <-stop:
+		case r := <-got:
+			if !stopped() {
+				return r.v, r.err
+			}
+		}
+	}
+	var none T
+	return none, errStopped
 }
 
 // readLine reads one line, byte by byte so that nothing of the next line is
