@@ -44,6 +44,15 @@ function machinesWords(d: ConfigImportDifference, covered: number, name: (id: st
   return names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${count(names.length - 3)} more` : names.join(", ");
 }
 
+/**
+ * What a choice is kept under: the difference itself, not its row. The
+ * agents compare while the page is open, and a new difference moves the
+ * rows; one that is of other machines by now is chosen again.
+ */
+function keyOfDifference(d: ConfigImportDifference): string {
+  return JSON.stringify([d.document, d.path, d.machines.map((m) => m.machineId)]);
+}
+
 /** The oldest time the comparisons have seen the difference since, if any machine says one. */
 function sinceOf(d: ConfigImportDifference): string | undefined {
   let out: string | undefined;
@@ -166,16 +175,15 @@ export function Differences({
   const now = useNow();
   const q = useQuery({ ...getGetConfigImportDifferencesQueryOptions(c.id, i.id), retry: false, staleTime: Infinity });
   const layers = useIntentLayers(c.id);
-  const [taken, setTaken] = useState<ReadonlySet<number>>(new Set());
+  const [taken, setTaken] = useState<ReadonlySet<string>>(new Set());
   const r = useResolve(c, i, back);
   const d = q.data;
   const body = useMemo<ConfigImportResolution>(
     () => ({
       intentVersion: d?.intentVersion ?? intent.version,
-      take: [...taken].sort((a, b) => a - b).flatMap((n) => {
-        const x = d?.differences[n];
-        return x ? [{ document: x.document, path: x.path, machineIds: x.machines.map((m) => m.machineId) }] : [];
-      }),
+      take: (d?.differences ?? [])
+        .filter((x) => taken.has(keyOfDifference(x)))
+        .map((x) => ({ document: x.document, path: x.path, machineIds: x.machines.map((m) => m.machineId) })),
     }),
     [d, taken, intent.version],
   );
@@ -189,13 +197,14 @@ export function Differences({
   const covered = intent.machineIds?.length ?? 0;
   const next = d.intentVersion + 1;
   const plan = r.planFor(body);
-  const set = (n: number, take: boolean) =>
+  const takes = body.take?.length ?? 0;
+  const set = (k: string, take: boolean) =>
     setTaken((cur) => {
       const out = new Set(cur);
       if (take) {
-        out.add(n);
+        out.add(k);
       } else {
-        out.delete(n);
+        out.delete(k);
       }
       return out;
     });
@@ -227,7 +236,7 @@ export function Differences({
         </Alert>
       )}
       {d.differences.length > 0 && (
-        <Card title="Differences" actions={<span className="dim small">{count(taken.size)} taken</span>}>
+        <Card title="Differences" actions={<span className="dim small">{count(takes)} taken</span>}>
           <table className="t diffs" aria-label="Differences">
             <thead>
               <tr>
@@ -240,11 +249,12 @@ export function Differences({
               </tr>
             </thead>
             <tbody>
-              {d.differences.map((x, n) => {
+              {d.differences.map((x) => {
+                const k = keyOfDifference(x);
                 const since = sinceOf(x);
                 const where = `${x.document} ${x.path || "(the whole document)"}`;
                 return (
-                  <tr key={n}>
+                  <tr key={k}>
                     <td data-row>{machinesWords(x, covered, name)}</td>
                     <td>
                       <span className="mono" data-row>
@@ -273,11 +283,11 @@ export function Differences({
                     <td>
                       <div className="seg2" role="radiogroup" aria-label={`Keep for ${where}`}>
                         <label>
-                          <input type="radio" name={`keep-${n}`} checked={taken.has(n)} onChange={() => set(n, true)} />
+                          <input type="radio" name={`keep-${k}`} checked={taken.has(k)} onChange={() => set(k, true)} />
                           Cluster → text
                         </label>
                         <label>
-                          <input type="radio" name={`keep-${n}`} checked={!taken.has(n)} onChange={() => set(n, false)} />
+                          <input type="radio" name={`keep-${k}`} checked={!taken.has(k)} onChange={() => set(k, false)} />
                           Hub
                         </label>
                       </div>
@@ -324,13 +334,13 @@ export function Differences({
               Save as version {next}
             </button>
           ) : (
-            <button type="button" className="btn primary" disabled={r.busy || taken.size === 0} onClick={() => void r.show(body)}>
+            <button type="button" className="btn primary" disabled={r.busy || takes === 0} onClick={() => void r.show(body)}>
               Show the change
             </button>
           )}
         </div>
       )}
-      {taken.size === 0 && d.differences.length > 0 && <p className="fhint">Keeping the hub's value everywhere changes nothing: there is nothing to save.</p>}
+      {takes === 0 && d.differences.length > 0 && <p className="fhint">Keeping the hub's value everywhere changes nothing: there is nothing to save.</p>}
     </div>
   );
 }

@@ -7,7 +7,7 @@
 // proposal.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -39,6 +39,12 @@ const differences = {
 const plan = { intentVersion: 7, parts: [{ text: "version: v1alpha1\nkubelet: {}\n" }] };
 const addPlan = { intentVersion: 7, parts: [{ machineId: "mc-3", text: "apiVersion: v1alpha1\nkind: TimeSyncConfig\n" }] };
 
+/** What the read of the differences answers: a test changes it as the agents compare. */
+let compared: object = differences;
+let client: QueryClient;
+/** The live stream says the cluster changed: everything read of it is read again. */
+const changed = () => act(async () => void (await client.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith(`${api}/clusters`) })));
+
 let sent: { method: string; path: string; body: unknown; key: string | null }[] = [];
 
 function json(status: number, body: unknown): Response {
@@ -66,7 +72,7 @@ function hub() {
       if (path === `${api}/clusters/cl-a/config-imports/ci-1`) {
         return json(200, { id: "ci-1", clusterId: "cl-a", state: "ready", createdAt: now, readAt: now, requestedBy: { kind: "user", id: "us-1" }, machines: machines.map((m) => ({ machineId: m.id, read: true })) });
       }
-      if (path === `${api}/clusters/cl-a/config-imports/ci-1/differences`) return json(200, differences);
+      if (path === `${api}/clusters/cl-a/config-imports/ci-1/differences`) return json(200, compared);
       if (path === `${api}/clusters/cl-a/config-imports/ci-1/proposal`) {
         return json(200, { importId: "ci-1", clusterId: "cl-a", readAt: now, replacesVersion: 7, parts: [{ patches: "version: v1alpha1\n", paths: 1, machines: 3 }], refusedParts: [], kept: [], machineIds: ["mc-1", "mc-2", "mc-3"], check: { unchanged: 2, changing: [{ machineId: "mc-3", paths: 2 }], notChecked: [] } });
       }
@@ -76,7 +82,7 @@ function hub() {
 }
 
 function show(at = "/clusters/cl-a/intent/config-import") {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[at]}>
@@ -92,6 +98,7 @@ function show(at = "/clusters/cl-a/intent/config-import") {
 afterEach(() => {
   vi.unstubAllGlobals();
   sent = [];
+  compared = differences;
 });
 
 describe("an import against the whole form", () => {
@@ -132,6 +139,40 @@ describe("an import against the whole form", () => {
     expect(screen.queryByRole("button", { name: "Save as version 8" })).toBeNull();
     expect(screen.getByRole("button", { name: "Show the change" })).toBeTruthy();
   });
+
+  it("keeps a choice with its path when a machine compared meanwhile puts its difference first", async () => {
+    // cp-1 is waited for: its difference comes later, and the hub lists it first.
+    const [time, pods] = differences.differences;
+    compared = { ...differences, differences: [time], notCompared: ["mc-1"] };
+    hub();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
+    const chosen = { name: "Keep for TimeSyncConfig ntp.servers" };
+    fireEvent.click(within(await screen.findByRole("radiogroup", chosen, { timeout: 6000 })).getByLabelText("Cluster → text"));
+    compared = { ...differences, differences: [{ ...pods, machines: [{ machineId: "mc-1" }] }, time] };
+    await changed();
+    const other = await screen.findByRole("radiogroup", { name: "Keep for KubeletConfig extraArgs.max-pods" });
+    expect((within(other).getByLabelText("Hub") as HTMLInputElement).checked).toBe(true);
+    expect((within(screen.getByRole("radiogroup", chosen)).getByLabelText("Cluster → text") as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Show the change" }));
+    await screen.findByRole("button", { name: "Save as version 8" });
+    expect(sent.at(-1)?.body).toEqual({ intentVersion: 7, take: [{ document: "TimeSyncConfig", path: "ntp.servers", machineIds: ["mc-2"] }] });
+  }, 15_000);
+
+  it("a choice whose difference is of other machines by now is asked again, and is not counted as taken", async () => {
+    hub();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
+    const chosen = { name: "Keep for TimeSyncConfig ntp.servers" };
+    fireEvent.click(within(await screen.findByRole("radiogroup", chosen, { timeout: 6000 })).getByLabelText("Cluster → text"));
+    expect(screen.getByText("1 taken")).toBeTruthy();
+    const [time, pods] = differences.differences;
+    compared = { ...differences, differences: [{ ...time, machines: [{ machineId: "mc-1" }, { machineId: "mc-2" }] }, pods] };
+    await changed();
+    await waitFor(() => expect(screen.getByText("0 taken")).toBeTruthy());
+    expect((within(screen.getByRole("radiogroup", chosen)).getByLabelText("Hub") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole("button", { name: "Show the change" }) as HTMLButtonElement).disabled).toBe(true);
+  }, 15_000);
 
   it("imports a machine not in the configuration with its own layer", async () => {
     hub();
