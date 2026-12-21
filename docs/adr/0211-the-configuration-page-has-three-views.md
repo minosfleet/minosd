@@ -32,3 +32,8 @@ result on a machine was found only while editing.
 
 - Each question has one place, and a link can open it.
 - A test or a link that relied on the one column names its view.
+
+Later: 2026-12-21, in Differences a machine under a path says why it
+differs when the comparison knows: changed outside minosd (talosctl, a
+person), and since when. The values themselves stay out: reports carry
+paths, not the owner's text.
