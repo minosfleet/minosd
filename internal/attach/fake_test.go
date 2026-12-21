@@ -909,7 +909,19 @@ func (f *fakeCluster) Feed(_ context.Context, bin string, args []string, secret 
 	if !f.nsExists {
 		return errors.New("namespace not found")
 	}
-	f.applied(obj{APIVersion: "v1", Kind: "Secret", Name: JoinTokenSecret})
+	var given struct {
+		Metadata struct {
+			Labels map[string]string `yaml:"labels"`
+		} `yaml:"metadata"`
+	}
+	if err := yaml.Unmarshal(secret, &given); err != nil {
+		f.t.Fatalf("the join token Secret is not YAML: %v", err)
+	}
+	labels := given.Metadata.Labels
+	o := obj{APIVersion: "v1", Kind: "Secret", Name: JoinTokenSecret, PartOf: labels[LabelPartOf]}
+	delete(labels, LabelPartOf)
+	o.Labels = labels
+	f.applied(o)
 	return nil
 }
 
@@ -1267,10 +1279,6 @@ func (f *fakeCluster) kubectl(args []string, stdin []byte) ([]byte, error) {
 		return f.review(stdin)
 	case len(args) == 8 && args[0] == "patch" && args[3] == "--namespace" && args[4] == Namespace && args[5] == "--type=merge" && args[6] == "-p":
 		return f.unfinalize(args[1], args[2], args[7])
-	case cmd == "label secrets.v1. "+JoinTokenSecret+inNamespace+" --overwrite "+LabelPartOf+"="+PartOf+" "+LabelManagedBy+"="+ManagedBy:
-		f.applied(obj{APIVersion: "v1", Kind: "Secret", Name: JoinTokenSecret, PartOf: PartOf, Labels: map[string]string{LabelManagedBy: ManagedBy}})
-		f.mutations = append(f.mutations, "label secret "+JoinTokenSecret)
-		return nil, nil
 	case cmd == "get secrets.v1. "+TalosServiceAccount+inNamespace+" --ignore-not-found -o name":
 		return name(f.has("Secret", TalosServiceAccount), "secret/"+TalosServiceAccount)
 	case cmd == "delete namespaces.v1. "+Namespace+" --ignore-not-found --wait=false":

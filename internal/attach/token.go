@@ -138,12 +138,14 @@ func (t *JoinToken) secretManifest() []byte    { return kubectlJoinTokenSecret(t
 
 // kubectlJoinTokenSecret is the Secret that "kubectl create secret generic
 // minosd-agent-join-token --from-file=token=FILE --dry-run=client -o yaml"
-// prints for a file that holds v: the same object, so that both ways leave
-// the same Secret in the cluster.
+// prints for a file that holds v, with attach's two labels in it: a Secret
+// that is in the cluster is known for attach's from its first moment, also
+// when attach ends right after it. It holds a live token.
 func kubectlJoinTokenSecret(v []byte) []byte {
 	var b bytes.Buffer
 	b.WriteString("apiVersion: v1\nkind: Secret\nmetadata:\n")
 	fmt.Fprintf(&b, "  name: %s\n  namespace: %s\n", JoinTokenSecret, Namespace)
+	fmt.Fprintf(&b, "  labels:\n    %s: %s\n    %s: %s\n", LabelPartOf, PartOf, LabelManagedBy, ManagedBy)
 	b.WriteString("data:\n  token: ")
 	enc := base64.NewEncoder(base64.StdEncoding, &b)
 	enc.Write(v)

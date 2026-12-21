@@ -151,13 +151,6 @@ func (k *kubectlCmd) run(ctx context.Context, api kubeAPI, stdin []byte) ([]byte
 			case <-time.After(time.Second):
 			}
 		}
-	case "label":
-		r, err := k.namespaced(api)
-		if err != nil {
-			return nil, err
-		}
-		patch, _ := json.Marshal(map[string]any{"metadata": map[string]any{"labels": k.labels}})
-		return nil, api.mergePatch(ctx, r, k.namespace, k.name, patch, FieldManager)
 	case "patch":
 		r, err := k.namespaced(api)
 		if err != nil {

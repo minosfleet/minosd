@@ -866,10 +866,6 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 	if err != nil {
 		return fmt.Errorf("creating the Secret %s from %s: %w. %s", JoinTokenSecret, from, err, notStarted)
 	}
-	if _, err := a.kubectl(ctx, nil, "label", secretsResource, JoinTokenSecret, "--namespace", Namespace, "--overwrite",
-		LabelPartOf+"="+PartOf, LabelManagedBy+"="+ManagedBy); err != nil {
-		return fmt.Errorf("%w. %s", err, notStarted)
-	}
 	fmt.Fprintf(w, "created the Secret %s/%s from %s\n", Namespace, JoinTokenSecret, from)
 
 	// What the agent keeps and what it is given, without force. kubectl goes

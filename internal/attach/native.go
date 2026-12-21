@@ -249,8 +249,7 @@ type kubectlCmd struct {
 	condition string        // wait --for=condition=...
 	waitFor   time.Duration // wait --timeout
 
-	labels map[string]string // label k=v ...
-	patch  []byte            // patch -p, with --type=merge
+	patch []byte // patch -p, with --type=merge
 
 	fromFile string // create secret generic --from-file=token=PATH
 }
@@ -416,22 +415,6 @@ func parseKubectl(args []string) (*kubectlCmd, error) {
 			return nil, errUnknownCommand
 		}
 		k.verb, k.resources, k.name, k.condition, k.waitFor = "wait", []string{res}, name, cond, d
-	case "label":
-		if err := take("--namespace", "--overwrite"); err != nil {
-			return nil, err
-		}
-		if len(words) < 4 || flags["--overwrite"] != "true" {
-			return nil, errUnknownCommand
-		}
-		k.verb, k.resources, k.name = "label", []string{words[1]}, words[2]
-		k.labels = map[string]string{}
-		for _, kv := range words[3:] {
-			key, v, ok := strings.Cut(kv, "=")
-			if !ok || key == "" {
-				return nil, errUnknownCommand
-			}
-			k.labels[key] = v
-		}
 	case "patch":
 		if err := take("--namespace", "--type", "-p"); err != nil {
 			return nil, err
