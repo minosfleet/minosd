@@ -14928,6 +14928,12 @@ components:
         - NotificationDisconnected
         - NotificationReconnected
         - NotificationGoodbye
+        - NotificationUpgradeHeld
+        - NotificationControlPlaneJoined
+        - NotificationControlPlaneLeft
+        - NotificationJoinedOnOlderTalos
+        - NotificationWentBack
+        - NotificationUpgradeWaits
     NotificationOutcome:
       type: string
       enum:

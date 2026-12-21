@@ -6197,12 +6197,12 @@ export const NotificationKind = {
   NotificationDisconnected: 'disconnected',
   NotificationReconnected: 'reconnected',
   NotificationGoodbye: 'goodbye',
-  upgradeHeld: 'upgradeHeld',
-  controlPlaneJoined: 'controlPlaneJoined',
-  controlPlaneLeft: 'controlPlaneLeft',
-  joinedOnOlderTalos: 'joinedOnOlderTalos',
-  wentBack: 'wentBack',
-  upgradeWaits: 'upgradeWaits',
+  NotificationUpgradeHeld: 'upgradeHeld',
+  NotificationControlPlaneJoined: 'controlPlaneJoined',
+  NotificationControlPlaneLeft: 'controlPlaneLeft',
+  NotificationJoinedOnOlderTalos: 'joinedOnOlderTalos',
+  NotificationWentBack: 'wentBack',
+  NotificationUpgradeWaits: 'upgradeWaits',
 } as const;
 
 /**
