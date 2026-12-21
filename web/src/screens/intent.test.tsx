@@ -97,6 +97,8 @@ let answer: (s: Sent) => Response = () => json(200, intent);
 let allPaths: ReturnType<typeof sum>[] = paths;
 /** Reads of the intent and of its paths fail (500) while set. */
 let readsFail = false;
+/** The status a read answers with instead of its body, by its path after the API's prefix. */
+let failing: Record<string, number> = {};
 const noProblems = { lines: [{ line: "1.14", validated: true, problems: [] as unknown[] }] };
 /** What the stand-in's validation answers. */
 let validated: unknown = noProblems;
@@ -133,6 +135,8 @@ function hub() {
         sent.push(s);
         return answer(s);
       }
+      const fails = failing[u.pathname.slice(api.length)];
+      if (fails) return json(fails, { title: "Failed", status: fails });
       switch (u.pathname) {
         case `${api}/clusters/cl-a`:
           {
@@ -214,6 +218,7 @@ afterEach(() => {
   answer = () => json(200, intent);
   allPaths = paths;
   readsFail = false;
+  failing = {};
   validated = noProblems;
   me = undefined;
   attachment = undefined;
@@ -391,6 +396,29 @@ async function editing() {
 
 // The review: a detached cluster's Configuration said "live" and, in
 // green, "Matches on 2 nodes" for a comparison an hour and a half old.
+describe("the Intent tab when a read fails", () => {
+  it("says the comparison was not read, not that nothing reaches a machine", async () => {
+    failing = { "/clusters/cl-a/intent/reports": 503 };
+    hub();
+    show("/clusters/cl-a/intent?view=differences");
+    expect(await screen.findByText("The comparison with version 4 was not read.")).toBeTruthy();
+    expect(screen.queryByText("Nothing in this configuration reaches a machine.")).toBeNull();
+    const table = await screen.findByRole("table", { name: "What reaches each machine" });
+    const row = within(table).getByText("alpha-w-001").closest("tr");
+    expect(row?.textContent).toContain("not read");
+    expect(row?.textContent).not.toContain("not compared");
+  });
+
+  it("says the machines were not read, not that there are none", async () => {
+    failing = { "/machines": 503 };
+    hub();
+    show("/clusters/cl-a/intent?view=differences");
+    const table = await screen.findByRole("table", { name: "What reaches each machine" });
+    expect(table.textContent).toContain("The hub did not answer.");
+    expect(screen.queryByText("0 machines")).toBeNull();
+  });
+});
+
 describe("the Intent tab of a cluster whose agent is away", () => {
   for (const state of ["detached", "disconnected"] as const) {
     it(`says the comparison is the last one, when it was, and that the cluster is ${state}`, async () => {

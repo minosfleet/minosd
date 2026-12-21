@@ -540,6 +540,24 @@ describe("a machine's Patches tab", () => {
 });
 
 describe("a machine's patches, when a read fails or the report counts fields it does not name", () => {
+  it("says the patches were not read, not that none reaches the machine", async () => {
+    layersOnly = true;
+    failing = { "/clusters/cl-a/intent/layers": 503 };
+    hub();
+    show("/machines/mc-2/patches");
+    expect(await screen.findByText(/^The patches were not read: /)).toBeTruthy();
+    expect(screen.queryByText(/No patch of the cluster's intent reaches/)).toBeNull();
+  });
+
+  it("says on the machine's page that the layers were not read, not that there are none", async () => {
+    failing = { "/clusters/cl-a/intent/layers": 503 };
+    hub();
+    show("/machines/mc-2");
+    const table = await screen.findByRole("table", { name: "Patches that reach this machine" });
+    await waitFor(() => expect(table.textContent).toContain("The hub did not answer."));
+    expect(table.textContent).not.toContain("No layer for the role");
+  });
+
   it("keeps the patch being typed when a later read of the machine fails, and says so", async () => {
     hub();
     show("/machines/mc-2/patches?patch");

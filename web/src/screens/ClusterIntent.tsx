@@ -291,6 +291,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
     live,
     refused,
     last,
+    unread: !reports.data,
     total,
     compared,
     matches: nodes.matches ?? 0,
