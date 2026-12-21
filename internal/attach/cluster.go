@@ -203,7 +203,7 @@ func (a *Access) readNodes(ctx context.Context, everyNode bool) (*Facts, error) 
 		return nil, errors.New("the list of nodes kubectl printed cannot be read")
 	}
 	f := &Facts{}
-	seenAddress := map[string]bool{}
+	seenAddress := map[string]Node{}
 	for _, it := range list.Items {
 		n := Node{Name: it.Metadata.Name}
 		// The name of a node is printed, written into the record and compared
@@ -224,10 +224,16 @@ func (a *Access) readNodes(ctx context.Context, everyNode bool) (*Facts, error) 
 			n.Address = ""
 		}
 		if n.Address != "" {
-			if seenAddress[n.Address] {
-				return nil, fmt.Errorf("two nodes have the address %s", n.Address)
+			// The Node of a machine that was installed again under another
+			// name stays until someone deletes it. Detach asks only control
+			// plane machines, so two of these are needed to stop it.
+			other, twice := seenAddress[n.Address]
+			if twice && (everyNode || (n.ControlPlane && other.ControlPlane)) {
+				return nil, fmt.Errorf("two nodes have the address %s: %s and %s. If one of them is the Node object of a machine that is gone, delete that object (kubectl delete node NAME) and run this again", n.Address, other.Name, n.Name)
 			}
-			seenAddress[n.Address] = true
+			if !twice || n.ControlPlane {
+				seenAddress[n.Address] = n
+			}
 		}
 		f.Nodes = append(f.Nodes, n)
 	}

@@ -995,6 +995,7 @@ func (f *fakeCluster) talosctl(nodes, args []string, stdin []byte) ([]byte, erro
 			for _, n := range f.nodes {
 				if n.Address == addr && n.Talos != "" {
 					fmt.Fprintf(&out, "{\n \"node\": %q,\n \"spec\": {\"name\": \"Talos\", \"version\": %q}\n}\n", addr, n.Talos)
+					break
 				}
 			}
 		}
@@ -1007,6 +1008,7 @@ func (f *fakeCluster) talosctl(nodes, args []string, stdin []byte) ([]byte, erro
 						name = other
 					}
 					fmt.Fprintf(&out, "{\n \"node\": %q,\n \"spec\": {\"nodename\": %q, \"hostnameVersion\": \"1\", \"skipNodeRegistration\": false}\n}\n", addr, name)
+					break // one machine answers, however many Nodes have its address
 				}
 			}
 		}
