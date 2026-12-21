@@ -95,6 +95,14 @@ H the hub, A the agent, M the manage agent only, C `minosctl`.
 | `github.com/prometheus/client_golang` | v1.25.0 | Apache-2.0 | H: `/metrics` | 19 authors |
 | `go.opentelemetry.io/otel`, `sdk`, `trace`, `otlptracehttp` | v1.47.0 | Apache-2.0 | H: traces, off unless an endpoint is set | CNCF |
 
+**Updating the machinery.** The agent renders a machine's settings onto
+Talos's generated base, made by the machinery it links. Talos keeps a
+base stable per version contract, but a few changes have reached older
+contracts (empty lists dropped, documents sorted). The golden bases in
+`internal/talosbase/testdata/bases`, one per contract and role, go red
+when an update changes one: its pull request and the release notes then
+say which paths an owner on that contract will see differ.
+
 Indirect modules, by licence. Versions are those in `go.mod` where none
 is given.
 
