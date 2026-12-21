@@ -90,7 +90,10 @@ func TestASettingsIntentHoldsAKeyedLayerToItsMachine(t *testing.T) {
 	})
 	epoch := h.agentSays(true)
 	h.agentMatches(epoch)
-	h.write(func(q store.Queries) error { _, err := q.SetClusterAgentIntentSettings(h.ctx, "cl-1", epoch); return err })
+	h.write(func(q store.Queries) error {
+		_, err := q.SetClusterAgentIntentSettings(h.ctx, "cl-1", epoch)
+		return err
+	})
 
 	in, _ := h.linkIntent()
 	if in == nil || in.GetForm() != "settings" || len(in.GetLayers()) != 1 || in.GetLayers()[0].GetMatch().GetHostname() != "node-1" {
@@ -182,7 +185,10 @@ func TestASettingsIntentHoldsAKeyedLayerToItsMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	var o *linkv1alpha1.ApplyOffer
-	h.write(func(q store.Queries) (err error) { o, _, err = h.link.Offer(h.ctx, q, "cl-1", epoch, h.clock); return err })
+	h.write(func(q store.Queries) (err error) {
+		o, _, err = h.link.Offer(h.ctx, q, "cl-1", epoch, h.clock)
+		return err
+	})
 	if o != nil {
 		t.Fatalf("offered after the keys matched none: %v", o)
 	}
@@ -203,7 +209,10 @@ func TestASettingsKeyedLayerCountsOnItsMachineAlone(t *testing.T) {
 	})
 	epoch := h.agentSays(true)
 	h.agentMatches(epoch)
-	h.write(func(q store.Queries) error { _, err := q.SetClusterAgentIntentSettings(h.ctx, "cl-1", epoch); return err })
+	h.write(func(q store.Queries) error {
+		_, err := q.SetClusterAgentIntentSettings(h.ctx, "cl-1", epoch)
+		return err
+	})
 	in, _ := h.linkIntent()
 	check := func(when, held string) {
 		t.Helper()
