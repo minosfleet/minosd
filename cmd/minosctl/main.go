@@ -910,9 +910,9 @@ a record (attach by hand) it is not changed either: detach never switches
 off a feature it cannot prove it switched on, and prints the patch to
 apply by hand. It asks only the control plane machines through the Talos
 API. Where it does not change the Talos configuration back (a machine that
-does not answer, no record, no record file, a talosctl of another line
-than the machine) it removes the rest, says which machines are left, keeps
-the record for a second run, and exits with 1. A machine on which attach
+does not answer or refuses the change, no record, no record file, a
+talosctl of another line than the machine) it removes the rest, says which
+machines are left, keeps the record for a second run, and exits with 1. A machine on which attach
 wrote nothing, because the feature was on before it, is left as it is and
 keeps nothing in the cluster.
 
@@ -1165,7 +1165,7 @@ func runDetach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		}
 		if errors.As(err, &left) {
 			known = true
-			fmt.Fprintf(stderr, "minosctl detach: not finished. What could be removed is removed; the Talos configuration of the machines named above was not changed.\n\n%s", attach.ByHandPatches)
+			fmt.Fprintf(stderr, "minosctl detach: not finished. What could be removed is removed; the machines named above are not known to be back as they were before attach.\n\n%s", attach.ByHandPatches)
 		}
 		var outside *attach.OutsideLeftError
 		if errors.As(err, &outside) {

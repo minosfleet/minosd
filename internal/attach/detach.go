@@ -60,6 +60,20 @@ func (c NodeConfig) label() string {
 	return fmt.Sprintf("%s (%s, Talos %s)", c.Node, c.Name, show(c.Version))
 }
 
+// byHand is the command that puts this machine back without detach, with its
+// patches: to be printed where detach was to do it and did not.
+func (c NodeConfig) byHand() string {
+	var files, bodies strings.Builder
+	for i, p := range c.Restore.Patches {
+		fmt.Fprintf(&files, " --patch @%d.yaml", i+1)
+		fmt.Fprintf(&bodies, "  %d.yaml:\n", i+1)
+		for _, l := range strings.Split(strings.TrimSpace(string(p)), "\n") {
+			fmt.Fprintf(&bodies, "    %s\n", l)
+		}
+	}
+	return fmt.Sprintf("  by hand: talosctl --talosconfig FILE -n %s patch machineconfig%s --mode=no-reboot\n%s", c.Node, files.String(), bodies.String())
+}
+
 // unproven reports whether the machine holds the feature exactly as attach
 // writes it while the record says that attach wrote nothing: "attach
 // --apply" found it so and could not know who had switched it on.
@@ -1271,6 +1285,12 @@ func sameObject(x, y Entry) bool {
 // it holds then is a certificate that Talos stops renewing and that expires
 // within six hours.
 //
+// A machine that refuses its patch, or does not hold the result, is named
+// with the patch to apply by hand, and the next machine is dealt with all
+// the same. The step ends early only when the namespace is no longer
+// attach's, the record cannot be read, a machine turns out to be another
+// cluster's or ctx ends; the machines it did not come to are named then.
+//
 // The record, and the namespace with it, stay while a machine the record
 // names could not be put back: a second run needs them. The namespace also
 // stays while an object of attach is still in it, and while anything that
@@ -1516,15 +1536,17 @@ func (a *Access) Detach(ctx context.Context, p *Plan, w io.Writer) error {
 		}
 	}
 	clientMinor, clientVersion := a.clientMinor(ctx)
-	for _, planned := range p.Config {
-		if stopped != nil || halt != nil {
-			break
-		}
+	// putBack deals with one machine, and reports whether nothing may be done
+	// about the machines after it either: the namespace is not attach's any
+	// more, or the machine belongs to another cluster. A machine that
+	// refuses its patch does not keep detach from the next one.
+	wrong := false // a machine turned out to be another cluster's: no patch is printed
+	putBack := func(planned NodeConfig) (stop bool) {
 		node := Node{Name: planned.Name, Address: planned.Node, ControlPlane: true}
 		m, err := a.readMachine(ctx, node)
 		if err != nil {
-			stopped, recordStays = err, true
-			break
+			stopped, recordStays, wrong = err, true, true
+			return true
 		}
 		rec, problem := recordFor(st, node.Name)
 		c := decide(m, rec, a.OwnersRecord, problem, clientMinor, clientVersion)
@@ -1543,7 +1565,7 @@ func (a *Access) Detach(ctx context.Context, p *Plan, w io.Writer) error {
 			if c.unproven() {
 				fmt.Fprintf(w, "  %s\n", unprovenLeft)
 			}
-			continue
+			return false
 		}
 		if c.Unverified != "" {
 			fmt.Fprintf(w, "%s: %s\n", c.label(), c.Unverified)
@@ -1551,19 +1573,51 @@ func (a *Access) Detach(ctx context.Context, p *Plan, w io.Writer) error {
 		// The record that says what to write is an object of the namespace:
 		// it is acted on only while the namespace is attach's.
 		if halted(a.stillAttachs(ctx)) {
-			break
+			return true
 		}
-		// If the patch fails or its result is not what the record says,
-		// the record has to stay.
-		if err := a.applyChange(ctx, c.Node, c.Restore); err != nil {
-			stopped, recordStays = fmt.Errorf("%w. The record of attach stays in the cluster: run detach again", err), true
-			break
+		err = a.applyChange(ctx, c.Node, c.Restore)
+		if err == nil {
+			err = a.waitFeature(ctx, node, c.Restore.To)
 		}
-		if err := a.waitFeature(ctx, node, c.Restore.To); err != nil {
-			stopped, recordStays = fmt.Errorf("%w. The record of attach stays in the cluster: run detach again", err), true
-			break
+		if err != nil {
+			// The patch failed, or its result is not what the record says:
+			// the record has to stay.
+			recordStays = true
+			left = append(left, fmt.Sprintf("%s: %v. The record of attach stays in the cluster: run detach again", c.label(), err))
+			fmt.Fprintf(w, "COULD NOT put back the Talos configuration of %s: %v. Going on\n", c.label(), err)
+			var changed *featureChangedError
+			if !errors.As(err, &changed) { // the patch is for what was there before
+				fmt.Fprint(w, c.byHand())
+			}
+			return false
 		}
 		fmt.Fprintf(w, "put the Talos configuration of %s back to what it was before attach (%s), without a reboot\n", c.label(), c.Restore.To)
+		return false
+	}
+	for i, planned := range p.Config {
+		if stopped == nil && ctx.Err() != nil {
+			stopped, recordStays = ctx.Err(), true
+		}
+		if stopped == nil && halt == nil && !putBack(planned) {
+			continue
+		}
+		// Every machine this run did not come to is named.
+		for _, c := range p.Config[i:] {
+			if !c.Remove && !c.Blocked {
+				continue
+			}
+			fmt.Fprintf(w, "DID NOT come to the Talos configuration of %s: detach stopped before it\n", c.label())
+			if wrong {
+				continue
+			}
+			if c.Remove {
+				fmt.Fprint(w, c.byHand())
+			}
+			if halt == nil || halt.unread != nil {
+				left = append(left, c.label()+": detach stopped before it")
+			}
+		}
+		break
 	}
 	if stopped != nil {
 		fmt.Fprintf(w, "STOPPED at the Talos configuration: %v\n", stopped)
@@ -1637,6 +1691,9 @@ func (a *Access) Detach(ctx context.Context, p *Plan, w io.Writer) error {
 			_ = poll(ctx, "what is being deleted is gone", look)
 		}
 		if ctx.Err() != nil {
+			if len(left) > 0 {
+				return errors.Join(ctx.Err(), &ConfigLeftError{Machines: left})
+			}
 			return ctx.Err()
 		}
 		if now == nil {
