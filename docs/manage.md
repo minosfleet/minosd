@@ -169,7 +169,7 @@ acknowledged (`acknowledgedWarnings`), or the hub answers 409.
 | `notUndone` | a revert keeps it |
 | `removesDocument` | a whole document goes |
 | `overwritesChange` | a hand change is undone |
-| `returnsToDefault` | undescribed: Talos default |
+| `returnsToDefault` | unstated: Talos default |
 | `mayBlockImages` | pulls may fail |
 | `createdOnlyIfMissing` | existing objects stay |
 | `noEffect` | ignored once installed |

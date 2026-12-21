@@ -832,9 +832,10 @@ enum ApplyWarning {
   overwritesChange,
 
   /**
-   * A path the intent does not state goes back to Talos's base for the contract: the intent was saved
-   * from a cluster description of `base: generated`, which states the cluster as that base and its
-   * layers. Describe the value to keep it.
+   * A path neither the intent's text nor a layer states goes back to Talos's base for the contract:
+   * the intent is of the settings form, that base with the text and layers over it (one saved from
+   * a cluster description of `base: generated` has no text). State the value in the text, a layer or
+   * the description to keep it.
    */
   returnsToDefault,
 

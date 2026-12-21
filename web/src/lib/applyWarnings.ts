@@ -18,7 +18,7 @@ export const WARNING_WORDS: Record<ApplyWarning, string> = {
   notUndone: "A revert does not take it back: remove it with talosctl.",
   removesDocument: "A whole document goes from the machine; to bring it back, put it in the text again and apply.",
   overwritesChange: "A value changed on the machine goes back to the intent's; to keep it, take it in from an import's differences first.",
-  returnsToDefault: "Not in the description: it goes back to Talos's default; describe it to keep it.",
+  returnsToDefault: "Stated by no part of the intent: it goes back to Talos's default; state it to keep it.",
   mayBlockImages: "Registries change: image pulls may fail.",
   createdOnlyIfMissing: "A manifest Talos creates once: an existing object is not changed.",
   noEffect: "Talos ignores it after install.",

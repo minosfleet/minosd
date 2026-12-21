@@ -27,9 +27,10 @@ Each release upgrades in place from the previous one. Every version has
   the described machines, as the agent matches their keys and role now;
   a machine added by hand is left alone. The first apply returns what
   the description does not state to Talos's defaults: those paths carry
-  the new warning `returnsToDefault`, which a person acknowledges. The
-  contract gains `returnsToDefault` and the problem
-  `settings-not-built`.
+  the new warning `returnsToDefault`, which a person acknowledges. An
+  imported settings intent gives the same warning for a path neither its
+  text nor a layer states. The contract gains `returnsToDefault` and the
+  problem `settings-not-built`.
 
 ### Upgrade notes
 
