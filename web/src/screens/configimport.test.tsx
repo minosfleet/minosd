@@ -45,6 +45,10 @@ const proposal = {
   check: { unchanged: 1, changing: [], notChecked: [] },
 };
 
+/** The proposal in the settings form: by default an agent before settings sent none for mc-1. */
+let inSettings: object = { ...proposal, form: "whole", settings: { state: "settingsMissing", without: [{ machineId: "mc-1" }] }, parts: [] };
+/** The form of each proposal asked for. */
+let forms: string[] = [];
 let cluster = clusterWith("allowed");
 let states: string[] = [];
 let failureWord = "";
@@ -66,7 +70,8 @@ function hub() {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
-      const path = new URL(String(url), location.origin).pathname;
+      const u = new URL(String(url), location.origin);
+      const path = u.pathname;
       const method = init?.method ?? "GET";
       if (method !== "GET") {
         sent.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined, key: new Headers(init?.headers).get("Idempotency-Key") });
@@ -78,7 +83,11 @@ function hub() {
       if (path === `${api}/me`) return json(200, admin);
       if (path === `${api}/machines`) return json(200, { items: machines });
       if (path === `${api}/clusters/cl-a/config-imports/ci-1`) return json(200, importAt(states.length > 1 ? (states.shift() ?? "ready") : (states[0] ?? "ready")));
-      if (path === `${api}/clusters/cl-a/config-imports/ci-1/proposal`) return json(200, proposal);
+      if (path === `${api}/clusters/cl-a/config-imports/ci-1/proposal`) {
+        const form = u.searchParams.get("form") ?? "whole";
+        forms.push(form);
+        return json(200, form === "settings" ? inSettings : { ...proposal, form: "whole" });
+      }
       return json(200, { items: [] });
     }),
   );
@@ -104,6 +113,8 @@ afterEach(() => {
   states = [];
   failureWord = "";
   sent = [];
+  forms = [];
+  inSettings = { ...proposal, form: "whole", settings: { state: "settingsMissing", without: [{ machineId: "mc-1" }] }, parts: [] };
 });
 
 describe("import the whole configuration", () => {
@@ -140,6 +151,59 @@ describe("import the whole configuration", () => {
     await screen.findByText("the intent");
     expect(sent[1]).toMatchObject({ method: "POST", path: `${api}/clusters/cl-a/config-imports/ci-1/save`, body: { intentVersion: 3 } });
     expect(sent[1]?.key).toBeTruthy();
+    // Settings were asked for first, and said why there were none.
+    expect(forms[0]).toBe("settings");
+    expect(forms).toContain("whole");
+  });
+
+  it("proposes the machines' differences from Talos's defaults, says of which version, and saves them in the settings form", async () => {
+    states = ["ready"];
+    inSettings = {
+      ...proposal,
+      form: "settings",
+      contract: "1.14",
+      settings: { state: "ready" },
+      parts: [
+        { patches: "machine:\n  sysctls:\n    net.core.somaxconn: \"4096\"\n", paths: 1, machines: 2 },
+        { target: { kind: "role", role: "controlplane" }, patches: "cluster:\n  apiServer:\n    certSANs: [a]\n", paths: 1, machines: 1 },
+      ],
+    };
+    hub();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
+    const next = await screen.findByRole("button", { name: "Next: check and save" }, { timeout: 6000 });
+    expect(screen.getByText(/2 settings differ from Talos 1\.14's defaults\. Everything else on the machines is Talos's default/)).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Common" }).textContent).toContain("somaxconn");
+    expect(screen.queryByText(/whole configuration/)).toBeNull();
+    fireEvent.click(next);
+    fireEvent.click(screen.getByRole("button", { name: "Save the configuration" }));
+    await screen.findByText("the intent");
+    expect(sent[1]).toMatchObject({ method: "POST", path: `${api}/clusters/cl-a/config-imports/ci-1/save`, body: { intentVersion: 3, form: "settings" } });
+    // The whole form was never asked for.
+    expect(forms).toEqual(["settings"]);
+  });
+
+  it("says why the import proposes the whole configuration when the machines give no settings", async () => {
+    states = ["ready"];
+    for (const [settings, words] of [
+      [{ state: "settingsMissing", without: [{ machineId: "mc-1" }] }, /No settings for alpha-cp-1: the cluster's agent is older than this import\. The proposal is the machines' whole configuration\./],
+      [{ state: "settingsMissing", without: [{ machineId: "mc-1", reason: "notFixpoint" }, { machineId: "mc-2", reason: "tooLarge" }] }, /No settings for alpha-cp-1 and 1 more machine: Talos's defaults with its settings do not give back what it runs\./],
+      [{ state: "mixedContracts", contracts: ["1.13", "1.14"] }, /Talos's defaults of different versions \(1\.13, 1\.14\)/],
+    ] as const) {
+      inSettings = { ...proposal, form: "whole", settings, parts: [] };
+      hub();
+      const { unmount } = show();
+      fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
+      await screen.findByRole("button", { name: "Next: check and save" }, { timeout: 6000 });
+      expect(screen.getByText(words)).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Next: check and save" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save the configuration" }));
+      await screen.findByText("the intent");
+      // The whole form is saved without naming a form.
+      expect((sent.at(-1)?.body as Record<string, unknown>).form).toBeUndefined();
+      unmount();
+      sent = [];
+    }
   });
 
   it("says that a part of a document's header alone keeps documents only", async () => {
