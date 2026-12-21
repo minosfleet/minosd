@@ -89,6 +89,7 @@ export function useLiveUpdates(client: QueryClient): LiveState {
     let retry: ReturnType<typeof setTimeout> | undefined;
     let wait = reopenFirst;
     let missed = false;
+    let resumes = false;
     let wasLive = false;
 
     // Events come in bursts (one report of an agent is many events): they
@@ -124,6 +125,7 @@ export function useLiveUpdates(client: QueryClient): LiveState {
       retry = undefined;
       const s = new EventSource(getStreamEventsUrl());
       source = s;
+      resumes = false;
       s.onopen = () => {
         if (s !== source) {
           return;
@@ -146,6 +148,10 @@ export function useLiveUpdates(client: QueryClient): LiveState {
           setStreamLost(Date.now());
         }
         if (s.readyState !== EventSource.CLOSED) {
+          // The browser opens it again by itself, and the hub goes on from
+          // the last event's id. A stream that carried no event has none:
+          // it starts from now, so what it missed is read again.
+          missed = missed || !resumes;
           setState("connecting");
           return;
         }
@@ -161,6 +167,7 @@ export function useLiveUpdates(client: QueryClient): LiveState {
 
     const listen = (s: EventSource) => {
       s.addEventListener("resource", (e) => {
+        resumes = resumes || Boolean((e as MessageEvent<string>).lastEventId);
         try {
           const ev = JSON.parse(
             (e as MessageEvent<string>).data,
@@ -174,7 +181,8 @@ export function useLiveUpdates(client: QueryClient): LiveState {
         later();
       });
       // Events were missed: read everything again.
-      s.addEventListener("reset", () => {
+      s.addEventListener("reset", (e) => {
+        resumes = resumes || Boolean((e as MessageEvent<string>).lastEventId);
         all = true;
         later();
       });
