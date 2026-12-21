@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
@@ -13,8 +14,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/minosfleet/minosd/internal/attach"
 )
@@ -387,7 +390,7 @@ func TestATerminalThatCannotDropTypedInputIsNotAsked(t *testing.T) {
 	oldR := readHidden
 	readHidden = func(*os.File) ([]byte, error) { return []byte("value"), nil }
 	t.Cleanup(func() { readHidden = oldR })
-	if b, err := askHidden(f, io.Discard, "link"); !errors.Is(err, errTypeAhead) || b != nil {
+	if b, err := askHidden(nil, f, io.Discard, "link"); !errors.Is(err, errTypeAhead) || b != nil {
 		t.Errorf("the value was taken: %q %v", b, err)
 	}
 }
@@ -401,7 +404,7 @@ func TestWhatFollowsAHiddenValueIsDropped(t *testing.T) {
 	readHidden = func(*os.File) ([]byte, error) { order = append(order, "read"); return []byte("v"), nil }
 	discardTyped = func(*os.File) error { order = append(order, "drop"); return nil }
 	t.Cleanup(func() { readHidden, discardTyped = oldR, oldD })
-	if _, err := askHidden(f, io.Discard, "token"); err != nil || !slices.Equal(order, []string{"read", "drop"}) {
+	if _, err := askHidden(nil, f, io.Discard, "token"); err != nil || !slices.Equal(order, []string{"read", "drop"}) {
 		t.Errorf("%v %v", order, err)
 	}
 }
@@ -451,5 +454,91 @@ func TestAttachByLinkKeepsAForbiddenImport(t *testing.T) {
 		if says := strings.Contains(stderr, "config imports: forbidden"); says == flagGiven {
 			t.Errorf("flag given %v: the setting said %v\n%s", flagGiven, says, stderr)
 		}
+	}
+}
+
+// told is a writer that says when want was written to it.
+type told struct {
+	bytes.Buffer
+	want string
+	seen chan struct{}
+	once sync.Once
+}
+
+func (w *told) Write(p []byte) (int, error) {
+	n, err := w.Buffer.Write(p)
+	if strings.Contains(w.String(), w.want) {
+		w.once.Do(func() { close(w.seen) })
+	}
+	return n, err
+}
+
+// TestCtrlCEndsAWaitForInput: Ctrl-C, which main turns into the end of the
+// run's context, ends each wait for standard input at once, with exit 1
+// and nothing changed: the question before a change, a value typed unseen,
+// and a value or a text read from a pipe that stays open.
+func TestCtrlCEndsAWaitForInput(t *testing.T) {
+	s, detach := withScript(t, "v1.14.7", false)
+	files := detach[1:9]
+	attachArgs := append([]string{"attach", "--cluster-id", "cl-7f7f7f7f7f7f7f7f7f7f7f7f"}, files...)
+	joinArgs := append(slices.Clone(attachArgs), "--apply", "--yes", "--join-token", "-")
+	linkArgs := append(slices.Clone(attachArgs), "--yes", "--link", "-")
+	for _, c := range []struct {
+		name     string
+		args     []string
+		terminal bool
+		waits    string // written just before the wait; "" for a pipe
+	}{
+		{"the question", withoutFlag(detach, "--yes"), true, "Apply these changes? [y/N]"},
+		{"a join token typed", joinArgs, true, "Paste the join token"},
+		{"a link typed", linkArgs, true, "Paste the attach link"},
+		{"a join token from a pipe", joinArgs, false, ""},
+		{"a link from a pipe", linkArgs, false, ""},
+		{"patches from a pipe", []string{"intent", "format", "--cluster-id", "cl-1", "-f", "-"}, false, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, w, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			oldIn, oldT, oldR, oldD := stdin, isTerminal, readHidden, discardTyped
+			stdin = r
+			isTerminal = func(f *os.File) bool { return c.terminal && f == r }
+			readHidden = func(f *os.File) ([]byte, error) { s, err := readLine(f, 64); return []byte(s), err }
+			discardTyped = func(*os.File) error { return nil }
+			t.Cleanup(func() { stdin, isTerminal, readHidden, discardTyped = oldIn, oldT, oldR, oldD; r.Close() })
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			out := &told{want: c.waits, seen: make(chan struct{})}
+			ended := make(chan int, 1)
+			go func() { ended <- run(ctx, c.args, io.Discard, out) }()
+			if c.waits != "" {
+				select {
+				case <-out.seen:
+				case code := <-ended:
+					t.Fatalf("ended with %d before it waited: %s", code, out.String())
+				case <-time.After(10 * time.Second):
+					t.Fatal("it never asked")
+				}
+			} else {
+				select {
+				case code := <-ended:
+					t.Fatalf("ended with %d before it waited: %s", code, out.String())
+				case <-time.After(200 * time.Millisecond):
+				}
+			}
+			cancel()
+			select {
+			case code := <-ended:
+				if code != 1 || !strings.Contains(out.String(), "nothing was changed") || len(s.changes()) != 0 {
+					t.Errorf("exit %d, changes %v: %s", code, s.changes(), out.String())
+				}
+			case <-time.After(3 * time.Second):
+				t.Error("Ctrl-C did not end the wait")
+				w.Close()
+				<-ended
+			}
+			w.Close()
+		})
 	}
 }

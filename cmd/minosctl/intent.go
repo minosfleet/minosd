@@ -101,7 +101,7 @@ func runIntentFormat(ctx context.Context, cmd string, args []string, stdout, std
 	case diff && output == "json":
 		return fail(2, errors.New("--diff prints text; leave it out with --output json"))
 	}
-	text, err := readPatches(file)
+	text, err := readPatches(ctx, file)
 	if err != nil {
 		return fail(1, err)
 	}
@@ -230,8 +230,8 @@ func valueOr(s *string, or string) string {
 
 // readPatches reads a file of patches, or standard input for "-", at most
 // the contract's bound.
-func readPatches(file string) (string, error) {
-	var r io.Reader = os.Stdin
+func readPatches(ctx context.Context, file string) (string, error) {
+	r := stdin
 	if file != "-" {
 		f, err := os.Open(file)
 		if err != nil {
@@ -240,8 +240,10 @@ func readPatches(file string) (string, error) {
 		defer f.Close()
 		r = f
 	}
-	raw, err := io.ReadAll(io.LimitReader(r, maxIntentText+1))
-	if err != nil {
+	raw, err := untilStopped(ctx.Done(), func() ([]byte, error) { return io.ReadAll(io.LimitReader(r, maxIntentText+1)) })
+	if errors.Is(err, errStopped) {
+		return "", err
+	} else if err != nil {
 		return "", fmt.Errorf("cannot read %s", file)
 	}
 	if len(raw) > maxIntentText {
