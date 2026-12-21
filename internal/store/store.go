@@ -340,6 +340,7 @@ type ConfigImport struct {
 	ExpiresAt       sql.NullInt64
 	Reading         sql.NullString
 	SentEpoch       int64
+	Contract        string // the Talos line the settings are read against; "" for the agent's choice
 }
 
 // ConfigImportValuesFor is how long, in seconds, the hub keeps the values

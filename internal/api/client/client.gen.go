@@ -5153,8 +5153,12 @@ type ConditionStatus string
 // the cluster read them. A cluster keeps its newest 20 imports.
 type ConfigImport struct {
 	// ClusterId The cluster read.
-	ClusterId string    `json:"clusterId"`
-	CreatedAt time.Time `json:"createdAt"`
+	ClusterId string `json:"clusterId"`
+
+	// Contract The Talos version whose defaults the machines' settings were asked to be read against; absent
+	// when the agent takes the one the cluster's configuration is closest to.
+	Contract  *TalosLine `json:"contract,omitempty"`
+	CreatedAt time.Time  `json:"createdAt"`
 
 	// ExpiresAt When the values are dropped: an hour after the read. Absent before the read.
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
@@ -5205,8 +5209,27 @@ type ConfigImportCheckMachine struct {
 // ConfigImportConflict Why a config import cannot be read as a proposal or saved (409). New values may be added.
 type ConfigImportConflict string
 
+// ConfigImportContractSize How far one version's defaults are from a machine's configuration, as the agent measured.
+type ConfigImportContractSize struct {
+	// Contract A Talos line: the major and minor version, such as "1.14".
+	Contract TalosLine `json:"contract"`
+
+	// Lines Lines of settings the difference from that version's defaults takes.
+	Lines int32 `json:"lines"`
+
+	// Secret True when the difference would hold a value Talos redacts: settings of that version would carry
+	// a secret, and an import against it gives no settings.
+	Secret bool `json:"secret"`
+}
+
 // ConfigImportCreate The fields a client sends to make an import.
 type ConfigImportCreate struct {
+	// Contract Read the machines' settings against Talos's defaults of this version, a line this hub knows:
+	// the proposal in the settings form is then a difference from that base. Absent: the agent takes
+	// the version the cluster's configuration is closest to. An agent that cannot read against it
+	// says so per machine (unknownContract), and the settings form is not proposed.
+	Contract *TalosLine `json:"contract,omitempty"`
+
 	// MachineIds The machines to read, by id, each once; each a machine of the cluster when the import is made.
 	// Absent: every machine of the cluster.
 	MachineIds *[]string `json:"machineIds,omitempty"`
@@ -5412,6 +5435,11 @@ type ConfigImportProposal struct {
 
 	// Contract Only for the settings form: the contract of the Talos base the parts are a difference from.
 	Contract *TalosLine `json:"contract,omitempty"`
+
+	// Contracts Only for the settings form: each version whose defaults the agent measured against the first
+	// control plane read, sorted, with how many lines of settings it leaves; the fewest is the
+	// version the cluster's configuration is closest to. One to import again with (contract).
+	Contracts *[]ConfigImportContractSize `json:"contracts,omitempty"`
 
 	// Form The form a save of this proposal writes: whole, or settings when the proposal was asked for in
 	// the settings form (form=settings) and every machine read has settings of one contract.

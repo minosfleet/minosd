@@ -270,6 +270,7 @@ type ConfigImport struct {
 	ExpiresAt       sql.NullInt64
 	Reading         sql.NullString
 	SentEpoch       int64
+	Contract        string
 }
 
 type IdempotencyKey struct {

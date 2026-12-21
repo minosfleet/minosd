@@ -14,6 +14,7 @@ import (
 	intentcore "github.com/minosfleet/minosd/internal/intent"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/intent/wholeimport"
+	"github.com/minosfleet/minosd/internal/talosbase"
 )
 
 // Config imports. There is no agent here: SayConfigImport stands in for
@@ -137,6 +138,12 @@ func (s *Server) CreateConfigImport(_ context.Context, req server.CreateConfigIm
 			}
 		}
 		ci.view.MachineIds = ptr(append([]string{}, ids...))
+	}
+	if body.Contract != nil {
+		if talosbase.ContractNamed(*body.Contract) == nil {
+			return server.CreateConfigImport422ApplicationProblemPlusJSONResponse(problem(422, "contract names a Talos line this hub makes no defaults for")), nil
+		}
+		ci.view.Contract = ptr(*body.Contract)
 	}
 	switch s.agentImports[req.ClusterId] {
 	case "":

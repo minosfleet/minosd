@@ -150,6 +150,23 @@ func TestProposeSettingsImport(t *testing.T) {
 	if view.Settings.State != server.ConfigImportSettingsMixedContracts || view.Settings.Contracts == nil || len(*view.Settings.Contracts) != 2 {
 		t.Errorf("mixed contracts: %+v", view.Settings)
 	}
+	// The sizes the agent measured, from the first machine that carries
+	// them, sorted by their numbers; none when no machine carries them.
+	sized := m("m-2", "worker", text, "1.14", "")
+	sized.Contracts = []ContractSize{{Contract: "1.14", Lines: 3}, {Contract: "1.9", Lines: 400, Secret: true}, {Contract: "1.13", Lines: 40}}
+	view, _, err = ProposeSettingsImport("ci-1", "cl-1", at, ImportReading{Machines: []ImportMachine{m("m-1", "controlplane", text, "1.14", ""), sized}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Contracts == nil || len(*view.Contracts) != 3 {
+		t.Fatalf("the sizes: %+v", view.Contracts)
+	}
+	if got := *view.Contracts; got[0].Contract != "1.9" || !got[0].Secret || got[1].Contract != "1.13" || got[1].Lines != 40 || got[2].Contract != "1.14" || got[2].Lines != 3 {
+		t.Errorf("the sizes: %+v", got)
+	}
+	if view.Contracts = nil; contractSizes(ImportReading{Machines: []ImportMachine{m("m-1", "controlplane", text, "1.14", "")}}) != nil {
+		t.Error("sizes with no machine that carries them")
+	}
 	// The whole form's proposal says its form.
 	whole, _, err := ProposeImport("ci-1", "cl-1", at, ImportReading{Machines: []ImportMachine{m("m-1", "controlplane", "", "", "")}})
 	if err != nil || whole.Form != server.IntentFormWhole {

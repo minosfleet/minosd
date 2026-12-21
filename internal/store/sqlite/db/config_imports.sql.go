@@ -61,7 +61,7 @@ func (q *Queries) ExpireConfigImports(ctx context.Context, expiresAt sql.NullInt
 }
 
 const getConfigImport = `-- name: GetConfigImport :one
-SELECT id, cluster_id, state, failure, machine_ids, machines, requested_by_kind, requested_by_id, created_at, read_at, expires_at, reading, sent_epoch FROM config_imports WHERE cluster_id = ? AND id = ?
+SELECT id, cluster_id, state, failure, machine_ids, machines, requested_by_kind, requested_by_id, created_at, read_at, expires_at, reading, sent_epoch, contract FROM config_imports WHERE cluster_id = ? AND id = ?
 `
 
 type GetConfigImportParams struct {
@@ -86,14 +86,15 @@ func (q *Queries) GetConfigImport(ctx context.Context, arg GetConfigImportParams
 		&i.ExpiresAt,
 		&i.Reading,
 		&i.SentEpoch,
+		&i.Contract,
 	)
 	return i, err
 }
 
 const insertConfigImport = `-- name: InsertConfigImport :exec
 INSERT INTO config_imports (id, cluster_id, state, failure, machine_ids, machines, requested_by_kind, requested_by_id,
-    created_at, read_at, expires_at, reading, sent_epoch)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    created_at, read_at, expires_at, reading, sent_epoch, contract)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertConfigImportParams struct {
@@ -110,6 +111,7 @@ type InsertConfigImportParams struct {
 	ExpiresAt       sql.NullInt64
 	Reading         sql.NullString
 	SentEpoch       int64
+	Contract        string
 }
 
 func (q *Queries) InsertConfigImport(ctx context.Context, arg InsertConfigImportParams) error {
@@ -127,13 +129,14 @@ func (q *Queries) InsertConfigImport(ctx context.Context, arg InsertConfigImport
 		arg.ExpiresAt,
 		arg.Reading,
 		arg.SentEpoch,
+		arg.Contract,
 	)
 	return err
 }
 
 const listConfigImports = `-- name: ListConfigImports :many
 SELECT id, cluster_id, state, failure, machine_ids, machines, requested_by_kind, requested_by_id,
-    created_at, read_at, expires_at, sent_epoch
+    created_at, read_at, expires_at, sent_epoch, contract
 FROM config_imports WHERE cluster_id = ? ORDER BY created_at, id
 `
 
@@ -150,6 +153,7 @@ type ListConfigImportsRow struct {
 	ReadAt          sql.NullInt64
 	ExpiresAt       sql.NullInt64
 	SentEpoch       int64
+	Contract        string
 }
 
 func (q *Queries) ListConfigImports(ctx context.Context, clusterID string) ([]ListConfigImportsRow, error) {
@@ -174,6 +178,7 @@ func (q *Queries) ListConfigImports(ctx context.Context, clusterID string) ([]Li
 			&i.ReadAt,
 			&i.ExpiresAt,
 			&i.SentEpoch,
+			&i.Contract,
 		); err != nil {
 			return nil, err
 		}
@@ -190,7 +195,7 @@ func (q *Queries) ListConfigImports(ctx context.Context, clusterID string) ([]Li
 
 const listOpenConfigImports = `-- name: ListOpenConfigImports :many
 SELECT id, cluster_id, state, failure, machine_ids, machines, requested_by_kind, requested_by_id,
-    created_at, read_at, expires_at, sent_epoch
+    created_at, read_at, expires_at, sent_epoch, contract
 FROM config_imports WHERE state IN ('pending', 'reading') ORDER BY created_at, id
 `
 
@@ -207,6 +212,7 @@ type ListOpenConfigImportsRow struct {
 	ReadAt          sql.NullInt64
 	ExpiresAt       sql.NullInt64
 	SentEpoch       int64
+	Contract        string
 }
 
 func (q *Queries) ListOpenConfigImports(ctx context.Context) ([]ListOpenConfigImportsRow, error) {
@@ -231,6 +237,7 @@ func (q *Queries) ListOpenConfigImports(ctx context.Context) ([]ListOpenConfigIm
 			&i.ReadAt,
 			&i.ExpiresAt,
 			&i.SentEpoch,
+			&i.Contract,
 		); err != nil {
 			return nil, err
 		}

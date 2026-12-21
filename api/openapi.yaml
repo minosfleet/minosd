@@ -10589,6 +10589,12 @@ components:
           maxItems: 256
           description: The machines asked for, by id; absent when every machine of the cluster was.
           readOnly: true
+        contract:
+          $ref: '#/components/schemas/TalosLine'
+          description: |-
+            The Talos version whose defaults the machines' settings were asked to be read against; absent
+            when the agent takes the one the cluster's configuration is closest to.
+          readOnly: true
         machines:
           type: array
           items:
@@ -10710,6 +10716,28 @@ components:
         - ConfigImportConflictTooLarge
         - ConfigImportConflictSettingsNotReady
         - ConfigImportConflictNotThisForm
+    ConfigImportContractSize:
+      type: object
+      required:
+        - contract
+        - lines
+        - secret
+      properties:
+        contract:
+          $ref: '#/components/schemas/TalosLine'
+        lines:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Lines of settings the difference from that version's defaults takes.
+        secret:
+          type: boolean
+          description: |-
+            True when the difference would hold a value Talos redacts: settings of that version would carry
+            a secret, and an import against it gives no settings.
+      unevaluatedProperties:
+        not: {}
+      description: How far one version's defaults are from a machine's configuration, as the agent measured.
     ConfigImportCreate:
       type: object
       properties:
@@ -10722,6 +10750,13 @@ components:
           description: |-
             The machines to read, by id, each once; each a machine of the cluster when the import is made.
             Absent: every machine of the cluster.
+        contract:
+          $ref: '#/components/schemas/TalosLine'
+          description: |-
+            Read the machines' settings against Talos's defaults of this version, a line this hub knows:
+            the proposal in the settings form is then a difference from that base. Absent: the agent takes
+            the version the cluster's configuration is closest to. An agent that cannot read against it
+            says so per machine (unknownContract), and the settings form is not proposed.
       unevaluatedProperties:
         not: {}
       description: The fields a client sends to make an import.
@@ -11163,6 +11198,15 @@ components:
         contract:
           $ref: '#/components/schemas/TalosLine'
           description: 'Only for the settings form: the contract of the Talos base the parts are a difference from.'
+        contracts:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigImportContractSize'
+          maxItems: 16
+          description: |-
+            Only for the settings form: each version whose defaults the agent measured against the first
+            control plane read, sorted, with how many lines of settings it leaves; the fewest is the
+            version the cluster's configuration is closest to. One to import again with (contract).
         settings:
           $ref: '#/components/schemas/ConfigImportSettings'
           description: |-

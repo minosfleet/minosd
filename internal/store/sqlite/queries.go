@@ -815,7 +815,7 @@ func (a queries) GetConfigImport(ctx context.Context, clusterID, id string) (sto
 func configImportRow(r db.ListConfigImportsRow) store.ConfigImport {
 	return store.ConfigImport{ID: r.ID, ClusterID: r.ClusterID, State: r.State, Failure: r.Failure, MachineIds: r.MachineIds,
 		Machines: r.Machines, RequestedByKind: r.RequestedByKind, RequestedByID: r.RequestedByID, CreatedAt: r.CreatedAt,
-		ReadAt: r.ReadAt, ExpiresAt: r.ExpiresAt, SentEpoch: r.SentEpoch}
+		ReadAt: r.ReadAt, ExpiresAt: r.ExpiresAt, SentEpoch: r.SentEpoch, Contract: r.Contract}
 }
 
 func (a queries) ListConfigImports(ctx context.Context, clusterID string) ([]store.ConfigImport, error) {

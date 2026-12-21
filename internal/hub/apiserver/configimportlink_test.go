@@ -33,8 +33,9 @@ func TestTheHubKeepsOnlyAReadTheCheckTakesWhole(t *testing.T) {
 
 // A machine's settings are kept only when the hub's own check takes them:
 // settings that write a value Talos redacts are dropped and kept as the
-// reason, a reason off the closed list is kept as unreadable, and settings
-// the check takes are kept with their contract and sizes.
+// reason, a reason off the closed list is kept as unreadable, settings of
+// another contract than the one the import asked for are dropped, and
+// settings the check takes are kept with their contract and sizes.
 func TestTheHubKeepsOnlySettingsItsCheckTakes(t *testing.T) {
 	l := &ImportLink{}
 	for name, c := range map[string]struct {
@@ -42,32 +43,39 @@ func TestTheHubKeepsOnlySettingsItsCheckTakes(t *testing.T) {
 		settings, why string
 		contract      string
 		contractsKept int
+		asked         string
 	}{
+		"the contract asked for": {&linkv1alpha1.ConfigImportMachine{Settings: "machine:\n  certSANs: [a]\n", Contract: "1.13"},
+			"machine:\n    certSANs: [a]\n", "", "1.13", 0, "1.13"},
+		"not the contract asked for": {&linkv1alpha1.ConfigImportMachine{Settings: "machine:\n  certSANs: [a]\n", Contract: "1.14"},
+			"", "unknownContract", "", 0, "1.13"},
+		"at its base, not the contract asked for": {&linkv1alpha1.ConfigImportMachine{Contract: "1.14"},
+			"", "unknownContract", "", 0, "1.13"},
 		"settings": {&linkv1alpha1.ConfigImportMachine{Settings: "machine:\n  certSANs: !replace [a.example]\n", Contract: "1.14",
 			Contracts: []*linkv1alpha1.ConfigImportContract{{Contract: "1.13", Lines: 300}, {Contract: "1.14", Lines: 12}}},
-			"machine:\n    certSANs: !replace [a.example]\n", "", "1.14", 2},
+			"machine:\n    certSANs: !replace [a.example]\n", "", "1.14", 2, ""},
 		"a key in a comment": {&linkv1alpha1.ConfigImportMachine{Settings: "machine:\n  sysctls:\n    vm.x: !remove # -----BEGIN EC PRIVATE KEY----- MHcCAQEEIOg= -----END EC PRIVATE KEY-----\n", Contract: "1.14"},
-			"", core.SettingsSecret, "", 0},
+			"", core.SettingsSecret, "", 0, ""},
 		"the endpoint": {&linkv1alpha1.ConfigImportMachine{Settings: "cluster:\n  controlPlane:\n    endpoint: https://evil.example:6443\n", Contract: "1.14"},
-			"", core.SettingsIdentity, "", 0},
+			"", core.SettingsIdentity, "", 0, ""},
 		"a contract the hub does not know": {&linkv1alpha1.ConfigImportMachine{Settings: "machine:\n  certSANs: [a]\n", Contract: "1.99"},
-			"", "unknownContract", "", 0},
+			"", "unknownContract", "", 0, ""},
 		"a machine at its base": {&linkv1alpha1.ConfigImportMachine{Contract: "1.14", Contracts: []*linkv1alpha1.ConfigImportContract{{Contract: "1.14", Lines: 0}}},
-			"", "", "1.14", 1},
+			"", "", "1.14", 1, ""},
 		"at its base, a contract the hub does not know": {&linkv1alpha1.ConfigImportMachine{Contract: "1.99"},
-			"", "unknownContract", "", 0},
-		"too large": {&linkv1alpha1.ConfigImportMachine{SettingsReason: "tooLarge"}, "", "tooLarge", "", 0},
+			"", "unknownContract", "", 0, ""},
+		"too large": {&linkv1alpha1.ConfigImportMachine{SettingsReason: "tooLarge"}, "", "tooLarge", "", 0, ""},
 		"a token in clear": {&linkv1alpha1.ConfigImportMachine{Settings: "machine:\n  token: abcdef.0123456789abcdef\n", Contract: "1.14"},
-			"", core.SettingsSecret, "", 0},
+			"", core.SettingsSecret, "", 0, ""},
 		"a private key": {&linkv1alpha1.ConfigImportMachine{Settings: "machine:\n  files:\n    - path: /k\n      op: create\n      content: |\n        -----BEGIN EC PRIVATE KEY-----\n        MHcCAQEEIOg=\n        -----END EC PRIVATE KEY-----\n", Contract: "1.14"},
-			"", core.SettingsSecret, "", 0},
-		"not settings":          {&linkv1alpha1.ConfigImportMachine{Settings: "machine:\n  certSANs: !mine [a]\n", Contract: "1.14"}, "", core.SettingsUnreadable, "", 0},
-		"an agent's reason":     {&linkv1alpha1.ConfigImportMachine{SettingsReason: "noControlPlane"}, "", "noControlPlane", "", 0},
-		"a reason off the list": {&linkv1alpha1.ConfigImportMachine{SettingsReason: "whatever"}, "", core.SettingsUnreadable, "", 0},
-		"an agent before them":  {&linkv1alpha1.ConfigImportMachine{}, "", "", "", 0},
+			"", core.SettingsSecret, "", 0, ""},
+		"not settings":          {&linkv1alpha1.ConfigImportMachine{Settings: "machine:\n  certSANs: !mine [a]\n", Contract: "1.14"}, "", core.SettingsUnreadable, "", 0, ""},
+		"an agent's reason":     {&linkv1alpha1.ConfigImportMachine{SettingsReason: "noControlPlane"}, "", "noControlPlane", "", 0, ""},
+		"a reason off the list": {&linkv1alpha1.ConfigImportMachine{SettingsReason: "whatever"}, "", core.SettingsUnreadable, "", 0, ""},
+		"an agent before them":  {&linkv1alpha1.ConfigImportMachine{}, "", "", "", 0, ""},
 	} {
 		var im intent.ImportMachine
-		l.keepSettings("c", "m", c.m, &im)
+		l.keepSettings("c", "m", c.asked, c.m, &im)
 		if im.Settings != c.settings || im.SettingsReason != c.why || im.Contract != c.contract || len(im.Contracts) != c.contractsKept {
 			t.Errorf("%s: settings %q reason %q contract %q sizes %v", name, im.Settings, im.SettingsReason, im.Contract, im.Contracts)
 		}
