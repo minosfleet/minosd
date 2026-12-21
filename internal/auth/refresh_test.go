@@ -247,6 +247,60 @@ func TestAnUnreachableProviderKeepsTheGroups(t *testing.T) {
 	}
 }
 
+// TestAKeyRotationAtARefresh: the provider renews a sign-in with an ID token
+// of a new signing key. While its key set cannot be read, whichever way, the
+// token is not judged and the provider has refused nothing: the groups and
+// the session stay, and the next refresh, with the refresh token the provider
+// sent back, reads the groups. A signature that was judged against the new
+// key and is wrong still drops the groups and ends the session.
+func TestAKeyRotationAtARefresh(t *testing.T) {
+	for _, tc := range []struct {
+		keys, token string
+		want        int
+	}{
+		{keys: "", want: http.StatusOK},
+		{keys: "unavailable", want: http.StatusOK},
+		{keys: "no answer", want: http.StatusOK},
+		{keys: "not a key set", want: http.StatusOK},
+		{keys: "a broken key", want: http.StatusOK},
+		{keys: "", token: "signature", want: http.StatusUnauthorized},
+	} {
+		t.Run("keys "+tc.keys+", token "+tc.token, func(t *testing.T) {
+			s, c, _ := refreshStand(t)
+			s.idp.set(func(p *idp) { p.extra = map[string]any{"groups": []string{"ops"}} })
+			session := s.signIn().session
+			s.idp.rotate()
+			s.idp.set(func(p *idp) { p.keysWrong, p.refreshWrong = tc.keys, tc.token })
+			c.add(refreshAge + time.Minute)
+			if got := s.api_(http.MethodGet, clusters, session); got != tc.want {
+				t.Fatalf("the request that renews the sign-in: %d, want %d; log:\n%s", got, tc.want, s.logs)
+			}
+			s.noProviderTokenInLog()
+			dropped := tc.want == http.StatusUnauthorized
+			if u := s.userOf("alice"); u.GroupsReadAt.Valid == dropped {
+				t.Errorf("the groups are dropped: %v, want %v", !u.GroupsReadAt.Valid, dropped)
+			}
+			if said := strings.Contains(s.logs.String(), "refused to renew the sign-in"); said != dropped {
+				t.Errorf("the log says that the provider refused: %v, want %v", said, dropped)
+			}
+			if dropped {
+				return
+			}
+			if said := strings.Contains(s.logs.String(), "the new ID token could not be checked"); said != (tc.keys != "") {
+				t.Errorf("the log says that the token could not be checked: %v", said)
+			}
+			s.idp.set(func(p *idp) {
+				p.keysWrong = ""
+				p.extra = map[string]any{"groups": []string{"dev"}}
+			})
+			c.add(refreshAge + time.Minute)
+			if got := s.api_(http.MethodGet, clusters, session); got != http.StatusForbidden || s.refreshed() != 2 {
+				t.Errorf("with the keys readable again, no longer a member of ops: %d after %d refreshes, want 403 after 2", got, s.refreshed())
+			}
+		})
+	}
+}
+
 // TestWithoutARefreshTokenTheMaximumAgeBounds: after a restart the hub holds
 // no refresh token; the groups count until their maximum age, as before.
 func TestWithoutARefreshTokenTheMaximumAgeBounds(t *testing.T) {

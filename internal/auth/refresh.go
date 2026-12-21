@@ -233,7 +233,12 @@ func (s *SignIn) refreshOnce(ctx context.Context, p *heldPerson, gen uint64, ref
 		s.mem.mu.Unlock()
 		return refreshDropped, "the identity provider renewed the sign-in without an ID token, so the hub cannot read the groups through it", nil
 	}
-	idToken, err := prov.Verifier(&oidc.Config{ClientID: s.cfg.ClientID}).Verify(ctx, raw)
+	idToken, err := s.verifyIDToken(ctx, prov, raw)
+	if errors.Is(err, errKeysNotRead) {
+		// The provider renewed the sign-in and refused nothing: the token
+		// was not judged. The new refresh token is held for the next try.
+		return refreshUnavailable, "the new ID token could not be checked", []any{"error", err.Error()}
+	}
 	if err != nil {
 		// An answer of the token endpoint that does not verify is not
 		// taken as a failure to reach the provider: the hub cannot tell

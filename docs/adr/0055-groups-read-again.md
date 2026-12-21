@@ -40,3 +40,6 @@ token is a long-lived credential to the person's provider account.
   type their password at the next sign-in.
 - The hub holds, in memory, a credential to each signed-in person's
   provider account; nothing at rest does.
+
+Later: 2026-12-22: an ID token that could not be checked, because the key
+set could not be read, is a failure, not a refusal: the groups stay.
