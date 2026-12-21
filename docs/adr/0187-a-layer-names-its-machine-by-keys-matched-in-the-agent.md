@@ -45,4 +45,4 @@ and MACs are personal data in some readings.
   are ambiguous; the console says which.
 - A container has no serial: a serial matches `none` there.
 
-Later: [0204](0204-a-shared-short-host-name-reaches-none.md); [0217](0217-a-layer-by-keys-in-the-settings-form.md) takes such a layer in the settings form too.
+Later: [0204](0204-a-shared-short-host-name-reaches-none.md), [0217](0217-a-layer-by-keys-in-the-settings-form.md).
