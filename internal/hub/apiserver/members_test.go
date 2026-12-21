@@ -257,6 +257,9 @@ func TestAPushOfBaseGeneratedWaitsForAnAgentThatBuildsIt(t *testing.T) {
 	h.agentBuildsMembers(false)
 	refused("an agent that builds the form and does not match members")
 	epoch := h.agentBuildsMembers(true)
+	h.write(func(q store.Queries) error { _, err := q.SetClusterAgentIntentSettings(h.ctx, "cl-1", 0); return err })
+	refused("an agent that matches members and does not build the form")
+	epoch = h.agentBuildsMembers(true)
 	// A word of an earlier session is no word of the last one.
 	h.agentSays(true)
 	refused("an agent whose words were of the session before")
