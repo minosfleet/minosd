@@ -3,6 +3,7 @@ package apply
 import (
 	"bytes"
 	"context"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -95,18 +96,20 @@ func TestAMachineIsNamedByItsNodeIP(t *testing.T) {
 	wantApplies(t, c)
 }
 
-// A node IP that names none of the member's addresses names the member by
-// its first address; a node IP that cannot be read does too, but then the
-// member cannot be told apart from a chosen machine at another of its
-// addresses, and the rollout is refused rather than guess.
+// A node IP that is none of the member's addresses is another machine's: a
+// member that answers so at every address is not named, and the rollout is
+// refused rather than sent to the machine that answers there. A node IP
+// that cannot be read names the member by a guess: it cannot be told apart
+// from a chosen machine at another of its addresses, and the rollout is
+// refused too.
 func TestANodeIPNotReadIsNotAGuessForAChoice(t *testing.T) {
 	c := newCluster(t, "1.13", "worker", "worker")
 	a := c.byHost("worker-a")
 	a.lower, a.nodeIPNone = "10.7.0.1", true
-	r := chosenRun(t, c, "10.7.0.1")
-	if r.Refused != "" || len(r.Machines) != 2 || r.Machines[0].Machine != "10.7.0.1" || r.Machines[0].State != Confirmed {
-		t.Errorf("a node IP of no member's address: %q %+v", r.Refused, r.Machines)
+	if r := chosenRun(t, c, "10.7.0.1"); r.Refused != ReasonMembers {
+		t.Errorf("another machine answers at every address of a chosen member: %q %+v", r.Refused, r.Machines)
 	}
+	wantApplies(t, c)
 
 	c = newCluster(t, "1.13", "worker", "worker")
 	a = c.byHost("worker-a")
@@ -122,10 +125,44 @@ func TestANodeIPNotReadIsNotAGuessForAChoice(t *testing.T) {
 	c = newCluster(t, "1.13", "worker", "worker")
 	c.byHost("worker-a").nodeIPErr = true
 	var log bytes.Buffer
-	r = c.engine(t, &events{}, &log).RunGated(context.Background(), leaves(t, labels["1.13"]), []string{c.byHost("worker-b").addr}, nil)
+	r := c.engine(t, &events{}, &log).RunGated(context.Background(), leaves(t, labels["1.13"]), []string{c.byHost("worker-b").addr}, nil)
 	wantOutcome(t, c, r, "worker-a notChosen", "worker-b confirmed")
 	if n := strings.Count(log.String(), `"msg":"agent: apply: naming the machines by their node IP"`); n != 1 || !strings.Contains(log.String(), `"notRead":1`) {
 		t.Errorf("the naming pass with a read that failed was said %d times:\n%s", n, log.String())
+	}
+}
+
+// The control plane that held the cluster's virtual IP is switched off and
+// another one holds it now; discovery lists the gone one with it still,
+// first. The gone machine is itself, at its own address, and not a second
+// reading of the holder: the rollout stops for it as for any control plane
+// that does not answer, and nothing is applied.
+func TestADeadHolderOfTheVirtualIPIsItself(t *testing.T) {
+	for name, chosen := range map[string]string{"every machine": "", "one worker": "worker-d"} {
+		t.Run(name, func(t *testing.T) {
+			c := newCluster(t, "1.13", "cp", "cp", "cp", "worker")
+			dead, holder := c.byHost("cp-a"), c.byHost("cp-b")
+			dead.lower, dead.gone, holder.lower = "10.0.0.1", true, "10.0.0.1"
+			var addrs []string
+			if chosen != "" {
+				addrs = append(addrs, c.byHost(chosen).addr)
+			}
+			r := chosenRun(t, c, addrs...)
+			var named []string
+			for _, m := range r.Machines {
+				named = append(named, m.Machine)
+				if m.State == Confirmed {
+					t.Errorf("%s was changed", m.Machine)
+				}
+			}
+			if r.Refused != "" || !slices.Equal(named, c.order) {
+				t.Errorf("refused %q, the machines are %v; want %v", r.Refused, named, c.order)
+			}
+			if chosen != "" {
+				wantOutcome(t, c, r, "cp-a notChosen", "cp-b notChosen", "cp-c notChosen", "worker-d skipped controlPlanesUnhealthy")
+			}
+			wantApplies(t, c)
+		})
 	}
 }
 

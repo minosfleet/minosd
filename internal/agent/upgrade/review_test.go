@@ -438,6 +438,7 @@ func TestMoreRefusals(t *testing.T) {
 			m := c.m("10.0.1.11")
 			m.fromNode, m.nodeIPElse = true, true
 		}, EndRefused, ReasonMembers},
+		{"a member at whose address another machine answers", func(c *cluster, _ *Config, _ *Request) { c.m("10.0.1.11").nodeIPElse = true }, EndRefused, ReasonMembers},
 		{"a machine listed from a Node whose node IP cannot be read", func(c *cluster, _ *Config, _ *Request) {
 			m := c.m("10.0.1.11")
 			m.fromNode, m.nodeIPFails = true, true

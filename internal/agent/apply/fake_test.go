@@ -100,6 +100,9 @@ type fnode struct {
 	nodeIPErr  bool
 	nodeIPNone bool
 	nodeIPs    int // reads of the node IP
+	// gone: the machine is switched off and still a member; an address it
+	// shares with another machine (lower) is answered by that one.
+	gone bool
 	// fromNode: the member was listed from a Kubernetes Node (no Talos
 	// discovery).
 	fromNode bool
@@ -240,11 +243,11 @@ func (f *fake) node(addr string) (*fnode, error) {
 	defer f.c.mu.Unlock()
 	n := f.c.nodes[addr]
 	for _, o := range f.c.nodes {
-		if n == nil && o.lower != "" && o.lower == addr {
+		if n == nil && o.lower != "" && o.lower == addr && !o.gone {
 			n = o
 		}
 	}
-	if n == nil {
+	if n == nil || n.gone {
 		return nil, errors.New("no such machine")
 	}
 	if n.lateCfg != nil && !f.c.clock.Now().Before(n.lateAt) {
@@ -476,16 +479,17 @@ func (f *fake) KubeletImage(context.Context, string) (string, error) {
 	return "", errors.New("not here")
 }
 
-// NodeIP is read at the member's first address, as observation reads it.
+// NodeIP is answered by the machine that holds the address now.
 func (f *fake) NodeIP(_ context.Context, at string) ([]netip.Addr, error) {
 	f.c.mu.Lock()
 	defer f.c.mu.Unlock()
+	member := false
 	for _, n := range f.c.nodes {
-		first := n.addr
-		if n.lower != "" {
-			first = n.lower
+		if at != n.addr && at != n.lower {
+			continue
 		}
-		if first != at {
+		member = true
+		if n.gone {
 			continue
 		}
 		n.nodeIPs++
@@ -497,8 +501,10 @@ func (f *fake) NodeIP(_ context.Context, at string) ([]netip.Addr, error) {
 		}
 		return []netip.Addr{netip.MustParseAddr(n.addr)}, nil
 	}
-	f.c.t.Errorf("the node IP was read at %s, which is no member's first address", at)
-	return nil, errors.New("not here")
+	if !member {
+		f.c.t.Errorf("the node IP was read at %s, which is no member's address", at)
+	}
+	return nil, f.unreachable()
 }
 
 func (f *fake) EtcdStatus(context.Context, string) (observe.EtcdStatus, error) {

@@ -1083,12 +1083,16 @@ func (e *Engine) heldMembers(ctx context.Context) (map[string]bool, Reason) {
 // nodeAddress names a member as the agent's snapshots do: by the first
 // address of its node IP (the address Talos gives the kubelet, the node's
 // InternalIP in Kubernetes) that is one of the member's own addresses,
-// read at its first address. A member of discovery is named by its first
-// address when the read answers with none of them, or fails; decided is
-// false when the read failed: the member's name is then a guess. A member
-// listed without discovery (FromNode) is named only by its node IP, else
-// by nothing, which the caller refuses. own are the member's addresses that may
-// name it. The answer of the read names machines only and is not kept.
+// asked at its addresses in turn until the machine that answers is not
+// another one (observe.AskNodeIP). A member of discovery whose machine
+// answers with none of them is named by the address that answered; one
+// that does not answer, by the address that did not: decided is then false
+// and the name a guess. A member that another machine answers for at every
+// address is named by nothing, which the caller refuses: what is applied
+// there would reach that machine. A member listed without discovery
+// (FromNode) is named only by its node IP, else by nothing. own are the
+// member's addresses that may name it. The answer of the read names
+// machines only and is not kept.
 func (e *Engine) nodeAddress(ctx context.Context, t Talos, m observe.Member) (addr string, decided bool, own []netip.Addr) {
 	for _, a := range m.Addresses {
 		if a.IsValid() && a.Zone() == "" {
@@ -1101,28 +1105,16 @@ func (e *Engine) nodeAddress(ctx context.Context, t Talos, m observe.Member) (ad
 	if len(own) == 0 {
 		return "", false, nil
 	}
-	first := own[0].String()
 	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
 	defer cancel()
-	ips, err := t.NodeIP(rctx, first)
-	if err != nil {
-		if m.FromNode {
-			// A machine listed from a Node is named only by its own word.
-			return "", false, own
-		}
-		return first, false, own
-	}
-	for _, ip := range ips {
-		if slices.Contains(own, ip) {
-			return ip.String(), true, own
-		}
-	}
-	if m.FromNode {
-		// Its node IP is none of the addresses its Node gives: the Node
-		// names another machine's address.
+	at, ip, err := observe.AskNodeIP(rctx, t.NodeIP, own, m.Addresses)
+	switch {
+	case ip.IsValid():
+		return ip.String(), true, own
+	case m.FromNode, errors.Is(err, observe.ErrAnotherMachine):
 		return "", false, own
 	}
-	return first, true, own
+	return at.String(), err == nil, own
 }
 
 // plan builds every chosen machine's configuration once and keeps only the

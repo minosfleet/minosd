@@ -546,8 +546,9 @@ func TestCollectSendsAHostNameInClearOnlyInForm(t *testing.T) {
 // A machine on two networks is named by, and read at, the address its
 // kubelet registers (its node IP), not by the lowest of its addresses,
 // which is the one Talos lists first. Without a node IP that is one of the
-// member's own sendable addresses, it is named by its first address as
-// before, and nothing of the node IP leaves.
+// member's own sendable addresses, it is named by its first address, or,
+// when another machine answers there (its node IP is none of the member's
+// addresses), by the next one; and nothing of the node IP leaves.
 func TestCollectNamesAMachineByItsNodeIP(t *testing.T) {
 	low, kubelet := "10.7.0.2", "10.8.0.2"
 	// The zoned address is the member's own too: only its zone keeps it
@@ -561,7 +562,7 @@ func TestCollectNamesAMachineByItsNodeIP(t *testing.T) {
 		{"the node IP is one of the member's addresses", map[string][]netip.Addr{low: {netip.MustParseAddr(kubelet)}}, kubelet},
 		{"the second of two node IPs is the member's", map[string][]netip.Addr{low: {netip.MustParseAddr("fd00::77"), netip.MustParseAddr(kubelet)}}, kubelet},
 		{"the node IP cannot be read", nil, low},
-		{"the node IP is none of the member's addresses", map[string][]netip.Addr{low: {netip.MustParseAddr("192.0.2.77")}}, low},
+		{"the node IP is none of the member's addresses", map[string][]netip.Addr{low: {netip.MustParseAddr("192.0.2.77")}}, kubelet},
 		{"the node IP has a zone", map[string][]netip.Addr{low: {netip.MustParseAddr("fd00::8%MinosdMarkerZone")}}, low},
 		{"Talos gives no node IP", map[string][]netip.Addr{low: {}}, low},
 	}
@@ -838,8 +839,12 @@ func TestAMachineKeepsItsNameWhenItsNodeIPCannotBeRead(t *testing.T) {
 		pass(t, kubelet, false)
 		f.nodeIPs = kept
 	})
-	t.Run("a read that answers otherwise renames", func(t *testing.T) {
+	t.Run("another machine answers at its first address", func(t *testing.T) {
 		f.nodeIPs = map[string][]netip.Addr{low: {netip.MustParseAddr("192.0.2.77")}}
+		pass(t, kubelet, false)
+	})
+	t.Run("a read that answers otherwise renames", func(t *testing.T) {
+		f.nodeIPs = map[string][]netip.Addr{low: {netip.MustParseAddr(low)}}
 		pass(t, low, false)
 	})
 	t.Run("and then a failed read keeps the new name", func(t *testing.T) {
