@@ -109,7 +109,8 @@ function Import({ c }: { c: Cluster }) {
   const key = useRef<string>("");
   const live = isLive(viewState(c.attachment));
 
-  const start = async () => {
+  // A contract: read against that Talos version's defaults (ADR 0214); none: the agent takes the closest.
+  const start = async (contract?: string) => {
     if (busy) {
       return;
     }
@@ -117,7 +118,7 @@ function Import({ c }: { c: Cluster }) {
     setError("");
     key.current ||= crypto.randomUUID();
     try {
-      const made = await createConfigImport(c.id, {}, { headers: { "Idempotency-Key": key.current } });
+      const made = await createConfigImport(c.id, contract ? { contract } : {}, { headers: { "Idempotency-Key": key.current } });
       key.current = "";
       setId(made.id);
     } catch (e) {
@@ -169,6 +170,11 @@ function Import({ c }: { c: Cluster }) {
         id={id}
         back={back}
         again={() => setId(undefined)}
+        readAgainst={(line) => {
+          // The read shown is dropped at once; the hub would drop it within the hour.
+          void deleteConfigImport(c.id, id).catch(() => undefined);
+          void start(line);
+        }}
         intent={intent}
         known={read.state !== "loading"}
         add={add}
@@ -191,6 +197,7 @@ function Following({
   id,
   back,
   again,
+  readAgainst,
   intent,
   known,
   add,
@@ -200,6 +207,7 @@ function Following({
   id: string;
   back: string;
   again(): void;
+  readAgainst(line: string): void;
   intent: ClusterIntent | undefined;
   /** Whether the intent was read: until then the read is neither compared nor proposed. */
   known: boolean;
@@ -269,7 +277,7 @@ function Following({
     return <Differences c={c} i={i} intent={intent} name={nameOf} back={back} onWhole={() => setWhole(true)} onAdd={onAdd} />;
   }
   if (inSettings && settings.data) {
-    return <Proposal c={c} i={i} p={settings.data} name={nameOf} back={back} />;
+    return <Proposal c={c} i={i} p={settings.data} name={nameOf} back={back} readAgainst={readAgainst} />;
   }
   const failed = settings.isError ? settings.error : proposal.isError ? proposal.error : null;
   if (failed) {
@@ -302,7 +310,7 @@ function partName(p: ConfigImportPart, name: (id: string) => string): string {
   return p.target.kind === "machine" ? `Machine ${name(p.target.machineId)}` : p.target.kind === "labels" ? "Labels" : targetWords(p.target, name);
 }
 
-function Proposal({ c, i, p, name, back, why }: { c: Cluster; i: ConfigImport; p: ConfigImportProposal; name(id: string): string; back: string; why?: string }) {
+function Proposal({ c, i, p, name, back, why, readAgainst }: { c: Cluster; i: ConfigImport; p: ConfigImportProposal; name(id: string): string; back: string; why?: string; readAgainst?(line: string): void }) {
   const now = useNow();
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -400,6 +408,29 @@ function Proposal({ c, i, p, name, back, why }: { c: Cluster; i: ConfigImport; p
             {why} The proposal is the machines&apos; whole configuration.
           </p>
         )
+      )}
+      {p.form === "settings" && readAgainst && (p.contracts?.length ?? 0) > 1 && (
+        <div className="note" role="group" aria-label="Talos's defaults of which version">
+          <p>
+            Talos&apos;s defaults of which version? A cluster keeps those of the version it was created on, also after upgrades. Another choice changes no machine: it writes more defaults down as your settings.
+          </p>
+          <ul>
+            {(p.contracts ?? []).map((x) => (
+              <li key={x.contract}>
+                {x.contract} · {plural(x.lines, "line")}{" "}
+                {x.contract === p.contract ? (
+                  <span className="dim">this proposal</span>
+                ) : x.secret ? (
+                  <span className="dim">would carry a secret</span>
+                ) : (
+                  <button type="button" className="btn sm" onClick={() => readAgainst(x.contract)}>
+                    Read against {x.contract}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       <div className="cm imp-cm">
         <div>

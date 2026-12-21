@@ -183,6 +183,34 @@ describe("import the whole configuration", () => {
     expect(forms).toEqual(["settings"]);
   });
 
+  it("lists the versions the agent measured and reads again against the one chosen, never one whose settings would carry a secret", async () => {
+    states = ["ready"];
+    inSettings = {
+      ...proposal,
+      form: "settings",
+      contract: "1.14",
+      settings: { state: "ready" },
+      contracts: [
+        { contract: "1.12", lines: 236, secret: true },
+        { contract: "1.13", lines: 233, secret: false },
+        { contract: "1.14", lines: 24, secret: false },
+      ],
+      parts: [{ patches: "machine:\n  sysctls:\n    a: \"1\"\n", paths: 1, machines: 2 }],
+    };
+    hub();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
+    const which = await screen.findByRole("group", { name: "Talos's defaults of which version" }, { timeout: 6000 });
+    expect(which.textContent).toContain("1.14 · 24 linesthis proposal");
+    expect(which.textContent).toContain("1.12 · 236 lineswould carry a secret");
+    expect(screen.queryByRole("button", { name: "Read against 1.12" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Read against 1.14" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Read against 1.13" }));
+    await waitFor(() => expect(sent.some((x) => x.method === "POST" && x.path === `${api}/clusters/cl-a/config-imports` && (x.body as { contract?: string }).contract === "1.13")).toBe(true));
+    // The read shown is dropped.
+    expect(sent.some((x) => x.method === "DELETE" && x.path === `${api}/clusters/cl-a/config-imports/ci-1`)).toBe(true);
+  });
+
   it("says why the import proposes the whole configuration when the machines give no settings", async () => {
     states = ["ready"];
     for (const [settings, words] of [
