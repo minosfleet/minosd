@@ -341,6 +341,18 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
           </>
         }
       />
+      {(intent.form === "patches" || intent.form === "whole") && !isDescribed && (
+        // The old forms go (ADR 0216): an import proposes the settings, and the owner saves them.
+        <p className="note" role="note">
+          Version {intent.version} is of the {intent.form === "whole" ? "whole" : "patches"} form. minosd keeps settings now: only what differs from Talos&apos;s defaults.{" "}
+          {operator && c.attachment.configImport === "allowed" ? (
+            <Link to={`/clusters/${c.id}/intent/config-import?convert=1`}>Convert: import the cluster…</Link>
+          ) : (
+            "An operator converts it by importing the cluster."
+          )}{" "}
+          Nothing changes on a machine until an Apply.
+        </p>
+      )}
       <FirstLine
         line={line}
         action={(kind) =>

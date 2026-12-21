@@ -867,6 +867,35 @@ describe("a machine the whole form does not cover", () => {
   });
 });
 
+describe("an intent of an old form", () => {
+  it("says so and offers an operator its conversion by an import; a viewer is told who converts it; the settings form says nothing of it", async () => {
+    attachment = { ...cluster.attachment, configImport: "allowed" };
+    const operator = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
+    const viewer = { kind: "user", id: "us-9", grants: [{ role: "viewer", scope: "clusters", clusterIds: ["cl-a"] }] };
+    for (const [form, who] of [["patches", operator], ["whole", operator], ["whole", viewer]] as const) {
+      declared = { ...intent, form, ...(form === "whole" ? { machineIds: ["mc-1", "mc-2", "mc-3"] } : {}) };
+      me = who;
+      hub();
+      const { unmount } = show("/clusters/cl-a/intent?view=settings");
+      const note = await screen.findByText(new RegExp(`^Version 4 is of the ${form} form\\.`));
+      expect(note.textContent).toMatch(/Nothing changes on a machine until an Apply\.$/);
+      if (who === operator) {
+        expect(within(note).getByRole("link", { name: "Convert: import the cluster…" }).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import?convert=1");
+      } else {
+        expect(within(note).queryByRole("link")).toBeNull();
+        expect(note.textContent).toContain("An operator converts it by importing the cluster.");
+      }
+      unmount();
+    }
+    declared = { ...intent, form: "settings", contract: "1.14" };
+    me = operator;
+    hub();
+    show("/clusters/cl-a/intent?view=settings");
+    await screen.findByRole("navigation", { name: "Configuration views" });
+    expect(screen.queryByText(/is of the .* form\. minosd keeps settings/)).toBeNull();
+  });
+});
+
 describe("the whole form in the editor", () => {
   const whole = { ...intent, form: "whole", patches: "version: v1alpha1\nmachine:\n  token: !kept\n  type: worker\n" };
 
