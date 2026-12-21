@@ -795,7 +795,7 @@ func (a *Agent) stop(ctx context.Context, err error) time.Duration {
 	return a.whileStopped(ctx)
 }
 
-const stoppedHint = "the agent does not report and reads nothing; the pod stays up. To report again: attach the cluster again, or issue a join token for it and put it into the Secret minosd-agent-join-token; the agent enrols with it by itself. To remove the agent: minosctl detach"
+const stoppedHint = "the agent does not report and reads nothing; the pod stays up. To report again: attach the cluster again, or issue a join token for it and put it into the Secret minosd-agent-join-token; the agent enrols with it by itself. If the hub did not know the agent only because it ran for a while on another store, and it has its own again, restart the agent's pods, which takes no token: kubectl -n minosd-system rollout restart deployment/minosd-agent. To remove the agent: minosctl detach"
 
 // whileStopped says that the agent is stopped, and enrols again when the
 // owner has put another join token into the file.
