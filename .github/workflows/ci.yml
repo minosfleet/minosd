@@ -248,6 +248,11 @@ jobs:
 
       - run: make ${{ matrix.part }}
 
+      # The same image carries the engines of Firefox and Safari, where a
+      # mark, a control or the editor's styles may land elsewhere.
+      - if: matrix.part == 'check-web-main'
+        run: make web-engines WEB_ENGINES_IMAGE="$PLAYWRIGHT_IMAGE"
+
   # The hub binary with the interface embedded: its build, its Go tests and
   # browser smoke, what ships, the attach inventory of the interface.
   hub:

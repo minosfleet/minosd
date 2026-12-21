@@ -1,0 +1,147 @@
+// Where the controls of every screen stand (buttons, links drawn as
+// buttons, fields): none lies over another, two on one line are apart, and
+// they sit on the same middle. A row without a layout rule, or a rule that
+// reaches elements it was not written for, shows here whatever the screen.
+// The bounds are distances between boxes, not pictures: a new font or
+// colour changes nothing. playwright.config.ts runs this in Chromium, and
+// playwright.engines.config.ts in Firefox's and Safari's engines.
+
+import { expect, test, type Page } from "@playwright/test";
+
+import { clusterId, screensOf, settled } from "./fleet";
+import { DEMO } from "./servers";
+
+/** The least distance between two controls on one line, and how far their middles may differ, in CSS pixels. */
+const GAP = 4;
+const MIDDLE = 1.5;
+
+/** What is wrong with where the controls of the open page stand, and how many controls and pairs were judged. */
+async function misplaced(page: Page): Promise<{ wrong: string[]; controls: number; pairs: number }> {
+  return page.evaluate(
+    ({ GAP, MIDDLE }) => {
+      type Box = { el: Element; l: number; t: number; r: number; b: number };
+      // With a dialog open, the page under it is not judged: the dialog lies over it on purpose.
+      const dialogs = [...document.querySelectorAll("[role='dialog'], dialog[open]")];
+      const root = dialogs.at(-1) ?? document.body;
+      const seen = (el: Element) => {
+        for (let e: Element | null = el; e; e = e.parentElement) {
+          const s = getComputedStyle(e);
+          if (s.visibility === "hidden" || s.display === "none" || Number(s.opacity) === 0) {
+            return false;
+          }
+        }
+        return true;
+      };
+      // A control's box as shown: cut by every ancestor that clips.
+      const shown = (el: Element): Box | null => {
+        const q = el.getBoundingClientRect();
+        const b = { el, l: q.left, t: q.top, r: q.right, b: q.bottom };
+        for (let e = el.parentElement; e && e !== document.body; e = e.parentElement) {
+          if (getComputedStyle(e).overflow !== "visible") {
+            const c = e.getBoundingClientRect();
+            b.l = Math.max(b.l, c.left);
+            b.t = Math.max(b.t, c.top);
+            b.r = Math.min(b.r, c.right);
+            b.b = Math.min(b.b, c.bottom);
+          }
+        }
+        return b.r - b.l > 2 && b.b - b.t > 2 ? b : null;
+      };
+      const name = (el: Element) =>
+        `${el.tagName.toLowerCase()}${el.className && typeof el.className === "string" ? `.${el.className.trim().split(/\s+/).join(".")}` : ""} "${(el.getAttribute("aria-label") ?? el.textContent ?? "").trim().slice(0, 30)}"`;
+      // Placed over its field on purpose (the clear button of a filter).
+      const placed = (el: Element) => ["absolute", "fixed", "sticky"].includes(getComputedStyle(el).position);
+      const boxes = [...root.querySelectorAll("button, a.btn, input, select, textarea")]
+        .filter(seen)
+        .map(shown)
+        .filter((b): b is Box => b !== null);
+      const wrong: string[] = [];
+      let pairs = 0;
+      boxes.forEach((a, i) => {
+        for (const b of boxes.slice(i + 1)) {
+          if (a.el.contains(b.el) || b.el.contains(a.el)) {
+            continue;
+          }
+          const x = Math.min(a.r, b.r) - Math.max(a.l, b.l);
+          const y = Math.min(a.b, b.b) - Math.max(a.t, b.t);
+          if (x > 1 && y > 1 && !placed(a.el) && !placed(b.el)) {
+            wrong.push(`${name(a.el)} and ${name(b.el)} overlap by ${x.toFixed(1)} x ${y.toFixed(1)}`);
+            continue;
+          }
+          // Neighbours in one row: children of one parent whose heights share more than half of the lower one. Parts of one control (a segmented choice, tabs) may be closer.
+          const parent = a.el.parentElement;
+          if (parent !== b.el.parentElement || !parent || y <= Math.min(a.b - a.t, b.b - b.t) / 2) {
+            continue;
+          }
+          if (parent.matches(".seg, .tabs, [role='radiogroup'], [role='tablist'], [role='toolbar']") || placed(a.el) || placed(b.el)) {
+            continue;
+          }
+          pairs++;
+          if (-x < GAP) {
+            wrong.push(`${name(a.el)} and ${name(b.el)} are ${(-x).toFixed(1)} px apart`);
+          }
+          const middle = Math.abs((a.t + a.b) / 2 - (b.t + b.b) / 2);
+          if (middle > MIDDLE) {
+            wrong.push(`the middles of ${name(a.el)} and ${name(b.el)} are ${middle.toFixed(1)} px apart`);
+          }
+        }
+      });
+      return { wrong, controls: boxes.length, pairs };
+    },
+    { GAP, MIDDLE },
+  );
+}
+
+for (const [what, viewport] of [
+  ["a desktop", { width: 1440, height: 900 }],
+  ["a narrow window", { width: 900, height: 900 }],
+] as const) {
+  test(`the controls of every screen are apart and on one line in ${what}`, async ({ page, request }) => {
+    test.setTimeout(180_000);
+    await page.setViewportSize(viewport);
+    const wrong: string[] = [];
+    let controls = 0;
+    let pairs = 0;
+    for (const [path, title] of await screensOf(request)) {
+      await page.goto(DEMO + path);
+      await settled(page, title);
+      const m = await misplaced(page);
+      controls += m.controls;
+      pairs += m.pairs;
+      wrong.push(...m.wrong.map((w) => `${path}: ${w}`));
+    }
+    expect(wrong).toEqual([]);
+    // The walk judged something: every screen has controls, and rows of them.
+    expect(controls).toBeGreaterThan(100);
+    expect(pairs).toBeGreaterThan(20);
+  });
+}
+
+// The rule itself can fail: the faults it is for, put back one at a time on
+// the screen that had them (three actions of an empty Configuration page,
+// which touched, one of them higher).
+test("touching, crooked and overlapping controls are seen", async ({ page, request }) => {
+  const cl = await clusterId(request, DEMO, "prod-us-core");
+  const acts = page.locator("main .empty-st .acts");
+  for (const { fault, row, second, said } of [
+    { fault: "touching", row: ["gap", "0"], second: null, said: / are 0\.0 px apart/ },
+    { fault: "crooked", row: ["align-items", "flex-start"], second: ["margin-top", "6px"], said: /the middles of .* px apart/ },
+    { fault: "overlapping", row: null, second: ["margin-left", "-30px"], said: / overlap by / },
+  ]) {
+    await page.goto(`${DEMO}/clusters/${cl}/intent`);
+    await settled(page, "Base and layers");
+    await expect(acts).toHaveCount(1);
+    expect((await misplaced(page)).wrong, `before: ${fault}`).toEqual([]);
+    // Through the element's style object: the page's policy refuses a style sheet of the test's own.
+    await acts.evaluate(
+      (el, { row, second }) => {
+        const set = (e: Element | undefined, d: string[] | null) => d && (e as HTMLElement).style.setProperty(d[0] ?? "", d[1] ?? "");
+        set(el, row);
+        set(el.children[1], second);
+      },
+      { row, second },
+    );
+    const { wrong } = await misplaced(page);
+    expect(wrong.some((w) => said.test(w)), `${fault}: ${wrong.join("; ") || "nothing seen"}`).toBe(true);
+  }
+});
