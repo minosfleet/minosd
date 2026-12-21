@@ -7,7 +7,8 @@ import { useState } from "react";
 import { Link } from "react-router";
 
 import { getListClustersQueryOptions } from "../api/gen/minosd";
-import { healthTone } from "../lib/tone";
+import { healthTone, lastKnown, viewState } from "../lib/tone";
+import { useNow } from "../lib/useNow";
 import { StateBadge } from "../ui/page";
 import { MidName } from "../ui/names";
 
@@ -15,6 +16,7 @@ const SHOWN = 12;
 
 export default function ScopeList({ current, onPick }: { current?: string; onPick(): void }) {
   const [text, setText] = useState("");
+  const now = useNow();
   const q = text.trim();
   const list = useQuery({
     ...getListClustersQueryOptions({ pageSize: SHOWN, sort: "name", ...(q ? { q } : {}) }),
@@ -38,7 +40,11 @@ export default function ScopeList({ current, onPick }: { current?: string; onPic
       {list.data?.items.map((c) => (
         <Link key={c.id} to={`/clusters/${c.id}`} aria-current={c.id === current ? "true" : undefined} onClick={onPick}>
           <MidName name={c.name} />
-          <StateBadge tone={c.observed ? healthTone(c.observed.health) : "off"} word={c.observed?.health ?? c.attachment.state} />
+          <StateBadge
+            tone={c.observed ? healthTone(c.observed.health) : "off"}
+            word={c.observed?.health ?? c.attachment.state}
+            known={c.observed ? lastKnown(viewState(c.attachment), c.attachment.lastSeenAt, now) : undefined}
+          />
         </Link>
       ))}
       {list.data && list.data.items.length === 0 && <p className="dim">No cluster matches.</p>}

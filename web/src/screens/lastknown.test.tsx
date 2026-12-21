@@ -16,6 +16,7 @@ import ClusterMachines from "./ClusterMachines";
 import ClusterSummary from "./ClusterSummary";
 import Changes from "./Changes";
 import Clusters from "./Clusters";
+import ScopeList from "../shell/scope";
 import MachineDetail from "./MachineDetail";
 import Machines from "./Machines";
 
@@ -117,6 +118,7 @@ function show(path: string) {
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
+          <Route path="/scope" element={<ScopeList onPick={() => undefined} />} />
           <Route path="/changes" element={<Changes />} />
           <Route path="/clusters" element={<Clusters />} />
           <Route path="/clusters/:id" element={<ClusterSummary />} />
@@ -192,6 +194,16 @@ describe("what the agent reported, by the state of its cluster", () => {
     expectLastKnown(head.querySelector(".sub .s"));
     expect(await screen.findByText("Detached: what is shown is the agent's last report.")).toBeTruthy();
     expect(screen.queryByText("Nothing needs attention in the last report.")).toBeNull();
+  });
+
+  it("the menu of the clusters shows a health in its colour only while the agent is connected", async () => {
+    show("/scope");
+    const badge = async (name: string) => (await screen.findByRole("link", { name: new RegExp(`^${name}`) })).querySelector(".s") as HTMLElement;
+    expect((await badge("alpha")).className).toContain("ok");
+    for (const name of ["beta", "gamma"]) {
+      expectLastKnown(await badge(name));
+      expect((await badge(name)).textContent).toContain("healthy");
+    }
   });
 
   it("machines that were not read are said so, not as loading", async () => {
