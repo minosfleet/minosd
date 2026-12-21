@@ -42,3 +42,6 @@ description has no read, only machines named by keys.
   for a person to acknowledge them.
 - A machine added by hand and not described is left alone.
 - The covered machines change without a new version, as matches change.
+
+Later: 2026-12-22: a layer settings never carry is refused at the push,
+by its file.

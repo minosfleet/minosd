@@ -651,3 +651,85 @@ func TestAnApplyOfADescriptionNamesWhatGoesBackToTalossDefaults(t *testing.T) {
 		t.Errorf("an intent of the whole form says returnsToDefault: %v", paths)
 	}
 }
+
+// pushText pushes genDescribed with the workers' layer given as cl-1's first
+// description: whether it was saved, or why not.
+func (h *chosenHub) pushText(layer string) (saved bool, problems []server.DescriptionProblemPart) {
+	h.t.Helper()
+	body := genDescription()
+	body.Files[1].Text = &layer
+	resp, err := h.s.CreateClusterDescription(h.ctx, server.CreateClusterDescriptionRequestObject{ClusterId: "cl-1", Body: &body})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	switch r := resp.(type) {
+	case server.CreateClusterDescription201JSONResponse:
+		return true, nil
+	case server.CreateClusterDescription422ApplicationProblemPlusJSONResponse:
+		return false, *r.Problems
+	}
+	h.t.Fatalf("the push: %#v", resp)
+	return false, nil
+}
+
+// A description of base generated is saved only when the hub then gives
+// the agent the intent it renders: what settings never carry is refused
+// with the layer's file, and nothing is saved.
+func TestAKeptDescriptionOfBaseGeneratedIsGivenToTheAgent(t *testing.T) {
+	for layer, want := range map[string]string{
+		"machine:\n  sysctls:\n    net.core.somaxconn: \"2048\"\n":                "",
+		"machine:\n  install:\n    image: ghcr.io/siderolabs/installer:v1.14.7\n": "machine.install.image",
+		"cluster:\n  controlPlane:\n    endpoint: https://10.9.0.10:6443\n":       "identity",
+		"machine:\n  nodeLabels:\n    example.com/old:\n      $patch: delete\n":   "",
+		"machine:\n  kubelet:\n    nodeIP:\n      validSubnets: [10.0.0.0/8]\n":   "",
+	} {
+		h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+		h.agentBuildsMembers(true)
+		before := h.intentRow().Version
+		saved, ps := h.pushText(layer)
+		if want == "" {
+			if in, _ := h.linkIntent(); !saved || in == nil {
+				t.Errorf("saved %v, given to the agent %v (%v):\n%s", saved, in != nil, ps, layer)
+			}
+			continue
+		}
+		if saved || len(ps) != 1 || ps[0].Where == nil || !strings.Contains(*ps[0].Where, "(w.yaml)") || !strings.Contains(ps[0].What, want) {
+			t.Errorf("saved %v, problems %+v, want one of w.yaml that says %q", saved, ps, want)
+		}
+		if got := h.intentRow().Version; got != before {
+			t.Errorf("a refused push left version %d of the intent, was %d", got, before)
+		}
+	}
+}
+
+// An intent this hub refuses, kept by an earlier one, is given to no
+// agent, so its machines are never matched: an apply says that the hub
+// refuses it and where to correct it, not that the agent has yet to match.
+func TestAnApplyOfARefusedDescribedIntentDoesNotSayToWait(t *testing.T) {
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+	h.agentBuildsMembers(true)
+	if r, ok := h.describeGenerated().(server.CreateClusterDescription201JSONResponse); !ok {
+		t.Fatalf("the push: %#v", r)
+	}
+	// As an earlier hub kept it.
+	h.write(func(q store.Queries) error {
+		ls, err := q.ListIntentLayers(h.ctx, "cl-1")
+		if err != nil {
+			return err
+		}
+		for _, l := range ls {
+			l.Patches = "machine:\n  install:\n    image: ghcr.io/siderolabs/installer:v1.14.7\n"
+			if err := q.PutIntentLayer(h.ctx, l); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if in, _ := h.linkIntent(); in != nil {
+		t.Fatal("the agent is given an intent the hub refuses")
+	}
+	p, ok := h.createVersion(h.intentRow().Version).(server.CreateApplyRequest409ApplicationProblemPlusJSONResponse)
+	if !ok || p.Conflict != server.ApplyConflictIntentRefused || p.Detail == nil || !strings.Contains(*p.Detail, "correct that file and push it") {
+		t.Errorf("the apply: %#v, want 409 %s that names the description", p, server.ApplyConflictIntentRefused)
+	}
+}

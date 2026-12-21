@@ -159,3 +159,52 @@ func TestRefusesAKeptDescriptionAsASaveWould(t *testing.T) {
 		}
 	}
 }
+
+// A hub saves a description of base generated as settings over Talos's
+// base: a layer settings never carry is refused at the save, by its file
+// and the reason. Over the machines' own configurations the same layer is
+// taken, and a render offline takes it with either base.
+func TestALayerSettingsNeverCarryIsRefusedOverAGeneratedBase(t *testing.T) {
+	for _, c := range []struct{ name, text, want string }{
+		{"the installer's image", "machine:\n  install:\n    image: ghcr.io/siderolabs/installer:v1.14.7\n", "refused: sets machine.install.image, an image upgrades own"},
+		{"the kubelet's image", "machine:\n  kubelet:\n    image: ghcr.io/siderolabs/kubelet:v1.36.3\n", "refused: sets machine.kubelet.image, an image upgrades own"},
+		{"the endpoint", "cluster:\n  controlPlane:\n    endpoint: https://10.0.0.10:6443\n", "refused: sets the cluster's identity (its name, id, endpoint or authorities, or a machine's type)"},
+		{"the cluster's name", "cluster:\n  clusterName: example\n", "refused: sets the cluster's identity"},
+		{"a label removed", "machine:\n  nodeLabels:\n    example.com/old:\n      $patch: delete\n", ""},
+	} {
+		u := exampleUpload(t)
+		for i := range u.Files {
+			if u.Files[i].Path == "patches/workers.yaml" {
+				u.Files[i].Text = c.text
+			}
+		}
+		_, ps, err := CheckUpload(context.Background(), u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.want == "" {
+			if ps != nil {
+				t.Errorf("%s: %v", c.name, ps)
+			}
+			continue
+		}
+		if len(ps) != 1 || !strings.Contains(ps[0].Where, "(patches/workers.yaml)") || !strings.Contains(ps[0].What, c.want) {
+			t.Errorf("%s: %v, want one problem of patches/workers.yaml that says %q", c.name, ps, c.want)
+		}
+		set := map[string][]byte{}
+		for _, f := range u.Files {
+			set[f.Path] = []byte(f.Text)
+		}
+		d, err := ParseWith(set["cluster.yaml"], Files(set), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ps, _, err := Check(context.Background(), d); err != nil || ps != nil {
+			t.Errorf("%s: offline: %v %v", c.name, ps, err)
+		}
+		u.Files[0].Text = strings.Replace(u.Files[0].Text, "base: generated", "base: imported", 1)
+		if _, ps, err := CheckUpload(context.Background(), u); err != nil || ps != nil {
+			t.Errorf("%s: base imported: %v %v", c.name, ps, err)
+		}
+	}
+}

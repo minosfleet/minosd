@@ -153,7 +153,7 @@ labels layers, removals) is left out and listed. Review it, then push
 with `--replace-intent`: it replaces only the version pulled (in
 `.minosd-description.json`; `--force`: any).
 
-In the console, the Configuration page of a described cluster shows its
+In the console, a described cluster's Configuration page shows its
 machines and layers in the file's order and offers its files, or the
 export, as one archive.
 
@@ -174,9 +174,10 @@ layer).
 
 With `base: generated` the intent is Talos's generated configuration
 plus the layers, for the described machines as matched now (last
-matched, once it is deleted). Its first apply returns
-what the description leaves out to Talos's defaults
-(`returnsToDefault`).
+matched, once it is deleted). `push` then refuses a layer that sets an
+image upgrades own (`machine.install.image`) or the cluster's name, id
+or endpoint; `render` keeps it. The first apply returns
+what is left out to Talos's defaults (`returnsToDefault`).
 
 ## Who leads
 
@@ -200,8 +201,8 @@ do not count. A push that differs is refused (409, `lead-not-equal`)
 with the differences, and nothing is saved. Then the lead is `active`,
 and every other push or delete of the description is refused (409,
 `led-elsewhere`, naming the source). `minosctl lead hub` takes the
-lead back at any time and deletes the writer's token. Do not put a
-credential in `source`: every viewer of the cluster reads it.
+lead back at any time and deletes the writer's token. Put no
+credential in `source`: every viewer reads it.
 
 A pending lead keeps the writer's last refused version as an offer:
 `lead show` says when, and how it differed (to operators; viewers see
@@ -210,9 +211,9 @@ the count). If the repository is right and the hub is not, take it:
 show` printed.
 Run the CI job again: the version that compares as the offer did is
 saved and moves the lead; any other becomes the new offer. A change on
-the hub's side since the offer voids it. A take binds the versions and
-the rendered layers; the file's other fields are saved as sent. Nothing is
-applied until you ask, as with any version.
+the hub's side since the offer voids it. A take binds what is compared;
+the file's other fields are saved as sent. Nothing is applied until you
+ask.
 
 ## Not yet
 

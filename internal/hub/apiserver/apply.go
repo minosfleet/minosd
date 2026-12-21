@@ -824,6 +824,15 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		case !found || cur.Version != body.IntentVersion:
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent version is not the cluster's current one; read the intent again", server.ApplyConflictIntentNotCurrent))
 			return nil
+		case !cur.none() && sameSet(cur, judged) && !served:
+			// Before what the agent has not said yet: it is given nothing of
+			// an intent the hub refuses, so it would never say it.
+			why, err := cur.refusedWhy(ctx, q)
+			if err != nil {
+				return err
+			}
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(why, server.ApplyConflictIntentRefused))
+			return nil
 		case notCovered != "":
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(notCovered, server.ApplyConflictMachineNotImported))
 			return nil
@@ -865,12 +874,8 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 			}
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(why, server.ApplyConflictMachineLayerUnresolved))
 			return nil
-		case !sameSet(cur, judged) || !served:
-			if sameSet(cur, judged) {
-				resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("this hub refuses the stored intent; replace it first", server.ApplyConflictIntentRefused))
-			} else {
-				resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent changed while the request was made; read it again", server.ApplyConflictIntentNotCurrent))
-			}
+		case !sameSet(cur, judged):
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent changed while the request was made; read it again", server.ApplyConflictIntentNotCurrent))
 			return nil
 		case updating:
 			// The agent's pod is about to be replaced: a run would end with it.
