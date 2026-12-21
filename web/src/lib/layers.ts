@@ -4,7 +4,7 @@
 // contract's unions and enums are open: a target or a severity this
 // interface does not know is shown plainly, never dropped.
 
-import type { ApplyWarningPath, IntentLayer, IntentLayerMatch, IntentLayerMatched, IntentLayerTarget, IntentPathSummary, IntentReport, IntentValidation, IntentValidationProblem, MachineRole } from "../api/gen/minosd.schemas";
+import type { ApplyWarningPath, IntentLayer, IntentLayerMatch, IntentLayerMatched, IntentLayerTarget, IntentPathSummary, IntentReport, IntentValidation, IntentValidationProblem, Machine, MachineRole } from "../api/gen/minosd.schemas";
 
 /** The rank of a target: the cluster's text is 0, then roles, labels and one machine; narrower wins on the same field. */
 export function rankOf(t: IntentLayerTarget | { kind: string }): number {
@@ -283,4 +283,27 @@ export function partStates(paths: readonly IntentPathSummary[], reports: readonl
     }
   }
   return out;
+}
+
+/** A part of the version: the cluster's text (key "") or a layer. */
+export interface Part {
+  key: string;
+  layer?: IntentLayer;
+  name: string;
+  rank: number;
+}
+
+/**
+ * The parts of the intent known to reach a machine, in the order they apply, and how many paths they
+ * name on it, from the intent itself: the base when it has a path, a role or machine layer by its
+ * target, and a labels layer only when the machine's report names it (its node's labels decide, in
+ * the cluster). Nothing declared: no part reaches it, nor may a labels layer.
+ */
+export function declaredFor(parts: readonly Part[], items: readonly IntentPathSummary[], m: Machine, r: IntentReport | undefined): { on: Part[]; paths: number; nothing: boolean } {
+  const named = new Set((r?.comparison === "current" ? r.paths : []).map((x) => partKey(x)));
+  const on = parts.filter((p) => (p.layer ? reaches(p.layer.target, m, p.layer.matched) === "yes" || named.has(p.key) : items.some((x) => partKey(x) === "")));
+  const keys = new Set(on.map((p) => p.key));
+  const paths = new Set(items.filter((x) => keys.has(partKey(x))).map((x) => `${x.document} ${x.path}`)).size;
+  const maybe = parts.some((p) => p.layer && reaches(p.layer.target, m, p.layer.matched) === "labels");
+  return { on, paths, nothing: on.length === 0 && !maybe };
 }

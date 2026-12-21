@@ -176,3 +176,8 @@ export function movedText(patches: string, f: MovedField): string | undefined {
   }
   return undefined;
 }
+
+/** A path some machine does not match, or the hub refuses: shown without asking. */
+export function isOff(p: IntentPathSummary): boolean {
+  return Boolean(p.refused || p.invalid || p.differs || p.absent);
+}
