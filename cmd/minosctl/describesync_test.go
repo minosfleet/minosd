@@ -336,6 +336,19 @@ func TestDescribeFirstPushReadsTheHubsAnswers(t *testing.T) {
 	if code, _, errOut := minosctl(args...); code != 1 || !strings.Contains(errOut, "the hub refused it: a detail the client does not parse") {
 		t.Errorf("another writer leads: %d %s", code, errOut)
 	}
+	// A type this minosctl has no words of its own for still brings the
+	// hub's reason: an agent that does not build the settings, an intent
+	// too large, and those a later hub adds.
+	for _, typ := range []string{"settings-not-built", "intent-too-large", "of-a-later-hub"} {
+		conflictType = "https://minosd.io/problems/" + typ
+		if code, _, errOut := minosctl(args...); code != 1 || !strings.Contains(errOut, "the hub refused it: a detail the client does not parse") {
+			t.Errorf("%s: %d %s", typ, code, errOut)
+		}
+	}
+	conflictType = "about:blank"
+	if code, _, errOut := minosctl(args...); code != 1 || !strings.Contains(errOut, "saved since this push began") {
+		t.Errorf("a description saved meanwhile: %d %s", code, errOut)
+	}
 }
 
 // With no description on the hub, pull writes the export of the cluster's
