@@ -105,6 +105,10 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 	if reverted == nil || earlier == nil {
 		return conflict("no earlier apply of another version left a machine holding it: a revert would change no machine back", &core.RevertError{Reason: string(server.IntentRevertRefusedNoEarlierVersion)}), nil
 	}
+	if earlier.Form == server.IntentFormWhole || earlier.Form == server.IntentFormSettings {
+		// As the hub: a revert writes patches of every machine.
+		return conflict("the version the machines held before was saved in the whole or the settings form: a revert cannot go back to it", nil), nil
+	}
 	eParts, rParts := memoryParts(*earlier), memoryParts(*reverted)
 	for _, p := range append(append([]core.RevertPart{}, eParts...), rParts...) {
 		if p.Patches != "" && !intent.Serves(p.Patches) {

@@ -643,3 +643,49 @@ func TestARevertOfTheWholeFormSaysItIsNotBuilt(t *testing.T) {
 		}
 	}
 }
+
+// A revert writes patches of every machine: it does not go back to a
+// version saved in another form, which covered only the machines its import
+// read, and says so on a dry run too.
+func TestARevertDoesNotGoBackToAnotherForm(t *testing.T) {
+	for form, contract := range map[server.IntentForm]string{server.IntentFormSettings: "1.14", server.IntentFormWhole: ""} {
+		h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+		// The version numbers after the one the hub starts with.
+		h.write(func(q store.Queries) error {
+			for range 2 {
+				if _, err := q.NextClusterIntentVersion(h.ctx, "cl-1"); err != nil {
+					return err
+				}
+			}
+			// Version 2: an import of the control plane alone, applied there.
+			if err := q.PutClusterIntent(h.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: settingsText, Version: 2, Digest: core.Digest(settingsText),
+				Form: string(form), Contract: contract, SavedByKind: "anonymous", Etag: "e", MachineIds: store.NullString(ptr(`["` + h.ids[0] + `"]`))}); err != nil {
+				return err
+			}
+			return q.InsertApplyRequest(h.ctx, store.ApplyRequest{ID: "ar-first", ClusterID: "cl-1", IntentVersion: 2, IntentDigest: core.Digest(settingsText), State: string(server.ApplyDone),
+				RequestedByKind: "anonymous", CreatedAt: store.Micros(h.clock), UpdatedAt: store.Micros(h.clock), Machines: `[{"machine":"10.5.0.2","state":"confirmed"}]`})
+		})
+		h.clock = h.clock.Add(time.Minute)
+		// The owner goes back to patches: the intent deleted, version 3
+		// saved and applied.
+		if resp, err := h.s.DeleteClusterIntent(h.ctx, server.DeleteClusterIntentRequestObject{ClusterId: "cl-1"}); err != nil {
+			t.Fatal(resp, err)
+		}
+		patches := "machine:\n  sysctls:\n    net.core.somaxconn: \"4096\"\n"
+		made, err := h.s.CreateClusterIntent(h.ctx, server.CreateClusterIntentRequestObject{ClusterId: "cl-1", Body: &server.CreateClusterIntentJSONRequestBody{Patches: &patches}})
+		if r, ok := made.(server.CreateClusterIntent201JSONResponse); err != nil || !ok || r.Body.Version != 3 {
+			t.Fatalf("version 3: %v %#v", err, made)
+		}
+		ar := h.made(h.createVersion(3))
+		h.endConfirmed(ar.Id)
+		for _, dry := range []bool{true, false} {
+			p, ok := h.revert(ar.Id, dry).(server.RevertClusterIntent409ApplicationProblemPlusJSONResponse)
+			if !ok || p.Detail == nil || *p.Detail != earlierHeld {
+				t.Errorf("%s, dry run %v: want 409 %q", form, dry, earlierHeld)
+			}
+		}
+		if row := h.intentRow(); row.Version != 3 || row.Patches != patches {
+			t.Errorf("%s: the intent after the refusals: version %d of form %q:\n%s", form, row.Version, row.Form, row.Patches)
+		}
+	}
+}

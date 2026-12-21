@@ -134,6 +134,10 @@ func revertParts(v store.IntentVersion) ([]core.RevertPart, error) {
 	return out, nil
 }
 
+// earlierHeld is the refusal of a revert whose earlier version is of
+// another form than the patches a revert writes.
+const earlierHeld = "the version the machines held before was saved in the whole or the settings form, and a revert writes patches of every machine: it cannot go back to that version. Edit the text or a layer, or save a new import"
+
 // partsServed says whether this hub keeps every text of the parts.
 func partsServed(parts []core.RevertPart) bool {
 	for _, p := range parts {
@@ -239,6 +243,12 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 		}
 		if err != nil {
 			return err
+		}
+		if intentForm(earlier.Form) != server.IntentFormPatches {
+			// Its text is not patches, and it covered only some machines: as
+			// the new version it would reach every one, with another meaning.
+			conflict(earlierHeld, nil)
+			return nil
 		}
 		eParts, err := revertParts(earlier)
 		if err != nil {
