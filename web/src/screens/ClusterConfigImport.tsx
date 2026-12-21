@@ -101,6 +101,8 @@ function Import({ c }: { c: Cluster }) {
   const back = `/clusters/${c.id}/intent`;
   const [search, setSearch] = useSearchParams();
   const add = search.get("add") ?? undefined;
+  // From the configuration page's "Convert" (ADR 0216): straight to the proposal, no comparison first.
+  const convert = search.get("convert") === "1";
   const read = useIntent(c.id);
   const intent = read.state === "declared" && read.intent.form === "whole" ? read.intent : undefined;
   const [id, setId] = useState<string | undefined>(undefined);
@@ -189,6 +191,7 @@ function Import({ c }: { c: Cluster }) {
         intent={intent}
         known={read.state !== "loading"}
         add={add}
+        convert={convert}
         onAdd={(m) => setSearch({ add: m })}
       />
     );
@@ -214,6 +217,7 @@ function Following({
   intent,
   known,
   add,
+  convert,
   onAdd,
 }: {
   c: Cluster;
@@ -229,11 +233,13 @@ function Following({
   /** Whether the intent was read: until then the read is neither compared nor proposed. */
   known: boolean;
   add: string | undefined;
+  /** Open on the proposal: the intent is of an old form, and an import converts it. */
+  convert: boolean;
   onAdd(machineId: string): void;
 }) {
   // Against an intent of the whole form the read is compared first; the
   // proposal (the whole cluster again, replacing every part) is asked for.
-  const [whole, setWhole] = useState(false);
+  const [whole, setWhole] = useState(convert);
   const imp = useQuery({
     ...getGetConfigImportQueryOptions(c.id, id),
     // A read the hub refuses (the role went, the cluster was removed) is not asked for again.

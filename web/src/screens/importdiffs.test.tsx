@@ -146,6 +146,14 @@ describe("an import against the whole form", () => {
     expect(sent.at(-1)).toMatchObject({ path: `${api}/clusters/cl-a/config-imports/ci-1/resolution`, body: { intentVersion: 7, addMachines: ["mc-3"] } });
   });
 
+  it("opens on the proposal, with no comparison first, when the configuration page asked to convert", async () => {
+    hub();
+    show("/clusters/cl-a/intent/config-import?convert=1");
+    fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
+    expect(await screen.findByRole("button", { name: "Next: check and save" }, { timeout: 6000 })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Import the whole cluster again…" })).toBeNull();
+  });
+
   it("goes to the proposal on Import the whole cluster again", async () => {
     hub();
     show();
