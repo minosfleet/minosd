@@ -15,7 +15,7 @@
 import "../styles/config.css";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { ApiError } from "../api/fetcher";
@@ -254,7 +254,10 @@ function Following({
   const proposal = useQuery({ ...getGetConfigImportProposalQueryOptions(c.id, id), enabled: asked && Boolean(settings.data) && !inSettings, retry: false, staleTime: Infinity });
   const machines = useQuery({ queryKey: ["import-machines", c.id], queryFn: () => machinesOf(c.id), enabled: ready });
 
-  if (imp.isError) {
+  // Once the import is ready, a read that fails keeps the choices made in it and is said in a line.
+  // One the hub refuses (the values were dropped, the role went) leaves nothing to save from.
+  const refused = imp.error instanceof ApiError && (imp.error.status === 404 || imp.error.status === 403);
+  if (imp.isError && (!ready || refused)) {
     return <Alert tone="err" title="The import cannot be read">{failure(imp.error)}</Alert>;
   }
   const i = imp.data;
@@ -293,14 +296,24 @@ function Following({
   }
   const named = new Map((machines.data ?? []).map((m) => [m.id, m.hostname || m.id]));
   const nameOf = (m: string) => named.get(m) ?? m;
+  const shown = (what: ReactNode) => (
+    <>
+      {imp.isError && (
+        <p className="note stale" role="status">
+          The hub did not answer the last read ({String(imp.error.message)}): what is shown may be out of date.
+        </p>
+      )}
+      {what}
+    </>
+  );
   if (add && intent) {
-    return <AddMachine c={c} i={i} machineId={add} name={nameOf} back={back} />;
+    return shown(<AddMachine c={c} i={i} machineId={add} name={nameOf} back={back} />);
   }
   if (compare && intent) {
-    return <Differences c={c} i={i} intent={intent} name={nameOf} back={back} onWhole={() => setWhole(true)} onAdd={onAdd} />;
+    return shown(<Differences c={c} i={i} intent={intent} name={nameOf} back={back} onWhole={() => setWhole(true)} onAdd={onAdd} />);
   }
   if (inSettings && settings.data) {
-    return <Proposal c={c} i={i} p={settings.data} name={nameOf} back={back} readAgainst={readAgainst} held={held} error={error} />;
+    return shown(<Proposal c={c} i={i} p={settings.data} name={nameOf} back={back} readAgainst={readAgainst} held={held} error={error} />);
   }
   const failed = settings.isError ? settings.error : proposal.isError ? proposal.error : null;
   if (failed) {
@@ -314,7 +327,7 @@ function Following({
   if (!proposal.data) {
     return <p className="note dim">Loading…</p>;
   }
-  return <Proposal c={c} i={i} p={proposal.data} name={nameOf} back={back} why={noSettings(settings.data?.settings, nameOf)} />;
+  return shown(<Proposal c={c} i={i} p={proposal.data} name={nameOf} back={back} why={noSettings(settings.data?.settings, nameOf)} />);
 }
 
 // pathsOf says what a part names: its paths, or, for a part that only keeps

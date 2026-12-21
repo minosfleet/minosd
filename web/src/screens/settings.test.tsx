@@ -4,7 +4,7 @@
 // text through the intent's own API (appended, with its etag).
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -35,6 +35,8 @@ const reported = {
 
 let shown: object = reported;
 let hasIntent = true;
+/** The read of the settings fails (503) while set. */
+let settingsFail = false;
 let cluster: object = manage;
 const writes: { method: string; path: string; body: string; ifMatch: string | null }[] = [];
 
@@ -50,7 +52,7 @@ function hub() {
         return json(200, { id: "in-1", clusterId: "cl-a", version: 5, etag: "e5", patches: "x" });
       }
       if (path === `${api}/clusters/cl-a`) return json(200, cluster);
-      if (path === `${api}/clusters/cl-a/settings`) return json(200, shown);
+      if (path === `${api}/clusters/cl-a/settings`) return settingsFail ? json(503, { title: "Service Unavailable", status: 503 }) : json(200, shown);
       if (path === `${api}/clusters/cl-a/intent` && !hasIntent) return json(404, { title: "Not Found", status: 404 });
       if (path === `${api}/clusters/cl-a/intent`) return json(200, { id: "in-1", clusterId: "cl-a", version: 4, etag: "e4", patches: "machine:\n  time:\n    disabled: false\n" });
       if (path === `${api}/clusters/cl-a/machines`) return json(200, { items: [{ id: "mc-2", hostname: "alpha-w-002" }] });
@@ -59,8 +61,9 @@ function hub() {
   );
 }
 
+let client: QueryClient;
 function show() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/clusters/cl-a/settings"]}>
@@ -78,6 +81,7 @@ afterEach(() => {
   cluster = manage;
   writes.length = 0;
   hasIntent = true;
+  settingsFail = false;
 });
 
 describe("the settings tab", () => {
@@ -90,6 +94,27 @@ describe("the settings tab", () => {
     expect(screen.getByText(/differs on 1/)).toBeTruthy();
     // A secret Talos keeps is never edited here.
     expect(screen.getAllByRole("button", { name: /^(Edit|Replace)$/ })).toHaveLength(2);
+  });
+
+  it("keeps the draft and the value being typed when a later read fails, and says so", async () => {
+    hub();
+    show();
+    await screen.findByText("payments");
+    fireEvent.click(screen.getByRole("button", { name: "Replace" }));
+    fireEvent.change(screen.getByLabelText("New value"), { target: { value: "250" } });
+    fireEvent.click(screen.getByRole("button", { name: "Keep" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("New value"), { target: { value: "billing" } });
+    const read = () => act(async () => void (await client.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith(`${api}/clusters`) })));
+    settingsFail = true;
+    await read();
+    expect(await screen.findByText(/^The hub did not answer the last read .*: what is shown may be out of date\.$/)).toBeTruthy();
+    expect((screen.getByLabelText("New value") as HTMLInputElement).value).toBe("billing");
+    settingsFail = false;
+    await read();
+    await waitFor(() => expect(screen.queryByText(/did not answer the last read/)).toBeNull());
+    expect((screen.getByLabelText("New value") as HTMLInputElement).value).toBe("billing");
+    expect(screen.getByRole("button", { name: "Review 1 changes" })).toBeTruthy();
   });
 
   it("says the agent must be updated when it sends none", async () => {

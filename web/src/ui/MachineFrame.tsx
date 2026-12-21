@@ -35,7 +35,10 @@ export function MachineFrame({ tab, children }: { tab: "" | "patches"; children(
   const c0 = cluster.data;
   useScreenKey("p", patch, { enabled: Boolean(m && c0) && !patching });
 
-  if (machine.isError) {
+  // A read that fails while the machine is already shown keeps the screen: a
+  // patch being typed is not taken away by a read in the background. The
+  // failure is said in a line instead.
+  if (machine.isError && !m) {
     return (
       <>
         <PageHeader crumbs={[{ label: "Machines", to: "/machines" }]} title="Machine" />
@@ -114,6 +117,13 @@ export function MachineFrame({ tab, children }: { tab: "" | "patches"; children(
           Patches
         </NavLink>
       </nav>
+      {m && machine.isError && (
+        <p className="note stale" role="status">
+          {machine.error instanceof ApiError && machine.error.status === 404
+            ? "The hub no longer has this machine: its cluster's agent no longer reports it, or the cluster was removed from the hub. What is shown is the last read."
+            : `The hub did not answer the last read (${machine.error.message}): what is shown may be out of date.`}
+        </p>
+      )}
       {!m ? (
         <section className="panel">
           <p className="note dim">Loading…</p>

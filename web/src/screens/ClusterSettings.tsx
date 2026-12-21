@@ -57,7 +57,8 @@ function Settings({ c }: { c: Cluster }) {
   const [text, setText] = useState("");
   const manage = c.attachment.mode === "manage";
   const s = q.data;
-  if (q.isError) {
+  // A read that fails later keeps the draft and what is being typed, and is said in a line.
+  if (q.isError && !s) {
     return <Alert tone="err" title="The settings could not be read." />;
   }
   if (!s) {
@@ -92,6 +93,11 @@ function Settings({ c }: { c: Cluster }) {
   const fields = s.sections.reduce((n, sec) => n + sec.settings.length, 0);
   return (
     <div className="stack">
+      {q.isError && (
+        <p className="note stale" role="status">
+          The hub did not answer the last read ({String(q.error.message)}): what is shown may be out of date.
+        </p>
+      )}
       {draft.size > 0 && (
         <Alert
           tone="info"

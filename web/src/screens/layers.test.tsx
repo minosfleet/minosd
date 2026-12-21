@@ -77,6 +77,11 @@ let form: "patches" | "whole" = "patches";
 let byLayer: { paths: object[]; reports: object[]; mine: object } | null = null;
 /** The cluster's machines as the machines list gives them. */
 let listed: object[] = [];
+/** The status a read answers with instead of its body, by its path after the API's prefix. */
+let failing: Record<string, number> = {};
+let client: QueryClient;
+/** The live stream says a machine changed: what is read of machines is read again. */
+const machinesChanged = () => act(async () => void (await client.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith(`${api}/machines`) })));
 
 interface Sent {
   method: string;
@@ -125,6 +130,8 @@ function hub() {
         }
         return json(204, null);
       }
+      const fails = failing[u.pathname.slice(api.length)];
+      if (fails) return json(fails, { title: "Failed", status: fails });
       switch (u.pathname) {
         case `${api}/me`:
           return json(200, me);
@@ -168,7 +175,7 @@ function Where() {
 }
 
 function show(path: string) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
@@ -197,6 +204,7 @@ afterEach(() => {
   form = "patches";
   byLayer = null;
   listed = [];
+  failing = {};
   cluster = observe;
   version = 4;
 });
@@ -528,6 +536,23 @@ describe("a machine's Patches tab", () => {
     const { container } = show("/machines/mc-2/patches");
     await waitFor(() => expect(container.querySelectorAll(".layers .lst")).toHaveLength(5));
     expect(new Set([...container.querySelectorAll(".layers > li .lst")].map((x) => x.textContent))).toEqual(new Set(["not compared"]));
+  });
+});
+
+describe("a machine's patches, when a read fails or the report counts fields it does not name", () => {
+  it("keeps the patch being typed when a later read of the machine fails, and says so", async () => {
+    hub();
+    show("/machines/mc-2/patches?patch");
+    const box = await area();
+    typeText(box, "machine:\n  sysctls:\n    a: b\n");
+    failing = { "/machines/mc-2": 503 };
+    await machinesChanged();
+    expect(await screen.findByText(/^The hub did not answer the last read .*: what is shown may be out of date\.$/)).toBeTruthy();
+    expect(textOf(await area())).toBe("machine:\n  sysctls:\n    a: b\n");
+    failing = { "/machines/mc-2": 404 };
+    await machinesChanged();
+    expect(await screen.findByText(/^The hub no longer has this machine: /)).toBeTruthy();
+    expect(textOf(await area())).toBe("machine:\n  sysctls:\n    a: b\n");
   });
 });
 

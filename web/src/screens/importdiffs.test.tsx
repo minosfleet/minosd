@@ -41,6 +41,8 @@ const addPlan = { intentVersion: 7, parts: [{ machineId: "mc-3", text: "apiVersi
 
 /** What the read of the differences answers: a test changes it as the agents compare. */
 let compared: object = differences;
+/** The status the read of the import answers with; 200: the import, ready. */
+let importStatus = 200;
 let client: QueryClient;
 /** The live stream says the cluster changed: everything read of it is read again. */
 const changed = () => act(async () => void (await client.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith(`${api}/clusters`) })));
@@ -70,6 +72,7 @@ function hub() {
       if (path === `${api}/clusters/cl-a/intent/paths`) return json(200, { items: [{ position: 1, document: "v1alpha1", path: "version", matches: 2, differs: 0, absent: 0, invalid: 0, notCompared: 0 }] });
       if (path === `${api}/clusters/cl-a/intent`) return json(200, intent);
       if (path === `${api}/clusters/cl-a/config-imports/ci-1`) {
+        if (importStatus !== 200) return json(importStatus, { title: "Service Unavailable", status: importStatus });
         return json(200, { id: "ci-1", clusterId: "cl-a", state: "ready", createdAt: now, readAt: now, requestedBy: { kind: "user", id: "us-1" }, machines: machines.map((m) => ({ machineId: m.id, read: true })) });
       }
       if (path === `${api}/clusters/cl-a/config-imports/ci-1/differences`) return json(200, compared);
@@ -99,6 +102,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   sent = [];
   compared = differences;
+  importStatus = 200;
 });
 
 describe("an import against the whole form", () => {
@@ -173,6 +177,27 @@ describe("an import against the whole form", () => {
     expect((within(screen.getByRole("radiogroup", chosen)).getByLabelText("Hub") as HTMLInputElement).checked).toBe(true);
     expect((screen.getByRole("button", { name: "Show the change" }) as HTMLButtonElement).disabled).toBe(true);
   }, 15_000);
+
+  it("keeps the choices when a later read of the import fails, and says so", async () => {
+    hub();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
+    const chosen = { name: "Keep for TimeSyncConfig ntp.servers" };
+    fireEvent.click(within(await screen.findByRole("radiogroup", chosen, { timeout: 6000 })).getByLabelText("Cluster → text"));
+    importStatus = 503;
+    await changed();
+    expect(await screen.findByText(/^The hub did not answer the last read .*: what is shown may be out of date\.$/)).toBeTruthy();
+    expect((within(screen.getByRole("radiogroup", chosen)).getByLabelText("Cluster → text") as HTMLInputElement).checked).toBe(true);
+    importStatus = 200;
+    await changed();
+    await waitFor(() => expect(screen.queryByText(/did not answer the last read/)).toBeNull());
+    expect((within(screen.getByRole("radiogroup", chosen)).getByLabelText("Cluster → text") as HTMLInputElement).checked).toBe(true);
+    // An import the hub no longer has cannot be saved from: its values are gone, and nothing is offered.
+    importStatus = 404;
+    await changed();
+    expect(await screen.findByText("The import cannot be read")).toBeTruthy();
+    expect(screen.queryByRole("radiogroup", chosen)).toBeNull();
+  }, 20_000);
 
   it("imports a machine not in the configuration with its own layer", async () => {
     hub();
