@@ -2,39 +2,19 @@
  * The configuration page's Settings view, loaded on demand (ADR 0215): the parts of the version in
  * the order they take effect, and the chosen part's text, folded under one line.
  */
-import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
-import { getListApplyRequestsQueryOptions, getListMachinesQueryOptions } from "../api/gen/minosd";
-import type { Cluster, ClusterIntent, IntentLayer, IntentLayerMatch, IntentPathSummary, Machine } from "../api/gen/minosd.schemas";
-import { canOperate, blocked, isOpen, metadataOnly, stoppedOn } from "../lib/applyStart";
-import { ROLE_WHY } from "../lib/roles";
-import { Gated } from "../ui/gated";
-import { ago, count, plural, utc } from "../lib/format";
-import { streamLostAt } from "../lib/stream";
-import { isLive, viewState } from "../lib/tone";
-import { readFailureWords } from "../lib/readfailure";
-import { useNow } from "../lib/useNow";
-import { loadFiles, withFiles } from "../lib/minosctl";
-import { isOff, reasonWords, states, worstOf } from "../lib/intent";
-import { declaredFor, inOrder, keysText, type Part, labelsText, matchedWords, partKey, partStates, rankOf, reaches, roleWords, targetWords } from "../lib/layers";
+import { useState, type ReactNode } from "react";
+import { Link } from "react-router";
+import type { Cluster, ClusterIntent, IntentPathSummary, Machine } from "../api/gen/minosd.schemas";
+import { count, plural, utc } from "../lib/format";
+import { reasonWords } from "../lib/intent";
+import { type Part, partKey, partStates, targetWords } from "../lib/layers";
 import { Icon } from "../shell/icons";
-import { useScreenKey } from "../shell/keys";
-import { meQuery } from "../shell/session";
-import { ApplyButton, applyingRow, ConfirmApply, invalidEverywhere } from "../ui/applyConfirm";
 import { Who } from "../ui/who";
-import { Cmds, TERMINAL } from "../ui/cluster";
-import { Rows } from "../ui/bits";
-import { ClusterFrame } from "../ui/ClusterFrame";
-import { PageHead } from "../ui/head";
 import { CodeLines } from "../ui/code";
-import { isRendered, Rendering } from "../ui/rendering";
-import { PartLine, useIntent, useIntentLayers, useIntentPaths, useIntentReports } from "../ui/intent";
+import { PartLine } from "../ui/intent";
 import { StateBadge } from "../ui/page";
-import { Alert, Card, Details, RowMenu } from "../ui/parts";
-import { DESCRIBED_WHY, DescriptionCard, DownloadFiles, useDescription } from "../ui/description";
+import { Card, RowMenu } from "../ui/parts";
 import { useValidation, ValidationLine } from "../ui/validate";
-import { configLine, type Line, type LineKind } from "../lib/cfgline";
 import { targetCell } from "../ui/target";
 
 export default function Settings(p: {
