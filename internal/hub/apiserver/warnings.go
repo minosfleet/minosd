@@ -342,9 +342,9 @@ func requestWarnings(machines []server.Machine, ids []string, s intentSet, held 
 }
 
 // hubWords are the warnings the hub alone gives, of what it read of the
-// machines (overwritesChange): no change of the agent carries one, and the
-// agent passes them over (livelist.Known).
-var hubWords = []livelist.Word{livelist.Word(server.ApplyWarningOverwritesChange)}
+// machines (overwritesChange, returnsToDefault): no change of the agent
+// carries one, and the agent passes them over (livelist.Known).
+var hubWords = []livelist.Word{livelist.Word(server.ApplyWarningOverwritesChange), livelist.Word(server.ApplyWarningReturnsToDefault)}
 
 // acknowledgedOf are the warnings a request acknowledged: the agent's in
 // the list's order, then the hub's own; a word this hub does not know is

@@ -522,7 +522,7 @@ func TestAnApplyOfADescriptionNamesWhatGoesBackToTalossDefaults(t *testing.T) {
 	if r, ok := h.describeGenerated().(server.CreateClusterDescription201JSONResponse); !ok {
 		t.Fatalf("the push: %#v", r)
 	}
-	h.agentBuildsMembers(true)
+	epoch := h.agentBuildsMembers(true)
 	in, _ := h.linkIntent()
 	if err := h.membersSaid(in, true, memberAt("cp-0", "10.5.0.2"), memberAt("wk-1", "10.5.0.3")); err != nil {
 		t.Fatal(err)
@@ -597,6 +597,38 @@ func TestAnApplyOfADescriptionNamesWhatGoesBackToTalossDefaults(t *testing.T) {
 	if p, ok := resp.(server.CreateApplyRequest409ApplicationProblemPlusJSONResponse); !ok || p.Conflict != server.ApplyConflictWarningsNotAcknowledged ||
 		p.Warnings == nil || !slices.Contains(*p.Warnings, server.ApplyWarningReturnsToDefault) {
 		t.Errorf("a request without the word acknowledged: %#v", resp)
+	} else {
+		// Acknowledged, the request is made, names the word, and its
+		// offer carries it to the agent.
+		key2 := key + "-ack"
+		resp, err = h.s.CreateApplyRequest(h.ctx, server.CreateApplyRequestRequestObject{ClusterId: "cl-1",
+			Body:   &server.ApplyRequestCreate{IntentVersion: set.Version, AcknowledgedWarnings: p.Warnings},
+			Params: server.CreateApplyRequestParams{IdempotencyKey: &key2}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		made := h.made(resp)
+		if !slices.Contains(made.AcknowledgedWarnings, server.ApplyWarningReturnsToDefault) {
+			t.Errorf("the request made acknowledges %v; want returnsToDefault among them", made.AcknowledgedWarnings)
+		}
+		h.write(func(q store.Queries) error {
+			r, err := q.GetApplyRequest(h.ctx, made.Id)
+			if err != nil {
+				return err
+			}
+			c, err := q.GetCluster(h.ctx, "cl-1")
+			if err != nil {
+				return err
+			}
+			o, why, err := h.link.offerOf(h.ctx, q, c, r, epoch)
+			if err != nil {
+				return err
+			}
+			if o == nil || !slices.Contains(o.GetAcknowledgedWarnings(), string(server.ApplyWarningReturnsToDefault)) {
+				t.Errorf("the offer: %v %q; want returnsToDefault among its acknowledged words", o, why)
+			}
+			return nil
+		})
 	}
 
 	// Deleting the description keeps the intent over the machines matched
