@@ -171,11 +171,11 @@ for (const last of ["paths", "reports", "layers"]) {
       },
     );
     await recordShifts(page);
-    const path = `/clusters/${cl}/intent`;
+    const path = `/clusters/${cl}/intent?view=differences`;
     await page.goto(DEMO + path);
     await settled(page, "Base and layers");
-    await expect(page.locator("main h2", { hasText: "Parts of version" })).toBeVisible();
     await expect(page.locator("main h2", { hasText: "What reaches each machine" })).toBeVisible();
+    await expect(page.locator("main h2", { hasText: "against the machines" })).toBeVisible();
     await page.waitForTimeout(500);
     await nothingMoved(page, path);
   });
@@ -812,11 +812,14 @@ test("a cluster's intent: rows by path from the keyboard, the nodes that differ 
   await expect(page).toHaveURL(`${DEMO}/clusters/${cl}/intent?paths=all`);
   await expect(rows).toHaveCount(7);
   // Each part says how its paths stand on the machines it reaches: the workers' layer differs on one, the machine's own matches.
+  // The parts are the Settings view's; the page opened on Differences, since machines differ.
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
   const partLines = page.locator("main .parts .lst");
   await expect(partLines).toHaveCount(3);
   await expect(partLines.nth(1)).toContainText("differs on 1");
   await expect(partLines.nth(1)).toContainText(/first differs: machine\.sysctls\."?vm\.max_map_count/);
   await expect(partLines.nth(2)).toHaveText("matches on 1");
+  await page.getByRole("link", { name: /^Differences/ }).click();
   const nameservers = rows.filter({ hasText: "machine.network.nameservers" });
   await expect(nameservers).toHaveAttribute("open", "");
   await expect(nameservers.locator(".in")).toContainText("prod-us-gw-w-007, prod-us-gw-w-019");
@@ -1013,6 +1016,8 @@ test("an intent is declared, refused by part with nothing of the text shown, sav
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page).toHaveURL(`${WRITE}/clusters/${cl}/intent`);
   // Not compared yet, so not a difference: folded, one click away.
+  // Nothing differs yet: the page opens on Settings, and the paths are under Differences.
+  await page.getByRole("link", { name: /^Differences/ }).click();
   await page.getByRole("button", { name: "Show all" }).click();
   await expect(page.locator("main .paths details.pr")).toHaveCount(1);
   await expect(page.getByRole("table", { name: "Declared" })).toContainText("1,");
