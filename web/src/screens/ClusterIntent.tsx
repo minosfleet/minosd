@@ -42,6 +42,7 @@ import { Rows, Status } from "../ui/bits";
 import { ClusterFrame } from "../ui/ClusterFrame";
 import { PageHead } from "../ui/head";
 import { CodeLines } from "../ui/code";
+import { isRendered, Rendering } from "../ui/rendering";
 import { PartLine, shown as stateOf, useIntent, useIntentLayers, useIntentPaths, useIntentReports } from "../ui/intent";
 import { StateBadge } from "../ui/page";
 import { Alert, Card, Details, RowMenu } from "../ui/parts";
@@ -272,6 +273,19 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
       ? (reports.data?.items ?? []).filter((r) => r.comparison === "current" && !notCovered(r.machineId) && ["differs", "absent", "extra", "invalid"].includes(worstOf(r)))
       : [];
 
+  // Three views of the configuration, each at its own address (?view=):
+  // what is written, what a machine gets, where the machines differ. With no
+  // view in the address the page opens on the differences when there are
+  // any, else on the settings.
+  const anyOff = ["differs", "extra", "invalid", "absent"].some((k) => (nodes[k] ?? 0) > 0);
+  const viewAsked = search.get("view");
+  const view = viewAsked === "settings" || viewAsked === "differences" || (viewAsked === "machine" && isRendered(intent)) ? viewAsked : anyOff ? "differences" : "settings";
+  const viewTo = (v: string) => {
+    const n = new URLSearchParams(search);
+    n.set("view", v);
+    return `?${n.toString()}`;
+  };
+
   if (!ready) {
     return <p className="note dim">Loading…</p>;
   }
@@ -440,8 +454,24 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
         );
       })}
       {differing.length > BANDS && <p className="fhint">and {plural(differing.length - BANDS, "more machine")} that differ: in the table below.</p>}
+      <nav className="tabs" aria-label="Configuration views">
+        <Link to={viewTo("settings")} replace aria-current={view === "settings" ? "page" : undefined}>
+          Settings
+        </Link>
+        {isRendered(intent) && (
+          <Link to={viewTo("machine")} replace aria-current={view === "machine" ? "page" : undefined}>
+            Machine configuration
+          </Link>
+        )}
+        <Link to={viewTo("differences")} replace aria-current={view === "differences" ? "page" : undefined}>
+          Differences{offCount > 0 && <span className="pill">{count(offCount)}</span>}
+        </Link>
+      </nav>
       <div className="cm">
         <div className="col">
+          {view === "machine" && <Rendering clusterId={c.id} intent={intent} layers={layers.data?.items ?? []} />}
+          {view === "differences" && (
+          <>
           <Reach parts={parts} items={items} machines={machines.data} reports={reports.data?.items ?? []} version={intent.version} notCovered={notCovered} importTo={operator && c.attachment.configImport === "allowed" ? (id) => `/clusters/${c.id}/intent/config-import?add=${encodeURIComponent(id)}` : undefined} />
           <section className="panel" aria-labelledby="ip-h">
             <div className="ph">
@@ -482,10 +512,14 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
               )}
             </div>
           </section>
+          </>
+          )}
+          {view === "settings" && (
           <TextFold intent={intent} parts={parts} hidden={!operator} open={Boolean(search.get("part")) || intent.form !== "whole"}>
             <Parts c={c} intent={intent} parts={parts} chosen={chosen} items={items} pstates={pstates} machines={machines.data?.items ?? []} onChoose={choose} onLayer={onLayer} />
             <PartText c={c} intent={intent} part={chosen} onLayer={onLayer} hidden={!operator} />
           </TextFold>
+          )}
         </div>
         <div className="col">
           {chosen.layer && <LayerDetails l={chosen.layer} part={chosen} items={items} name={name} machines={machines.data?.items ?? []} onLayer={onLayer} />}
@@ -700,7 +734,7 @@ function PartText({ c, intent, part, onLayer, hidden }: { c: Cluster; intent: Cl
       {l?.refused || (!l && intent.refused) ? (
         <p className="wy body">This hub refuses this text ({reasonWords((l?.refused ?? intent.refused)?.[0]?.reason ?? "")}): replace it.</p>
       ) : hidden && !text ? (
-        <p className="body dim">Only operators and admins of this cluster read the text. Its paths and states are below.</p>
+        <p className="body dim">Only operators and admins of this cluster read the text. Its paths and states are under Differences.</p>
       ) : text ? (
         <CodeLines text={text} label={`The text of ${part.name}`} kept={whole} />
       ) : (
