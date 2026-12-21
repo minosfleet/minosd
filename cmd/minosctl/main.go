@@ -680,12 +680,17 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		w = stderr
 	}
 	access.Notices = stderr
+	keptImport := "" // the setting of the agent already in the cluster
 	more := func(w io.Writer) {
 		if byLink {
 			fmt.Fprintln(w, "\nThe manifests are not shown: their values (the hub's address and link CA, the agent's image and the join token) come with the link, and fetching it spends it, so a dry run does not fetch it. What --link applies is this minosctl's own namespace.yaml and agent.yaml for those values (minosctl attach writes them), with the join token Secret; after the fetch minosctl shows the values and asks again before it changes anything.")
 			return
 		}
-		m, err := attach.Render(p)
+		shown := p
+		if shown.ConfigImport == "" {
+			shown.ConfigImport = keptImport
+		}
+		m, err := attach.Render(shown)
 		if err != nil {
 			fmt.Fprintf(w, "\nThe manifests cannot be written: %v\n", err)
 			return
@@ -700,6 +705,11 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	access.Confirm = ask.confirm(stdout, stderr, func() {
 		fmt.Fprintf(stderr, "Attaching %s through the kube context %s; this takes a minute or two...\n", p.ClusterID, c.kubeContext)
 	}, more)
+	confirm := access.Confirm
+	access.Confirm = func(plan *attach.ChangePlan) error {
+		keptImport = plan.ConfigImport
+		return confirm(plan)
+	}
 	if wz != nil {
 		confirm := access.Confirm
 		access.Confirm = func(plan *attach.ChangePlan) error {

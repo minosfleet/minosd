@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"github.com/minosfleet/minosd/internal/hub/agentsig"
 	"io"
@@ -540,5 +541,51 @@ func TestCtrlCEndsAWaitForInput(t *testing.T) {
 			}
 			w.Close()
 		})
+	}
+}
+
+// withAgent is a cluster with attach's agent in it, listed among the
+// objects of its namespace, with a setting of config imports.
+type withAgent struct {
+	*scripted
+	id, setting string
+}
+
+func (r *withAgent) Run(ctx context.Context, bin string, args []string, stdin []byte) ([]byte, error) {
+	agent := object("apps/v1", "Deployment", "minosd-agent",
+		map[string]any{"labels": map[string]string{"app.kubernetes.io/part-of": "minosd", "app.kubernetes.io/managed-by": "minosctl"}},
+		map[string]any{"spec": map[string]any{"template": map[string]any{"spec": map[string]any{"containers": []any{
+			map[string]any{"name": "agent", "args": []string{"--hub-url=https://hub.example", "--cluster-id=" + r.id, "--config-import=" + r.setting}}}}}}})
+	cmd := strings.Join(args, " ")
+	switch {
+	case strings.Contains(cmd, " api-resources "):
+		return []byte("deployments.apps\nsecrets\n"), nil
+	case strings.Contains(cmd, " get deployments.apps --namespace minosd-system -o json"):
+		return json.Marshal(map[string]any{"apiVersion": "v1", "kind": "List", "items": []any{agent}})
+	case strings.Contains(cmd, " get deployments.v1.apps minosd-agent "):
+		return json.Marshal(agent)
+	}
+	return r.scripted.Run(ctx, bin, args, stdin)
+}
+
+// TestADryRunShowsTheImportSettingThatIsKept: attaching again keeps the
+// setting of config imports of the agent in the cluster, and the dry run
+// shows the Deployment with it; a setting given stands.
+func TestADryRunShowsTheImportSettingThatIsKept(t *testing.T) {
+	for _, given := range []string{"", attach.ConfigImportAllowed} {
+		s, detachArgs := withScript(t, "v1.14.5", false)
+		newRunner = func() attach.Runner {
+			return &withAgent{scripted: s, id: "cl-" + strings.Repeat("7f", 12), setting: attach.ConfigImportForbidden}
+		}
+		full, _ := applyArgs(t)
+		args := append(withoutFlag(full, "--talos-line"), withoutFlag(withoutFlag(detachArgs[1:], "--record-file"), "--yes")...)
+		want := attach.ConfigImportForbidden
+		if given != "" {
+			args, want = append(args, "--config-import", given), given
+		}
+		code, stdout, stderr := minosctl(append(args, "--dry-run")...)
+		if code != 0 || strings.Count(stdout, `"--config-import=`) != 1 || !strings.Contains(stdout, `"--config-import=`+want+`"`) {
+			t.Errorf("given %q: exit %d, the dry run does not show %s alone\n%s\n%s", given, code, want, stdout, stderr)
+		}
 	}
 }

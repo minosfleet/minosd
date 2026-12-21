@@ -658,6 +658,13 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 			}
 		}
 		plan.Texts = append(plan.Texts, PlanText{Name: "the record of attach (" + TheRecord.ref() + ")", Body: recordManifest})
+		if agentIn(ns.Entries) {
+			if running, err := a.readRunningAgent(ctx); err != nil {
+				plan.Notes = append(plan.Notes, fmt.Sprintf("The setting of config imports of the agent already in the cluster cannot be read (%v): attach stops unless it is given with --config-import.", err))
+			} else {
+				plan.ConfigImport = running.configImport
+			}
+		}
 		if err := a.Confirm(plan); err != nil {
 			return err
 		}
