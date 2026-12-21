@@ -211,3 +211,79 @@ func TestAnImportKeepsTheRenderingsItsReadCarries(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// An import that asked for a contract keeps through the judging only the
+// settings of that contract: a machine read against another is kept
+// without its settings, as unknownContract.
+func TestAnImportKeepsOnlySettingsOfTheContractItAskedFor(t *testing.T) {
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+	epoch := h.agentSays(true)
+	both, err := json.Marshal(h.ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.write(func(q store.Queries) error {
+		return q.InsertConfigImport(h.ctx, store.ConfigImport{ID: "ci-1", ClusterID: "cl-1", State: string(server.ConfigImportStateReading), Machines: "[]",
+			RequestedByKind: "anonymous", CreatedAt: store.Micros(h.clock), SentEpoch: epoch, MachineIds: sql.NullString{String: string(both), Valid: true}, Contract: "1.13"})
+	})
+	text := "version: v1alpha1\nmachine:\n  token: !kept\n"
+	reads := []*linkv1alpha1.ConfigImportMachine{
+		{Machine: "10.5.0.2", Role: "controlplane", Text: text, Settings: "machine:\n  sysctls:\n    asked: \"1\"\n", Contract: "1.13"},
+		{Machine: "10.5.0.3", Role: "worker", Text: text, Settings: "machine:\n  sysctls:\n    other: \"1\"\n", Contract: "1.14"},
+	}
+	link := &ImportLink{}
+	if err := h.db.Write(h.ctx, func(q store.Queries) error {
+		w, err := link.Result(h.ctx, q, "cl-1", epoch, "ci-1", reads, false, h.clock)
+		if err != nil {
+			return err
+		}
+		_, _, err = w(h.ctx, q)
+		return err
+	}); err != nil {
+		t.Fatalf("the read: %v", err)
+	}
+	if err := h.db.Read(h.ctx, func(q store.Queries) error {
+		r, err := q.GetConfigImport(h.ctx, "cl-1", "ci-1")
+		if err != nil {
+			return err
+		}
+		if r.State != string(server.ConfigImportStateReady) || !r.Reading.Valid {
+			t.Fatalf("the import is %s", r.State)
+		}
+		if !strings.Contains(r.Reading.String, "asked") || strings.Contains(r.Reading.String, "other") || !strings.Contains(r.Reading.String, `"settingsReason":"unknownContract"`) {
+			t.Errorf("the reading kept: %s", r.Reading.String)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// An import's contract goes to the agent only when the hub knows it: a
+// row whose contract the hub makes no defaults for (written by hand) is
+// offered without one, so that the agent's poll does not refuse it.
+func TestAnImportOffersOnlyAContractTheHubKnows(t *testing.T) {
+	for _, c := range []struct{ stored, offered string }{{"1.13", "1.13"}, {"9.99", ""}, {"", ""}} {
+		h := newChosenHub(t, true, "10.5.0.2")
+		epoch := h.agentSays(true)
+		h.write(func(q store.Queries) error {
+			if _, err := q.SetClusterAgentConfigImport(h.ctx, "cl-1", epoch, store.ConfigImportAllowed); err != nil {
+				return err
+			}
+			return q.InsertConfigImport(h.ctx, store.ConfigImport{ID: "ci-1", ClusterID: "cl-1", State: string(server.ConfigImportStatePending), Machines: "[]",
+				RequestedByKind: "anonymous", CreatedAt: store.Micros(h.clock), Contract: c.stored})
+		})
+		link := &ImportLink{}
+		var o *linkv1alpha1.ConfigImportOffer
+		if err := h.db.Write(h.ctx, func(q store.Queries) error {
+			var err error
+			o, _, err = link.Offer(h.ctx, q, "cl-1", epoch, h.clock)
+			return err
+		}); err != nil || o == nil {
+			t.Fatalf("%q: the offer %v, %v", c.stored, o, err)
+		}
+		if o.GetContract() != c.offered {
+			t.Errorf("stored %q: offered %q, want %q", c.stored, o.GetContract(), c.offered)
+		}
+	}
+}
