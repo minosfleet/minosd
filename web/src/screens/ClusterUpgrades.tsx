@@ -736,8 +736,16 @@ function stateLine(r: UpgradeRequest, on: string | undefined, next: string | und
       return { tone: "", text: runningWords(r, name) + (r.pauseAfterEachStep ? " It pauses after this step." : "") };
     case "paused":
       return { tone: "warn", text: pausedWords(r, next, held.length > 0 ? held : r.nextStep ? [name(r.nextStep)] : [], r.pausedAt ? `${ago(r.pausedAt, now)}, since ${hms(r.pausedAt)} UTC` : undefined) };
-    case "done":
-      return r.kind === "kubernetes" ? { tone: "ok", text: "Components and kubelets run the version." } : { tone: "ok", text: "Every machine runs the version." };
+    case "done": {
+      const some = r.machines.some((m) => m.state === "notChosen");
+      return {
+        tone: "ok",
+        text:
+          r.kind === "kubernetes"
+            ? `Components and ${some ? "the chosen machines' " : ""}kubelets run the version.`
+            : `Every ${some ? "chosen " : ""}machine runs the version.`,
+      };
+    }
     case "canceled":
       return { tone: "", text: requestReasonWords("canceled") };
     default:

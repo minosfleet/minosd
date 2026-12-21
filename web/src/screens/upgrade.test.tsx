@@ -1215,6 +1215,19 @@ describe("an upgrade's page", () => {
     expect(screen.queryByRole("button", { name: /Stop/ })).toBeNull();
   });
 
+  it("done on chosen machines: says so of those, not of every machine", async () => {
+    requests = [
+      up({ state: "done", endedAt: now, machineIds: ["mc-2"], machines: [mu("10.0.0.8", "mc-2", false, "done"), mu("10.0.0.7", "mc-1", true, "notChosen")] }),
+      up({ id: "ur-2", kind: "kubernetes", toVersion: "v1.37.2", state: "done", endedAt: now, machineIds: ["mc-1"], machines: [mu("10.0.0.7", "mc-1", true, "done"), mu("10.0.0.8", "mc-2", false, "notChosen")] }),
+    ];
+    hub();
+    const first = show("/clusters/cl-a/upgrades/ur-1");
+    expect(await screen.findByText("Every chosen machine runs the version.")).toBeTruthy();
+    first.unmount();
+    show("/clusters/cl-a/upgrades/ur-2");
+    expect(await screen.findByText("Components and the chosen machines' kubelets run the version.")).toBeTruthy();
+  });
+
   it("a Kubernetes request is titled by its kind, and a kubelet that did not stay leaves its node cordoned with the command", async () => {
     requests = [
       up({
