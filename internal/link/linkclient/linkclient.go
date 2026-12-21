@@ -775,6 +775,9 @@ func (c *Client) Hello(ctx context.Context, h Hello) (Session, error) {
 		// And layers that name their machine by keys, which it matches in
 		// either mode.
 		IntentMatch: true,
+		// And the members of an intent saved from a description, which it
+		// matches with their roles in either mode.
+		IntentMembers: true,
 		// A manage agent of this version checks each machine of a request
 		// bound to a config import against its read.
 		ApplyReads: h.Manage,

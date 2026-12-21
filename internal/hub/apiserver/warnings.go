@@ -154,7 +154,7 @@ func versionDocuments(ctx context.Context, q store.Queries, clusterID string, ve
 	if err != nil {
 		return nil
 	}
-	set, err := setOf(store.ClusterIntent{ClusterID: clusterID, Patches: v.Patches, Version: v.Version, Removals: v.Removals}, v.Layers)
+	set, err := setOf(store.ClusterIntent{ClusterID: clusterID, Patches: v.Patches, Version: v.Version, Removals: v.Removals, Members: v.Members}, v.Layers)
 	if err != nil || set.digest != digest {
 		return nil
 	}
@@ -233,6 +233,29 @@ func talosLineOf(tag string) string {
 		return ""
 	}
 	return strconv.Itoa(major) + "." + strconv.Itoa(minor)
+}
+
+// olderThanContract is the refusal of a request of the settings form
+// when a machine of ids runs a Talos line older than contract, or one the
+// hub has not read; "" when none does.
+func olderThanContract(machines []server.Machine, ids []string, contract string) string {
+	cm, cn, ok := core.Line("v" + contract + ".0")
+	if !ok {
+		return "the intent's contract is not one this hub reads"
+	}
+	for _, m := range machines {
+		if !slices.Contains(ids, m.Id) {
+			continue
+		}
+		major, minor, ok := core.Line(m.Versions.Talos)
+		if !ok {
+			return fmt.Sprintf("the Talos version of machine %s is not known yet: the intent is settings over Talos's base for %s, which is built only for a machine of that line or later; wait for the agent to read it", m.Id, contract)
+		}
+		if major < cm || major == cm && minor < cn {
+			return fmt.Sprintf("machine %s runs Talos %s, older than the intent's contract %s: upgrade it first, or leave it out", m.Id, m.Versions.Talos, contract)
+		}
+	}
+	return ""
 }
 
 // machineLines are the Talos lines of a cluster's machines, or of those

@@ -95,7 +95,7 @@ func (r *Requests) ApplyTakeover(ctx context.Context, in linkclient.Intent, chos
 	r.relay.begin(progress)
 	defer r.relay.finish()
 	r.relay.seed(last)
-	rep := r.engine.RunBatched(ctx, parts, chosen, Batch{Count: count, Percent: percent, Acknowledged: ack, Shown: shown, Reads: reads, Last: fromLink(last)}, proceed)
+	rep := r.engine.RunBatched(ctx, parts, chosen, Batch{Count: count, Percent: percent, Acknowledged: ack, Shown: shown, Reads: reads, Last: fromLink(last), Members: in.Members}, proceed)
 	if rep.Refused != "" {
 		return nil, string(rep.Refused)
 	}

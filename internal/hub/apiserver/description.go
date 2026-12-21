@@ -223,12 +223,24 @@ func (s *Server) CreateClusterDescription(ctx context.Context, req server.Create
 			resp = server.CreateClusterDescription409ApplicationProblemPlusJSONResponse(*refusal)
 			return nil
 		}
-		prevIntent, conflict, err := describedIntentPrev(ctx, q, req.ClusterId)
+		prevIntent, conflict, err := describedIntentPrev(ctx, q, req.ClusterId, d)
 		if err != nil {
 			return err
 		}
 		if conflict {
 			resp = server.CreateClusterDescription409ApplicationProblemPlusJSONResponse(wholeIntentProblem())
+			return nil
+		}
+		if refuse, err := settingsNotBuilt(ctx, q, req.ClusterId, d); err != nil {
+			return err
+		} else if refuse {
+			resp = server.CreateClusterDescription409ApplicationProblemPlusJSONResponse(settingsNotBuiltProblem())
+			return nil
+		}
+		if refuse, err := settingsNotBuilt(ctx, q, req.ClusterId, d); err != nil {
+			return err
+		} else if refuse {
+			resp = server.CreateClusterDescription409ApplicationProblemPlusJSONResponse(settingsNotBuiltProblem())
 			return nil
 		}
 		row, err := s.saveDescription(ctx, q, req.ClusterId, u, nil)
@@ -390,7 +402,7 @@ func (s *Server) ReplaceClusterDescription(ctx context.Context, req server.Repla
 			rerender = !kept
 		}
 		if rerender {
-			prevIntent, conflict, err := describedIntentPrev(ctx, q, req.ClusterId)
+			prevIntent, conflict, err := describedIntentPrev(ctx, q, req.ClusterId, d)
 			if err != nil {
 				return err
 			}
@@ -398,17 +410,29 @@ func (s *Server) ReplaceClusterDescription(ctx context.Context, req server.Repla
 				resp = server.ReplaceClusterDescription409ApplicationProblemPlusJSONResponse(wholeIntentProblem())
 				return nil
 			}
+			if refuse, err := settingsNotBuilt(ctx, q, req.ClusterId, d); err != nil {
+				return err
+			} else if refuse {
+				resp = server.ReplaceClusterDescription409ApplicationProblemPlusJSONResponse(settingsNotBuiltProblem())
+				return nil
+			}
 			if _, err := s.saveDescribed(ctx, q, ev, req.ClusterId, d, prevIntent); err != nil {
 				return err
 			}
 		}
 		if !same {
-			prevIntent, conflict, err := describedIntentPrev(ctx, q, req.ClusterId)
+			prevIntent, conflict, err := describedIntentPrev(ctx, q, req.ClusterId, d)
 			if err != nil {
 				return err
 			}
 			if conflict {
 				resp = server.ReplaceClusterDescription409ApplicationProblemPlusJSONResponse(wholeIntentProblem())
+				return nil
+			}
+			if refuse, err := settingsNotBuilt(ctx, q, req.ClusterId, d); err != nil {
+				return err
+			} else if refuse {
+				resp = server.ReplaceClusterDescription409ApplicationProblemPlusJSONResponse(settingsNotBuiltProblem())
 				return nil
 			}
 			if row, err = s.saveDescription(ctx, q, req.ClusterId, u, &row); err != nil {
@@ -468,6 +492,11 @@ func (s *Server) DeleteClusterDescription(ctx context.Context, req server.Delete
 			return nil
 		}
 		if _, err := q.DeleteClusterDescription(ctx, req.ClusterId); err != nil {
+			return err
+		}
+		// The intent stays, as the description left it; the machines it
+		// covers are no longer read from the described machines.
+		if err := s.freezeCovered(ctx, q, ev, req.ClusterId); err != nil {
 			return err
 		}
 		ev.Publish(server.ResourceKindClusterDescription, row.ID, server.Deleted, req.ClusterId)

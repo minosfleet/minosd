@@ -63,6 +63,20 @@ func intentView(r store.ClusterIntent) server.ClusterIntent {
 	return v
 }
 
+// intentViewIn is intentView with the machines a version saved from a
+// description covers read now (coveredOf): its members' matches.
+func intentViewIn(ctx context.Context, q store.Queries, r store.ClusterIntent) (server.ClusterIntent, error) {
+	v := intentView(r)
+	if v.MachineIds != nil && r.CoversBy == store.CoversMatch {
+		ids, err := coveredOf(ctx, q, r)
+		if err != nil {
+			return v, err
+		}
+		v.MachineIds = &ids
+	}
+	return v, nil
+}
+
 // coveredMachines are the machines an intent of the whole or the settings
 // form covers, as
 // stored: none when the list is missing or unreadable (an apply then
@@ -266,17 +280,29 @@ func heldForm(in *store.ClusterIntent) bool { return isWhole(in) || isSettings(i
 // JSON): only the revert of an apply gives them.
 func (s *Server) saveIntentWith(ctx context.Context, q store.Queries, clusterID, text, removals, form string, prev *store.ClusterIntent) (store.ClusterIntent, error) {
 	// A version of the whole or the settings form covers the machines the
-	// one before it covered: only an import replaces the list.
-	var covers sql.NullString
+	// one before it covered, by the same mark and members: only an import
+	// or a description replaces them.
+	var covers covering
 	if heldForm(prev) && form == prev.Form {
-		covers = prev.MachineIds
+		covers = covering{ids: prev.MachineIds, by: prev.CoversBy, members: prev.Members}
 	}
 	return s.saveIntentCovering(ctx, q, clusterID, text, removals, form, prev, covers)
 }
 
-// saveIntentCovering is saveIntentWith with the machines the version
-// covers given (a JSON list of ids; NULL for none).
-func (s *Server) saveIntentCovering(ctx context.Context, q store.Queries, clusterID, text, removals, form string, prev *store.ClusterIntent, covers sql.NullString) (store.ClusterIntent, error) {
+// covering is what a version of the whole or the settings form covers:
+// by CoversImport, the machines ids lists (a JSON list; NULL for none);
+// by CoversMatch, those its members (stored JSON) are matched to.
+type covering struct {
+	ids     sql.NullString
+	by      string
+	members string
+}
+
+// imported is the covering an import saves: the machines it read.
+func imported(ids sql.NullString) covering { return covering{ids: ids, by: store.CoversImport} }
+
+// saveIntentCovering is saveIntentWith with what the version covers given.
+func (s *Server) saveIntentCovering(ctx context.Context, q store.Queries, clusterID, text, removals, form string, prev *store.ClusterIntent, covers covering) (store.ClusterIntent, error) {
 	// A version of the settings form keeps the contract of the one before
 	// it: only a save of an import gives one (saveIntentContract).
 	contract := ""
@@ -292,12 +318,16 @@ func validContract(name string) bool { return talosbase.ContractNamed(name) != n
 
 // saveIntentContract is saveIntentCovering with the contract of a version
 // of the settings form given ("" for the other forms).
-func (s *Server) saveIntentContract(ctx context.Context, q store.Queries, clusterID, text, removals, form string, prev *store.ClusterIntent, covers sql.NullString, contract string) (store.ClusterIntent, error) {
+func (s *Server) saveIntentContract(ctx context.Context, q store.Queries, clusterID, text, removals, form string, prev *store.ClusterIntent, covers covering, contract string) (store.ClusterIntent, error) {
 	if heldForm(prev) && form == string(server.IntentFormPatches) {
 		return store.ClusterIntent{}, errWholeHeld
 	}
 	if (form == string(server.IntentFormSettings)) != (contract != "") || contract != "" && !validContract(contract) {
 		return store.ClusterIntent{}, fmt.Errorf("apiserver: a version of form %q with contract %q", form, contract)
+	}
+	// Members are of the settings form only, and cover by match.
+	if hasMembers := covers.members != "" && covers.members != "[]"; hasMembers && (form != string(server.IntentFormSettings) || covers.by != store.CoversMatch) {
+		return store.ClusterIntent{}, fmt.Errorf("apiserver: members in a version of form %q covering by %q", form, covers.by)
 	}
 	version, err := q.NextClusterIntentVersion(ctx, clusterID)
 	if err != nil {
@@ -321,7 +351,7 @@ func (s *Server) saveIntentContract(ctx context.Context, q store.Queries, cluste
 	}
 	row.Removals = removals
 	if form == string(server.IntentFormWhole) || form == string(server.IntentFormSettings) {
-		row.MachineIds = covers
+		row.MachineIds, row.CoversBy, row.Members = covers.ids, covers.by, covers.members
 	}
 	row.Contract = contract
 	if err := q.PutClusterIntent(ctx, row); err != nil {
@@ -396,7 +426,10 @@ func (s *Server) CreateClusterIntent(ctx context.Context, req server.CreateClust
 		if err != nil {
 			return err
 		}
-		view := intentView(row)
+		view, err := intentViewIn(ctx, q, row)
+		if err != nil {
+			return err
+		}
 		// The idempotency record keeps the answer without the text and
 		// without names: a replay takes the text from its own request and
 		// reads the names again.
@@ -433,7 +466,10 @@ func (s *Server) GetClusterIntent(ctx context.Context, req server.GetClusterInte
 			resp = server.GetClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent"))
 			return nil
 		}
-		v := intentView(row)
+		v, err := intentViewIn(ctx, q, row)
+		if err != nil {
+			return err
+		}
 		view = &v
 		if d, found, err := getDescription(ctx, q, req.ClusterId); err != nil {
 			return err
@@ -541,7 +577,10 @@ func (s *Server) ReplaceClusterIntent(ctx context.Context, req server.ReplaceClu
 			resp = server.ReplaceClusterIntent422ApplicationProblemPlusJSONResponse(intent.Refused(refused))
 			return nil
 		}
-		view := intentView(row)
+		view, err := intentViewIn(ctx, q, row)
+		if err != nil {
+			return err
+		}
 		if err := nameActors(ctx, q, &view.SavedBy); err != nil {
 			return err
 		}

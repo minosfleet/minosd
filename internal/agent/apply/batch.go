@@ -1,6 +1,9 @@
 package apply
 
-import "github.com/minosfleet/minosd/internal/agent/livelist"
+import (
+	"github.com/minosfleet/minosd/internal/agent/livelist"
+	"github.com/minosfleet/minosd/internal/link/linkclient"
+)
 
 // Batch is how many workers a rollout takes at once after its first
 // worker: Count machines, or Percent of the rollout's chosen workers
@@ -31,6 +34,14 @@ type Batch struct {
 	// already holds the rendering: then it needs no change (a takeover
 	// finds the request's own change so). Nil binds no machine to a read.
 	Reads map[string]string
+	// Members, of an intent saved from a description, are the machines it
+	// is of (linkclient.Intent.Members): the rollout writes only a chosen
+	// machine a member's keys give now, alone, and the hub resolved the
+	// member to; it is refused (ReasonMembers) before any machine is read
+	// when one does not, and each machine is held again right before its
+	// try. A member whose keys cannot be read holds no machine. Nil for
+	// an intent without members.
+	Members []linkclient.Member
 	// Last, at a takeover, is the last report of the run of an earlier
 	// session the hub took: what it says ended is kept, what it shows
 	// applying is judged (adopt), the rest runs. None for a fresh request.

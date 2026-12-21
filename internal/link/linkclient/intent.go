@@ -57,6 +57,46 @@ type Intent struct {
 	// Contract is the base's version contract, as "1.14": only with
 	// Settings, and never empty then.
 	Contract string
+	// Members, of an intent of the settings form saved from a description,
+	// are the machines it is of, by keys: an apply writes only a machine a
+	// member's keys give now, alone, and the hub resolved the member to.
+	// None for every other intent. Given only to an agent that said in its
+	// Hello that it matches them.
+	Members []Member
+}
+
+// Member is a machine an intent is of: its id (the described machine's
+// name), its keys with its role, and Machine, the address the hub
+// resolved it to ("" for none).
+type Member struct {
+	ID      string
+	Keys    machinekeys.Keys
+	Machine string
+}
+
+// maxMembers is the most members an intent has: a description names at
+// most 1000 machines.
+const maxMembers = 1000
+
+// memberForm is the form of a member's id: a described machine's name.
+var memberForm = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,61}[a-z0-9])?$`)
+
+// readMember takes a member of the hub's answer, only in its form: an id
+// of a name's form, keys in the form the hub keeps them with a role, and a
+// resolved address in its normal form or none.
+func readMember(m *linkv1alpha1.IntentMember) (Member, bool) {
+	k := m.GetMatch()
+	keys := machinekeys.Keys{Hostname: k.GetHostname(), Address: k.GetAddress(), MAC: k.GetMac(), Serial: k.GetSerial(), Role: k.GetRole()}
+	checked, problem := machinekeys.Check(keys)
+	if !memberForm.MatchString(m.GetId()) || problem != "" || checked != keys || keys.Role == "" {
+		return Member{}, false
+	}
+	if r := k.GetResolved(); r != "" {
+		if a, ok := machinekeys.NormalAddress(r); !ok || a != r {
+			return Member{}, false
+		}
+	}
+	return Member{ID: m.GetId(), Keys: keys, Machine: k.GetResolved()}, true
 }
 
 // Removal is a field an intent removes (the revert of an apply): the
@@ -282,7 +322,7 @@ func (c *Client) Intent(ctx context.Context, epoch uint64, stream string) (in In
 // contract beside a form other than settings or none beside settings.
 func readIntent(i *linkv1alpha1.ClusterIntent) (Intent, bool) {
 	removals, ok := readRemovals(i.GetRemovals())
-	if !ok || i.GetVersion() == 0 || (i.GetPatches() == "" && len(i.GetLayers()) == 0 && len(removals) == 0) || !digestForm.MatchString(i.GetDigest()) {
+	if !ok || i.GetVersion() == 0 || (i.GetPatches() == "" && len(i.GetLayers()) == 0 && len(removals) == 0 && len(i.GetMembers()) == 0) || !digestForm.MatchString(i.GetDigest()) {
 		return Intent{}, false
 	}
 	switch i.GetForm() {
@@ -310,6 +350,19 @@ func readIntent(i *linkv1alpha1.ClusterIntent) (Intent, bool) {
 		}
 		seen[ly.ID] = true
 		in.Layers = append(in.Layers, ly)
+	}
+	// Members are of the settings form alone.
+	if len(i.GetMembers()) > 0 && !in.Settings || len(i.GetMembers()) > maxMembers {
+		return Intent{}, false
+	}
+	named := map[string]bool{}
+	for _, m := range i.GetMembers() {
+		mb, ok := readMember(m)
+		if !ok || named[mb.ID] {
+			return Intent{}, false
+		}
+		named[mb.ID] = true
+		in.Members = append(in.Members, mb)
 	}
 	return in, true
 }
@@ -361,13 +414,20 @@ const (
 )
 
 // MatchOutcome is what the agent says of one layer that names its machine
-// by keys: Machines are the addresses of the machines that have the keys,
-// one when matched or of another role, each when several. Never a key.
+// by keys, or of a member when Member is set (Layer is then the member's
+// id): Machines are the addresses of the machines that have the keys, one
+// when matched or of another role, each when several (a member's first
+// MaxMemberSeveral). Never a key.
 type MatchOutcome struct {
 	Layer    string
 	State    MatchState
 	Machines []string
+	Member   bool
 }
+
+// MaxMemberSeveral is the most machines an outcome of a member names when
+// several have its keys: the link takes no more.
+const MaxMemberSeveral = 8
 
 // IntentMatch says, in the session of the epoch and the stream, which
 // machine each layer of the intent's version that names its machine by
@@ -381,8 +441,12 @@ func (c *Client) IntentMatch(ctx context.Context, epoch uint64, stream string, v
 	// This agent holds every layer that says a role to it (HoldMatches).
 	req := &linkv1alpha1.IntentMatchRequest{Epoch: epoch, Stream: stream, IntentVersion: version, IntentDigest: digest, Roles: true}
 	for _, o := range outcomes {
-		req.Outcomes = append(req.Outcomes, &linkv1alpha1.IntentMatchOutcome{Layer: o.Layer,
-			State: linkv1alpha1.IntentMatchState(o.State), Machines: o.Machines})
+		out := &linkv1alpha1.IntentMatchOutcome{Layer: o.Layer, State: linkv1alpha1.IntentMatchState(o.State), Machines: o.Machines}
+		if o.Member {
+			req.Members = append(req.Members, out)
+			continue
+		}
+		req.Outcomes = append(req.Outcomes, out)
 	}
 	ctx, try := newAttempt(ctx)
 	resp, err := c.link.IntentMatch(ctx, connect.NewRequest(req))
@@ -411,10 +475,20 @@ func (in Intent) Agrees(outcomes []MatchOutcome) bool {
 			held[l.ID] = l.Machine
 		}
 	}
+	heldMember := map[string]string{}
+	for _, m := range in.Members {
+		heldMember[m.ID] = m.Machine
+	}
 	for _, o := range outcomes {
 		want := ""
 		if o.State == MatchMatched && len(o.Machines) == 1 {
 			want = o.Machines[0]
+		}
+		if o.Member {
+			if heldMember[o.Layer] != want {
+				return false
+			}
+			continue
 		}
 		if held[o.Layer] != want {
 			return false

@@ -63,6 +63,39 @@ func HoldMatches(parts []Part, seen []machinekeys.Seen) ([]Part, []linkclient.Ma
 	return out, outcomes
 }
 
+// HoldMembers matches each member's keys against seen, as HoldMatches
+// matches a layer's, and returns the addresses held: those of a member
+// whose keys give one machine alone, of its role, the one the hub resolved
+// it to. A member whose keys cannot be read, or give another machine, or
+// several, or none, holds no machine. It returns one outcome for each
+// member, a member's several naming its first
+// linkclient.MaxMemberSeveral machines.
+func HoldMembers(members []linkclient.Member, seen []machinekeys.Seen) (map[string]bool, []linkclient.MatchOutcome) {
+	held := map[string]bool{}
+	outcomes := make([]linkclient.MatchOutcome, 0, len(members))
+	for _, m := range members {
+		state, names := machinekeys.Match(m.Keys, seen)
+		o := linkclient.MatchOutcome{Layer: m.ID, Member: true}
+		switch state {
+		case machinekeys.Matched:
+			o.State, o.Machines = linkclient.MatchMatched, names
+		case machinekeys.Several:
+			o.State, o.Machines = linkclient.MatchSeveral, names[:min(len(names), linkclient.MaxMemberSeveral)]
+		case machinekeys.OtherRole:
+			o.State, o.Machines = linkclient.MatchOtherRole, names
+		case machinekeys.None:
+			o.State = linkclient.MatchNone
+		default:
+			o.State = linkclient.MatchUnread
+		}
+		outcomes = append(outcomes, o)
+		if state == machinekeys.Matched && m.Machine != "" && names[0] == m.Machine {
+			held[m.Machine] = true
+		}
+	}
+	return held, outcomes
+}
+
 // HeldAway says which parts that name their machine by keys HoldMatches
 // held to no machine although the hub had resolved them: the keys no
 // longer give the machine the request was made on.
@@ -107,19 +140,24 @@ func (p *Pass) Match(ctx context.Context, in linkclient.Intent, machines []strin
 		read = SettingsParts
 	}
 	parts, err := read(in)
-	if err != nil || !HasMatch(parts) {
+	if err != nil || !HasMatch(parts) && len(in.Members) == 0 {
 		return nil
 	}
 	if len(machines) == 0 {
-		return unread(parts)
+		return unread(parts, in.Members)
 	}
 	r, err := p.Open(ctx)
 	if err != nil {
-		p.Log.Warn("agent: the Talos API could not be opened; the layers that name their machine by keys are said unread")
-		return unread(parts)
+		p.Log.Warn("agent: the Talos API could not be opened; the layers and members that name their machine by keys are said unread")
+		return unread(parts, in.Members)
 	}
 	defer r.Close() //nolint:errcheck // a reader that does not close has nothing to lose
-	_, outcomes := HoldMatches(parts, ReadKeys(ctx, r, machines, p.timeout()))
+	seen := ReadKeys(ctx, r, machines, p.timeout())
+	_, outcomes := HoldMatches(parts, seen)
+	if len(in.Members) > 0 {
+		_, members := HoldMembers(in.Members, seen)
+		outcomes = append(outcomes, members...)
+	}
 	return outcomes
 }
 
@@ -143,13 +181,17 @@ func KeyedMachines(parts []Part) map[string]bool {
 }
 
 // unread is an outcome of unread for each part that names its machine by
-// keys: nothing was read, so which machine is meant cannot be told.
-func unread(parts []Part) []linkclient.MatchOutcome {
+// keys and for each member: nothing was read, so which machine is meant
+// cannot be told.
+func unread(parts []Part, members []linkclient.Member) []linkclient.MatchOutcome {
 	var out []linkclient.MatchOutcome
 	for _, p := range parts {
 		if p.target.Match != nil {
 			out = append(out, linkclient.MatchOutcome{Layer: p.Layer, State: linkclient.MatchUnread})
 		}
+	}
+	for _, m := range members {
+		out = append(out, linkclient.MatchOutcome{Layer: m.ID, State: linkclient.MatchUnread, Member: true})
 	}
 	return out
 }
