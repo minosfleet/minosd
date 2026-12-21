@@ -512,10 +512,11 @@ func TestAThousandDescribedMachinesFitTheAgentsRead(t *testing.T) {
 	}
 }
 
-// An apply of an intent saved from a description of base generated names
-// each path it returns to Talos's base, one no layer sets, with
-// returnsToDefault, and waits for a person to acknowledge it; a path a
-// layer sets is not one, nor is any path of an intent an import saved.
+// An apply of an intent of the settings form, as one saved from a
+// description of base generated, names each path it returns to Talos's
+// base (its report marks it talosDefault) with returnsToDefault, and waits
+// for a person to acknowledge it; a path a layer sets is not one, nor a
+// document a part states, nor any path of an intent of the whole form.
 func TestAnApplyOfADescriptionNamesWhatGoesBackToTalossDefaults(t *testing.T) {
 	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
 	if r, ok := h.describeGenerated().(server.CreateClusterDescription201JSONResponse); !ok {
@@ -546,9 +547,12 @@ func TestAnApplyOfADescriptionNamesWhatGoesBackToTalossDefaults(t *testing.T) {
 			set, _, err = readIntentSet(h.ctx, q, "cl-1")
 			return err
 		})
+		// As the hub keeps a checked report: talosDefault where no part
+		// gives a value.
 		entries := map[string][]server.IntentPathResult{h.ids[0]: {}, h.ids[1]: {
-			{Document: "v1alpha1", Path: "machine.sysctls.a", State: server.IntentDiffers},
+			{Document: "v1alpha1", Path: "machine.sysctls.a", State: server.IntentDiffers, TalosDefault: ptr(true)},
 			{Document: "v1alpha1", Path: "machine.sysctls.b", State: server.IntentDiffers, LayerId: &layer},
+			{Document: "ExtensionServiceConfig/foo", State: server.IntentAbsent},
 		}}
 		for id, e := range entries {
 			b, err := json.Marshal(e)
@@ -605,26 +609,6 @@ func TestAnApplyOfADescriptionNamesWhatGoesBackToTalossDefaults(t *testing.T) {
 	h.write(func(q store.Queries) error { return q.PutClusterIntent(h.ctx, row) })
 	if paths, word := named(reportAll()); !word || !slices.Equal(paths, []string{"machine.sysctls.a"}) {
 		t.Errorf("the intent kept after the delete: %v (the word %v)", paths, word)
-	}
-	// A text that sets nothing, or sets another path, leaves the path to
-	// the base; a text that states the path, or the field that holds it,
-	// keeps it from the base.
-	for _, tc := range []struct {
-		text string
-		want []string
-	}{
-		{"   \n", []string{"machine.sysctls.a"}},
-		{"# a comment\n", []string{"machine.sysctls.a"}},
-		{"{}\n", []string{"machine.sysctls.a"}},
-		{"machine: {}\n", []string{"machine.sysctls.a"}},
-		{"machine:\n  sysctls:\n    c: \"1\"\n", []string{"machine.sysctls.a"}},
-		{"machine:\n  sysctls:\n    a: \"1\"\n", nil},
-	} {
-		row.Patches = tc.text
-		h.write(func(q store.Queries) error { return q.PutClusterIntent(h.ctx, row) })
-		if paths, word := named(reportAll()); !slices.Equal(paths, tc.want) || word != (len(tc.want) > 0) {
-			t.Errorf("the text %q: %v (the word %v), want %v", tc.text, paths, word, tc.want)
-		}
 	}
 	// An intent of the whole form is the machines' configuration, not
 	// Talos's base: no path of it goes back to a default.

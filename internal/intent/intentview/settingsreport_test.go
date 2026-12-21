@@ -84,6 +84,37 @@ func TestCheckSettingsReport(t *testing.T) {
 	}
 }
 
+// An empty map or a null in a part gives no value: a path at or under one
+// is Talos's base, under the text or under a layer, while a value a part
+// gives, or a document a part states, is not.
+func TestAnEmptyMapInAPartLeavesTalossDefault(t *testing.T) {
+	parts := []WholePart{
+		{Text: "machine:\n  sysctls: {}\n  kubelet:\n    extraArgs:\n      max-pods: \"50\"\n---\napiVersion: v1alpha1\nkind: ExtensionServiceConfig\nname: foo\nenvironment: [A=b]\n"},
+		{ID: "cp", Text: "machine:\n  time: {}\n"},
+	}
+	at := func(doc, path string, state server.IntentPathState, layer string) server.IntentPathResult {
+		e := server.IntentPathResult{Document: doc, Path: path, State: state}
+		if layer != "" {
+			e.LayerId = ptrTo(layer)
+		}
+		return e
+	}
+	got, err := CheckSettingsReport(parts, "m-1", []string{"cp"}, []server.IntentPathResult{
+		at("v1alpha1", "machine.sysctls.x", server.IntentDiffers, ""),
+		at("v1alpha1", "machine.time.servers", server.IntentDiffers, "cp"),
+		at("v1alpha1", "machine.kubelet.extraArgs.max-pods", server.IntentDiffers, ""),
+		at("ExtensionServiceConfig/foo", "", server.IntentAbsent, ""),
+	}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []bool{true, true, false, false} {
+		if (got[i].TalosDefault != nil && *got[i].TalosDefault) != want {
+			t.Errorf("%s %s: talosDefault %v, want %v", got[i].Document, got[i].Path, got[i].TalosDefault, want)
+		}
+	}
+}
+
 // Summaries of a set of the settings form list each part's paths; a path a
 // current report does not name matches on that machine, unless its report
 // says the settings cannot be given there.

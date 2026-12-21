@@ -37,9 +37,10 @@ import (
 // agent names it by. overwrites names the machines (by id) whose report
 // names a path changed on the machine, not by a save (overwritesChange).
 // defaults names, by machine id, the paths an apply of an intent of the
-// settings form returns to Talos's base: those neither a layer nor the
-// intent's own text sets (returnsToDefault). An intent saved from a
-// description has no text, so every path it does not describe is one.
+// settings form returns to Talos's base: those its report marks
+// talosDefault, as the hub checked it against the parts that reach the
+// machine (returnsToDefault). An intent saved from a description has no
+// text, so every path it does not describe is one.
 func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines []server.Machine, ids []string, now time.Time) (changing []core.Leaf, shown map[string]string, overwrites map[string]bool, defaults map[string][]server.ApplyWarningPath, compared bool, err error) {
 	rows, err := q.ListIntentReports(ctx, s.ClusterID)
 	if err != nil {
@@ -47,7 +48,6 @@ func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines [
 	}
 	shown, overwrites, defaults = map[string]string{}, map[string]bool{}, map[string][]server.ApplyWarningPath{}
 	settings := s.Form == string(server.IntentFormSettings)
-	textStates := intent.SettingsTextStates(s.Patches)
 	current := map[string]store.IntentReport{}
 	for _, r := range rows {
 		age := now.Sub(store.Time(r.ReportedAt))
@@ -101,7 +101,7 @@ func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines [
 			if e.ChangedOnMachine != nil && *e.ChangedOnMachine {
 				overwrites[m.Id] = true
 			}
-			if settings && layer == "" && !textStates(e.Document, e.Path) {
+			if settings && e.TalosDefault != nil && *e.TalosDefault {
 				defaults[m.Id] = append(defaults[m.Id], server.ApplyWarningPath{Document: e.Document, Path: ptr(e.Path),
 					Warnings: []server.ApplyWarning{server.ApplyWarningReturnsToDefault}})
 			}
