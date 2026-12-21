@@ -168,15 +168,22 @@ export function movedText(patches: string, f: MovedField): string | undefined {
       continue;
     }
     const body: string[] = [];
+    // Comments no deeper than the field itself do not end its block: kept if the block goes on after them.
+    let comments: string[] = [];
     for (let j = i + 1; j < lines.length; j++) {
       const l = lines[j] ?? "";
       if (!l.trim()) {
         continue;
       }
       if (indent(l) <= own) {
+        if (l.trimStart().startsWith("#")) {
+          comments.push(`  ${l.trim()}`);
+          continue;
+        }
         break;
       }
-      body.push(l.slice(own));
+      body.push(...comments, l.slice(own));
+      comments = [];
     }
     const rest = (m[2] ?? "").trimEnd();
     if (!rest.trim() && !body.length) {

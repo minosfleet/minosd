@@ -214,6 +214,18 @@ describe("moved fields", () => {
   });
 });
 
+describe("a moved field's block with comments in it", () => {
+  const labels = movedFields[0]!;
+  const doc = (body: string) => `apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n${body}`;
+  it("goes on past a comment written at the start of a line, and keeps the comment", () => {
+    expect(movedText("machine:\n  nodeLabels:\n    rack: r1\n# asked by the network team\n    zone: z2\n", labels)).toBe(doc("  rack: r1\n  # asked by the network team\n  zone: z2"));
+    expect(movedText("machine:\n  nodeLabels:\n  # both of the lab\n    rack: r1\n", labels)).toBe(doc("  # both of the lab\n  rack: r1"));
+  });
+  it("leaves out a comment that belongs to what follows the block", () => {
+    expect(movedText("machine:\n  nodeLabels:\n    rack: r1\n  # the nameservers\n  network: {}\n", labels)).toBe(doc("  rack: r1"));
+  });
+});
+
 describe("a lost live stream", () => {
   it("shows a connected cluster as last known, grey, until the stream is open again", () => {
     const now = Date.parse("2026-12-13T12:00:00Z");
