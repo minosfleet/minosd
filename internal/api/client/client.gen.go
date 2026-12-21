@@ -683,6 +683,7 @@ const (
 	ApplyWarningRestartsContainerd       ApplyWarning = "restartsContainerd"
 	ApplyWarningRestartsControlPlanePods ApplyWarning = "restartsControlPlanePods"
 	ApplyWarningRestartsKubelet          ApplyWarning = "restartsKubelet"
+	ApplyWarningReturnsToDefault         ApplyWarning = "returnsToDefault"
 )
 
 // Valid indicates whether the value is a known member of the ApplyWarning enum.
@@ -717,6 +718,8 @@ func (e ApplyWarning) Valid() bool {
 	case ApplyWarningRestartsControlPlanePods:
 		return true
 	case ApplyWarningRestartsKubelet:
+		return true
+	case ApplyWarningReturnsToDefault:
 		return true
 	default:
 		return false
@@ -4807,7 +4810,9 @@ type ClusterIntent struct {
 	// MachineIds Only for the whole and the settings form: the machines the intent covers, the machines of the
 	// config import it was saved from. An apply reaches no other machine; a machine that joined later is
 	// not in the configuration until the cluster is imported again (which replaces the text and every
-	// layer).
+	// layer). An intent saved from a cluster description of `base: generated` covers instead the
+	// machines its described machines match now, as the agent last said: the list is read at each
+	// read, and a machine that matches a described machine later is covered from then.
 	MachineIds *[]string `json:"machineIds,omitempty"`
 
 	// Patches The patches that reach every machine, as YAML text in the strategic-merge form of Talos.
@@ -4886,7 +4891,9 @@ type ClusterIntentVersion struct {
 	// is served without its text, with its refused parts.
 	Layers *[]ClusterIntentVersionLayer `json:"layers,omitempty"`
 
-	// MachineIds Only for the whole and the settings form, in a read of one version: the machines it covers.
+	// MachineIds Only for the whole and the settings form, in a read of one version: the machines it covers. For a
+	// version saved from a cluster description of `base: generated`, the machines its described
+	// machines match now, not when it was saved.
 	MachineIds *[]string `json:"machineIds,omitempty"`
 
 	// Patches The text as it was saved. Only in the read of one version, never in the list; absent when this

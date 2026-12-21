@@ -82,6 +82,33 @@ func TestAnIntentOfDescribedMachinesWritesOnlyAMachineAMemberHolds(t *testing.T)
 	}
 }
 
+// A rollout of every machine is not one of an intent of described
+// machines, also when a member holds each machine of the cluster: it is
+// refused before any machine is read for a change.
+func TestAnIntentOfDescribedMachinesIsNeverRolledOutToEveryMachine(t *testing.T) {
+	resetLabels(t)
+	resetSerials(t)
+	c := newCluster(t, "1.13", "cp", "worker", "worker")
+	var members []linkclient.Member
+	for _, n := range c.nodes {
+		role := machinekeys.RoleWorker
+		if n.cp {
+			role = machinekeys.RoleControlPlane
+		}
+		members = append(members, linkclient.Member{ID: n.hostname, Keys: machinekeys.Keys{Hostname: n.hostname, Role: role}, Machine: n.addr})
+	}
+	r := membersRun(t, c, nil, members...)
+	if r.Refused != ReasonMembers || len(r.Machines) != 0 {
+		t.Errorf("every machine: %q %+v, want the rollout refused (%s)", r.Refused, r.Machines, ReasonMembers)
+	}
+	wantApplies(t, c)
+	for _, n := range c.nodes {
+		if n.reads != 0 {
+			t.Errorf("%s was read %d times for a change", n.hostname, n.reads)
+		}
+	}
+}
+
 // A key that moves after the rollout began: at the machine's turn the
 // members are matched again on every member of the cluster, and the
 // machine is refused when its member no longer holds it; nothing is sent

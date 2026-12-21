@@ -36,12 +36,16 @@ import (
 // that names a path or a state the hub cannot judge, or no address the
 // agent names it by. overwrites names the machines (by id) whose report
 // names a path changed on the machine, not by a save (overwritesChange).
-func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines []server.Machine, ids []string, now time.Time) (changing []core.Leaf, shown map[string]string, overwrites map[string]bool, compared bool, err error) {
+// defaults names, by machine id, the paths an apply of an intent saved
+// from a description returns to Talos's base: those no layer sets, the
+// intent having no text of its own (returnsToDefault).
+func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines []server.Machine, ids []string, now time.Time) (changing []core.Leaf, shown map[string]string, overwrites map[string]bool, defaults map[string][]server.ApplyWarningPath, compared bool, err error) {
 	rows, err := q.ListIntentReports(ctx, s.ClusterID)
 	if err != nil {
-		return nil, nil, nil, false, err
+		return nil, nil, nil, nil, false, err
 	}
-	shown, overwrites = map[string]string{}, map[string]bool{}
+	shown, overwrites, defaults = map[string]string{}, map[string]bool{}, map[string][]server.ApplyWarningPath{}
+	described := s.CoversBy == store.CoversMatch
 	current := map[string]store.IntentReport{}
 	for _, r := range rows {
 		age := now.Sub(store.Time(r.ReportedAt))
@@ -95,6 +99,10 @@ func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines [
 			if e.ChangedOnMachine != nil && *e.ChangedOnMachine {
 				overwrites[m.Id] = true
 			}
+			if described && layer == "" {
+				defaults[m.Id] = append(defaults[m.Id], server.ApplyWarningPath{Document: e.Document, Path: ptr(e.Path),
+					Warnings: []server.ApplyWarning{server.ApplyWarningReturnsToDefault}})
+			}
 			// Every machine's paths are read as leaves, not only the
 			// first machine's: one that names a path the hub cannot read
 			// is not judged, whichever machine named it first.
@@ -118,13 +126,13 @@ func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines [
 		}
 		shown[addr] = core.ShownDigest(named)
 	}
-	return changing, shown, overwrites, compared, nil
+	return changing, shown, overwrites, defaults, compared, nil
 }
 
 // wholeRequestWarnings is requestWarnings for a set of the whole form:
 // the warnings and the paths never applied are of what changes.
 func wholeRequestWarnings(ctx context.Context, q store.Queries, s intentSet, machines []server.Machine, ids []string, now time.Time) (need []server.ApplyWarning, notApplied []server.ApplyWarningPath, shown map[string]string, compared bool, err error) {
-	changing, shown, overwrites, compared, err := wholeChanging(ctx, q, s, machines, ids, now)
+	changing, shown, overwrites, defaults, compared, err := wholeChanging(ctx, q, s, machines, ids, now)
 	if err != nil || !compared {
 		return nil, nil, nil, compared, err
 	}
@@ -147,6 +155,10 @@ func wholeRequestWarnings(ctx context.Context, q store.Queries, s intentSet, mac
 	if len(overwrites) > 0 {
 		need = append(need, server.ApplyWarningOverwritesChange)
 	}
+	// So is a return to Talos's base of what a description does not state.
+	if len(defaults) > 0 {
+		need = append(need, server.ApplyWarningReturnsToDefault)
+	}
 	return need, notApplied, shown, true, nil
 }
 
@@ -158,7 +170,7 @@ func wholeSetWarnings(ctx context.Context, q store.Queries, s intentSet, now tim
 	if err != nil {
 		return nil, err
 	}
-	changing, shown, overwrites, _, err := wholeChanging(ctx, q, s, machines, nil, now)
+	changing, shown, overwrites, defaults, _, err := wholeChanging(ctx, q, s, machines, nil, now)
 	if err != nil {
 		return nil, err
 	}
@@ -168,6 +180,24 @@ func wholeSetWarnings(ctx context.Context, q store.Queries, s intentSet, now tim
 		for _, m := range machines {
 			if overwrites[m.Id] && talosLineOf(m.Versions.Talos) == line && w.Managed && !slices.Contains(w.Warnings, server.ApplyWarningOverwritesChange) {
 				w.Warnings = append(w.Warnings, server.ApplyWarningOverwritesChange)
+			}
+		}
+		// The paths a description does not state go back to Talos's base:
+		// each named once, after the paths the list holds, within its cap.
+		for _, m := range machines {
+			if talosLineOf(m.Versions.Talos) != line || !w.Managed {
+				continue
+			}
+			for _, p := range defaults[m.Id] {
+				if !slices.Contains(w.Warnings, server.ApplyWarningReturnsToDefault) {
+					w.Warnings = append(w.Warnings, server.ApplyWarningReturnsToDefault)
+				}
+				if len(w.Paths) >= intent.MaxWarningPaths || slices.ContainsFunc(w.Paths, func(x server.ApplyWarningPath) bool {
+					return x.Document == p.Document && pathText(x.Path) == pathText(p.Path) && slices.Contains(x.Warnings, server.ApplyWarningReturnsToDefault)
+				}) {
+					continue
+				}
+				w.Paths = append(w.Paths, p)
 			}
 		}
 		// The machines of the line with no current comparison: what an

@@ -29,3 +29,7 @@ machines by keys, need them there.
   host name, address, MAC address, UUID or serial.
 - A cluster description can be saved in the settings form next; which
   machines such an intent covers is decided with it.
+
+Later: 2026-12-21, the keys are a host name, an address, a MAC address
+or a serial number; a machine's UUID is not a key (0187), as this record
+said by mistake.
