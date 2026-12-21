@@ -171,10 +171,10 @@ layers, or past the 256 KiB the agent reads at once (with 512 bytes a
 layer).
 
 With `base: generated` the intent is Talos's generated configuration
-plus the layers, for described machines only, as matched now. Its first
-apply returns what the description leaves out to Talos's defaults
-(`returnsToDefault`). A push needs
-an agent that builds it (409, `settings-not-built`).
+plus the layers, for the described machines as matched now (last
+matched, once it is deleted). Its first apply returns
+what the description leaves out to Talos's defaults
+(`returnsToDefault`).
 
 ## Who leads
 

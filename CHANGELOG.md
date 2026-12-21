@@ -21,6 +21,15 @@ Each release upgrades in place from the previous one. Every version has
   every machine, also when the keys gave the machine: the agent's
   rollout did not read the machines' keys. It now reads them as its
   comparison does. A layer by address alone was not affected.
+- A cluster description of `base: generated` now means what it says:
+  the cluster is Talos's generated configuration for the contract plus
+  the layers. Its intent is saved in the settings form and reaches only
+  the described machines, as the agent matches their keys and role now;
+  a machine added by hand is left alone. The first apply returns what
+  the description does not state to Talos's defaults: those paths carry
+  the new warning `returnsToDefault`, which a person acknowledges. The
+  contract gains `returnsToDefault` and the problem
+  `settings-not-built`.
 
 ### Upgrade notes
 
@@ -30,6 +39,12 @@ Each release upgrades in place from the previous one. Every version has
   kernel module, `parameters: []`) or remove it, and save the intent
   again.
 - Clients of the API must accept refusal reasons they do not know.
+- A push of a `base: generated` description is refused (409,
+  `settings-not-built`) until the cluster's agent runs this release and
+  has started a session since the hub's upgrade: a Git pipeline that
+  pushes the same files goes red until then. Update the agent (or
+  restart its pod). Read the first apply's `returnsToDefault` paths
+  before acknowledging them: describe a value to keep it.
 
 ## 0.2.0-alpha.19
 

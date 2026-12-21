@@ -3094,10 +3094,9 @@ type ClusterIntent struct {
 	Contract string `protobuf:"bytes,7,opt,name=contract,proto3" json:"contract,omitempty"`
 	// Only with form "settings", and only to a session whose Hello said
 	// intent_members: the machines the intent is of, named by keys (a
-	// cluster description's machines). The intent then reaches only the
-	// machines its members are matched to: a machine no member names is not
-	// compared against it and never written by an apply of it. At most
-	// 1000.
+	// cluster description's machines). An apply of it writes only a
+	// machine a member alone is matched to; a machine no member holds is
+	// never written by it. At most 1000.
 	Members       []*IntentMember `protobuf:"bytes,8,rep,name=members,proto3" json:"members,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3194,7 +3193,7 @@ func (x *ClusterIntent) GetMembers() []*IntentMember {
 // several, or one of the other role, reaches none, and blocks nothing.
 type IntentMember struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The member's id, as the hub names it: 1 to 64 characters, never a
+	// The member's id, as the hub names it: 1 to 63 characters, never a
 	// layer's id.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// Its keys and role, and the machine the hub holds it to (resolved), as

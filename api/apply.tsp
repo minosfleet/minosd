@@ -123,8 +123,7 @@ enum ApplyRequestReason {
 
   /**
    * The agent refused the rollout before it changed any machine: a chosen machine is not a member
-   * of the cluster now, or is no longer known by that address, or, for an intent saved from a
-   * cluster description, no described machine holds it alone. A new request names the machines
+   * of the cluster now, or is no longer known by that address. A new request names the machines
    * again.
    */
   chosenMachineGone,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/livelist"
@@ -36,16 +37,17 @@ import (
 // that names a path or a state the hub cannot judge, or no address the
 // agent names it by. overwrites names the machines (by id) whose report
 // names a path changed on the machine, not by a save (overwritesChange).
-// defaults names, by machine id, the paths an apply of an intent saved
-// from a description returns to Talos's base: those no layer sets, the
-// intent having no text of its own (returnsToDefault).
+// defaults names, by machine id, the paths an apply of an intent of the
+// settings form with no text of its own (one saved from a description,
+// kept or deleted since) returns to Talos's base: those no layer sets
+// (returnsToDefault).
 func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines []server.Machine, ids []string, now time.Time) (changing []core.Leaf, shown map[string]string, overwrites map[string]bool, defaults map[string][]server.ApplyWarningPath, compared bool, err error) {
 	rows, err := q.ListIntentReports(ctx, s.ClusterID)
 	if err != nil {
 		return nil, nil, nil, nil, false, err
 	}
 	shown, overwrites, defaults = map[string]string{}, map[string]bool{}, map[string][]server.ApplyWarningPath{}
-	described := s.CoversBy == store.CoversMatch
+	described := s.Form == string(server.IntentFormSettings) && strings.TrimSpace(s.Patches) == ""
 	current := map[string]store.IntentReport{}
 	for _, r := range rows {
 		age := now.Sub(store.Time(r.ReportedAt))

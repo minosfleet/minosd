@@ -742,10 +742,9 @@ message ClusterIntent {
   string contract = 7;
   // Only with form "settings", and only to a session whose Hello said
   // intent_members: the machines the intent is of, named by keys (a
-  // cluster description's machines). The intent then reaches only the
-  // machines its members are matched to: a machine no member names is not
-  // compared against it and never written by an apply of it. At most
-  // 1000.
+  // cluster description's machines). An apply of it writes only a
+  // machine a member alone is matched to; a machine no member holds is
+  // never written by it. At most 1000.
   repeated IntentMember members = 8;
 }
 
@@ -753,7 +752,7 @@ message ClusterIntent {
 // it writes nothing by itself. A member whose keys match no machine, or
 // several, or one of the other role, reaches none, and blocks nothing.
 message IntentMember {
-  // The member's id, as the hub names it: 1 to 64 characters, never a
+  // The member's id, as the hub names it: 1 to 63 characters, never a
   // layer's id.
   string id = 1;
   // Its keys and role, and the machine the hub holds it to (resolved), as
