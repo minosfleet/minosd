@@ -552,6 +552,7 @@ func TestAnApplyOfADescriptionNamesWhatGoesBackToTalossDefaults(t *testing.T) {
 		entries := map[string][]server.IntentPathResult{h.ids[0]: {}, h.ids[1]: {
 			{Document: "v1alpha1", Path: "machine.sysctls.a", State: server.IntentDiffers, TalosDefault: ptr(true)},
 			{Document: "v1alpha1", Path: "machine.sysctls.b", State: server.IntentDiffers, LayerId: &layer},
+			{Document: "v1alpha1", Path: "machine.time.servers", State: server.IntentDiffers, LayerId: &layer, TalosDefault: ptr(true)},
 			{Document: "ExtensionServiceConfig/foo", State: server.IntentAbsent},
 		}}
 		for id, e := range entries {
@@ -584,8 +585,8 @@ func TestAnApplyOfADescriptionNamesWhatGoesBackToTalossDefaults(t *testing.T) {
 		return paths, word
 	}
 	set := reportAll()
-	if paths, word := named(set); !word || !slices.Equal(paths, []string{"machine.sysctls.a"}) {
-		t.Errorf("the paths back to Talos's default: %v (the word %v), want the one no layer sets", paths, word)
+	if paths, word := named(set); !word || !slices.Equal(paths, []string{"machine.sysctls.a", "machine.time.servers"}) {
+		t.Errorf("the paths back to Talos's default: %v (the word %v), want the paths no part gives a value", paths, word)
 	}
 	key := "k-" + t.Name()
 	resp, err := h.s.CreateApplyRequest(h.ctx, server.CreateApplyRequestRequestObject{ClusterId: "cl-1", Body: &server.ApplyRequestCreate{IntentVersion: set.Version},
@@ -607,7 +608,7 @@ func TestAnApplyOfADescriptionNamesWhatGoesBackToTalossDefaults(t *testing.T) {
 	}
 	row.CoversBy, row.Members, row.MachineIds = store.CoversImport, "[]", sql.NullString{String: string(ids), Valid: true}
 	h.write(func(q store.Queries) error { return q.PutClusterIntent(h.ctx, row) })
-	if paths, word := named(reportAll()); !word || !slices.Equal(paths, []string{"machine.sysctls.a"}) {
+	if paths, word := named(reportAll()); !word || !slices.Equal(paths, []string{"machine.sysctls.a", "machine.time.servers"}) {
 		t.Errorf("the intent kept after the delete: %v (the word %v)", paths, word)
 	}
 	// An intent of the whole form is the machines' configuration, not

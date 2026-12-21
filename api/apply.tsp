@@ -835,7 +835,8 @@ enum ApplyWarning {
    * A path to which no part of the intent gives a value (its report marks it `talosDefault`) goes
    * back to Talos's base for the contract: the intent is of the settings form, that base with the
    * text and layers over it (one saved from a cluster description of `base: generated` has no text).
-   * Give the value in the text, a layer or the description to keep it.
+   * Give the value in the text, a layer or the description to keep it. An empty map counts as no
+   * value, also where it stays as an empty map.
    */
   returnsToDefault,
 

@@ -115,8 +115,10 @@ func CheckSettingsReport(parts []WholePart, machineID string, reached []string, 
 			if deref(e.LayerId) != source || (e.LayerId != nil && *e.LayerId == "") {
 				return nil, fmt.Errorf("%w: a path named under a part whose value does not take effect", ErrReport)
 			}
-			// An empty map or a null gives no value: a path at or under
-			// one is Talos's base, whichever part states it.
+			// An empty map, a null or an empty string gives no value: a
+			// path at or under one is marked, whichever part states it.
+			// Where the empty map itself stays (a free-form map) the mark
+			// says more than is true; it is never missing.
 			if !settingsmerge.Sets(settingsmerge.Valued(r.Leaves), p) {
 				e.TalosDefault = ptrTo(true)
 			}
