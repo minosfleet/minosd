@@ -437,6 +437,25 @@ type sortSpec[T any] struct {
 	desc bool
 }
 
+// less says whether an item of key ak and id aid comes before one of bk and
+// bid.
+func (s sortSpec[T]) less(ak, aid, bk, bid string) bool {
+	if ak != bk {
+		return (ak < bk) != s.desc
+	}
+	return aid < bid
+}
+
+// readCursor reads the cursor of a list request of the signature sig.
+func readCursor(after, sig string) (cursor, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(after)
+	var c cursor
+	if err != nil || json.Unmarshal(raw, &c) != nil || c.Sig != sig {
+		return cursor{}, errBadCursor
+	}
+	return c, nil
+}
+
 // paginate sorts items, starts after the cursor, and cuts one page.
 func paginate[T any](items []T, id func(T) string, spec sortSpec[T], sig string, after *string, size *int32) ([]T, *string, error) {
 	if spec.key == nil {
@@ -444,18 +463,12 @@ func paginate[T any](items []T, id func(T) string, spec sortSpec[T], sig string,
 		// than answer in some order.
 		return nil, nil, errors.New("this sort is not supported")
 	}
-	less := func(ak, aid, bk, bid string) bool {
-		if ak != bk {
-			return (ak < bk) != spec.desc
-		}
-		return aid < bid
-	}
 	slices.SortFunc(items, func(a, b T) int {
 		ak, aid, bk, bid := spec.key(a), id(a), spec.key(b), id(b)
 		switch {
 		case ak == bk && aid == bid:
 			return 0
-		case less(ak, aid, bk, bid):
+		case spec.less(ak, aid, bk, bid):
 			return -1
 		default:
 			return 1
@@ -464,12 +477,11 @@ func paginate[T any](items []T, id func(T) string, spec sortSpec[T], sig string,
 
 	start := 0
 	if after != nil {
-		raw, err := base64.RawURLEncoding.DecodeString(*after)
-		var c cursor
-		if err != nil || json.Unmarshal(raw, &c) != nil || c.Sig != sig {
-			return nil, nil, errBadCursor
+		c, err := readCursor(*after, sig)
+		if err != nil {
+			return nil, nil, err
 		}
-		for start < len(items) && !less(c.Key, c.ID, spec.key(items[start]), id(items[start])) {
+		for start < len(items) && !spec.less(c.Key, c.ID, spec.key(items[start]), id(items[start])) {
 			start++
 		}
 	}

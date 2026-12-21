@@ -166,7 +166,7 @@ func Run(t *testing.T, d Dialect) {
 			check("health", health)(gh, err)
 			gch, err := q.GetChange(ctx, ch.ID)
 			check("change", ch)(gch, err)
-			lch, err := q.ListChanges(ctx)
+			lch, err := q.ListClusterChanges(ctx, c.ID, store.ChangesFromStart(true, 2))
 			check("changes", []store.Change{ch})(lch, err)
 			gu, err := q.GetUser(ctx, u.ID)
 			check("user", u)(gu, err)
@@ -1909,13 +1909,76 @@ func Run(t *testing.T, d Dialect) {
 		})
 		same(t, "deleted when nothing is beyond the number", len(gone), 0)
 		read(t, s, func(q store.Queries) error {
-			left, err := q.ListChanges(ctx)
 			var ids []string
-			for _, c := range left {
-				ids = append(ids, c.ID)
+			for _, cl := range []string{"cl-1", "cl-2"} {
+				left, err := q.ListClusterChanges(ctx, cl, store.ChangesFromStart(true, 10))
+				if err != nil {
+					return err
+				}
+				for _, c := range left {
+					ids = append(ids, c.ID)
+				}
 			}
-			same(t, "the changes left", ids, []string{"ch-a", "ch-c", "ch-e", "ch-f"})
-			return err
+			same(t, "the changes left", ids, []string{"ch-a", "ch-c", "ch-f", "ch-e"})
+			return nil
+		})
+	})
+
+	t.Run("the changes of a cluster are read a part at a time, by time and then id", func(t *testing.T) {
+		s := d.Open(t)
+		write(t, s, func(q store.Queries) error {
+			for _, c := range []store.Cluster{cluster("cl-1", "one"), cluster("cl-2", "two")} {
+				if err := q.InsertCluster(ctx, c); err != nil {
+					return err
+				}
+			}
+			// Three observed at one time, in an order of ids that is not the
+			// order they are written in; upper case comes first.
+			for _, c := range []store.Change{
+				{ID: "ch-c", ClusterID: "cl-1", ObservedAt: 20}, {ID: "ch-a", ClusterID: "cl-1", ObservedAt: 20},
+				{ID: "ch-B", ClusterID: "cl-1", ObservedAt: 20}, {ID: "ch-z", ClusterID: "cl-1", ObservedAt: 10},
+				{ID: "ch-0", ClusterID: "cl-1", ObservedAt: 30}, {ID: "ch-x", ClusterID: "cl-2", ObservedAt: 20},
+			} {
+				c.Doc = "{}"
+				if err := q.InsertChange(ctx, c); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		read(t, s, func(q store.Queries) error {
+			for _, tc := range []struct {
+				newest bool
+				want   []string
+			}{
+				{true, []string{"ch-0", "ch-B", "ch-a", "ch-c", "ch-z"}},
+				{false, []string{"ch-z", "ch-B", "ch-a", "ch-c", "ch-0"}},
+			} {
+				for limit := 1; limit <= 6; limit++ {
+					var ids []string
+					for from := store.ChangesFromStart(tc.newest, limit); ; {
+						rows, err := q.ListClusterChanges(ctx, "cl-1", from)
+						if err != nil {
+							return err
+						}
+						for _, c := range rows {
+							ids = append(ids, c.ID)
+							from.AfterTime, from.AfterID = c.ObservedAt, c.ID
+						}
+						if len(rows) > limit {
+							t.Fatalf("%d changes were read with the limit %d", len(rows), limit)
+						}
+						if len(rows) < limit {
+							break
+						}
+					}
+					same(t, fmt.Sprintf("newest first %v, %d at a time", tc.newest, limit), ids, tc.want)
+				}
+			}
+			if _, err := q.ListClusterChanges(ctx, "cl-1", store.ChangesFromStart(true, 0)); err == nil {
+				t.Error("the changes of a cluster were read without a limit")
+			}
+			return nil
 		})
 	})
 

@@ -528,46 +528,45 @@ func (s *Server) ListChanges(ctx context.Context, req server.ListChangesRequestO
 	if p.Sort == nil {
 		p.Sort = ptr(server.MinusObservedAt)
 	}
-	var items []server.Change
+	top, err := newChangeTop(changeSorts[*p.Sort], signature(p), p.Cursor, p.PageSize)
+	if err != nil {
+		return server.ListChanges400ApplicationProblemPlusJSONResponse(problem(400, err.Error())), nil
+	}
 	words := search.Parse(p.Q)
-	err := s.store.Read(ctx, func(q store.Queries) error {
-		rows, err := q.ListChanges(ctx)
+	err = s.store.Read(ctx, func(q store.Queries) error {
+		clusters, err := q.ListClusters(ctx)
 		if err != nil {
 			return err
 		}
-		names, err := clusterNamesFor(ctx, q, p.Q)
-		if err != nil {
-			return err
-		}
-		for _, row := range rows {
-			if !canSee(ctx, row.ClusterID) {
+		for _, cl := range clusters {
+			if !canSee(ctx, cl.ID) || !anyOf(p.ClusterId, cl.ID) {
 				continue
 			}
-			var c server.Change
-			if err := json.Unmarshal([]byte(row.Doc), &c); err != nil {
-				return fmt.Errorf("change %s: %w", row.ID, err)
+			if err := eachChange(ctx, q, cl.ID, top.from, top.past, func(c server.Change) {
+				// Rows written before the hub took the link's clock in UTC keep
+				// the host's offset: they are returned in UTC as every other time.
+				c.ObservedAt = c.ObservedAt.UTC()
+				machine := ""
+				if c.MachineId != nil {
+					machine = *c.MachineId
+				}
+				if !anyOf(p.Kind, c.Kind) || !inWindow(c.ObservedAt, p.Since, p.Until) ||
+					(p.MachineId != nil && len(*p.MachineId) > 0 && !slices.Contains(*p.MachineId, machine)) ||
+					(p.PathPrefix != nil && !strings.HasPrefix(c.Path, *p.PathPrefix)) ||
+					!words.Match(search.Change(c, cl.Name)...) {
+					return
+				}
+				top.add(c)
+			}); err != nil {
+				return err
 			}
-			// Rows written before the hub took the link's clock in UTC keep
-			// the host's offset: they are returned in UTC as every other time.
-			c.ObservedAt = c.ObservedAt.UTC()
-			machine := ""
-			if c.MachineId != nil {
-				machine = *c.MachineId
-			}
-			if !anyOf(p.ClusterId, c.ClusterId) || !anyOf(p.Kind, c.Kind) || !inWindow(c.ObservedAt, p.Since, p.Until) ||
-				(p.MachineId != nil && len(*p.MachineId) > 0 && !slices.Contains(*p.MachineId, machine)) ||
-				(p.PathPrefix != nil && !strings.HasPrefix(c.Path, *p.PathPrefix)) ||
-				!words.Match(search.Change(c, names[c.ClusterId])...) {
-				continue
-			}
-			items = append(items, c)
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	page, next, err := paginate(items, func(c server.Change) string { return c.Id }, changeSorts[*p.Sort], signature(p), p.Cursor, p.PageSize)
+	page, next, err := paginate(top.items, func(c server.Change) string { return c.Id }, changeSorts[*p.Sort], signature(p), p.Cursor, p.PageSize)
 	if err != nil {
 		return server.ListChanges400ApplicationProblemPlusJSONResponse(problem(400, err.Error())), nil
 	}

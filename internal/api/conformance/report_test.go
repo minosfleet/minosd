@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"strings"
@@ -307,16 +308,12 @@ func TestChangesOfAClusterAreBounded(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Counted in the store: a list of the API reads every change for each
-	// of its pages.
+	// Counted in the store: a list of the API has them a page at a time.
 	count := func(clusterID string) (total int, oldest string) {
 		var first *store.Change
 		if err := h.hub.store.Read(ctx, func(q store.Queries) error {
-			rows, err := q.ListChanges(ctx)
+			rows, err := q.ListClusterChanges(ctx, clusterID, store.ChangesFromStart(false, math.MaxInt32))
 			for _, row := range rows {
-				if row.ClusterID != clusterID {
-					continue
-				}
 				total++
 				if first == nil || row.ObservedAt < first.ObservedAt {
 					first = &row

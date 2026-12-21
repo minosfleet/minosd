@@ -827,6 +827,27 @@ type Change struct {
 	Doc        string
 }
 
+// ChangeQuery asks for a part of a cluster's changes: ordered by the time
+// they were observed (the newest first when NewestFirst) and then by id
+// ascending, starting after the change at (AfterTime, AfterID) in that
+// order, and at most Limit of them.
+type ChangeQuery struct {
+	NewestFirst bool
+	AfterTime   int64
+	AfterID     string
+	Limit       int
+}
+
+// ChangesFromStart returns a query for the first max changes of a cluster in
+// the given order.
+func ChangesFromStart(newestFirst bool, max int) ChangeQuery {
+	q := ChangeQuery{NewestFirst: newestFirst, AfterTime: math.MinInt64, Limit: max}
+	if newestFirst {
+		q.AfterTime = math.MaxInt64
+	}
+	return q
+}
+
 type User struct {
 	ID           string
 	Issuer       string
@@ -1385,7 +1406,10 @@ type Queries interface {
 	// those it deleted.
 	DeleteChangesBeyond(ctx context.Context, clusterID string, keep int) ([]string, error)
 	GetChange(ctx context.Context, id string) (Change, error)
-	ListChanges(ctx context.Context) ([]Change, error)
+	// ListClusterChanges returns at most q.Limit changes of a cluster, in
+	// the order q asks for. There is no way to read the changes of every
+	// cluster at once: each cluster keeps thousands.
+	ListClusterChanges(ctx context.Context, clusterID string, q ChangeQuery) ([]Change, error)
 
 	InsertUser(ctx context.Context, u User) error
 	GetUser(ctx context.Context, id string) (User, error)

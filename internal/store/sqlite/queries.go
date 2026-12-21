@@ -446,8 +446,15 @@ func (a queries) GetChange(ctx context.Context, id string) (store.Change, error)
 	return one(r, err, toChange)
 }
 
-func (a queries) ListChanges(ctx context.Context) ([]store.Change, error) {
-	r, err := a.q.ListChanges(ctx)
+func (a queries) ListClusterChanges(ctx context.Context, clusterID string, q store.ChangeQuery) ([]store.Change, error) {
+	if q.Limit <= 0 {
+		return nil, errors.New("sqlite: the changes of a cluster are read with a limit")
+	}
+	if q.NewestFirst {
+		r, err := a.q.ListClusterChangesNewestFirst(ctx, db.ListClusterChangesNewestFirstParams{ClusterID: clusterID, AfterTime: q.AfterTime, AfterID: q.AfterID, MaxRows: int64(q.Limit)})
+		return many(r, err, toChange)
+	}
+	r, err := a.q.ListClusterChangesOldestFirst(ctx, db.ListClusterChangesOldestFirstParams{ClusterID: clusterID, AfterTime: q.AfterTime, AfterID: q.AfterID, MaxRows: int64(q.Limit)})
 	return many(r, err, toChange)
 }
 

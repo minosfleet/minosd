@@ -38,7 +38,7 @@ func TestAMachineJoiningOrLeavingIsRecorded(t *testing.T) {
 	read := func() (members []server.MachineMembership, bell []string) {
 		t.Helper()
 		err := s.store.Read(ctx, func(q store.Queries) error {
-			rows, err := q.ListChanges(ctx)
+			rows, err := q.ListClusterChanges(ctx, "cl-1", store.ChangesFromStart(false, MaxChangesKept))
 			if err != nil {
 				return err
 			}

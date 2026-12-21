@@ -727,12 +727,12 @@ func (q queries) ListAuditEvents(a0 context.Context, a1 store.AuditQuery) ([]sto
 	return q.q.ListAuditEvents(a0, a1)
 }
 
-func (q queries) ListChanges(a0 context.Context) ([]store.Change, error) {
-	if err := q.s.step(Statement, "ListChanges"); err != nil {
+func (q queries) ListClusterChanges(a0 context.Context, a1 string, a2 store.ChangeQuery) ([]store.Change, error) {
+	if err := q.s.step(Statement, "ListClusterChanges"); err != nil {
 		var zero []store.Change
 		return zero, err
 	}
-	return q.q.ListChanges(a0)
+	return q.q.ListClusterChanges(a0, a1, a2)
 }
 
 func (q queries) ListClusterMachines(a0 context.Context, a1 string) ([]store.Machine, error) {
