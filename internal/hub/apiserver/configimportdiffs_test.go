@@ -333,6 +333,24 @@ func TestAChangeOnTheMachineIsToldFromASave(t *testing.T) {
 		}
 		return nil
 	})
+	// Acknowledged, the request is made and names the word.
+	epoch := h.agentSays(true)
+	h.write(func(q store.Queries) error { _, err := q.SetClusterAgentIntentWhole(h.ctx, "cl-1", epoch); return err })
+	key := "k-" + t.Name()
+	var ack []server.ApplyWarning
+	h.write(func(q store.Queries) (err error) {
+		ack, _, _, _, err = wholeRequestWarnings(h.ctx, q, set, machines, []string{a}, h.clock)
+		return err
+	})
+	resp, err := h.s.CreateApplyRequest(h.ctx, server.CreateApplyRequestRequestObject{ClusterId: "cl-1",
+		Body:   &server.ApplyRequestCreate{IntentVersion: set.Version, MachineIds: &[]string{a}, AcknowledgedWarnings: &ack},
+		Params: server.CreateApplyRequestParams{IdempotencyKey: &key}})
+	if err != nil {
+		t.Fatalf("a request acknowledging overwritesChange: %v", err)
+	}
+	if made := h.made(resp); !slices.Contains(made.AcknowledgedWarnings, server.ApplyWarningOverwritesChange) {
+		t.Errorf("the request made acknowledges %v; want overwritesChange among them", made.AcknowledgedWarnings)
+	}
 	// A new version: the mark of a change stays while its state does, and
 	// what comes with the version is not marked.
 	put(2, text+"    w: \"1\"\n")
