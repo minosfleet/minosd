@@ -732,8 +732,20 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 	}
 	before7 := held()
 	ar7 := r.request("settings: step 7: one described worker", in7.Version, ids[worker7.Address])
-	if ar7.State != client.ApplyDone || len(ar7.Machines) != 1 || ar7.Machines[0].Machine != worker7.Address || ar7.Machines[0].State != client.MachineApplyConfirmed {
-		t.Errorf("settings: step 7: the request ended %s with %d machines; want done, %s alone confirmed", ar7.State, len(ar7.Machines), worker7.Address)
+	// The request lists every machine: the chosen one confirmed, the
+	// rest not chosen.
+	confirmed7 := 0
+	for _, m := range ar7.Machines {
+		switch {
+		case m.Machine == worker7.Address && m.State == client.MachineApplyConfirmed:
+			confirmed7++
+		case m.Machine != worker7.Address && m.State == client.MachineApplyNotChosen:
+		default:
+			t.Errorf("settings: step 7: %s ended %s %s", m.Machine, m.State, settingsReason(m.Reason))
+		}
+	}
+	if ar7.State != client.ApplyDone || confirmed7 != 1 || len(ar7.Machines) != n {
+		t.Errorf("settings: step 7: the request ended %s with %d machines, %d confirmed; want done, %s alone confirmed among %d", ar7.State, len(ar7.Machines), confirmed7, worker7.Address, n)
 	}
 	after7 := held()
 	if after7[worker7.Address].sysctls[e2eSettingsSysctl] != e2eSettingsValue {
