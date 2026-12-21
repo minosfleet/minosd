@@ -461,11 +461,43 @@ func fieldPatch(f Feature) ([]byte, error) {
 // patches, applied in this order in one apply of the whole configuration, so that the
 // machine never holds a state in between.
 type change struct {
+	// Found is the feature the change was decided on. The patches are made
+	// for it alone: Talos appends to a list that is there, so over another
+	// feature they would give more than To.
+	Found *Feature
 	// Steps name the patches for a reader and for the tests.
 	Steps   []string
 	Patches [][]byte
 	// To is the feature afterwards.
 	To Feature
+}
+
+// featureChangedError is the refusal to patch a machine whose feature is no
+// longer the one the patches were made for.
+type featureChangedError struct {
+	node     string
+	was, now Feature
+}
+
+func (e *featureChangedError) Error() string {
+	return fmt.Sprintf("the Talos configuration of %s was changed by someone else after it was read: Talos API access from Kubernetes was %s, and is now %s. Nothing was sent to this machine", e.node, e.was, e.now)
+}
+
+// stillAsFound compares the feature in the configuration a patch is about to
+// be made from with the one the patch was decided on, given as JSON.
+func stillAsFound(node string, config, found []byte) error {
+	var was Feature
+	if err := json.Unmarshal(found, &was); err != nil {
+		return errors.New("what the patch was decided on cannot be read")
+	}
+	now, err := featureOf(config)
+	if err != nil {
+		return err
+	}
+	if !now.equal(was) {
+		return &featureChangedError{node: node, was: was, now: now}
+	}
+	return nil
 }
 
 func (c *change) add(step string, patch []byte) {
@@ -480,7 +512,7 @@ func attachChange(from Feature, line Line) (*change, error) {
 	if from.on() {
 		return nil, errors.New("attach: the feature is on; attach does not change it")
 	}
-	c := &change{To: ours(line)}
+	c := &change{Found: &from, To: ours(line)}
 	if from.Form == FormField {
 		c.add("delete the field", deletePatch(FormField))
 	}
@@ -502,7 +534,7 @@ func restoreChange(now, prior Feature) (*change, error) {
 	if prior.on() {
 		return nil, errors.New("attach: a feature that was on is never written back")
 	}
-	c := &change{To: prior}
+	c := &change{Found: &now, To: prior}
 	if now.Form == FormField {
 		c.add("delete the field", deletePatch(FormField))
 	} else {

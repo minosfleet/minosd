@@ -470,6 +470,48 @@ func TestNativePatchChangesOnlyTheFeature(t *testing.T) {
 	}
 }
 
+// TestNativePatchComparesWithWhatWasFound: the configuration the patch is
+// made from must still hold the feature the patch was decided on, for
+// attach's change and for detach's; another one is named, and nothing is
+// sent.
+func TestNativePatchComparesWithWhatWasFound(t *testing.T) {
+	node := "10.0.0.1"
+	off := generated(t, config.TalosVersion1_14)
+	doc := func(role, namespace string) []byte {
+		return append(bytes.Clone(off), "---\napiVersion: v1alpha1\nkind: KubeTalosAPIAccessConfig\nallowedRoles: ["+role+"]\nallowedKubernetesNamespaces: ["+namespace+"]\n"...)
+	}
+	attachs, err := attachChange(absent(), Line114)
+	if err != nil {
+		t.Fatal(err)
+	}
+	detachs, err := restoreChange(ours(Line114), absent())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name   string
+		change *change
+		config []byte
+		sent   bool
+	}{
+		{"attach, as found", attachs, off, true},
+		{"attach, switched on since", attachs, doc("os:reader", "ci"), false},
+		{"detach, as found", detachs, doc(TalosRole, Namespace), true},
+		{"detach, another namespace since", detachs, doc(TalosRole, Namespace+", ci"), false},
+		{"detach, switched off since", detachs, off, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tal := &fakeTalos{configs: map[string][]byte{node: c.config}}
+			a := &Access{Talosconfig: "/t", TalosContext: "c", Runner: nativeWith(&fakeKube{}, tal)}
+			err := a.applyChange(context.Background(), node, c.change)
+			var changed *featureChangedError
+			if (tal.sent != nil) != c.sent || (err == nil) != c.sent || (!c.sent && !errors.As(err, &changed)) {
+				t.Errorf("sent %v: %v", tal.sent != nil, err)
+			}
+		})
+	}
+}
+
 // TestNativeNamesTheNamespaceOfWhatItChanges: a delete, a label or a patch
 // of an object of a namespaced kind without --namespace is refused, and no
 // request is made: no namespace is taken from a default.

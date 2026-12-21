@@ -99,7 +99,7 @@ func (r *NativeRunner) Run(ctx context.Context, bin string, args []string, stdin
 		if err != nil {
 			return nil, nativeError("talosctl", args, err, "")
 		}
-		out, err := t.run(ctx, api)
+		out, err := t.run(ctx, api, stdin)
 		if err != nil {
 			if ctx.Err() != nil {
 				err = fmt.Errorf("no answer within %s", r.timeout())
