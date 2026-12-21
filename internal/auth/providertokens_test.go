@@ -114,7 +114,7 @@ func TestEndedSessionsFreeTheirEntries(t *testing.T) {
 		t.Error("a session of a disabled user is held")
 	}
 	m.take("se-c")
-	m.forget("us-e")
+	m.forgetIfCurrent(m.people["us-e"], m.people["us-e"].gen)
 	if s, p, b := m.held(); s != 0 || p != 1 || b != len("refresh-c") {
 		t.Errorf("held after everything ended: %d sessions, %d people, %d bytes", s, p, b)
 	}
