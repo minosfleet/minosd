@@ -79,7 +79,7 @@ function hub() {
         sent.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined, key: new Headers(init?.headers).get("Idempotency-Key") });
         if (method === "DELETE") return new Response(null, { status: 204 });
         if (path.endsWith("/save")) return json(201, { patches: base, version: 4 });
-        if ((sent[sent.length - 1].body as { contract?: string } | undefined)?.contract) {
+        if ((sent.at(-1)?.body as { contract?: string } | undefined)?.contract) {
           if (createFails) return json(503, { type: "about:blank", title: "Service Unavailable", status: 503, detail: "the hub is busy" });
           return json(201, { ...importAt("pending"), id: "ci-2" });
         }
@@ -226,9 +226,9 @@ describe("import the whole configuration", () => {
     fireEvent.click(screen.getByRole("button", { name: "Read against 1.13" }));
     await waitFor(() => expect(drops()).toHaveLength(1));
     expect(creates()).toHaveLength(2);
-    expect(creates()[1].key).toBe(creates()[0].key);
-    expect(sent.indexOf(creates()[1])).toBeLessThan(sent.indexOf(drops()[0]));
-    expect(creates()[0].key).not.toBe(sent[0].key);
+    expect(creates()[1]?.key).toBe(creates()[0]?.key);
+    expect(sent.findIndex((x) => x === creates()[1])).toBeLessThan(sent.findIndex((x) => x === drops()[0]));
+    expect(creates()[0]?.key).not.toBe(sent[0]?.key);
   });
 
   it("says why the import proposes the whole configuration when the machines give no settings", async () => {
