@@ -3139,6 +3139,11 @@ export interface ConfigImport {
      */
   readonly machineIds?: readonly string[];
   /**
+     * The Talos version whose defaults the machines' settings were asked to be read against; absent
+     * when the agent takes the one the cluster's configuration is closest to.
+     */
+  readonly contract?: TalosLine;
+  /**
      * Each machine asked for and whether it was read; empty until the agent sent the read.
      * @maxItems 256
      */
@@ -3217,6 +3222,24 @@ export const ConfigImportConflict = {
 } as const;
 
 /**
+ * How far one version's defaults are from a machine's configuration, as the agent measured.
+ */
+export interface ConfigImportContractSize {
+  contract: TalosLine;
+  /**
+     * Lines of settings the difference from that version's defaults takes.
+     * @minimum 0
+     */
+  lines: number;
+  /**
+     * True when the difference would hold a value Talos redacts: settings of that version would carry
+     * a secret, and an import against it gives no settings.
+     */
+  secret: boolean;
+  [key: string]: unknown;
+}
+
+/**
  * The fields a client sends to make an import.
  */
 export interface ConfigImportCreate {
@@ -3227,6 +3250,13 @@ export interface ConfigImportCreate {
      * @maxItems 256
      */
   machineIds?: string[];
+  /**
+     * Read the machines' settings against Talos's defaults of this version, a line this hub knows:
+     * the proposal in the settings form is then a difference from that base. Absent: the agent takes
+     * the version the cluster's configuration is closest to. An agent that cannot read against it
+     * says so per machine (unknownContract), and the settings form is not proposed.
+     */
+  contract?: TalosLine;
   [key: string]: unknown;
 }
 
@@ -3614,6 +3644,13 @@ export interface ConfigImportProposal {
   form: IntentForm;
   /** Only for the settings form: the contract of the Talos base the parts are a difference from. */
   contract?: TalosLine;
+  /**
+     * Only for the settings form: each version whose defaults the agent measured against the first
+     * control plane read, sorted, with how many lines of settings it leaves; the fewest is the
+     * version the cluster's configuration is closest to. One to import again with (contract).
+     * @maxItems 16
+     */
+  contracts?: ConfigImportContractSize[];
   /**
      * Only when the proposal was asked for in the settings form: whether settings could be proposed.
      * Absent otherwise. When it is not ready the proposal holds no parts and cannot be saved.

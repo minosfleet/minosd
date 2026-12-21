@@ -19,9 +19,9 @@ agent could already read against a named version; nothing asked it to.
   keeps it with the import, shows it, and offers it to the agent, which
   reads every machine's settings against that version's defaults.
 - The hub keeps a machine's settings only when they are of the version
-  asked for. Settings of another version (an agent that infers its own)
-  are dropped as `unknownContract`, and the settings form is not
-  proposed.
+  asked for. Settings of another version (a peer that answers with
+  another) are dropped as `unknownContract`, and the settings form is
+  not proposed.
 - The proposal in the settings form lists each version the agent
   measured, with its lines of settings and whether the settings would
   carry a secret (that version cannot be read against).

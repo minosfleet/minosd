@@ -122,3 +122,27 @@ func TestTheLinkHoldsAReadOnlyOfTheImportOfferedToTheSession(t *testing.T) {
 		t.Errorf("a machine of the import after its time: %v; want unknown", err)
 	}
 }
+
+// Both implementations take a contract the hub makes defaults for, show
+// it on the import, and refuse another line with 422.
+func TestAConfigImportNamesAContractBothImplementationsKnow(t *testing.T) {
+	eachBackend(t, func(t *testing.T, kind string) {
+		ctx := context.Background()
+		h := newHarnessOf(t, kind)
+		cl := createCluster(t, h, "contract-"+map[string]string{inMemory: "m", stored: "s"}[kind])
+		unknown, line := "1.99", "1.14"
+		bad, err := h.c.CreateConfigImportWithResponse(ctx, cl.Id, nil, client.ConfigImportCreate{Contract: &unknown})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "a line the hub does not know", bad.StatusCode(), http.StatusUnprocessableEntity, bad.Body)
+		ci, err := h.c.CreateConfigImportWithResponse(ctx, cl.Id, nil, client.ConfigImportCreate{Contract: &line})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "a known line", ci.StatusCode(), http.StatusCreated, ci.Body)
+		if got := ci.JSON201.Contract; got == nil || *got != line {
+			t.Errorf("the import shows the contract %v; want %s", got, line)
+		}
+	})
+}

@@ -182,7 +182,14 @@ func (l *ImportLink) Offer(ctx context.Context, q store.Queries, clusterID strin
 		return nil, l.announce(b), nil
 	}
 	r := open[i]
-	offer := &linkv1alpha1.ConfigImportOffer{Request: r.ID, Contract: r.Contract}
+	offer := &linkv1alpha1.ConfigImportOffer{Request: r.ID}
+	// Only a contract this hub knows goes to the agent, whose poll refuses
+	// a form it does not take. One it does not know (a row written by hand)
+	// is left out: the read's settings, of the agent's choice, are then
+	// not the contract asked for, and keepSettings drops them.
+	if talosbase.ContractNamed(r.Contract) != nil {
+		offer.Contract = r.Contract
+	}
 	if r.MachineIds.Valid {
 		var ids []string
 		if err := json.Unmarshal([]byte(r.MachineIds.String), &ids); err != nil {
@@ -523,9 +530,9 @@ func (l *ImportLink) keepSettings(clusterID, machineID, asked string, m *linkv1a
 	}
 	if talosbase.ContractNamed(m.GetContract()) == nil || (asked != "" && m.GetContract() != asked) {
 		// A contract this hub makes no base for (an agent of a newer
-		// machinery), or not the one asked for (an agent before the
-		// choice infers its own): the machine's text stays, its
-		// settings go.
+		// machinery), or not the one the import asked for (a peer that
+		// answers with another): the machine's text stays, its settings
+		// go.
 		im.SettingsReason = "unknownContract"
 		return
 	}
