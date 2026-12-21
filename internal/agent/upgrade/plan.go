@@ -87,6 +87,10 @@ func (r *run) plan(ctx context.Context, t Talos) (*entry, Reason) {
 		if en.step.FromVersion == "" {
 			en.step.FromVersion = reportedVersion(tag)
 		}
+		if tag == target && en.takenHeld {
+			en.heldAtTarget = true
+			continue
+		}
 		if tag == target {
 			// One the session taken over left installed was judged before
 			// the plan: this one runs the version without this request.

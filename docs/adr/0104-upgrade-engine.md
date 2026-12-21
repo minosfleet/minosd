@@ -48,3 +48,7 @@ passes only on `/readyz`.
 
 Later: 2026-12-07, [0121](0121-own-machine-handed-to-the-standby.md): with a standby pod the agent's own machine
 goes in its order, handed to the standby; without one it goes last.
+
+Later: 2026-12-22: the version is part of the gates after a boot, read in
+every round: a machine Talos takes back while they are waited for ends
+`rolledBackByTalos`.

@@ -158,6 +158,15 @@ func (e *Engine) triedOn(node string) *tried {
 	return e.tries[node]
 }
 
+// tryOpen says whether a change this process tried on the machine may still
+// be pending there. Once its window and the wait for Talos's rollback are
+// over it is not: Talos took it back, or another process of the agent kept
+// it (a session that took the request over), which this one never hears.
+func (e *Engine) tryOpen(node string) bool {
+	t := e.triedOn(node)
+	return t != nil && !e.cfg.Now().After(t.at.Add(t.window+e.cfg.RollbackWait))
+}
+
 func (e *Engine) remember(node string, t *tried) {
 	e.triesMu.Lock()
 	defer e.triesMu.Unlock()

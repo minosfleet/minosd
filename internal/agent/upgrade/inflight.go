@@ -29,7 +29,9 @@ func (r *run) inflight(ctx context.Context) bool {
 		default:
 			continue
 		}
-		if !en.chosen || en.step.State.final() {
+		// A held machine is part of a pause: nothing of it moves before a
+		// person resumed, also when it runs the target meanwhile.
+		if !en.chosen || en.step.State.final() || en.takenHeld {
 			continue
 		}
 		if !r.begin(ctx, en) {
