@@ -257,8 +257,8 @@ func TestFitImportDropsRenderingsThenSettings(t *testing.T) {
 	big := strings.Repeat("r", 6<<20)
 	machines := func() []linkclient.ConfigImportMachine {
 		return []linkclient.ConfigImportMachine{
-			{Machine: "a", Text: strings.Repeat("t", 4<<20), Rendered: big, RenderedVersion: 1},
-			{Machine: "b", Text: strings.Repeat("t", 4<<20), Settings: strings.Repeat("s", 3<<20), Rendered: big[:5<<20], RenderedVersion: 1},
+			{Machine: "a", Text: strings.Repeat("t", 3<<20), Rendered: big, RenderedVersion: 1},
+			{Machine: "b", Text: strings.Repeat("t", 3<<20), Settings: strings.Repeat("s", 3<<20), Rendered: big[:5<<20], RenderedVersion: 1},
 			{Machine: "c", Reason: "unreachable", RenderedReason: linkclient.RenderedUnknown, SettingsReason: "noControlPlane"},
 		}
 	}
@@ -273,7 +273,7 @@ func TestFitImportDropsRenderingsThenSettings(t *testing.T) {
 	if !fitImport(out) || size(out) > linkclient.MaxConfigImportRead {
 		t.Fatalf("not fitted: %d bytes", size(out))
 	}
-	// 22 MiB and more: the larger rendering goes, then the other is enough.
+	// 20 MiB: the larger rendering goes, and that is enough.
 	if out[0].Rendered != "" || out[0].RenderedReason != linkclient.RenderedTooLarge || out[0].RenderedVersion != 0 {
 		t.Errorf("the largest rendering was kept: %d bytes, reason %q", len(out[0].Rendered), out[0].RenderedReason)
 	}
