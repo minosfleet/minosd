@@ -279,11 +279,15 @@ test-tagged:
 #   TestTheWorstViewFitsTheHub               skipped under race: the memory of the worst view
 #   TestASearchOfAThousandMachines           the 50 ms budget of a search
 #   TestASnapshotOfTheLinkIsWhatTheAPIShows  the 2 s bound (10 s under race)
+#   TestReadImportNearTheBoundStaysWithinItWithReasons, TestReadImportHoldsTheRenderingsToTheReadsBound
+#                                            skipped under race: reads of a whole import's size
 NORACE_TESTS := \
   ./internal/hub/apiserver:TestAWideSnapshotIsDerivedInItsOwnSize \
   ./internal/hub/apiserver:TestTheWorstViewFitsTheHub \
   ./internal/api/conformance:TestASearchOfAThousandMachines \
-  ./internal/api/conformance:TestASnapshotOfTheLinkIsWhatTheAPIShows
+  ./internal/api/conformance:TestASnapshotOfTheLinkIsWhatTheAPIShows \
+  ./internal/agent/compare:TestReadImportNearTheBoundStaysWithinItWithReasons \
+  ./internal/agent/compare:TestReadImportHoldsTheRenderingsToTheReadsBound
 test-norace: test-tagged test-norace-named
 .PHONY: test-norace-named
 test-norace-named:
