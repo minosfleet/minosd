@@ -2,8 +2,7 @@
 
 Short records of the decisions that shape minosd: context, decision,
 consequences, dated when decided. A record not built yet says so. A
-later record that amends an earlier one is named in its "Later"
-paragraph and its status.
+later record that amends one is named in its "Later" paragraph.
 
 | ADR | Decision | Date | Status |
 |---|---|---|---|
@@ -14,9 +13,9 @@ paragraph and its status.
 | [0005](0005-api-first.md) | API first: TypeSpec, a committed OpenAPI 3.1 contract, generated Go | 2026-11-20 | accepted, refined by 0014 |
 | [0006](0006-one-binary-hub.md) | A hub: one static binary with its own HTTP API and a small store | 2026-11-20 | accepted, refined by 0016 and 0020 |
 | [0007](0007-license.md) | Apache License 2.0, open for good | 2026-11-20 | accepted |
-| [0008](0008-web-interface.md) | The web interface: a client-only React single-page application with a measured budget | 2026-11-20 | accepted, confirmed again on 2026-11-21, refined by 0031 and 0034 |
-| [0009](0009-first-release-observes.md) | The first release only observes | 2026-11-20 | accepted, refined by 0012, and by 0017 |
-| [0010](0010-talos-versions-and-names.md) | Supported Talos versions, and names | 2026-11-20 | accepted, refined by 0013, and by 0016 and 0018 |
+| [0008](0008-web-interface.md) | The web interface: a client-only React single-page application with a measured budget | 2026-11-20 | accepted, refined by 0031 and 0034 |
+| [0009](0009-first-release-observes.md) | The first release only observes | 2026-11-20 | accepted, refined by 0012 and 0017 |
+| [0010](0010-talos-versions-and-names.md) | Supported Talos versions, and names | 2026-11-20 | accepted, refined by 0013, 0016 and 0018 |
 | [0011](0011-sidero-link.md) | SideroLink for fresh machines and created clusters | 2026-11-20 | accepted |
 | [0012](0012-agent-holds-os-admin.md) | The agent holds os:admin inside the cluster; its certificate never leaves the pod | 2026-11-21 | accepted, amended by 0015 |
 | [0013](0013-what-detach-leaves.md) | Detach leaves what Talos itself creates for its feature, and says so | 2026-11-21 | accepted |
@@ -174,7 +173,7 @@ paragraph and its status.
 | [0170](0170-the-yaml-editor-is-codemirror.md) | The YAML editor is CodeMirror 6 | 2026-12-15 | accepted |
 | [0171](0171-read-views-colour-yaml-with-prism.md) | Read views colour YAML with Prism's tokenizer | 2026-12-15 | accepted |
 | [0172](0172-talos-fields-complete-in-the-editor.md) | Talos fields complete in the editor, from a read of the hub's schemas | 2026-12-15 | accepted |
-| [0173](0173-the-result-on-a-machine-is-its-yaml.md) | The result on a machine is its YAML, each field's line naming its part | 2026-12-15 | accepted, moved by 0211 |
+| [0173](0173-the-result-on-a-machine-is-its-yaml.md) | The result on a machine is its YAML, each field's line naming its part | 2026-12-15 | accepted |
 | [0174](0174-the-hub-serves-the-minosctl-of-its-release.md) | The hub serves the minosctl of its own release | 2026-12-16 | accepted |
 | [0175](0175-the-attach-line-checks-minosctl-against-the-release.md) | The attach line checks minosctl against sums of the release | 2026-12-16 | accepted |
 | [0176](0176-an-attach-link-is-claimed-by-the-run-that-uses-it.md) | An attach link is claimed by the run that uses it | 2026-12-16 | accepted |
