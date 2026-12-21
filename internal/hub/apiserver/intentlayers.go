@@ -65,18 +65,18 @@ func judgeLayer(v *server.IntentLayer, form server.IntentForm) {
 	}
 }
 
-// matchWholeForm refuses a match target on an intent of the whole or the
-// settings form.
-const matchWholeForm = "a layer that names its machine by keys (match) is of an intent of the patches form only; target the machine by its id"
+// matchWholeForm refuses a match target on an intent of the whole form.
+const matchWholeForm = "a layer that names its machine by keys (match) is of an intent of the patches or the settings form only; target the machine by its id"
 
 // layerProblem is the answer to a write the store would take but the
 // cluster cannot: a target that names no machine of it, or a full intent.
 // It is empty when the write may go on. old is the layer the write
-// replaces, or nil. A match target is of the patches form only: the whole
-// form's reports and renderings hold a layer for one machine to the hub's
-// own ids.
+// replaces, or nil. A match target is of the patches and the settings
+// form only: the whole form's renderings (RenderFor) hold a layer for one
+// machine to the hub's own ids. The settings form's reports and renderings
+// hold it to the machine the agent matched it to (intentSet.machineOf).
 func layerProblem(ctx context.Context, q store.Queries, clusterID string, form server.IntentForm, target intent.LayerTarget, text string, old *store.IntentLayer) (status int, detail string, err error) {
-	if target.Match != nil && form != server.IntentFormPatches {
+	if target.Match != nil && form == server.IntentFormWhole {
 		return 422, matchWholeForm, nil
 	}
 	if target.MachineID != "" {
@@ -233,7 +233,7 @@ func (s *Server) CreateIntentLayer(ctx context.Context, req server.CreateIntentL
 		if err != nil {
 			return err
 		}
-		if bad == "" && target.Match != nil && form != server.IntentFormPatches {
+		if bad == "" && target.Match != nil && form == server.IntentFormWhole {
 			// Said before the text is judged: the target is wrong whatever
 			// the text holds.
 			bad = matchWholeForm
@@ -388,7 +388,7 @@ func (s *Server) ReplaceIntentLayer(ctx context.Context, req server.ReplaceInten
 		if err != nil {
 			return err
 		}
-		if bad == "" && target.Match != nil && form != server.IntentFormPatches {
+		if bad == "" && target.Match != nil && form == server.IntentFormWhole {
 			// Said before the text is judged: the target is wrong whatever
 			// the text holds.
 			bad = matchWholeForm

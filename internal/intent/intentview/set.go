@@ -26,6 +26,13 @@ type SetLayer struct {
 	Patches  string
 	// Removals are the fields the layer removes (the revert of an apply).
 	Removals []core.Removal
+	// Keyed says that the layer names its machine by keys, held to
+	// Machine: the machine the agent matched it to, "" for none. A reach
+	// reads such a layer as one for that machine alone, or for none. Only
+	// the hub's renderings of the settings form set it; a keyed layer
+	// without it is read as a labels layer, decided in the cluster.
+	Keyed   bool
+	Machine string
 }
 
 // OrderLayers sorts layers in the order they take effect: by rank, then
@@ -272,6 +279,8 @@ type setReachLayer struct {
 	role    server.MachineRole
 	machine string
 	labels  bool
+	// keyed: a layer held to machine by its keys, or to none.
+	keyed bool
 }
 
 // NewSetReach reads the kept targets of a set's layers; a target that
@@ -279,6 +288,10 @@ type setReachLayer struct {
 func NewSetReach(layers []SetLayer, machines []server.Machine) SetReach {
 	r := SetReach{layers: map[string]setReachLayer{}, machines: machines}
 	for _, l := range layers {
+		if l.Keyed {
+			r.layers[l.ID] = setReachLayer{machine: l.Machine, keyed: true}
+			continue
+		}
 		t, _, err := StoredTarget(l.Target)
 		if err != nil {
 			r.layers[l.ID] = setReachLayer{labels: true}
@@ -306,6 +319,8 @@ func (r SetReach) Reaches(layerID string, m server.Machine) bool {
 	switch {
 	case layerID == "" || !ok || l.labels:
 		return true
+	case l.keyed:
+		return l.machine != "" && l.machine == m.Id
 	case l.machine != "":
 		return l.machine == m.Id
 	default:
@@ -464,7 +479,7 @@ func RoleReached(layers []SetLayer, machines []server.Machine, m server.Machine)
 	r := NewSetReach(layers, machines)
 	out := []string{}
 	for _, l := range layers {
-		if rl := r.layers[l.ID]; !rl.labels && rl.machine == "" && r.Reaches(l.ID, m) {
+		if rl := r.layers[l.ID]; !rl.labels && !rl.keyed && rl.machine == "" && r.Reaches(l.ID, m) {
 			out = append(out, l.ID)
 		}
 	}
