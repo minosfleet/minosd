@@ -462,7 +462,7 @@ function Proposal({
                 {x.contract} · {plural(x.lines, "line")}{" "}
                 {x.contract === p.contract ? (
                   <span className="dim">this proposal</span>
-                ) : x.secret ? (
+                ) : x.refused ? (
                   <span className="dim">would carry a secret</span>
                 ) : (
                   <button type="button" className="btn sm" disabled={held} onClick={() => readAgainst(x.contract)}>

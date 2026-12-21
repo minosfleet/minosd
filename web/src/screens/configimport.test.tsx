@@ -198,9 +198,9 @@ describe("import the whole configuration", () => {
       contract: "1.14",
       settings: { state: "ready" },
       contracts: [
-        { contract: "1.12", lines: 236, secret: true },
-        { contract: "1.13", lines: 233, secret: false },
-        { contract: "1.14", lines: 24, secret: false },
+        { contract: "1.12", lines: 236, refused: true },
+        { contract: "1.13", lines: 233, refused: false },
+        { contract: "1.14", lines: 24, refused: false },
       ],
       parts: [{ patches: "machine:\n  sysctls:\n    a: \"1\"\n", paths: 1, machines: 2 }],
     };

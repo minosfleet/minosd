@@ -5217,9 +5217,9 @@ type ConfigImportContractSize struct {
 	// Lines Lines of settings the difference from that version's defaults takes.
 	Lines int32 `json:"lines"`
 
-	// Secret True when the difference would hold a value Talos redacts: settings of that version would carry
-	// a secret, and an import against it gives no settings.
-	Secret bool `json:"secret"`
+	// Refused True when the hub would refuse the settings of that version: the difference would hold a value
+	// Talos redacts, and an import against it gives no settings.
+	Refused bool `json:"refused"`
 }
 
 // ConfigImportCreate The fields a client sends to make an import.

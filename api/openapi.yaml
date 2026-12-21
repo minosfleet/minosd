@@ -10721,7 +10721,7 @@ components:
       required:
         - contract
         - lines
-        - secret
+        - refused
       properties:
         contract:
           $ref: '#/components/schemas/TalosLine'
@@ -10730,11 +10730,11 @@ components:
           format: int32
           minimum: 0
           description: Lines of settings the difference from that version's defaults takes.
-        secret:
+        refused:
           type: boolean
           description: |-
-            True when the difference would hold a value Talos redacts: settings of that version would carry
-            a secret, and an import against it gives no settings.
+            True when the hub would refuse the settings of that version: the difference would hold a value
+            Talos redacts, and an import against it gives no settings.
       unevaluatedProperties:
         not: {}
       description: How far one version's defaults are from a machine's configuration, as the agent measured.
