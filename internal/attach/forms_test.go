@@ -1460,3 +1460,103 @@ func TestTwoAttachesAtOnce(t *testing.T) {
 		t.Errorf("attach again: %v", err)
 	}
 }
+
+// attachedThree is attached on a cluster with three control plane machines.
+func attachedThree(t *testing.T) (*fakeCluster, *Access) {
+	t.Helper()
+	f, a, _, _ := attachedWith(t, "v1.14.5", func(f *fakeCluster) {
+		for _, n := range []Node{{Name: "cp-2", Address: "10.6.0.4"}, {Name: "cp-3", Address: "10.6.0.5"}} {
+			n.ControlPlane, n.Talos = true, "v1.14.5"
+			f.nodes = append(f.nodes, n)
+			f.conf[n.Address] = &nodeConf{}
+		}
+	})
+	return f, a
+}
+
+// TestDetachGoesOnAfterAMachineRefusesItsPatch: one machine that does not
+// take its patch, in this run and the next, does not keep detach from the
+// others. It is named, with the patch to apply by hand, and the record stays
+// until it is back too.
+func TestDetachGoesOnAfterAMachineRefusesItsPatch(t *testing.T) {
+	f, a := attachedThree(t)
+	refuses := "--nodes " + cp1 + " patch machineconfig"
+	for run := 1; run <= 3; run++ {
+		f.failOn = refuses
+		if run == 3 {
+			f.failOn = ""
+		}
+		plan, err := a.BuildPlan(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		err = a.Detach(context.Background(), plan, &out)
+		for _, addr := range []string{"10.6.0.4", "10.6.0.5"} {
+			if f.state(addr).Enabled {
+				t.Errorf("run %d: %s still lets the namespace in", run, addr)
+			}
+		}
+		if run == 3 {
+			if err != nil || f.state(cp1).Enabled || f.nsExists {
+				t.Errorf("the last run: %v, the machine on: %v, the namespace there: %v\n%s", err, f.state(cp1).Enabled, f.nsExists, out.String())
+			}
+			break
+		}
+		var left *ConfigLeftError
+		if !errors.As(err, &left) || len(left.Machines) != 1 || !strings.HasPrefix(left.Machines[0], cp1+" (cp-1,") {
+			t.Errorf("run %d: %v", run, err)
+		}
+		for _, want := range []string{"COULD NOT put back the Talos configuration of " + cp1, "-n " + cp1 + " patch machineconfig --patch @1.yaml --mode=no-reboot", "$patch: delete"} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("run %d: detach does not say %q:\n%s", run, want, out.String())
+			}
+		}
+		if !f.has("ConfigMap", RecordConfigMap) {
+			t.Fatalf("run %d: the record is gone while a machine is not back", run)
+		}
+	}
+}
+
+// TestDetachNamesTheMachinesItDidNotComeTo: what ends the step early leaves
+// machines as they are, and detach names each with its patch.
+func TestDetachNamesTheMachinesItDidNotComeTo(t *testing.T) {
+	for name, c := range map[string]struct {
+		before string
+		do     func(f *fakeCluster, cancel func())
+		left   []string
+		inErr  bool
+	}{
+		"interrupted": {"--nodes " + cp1 + " patch machineconfig", func(_ *fakeCluster, cancel func()) { cancel() }, []string{"10.6.0.4", "10.6.0.5"}, true},
+		"the label is lost": {"--nodes 10.6.0.4 get kubernetesaccessconfig", func(f *fakeCluster, _ func()) { f.nsLabeled = false },
+			[]string{"10.6.0.4", "10.6.0.5"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, a := attachedThree(t)
+			plan, err := a.BuildPlan(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			d := &during{fakeCluster: f, before: c.before, do: func() { c.do(f, cancel) }}
+			a.Runner = d
+			var out bytes.Buffer
+			err = a.Detach(ctx, plan, &out)
+			if err == nil || !d.done {
+				t.Fatalf("detach returned %v; the change was made: %v", err, d.done)
+			}
+			for _, addr := range c.left {
+				if !f.state(addr).Enabled {
+					t.Errorf("%s was changed after the stop", addr)
+				}
+				if !strings.Contains(out.String(), "DID NOT come to the Talos configuration of "+addr) || !strings.Contains(out.String(), "-n "+addr+" patch machineconfig") {
+					t.Errorf("%s is not named with its patch:\n%s", addr, out.String())
+				}
+				if strings.Contains(err.Error(), addr) != c.inErr {
+					t.Errorf("the error names %s: %v", addr, err)
+				}
+			}
+		})
+	}
+}
