@@ -242,6 +242,7 @@ function Declared({ m, q }: { m: Machine; q: { data?: IntentReport; isError: boo
                   <td className="mono wrap">
                     {p.document === "v1alpha1" ? p.path : `${p.document}: ${p.path}`}
                     {p.message && <small className="sub2">{p.message}</small>}
+                    {p.state === "extra" && p.talosDefault && <small className="sub2">No setting names it: the next apply puts Talos&apos;s default back.</small>}
                   </td>
                   <td className="r">
                     <Status tone={s.tone} word={s.word} />

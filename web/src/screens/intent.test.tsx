@@ -652,6 +652,20 @@ describe("elsewhere in the console", () => {
     await act(() => new Promise((r) => setTimeout(r, 10)));
   });
 
+  it("says of a path only the machine holds, where no setting names it, that the next apply puts Talos's default back", async () => {
+    reports = baseReports.map((r, i) =>
+      i === 1 ? { ...r, paths: [...r.paths, { document: "v1alpha1", path: "machine.features.hostDNS.forwardKubeDNSToHost", state: "extra", talosDefault: true }, { document: "v1alpha1", path: "machine.sysctls.x", state: "extra" }] } : r,
+    );
+    hub();
+    show("/machines/mc-2");
+    const block = await screen.findByRole("table", { name: "Paths on this machine" });
+    const back = within(block).getByText("machine.features.hostDNS.forwardKubeDNSToHost").closest("tr") as HTMLElement;
+    expect(back.textContent).toContain("the next apply puts Talos's default back");
+    const other = within(block).getByText("machine.sysctls.x").closest("tr") as HTMLElement;
+    expect(other.textContent).not.toContain("Talos's default");
+    await act(() => new Promise((r) => setTimeout(r, 10)));
+  });
+
   it("shows no block on a machine never compared", async () => {
     declared = null;
     hub();
