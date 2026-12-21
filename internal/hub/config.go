@@ -332,6 +332,11 @@ func LoadConfig(args []string, getenv func(string) string, usage io.Writer) (*Co
 	for _, s := range settings {
 		given[s.name] = fs.String(s.name, s.def, s.usage+"; also "+envName(s.name))
 	}
+	fs.Usage = func() {
+		_, _ = fmt.Fprint(usage, "Usage of minosd:\n"+
+			"An empty variable counts as not set: to empty a setting, give the flag or the file an empty value.\n")
+		fs.PrintDefaults()
+	}
 	if err := fs.Parse(args); err != nil {
 		return nil, err
 	}
@@ -447,6 +452,8 @@ var errVersion = errors.New("version requested")
 // IsVersionRequest reports whether err is the request for the version.
 func IsVersionRequest(err error) bool { return errors.Is(err, errVersion) }
 
+// lookup reads a variable. An empty one counts as not set: a container or a
+// chart often passes on variables nobody gave a value.
 func lookup(getenv func(string) string, name string) (string, bool) {
 	v := getenv(name)
 	return v, v != ""
