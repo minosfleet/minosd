@@ -9,6 +9,7 @@
 import type { ApplyWarning, ApplyWarningsLine, IntentReport } from "../api/gen/minosd.schemas";
 
 import { lineOf } from "./applyWarnings";
+import { plural } from "./format";
 
 export type Effect = "invalid" | "restarts" | "later" | "inPlace" | "none" | "notCompared";
 
@@ -35,6 +36,8 @@ export interface MachinePlan {
   changes: string[];
   /** Every warning of the changed paths, in the hub's order of each path. */
   warnings: ApplyWarning[];
+  /** Fields only the machine holds, which its agent counted and did not name. */
+  unnamed?: number;
 }
 
 function key(document: string, path: string | undefined): string {
@@ -61,7 +64,7 @@ export function planByEffect(reports: readonly IntentReport[], lines: readonly A
       return { ...base, effect: "invalid", changes: r.paths.filter((p) => p.state === "invalid").map((p) => key(p.document, p.path)) };
     }
     const changed = r.paths.filter((p) => p.state === "differs" || p.state === "absent" || p.state === "extra");
-    if (!changed.length) {
+    if (!changed.length && !r.unnamedExtra) {
       return { ...base, effect: "none" };
     }
     const onLine = warned.get(lineOf(r.talosVersion));
@@ -72,6 +75,10 @@ export function planByEffect(reports: readonly IntentReport[], lines: readonly A
       return k;
     });
     const warnings = [...words];
+    // The hub refuses an apply to such a machine: what it would do to the unnamed fields cannot be told.
+    if (r.unnamedExtra) {
+      return { ...base, effect: "notCompared", changes, warnings, unnamed: r.unnamedExtra };
+    }
     const effect: Effect = warnings.some((w) => RESTARTS.includes(w)) ? "restarts" : warnings.some((w) => LATER.includes(w)) ? "later" : "inPlace";
     return { ...base, effect, changes, warnings };
   });
@@ -89,5 +96,5 @@ export function effectDetail(p: MachinePlan): string {
       .map((w) => ({ nextBoot: "at the next reboot", nextEtcdStart: "when etcd starts again", nextUpgrade: "at the next Talos upgrade" })[w as "nextBoot"])
       .join(", ");
   }
-  return "";
+  return p.unnamed ? `${plural(p.unnamed, "field")} only on the machine, not named` : "";
 }

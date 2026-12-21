@@ -7,7 +7,7 @@ import { Link } from "react-router";
 
 import type { Cluster, ClusterIntent, IntentPathSummary, IntentReport, Machine } from "../api/gen/minosd.schemas";
 import { ago, count, plural } from "../lib/format";
-import { isOff, movedFor, movedText, pathKey, reasonWords, states, worstOf } from "../lib/intent";
+import { isOff, movedFor, movedText, offOf, pathKey, reasonWords, states, worstOf } from "../lib/intent";
 import { declaredFor, partKey, roleWords, type Part } from "../lib/layers";
 import { useNow } from "../lib/useNow";
 import { Icon } from "../shell/icons";
@@ -133,7 +133,7 @@ function Reach({
             const r = by.get(m.id);
             const { on, paths, nothing } = declaredFor(parts, items, m, r);
             const w = r ? worstOf(r) : "notCompared";
-            const off = r?.paths.filter((x) => x.state !== "matches") ?? [];
+            const off = offOf(r);
             const tone = notCovered(m.id) ? "warn" : w === "notCompared" ? "off" : stateOf(w).tone;
             return (
               <tr key={m.id} className={tone === "crit" ? "bad" : tone === "warn" ? "warnr" : undefined}>
@@ -179,11 +179,11 @@ function Reach({
                     <Status tone="off" word="not compared" />
                   ) : r.comparison === "outdated" ? (
                     <Status tone="off" word={`compared with version ${r.intentVersion ?? "?"}`} />
-                  ) : off.length ? (
+                  ) : off.n ? (
                     <>
-                      <Status tone={tone} word={`${count(off.length)} ${stateOf(w).word}`} />{" "}
+                      <Status tone={tone} word={`${count(off.n)} ${stateOf(w).word}`} />{" "}
                       <span className="mono dim" data-row>
-                        {off[0]?.path}
+                        {off.named[0]?.path}
                       </span>
                     </>
                   ) : (

@@ -30,7 +30,7 @@ import { isLive, viewState } from "../lib/tone";
 import { readFailureWords } from "../lib/readfailure";
 import { useNow } from "../lib/useNow";
 import { loadFiles, withFiles } from "../lib/minosctl";
-import { isOff, states, worstOf } from "../lib/intent";
+import { isOff, offOf, states, worstOf } from "../lib/intent";
 import { declaredFor, inOrder, type Part, matchedWords, partStates, rankOf, reaches, roleWords, targetWords } from "../lib/layers";
 import { Icon } from "../shell/icons";
 import { useScreenKey } from "../shell/keys";
@@ -416,8 +416,8 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
       </FirstLine>
       {described && <DescriptionCard c={c} d={described} machines={machines.data?.items ?? []} operator={operator} />}
       {differing.slice(0, BANDS).map((r) => {
-        const off = r.paths.filter((x) => x.state !== "matches");
-        const changed = off.some((x) => x.changedOnMachine);
+        const off = offOf(r);
+        const changed = off.named.some((x) => x.changedOnMachine);
         return (
           <Alert
             key={r.machineId}
@@ -450,11 +450,11 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
             }
           >
             <p>
-              {plural(off.length, "path")}
+              {plural(off.n, "path")}
               {changed ? ", changed on the machine" : ""}
-              {off[0] && (
+              {off.named[0] && (
                 <>
-                  : <span className="mono" data-row>{off[0].path || off[0].document}</span>
+                  : <span className="mono" data-row>{off.named[0].path || off.named[0].document}</span>
                 </>
               )}
             </p>

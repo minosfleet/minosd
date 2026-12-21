@@ -32,6 +32,16 @@ export function worstOf(r: IntentReport): ShownState | "notCompared" {
   return "matches";
 }
 
+/**
+ * The paths of a report that do not match, and how many they are with the
+ * fields the agent counted and did not name: those are in no path, so a
+ * count of the paths alone would say "0" of a machine that differs.
+ */
+export function offOf(r: IntentReport | undefined): { n: number; named: IntentPathResult[] } {
+  const named = (r?.paths ?? []).filter((x) => x.state !== "matches");
+  return { n: named.length + (r?.unnamedExtra ?? 0), named };
+}
+
 /** Why a part was refused, in a few words. Never a value of the text: the hub sends none. */
 export function reasonWords(reason: IntentRefusalReason | string): string {
   switch (reason) {

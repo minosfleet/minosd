@@ -419,6 +419,21 @@ describe("the Intent tab when a read fails", () => {
   });
 });
 
+describe("fields a machine's report counts and does not name", () => {
+  // The agent of a cluster that forbids config imports says how many fields only the machine holds, and none of them.
+  const three = () => baseReports.map((r) => ({ ...r, paths: r.paths.map((p) => ({ document: p.document, path: p.path, state: "matches" })), ...(r.machineId === "mc-2" ? { unnamedExtra: 3 } : {}) }));
+
+  it("are counted in the machine's row, which never says it matches", async () => {
+    reports = three();
+    hub();
+    show("/clusters/cl-a/intent?view=differences");
+    const table = await screen.findByRole("table", { name: "What reaches each machine" });
+    const row = within(table).getByText("alpha-w-001").closest("tr");
+    expect(row?.textContent).toContain("3 set only on the machine");
+    expect(row?.textContent).not.toContain("matches");
+  });
+});
+
 describe("the Intent tab of a cluster whose agent is away", () => {
   for (const state of ["detached", "disconnected"] as const) {
     it(`says the comparison is the last one, when it was, and that the cluster is ${state}`, async () => {

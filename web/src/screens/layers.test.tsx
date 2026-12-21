@@ -540,6 +540,9 @@ describe("a machine's Patches tab", () => {
 });
 
 describe("a machine's patches, when a read fails or the report counts fields it does not name", () => {
+  const mine = (over: object) => ({ machineId: "mc-2", clusterId: "cl-a", hostname: "alpha-w-001", comparison: "current", intentVersion: 4, talosVersion: "v1.14.5", reportedAt: now, paths: [], ...over });
+  const text = { position: 1, document: "v1alpha1", path: "machine.time.servers", matches: 1, differs: 0, absent: 0, invalid: 0, notCompared: 0 };
+
   it("says the patches were not read, not that none reaches the machine", async () => {
     layersOnly = true;
     failing = { "/clusters/cl-a/intent/layers": 503 };
@@ -556,6 +559,22 @@ describe("a machine's patches, when a read fails or the report counts fields it 
     const table = await screen.findByRole("table", { name: "Patches that reach this machine" });
     await waitFor(() => expect(table.textContent).toContain("The hub did not answer."));
     expect(table.textContent).not.toContain("No layer for the role");
+  });
+
+  it("counts the paths only the machine has as that, never as absent, with those counted and not named", async () => {
+    byLayer = { paths: [text], reports: [], mine: mine({ paths: [{ document: "v1alpha1", path: "machine.sysctls", state: "extra" }], unnamedExtra: 3 }) };
+    hub();
+    const { container } = show("/machines/mc-2/patches");
+    await waitFor(() => expect(container.querySelector(".mp-s b")?.textContent).toBe("Set only on the machine: 4 paths"));
+  });
+
+  it("counts them in the machine's band on the configuration page", async () => {
+    cluster = manage;
+    byLayer = { paths: [text], reports: [mine({ unnamedExtra: 3 })], mine: mine({}) };
+    hub();
+    show("/clusters/cl-a/intent");
+    const band = (await screen.findByRole("button", { name: "Apply to alpha-w-001 alone…" })).closest(".alert");
+    expect(band?.textContent).toContain("3 paths");
   });
 
   it("keeps the patch being typed when a later read of the machine fails, and says so", async () => {
