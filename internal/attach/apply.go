@@ -593,6 +593,11 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 	if err := refuseForeignOutside(outsideBefore); err != nil {
 		return fmt.Errorf("%w. %s", err, noMachine)
 	}
+	for _, e := range outsideBefore {
+		if e.Terminating {
+			return fmt.Errorf("%s%s is not gone yet: what attach applies onto it would go with it. Attach again when it is gone. %s", e.ref(), held(e), noMachine)
+		}
+	}
 	// The manage mode's objects outside the namespace (ClusterWide): attach
 	// never applies them, and does not go on over them, as it does not over
 	// the manage mode's Role.
