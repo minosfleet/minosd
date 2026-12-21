@@ -47,3 +47,6 @@ Nodes of one machine conflict. Loopback addresses are not asked.
 
 Later: control planes are also found without the API servers' addresses
 ([0199](0199-control-planes-without-the-api-servers-addresses.md)).
+
+Later: 2026-12-22: machines discovery still names keep its host names
+when shown.

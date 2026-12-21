@@ -3,8 +3,10 @@ package observe
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/netip"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -879,5 +881,61 @@ func TestTheLogSaysWhatTheAddressesAre(t *testing.T) {
 	c2.sayAPIServers(saying{f, addrsHeld}, 2, nil)
 	if s := said(); s != "" {
 		t.Errorf("held from the start logged: %q", s)
+	}
+}
+
+// Discovery's member names are full names and its machines have a second
+// network. One worker is gone for more than half an hour: discovery forgot
+// it, and its Node stays. The others did not change and are shown as they
+// were; the gone one is shown by its Node, and the list is still refused by
+// the engines. A member that lacks the Node's address is not taken for the
+// Node's machine, and one that says another role gives none.
+func TestAGoneMachineDoesNotRenameTheOthers(t *testing.T) {
+	full := func(id string, cp bool, as ...string) Member {
+		m := Member{ID: id, Hostname: id + ".corp.example", MachineType: MachineTypeWorker, ControlPlane: cp, Addresses: addrs(as...)}
+		if cp {
+			m.MachineType = MachineTypeControlPlane
+		}
+		return m
+	}
+	for name, cps := range map[string][]netip.Addr{"the API servers' addresses are held": addrs("10.0.0.1"), "they are not": nil} {
+		t.Run(name, func(t *testing.T) {
+			src := &fakeSight{
+				cps:     cps,
+				members: []Member{full("cp1", true, "10.0.0.1", "10.9.0.1"), full("w1", false, "10.0.0.2", "10.9.0.2"), full("w2", false, "10.0.0.3", "10.9.0.3")},
+				etcd:    map[string][]EtcdMember{"10.0.0.1": {{ID: 1, Hostname: "cp1"}}},
+				types:   map[string]string{"10.0.0.1": "controlplane", "10.0.0.2": "worker"},
+			}
+			nodes := &fakeNodes{list: []KubeNode{
+				{Name: "cp1", InternalIPs: addrs("10.0.0.1")}, {Name: "w1", InternalIPs: addrs("10.0.0.2")}, {Name: "w2", InternalIPs: addrs("10.0.0.3")}}}
+			see := func(wantErr error) map[string]string {
+				t.Helper()
+				ms, err := listMachines(context.Background(), src, nodes)
+				if !errors.Is(err, wantErr) || (wantErr == nil) != (err == nil) {
+					t.Fatalf("err = %v, want %v", err, wantErr)
+				}
+				out := map[string]string{}
+				for _, m := range ms {
+					out[m.ID] = fmt.Sprintf("%s %v controlPlane=%v", m.Hostname, m.Addresses, m.ControlPlane)
+				}
+				return out
+			}
+			before := see(nil)
+			src.members = src.members[:2]
+			after := see(ErrRolesUnconfirmed)
+			before["w2"] = "w2 [10.0.0.3] controlPlane=false"
+			if !reflect.DeepEqual(after, before) {
+				t.Errorf("after w2 went the machines are\n%v\nwant\n%v", after, before)
+			}
+
+			src.members = []Member{full("cp1", true, "10.0.0.1", "10.9.0.1"), full("w1", true, "10.9.0.2")}
+			if got := see(ErrRolesUnconfirmed)["w1"]; got != "w1 [10.0.0.2] controlPlane=false" {
+				t.Errorf("a member without its Node's address is taken for its machine: %s", got)
+			}
+			src.members[1] = full("w1", true, "10.0.0.2", "10.9.0.2")
+			if got := see(ErrRolesUnconfirmed)["w1"]; got != "w1.corp.example [10.0.0.2 10.9.0.2] controlPlane=false" {
+				t.Errorf("a member's own word gave its machine a role: %s", got)
+			}
+		})
 	}
 }
