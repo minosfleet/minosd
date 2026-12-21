@@ -125,7 +125,10 @@ func privateKeyAt(q string) []int {
 			for a := range 4 {
 				run := q[start+a : end]
 				run = run[:len(run)/4*4]
-				if b, err := base64.StdEncoding.DecodeString(run); err == nil && len(privateKeyAtOnce(squeeze(string(b)))) > 0 {
+				// What decodes before an error counts: a run may end in more
+				// "=" than its padding (a line of them under the value).
+				b, _ := base64.StdEncoding.DecodeString(run)
+				if len(privateKeyAtOnce(squeeze(string(b)))) > 0 {
 					out = append(out, start)
 					break
 				}

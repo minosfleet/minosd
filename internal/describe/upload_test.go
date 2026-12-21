@@ -10,7 +10,7 @@ import (
 
 // exampleUpload is the example description as a push sends it, its
 // control plane named by serial: a hub refuses a UUID.
-func exampleUpload(t *testing.T) Upload {
+func exampleUpload(t testing.TB) Upload {
 	t.Helper()
 	dir := filepath.Join("testdata", "example")
 	u := Upload{File: "cluster.yaml"}

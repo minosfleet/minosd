@@ -512,6 +512,28 @@ fuzz-link:
 	@go test -count=1 -run '^$$' -fuzz '^FuzzTheLink$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 20x ./internal/link/ || { \
 	  status=$$?; for f in $(FUZZ_LINK_CORPUS)/*; do [ -f "$$f" ] && { echo "== $$f"; cat "$$f"; }; done; exit $$status; }
 
+# Every fuzz target of the module, FUZZTIME each, one after another: what
+# the hub and the agent take from others (an owner's intent, a machine's
+# configuration, a description, the agent link). All run even when one
+# fails, and each failing input is printed: committed under the package's
+# testdata/fuzz/ with the fix, it runs in every "go test" from then on.
+# The targets are found in the sources, so a new one is never left out.
+# "go test" builds each package once; FUZZ=REGEX picks targets by "package name".
+FUZZ ?= .
+.PHONY: fuzz
+fuzz:
+	@targets=$$(grep -rnoE '^func Fuzz[A-Za-z0-9_]+' --include='*_test.go' internal cmd web/*.go web/devserver \
+	  | sed -E 's#^(.*)/[^/]+:[0-9]+:func (Fuzz.*)$$#./\1 \2#' | grep -E -- '$(FUZZ)' | sort); \
+	[ -n "$$targets" ] || { echo "fuzz: no target matches FUZZ=$(FUZZ)"; exit 1; }; \
+	echo "$$targets" | { rc=0; n=0; while read -r pkg name; do n=$$((n + 1)); \
+	  echo "fuzz: $$name in $$pkg for $(FUZZTIME)"; \
+	  before=$$(ls "$$pkg/testdata/fuzz/$$name" 2>/dev/null | sort); \
+	  go test -count=1 -run '^$$' -fuzz "^$$name\$$" -fuzztime $(FUZZTIME) -fuzzminimizetime 20x "$$pkg" </dev/null || { rc=1; \
+	    echo "fuzz: $$name FAILED"; \
+	    for f in $$(ls "$$pkg/testdata/fuzz/$$name" 2>/dev/null); do \
+	      echo "$$before" | grep -qxF "$$f" || { echo "== $$pkg/testdata/fuzz/$$name/$$f"; cat "$$pkg/testdata/fuzz/$$name/$$f"; }; done; }; \
+	done; echo "fuzz: $$n targets"; exit $$rc; }
+
 # A measurement, not a check: what a commit of the store costs on the disk
 # under MINOSD_COMMIT_COST_DIR (default: the temporary directory), and what
 # the hub takes to publish the snapshot of a cluster of 200 machines there.

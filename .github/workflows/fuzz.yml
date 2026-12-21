@@ -1,0 +1,55 @@
+# Searches for inputs that break what the hub and the agent take from
+# others: "make fuzz", every fuzz target of the module. A pull request that
+# touches the code they test gets a short search; once a week each target
+# is searched for longer. The targets' seeds and every input found before
+# run in every "go test" of the ci workflow, which is the check a merge
+# needs. This search is random, so it is not one: what it finds in code a
+# pull request did not touch must not hold that request.
+#
+# A failing input is printed in the log of the step.
+name: fuzz
+
+on:
+  pull_request:
+    paths:
+      - internal/intent/**
+      - internal/describe/**
+      - internal/link/**
+      - internal/talosbase/**
+      - internal/agent/allowlist/**
+      - go.mod
+      - go.sum
+      - Makefile
+      - .github/workflows/fuzz.yml
+  schedule:
+    - cron: "23 3 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  fuzz:
+    name: make fuzz
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The toolchain directive of go.mod selects the Go version.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # Fuzzing builds with coverage of its own: a cache saved here
+          # would be of no use to the other jobs.
+          cache: false
+
+      - run: make fuzz FUZZTIME="$FUZZTIME"
+        env:
+          FUZZTIME: ${{ github.event_name == 'pull_request' && '45s' || '15m' }}
