@@ -251,6 +251,23 @@ func (a queries) UpsertIntentMatch(ctx context.Context, m store.IntentMatch) err
 	return wrap(a.q.UpsertIntentMatch(ctx, db.UpsertIntentMatchParams(m)))
 }
 
+func (a queries) UpsertIntentMemberMatch(ctx context.Context, m store.IntentMemberMatch) error {
+	return wrap(a.q.UpsertIntentMemberMatch(ctx, db.UpsertIntentMemberMatchParams(m)))
+}
+
+func (a queries) ListIntentMemberMatches(ctx context.Context, clusterID string) ([]store.IntentMemberMatch, error) {
+	r, err := a.q.ListIntentMemberMatches(ctx, clusterID)
+	return many(r, err, func(m db.ClusterIntentMemberMatch) store.IntentMemberMatch { return store.IntentMemberMatch(m) })
+}
+
+func (a queries) DeleteIntentMemberMatch(ctx context.Context, clusterID, memberID string) (bool, error) {
+	return found(a.q.DeleteIntentMemberMatch(ctx, db.DeleteIntentMemberMatchParams{ClusterID: clusterID, MemberID: memberID}))
+}
+
+func (a queries) SetClusterAgentIntentMembers(ctx context.Context, id string, epoch int64) (bool, error) {
+	return found(a.q.SetClusterAgentIntentMembers(ctx, db.SetClusterAgentIntentMembersParams{AgentIntentMembersEpoch: epoch, ID: id}))
+}
+
 func (a queries) ListIntentMatches(ctx context.Context, clusterID string) ([]store.IntentMatch, error) {
 	r, err := a.q.ListIntentMatches(ctx, clusterID)
 	return many(r, err, toIntentMatch)
@@ -299,6 +316,7 @@ func (a queries) PutClusterIntent(ctx context.Context, i store.ClusterIntent) er
 	if err := a.q.InsertClusterIntentHistory(ctx, db.InsertClusterIntentHistoryParams{
 		ClusterID: i.ClusterID, Version: i.Version, Patches: i.Patches, Digest: i.Digest,
 		SavedByKind: i.SavedByKind, SavedByID: i.SavedByID, SavedAt: i.SavedAt, Layers: string(kept), Removals: i.Removals, Form: i.Form, MachineIds: i.MachineIds, Contract: i.Contract,
+		Members: i.Members, CoversBy: i.CoversBy,
 	}); err != nil {
 		return wrap(err)
 	}
@@ -312,7 +330,8 @@ func (a queries) GetIntentVersion(ctx context.Context, clusterID string, version
 		return store.IntentVersion{}, wrap(err)
 	}
 	v := store.IntentVersion{ClusterID: r.ClusterID, Version: r.Version, Patches: r.Patches, Digest: r.Digest,
-		SavedByKind: r.SavedByKind, SavedByID: r.SavedByID, SavedAt: r.SavedAt, Layers: []store.IntentLayer{}, Removals: r.Removals, Form: r.Form, MachineIds: r.MachineIds, Contract: r.Contract}
+		SavedByKind: r.SavedByKind, SavedByID: r.SavedByID, SavedAt: r.SavedAt, Layers: []store.IntentLayer{}, Removals: r.Removals, Form: r.Form, MachineIds: r.MachineIds, Contract: r.Contract,
+		Members: r.Members, CoversBy: r.CoversBy}
 	if err := json.Unmarshal([]byte(r.Layers), &v.Layers); err != nil {
 		return store.IntentVersion{}, fmt.Errorf("the layers of version %d of the intent of cluster %s: %w", version, clusterID, err)
 	}

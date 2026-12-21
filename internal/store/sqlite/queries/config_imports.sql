@@ -47,3 +47,6 @@ UPDATE clusters SET agent_intent_settings_epoch = ? WHERE id = ?;
 
 -- name: SetClusterAgentIntentMatch :execrows
 UPDATE clusters SET agent_intent_match_epoch = ? WHERE id = ?;
+
+-- name: SetClusterAgentIntentMembers :execrows
+UPDATE clusters SET agent_intent_members_epoch = ? WHERE id = ?;

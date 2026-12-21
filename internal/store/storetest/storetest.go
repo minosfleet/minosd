@@ -505,6 +505,95 @@ func Run(t *testing.T, d Dialect) {
 		})
 	})
 
+	t.Run("an intent's members and how it covers are kept with it and each version; none written reads none and import", func(t *testing.T) {
+		s := d.Open(t)
+		row := func(version int64) store.ClusterIntent {
+			return store.ClusterIntent{ClusterID: "cl-m", ID: "in-m", Patches: "machine: {}", Version: version, Digest: "sha256:x",
+				SavedByKind: "user", Etag: "e", Form: "settings", Contract: "1.14"}
+		}
+		described := row(2)
+		described.Members, described.CoversBy = `[{"id":"cp-1","target":{"kind":"match"}}]`, store.CoversMatch
+		write(t, s, func(q store.Queries) error {
+			return errors.Join(q.InsertCluster(ctx, cluster("cl-m", "cl-m")), q.PutClusterIntent(ctx, row(1)), q.PutClusterIntent(ctx, described))
+		})
+		read(t, s, func(q store.Queries) error {
+			if got, err := q.GetClusterIntent(ctx, "cl-m"); err != nil || got.Members != described.Members || got.CoversBy != store.CoversMatch {
+				t.Errorf("intent: %q %q, %v", got.Members, got.CoversBy, err)
+			}
+			for v, want := range map[int64][2]string{1: {"[]", store.CoversImport}, 2: {described.Members, store.CoversMatch}} {
+				if got, err := q.GetIntentVersion(ctx, "cl-m", v); err != nil || got.Members != want[0] || got.CoversBy != want[1] {
+					t.Errorf("version %d: %q %q, %v; want %v", v, got.Members, got.CoversBy, err, want)
+				}
+			}
+			return nil
+		})
+		bad := row(3)
+		bad.CoversBy = "guess"
+		if err := s.Write(ctx, func(q store.Queries) error { return q.PutClusterIntent(ctx, bad) }); err == nil {
+			t.Error("a covers_by of neither kind was written")
+		}
+	})
+
+	t.Run("a match of a member is kept in place of the last, dropped when asked, and goes with its cluster", func(t *testing.T) {
+		s := d.Open(t)
+		write(t, s, func(q store.Queries) error {
+			return errors.Join(q.InsertCluster(ctx, cluster("cl-1", "cl-1")), q.InsertCluster(ctx, cluster("cl-2", "cl-2")))
+		})
+		matched := store.IntentMemberMatch{ClusterID: "cl-1", MemberID: "cp-1", KeysDigest: "sha256:a", State: store.IntentMatchMatched, Machines: `["m-1"]`, HeardAt: 5}
+		several := store.IntentMemberMatch{ClusterID: "cl-1", MemberID: "cp-1", KeysDigest: "sha256:b", State: store.IntentMatchSeveral, Machines: `["m-1","m-2"]`, HeardAt: 6}
+		write(t, s, func(q store.Queries) error {
+			return errors.Join(
+				q.UpsertIntentMemberMatch(ctx, matched),
+				q.UpsertIntentMemberMatch(ctx, store.IntentMemberMatch{ClusterID: "cl-1", MemberID: "wk-1", KeysDigest: "sha256:c", State: store.IntentMatchNone, Machines: "[]", HeardAt: 5}),
+				q.UpsertIntentMemberMatch(ctx, store.IntentMemberMatch{ClusterID: "cl-2", MemberID: "cp-1", KeysDigest: "sha256:d", State: store.IntentMatchNone, Machines: "[]", HeardAt: 5}),
+				q.UpsertIntentMemberMatch(ctx, several))
+		})
+		read(t, s, func(q store.Queries) error {
+			all, err := q.ListIntentMemberMatches(ctx, "cl-1")
+			if err != nil || len(all) != 2 || all[0] != several || all[1].MemberID != "wk-1" {
+				t.Errorf("list: %+v, %v", all, err)
+			}
+			return nil
+		})
+		for name, bad := range map[string]store.IntentMemberMatch{
+			"matched without a machine": {ClusterID: "cl-1", MemberID: "x", KeysDigest: "d", State: store.IntentMatchMatched, Machines: "[]", HeardAt: 1},
+			"matched with two":          {ClusterID: "cl-1", MemberID: "x", KeysDigest: "d", State: store.IntentMatchMatched, Machines: `["a","b"]`, HeardAt: 1},
+			"several of one":            {ClusterID: "cl-1", MemberID: "x", KeysDigest: "d", State: store.IntentMatchSeveral, Machines: `["a"]`, HeardAt: 1},
+			"none with a machine":       {ClusterID: "cl-1", MemberID: "x", KeysDigest: "d", State: store.IntentMatchNone, Machines: `["a"]`, HeardAt: 1},
+			"a state of neither kind":   {ClusterID: "cl-1", MemberID: "x", KeysDigest: "d", State: "guess", Machines: "[]", HeardAt: 1},
+			"a cluster that is not":     {ClusterID: "cl-9", MemberID: "x", KeysDigest: "d", State: store.IntentMatchNone, Machines: "[]", HeardAt: 1},
+		} {
+			if err := s.Write(ctx, func(q store.Queries) error { return q.UpsertIntentMemberMatch(ctx, bad) }); err == nil {
+				t.Errorf("%s was written", name)
+			}
+		}
+		write(t, s, func(q store.Queries) error {
+			if ok, err := q.DeleteIntentMemberMatch(ctx, "cl-1", "wk-1"); err != nil || !ok {
+				t.Errorf("delete: %v %v", ok, err)
+			}
+			if ok, err := q.DeleteIntentMemberMatch(ctx, "cl-1", "wk-1"); err != nil || ok {
+				t.Errorf("second delete: %v %v", ok, err)
+			}
+			if ok, err := q.SetClusterAgentIntentMembers(ctx, "cl-1", 9); err != nil || !ok {
+				t.Errorf("the epoch: %v %v", ok, err)
+			}
+			_, err := q.DeleteCluster(ctx, "cl-2")
+			return err
+		})
+		read(t, s, func(q store.Queries) error {
+			if all, err := q.ListIntentMemberMatches(ctx, "cl-1"); err != nil || len(all) != 1 || all[0].MemberID != "cp-1" {
+				t.Errorf("after the delete: %+v, %v", all, err)
+			}
+			if all, err := q.ListIntentMemberMatches(ctx, "cl-2"); err != nil || len(all) != 0 {
+				t.Errorf("of the deleted cluster: %+v, %v", all, err)
+			}
+			if c, err := q.GetCluster(ctx, "cl-1"); err != nil || c.AgentIntentMembersEpoch != 9 {
+				t.Errorf("the epoch: %d, %v", c.AgentIntentMembersEpoch, err)
+			}
+			return nil
+		})
+	})
+
 	t.Run("a cluster takes its join tokens and its cache with it", func(t *testing.T) {
 		s := d.Open(t)
 		write(t, s, func(q store.Queries) error {
@@ -554,7 +643,7 @@ func Run(t *testing.T, d Dialect) {
 	t.Run("an intent's version is never given twice, and goes with its cluster", func(t *testing.T) {
 		s := d.Open(t)
 		intent := func(id string, version int64) store.ClusterIntent {
-			return store.ClusterIntent{ClusterID: "cl-i", ID: id, Patches: "machine: {}", Version: version, Digest: "sha256:x", SavedByKind: "user", Etag: "e" + id, Form: "patches"}
+			return store.ClusterIntent{ClusterID: "cl-i", ID: id, Patches: "machine: {}", Version: version, Digest: "sha256:x", SavedByKind: "user", Etag: "e" + id, Form: "patches", Members: "[]", CoversBy: store.CoversImport}
 		}
 		next := func(q store.Queries, want int64) {
 			if v, err := q.NextClusterIntentVersion(ctx, "cl-i"); err != nil || v != want {
@@ -874,7 +963,7 @@ func Run(t *testing.T, d Dialect) {
 		const cl = "cl-l"
 		intent := func(version int64) store.ClusterIntent {
 			// The intent of a version that holds only layers has no text.
-			return store.ClusterIntent{ClusterID: cl, ID: "in-l", Version: version, SavedByKind: "user", SavedAt: 2000 + version, CreatedAt: 2000, Etag: fmt.Sprint("e", version), Form: "patches"}
+			return store.ClusterIntent{ClusterID: cl, ID: "in-l", Version: version, SavedByKind: "user", SavedAt: 2000 + version, CreatedAt: 2000, Etag: fmt.Sprint("e", version), Form: "patches", Members: "[]", CoversBy: store.CoversImport}
 		}
 		layer := func(id, target string, position int64) store.IntentLayer {
 			return store.IntentLayer{ID: id, ClusterID: cl, Target: target, Patches: "machine:\n  sysctls:\n    " + id + ": \"1\"\n", Position: position,
@@ -1031,11 +1120,11 @@ func Run(t *testing.T, d Dialect) {
 		const cl = "cl-h"
 		intent := func(version int64) store.ClusterIntent {
 			return store.ClusterIntent{ClusterID: cl, ID: "in-h", Patches: fmt.Sprintf("# %d\nmachine: {}\n", version), Version: version,
-				Digest: fmt.Sprintf("sha256:%d", version), SavedByKind: "user", SavedByID: ns("us-1"), SavedAt: 1000 + version, CreatedAt: 1000, Etag: fmt.Sprint("e", version), Form: "patches"}
+				Digest: fmt.Sprintf("sha256:%d", version), SavedByKind: "user", SavedByID: ns("us-1"), SavedAt: 1000 + version, CreatedAt: 1000, Etag: fmt.Sprint("e", version), Form: "patches", Members: "[]", CoversBy: store.CoversImport}
 		}
 		kept := func(intent store.ClusterIntent) store.IntentVersion {
 			return store.IntentVersion{ClusterID: intent.ClusterID, Version: intent.Version, Patches: intent.Patches, Digest: intent.Digest,
-				SavedByKind: intent.SavedByKind, SavedByID: intent.SavedByID, SavedAt: intent.SavedAt, Layers: []store.IntentLayer{}, Form: intent.Form}
+				SavedByKind: intent.SavedByKind, SavedByID: intent.SavedByID, SavedAt: intent.SavedAt, Layers: []store.IntentLayer{}, Form: intent.Form, Members: intent.Members, CoversBy: intent.CoversBy}
 		}
 		versions := func(q store.Queries) []int64 {
 			t.Helper()
@@ -1066,7 +1155,8 @@ func Run(t *testing.T, d Dialect) {
 			}
 			list, err := q.ListIntentVersions(ctx, cl)
 			want := kept(intent(1))
-			want.Patches, want.Layers = "", nil
+			// The list carries no text, no layers and no members.
+			want.Patches, want.Layers, want.Members, want.CoversBy = "", nil, "", ""
 			if err != nil || len(list) != 1 {
 				t.Fatalf("list: %v, %v", list, err)
 			}

@@ -86,3 +86,14 @@ ON CONFLICT (layer_id) DO UPDATE SET keys_digest = excluded.keys_digest, state =
 
 -- name: ListIntentMatches :many
 SELECT * FROM cluster_intent_matches WHERE cluster_id = $1 ORDER BY layer_id;
+
+-- name: UpsertIntentMemberMatch :exec
+INSERT INTO cluster_intent_member_matches (cluster_id, member_id, keys_digest, state, machines, heard_at) VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (cluster_id, member_id) DO UPDATE SET keys_digest = excluded.keys_digest, state = excluded.state,
+    machines = excluded.machines, heard_at = excluded.heard_at;
+
+-- name: ListIntentMemberMatches :many
+SELECT * FROM cluster_intent_member_matches WHERE cluster_id = $1 ORDER BY member_id;
+
+-- name: DeleteIntentMemberMatch :execrows
+DELETE FROM cluster_intent_member_matches WHERE cluster_id = $1 AND member_id = $2;

@@ -304,6 +304,23 @@ func (q *Queries) SetClusterAgentIntentMatch(ctx context.Context, arg SetCluster
 	return result.RowsAffected()
 }
 
+const setClusterAgentIntentMembers = `-- name: SetClusterAgentIntentMembers :execrows
+UPDATE clusters SET agent_intent_members_epoch = $1 WHERE id = $2
+`
+
+type SetClusterAgentIntentMembersParams struct {
+	AgentIntentMembersEpoch int64
+	ID                      string
+}
+
+func (q *Queries) SetClusterAgentIntentMembers(ctx context.Context, arg SetClusterAgentIntentMembersParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setClusterAgentIntentMembers, arg.AgentIntentMembersEpoch, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setClusterAgentIntentSettings = `-- name: SetClusterAgentIntentSettings :execrows
 UPDATE clusters SET agent_intent_settings_epoch = $1 WHERE id = $2
 `
