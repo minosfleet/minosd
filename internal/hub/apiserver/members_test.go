@@ -594,8 +594,8 @@ func TestAnApplyOfADescriptionNamesWhatGoesBackToTalossDefaults(t *testing.T) {
 		t.Errorf("a request without the word acknowledged: %#v", resp)
 	}
 
-	// An import's intent has a text of its own: no path of it is said to
-	// go back to the default.
+	// Deleting the description keeps the intent over the machines matched
+	// then: it is still Talos's base and the layers, and says so.
 	row := h.intentRow()
 	ids, err := json.Marshal(h.ids)
 	if err != nil {
@@ -603,7 +603,14 @@ func TestAnApplyOfADescriptionNamesWhatGoesBackToTalossDefaults(t *testing.T) {
 	}
 	row.CoversBy, row.Members, row.MachineIds = store.CoversImport, "[]", sql.NullString{String: string(ids), Valid: true}
 	h.write(func(q store.Queries) error { return q.PutClusterIntent(h.ctx, row) })
+	if paths, word := named(reportAll()); !word || !slices.Equal(paths, []string{"machine.sysctls.a"}) {
+		t.Errorf("the intent kept after the delete: %v (the word %v)", paths, word)
+	}
+	// An import's intent has a text of its own: a path no layer sets may
+	// be the text's, and none is said to go back to the default.
+	row.Patches = "machine:\n  sysctls:\n    a: \"1\"\n"
+	h.write(func(q store.Queries) error { return q.PutClusterIntent(h.ctx, row) })
 	if paths, word := named(reportAll()); word || len(paths) > 0 {
-		t.Errorf("an import's intent says returnsToDefault: %v", paths)
+		t.Errorf("an intent with a text says returnsToDefault: %v", paths)
 	}
 }

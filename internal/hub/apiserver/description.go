@@ -237,12 +237,6 @@ func (s *Server) CreateClusterDescription(ctx context.Context, req server.Create
 			resp = server.CreateClusterDescription409ApplicationProblemPlusJSONResponse(settingsNotBuiltProblem())
 			return nil
 		}
-		if refuse, err := settingsNotBuilt(ctx, q, req.ClusterId, d); err != nil {
-			return err
-		} else if refuse {
-			resp = server.CreateClusterDescription409ApplicationProblemPlusJSONResponse(settingsNotBuiltProblem())
-			return nil
-		}
 		row, err := s.saveDescription(ctx, q, req.ClusterId, u, nil)
 		if err != nil {
 			return err

@@ -2,9 +2,12 @@ package apply
 
 import (
 	"context"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/compare"
+	"github.com/minosfleet/minosd/internal/agent/livelist"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 	"github.com/minosfleet/minosd/internal/machinekeys"
 )
@@ -127,5 +130,33 @@ func TestAMemberIsMatchedAgainAtItsMachinesTurn(t *testing.T) {
 		t.Fatalf("the rollout was refused at its start: %q", r.Refused)
 	}
 	wantOutcome(t, c, r, "cp-a notChosen", "worker-b refused "+string(ReasonMembers), "worker-c notChosen")
+	wantApplies(t, c)
+}
+
+// A request of an intent of described machines carries its members to the
+// rollout: through the request's own path, a chosen machine no member
+// holds refuses it whole, and no machine is changed.
+func TestARequestOfDescribedMachinesHoldsTheChosenToTheMembers(t *testing.T) {
+	resetLabels(t)
+	resetSerials(t)
+	c := newCluster(t, "1.14", "cp", "worker", "worker")
+	cpRaw, wRaw := settingsMachines(t, "1.14", settingsOwner["1.14"], settingsOwner["1.14"])
+	for _, n := range c.nodes {
+		raw := wRaw
+		if n.cp {
+			raw = cpRaw
+		}
+		n.active, n.stored = raw, raw
+	}
+	workers := replaceOnce(t, importedSettings(t, "1.14", cpRaw, wRaw), "net.core.somaxconn: \"4096\"", "net.core.somaxconn: \"1024\"")
+	b := c.byHost("worker-b")
+	in := linkclient.Intent{Settings: true, Contract: "1.14", Version: 3, Digest: "sha256:" + strings.Repeat("0", 64),
+		Layers:  []linkclient.Layer{{ID: "workers", Rank: linkclient.RankRole, Role: "worker", Patches: workers}},
+		Members: []linkclient.Member{member(machinekeys.Keys{Hostname: "worker-b", Role: machinekeys.RoleWorker}, b.addr)}}
+	r := &Requests{engine: c.engineWith(t, &events{}, long), relay: &relay{inner: &events{}, now: time.Now}}
+	machines, refused := r.ApplyBatched(context.Background(), in, []string{c.byHost("worker-c").addr}, 0, 0, livelist.Words, nil, nil, func([]linkclient.MachineStep) {}, nil)
+	if refused != string(ReasonMembers) || len(machines) != 0 {
+		t.Fatalf("a chosen machine no member holds: %q %+v, want %s", refused, machines, ReasonMembers)
+	}
 	wantApplies(t, c)
 }
