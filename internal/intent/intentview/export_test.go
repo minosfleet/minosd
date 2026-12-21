@@ -3,12 +3,14 @@ package intentview
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/describe"
+	"github.com/minosfleet/minosd/internal/machinekeys"
 )
 
 func aMachine(id, host, addr string, role server.MachineRole, talos, kube string) server.Machine {
@@ -237,5 +239,35 @@ func TestAnExportNamesEveryMachineOnce(t *testing.T) {
 	d, ps, err := describe.CheckUpload(context.Background(), u)
 	if err != nil || d == nil || len(d.Machines) != 4 {
 		t.Fatalf("%v %v\n%s", ps, err, *ex.Files[0].Text)
+	}
+}
+
+// A host name that is another machine's first label matches both machines
+// as a key, and the layer reaches none: the export gives that machine's
+// address. A full name matches its machine alone and stays.
+func TestAnExportsKeyNamesItsMachineAlone(t *testing.T) {
+	machines := []server.Machine{
+		aMachine("m-1", "n1", "10.0.0.1", server.Worker, "v1.14.7", "v1.36.3"),
+		aMachine("m-2", "n1.example.com", "10.0.0.2", server.Worker, "v1.14.7", "v1.36.3"),
+		aMachine("m-3", "n2.example.com", "10.0.0.3", server.Worker, "v1.14.7", "v1.36.3"),
+	}
+	seen := []machinekeys.Seen{
+		{Name: "10.0.0.1", Hostnames: []string{"n1"}},
+		{Name: "10.0.0.2", Hostnames: []string{"n1", "n1.example.com"}},
+		{Name: "10.0.0.3", Hostnames: []string{"n2", "n2.example.com"}},
+	}
+	for i := range seen {
+		seen[i].HostnameKnown, seen[i].MACsKnown, seen[i].SerialKnown, seen[i].Role = true, true, true, machinekeys.RoleWorker
+	}
+	out, _ := exportMachines(machines, func(o server.DescriptionExportOmission, _, id, _ string) { t.Errorf("left out: %s %s", o, id) })
+	want := map[string]map[string]string{"10.0.0.1": {"address": "10.0.0.1"}, "10.0.0.2": {"hostname": "n1.example.com"}, "10.0.0.3": {"hostname": "n2.example.com"}}
+	for _, m := range out {
+		state, names := machinekeys.Match(machinekeys.Keys{Hostname: m.Match["hostname"], Address: m.Match["address"]}, seen)
+		if state != machinekeys.Matched || len(names) != 1 || !maps.Equal(want[names[0]], m.Match) {
+			t.Errorf("machine %s by %v: state %d, machines %v", m.Name, m.Match, state, names)
+		}
+	}
+	if len(out) != len(machines) {
+		t.Errorf("%d machines", len(out))
 	}
 }

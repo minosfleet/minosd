@@ -147,7 +147,7 @@ A cluster with an intent and no description starts from `pull`: with
 no description on the hub it writes the hub's export of the intent.
 The intent's own text becomes a layer `to: all`, its role layers `to:
 role`, a layer for one machine `to: machine`. Each machine is matched
-by host name, or by address where the name stayed in the cluster;
+by host name, or by address where the name is hidden or ambiguous;
 `base: imported`; the newest versions the machines run. What the format cannot say (the whole form,
 labels layers, removals) is left out and listed. Review it, then push
 with `--replace-intent`: it replaces only the version pulled (in

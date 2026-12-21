@@ -284,14 +284,19 @@ func nameOf(s, fallback string) string {
 
 // exportMachines lists the machines under unique names, each matched by
 // its host name, or by its address where the hub shows it by its address
-// (realHost) or the name is shared; names
-// maps a machine's id to its name. A machine with neither is said.
+// (realHost) or the name is shared, also as another machine's first label;
+// names maps a machine's id to its name. A machine with neither is said.
 func exportMachines(machines []server.Machine, omit func(server.DescriptionExportOmission, string, string, string)) ([]exportMachine, map[string]string) {
 	hosts := map[string]int{}
 	for _, m := range machines {
 		// Counted without case: two names that differ only in it are
 		// both matched by address, the safer way.
-		hosts[strings.ToLower(m.Hostname)]++
+		full := strings.ToLower(m.Hostname)
+		hosts[full]++
+		// A key of the short name matches a machine of the full name too.
+		if short, _, more := strings.Cut(full, "."); more {
+			hosts[short]++
+		}
 	}
 	sorted := slices.Clone(machines)
 	slices.SortStableFunc(sorted, func(a, b server.Machine) int {
