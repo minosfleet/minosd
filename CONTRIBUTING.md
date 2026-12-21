@@ -67,8 +67,9 @@ request's changed paths need (`tools/ci-changes.sh`, tested by
 shards, `make check-go-shard SHARD=I/N`, which `tools/go-shard.sh` fills
 from the package times in `tools/go-shard-weights.txt` (`make go-shard-test`
 proves that every package runs in exactly one shard). CI runs
-on pull requests only: a branch is brought up to date with `main` before it
-merges, so the merged tree is the one its checks ran on. The tests run once, under the race detector;
+on pull requests and on the entries of the merge queue, which rebases a
+branch on `main` and checks the tree that merges; the race shards run
+there only. The tests run once, under the race detector;
 `make test-norace` runs, without it, the tests behind a build tag and the
 tests whose bounds of memory or time hold only without it.
 
@@ -121,13 +122,13 @@ A decision that shapes minosd gets a short record in
 [docs/adr](docs/adr/README.md), in the same pull request as the change it
 governs. A record is named `NNNN-short-title.md` and holds:
 
-- `# NNNN. Title`, a line `Date:` with the day it was decided, and a line
-  `Status:`;
+- `# NNNN. Title` and a line `Date:` with the day it was decided;
 - **Context**, **Decision** and **Consequences**, each short.
 
 A later decision does not edit an earlier record silently: it adds a
 `Later:` paragraph to the earlier one, or a new record that supersedes it,
-and the table in `docs/adr/README.md` says so.
+and the table in `docs/adr/README.md`, which holds each record's status,
+says so.
 
 ## Documentation
 

@@ -40,3 +40,6 @@ nor apply it, and the agent's refusals stayed in its log.
   the console does not show them yet.
 - A line deleted from the settings reads as back to Talos's default.
 - An agent of an earlier release is given no settings intent.
+
+Later: rendered ([0208](0208-the-settings-that-reach-a-machine.md), [0209](0209-the-agent-renders-each-machine-in-an-import.md)), in the console ([0211](0211-the-configuration-page-has-three-views.md)), with
+members ([0219](0219-a-description-of-base-generated-covers-its-described-machines.md)).

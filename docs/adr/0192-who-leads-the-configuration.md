@@ -40,3 +40,6 @@ without loss needs proof that both sides say the same thing.
 - An operator who takes the lead back deletes the writer's token,
   whoever created it.
 - What to do when the sides differ, and the console, come later.
+
+Later: a person may take the writer's differing version ([0193](0193-take-the-writers-version.md));
+the console shows the lead ([0194](0194-the-lead-in-the-console.md)).

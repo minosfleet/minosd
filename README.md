@@ -86,8 +86,8 @@ not yet use in the field:
 
 ## How it is checked
 
-- Every pull request runs `make check`: the tests under the race
-  detector, the API contract with its breaking-change gate, both stores,
+- Every change passes `make check` before it reaches `main`: the tests
+  (under the race detector on the merge queue's entry), the API contract with its breaking-change gate, both stores,
   the console's size and time budgets and `govulncheck`; CI also builds
   the release twice and compares the results.
 - The stand tests (`make stand-e2e`, `make stand-scenarios`) run on Talos

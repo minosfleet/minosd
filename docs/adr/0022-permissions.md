@@ -36,3 +36,6 @@ for login tokens ([0053](0053-minosctl-login.md)); no self-lockout
 ([0054](0054-no-self-lockout.md)); admin only on the fleet
 ([0073](0073-a-users-access-and-where-it-comes-from.md)); checks not audited
 ([0097](0097-audit-names-and-checks.md)).
+
+Later: groups are read again every hour, so a person removed from a
+group loses its access then, not at the next sign-in ([0055](0055-groups-read-again.md)).

@@ -28,3 +28,5 @@ Later: the agent of the first release cannot receive a command
 ([0017](0017-agent-link.md)); the comparison of a role's machines with each
 other was built and removed
 ([0051](0051-no-comparison-of-machines-of-a-role.md)).
+
+Later: management was built in the releases after it, from [0066](0066-agent-apply-engine.md) on.

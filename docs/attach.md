@@ -6,9 +6,10 @@ created: no finalizers, labels or annotations on your objects, no admission
 webhooks, no CRD of ours. Your `talosconfig` and `kubeconfig` keep working;
 the cluster's CAs, keys and tokens are neither changed nor copied.
 
-The observe mode creates no cluster-wide right. The manage mode adds the
-ClusterRole and ClusterRoleBinding `minosd-agent-manage` and a Role and
-RoleBinding of that name in `kube-system` (see [the manage
+The observe mode creates one cluster-wide right, to list Nodes
+(`minosd-agent-nodes`). The manage mode adds the ClusterRole and
+ClusterRoleBinding `minosd-agent-manage` and a Role and RoleBinding of
+that name in `kube-system` and in `minosd-system` (see [the manage
 mode](manage.md)).
 
 **What a Kubernetes upgrade leaves is Talos's.** In the manage mode it ends
@@ -85,11 +86,10 @@ Reaching only the agents' address, the line takes `--ca-sha256 SUM`:
 On the Clusters screen, **Attach cluster** asks for the cluster's Talos
 version and name, adds the cluster to the hub, makes a one-time link
 (valid one hour by default; 15 minutes or 24 hours on request) and shows
-one `minosctl attach --link -` command with your kubeconfig, talosconfig
-and contexts, and the link to paste when it asks. Attach needs an
-operator of the whole fleet. The panel then follows four steps:
-command ran, Talos API access on, agent joined, agent reported. The
-console holds the link only while the panel is open.
+the attach line with the link inside. Attach needs an operator of the
+whole fleet. The panel then follows six steps: link claimed, cluster
+checked, your yes, Talos access on, agent connected, mode. The console
+holds the link only while the panel is open.
 
 **A link works once.** The first fetch spends it, also by a chat preview
 or a scanner; later fetches get 404. Until used it is a secret. A cluster

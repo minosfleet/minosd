@@ -155,7 +155,7 @@ In the console, the Configuration page of a described cluster shows its
 machines and layers in the file's order and offers its files, or the
 export, as one archive ("Download as files").
 
-Each push makes the cluster's intent its next version: role layers for
+With `base: imported`, each push makes the intent's next version: role layers for
 `to: all` and `to: role`, which reach every machine of the cluster of
 that role, listed in the file or not; a layer for each member of a
 group and for each machine, matched in the cluster by its key; in the

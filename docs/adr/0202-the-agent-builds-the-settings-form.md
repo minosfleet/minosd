@@ -42,3 +42,6 @@ restate back to a Talos default.
 - Reports have the whole form's shape; the hub tells from the parts
   which paths come from the base.
 - A missing `!kept` value is reported to the hub by its path (ADR 0207).
+
+Later: given through the API ([0207](0207-the-settings-form-end-to-end.md)); `base: generated`
+reaches its described machines ([0219](0219-a-description-of-base-generated-covers-its-described-machines.md)).

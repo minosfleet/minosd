@@ -35,3 +35,6 @@ not rebooted.
 - A paused request holds its cluster without an end in time.
 - A cordon the agent cannot give back ends the request at the pause instead
   of pausing; the owner uncordons and asks again.
+
+Later: a run handed to the standby pod is taken over at once, not after
+two minutes ([0121](0121-own-machine-handed-to-the-standby.md)).

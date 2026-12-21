@@ -44,3 +44,5 @@ roles, after an upgrade, with any contract.
   not approximated.
 - The whole form and its `!kept` values go once import and apply move to
   the base.
+
+Later: `!kept` stays, for values the base lacks ([0200](0200-values-kept-on-the-machine.md)).

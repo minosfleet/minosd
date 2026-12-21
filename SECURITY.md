@@ -42,7 +42,9 @@ page it links to, with the tests that hold it.
   every value that Talos's own redaction treats as a secret. Every other
   value leaves in clear only when it is on a reviewed allow-list and has
   the form the list names; anything else leaves as a keyed digest whose
-  key never leaves the cluster
+  key never leaves the cluster. A config import an operator asks for is
+  the exception: it sends the configuration in clear after that redaction,
+  unless the agent runs with `--config-import=forbidden`
   ([how minosd works](README.md#how-it-works),
   [what the agent observes](docs/design/agent-observe.md)).
 - **The hub refuses key material it is given.** It refuses an agent's
@@ -77,7 +79,7 @@ page it links to, with the tests that hold it.
   in the manage mode and the cluster's setting `apply` is `onRequest`
   ([the agent's manage mode](docs/manage.md),
   [apply requests](docs/manage.md)).
-- **In the manage mode, nothing of a configuration leaves the agent.** The
+- **An apply sends nothing of a configuration out.** The
   agent builds each configuration from the one the machine holds, applies
   it inside the cluster, and refuses a change that adds, removes or
   changes a value Talos counts as a secret, or a path the manage mode

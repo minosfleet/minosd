@@ -45,3 +45,5 @@ the agent compares and applies, was written apart, with other targets
   yet: a wrong one gives it the other role's layers.
 - `replace` stays in the offline render only, until the hub may delete
   more than labels and taints.
+
+Later: roles are held ([0205](0205-a-described-machine-is-held-to-its-role.md)); `base: generated` differs ([0219](0219-a-description-of-base-generated-covers-its-described-machines.md)).
