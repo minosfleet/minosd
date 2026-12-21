@@ -172,7 +172,9 @@ function withLazy(keys) {
 function links(s) {
   const out = [];
   // Through parts of parts too: a direct link to a part of a part loads all three.
-  const walk = (key, base, via) => {
+  // A part of a part is what the part's own chunks load on demand: a part that
+  // imports from its screen's chunk does not make the screen's other parts its own.
+  const walk = (key, base, via, before) => {
     const keys = withEditor(base);
     const own = [...scriptsOf(keys)].filter((f) => !shellScripts.has(f));
     out.push({
@@ -183,11 +185,12 @@ function links(s) {
       editor: sum(new Set(own.filter((f) => editorFiles.has(f)))),
       styles: sum(new Set([...shellStyles, ...stylesOf(keys)])),
     });
-    for (const p of screens.filter((x) => lazyOf(closure(key)).includes(x.key) && x.key !== s.key && !via.includes(x.name))) {
-      walk(p.key, withLazy(new Set([...keys, ...closure(p.key)])), [...via, p.name]);
+    const loads = lazyOf([...closure(key)].filter((k) => !before.has(k)));
+    for (const p of screens.filter((x) => loads.includes(x.key) && x.key !== s.key && !via.includes(x.name))) {
+      walk(p.key, withLazy(new Set([...keys, ...closure(p.key)])), [...via, p.name], keys);
     }
   };
-  walk(s.key, withLazy(s.own), []);
+  walk(s.key, withLazy(s.own), [], new Set());
   return out;
 }
 if (!screens.length) {
