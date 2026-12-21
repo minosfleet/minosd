@@ -149,8 +149,10 @@ func endLost(ctx context.Context, q store.Queries, b *events.Batch, rows []store
 
 // Offer gives the agent the cluster's oldest open import it has not been
 // given in this session, marked reading, when its Hello in this session
-// said it reads imports and its owner allows them. An import the owner's
-// setting now forbids fails.
+// said it reads imports and its owner allows them. With none of those, the
+// oldest it was given and that is still reading is given again: the agent
+// asks only when it reads nothing, so this answer or a part of the read
+// was lost. An import the owner's setting now forbids fails.
 func (l *ImportLink) Offer(ctx context.Context, q store.Queries, clusterID string, epoch int64, now time.Time) (*linkv1alpha1.ConfigImportOffer, func(), error) {
 	c, err := q.GetCluster(ctx, clusterID)
 	if err != nil {
@@ -178,8 +180,9 @@ func (l *ImportLink) Offer(ctx context.Context, q store.Queries, clusterID strin
 	i := slices.IndexFunc(open, func(r store.ConfigImport) bool {
 		return r.State == string(server.ConfigImportStatePending) || r.SentEpoch != epoch
 	})
-	if i < 0 {
-		return nil, l.announce(b), nil
+	again := i < 0
+	if again {
+		i = 0
 	}
 	r := open[i]
 	offer := &linkv1alpha1.ConfigImportOffer{Request: r.ID}
@@ -214,6 +217,10 @@ func (l *ImportLink) Offer(ctx context.Context, q store.Queries, clusterID strin
 			b.Publish(server.ResourceKindConfigImport, r.ID, server.Updated, clusterID)
 			return nil, l.announce(b), nil
 		}
+	}
+	if again {
+		// Its record says already that this session reads it.
+		return offer, l.announce(b), nil
 	}
 	r.State, r.SentEpoch = string(server.ConfigImportStateReading), epoch
 	if _, err := q.UpdateConfigImport(ctx, r); err != nil {

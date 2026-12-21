@@ -1,14 +1,100 @@
 package apiserver
 
 import (
+	"context"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	core "github.com/minosfleet/minosd/internal/intent"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
+	"github.com/minosfleet/minosd/internal/store"
+	"github.com/minosfleet/minosd/internal/store/sqlite"
 )
+
+// An import whose offer, or a part of whose read, was lost is given again
+// in the same session, until its time has passed. An import not given yet
+// goes before it, so one that cannot be read does not hold up a new one.
+func TestAnImportStillReadingIsGivenAgainInItsSession(t *testing.T) {
+	ctx := context.Background()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "minosd.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	now := time.Unix(1_800_000_000, 0)
+	const epoch = 7
+	ask := func(id string, at time.Time) {
+		t.Helper()
+		if err := st.Write(ctx, func(q store.Queries) error {
+			return q.InsertConfigImport(ctx, store.ConfigImport{ID: id, ClusterID: "cl-1", State: string(server.ConfigImportStatePending), Machines: "[]",
+				RequestedByKind: "system", CreatedAt: store.Micros(at)})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.Write(ctx, func(q store.Queries) error {
+		if err := q.InsertCluster(ctx, store.Cluster{ID: "cl-1", Name: "one", Etag: "e", AttachmentState: "connected"}); err != nil {
+			return err
+		}
+		_, err := q.SetClusterAgentConfigImport(ctx, "cl-1", epoch, store.ConfigImportAllowed)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	l := &ImportLink{}
+	// given polls at a time after now; "" for no offer.
+	given := func(after time.Duration) string {
+		t.Helper()
+		var offer *linkv1alpha1.ConfigImportOffer
+		if err := st.Write(ctx, func(q store.Queries) (err error) {
+			offer, _, err = l.Offer(ctx, q, "cl-1", epoch, now.Add(after))
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return offer.GetRequest()
+	}
+	row := func(id string) (r store.ConfigImport) {
+		t.Helper()
+		if err := st.Read(ctx, func(q store.Queries) (err error) {
+			r, err = q.GetConfigImport(ctx, "cl-1", id)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	ask("ci-1", now)
+	if id := given(time.Second); id != "ci-1" {
+		t.Fatalf("the first poll was given %q", id)
+	}
+	if id := given(time.Minute); id != "ci-1" {
+		t.Fatalf("the import still reading was not given again in its session: %q", id)
+	}
+	if r := row("ci-1"); r.State != string(server.ConfigImportStateReading) || r.SentEpoch != epoch {
+		t.Errorf("given again, the import is %s in the session %d", r.State, r.SentEpoch)
+	}
+	ask("ci-2", now.Add(2*time.Minute))
+	if id := given(3 * time.Minute); id != "ci-2" {
+		t.Errorf("an import not given yet waited behind one that was: %q", id)
+	}
+	if id := given(4 * time.Minute); id != "ci-1" {
+		t.Errorf("with every import given, %q was given again; want the oldest", id)
+	}
+	if id := given(ConfigImportLost); id != "ci-2" {
+		t.Errorf("past the first import's time %q was given", id)
+	}
+	if r := row("ci-1"); r.State != string(server.ConfigImportStateFailed) || r.Failure.String != string(server.ConfigImportFailureAgentLost) {
+		t.Errorf("past its time the import is %s %s", r.State, r.Failure.String)
+	}
+	if id := given(2*time.Minute + ConfigImportLost); id != "" {
+		t.Errorf("past every import's time %q was given", id)
+	}
+}
 
 // The hub keeps a machine's read only when the whole form's check takes it
 // whole: a refusal found first (a tag the form does not know, a `!kept`

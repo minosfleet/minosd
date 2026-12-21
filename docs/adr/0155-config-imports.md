@@ -4,23 +4,22 @@ Date: 2026-12-14
 
 ## Context
 
-The intent was a set of patches: an owner who wanted minosd to hold the
-whole configuration wrote it by hand. The agent sent only paths, keyed
+The intent was a set of patches: an owner who wanted the whole
+configuration in it wrote it by hand. The agent sent only paths, keyed
 digests and allow-listed values.
 
 ## Decision
 
 - A config import is a resource of the cluster with a state (`pending`,
   `reading`, `ready`, `failed`, `expired`), made by an operator for every
-  machine or for chosen ones. The agent, in either mode, asks for one
+  machine or chosen ones. The agent, in either mode, asks for one
   once a period and reads only machines of its own snapshot.
 - The agent reads each machine's configuration and sends it in the
   whole form, after Talos's own `RedactSecrets` with a fresh marker:
-  every field Talos redacts and every field of the cluster's identity is
-  written `!kept`, and the image fields upgrades own are left out and
-  listed. A marker anywhere else, a redacted value also written elsewhere,
-  or a private key refuses that machine; the hub keeps none its check
-  refuses.
+  every field Talos redacts or that is the cluster's identity is written
+  `!kept`; the image fields upgrades own are left out and listed. A
+  marker anywhere else, a redacted value also written elsewhere, or a
+  private key refuses that machine; the hub keeps none its check refuses.
 - The owner forbids imports with `--config-import=forbidden` on the
   agent's Deployment (`minosctl attach --config-import`); attaching again
   and a switch of the mode keep it.
@@ -35,8 +34,8 @@ digests and allow-listed values.
 ## Consequences
 
 - The owner's free text (files, manifests, arguments) leaves the cluster
-  on an operator's import as written, kept as intent text for operators.
-  Values Talos redacts and the identity never leave.
+  as written, kept as intent text for operators. Values Talos redacts and
+  the identity never leave.
 - An agent whose machinery is older than the cluster's refuses a read
   whose redaction it does not know.
 - An older agent says nothing: its imports fail `agentTooOld`.
@@ -46,3 +45,6 @@ applied ([0158](0158-the-whole-form-is-applied.md)).
 
 Later: 2026-12-22: SQLite's files hold none of what is dropped after some
 minutes; PostgreSQL keeps it until its vacuum.
+
+Later: 2026-12-22: an import still reading is given again in its session,
+and its read begins anew.
