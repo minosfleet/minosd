@@ -285,6 +285,21 @@ describe("the Intent tab", () => {
     expect((await screen.findAllByText("machine.network.nameservers")).length).toBeGreaterThan(0);
   });
 
+  it("says beside a machine that differs why it does: a change made on it outside minosd, and since when", async () => {
+    const hourAgo = new Date(Date.now() - 61 * 60_000).toISOString();
+    reports = baseReports.map((r) =>
+      r.machineId === "mc-2" ? { ...r, paths: r.paths.map((x) => (x.state === "differs" ? { ...x, changedOnMachine: true, since: hourAgo } : x)) } : r,
+    );
+    hub();
+    show("/clusters/cl-a/intent?view=differences");
+    const path = (await screen.findAllByText("machine.network.nameservers"))[0] as HTMLElement;
+    const row = path.closest("details") as HTMLElement;
+    await waitFor(() => expect(row.textContent).toContain("alpha-w-001 (changed outside minosd, 1h 1m ago)"));
+    // A machine that is invalid on another path has no such word.
+    const other = (screen.getAllByText("extraArgs.rotate-server-certificates")[0] as HTMLElement).closest("details") as HTMLElement;
+    expect(other.textContent).not.toContain("changed outside minosd");
+  });
+
   it("gives a viewer who opens the edit page the role it takes and the way back, and no editor or Delete", async () => {
     me = { kind: "user", id: "us-9", grants: [{ role: "viewer", scope: "clusters", clusterIds: ["cl-a"] }] };
     hub();
