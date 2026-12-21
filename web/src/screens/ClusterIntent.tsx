@@ -1100,10 +1100,19 @@ function TextFold({ intent, parts, open, hidden, children }: { intent: ClusterIn
   );
 }
 
-/** The nodes behind a row's counts, by state, with their Talos versions and the agent's messages. */
+/** Why a node differs on a path, when the comparison says: a change made on the machine, or a value no setting names any more. */
+function whyOf(e: IntentReport["paths"][number], now: number): string {
+  if (e.changedOnMachine) {
+    return `changed outside minosd${e.since ? `, ${ago(e.since, now)} ago` : ""}`;
+  }
+  return e.state === "extra" && e.talosDefault ? "Talos's default at the next apply" : "";
+}
+
+/** The nodes behind a row's counts, by state, with their Talos versions, why each differs and the agent's messages. */
 function Nodes({ p, reports, patches }: { p: IntentPathSummary; reports: IntentReport[]; patches: string }) {
+  const now = useNow();
   const key = pathKey(p);
-  const by = new Map<string, { hosts: { id: string; name: string }[]; versions: Set<string>; messages: Map<string, Set<string>> }>();
+  const by = new Map<string, { hosts: { id: string; name: string; why: string }[]; versions: Set<string>; messages: Map<string, Set<string>> }>();
   for (const r of reports) {
     if (r.comparison !== "current") {
       continue;
@@ -1113,7 +1122,7 @@ function Nodes({ p, reports, patches }: { p: IntentPathSummary; reports: IntentR
       continue;
     }
     const g = by.get(e.state) ?? { hosts: [], versions: new Set<string>(), messages: new Map<string, Set<string>>() };
-    g.hosts.push({ id: r.machineId, name: r.hostname });
+    g.hosts.push({ id: r.machineId, name: r.hostname, why: whyOf(e, now) });
     if (r.talosVersion) {
       g.versions.add(r.talosVersion);
     }
@@ -1143,6 +1152,7 @@ function Nodes({ p, reports, patches }: { p: IntentPathSummary; reports: IntentR
               <span key={h.id}>
                 {i > 0 && ", "}
                 <Link to={`/machines/${h.id}`}>{h.name}</Link>
+                {h.why && <span className="dim"> ({h.why})</span>}
               </span>
             ))}
             {l.hosts.length > SHOWN && ` and ${count(l.hosts.length - SHOWN)} more`}
