@@ -1590,3 +1590,43 @@ func TestAttachAgainKeepsTheRecordOfAMachineThatIsAway(t *testing.T) {
 		t.Errorf("detach: %v; cp-3 on: %v, the namespace there: %v\n%s", err, f.state("10.6.0.5").Enabled, f.nsExists, out.String())
 	}
 }
+
+// TestTwoNodesWithOneAddress: the Node of a machine that was installed
+// again under another name keeps its address until someone deletes it. A
+// worker's does not keep detach from the cluster; attach, and detach for two
+// control planes, refuse and name both Nodes.
+func TestTwoNodesWithOneAddress(t *testing.T) {
+	stale := func(name, address string, controlPlane bool) Node {
+		return Node{Name: name, Address: address, ControlPlane: controlPlane, Talos: "v1.14.5"}
+	}
+	for name, c := range map[string]struct {
+		stale Node
+		names string // the other Node, when detach refuses
+	}{
+		"two workers":                         {stale("worker-0", "10.6.0.3", false), ""},
+		"a worker at a control plane machine": {stale("worker-0", cp1, false), ""},
+		"two control planes":                  {stale("cp-0", cp1, true), "cp-1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, a, _, _ := attached(t, "v1.14.5")
+			f.nodes = append(f.nodes, c.stale)
+			m, dir := writtenMaterial(t, Line114)
+			if err := a.Apply(context.Background(), m, dir, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "two nodes have the address "+c.stale.Address) || !strings.Contains(err.Error(), c.stale.Name) {
+				t.Errorf("attach: %v", err)
+			}
+			plan, err := a.BuildPlan(context.Background())
+			if c.names != "" {
+				if err == nil || !strings.Contains(err.Error(), "two nodes have the address") || !strings.Contains(err.Error(), c.names) || !strings.Contains(err.Error(), c.stale.Name) {
+					t.Errorf("the plan of detach: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("the plan of detach: %v", err)
+			}
+			if err := a.Detach(context.Background(), plan, &bytes.Buffer{}); err != nil || f.nsExists || f.state(cp1).Enabled {
+				t.Errorf("detach: %v; the namespace there: %v, the machine on: %v", err, f.nsExists, f.state(cp1).Enabled)
+			}
+		})
+	}
+}
