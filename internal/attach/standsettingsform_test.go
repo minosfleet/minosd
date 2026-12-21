@@ -719,7 +719,7 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 	worker7 := workers[0]
 	ask7 := client.ApplyRequestCreate{IntentVersion: in7.Version, MachineIds: &[]string{ids[worker7.Address]}}
 	var rawAsk json.RawMessage
-	if code := hub.call(http.MethodPost, r.base+"/apply-requests", nil, ask7, &rawAsk); code != http.StatusConflict {
+	if code := hub.callWith(http.MethodPost, r.base+"/apply-requests", ask7, &rawAsk); code != http.StatusConflict {
 		t.Errorf("settings: step 7: a request without its warnings: %d; want 409", code)
 	} else {
 		var p client.ApplyProblem
