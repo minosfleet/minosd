@@ -205,7 +205,7 @@ function Body({ m, cluster, known }: { m: Machine; cluster: Cluster | undefined;
                 </tbody>
               </table>
             </Card>
-            <Reaches m={m} read={read} items={layers.data?.items ?? []} />
+            <Reaches m={m} read={read} items={layers.data?.items ?? []} unread={layers.isError && !layers.data} />
             <Declared m={m} q={report} />
           </div>
         )}
@@ -258,7 +258,7 @@ function Declared({ m, q }: { m: Machine; q: { data?: IntentReport; isError: boo
 }
 
 /** The parts of the declared configuration that reach the machine, the narrowest last. */
-function Reaches({ m, read, items }: { m: Machine; read: IntentRead; items: IntentLayer[] }) {
+function Reaches({ m, read, items, unread }: { m: Machine; read: IntentRead; items: IntentLayer[]; unread: boolean }) {
   const parts = inOrder(items).filter((l) => reaches(l.target, m, l.matched) !== "no");
   const rows: [string, string][] =
     read.state !== "declared"
@@ -300,7 +300,7 @@ function Reaches({ m, read, items }: { m: Machine; read: IntentRead; items: Inte
               {!parts.length && (
                 <tr key="none">
                   <td colSpan={2} className="dim">
-                    No layer for the role, a label or this machine.
+                    {unread ? "The hub did not answer." : "No layer for the role, a label or this machine."}
                   </td>
                 </tr>
               )}

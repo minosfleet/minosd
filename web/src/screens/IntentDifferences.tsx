@@ -40,7 +40,7 @@ export default function Differences(p: {
   const { c, intent, parts, items, partial, pathsRead, machines, reports, notCovered, operator, offCount, onlyOnMachines, total, live, allPaths, showAll } = p;
   return (
     <>
-          <Reach parts={parts} items={items} machines={machines} reports={reports ?? []} version={intent.version} notCovered={notCovered} importTo={operator && c.attachment.configImport === "allowed" ? (id) => `/clusters/${c.id}/intent/config-import?add=${encodeURIComponent(id)}` : undefined} />
+          <Reach parts={parts} items={items} machines={machines} reports={reports} version={intent.version} notCovered={notCovered} importTo={operator && c.attachment.configImport === "allowed" ? (id) => `/clusters/${c.id}/intent/config-import?add=${encodeURIComponent(id)}` : undefined} />
           <section className="panel" aria-labelledby="ip-h">
             <div className="ph">
               <h2 id="ip-h">
@@ -96,18 +96,19 @@ function Reach({
 }: {
   parts: Part[];
   items: IntentPathSummary[];
+  /** Undefined: the hub did not answer. */
   machines: { items: Machine[]; nextCursor?: string } | undefined;
-  reports: IntentReport[];
+  reports: IntentReport[] | undefined;
   version: number;
   notCovered(id: string): boolean;
   importTo?: (id: string) => string;
 }) {
-  const by = useMemo(() => new Map(reports.map((r) => [r.machineId, r])), [reports]);
+  const by = useMemo(() => new Map((reports ?? []).map((r) => [r.machineId, r])), [reports]);
   const ms = machines?.items ?? [];
   return (
     <Card title="What reaches each machine" actions={
         <span className="dim" data-row>
-          {plural(ms.length, "machine")}
+          {machines ? plural(ms.length, "machine") : " "}
         </span>
       }>
       <table className="t tall reach" aria-label="What reaches each machine">
@@ -121,6 +122,13 @@ function Reach({
           </tr>
         </thead>
         <tbody data-row>
+          {!machines && (
+            <tr key="unread">
+              <td colSpan={5} className="empty">
+                The hub did not answer.
+              </td>
+            </tr>
+          )}
           {ms.map((m) => {
             const r = by.get(m.id);
             const { on, paths, nothing } = declaredFor(parts, items, m, r);
@@ -163,6 +171,8 @@ function Reach({
                         </Link>
                       )}
                     </>
+                  ) : !reports ? (
+                    <Status tone="off" word="not read" />
                   ) : nothing && w === "notCompared" ? (
                     <Status tone="off" word="nothing declared for it" />
                   ) : !r || r.comparison === "none" ? (

@@ -16,7 +16,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { getGetMachineIntentReportQueryOptions } from "../api/gen/minosd";
 import type { Cluster, Machine } from "../api/gen/minosd.schemas";
-import { canOperate } from "../lib/applyStart";
+import { canOperate, failure } from "../lib/applyStart";
 import { count, plural, utc } from "../lib/format";
 import { states, worstOf } from "../lib/intent";
 import { inOrder, labelsText, reaches, roleWords, targetWords } from "../lib/layers";
@@ -78,6 +78,7 @@ function MachinePatches({ m, c, onPatch }: { m: Machine; c: Cluster; onPatch(): 
   const worst = r ? worstOf(r) : "notCompared";
   const st = states.find((s) => s.state === worst);
   const bad = r ? r.paths.filter((x) => x.state !== "matches").length : 0;
+  const unread = layers.isError && !layers.data;
   return (
     <>
       <p className="stl mp-s">
@@ -99,10 +100,11 @@ function MachinePatches({ m, c, onPatch }: { m: Machine; c: Cluster; onPatch(): 
         <section className="panel c8" aria-labelledby="mp-h">
           <div className="ph">
             <h2 id="mp-h">What reaches this machine</h2>
-            <span className="tag">{count((base ? 1 : 0) + parts.length)}</span>
+            {!unread && <span className="tag">{count((base ? 1 : 0) + parts.length)}</span>}
             <span className="sub">narrower wins: this machine, then a label, then the role, then the base</span>
           </div>
-          {!base && !parts.length ? (
+          {unread && <p className="note">The patches were not read: {failure(layers.error)}.</p>}
+          {unread && !base ? null : !base && !parts.length ? (
             <div className="empty-st">
               <p>No patch of the cluster&apos;s intent reaches {m.hostname}.</p>
               <button type="button" className="btn primary" onClick={onPatch}>

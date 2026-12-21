@@ -15,6 +15,8 @@ export interface LineInput {
   refused: boolean;
   /** The newest apply request of the cluster, in the manage mode. */
   last?: Pick<ApplyRequest, "state" | "intentVersion" | "machines">;
+  /** The comparisons were not read: the counts below are not known. */
+  unread?: boolean;
   /** Machines the version reaches. */
   total: number;
   /** Of those, machines compared against the version. */
@@ -27,7 +29,7 @@ export interface LineInput {
   names: readonly string[];
 }
 
-export type LineKind = "refused" | "applying" | "failed" | "notCompared" | "nothing" | "invalid" | "notApplied" | "differ" | "inStep";
+export type LineKind = "refused" | "applying" | "failed" | "notRead" | "notCompared" | "nothing" | "invalid" | "notApplied" | "differ" | "inStep";
 
 export interface Line {
   kind: LineKind;
@@ -61,6 +63,9 @@ export function configLine(p: LineInput): Line {
   }
   if (p.manage && p.last?.state === "failed" && p.last.intentVersion === p.version) {
     return { kind: "failed", tone: "err", title: `The apply of ${v} failed.`, facts: "" };
+  }
+  if (p.unread) {
+    return { kind: "notRead", tone: "warn", title: `The comparison with ${v} was not read.`, facts: "the hub did not answer" };
   }
   if (!p.compared) {
     return p.total

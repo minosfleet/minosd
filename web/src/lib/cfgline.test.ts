@@ -35,6 +35,9 @@ describe("the first line of Configuration", () => {
     expect(configLine({ ...base, invalid: 2, differ: 3 })).toMatchObject({ kind: "invalid", tone: "err", title: "Version 7 is invalid on 2 of 12 machines." });
     expect(configLine({ ...base, live: false, invalid: 2 })).toMatchObject({ tone: "info", title: "Version 7 was invalid on 2 of 12 machines at the last comparison." });
   });
+  it("says of a comparison that was not read only that, never that the version reaches nothing", () => {
+    expect(configLine({ ...base, total: 0, compared: 0, matches: 0, unread: true })).toEqual({ kind: "notRead", tone: "warn", title: "The comparison with version 7 was not read.", facts: "the hub did not answer" });
+  });
   it("says what is not compared yet, and a version that reaches nothing", () => {
     expect(configLine({ ...base, compared: 0, matches: 0 }).kind).toBe("notCompared");
     expect(configLine({ ...base, total: 0, compared: 0, matches: 0 }).kind).toBe("nothing");
