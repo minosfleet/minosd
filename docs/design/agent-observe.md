@@ -305,6 +305,14 @@ with a zone is a digest** and is never the address a machine is read at:
 the zone is free text. A member without such an address is not in the snapshot, and the
 problem `no-usable-address` says that one is missing.
 
+Discovery forgets a machine that is gone for half an hour while its Node
+stays, and the list is then made from the Nodes
+([ADR-0180](../adr/0180-machines-listed-without-talos-discovery.md)). The
+machines discovery still names keep the host name and the addresses it
+gives them (`TestAGoneMachineDoesNotRenameTheOthers`), only in a list that
+comes with an error, which the apply and upgrade engines refuse, and never
+a role.
+
 ## Controls and their tests
 
 Each test was seen failing once with the control removed.

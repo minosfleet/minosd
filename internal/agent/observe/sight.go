@@ -49,7 +49,9 @@ import (
 // with ErrWorkersUnseen: a partial list is never handed out as the whole.
 // A Node list that failed otherwise, or came back empty, gives no list at
 // all: the pass sends nothing and the hub keeps its last view. Apply and
-// upgrade refuse every list that comes with an error.
+// upgrade refuse every list that comes with an error. In a list made from
+// the Nodes that comes with one, the machines discovery still names are
+// shown as it names them (shownAsMembers).
 
 // KubeNode is what the agent reads of a Kubernetes Node: its name and its
 // InternalIP addresses, in the order the Node lists them. Nothing else of
@@ -288,6 +290,8 @@ func listMachinesRead(ctx context.Context, src sightSource, nodes NodeLister) (_
 			if kerr == nil {
 				out, err := fromNodesAlone(ctx, src, kube)
 				if out != nil {
+					// It always comes with an error.
+					shownAsMembers(out, members)
 					if noAddrs {
 						err = errors.Join(ErrNoAPIServerAddresses, err)
 					} else {
@@ -328,10 +332,33 @@ func listMachinesRead(ctx context.Context, src sightSource, nodes NodeLister) (_
 			}
 			return out, ErrWorkersUnseen
 		}
-		out := fromNodes(kube, cps, etcdHostnames(ctx, src, cps))
-		return confirmRoles(ctx, src, out)
+		out, err := confirmRoles(ctx, src, fromNodes(kube, cps, etcdHostnames(ctx, src, cps)))
+		if err != nil {
+			shownAsMembers(out, members)
+		}
+		return out, err
 	}()
 	return ms, cerr, cps, err
+}
+
+// shownAsMembers gives the machines listed from the Nodes the host name and
+// the addresses of discovery's member of the same name, when the member has
+// every address of the entry: discovery forgets a machine that is gone for
+// half an hour while its Node stays, and the others, which did not change,
+// would be shown under their Node's name and address until the Node is
+// deleted. Never a role, and only in a list that every engine refuses.
+func shownAsMembers(out, members []Member) {
+	byID := map[string]Member{}
+	for _, m := range members {
+		byID[m.ID] = m
+	}
+	for i := range out {
+		m, ok := byID[out[i].ID]
+		if !ok || slices.ContainsFunc(out[i].Addresses, func(a netip.Addr) bool { return !slices.Contains(m.Addresses, a) }) {
+			continue
+		}
+		out[i].Hostname, out[i].Addresses = m.Hostname, slices.Clone(m.Addresses)
+	}
 }
 
 // rolesWord is the Roles word of a SightFailure for what confirming the
