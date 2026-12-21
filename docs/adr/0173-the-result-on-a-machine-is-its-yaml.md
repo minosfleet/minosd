@@ -28,3 +28,6 @@ not where in the text each field is.
 
 - The same read, one field more; nothing new leaves a cluster.
 - A long configuration is one scrolling text, not a table that pages.
+
+Later: 2026-12-21, ADR 0211 moves "Result on" from the editor to the
+configuration page's Machine configuration view.
