@@ -48,6 +48,13 @@ import (
 //     holds no secret of the cluster.
 //  6. The intent deleted and a text of the patches form saved (a node
 //     label): it applies as it did before the settings form.
+//  7. The intent deleted and a description of base generated pushed:
+//     the settings form with no text, every machine a member by host
+//     name and role, one worker layer. The intent covers every machine
+//     once matched; a request of one worker is refused until it
+//     acknowledges returnsToDefault (step 6's label is not described),
+//     then changes that worker alone. Deleting the description keeps
+//     the intent over the machines matched.
 //
 // The fields of the settings form are read and sent as JSON of their own,
 // not through the generated client, so that the same test builds against
@@ -641,6 +648,112 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 		t.Errorf("settings: step 6: the label is %v on the nodes; want 1 on all %d", on, n)
 	}
 	t.Logf("settings: step 6: an intent of the patches form, version %d, applied; the label is on %d nodes", created.Version, len(on))
+
+	// 7. A description of base generated: its intent is of the settings
+	// form, Talos's base and a worker layer; its machines are members by
+	// host name and role. It covers the machines the agent matched; a
+	// request names what it returns to Talos's defaults (the label of
+	// step 6, which it does not describe) and waits for that word; a
+	// request of one worker changes that worker alone. Deleting the
+	// description keeps the intent over the machines matched then.
+	cur7, _ := readIntent()
+	if code := hub.callWith(http.MethodDelete, r.base+"/intent", nil, nil, "If-Match", `"`+cur7.Etag+`"`); code != http.StatusNoContent {
+		t.Fatalf("settings: step 7: deleting the intent: %d", code)
+	}
+	names7, kube7 := map[string]string{}, ""
+	for _, m := range listed.Items {
+		if len(m.Addresses) > 0 {
+			names7[m.Addresses[0]] = m.Hostname
+		}
+		if len(m.Addresses) > 0 && m.Addresses[0] == cp.Address && m.Versions.Kubelet != nil {
+			kube7 = *m.Versions.Kubelet
+		}
+	}
+	if kube7 == "" {
+		t.Fatal("settings: step 7: the control plane's kubelet version is not known")
+	}
+	line7 := r.talos[:strings.LastIndex(r.talos, ".")]
+	var desc7 strings.Builder
+	fmt.Fprintf(&desc7, "apiVersion: minosd.io/v1alpha1\nkind: Cluster\nmetadata:\n  name: settings-e2e\nspec:\n  endpoint: https://%s:6443\n"+
+		"  versions: {talos: %s, kubernetes: %s, contract: %s}\n  base: generated\n  machines:\n", cp.Address, r.talos, kube7, line7)
+	for _, nd := range r.facts.Nodes {
+		role := "worker"
+		if nd.ControlPlane {
+			role = "controlplane"
+		}
+		fmt.Fprintf(&desc7, "    - {name: %s, match: {hostname: %s}, role: %s}\n", names7[nd.Address], names7[nd.Address], role)
+	}
+	desc7.WriteString("  layers:\n    - {to: {role: worker}, file: workers.yaml}\n")
+	layer7 := "machine:\n  sysctls:\n    " + e2eSettingsSysctl + ": \"" + e2eSettingsValue + "\"\n"
+	cluster7 := desc7.String()
+	var rawDesc json.RawMessage
+	if code := hub.call(http.MethodPost, r.base+"/description", nil, client.ClusterDescriptionWrite{File: "cluster.yaml",
+		Files: []client.DescriptionFile{{Path: "cluster.yaml", Text: &cluster7}, {Path: "workers.yaml", Text: &layer7}}}, &rawDesc); code != http.StatusCreated {
+		t.Fatalf("settings: step 7: pushing the description: %d %s", code, e2eProblem(rawDesc))
+	}
+	in7, _ := readIntent()
+	if in7.Form != e2eFormSettings || in7.Contract == nil || *in7.Contract != line7 || in7.Patches != nil && *in7.Patches != "" {
+		t.Fatalf("settings: step 7: the description's intent is of the %q form, contract %v, with a text %v; want settings over %s, no text", in7.Form, in7.Contract, in7.Patches != nil, line7)
+	}
+	covered7 := func() []string {
+		t.Helper()
+		var got struct {
+			MachineIDs []string `json:"machineIds"`
+		}
+		if code := hub.call(http.MethodGet, r.base+"/intent", nil, nil, &got); code != http.StatusOK {
+			t.Fatalf("settings: step 7: reading the intent: %d", code)
+		}
+		return got.MachineIDs
+	}
+	for deadline := time.Now().Add(4 * time.Minute); len(covered7()) != n; time.Sleep(5 * time.Second) {
+		if time.Now().After(deadline) {
+			t.Fatalf("settings: step 7: the intent covers %d machines, 4 minutes on; want all %d matched", len(covered7()), n)
+		}
+	}
+	fresh("step 7", in7.Version, time.Now().Add(-time.Minute))
+	worker7 := workers[0]
+	ask7 := client.ApplyRequestCreate{IntentVersion: in7.Version, MachineIds: &[]string{ids[worker7.Address]}}
+	var rawAsk json.RawMessage
+	if code := hub.call(http.MethodPost, r.base+"/apply-requests", nil, ask7, &rawAsk); code != http.StatusConflict {
+		t.Errorf("settings: step 7: a request without its warnings: %d; want 409", code)
+	} else {
+		var p client.ApplyProblem
+		if err := json.Unmarshal(rawAsk, &p); err != nil {
+			t.Fatal(err)
+		}
+		if p.Conflict != client.ApplyConflictWarningsNotAcknowledged || p.Warnings == nil || !slices.Contains(*p.Warnings, client.ApplyWarningReturnsToDefault) {
+			t.Errorf("settings: step 7: the request is refused %q %v; want returnsToDefault among the warnings", p.Conflict, p.Warnings)
+		}
+	}
+	before7 := held()
+	ar7 := r.request("settings: step 7: one described worker", in7.Version, ids[worker7.Address])
+	if ar7.State != client.ApplyDone || len(ar7.Machines) != 1 || ar7.Machines[0].Machine != worker7.Address || ar7.Machines[0].State != client.MachineApplyConfirmed {
+		t.Errorf("settings: step 7: the request ended %s with %d machines; want done, %s alone confirmed", ar7.State, len(ar7.Machines), worker7.Address)
+	}
+	after7 := held()
+	if after7[worker7.Address].sysctls[e2eSettingsSysctl] != e2eSettingsValue {
+		t.Errorf("settings: step 7: %s holds the layer's sysctl as %q", worker7.Address, after7[worker7.Address].sysctls[e2eSettingsSysctl])
+	}
+	for _, nd := range r.facts.Nodes {
+		if nd.Address != worker7.Address && !reflect.DeepEqual(after7[nd.Address], before7[nd.Address]) {
+			t.Errorf("settings: step 7: %s, not chosen, was changed", nd.Address)
+		}
+	}
+	on7 := strings.Fields(string(mustKubectl(t, r.a, nil, "get", "node", names7[worker7.Address], "-o", `jsonpath={.metadata.labels.minosd\.io/settings-e2e}`)))
+	if len(on7) != 0 {
+		t.Errorf("settings: step 7: the label of step 6, which the description does not state, is still on %s", worker7.Address)
+	}
+	var d7 client.ClusterDescription
+	if code := hub.call(http.MethodGet, r.base+"/description", nil, nil, &d7); code != http.StatusOK {
+		t.Fatalf("settings: step 7: reading the description: %d", code)
+	}
+	if code := hub.callWith(http.MethodDelete, r.base+"/description", nil, nil, "If-Match", `"`+d7.Etag+`"`); code != http.StatusNoContent {
+		t.Fatalf("settings: step 7: deleting the description: %d", code)
+	}
+	if got := covered7(); len(got) != n {
+		t.Errorf("settings: step 7: after the delete the intent covers %d machines; want the %d matched", len(got), n)
+	}
+	t.Logf("settings: step 7: a description of base generated, version %d, covered %d machines; %s alone changed", in7.Version, n, worker7.Address)
 }
 
 // settingsReason is a machine's reason, or "" without one.
