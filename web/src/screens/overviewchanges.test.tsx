@@ -63,6 +63,26 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("the overview of a hub that does not answer", () => {
+  it("says so in the cards, and does not go on loading", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ title: "Service Unavailable", status: 503 }), { status: 503, headers: { "Content-Type": "application/problem+json" } })));
+    show();
+    await waitFor(() => expect(screen.getByRole("region", { name: "Alerts" }).textContent).toContain("The hub did not answer."));
+    expect(screen.queryByText("Loading…")).toBeNull();
+  });
+
+  it("says the recent changes were not read, beside clusters that were", async () => {
+    hub([]);
+    const inner = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string | URL | Request, init?: RequestInit) =>
+      new URL(String(url), location.origin).pathname === `${api}/changes` ? new Response(JSON.stringify({ title: "Service Unavailable", status: 503 }), { status: 503, headers: { "Content-Type": "application/problem+json" } }) : inner(url, init),
+    );
+    show();
+    const table = await screen.findByRole("table", { name: "Recent changes" });
+    await waitFor(() => expect(table.textContent).toContain("The hub did not answer."));
+  });
+});
+
 describe("the Changes card of the overview", () => {
   it("counts the changes and the clusters they were seen in, not the clusters by mode", async () => {
     hub([change(1, "cl-a", "machine.sysctls{=net.core.somaxconn}"), change(2, "cl-a", "RegistryMirrorConfig[docker.io].name"), change(3, "cl-c", "machine.type")]);
