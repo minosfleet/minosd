@@ -201,8 +201,8 @@ describe("import the whole configuration", () => {
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
     const which = await screen.findByRole("group", { name: "Talos's defaults of which version" }, { timeout: 6000 });
-    expect(which.textContent).toContain("1.14 · 24 linesthis proposal");
-    expect(which.textContent).toContain("1.12 · 236 lineswould carry a secret");
+    expect(which.textContent).toContain("1.14 · 24 lines this proposal");
+    expect(which.textContent).toContain("1.12 · 236 lines would carry a secret");
     expect(screen.queryByRole("button", { name: "Read against 1.12" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Read against 1.14" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Read against 1.13" }));
