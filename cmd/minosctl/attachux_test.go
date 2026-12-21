@@ -492,12 +492,26 @@ func TestADetachByClusterIDThatDidNotFinishSaysHowToGoOn(t *testing.T) {
 	if code != 1 || stdout != "" {
 		t.Fatalf("exit %d\n%s", code, stdout)
 	}
-	want := "\n  minosctl detach --kubeconfig " + args[2] + " --kube-context admin@fake --talosconfig " + args[6] + " --talos-context fake --record-file " + filepath.Join(run, attach.FileRecord) + "\n"
+	want := "\n  minosctl detach --kubeconfig " + args[2] + " --kube-context admin@fake --talosconfig " + args[6] + " --talos-context fake --cluster-id " + id + " --record-file " + filepath.Join(run, attach.FileRecord) + "\n"
 	if !strings.Contains(stderr, want) || !strings.HasSuffix(stderr, "✗ Failed: detach is not finished. Do what is said above, then run the command above: it goes on from what is left.\n") {
 		t.Errorf("stderr does not say %q:\n%s", want, stderr)
 	}
 	if _, err := os.Stat(run); err != nil {
 		t.Errorf("the run was marked although detach did not finish: %v", err)
+	}
+
+	// The printed command, once the Secret can be deleted: the agent is gone
+	// by now. It ends well and marks the run, so that a later attach of the
+	// same record, which may have found the machine otherwise, is detached by
+	// its own file.
+	s, _ = withScript(t, "v1.14.5", false)
+	s.agentID = ""
+	code, stdout, stderr = minosctl(append(withoutRecordFile(args), "--cluster-id", id, "--record-file", filepath.Join(run, attach.FileRecord))...)
+	if code != 0 || !strings.Contains(stdout, "✓") {
+		t.Fatalf("the command to go on: exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	if _, err := os.Stat(run + attach.DetachedSuffix); err != nil {
+		t.Errorf("the run that finished the detach did not mark its record file's run: %v\n%s", err, stderr)
 	}
 }
 
