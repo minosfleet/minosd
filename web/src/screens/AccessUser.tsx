@@ -217,7 +217,8 @@ export default function AccessUser() {
                     </tr>
                   ))}
                 {bindings.data
-                  ? own.map((b) => <OwnLine key={b.id} b={b} onChoose={() => setChoosing(b)} onRemove={() => setRemoving(b)} />)
+                  ? // The role is in the key: a line whose role was changed elsewhere starts from the new one.
+                    own.map((b) => <OwnLine key={`${b.id} ${b.role}`} b={b} onChoose={() => setChoosing(b)} onRemove={() => setRemoving(b)} />)
                   : u.access
                       .filter((a) => a.source === "user")
                       .map((a) => (
