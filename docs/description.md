@@ -195,10 +195,10 @@ minosctl lead show --cluster-id ID
 A token with the `description` limit can read the cluster, its intent
 and its description, and push the description; nothing else. The lead
 stays `pending` until that token pushes a description equal to the one
-on the hub (or to the export, when there is none): the same versions
-and the same rendered layers, byte for byte; names, files and comments
-do not count. A push that differs is refused (409, `lead-not-equal`)
-with the differences, and nothing is saved. Then the lead is `active`,
+on the hub (or to the export, when there is none): the same versions,
+base, machines (when `generated`) and rendered layers, byte for byte;
+names, files and comments do not count. A push that differs is refused
+(409, `lead-not-equal`) with the differences, and nothing is saved. Then the lead is `active`,
 and every other push or delete of the description is refused (409,
 `led-elsewhere`, naming the source). `minosctl lead hub` takes the
 lead back at any time and deletes the writer's token. Put no

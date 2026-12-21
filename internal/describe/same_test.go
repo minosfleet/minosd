@@ -10,6 +10,7 @@ func sameRef() *Description {
 	return &Description{
 		Name:     "c",
 		Versions: Versions{Talos: "v1.14.7", Kubernetes: "v1.36.3", Contract: "v1.14"},
+		Base:     BaseImported,
 		Machines: []Machine{
 			{Name: "cp-1", Match: Match{Key: "hostname", Value: "cp-1"}, Role: "controlplane"},
 			{Name: "w-1", Match: Match{Key: "address", Value: "10.0.0.21"}, Role: "worker", Groups: []string{"edge"}},
@@ -46,6 +47,7 @@ func TestDifferencesNamesWhatAVersionChanges(t *testing.T) {
 	}{
 		{"a stale Kubernetes", func(d *Description) { d.Versions.Kubernetes = "v1.35.1" }, "versions.kubernetes is v1.36.3 in the hub, v1.35.1 in the version sent"},
 		{"another contract", func(d *Description) { d.Versions.Contract = "v1.13" }, "versions.contract is v1.14 in the hub, v1.13 in the version sent"},
+		{"another base", func(d *Description) { d.Base = BaseGenerated }, "base is imported in the hub, generated in the version sent"},
 		{"another text", func(d *Description) { d.Layers[0].Text = "machine: {}  # a comment\n" }, "layer 1 (role controlplane) has another text"},
 		{"another target", func(d *Description) { d.Layers[0].To = Target{Role: "controlplane"} }, "layer 2 reaches role worker in the hub, machine address 10.0.0.21 in the version sent"},
 		{"a layer gone", func(d *Description) { d.Layers = d.Layers[:1] }, "layer 3 (machine address 10.0.0.21) is in the hub and not in the version sent"},
@@ -83,5 +85,47 @@ func TestFingerprintKeepsFieldsApart(t *testing.T) {
 	b.Versions.Talos, b.Versions.Kubernetes = "v1.14.7", "v1.36.3"
 	if Fingerprint(a) == Fingerprint(b) {
 		t.Error("fields ran into each other")
+	}
+}
+
+// With a generated base the intent covers the machines described, so they
+// are compared, by key and role; with an imported one the layers reach
+// every machine of a role, and a machine no layer names is no difference.
+// Their names and order are the writer's own with either.
+func TestTheMachinesOfAGeneratedBaseAreCompared(t *testing.T) {
+	more := func(base string) *Description {
+		d := sameRef()
+		d.Base = base
+		d.Machines = append(d.Machines, Machine{Name: "w-2", Match: Match{Key: "hostname", Value: "w-2"}, Role: "worker"})
+		return d
+	}
+	ref := func(base string) *Description {
+		d := sameRef()
+		d.Base = base
+		return d
+	}
+	if d := Differences(ref(BaseImported), more(BaseImported)); d != nil || Fingerprint(ref(BaseImported)) != Fingerprint(more(BaseImported)) {
+		t.Errorf("a machine no layer names, base imported: %v", d)
+	}
+	for _, c := range []struct {
+		name      string
+		hub, sent *Description
+		want      string
+	}{
+		{"a machine more", ref(BaseGenerated), more(BaseGenerated), "machine hostname w-2 (worker) is described in the version sent and not in the hub"},
+		{"a machine less", more(BaseGenerated), ref(BaseGenerated), "machine hostname w-2 (worker) is described in the hub and not in the version sent"},
+	} {
+		if d := Differences(c.hub, c.sent); !slices.Equal(d, []string{c.want}) {
+			t.Errorf("%s: %v, want %q", c.name, d, c.want)
+		}
+		if Fingerprint(c.hub) == Fingerprint(c.sent) {
+			t.Errorf("%s: the same fingerprint", c.name)
+		}
+	}
+	own := more(BaseGenerated)
+	slices.Reverse(own.Machines)
+	own.Machines[0].Name = "third"
+	if d := Differences(more(BaseGenerated), own); d != nil || Fingerprint(own) != Fingerprint(more(BaseGenerated)) {
+		t.Errorf("the machines' names and order: %v", d)
 	}
 }

@@ -36,3 +36,6 @@ owner must be able to say so, without accepting a version nobody saw.
   fingerprints. A take binds what the equality compares, the versions
   and the rendered layers; the description's other fields (its name,
   endpoint, `allowDowngrade`, machines' roles) are saved as sent.
+
+Later: 2026-12-22: a take also binds the `base` and a generated one's
+machines, as the equality compares them ([0192](0192-who-leads-the-configuration.md)).

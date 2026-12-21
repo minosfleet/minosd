@@ -43,3 +43,6 @@ without loss needs proof that both sides say the same thing.
 
 Later: a person may take the writer's differing version ([0193](0193-take-the-writers-version.md));
 the console shows the lead ([0194](0194-the-lead-in-the-console.md)).
+Later: 2026-12-22: equal is also the same `base` and, when it is
+`generated`, the same machines by key and role: they decide the
+intent's form and what it covers.
