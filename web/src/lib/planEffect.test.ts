@@ -60,6 +60,24 @@ describe("planByEffect", () => {
     expect(effectDetail(got[1]!)).toBe("the kubelet");
     expect(effectDetail(got[2]!)).toBe("at the next reboot");
   });
+  it("never says no change of a machine whose fields are counted and not named: what the apply does to them is not known", () => {
+    const got = planByEffect(
+      [
+        report("w-1", [["v1alpha1", "machine.kubelet.extraArgs", "matches"]], { unnamedExtra: 3 }),
+        report("w-2", [["v1alpha1", "machine.kubelet.extraArgs", "differs"]], { unnamedExtra: 1 }),
+        report("w-3", [["v1alpha1", "machine.kubelet.extraArgs", "invalid"]], { unnamedExtra: 1 }),
+      ],
+      lines,
+      9,
+    );
+    expect(got.map((p) => [p.effect, effectDetail(p)])).toEqual([
+      ["notCompared", "3 fields only on the machine, not named"],
+      ["notCompared", "1 field only on the machine, not named"],
+      ["invalid", ""],
+    ]);
+    // What the report does name is still said.
+    expect(got[1]?.changes).toEqual(["v1alpha1 · machine.kubelet.extraArgs"]);
+  });
   it("reads a path's warnings on the machine's own line", () => {
     const got = planByEffect([report("w-1", [["v1alpha1", "machine.kubelet.extraArgs", "differs"]], { talosVersion: "v1.13.12" })], lines, 9);
     expect(got[0]?.effect).toBe("inPlace");

@@ -39,3 +39,6 @@ does not answer it at a glance.
   machines.
 - `minosctl describe plan` and this plan are not yet one shape: plan
   compares versions, the console compares paths.
+
+Later: 2026-12-22. A machine whose agent counted fields it did not name is
+in "not compared yet" too, with their number: the hub refuses its apply.

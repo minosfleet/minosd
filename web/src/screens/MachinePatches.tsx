@@ -18,7 +18,7 @@ import { getGetMachineIntentReportQueryOptions } from "../api/gen/minosd";
 import type { Cluster, Machine } from "../api/gen/minosd.schemas";
 import { canOperate, failure } from "../lib/applyStart";
 import { count, plural, utc } from "../lib/format";
-import { states, worstOf } from "../lib/intent";
+import { offOf, states, worstOf } from "../lib/intent";
 import { inOrder, labelsText, reaches, roleWords, targetWords } from "../lib/layers";
 import { type MachinePartState, machinePartState } from "../lib/machinepart";
 import { Status } from "../ui/bits";
@@ -77,7 +77,7 @@ function MachinePatches({ m, c, onPatch }: { m: Machine; c: Cluster; onPatch(): 
   const base = Boolean(text) || (!operator && read.state === "declared" && Boolean(r?.paths.some((x) => !x.layerId)));
   const worst = r ? worstOf(r) : "notCompared";
   const st = states.find((s) => s.state === worst);
-  const bad = r ? r.paths.filter((x) => x.state !== "matches").length : 0;
+  const bad = offOf(r).n;
   const unread = layers.isError && !layers.data;
   return (
     <>
@@ -88,6 +88,8 @@ function MachinePatches({ m, c, onPatch }: { m: Machine; c: Cluster; onPatch(): 
           <b>Not compared yet</b>
         ) : worst === "matches" ? (
           <b>Matches the intent</b>
+        ) : st.state === "extra" ? (
+          <b>Set only on the machine: {plural(bad, "path")}</b>
         ) : (
           <b>
             {st.word === "invalid" ? "Invalid" : st.word === "differs" ? "Differs" : "Absent"} on {plural(bad, "path")}
