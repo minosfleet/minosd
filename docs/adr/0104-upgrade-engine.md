@@ -45,3 +45,6 @@ report; an unheard Reboot is never asked again.
 
 Later: 2026-12-07, [0118](0118-apiserver-gate-readyz.md): an API server
 passes only on `/readyz`.
+
+Later: 2026-12-07, [0121](0121-own-machine-handed-to-the-standby.md): with a standby pod the agent's own machine
+goes in its order, handed to the standby; without one it goes last.

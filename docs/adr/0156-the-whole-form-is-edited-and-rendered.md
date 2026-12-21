@@ -36,3 +36,5 @@ import. An owner edits it, and needs to see what one machine would hold.
 - No agent is sent a whole intent yet: the rendering is the hub's view.
 - A rendering of more than 10,000 fields, of a part the hub now refuses
   or cannot render answers 409.
+
+Later: the agent is given a whole intent and compares it ([0157](0157-the-whole-form-is-compared.md)).

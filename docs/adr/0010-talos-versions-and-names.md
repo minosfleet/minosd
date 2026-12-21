@@ -32,3 +32,5 @@ Later: Talos API access is a configuration field on 1.13 and its own
 document from 1.14 ([0013](0013-what-detach-leaves.md)); the allow-list is
 generated per line ([0018](0018-allow-list-from-machinery-types.md)); the
 agent is named `minosd-agent` ([0016](0016-roles-and-scaling-seams.md)).
+
+Later: the skew policy is not published yet; the limits page says so.

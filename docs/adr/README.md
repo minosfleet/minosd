@@ -70,7 +70,7 @@ later record that amends one is named in its "Later" paragraph.
 | [0063](0063-system-components.md) | A cluster's system components: the control plane, etcd and the kubelet from Talos, kube-system's workloads as Tables without objects | 2026-11-26 | accepted |
 | [0064](0064-agent-version-in-hello.md) | The agent says its version in its Hello; the cluster shows it with every snapshot of the session | 2026-11-26 | accepted |
 | [0065](0065-ready-when-serving.md) | The hub is ready only once it serves, and its start cannot wait unseen | 2026-11-26 | accepted |
-| [0066](0066-agent-apply-engine.md) | The agent's manage mode: an apply engine the owner switches on, built from the real configuration, one machine at a time in Talos's try mode | 2026-11-26 | accepted, refined by 0074 and 0079, amended by 0118 |
+| [0066](0066-agent-apply-engine.md) | The agent's manage mode: an apply engine the owner switches on, built from the real configuration, one machine at a time in Talos's try mode | 2026-11-26 | accepted, refined by 0074 and 0079, amended by 0118 and 0125 |
 | [0067](0067-apply-requests.md) | Apply requests: the owner asks through the API, the agent in the manage mode takes them over its link | 2026-11-26 | accepted, refined by 0074 and 0079 |
 | [0068](0068-machine-named-by-node-ip.md) | A machine is named by its node IP; host names stay digests | 2026-11-26 | accepted, refined by 0074 |
 | [0069](0069-panels-grow-and-close-outside.md) | Panels grow with the page and close on a click outside | 2026-11-27 | accepted |
@@ -105,7 +105,7 @@ later record that amends one is named in its "Later" paragraph.
 | [0098](0098-kernel-and-boot-time.md) | The agent reads a machine's kernel release and boot time from Talos | 2026-12-03 | accepted |
 | [0099](0099-cri-fragment-keys.md) | A CRI configuration fragment is admitted by its keys, not as text | 2026-12-03 | accepted |
 | [0100](0100-upgrade-requests.md) | Upgrade requests: the hub's side | 2026-12-03 | accepted, a kind added by 0111 |
-| [0101](0101-owner-text.md) | The intent refuses only the cluster's own secrets; the owner's text is stored as written and read by operators | 2026-12-03 | accepted |
+| [0101](0101-owner-text.md) | The intent refuses only the cluster's own secrets; the owner's text is stored as written and read by operators | 2026-12-03 | accepted, amended by 0125 |
 | [0102](0102-intent-import-proposal.md) | The intent's first version is proposed from what the hub already holds of the cluster | 2026-12-04 | accepted |
 | [0103](0103-upgrade-targets.md) | Upgrade targets: the versions a request may name, with the hub's checks | 2026-12-04 | accepted, a kind added by 0111 |
 | [0104](0104-upgrade-engine.md) | The agent's Talos upgrade engine: the factory's signature checked in the agent, its own machine last | 2026-12-04 | accepted, amended by 0118, 0121 |
@@ -155,8 +155,8 @@ later record that amends one is named in its "Later" paragraph.
 | [0148](0148-the-minos-icons.md) | The console draws its own icons, the Minos set | 2026-12-13 | accepted |
 | [0153](0153-the-client-of-a-request-behind-a-proxy.md) | The client of a request behind a proxy | 2026-12-13 | accepted |
 | [0154](0154-the-fleet-counts-each-cluster-against-its-intent.md) | The fleet counts each cluster against its intent | 2026-12-14 | accepted |
-| [0155](0155-config-imports.md) | Config imports: the whole configuration, read on an operator's request | 2026-12-14 | accepted |
-| [0156](0156-the-whole-form-is-edited-and-rendered.md) | The whole form is edited | 2026-12-14 | accepted |
+| [0155](0155-config-imports.md) | Config imports: the whole configuration, read on an operator's request | 2026-12-14 | accepted, refined by 0156, 0157 and 0158 |
+| [0156](0156-the-whole-form-is-edited-and-rendered.md) | The whole form is edited | 2026-12-14 | accepted, refined by 0157 |
 | [0157](0157-the-whole-form-is-compared.md) | The whole form is compared | 2026-12-15 | accepted |
 | [0158](0158-the-whole-form-is-applied.md) | The whole form is applied | 2026-12-15 | accepted |
 | [0159](0159-a-whole-form-apply-is-bound-to-what-was-shown.md) | A whole-form apply is bound to what was shown | 2026-12-15 | accepted |
@@ -180,16 +180,16 @@ later record that amends one is named in its "Later" paragraph.
 | [0177](0177-the-attach-wizard-asks-in-the-terminal.md) | The attach wizard asks in the terminal, and the mode is chosen there | 2026-12-16 | accepted |
 | [0178](0178-a-delete-of-a-configuration-may-name-the-version-read.md) | A delete of a configuration may name the version its caller read | 2026-12-17 | accepted |
 | [0179](0179-the-cluster-description-format.md) | A cluster description of our own, over Talos's documents | 2026-12-17 | accepted |
-| [0180](0180-machines-listed-without-talos-discovery.md) | Machines listed without Talos discovery: control planes from the API servers and etcd, workers from the Nodes | 2026-12-17 | accepted |
+| [0180](0180-machines-listed-without-talos-discovery.md) | Machines listed without Talos discovery: control planes from the API servers and etcd, workers from the Nodes | 2026-12-17 | accepted, extended by 0199 |
 | [0181](0181-an-apply-keeps-the-agents-sight.md) | An apply is kept only if the agent still lists every machine | 2026-12-17 | accepted |
 | [0182](0182-an-agent-that-cannot-read-says-so.md) | An agent that cannot read its cluster says so | 2026-12-18 | accepted |
 | [0183](0183-no-apply-while-the-agent-cannot-read.md) | No apply while the agent cannot read its cluster | 2026-12-18 | accepted |
-| [0184](0184-the-cluster-description-checked-and-rendered-offline.md) | The cluster description, checked and rendered offline | 2026-12-18 | accepted |
+| [0184](0184-the-cluster-description-checked-and-rendered-offline.md) | The cluster description, checked and rendered offline | 2026-12-18 | accepted, extended by 0186 and 0188 |
 | [0185](0185-a-cluster-that-went-back-says-so.md) | A cluster that went back says so | 2026-12-18 | accepted |
 | [0186](0186-describe-plan-refuses-an-older-version.md) | describe plan refuses an older version | 2026-12-18 | accepted |
 | [0187](0187-a-layer-names-its-machine-by-keys-matched-in-the-agent.md) | A layer names its machine by keys, matched in the agent | 2026-12-18 | accepted |
 | [0188](0188-the-hub-keeps-a-description-as-written.md) | The hub keeps a description as written | 2026-12-18 | accepted |
-| [0189](0189-a-description-becomes-the-intent.md) | A description becomes the cluster's intent | 2026-12-18 | accepted |
+| [0189](0189-a-description-becomes-the-intent.md) | A description becomes the cluster's intent | 2026-12-18 | accepted, amended by 0205 and 0219 |
 | [0190](0190-the-hub-exports-an-intent-as-description-files.md) | The hub exports an intent as description files | 2026-12-18 | accepted |
 | [0191](0191-the-console-shows-the-description-and-the-plan-by-effect.md) | The console shows the description and the plan by effect | 2026-12-18 | accepted |
 | [0192](0192-who-leads-the-configuration.md) | Who leads a cluster's configuration | 2026-12-18 | accepted, refined by 0193 and 0194 |
@@ -197,18 +197,17 @@ later record that amends one is named in its "Later" paragraph.
 | [0194](0194-the-lead-in-the-console.md) | The lead in the console and in minosctl | 2026-12-18 | accepted |
 | [0195](0195-attach-through-the-agents-address.md) | Attach through the agents' address | 2026-12-18 | accepted |
 | [0196](0196-an-upgrade-from-the-description-waits.md) | An upgrade asked for by a description waits for a person | 2026-12-18 | accepted |
-| [0197](0197-one-configuration-model.md) | One configuration model, rendered from Talos's base | 2026-12-19 | accepted |
+| [0197](0197-one-configuration-model.md) | One configuration model, rendered from Talos's base | 2026-12-19 | accepted, amended by 0200 |
 | [0198](0198-the-import-sends-settings.md) | The import sends each machine's settings | 2026-12-19 | accepted |
 | [0199](0199-control-planes-without-the-api-servers-addresses.md) | Control planes without the API servers' addresses | 2026-12-20 | accepted |
 | [0200](0200-values-kept-on-the-machine.md) | Values the owner wrote where Talos redacts stay on the machine | 2026-12-20 | accepted |
 | [0201](0201-settings-placed-once.md) | The import proposes settings, each placed once | 2026-12-20 | accepted |
-| [0202](0202-the-agent-builds-the-settings-form.md) | The agent builds an intent of the settings form | 2026-12-20 | accepted |
-| [0202](0202-the-agent-builds-the-settings-form.md) | The agent builds an intent of the settings form | 2026-12-20 | accepted, amended by 0207 |
+| [0202](0202-the-agent-builds-the-settings-form.md) | The agent builds an intent of the settings form | 2026-12-20 | accepted, amended by 0207 and 0219 |
 | [0203](0203-the-intent-fits-the-agents-read.md) | The intent fits what its agent reads | 2026-12-20 | accepted |
 | [0204](0204-a-shared-short-host-name-reaches-none.md) | A short host name shared with another machine's full name reaches none | 2026-12-20 | accepted |
 | [0205](0205-a-described-machine-is-held-to-its-role.md) | A described machine is held to the role the description gives it | 2026-12-20 | accepted |
 | [0206](0206-whole-form-apply-log-paths.md) | The paths of a whole-form apply log | 2026-12-20 | accepted, extended by 0210 |
-| [0207](0207-the-settings-form-end-to-end.md) | The settings form reaches agents through the API | 2026-12-20 | accepted, amended by 0208 |
+| [0207](0207-the-settings-form-end-to-end.md) | The settings form reaches agents through the API | 2026-12-20 | accepted, amended by 0208, 0209, 0211 and 0219 |
 | [0208](0208-the-settings-that-reach-a-machine.md) | A rendering of the settings form shows the settings that reach a machine | 2026-12-21 | accepted, extended by 0209 |
 | [0209](0209-the-agent-renders-each-machine-in-an-import.md) | The agent renders each machine in a config import | 2026-12-21 | accepted |
 | [0210](0210-settings-form-apply-log-paths.md) | The paths of a settings-form apply log | 2026-12-21 | accepted |

@@ -31,3 +31,5 @@ Later: sign-out and cross-site bodies ([0044](0044-sign-out-and-cross-site-bodie
 `GET /me` ([0045](0045-who-am-i.md)); `minosctl login`
 ([0053](0053-minosctl-login.md)); no self-lockout
 ([0054](0054-no-self-lockout.md)).
+
+Later: groups are read again without a new sign-in ([0055](0055-groups-read-again.md)).

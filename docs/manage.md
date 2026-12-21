@@ -31,9 +31,9 @@ memory.
 **What it reads.** From Talos: each machine's version, status, services,
 etcd's own status and its configuration, from which secrets are removed
 at once with Talos's own redaction. From Kubernetes: its own Secrets,
-Lease and Deployment, and the Deployments and DaemonSets of `kube-system`
-as tables only. In the manage mode also: every Node, every Pod in every
-namespace as whole objects (environment values included, kept in memory
+Lease and Deployment, the Deployments and DaemonSets of `kube-system`
+as tables, and Nodes when discovery misses a machine.
+In the manage mode also: every Node, every Pod in every namespace as whole objects (environment values included, kept in memory
 only), PersistentVolumes and PersistentVolumeClaims (likewise), and the objects and Secrets of `kube-system` that Talos's
 bootstrap manifests name.
 
@@ -101,8 +101,8 @@ not attach's, and it belongs to its release.
 
 ## The intent
 
-The intent is the configuration you want on the machines, as Talos
-configuration patches, kept in the hub.
+The intent is the configuration you want on machines, in the
+hub: patches, a whole import or settings.
 
 - **Base and layers.** The base reaches every machine. Layers target a
   role, node labels or one machine. Each machine gets base, role layers,
@@ -112,10 +112,10 @@ configuration patches, kept in the hub.
   Apply needs one machine. `uuid` is refused.
 - **Versions.** Every save makes a numbered, read-only version. The hub
   keeps the newest 100 per cluster.
-- **Validation.** The hub checks a text with Talos's own patcher and
+- **Validation.** The hub checks a text with Talos's patcher and
   validation for each Talos line before a save or an apply. An error
   keeps Apply closed, also a field Talos refuses beside a document the
-  machines hold (`cluster.apiServer` beside a KubeAPIServerConfig).
+  machines hold.
 - **Comparison.** The agent compares each machine with what reaches it
   and reports per path `matches`, `differs`, `absent` or `invalid`.
 

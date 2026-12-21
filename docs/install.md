@@ -79,7 +79,7 @@ Edit `minosd.json` first:
   secret alone in a file `oidc-client-secret` beside the others.
 - `bootstrap-admin-subject` is your subject at the provider.
 - `trusted-proxies` lists the proxy on this machine, so the audit log
-  and the limit on attach link fetches see clients, not the proxy.
+  and the limits per client address see clients, not the proxy.
   Remove it if no proxy runs here.
 
 As root, in the directory that holds the four files:

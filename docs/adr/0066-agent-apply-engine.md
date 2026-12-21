@@ -37,3 +37,7 @@ Later: chosen machines
 faster rollouts ([0085](0085-rollout-speed.md)); the agent's own Deployment
 for updates ([0096](0096-agent-update.md)); CRI fragments
 ([0099](0099-cri-fragment-keys.md)).
+
+Later: every patch Talos accepts is applied, with named warnings, not a
+no-reboot list ([0125](0125-apply-every-patch-with-warnings.md)); the try window is 150 s; an API server passes
+its gate on `/readyz` ([0118](0118-apiserver-gate-readyz.md)).

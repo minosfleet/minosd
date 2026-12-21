@@ -41,4 +41,5 @@ digests and allow-listed values.
   whose redaction it does not know.
 - An older agent says nothing: its imports fail `agentTooOld`.
 
-Later: 2026-12-14, ADR 0156: the whole form is edited.
+Later: the whole form is edited ([0156](0156-the-whole-form-is-edited-and-rendered.md)), compared ([0157](0157-the-whole-form-is-compared.md)),
+applied ([0158](0158-the-whole-form-is-applied.md)).

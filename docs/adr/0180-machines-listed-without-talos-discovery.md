@@ -44,3 +44,6 @@ the Kubernetes Nodes.
 
 Later: 2026-12-20. One machine, one entry, told by its node IP; two
 Nodes of one machine conflict. Loopback addresses are not asked.
+
+Later: control planes are also found without the API servers' addresses
+([0199](0199-control-planes-without-the-api-servers-addresses.md)).

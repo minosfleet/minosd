@@ -361,7 +361,9 @@ the test then plants none and still passes.
   machine's other data is. There is no fallback that reads the raw text.
 - **A Talos line without a list** (older than 1.13, newer than 1.14) has its
   configuration sent as digests and withheld fields only.
-- **The observe build reads Kubernetes for one thing only**: the
+- **The observe build reads two things of Kubernetes**: the Nodes' names
+  and internal addresses, when Talos discovery does not name every machine
+  ([ADR-0180](../adr/0180-machines-listed-without-talos-discovery.md)), and the
   Deployments and DaemonSets of `kube-system`, as Tables without the
   objects (name, ready and desired counts, images;
   [ADR-0063](../adr/0063-system-components.md)). Node

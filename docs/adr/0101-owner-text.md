@@ -41,3 +41,6 @@ Later: 2026-12-13, a CRI fragment that names a registry credential (the
 keys of the contract, or a registry's `headers` table) is refused as a
 secret field, as `RegistryAuthConfig` is. Other fragments stay owner
 text.
+
+Later: 2026-12-09, [0125](0125-apply-every-patch-with-warnings.md): the manage mode applies every patch Talos
+accepts, not a live list.

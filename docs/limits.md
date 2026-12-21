@@ -28,7 +28,8 @@ something not shown yet. The ones asked about most:
   went between two reports is not seen. Refreshing a cluster on request
   is in the API and always fails.
 - Join tokens, users, role bindings, upgrades and apply requests have no
-  `minosctl` command, and `minosctl intent` only formats a text: use the
+  `minosctl` command, and `minosctl intent` only formats or rewrites a
+  text: use the
   API or the console.
 - `minosctl login` needs a browser on the same computer and has no
   `logout` (revoke its token). Commands that need a credential do not
@@ -170,8 +171,8 @@ five virtual machines (three control planes, two workers).
 - With SQLite the hub runs as one pod. With PostgreSQL the API can have
   several replicas, the agent link one; all run one version. Nothing moves
   a SQLite store into PostgreSQL.
-- No rate limit on the API or on enrolment; attach link fetches are
-  limited per client address.
+- No rate limit on the API or on enrolment; only the attach links, the
+  client files and the link CA are limited per client address.
 - `/metrics` has no authentication: keep it private.
 - Without a TLS certificate the hub speaks plain HTTP, for a proxy that
   ends TLS.
