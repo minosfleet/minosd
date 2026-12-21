@@ -1,9 +1,12 @@
 package apiserver
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/livelist"
@@ -130,6 +133,50 @@ func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines [
 	}
 	return changing, shown, overwrites, defaults, compared, nil
 }
+
+// unnamedWhy is the refusal of a request on a chosen machine whose current
+// comparison counted fields only the machine holds and did not name them:
+// the apply would take away what nobody can be shown, and a later
+// comparison names no more. It says which machines and how many, why the
+// agent names none (the owner's setting, as the agent said it; otherwise
+// the bound of a report), and what the owner can do; "" when no such
+// machine is chosen.
+func unnamedWhy(ctx context.Context, q store.Queries, c store.Cluster, s intentSet, machines []server.Machine, ids []string, now time.Time) (string, error) {
+	rows, err := q.ListIntentReports(ctx, s.ClusterID)
+	if err != nil {
+		return "", err
+	}
+	var held []string
+	for _, m := range machines {
+		if ids != nil && !slices.Contains(ids, m.Id) {
+			continue
+		}
+		for _, r := range rows {
+			age := now.Sub(store.Time(r.ReportedAt))
+			if r.MachineID == m.Id && r.UnnamedExtra > 0 && age >= 0 && age <= recordAge && r.IntentVersion == s.Version && r.IntentDigest == s.digest {
+				held = append(held, fmt.Sprintf("%s (%d)", cmp.Or(m.Hostname, m.Id), r.UnnamedExtra))
+			}
+		}
+	}
+	if len(held) == 0 {
+		return "", nil
+	}
+	if n := len(held) - maxUnnamedMachines; n > 0 {
+		held = append(held[:maxUnnamedMachines], fmt.Sprintf("and %d more machines", n))
+	}
+	states := "the intent does not state"
+	if s.Form == string(server.IntentFormSettings) {
+		states = "neither the intent nor Talos's base states"
+	}
+	because := fmt.Sprintf("a comparison names at most %d paths", core.MaxPaths)
+	if c.AgentConfigImport == store.ConfigImportForbidden {
+		because = "the cluster's owner forbids config imports, so its agent only counts them"
+	}
+	return fmt.Sprintf("machines hold fields %s, and the agent did not name them: %s. %s. The apply would remove them, and nobody can be shown which: a later comparison says the same. Describe those fields, remove them with talosctl, or leave these machines out", states, strings.Join(held, ", "), because), nil
+}
+
+// maxUnnamedMachines is the most machines unnamedWhy names.
+const maxUnnamedMachines = 10
 
 // wholeRequestWarnings is requestWarnings for a set of the whole form:
 // the warnings and the paths never applied are of what changes.

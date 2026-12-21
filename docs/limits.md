@@ -79,6 +79,10 @@ five virtual machines (three control planes, two workers).
   whatever that held (a registry password included). Changes marked
   `notUndone` (kernel modules, volumes, udev rules, a CRI fragment) are
   not taken back by a revert: remove them with `talosctl`.
+- Settings or a whole configuration are not applied to a machine with
+  fields only it holds that its agent counts and does not name (config
+  imports forbidden, or over 1000 paths): describe them, or remove them
+  with `talosctl`.
 - A revert makes a new version and removes a value from the machines
   only in narrow cases. With no earlier apply there is no revert.
 - Apply and upgrade requests are taken over by the agent's next pod.

@@ -917,11 +917,19 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 				return err
 			}
 			if !compared {
+				why, err := unnamedWhy(ctx, q, c, cur, machines, ids, now)
+				if err != nil {
+					return err
+				}
+				if why != "" {
+					resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(why, server.ApplyConflictIntentNotCompared))
+					return nil
+				}
 				what := "the intent is the machines' whole configuration"
 				if cur.Form == string(server.IntentFormSettings) {
 					what = "the intent is settings over Talos's base"
 				}
-				resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(what+" and a chosen machine has no comparison of this version yet, or one that counted paths it did not name or named paths this hub cannot judge, or says the settings cannot be given to it: what the apply would change there cannot be told; wait for the agent's next comparison, or choose the compared machines", server.ApplyConflictIntentNotCompared))
+				resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(what+" and a chosen machine has no comparison of this version yet, or one that named paths this hub cannot judge, or says the settings cannot be given to it: what the apply would change there cannot be told; wait for the agent's next comparison, or choose the compared machines", server.ApplyConflictIntentNotCompared))
 				return nil
 			}
 		} else {

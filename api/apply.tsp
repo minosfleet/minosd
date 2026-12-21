@@ -1073,7 +1073,8 @@ enum ApplyConflict {
    * The intent is the machines' whole configuration, or settings over Talos's base, and a chosen
    * machine has no comparison of this version yet, or its comparison counted paths it did not name, or
    * says the settings cannot be given to it: what the apply would change there cannot be told. Wait
-   * for the agent's next comparison, or choose the compared machines.
+   * for the agent's next comparison, or choose the compared machines. Waiting does not help where
+   * paths were not named (detail says so): describe those fields, or remove them with talosctl.
    */
   intentNotCompared,
 

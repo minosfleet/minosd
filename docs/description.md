@@ -143,8 +143,8 @@ Keep that file out of git (`.gitignore`): committed, it makes a CI's
 next push refuse. A CI pushes with `--force`.
 Only operators and admins of the cluster read the files.
 
-A cluster with an intent and no description starts from `pull`: with
-no description on the hub it writes the hub's export of the intent.
+A cluster with an intent and no description starts from `pull`: it
+writes the hub's export of the intent.
 The intent's own text becomes a layer `to: all`, its role layers `to:
 role`, a layer for one machine `to: machine`. Each machine is matched
 by host name, or by address where the name is hidden or ambiguous;
@@ -177,7 +177,9 @@ plus the layers, for the described machines as matched now (last
 matched, once it is deleted). `push` then refuses a layer that sets an
 image upgrades own (`machine.install.image`) or the cluster's name, id
 or endpoint; `render` keeps it. The first apply returns
-what is left out to Talos's defaults (`returnsToDefault`).
+what is left out to Talos's defaults (`returnsToDefault`). Where config
+imports are forbidden the agent only counts such fields: describe or
+remove them first.
 
 ## Who leads
 
@@ -202,11 +204,11 @@ names, files and comments do not count. A push that differs is refused
 and every other push or delete of the description is refused (409,
 `led-elsewhere`, naming the source). `minosctl lead hub` takes the
 lead back at any time and deletes the writer's token. Put no
-credential in `source`: every viewer reads it.
+credential in `source`: viewers read it.
 
 A pending lead keeps the writer's last refused version as an offer:
-`lead show` says when, and how it differed (to operators; viewers see
-the count). If the repository is right and the hub is not, take it:
+`lead show` says when, and how it differed (viewers see the count). If
+the repository is right, take it:
 `minosctl lead take --cluster-id ID --etag E`, with the etag `lead
 show` printed.
 Run the CI job again: the version that compares as the offer did is
