@@ -214,5 +214,6 @@ later record that amends one is named in its "Later" paragraph.
 | [0210](0210-settings-form-apply-log-paths.md) | The paths of a settings-form apply log | 2026-12-21 | accepted |
 | [0211](0211-the-configuration-page-has-three-views.md) | The configuration page has three views | 2026-12-21 | accepted |
 | [0212](0212-the-machine-list-says-how-each-machine-stands.md) | The machine list says how each machine stands against the intent | 2026-12-21 | accepted |
+| [0213](0213-the-import-proposes-settings-first.md) | The import proposes settings first | 2026-12-21 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |
