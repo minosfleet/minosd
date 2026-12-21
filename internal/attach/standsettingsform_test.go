@@ -31,8 +31,9 @@ import (
 //  3. That sysctl's line deleted from the settings: every machine's
 //     comparison names the path extra and held to Talos's default; once
 //     applied, no machine holds it.
-//  3b. machine.features.hostDNS.forwardKubeDNSToHost, which Talos's base
-//     sets true, set false and applied, then its line deleted and
+//  3b. hostDNS.forwardKubeDNSToHost, which Talos's base sets true (in
+//     machine.features up to 1.13, in its own ResolverConfig document
+//     from 1.14), set false and applied, then its line deleted and
 //     applied: the request ends done and every machine holds true again.
 //  4. machine.certSANs replaced with a new list (!replace) and applied:
 //     every machine holds exactly that list. Then replaced again by a
@@ -441,13 +442,19 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 	// 3b. A value Talos's base gives (hostDNS.forwardKubeDNSToHost, true)
 	// set otherwise, then its line deleted: the apply puts the default
 	// back, names a path no part of the version names, and must end done.
+	forwardKind := ""
 	for addr, h := range held() {
 		if h.forward != "true" {
 			t.Fatalf("settings: step 3b: %s holds forwardKubeDNSToHost %q; the step is written for Talos's default true", addr, h.forward)
 		}
+		forwardKind = h.forwardKind
 	}
-	withForward, err := settingsEdit(text, func(m *yaml.Node) {
-		settingsPut(m, []string{"machine", "features", "hostDNS", "forwardKubeDNSToHost"}, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"})
+	forwardPath := []string{"hostDNS", "forwardKubeDNSToHost"}
+	if forwardKind == "" {
+		forwardPath = []string{"machine", "features", "hostDNS", "forwardKubeDNSToHost"}
+	}
+	withForward, err := settingsEditKind(text, forwardKind, func(m *yaml.Node) {
+		settingsPut(m, forwardPath, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"})
 	})
 	if err != nil {
 		t.Fatalf("settings: %v", err)
@@ -663,9 +670,12 @@ type settingsHeld struct {
 	sysctls map[string]string
 	sans    []string
 	hasSANs bool
-	// forward is machine.features.hostDNS.forwardKubeDNSToHost as held,
-	// "" when absent.
-	forward string
+	// forward is hostDNS.forwardKubeDNSToHost as held, "" when absent;
+	// forwardKind the kind of the document that holds it: "" for the
+	// v1alpha1 document (machine.features, up to 1.13), ResolverConfig
+	// from 1.14.
+	forward     string
+	forwardKind string
 }
 
 // settingsHeldOf reads machine.sysctls and machine.certSANs from the
@@ -681,7 +691,14 @@ func settingsHeldOf(raw []byte) (settingsHeld, error) {
 			}
 			return h, err
 		}
-		if _, ok := d["kind"]; ok {
+		if k, ok := d["kind"]; ok {
+			if k == "ResolverConfig" {
+				if dns, ok := d["hostDNS"].(map[string]any); ok {
+					if v, ok := dns["forwardKubeDNSToHost"]; ok {
+						h.forward, h.forwardKind = fmt.Sprint(v), "ResolverConfig"
+					}
+				}
+			}
 			continue
 		}
 		m, _ := d["machine"].(map[string]any)
@@ -696,7 +713,7 @@ func settingsHeldOf(raw []byte) (settingsHeld, error) {
 		if f, ok := m["features"].(map[string]any); ok {
 			if d, ok := f["hostDNS"].(map[string]any); ok {
 				if v, ok := d["forwardKubeDNSToHost"]; ok {
-					h.forward = fmt.Sprint(v)
+					h.forward, h.forwardKind = fmt.Sprint(v), ""
 				}
 			}
 		}
@@ -713,6 +730,12 @@ func settingsHeldOf(raw []byte) (settingsHeld, error) {
 // settingsEdit changes the text's document without a kind (the v1alpha1
 // patch), adding one when the text has none.
 func settingsEdit(text string, edit func(m *yaml.Node)) (string, error) {
+	return settingsEditKind(text, "", edit)
+}
+
+// settingsEditKind changes the text's document of the kind ("" for the
+// one without a kind), adding one when the text has none.
+func settingsEditKind(text, kind string, edit func(m *yaml.Node)) (string, error) {
 	var docs []*yaml.Node
 	dec := yaml.NewDecoder(strings.NewReader(text))
 	for {
@@ -730,20 +753,28 @@ func settingsEdit(text string, edit func(m *yaml.Node)) (string, error) {
 		if len(d.Content) == 0 || d.Content[0].Kind != yaml.MappingNode {
 			continue
 		}
-		m, kind := d.Content[0], false
+		m, has := d.Content[0], ""
 		for i := 0; i+1 < len(m.Content); i += 2 {
 			if m.Content[i].Value == "kind" {
-				kind = true
+				has = m.Content[i+1].Value
 			}
 		}
-		if !kind {
+		if has == kind {
 			target = m
 			break
 		}
 	}
 	if target == nil {
 		target = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-		docs = append([]*yaml.Node{{Kind: yaml.DocumentNode, Content: []*yaml.Node{target}}}, docs...)
+		doc := &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{target}}
+		if kind == "" {
+			docs = append([]*yaml.Node{doc}, docs...)
+		} else {
+			target.Content = append(target.Content,
+				&yaml.Node{Kind: yaml.ScalarNode, Value: "apiVersion"}, &yaml.Node{Kind: yaml.ScalarNode, Value: "v1alpha1"},
+				&yaml.Node{Kind: yaml.ScalarNode, Value: "kind"}, &yaml.Node{Kind: yaml.ScalarNode, Value: kind})
+			docs = append(docs, doc)
+		}
 	}
 	edit(target)
 	var b strings.Builder
