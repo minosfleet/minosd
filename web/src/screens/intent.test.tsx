@@ -690,7 +690,7 @@ describe("elsewhere in the console", () => {
     hub();
     show("/clusters/cl-a/machines");
     const table = await screen.findByRole("table", { name: "Machines of alpha" });
-    expect(within(table).getByRole("columnheader", { name: /Configuration/ })).toBeTruthy();
+    expect(await within(table).findByRole("columnheader", { name: /Configuration/ })).toBeTruthy();
     const cell = async (host: string) => {
       const row = await waitFor(() => {
         const r = [...table.querySelectorAll<HTMLElement>("tbody tr[data-index]")].find((x) => x.textContent?.includes(host));
