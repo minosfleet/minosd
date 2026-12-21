@@ -19,7 +19,13 @@ namespace Minosd;
     "NotificationApplyEnded",
     "NotificationDisconnected",
     "NotificationReconnected",
-    "NotificationGoodbye"
+    "NotificationGoodbye",
+    "NotificationUpgradeHeld",
+    "NotificationControlPlaneJoined",
+    "NotificationControlPlaneLeft",
+    "NotificationJoinedOnOlderTalos",
+    "NotificationWentBack",
+    "NotificationUpgradeWaits"
   ]
 )
 enum NotificationKind {

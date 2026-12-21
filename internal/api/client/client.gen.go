@@ -2720,40 +2720,40 @@ func (e MembershipEvent) Valid() bool {
 
 // Defines values for NotificationKind.
 const (
-	ControlPlaneJoined       NotificationKind = "controlPlaneJoined"
-	ControlPlaneLeft         NotificationKind = "controlPlaneLeft"
-	JoinedOnOlderTalos       NotificationKind = "joinedOnOlderTalos"
-	NotificationApplyEnded   NotificationKind = "applyEnded"
-	NotificationDisconnected NotificationKind = "disconnected"
-	NotificationGoodbye      NotificationKind = "goodbye"
-	NotificationReconnected  NotificationKind = "reconnected"
-	UpgradeHeld              NotificationKind = "upgradeHeld"
-	UpgradeWaits             NotificationKind = "upgradeWaits"
-	WentBack                 NotificationKind = "wentBack"
+	NotificationApplyEnded         NotificationKind = "applyEnded"
+	NotificationControlPlaneJoined NotificationKind = "controlPlaneJoined"
+	NotificationControlPlaneLeft   NotificationKind = "controlPlaneLeft"
+	NotificationDisconnected       NotificationKind = "disconnected"
+	NotificationGoodbye            NotificationKind = "goodbye"
+	NotificationJoinedOnOlderTalos NotificationKind = "joinedOnOlderTalos"
+	NotificationReconnected        NotificationKind = "reconnected"
+	NotificationUpgradeHeld        NotificationKind = "upgradeHeld"
+	NotificationUpgradeWaits       NotificationKind = "upgradeWaits"
+	NotificationWentBack           NotificationKind = "wentBack"
 )
 
 // Valid indicates whether the value is a known member of the NotificationKind enum.
 func (e NotificationKind) Valid() bool {
 	switch e {
-	case ControlPlaneJoined:
-		return true
-	case ControlPlaneLeft:
-		return true
-	case JoinedOnOlderTalos:
-		return true
 	case NotificationApplyEnded:
+		return true
+	case NotificationControlPlaneJoined:
+		return true
+	case NotificationControlPlaneLeft:
 		return true
 	case NotificationDisconnected:
 		return true
 	case NotificationGoodbye:
 		return true
+	case NotificationJoinedOnOlderTalos:
+		return true
 	case NotificationReconnected:
 		return true
-	case UpgradeHeld:
+	case NotificationUpgradeHeld:
 		return true
-	case UpgradeWaits:
+	case NotificationUpgradeWaits:
 		return true
-	case WentBack:
+	case NotificationWentBack:
 		return true
 	default:
 		return false
