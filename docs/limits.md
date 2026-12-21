@@ -110,7 +110,7 @@ five virtual machines (three control planes, two workers).
 - **An intent's free-form fields are stored as written**, and read back
   by the cluster's operators and admins. The hub refuses only fields Talos
   redacts, registry credentials (also in a CRI fragment) and a private
-  key in PEM form or its base64.
+  key in PEM form or its base64 (two layers).
 
 ## The agent's credential
 
