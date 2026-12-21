@@ -2,7 +2,10 @@
 // Talos's own redaction (createConfigImport), the page follows the import
 // until it is ready, then shows the hub's proposal: the base, the role
 // layers and the machines' own layers, with what stays on the machines.
-// Save makes it the cluster's intent in the whole form (saveConfigImport),
+// The proposal is asked for in the settings form first: the machines'
+// differences from Talos's defaults of one version (ADR 0213); when the
+// agent gives none, the page says why and proposes the whole form.
+// Save makes it the cluster's intent in the proposal's form (saveConfigImport),
 // replacing the intent the proposal names. Cancel drops the read values at
 // once (deleteConfigImport); otherwise the hub drops them an hour after
 // the read. With an intent of the whole form the read is compared with it
@@ -17,7 +20,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { ApiError } from "../api/fetcher";
 import { createConfigImport, deleteConfigImport, getGetConfigImportProposalQueryOptions, getGetConfigImportQueryOptions, listMachines, saveConfigImport } from "../api/gen/minosd";
-import type { Cluster, ClusterIntent, ConfigImport, ConfigImportKeptReason, ConfigImportMachineReason, ConfigImportPart, ConfigImportProposal, Machine } from "../api/gen/minosd.schemas";
+import type { Cluster, ClusterIntent, ConfigImport, ConfigImportKeptReason, ConfigImportMachineReason, ConfigImportPart, ConfigImportProposal, ConfigImportSettings, Machine } from "../api/gen/minosd.schemas";
 import { canOperate, failure } from "../lib/applyStart";
 import { failureWords } from "../lib/configImport";
 import { ago, count, plural } from "../lib/format";
@@ -59,6 +62,32 @@ const reasonWords: Record<ConfigImportMachineReason, string> = {
   privateKey: "holds a private key outside Talos's secrets: nothing sent",
   secretCopied: "a secret of Talos is also written elsewhere: nothing sent",
 };
+
+// Why a machine read gave no settings, as the agent or the hub names it.
+const settingsWords: Record<string, string> = {
+  noControlPlane: "no control plane was read to make Talos's defaults with",
+  noCleanContract: "its configuration is the defaults of no Talos version",
+  unknownContract: "its defaults are of a Talos version this hub does not know",
+  secretInSettings: "a secret would be among its settings",
+  identityInSettings: "the cluster's identity would be among its settings",
+  tooLarge: "its settings are too large to send",
+  notFixpoint: "Talos's defaults with its settings do not give back what it runs",
+  unreadable: "its defaults could not be made",
+};
+
+/** Why the import proposes the whole configuration and not settings, in a sentence. */
+function noSettings(s: ConfigImportSettings | undefined, name: (id: string) => string): string {
+  if (s?.state === "mixedContracts") {
+    return `The machines' configurations are Talos's defaults of different versions (${(s.contracts ?? []).join(", ")}).`;
+  }
+  const w = s?.without ?? [];
+  if (s?.state === "settingsMissing" && w.length) {
+    const first = w[0];
+    const why = first?.reason ? (settingsWords[first.reason] ?? first.reason) : "the cluster's agent is older than this import";
+    return `No settings for ${first ? name(first.machineId) : "a machine"}${w.length > 1 ? ` and ${plural(w.length - 1, "more machine")}` : ""}: ${why}.`;
+  }
+  return "The hub gave no settings for this read.";
+}
 
 const keptWords: Record<ConfigImportKeptReason, string> = {
   secret: "Talos's secrets",
@@ -187,7 +216,11 @@ function Following({
   });
   const ready = imp.data?.state === "ready";
   const compare = Boolean(intent) && !whole;
-  const proposal = useQuery({ ...getGetConfigImportProposalQueryOptions(c.id, id), enabled: ready && known && !compare && !add, retry: false, staleTime: Infinity });
+  const asked = ready && known && !compare && !add;
+  const settings = useQuery({ ...getGetConfigImportProposalQueryOptions(c.id, id, { form: "settings" }), enabled: asked, retry: false, staleTime: Infinity });
+  const inSettings = settings.data?.settings?.state === "ready";
+  // The whole form only once the settings form is known to give nothing.
+  const proposal = useQuery({ ...getGetConfigImportProposalQueryOptions(c.id, id), enabled: asked && Boolean(settings.data) && !inSettings, retry: false, staleTime: Infinity });
   const machines = useQuery({ queryKey: ["import-machines", c.id], queryFn: () => machinesOf(c.id), enabled: ready });
 
   if (imp.isError) {
@@ -235,8 +268,12 @@ function Following({
   if (compare && intent) {
     return <Differences c={c} i={i} intent={intent} name={nameOf} back={back} onWhole={() => setWhole(true)} onAdd={onAdd} />;
   }
-  if (proposal.isError) {
-    const e = proposal.error;
+  if (inSettings && settings.data) {
+    return <Proposal c={c} i={i} p={settings.data} name={nameOf} back={back} />;
+  }
+  const failed = settings.isError ? settings.error : proposal.isError ? proposal.error : null;
+  if (failed) {
+    const e = failed;
     return (
       <Alert tone="err" title="No proposal" action={<button type="button" className="btn" onClick={again}>Read again</button>}>
         <p>{e instanceof ApiError ? e.message : failure(e)}</p>
@@ -246,7 +283,7 @@ function Following({
   if (!proposal.data) {
     return <p className="note dim">Loading…</p>;
   }
-  return <Proposal c={c} i={i} p={proposal.data} name={nameOf} back={back} />;
+  return <Proposal c={c} i={i} p={proposal.data} name={nameOf} back={back} why={noSettings(settings.data?.settings, nameOf)} />;
 }
 
 // pathsOf says what a part names: its paths, or, for a part that only keeps
@@ -265,7 +302,7 @@ function partName(p: ConfigImportPart, name: (id: string) => string): string {
   return p.target.kind === "machine" ? `Machine ${name(p.target.machineId)}` : p.target.kind === "labels" ? "Labels" : targetWords(p.target, name);
 }
 
-function Proposal({ c, i, p, name, back }: { c: Cluster; i: ConfigImport; p: ConfigImportProposal; name(id: string): string; back: string }) {
+function Proposal({ c, i, p, name, back, why }: { c: Cluster; i: ConfigImport; p: ConfigImportProposal; name(id: string): string; back: string; why?: string }) {
   const now = useNow();
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -292,7 +329,7 @@ function Proposal({ c, i, p, name, back }: { c: Cluster; i: ConfigImport; p: Con
     setBusy(true);
     setOutcome("");
     try {
-      await saveConfigImport(c.id, i.id, p.replacesVersion ? { intentVersion: p.replacesVersion } : {}, { headers: { "Idempotency-Key": key.current } });
+      await saveConfigImport(c.id, i.id, { ...(p.replacesVersion ? { intentVersion: p.replacesVersion } : {}), ...(p.form === "settings" ? { form: "settings" as const } : {}) }, { headers: { "Idempotency-Key": key.current } });
       const prefix = `/api/v1alpha1/clusters/${c.id}/intent`;
       await client.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith(prefix) });
       navigate(back);
@@ -352,6 +389,17 @@ function Proposal({ c, i, p, name, back }: { c: Cluster; i: ConfigImport; p: Con
         <p className="note stale" role="alert">
           {outcome}
         </p>
+      )}
+      {p.form === "settings" ? (
+        <p className="note">
+          {plural(paths, "setting")} differ from Talos {p.contract}&apos;s defaults. Everything else on the machines is Talos&apos;s default and is not written down.
+        </p>
+      ) : (
+        why && (
+          <p className="note">
+            {why} The proposal is the machines&apos; whole configuration.
+          </p>
+        )
       )}
       <div className="cm imp-cm">
         <div>
