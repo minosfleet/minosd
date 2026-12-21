@@ -2,11 +2,14 @@ package upgrade
 
 import (
 	"context"
+	"errors"
 	"net/netip"
 	"slices"
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/minosfleet/minosd/internal/agent/observe"
 )
 
 // entry is one member of the cluster in a run.
@@ -313,11 +316,14 @@ func (e *Engine) members(ctx context.Context, t Talos, chosen []string) ([]*entr
 const memberAddresses = 32
 
 // nodeAddress names a member as the agent's snapshots do: by the first
-// address of its node IP that is one of the member's own addresses. A
-// member of discovery is named by its first address when the read answers
-// with none of them, or fails (decided false); a member listed without
-// discovery (fromNode) only by its node IP, else by nothing, which the
-// caller refuses.
+// address of its node IP that is one of the member's own addresses, asked
+// at its addresses in turn until the machine that answers is not another
+// one (observe.AskNodeIP). A member of discovery whose machine answers with
+// none of them is named by the address that answered; one that does not
+// answer, by the address that did not (decided false). A member that
+// another machine answers for at every address, and one listed without
+// discovery (fromNode) that no node IP names, are named by nothing, which
+// the caller refuses.
 func (e *Engine) nodeAddress(ctx context.Context, t Talos, all []netip.Addr, fromNode bool) (addr string, decided bool, own []netip.Addr) {
 	for _, a := range all {
 		if a.IsValid() && a.Zone() == "" {
@@ -332,25 +338,14 @@ func (e *Engine) nodeAddress(ctx context.Context, t Talos, all []netip.Addr, fro
 	}
 	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
 	defer cancel()
-	ips, err := t.NodeIP(rctx, own[0].String())
-	if err != nil {
-		if fromNode {
-			// A machine listed from a Node is named only by its own word.
-			return "", false, own
-		}
-		return own[0].String(), false, own
-	}
-	for _, ip := range ips {
-		if slices.Contains(own, ip) {
-			return ip.String(), true, own
-		}
-	}
-	if fromNode {
-		// Its node IP is none of the addresses its Node gives: the Node
-		// names another machine's address.
+	at, ip, err := observe.AskNodeIP(rctx, t.NodeIP, own, all)
+	switch {
+	case ip.IsValid():
+		return ip.String(), true, own
+	case fromNode, errors.Is(err, observe.ErrAnotherMachine):
 		return "", false, own
 	}
-	return own[0].String(), true, own
+	return at.String(), err == nil, own
 }
 
 // takeover takes the last report of a run another session began: each

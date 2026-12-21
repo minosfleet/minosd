@@ -289,7 +289,10 @@ named by its host name and read at its node IP, the address Talos gives the kube
 the node's `InternalIP` (the resource `NodeIPs.kubernetes.talos.dev`, read
 at the member's first address), when that is one of the addresses the
 member's object sends in clear; otherwise by the first of its addresses
-that has no zone. A read that fails keeps the node IP of the last read
+that has no zone. An answer that names only addresses the member does not
+have is another machine's (a virtual IP that moved): the member's next
+address is asked then, and one that does not answer names the member. A
+read that fails keeps the node IP of the last read
 that answered, held in the agent's memory by member id. A second member at
 an address already named sends no member object (the hub refuses a machine
 with two): the problem `too-many` of the kind member stands at that machine
@@ -311,6 +314,7 @@ Each test was seen failing once with the control removed.
 | No host name out of the form of a DNS name and no zone of an address in clear; a member without a usable address is a problem | `TestCollectMembers`, `TestCollectSendsAHostNameInClearOnlyInForm`; in the hub, `TestWhatAChunkMayNotCarry` | host names by the looser form of names; host names always in clear; zones allowed |
 | A configuration's host name, as Talos reports it of the member, is the one marker that leaves, only in the form of a DNS name, and only at the `hostname` of a member and an etcd member | `TestTheHostNameIsTheOneExceptionOfTheMarkers` | host names always in clear |
 | A member is named by its node IP when that is one of its own addresses without a zone, by its first address otherwise; nothing of a node IP that is not the member's leaves | `TestCollectNamesAMachineByItsNodeIP`, `TestCollectNamesOnlyBySentAddresses` | the node IP not read; a node IP taken that is not the member's, has a zone, or is past the sent addresses |
+| A machine that is gone is not shown with the answers of the one that took its address: a member whose address another machine answers at is asked at its next address, and keeps its name when none answers | `TestADeadHolderOfTheVirtualIPIsNotShownAlive`, `TestAskNodeIP` | the member named by its first address whoever answers there |
 | A failed node IP read does not rename a machine; a kept node IP is used only while the member has it, forgotten when the member leaves the list, kept when the list cannot be read; the read has a quarter of the machine's deadline | `TestAMachineKeepsItsNameWhenItsNodeIPCannotBeRead`, `TestTheKeptNodeIPs`, `TestASlowNodeIPLeavesTheMachineItsDeadline` | the kept node IP not used; used without the member's addresses; never forgotten; forgotten on a failed list; the whole deadline |
 | Two members at one address: one machine, one member object, the problem `too-many` of the kind member there; the hub takes the snapshot whole | `TestTwoMembersAtOneNodeIP`, `TestTheHubTakesTwoMembersAtOneAddress` | the second member read at its first address; a second member object |
 | One silent machine does not hold a pass; answers are bounded | `TestCollectLimits` | no deadline per machine (the test does not end) |

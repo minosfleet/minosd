@@ -506,44 +506,47 @@ func (b *builder) settings(addr string, raw []byte, tag string, list *allowlist.
 // address of its node IP, as Talos picks it for the kubelet and Kubernetes
 // shows it as the node's InternalIP, when that address is one of the
 // member's addresses that are sent in clear (the first maxAddresses, without
-// a zone). The node IP is read at at, the member's first sendable address,
-// within a quarter of the machine's deadline, so that a machine that hangs
-// on this read is still read for the rest.
+// a zone). The node IP is asked at the member's addresses in turn, first at
+// at, until the machine that answers is not another one (AskNodeIP), within
+// a quarter of the machine's deadline, so that a machine that hangs on this
+// read is still read for the rest.
 //
-// A read that answers decides, and is kept by member id: a node IP that is
-// none of the member's sent addresses, or none at all, names the member by
-// at. A read that fails decides nothing: the member keeps the node IP kept
-// from an earlier pass while it is still one of its sent addresses, and is
-// named by at only when none is kept. So a machine that cannot be read for
-// a while keeps its name, and its hub id, and its problems stand under it.
+// An answer of the member's own machine decides, and is kept by member id: a
+// node IP that is not a sent address, or none at all, names the member by
+// the address that answered. A read that fails decides nothing, and nor do
+// the answers of other machines: the member keeps the node IP kept from an
+// earlier pass while it is still one of its sent addresses and no other
+// machine answered there, and is named by the address that did not answer
+// when none is kept. So a machine that cannot be read for a while keeps its
+// name, and its hub id, and its problems stand under it; and one that is
+// gone is not shown with the answers of the machine that took its address.
 // No address leaves here that the member's addresses do not already send.
 func (b *builder) nodeAddress(ctx context.Context, r TalosReader, at string, m Member, timeout time.Duration) string {
-	own := m.Addresses
-	if len(own) > maxAddresses {
-		own = own[:maxAddresses]
-	}
-	sent := func(ip netip.Addr) bool { return sendable(ip) && slices.Contains(own, ip) }
-
-	rctx, cancel := context.WithTimeout(ctx, timeout/4)
-	ips, err := r.NodeIP(rctx, at)
-	cancel()
-	if err != nil {
-		if kept, ok := b.nodeIPs[m.ID]; ok && sent(kept) {
-			return kept.String()
+	var own []netip.Addr
+	for _, a := range m.Addresses[:min(len(m.Addresses), maxAddresses)] {
+		if sendable(a) {
+			own = append(own, a)
 		}
+	}
+	if len(own) == 0 {
 		return at
 	}
-	if len(ips) > maxAddresses {
-		ips = ips[:maxAddresses]
-	}
-	for _, ip := range ips {
-		if sent(ip) {
-			b.nodeIPs[m.ID] = ip
-			return ip.String()
+	rctx, cancel := context.WithTimeout(ctx, timeout/4)
+	defer cancel()
+	asked, ip, err := AskNodeIP(rctx, r.NodeIP, own, m.Addresses)
+	switch {
+	case ip.IsValid():
+		b.nodeIPs[m.ID] = ip
+		return ip.String()
+	case err != nil:
+		kept := b.nodeIPs[m.ID]
+		if i := slices.Index(own, kept); i >= 0 && i >= slices.Index(own, asked) {
+			return kept.String()
 		}
+	default:
+		delete(b.nodeIPs, m.ID)
 	}
-	delete(b.nodeIPs, m.ID)
-	return at
+	return asked.String()
 }
 
 // talosLine returns the line of a Talos version tag: "1.14" for "v1.14.5".
