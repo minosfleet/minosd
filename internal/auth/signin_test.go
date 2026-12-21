@@ -46,9 +46,15 @@ const (
 type idp struct {
 	t   *testing.T
 	srv *httptest.Server
-	key *rsa.PrivateKey
 
 	mu sync.Mutex
+	// key signs the ID tokens and is published as keyID, one of keys, at
+	// the jwks_uri, which answers wrongly as keysWrong says. algs are the
+	// signing algorithms the discovery document lists.
+	key       any
+	keyID     string
+	keysWrong string
+	algs      []string
 	// who signs in next: the claims of the ID token besides the standard
 	// ones.
 	subject string
@@ -91,7 +97,7 @@ func newIDP(t *testing.T) *idp {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &idp{t: t, key: key, grants: map[string]grant{}, subject: "alice", refreshes: map[string]string{}, release: make(chan struct{})}
+	p := &idp{t: t, key: key, keyID: "k1", algs: []string{"RS256"}, grants: map[string]grant{}, subject: "alice", refreshes: map[string]string{}, release: make(chan struct{})}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
 		if p.isDown() {
@@ -100,9 +106,10 @@ func newIDP(t *testing.T) *idp {
 		}
 		doc := map[string]any{
 			"issuer": p.srv.URL, "authorization_endpoint": p.srv.URL + "/authorize", "token_endpoint": p.srv.URL + "/token",
-			"jwks_uri": p.srv.URL + "/keys", "id_token_signing_alg_values_supported": []string{"RS256"},
+			"jwks_uri": p.srv.URL + "/keys",
 		}
 		p.mu.Lock()
+		doc["id_token_signing_alg_values_supported"] = p.algs
 		if p.endSession != "" {
 			doc["end_session_endpoint"] = p.endSession
 		}
@@ -113,9 +120,7 @@ func newIDP(t *testing.T) *idp {
 		p.mu.Unlock()
 		_ = json.NewEncoder(w).Encode(doc)
 	})
-	mux.HandleFunc("GET /keys", func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, KeyID: "k1", Algorithm: "RS256", Use: "sig"}}})
-	})
+	mux.HandleFunc("GET /keys", p.serveKeys)
 	mux.HandleFunc("GET /authorize", p.authorize)
 	mux.HandleFunc("POST /token", p.token)
 	mux.HandleFunc("POST /revoke", func(w http.ResponseWriter, r *http.Request) {
@@ -140,6 +145,40 @@ func newIDP(t *testing.T) *idp {
 	t.Cleanup(p.srv.Close)
 	t.Cleanup(func() { close(p.release) }) // before Close: a hanging refresh ends
 	return p
+}
+
+// serveKeys answers the key set: the public half of p.key, or p.key itself
+// when it is a shared secret, which no provider should publish.
+func (p *idp) serveKeys(w http.ResponseWriter, _ *http.Request) {
+	p.mu.Lock()
+	jwk, wrong := jose.JSONWebKey{Key: p.key, KeyID: p.keyID, Use: "sig"}, p.keysWrong
+	p.mu.Unlock()
+	switch wrong {
+	case "unavailable":
+		http.Error(w, "the provider's own words, never logged", http.StatusServiceUnavailable)
+		return
+	case "no answer":
+		panic(http.ErrAbortHandler) // the connection is closed
+	case "not a key set":
+		_, _ = w.Write([]byte("<html>the provider's own words, never logged</html>"))
+		return
+	case "a broken key":
+		_, _ = w.Write([]byte(`{"keys":[{"kty":"RSA","kid":"k2","n":"!","e":"AQAB"}]}`))
+		return
+	}
+	if k, ok := jwk.Key.(*rsa.PrivateKey); ok {
+		jwk.Key = &k.PublicKey
+	}
+	_ = json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{jwk}})
+}
+
+// rotate gives the provider a new signing key, as keyID "k2".
+func (p *idp) rotate() {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	p.set(func(p *idp) { p.key, p.keyID = key, "k2" })
 }
 
 func (p *idp) isDown() bool {
@@ -227,7 +266,13 @@ func (p *idp) token(w http.ResponseWriter, r *http.Request) {
 // the token response with a new refresh token for subject.
 func (p *idp) answer(w http.ResponseWriter, claims map[string]any, wrong, subject string) {
 	now := time.Now()
-	key := p.key
+	p.mu.Lock()
+	key, keyID := p.key, p.keyID
+	p.mu.Unlock()
+	alg := jose.RS256
+	if _, shared := key.([]byte); shared {
+		alg = jose.HS256
+	}
 	switch wrong {
 	case "nonce":
 		claims["nonce"] = "another-nonce"
@@ -248,7 +293,7 @@ func (p *idp) answer(w http.ResponseWriter, claims map[string]any, wrong, subjec
 		}
 		key = other
 	}
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, (&jose.SignerOptions{}).WithHeader("kid", "k1"))
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: alg, Key: key}, (&jose.SignerOptions{}).WithHeader("kid", keyID))
 	if err != nil {
 		p.t.Fatal(err)
 	}
@@ -914,6 +959,28 @@ func TestSignInRefused(t *testing.T) {
 		if strings.Contains(other.logs.String(), clientSecret) {
 			t.Error("the client secret is in the log")
 		}
+	})
+
+	// A signature nobody could check is not a wrong one: the person is told
+	// to try later, as when the provider is down.
+	t.Run("the provider's keys cannot be read", func(t *testing.T) {
+		other := newStand(t)
+		other.idp.set(func(p *idp) { p.keysWrong = "unavailable" })
+		refused(t, other.finish(other.start("/")), http.StatusServiceUnavailable)
+		if logs := other.logs.String(); !strings.Contains(logs, "the ID token could not be checked") || strings.Contains(logs, "never logged") {
+			t.Errorf("the log does not say that the keys cannot be read, or quotes the provider")
+		}
+		other.idp.set(func(p *idp) { p.keysWrong = "" })
+		other.signIn()
+	})
+
+	// Whoever reads the key set could sign with a shared secret in it.
+	t.Run("an ID token signed with a shared secret the provider lists and publishes", func(t *testing.T) {
+		other := newStand(t)
+		other.idp.set(func(p *idp) {
+			p.key, p.algs = []byte("a shared secret of the test, 32 bytes or more"), []string{"HS256", "none", "RS256"}
+		})
+		refused(t, other.finish(other.start("/")), http.StatusBadRequest)
 	})
 
 	t.Run("the provider is down", func(t *testing.T) {

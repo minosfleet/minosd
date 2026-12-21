@@ -106,6 +106,7 @@ type SignIn struct {
 
 	mu        sync.Mutex
 	provider  *oidc.Provider
+	keys      oidc.KeySet // the provider's, with its cache; set with provider
 	lastTried time.Time
 
 	// mem holds the ID tokens of sessions this process started, for the
@@ -214,6 +215,13 @@ func (s *SignIn) discover(ctx context.Context) (*oidc.Provider, error) {
 	if err != nil {
 		return nil, err
 	}
+	var d struct {
+		Keys string `json:"jwks_uri"`
+	}
+	if err := p.Claims(&d); err != nil {
+		return nil, err
+	}
+	s.keys = oidc.NewRemoteKeySet(oidc.ClientContext(context.Background(), s.client), d.Keys)
 	s.provider = p
 	return p, nil
 }
@@ -455,7 +463,11 @@ func (s *SignIn) callback(w http.ResponseWriter, r *http.Request) {
 	// The access token is dropped here: the hub needs to know who signed in
 	// and nothing else of the provider. A refresh token is kept in memory
 	// once the sign-in is stored, for reading the groups again.
-	idToken, err := p.Verifier(&oidc.Config{ClientID: s.cfg.ClientID}).Verify(idpCtx, raw)
+	idToken, err := s.verifyIDToken(idpCtx, p, raw)
+	if errors.Is(err, errKeysNotRead) {
+		fail(http.StatusServiceUnavailable, "the ID token could not be checked", "error", err.Error())
+		return
+	}
 	if err != nil {
 		fail(http.StatusBadRequest, "the ID token is not valid", "error", fmt.Sprintf("%T", err))
 		return
