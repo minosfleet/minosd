@@ -554,6 +554,17 @@ func (s intentSet) unresolved(ctx context.Context, q store.Queries) (bool, error
 	return false, nil
 }
 
+// refusedWhy is the detail of the refusal of a request on a set this hub
+// gives no agent (served is false); on a described cluster the fix is in
+// the description file, and a push names the file.
+func (s intentSet) refusedWhy(ctx context.Context, q store.Queries) (string, error) {
+	isDescribed, err := described(ctx, q, s.ClusterID)
+	if err != nil || !isDescribed {
+		return "this hub refuses the stored intent; replace it first", err
+	}
+	return "this hub refuses the stored intent and gives the agent none of it, so waiting changes nothing; the cluster's intent is written by its description: push it again to read which file is refused and why, correct that file and push it", nil
+}
+
 // unresolvedWhy is the detail of the refusal of a request on a set with a
 // layer the hub cannot resolve, naming the cause the agent said where it
 // is a machine's role or the agent's age; on a described cluster the fix

@@ -49,7 +49,8 @@ const (
 //     and the reason, never a value, and nothing else is judged then;
 //   - the description read from these files alone, every variable set in
 //     the file itself (a hub has no --values);
-//   - every layer as Check judges it, Talos's warnings aside;
+//   - every layer as Check judges it, Talos's warnings aside, and with
+//     `base: generated` as settings too: the hub saves them in that form;
 //   - a machine's UUID, which a hub never keeps; a file at the path the
 //     description names for its secrets bundle; a file no layer names.
 //
@@ -156,10 +157,62 @@ func CheckUpload(ctx context.Context, u Upload) (*Description, Problems, error) 
 		return nil, nil, err
 	}
 	out = append(out, problems...)
+	if len(out) == 0 && d.Base == BaseGenerated {
+		out = settingsProblems(d)
+	}
 	if len(out) > 0 {
 		return nil, out, nil
 	}
 	return d, nil, nil
+}
+
+// settingsProblems are the layers of a description of `base: generated`
+// that a hub cannot keep: it saves them as settings over Talos's base, and
+// gives an agent no intent with a text the settings' own check refuses. The
+// layers passed Check. A render offline takes them, so Check does not say it.
+func settingsProblems(d *Description) (out Problems) {
+	// Many layers may name one file.
+	judged := map[string]string{}
+	for i, l := range d.Layers {
+		what, seen := judged[l.Text]
+		if !seen {
+			what = settingsProblem(l.Text)
+			judged[l.Text] = what
+		}
+		if what != "" {
+			out = append(out, Problem{Where: fmt.Sprintf("spec.layers[%d] (%s)", i, l.File), What: what})
+		}
+	}
+	return out
+}
+
+// settingsProblem says why settings cannot hold a text; "" when they can.
+func settingsProblem(text string) string {
+	_, why := intent.CheckSettings(text, intent.TalosRedaction)
+	if why == "" {
+		return ""
+	}
+	what := "is not text settings can hold"
+	if why == intent.SettingsIdentity {
+		what = "sets the cluster's identity (its name, id, endpoint or authorities, or a machine's type)"
+	} else if image := ownedImage(text); image != "" {
+		what = "sets " + image + ", an image upgrades own"
+	}
+	return "refused: " + what + "; with base generated a hub keeps the layers as settings over Talos's base, which never carry it"
+}
+
+// ownedImage is the first path a text sets that only an upgrade changes,
+// or "".
+func ownedImage(text string) string {
+	paths, _ := intent.CheckDetailed(text)
+	for _, p := range paths {
+		kind, _, _ := strings.Cut(p.Document, "/")
+		names, ok := intent.PathNames(p.Path)
+		if ok && slices.ContainsFunc(intent.SettingsOwned(kind), func(f []string) bool { return slices.Equal(f, names) }) {
+			return p.Path
+		}
+	}
+	return ""
 }
 
 // joinWhere names a place in a file.
