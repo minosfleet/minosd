@@ -30,8 +30,14 @@ const (
 )
 
 // touchEvery is how often the time of last use of a credential is written:
-// not on every request, which would make every read a write.
+// not on every request, which would make every read a write. A session with a
+// short idle limit is written more often (touchSession).
 const touchEvery = time.Minute
+
+// touchSession is how often the last use of a session is written. The idle
+// limit counts from what is written, so a session can end up to this long
+// before the limit: at most a tenth of it.
+func (s *Service) touchSession() time.Duration { return min(touchEvery, s.cfg.SessionIdle/10) }
 
 // Config is what the service needs to know.
 type Config struct {
@@ -381,7 +387,7 @@ func (s *Service) principalOfSession(ctx context.Context, value string) (*Princi
 		}
 		p = &Principal{Kind: KindUser, UserID: se.UserID, SessionID: se.ID, sessionHash: se.SecretHash, Grants: grants, Expires: ends, Person: who}
 		due = s.dueOf(who, now)
-		touch = now.Sub(store.Time(se.LastSeenAt)) >= touchEvery
+		touch = now.Sub(store.Time(se.LastSeenAt)) >= s.touchSession()
 		return nil
 	})
 	if err != nil {

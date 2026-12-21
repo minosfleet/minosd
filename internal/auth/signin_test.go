@@ -1006,6 +1006,37 @@ func TestSignInRefused(t *testing.T) {
 	})
 }
 
+// TestASessionInUseIsNotIdle: the idle limit is how long a session lasts
+// without a request, also when it is as short as the pause between two
+// records of a session's last use, or shorter: requests closer together than
+// the limit keep the session.
+func TestASessionInUseIsNotIdle(t *testing.T) {
+	for _, tc := range []struct{ idle, between time.Duration }{
+		{30 * time.Second, 20 * time.Second},
+		{time.Minute, 20 * time.Second},
+		{90 * time.Second, 50 * time.Second},
+	} {
+		t.Run(tc.idle.String(), func(t *testing.T) {
+			s := newStand(t)
+			s.opts.Auth.SessionIdle = tc.idle
+			s.restart()
+			c := &clock{at: time.Now().UTC()}
+			auth.SetNow(s.api.SignIn, c.now)
+			session := s.signIn().session
+			for i := range 6 {
+				c.add(tc.between)
+				if got := s.api_(http.MethodGet, "/api/v1alpha1/me", session); got != http.StatusOK {
+					t.Fatalf("request %d, %s after the one before: %d, want 200", i+1, tc.between, got)
+				}
+			}
+			c.add(tc.idle)
+			if got := s.api_(http.MethodGet, "/api/v1alpha1/me", session); got != http.StatusUnauthorized {
+				t.Errorf("after the idle limit without a request: %d, want 401", got)
+			}
+		})
+	}
+}
+
 // TestSignInConfiguration: a configuration that would weaken sign-in is
 // refused when the hub starts.
 func TestSignInConfiguration(t *testing.T) {
