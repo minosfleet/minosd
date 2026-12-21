@@ -33,7 +33,8 @@ import (
 const MountedTalosConfig = "/var/run/secrets/talos.dev/config"
 
 // TalosReader is everything the agent asks of the Talos API. Every method
-// reads; there is nothing here that could change a machine.
+// reads; there is nothing here that could change a machine. The reads of
+// machines are called side by side; Members and Close are not.
 type TalosReader interface {
 	// Members lists the machines of the cluster: Talos discovery's
 	// members, or without discovery the API servers' addresses, etcd and
