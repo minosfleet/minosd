@@ -52,14 +52,6 @@ func digestOf(text []byte) string {
 // saved over an intent of the whole form.
 const wholeIntentType = "https://minosd.io/problems/whole-intent"
 
-// ledElsewhereType and leadNotEqualType are the problem types of the hub's
-// 409 when another writer leads the cluster's configuration, or when the
-// writer the lead is moving to sent a description that differs.
-const (
-	ledElsewhereType = "https://minosd.io/problems/led-elsewhere"
-	leadNotEqualType = "https://minosd.io/problems/lead-not-equal"
-)
-
 func readPulled(dir string) (*pulled, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -680,14 +672,17 @@ func runDescribePush(ctx context.Context, args []string, stdout, stderr io.Write
 		}
 		saved, status, refused, body = r.JSON201, r.StatusCode(), r.ApplicationproblemJSON422, r.Body
 		if status == http.StatusConflict {
-			// Two conflicts: an intent of the whole form, which a
-			// description does not replace (its problem type says), or a
-			// description saved since the push began.
-			if p := r.ApplicationproblemJSON409; p != nil && p.Type != nil && *p.Type == wholeIntentType {
-				return fail(1, errors.New("the hub refused it: the cluster's intent is the machines' whole configuration, which a description does not replace: delete the intent first"))
-			}
-			if p := r.ApplicationproblemJSON409; p != nil && p.Type != nil && (*p.Type == ledElsewhereType || *p.Type == leadNotEqualType) && p.Detail != nil {
-				return fail(1, fmt.Errorf("the hub refused it: %s", printable(*p.Detail)))
+			// A conflict the hub gives a type says its own reason, an intent
+			// of the whole form in this program's words. One without a type
+			// is a description saved since the push began.
+			if p := r.ApplicationproblemJSON409; p != nil && p.Type != nil && *p.Type != "" && *p.Type != "about:blank" {
+				switch {
+				case *p.Type == wholeIntentType:
+					return fail(1, errors.New("the hub refused it: the cluster's intent is the machines' whole configuration, which a description does not replace: delete the intent first"))
+				case p.Detail != nil:
+					return fail(1, fmt.Errorf("the hub refused it: %s", printable(*p.Detail)))
+				}
+				return fail(1, fmt.Errorf("the hub refused it (409, %s)", printable(*p.Type)))
 			}
 			return fail(1, errors.New("the hub has a description of the cluster now, saved since this push began: pull it first"))
 		}
