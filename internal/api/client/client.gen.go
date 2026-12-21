@@ -6577,10 +6577,12 @@ type IntentPathResult struct {
 	// State How one field path of the intent stands on one machine.
 	State IntentPathState `json:"state"`
 
-	// TalosDefault Only for an intent of the settings form: true where no setting names the path, so the machine is
-	// held to Talos's default there (the base of the intent's contract): an apply takes a value only
-	// the machine holds away and puts a value that differs back to that default. A line deleted from
-	// the settings reads so.
+	// TalosDefault Only for an intent of the settings form: true where no setting gives the path a value, so the
+	// machine is held to Talos's default there (the base of the intent's contract): an apply takes a
+	// value only the machine holds away and puts a value that differs back to that default. A line
+	// deleted from the settings reads so. An empty map, a null or an empty string gives no value: a
+	// path at or under one is marked, under a layer too, also where the empty map itself stays (a
+	// free-form map), so that it is never left unmarked.
 	TalosDefault *bool `json:"talosDefault,omitempty"`
 }
 
