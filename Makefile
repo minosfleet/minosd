@@ -1269,8 +1269,8 @@ web-timing: web-build web-browser web-devserver
 	cd $(WEB_DIR) && MINOSD_DEVSERVER=$(abspath $(WEB_DEVSERVER)) $(PLAYWRIGHT) test --config playwright.timing.config.ts
 
 # The YAML editor under the hub's policy in the engines of Firefox and Safari,
-# always in Playwright's own image (the digest CI pins), which carries both;
-# run by hand before a release, not by check.
+# always in Playwright's own image (the digest CI pins), which carries both.
+# CI runs it after check-web-main; check does not, as it needs the image.
 WEB_ENGINES_IMAGE ?= mcr.microsoft.com/playwright:v1.65.0-noble@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe
 web-engines: web-build web-devserver
 	docker pull -q $(WEB_ENGINES_IMAGE)
