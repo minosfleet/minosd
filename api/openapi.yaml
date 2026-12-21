@@ -8731,6 +8731,12 @@ components:
         path:
           type: string
           maxLength: 1024
+        talosDefault:
+          type: boolean
+          description: |-
+            True when the change takes the path back to Talos's default (an intent of the settings form):
+            the machine's comparison with the request's intent marked it so. Named only where the agent
+            names the paths only a machine holds (config imports allowed).
       unevaluatedProperties:
         not: {}
       description: A field path of the intent, as the intent's paths name it.

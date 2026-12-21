@@ -84,6 +84,9 @@ type applyLogStep struct {
 type applyLogPath struct {
 	Document string `json:"document"`
 	Path     string `json:"path"`
+	// TalosDefault: the change takes the path back to Talos's base, as the
+	// machine's report of the request's intent marked it (settings form).
+	TalosDefault bool `json:"talosDefault,omitempty"`
 }
 
 // agentRefusals are the reasons an agent may give for a run that reached no
@@ -579,7 +582,11 @@ func logStepView(ls applyLogStep) server.MachineApplyStep {
 	if len(ls.Paths) > 0 {
 		paths := make([]server.ApplyStepPath, 0, len(ls.Paths))
 		for _, p := range ls.Paths {
-			paths = append(paths, server.ApplyStepPath{Document: p.Document, Path: p.Path})
+			sp := server.ApplyStepPath{Document: p.Document, Path: p.Path}
+			if p.TalosDefault {
+				sp.TalosDefault = ptr(true)
+			}
+			paths = append(paths, sp)
 		}
 		v.Paths = &paths
 	}
@@ -1802,8 +1809,10 @@ func logStep(ls *linkv1alpha1.ApplyLogStep, keep func(int64) int64) (applyLogSte
 // value back to Talos's default, a path the version no longer holds).
 // keep is nil when the hub cannot tell the request's paths (the cluster's
 // intent is no longer that version): the paths are then not kept, only
-// counted.
-func holdPaths(steps []applyStep, keep func(intentPathKey) bool, lenient bool) error {
+// counted. defaults, when not nil, says that the machine's report of the
+// version marked a path talosDefault: such a path is kept, and marked, as
+// a name the hub was already given and has judged.
+func holdPaths(steps []applyStep, keep func(intentPathKey) bool, defaults func(machine string, k intentPathKey) bool, lenient bool) error {
 	for i := range steps {
 		for j := range steps[i].Steps {
 			ls := &steps[i].Steps[j]
@@ -1814,8 +1823,10 @@ func holdPaths(steps []applyStep, keep func(intentPathKey) bool, lenient bool) e
 			}
 			var kept []applyLogPath
 			for _, p := range ls.Paths {
+				k := intentPathKey{p.Document, p.Path}
+				p.TalosDefault = defaults != nil && defaults(steps[i].Machine, k)
 				switch {
-				case keep(intentPathKey{p.Document, p.Path}):
+				case p.TalosDefault || keep(k):
 					kept = append(kept, p)
 				case lenient:
 					ls.PathsLeftOut++
@@ -1830,6 +1841,40 @@ func holdPaths(steps []applyStep, keep func(intentPathKey) bool, lenient bool) e
 }
 
 // logHasPaths says whether a step of the machines' logs names a path.
+// reportDefaults says, by the address a machine is named by, which paths
+// its report of the cluster's current intent marks talosDefault: the
+// paths an apply of the settings form takes back to Talos's base, as the
+// hub checked the report against the parts (intentview). A report of
+// another version or digest says nothing.
+func reportDefaults(ctx context.Context, q store.Queries, cur intentSet) (func(machine string, k intentPathKey) bool, error) {
+	rows, err := q.ListIntentReports(ctx, cur.ClusterID)
+	if err != nil {
+		return nil, err
+	}
+	marked := map[string]map[intentPathKey]bool{}
+	for _, r := range rows {
+		if r.IntentVersion != cur.Version || r.IntentDigest != cur.digest {
+			continue
+		}
+		var entries []server.IntentPathResult
+		if err := json.Unmarshal([]byte(r.Paths), &entries); err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if e.TalosDefault == nil || !*e.TalosDefault {
+				continue
+			}
+			if marked[r.MachineID] == nil {
+				marked[r.MachineID] = map[intentPathKey]bool{}
+			}
+			marked[r.MachineID][intentPathKey{e.Document, e.Path}] = true
+		}
+	}
+	return func(machine string, k intentPathKey) bool {
+		return marked[MachineID(cur.ClusterID, machine)][k]
+	}, nil
+}
+
 func logHasPaths(steps []applyStep) bool {
 	for _, st := range steps {
 		for _, ls := range st.Steps {
@@ -1992,7 +2037,14 @@ func (a *ApplyLink) Progress(ctx context.Context, q store.Queries, clusterID str
 	}
 	if logHasPaths(steps) {
 		lenient := found && (cur.Form == string(server.IntentFormWhole) || cur.Form == string(server.IntentFormSettings))
-		if err := holdPaths(steps, requestPaths(cur, found, *r), lenient); err != nil {
+		keep := requestPaths(cur, found, *r)
+		var defaults func(machine string, k intentPathKey) bool
+		if keep != nil && cur.Form == string(server.IntentFormSettings) {
+			if defaults, err = reportDefaults(ctx, q, cur); err != nil {
+				return false, false, nil, err
+			}
+		}
+		if err := holdPaths(steps, keep, defaults, lenient); err != nil {
 			return false, false, nil, err
 		}
 	}

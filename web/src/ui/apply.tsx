@@ -1279,8 +1279,11 @@ function stepParts(
   canceled: boolean,
 ): [string, ReactNode] {
   if (s.step === "built" && s.outcome === "done") {
-    const ps = (s.paths ?? []).map((p) =>
-      p.document === "v1alpha1" ? p.path : `${p.document} ${p.path}`,
+    // A path the change takes back to Talos's default (the settings form) says so.
+    const ps = (s.paths ?? []).map(
+      (p) =>
+        (p.document === "v1alpha1" ? p.path : `${p.document} ${p.path}`) +
+        (p.talosDefault ? " (back to Talos's default)" : ""),
     );
     const n = ps.length + (s.pathsLeftOut ?? 0);
     return [

@@ -1320,7 +1320,7 @@ describe("a machine's log", () => {
   const at = (s: number) => new Date(Date.parse("2026-11-26T09:31:00Z") + s * 1000).toISOString();
   const steps = [
     { step: "planned", outcome: "done", at: at(0) },
-    { step: "built", outcome: "done", at: at(1), paths: [{ document: "v1alpha1", path: "machine.time.servers" }] },
+    { step: "built", outcome: "done", at: at(1), paths: [{ document: "v1alpha1", path: "machine.time.servers" }, { document: "v1alpha1", path: "machine.sysctls.gone", talosDefault: true }] },
     { step: "sentTry", outcome: "done", at: at(2), seconds: 150 },
     { step: "checksAfter", outcome: "failed", at: at(90), reason: "gatesFailed", gate: "kubeletNotReady", gateMachine: "10.0.0.8" },
     { step: "rolledBack", outcome: "done", at: at(180), reason: "gatesFailed" },
@@ -1349,7 +1349,8 @@ describe("a machine's log", () => {
     expect(lines).toEqual([
       // Each with how long it took, until the next began; the paths and the try's window beneath the name.
       "ok|done|Judged before any machine changed09:31:00 · 1 s",
-      "ok|done|Built the change1 path: machine.time.servers09:31:01 · 1 s",
+      // A path the change takes back to Talos's default says so.
+      "ok|done|Built the change2 paths: machine.time.servers, machine.sysctls.gone (back to Talos's default)09:31:01 · 1 s",
       "ok|done|Sent in try modeTalos takes it back after 150 s unless kept09:31:02 · 1 min 28 s",
       "crit|failed|Checks after: alpha-w-001 kubelet NotReady09:32:30 · 1 min 30 s",
       "back|done|The machine runs its earlier configuration09:34:00 · 1 s",

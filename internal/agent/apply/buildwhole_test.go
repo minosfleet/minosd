@@ -560,7 +560,7 @@ func TestTheBuiltStepOfTheWholeFormNamesFields(t *testing.T) {
 	text := imported(t, raw) + "---\napiVersion: v1alpha1\nkind: StaticHostConfig\nname: 10.5.0.203\nhostnames:\n  - whole.example.invalid\n"
 	r := rendered(t, text)
 	w := want{whole: &r}
-	got := w.touched(raw, tags["1.14"])
+	got := w.touched(raw, tags["1.14"], true)
 	field := false
 	for _, p := range got {
 		if p.Path == "" {

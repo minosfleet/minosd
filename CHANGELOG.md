@@ -7,6 +7,13 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Changes
 
+- The log of an apply of the settings form names the paths the change
+  takes back to Talos's default, each marked `talosDefault` and shown as
+  "back to Talos's default"; before, a deleted setting left no name in
+  the log. The agent names them only where config imports are allowed,
+  as its comparison does, and the hub keeps one only when the machine's
+  report of the same version marked it. The contract gains the optional
+  field `talosDefault` on a step's path.
 - An intent of the patches form refuses a document of its header alone
   with the reason `headerOnly`, at the document's first line. Before, it
   was passed over, and Talos could add the document to a machine (a

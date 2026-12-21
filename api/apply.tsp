@@ -508,6 +508,13 @@ model ApplyStepPath {
 
   @maxLength(1024)
   path: string;
+
+  /**
+   * True when the change takes the path back to Talos's default (an intent of the settings form):
+   * the machine's comparison with the request's intent marked it so. Named only where the agent
+   * names the paths only a machine holds (config imports allowed).
+   */
+  talosDefault?: boolean;
 }
 
 /**
