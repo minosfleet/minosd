@@ -3,7 +3,7 @@
 // enums of the contract are open: a value this interface does not know is
 // shown plainly, never dropped.
 
-import type { IntentPathResult, IntentRefusalReason, IntentReport } from "../api/gen/minosd.schemas";
+import type { IntentPathResult, IntentPathSummary, IntentRefusalReason, IntentReport } from "../api/gen/minosd.schemas";
 import type { Tone } from "./attention";
 
 /** The states of a path on a node, worst first, with how each is shown. */
