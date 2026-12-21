@@ -1630,3 +1630,34 @@ func TestTwoNodesWithOneAddress(t *testing.T) {
 		})
 	}
 }
+
+// TestAttachWaitsForARoleOutsideThatIsBeingDeleted: one of attach's objects
+// outside its namespace that is on its way out is not applied onto: the
+// agent would lose the right when it goes.
+func TestAttachWaitsForARoleOutsideThatIsBeingDeleted(t *testing.T) {
+	for _, kind := range []string{"Role", "RoleBinding", "ClusterRole", "ClusterRoleBinding"} {
+		t.Run(kind, func(t *testing.T) {
+			f, a, _, _ := attached(t, "v1.14.5")
+			var going []obj
+			for _, e := range f.outside {
+				if e.Kind == kind {
+					e.Terminating, e.Finalizers = true, []string{"owner.example/keep"}
+					going = append(going, e)
+				}
+			}
+			if len(going) != 1 {
+				t.Fatalf("%d objects of the kind outside", len(going))
+			}
+			f = newFakeCluster(t, "v1.14.5")
+			f.outside, a = going, f.access1()
+			m, dir := writtenMaterial(t, Line114)
+			err := a.Apply(context.Background(), m, dir, &bytes.Buffer{})
+			if err == nil || !strings.Contains(err.Error(), going[0].Name+" (being deleted;") || !strings.Contains(err.Error(), "owner.example/keep") {
+				t.Errorf("attach: %v", err)
+			}
+			if len(f.mutations) != 0 {
+				t.Errorf("changes made: %v", f.mutations)
+			}
+		})
+	}
+}
