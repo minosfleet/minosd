@@ -333,13 +333,15 @@ check-go-shard:
 	    names=$$(CGO_ENABLED=1 go test -race -list '.*' $$pkg | grep -E '^(Test|Example|Fuzz)' | sort | awk -v i=$$i -v k=$$k '(NR - 1) % k == i - 1' | paste -sd '|' -); \
 	    r=0; if [ -n "$$names" ]; then CGO_ENABLED=1 go test -count=1 -race -timeout $(GO_SHARD_TIMEOUT) -run "^($$names)\$$" $$pkg || r=1; \
 	    else echo "check-go-shard: $$u has no tests"; fi; \
-	    echo "check-go-shard: $$u took $$(( $$(date +%s) - start ))s"; exit $$r ) >"$$out/$$(echo $$u | tr '/#' '__')" 2>&1 & \
+	    echo "check-go-shard: $$u took $$(( $$(date +%s) - start ))s"; exit $$r ) >"$$out/part-$$(echo $$u | tr './#' '___')" 2>&1 & \
 	  pids="$$pids $$!"; \
 	done; \
 	if [ -n "$$pkgs" ]; then CGO_ENABLED=1 go test -count=1 -race -timeout $(GO_SHARD_TIMEOUT) $$pkgs || rc=1; fi; \
 	for p in $$pids; do wait $$p || rc=1; done; \
 	echo "check-go-shard: the race run ended"; \
-	for f in "$$out"/*; do [ -e "$$f" ] && cat "$$f"; done; rm -r -- "$${out:?}"; \
+	for u in $$parts; do f="$$out/part-$$(echo $$u | tr './#' '___')"; \
+	  if [ -s "$$f" ]; then cat "$$f"; else echo "check-go-shard: $$u wrote nothing"; rc=1; fi; \
+	done; rm -r -- "$${out:?}"; \
 	for t in $$targets; do \
 	  start=$$(date +%s); $(MAKE) --no-print-directory $$t || rc=1; \
 	  echo "check-go-shard: make:$$t took $$(( $$(date +%s) - start ))s"; \
