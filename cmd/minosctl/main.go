@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -954,7 +955,7 @@ error; when detach does not end well, that is printed anyway.
 
 Usage:
   minosctl detach --kubeconfig FILE --kube-context NAME --talosconfig FILE --talos-context NAME \
-      [--cluster-id ID | --record-file FILE [--record-file FILE ...]] [--dry-run | --yes] [--verbose]`
+      [--cluster-id ID] [--record-file FILE ...] [--dry-run | --yes] [--verbose]`
 
 // recordFileFlags writes "--record-file FILE" for each file, quoted for a
 // shell.
@@ -967,13 +968,15 @@ func recordFileFlags(files []string) string {
 }
 
 // rerunDetach is the command that goes on with a detach that did not
-// finish: the same cluster files and tools, and the record files by name.
-func rerunDetach(a *attach.Access, files []string) string {
+// finish: the same cluster files and tools, the record files by name, and
+// the cluster's id, so that the run that finishes marks its record files.
+func rerunDetach(a *attach.Access, clusterID string, files []string) string {
 	args := []string{"minosctl detach", "--kubeconfig " + attach.ShellQuote(a.Kubeconfig), "--kube-context " + attach.ShellQuote(a.KubeContext),
 		"--talosconfig " + attach.ShellQuote(a.Talosconfig)}
 	if a.TalosContext != "" {
 		args = append(args, "--talos-context "+attach.ShellQuote(a.TalosContext))
 	}
+	args = append(args, "--cluster-id "+attach.ShellQuote(clusterID))
 	if len(files) > 0 {
 		args = append(args, recordFileFlags(files))
 	}
@@ -1080,7 +1083,7 @@ func runDetach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			if len(found) > 0 {
 				there = "the record files in " + dir + " are: " + recordFileFlags(found)
 			}
-			return nothing(fmt.Errorf("--cluster-id cannot be checked against this cluster: %w. That is the normal state after a detach that did not finish: it removes the agent first. If this kube context is the cluster %s, give its record files with --record-file instead of --cluster-id; %s", err, clusterID, there))
+			return nothing(fmt.Errorf("--cluster-id cannot be checked against this cluster: %w. That is the normal state after a detach that did not finish: it removes the agent first. If this kube context is the cluster %s, give its record files with --record-file beside --cluster-id; %s", err, clusterID, there))
 		}
 		if err != nil && !errors.Is(err, attach.ErrNoAgentClusterID) {
 			return nothing(err)
@@ -1090,16 +1093,26 @@ func runDetach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		}
 		switch {
 		case err != nil:
-			// Unchecked: only the files given are used (said above).
+			// Unchecked: only the files given are used (said above). Those of
+			// them that are the id's own runs are done with when this ends well.
+			for _, f := range recordFiles {
+				if abs, err := filepath.Abs(f); err == nil && slices.Contains(found, abs) {
+					taken = append(taken, abs)
+				}
+			}
 		case len(found) == 0:
 			return nothing(fmt.Errorf("no %s of %s in %s that a detach has not taken already. Give the record files with --record-file, or leave out --cluster-id to detach without them (no Talos configuration is then changed)", attach.FileRecord, clusterID, dir))
 		default:
 			taken = found
 			fmt.Fprintf(stderr, "Taking %d %s of %s from %s.\n", len(found), attach.FileRecord, clusterID, dir)
-			recordFiles = append(recordFiles, found...)
+			for _, f := range found {
+				if !slices.Contains(recordFiles, f) {
+					recordFiles = append(recordFiles, f)
+				}
+			}
 			from = fmt.Sprintf("with %s from %s", recordFilesN(len(found)), dir)
 			if len(recordFiles) > len(found) {
-				from += fmt.Sprintf(" and %d given with --record-file", len(recordFiles)-len(found))
+				from += fmt.Sprintf(" and %d more given with --record-file", len(recordFiles)-len(found))
 			}
 		}
 	}
@@ -1188,7 +1201,7 @@ func runDetach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		if clusterID != "" {
 			// The agent's Deployment may be gone now, and with it what
 			// --cluster-id checks: the next run names the files.
-			fmt.Fprintf(stderr, "\nTo go on, run this; it names every record file this run took, because --cluster-id cannot check a cluster whose agent is gone:\n  %s\n", rerunDetach(access, recordFiles))
+			fmt.Fprintf(stderr, "\nTo go on, run this; it names every record file this run took, because --cluster-id alone cannot check a cluster whose agent is gone:\n  %s\n", rerunDetach(access, clusterID, recordFiles))
 			failed(stderr, "detach is not finished", "Do what is said above, then run the command above: it goes on from what is left")
 			return 1
 		}

@@ -34,3 +34,7 @@ keep and find.
 - The cluster-id check guards against a mistyped context, not against an
   edited Deployment; records are still compared machine by machine.
 - Every minosctl command masks anything that looks like a join token.
+
+Later: 2026-12-22: when the agent is already gone, `--cluster-id` with the
+record files named by `--record-file` takes only those, and marks the ones
+that are that cluster's own runs once detach has finished.
