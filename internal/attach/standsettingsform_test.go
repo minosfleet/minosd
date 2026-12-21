@@ -692,8 +692,13 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 		t.Fatalf("settings: step 7: pushing the description: %d %s", code, e2eProblem(rawDesc))
 	}
 	in7, _ := readIntent()
-	if in7.Form != e2eFormSettings || in7.Contract == nil || *in7.Contract != line7 || in7.Patches != nil && *in7.Patches != "" {
-		t.Fatalf("settings: step 7: the description's intent is of the %q form, contract %v, with a text %v; want settings over %s, no text", in7.Form, in7.Contract, in7.Patches != nil, line7)
+	// The intent's contract is the line without its "v".
+	if in7.Form != e2eFormSettings || in7.Contract == nil || *in7.Contract != strings.TrimPrefix(line7, "v") || in7.Patches != nil && *in7.Patches != "" {
+		contract := ""
+		if in7.Contract != nil {
+			contract = *in7.Contract
+		}
+		t.Fatalf("settings: step 7: the description's intent is of the %q form, contract %q, with a text %v; want settings over %s, no text", in7.Form, contract, in7.Patches != nil, line7)
 	}
 	covered7 := func() []string {
 		t.Helper()
