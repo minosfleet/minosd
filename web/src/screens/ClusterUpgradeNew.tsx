@@ -212,8 +212,8 @@ function Steps({ c }: { c: Cluster }) {
             {step === "what" && <What c={c} h={h} kind={kind} pick={(k) => go("what", "", k)} next={() => go("version")} />}
             {step === "version" && <Version h={h} kind={kind} kube={c.observed?.kubernetesVersion ?? ""} targets={targets} to={to} pick={(v) => go("version", v)} back={() => go("what")} next={() => go("checks")} />}
             {step === "checks" && picked && targets.data && <Checks t={picked} all={targets.data} c={c} h={h} names={machines.hostnames} again={() => targets.refetch().then((r) => !r.isError)} back={() => go("version")} next={() => go("options")} />}
-            {step === "options" && picked && <OptionsStep c={c} h={h} kind={kind} t={picked} machines={machines.machines} opts={opts} set={setOpts} back={() => go("checks")} next={() => go("review")} />}
-            {step === "review" && picked && <Review c={c} h={h} kind={kind} t={picked} machines={machines.machines} opts={opts} back={() => go("options")} />}
+            {step === "options" && picked && <OptionsStep c={c} h={h} kind={kind} t={picked} machines={machines.machines} unread={!machines.loaded} opts={opts} set={setOpts} back={() => go("checks")} next={() => go("review")} />}
+            {step === "review" && picked && <Review c={c} h={h} kind={kind} t={picked} machines={machines.machines} unread={!machines.loaded} opts={opts} back={() => go("options")} />}
           </>
         )}
       </section>
@@ -514,7 +514,10 @@ export function againWords(read: { report?: string; at: string; ok: boolean }, r
 
 // ---------------------------------------------------------------- 4. options
 
-function OptionsStep({ c, h, kind, t, machines, opts, set, back, next }: { c: Cluster; kind: UpgradeKind; t: UpgradeTarget; machines: Machine[]; opts: Options; set(o: Options): void; back(): void; next(): void } & H) {
+/** Said where the machines would be listed when their read failed: none is known, which is not that there is none. */
+const NOT_READ = "The machines were not read: the hub did not answer.";
+
+function OptionsStep({ c, h, kind, t, machines, unread, opts, set, back, next }: { c: Cluster; kind: UpgradeKind; t: UpgradeTarget; machines: Machine[]; unread: boolean; opts: Options; set(o: Options): void; back(): void; next(): void } & H) {
   const mach = useId();
   const batches = useId();
   const pauses = useId();
@@ -561,6 +564,7 @@ function OptionsStep({ c, h, kind, t, machines, opts, set, back, next }: { c: Cl
           </div>
           {!opts.all && (
             <div className="picks" role="group" aria-label="Chosen machines">
+              {unread && <p className="fhint">{NOT_READ}</p>}
               {machines.map((x) => (
                 <label key={x.id}>
                   <input type="checkbox" checked={opts.chosen.includes(x.id)} onChange={(e) => toggle(x.id, e.target.checked)} />
@@ -727,7 +731,7 @@ export function requestOf(to: string, o: Options, kind: UpgradeKind = "talos") {
   };
 }
 
-function Review({ c, h, kind, t, machines, opts, back }: { c: Cluster; kind: UpgradeKind; t: UpgradeTarget; machines: Machine[]; opts: Options; back(): void } & H) {
+function Review({ c, h, kind, t, machines, unread, opts, back }: { c: Cluster; kind: UpgradeKind; t: UpgradeTarget; machines: Machine[]; unread: boolean; opts: Options; back(): void } & H) {
   const navigate = useNavigate();
   const client = useQueryClient();
   const keys = useRef(new Map<string, string>());
@@ -737,6 +741,7 @@ function Review({ c, h, kind, t, machines, opts, back }: { c: Cluster; kind: Upg
   const kube = kind === "kubernetes";
   const p = plan(shown, t.version, opts.pauses === "each" ? "1" : opts.atOnce, kind);
   const n = p.steps.reduce((sum, s) => sum + s.machines.length, 0);
+  const on = unread ? "" : ` on ${plural(n, "machine")}`;
   const body = requestOf(t.version, opts, kind);
   const start = async () => {
     if (busy) {
@@ -782,7 +787,8 @@ function Review({ c, h, kind, t, machines, opts, back }: { c: Cluster; kind: Upg
         </div>
       )}
       <p className="pad">
-        {kindName(kind)} <span className="mono">{t.version}</span> on {plural(n, "machine")}
+        {kindName(kind)} <span className="mono">{t.version}</span>
+        {on}
         {opts.drain ? `, each drained first (up to ${opts.drainMinutes} min)` : ", without a drain"}
         {opts.pauses === "first" ? ", pausing after the first worker" : opts.pauses === "each" ? ", pausing after every step until you press Continue" : ""}.
         {kube && " No machine reboots: each change is an image tag, tried and kept after its gates."}
@@ -837,9 +843,9 @@ function Review({ c, h, kind, t, machines, opts, back }: { c: Cluster; kind: Upg
       <Foot
         back={back}
         next={() => void start()}
-        nextLabel={`Upgrade ${kindName(kind)} to ${t.version} on ${plural(n, "machine")}`}
+        nextLabel={`Upgrade ${kindName(kind)} to ${t.version}${on}`}
         disabled={busy || n === 0}
-        hint={n === 0 ? "Every chosen machine runs it already." : "Stop is not a rollback."}
+        hint={unread ? NOT_READ : n === 0 ? "Every chosen machine runs it already." : "Stop is not a rollback."}
       />
     </>
   );
