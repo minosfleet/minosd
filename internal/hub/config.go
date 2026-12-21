@@ -354,10 +354,9 @@ func LoadConfig(args []string, getenv func(string) string, usage io.Writer) (*Co
 		if err != nil {
 			return nil, fmt.Errorf("config file: %w", err)
 		}
-		raw := map[string]any{}
-		dec := json.NewDecoder(bytes.NewReader(b))
-		if err := dec.Decode(&raw); err != nil {
-			return nil, fmt.Errorf("config file %s is not a JSON object: %w", path, err)
+		raw, err := oneObject(b)
+		if err != nil {
+			return nil, fmt.Errorf("config file %s is not one JSON object: %w", path, err)
 		}
 		for name, v := range raw {
 			if _, ok := given[name]; !ok {
@@ -402,6 +401,44 @@ func LoadConfig(args []string, getenv func(string) string, usage io.Writer) (*Co
 		}
 	}
 	return c, c.validate()
+}
+
+// oneObject reads b, which must hold one JSON object, each name once, and
+// nothing after it: what a decoder would pass over is a setting the owner
+// believes is in force.
+func oneObject(b []byte) (map[string]any, error) {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if t, err := dec.Token(); err != nil {
+		return nil, err
+	} else if t != json.Delim('{') {
+		return nil, errors.New("it does not begin with an object")
+	}
+	out := map[string]any{}
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		name, ok := t.(string)
+		if !ok {
+			return nil, errors.New("a name is not a string")
+		}
+		if _, twice := out[name]; twice {
+			return nil, fmt.Errorf("%q is given twice", name)
+		}
+		var v any
+		if err := dec.Decode(&v); err != nil {
+			return nil, err
+		}
+		out[name] = v
+	}
+	if _, err := dec.Token(); err != nil { // the closing brace
+		return nil, err
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("something follows the object")
+	}
+	return out, nil
 }
 
 // errVersion is returned when the arguments asked for the version.

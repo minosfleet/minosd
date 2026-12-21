@@ -128,6 +128,10 @@ func TestConfigRefusals(t *testing.T) {
 		"a config file with an unknown key":    append([]string{"--config", write("a.json", `{"oidc-client-secret": "value"}`)}, api...),
 		"a config file with a number":          append([]string{"--config", write("b.json", `{"listen": 8080}`)}, api...),
 		"a config file that is not an object":  append([]string{"--config", write("c.json", `["listen"]`)}, api...),
+		"a config file with a second object":   append([]string{"--config", write("d.json", `{"log-level": "info"} {"session-lifetime": "1h"}`)}, api...),
+		"a config file closed too early":       append([]string{"--config", write("e.json", `{"log-level": "info"}, "session-lifetime": "1h"}`)}, api...),
+		"a config file that is cut off":        append([]string{"--config", write("f.json", `{"log-level": "info"`)}, api...),
+		"a config file with a setting twice":   append([]string{"--config", write("g.json", `{"session-lifetime": "1h", "session-lifetime": "100h"}`)}, api...),
 		"no store":                             append([]string{"--store-path", ""}, api...),
 		"two stores":                           append([]string{"--store-path", "minosd.db", "--store-dsn-file", "/run/secrets/dsn"}, api...),
 		"a store password without PostgreSQL":  append([]string{"--store-password-file", "/run/secrets/password"}, api...),
@@ -154,6 +158,9 @@ func TestConfigRefusals(t *testing.T) {
 		if _, err := LoadConfig(args, noEnv, io.Discard); err == nil {
 			t.Errorf("%s is accepted", name)
 		}
+	}
+	if c, err := LoadConfig(append([]string{"--config", write("good.json", "{\"session-lifetime\": \"3h\"}\n\n")}, api...), noEnv, io.Discard); err != nil || c.SessionLifetime != 3*time.Hour {
+		t.Errorf("a config file that ends in empty lines: %v", err)
 	}
 	// A mirror of the release's registry takes the bundle file of the
 	// manage image: the hub's own manage image is read from the mirror.
