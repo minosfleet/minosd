@@ -38,6 +38,10 @@ describe("the first line of Configuration", () => {
   it("says of a comparison that was not read only that, never that the version reaches nothing", () => {
     expect(configLine({ ...base, total: 0, compared: 0, matches: 0, unread: true })).toEqual({ kind: "notRead", tone: "warn", title: "The comparison with version 7 was not read.", facts: "the hub did not answer" });
   });
+  it("says the version only of the machines compared, never in green, while others are not", () => {
+    expect(configLine({ ...base, compared: 1, matches: 1 })).toEqual({ kind: "inStep", tone: "info", title: "The machines compared run version 7.", facts: "1 of 12 machines match" });
+    expect(configLine({ ...base, live: false, compared: 1, matches: 1 })).toMatchObject({ tone: "info", title: "The machines compared ran version 7 at the last comparison." });
+  });
   it("says what is not compared yet, and a version that reaches nothing", () => {
     expect(configLine({ ...base, compared: 0, matches: 0 }).kind).toBe("notCompared");
     expect(configLine({ ...base, total: 0, compared: 0, matches: 0 }).kind).toBe("nothing");

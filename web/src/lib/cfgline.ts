@@ -83,10 +83,13 @@ export function configLine(p: LineInput): Line {
     const verb = p.live ? (p.differ === 1 ? "differs" : "differ") : "differed";
     return { kind: "differ", tone: p.live ? "warn" : "info", title: `${plural(p.differ, "machine")} ${verb} from ${v}${then}.`, facts: names };
   }
+  // Machines not compared yet may run anything: only of the ones compared is it said, and not in green.
+  const all = p.compared >= p.total;
+  const who = all ? (p.live ? "The cluster runs" : "The cluster ran") : p.live ? "The machines compared run" : "The machines compared ran";
   return {
     kind: "inStep",
-    tone: p.live ? "ok" : "info",
-    title: p.live ? `The cluster runs ${v}.` : `The cluster ran ${v}${then}.`,
+    tone: p.live && all ? "ok" : "info",
+    title: `${who} ${v}${then}.`,
     facts: `${count(p.matches)} of ${plural(p.total, "machine")} match`,
   };
 }
