@@ -52,6 +52,8 @@ let forms: string[] = [];
 let cluster = clusterWith("allowed");
 let states: string[] = [];
 let failureWord = "";
+/** A create that names a contract fails while this holds. */
+let createFails = false;
 let sent: { method: string; path: string; body: unknown; key: string | null }[] = [];
 
 function json(status: number, body: unknown): Response {
@@ -77,13 +79,17 @@ function hub() {
         sent.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined, key: new Headers(init?.headers).get("Idempotency-Key") });
         if (method === "DELETE") return new Response(null, { status: 204 });
         if (path.endsWith("/save")) return json(201, { patches: base, version: 4 });
+        if ((sent[sent.length - 1].body as { contract?: string } | undefined)?.contract) {
+          if (createFails) return json(503, { type: "about:blank", title: "Service Unavailable", status: 503, detail: "the hub is busy" });
+          return json(201, { ...importAt("pending"), id: "ci-2" });
+        }
         return json(201, importAt("pending"));
       }
       if (path === `${api}/clusters/cl-a`) return json(200, cluster);
       if (path === `${api}/me`) return json(200, admin);
       if (path === `${api}/machines`) return json(200, { items: machines });
-      if (path === `${api}/clusters/cl-a/config-imports/ci-1`) return json(200, importAt(states.length > 1 ? (states.shift() ?? "ready") : (states[0] ?? "ready")));
-      if (path === `${api}/clusters/cl-a/config-imports/ci-1/proposal`) {
+      if (/\/config-imports\/ci-[12]$/.test(path)) return json(200, importAt(states.length > 1 ? (states.shift() ?? "ready") : (states[0] ?? "ready")));
+      if (/\/config-imports\/ci-[12]\/proposal$/.test(path)) {
         const form = u.searchParams.get("form") ?? "whole";
         forms.push(form);
         return json(200, form === "settings" ? inSettings : { ...proposal, form: "whole" });
@@ -112,6 +118,7 @@ afterEach(() => {
   cluster = clusterWith("allowed");
   states = [];
   failureWord = "";
+  createFails = false;
   sent = [];
   forms = [];
   inSettings = { ...proposal, form: "whole", settings: { state: "settingsMissing", without: [{ machineId: "mc-1" }] }, parts: [] };
@@ -205,10 +212,23 @@ describe("import the whole configuration", () => {
     expect(which.textContent).toContain("1.12 · 236 lines would carry a secret");
     expect(screen.queryByRole("button", { name: "Read against 1.12" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Read against 1.14" })).toBeNull();
+    const creates = () => sent.filter((x) => x.method === "POST" && x.path === `${api}/clusters/cl-a/config-imports` && (x.body as { contract?: string }).contract === "1.13");
+    const drops = () => sent.filter((x) => x.method === "DELETE" && x.path === `${api}/clusters/cl-a/config-imports/ci-1`);
+    // A new read that cannot be made leaves the one shown, and says so where the choice is.
+    createFails = true;
     fireEvent.click(screen.getByRole("button", { name: "Read against 1.13" }));
-    await waitFor(() => expect(sent.some((x) => x.method === "POST" && x.path === `${api}/clusters/cl-a/config-imports` && (x.body as { contract?: string }).contract === "1.13")).toBe(true));
-    // The read shown is dropped.
-    expect(sent.some((x) => x.method === "DELETE" && x.path === `${api}/clusters/cl-a/config-imports/ci-1`)).toBe(true);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/^The proposal below stays: the hub answered/);
+    expect(creates()).toHaveLength(1);
+    expect(drops()).toHaveLength(0);
+    expect((screen.getByRole("button", { name: "Next: check and save" }) as HTMLButtonElement).disabled).toBe(false);
+    // Tried again, the same create goes with the same key; the read shown is dropped only after it was made.
+    createFails = false;
+    fireEvent.click(screen.getByRole("button", { name: "Read against 1.13" }));
+    await waitFor(() => expect(drops()).toHaveLength(1));
+    expect(creates()).toHaveLength(2);
+    expect(creates()[1].key).toBe(creates()[0].key);
+    expect(sent.indexOf(creates()[1])).toBeLessThan(sent.indexOf(drops()[0]));
+    expect(creates()[0].key).not.toBe(sent[0].key);
   });
 
   it("says why the import proposes the whole configuration when the machines give no settings", async () => {

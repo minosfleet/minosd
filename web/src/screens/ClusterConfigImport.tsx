@@ -67,7 +67,7 @@ const reasonWords: Record<ConfigImportMachineReason, string> = {
 const settingsWords: Record<string, string> = {
   noControlPlane: "no control plane was read to make Talos's defaults with",
   noCleanContract: "its configuration is the defaults of no Talos version",
-  unknownContract: "its defaults are of a Talos version this hub does not know",
+  unknownContract: "it was not read against the Talos version asked, or the hub does not know that version",
   secretInSettings: "a secret would be among its settings",
   identityInSettings: "the cluster's identity would be among its settings",
   tooLarge: "its settings are too large to send",
@@ -106,23 +106,28 @@ function Import({ c }: { c: Cluster }) {
   const [id, setId] = useState<string | undefined>(undefined);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const key = useRef<string>("");
+  // One key per body: a retry of the same version sends the same create, another version a new one.
+  const key = useRef({ contract: "", value: "" });
   const live = isLive(viewState(c.attachment));
 
   // A contract: read against that Talos version's defaults (ADR 0214); none: the agent takes the closest.
-  const start = async (contract?: string) => {
+  const start = async (contract?: string): Promise<boolean> => {
     if (busy) {
-      return;
+      return false;
     }
     setBusy(true);
     setError("");
-    key.current ||= crypto.randomUUID();
+    if (!key.current.value || key.current.contract !== (contract ?? "")) {
+      key.current = { contract: contract ?? "", value: crypto.randomUUID() };
+    }
     try {
-      const made = await createConfigImport(c.id, contract ? { contract } : {}, { headers: { "Idempotency-Key": key.current } });
-      key.current = "";
+      const made = await createConfigImport(c.id, contract ? { contract } : {}, { headers: { "Idempotency-Key": key.current.value } });
+      key.current = { contract: "", value: "" };
       setId(made.id);
+      return true;
     } catch (e) {
       setError(failure(e));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -164,16 +169,18 @@ function Import({ c }: { c: Cluster }) {
       </Card>
     );
   } else {
+    const shown = id;
     body = (
       <Following
         c={c}
         id={id}
         back={back}
         again={() => setId(undefined)}
+        held={busy}
+        error={error}
         readAgainst={(line) => {
-          // The read shown is dropped at once; the hub would drop it within the hour.
-          void deleteConfigImport(c.id, id).catch(() => undefined);
-          void start(line);
+          // The new read is made first; only then is the one shown dropped (the hub would drop it within the hour).
+          void start(line).then((made) => made && deleteConfigImport(c.id, shown).catch(() => undefined));
         }}
         intent={intent}
         known={read.state !== "loading"}
@@ -197,6 +204,8 @@ function Following({
   id,
   back,
   again,
+  held,
+  error,
   readAgainst,
   intent,
   known,
@@ -207,6 +216,10 @@ function Following({
   id: string;
   back: string;
   again(): void;
+  /** A new read is being made: the proposal shown takes no step meanwhile. */
+  held: boolean;
+  /** Why the new read could not be made; the proposal shown stays as it was. */
+  error: string;
   readAgainst(line: string): void;
   intent: ClusterIntent | undefined;
   /** Whether the intent was read: until then the read is neither compared nor proposed. */
@@ -277,7 +290,7 @@ function Following({
     return <Differences c={c} i={i} intent={intent} name={nameOf} back={back} onWhole={() => setWhole(true)} onAdd={onAdd} />;
   }
   if (inSettings && settings.data) {
-    return <Proposal c={c} i={i} p={settings.data} name={nameOf} back={back} readAgainst={readAgainst} />;
+    return <Proposal c={c} i={i} p={settings.data} name={nameOf} back={back} readAgainst={readAgainst} held={held} error={error} />;
   }
   const failed = settings.isError ? settings.error : proposal.isError ? proposal.error : null;
   if (failed) {
@@ -310,7 +323,27 @@ function partName(p: ConfigImportPart, name: (id: string) => string): string {
   return p.target.kind === "machine" ? `Machine ${name(p.target.machineId)}` : p.target.kind === "labels" ? "Labels" : targetWords(p.target, name);
 }
 
-function Proposal({ c, i, p, name, back, why, readAgainst }: { c: Cluster; i: ConfigImport; p: ConfigImportProposal; name(id: string): string; back: string; why?: string; readAgainst?(line: string): void }) {
+function Proposal({
+  c,
+  i,
+  p,
+  name,
+  back,
+  why,
+  readAgainst,
+  held = false,
+  error = "",
+}: {
+  c: Cluster;
+  i: ConfigImport;
+  p: ConfigImportProposal;
+  name(id: string): string;
+  back: string;
+  why?: string;
+  readAgainst?(line: string): void;
+  held?: boolean;
+  error?: string;
+}) {
   const now = useNow();
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -386,10 +419,10 @@ function Proposal({ c, i, p, name, back, why, readAgainst }: { c: Cluster; i: Co
           Read from {count(p.machineIds.length)} of {plural(i.machines.length, "machine")} {ago(p.readAt, now)} ago · {plural(paths, "path")} · nothing is saved until you save
         </span>
         <span className="sp" />
-        <button type="button" className="btn" disabled={busy} onClick={() => void cancel()}>
+        <button type="button" className="btn" disabled={busy || held} onClick={() => void cancel()}>
           Cancel
         </button>
-        <button type="button" className="btn primary" disabled={refused} onClick={() => setStep(3)}>
+        <button type="button" className="btn primary" disabled={refused || held} onClick={() => setStep(3)}>
           Next: check and save
         </button>
       </div>
@@ -412,8 +445,13 @@ function Proposal({ c, i, p, name, back, why, readAgainst }: { c: Cluster; i: Co
       {p.form === "settings" && readAgainst && (p.contracts?.length ?? 0) > 1 && (
         <div className="note" role="group" aria-label="Talos's defaults of which version">
           <p>
-            Talos&apos;s defaults of which version? A cluster keeps those of the version it was created on, also after upgrades. Another choice changes no machine: it writes more defaults down as your settings.
+            Talos&apos;s defaults of which version? A cluster keeps those of the version it was created on, also after upgrades. Another choice changes no machine, only how many of Talos&apos;s defaults are written down as your settings.
           </p>
+          {error && (
+            <p className="note stale" role="alert">
+              The proposal below stays: {error}
+            </p>
+          )}
           <ul>
             {(p.contracts ?? []).map((x) => (
               <li key={x.contract}>
@@ -423,7 +461,7 @@ function Proposal({ c, i, p, name, back, why, readAgainst }: { c: Cluster; i: Co
                 ) : x.secret ? (
                   <span className="dim">would carry a secret</span>
                 ) : (
-                  <button type="button" className="btn sm" onClick={() => readAgainst(x.contract)}>
+                  <button type="button" className="btn sm" disabled={held} onClick={() => readAgainst(x.contract)}>
                     Read against {x.contract}
                   </button>
                 )}
