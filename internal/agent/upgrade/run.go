@@ -95,6 +95,11 @@ type entry struct {
 	// takenHeld says that the session taken over said drainHeld on the
 	// machine: the run pauses there before anything else (heldTaken).
 	takenHeld bool
+	// heldAtTarget says that a machine taken over held by its budgets was
+	// found on the target by the plan: its owner rebooted or upgraded it
+	// during the pause. It keeps its held state until the resume
+	// (heldTaken).
+	heldAtTarget bool
 	// installedHere says that this run installed the version on the
 	// machine, on its other boot slot.
 	installedHere bool

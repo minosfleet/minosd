@@ -41,3 +41,6 @@ pod past every budget.
 
 Later: [ADR-0124](0124-holds-before-a-request.md) reports holds before a
 request and lets one resume pick pods of every held machine.
+
+Later: 2026-12-22: after a held pause the gates are read again; a held
+machine found on the target ends `alreadyAt` after the resume.

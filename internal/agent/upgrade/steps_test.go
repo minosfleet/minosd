@@ -347,7 +347,7 @@ func TestWhatAPauseMustNotHold(t *testing.T) {
 		en.addr = "10.0.1.10"
 		e.forget(en.addr)
 		if tc.tried {
-			e.remember(en.addr, &tried{field: "kubelet"})
+			e.remember(en.addr, &tried{field: "kubelet", at: c.clock})
 		}
 		r := &run{e: e, entries: []*entry{&en}}
 		if got := r.holding() != nil; got != tc.holds {

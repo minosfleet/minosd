@@ -220,6 +220,12 @@ func (r *run) settle(ctx context.Context, group []*entry) bool {
 		if !r.heldPause(ctx, held) {
 			return false
 		}
+		// The pause has no bound: what was read before these machines is
+		// read again before anything changes on them.
+		if why := r.gatesBefore(ctx, held[0]); why != "" {
+			r.heldEnds(held, r.calledOffOr(ctx, why))
+			return false
+		}
 		group = held
 		ok = r.batch(ctx, group)
 	}
@@ -273,8 +279,16 @@ func (r *run) heldPause(ctx context.Context, held []*entry) bool {
 		r.heldEnds(held, ReasonCanceled)
 		return false
 	}
+	now := e.cfg.Now()
 	for _, h := range held {
 		r.setHeld(h, false)
+		// The step begins again: a boot of the machine during the pause is
+		// its owner's, not one this step asked for (bootSeen).
+		r.set(h, func(s *MachineStep) {
+			if !s.Started.IsZero() {
+				s.Started = now
+			}
+		})
 	}
 	r.report()
 	e.cfg.Log.Info("agent: upgrade: the machines whose drain was held are tried again", "machine", en.addr, "podsPicked", len(r.picked()))
@@ -328,9 +342,36 @@ func (r *run) heldTaken(ctx context.Context) bool {
 		for _, en := range held {
 			r.setHeld(en, false)
 		}
-		return true
+		return r.passHeld(ctx, held)
 	}
-	return r.heldPause(ctx, held)
+	return r.heldPause(ctx, held) && r.passHeld(ctx, held)
+}
+
+// passHeld passes the held machines the plan found on the target: their
+// versions are read again, since the pause has no bound, and one that left
+// the target meanwhile stops the run.
+func (r *run) passHeld(ctx context.Context, held []*entry) bool {
+	for _, en := range held {
+		if !en.heldAtTarget {
+			continue
+		}
+		tag, read := r.versionWithin(ctx, en, r.e.cfg.Now().Add(r.e.cfg.BootWait))
+		switch {
+		case ctx.Err() != nil || !r.live():
+			r.heldEnds(held, ReasonCanceled)
+			return false
+		case !read:
+			r.heldEnd(en, ReasonUnreachable)
+			return false
+		case tag != r.req.ToVersion:
+			r.heldEnd(en, ReasonVersionChange)
+			return false
+		}
+		r.set(en, func(s *MachineStep) {
+			s.State, s.Reason, s.Holds, s.Waiting, s.Ended = AlreadyAt, "", nil, nil, r.e.cfg.Now()
+		})
+	}
+	return true
 }
 
 // heldEnd ends a machine the run waited or paused on, for why: one not

@@ -479,7 +479,7 @@ func (r *run) holding() *entry {
 		case en.heldOut:
 			// Stopped by its holds, its node given back: nothing of the
 			// run is cordoned or in a step there.
-		case r.e.triedOn(en.addr) != nil,
+		case r.e.tryOpen(en.addr),
 			en.uncordon && s != Done,
 			en.kept != "",
 			s != Pending && !s.final() && !((en.imagesDone || en.apiMoved) && between(s)):
@@ -624,24 +624,30 @@ func (r *run) finish() Report {
 // every control plane passes its gates, and before a control plane etcd
 // passes its own gate. Otherwise the machine is skipped and the run stops.
 func (r *run) before(ctx context.Context, en *entry) bool {
+	if why := r.gatesBefore(ctx, en); why != "" {
+		r.skip(en, why)
+		return false
+	}
+	return true
+}
+
+// gatesBefore is the gate that does not pass before en, or "".
+func (r *run) gatesBefore(ctx context.Context, en *entry) Reason {
 	t, err := r.e.cfg.Open(ctx)
 	if err != nil {
-		r.skip(en, ReasonNotHealthy)
-		return false
+		return ReasonNotHealthy
 	}
 	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
 	cps := r.controlPlanes()
 	if en.cp && !r.e.etcdGate(ctx, t, en, cps) {
-		r.skip(en, ReasonEtcd)
-		return false
+		return ReasonEtcd
 	}
 	for _, cp := range cps {
 		if !r.e.check(ctx, t, cp, cps) {
-			r.skip(en, ReasonNotHealthy)
-			return false
+			return ReasonNotHealthy
 		}
 	}
-	return true
+	return ""
 }
 
 // skip ends a machine not begun, and stops the run.
@@ -970,18 +976,15 @@ func (r *run) drain(ctx context.Context, en *entry) bool {
 	already, uid, err := e.cfg.Nodes.Cordon(cctx, m)
 	cancel()
 	if err != nil {
-		why := r.calledOffOr(ctx, ReasonCordon)
-		if why == ReasonCanceled {
-			// The call-off cut the cordon's answer: the patch may have
-			// reached the node, and nothing gives it back.
-			name := m.Hostname
-			if name == "" {
-				name = "<the Node at " + en.addr + ">"
-			}
-			e.cfg.Log.Warn("agent: upgrade: the run was called off while the machine's node was being cordoned; it may stay cordoned: uncordon it by hand once checked", "machine", en.addr,
-				"command", "kubectl uncordon "+name)
+		// The answer was cut by a call-off, or lost: the patch may have
+		// reached the node, and nothing gives it back.
+		name := m.Hostname
+		if name == "" {
+			name = "<the Node at " + en.addr + ">"
 		}
-		return r.giveUp(ctx, en, why)
+		e.cfg.Log.Warn("agent: upgrade: cordoning the machine's node had no good answer; it may stay cordoned: uncordon it by hand once checked", "machine", en.addr,
+			"command", "kubectl uncordon "+name)
+		return r.giveUp(ctx, en, r.calledOffOr(ctx, ReasonCordon))
 	}
 	// A node cordoned before the run is left cordoned; one the session
 	// taken over said it cordoned (cordonedByRun) is the run's own only
@@ -1381,29 +1384,42 @@ func (r *run) afterBoot(ctx context.Context, en *entry) bool {
 		}
 	}
 	if tag != r.req.ToVersion {
-		from := en.from
-		if from == "" {
-			from = en.step.FromVersion
-		}
-		if from != "" && tag == from {
-			e.cfg.Log.Warn("agent: upgrade: the machine booted its previous version again", "machine", en.addr)
-			return r.fail(en, RolledBackByTalos, ReasonRolledBack)
-		}
-		return r.fail(en, Failed, ReasonOtherVersion)
+		return r.notTarget(en, tag)
 	}
 	return r.gates(ctx, en)
 }
 
+// notTarget ends a machine that booted into tag, another version than the
+// target: the one it ran before is a rollback by Talos.
+func (r *run) notTarget(en *entry, tag string) bool {
+	from := en.from
+	if from == "" || from == r.req.ToVersion {
+		from = en.step.FromVersion
+	}
+	if from != "" && tag == from {
+		r.e.cfg.Log.Warn("agent: upgrade: the machine booted its previous version again", "machine", en.addr)
+		return r.fail(en, RolledBackByTalos, ReasonRolledBack)
+	}
+	return r.fail(en, Failed, ReasonOtherVersion)
+}
+
 // gates waits for the machine to pass every gate Stable reads in a row:
-// its own, every control plane's, its node Ready, and the Kubernetes API
-// answering the agent.
+// its version still the target's, its own gates, every control plane's, its
+// node Ready, and the Kubernetes API answering the agent. The version is
+// read in every round: Talos keeps its way back until the machine runs and
+// is ready, so one that answered once with the new version may boot the
+// previous one, healthy, while the gates are waited for.
 func (r *run) gates(ctx context.Context, en *entry) bool {
 	e := r.e
 	until := e.cfg.Now().Add(e.cfg.GateWait)
 	passed := 0
 	m := Machine{Address: en.addr, Hostname: en.hostname}
 	for {
-		if r.gatesOnce(ctx, en, m) {
+		tag := r.versionNow(ctx, en)
+		if tag != "" && tag != r.req.ToVersion {
+			return r.notTarget(en, tag)
+		}
+		if tag != "" && r.gatesOnce(ctx, en, m) {
 			passed++
 			if passed >= e.cfg.Stable {
 				return true
@@ -1418,6 +1434,17 @@ func (r *run) gates(ctx context.Context, en *entry) bool {
 			return r.fail(en, Failed, r.cutBy(ReasonGates))
 		}
 	}
+}
+
+// versionNow is one read of the machine's version, "" when it was not read.
+func (r *run) versionNow(ctx context.Context, en *entry) string {
+	t, err := r.e.cfg.Open(ctx)
+	if err != nil {
+		return ""
+	}
+	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+	tag, _ := r.e.version(ctx, t, en.addr)
+	return tag
 }
 
 func (r *run) gatesOnce(ctx context.Context, en *entry, m Machine) bool {
