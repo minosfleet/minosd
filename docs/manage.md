@@ -107,7 +107,7 @@ configuration patches, kept in the hub.
 - **Base and layers.** The base reaches every machine. Layers target a
   role, node labels or one machine. Each machine gets base, role layers,
   label layers and its own layer, in that order; a later part wins.
-- **A machine by keys** (`"kind": "match"`, API, patches form):
+- **A machine by keys** (`"kind": "match"`, API, patches or settings form):
   `hostname`, `address`, `mac` or `serial`, matched in the agent;
   Apply needs one machine. `uuid` is refused.
 - **Versions.** Every save makes a numbered, read-only version. The hub

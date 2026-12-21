@@ -336,8 +336,8 @@ func (s intentSet) wholeServed() bool {
 		}
 	}
 	for i, l := range s.layers {
-		// A layer that names its machine by keys is of the patches form
-		// only (layerProblem); one kept beside a whole form is not served.
+		// A layer that names its machine by keys is not of the whole form
+		// (layerProblem); one kept beside a whole form is not served.
 		if len(s.kept[i].Removals) > 0 || s.kept[i].Rank == intent.RankMachine && isMatch(l) {
 			return false
 		}
@@ -733,9 +733,15 @@ func (s intentSet) reportSources() ([]intent.Source, error) {
 // pathSummaries are the summaries of the set for listIntentPaths, judged
 // outside the store's transaction, counted against the reports of the
 // cluster's machines: a source counts as not compared only the machines it
-// may reach (intent.SetReach).
+// may reach (intent.SetReach). In the settings form a layer by keys reaches
+// the machine the agent matched it to, or none (heldKept), as its reports
+// and renderings hold it; the patches form's reports name every path.
 func (s intentSet) pathSummaries(reports []server.IntentReport, machines []server.Machine) []server.IntentPathSummary {
-	reach := intent.NewSetReach(s.kept, machines)
+	held := s.kept
+	if s.Form == string(server.IntentFormSettings) {
+		held = s.heldKept()
+	}
+	reach := intent.NewSetReach(held, machines)
 	notCompared := func(i int) int {
 		if i < 0 {
 			return reach.Count("")
