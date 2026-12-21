@@ -22,9 +22,10 @@ class FakeSource {
   addEventListener(type: string, fn: (e: MessageEvent<string>) => void) {
     this.handlers.set(type, [...(this.handlers.get(type) ?? []), fn]);
   }
-  emit(type: string, data: string) {
+  /** id: the event's id, which the browser sends back when it opens the stream again. */
+  emit(type: string, data: string, id = "") {
     for (const fn of this.handlers.get(type) ?? []) {
-      fn(new MessageEvent(type, { data }));
+      fn(new MessageEvent(type, { data, lastEventId: id }));
     }
   }
   close() {}
@@ -157,6 +158,38 @@ describe("a stream the browser closed", () => {
     expect(result.current).toBe("live");
     act(() => void vi.advanceTimersByTime(1000));
     expect(client.getQueryState(keys.other)?.isInvalidated).toBe(true);
+  });
+
+  // The browser opens a broken stream again by itself, and the hub then sends what came after the
+  // last event's id. A stream that had carried no event has no id: it starts from now.
+  const reopened = () => {
+    const s = FakeSource.last!;
+    act(() => {
+      s.readyState = 0;
+      s.onerror?.();
+    });
+    act(() => {
+      s.readyState = 1;
+      s.onopen?.();
+      vi.advanceTimersByTime(1000);
+    });
+    return client.getQueryState(keys.other)?.isInvalidated;
+  };
+
+  it("reads everything again when the browser itself opened again a stream that had carried no event", () => {
+    renderHook(() => useLiveUpdates(client));
+    act(() => FakeSource.last?.onopen?.());
+    expect(reopened()).toBe(true);
+  });
+
+  it("reads nothing again when the hub goes on from the last event the stream carried", () => {
+    renderHook(() => useLiveUpdates(client));
+    act(() => FakeSource.last?.onopen?.());
+    act(() => {
+      FakeSource.last?.emit("resource", JSON.stringify({ kind: "user", id: "us-1", type: "updated" }), "41");
+      vi.advanceTimersByTime(1000);
+    });
+    expect(reopened()).toBe(false);
   });
 
   it("waits twice as long each time it fails again, up to a minute", () => {
