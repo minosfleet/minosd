@@ -23,6 +23,10 @@ type ChangePlan struct {
 	// patches of each machine, the record, the manifests. None holds a
 	// secret value.
 	Texts []PlanText
+	// ConfigImport is the setting of config imports the agent already in the
+	// cluster has, which attach keeps when no other is given; empty when
+	// there is none.
+	ConfigImport string
 }
 
 // PlanText is one text of what will be applied.
