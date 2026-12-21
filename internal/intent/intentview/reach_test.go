@@ -72,3 +72,23 @@ func TestASourceCountsOnlyTheMachinesItMayReach(t *testing.T) {
 		t.Error("ReachesID")
 	}
 }
+
+// A layer held by its keys reaches the machine it is held to and no other,
+// and no machine while it is held to none; it is never a role layer to
+// RoleReached, whose target it does not have.
+func TestAKeyedLayerReachesOnlyItsMachine(t *testing.T) {
+	machines := []server.Machine{{Id: "cp-1", Role: server.Controlplane}, {Id: "w-1", Role: server.Worker}, {Id: "w-2", Role: server.Worker}}
+	match := `{"kind":"match","match":{"hostname":"node-1"}}`
+	held := []SetLayer{{ID: "ly-k", Target: match, Rank: RankMachine, Keyed: true, Machine: "w-2"}}
+	none := []SetLayer{{ID: "ly-k", Target: match, Rank: RankMachine, Keyed: true}}
+	r := NewSetReach(held, machines)
+	if r.ByLabels("ly-k") || r.Count("ly-k") != 1 || !r.ReachesID("ly-k", "w-2") || r.ReachesID("ly-k", "w-1") {
+		t.Errorf("held to w-2: labels %v, count %d", r.ByLabels("ly-k"), r.Count("ly-k"))
+	}
+	if got := RoleReached(held, machines, machines[2]); len(got) != 0 {
+		t.Errorf("RoleReached names the keyed layer: %v", got)
+	}
+	if n := NewSetReach(none, machines); n.ByLabels("ly-k") || n.Count("ly-k") != 0 {
+		t.Errorf("held to none: labels %v, count %d", n.ByLabels("ly-k"), n.Count("ly-k"))
+	}
+}

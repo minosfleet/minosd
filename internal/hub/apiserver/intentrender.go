@@ -99,7 +99,7 @@ func renderSettings(set intentSet, machines []server.Machine, machineID string) 
 			return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "layer "+l.ID+" holds a text this hub refuses; save it again")), nil
 		}
 	}
-	out, ok, err := intent.RenderSettingsFor(set.Patches, set.kept, machines, machineID, set.Version)
+	out, ok, err := intent.RenderSettingsFor(set.Patches, set.heldKept(), machines, machineID, set.Version)
 	switch {
 	case errors.Is(err, intent.ErrRenderTooLarge):
 		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "the machine's settings hold more fields than a rendering answers")), nil
@@ -171,7 +171,7 @@ func renderSettingsWhole(set intentSet, machines []server.Machine, machineID str
 			return conflict("layer " + l.ID + " holds a text this hub refuses; save it again")
 		}
 	}
-	out, ok, err := intent.RenderSettingsWhole(set.Patches, set.kept, machines, machineID, set.Version, m.Rendered)
+	out, ok, err := intent.RenderSettingsWhole(set.Patches, set.heldKept(), machines, machineID, set.Version, m.Rendered)
 	switch {
 	case errors.Is(err, intent.ErrRenderingUnread):
 		return conflict("the agent's rendering in this import cannot be read as a configuration: import again")

@@ -350,8 +350,10 @@ func (s intentSet) wholeServed() bool {
 
 // settingsServed says whether this hub takes every text of a set of the
 // settings form, by the checks the agent judges it with
-// (intent.CheckSettings), with its contract; removals and layers that name
-// their machine by keys are not of that form.
+// (intent.CheckSettings), with its contract; removals are not of that form.
+// A layer that names its machine by keys is: the agent matches it as in
+// the patches form, and the hub holds it to the machine matched
+// (machineOf), or to none.
 func (s intentSet) settingsServed() bool {
 	if len(s.removals) > 0 || !validContract(s.Contract) {
 		return false
@@ -360,7 +362,7 @@ func (s intentSet) settingsServed() bool {
 		return false
 	}
 	for i, l := range s.layers {
-		if len(s.kept[i].Removals) > 0 || s.kept[i].Rank == intent.RankMachine && isMatch(l) {
+		if len(s.kept[i].Removals) > 0 {
 			return false
 		}
 		if len(checkSettings(l.Patches)) > 0 {
@@ -481,6 +483,25 @@ func (s intentSet) machineOf(l store.IntentLayer) (string, bool, error) {
 		return MachineID(s.ClusterID, a), true, nil
 	}
 	return "", false, nil
+}
+
+// heldKept are the set's kept layers with each layer that names its
+// machine by keys held to the machine the agent matched it to (machineOf),
+// or to none: as the settings form's renderings read them. A copy: the
+// set's own are as stored.
+func (s intentSet) heldKept() []intent.SetLayer {
+	out := slices.Clone(s.kept)
+	for i, l := range s.layers {
+		if !isMatch(l) {
+			continue
+		}
+		m, _, err := s.machineOf(l)
+		if err != nil {
+			m = ""
+		}
+		out[i].Keyed, out[i].Machine = true, m
+	}
+	return out
 }
 
 // linkLayer is a layer as the agent is given it: its target resolved to
