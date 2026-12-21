@@ -7,8 +7,13 @@
 // four, as Chrome DevTools' own calibration bisects towards a device's
 // score (front_end/panels/mobile_throttling/CalibrationController.ts).
 
-/** The reference: the score of the machine the limits were set on. */
-export const REFERENCE_SCORE = 0;
+/**
+ * The reference: the unslowed score of the machine the limits were set on
+ * (button, the project's runner), in the browser the tests run (Playwright
+ * 1.65's Chromium), measured 2026-12-21 with MINOSD_TIMING_RATE=4: 5455.5,
+ * and 1361.5 at rate 4. Measured again when the browser changes.
+ */
+export const REFERENCE_SCORE = 5455;
 /** The reference machine is slowed this many times. */
 export const SLOWDOWN = 4;
 
@@ -26,6 +31,8 @@ export function benchmarkIndex(): number {
     while (performance.now() - start < 500) {
       let s = "";
       for (let j = 0; j < 10000; j++) s += "a";
+      // Read, so that the loop is neither dead code nor an unused value.
+      if (s.length !== 10000) throw new Error("benchmark");
       iterations++;
     }
     const durationInSeconds = (performance.now() - start) / 1000;
