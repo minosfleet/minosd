@@ -479,7 +479,7 @@ func RoleReached(layers []SetLayer, machines []server.Machine, m server.Machine)
 	r := NewSetReach(layers, machines)
 	out := []string{}
 	for _, l := range layers {
-		if rl := r.layers[l.ID]; !rl.labels && !rl.keyed && rl.machine == "" && r.Reaches(l.ID, m) {
+		if rl := r.layers[l.ID]; !rl.labels && rl.machine == "" && r.Reaches(l.ID, m) {
 			out = append(out, l.ID)
 		}
 	}
