@@ -66,6 +66,24 @@ describe("web-budget", () => {
     expect(r.out).toMatch(/screen Shared, scripts loaded on demand\s+25\.\d kB\s+limit\s+50\.0 kB\n/);
   });
 
+  it("never sums two parts of a screen when a part imports from the screen's own chunk", () => {
+    const dist = build({
+      "index.html": { kb: 10, entry: true, lazy: ["src/screens/S.tsx"] },
+      "src/screens/S.tsx": { kb: 20, name: "S", lazy: ["src/screens/SOne.tsx", "src/screens/STwo.tsx"] },
+      // SOne takes a module the bundler left in S's chunk: S's other part is still not SOne's.
+      "src/screens/SOne.tsx": { kb: 20, name: "SOne", imports: ["src/screens/S.tsx"], lazy: ["src/screens/SOneDeep.tsx"] },
+      "src/screens/SOneDeep.tsx": { kb: 5, name: "SOneDeep" },
+      "src/screens/STwo.tsx": { kb: 20, name: "STwo" },
+    });
+    const r = run(dist);
+    expect(r.out).toMatch(/screen S with SOne, scripts loaded on demand\s+4\d\.\d kB\s+limit\s+50\.0 kB\n/);
+    expect(r.out).toMatch(/screen S with STwo, scripts loaded on demand\s+4\d\.\d kB\s+limit\s+50\.0 kB\n/);
+    expect(r.out).not.toMatch(/SOne and STwo/);
+    // What SOne's own chunk loads is still its part.
+    expect(r.out).toMatch(/screen S with SOne and SOneDeep, scripts loaded on demand\s+4\d\.\d kB/);
+    expect(r.status).toBe(0);
+  });
+
   it("holds a screen that edits a text to 50 kB without the editor, the editor to its own limit, and its link to both", () => {
     const dist = build({
       "index.html": { kb: 100, entry: true, lazy: ["src/screens/Edit.tsx", "src/screens/Big.tsx"] },
