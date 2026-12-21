@@ -23,10 +23,10 @@ revert, upgrades) in [manage](manage.md).
 A setting is a flag, an environment variable (`MINOSD_` and the name in
 capitals, `_` for `-`: `MINOSD_PUBLIC_URL`), or a key of the JSON file
 named by `--config`, an object of strings. A flag wins over the
-environment, which wins over the file. No setting takes a secret: a
-secret is a file, and the setting is its path. `--version` prints the
-version; any viewer reads it at `GET /api/v1alpha1/hub` (`getHub`), and
-the console shows it at the foot of the sidebar.
+environment, which wins over the file. An empty variable counts as not
+set: only the flag or the file can empty a setting. No setting takes a
+secret, only its file's path. `--version` prints the version;
+`GET /api/v1alpha1/hub` and the foot of the console's sidebar show it.
 
 | Flag | Default | Meaning |
 |---|---|---|

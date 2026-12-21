@@ -57,6 +57,32 @@ func TestConfigPrecedence(t *testing.T) {
 	}
 }
 
+// TestAnEmptyVariableIsNotSet: an empty variable leaves a setting to the file
+// or the default; the flag and the file can empty it. The help says so, since
+// some settings mean something when empty.
+func TestAnEmptyVariableIsNotSet(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "minosd.json")
+	if err := os.WriteFile(file, []byte(`{"role": "worker", "kubernetes-release-url": ""}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{"MINOSD_CONFIG": file, "MINOSD_TALOS_FACTORY_URL": "", "MINOSD_ROLE": ""}
+	getenv := func(k string) string { return env[k] }
+	c, err := LoadConfig(nil, getenv, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.TalosFactoryURL != "https://factory.talos.dev" || c.Role != RoleWorker || c.KubernetesReleaseURL != "" {
+		t.Errorf("factory %q, role %q, Kubernetes releases %q; want the default, the file's worker, and the file's empty value", c.TalosFactoryURL, c.Role, c.KubernetesReleaseURL)
+	}
+	if c, err := LoadConfig([]string{"--talos-factory-url", ""}, getenv, io.Discard); err != nil || c.TalosFactoryURL != "" {
+		t.Errorf("an empty flag does not empty the setting: %v", err)
+	}
+	var help strings.Builder
+	if _, err := LoadConfig([]string{"-h"}, noEnv, &help); err == nil || !strings.Contains(help.String(), "An empty variable counts as not set") || !strings.Contains(help.String(), "-talos-factory-url") {
+		t.Errorf("the help does not say what an empty variable does, or lists no setting: %v", err)
+	}
+}
+
 // The defaults show a quiet agent's cluster stale after two minutes and
 // disconnected after three; both can be moved together, and the hub looks
 // for changes by time at a tenth of the first of them, at most every ten
