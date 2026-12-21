@@ -11,6 +11,7 @@ import { marksOf, selectedLine, textOf, typeText } from "../test/editor";
 
 import ClusterIntent from "./ClusterIntent";
 import ClusterIntentEdit from "./ClusterIntentEdit";
+import ClusterMachines from "./ClusterMachines";
 import ClusterSummary from "./ClusterSummary";
 import MachineDetail from "./MachineDetail";
 
@@ -73,6 +74,15 @@ const baseReports = [
   report("mc-3", "alpha-w-002", ["matches", "matches", "matches"]),
 ];
 let reports = baseReports;
+/** The machine ids of each read of the reports; empty: every machine. */
+let reportsAsked: string[][] = [];
+/** The machines of the cluster's list. */
+const listed = [
+  { ...machine, id: "mc-1", hostname: "alpha-cp-1", role: "controlplane" },
+  machine,
+  { ...machine, id: "mc-3", hostname: "alpha-w-002" },
+  { ...machine, id: "mc-4", hostname: "alpha-w-003" },
+];
 
 interface Sent {
   method: string;
@@ -141,8 +151,13 @@ function hub() {
           const next = from + size < items.length ? String(from + size) : undefined;
           return json(200, { items: items.slice(from, from + size), ...(next ? { nextCursor: next } : {}) });
         }
-        case `${api}/clusters/cl-a/intent/reports`:
-          return json(200, { items: declared ? reports : [] });
+        case `${api}/clusters/cl-a/intent/reports`: {
+          const ids = u.searchParams.getAll("machineId");
+          reportsAsked.push(ids);
+          return json(200, { items: declared ? reports.filter((r) => !ids.length || ids.includes(r.machineId)) : [] });
+        }
+        case `${api}/clusters/cl-a/machines`:
+          return json(200, { items: listed });
         case `${api}/clusters/cl-a/health`:
           return json(200, { clusterId: "cl-a", status: "healthy", conditions: [], etcdMembers: [] });
         case `${api}/clusters/cl-a/components`:
@@ -183,6 +198,7 @@ function show(path: string) {
           <Route path="/clusters/:id" element={<ClusterSummary />} />
           <Route path="/clusters/:id/intent" element={<ClusterIntent />} />
           <Route path="/clusters/:id/intent/edit" element={<ClusterIntentEdit />} />
+          <Route path="/clusters/:id/machines" element={<ClusterMachines />} />
           <Route path="/machines/:id" element={<MachineDetail />} />
         </Routes>
       </MemoryRouter>
@@ -193,6 +209,7 @@ function show(path: string) {
 afterEach(() => {
   vi.unstubAllGlobals();
   sent = [];
+  reportsAsked = [];
   declared = intent;
   answer = () => json(200, intent);
   allPaths = paths;
@@ -664,6 +681,51 @@ describe("elsewhere in the console", () => {
     const other = within(block).getByText("machine.sysctls.x").closest("tr") as HTMLElement;
     expect(other.textContent).not.toContain("Talos's default");
     await act(() => new Promise((r) => setTimeout(r, 10)));
+  });
+
+  it("says in the machine list how each machine stands against the intent, read for the machines listed only", async () => {
+    reports = [...baseReports.slice(0, 2), { ...baseReports[2], comparison: "outdated", intentVersion: 3 }];
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(900);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1400);
+    hub();
+    show("/clusters/cl-a/machines");
+    const table = await screen.findByRole("table", { name: "Machines of alpha" });
+    expect(within(table).getByRole("columnheader", { name: /Configuration/ })).toBeTruthy();
+    const cell = async (host: string) => {
+      const row = await waitFor(() => {
+        const r = [...table.querySelectorAll<HTMLElement>("tbody tr[data-index]")].find((x) => x.textContent?.includes(host));
+        expect(r).toBeTruthy();
+        return r as HTMLElement;
+      });
+      return waitFor(() => {
+        expect(row.textContent).not.toContain("…");
+        return row.textContent ?? "";
+      });
+    };
+    expect(await cell("alpha-cp-1")).toContain("version 4");
+    expect(await cell("alpha-w-001")).toContain("invalid · 1 setting");
+    expect(await cell("alpha-w-002")).toContain("older version 3");
+    // A machine the hub has no report for yet waits, and is never said to match.
+    expect(within(table).getByText("alpha-w-003").closest("tr")?.textContent).not.toContain("version");
+    expect(reportsAsked.length).toBeGreaterThan(0);
+    for (const ids of reportsAsked) {
+      expect(ids).toEqual(["mc-1", "mc-2", "mc-3", "mc-4"]);
+    }
+    vi.restoreAllMocks();
+  });
+
+  it("has no column of the configuration in the machine list of a cluster without an intent", async () => {
+    declared = null;
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(900);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1400);
+    hub();
+    show("/clusters/cl-a/machines");
+    const table = await screen.findByRole("table", { name: "Machines of alpha" });
+    await within(table).findByText("alpha-w-003");
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(within(table).queryByRole("columnheader", { name: /Configuration/ })).toBeNull();
+    expect(reportsAsked).toEqual([]);
+    vi.restoreAllMocks();
   });
 
   it("shows no block on a machine never compared", async () => {
