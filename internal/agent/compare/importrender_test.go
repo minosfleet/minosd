@@ -157,6 +157,9 @@ func TestReadImportRendersFromTheReadsItMade(t *testing.T) {
 // tooLarge, and the read sent stays within the bound as the hub's link
 // counts it: every field of every machine and 8 bytes each.
 func TestReadImportHoldsTheRenderingsToTheReadsBound(t *testing.T) {
+	if raceDetector {
+		t.Skip("a read of an import's size: run without the race detector (test-norace)")
+	}
 	file := "machine:\n  files:\n    - path: /var/big\n      op: create\n      permissions: 0o644\n      content: " + strings.Repeat("a", 200<<10) + "\n"
 	cp, _, _, _ := settingsClusterWith(t, file, "", "")
 	r := &reader{configs: map[string][]byte{}}
@@ -192,6 +195,9 @@ func TestReadImportHoldsTheRenderingsToTheReadsBound(t *testing.T) {
 // (here an intent with a labels layer): the reasons and each machine's 8
 // bytes are counted, and what passes the bound is dropped.
 func TestReadImportNearTheBoundStaysWithinItWithReasons(t *testing.T) {
+	if raceDetector {
+		t.Skip("a read of an import's size: run without the race detector (test-norace)")
+	}
 	file := func(n int) string {
 		return "machine:\n  files:\n    - path: /var/big\n      op: create\n      permissions: 0o644\n      content: " + strings.Repeat("a", n) + "\n"
 	}
@@ -240,5 +246,48 @@ func TestReadImportNearTheBoundStaysWithinItWithReasons(t *testing.T) {
 		Layers: []linkclient.Layer{{ID: "ly-l", Rank: linkclient.RankLabels, Labels: map[string]string{"pool": "a"}, Patches: "machine:\n  sysctls:\n    vm.l: \"1\"\n"}}}
 	if l, tooLarge := measure(d, in); !tooLarge && l > bound {
 		t.Errorf("the agent sends a read of %d bytes as the link counts it, %d past its bound", l, l-bound)
+	}
+}
+
+// fitImport holds a read to the link's bound as the link counts it:
+// renderings go first, the largest first, then settings; a read over the
+// bound by what cannot be dropped (texts, reasons, each machine's 8 bytes)
+// does not fit.
+func TestFitImportDropsRenderingsThenSettings(t *testing.T) {
+	big := strings.Repeat("r", 6<<20)
+	machines := func() []linkclient.ConfigImportMachine {
+		return []linkclient.ConfigImportMachine{
+			{Machine: "a", Text: strings.Repeat("t", 4<<20), Rendered: big, RenderedVersion: 1},
+			{Machine: "b", Text: strings.Repeat("t", 4<<20), Settings: strings.Repeat("s", 3<<20), Rendered: big[:5<<20], RenderedVersion: 1},
+			{Machine: "c", Reason: "unreachable", RenderedReason: linkclient.RenderedUnknown, SettingsReason: "noControlPlane"},
+		}
+	}
+	size := func(out []linkclient.ConfigImportMachine) int {
+		n := 0
+		for _, m := range out {
+			n += linkclient.ConfigImportMachineSize(m)
+		}
+		return n
+	}
+	out := machines()
+	if !fitImport(out) || size(out) > linkclient.MaxConfigImportRead {
+		t.Fatalf("not fitted: %d bytes", size(out))
+	}
+	// 22 MiB and more: the larger rendering goes, then the other is enough.
+	if out[0].Rendered != "" || out[0].RenderedReason != linkclient.RenderedTooLarge || out[0].RenderedVersion != 0 {
+		t.Errorf("the largest rendering was kept: %d bytes, reason %q", len(out[0].Rendered), out[0].RenderedReason)
+	}
+	if out[1].Rendered == "" || out[1].Settings == "" {
+		t.Errorf("more was dropped than the bound needs")
+	}
+	// Texts of 16 MiB with reasons: nothing to drop, it does not fit.
+	over := []linkclient.ConfigImportMachine{{Machine: "a", Text: strings.Repeat("t", linkclient.MaxConfigImportRead-10), RenderedReason: linkclient.RenderedNotReached}}
+	if fitImport(over) {
+		t.Errorf("a read over the bound by its text and reasons fits")
+	}
+	// Settings go when no rendering is left.
+	set := []linkclient.ConfigImportMachine{{Machine: "a", Text: strings.Repeat("t", 10<<20), Settings: strings.Repeat("s", 7<<20), Contract: "1.14"}}
+	if !fitImport(set) || set[0].Settings != "" || set[0].SettingsReason != linkclient.SettingsTooLarge || set[0].Contract != "" {
+		t.Errorf("the settings past the bound: %d bytes, reason %q", len(set[0].Settings), set[0].SettingsReason)
 	}
 }
