@@ -21,6 +21,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/agent/apigate"
 	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/machinekeys"
 )
 
 // Mode is how a configuration is applied: in TRY, which Talos activates
@@ -143,6 +144,18 @@ func wrapTalos(r observe.TalosReader, c *client.Client) Talos {
 		return &metaTalos{talos: t}
 	}
 	return t
+}
+
+// MachineKeys reads a machine's keys through the reader
+// (observe.KeyReader), so that a layer that names its machine by keys and
+// a described machine are held to the machine in a rollout as in a
+// comparison; a reader that reads no keys knows none of them.
+func (t *talos) MachineKeys(ctx context.Context, node string) machinekeys.Seen {
+	kr, ok := t.TalosReader.(observe.KeyReader)
+	if !ok {
+		return machinekeys.Seen{Name: node}
+	}
+	return kr.MachineKeys(ctx, node)
 }
 
 // metaTalos is a talos whose reader reads the machines' Nodes.
