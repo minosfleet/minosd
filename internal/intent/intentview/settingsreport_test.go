@@ -161,7 +161,7 @@ func TestProposeSettingsImport(t *testing.T) {
 	if view.Contracts == nil || len(*view.Contracts) != 3 {
 		t.Fatalf("the sizes: %+v", view.Contracts)
 	}
-	if got := *view.Contracts; got[0].Contract != "1.9" || !got[0].Secret || got[1].Contract != "1.13" || got[1].Lines != 40 || got[2].Contract != "1.14" || got[2].Lines != 3 {
+	if got := *view.Contracts; got[0].Contract != "1.9" || !got[0].Refused || got[1].Contract != "1.13" || got[1].Lines != 40 || got[2].Contract != "1.14" || got[2].Lines != 3 {
 		t.Errorf("the sizes: %+v", got)
 	}
 	if view.Contracts = nil; contractSizes(ImportReading{Machines: []ImportMachine{m("m-1", "controlplane", text, "1.14", "")}}) != nil {

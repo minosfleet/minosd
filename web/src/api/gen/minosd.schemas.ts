@@ -3232,10 +3232,10 @@ export interface ConfigImportContractSize {
      */
   lines: number;
   /**
-     * True when the difference would hold a value Talos redacts: settings of that version would carry
-     * a secret, and an import against it gives no settings.
+     * True when the hub would refuse the settings of that version: the difference would hold a value
+     * Talos redacts, and an import against it gives no settings.
      */
-  secret: boolean;
+  refused: boolean;
   [key: string]: unknown;
 }
 

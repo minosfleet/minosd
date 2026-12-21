@@ -200,7 +200,7 @@ func contractSizes(r ImportReading) []server.ConfigImportContractSize {
 		}
 		out := make([]server.ConfigImportContractSize, 0, len(m.Contracts))
 		for _, c := range m.Contracts {
-			out = append(out, server.ConfigImportContractSize{Contract: server.TalosLine(c.Contract), Lines: int32(min(max(c.Lines, 0), math.MaxInt32)), Secret: c.Secret})
+			out = append(out, server.ConfigImportContractSize{Contract: server.TalosLine(c.Contract), Lines: int32(min(max(c.Lines, 0), math.MaxInt32)), Refused: c.Secret})
 		}
 		slices.SortFunc(out, func(a, b server.ConfigImportContractSize) int { return talosLineCompare(a.Contract, b.Contract) })
 		if len(out) > 16 {
