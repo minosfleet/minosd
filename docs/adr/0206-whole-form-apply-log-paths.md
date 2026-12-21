@@ -43,4 +43,6 @@ names the paths its change takes back to Talos's default (the machine
 holds them, the rendering does not), and only where config imports are
 allowed, as its comparison names them to the hub. The hub keeps such a
 path, marked `talosDefault`, when the machine's report of the request's
-intent marked it so; otherwise it is left out and counted as before.
+intent named it as only the machine's and marked it so, and keeps it on
+the run's later reports (the comparison after the change no longer names
+it); otherwise it is left out and counted as before.

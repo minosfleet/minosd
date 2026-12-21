@@ -574,3 +574,21 @@ func TestTheBuiltStepOfTheWholeFormNamesFields(t *testing.T) {
 		t.Errorf("the added document's field is not named: %v", got)
 	}
 }
+
+// The built step of the whole form never names a path only the machine
+// holds, also where the agent names such paths for the settings form: of
+// the whole form it is a name of the machine's own configuration.
+func TestTheBuiltStepOfTheWholeFormNamesNoExtraPath(t *testing.T) {
+	raw := node(t, "1.14", machine.TypeWorker, ownLabel["1.14"]+"  minosd.io/other: y\n")
+	text := dropLine(t, imported(t, raw), "minosd.io/own")
+	r := rendered(t, text)
+	if d, err := wholeDifferences(raw, r); err != nil || !slices.ContainsFunc(d, func(d wholeimport.Difference) bool { return d.State == wholeimport.Extra }) {
+		t.Fatalf("the machine holds no path the rendering lacks: %v %v", d, err)
+	}
+	w := want{whole: &r}
+	for _, p := range w.touched(raw, tags["1.14"], true) {
+		if strings.Contains(p.Document+" "+p.Path, "minosd.io/own") {
+			t.Errorf("the whole form names the machine's own path %v", p)
+		}
+	}
+}

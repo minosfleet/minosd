@@ -1842,16 +1842,26 @@ func holdPaths(steps []applyStep, keep func(intentPathKey) bool, defaults func(m
 
 // logHasPaths says whether a step of the machines' logs names a path.
 // reportDefaults says, by the address a machine is named by, which paths
-// its report of the cluster's current intent marks talosDefault: the
-// paths an apply of the settings form takes back to Talos's base, as the
-// hub checked the report against the parts (intentview). A report of
-// another version or digest says nothing.
-func reportDefaults(ctx context.Context, q store.Queries, cur intentSet) (func(machine string, k intentPathKey) bool, error) {
+// its report of the cluster's current intent names as only the machine's
+// (extra) and marks talosDefault: the paths an apply of the settings form
+// takes back to Talos's base, as the hub checked the report against the
+// parts (intentview). A report of another version or digest says nothing.
+// A path the request's stored log (kept, the request's machines as the
+// hub last kept them) already kept and marked for the machine stays one:
+// the comparison after the machine's change no longer names it, and every
+// report of a run carries the whole log again.
+func reportDefaults(ctx context.Context, q store.Queries, cur intentSet, kept string) (func(machine string, k intentPathKey) bool, error) {
 	rows, err := q.ListIntentReports(ctx, cur.ClusterID)
 	if err != nil {
 		return nil, err
 	}
 	marked := map[string]map[intentPathKey]bool{}
+	mark := func(id string, k intentPathKey) {
+		if marked[id] == nil {
+			marked[id] = map[intentPathKey]bool{}
+		}
+		marked[id][k] = true
+	}
 	for _, r := range rows {
 		if r.IntentVersion != cur.Version || r.IntentDigest != cur.digest {
 			continue
@@ -1861,13 +1871,23 @@ func reportDefaults(ctx context.Context, q store.Queries, cur intentSet) (func(m
 			continue
 		}
 		for _, e := range entries {
-			if e.TalosDefault == nil || !*e.TalosDefault {
-				continue
+			if e.State == server.IntentExtra && e.TalosDefault != nil && *e.TalosDefault {
+				mark(r.MachineID, intentPathKey{e.Document, e.Path})
 			}
-			if marked[r.MachineID] == nil {
-				marked[r.MachineID] = map[intentPathKey]bool{}
+		}
+	}
+	if kept != "" {
+		var before []applyStep
+		if err := json.Unmarshal([]byte(kept), &before); err == nil {
+			for _, st := range before {
+				for _, ls := range st.Steps {
+					for _, p := range ls.Paths {
+						if p.TalosDefault && ls.Step == string(server.ApplyStepBuilt) {
+							mark(MachineID(cur.ClusterID, st.Machine), intentPathKey{p.Document, p.Path})
+						}
+					}
+				}
 			}
-			marked[r.MachineID][intentPathKey{e.Document, e.Path}] = true
 		}
 	}
 	return func(machine string, k intentPathKey) bool {
@@ -2040,7 +2060,7 @@ func (a *ApplyLink) Progress(ctx context.Context, q store.Queries, clusterID str
 		keep := requestPaths(cur, found, *r)
 		var defaults func(machine string, k intentPathKey) bool
 		if keep != nil && cur.Form == string(server.IntentFormSettings) {
-			if defaults, err = reportDefaults(ctx, q, cur); err != nil {
+			if defaults, err = reportDefaults(ctx, q, cur, r.Machines); err != nil {
 				return false, false, nil, err
 			}
 		}
