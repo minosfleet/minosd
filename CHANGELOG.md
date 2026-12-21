@@ -28,8 +28,9 @@ Each release upgrades in place from the previous one. Every version has
   a machine added by hand is left alone. The first apply returns what
   the description does not state to Talos's defaults: those paths carry
   the new warning `returnsToDefault`, which a person acknowledges. An
-  imported settings intent gives the same warning for a path neither its
-  text nor a layer states. The contract gains `returnsToDefault` and the
+  imported settings intent gives the same warning for a path to which
+  neither its text nor a layer gives a value; an empty map or a null in
+  a part gives none, and such a path is now marked `talosDefault` too. The contract gains `returnsToDefault` and the
   problem `settings-not-built`.
 
 ### Upgrade notes
