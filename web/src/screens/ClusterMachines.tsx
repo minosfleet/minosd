@@ -49,7 +49,7 @@ function Machines({ c }: { c: Cluster }) {
   const state = viewState(c.attachment);
   const [ids, setIds] = useState("");
   const onRows = useCallback((rows: Machine[]) => setIds(rows.map((m) => m.id).join(" ")), []);
-  const { declared, byId } = useConfigReports(c.id, ids);
+  const { known, declared, byId } = useConfigReports(c.id, ids);
   const columns = useMemo(() => {
     const all = machineColumns(now, (_m, cell) => cell(state));
     if (!declared) {
@@ -71,6 +71,10 @@ function Machines({ c }: { c: Cluster }) {
         facts={o && `${count(o.total)} · ${plural(o.controlPlane, "control plane")}, ${plural(o.worker, "worker")} · ${reported(c, now)}`}
       />
       <FilterBar label="Filter machines" placeholder="address, role:worker, ready:no, stage:upgrading" filter={filter} error={typed.error ?? parsed.error} chips={machineChips} loaded={loaded} />
+      {/* The columns are known once the intent is: until then the table's place is kept, so that no column comes in under the rows. */}
+      {!known ? (
+        <div style={{ height: "calc(100vh - 400px)" }} aria-busy="true" />
+      ) : (
       <VirtualTable
         label={`Machines of ${c.name}`}
         queryKey={getListClusterMachinesQueryKey(c.id, params)}
@@ -97,6 +101,7 @@ function Machines({ c }: { c: Cluster }) {
         onLoaded={onLoaded}
         onRows={onRows}
       />
+      )}
     </section>
     </Reports.Provider>
   );
@@ -116,8 +121,9 @@ const configColumn: Column<Machine> = { id: "config", header: "Configuration", w
  * machine's report, asked by machine id a hundred at a time, so that a
  * list of a thousand machines reads only what the viewer has scrolled to.
  */
-function useConfigReports(clusterId: string, ids: string): { declared: boolean; byId: Map<string, IntentReport> } {
-  const declared = useIntent(clusterId).state === "declared";
+function useConfigReports(clusterId: string, ids: string): { known: boolean; declared: boolean; byId: Map<string, IntentReport> } {
+  const state = useIntent(clusterId).state;
+  const declared = state === "declared";
   const all = ids ? ids.split(" ") : [];
   const chunks: string[][] = [];
   for (let i = 0; declared && i < all.length; i += CHUNK) {
@@ -132,7 +138,7 @@ function useConfigReports(clusterId: string, ids: string): { declared: boolean; 
       byId.set(r.machineId, r);
     }
   }
-  return { declared, byId };
+  return { known: state !== "loading", declared, byId };
 }
 
 /** One machine against the intent: its version when every path matches, its worst state and how many paths are in it otherwise. */
