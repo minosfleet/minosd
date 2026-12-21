@@ -170,19 +170,11 @@ intent imported whole is refused, as is one rendering to more than 100
 layers, or past the 256 KiB the agent reads at once (with 512 bytes a
 layer).
 
-With `base: generated` the intent is the cluster as Talos's generator
-gives it for the contract, plus the layers: it holds no text of its own,
-and the machine's name, endpoint and keys stay the machine's. It reaches
-only the described machines, each as matched now by its keys and role;
-a machine added by hand and not described is left alone. The first
-apply returns what the description does not state to Talos's defaults:
-the apply names those paths (`returnsToDefault`) and waits for you to
-acknowledge them. Describe a value to keep it. A push of `base:
-generated` needs an agent that says it builds such an intent (409,
-`settings-not-built`, until it does); `base: imported` keeps each
-machine's configuration and changes only what the layers set.
-Deleting the description keeps the intent over the machines matched
-then.
+With `base: generated` the intent is Talos's generated configuration
+plus the layers, for described machines only, as matched now. Its first
+apply returns what the description leaves out to Talos's defaults
+(`returnsToDefault`). A push needs
+an agent that builds it (409, `settings-not-built`).
 
 ## Who leads
 

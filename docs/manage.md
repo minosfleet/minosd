@@ -157,7 +157,7 @@ An apply never reboots; it may name machines.
 (CAs, tokens, `machine.type`, the agent's access) and arguments
 Talos sets or that would cut you off; on 1.13 also boot-only fields. A
 control plane is never renamed. Left-out paths say why
-(`notAppliedFor`). Warnings of the paths that change must be
+(`notAppliedFor`). Warnings of changing paths must be
 acknowledged (`acknowledgedWarnings`), or the hub answers 409.
 
 | Warning | Meaning |
@@ -166,10 +166,10 @@ acknowledged (`acknowledgedWarnings`), or the hub answers 409.
 | `renamesNode` | a Node of the old name may stay |
 | `restarts...` | that component restarts |
 | `nextBoot`, `nextUpgrade`, `nextEtcdStart` | in effect only then |
-| `notUndone` | a revert does not take it back |
+| `notUndone` | a revert keeps it |
 | `removesDocument` | a whole document goes |
 | `overwritesChange` | a hand change is undone |
-| `returnsToDefault` | back to Talos's default |
+| `returnsToDefault` | undescribed: Talos default |
 | `mayBlockImages` | pulls may fail |
 | `createdOnlyIfMissing` | existing objects stay |
 | `noEffect` | ignored once installed |
