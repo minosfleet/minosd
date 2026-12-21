@@ -38,3 +38,7 @@ cluster stays healthy, and it is simply older than they upgraded it to.
 Later: 2026-12-18, the bell rings once when a kind first goes back from
 an upgrade, in the report that shows it (`wentBack`, naming the
 request); not again while it stays back.
+
+Later: 2026-12-22: a machine's Talos version counts only when the machine
+was read after the request ended. One that does not answer keeps the
+version it was last seen with, and an old sighting is no word of a return.
