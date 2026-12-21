@@ -48,6 +48,7 @@ import { StateBadge } from "../ui/page";
 import { Alert, Card, Details, RowMenu } from "../ui/parts";
 import { DESCRIBED_WHY, DescriptionCard, DownloadFiles, useDescription } from "../ui/description";
 import { useValidation, ValidationLine } from "../ui/validate";
+import { targetCell } from "../ui/target";
 import { configLine, type Line, type LineKind } from "../lib/cfgline";
 
 export default function ClusterIntentTab() {
@@ -55,8 +56,9 @@ export default function ClusterIntentTab() {
 }
 
 
-// Differences load on demand: the settings and the machine views do not carry them (ADR 0215).
+// Each view of the page loads on demand: no view carries another's code (ADR 0215).
 const Differences = lazy(() => import("./IntentDifferences"));
+const Settings = lazy(() => import("./IntentSettings"));
 
 function Intent({ c }: { c: Cluster }) {
   const navigate = useNavigate();
@@ -489,10 +491,21 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
             </Suspense>
           )}
           {view === "settings" && (
-          <TextFold intent={intent} parts={parts} hidden={!operator} open={Boolean(search.get("part")) || intent.form !== "whole"}>
-            <Parts c={c} intent={intent} parts={parts} chosen={chosen} items={items} pstates={pstates} machines={machines.data?.items ?? []} onChoose={choose} onLayer={onLayer} />
-            <PartText c={c} intent={intent} part={chosen} onLayer={onLayer} hidden={!operator} />
-          </TextFold>
+            <Suspense fallback={null}>
+              <Settings
+                c={c}
+                intent={intent}
+                parts={parts}
+                chosen={chosen}
+                items={items}
+                pstates={pstates}
+                machines={machines.data?.items ?? []}
+                onChoose={choose}
+                onLayer={onLayer}
+                operator={operator}
+                open={Boolean(search.get("part")) || intent.form !== "whole"}
+              />
+            </Suspense>
           )}
         </div>
         <div className="col">
@@ -551,170 +564,6 @@ function FirstLine({ line, action, children }: { line: Line; action(kind: LineKi
       {line.facts && <p className="stw">{line.facts}</p>}
       {children}
     </Alert>
-  );
-}
-
-/** What a target reaches, for the Target column: all machines, a role, labels or one machine, and how many of the listed machines. */
-function targetCell(l: IntentLayer | undefined, machines: readonly Machine[], name: (id: string) => string): [ReactNode, string] {
-  if (!l) {
-    return ["All machines", plural(machines.length, "machine")];
-  }
-  const t = l.target as { kind: string; role?: string; labels?: Record<string, string>; machineId?: string };
-  switch (t.kind) {
-    case "role":
-      return [<span className="tg">role={t.role}</span>, plural(machines.filter((m) => m.role === t.role).length, "machine")];
-    case "labels":
-      return [<span className="tg">{labelsText(t.labels ?? {})}</span>, "by node labels"];
-    case "machine":
-      return [<span className="tg">{name(t.machineId ?? "")}</span>, "1 machine"];
-    case "match":
-      return [<span className="tg">{keysText((l.target as { match: IntentLayerMatch }).match)}</span>, matchedWords(l.matched, name, (l.target as { role?: string }).role, (l.target as { match: IntentLayerMatch }).match)];
-  }
-  return [t.kind, ""];
-}
-
-/** The parts of the version in the order they take effect; a row chooses the part whose text is shown below. */
-function Parts(p: {
-  c: Cluster;
-  intent: ClusterIntent;
-  parts: Part[];
-  chosen: Part;
-  items: IntentPathSummary[];
-  pstates: ReturnType<typeof partStates> | undefined;
-  machines: Machine[];
-  onChoose(key: string): void;
-  onLayer(id: string): void;
-}) {
-  const name = (id: string) => p.machines.find((m) => m.id === id)?.hostname ?? id;
-  return (
-    <Card title={`Parts of version ${p.intent.version}`} actions={
-        <span className="dim" data-row>
-          {plural(p.parts.length, "part")} · {plural(p.items.length, "path")}
-        </span>
-      }>
-      <table className="t tall parts" aria-label="Parts, in the order they take effect">
-        <thead>
-          <tr>
-            <th className="w-rk">Rank</th>
-            <th className="w-pt">Part</th>
-            <th className="w-tg">Target</th>
-            <th>Against the machines</th>
-            <th className="w-sv">Saved</th>
-            <th className="w-mn">
-              <span className="vh">Actions</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody data-row>
-          {p.parts.map((part) => {
-            const l = part.layer;
-            const n = p.items.filter((x) => partKey(x) === part.key).length;
-            const [target, reach] = targetCell(l, p.machines, name);
-            const on = part.key === p.chosen.key;
-            const s = p.pstates?.get(part.key);
-            return (
-              <tr key={part.key || "base"} className={on ? "on" : undefined} aria-current={on ? "true" : undefined} onClick={() => p.onChoose(part.key)}>
-                <td>
-                  <span className={on ? "rk on" : "rk"}>{part.rank}</span>
-                </td>
-                <td className="pc">
-                  <button type="button" className="lnk pn" onClick={() => p.onChoose(part.key)} aria-pressed={on}>
-                    {part.name}
-                  </button>
-                  <span className="sub">{l ? plural(n, "path") : p.intent.patches || n > 0 ? `the cluster's text · ${plural(n, "path")}` : "no text: the parts carry the configuration"}</span>
-                </td>
-                <td>
-                  {target}
-                  <span className="sub">{reach}</span>
-                </td>
-                <td>
-                  {l?.refused ? (
-                    <StateBadge tone="crit" word={`refused: ${reasonWords(l.refused[0]?.reason ?? "")}`} />
-                  ) : !l && !p.intent.patches && n === 0 ? (
-                    <span className="dim">—</span>
-                  ) : (
-                    <PartLine s={s} />
-                  )}
-                </td>
-                <td className="sv">
-                  <span data-row>{utc((l ?? p.intent).savedAt).slice(0, 10)}</span>
-                  <span className="sub">
-                    <span data-row>{utc((l ?? p.intent).savedAt).slice(11, 16)}</span> · <Who a={(l ?? p.intent).savedBy} compact />
-                  </span>
-                </td>
-                <td onClick={(e) => e.stopPropagation()}>
-                  <RowMenu
-                    label={`More for ${part.name}`}
-                    items={[
-                      { label: "Show its text", onSelect: () => p.onChoose(part.key) },
-                      l ? { label: "Edit the layer", onSelect: () => p.onLayer(l.id) } : { label: "Edit the base", to: `/clusters/${p.c.id}/intent/edit` },
-                    ]}
-                  />
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </Card>
-  );
-}
-
-/**
- * The chosen part's text with its line numbers, and the hub's validation of it at its footer. hidden:
- * the caller is not an operator of the cluster, and the hub gives a viewer no text.
- */
-function PartText({ c, intent, part, onLayer, hidden }: { c: Cluster; intent: ClusterIntent; part: Part; onLayer(id: string): void; hidden: boolean }) {
-  const l = part.layer;
-  const text = (l ? l.patches : intent.patches) ?? "";
-  // A text of the whole form is not validated as patches: the hub checked it when it was saved.
-  const whole = intent.form === "whole";
-  const { v } = useValidation(c.id, whole ? "" : text, l?.target);
-  const lines = text ? text.replace(/\n$/, "").split("\n").length : 0;
-  return (
-    <Card
-      title={
-        <>
-          {part.name} <span className="dim">text of version {intent.version}</span>
-        </>
-      }
-      actions={
-        hidden && !text ? undefined : l ? (
-          <button type="button" className="btn sm" onClick={() => onLayer(l.id)} aria-label={`Edit the patch of ${part.name}`}>
-            Edit layer
-          </button>
-        ) : (
-          <Link className="btn sm" to={`/clusters/${c.id}/intent/edit`}>
-            Edit text
-          </Link>
-        )
-      }
-      footer={
-        <>
-          {whole ? <span className="dim">checked when saved</span> : <ValidationLine v={v} />}
-          <span className="sp" />
-          <span data-row>{plural(lines, "line")} · YAML</span>
-        </>
-      }
-    >
-      <div className="fileh">
-        <Icon name="file-text" />
-        <b>{l ? "layer" : "base"}</b>
-        <span className="dim">for {l ? targetWords(l.target).toLowerCase() : "all machines"}</span>
-        <span className="vv" data-row>
-          rank {part.rank} · <b>v{intent.version}</b>
-        </span>
-      </div>
-      {l?.refused || (!l && intent.refused) ? (
-        <p className="wy body">This hub refuses this text ({reasonWords((l?.refused ?? intent.refused)?.[0]?.reason ?? "")}): replace it.</p>
-      ) : hidden && !text ? (
-        <p className="body dim">Only operators and admins of this cluster read the text. Its paths and states are under Differences.</p>
-      ) : text ? (
-        <CodeLines text={text} label={`The text of ${part.name}`} kept={whole} />
-      ) : (
-        <p className="body dim">No text: the parts carry the configuration.</p>
-      )}
-    </Card>
   );
 }
 
@@ -797,24 +646,3 @@ function Terminal({ c, part, machines }: { c: Cluster; part: Part; machines: Mac
 
 /** How many machines that differ get a band of their own above the page. */
 const BANDS = 3;
-
-/** The parts and the chosen part's text, folded under one line that counts each part's lines. */
-function TextFold({ intent, parts, open, hidden, children }: { intent: ClusterIntent; parts: Part[]; open: boolean; hidden: boolean; children: ReactNode }) {
-  const [on, setOn] = useState(open);
-  const lines = (t: string | undefined) => (t ? t.replace(/\n$/, "").split("\n").length : 0);
-  // A viewer is given no text: no line is counted, since "0 lines" would say the parts are empty.
-  const counts = hidden
-    ? `${parts.map((x) => x.name).join(" · ")} · shown to operators`
-    : `${parts.map((x) => `${x.name} ${count(lines(x.layer ? x.layer.patches : intent.patches))}`).join(" · ")} lines`;
-  return (
-    <details className="tfold" open={on} onToggle={(e) => setOn(e.currentTarget.open)}>
-      <summary>
-        <b>Text of the parts</b>
-        <span className="dim" data-row>
-          {counts}
-        </span>
-      </summary>
-      <div className="tfold-b">{children}</div>
-    </details>
-  );
-}
