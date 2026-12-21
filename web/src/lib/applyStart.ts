@@ -63,7 +63,7 @@ export function conflictWords(conflict: ApplyConflict | string | undefined, aske
     case "agentCannotApplySettings":
       return "The agent has not said it builds settings over Talos's base: update it, or restart its pod after a hub upgrade.";
     case "intentNotCompared":
-      return "A machine has not been compared with this version yet: wait for the next comparison, or choose compared machines.";
+      return "What the apply would change on a machine cannot be told. Not compared with this version yet: wait for the next comparison. Holding extra fields the agent does not name: describe or remove them, waiting does not help. Or leave the machine out.";
     case "importNotUsable":
       return "The read shown cannot bind this apply: read the machines again, or choose the machines it read.";
     case "machineNotImported":

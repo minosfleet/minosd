@@ -793,3 +793,66 @@ func TestTheLeadStaysOnAVersionOfAnotherBaseOrOtherMachines(t *testing.T) {
 		}
 	}
 }
+
+// Fields only a machine holds that its agent counts and does not name
+// refuse an apply, since nobody can be shown what it would remove. The
+// refusal says which machines and how many fields, that waiting changes
+// nothing, and why they are not named: the owner's setting only where the
+// agent said that it forbids config imports, else the bound of a report.
+func TestAnApplyOverUnnamedFieldsSaysWhyAndWhatToDo(t *testing.T) {
+	const setting, bound = "forbids config imports", "names at most 1000 paths"
+	for _, c := range []struct{ said, want, not string }{
+		{store.ConfigImportForbidden, setting, bound},
+		{store.ConfigImportAllowed, bound, setting},
+		{"", bound, setting},
+	} {
+		h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+		if r, ok := h.describeGenerated().(server.CreateClusterDescription201JSONResponse); !ok {
+			t.Fatalf("the push: %#v", r)
+		}
+		epoch := h.agentBuildsMembers(true)
+		if c.said != "" {
+			h.write(func(q store.Queries) error {
+				_, err := q.SetClusterAgentConfigImport(h.ctx, "cl-1", epoch, c.said)
+				return err
+			})
+		}
+		in, _ := h.linkIntent()
+		if err := h.membersSaid(in, true, memberAt("cp-0", "10.5.0.2"), memberAt("wk-1", "10.5.0.3")); err != nil {
+			t.Fatal(err)
+		}
+		report := func(id string, unnamed int64) {
+			h.write(func(q store.Queries) error {
+				return q.PutIntentReport(h.ctx, store.IntentReport{MachineID: id, ClusterID: "cl-1", IntentVersion: int64(in.GetVersion()), IntentDigest: in.GetDigest(),
+					TalosVersion: "v1.14.5", ReportedAt: store.Micros(h.clock), Paths: "[]", UnnamedExtra: unnamed})
+			})
+		}
+		refused := func(ids ...string) string {
+			t.Helper()
+			p, ok := h.create(ids...).(server.CreateApplyRequest409ApplicationProblemPlusJSONResponse)
+			if !ok || p.Conflict != server.ApplyConflictIntentNotCompared || p.Detail == nil {
+				t.Fatalf("%q: %#v, want 409 %s", c.said, p, server.ApplyConflictIntentNotCompared)
+			}
+			return *p.Detail
+		}
+		// Not compared yet: that is what waiting is for.
+		if why := refused(); !strings.Contains(why, "wait for the agent's next comparison") {
+			t.Errorf("%q: before a comparison: %s", c.said, why)
+		}
+		report(h.ids[0], 0)
+		report(h.ids[1], 3)
+		why := refused()
+		for _, w := range []string{"node-1 (3)", c.want, "neither the intent nor Talos's base states", "Describe those fields, remove them with talosctl"} {
+			if !strings.Contains(why, w) {
+				t.Errorf("%q: %s\nwant %q in it", c.said, why, w)
+			}
+		}
+		for _, w := range []string{"node-0", c.not, "wait for"} {
+			if strings.Contains(why, w) {
+				t.Errorf("%q: %s\nwant no %q in it", c.said, why, w)
+			}
+		}
+		// The machine left out, the other one is applied.
+		h.made(h.create(h.ids[0]))
+	}
+}

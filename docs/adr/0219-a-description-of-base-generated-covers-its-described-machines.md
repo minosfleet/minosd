@@ -43,5 +43,5 @@ description has no read, only machines named by keys.
 - A machine added by hand and not described is left alone.
 - The covered machines change without a new version, as matches change.
 
-Later: 2026-12-22: a layer settings never carry is refused at the push,
-by its file.
+Later: 2026-12-22: the push refuses a layer settings cannot hold. Fields
+the agent may not name refuse an apply.
