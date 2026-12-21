@@ -67,6 +67,10 @@ type idp struct {
 	// test can look for them where they must not be.
 	issued []string
 	down   bool
+	// slow is how long the discovery document takes to be answered, and
+	// discovered counts the requests for it.
+	slow       time.Duration
+	discovered int
 	// endSession, when set, is the end_session_endpoint the discovery
 	// document advertises.
 	endSession string
@@ -100,6 +104,11 @@ func newIDP(t *testing.T) *idp {
 	p := &idp{t: t, key: key, keyID: "k1", algs: []string{"RS256"}, grants: map[string]grant{}, subject: "alice", refreshes: map[string]string{}, release: make(chan struct{})}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
+		p.mu.Lock()
+		p.discovered++
+		slow := p.slow
+		p.mu.Unlock()
+		time.Sleep(slow)
 		if p.isDown() {
 			http.Error(w, "down", http.StatusBadGateway)
 			return
