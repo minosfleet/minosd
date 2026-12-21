@@ -29,8 +29,8 @@ import { PageHead } from "../ui/head";
 import { Confirm } from "../ui/Dialog";
 import { useDraftGuard } from "../ui/draftGuard";
 import { useFormat } from "../ui/format";
-import { useIntent, useIntentLayers } from "../ui/intent";
-import { isRendered, isWhole, Rendering } from "../ui/rendering";
+import { useIntent } from "../ui/intent";
+import { isWhole } from "../ui/rendering";
 import { PatchText, type EditorHandle } from "../ui/lazyText";
 import { ProblemTable, selectLine, useValidation, ValidationLine, type Validation } from "../ui/validation";
 import { Who } from "../ui/who";
@@ -125,7 +125,6 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
   const [readWhole] = useState(() => isWhole(current));
   const whole = base ? isWhole(base) : readWhole;
   const { v, check } = useValidation(c.id, whole ? "" : text);
-  const layers = useIntentLayers(c.id);
   // Format and Rewrite answer a new text; it replaces this one only on the person's word.
   const fmt = useFormat({
     clusterId: c.id,
@@ -394,7 +393,6 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
               </p>
             )}
           </Card>
-          {base && isRendered(base) && <Rendering clusterId={c.id} intent={base} layers={layers.data?.items ?? []} />}
         </div>
       </div>
       </div>

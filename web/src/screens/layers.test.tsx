@@ -324,7 +324,7 @@ describe("the Intent tab", () => {
   it("says per part how its paths stand on the machines, with the first path not matched", async () => {
     byLayer = { ...cases, mine: cases.reports[1] as object };
     hub();
-    const { container } = show("/clusters/cl-a/intent");
+    const { container } = show("/clusters/cl-a/intent?view=settings");
     await waitFor(() => expect(container.querySelectorAll(".parts .lst")).toHaveLength(7));
     const lines = Object.fromEntries([...container.querySelectorAll(".parts tbody tr")].map((tr) => [tr.querySelector(".pn")?.textContent, tr.querySelector(".lst")?.textContent]));
     const ordered = [...container.querySelectorAll(".parts tbody tr .lst")].map((x) => x.textContent);
@@ -356,7 +356,7 @@ describe("the Intent tab", () => {
       mine: none("mc-2"),
     };
     hub();
-    show("/clusters/cl-a/intent");
+    show("/clusters/cl-a/intent?view=differences");
     const table = await screen.findByRole("table", { name: "What reaches each machine" });
     await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(4));
     const rows = within(table)

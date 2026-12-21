@@ -309,7 +309,7 @@ describe("applying the intent", () => {
     current = { ...intent, form: "whole", machineIds: ["mc-1", "mc-2"] } as typeof intent;
     cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "forbidden" } };
     hub();
-    show("/clusters/cl-a/intent");
+    show("/clusters/cl-a/intent?view=settings");
     fireEvent.click(await applyButton());
     expect(await screen.findByText("1 machine not in the configuration: Apply leaves it; an import of the cluster takes it in.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Apply version 4 to 2 machines" })).toBeTruthy();
