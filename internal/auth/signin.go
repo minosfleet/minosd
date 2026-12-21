@@ -46,7 +46,7 @@ const (
 	signInTime = 10 * time.Minute
 	// idpTimeout bounds every request to the identity provider.
 	idpTimeout = 15 * time.Second
-	// discoverEvery is how often discovery is tried again after it failed.
+	// discoverEvery is the pause between two attempts at discovery.
 	discoverEvery = 5 * time.Second
 	// maxGroups and maxGroupName bound what is kept of the groups claim.
 	maxGroups    = 200
@@ -104,10 +104,12 @@ type SignIn struct {
 	events events.Publisher
 	client *http.Client
 
-	mu        sync.Mutex
-	provider  *oidc.Provider
-	keys      oidc.KeySet // the provider's, with its cache; set with provider
-	lastTried time.Time
+	mu       sync.Mutex
+	provider *oidc.Provider
+	keys     oidc.KeySet // the provider's, with its cache; set with provider
+	// lastFailed is when the last attempt to read the discovery document
+	// ended, when it failed.
+	lastFailed time.Time
 
 	// mem holds the ID tokens of sessions this process started, for the
 	// sign-out at the provider, and one refresh token per person, for
@@ -196,29 +198,30 @@ func (s *SignIn) Register(mux *http.ServeMux) {
 }
 
 // discover returns the provider, asking it for its discovery document the
-// first time and again after a failure, but not more often than
-// discoverEvery.
+// first time and again discoverEvery after an attempt that failed. Callers
+// wait for an attempt under way and share its result.
 func (s *SignIn) discover(ctx context.Context) (*oidc.Provider, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.provider != nil {
 		return s.provider, nil
 	}
-	if now := time.Now(); now.Sub(s.lastTried) < discoverEvery {
+	if time.Since(s.lastFailed) < discoverEvery {
 		return nil, errors.New("discovery failed a moment ago")
-	} else {
-		s.lastTried = now
 	}
 	ctx, cancel := context.WithTimeout(oidc.ClientContext(context.WithoutCancel(ctx), s.client), idpTimeout)
 	defer cancel()
 	p, err := oidc.NewProvider(ctx, s.cfg.Issuer)
-	if err != nil {
-		return nil, err
-	}
 	var d struct {
 		Keys string `json:"jwks_uri"`
 	}
-	if err := p.Claims(&d); err != nil {
+	if err == nil {
+		err = p.Claims(&d)
+	}
+	if err != nil {
+		// The pause counts from the end of the attempt: those who waited
+		// for it are told at once, however long it took.
+		s.lastFailed = time.Now()
 		return nil, err
 	}
 	s.keys = oidc.NewRemoteKeySet(oidc.ClientContext(context.Background(), s.client), d.Keys)

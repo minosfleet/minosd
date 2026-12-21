@@ -5,7 +5,9 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/minosfleet/minosd/internal/auth"
 )
@@ -90,6 +92,45 @@ func TestSignOutAfterARestartGoesToTheProviderWithoutTheHint(t *testing.T) {
 	}
 	if got := s.api_(http.MethodGet, "/api/v1alpha1/clusters", f.session); got != http.StatusUnauthorized {
 		t.Errorf("the session after sign-out: %d, want 401", got)
+	}
+}
+
+// TestSignOutWhileTheProviderHangs: after a restart the hub has no discovery
+// document, and the provider takes longer to fail than the pause between two
+// attempts. Several people open the sign-in and one signs out: they share one
+// attempt, and nobody waits for the attempts of the others in turn.
+func TestSignOutWhileTheProviderHangs(t *testing.T) {
+	const attempt = 6 * time.Second // the pause is 5 s
+	s := newStand(t)
+	session := s.signIn().session
+	s.idp.set(func(p *idp) { p.slow, p.down, p.discovered = attempt, true, 0 })
+	s.restart()
+
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			resp, err := http.Get(s.hub.URL + auth.LoginPath)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusServiceUnavailable {
+				t.Errorf("a sign-in while the provider hangs: %d, want 503", resp.StatusCode)
+			}
+		})
+	}
+	time.Sleep(300 * time.Millisecond) // behind the others
+	start := time.Now()
+	s.signOut(session)
+	if took := time.Since(start); took > attempt+3*time.Second {
+		t.Errorf("the sign-out took %s; one attempt takes %s", took.Round(time.Second), attempt)
+	}
+	wg.Wait()
+	var asked int
+	s.idp.set(func(p *idp) { asked = p.discovered })
+	if asked != 1 {
+		t.Errorf("five requests at once asked the provider %d times, want 1", asked)
 	}
 }
 
