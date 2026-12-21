@@ -107,6 +107,13 @@ model ConfigImport {
   @maxItems(256)
   machineIds?: string[];
 
+  /**
+   * The Talos version whose defaults the machines' settings were asked to be read against; absent
+   * when the agent takes the one the cluster's configuration is closest to.
+   */
+  @visibility(Lifecycle.Read)
+  contract?: TalosLine;
+
   /** Each machine asked for and whether it was read; empty until the agent sent the read. */
   @visibility(Lifecycle.Read)
   @maxItems(256)
@@ -137,6 +144,14 @@ model ConfigImportCreate {
   @minItems(1)
   @maxItems(256)
   machineIds?: string[];
+
+  /**
+   * Read the machines' settings against Talos's defaults of this version, a line this hub knows:
+   * the proposal in the settings form is then a difference from that base. Absent: the agent takes
+   * the version the cluster's configuration is closest to. An agent that cannot read against it
+   * says so per machine (unknownContract), and the settings form is not proposed.
+   */
+  contract?: TalosLine;
 }
 
 /** Why a value of a machine's configuration is not in the proposal's text as a value. */
@@ -240,10 +255,33 @@ model ConfigImportProposal {
   contract?: TalosLine;
 
   /**
+   * Only for the settings form: each version whose defaults the agent measured against the first
+   * control plane read, sorted, with how many lines of settings it leaves; the fewest is the
+   * version the cluster's configuration is closest to. One to import again with (contract).
+   */
+  @maxItems(16)
+  contracts?: ConfigImportContractSize[];
+
+  /**
    * Only when the proposal was asked for in the settings form: whether settings could be proposed.
    * Absent otherwise. When it is not ready the proposal holds no parts and cannot be saved.
    */
   settings?: ConfigImportSettings;
+}
+
+/** How far one version's defaults are from a machine's configuration, as the agent measured. */
+model ConfigImportContractSize {
+  contract: TalosLine;
+
+  /** Lines of settings the difference from that version's defaults takes. */
+  @minValue(0)
+  lines: int32;
+
+  /**
+   * True when the difference would hold a value Talos redacts: settings of that version would carry
+   * a secret, and an import against it gives no settings.
+   */
+  secret: boolean;
 }
 
 /** Whether a config import's read gives a proposal in the settings form. New values may be added. */

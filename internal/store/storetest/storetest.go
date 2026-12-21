@@ -775,9 +775,14 @@ func Run(t *testing.T, d Dialect) {
 
 	t.Run("config imports read back as written, keep their values only while ready, and the newest 20 of a cluster", func(t *testing.T) {
 		s := d.Open(t)
+		// The odd ones ask for a contract, the even ones leave it to the agent.
 		imp := func(id string, at int64) store.ConfigImport {
-			return store.ConfigImport{ID: id, ClusterID: "cl-c", State: "pending", Machines: "[]", RequestedByKind: "user",
+			i := store.ConfigImport{ID: id, ClusterID: "cl-c", State: "pending", Machines: "[]", RequestedByKind: "user",
 				RequestedByID: sql.NullString{String: "u-1", Valid: true}, CreatedAt: at}
+			if at%2 == 1 {
+				i.Contract = "1.13"
+			}
+			return i
 		}
 		write(t, s, func(q store.Queries) error {
 			if err := q.InsertCluster(ctx, cluster("cl-c", "cl-c")); err != nil {
@@ -795,9 +800,15 @@ func Run(t *testing.T, d Dialect) {
 			if err != nil || len(list) != store.ConfigImportsKept || list[0].ID != "ci-02" {
 				t.Errorf("kept: %d, first %v, %v", len(list), list, err)
 			}
+			if len(list) > 1 && (list[0].Contract != "" || list[1].Contract != "1.13") {
+				t.Errorf("listed contracts: %q, %q", list[0].Contract, list[1].Contract)
+			}
 			open, err := q.ListOpenConfigImports(ctx)
 			if err != nil || len(open) != store.ConfigImportsKept {
 				t.Errorf("open: %d, %v", len(open), err)
+			}
+			if len(open) > 1 && (open[0].Contract != "" || open[1].Contract != "1.13") {
+				t.Errorf("open contracts: %q, %q", open[0].Contract, open[1].Contract)
 			}
 			return nil
 		})

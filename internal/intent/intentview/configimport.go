@@ -3,6 +3,7 @@ package intentview
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"time"
 
@@ -189,6 +190,38 @@ func CheckSettingsText(text string) []server.IntentRefusedPart {
 	return []server.IntentRefusedPart{{Line: 1, Reason: reason}}
 }
 
+// contractSizes are the sizes the agent measured, sorted by contract: it
+// measures them once, on the first control plane it read, and sends them
+// with each machine; the first machine that carries them gives them.
+func contractSizes(r ImportReading) []server.ConfigImportContractSize {
+	for _, m := range r.Machines {
+		if len(m.Contracts) == 0 {
+			continue
+		}
+		out := make([]server.ConfigImportContractSize, 0, len(m.Contracts))
+		for _, c := range m.Contracts {
+			out = append(out, server.ConfigImportContractSize{Contract: server.TalosLine(c.Contract), Lines: int32(min(max(c.Lines, 0), math.MaxInt32)), Secret: c.Secret})
+		}
+		slices.SortFunc(out, func(a, b server.ConfigImportContractSize) int { return talosLineCompare(a.Contract, b.Contract) })
+		if len(out) > 16 {
+			out = out[:16]
+		}
+		return out
+	}
+	return nil
+}
+
+// talosLineCompare orders Talos lines by their numbers: "1.9" before "1.13".
+func talosLineCompare(a, b string) int {
+	var am, an, bm, bn int
+	_, _ = fmt.Sscanf(a, "%d.%d", &am, &an)
+	_, _ = fmt.Sscanf(b, "%d.%d", &bm, &bn)
+	if am != bm {
+		return am - bm
+	}
+	return an - bn
+}
+
 // ProposeSettingsImport is ProposeImport in the settings form: the parts
 // place the machines' settings (wholeimport.ProposeSettings), held to the
 // machines' settings (wholeimport.CheckSettingsProposal). A read whose
@@ -217,6 +250,9 @@ func ProposeSettingsImport(importID, clusterID string, readAt time.Time, r Impor
 		Kept:         make([]server.ConfigImportKept, 0, len(prop.Kept)),
 		MachineIds:   append([]string{}, prop.MachineIDs...),
 		Settings:     &server.ConfigImportSettings{State: server.ConfigImportSettingsState(prop.State)},
+	}
+	if sizes := contractSizes(r); len(sizes) > 0 {
+		view.Contracts = &sizes
 	}
 	if prop.State != wholeimport.SettingsReady {
 		if len(prop.Without) > 0 {

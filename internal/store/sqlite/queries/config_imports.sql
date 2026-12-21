@@ -1,19 +1,19 @@
 -- name: InsertConfigImport :exec
 INSERT INTO config_imports (id, cluster_id, state, failure, machine_ids, machines, requested_by_kind, requested_by_id,
-    created_at, read_at, expires_at, reading, sent_epoch)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    created_at, read_at, expires_at, reading, sent_epoch, contract)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetConfigImport :one
 SELECT * FROM config_imports WHERE cluster_id = ? AND id = ?;
 
 -- name: ListConfigImports :many
 SELECT id, cluster_id, state, failure, machine_ids, machines, requested_by_kind, requested_by_id,
-    created_at, read_at, expires_at, sent_epoch
+    created_at, read_at, expires_at, sent_epoch, contract
 FROM config_imports WHERE cluster_id = ? ORDER BY created_at, id;
 
 -- name: ListOpenConfigImports :many
 SELECT id, cluster_id, state, failure, machine_ids, machines, requested_by_kind, requested_by_id,
-    created_at, read_at, expires_at, sent_epoch
+    created_at, read_at, expires_at, sent_epoch, contract
 FROM config_imports WHERE state IN ('pending', 'reading') ORDER BY created_at, id;
 
 -- name: UpdateConfigImport :execrows

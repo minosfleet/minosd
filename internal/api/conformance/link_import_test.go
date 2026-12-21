@@ -25,7 +25,9 @@ import (
 // hub's own hooks say is reading in the session: the import offered to
 // this session is taken, an id the cluster does not have is answered
 // "unknown" at its first machine, before the read is whole, and so is the
-// offered import once its time has passed.
+// offered import once its time has passed. The contract an import asks
+// for is kept, shown and offered with it; a line the hub makes no
+// defaults for is refused.
 func TestTheLinkHoldsAReadOnlyOfTheImportOfferedToTheSession(t *testing.T) {
 	ctx := context.Background()
 	h := newHarnessOf(t, stored)
@@ -79,14 +81,34 @@ func TestTheLinkHoldsAReadOnlyOfTheImportOfferedToTheSession(t *testing.T) {
 	if err != nil || !session.ConfigImports {
 		t.Fatalf("Hello: %+v, %v", session, err)
 	}
-	ci, err := h.c.CreateConfigImportWithResponse(ctx, cl.Id, nil, client.ConfigImportCreate{})
+	unknown := "1.99"
+	bad, err := h.c.CreateConfigImportWithResponse(ctx, cl.Id, nil, client.ConfigImportCreate{Contract: &unknown})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, "a config import against a line the hub does not know", bad.StatusCode(), http.StatusUnprocessableEntity, bad.Body)
+	line := "1.13"
+	ci, err := h.c.CreateConfigImportWithResponse(ctx, cl.Id, nil, client.ConfigImportCreate{Contract: &line})
 	if err != nil {
 		t.Fatal(err)
 	}
 	wantStatus(t, "create a config import", ci.StatusCode(), http.StatusCreated, ci.Body)
+	if got := ci.JSON201.Contract; got == nil || *got != line {
+		t.Errorf("the import shows the contract %v; want %s", got, line)
+	}
+	read, err := h.c.GetConfigImportWithResponse(ctx, cl.Id, ci.JSON201.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := read.JSON200.Contract; got == nil || *got != line {
+		t.Errorf("the import read back shows the contract %v; want %s", got, line)
+	}
 	offer, ok, err := agent.ConfigImportPoll(ctx, session.Epoch, "s1")
 	if err != nil || !ok || offer.Request != ci.JSON201.Id {
 		t.Fatalf("the poll: %+v, %v, %v; want the import %s (created %s)", offer, ok, err, ci.JSON201.Id, ci.JSON201.State)
+	}
+	if offer.Contract != line {
+		t.Errorf("the offer names the contract %q; want %q", offer.Contract, line)
 	}
 	m := &linkclient.ConfigImportMachine{Machine: "10.0.0.1", Role: "worker", Text: "version: v1alpha1\n"}
 	if err := agent.ConfigImportRead(ctx, session.Epoch, "s1", "ci-0000000000000000000000ff", m, 2); !errors.Is(err, linkclient.ErrImportUnknown) {

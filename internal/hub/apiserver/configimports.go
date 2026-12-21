@@ -14,6 +14,7 @@ import (
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/intent/wholeimport"
 	"github.com/minosfleet/minosd/internal/store"
+	"github.com/minosfleet/minosd/internal/talosbase"
 )
 
 // Config imports: an operator asks the cluster's agent to read the
@@ -90,6 +91,9 @@ func configImportView(r store.ConfigImport, now time.Time, lost time.Duration) (
 		}
 		out.MachineIds = &ids
 	}
+	if r.Contract != "" {
+		out.Contract = ptr(r.Contract)
+	}
 	if r.Machines != "" {
 		if err := json.Unmarshal([]byte(r.Machines), &out.Machines); err != nil {
 			return out, fmt.Errorf("config import %s: machines: %w", r.ID, err)
@@ -153,6 +157,15 @@ func (s *Server) CreateConfigImport(ctx context.Context, req server.CreateConfig
 				return err
 			}
 			row.MachineIds = store.NullString(ptr(string(js)))
+		}
+		if body.Contract != nil {
+			// A line this hub makes a base for: the read's settings
+			// are kept only of a contract the hub knows.
+			if talosbase.ContractNamed(*body.Contract) == nil {
+				resp = server.CreateConfigImport422ApplicationProblemPlusJSONResponse(problem(422, "contract names a Talos line this hub makes no defaults for"))
+				return nil
+			}
+			row.Contract = *body.Contract
 		}
 		reads, err := readsImports(ctx, q, c)
 		if err != nil {

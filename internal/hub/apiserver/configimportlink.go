@@ -182,7 +182,7 @@ func (l *ImportLink) Offer(ctx context.Context, q store.Queries, clusterID strin
 		return nil, l.announce(b), nil
 	}
 	r := open[i]
-	offer := &linkv1alpha1.ConfigImportOffer{Request: r.ID}
+	offer := &linkv1alpha1.ConfigImportOffer{Request: r.ID, Contract: r.Contract}
 	if r.MachineIds.Valid {
 		var ids []string
 		if err := json.Unmarshal([]byte(r.MachineIds.String), &ids); err != nil {
@@ -386,7 +386,7 @@ func (l *ImportLink) judgeRead(clusterID string, rd *importRead, reads []*linkv1
 			read = ""
 		}
 		im := intent.ImportMachine{ID: mid, Role: m.Role, Text: m.Text, OwnedByUpgrades: owned, Read: read, Addr: m.GetMachine()}
-		l.keepSettings(clusterID, mid, m, &im)
+		l.keepSettings(clusterID, mid, r.Contract, m, &im)
 		size += l.keepRendered(clusterID, mid, m, &im, size)
 		reading.Machines = append(reading.Machines, im)
 	}
@@ -506,8 +506,10 @@ var settingsReasons = map[string]bool{
 // once the hub's own check of the settings takes them (as the agent's did
 // before it sent them); settings the check refuses are kept as the reason,
 // and their text is dropped. A reason not of the closed list is kept as
-// "unreadable".
-func (l *ImportLink) keepSettings(clusterID, machineID string, m *linkv1alpha1.ConfigImportMachine, im *intent.ImportMachine) {
+// "unreadable". Settings of another contract than the one the import
+// asked for (asked, "" for the agent's choice) are not kept: they are a
+// difference from another base than the owner chose.
+func (l *ImportLink) keepSettings(clusterID, machineID, asked string, m *linkv1alpha1.ConfigImportMachine, im *intent.ImportMachine) {
 	switch {
 	case m.GetSettingsReason() != "":
 		im.SettingsReason = m.GetSettingsReason()
@@ -519,9 +521,11 @@ func (l *ImportLink) keepSettings(clusterID, machineID string, m *linkv1alpha1.C
 		// No settings were read (an agent before settings).
 		return
 	}
-	if talosbase.ContractNamed(m.GetContract()) == nil {
+	if talosbase.ContractNamed(m.GetContract()) == nil || (asked != "" && m.GetContract() != asked) {
 		// A contract this hub makes no base for (an agent of a newer
-		// machinery): the machine's text stays, its settings go.
+		// machinery), or not the one asked for (an agent before the
+		// choice infers its own): the machine's text stays, its
+		// settings go.
 		im.SettingsReason = "unknownContract"
 		return
 	}
