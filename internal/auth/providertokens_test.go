@@ -24,10 +24,26 @@ func TestProviderTokensAreBounded(t *testing.T) {
 	if got := m.take("se-big"); got != "" {
 		t.Error("an ID token over the size bound is kept")
 	}
+	revoked := 0
+	m.letGo = func(string) { revoked++ }
 	m.putRefresh("us-a", "a", strings.Repeat("r", maxRefreshLen+1), true)
-	if p := m.people["us-a"]; p != nil && p.refresh != "" {
-		t.Error("a refresh token over the size bound is kept")
+	if p := m.people["us-a"]; p != nil && p.refresh != "" || revoked != 1 {
+		t.Errorf("a refresh token over the size bound is kept, or not let go: %d let go", revoked)
 	}
+	m.putRefresh("us-a", "a", strings.Repeat("r", maxRefreshLen+1), false)
+	if revoked != 1 {
+		t.Error("an online refresh token over the size bound is let go to be revoked")
+	}
+	m.putRefresh("us-a", "a", "refresh-a", true)
+	m.letGoUnheld("refresh-a", true)
+	if revoked != 1 {
+		t.Error("the refresh token a person holds is let go, because a failed sign-in was given the same one")
+	}
+	if m.letGoUnheld("refresh-b", true); revoked != 2 {
+		t.Error("the refresh token of a failed sign-in is not let go")
+	}
+	m.letGo = nil
+	m.putRefresh("us-a", "a", "", true)
 
 	// One person signs in many times: the memory holds their newest few.
 	for i := range 1000 {

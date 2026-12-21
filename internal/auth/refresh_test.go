@@ -395,6 +395,60 @@ func TestAnOfflineTokenLetGoIsRevoked(t *testing.T) {
 	s.noProviderTokenInLog()
 }
 
+// TestTheOfflineTokenOfAFailedSignInIsRevoked: a sign-in that fails after the
+// code exchange has got an offline refresh token, which nobody will use. The
+// hub revokes it, or every try would leave an offline session at the provider.
+func TestTheOfflineTokenOfAFailedSignInIsRevoked(t *testing.T) {
+	callback := func(s *stand) int { return s.finish(s.start("/")).callback.StatusCode }
+	for name, tc := range map[string]struct {
+		try  func(t *testing.T, s *stand) int
+		want int
+	}{
+		"a disabled user": {want: http.StatusForbidden, try: func(t *testing.T, s *stand) int {
+			ctx := context.Background()
+			u := s.userOf("alice")
+			u.Disabled = true
+			if err := s.store.Write(ctx, func(q store.Queries) error { _, err := q.UpdateUser(ctx, u); return err }); err != nil {
+				t.Fatal(err)
+			}
+			return callback(s)
+		}},
+		"an ID token with another nonce": {want: http.StatusBadRequest, try: func(t *testing.T, s *stand) int {
+			s.idp.set(func(p *idp) { p.wrong = "nonce" })
+			return callback(s)
+		}},
+		"an ID token that cannot be checked": {want: http.StatusServiceUnavailable, try: func(t *testing.T, s *stand) int {
+			s.idp.rotate()
+			s.idp.set(func(p *idp) { p.keysWrong = "unavailable" })
+			return callback(s)
+		}},
+		"too many minosctl sign-ins": {want: http.StatusServiceUnavailable, try: func(t *testing.T, s *stand) int {
+			old := auth.SetMaxCLICodes(0)
+			defer auth.SetMaxCLICodes(old)
+			start := s.do(http.MethodGet, s.hub.URL+auth.CLILoginPath+"?"+newCLIStart(49153).query().Encode())
+			back := s.do(http.MethodGet, start.Header.Get("Location"))
+			_, query, _ := strings.Cut(back.Header.Get("Location"), "?")
+			return s.do(http.MethodGet, s.hub.URL+auth.CallbackPath+"?"+query, cookieNamed(start, "__Host-minosd-signin")).StatusCode
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _, _ := refreshStand(t)
+			before := s.issuedRefresh()
+			if got := tc.try(t, s); got != tc.want {
+				t.Fatalf("the sign-in: %d, want %d", got, tc.want)
+			}
+			given := s.issuedRefresh()
+			if len(given) != len(before)+1 {
+				t.Fatalf("the provider gave %d refresh tokens, want 1", len(given)-len(before))
+			}
+			if got := s.revokedSoon(1); len(got) != 1 || got[0] != given[len(given)-1] {
+				t.Errorf("%d tokens revoked, want the one of the failed sign-in only", len(got))
+			}
+			s.noProviderTokenInLog()
+		})
+	}
+}
+
 // TestWithoutOfflineAccess: with the setting off the hub does not ask for
 // offline_access, refreshes with the token the code exchange gave, and a
 // refusal of that token ends nothing: the session stays and the groups count

@@ -458,6 +458,14 @@ func (s *SignIn) callback(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	// A refresh token of a sign-in that fails from here on is let go, and so
+	// revoked: held is set where the memory takes it over.
+	offline, held := slices.Contains(conf.Scopes, scopeOfflineAccess), false
+	defer func() {
+		if !held {
+			s.mem.letGoUnheld(tok.RefreshToken, offline)
+		}
+	}()
 	raw, _ := tok.Extra("id_token").(string)
 	if raw == "" {
 		fail(http.StatusBadGateway, "the identity provider sent no ID token")
@@ -536,14 +544,13 @@ func (s *SignIn) callback(w http.ResponseWriter, r *http.Request) {
 			"claim", s.cfg.GroupsClaim, "state", gc.state, "kept", len(gc.groups), "leftOut", gc.dropped)
 	}
 	now := s.svc.now()
-	refresh := tok.RefreshToken
-	offline := slices.Contains(conf.Scopes, scopeOfflineAccess)
 	if forCLI {
 		// The code first: while it waits, it is what keeps the refresh
 		// token from being let go.
 		code := s.codes.put(user.ID, *pend.CLI, now)
 		if code != "" {
-			s.mem.putRefresh(user.ID, user.Subject, refresh, offline)
+			held = true
+			s.mem.putRefresh(user.ID, user.Subject, tok.RefreshToken, offline)
 		}
 		if code == "" {
 			s.svc.log.WarnContext(ctx, "sign-in: too many minosctl sign-ins wait for their exchange", "user", user.ID)
@@ -564,7 +571,8 @@ func (s *SignIn) callback(w http.ResponseWriter, r *http.Request) {
 		s.mem.take(session.replaced)
 	}
 	s.mem.putSession(user.ID, user.Subject, session.id, raw, now.Add(s.svc.cfg.SessionLifetime), now)
-	s.mem.putRefresh(user.ID, user.Subject, refresh, offline)
+	held = true
+	s.mem.putRefresh(user.ID, user.Subject, tok.RefreshToken, offline)
 	s.setCookie(w, SessionCookie, session.value, int(s.svc.cfg.SessionLifetime.Seconds()))
 	http.Redirect(w, r, localPath(pend.ReturnTo), http.StatusSeeOther)
 }

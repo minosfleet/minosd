@@ -146,12 +146,14 @@ func (t *providerTokens) putSession(userID, subject, sessionID, hint string, unt
 
 // putRefresh keeps the refresh token of a user's newest sign-in, in place of
 // the one before. An empty token (the provider gave none) or one past the
-// bounds forgets the one before: it belongs to an older sign-in.
+// bounds forgets the one before: it belongs to an older sign-in. One past the
+// bounds is let go itself.
 func (t *providerTokens) putRefresh(userID, subject, refresh string, offline bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	p := t.person(userID, subject, refresh != "")
 	if p == nil {
+		t.letGoTokenLocked(refresh, offline)
 		return
 	}
 	if p.refresh != refresh {
@@ -163,6 +165,8 @@ func (t *providerTokens) putRefresh(userID, subject, refresh string, offline boo
 	if refresh != "" && len(refresh) <= maxRefreshLen && t.bytes+len(refresh) <= maxProviderBytes {
 		p.refresh, p.offline = refresh, offline
 		t.bytes += len(refresh)
+	} else {
+		t.letGoTokenLocked(refresh, offline)
 	}
 	t.dropIfEmptyLocked(p)
 }
@@ -218,10 +222,25 @@ func (t *providerTokens) forgetLocked(p *heldPerson) {
 // An online token is bound to the provider's own session, which revoking it
 // could end (Keycloak removes the session's client, and the session with
 // its last client); it ends with that session anyway.
-func (t *providerTokens) letGoLocked(p *heldPerson) {
-	if p.refresh != "" && p.offline && t.letGo != nil {
-		t.letGo(p.refresh)
+func (t *providerTokens) letGoLocked(p *heldPerson) { t.letGoTokenLocked(p.refresh, p.offline) }
+
+func (t *providerTokens) letGoTokenLocked(refresh string, offline bool) {
+	if refresh != "" && offline && t.letGo != nil {
+		t.letGo(refresh)
 	}
+}
+
+// letGoUnheld lets go the refresh token of a sign-in that failed, unless it is
+// the one a person here holds: a provider may give the same one again.
+func (t *providerTokens) letGoUnheld(refresh string, offline bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, p := range t.people {
+		if p.refresh == refresh {
+			return
+		}
+	}
+	t.letGoTokenLocked(refresh, offline)
 }
 
 // forgetIfUnused forgets a person when gen is still theirs: the caller found
