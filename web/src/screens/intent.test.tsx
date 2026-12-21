@@ -684,7 +684,7 @@ describe("elsewhere in the console", () => {
   });
 
   it("says in the machine list how each machine stands against the intent, read for the machines listed only", async () => {
-    reports = [...baseReports.slice(0, 2), { ...baseReports[2], comparison: "outdated", intentVersion: 3 }];
+    reports = [...baseReports.slice(0, 2), { ...report("mc-3", "alpha-w-002", ["matches", "matches", "matches"]), comparison: "outdated", intentVersion: 3 }];
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(900);
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1400);
     hub();
