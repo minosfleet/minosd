@@ -4,12 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
+	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/link/linkclient"
+	"github.com/minosfleet/minosd/internal/store/sqlite"
 )
 
 // During an outage of the hub every try is logged, with since when the
@@ -214,4 +219,97 @@ func TestATermsLastFailureIsNotLoggedInTheNext(t *testing.T) {
 	if strings.Contains(f.logs.String(), `"msg":"agent: enrolling: the enrolment failed; trying again"`) {
 		t.Errorf("the first term's failed enrolment was logged in the next term:\n%s", f.logs.String())
 	}
+}
+
+// front is one address that leads to one hub at a time, as a service's
+// name does.
+type front struct {
+	mu    sync.Mutex
+	to    string
+	conns []net.Conn
+}
+
+// lead sends what connects from now on to the hub at to, and ends the
+// connections there are.
+func (f *front) lead(to string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.to = to
+	for _, c := range f.conns {
+		_ = c.Close()
+	}
+	f.conns = nil
+}
+
+func (f *front) serve(ln net.Listener) {
+	for {
+		in, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		f.mu.Lock()
+		out, err := net.Dial("tcp", f.to)
+		if err != nil {
+			f.mu.Unlock()
+			_ = in.Close()
+			continue
+		}
+		f.conns = append(f.conns, in, out)
+		f.mu.Unlock()
+		for _, c := range [][2]net.Conn{{in, out}, {out, in}} {
+			go func() {
+				_, _ = io.Copy(c[0], c[1])
+				_ = c[0].Close()
+			}()
+		}
+	}
+}
+
+// A hub that ran for a while on an empty store, with its own link CA, did
+// not know its agents: that answer is final for the agent that asked, also
+// once the hub has its own store back. Its log says that a restart of its
+// pods is enough then, and it is: the next process reports with the
+// identity in the Secret, and no join token is spent.
+func TestAnAgentAHubOnAnotherStoreDidNotKnowReportsAfterARestart(t *testing.T) {
+	// A short session: the next process does not wait for the first one's.
+	own := newHubStand(t, time.Second)
+	own.cluster("cl-1")
+	st, err := sqlite.Open(context.Background(), filepath.Join(t.TempDir(), "empty.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	empty := &hubStand{t: t, ca: own.ca, store: st, logs: &lockedBuffer{}}
+	ownAddr, emptyAddr := own.addr, empty.serve(time.Second)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &front{to: ownAddr}
+	go f.serve(ln)
+	t.Cleanup(func() { _ = ln.Close(); f.lead("") })
+	own.addr = ln.Addr().String()
+
+	p := newFaultPod(t, own, "cl-1")
+	pr := p.run()
+	p.eventually("a published snapshot", pr, func() bool { return pr.agent.Status().Published >= 1 })
+	cert := p.cert()
+	f.lead(emptyAddr)
+	p.eventually("the agent stopped", pr, func() bool { return pr.agent.Status().State == StateStopped })
+	f.lead(ownAddr)
+	time.Sleep(50 * time.Millisecond)
+	if st := pr.agent.Status(); st.State != StateStopped || !strings.Contains(st.Why, "the hub does not know this agent's binding") {
+		t.Errorf("the agent is %s: %s", st.State, st.Why)
+	}
+	if !strings.Contains(p.logs.String(), "kubectl -n minosd-system rollout restart deployment/minosd-agent") {
+		t.Error("the log does not say that a restart is enough once the hub has its own store")
+	}
+	pr.end()
+	next := p.run()
+	p.eventually("a snapshot of the next process", next, func() bool { return next.agent.Status().Published >= 1 })
+	if !p.cert().Equal(cert) {
+		t.Error("the next process enrolled anew")
+	}
+	next.end()
+	p.clean(next)
 }

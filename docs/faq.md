@@ -46,6 +46,15 @@ With its store intact, the hub knows its users, clusters and tokens. The
 agent reports again by itself with a whole snapshot. A change that came
 and went during the outage is missing from the history.
 
+If the hub ran for a while on another store, or an empty one, with the
+same link CA, the agents that asked it then have stopped: it did not know
+them. Once it has its own store again, restart their pods in each cluster.
+They spend no join token:
+
+```sh
+kubectl -n minosd-system rollout restart deployment/minosd-agent
+```
+
 With an old backup, everything made after it is missing. The project has
 not tested a restore.
 
