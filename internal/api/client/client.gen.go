@@ -6428,8 +6428,8 @@ type IntentLayerMatch struct {
 // IntentLayerMatchTarget Reaches the one machine that has every key given, as the cluster's agent matches them. When no
 // machine has them, or several do, or the agent has not matched them yet, or the one machine is
 // not of the role given, the layer reaches no machine and no apply request is made on the intent
-// (machineLayerUnresolved). Of the rank of a machine target. Only in an intent of the patches
-// form.
+// (machineLayerUnresolved). Of the rank of a machine target. Only in an intent of the patches or
+// the settings form.
 type IntentLayerMatchTarget struct {
 	Kind IntentLayerMatchTargetKind `json:"kind"`
 
