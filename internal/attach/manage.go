@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -481,6 +482,10 @@ func rbacKey(ns, kind string) string {
 	return ns + "/" + kind
 }
 
+// undoFor bounds the undo of a switch to the manage mode, which goes on
+// after the switch itself was interrupted.
+const undoFor = time.Minute
+
 // restoreKeys are the manage mode's objects in the order an undo puts
 // back those it changed: the roles first.
 var restoreKeys = []string{"/Role", "/ClusterRole", OutsideNamespace + "/Role", "/RoleBinding", "/ClusterRoleBinding", OutsideNamespace + "/RoleBinding"}
@@ -555,7 +560,7 @@ func (a *Access) manageOn(ctx context.Context, rbac []byte, mode string, w io.Wr
 	}
 	stays := fmt.Sprintf("The agent's Deployment was not changed: the agent stays in the %s mode", mode)
 	var undoSaying func(cause error, stays string) error
-	present := func() (map[string]Entry, error) {
+	present := func(ctx context.Context) (map[string]Entry, error) {
 		st, err := a.readNamespace(ctx)
 		if err != nil {
 			return nil, err
@@ -577,7 +582,7 @@ func (a *Access) manageOn(ctx context.Context, rbac []byte, mode string, w io.Wr
 		}
 		return out, nil
 	}
-	before, err := present()
+	before, err := present(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("reading the manage mode's Roles, RoleBindings, ClusterRole and ClusterRoleBinding: %w. Nothing was changed", err)
 	}
@@ -585,7 +590,11 @@ func (a *Access) manageOn(ctx context.Context, rbac []byte, mode string, w io.Wr
 		return undoSaying(cause, stays)
 	}
 	undoSaying = func(cause error, stays string) error {
-		now, err := present()
+		// What ended ctx, an interrupt or a deadline, does not keep the
+		// rights this run created with the agent.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), undoFor)
+		defer cancel()
+		now, err := present(ctx)
 		if err != nil {
 			return fmt.Errorf("%v. %s. Whether this run created or changed any of the manage mode's rights could not be read, and none was deleted or put back: \"minosctl manage off\" takes them away", cause, stays)
 		}

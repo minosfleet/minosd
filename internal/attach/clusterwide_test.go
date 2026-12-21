@@ -599,3 +599,43 @@ func TestAManageOnThatCannotTellTheAgentRunsItTakesItsRightsBack(t *testing.T) {
 		})
 	}
 }
+
+// interrupted is a runner whose run ends, as on Ctrl-C, when a manifest
+// that holds a text is applied; it answers no call of an ended context.
+type interrupted struct {
+	*fakeCluster
+	holding string
+	cancel  func()
+}
+
+func (r *interrupted) Run(ctx context.Context, bin string, args []string, stdin []byte) ([]byte, error) {
+	if slices.Contains(args, "apply") && bytes.Contains(stdin, []byte(r.holding)) {
+		r.cancel()
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return r.fakeCluster.Run(ctx, bin, args, stdin)
+}
+
+// TestAnInterruptedManageOnTakesItsRightsBack: a manage on that is
+// interrupted after its rights were applied takes them back all the same.
+func TestAnInterruptedManageOnTakesItsRightsBack(t *testing.T) {
+	manageImage := strings.Replace(testImage, "minosd-agent@", "minosd-agent-manage@", 1)
+	for name, holding := range map[string]string{"at the bindings": "\nkind: ClusterRoleBinding\n", "at the Deployment": "\nkind: Deployment\n"} {
+		t.Run(name, func(t *testing.T) {
+			f, a, _, _ := attached(t, "v1.14.5")
+			a.Confirm = func(*ChangePlan) error { return nil }
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			a.Runner = &interrupted{fakeCluster: f, holding: holding, cancel: cancel}
+			err := a.SwitchMode(ctx, true, "c-7f3a9d2e", manageImage, &bytes.Buffer{})
+			if err == nil || !strings.Contains(err.Error(), "asked to be deleted again") {
+				t.Errorf("manage on, interrupted: %v", err)
+			}
+			if k := f.clusterKinds(); k != "" || f.has("Role", ManageRBAC) || f.has("RoleBinding", ManageRBAC) {
+				t.Errorf("the manage mode's rights are left: %q, Role %v, RoleBinding %v", k, f.has("Role", ManageRBAC), f.has("RoleBinding", ManageRBAC))
+			}
+		})
+	}
+}
