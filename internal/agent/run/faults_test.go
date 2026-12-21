@@ -386,6 +386,35 @@ func TestAClockPastTheRenewalRenews(t *testing.T) {
 	}
 }
 
+// The agent's clock past the certificate's end for a while, then right
+// again: the agent stops, since by its clock the certificate has ended, and
+// reports again by itself once the certificate is within its dates; the hub
+// refused nothing, so no join token is spent and the identity stays.
+func TestAClockPastTheEndAndRightAgainReportsAgain(t *testing.T) {
+	hub := newHubStand(t, 0)
+	hub.cluster("cl-1")
+	p := newFaultPod(t, hub, "cl-1")
+	pr := p.run()
+	p.eventually("a published snapshot", pr, func() bool { return pr.agent.Status().Published >= 1 })
+	cert := p.cert()
+	p.clock.Set(8 * 24 * time.Hour)
+	p.eventually("the agent stopped", pr, func() bool { return pr.agent.Status().State == StateStopped })
+	at := pr.agent.Status().Published
+	p.clock.Set(0)
+	p.eventually("snapshots with the clock right", pr, func() bool { return pr.agent.Status().Published >= at+3 })
+	if st := pr.agent.Status(); st.State != StateReporting {
+		t.Errorf("the agent is %s: %s", st.State, st.Why)
+	}
+	if !p.cert().Equal(cert) {
+		t.Error("the agent took another identity")
+	}
+	if !strings.Contains(p.logs.String(), "within its dates by this node's clock") {
+		t.Error("the log does not say why the agent reports again")
+	}
+	pr.end()
+	p.clean(pr)
+}
+
 // A renewal that is due and cannot be kept (the API server refuses the dry
 // run) is tried at the backoff's pace, not at every step; the agent goes on
 // reporting with the certificate it has.

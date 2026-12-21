@@ -283,7 +283,8 @@ type Agent struct {
 	tried tokenStamp
 
 	// binding is the binding of the identity the stream was begun under;
-	// deadBinding the one the link held when the agent stopped.
+	// deadBinding the one the link held when the agent stopped, "" when
+	// only this node's clock said that its certificate had ended.
 	binding     string
 	deadBinding string
 	stream      string
@@ -787,6 +788,9 @@ func (a *Agent) stop(ctx context.Context, err error) time.Duration {
 		a.stopped = "the hub did not accept this agent's certificate: it has ended by the hub's clock"
 	default:
 		a.stopped = "this agent's certificate has ended"
+		// Only this node's clock said so, and it may be put right: Load
+		// gives the identity again only within the certificate's dates.
+		a.deadBinding = ""
 	}
 	return a.whileStopped(ctx)
 }
@@ -804,10 +808,12 @@ func (a *Agent) whileStopped(ctx context.Context) time.Duration {
 	if ok, err := a.cfg.Link.Load(ctx); err == nil && ok {
 		if b := a.cfg.Link.Binding(); b != "" && b != a.deadBinding {
 			a.stopped, a.identity, a.backoff = "", true, 0
-			if b != a.binding {
-				a.newStream()
-				a.binding = b
+			if b == a.binding {
+				a.log.Info("agent: the agent's Secret holds this agent's certificate for the hub, within its dates by this node's clock; reporting again with it")
+				return 0
 			}
+			a.newStream()
+			a.binding = b
 			a.log.Info("agent: the agent's Secret holds another identity for the hub than the one this agent stopped with; reporting again with it")
 			return 0
 		}
