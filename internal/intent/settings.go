@@ -43,9 +43,10 @@ func ImagesOwned(kind string) [][]string {
 // a machine may hold beside what the cluster's secrets bundle says: the
 // authorities accepted besides the cluster's own (an owner's, or a
 // rotation's), and the cluster's name, which a worker generated before
-// Talos 1.8 does not hold. The document KubeAPIServerCAConfig is not among
-// them: a worker's acceptedCAs there are the cluster's own CA, the one it
-// trusts the API server by, and it is held to the bundle.
+// Talos 1.8 does not hold. The documents
+// KubeAPIServerCAConfig and KubeAggregatorCAConfig of 1.14 are not among
+// them: a worker's acceptedCAs in the first are the cluster's own CA, the
+// one it trusts the API server by, and it is held to the bundle.
 func SettingsOwned(kind string) [][]string {
 	out := ImagesOwned(kind)
 	if docKind(kind) == "v1alpha1" {
