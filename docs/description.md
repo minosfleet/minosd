@@ -111,8 +111,7 @@ version the machines report (or the hub's last finished upgrade, when
 that is newer). Older exits 1 unless `versions.allowDowngrade` is true,
 so a file nobody updated after an upgrade fails in CI before it is
 applied. The newest, while a machine runs an older one, is an upgrade.
-With `--detailed-exitcode` it exits 2 when there is a change to make,
-as Terraform's plan.
+With `--detailed-exitcode` it exits 2 when there is a change to make.
 
 A push starts no upgrade. When the file's version is newer than a
 machine runs, `plan` and `push` say the upgrade waits for a person, the
@@ -140,8 +139,8 @@ replaces them. A layer file the description no longer names is removed
 when unedited; edited, it is named, and kept under `--force`. A
 pull refuses two paths that differ in letter case only where the file
 system takes them for one.
-Keep that file out of git (`.gitignore`): committed, it makes the next
-CI checkout's push refuse.
+Keep that file out of git (`.gitignore`): committed, it makes a CI's
+next push refuse. A CI pushes with `--force`.
 Only operators and admins of the cluster read the files.
 
 A cluster with an intent and no description starts from `pull`: with
