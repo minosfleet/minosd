@@ -59,7 +59,7 @@ func TestATakeoverKeepsThePendingTryOfTheRequest(t *testing.T) {
 	r, last := abandonedAt(t, c, 1)
 	wantOutcome(t, c, r, "worker-a failed canceled", "worker-b skipped canceled")
 	wantApplies(t, c, "worker-a try")
-	if at, w := lastTry(last[0].Steps); at.IsZero() || w <= 0 {
+	if at, _, w := lastTry(last[0].Steps, DefaultApplyTimeout); at.IsZero() || w <= 0 {
 		t.Fatalf("the last report has no time for the try: %+v", last[0].Steps)
 	}
 	r = takenOver(t, c, last)
@@ -523,5 +523,97 @@ func TestATakeoverRefusedWholeReturnsTheLastReport(t *testing.T) {
 		if refused != name || len(got) != 2 || got[0].State != string(Confirmed) || len(got[0].Steps) != len(last[0].Steps) {
 			t.Errorf("refused %q with %+v, want %q with the last report", refused, got, name)
 		}
+	}
+}
+
+// With the engine's own times: the session gone right after an ordinary
+// change's try and the next one there soon after. The machine is healthy
+// all along, and its try is kept.
+func TestATakeoverKeepsAnOrdinaryTryWithTheDefaultTimes(t *testing.T) {
+	for _, gone := range []time.Duration{0, 5 * time.Second, 20 * time.Second} {
+		t.Run(gone.String(), func(t *testing.T) {
+			c := newCluster(t, "1.13", "worker", "worker")
+			c.byHost("worker-a").keptRes = true
+			last, _ := leftWithDefaults(t, c, 0)
+			c.clock.Sleep(context.Background(), gone) //nolint:errcheck // the test's clock
+			r := defaults(t, c, context.Background(), last)
+			wantOutcome(t, c, r, "worker-a confirmed", "worker-b confirmed")
+			wantApplies(t, c, "worker-a try", "worker-a no-reboot", "worker-b try", "worker-b no-reboot")
+		})
+	}
+}
+
+func defaults(t *testing.T, c *cluster, ctx context.Context, last []MachineResult) Report {
+	t.Helper()
+	return c.engineWith(t, &events{}, func(*Config) {}).RunBatched(ctx, []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Last: last}, nil)
+}
+
+// leftWithDefaults leaves a run with the engine's own times under its
+// first try, whose answer took slow, and returns the last report and the
+// time Talos began the try's window.
+func leftWithDefaults(t *testing.T, c *cluster, slow time.Duration) ([]MachineResult, time.Time) {
+	t.Helper()
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	c.abandon, c.cancelAt, c.slowTry = cancel, 1, slow
+	last := defaults(t, c, ctx, nil).Machines
+	c.abandon, c.cancelAt, c.slowTry = nil, 0, 0
+	lagging(c, last, "worker-a")
+	for i := 1; i < len(last); i++ {
+		last[i].State, last[i].Reason, last[i].Steps = Pending, "", nil
+	}
+	return last, c.tried
+}
+
+// A try whose answer came late began its window long before the answer.
+// Whenever the next session comes, with the earlier pod's clock ahead by
+// up to clockSkew, and also from a report whose log lacks the step before
+// the try, the try is kept only with the window's margin left.
+func TestATakeoverNeverKeepsALateAnsweredTryPastItsWindow(t *testing.T) {
+	keeps := 0
+	for _, slow := range []time.Duration{0, 15 * time.Second, DefaultApplyTimeout} {
+		for _, skew := range []time.Duration{0, clockSkew} {
+			for _, whole := range []bool{true, false} {
+				for gone := time.Duration(0); gone <= 42*time.Second; gone += 3 * time.Second {
+					c := newCluster(t, "1.13", "worker")
+					c.byHost("worker-a").keptRes = true
+					last, began := leftWithDefaults(t, c, slow)
+					var steps []LogStep
+					for _, s := range last[0].Steps {
+						s.At = s.At.Add(skew)
+						if whole || s.Kind == StepSentTry {
+							steps = append(steps, s)
+						}
+					}
+					last[0].Steps = steps
+					c.clock.Sleep(context.Background(), gone) //nolint:errcheck // the test's clock
+					c.keeps = nil
+					defaults(t, c, context.Background(), last)
+					for i, at := range c.keeps {
+						if i > 0 || len(c.applies) > 2 {
+							break // of a second try, after the first went back
+						}
+						keeps++
+						if late := at.Sub(began.Add(DefaultWindow - DefaultMargin)); late > 0 {
+							t.Errorf("answer after %s, the clock %s ahead, the step before %v, gone %s: kept %s into the margin of the try's window", slow, skew, whole, gone, late)
+						}
+					}
+				}
+			}
+		}
+	}
+	if keeps == 0 {
+		t.Error("no try was kept: nothing was shown")
+	}
+}
+
+// The step before the try is noted before Talos is asked: the takeover's
+// count of the window rests on it.
+func TestTheStepBeforeATryIsNotedBeforeItIsSent(t *testing.T) {
+	c := newCluster(t, "1.13", "worker")
+	last, began := leftWithDefaults(t, c, 20*time.Second)
+	at, begun, window := lastTry(last[0].Steps, DefaultApplyTimeout)
+	if begun.IsZero() || begun.After(began) || began.Sub(begun) > time.Second || !at.After(began) || window != DefaultWindow {
+		t.Errorf("the try began at %s; its log gives %s, answered %s, window %s", began, begun, at, window)
 	}
 }

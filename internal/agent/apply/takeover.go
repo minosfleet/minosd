@@ -46,16 +46,24 @@ func tryTimes(m MachineResult) int {
 	return n
 }
 
-// lastTry is when the last report says the machine's try was sent, and its
-// window; zero when the report has no such step.
-func lastTry(steps []LogStep) (time.Time, time.Duration) {
+// lastTry is what the last report says of the machine's try: when Talos
+// had answered it (at), its window, and the earliest it may have begun:
+// the time of the step before it, noted right before the try is sent, or
+// answer, the most an apply may take, before at when there is none. at is
+// zero when the report has no such step.
+func lastTry(steps []LogStep, answer time.Duration) (at, begun time.Time, window time.Duration) {
 	for i := len(steps) - 1; i >= 0; i-- {
 		s := steps[i]
-		if s.Kind == StepSentTry && s.Outcome == OutcomeDone && !s.At.IsZero() && s.Seconds > 0 {
-			return s.At, time.Duration(s.Seconds) * time.Second
+		if s.Kind != StepSentTry || s.Outcome != OutcomeDone || s.At.IsZero() || s.Seconds <= 0 {
+			continue
 		}
+		begun = s.At.Add(-answer)
+		if i > 0 && !steps[i-1].At.IsZero() && !steps[i-1].At.After(s.At) {
+			begun = steps[i-1].At
+		}
+		return s.At, begun, time.Duration(s.Seconds) * time.Second
 	}
-	return time.Time{}, 0
+	return time.Time{}, time.Time{}, 0
 }
 
 // adopt judges, at a takeover, the machine the last report shows applying:
@@ -185,17 +193,17 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, pre
 		return e.machine(ctx, tg, cps, w, prev)
 	}
 	sent := active
-	tried, window := lastTry(last.Steps)
-	// The report's time is another pod's, noted after Talos answered the
-	// try: counted from the earliest the try may have begun. A time from
-	// the future or a window longer than any the engine sends is no time.
+	at, tried, window := lastTry(last.Steps, e.cfg.ApplyTimeout)
+	// The report's times are another pod's: the window is counted from the
+	// earliest the try may have begun by this pod's clock. A time from the
+	// future or a window longer than any the engine sends is no time.
 	longest := e.cfg.long().window + MaxGrace
-	if !tried.IsZero() && (tried.After(e.cfg.Now().Add(clockSkew)) || window <= 0 || window > longest) {
+	if !tried.IsZero() && (at.After(e.cfg.Now().Add(clockSkew)) || window <= 0 || window > longest) {
 		e.cfg.Log.Warn("agent: apply: at a takeover the last report's time of the try is out of bounds; it is not used", "machine", tg.addr)
 		tried = time.Time{}
 	}
 	if !tried.IsZero() {
-		tried = tried.Add(-(e.cfg.ApplyTimeout + clockSkew))
+		tried = tried.Add(-clockSkew)
 	}
 	e.note(tg.addr, LogStep{Kind: StepReadConfig, Outcome: OutcomeDone})
 	if tried.IsZero() {
