@@ -60,7 +60,7 @@ type IntentReports struct {
 // machine that is not an address or not in the cluster's view, a path the
 // intent does not name or a state or a message out of their forms is
 // refused whole with an error that wraps content.ErrRefused. A report that
-// says the machine was not compared removes the kept one; a report equal to
+// says the machine was not compared sets the kept one aside; a report equal to
 // the kept one writes nothing and announces nothing.
 func (r *IntentReports) Prepare(ctx context.Context, clusterID string, req *linkv1alpha1.IntentReportRequest, now time.Time) (
 	func(ctx context.Context, q store.Queries) (changed bool, announce func(), err error), error) {
@@ -340,7 +340,7 @@ var ErrIntentChanged = errors.New("the intent is not of the version reported")
 // caller that names the machine by the hub's id: the same call as the
 // in-memory server's. Only intentVersion, talosVersion and paths are taken
 // from r; a comparison of none says the machine was not compared, and the
-// kept report goes. A report the hub refuses wraps content.ErrRefused.
+// kept report is set aside. A report the hub refuses wraps content.ErrRefused.
 func (s *Server) ReportIntent(machineID string, r server.IntentReport) error {
 	ctx := context.Background()
 	if r.IntentVersion == nil {
