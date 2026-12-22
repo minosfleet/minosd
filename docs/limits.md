@@ -75,6 +75,9 @@ five virtual machines (three control planes, two workers).
   acknowledge. The gates read health and fresh connections, not every
   path: a firewall rule against other traffic, or a change Talos makes
   only at the next boot, passes them.
+- In an intent of patches, a list the machine holds in part gets its
+  values twice where Talos appends, as with `talosctl patch`. Settings
+  and the whole form set the list.
 - A CRI fragment replaces a machine's fragment of the same name whole,
   whatever that held (a registry password included). Changes marked
   `notUndone` (kernel modules, volumes, udev rules, a CRI fragment) are
