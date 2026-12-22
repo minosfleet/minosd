@@ -438,3 +438,19 @@ func (h helloHub) Hello(_ context.Context, req *connect.Request[linkv1alpha1.Hel
 	return connect.NewResponse(&linkv1alpha1.HelloResponse{Reply: &linkv1alpha1.HelloResponse_Session{Session: &linkv1alpha1.Session{
 		Epoch: 1, Resume: linkv1alpha1.Resume_RESUME_SNAPSHOT, UpgradeRequests: true}}}), nil
 }
+
+// Only the hub's word that it does not take what a read carries is a
+// refusal of the read; anything else may be answered at the next try.
+func TestARefusedImportReadIsKnownAsOne(t *testing.T) {
+	m := &ConfigImportMachine{Machine: "10.0.0.1", Role: "worker", Text: "machine: {}\n"}
+	for code, want := range map[connect.Code]bool{connect.CodeInvalidArgument: true, connect.CodeUnavailable: false, connect.CodeInternal: false} {
+		err := clientOf(t, upgradeHub{err: connect.NewError(code, errors.New("read"))}).ConfigImportRead(context.Background(), 1, "s1", "ci-000000000000000000000001", m, 1)
+		if err == nil || errors.Is(err, ErrImportRefused) != want {
+			t.Errorf("%s: %v; a refusal: want %v", code, err, want)
+		}
+	}
+}
+
+func (h upgradeHub) ConfigImportRead(context.Context, *connect.Request[linkv1alpha1.ConfigImportReadRequest]) (*connect.Response[linkv1alpha1.ConfigImportReadResponse], error) {
+	return nil, h.err
+}

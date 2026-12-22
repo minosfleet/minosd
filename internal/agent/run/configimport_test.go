@@ -2,6 +2,8 @@ package run
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -18,6 +20,9 @@ type importScript struct {
 	sent     []linkclient.ConfigImportMachine
 	totals   []uint32
 	tooLarge int
+	// again gives the offer at every poll; readErr answers every read.
+	again   bool
+	readErr error
 }
 
 var importScripts sync.Map // *scripted -> *importScript
@@ -39,7 +44,9 @@ func (s *scripted) ConfigImportPoll(_ context.Context, epoch uint64, stream stri
 		return linkclient.ConfigImportOffer{}, false, nil
 	}
 	o := *sc.offer
-	sc.offer = nil // offered once
+	if !sc.again {
+		sc.offer = nil // offered once
+	}
 	return o, true, nil
 }
 
@@ -54,7 +61,7 @@ func (s *scripted) ConfigImportRead(_ context.Context, epoch uint64, stream, req
 	}
 	sc.sent = append(sc.sent, *m)
 	sc.totals = append(sc.totals, total)
-	return nil
+	return sc.readErr
 }
 
 // importing makes the fixture's agent one that reads imports with the
@@ -171,6 +178,32 @@ func TestATooLargeImportSendsNothingOfIt(t *testing.T) {
 	f.end()
 	if sc.tooLarge != 1 || len(sc.sent) != 0 {
 		t.Errorf("too large: %d, sent %d", sc.tooLarge, len(sc.sent))
+	}
+}
+
+// The hub gives an import again while it is open. One whose read it refuses
+// for what it carries is read twice and not once a period: every read opens
+// each machine's configuration. A read that failed otherwise is made again.
+func TestAnImportTheHubRefusesIsNotReadForEver(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		err     error
+		refused bool
+	}{
+		{"refused", fmt.Errorf("the read: %w", linkclient.ErrImportRefused), true},
+		{"not answered", errors.New("no answer"), false},
+	} {
+		link := &scripted{has: true, configImports: true}
+		sc := withImports(link, &linkclient.ConfigImportOffer{Request: "ci-000000000000000000000005"})
+		sc.again, sc.readErr = true, tc.err
+		f := newFixture(t, link)
+		importing(f, linkclient.ConfigImportAllowed, false)
+		f.start()
+		f.eventually("several polls", func() bool { return link.count("importpoll ") >= 6 })
+		f.end()
+		if n := link.count("importread "); tc.refused && n != importTries || !tc.refused && n < 5 {
+			t.Errorf("%s: %d reads were sent in %d polls", tc.name, n, link.count("importpoll "))
+		}
 	}
 }
 

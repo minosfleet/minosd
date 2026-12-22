@@ -49,7 +49,8 @@ and went during the outage is missing from the history.
 If the hub ran for a while on another store, or an empty one, with the
 same link CA, the agents that asked it then have stopped: it did not know
 them. Once it has its own store again, restart their pods in each cluster.
-They spend no join token:
+They keep their identity, unless that store is an older copy that never
+saw them attach:
 
 ```sh
 kubectl -n minosd-system rollout restart deployment/minosd-agent

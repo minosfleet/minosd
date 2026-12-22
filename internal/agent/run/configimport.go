@@ -36,6 +36,9 @@ func (a *Agent) configImport(ctx context.Context, machines []string) (wait time.
 	if !ok {
 		return 0, false
 	}
+	if a.importRefused.request == offer.Request && a.importRefused.times >= importTries {
+		return 0, false // said when it was refused
+	}
 	asked := offer.Machines
 	if len(asked) == 0 {
 		asked = machines
@@ -57,6 +60,7 @@ func (a *Agent) configImport(ctx context.Context, machines []string) (wait time.
 		err := a.call(func() error {
 			return a.cfg.Link.ConfigImportRead(ctx, a.epoch, a.stream, offer.Request, nil, 0)
 		})
+		a.noteImport(offer.Request, err)
 		_, w, ended := a.importAnswer(ctx, "saying the config import is too large", err)
 		return w, ended
 	}
@@ -68,12 +72,32 @@ func (a *Agent) configImport(ctx context.Context, machines []string) (wait time.
 		err := a.call(func() error {
 			return a.cfg.Link.ConfigImportRead(ctx, a.epoch, a.stream, offer.Request, &m, uint32(len(got)))
 		})
+		a.noteImport(offer.Request, err)
 		if done, w, ended := a.importAnswer(ctx, "sending a config import", err); done {
 			return w, ended
 		}
 	}
 	a.log.Info("agent: the hub took the config import", "import", offer.Request, "machines", len(got))
 	return 0, false
+}
+
+// importTries is how often the agent sends the read of one import the hub
+// refuses for what it carries. The hub gives an import again while it is
+// open; a second read answers a refusal that came of a part of the first
+// arriving late, and a third would be refused as the second was.
+const importTries = 2
+
+// noteImport counts the refusals of an import's read.
+func (a *Agent) noteImport(request string, err error) {
+	if !errors.Is(err, linkclient.ErrImportRefused) {
+		return
+	}
+	if a.importRefused.request != request {
+		a.importRefused.request, a.importRefused.times = request, 0
+	}
+	if a.importRefused.times++; a.importRefused.times == importTries {
+		a.log.Warn("agent: the hub refused the config import's read again; the machines are not read for it any more", "import", request)
+	}
 }
 
 // importAnswer acts on the error of an import call: done says that the
