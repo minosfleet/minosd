@@ -72,8 +72,8 @@ func upgradeFinal(state string) bool {
 // upgradeDue returns the state a request is in at now: an open one that
 // waited too long is failed, at the moment its bound ran out (at): pending
 // for notTaken, notTaken; sent, running or paused for lost since the agent
-// last spoke of it (or since it was sent, or a caller resumed it),
-// agentLost. changed says that it differs from the row.
+// last spoke of it (or since it was sent, or a caller resumed or canceled a
+// pause), agentLost. changed says that it differs from the row.
 func upgradeDue(r store.UpgradeRequest, now time.Time, notTaken, lost time.Duration) (state, reason string, at time.Time, changed bool) {
 	switch server.UpgradeRequestState(r.State) {
 	case server.UpgradePending:
@@ -102,6 +102,11 @@ func upgradeDue(r store.UpgradeRequest, now time.Time, notTaken, lost time.Durat
 		// agent was away, is not counted as the agent's silence.
 		if r.ResumeAsked && store.Time(r.UpdatedAt).After(heard) {
 			heard = store.Time(r.UpdatedAt)
+		}
+		// Nor is it once the request is canceled: that is waited for from
+		// the cancel.
+		if r.State == string(server.UpgradePaused) && r.CancelAt.Valid && store.Time(r.CancelAt.Int64).After(heard) {
+			heard = store.Time(r.CancelAt.Int64)
 		}
 		end := heard.Add(lost)
 		// A canceled request the agent keeps running is followed for its

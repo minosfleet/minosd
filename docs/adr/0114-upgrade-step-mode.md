@@ -38,3 +38,6 @@ not rebooted.
 
 Later: a run handed to the standby pod is taken over at once, not after
 two minutes ([0121](0121-own-machine-handed-to-the-standby.md)).
+
+Later: 2026-12-22: a canceled pause waits ten minutes for its agent from
+the cancel, not from the agent's last word before a long pause.
