@@ -931,6 +931,10 @@ describe("a machine the configuration does not cover", () => {
     hub();
     const { unmount } = show("/clusters/cl-a/intent?view=differences");
     expect((await screen.findByRole("link", { name: "Import alpha-w-001…" })).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import?add=mc-2");
+    // The whole form's own doors stay away: for settings that page is the import of the
+    // whole cluster, which replaces the text and every layer.
+    expect(screen.queryByRole("link", { name: "Compare with the cluster" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Take it into the configuration…" })).toBeNull();
     unmount();
     declared = { ...declared, descriptionVersion: 3 };
     show("/clusters/cl-a/intent?view=differences");

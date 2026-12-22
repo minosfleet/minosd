@@ -376,7 +376,7 @@ func (s *Server) planResolution(ctx context.Context, clusterID, importID string,
 		return nil, nil, 0, fmt.Errorf("config import %s: reading: %w", row.ID, err)
 	}
 	if isSettings(&set.ClusterIntent) {
-		return planAdd(set, machines, reading, row.ReadAt.Int64, body)
+		return planAdd(ctx, set, machines, reading, row.ReadAt.Int64, body)
 	}
 	parts, err := set.wholeParts()
 	if err != nil {

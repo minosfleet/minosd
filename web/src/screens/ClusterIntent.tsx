@@ -265,7 +265,8 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
   ).size;
   // The machines of the version that differ from it now: each gets a band with what can be done
   // about it, when something can (the table below says the rest).
-  const takeIn = Boolean(covers && operator && c.attachment.configImport === "allowed");
+  // A value of a machine is taken into the whole form alone: an import of settings is saved whole.
+  const takeIn = intent.form === "whole" && operator && c.attachment.configImport === "allowed";
   const differing =
     live && (takeIn || canStart)
       ? (reports.data?.items ?? []).filter((r) => r.comparison === "current" && !notCovered(r.machineId) && ["differs", "absent", "extra", "invalid"].includes(worstOf(r)))
@@ -320,7 +321,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
               <Icon name="history" />
               History
             </Link>
-            {operator && covers && c.attachment.configImport === "allowed" && (
+            {takeIn && (
               // The differences come from a fresh read of the machines: 5A's table.
               <Link className="btn" to={`/clusters/${c.id}/intent/config-import`}>
                 Compare with the cluster

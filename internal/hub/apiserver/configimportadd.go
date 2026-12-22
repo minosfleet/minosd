@@ -1,6 +1,8 @@
 package apiserver
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -24,11 +26,17 @@ var notRenderedWords = map[string]string{
 	"notReached": "no part of the configuration reaches it",
 	"unknown":    "the configuration has layers by labels or by a machine's keys, which an import does not render: import the whole cluster again, or describe the machine",
 	"noCluster":  "the read gave no control plane to make Talos's defaults from: import again with a control plane",
+	"unmerged":   "the parts that reach it set a value otherwise than Talos would take them in turn: say it with !replace or !remove, then import again",
+	"keptAbsent": "the parts that reach it keep a value (!kept) this machine does not hold: put that value in a layer of the machines that hold it",
+	"talosKeeps": "the parts that reach it take out a value Talos gives this machine again: take that removal out, or leave the machine out",
+	"privateKey": "it holds a private key where Talos marks no secret: move it out of the configuration first",
+	"tooLarge":   "its configuration is larger than the hub takes",
+	"unreadable": "its configuration cannot be read as an import reads it",
 }
 
 // planAdd computes a resolution of an intent of the settings form: only
 // machines to add. set and the reading are of one read of the store.
-func planAdd(set intentSet, machines []server.Machine, reading intent.ImportReading, readAt int64, body server.ConfigImportResolution) (*resolution, *server.ConfigImportProblem, int, error) {
+func planAdd(ctx context.Context, set intentSet, machines []server.Machine, reading intent.ImportReading, readAt int64, body server.ConfigImportResolution) (*resolution, *server.ConfigImportProblem, int, error) {
 	refuse := func(detail string, why server.ConfigImportConflict) (*resolution, *server.ConfigImportProblem, int, error) {
 		p := configImportProblem(detail, why)
 		return nil, &p, 409, nil
@@ -63,6 +71,9 @@ func planAdd(set intentSet, machines []server.Machine, reading intent.ImportRead
 	}
 	reach := intent.NewSetReach(kept, machines)
 	for _, id := range listOf(body.AddMachines) {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, 0, err
+		}
 		if slices.Contains(covered, id) || slices.Contains(out.added, id) {
 			return refuse("machine "+id+" is in the configuration already, or named twice", server.ConfigImportConflictMachineCovered)
 		}
@@ -85,6 +96,9 @@ func planAdd(set intentSet, machines []server.Machine, reading intent.ImportRead
 			return refuse(fmt.Sprintf("the import rendered version %d and the intent is at version %d: import again", m.RenderedVersion, set.Version), server.ConfigImportConflictIntentChanged)
 		}
 		own, err := wholeimport.SettingsOwn(m.Rendered, m.Text)
+		if errors.Is(err, wholeimport.ErrManyOwn) {
+			return refuse("machine "+id+" holds too much otherwise than the version renders it for a layer of its own: save a new import instead", server.ConfigImportConflictNotResolved)
+		}
 		if err != nil {
 			// The error may quote the configuration: it is not passed on.
 			return refuse("no layer of its own gives machine "+id+" what it holds: save a new import instead", server.ConfigImportConflictNotResolved)

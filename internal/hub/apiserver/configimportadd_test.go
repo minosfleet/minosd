@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -149,12 +150,18 @@ func TestAJoinedMachineIsRefusedByName(t *testing.T) {
 		add    func(ids []string) []string
 		want   server.ConfigImportConflict
 	}{
-		"covered already":    {add: func(ids []string) []string { return ids[:1] }, want: server.ConfigImportConflictMachineCovered},
-		"not read":           {add: func([]string) []string { return []string{"m-nowhere"} }, want: server.ConfigImportConflictMachineNotRead},
-		"named twice":        {add: func(ids []string) []string { return []string{ids[2], ids[2]} }, want: server.ConfigImportConflictMachineCovered},
-		"covered by keys":    {change: func(r *store.ClusterIntent) { r.CoversBy, r.MachineIds = store.CoversMatch, store.NullString(nil) }, want: server.ConfigImportConflictNotResolved},
-		"not rendered":       {third: func(m view.ImportMachine) view.ImportMachine { m.Rendered, m.RenderedReason = "", "unknown"; return m }, want: server.ConfigImportConflictNotResolved},
-		"an older agent":     {third: func(m view.ImportMachine) view.ImportMachine { m.Rendered = ""; return m }, want: server.ConfigImportConflictNotCompared},
+		"covered already": {add: func(ids []string) []string { return ids[:1] }, want: server.ConfigImportConflictMachineCovered},
+		"not read":        {add: func([]string) []string { return []string{"m-nowhere"} }, want: server.ConfigImportConflictMachineNotRead},
+		"named twice":     {add: func(ids []string) []string { return []string{ids[2], ids[2]} }, want: server.ConfigImportConflictMachineCovered},
+		"covered by keys": {change: func(r *store.ClusterIntent) { r.CoversBy, r.MachineIds = store.CoversMatch, store.NullString(nil) }, want: server.ConfigImportConflictNotResolved},
+		"not rendered":    {third: func(m view.ImportMachine) view.ImportMachine { m.Rendered, m.RenderedReason = "", "unknown"; return m }, want: server.ConfigImportConflictNotResolved},
+		"an older agent":  {third: func(m view.ImportMachine) view.ImportMachine { m.Rendered = ""; return m }, want: server.ConfigImportConflictNotCompared},
+		"too much of its own": {third: func(m view.ImportMachine) view.ImportMachine {
+			for i := range 2001 {
+				m.Text += fmt.Sprintf("    k%d: \"1\"\n", i)
+			}
+			return m
+		}, want: server.ConfigImportConflictNotResolved},
 		"rendered before":    {third: func(m view.ImportMachine) view.ImportMachine { m.RenderedVersion = 9; return m }, want: server.ConfigImportConflictIntentChanged},
 		"cannot be compared": {third: func(m view.ImportMachine) view.ImportMachine { m.Rendered = "machine: [\n"; return m }, want: server.ConfigImportConflictNotResolved},
 	} {
@@ -176,5 +183,50 @@ func TestAJoinedMachineIsRefusedByName(t *testing.T) {
 				t.Errorf("a refusal wrote version %d, layers %q", row.Version, h.layersOf())
 			}
 		})
+	}
+}
+
+// The parts that would reach the machine are held to what it holds before
+// they are written: a layer of its own already there that gives what the
+// machine does not hold is not kept silently.
+func TestAJoinedMachineWhoseLayerGivesWhatItDoesNotHold(t *testing.T) {
+	h, add := addHub(t, nil, view.ImportMachine{Rendered: addRendered, RenderedVersion: 1, Text: addRendered + "    vm.own: \"1\"\n"})
+	h.write(func(q store.Queries) error {
+		return q.PutIntentLayer(h.ctx, store.IntentLayer{ID: "ly-3", ClusterID: "cl-1", Target: `{"kind":"machine","machineId":"` + h.ids[2] + `"}`,
+			Patches: "machine:\n  sysctls:\n    vm.stale: \"1\"\n", SavedByKind: "anonymous", Etag: "e"})
+	})
+	p, ok := add(h.ids[2]).(server.ResolveConfigImport409ApplicationProblemPlusJSONResponse)
+	if !ok || p.Conflict != server.ConfigImportConflictNotResolved || h.intentRow().Version != 1 {
+		t.Errorf("%#v", add(h.ids[2]))
+	}
+}
+
+// The layer passes the checks of any saved settings: a machine that holds
+// what no settings may say is refused, 422, with the place.
+func TestAJoinedMachineWhoseValueSettingsMayNotSay(t *testing.T) {
+	h, add := addHub(t, nil, view.ImportMachine{Rendered: addRendered, RenderedVersion: 1,
+		Text: addRendered + "  ca:\n    crt: bm90IGEga2V5\n"})
+	if _, ok := add(h.ids[2]).(server.ResolveConfigImport422ApplicationProblemPlusJSONResponse); !ok || h.intentRow().Version != 1 {
+		t.Errorf("%#v", add(h.ids[2]))
+	}
+}
+
+// Settings take whole machines in, not single values; and an intent that
+// holds a text the hub refuses now is saved again first.
+func TestWhatTheSettingsDoNotTakeFromARead(t *testing.T) {
+	good := view.ImportMachine{Text: addRendered, Rendered: addRendered, RenderedVersion: 1}
+	h, _ := addHub(t, nil, good)
+	key := "k-take"
+	resp, err := h.s.ResolveConfigImport(auth.WithPrincipal(h.ctx, &auth.Principal{Kind: auth.KindUser, UserID: "us-1", Grants: []auth.Grant{{Role: auth.Operator, Clusters: []string{"cl-1"}}}}),
+		server.ResolveConfigImportRequestObject{ClusterId: "cl-1", Id: "ci-1", Params: server.ResolveConfigImportParams{IdempotencyKey: &key},
+			Body: &server.ConfigImportResolution{IntentVersion: 1, AddMachines: &[]string{h.ids[2]},
+				Take: &[]server.ConfigImportTake{{MachineIds: h.ids[:1], Document: "/v1alpha1", Path: "machine.sysctls"}}}})
+	if p, ok := resp.(server.ResolveConfigImport409ApplicationProblemPlusJSONResponse); err != nil || !ok || p.Conflict != server.ConfigImportConflictNotWhole {
+		t.Errorf("a value to take: %v %#v", err, resp)
+	}
+
+	h, add := addHub(t, func(r *store.ClusterIntent) { r.Patches = "machine:\n  token: abcdef.0123456789abcdef\n" }, good)
+	if p, ok := add(h.ids[2]).(server.ResolveConfigImport409ApplicationProblemPlusJSONResponse); !ok || p.Conflict != server.ConfigImportConflictNotResolved || h.intentRow().Version != 1 {
+		t.Errorf("a text the hub refuses: %#v", add(h.ids[2]))
 	}
 }

@@ -1,13 +1,24 @@
 package wholeimport
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/intent/settingsmerge"
 	"github.com/minosfleet/minosd/internal/talosbase"
 )
+
+// maxOwn bounds the values SettingsOwn writes: a machine that differs in
+// more is another machine, and its import is the way. As many as the whole
+// form's resolution takes for one machine.
+const maxOwn = 2 * intent.MaxPaths
+
+// ErrManyOwn says that a machine differs in more than maxOwn places.
+var ErrManyOwn = fmt.Errorf("wholeimport: the machine differs in more than %d places", maxOwn)
 
 // SettingsOwn is the settings text that, set over what an intent of the
 // settings form renders for a machine (rendered: Talos's base and the
@@ -18,66 +29,148 @@ import (
 // out (!remove), and a value that stays on the machine is `!kept`. "" when
 // the machine is as rendered. The text is held to its purpose before it is
 // given: set over rendered, it leaves nothing that differs; else ErrEdit.
+// The two texts are an agent's: the work grows with their length, not with
+// its square, and ends at maxOwn values.
 func SettingsOwn(rendered, machine string) (string, error) {
 	r, err := Render([]Layer{{Text: rendered}})
 	if err != nil {
 		return "", err
 	}
+	if differs, err := Compare(r, machine); err != nil {
+		return "", err
+	} else if len(differs) > maxOwn {
+		return "", ErrManyOwn
+	}
 	diffs, err := CompareValues(r, machine)
+	if err != nil || len(diffs) == 0 {
+		return "", err
+	}
+	theirs, err := newHeaders(r.Text)
 	if err != nil {
 		return "", err
 	}
-	own := ""
-	whole := map[string]bool{}         // documents set or taken out whole
-	written := map[string][][]string{} // the paths written, by document
+	its, err := newHeaders(machine)
+	if err != nil {
+		return "", err
+	}
+	own := &texts{}
+	docs := map[string]*yaml.Node{} // the documents of own; nil: taken or set whole
 	for _, v := range diffs {
 		if v.Path.Path != "" {
 			continue
 		}
-		whole[v.Path.Document] = true
+		m, err := theirs.deletion(v.Path.Document)
 		if v.Cluster != "" {
-			own, err = AddDocument(own, v.Cluster)
-		} else {
-			own, err = DeleteDocument(own, v.Path.Document, r.Text)
+			m, err = oneNode(v.Cluster)
 		}
 		if err != nil {
 			return "", err
 		}
+		own.docs = append(own.docs, m)
+		docs[v.Path.Document] = nil
 	}
+	written := map[string]bool{} // the places written, by document and names
 	for _, v := range diffs {
-		doc := v.Path.Document
-		if v.Path.Path == "" || whole[doc] {
+		id := v.Path.Document
+		m, made := docs[id]
+		if v.Path.Path == "" || made && m == nil {
 			continue
 		}
 		names := v.Names
 		if len(v.AtNames) > 0 {
 			names = v.AtNames
 		}
-		if slices.ContainsFunc(written[doc], func(at []string) bool { return len(at) <= len(names) && slices.Equal(at, names[:len(at)]) }) {
+		if underWritten(written, id, names) {
 			continue
 		}
-		value, source := "!remove\n", r.Text
+		value, from := &yaml.Node{Kind: yaml.ScalarNode, Tag: talosbase.RemoveTag}, theirs
 		if v.Cluster != "" {
-			if value, err = settingOf(v.Cluster); err != nil {
+			if value, err = settingOf(v.Cluster, v.Hub != ""); err != nil {
 				return "", err
 			}
-			source = machine
+			from = its
 		}
-		if own, err = SetField(own, doc, names, value, source); err != nil {
-			return "", err
+		if !made {
+			header, err := from.of(id)
+			if err != nil {
+				return "", err
+			}
+			m = &yaml.Node{Kind: yaml.MappingNode, Content: header}
+			own.docs, docs[id] = append(own.docs, m), m
 		}
-		written[doc] = append(written[doc], names)
+		setAt(m, names, value)
+		written[placeKey(id, names)] = true
 	}
-	if own == "" {
-		return "", nil
+	for _, m := range own.docs {
+		// A settings text names the machine configuration's document by
+		// having no kind.
+		if keyIndex(m, "kind") < 0 {
+			removeKey(m, "version")
+		}
 	}
-	if own, err = withoutVersion(own); err != nil {
+	text, err := own.write()
+	if err != nil {
 		return "", err
 	}
-	if !SettingsGive(r.Text, own, machine) {
+	if !SettingsGive(r.Text, text, machine) {
 		return "", ErrEdit
 	}
-	return own, nil
+	return text, nil
+}
+
+func placeKey(id string, names []string) string {
+	return id + "\x00" + strings.Join(names, "\x00")
+}
+
+// underWritten says whether names, or a place above it, is written.
+func underWritten(written map[string]bool, id string, names []string) bool {
+	for i := 1; i <= len(names); i++ {
+		if written[placeKey(id, names[:i])] {
+			return true
+		}
+	}
+	return false
+}
+
+// headers are the header fields of a text's documents, by id.
+type headers map[string][]*yaml.Node
+
+func newHeaders(text string) (headers, error) {
+	t, err := readTexts(text)
+	if err != nil {
+		return nil, err
+	}
+	out, tab := headers{}, newTable(len(t.docs))
+	for _, m := range t.docs {
+		d, err := tab.docOf(m)
+		if err != nil {
+			return nil, err
+		}
+		out[d.id] = d.header
+	}
+	return out, nil
+}
+
+func (h headers) of(id string) ([]*yaml.Node, error) {
+	from, ok := h[id]
+	if !ok {
+		return nil, ErrEdit
+	}
+	out := make([]*yaml.Node, len(from))
+	for i, n := range from {
+		c := *n
+		out[i] = &c
+	}
+	return out, nil
+}
+
+// deletion is the document id as a settings text takes it out.
+func (h headers) deletion(id string) (*yaml.Node, error) {
+	header, err := h.of(id)
+	if err != nil {
+		return nil, err
+	}
+	return &yaml.Node{Kind: yaml.MappingNode, Content: append(header, scalarKey("$patch"), &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "delete"})}, nil
 }
 
 // SettingsGive says whether settings set over a machine's rendering give
@@ -92,38 +185,59 @@ func SettingsGive(rendered, settings, machine string) bool {
 		return false
 	}
 	left, err := Compare(r, machine)
-	return err == nil && len(left) == 0
+	if err != nil || len(left) == 0 {
+		return err == nil
+	}
+	if len(left) > maxOwn {
+		return false
+	}
+	// An argument set to nothing: Talos writes it as a null.
+	values, err := CompareValues(r, machine)
+	return err == nil && !slices.ContainsFunc(values, func(v Valued) bool { return v.Hub != "\"\"\n" || v.Cluster != "null\n" })
 }
 
-// withoutVersion takes the version field out of the machine configuration's
-// document: a settings text names that document by having no kind.
-func withoutVersion(text string) (string, error) {
-	t, err := readTexts(text)
-	if err != nil {
-		return "", err
-	}
-	for _, m := range t.docs {
-		if keyIndex(m, "kind") < 0 {
-			removeKey(m, "version")
-		}
-	}
-	return t.write()
-}
-
-// settingOf writes a value as a setting: a list or a map replaces what is
-// there whole, where Talos would add to it.
-func settingOf(value string) (string, error) {
+func oneNode(value string) (*yaml.Node, error) {
 	var d yaml.Node
 	if err := yaml.Unmarshal([]byte(value), &d); err != nil || len(d.Content) != 1 {
-		return "", ErrEdit
+		return nil, ErrEdit
 	}
-	n := d.Content[0]
-	if n.Kind != yaml.MappingNode && n.Kind != yaml.SequenceNode {
-		return value, nil
+	return d.Content[0], nil
+}
+
+// settingOf writes a value as a setting. A list or a map replaces what is
+// there whole, where Talos would add to it; so does a value that is Talos's
+// nothing (0, false, "") over one that is there (over), which Talos's merge
+// would leave.
+func settingOf(value string, over bool) (*yaml.Node, error) {
+	n, err := oneNode(value)
+	if err != nil {
+		return nil, err
 	}
-	n.Tag = talosbase.ReplaceTag
-	b, err := yaml.Marshal(n)
-	return string(b), err
+	switch {
+	case n.Kind == yaml.MappingNode || n.Kind == yaml.SequenceNode:
+		n.Tag = talosbase.ReplaceTag
+	case over && isZero(n):
+		if n.Tag == "!!null" {
+			// Talos writes an argument with an empty value as a null.
+			n.Value, n.Style = "", yaml.DoubleQuotedStyle
+		}
+		n.Tag = talosbase.ReplaceTag
+	}
+	return n, nil
+}
+
+// isZero says whether a scalar is what Talos's merge takes for no value.
+func isZero(n *yaml.Node) bool {
+	switch n.Tag {
+	case "!!null":
+		return true
+	case "!!str":
+		return n.Value == ""
+	case "!!int", "!!float", "!!bool":
+		var v any
+		return n.Decode(&v) == nil && (v == 0 || v == 0.0 || v == false)
+	}
+	return false
 }
 
 // setOver is text with settings set over it, node by node: what SettingsOwn

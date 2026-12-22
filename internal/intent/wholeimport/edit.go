@@ -158,16 +158,22 @@ func SetField(text, id string, names []string, value, source string) (string, er
 	if err != nil {
 		return "", err
 	}
+	setAt(m, names, v.Content[0])
+	return t.write()
+}
+
+// setAt puts v at the field names under m, as SetField says.
+func setAt(m *yaml.Node, names []string, v *yaml.Node) {
 	removeKey(m, "$patch")
 	for k, name := range names {
 		i := keyIndex(m, name)
 		if k == len(names)-1 {
 			if i < 0 {
-				m.Content = append(m.Content, scalarKey(name), v.Content[0])
+				m.Content = append(m.Content, scalarKey(name), v)
 			} else {
-				m.Content[i+1] = v.Content[0]
+				m.Content[i+1] = v
 			}
-			break
+			return
 		}
 		if i < 0 {
 			next := &yaml.Node{Kind: yaml.MappingNode}
@@ -181,7 +187,6 @@ func SetField(text, id string, names []string, value, source string) (string, er
 		m = m.Content[i+1]
 		removeKey(m, "$patch")
 	}
-	return t.write()
 }
 
 func removeKey(m *yaml.Node, name string) bool {

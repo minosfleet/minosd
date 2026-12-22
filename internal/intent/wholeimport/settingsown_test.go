@@ -1,6 +1,9 @@
 package wholeimport
 
 import (
+	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/minosfleet/minosd/internal/intent"
@@ -41,5 +44,24 @@ func TestSettingsOwn(t *testing.T) {
 		if _, why := intent.CheckSettings(got, intent.TalosRedaction); why != "" {
 			t.Errorf("%s: a save would refuse it: %s", name, why)
 		}
+	}
+}
+
+// A machine that differs in more than maxOwn places is refused by a name of
+// its own, before anything is written; one at the bound is taken.
+func TestSettingsOwnIsBounded(t *testing.T) {
+	text := func(n int, value string) string {
+		var b strings.Builder
+		b.WriteString(ownHead + "  sysctls:\n")
+		for i := range n {
+			fmt.Fprintf(&b, "    k%d: %q\n", i, value)
+		}
+		return b.String()
+	}
+	if own, err := SettingsOwn(text(maxOwn, "1"), text(maxOwn, "2")); err != nil || strings.Count(own, "\n") != maxOwn+2 {
+		t.Errorf("at the bound: %v, %d lines", err, strings.Count(own, "\n"))
+	}
+	if _, err := SettingsOwn(text(maxOwn+1, "1"), text(maxOwn+1, "2")); !errors.Is(err, ErrManyOwn) {
+		t.Errorf("past the bound: %v", err)
 	}
 }
