@@ -41,3 +41,6 @@ refused.
   apply's state in the list as well; not done.
 
 Later: absent counts as differing.
+
+Later: 2026-12-22: each cluster is read in its own transaction and counted
+before the next.
