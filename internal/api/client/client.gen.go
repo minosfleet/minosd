@@ -8523,7 +8523,7 @@ type ListFleetApplyRequestsParams struct {
 	// PageSize Maximum number of items on the page.
 	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 
-	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
 	Cursor *PageParamsCursor    `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Sort   *ApplyRequestSort    `form:"sort,omitempty" json:"sort,omitempty"`
 	State  *[]ApplyRequestState `form:"state,omitempty" json:"state,omitempty"`
@@ -8534,7 +8534,7 @@ type ListAuditEventsParams struct {
 	// PageSize Maximum number of items on the page.
 	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 
-	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
 	Cursor       *PageParamsCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Sort         *AuditEventSort   `form:"sort,omitempty" json:"sort,omitempty"`
 	Action       *[]string         `form:"action,omitempty" json:"action,omitempty"`
@@ -8560,7 +8560,7 @@ type ListChangesParams struct {
 	// PageSize Maximum number of items on the page.
 	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 
-	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
 	Cursor    *PageParamsCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Sort      *ChangeSort       `form:"sort,omitempty" json:"sort,omitempty"`
 	ClusterId *[]string         `form:"clusterId,omitempty" json:"clusterId,omitempty"`
@@ -8586,7 +8586,7 @@ type ListClustersParams struct {
 	// PageSize Maximum number of items on the page.
 	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 
-	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
 	Cursor *PageParamsCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Sort   *ClusterSort      `form:"sort,omitempty" json:"sort,omitempty"`
 
@@ -8627,7 +8627,7 @@ type ListClusterAccessParams struct {
 	// PageSize Maximum number of items on the page.
 	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 
-	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
 	Cursor *PageParamsCursor  `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Sort   *ClusterAccessSort `form:"sort,omitempty" json:"sort,omitempty"`
 }
@@ -8637,7 +8637,7 @@ type ListAgentUpdatesParams struct {
 	// PageSize Maximum number of items on the page.
 	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 
-	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
 	Cursor *PageParamsCursor   `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Sort   *AgentUpdateSort    `form:"sort,omitempty" json:"sort,omitempty"`
 	State  *[]AgentUpdateState `form:"state,omitempty" json:"state,omitempty"`
@@ -8662,7 +8662,7 @@ type ListApplyRequestsParams struct {
 	// PageSize Maximum number of items on the page.
 	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 
-	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
 	Cursor *PageParamsCursor    `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Sort   *ApplyRequestSort    `form:"sort,omitempty" json:"sort,omitempty"`
 	State  *[]ApplyRequestState `form:"state,omitempty" json:"state,omitempty"`
@@ -8687,7 +8687,7 @@ type ListAttachLinksParams struct {
 	// PageSize Maximum number of items on the page.
 	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 
-	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
 	Cursor *PageParamsCursor  `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Sort   *AttachLinkSort    `form:"sort,omitempty" json:"sort,omitempty"`
 	State  *[]AttachLinkState `form:"state,omitempty" json:"state,omitempty"`
@@ -8712,7 +8712,7 @@ type ListConfigImportsParams struct {
 	// PageSize Maximum number of items on the page.
 	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 
-	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
 	Cursor *PageParamsCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Sort   *ConfigImportSort `form:"sort,omitempty" json:"sort,omitempty"`
 }
@@ -8799,7 +8799,7 @@ type ListClusterHistoryParams struct {
 	// PageSize Maximum number of items on the page.
 	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 
-	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
 	Cursor *PageParamsCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Sort   *HistorySort      `form:"sort,omitempty" json:"sort,omitempty"`
 
@@ -8849,7 +8849,7 @@ type ListIntentLayersParams struct {
 	// PageSize Maximum number of items on the page.
 	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 
-	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
 	Cursor *PageParamsCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Sort   *IntentLayerSort  `form:"sort,omitempty" json:"sort,omitempty"`
 }
@@ -8902,7 +8902,7 @@ type ListIntentPathsParams struct {
 	// PageSize Maximum number of items on the page.
 	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 
-	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
 	Cursor   *PageParamsCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Sort     *IntentPathSort   `form:"sort,omitempty" json:"sort,omitempty"`
 	Document *[]string         `form:"document,omitempty" json:"document,omitempty"`
@@ -8919,7 +8919,7 @@ type ListIntentReportsParams struct {
 	// PageSize Maximum number of items on the page.
 	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 
-	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
 	Cursor     *PageParamsCursor   `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Sort       *IntentReportSort   `form:"sort,omitempty" json:"sort,omitempty"`
 	MachineId  *[]string           `form:"machineId,omitempty" json:"machineId,omitempty"`
@@ -8945,7 +8945,7 @@ type ListClusterIntentVersionsParams struct {
 	// PageSize Maximum number of items on the page.
 	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 
-	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
 	Cursor *PageParamsCursor  `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Sort   *IntentVersionSort `form:"sort,omitempty" json:"sort,omitempty"`
 }
@@ -8955,7 +8955,7 @@ type ListJoinTokensParams struct {
 	// PageSize Maximum number of items on the page.
 	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 
-	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
 	Cursor *PageParamsCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Sort   *JoinTokenSort    `form:"sort,omitempty" json:"sort,omitempty"`
 	State  *[]JoinTokenState `form:"state,omitempty" json:"state,omitempty"`
@@ -8988,7 +8988,7 @@ type ListClusterMachinesParams struct {
 	// PageSize Maximum number of items on the page.
 	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 
-	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
 	Cursor       *PageParamsCursor           `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Sort         *MachineFiltersSort         `form:"sort,omitempty" json:"sort,omitempty"`
 	Hostname     *MachineFiltersHostname     `form:"hostname,omitempty" json:"hostname,omitempty"`
@@ -9022,7 +9022,7 @@ type ListUpgradeRequestsParams struct {
 	// PageSize Maximum number of items on the page.
 	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 
-	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
 	Cursor *PageParamsCursor      `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Sort   *UpgradeRequestSort    `form:"sort,omitempty" json:"sort,omitempty"`
 	State  *[]UpgradeRequestState `form:"state,omitempty" json:"state,omitempty"`
@@ -9070,7 +9070,7 @@ type ListGroupsParams struct {
 	// PageSize Maximum number of items on the page.
 	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 
-	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
 	Cursor *PageParamsCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Sort   *GroupSort        `form:"sort,omitempty" json:"sort,omitempty"`
 
@@ -9086,7 +9086,7 @@ type ListMachinesParams struct {
 	// PageSize Maximum number of items on the page.
 	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 
-	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
 	Cursor       *PageParamsCursor           `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Sort         *MachineFiltersSort         `form:"sort,omitempty" json:"sort,omitempty"`
 	Hostname     *MachineFiltersHostname     `form:"hostname,omitempty" json:"hostname,omitempty"`
@@ -9107,7 +9107,7 @@ type ListNotificationsParams struct {
 	// PageSize Maximum number of items on the page.
 	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 
-	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
 	Cursor *PageParamsCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Sort   *NotificationSort `form:"sort,omitempty" json:"sort,omitempty"`
 }
@@ -9125,7 +9125,7 @@ type ListOperationsParams struct {
 	// PageSize Maximum number of items on the page.
 	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 
-	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
 	Cursor   *PageParamsCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Sort     *OperationSort    `form:"sort,omitempty" json:"sort,omitempty"`
 	Kind     *[]OperationKind  `form:"kind,omitempty" json:"kind,omitempty"`
@@ -9138,7 +9138,7 @@ type ListRoleBindingsParams struct {
 	// PageSize Maximum number of items on the page.
 	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 
-	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
 	Cursor      *PageParamsCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Sort        *RoleBindingSort  `form:"sort,omitempty" json:"sort,omitempty"`
 	SubjectKind *[]SubjectKind    `form:"subjectKind,omitempty" json:"subjectKind,omitempty"`
@@ -9182,7 +9182,7 @@ type ListTokensParams struct {
 	// PageSize Maximum number of items on the page.
 	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 
-	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
 	Cursor    *PageParamsCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Sort      *TokenSort        `form:"sort,omitempty" json:"sort,omitempty"`
 	Role      *[]Role           `form:"role,omitempty" json:"role,omitempty"`
@@ -9208,7 +9208,7 @@ type ListUsersParams struct {
 	// PageSize Maximum number of items on the page.
 	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 
-	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
 	Cursor   *PageParamsCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Sort     *UserSort         `form:"sort,omitempty" json:"sort,omitempty"`
 	Issuer   *[]string         `form:"issuer,omitempty" json:"issuer,omitempty"`

@@ -81,8 +81,8 @@ alias CommonErrors =
 //   prefix (`pathPrefix`, `namePrefix`), a time window (`since`, at or after; `until`,
 //   before) and `label`, a selector whose comma-separated requirements must
 //   all hold. The list-convention lint rule enforces this.
-// - A cursor is bound to the sort and the filters it was made with; reusing
-//   it with others gives 400.
+// - A cursor is bound to the list, the sort and the filters it was made with;
+//   reusing it with others gives 400.
 
 /** Paging parameters of every list. */
 model PageParams {
@@ -92,7 +92,7 @@ model PageParams {
   @maxValue(200)
   pageSize?: int32 = 50;
 
-  /** The nextCursor of the previous page. Valid only with the same sort and filters. */
+  /** The nextCursor of the previous page. Valid only for the same list, with the same sort and filters. */
   @query
   @minLength(1)
   @maxLength(2048)

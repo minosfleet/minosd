@@ -7837,7 +7837,7 @@ components:
       name: cursor
       in: query
       required: false
-      description: The nextCursor of the previous page. Valid only with the same sort and filters.
+      description: The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
       schema:
         type: string
         minLength: 1

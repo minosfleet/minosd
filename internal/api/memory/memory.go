@@ -368,8 +368,16 @@ type cursor struct {
 	ID  string `json:"i"`
 }
 
+// bad says whether a cursor is not one of a request of the signature sig. No
+// key or id holds a NUL, and PostgreSQL refuses one in the text it is asked
+// to compare.
+func (c cursor) bad(sig string) bool {
+	return c.Sig != sig || strings.ContainsRune(c.Key+c.ID, 0)
+}
+
 // signature identifies a list request without its paging parameters, so that
-// a cursor is used only with the sort and filters it was made with.
+// a cursor is used only with the list (by the type of its parameters), the
+// sort and the filters it was made with.
 func signature(params any, parents ...string) string {
 	b, err := json.Marshal(params)
 	if err != nil {
@@ -381,7 +389,7 @@ func signature(params any, parents ...string) string {
 	}
 	delete(m, "cursor")
 	delete(m, "pageSize")
-	return hashOf(m, parents)[:16]
+	return hashOf(fmt.Sprintf("%T", params), m, parents)[:16]
 }
 
 // timeKey renders a time so that the order of the strings is the order of the
@@ -418,7 +426,7 @@ func paginate[T any](items []T, id func(T) string, spec sortSpec[T], sig string,
 	if after != nil {
 		raw, err := base64.RawURLEncoding.DecodeString(*after)
 		var c cursor
-		if err != nil || json.Unmarshal(raw, &c) != nil || c.Sig != sig {
+		if err != nil || json.Unmarshal(raw, &c) != nil || c.bad(sig) {
 			return nil, nil, errBadCursor
 		}
 		for start < len(items) && !less(c.Key, c.ID, spec.key(items[start]), id(items[start])) {

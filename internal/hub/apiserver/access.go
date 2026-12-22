@@ -1260,10 +1260,9 @@ func (s *Server) ListAuditEvents(ctx context.Context, req server.ListAuditEvents
 	}
 	sig := signature(p)
 	if p.Cursor != nil {
-		raw, err := base64.RawURLEncoding.DecodeString(*p.Cursor)
-		var c cursor
-		if err != nil || json.Unmarshal(raw, &c) != nil || c.Sig != sig {
-			return bad(errBadCursor)
+		c, err := readCursor(*p.Cursor, sig)
+		if err != nil {
+			return bad(err)
 		}
 		at, err := time.Parse(timeKeyLayout, c.Key)
 		if err != nil {
