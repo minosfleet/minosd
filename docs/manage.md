@@ -117,7 +117,8 @@ hub: patches, a whole import or settings.
   keeps Apply closed, also a field Talos refuses beside a document the
   machines hold.
 - **Comparison.** The agent compares each machine with what reaches it
-  and reports per path `matches`, `differs`, `absent` or `invalid`.
+  and reports per path `matches`, `differs`, `absent`, `invalid` or
+  `extra` (only the machine has it).
 
 **Refused as a secret:** any field Talos redacts (CA keys, tokens,
 service-account and encryption keys, registry credentials), a private
@@ -126,9 +127,9 @@ that names a registry credential (`auth`, `password`, `token`,
 `identitytoken`, `registrytoken`, `Authorization`, or `headers` under a
 registry). Put those in a `RegistryAuthConfig` with `talosctl`.
 
-**Your free text is stored as written.** Files, environments, manifests
-and extension configuration are your text; the hub does not judge them.
-Only operators and admins of the cluster read the text back.
+**Your free text is stored as written.** The hub does not judge
+files, environments, manifests and extension configuration. Only the
+cluster's operators and admins read them back.
 
 ## Apply requests
 
