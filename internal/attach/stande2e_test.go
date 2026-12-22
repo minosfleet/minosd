@@ -93,6 +93,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -1173,8 +1174,10 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 	// request Kubernetes's cleaner removed.
 	// oneCP: the stand has one control plane (set once its facts are read).
 	oneCP := false
+	virtualIP := os.Getenv("MINOSD_E2E_VIRTUAL_IP")
+	linkRequests := map[string]bool{} // filled by the virtual IP phase
 	churn := func(u string) bool {
-		return csrCleaned(u) || ((upgrade || kube || drain) && rebootChurn(u)) || ((kube || os.Getenv("MINOSD_E2E_SCEN_TALOS") == "1") && kubeChurn(u)) || (dns && dnsChurn(u)) || (apply && taintChurn(u)) ||
+		return csrCleaned(u) || (virtualIP != "" && linkChurn(u, linkRequests)) || ((upgrade || kube || drain) && rebootChurn(u)) || ((kube || os.Getenv("MINOSD_E2E_SCEN_TALOS") == "1") && kubeChurn(u)) || (dns && dnsChurn(u)) || (apply && taintChurn(u)) ||
 			// The apply phase's API server flag, on a stand of one control
 			// plane (standapply_test.go, step 1c).
 			(apply && oneCP && apiServerChurn(u)) ||
@@ -1645,7 +1648,7 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 			// runs the settings form's walk (standsettingsform_test.go) in
 			// place of the phase's own steps.
 			settingsForm: os.Getenv("MINOSD_E2E_SETTINGS_FORM") == "1",
-			virtualIP:    os.Getenv("MINOSD_E2E_VIRTUAL_IP")})
+			virtualIP:    virtualIP, linkRequests: linkRequests})
 
 		for _, n := range strings.Fields(string(mustKubectl(t, a, nil, "get", "pods", "--namespace", Namespace,
 			"--selector", "app.kubernetes.io/name="+AgentName, "-o", "jsonpath={.items[*].status.hostIP}"))) {
@@ -1842,6 +1845,48 @@ func freshTarget(out any) {
 	}
 }
 
+// kubeletRequest is a certificate request a node's kubelet made.
+type kubeletRequest struct {
+	name, node string
+	created    time.Time
+}
+
+// kubeletRequests reads the cluster's certificate requests and names the
+// node each is for, from the subject of the request itself: the requestor
+// of a kubelet's first one is only the bootstrap token.
+func kubeletRequests(t *testing.T, a *Access) []kubeletRequest {
+	t.Helper()
+	var list struct {
+		Items []struct {
+			Metadata struct {
+				Name              string    `json:"name"`
+				CreationTimestamp time.Time `json:"creationTimestamp"`
+			} `json:"metadata"`
+			Spec struct {
+				Request []byte `json:"request"`
+			} `json:"spec"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(mustKubectl(t, a, nil, "get", "csr", "-o", "json"), &list); err != nil {
+		t.Fatalf("the certificate requests cannot be read: %v", err)
+	}
+	var out []kubeletRequest
+	for _, i := range list.Items {
+		block, _ := pem.Decode(i.Spec.Request)
+		if block == nil {
+			continue
+		}
+		req, err := x509.ParseCertificateRequest(block.Bytes)
+		if err != nil {
+			continue
+		}
+		if node, ok := strings.CutPrefix(req.Subject.CommonName, "system:node:"); ok {
+			out = append(out, kubeletRequest{i.Metadata.Name, node, i.Metadata.CreationTimestamp})
+		}
+	}
+	return out
+}
+
 // logCSRs says who asked for each certificate signing request among the
 // differences, for which signer, when, and how it stands: a CSR is made by
 // a kubelet or another client of the cluster, and the log tells whose.
@@ -1851,6 +1896,9 @@ func logCSRs(t *testing.T, a *Access, differences []string) {
 		if strings.Contains(u, "certificatesigningrequests.certificates.k8s.io") {
 			t.Logf("the cluster's certificate signing requests:\n%s", mustKubectl(t, a, nil, "get", "csr", "-o",
 				"custom-columns=NAME:.metadata.name,REQUESTOR:.spec.username,SIGNER:.spec.signerName,CREATED:.metadata.creationTimestamp,CONDITIONS:.status.conditions[*].type"))
+			for _, c := range kubeletRequests(t, a) {
+				t.Logf("%s is for the node %s", c.name, c.node)
+			}
 			return
 		}
 	}

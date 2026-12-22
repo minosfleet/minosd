@@ -47,24 +47,45 @@ func taintChurn(u string) bool {
 		(at == ".metadata.annotations" || at == ".metadata.generation" || at == ".metadata.annotations, .metadata.generation")
 }
 
+// endpointStamps says whether a difference is an endpoint written again
+// with nothing of its addresses changed: kube-dns's Endpoints and
+// EndpointSlices with a new time of their last change, and the generation
+// of the default/kubernetes slice.
+func endpointStamps(u string) bool {
+	if u == "changed: endpointslices.discovery.k8s.io default/kubernetes at .metadata.generation" {
+		return true
+	}
+	if rest, ok := strings.CutPrefix(u, "changed: endpoints kube-system/kube-dns at "); ok {
+		return rest == ".metadata.annotations.endpoints.kubernetes.io/last-change-trigger-time"
+	}
+	rest, ok := strings.CutPrefix(u, "changed: endpointslices.discovery.k8s.io kube-system/kube-dns-")
+	if !ok {
+		return false
+	}
+	name, at, ok := strings.Cut(rest, " at ")
+	return ok && !strings.ContainsAny(name, " /") &&
+		(at == ".metadata.annotations.endpoints.kubernetes.io/last-change-trigger-time" || at == ".metadata.generation" ||
+			at == ".metadata.annotations.endpoints.kubernetes.io/last-change-trigger-time, .metadata.generation")
+}
+
+// linkChurn is what a machine's link cut and given back leaves (the
+// virtual IP phase): the endpoints written again, and the certificate
+// requests the machine's own kubelet made when it came back. own holds the
+// names of those requests, read in the phase before minosd's next write; a
+// request of another machine, or a later one, stays a difference.
+func linkChurn(u string, own map[string]bool) bool {
+	name, ok := strings.CutPrefix(u, "added: certificatesigningrequests.certificates.k8s.io /")
+	return ok && own[name] || endpointStamps(u)
+}
+
 // apiServerChurn is what the apply phase's API server flag on the only
 // control plane leaves after the flag was applied and the configuration
 // given back: the API server's mirror pod made again, with Talos's
 // configuration version of the restored flags, and the endpoints that
 // follow the API server. Nothing else of the pod, and no other pod.
 func apiServerChurn(u string) bool {
-	switch u {
-	case "changed: endpointslices.discovery.k8s.io default/kubernetes at .metadata.generation":
+	if endpointStamps(u) {
 		return true
-	}
-	if rest, ok := strings.CutPrefix(u, "changed: endpoints kube-system/kube-dns at "); ok {
-		return rest == ".metadata.annotations.endpoints.kubernetes.io/last-change-trigger-time"
-	}
-	if rest, ok := strings.CutPrefix(u, "changed: endpointslices.discovery.k8s.io kube-system/kube-dns-"); ok {
-		name, at, ok := strings.Cut(rest, " at ")
-		return ok && !strings.ContainsAny(name, " /") &&
-			(at == ".metadata.annotations.endpoints.kubernetes.io/last-change-trigger-time" || at == ".metadata.generation" ||
-				at == ".metadata.annotations.endpoints.kubernetes.io/last-change-trigger-time, .metadata.generation")
 	}
 	rest, ok := strings.CutPrefix(u, "changed: pods kube-system/kube-apiserver-")
 	if !ok {
@@ -100,6 +121,27 @@ func TestAPIServerChurn(t *testing.T) {
 		if apiServerChurn(u) != want {
 			t.Errorf("apiServerChurn(%q) = %v, want %v", u, !want, want)
 		}
+	}
+}
+
+func TestLinkChurn(t *testing.T) {
+	own := map[string]bool{"csr-w5qnv": true}
+	for u, want := range map[string]bool{
+		"added: certificatesigningrequests.certificates.k8s.io /csr-w5qnv":                                                  true,
+		"added: certificatesigningrequests.certificates.k8s.io /csr-other":                                                  false,
+		"changed: certificatesigningrequests.certificates.k8s.io /csr-w5qnv at .status":                                     false,
+		"changed: endpointslices.discovery.k8s.io default/kubernetes at .metadata.generation":                               true,
+		"changed: endpoints kube-system/kube-dns at .metadata.annotations.endpoints.kubernetes.io/last-change-trigger-time": true,
+		"changed: endpoints kube-system/kube-dns at .subsets":                                                               false,
+		"changed: endpointslices.discovery.k8s.io kube-system/kube-dns-tx5z7 at .endpoints[0].addresses[0]":                 false,
+		"changed: pods kube-system/kube-apiserver-cp-1 at .metadata.uid":                                                    false,
+	} {
+		if linkChurn(u, own) != want {
+			t.Errorf("linkChurn(%q) = %v, want %v", u, !want, want)
+		}
+	}
+	if linkChurn("added: certificatesigningrequests.certificates.k8s.io /csr-w5qnv", nil) {
+		t.Error("a run that cut no link forgives a new certificate request")
 	}
 }
 
