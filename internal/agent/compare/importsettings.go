@@ -74,11 +74,12 @@ func settingsOf(out []linkclient.ConfigImportMachine, live []config.Provider, co
 	default:
 		use = ch.Contract
 	}
+	name := clusterNameOf(cp)
 	for i := range out {
 		if out[i].Reason != "" {
 			continue
 		}
-		text, why := machineSettings(live[i], out[i].Role, bundle, use)
+		text, why := machineSettings(live[i], out[i].Role, name, bundle, use)
 		if why != "" {
 			out[i].SettingsReason = why
 			continue
@@ -89,7 +90,7 @@ func settingsOf(out []linkclient.ConfigImportMachine, live []config.Provider, co
 
 // machineSettings is one machine's settings text, or the reason there is
 // none.
-func machineSettings(live config.Provider, role string, bundle *secrets.Bundle, use *config.VersionContract) (string, string) {
+func machineSettings(live config.Provider, role, clusterName string, bundle *secrets.Bundle, use *config.VersionContract) (string, string) {
 	if live == nil {
 		return "", linkclient.SettingsUnreadable
 	}
@@ -97,7 +98,7 @@ func machineSettings(live config.Provider, role string, bundle *secrets.Bundle, 
 	if role == "controlplane" {
 		r = machine.TypeControlPlane
 	}
-	in, err := talosbase.InputsOf(live, use)
+	in, err := talosbase.InputsIn(live, use, clusterName)
 	if err != nil {
 		return "", reasonOf(err)
 	}
@@ -123,6 +124,9 @@ func machineSettings(live config.Provider, role string, bundle *secrets.Bundle, 
 	}
 	if d.HoldsSecret {
 		return "", linkclient.SettingsSecretInSettings
+	}
+	if d.Sets, err = intent.WithoutIdentityNulls(d.Sets); err != nil {
+		return "", linkclient.SettingsUnreadable
 	}
 	text, err := talosbase.Text(d)
 	if err != nil {

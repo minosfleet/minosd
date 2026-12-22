@@ -230,5 +230,6 @@ later record that amends one is named in its "Later" paragraph.
 | [0227](0227-a-revert-of-settings-brings-them-back-whole.md) | A revert of settings brings the settings before back whole | 2026-12-22 | accepted |
 | [0228](0228-a-machine-that-joined-is-added-to-the-settings.md) | A machine that joined later is added to the settings from its read | 2026-12-22 | accepted |
 | [0229](0229-settings-written-by-hand-cover-no-machine.md) | Settings written by hand cover no machine until a read adds one | 2026-12-22 | accepted |
+| [0230](0230-settings-of-a-cluster-made-long-ago.md) | Every ordinary machine gives settings, whatever made it | 2026-12-22 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |

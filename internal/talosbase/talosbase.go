@@ -95,13 +95,27 @@ var kubeTag = regexp.MustCompile(`:v([0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*)(@sha
 // the cluster's name and endpoint, and the Kubernetes version its kubelet
 // runs. The contract is the caller's: no configuration records it.
 func InputsOf(live config.Provider, contract *config.VersionContract) (in Inputs, err error) {
+	return InputsIn(live, contract, "")
+}
+
+// InputsIn is InputsOf for a machine of the cluster of that name: before
+// Talos 1.8 a worker's configuration was generated without the cluster's
+// name, and the generator does not go without one. A name the
+// configuration holds wins.
+func InputsIn(live config.Provider, contract *config.VersionContract, clusterName string) (in Inputs, err error) {
 	defer func() {
 		if recover() != nil {
 			in, err = Inputs{}, ErrInternal
 		}
 	}()
 	cc := live.K8sClusterConfig()
-	if cc == nil || cc.ClusterName() == "" || cc.ClusterEndpoint() == nil {
+	if cc == nil || cc.ClusterEndpoint() == nil {
+		return Inputs{}, ErrNoIdentity
+	}
+	if name := cc.ClusterName(); name != "" {
+		clusterName = name
+	}
+	if clusterName == "" {
 		return Inputs{}, ErrNoIdentity
 	}
 	k := live.K8sKubeletConfig()
@@ -113,7 +127,7 @@ func InputsOf(live config.Provider, contract *config.VersionContract) (in Inputs
 		return Inputs{}, ErrNoIdentity
 	}
 	return Inputs{
-		ClusterName: cc.ClusterName(),
+		ClusterName: clusterName,
 		Endpoint:    cc.ClusterEndpoint().String(),
 		Kubernetes:  m[1],
 		Contract:    contract,
@@ -723,10 +737,11 @@ func Strip(c config.Provider, owned Owned) (p config.Provider, err error) {
 }
 
 // Own is c with each field owned names set as live holds it, in every
-// document both hold: the image fields upgrades own, which settings never
-// carry, taken from the machine when a configuration is rendered for it.
-// A field live does not hold stays as c holds it (a stripped base holds
-// none). Only a scalar is taken: an owned field is an image reference.
+// document both hold: the fields settings never carry (the images upgrades
+// own, a part of the cluster's identity), taken from the machine when a
+// configuration is rendered for it. A field live does not hold stays as c
+// holds it (a stripped base holds none). A text or a list is taken: no
+// owned field is of another kind.
 func Own(c, live config.Provider, owned Owned) (p config.Provider, err error) {
 	defer func() {
 		if recover() != nil {
@@ -757,7 +772,11 @@ func Own(c, live config.Provider, owned Owned) (p config.Provider, err error) {
 			if !ok {
 				continue
 			}
-			if _, scalar := v.(string); !scalar {
+			switch v.(type) {
+			case string, []any:
+			case nil:
+				continue
+			default:
 				return nil, ErrUnreadable
 			}
 			at := set

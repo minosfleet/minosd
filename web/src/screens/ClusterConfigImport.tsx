@@ -63,16 +63,17 @@ const reasonWords: Record<ConfigImportMachineReason, string> = {
   secretCopied: "a secret of Talos is also written elsewhere: nothing sent",
 };
 
-// Why a machine read gave no settings, as the agent or the hub names it.
+// Why a machine read gave no settings, as the agent or the hub names it, and what the owner can
+// do about it where something can be done.
 const settingsWords: Record<string, string> = {
-  noControlPlane: "no control plane was read to make Talos's defaults with",
-  noCleanContract: "its configuration is the defaults of no Talos version",
-  unknownContract: "it was not read against the Talos version asked, or the hub does not know that version",
-  secretInSettings: "a secret would be among its settings",
-  identityInSettings: "the cluster's identity would be among its settings",
-  tooLarge: "its settings are too large to send",
-  notFixpoint: "Talos's defaults with its settings do not give back what it runs",
-  unreadable: "its defaults could not be made",
+  noControlPlane: "no control plane was read to make Talos's defaults with. Import again when one answers",
+  noCleanContract: "a secret of the cluster stands where no Talos version's defaults keep it, such as an aescbc key of a 1.14 cluster. Settings cannot say it yet",
+  unknownContract: "it was not read against the Talos version asked, or the hub does not know that version. Read again with another version",
+  secretInSettings: "it holds a private key in a text of its own (a manifest, a file), or a token other than its cluster's. Move the key out of the configuration, then import again",
+  identityInSettings: "it says who the cluster is otherwise than its control plane does (an endpoint, a CA). Make them the same with talosctl, then import again",
+  tooLarge: "its configuration and settings are too large to send together. Move its long files or manifests out, then import again",
+  notFixpoint: "Talos's defaults with its settings do not give back what it runs. This is a fault of minosd: please report it",
+  unreadable: "its defaults could not be made: its cluster endpoint or its kubelet's version cannot be read",
 };
 
 /** Why the import proposes the whole configuration and not settings, in a sentence. */

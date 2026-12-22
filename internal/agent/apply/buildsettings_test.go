@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/siderolabs/talos/pkg/machinery/config"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
 	"github.com/siderolabs/talos/pkg/machinery/constants"
 
@@ -66,7 +67,7 @@ func importedSettings(t *testing.T, line string, cpRaw, raw []byte) string {
 	if live.Machine().Type().IsControlPlane() {
 		role = machine.TypeControlPlane
 	}
-	in, err := talosbase.InputsOf(live, contracts[line])
+	in, err := talosbase.InputsIn(live, contracts[line], cp.K8sClusterConfig().ClusterName())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,6 +91,9 @@ func importedSettings(t *testing.T, line string, cpRaw, raw []byte) string {
 	}
 	if d.HoldsSecret {
 		t.Fatal("the settings hold a secret")
+	}
+	if d.Sets, err = intent.WithoutIdentityNulls(d.Sets); err != nil {
+		t.Fatal(err)
 	}
 	text, err := talosbase.Text(d)
 	if err != nil {
@@ -169,6 +173,61 @@ func TestBuildSettingsOfTheImportIsNoChange(t *testing.T) {
 			if _, why := wt.build(raw, tags[line], nil); why != ReasonNoChange {
 				t.Errorf("%s %s: the machine's own settings give %q, want %q", line, name, why, ReasonNoChange)
 			}
+		}
+	}
+}
+
+// A cluster made before Talos 1.8 and upgraded since, whose owner gave every
+// machine the same patch: a worker holds no cluster name, etcd's settings
+// put a null at its CA there, and an authority of the owner's is accepted
+// besides the cluster's. Its settings name none of the three, build no
+// change, and one value more is the only change.
+func TestBuildSettingsOfAnOldClusterIsNoChange(t *testing.T) {
+	made, err := config.ParseContractFromVersion("v1.7.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := talostest.NewInput("minosd-settings", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion, made)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := "machine:\n  acceptedCAs:\n    - crt: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUI=\ncluster:\n  etcd:\n    extraArgs:\n      listen-metrics-urls: http://0.0.0.0:2381\n"
+	raws := map[machine.Type][]byte{}
+	for _, mt := range []machine.Type{machine.TypeControlPlane, machine.TypeWorker} {
+		p, err := in.Config(mt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := p.EncodeBytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		raws[mt] = patched(t, raw, owner)
+	}
+	cp := raws[machine.TypeControlPlane]
+	for mt, raw := range raws {
+		text := importedSettings(t, "1.13", cp, raw)
+		if !strings.Contains(text, "listen-metrics-urls") || strings.Contains(text, "acceptedCAs") || strings.Contains(text, "clusterName") || strings.Contains(text, "ca:") {
+			t.Errorf("%s: the settings:\n%s", mt, text)
+		}
+		if _, why := settingsWantOf(t, "1.13", "", machineLayer(text), cp, raw).build(raw, tags["1.13"], nil); why != ReasonNoChange {
+			t.Errorf("%s: the machine's own settings give %q, want %q", mt, why, ReasonNoChange)
+		}
+		built, why := settingsWantOf(t, "1.13", "machine:\n  sysctls:\n    vm.one: \"1\"\n", machineLayer(text), cp, raw).build(raw, tags["1.13"], nil)
+		if why != "" {
+			t.Errorf("%s: one value more gives %q", mt, why)
+			continue
+		}
+		want, err := talosbase.Load(patched(t, raw, "machine:\n  sysctls:\n    vm.one: \"1\"\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		have, err := talosbase.Load(built)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d, err := talosbase.Equal(want, have); err != nil || len(d) != 0 {
+			t.Errorf("%s: one value more changes besides it: %v %v", mt, d, err)
 		}
 	}
 }

@@ -27,16 +27,79 @@ const (
 	SettingsUnreadable = "unreadable"
 )
 
-// SettingsOwned are the fields settings never carry besides the identity:
-// the image fields upgrades own (UpgradeOwned) and, since Talos 1.14, the
-// installer's image in its own document. An apply takes them from the
-// machine.
+// SettingsOwned are the fields settings never carry and an apply takes from
+// the machine: the image fields upgrades own (UpgradeOwned), since Talos
+// 1.14 the installer's image in its own document, and what of the cluster's
+// identity a machine may hold otherwise than the cluster's secrets bundle
+// says: the authorities it accepts besides the cluster's own (an owner's,
+// or a rotation's), and the cluster's name, which a worker generated before
+// Talos 1.8 does not hold.
 func SettingsOwned(kind string) [][]string {
 	out := UpgradeOwned(kind)
+	switch docKind(kind) {
+	case "v1alpha1":
+		out = append(out, []string{"cluster", "clusterName"}, []string{"machine", "acceptedCAs"}, []string{"cluster", "acceptedCAs"})
+	case "KubeAPIServerCAConfig", "KubeAggregatorCAConfig":
+		out = append(out, []string{"acceptedCAs"})
+	}
 	if kind == "UnattendedInstallConfig" {
 		out = append(out, []string{"installer", "image"})
 	}
 	return out
+}
+
+// WithoutIdentityNulls takes the identity's fields that hold a null out of
+// a patch text of settings. Talos writes
+// `cluster.etcd.ca: null` beside any etcd setting of a worker: it says
+// nothing, and settings that name the identity are refused.
+func WithoutIdentityNulls(text []byte) ([]byte, error) {
+	dec := yaml.NewDecoder(bytes.NewReader(text))
+	var out bytes.Buffer
+	enc := yaml.NewEncoder(&out)
+	changed := false
+	for {
+		var d map[string]any
+		err := dec.Decode(&d)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		kind, _ := d["kind"].(string)
+		for _, f := range identityFields[docKind(kind)] {
+			changed = dropNull(d, f) || changed
+		}
+		if err := enc.Encode(d); err != nil {
+			return nil, err
+		}
+	}
+	if !changed {
+		return text, nil
+	}
+	if err := enc.Close(); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+// dropNull takes the null at the path of field names out of m.
+func dropNull(m map[string]any, f []string) bool {
+	v, ok := m[f[0]]
+	if !ok {
+		return false
+	}
+	if len(f) == 1 {
+		if v == nil {
+			delete(m, f[0])
+		}
+		return v == nil
+	}
+	next, ok := v.(map[string]any)
+	if !ok || !dropNull(next, f[1:]) {
+		return false
+	}
+	return true
 }
 
 // CheckSettings judges a settings text (talosbase's form: Talos patch

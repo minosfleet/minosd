@@ -19,6 +19,7 @@ import (
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 	"github.com/minosfleet/minosd/internal/talosbase"
+	"github.com/minosfleet/minosd/internal/talostest"
 )
 
 // settingsCluster is a control plane and two workers of one cluster, as
@@ -249,7 +250,7 @@ func TestRendersBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text, why := machineSettings(live, "controlplane", bundle, talosbase.ContractNamed("1.14"))
+	text, why := machineSettings(live, "controlplane", "", bundle, talosbase.ContractNamed("1.14"))
 	if why != "" || !rendersBack(base, stripped, text) {
 		t.Fatalf("the honest settings do not render back (%s)", why)
 	}
@@ -270,6 +271,85 @@ func TestReadImportSendsOnlyWhatRendersBack(t *testing.T) {
 	for _, m := range got {
 		if m.Settings != "" || m.SettingsReason != linkclient.SettingsNotFixpoint {
 			t.Errorf("%s: settings %q, reason %q", m.Machine, m.Settings, m.SettingsReason)
+		}
+	}
+}
+
+// madeCluster is a control plane and two workers made with the contract of
+// a Talos version of any age, as a cluster upgraded since then holds them,
+// every machine with the same patch of the owner's.
+func madeCluster(t *testing.T, made, patch string) [][]byte {
+	t.Helper()
+	c, err := config.ParseContractFromVersion(made)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := talostest.NewInput("minosd-old", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out [][]byte
+	for _, mt := range []machine.Type{machine.TypeControlPlane, machine.TypeWorker, machine.TypeWorker} {
+		p, err := in.Config(mt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := p.EncodeBytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if patch != "" {
+			pt, err := configpatcher.LoadPatch([]byte(patch))
+			if err != nil {
+				t.Fatal(err)
+			}
+			o, err := configpatcher.Apply(configpatcher.WithBytes(raw), []configpatcher.Patch{pt})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if raw, err = o.Bytes(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out = append(out, raw)
+	}
+	return out
+}
+
+// Every machine of a cluster gives settings that compare equal with it,
+// whatever Talos version it was made with and with the patches owners give
+// to all machines alike: a worker made before Talos 1.8 holds no cluster
+// name; etcd's settings on a worker put a null at its CA; an authority of
+// the owner's is accepted besides the cluster's.
+func TestImportSettingsOfClustersOfAnyAge(t *testing.T) {
+	for patch, holds := range map[string]string{
+		"": "",
+		"cluster:\n  etcd:\n    extraArgs:\n      listen-metrics-urls: http://0.0.0.0:2381\n  apiServer:\n    certSANs: [a.example]\n":       "listen-metrics-urls",
+		"machine:\n  acceptedCAs:\n    - crt: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUI=\n  sysctls:\n    vm.one: \"1\"\n":                 "vm.one",
+		"machine:\n  registries:\n    config:\n      r.example:\n        auth:\n          username: u\n          password: hunter2hunter2\n": "password: !kept",
+	} {
+		for _, made := range []string{"v1.2.0", "v1.5.0", "v1.7.0", "v1.8.0", "v1.10.0", "v1.12.0", "v1.13.0", "v1.14.0"} {
+			machines := madeCluster(t, made, patch)
+			p := settingsPass(machines, "v1.14.5")
+			read, _ := p.ReadImport(context.Background(), settingsAddrs, "", nil)
+			if len(read) != 3 {
+				t.Fatalf("%s: %d machines", made, len(read))
+			}
+			var texts []string
+			for _, m := range read {
+				if m.SettingsReason != "" || !strings.Contains(m.Settings, holds) || strings.Contains(m.Settings, "acceptedCAs") {
+					t.Errorf("%s with %q, %s: reason %q, settings:\n%s", made, patch, m.Role, m.SettingsReason, m.Settings)
+				}
+				texts = append(texts, m.Settings)
+			}
+			if t.Failed() {
+				continue
+			}
+			for _, rep := range p.Compare(context.Background(), settingsIntent(read[0].Contract, "", texts), settingsAddrs) {
+				if rep.NotCompared || len(rep.Paths) != 0 || rep.Unnamed != 0 {
+					t.Errorf("%s with %q: %s differs from its own settings: %+v", made, patch, rep.Machine, rep)
+				}
+			}
 		}
 	}
 }

@@ -77,11 +77,20 @@ func SettingsParts(in linkclient.Intent) ([]Part, error) {
 func IsSettings(parts []Part) bool { return len(parts) > 0 && parts[0].Settings }
 
 // Cluster is what every machine's base is made from besides its own
-// inputs: the contract and the cluster's secrets bundle. The bundle never
+// inputs: the contract, the cluster's name and its secrets bundle. The bundle never
 // leaves the agent, and nothing built from it leaves unredacted.
 type Cluster struct {
 	contract *config.VersionContract
 	bundle   *secrets.Bundle
+	name     string
+}
+
+// clusterNameOf is the cluster's name as a control plane holds it.
+func clusterNameOf(controlPlane config.Provider) string {
+	if cc := controlPlane.K8sClusterConfig(); cc != nil {
+		return cc.ClusterName()
+	}
+	return ""
 }
 
 // ErrNoCluster says that the cluster's secrets bundle could not be read
@@ -110,7 +119,7 @@ func ClusterOf(parts []Part, controlPlane []byte) (*Cluster, error) {
 	if err != nil {
 		return nil, ErrNoCluster
 	}
-	return &Cluster{contract: c, bundle: b}, nil
+	return &Cluster{contract: c, bundle: b, name: clusterNameOf(live)}, nil
 }
 
 // ErrSettingsRender says that a machine's configuration cannot be
@@ -211,7 +220,7 @@ func renderSettings(m merge, texts []string, controlPlane bool, c *Cluster, raw 
 	if err != nil {
 		return "", ErrSettingsRender
 	}
-	in, err := talosbase.InputsOf(live, c.contract)
+	in, err := talosbase.InputsIn(live, c.contract, c.name)
 	if err != nil {
 		return "", ErrSettingsRender
 	}
