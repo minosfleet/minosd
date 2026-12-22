@@ -374,8 +374,8 @@ verified file with `--reset-then-reuse-values`. On one machine, replace
 until the new version is ready.
 
 To go back to an earlier release, restore the backup made before the
-upgrade: an earlier hub opens a newer store without a warning and does not
-know all it holds.
+upgrade: an earlier hub does not start on a newer store. (v0.2.0-alpha.20
+and older do start, without a warning, and do not know all it holds.)
 
 ## Limits
 

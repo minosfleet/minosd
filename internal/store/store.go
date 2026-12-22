@@ -29,6 +29,12 @@ var (
 	ErrConflict = errors.New("store: conflict")
 )
 
+// NewerSchema is the error of a start on a database that a newer version
+// migrated: it has the schema has, and this version knows none past knows.
+func NewerSchema(has, knows int64) error {
+	return fmt.Errorf("the database belongs to a newer version of minosd (its schema is %d, this version knows %d): start that version or a newer one, or restore the backup made before the upgrade. Nothing was changed", has, knows)
+}
+
 // Store is one database of the hub.
 type Store interface {
 	// Read runs fn on one consistent view of the database. fn must not

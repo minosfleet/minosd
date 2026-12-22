@@ -820,3 +820,29 @@ func TestTheKindMigrationKeepsUpgradeRequests(t *testing.T) {
 		return s
 	})
 }
+
+// TestANewerDatabaseIsRefused: a version of minosd does not start on a
+// database that a newer one migrated, and says what to do; the newer one
+// still does.
+func TestANewerDatabaseIsRefused(t *testing.T) {
+	ctx := context.Background()
+	dsn := testServer(t).database(t)
+	newer, err := open(ctx, dsn, credentials{}, migrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := newer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := open(ctx, dsn, credentials{}, upTo(t, 59)); err == nil || !strings.Contains(err.Error(), "belongs to a newer version of minosd") {
+		if err == nil {
+			_ = s.Close()
+		}
+		t.Errorf("an older version on a newer database: %v", err)
+	}
+	again, err := open(ctx, dsn, credentials{}, migrations)
+	if err != nil {
+		t.Fatalf("the newer version after the refusal: %v", err)
+	}
+	_ = again.Close()
+}

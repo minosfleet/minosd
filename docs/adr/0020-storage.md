@@ -34,3 +34,8 @@ dialects.
   turn passes its limit ([0039](0039-snapshot-commits.md)).
 
 Later: the PostgreSQL dialect ([0049](0049-postgresql-store.md)).
+
+Later: 2026-12-22: a hub does not start on a database whose schema is
+newer than it knows, and changes nothing in it. A replica of the old
+version that restarts during a rolling upgrade on PostgreSQL waits, by
+restarts, for its replacement.
