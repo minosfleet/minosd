@@ -117,6 +117,38 @@ for (const [what, viewport] of [
   });
 }
 
+// The Activity's columns took 640 px and more, so a phone and a tablet
+// scrolled to see how an entry ended. Every part of an entry is inside the
+// window, its details and what they hold too.
+for (const width of [390, 430, 768, 1023, 1024, 1280]) {
+  test(`a cluster's Activity needs no sideways scroll at ${width} px`, async ({ page, request }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${DEMO}/clusters/${await clusterId(request, DEMO, "prod-us-gw")}/history`);
+    await settled(page, "Activity");
+    const table = page.getByRole("table", { name: "Activity of prod-us-gw" });
+    const entries = table.locator("tr.ev");
+    await expect(entries.first()).toBeVisible();
+    await entries.first().getByRole("button", { name: /^Details of/ }).click();
+    await expect(table.locator("tr.xrow")).toBeVisible();
+    const seen = await table.evaluate((t) => {
+      const box = t.parentElement as HTMLElement;
+      const edge = Math.min(box.getBoundingClientRect().right, innerWidth) + 0.5;
+      const parts = [...t.querySelectorAll("tr.ev > td:not(:nth-child(3)), tr.xrow .xin")];
+      return {
+        scrolls: box.scrollWidth - box.clientWidth,
+        page: document.documentElement.scrollWidth - innerWidth,
+        outside: parts.filter((e) => e.getBoundingClientRect().right > edge).map((e) => (e.textContent ?? "").slice(0, 40)),
+        // What an entry says of its end is read whole.
+        cut: [...t.querySelectorAll("tr.ev > td:nth-child(6)")].filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent),
+        entries: t.querySelectorAll("tr.ev").length,
+      };
+    });
+    expect(seen).toEqual({ scrolls: 0, page: 0, outside: [], cut: [], entries: seen.entries });
+    expect(seen.entries).toBeGreaterThan(2);
+    expect((await misplaced(page)).wrong).toEqual([]);
+  });
+}
+
 // The rule itself can fail: the faults it is for, put back one at a time on
 // the screen that had them (three actions of an empty Configuration page,
 // which touched, one of them higher).

@@ -4,7 +4,7 @@
 .act-t col.w-ver { width: 56px; }
 .act-t col.w-mc { width: 116px; }
 .act-t col.w-by { width: 104px; }
-.act-t col.w-res { width: 150px; }
+.act-t col.w-res { width: 184px; }
 .act-t col.w-xp { width: 48px; }
 .act-t td.r { padding: 0 10px; }
 .act-t th { position: static; }
@@ -35,4 +35,22 @@
 .xacts { display: flex; gap: 8px; flex-wrap: wrap; margin: 0; }
 .xin pre.code { margin-top: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Narrow: the version is in the entry's own words; its column gives way to them. */
-@media (max-width: 1279px) { .act-t col.w-ver { width: 0; } .act-t tr > :nth-child(3) { padding: 0; visibility: hidden; } .act-t col.w-res { width: 130px; } }
+@media (max-width: 1279px) { .act-t col.w-ver { width: 0; } .act-t tr > :nth-child(3) { padding: 0; visibility: hidden; } }
+/* Too narrow for the columns (under 1024 px the side bar leaves less than they take): an entry is a block, what happened on the first line and the rest under it, so nothing is scrolled to. */
+@media (max-width: 1023px) {
+  .act-t, .act-t tbody, .act-t tr.xrow, .act-t tr.xrow > td { display: block; }
+  .act-t colgroup { display: none; }
+  .act-t thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .act-t tr.ev { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .act-t tr.ev > td { height: auto; min-width: 0; max-width: 100%; padding: 0; border: 0; }
+  .act-t tr.ev > :nth-child(2) { order: -2; flex: 1 1 calc(100% - 40px); white-space: normal; overflow-wrap: anywhere; }
+  .act-t tr.ev > :nth-child(7) { order: -1; flex: 0 0 28px; }
+  .act-t tr.ev > :nth-child(3) { display: none; }
+  .act-t tr.ev .when { display: flex; gap: 6px; align-items: baseline; }
+  .act-t tr.hl { background: color-mix(in srgb, var(--warn-soft) 70%, var(--panel)); }
+  .act-t tr.on { background: var(--primary-soft); border-bottom: 0; }
+  .act-t tr.ev:hover:not(.hl, .on) { background: var(--hover); }
+  .act-t tr.ev > td, .act-t tr.ev:hover > td { background: none; }
+  .act-t tr:is(.ev:focus-visible, .on), .act-t tr.xrow { box-shadow: inset 3px 0 var(--accent-solid); }
+  .act-t tr:is(.ev:focus-visible, .on) td:first-child, .act-t tr.xrow > td { box-shadow: none; }
+}
