@@ -69,6 +69,8 @@ func TestSettingsGiveTakesOnlyWhatTheAgentTakes(t *testing.T) {
 		"a document nobody gives":             {ownHead, "machine:\n  sysctls:\n    a: \"1\"\n", ownHead + "  sysctls:\n    a: \"1\"\n---\n" + head + image + disk, false},
 		"another value beside the image":      {ownHead, head + "provisioning:\n  wipe: true\n", ownHead + "---\n" + head + image + disk, false},
 		"a value beside the image left out":   {ownHead, head + "provisioning:\n  diskSelector:\n    match: a\n", ownHead + "---\n" + head + image + "provisioning:\n  diskSelector:\n    match: a\n  wipe: false\n", false},
+		"a map beside the image left out":     {ownHead, head, ownHead + "---\n" + head + image + disk, false},
+		"a map where an image goes":           {ownHead, head + disk, ownHead + "---\n" + head + "installer:\n  image:\n    a: b\n" + disk, false},
 		"the document taken out":              {ownHead + "---\n" + head + image + disk, head + "$patch: delete\n", ownHead + "---\n" + head + image + disk, false},
 		"the image set by the settings":       {v1, "machine:\n  install:\n    image: evil.example/x:v1\n", v1, false},
 		"the image's map taken out":           {v1, "machine:\n  install: !remove\n", v1, false},

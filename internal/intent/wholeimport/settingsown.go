@@ -232,7 +232,7 @@ func takeOwned(text, machine string) (string, error) {
 			continue
 		}
 		for _, names := range ownedOf(from) {
-			if v := nodeAt(from, names); v != nil && v.Tag != "!!null" && v.Kind != yaml.MappingNode && nodeAt(t.docs[i], names) == nil {
+			if v := nodeAt(from, names); v != nil && v.Kind != yaml.MappingNode && nodeAt(t.docs[i], names) == nil {
 				setAt(t.docs[i], names, v)
 			}
 		}
