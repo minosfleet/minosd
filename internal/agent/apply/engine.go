@@ -1242,6 +1242,12 @@ func (e *Engine) reach(ctx context.Context, targets []target, parts []compare.Pa
 			// Also without the bundle (compare.ErrNoCluster).
 			refuse(i, ReasonNotJudged)
 			continue
+		case w.empty() && tg.last != nil:
+			// Under a try of the run taken over, and no part reaches it now
+			// (its labels changed): it was sent something, and nobody can
+			// say what.
+			refuse(i, ReasonNotJudged)
+			continue
 		case w.empty():
 			ms[i] = e.planRefused(ctx, ms[i], ReasonNoChange)
 		}
@@ -1754,13 +1760,19 @@ func (e *Engine) afterWindow(ctx context.Context, t Talos, r MachineResult, tg t
 			e.calledOffUnderTry(&said, tg.addr, tried.Add(tw.window))
 		}
 		if now, rwhy := e.read(ctx, t, tg.addr); rwhy == "" {
+			back, known := before != nil && sameConfig(now, before), true
+			if before == nil && !sameConfig(now, sent) {
+				// A takeover of a machine that kept nothing since its boot:
+				// what the try goes back to is not known. Talos taking it
+				// back keeps nothing either; what is kept now is someone
+				// else's (tryGone).
+				var kept bool
+				kept, known = e.keptSinceBoot(ctx, t, tg.addr)
+				back = known && !kept
+			}
 			switch {
-			case before == nil && !sameConfig(now, sent) && e.pending(ctx, t, tg.addr, now) == "":
-				// A takeover that could not read what the try would go
-				// back to: the machine runs and keeps something else.
-				e.note(tg.addr, LogStep{Kind: StepRolledBack, Outcome: OutcomeDone, Reason: why})
-				return e.end(ctx, r, RolledBack, why)
-			case sameConfig(now, before):
+			case !known:
+			case back:
 				e.note(tg.addr, LogStep{Kind: StepRolledBack, Outcome: OutcomeDone, Reason: why})
 				return e.end(ctx, r, RolledBack, why)
 			case sameConfig(now, sent):

@@ -862,3 +862,95 @@ func TestAHaltedTakeoverAsksBeforeItKeepsATry(t *testing.T) {
 		})
 	}
 }
+
+// A machine that kept nothing since its boot, left to the window of its
+// try: taken back by Talos it is rolled back, and changed by someone else it
+// is overwritten, never the other way round.
+func TestATryLeftToItsWindowOnAMachineThatKeptNothingSinceItsBoot(t *testing.T) {
+	for name, tc := range map[string]struct {
+		changed bool
+		want    string
+	}{
+		"taken back by Talos":     {want: "worker-a rolledBack canceled"},
+		"changed by someone else": {changed: true, want: "worker-a failed overwritten"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newCluster(t, "1.13", "worker")
+			_, last := abandonedAt(t, c, 1)
+			n := c.byHost("worker-a")
+			if n.keptRes {
+				t.Fatal("the machine keeps a configuration already")
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			e := c.engineWith(t, &events{}, func(cfg *Config) {
+				long(cfg)
+				cfg.Sleep = func(_ context.Context, d time.Duration) error {
+					err := c.clock.Sleep(context.Background(), d)
+					if tc.changed && !n.keptRes {
+						c.mu.Lock()
+						n.active, n.stored, n.keptRes, n.tryUntil = n.other, n.other, true, time.Time{}
+						n.activeVersion++
+						c.mu.Unlock()
+					}
+					return err
+				}
+			})
+			r := e.RunBatched(ctx, []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Last: last}, nil)
+			wantOutcome(t, c, r, tc.want)
+			wantApplies(t, c, "worker-a try")
+		})
+	}
+}
+
+// A machine under a try that no part reaches at the takeover (its label
+// went meanwhile) was sent something: it is never said to be refused for no
+// change, and nothing else begins.
+func TestATakeoverOfAMachineNoPartReachesNow(t *testing.T) {
+	resetLabels(t)
+	c := newCluster(t, "1.13", "worker", "worker")
+	_, last := abandonedAt(t, c, 1)
+	ps, err := compare.Parts(linkclient.Intent{Version: 5, Layers: []linkclient.Layer{
+		{ID: "ly-l", Rank: linkclient.RankLabels, Labels: map[string]string{"minosd.io/pool": "gone"}, Patches: sysctl}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := c.engineWith(t, &events{}, long).RunBatched(context.Background(), ps, nil, Batch{Last: last}, nil)
+	wantOutcome(t, c, r, "worker-a failed notJudged", "worker-b skipped halted")
+	wantApplies(t, c, "worker-a try")
+}
+
+// The time of the pending try is the last one's only: a later try whose
+// answer the report does not say leaves the time unknown, and counts.
+func TestTheTimeOfATryIsTheLastOnes(t *testing.T) {
+	at := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	about := LogStep{Kind: StepReadAgain, Outcome: OutcomeDone, At: at}
+	sent := LogStep{Kind: StepSentTry, Outcome: OutcomeDone, At: at.Add(time.Second), Seconds: 150}
+	back := LogStep{Kind: StepRolledBack, Outcome: OutcomeDone, At: at.Add(3 * time.Minute)}
+	failed := func(why Reason) LogStep {
+		return LogStep{Kind: StepSentTry, Outcome: OutcomeFailed, Reason: why, At: at.Add(5 * time.Minute), Seconds: 150}
+	}
+	for name, tc := range map[string]struct {
+		steps []LogStep
+		known bool
+		tries int
+	}{
+		"answered":                         {[]LogStep{about, sent}, true, 1},
+		"judged by a takeover since":       {[]LogStep{about, sent, {Kind: StepReadConfig, Outcome: OutcomeDone, At: at}}, true, 1},
+		"about to be sent":                 {[]LogStep{about}, false, 1},
+		"a second one about to be sent":    {[]LogStep{about, sent, back, about}, false, 2},
+		"the second one's answer lost":     {[]LogStep{about, sent, back, about, failed(ReasonAnswerLost)}, false, 2},
+		"called off at the second one":     {[]LogStep{about, sent, back, about, failed(ReasonCanceled)}, false, 2},
+		"Talos was busy, and then took it": {[]LogStep{about, failed(ReasonLocked), about, sent}, true, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, begun, window := lastTry(tc.steps, 30*time.Second)
+			if !got.IsZero() != tc.known || tc.known && (!begun.Equal(at) || window != 150*time.Second) {
+				t.Errorf("the try's time: %v begun %v window %v", got, begun, window)
+			}
+			if n := tryTimes(MachineResult{Steps: tc.steps}); n != tc.tries {
+				t.Errorf("%d tries, want %d", n, tc.tries)
+			}
+		})
+	}
+}
