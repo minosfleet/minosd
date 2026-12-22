@@ -1111,7 +1111,7 @@ func (r *run) giveBack() {
 	r.mu.Lock()
 	var held []*entry
 	for _, en := range r.entries {
-		if en.uncordon && !en.rebootAsked && en.step.State != Done {
+		if en.uncordon && !en.rebootAsked && !en.another && en.step.State != Done {
 			held = append(held, en)
 		}
 	}
@@ -1152,29 +1152,33 @@ func (r *run) giveBack() {
 	// A machine asked to reboot (a Talos upgrade) or whose kubelet was
 	// tried (Kubernetes) and that did not end done keeps its cordon: what
 	// it booted, or the kubelet Talos took back or that may still run, is
-	// not known to be healthy. Said, with the command.
+	// not known to be healthy. So does one at whose address another machine
+	// answers. Said, with the command.
 	r.mu.Lock()
 	type stays struct {
-		addr, name string
-		why        Reason
+		addr, name, what string
+		why              Reason
 	}
 	var tried []stays
 	for _, en := range r.entries {
-		if en.uncordon && en.rebootAsked && en.step.State != Done {
+		if en.uncordon && (en.rebootAsked || en.another) && en.step.State != Done {
 			name := en.hostname
 			if name == "" {
 				name = "<the Node at " + en.addr + ">"
 			}
-			tried = append(tried, stays{en.addr, name, en.step.Reason})
+			what := "the machine was asked to reboot"
+			switch {
+			case en.another:
+				what = "another machine answers at the machine's address"
+			case r.req.Kind == KindKubernetes:
+				what = "the machine's kubelet was tried"
+			}
+			tried = append(tried, stays{en.addr, name, what, en.step.Reason})
 		}
 	}
 	r.mu.Unlock()
-	what := "the machine was asked to reboot"
-	if r.req.Kind == KindKubernetes {
-		what = "the machine's kubelet was tried"
-	}
 	for _, m := range tried {
-		r.e.cfg.Log.Warn("agent: upgrade: "+what+" and the machine did not end done; its node stays cordoned; uncordon it by hand once checked", "machine", m.addr,
+		r.e.cfg.Log.Warn("agent: upgrade: "+m.what+" and the machine did not end done; its node stays cordoned; uncordon it by hand once checked", "machine", m.addr,
 			"reason", string(m.why), "command", "kubectl uncordon "+m.name)
 	}
 }

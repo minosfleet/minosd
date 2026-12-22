@@ -2,7 +2,11 @@ package upgrade
 
 import (
 	"context"
+	"errors"
+	"net/netip"
 	"time"
+
+	"github.com/minosfleet/minosd/internal/agent/observe"
 )
 
 // inflight judges, before anything is planned, each machine the session
@@ -54,11 +58,19 @@ func (r *run) judge(ctx context.Context, en *entry) (ok bool) {
 		}
 	}()
 	en.uncordon = r.req.Drain && en.takenCordonedByRun && en.nodeUID != ""
-	tag, read := r.versionWithin(ctx, en, e.cfg.Now().Add(e.cfg.BootWait))
+	until := e.cfg.Now().Add(e.cfg.BootWait)
+	var tag string
+	read := r.itself(ctx, en, until)
+	if read {
+		tag, read = r.versionWithin(ctx, en, until)
+	}
 	switch {
 	case ctx.Err() != nil:
 		en.begun = true
 		return r.fail(en, Failed, ReasonCanceled)
+	case en.another:
+		en.begun = true
+		return r.fail(en, Failed, ReasonUnreachable)
 	case !read:
 		en.begun = true
 		return r.fail(en, Failed, ReasonBootLost)
@@ -77,7 +89,7 @@ func (r *run) judge(ctx context.Context, en *entry) (ok bool) {
 	}
 	en.begun = true
 	firstID, _ := r.bootID(ctx, en)
-	until := e.cfg.Now().Add(e.cfg.BootWait)
+	until = e.cfg.Now().Add(e.cfg.BootWait)
 	for {
 		booted, answered, now := r.bootSeen(ctx, en, firstID)
 		if now != "" {
@@ -136,6 +148,35 @@ func (r *run) atTarget(ctx context.Context, en *entry) bool {
 		}
 	})
 	return r.gates(ctx, en) && r.finishMachine(ctx, en)
+}
+
+// itself says whether the machine that answers at en's address is en: at
+// once when its node IP was read with the members, else asked again until
+// it answers or the time until passes (a machine in the middle of its
+// reboot answers later). False when another machine answers (another), when
+// none did, or when the wait was called off. Nothing is written to a
+// machine it is false for.
+func (r *run) itself(ctx context.Context, en *entry, until time.Time) bool {
+	e := r.e
+	addr, err := netip.ParseAddr(en.addr)
+	for en.guess {
+		if err != nil || en.another {
+			return false
+		}
+		if t, oerr := e.cfg.Open(ctx); oerr == nil {
+			rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+			_, _, aerr := observe.AskNodeIP(rctx, t.NodeIP, []netip.Addr{addr}, en.addrs)
+			cancel()
+			_ = t.Close()
+			en.guess, en.another = aerr != nil, errors.Is(aerr, observe.ErrAnotherMachine)
+		}
+		if en.guess && !en.another {
+			if !e.cfg.Now().Before(until) || e.cfg.Sleep(ctx, e.cfg.Poll) != nil {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // versionWithin reads the machine's version until it answers or the

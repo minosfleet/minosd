@@ -38,10 +38,10 @@ Later: the apply engine names machines by node IP too
 ([0074](0074-apply-to-chosen-machines.md)).
 
 Later: 2026-12-22: a node IP that is none of the member's addresses is
-another machine's answer (a virtual IP moves when its holder is gone, and
-discovery lists the gone holder with it for half an hour), not a reason to
-name the member by its first address. The member's next address is asked;
-the kept name stands, else the address that did not answer. Where another
-machine answers at every address nothing is read. The apply and upgrade
-engines ask the same way, and write to no such member, nor to one whose
-node IP was not read.
+another machine's answer (a virtual IP moves when its holder is gone, while
+discovery lists that one half an hour more), no reason to name the
+member by its first address. The member's next address is asked; the kept
+name stands, else the address that did not answer. Where another machine
+answers at every address nothing is read. The apply and upgrade engines ask
+the same way, and write to no such member, nor to one whose node IP was not
+read. An upgrade taken over asks again.
