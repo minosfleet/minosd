@@ -18,16 +18,22 @@ upgrade after it.
   configuration of every machine it will install, with Talos's own
   validation and for the way the machine runs (metal, cloud).
 - A refusal ends the request with nothing changed and names the machine and
-  one of two words: `kernelArgsConflict`, which says what key to delete, or
+  one of two words: `kernelArgsConflict`, which says which keys conflict, or
   `installerRefusesConfig`. What Talos says is not passed on: it may quote
-  a value. `talosctl validate --mode metal` gives it to the owner.
-- The validation is of the minor version of the agent's Talos library. For
-  a target of another minor only the kernel arguments' rule is asked, which
-  every supported version has, and the agent's log says so.
+  a value. `talosctl validate` of that version gives it to the owner.
+- The full validation is asked only when the target is the very release of
+  the agent's Talos library: Talos changes its rules between patches, and a
+  refusal of what the installer takes would block an upgrade. For any other
+  target only the kernel arguments' rule is asked, which every supported
+  version has, and the agent's log says so.
 
 ## Consequences
 
 - An apply still takes such a configuration: Talos does, and the machine
   runs. The next upgrade says what to delete before it touches anything.
-- A configuration changed while the upgrade runs is not checked again; the
-  installer stops there as before.
+- What only the full validation finds still stops at the installer of
+  another target, as before.
+- A configuration changed while the upgrade runs is checked again only when
+  another session takes the run over.
+- A configuration the agent's Talos library cannot read refuses an upgrade
+  of Talos (`configUnread`), as it does one of Kubernetes.

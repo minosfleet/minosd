@@ -53,8 +53,10 @@ type fm struct {
 	sick        bool // fails its gates
 	flaps       bool // every other read of its status fails its gates
 	flapped     bool
-	sickReads   int  // so many next reads of its status fail its gates
-	mute        int  // so many next reads of its Node's kubelet fail
+	sickReads   int // so many next reads of its status fail its gates
+	mute        int // so many next reads of its Node's kubelet fail
+	noVersion   int // so many next reads of its version fail, after versionsAt of them
+	versionsAt  int
 	configFails bool // its configuration cannot be read
 	sickAfter   bool // fails its gates after its reboot
 	learner     bool // its etcd member is a learner
@@ -325,6 +327,12 @@ func (t ft) Version(_ context.Context, node string) (observe.Version, error) {
 	defer t.c.mu.Unlock()
 	m := t.c.m(node)
 	if !t.up(m) {
+		return observe.Version{}, errFake
+	}
+	if m.versionsAt > 0 {
+		m.versionsAt--
+	} else if m.noVersion > 0 {
+		m.noVersion--
 		return observe.Version{}, errFake
 	}
 	return observe.Version{Tag: m.version, Mode: m.mode}, nil
