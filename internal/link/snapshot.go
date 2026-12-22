@@ -236,9 +236,6 @@ type chunkAnswer struct {
 	// published; own says that it was published under this one.
 	view *store.LinkView
 	own  bool
-	// previous is what the view holds, read only for a last chunk whose
-	// snapshot may be held against it (H2.8).
-	previous []store.LinkViewObjects
 }
 
 // comparable says whether a snapshot of the key generation may be held
@@ -254,9 +251,8 @@ func (a chunkAnswer) comparable(keyGeneration string) bool {
 func (a chunkAnswer) decided() bool { return a.refusal != "" || a.fenced || a.last || a.stale }
 
 // holdChunkRecord holds a chunk against the record, on the view of the store
-// that q gives: H2.0 to H2.4. withPrevious asks for what the view holds as
-// well, when the chunk is a last one that may be held against it.
-func holdChunkRecord(ctx context.Context, q store.Queries, id pki.AgentIdentity, req *linkv1alpha1.SnapshotChunkRequest, withPrevious bool) (chunkAnswer, error) {
+// that q gives: H2.0 to H2.4.
+func holdChunkRecord(ctx context.Context, q store.Queries, id pki.AgentIdentity, req *linkv1alpha1.SnapshotChunkRequest) (chunkAnswer, error) {
 	var a chunkAnswer
 	var err error
 	// H2.0 (H0).
@@ -304,11 +300,6 @@ func holdChunkRecord(ctx context.Context, q store.Queries, id pki.AgentIdentity,
 		a.stale, a.mark = true, mark
 		return a, nil
 	}
-	if withPrevious && req.GetIndex() == req.GetCount() && a.comparable(req.GetKeyGeneration()) {
-		if a.previous, err = q.ListLinkViewObjects(ctx, id.ClusterID); err != nil {
-			return a, err
-		}
-	}
 	return a, nil
 }
 
@@ -318,8 +309,8 @@ func holdChunkRecord(ctx context.Context, q store.Queries, id pki.AgentIdentity,
 // that epoch (S17, callSession). Every other answer of the rules, the
 // acknowledgement of a late copy and Stale included, is a sign of life of
 // the session, which a session handed over no longer gives.
-func (s *Server) holdChunk(ctx context.Context, q store.Queries, id pki.AgentIdentity, req *linkv1alpha1.SnapshotChunkRequest, withPrevious bool) (chunkAnswer, error) {
-	a, err := holdChunkRecord(ctx, q, id, req, withPrevious)
+func (s *Server) holdChunk(ctx context.Context, q store.Queries, id pki.AgentIdentity, req *linkv1alpha1.SnapshotChunkRequest) (chunkAnswer, error) {
+	a, err := holdChunkRecord(ctx, q, id, req)
 	if err != nil || a.refusal != "" || a.fenced {
 		return a, err
 	}
@@ -327,6 +318,25 @@ func (s *Server) holdChunk(ctx context.Context, q store.Queries, id pki.AgentIde
 		return chunkAnswer{fenced: true, over: true}, nil
 	}
 	return a, nil
+}
+
+// keptObjects reads what the view of the cluster holds.
+func (s *Server) keptObjects(ctx context.Context, clusterID string) (out []*linkv1alpha1.ObservedObject, err error) {
+	var rows []store.LinkViewObjects
+	if err := s.store.Read(ctx, func(q store.Queries) (err error) {
+		rows, err = q.ListLinkViewObjects(ctx, clusterID)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		var kept linkv1alpha1.StoredObjects
+		if err := proto.Unmarshal(row.Objects, &kept); err != nil {
+			return nil, err
+		}
+		out = append(out, kept.GetObjects()...)
+	}
+	return out, nil
 }
 
 // errUndeclaredJump: a snapshot that moves the view within its stream and
@@ -436,7 +446,7 @@ func (s *Server) snapshotChunk(ctx context.Context, id pki.AgentIdentity, req *l
 
 	var held chunkAnswer
 	if err := s.store.Read(ctx, func(q store.Queries) (err error) {
-		held, err = s.holdChunk(ctx, q, id, req, true)
+		held, err = s.holdChunk(ctx, q, id, req)
 		return err
 	}); err != nil {
 		return nil, s.unavailable(ctx, "a chunk could not be held against the record", id.ClusterID, remote, err)
@@ -563,25 +573,13 @@ func (s *Server) snapshotChunk(ctx context.Context, id pki.AgentIdentity, req *l
 		Problems: append(append([]*linkv1alpha1.Problem(nil), asm.problems...), req.GetProblems()...)}
 	pub.AgentVersion, pub.AgentVersionKnown = s.sessions.versionOf(id.ClusterID, held.epoch)
 	pub.Epoch = int64(held.epoch)
-	// H2.8, S6: the objects of the old view are held against the snapshot
-	// only when both were published under one binding and carry digests of
-	// one key generation.
-	if held.comparable(req.GetKeyGeneration()) {
-		for _, row := range held.previous {
-			var kept linkv1alpha1.StoredObjects
-			if err := proto.Unmarshal(row.Objects, &kept); err != nil {
-				return nil, s.unavailable(ctx, "the objects kept of the view cannot be read", id.ClusterID, remote, err)
-			}
-			pub.Previous = append(pub.Previous, kept.GetObjects()...)
-		}
-		pub.Compared = true
-	}
 	// What the hub shows of the cluster is derived here, outside any
 	// transaction: the store has one writer, and this work is as large as
 	// the snapshot.
-	// One view is derived at a time in the whole hub: the memory that takes
-	// is then one snapshot's, whatever the number of clusters that publish
-	// at the same moment.
+	// One view is derived at a time in the whole hub: the memory that takes,
+	// the old view it is held against included, is then one snapshot's,
+	// whatever the number of clusters that publish at the same moment. What
+	// waits is only the snapshots themselves, which are counted (assemblies).
 	// The wait for that place and the time it is held are told after the
 	// place is given back (or the wait given up), so that the one who
 	// is told adds nothing to the time another publication waits.
@@ -598,6 +596,16 @@ func (s *Server) snapshotChunk(ctx context.Context, id pki.AgentIdentity, req *l
 	case <-ctx.Done():
 		s.gateWaited(s.gateNow().Sub(asked))
 		return nil, s.unavailable(ctx, "a snapshot gave up waiting for the view of another to be derived", id.ClusterID, remote, ctx.Err())
+	}
+	// H2.8, S6: the objects of the old view are held against the snapshot
+	// only when both were published under one binding and carry digests of
+	// one key generation. They are read apart from the view: should it move
+	// in between, the write below does not take what is derived here.
+	if held.comparable(req.GetKeyGeneration()) {
+		if pub.Previous, err = s.keptObjects(ctx, id.ClusterID); err != nil {
+			return nil, s.unavailable(ctx, "the objects kept of the view cannot be read", id.ClusterID, remote, err)
+		}
+		pub.Compared = true
 	}
 	var write func(context.Context, store.Queries) (func(), error)
 	if s.publish != nil {
@@ -621,7 +629,7 @@ func (s *Server) snapshotChunk(ctx context.Context, id pki.AgentIdentity, req *l
 		announce = nil
 		var err error
 		// The same rules once more, in the transaction that publishes.
-		if again, err = s.holdChunk(ctx, q, id, req, false); err != nil || again.decided() {
+		if again, err = s.holdChunk(ctx, q, id, req); err != nil || again.decided() {
 			return err
 		}
 		// What was derived was derived against the view that was read. The

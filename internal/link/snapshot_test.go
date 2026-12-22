@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1264,6 +1265,62 @@ func (c *gateClock) waitReads(t *testing.T, n int) {
 			t.Fatalf("the gate's clock was read %d times, want %d", reads, n)
 		}
 		time.Sleep(time.Millisecond)
+	}
+}
+
+// keptReads counts the reads of what the views hold.
+type keptReads struct {
+	store.Store
+	n atomic.Int32
+}
+
+type keptQueries struct {
+	store.Queries
+	c *keptReads
+}
+
+func (s *keptReads) Read(ctx context.Context, fn func(store.Queries) error) error {
+	return s.Store.Read(ctx, func(q store.Queries) error { return fn(keptQueries{q, s}) })
+}
+
+func (q keptQueries) ListLinkViewObjects(ctx context.Context, clusterID string) ([]store.LinkViewObjects, error) {
+	q.c.n.Add(1)
+	return q.Queries.ListLinkViewObjects(ctx, clusterID)
+}
+
+// A snapshot that waits for its turn to be derived holds nothing of the old
+// view: that is read when its turn has come, so that the memory of many
+// snapshots at the same moment is not that of as many old views.
+func TestAWaitingSnapshotDoesNotHoldTheOldView(t *testing.T) {
+	var reads *keptReads
+	s := newStandOn(t, nil, func(st store.Store) store.Store { reads = &keptReads{Store: st}; return reads })
+	clock := &gateClock{at: time.Unix(1_000_000, 0)}
+	s.server.gateNow = clock.now
+	a, e := s.joined("cl-1", "s1")
+	s.acked("the first view", a.id, chunkOf(e, "s1", "snap-1", 4, 1, 1, member("10.0.0.1", true)))
+	var old []*linkv1alpha1.ObservedObject
+	s.onPublish(func(p Publication) (func(), error) { old = p.Previous; return nil, nil })
+	before := reads.n.Load()
+
+	s.server.deriving <- struct{}{}
+	answered := make(chan error, 1)
+	go func() {
+		resp, err := s.server.snapshotChunk(context.Background(), a.id, chunkOf(e, "s1", "snap-2", 4, 1, 1, member("10.0.0.1", true)), "test")
+		if err == nil && resp.GetChunkAck() == nil {
+			err = fmt.Errorf("answered %v, want ChunkAck", resp)
+		}
+		answered <- err
+	}()
+	clock.waitReads(t, 4) // three of the first, then this one asks for the place
+	if n := reads.n.Load() - before; n != 0 {
+		t.Errorf("the old view was read %d times by a snapshot that waits", n)
+	}
+	<-s.server.deriving
+	if err := <-answered; err != nil {
+		t.Fatal(err)
+	}
+	if n := reads.n.Load() - before; n != 1 || len(old) != 1 {
+		t.Errorf("the old view was read %d times and gave %d objects; want once and 1", n, len(old))
 	}
 }
 
