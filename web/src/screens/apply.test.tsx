@@ -420,6 +420,21 @@ describe("applying the intent", () => {
     });
   });
 
+  it("holds the apply of a text this hub refuses, says why, and leads to the text", async () => {
+    // As an earlier hub kept it: an apply of it is answered 409.
+    current = { ...intent, patches: undefined, refused: [{ line: 1, reason: "headerOnly" }] } as unknown as typeof intent;
+    hub();
+    show("/clusters/cl-a/intent");
+    const go = (await applyButton()) as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    expect(screen.getByText("This hub refuses the text of version 4: nothing is applied until it is corrected.")).toBeTruthy();
+    const edit = go.closest(".apb")?.querySelector("a");
+    expect(edit?.textContent).toBe("Edit text");
+    expect(edit?.getAttribute("href")).toBe("/clusters/cl-a/intent/edit");
+    fireEvent.keyDown(document.body, { key: "a" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("applies a whole form only to the machines its version covers, and says how many it leaves", async () => {
     current = { ...intent, form: "whole", machineIds: ["mc-1", "mc-2"] } as typeof intent;
     cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "forbidden" } };

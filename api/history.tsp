@@ -78,13 +78,16 @@ model HistoryPath {
 
 /** Why a saved version's entry lists no paths. */
 // The Go names say whose values they are.
-@extension("x-enum-varnames", #["HistoryPathsRefused", "HistoryPathsPreviousNotKept"])
+@extension("x-enum-varnames", #["HistoryPathsRefused", "HistoryPathsPreviousNotKept", "HistoryPathsPreviousRefused"])
 enum HistoryPathsNotShown {
-  /** This hub refuses the version's text, or the text of the version before it. */
+  /** This hub refuses the version's text. */
   refused,
 
   /** The version before it is no longer kept, so nothing can be compared. */
   previousNotKept,
+
+  /** This hub refuses the text of the version before it, so nothing can be compared: this version's own text is taken. */
+  previousRefused,
 }
 
 /** A saved version of the cluster's intent, with the paths that changed against the kept version before it. */

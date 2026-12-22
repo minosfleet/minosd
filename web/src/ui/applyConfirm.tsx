@@ -43,10 +43,12 @@ export function invalidEverywhere(invalidNodes: number, compared: number, pathsO
 
 /**
  * The Apply button, key a, naming the version and the machines, with the reason beside it when it
- * cannot be pressed (invalid: nothing would be applied), or why there is none.
+ * cannot be pressed (refused: this hub refuses the stored text, and correct is the way to it;
+ * invalid: nothing would be applied), or why there is none.
  */
-export function ApplyButton({ c, intent, operator, allMatch, invalid, onStart, btn }: { c: Cluster; intent: ClusterIntent; operator: boolean; allMatch: boolean; invalid: string; onStart(): void; btn: RefObject<HTMLButtonElement | null> }) {
-  const why = blocked(c, operator) || invalid;
+export function ApplyButton({ c, intent, operator, allMatch, refused, correct, invalid, onStart, btn }: { c: Cluster; intent: ClusterIntent; operator: boolean; allMatch: boolean; refused: string; correct?: ReactNode; invalid: string; onStart(): void; btn: RefObject<HTMLButtonElement | null> }) {
+  const no = refused || invalid;
+  const why = blocked(c, operator) || no;
   if (!operator) {
     return <p className="fhint">{why}</p>;
   }
@@ -59,10 +61,11 @@ export function ApplyButton({ c, intent, operator, allMatch, invalid, onStart, b
         Apply version {intent.version} to {plural(total, "machine")}… <kbd aria-hidden="true">a</kbd>
       </button>
       {hint && (
-        <span id={`apb-${c.id}`} className={invalid && why === invalid ? "no" : "fhint"}>
+        <span id={`apb-${c.id}`} className={no && why === no ? "no" : "fhint"}>
           {hint}
         </span>
       )}
+      {refused && why === refused && correct}
       <ResumeLink c={c} />
     </span>
   );

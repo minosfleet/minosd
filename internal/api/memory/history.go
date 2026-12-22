@@ -29,7 +29,7 @@ func (s *Server) ListClusterHistory(_ context.Context, req server.ListClusterHis
 	texts := map[int64]history.Text{}
 	for i, v := range kept {
 		versions[i] = history.Version{Version: v.Version, SavedBy: v.SavedBy, SavedAt: v.SavedAt}
-		t := history.Text{Whole: v.Form == server.IntentFormWhole}
+		t := history.Text{Whole: v.Form == server.IntentFormWhole, Settings: v.Form == server.IntentFormSettings}
 		if v.Patches != nil {
 			t.Text = *v.Patches
 		}

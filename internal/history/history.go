@@ -21,7 +21,9 @@ import (
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/intent"
+	"github.com/minosfleet/minosd/internal/intent/settingsmerge"
 	"github.com/minosfleet/minosd/internal/intent/validate"
+	"github.com/minosfleet/minosd/internal/talosbase"
 )
 
 const (
@@ -53,6 +55,9 @@ type Text struct {
 	// Whole says the version is of the whole form: its texts are read as
 	// their save read them, `!kept` included.
 	Whole bool
+	// Settings says the same of the settings form: `!replace`, `!remove` and
+	// `!kept` are read, and a document of its header alone is a text.
+	Settings bool
 }
 
 // Layer is a targeted layer's id and text in a kept version.
@@ -307,8 +312,12 @@ func coveredBy(machine string, at time.Time, applies []server.ApplyRequest, now 
 	return best
 }
 
-// errRefused says that a kept text is one this hub refuses.
-var errRefused = errors.New("history: the text is refused")
+// errRefused says that a kept text is one this hub refuses, and
+// errPreviousRefused that the one before it is.
+var (
+	errRefused         = errors.New("history: the text is refused")
+	errPreviousRefused = errors.New("history: the text of the version before is refused")
+)
 
 // VersionEntry is a version's entry, with the paths that changed against
 // the kept version before it. cur is the version's texts; prev is the
@@ -326,6 +335,10 @@ func VersionEntry(e Entry, cur Text, prev *Text, n Namer) (server.HistoryEntry, 
 		paths, left, err := diff(cur, prev, n)
 		if errors.Is(err, errRefused) {
 			v.PathsNotShown = ptr(server.HistoryPathsRefused)
+			break
+		}
+		if errors.Is(err, errPreviousRefused) {
+			v.PathsNotShown = ptr(server.HistoryPathsPreviousRefused)
 			break
 		}
 		if err != nil {
@@ -355,7 +368,7 @@ func leavesOf(t Text) ([]leafAt, error) {
 		if text == "" {
 			return nil
 		}
-		ls, err := intent.LeavesOfForm(text, t.Whole, layer != "")
+		ls, err := t.leaves(text, layer != "")
 		if errors.Is(err, intent.ErrRefused) {
 			return errRefused
 		}
@@ -364,10 +377,14 @@ func leavesOf(t Text) ([]leafAt, error) {
 		}
 		for _, l := range ls {
 			b, err := l.ValueJSON()
-			if err != nil {
-				b = nil // a value JSON cannot hold is never shown
+			if err != nil || (t.Settings && l.Remove) {
+				b = nil // a value JSON cannot hold is never shown, and a removal has none
 			}
-			out = append(out, leafAt{key: leafKey{layer, l.Document, l.Path.Path}, kind: l.Kind, names: l.Names, value: string(b), words: l.ValueWords()})
+			words := l.ValueWords()
+			if l.Node != nil && l.Node.Tag == talosbase.ReplaceTag {
+				words = talosbase.ReplaceTag + " " + words
+			}
+			out = append(out, leafAt{key: leafKey{layer, l.Document, l.Path.Path}, kind: l.Kind, names: l.Names, value: string(b), words: words})
 		}
 		return nil
 	}
@@ -382,6 +399,17 @@ func leavesOf(t Text) ([]leafAt, error) {
 	return out, nil
 }
 
+// leaves are the leaves of one text of the version, in its form.
+func (t Text) leaves(text string, layer bool) ([]intent.Leaf, error) {
+	if !t.Settings {
+		return intent.LeavesOfForm(text, t.Whole, layer)
+	}
+	if _, why := intent.CheckSettings(text, intent.TalosRedaction); why != "" {
+		return nil, intent.ErrRefused
+	}
+	return settingsmerge.ChangesOf(text)
+}
+
 // diff lists the paths added or changed in cur, in its order, then the
 // paths removed from prev, in its order.
 func diff(cur Text, prev *Text, n Namer) ([]server.HistoryPath, int32, error) {
@@ -391,7 +419,9 @@ func diff(cur Text, prev *Text, n Namer) ([]server.HistoryPath, int32, error) {
 	}
 	var before []leafAt
 	if prev != nil {
-		if before, err = leavesOf(*prev); err != nil {
+		if before, err = leavesOf(*prev); errors.Is(err, errRefused) {
+			return nil, 0, errPreviousRefused
+		} else if err != nil {
 			return nil, 0, err
 		}
 	}

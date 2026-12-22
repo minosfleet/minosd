@@ -187,8 +187,40 @@ func TestAVersionWhoseBeforeIsGoneOrRefusedListsNothing(t *testing.T) {
 		t.Errorf("no version before kept: %+v", gone)
 	}
 	bad := versionOf(t, Entry{ID: "version-2", Version: Version{Version: 2}, Previous: 1}, Text{Text: "machine:\n  install:\n    image: a\n"}, &Text{Text: refused})
-	if bad.PathsNotShown == nil || *bad.PathsNotShown != server.HistoryPathsRefused || len(bad.Paths) != 0 {
+	if bad.PathsNotShown == nil || *bad.PathsNotShown != server.HistoryPathsPreviousRefused || len(bad.Paths) != 0 {
 		t.Errorf("a refused text before: %+v", bad)
+	}
+	bad = versionOf(t, Entry{ID: "version-3", Version: Version{Version: 3}, Previous: 2}, Text{Text: refused}, &Text{Text: refused})
+	if bad.PathsNotShown == nil || *bad.PathsNotShown != server.HistoryPathsRefused || len(bad.Paths) != 0 {
+		t.Errorf("its own text refused: %+v", bad)
+	}
+}
+
+// A version of settings is read as its save read it: a removal, a value
+// kept and a document of its header alone are no refusal.
+func TestAVersionOfSettingsListsItsPaths(t *testing.T) {
+	prev := Text{Settings: true, Text: "machine:\n  certSANs: [a.b]\n  sysctls:\n    a.b: \"1\"\n  registries:\n    config:\n      r.example:\n        auth:\n          password: !kept\n"}
+	cur := Text{Settings: true, Text: "machine:\n  certSANs: !replace [a.b]\n  sysctls:\n    a.b: !remove\n    c: \"2\"\n---\napiVersion: v1alpha1\nkind: LinkConfig\nname: eth0\nmtu: 1400\n",
+		Layers: []Layer{{ID: "ly-1", Text: "apiVersion: v1alpha1\nkind: DHCPv4Config\nname: eth0\n---\napiVersion: v1alpha1\nkind: DHCPv6Config\nname: eth0\n$patch: delete\n"}}}
+	v := versionOf(t, Entry{ID: "version-2", At: t0, Version: Version{Version: 2}, Previous: 1}, cur, &prev)
+	var got []string
+	for _, p := range v.Paths {
+		value := "-"
+		if p.Value != nil {
+			value = *p.Value
+		}
+		got = append(got, string(p.Change)+" "+*p.Document+" "+p.Path+" "+value)
+	}
+	want := []string{
+		`changed v1alpha1 machine.certSANs ["a.b"]`, `changed v1alpha1 machine.sysctls."a.b" -`, `added v1alpha1 machine.sysctls.c "2"`,
+		`added LinkConfig/eth0 mtu 1400`, `added DHCPv6Config/eth0  -`,
+	}
+	if v.PathsNotShown != nil || !slices.Equal(got, want) {
+		t.Errorf("not shown %v; paths %q, want %q", v.PathsNotShown, got, want)
+	}
+	secret := versionOf(t, Entry{ID: "version-1", Version: Version{Version: 1}}, Text{Settings: true, Text: "machine:\n  token: abc\n"}, nil)
+	if secret.PathsNotShown == nil || *secret.PathsNotShown != server.HistoryPathsRefused {
+		t.Errorf("a secret in settings: %+v", secret)
 	}
 }
 

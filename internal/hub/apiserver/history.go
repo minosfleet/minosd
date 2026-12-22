@@ -175,7 +175,7 @@ func keptText(ctx context.Context, q store.Queries, clusterID string, version in
 	if err != nil {
 		return history.Text{}, err
 	}
-	out := history.Text{Text: r.Patches, Whole: intentForm(r.Form) == server.IntentFormWhole}
+	out := history.Text{Text: r.Patches, Whole: intentForm(r.Form) == server.IntentFormWhole, Settings: intentForm(r.Form) == server.IntentFormSettings}
 	for _, l := range layers {
 		out.Layers = append(out.Layers, history.Layer{ID: l.Id, Text: textOf(l.Patches)})
 	}

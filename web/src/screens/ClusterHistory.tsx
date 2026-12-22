@@ -266,7 +266,9 @@ function Row({ e, hostnames, now, shown, onToggle }: { e: HistoryEntry; hostname
         ? "This hub refuses the text, so no path is shown."
         : e.pathsNotShown === "previousNotKept"
           ? "The version before is no longer kept."
-          : e.paths.length + e.pathsLeftOut > 0
+          : e.pathsNotShown === "previousRefused"
+            ? "This hub refuses the text of the version before, so no change is shown."
+            : e.paths.length + e.pathsLeftOut > 0
             ? `${plural(e.paths.length + e.pathsLeftOut, "path")} changed`
             : "";
     version = e.version;

@@ -15,7 +15,6 @@ import (
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/intent/settingsmerge"
 	"github.com/minosfleet/minosd/internal/intent/validate"
-	"github.com/minosfleet/minosd/internal/talosbase"
 )
 
 // The validation of a text, as the hub and the in-memory server answer it:
@@ -46,7 +45,7 @@ func Validate(ctx context.Context, req server.IntentValidationRequest, machines 
 	advice, leavesOf := validate.TextOn, core.Leaves
 	switch FormOf(req.Form) {
 	case server.IntentFormSettings:
-		advice, leavesOf = validate.SettingsOn, settingsLeaves
+		advice, leavesOf = validate.SettingsOn, settingsmerge.ChangesOf
 	case server.IntentFormWhole:
 		return out, "a text of the whole form is not validated: its save checks it", nil
 	}
@@ -119,38 +118,6 @@ func FormOf(f *server.IntentForm) server.IntentForm {
 		return server.IntentFormPatches
 	}
 	return *f
-}
-
-// settingsLeaves are what a text of the settings form changes on a machine,
-// for the warnings of its apply: its values and what it removes, without
-// the values the machine keeps.
-func settingsLeaves(text string) ([]core.Leaf, error) {
-	r, err := settingsmerge.Merge([]settingsmerge.Part{{Text: text}})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]core.Leaf, 0, len(r.Leaves))
-	for _, l := range r.Leaves {
-		kind, name, _ := strings.Cut(l.Document, "/")
-		if kind == "v1alpha1" {
-			kind = ""
-		}
-		leaf := core.Leaf{Path: core.Path{Document: l.Document}, Kind: kind, Name: name}
-		if len(l.Names) == 1 && l.Names[0] == "$patch" {
-			leaf.Remove = true
-			out = append(out, leaf)
-			continue
-		}
-		if n := l.Node(); n != nil {
-			if n.Tag == talosbase.KeptTag {
-				continue
-			}
-			leaf.Remove = n.Tag == talosbase.RemoveTag
-		}
-		leaf.Names, leaf.Path.Path = l.Names, core.RenderNames(l.Names)
-		out = append(out, leaf)
-	}
-	return out, nil
 }
 
 // reach is what a text saved with target reaches of a cluster's machines,

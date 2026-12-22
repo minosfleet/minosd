@@ -4162,6 +4162,7 @@ export type HistoryPathsNotShown = typeof HistoryPathsNotShown[keyof typeof Hist
 export const HistoryPathsNotShown = {
   HistoryPathsRefused: 'refused',
   HistoryPathsPreviousNotKept: 'previousNotKept',
+  HistoryPathsPreviousRefused: 'previousRefused',
 } as const;
 
 /**
