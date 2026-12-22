@@ -906,7 +906,7 @@ message IntentPathResult {
   // The path does not match, and the machine held another value there when
   // the hub last took a comparison of it in this session; no apply of this
   // agent wrote to the machine since. It tells a change made on the machine
-  // from one a save made when the version is another than the last report's.
+  // from one a save made.
   // Never said of a machine the agent remembers nothing of. A hub that does
   // not know the field ignores it.
   bool changed = 6;

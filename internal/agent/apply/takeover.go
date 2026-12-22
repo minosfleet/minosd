@@ -124,7 +124,11 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, pre
 			unlock()
 		}
 	}()
-	defer func() { e.forget(r) }()
+	if e.cfg.Memory != nil {
+		// Another agent's try is on the machine: a comparison may have read
+		// what Talos takes back, however this ends.
+		defer e.cfg.Memory.Forget(tg.addr)
+	}
 	r = MachineResult{Machine: tg.addr, ControlPlane: tg.controlPlane, State: Applying, Started: last.Started}
 	if r.Started.IsZero() {
 		r.Started = e.cfg.Now()
