@@ -438,7 +438,9 @@ func (a *Access) nodeName(ctx context.Context, address string) (name, problem st
 // all may be done. What cannot be read is a Problem of that machine.
 func (a *Access) readMachine(ctx context.Context, n Node) (machine, error) {
 	m := machine{Node: n, State: AccessState{Node: n.Address}}
-	one := func(what string, args ...string) (*resource, string) { return a.oneResource(ctx, n.Address, what, args...) }
+	one := func(what string, args ...string) (*resource, string) {
+		return a.oneResource(ctx, n.Address, what, args...)
+	}
 	name, problem := a.nodeName(ctx, n.Address)
 	if problem != "" {
 		m.Problem = problem

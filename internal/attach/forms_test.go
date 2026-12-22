@@ -1737,37 +1737,113 @@ func TestOneMissedReadEndsNoWait(t *testing.T) {
 
 // TestDetachPastAControlPlaneInstalledAgainAsAWorker: the Node of a control
 // plane whose machine was installed again as a worker is still there, with
-// the worker's address. Detach does not take it for a wrong talosconfig:
-// it asks nothing more there and removes the rest. A machine there that says
-// a name the cluster does not have at that address still stops detach.
+// the worker's address. Detach does not take it for a wrong talosconfig: it
+// says so, asks nothing more there and removes the rest. The machine's own
+// word and configuration decide, never the missing label of its Node.
 func TestDetachPastAControlPlaneInstalledAgainAsAWorker(t *testing.T) {
+	const at = "10.6.0.5"
 	arrange := func(t *testing.T) (*fakeCluster, *Access) {
 		f, a := attachedThree(t)
-		f.nodes = append(f.nodes, Node{Name: "worker-9", Address: "10.6.0.5", Talos: "v1.14.5"})
-		f.conf["10.6.0.5"] = &nodeConf{}
-		f.talosNames = map[string]string{"10.6.0.5": "worker-9"}
+		f.nodes = append(f.nodes, Node{Name: "worker-9", Address: at, Talos: "v1.14.5"})
+		f.talosNames = map[string]string{at: "worker-9"}
 		return f, a
 	}
 	t.Run("the worker answers", func(t *testing.T) {
 		f, a := arrange(t)
+		f.conf[at] = &nodeConf{}
 		plan, err := a.BuildPlan(context.Background())
 		if err != nil {
 			t.Fatalf("the plan of detach: %v", err)
 		}
-		if !slices.Contains(plan.RecordOrphans, "cp-3") {
-			t.Errorf("the plan does not say that cp-3 is no control plane now: %v", plan.RecordOrphans)
+		if n := strings.Join(plan.Notices(), "\n"); !strings.Contains(n, "The Node cp-3 (10.6.0.5) is of a machine that was installed again as worker-9") || !strings.Contains(n, "kubectl delete node cp-3") {
+			t.Errorf("the plan does not say which Node it left out:\n%s", n)
 		}
 		if err := a.Detach(context.Background(), plan, &bytes.Buffer{}); err != nil || f.nsExists || f.state(cp1).Enabled || f.state("10.6.0.4").Enabled {
 			t.Errorf("detach: %v; the namespace there: %v", err, f.nsExists)
 		}
 	})
-	t.Run("another cluster's machine answers", func(t *testing.T) {
-		f, a := arrange(t)
-		f.talosNames["10.6.0.5"] = "elsewhere"
+	t.Run("a control plane under another name lets the agent in", func(t *testing.T) {
+		_, a := arrange(t)
 		if _, err := a.BuildPlan(context.Background()); err == nil || !strings.Contains(err.Error(), "do not name the same cluster") {
 			t.Errorf("the plan of detach: %v", err)
 		}
 	})
+	t.Run("another cluster's machine answers", func(t *testing.T) {
+		f, a := arrange(t)
+		f.conf[at] = &nodeConf{}
+		f.talosNames[at] = "elsewhere"
+		if _, err := a.BuildPlan(context.Background()); err == nil || !strings.Contains(err.Error(), "do not name the same cluster") {
+			t.Errorf("the plan of detach: %v", err)
+		}
+	})
+	t.Run("no machine answers", func(t *testing.T) {
+		f, a := arrange(t)
+		f.down[at] = true
+		plan, err := a.BuildPlan(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(plan.Config, func(c NodeConfig) bool { return c.Name == "cp-3" })
+		if i < 0 || !plan.Config[i].Blocked {
+			t.Errorf("the machine that is down is not held back: %+v", plan.Config)
+		}
+		if err := a.Detach(context.Background(), plan, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), at) {
+			t.Errorf("detach ended clean past a machine nobody read: %v", err)
+		}
+	})
+	t.Run("no control plane is left", func(t *testing.T) {
+		f, a, _, _ := attached(t, "v1.14.5")
+		f.nodes = append(f.nodes, Node{Name: "worker-9", Address: cp1, Talos: "v1.14.5"})
+		f.talosNames = map[string]string{cp1: "worker-9"}
+		f.conf[cp1] = &nodeConf{}
+		if _, err := a.BuildPlan(context.Background()); err == nil || !strings.Contains(err.Error(), "no control plane machine") {
+			t.Errorf("the plan of detach: %v", err)
+		}
+	})
+}
+
+// TestDetachAsksAMachineWhoseLabelIsGone: the control plane label of a Node
+// is anyone's to take off who may change Nodes. A machine the record names
+// is put back all the same; one that is a worker now is left out.
+func TestDetachAsksAMachineWhoseLabelIsGone(t *testing.T) {
+	for name, tc := range map[string]struct{ worker, down bool }{
+		"still a control plane": {}, "a worker now": {worker: true}, "no answer": {down: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, a := attachedThree(t)
+			i := slices.IndexFunc(f.nodes, func(n Node) bool { return n.Name == "cp-3" })
+			f.nodes[i].ControlPlane = false
+			if tc.worker {
+				f.conf["10.6.0.5"] = &nodeConf{}
+			}
+			f.down["10.6.0.5"] = tc.down
+			plan, err := a.BuildPlan(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if orphan := slices.Contains(plan.RecordOrphans, "cp-3"); orphan != tc.worker {
+				t.Errorf("said to be no control plane: %v", orphan)
+			}
+			err = a.Detach(context.Background(), plan, &bytes.Buffer{})
+			if (err != nil) != tc.down || !tc.down && (f.state("10.6.0.5").Enabled || f.nsExists) {
+				t.Errorf("detach: %v; the feature on: %v, the namespace there: %v", err, f.state("10.6.0.5").Enabled, f.nsExists)
+			}
+		})
+	}
+}
+
+// TestAFindingEndsAWaitAtOnce: what a wait finds, unlike a read that
+// failed, is not asked again until the time is over.
+func TestAFindingEndsAWaitAtOnce(t *testing.T) {
+	for name, found := range map[string]error{
+		"a finalizer": errors.New("it carries the finalizer x"), "the namespace is not attach's": &notAttachsNow{},
+		"another cluster's machine": wrongCluster(Node{Name: "cp-1"}, "elsewhere"),
+	} {
+		n := 0
+		if err := poll(context.Background(), "it is gone", func() (bool, error) { n++; return false, found }); !errors.Is(err, found) || n != 1 {
+			t.Errorf("%s: read %d times, then %v", name, n, err)
+		}
+	}
 }
 
 // TestARecordThatIsFullLeavesOutMachinesThatAreGone: machines of earlier

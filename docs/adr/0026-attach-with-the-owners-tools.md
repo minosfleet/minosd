@@ -43,3 +43,7 @@ APIs itself ([0072](0072-minosctl-talks-to-the-apis-itself.md)); an attach
 that changes the cluster checks the token file's form before it reads the
 cluster, and reads and checks the value it applies in one open
 ([0129](0129-the-join-token-is-checked-before-it-leaves.md)).
+2026-12-22: which machine is a control plane is asked of the machine, not
+of its Node's label alone: detach goes past an old Node only when the
+machine there says it is a worker's and has the feature off, and asks a
+machine the record names whose label is gone.

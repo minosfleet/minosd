@@ -809,7 +809,7 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 		fmt.Fprintf(a.notices(w), "NOT A CONTROL PLANE NODE OF THIS CLUSTER NOW: %s. This run read and changed nothing there; what the record of the earlier attach says of it is kept, so that detach can put it back if it returns\n", strings.Join(notSeen, ", "))
 	}
 	if len(notKept) > 0 {
-		fmt.Fprintf(a.notices(w), "NO LONGER IN THE RECORD: %s. These are no control plane nodes of this cluster now, and the record holds %d machines. Should one return as it was, the %s of the attach that switched it on says what it held before: keep that file\n", strings.Join(notKept, ", "), maxRecordMachines, FileRecord)
+		fmt.Fprintf(a.notices(w), "NO LONGER IN THE RECORD: %s. These are no control plane nodes of this cluster now, and the record holds %d machines. Should one return as it was, the %s of the attach that switched it on says what it held before: keep that file. Detach does not change such a machine by itself: it names it, prints the patch and exits with 1\n", strings.Join(notKept, ", "), maxRecordMachines, FileRecord)
 	}
 	if len(notVouched) > 0 {
 		fmt.Fprintf(a.notices(w), "NOT IN THE %s OF THIS RUN: %s. Such a machine already held exactly what attach writes, and this run did not switch it on: what it held before that is nothing this run read, and the record in the cluster can be edited in the cluster. Nothing about it is written into your file. Detach changes such a machine back only with the %s of the attach that switched it on; without that file detach leaves it, prints the patch and exits with 1\n",
