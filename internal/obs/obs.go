@@ -119,7 +119,7 @@ func NewMetrics(version string) *Metrics {
 			Name: "minosd_event_streams", Help: "Event streams open now.",
 		}),
 		storeReachable: prometheus.NewGauge(prometheus.GaugeOpts{
-			Name: "minosd_store_up", Help: "1 when the last readiness check reached the store.",
+			Name: "minosd_store_up", Help: "1 when the store answered this scrape, 0 when it did not within 2 seconds or the hub is still starting.",
 		}),
 		writerWait: prometheus.NewHistogram(prometheus.HistogramOpts{
 			Name: "minosd_store_writer_wait_duration_seconds", Help: "Time a write waited for the store's one writer, from asking to write to its transaction begun. Writes take turns: a p95 above 0.05 is where the hub's writes start to queue.",
@@ -381,6 +381,9 @@ func Middleware(log *slog.Logger, m *Metrics, t *Tracing, next http.Handler) htt
 // ---------------------------------------------------------------------------
 // Health
 
+// storeAnswers is how long a probe or a scrape waits for the store.
+const storeAnswers = 2 * time.Second
+
 // Health answers the two probes. Live is true while the process runs; Ready
 // while it can serve: its start is done (Serving was called), the store
 // answers and the hub is not shutting down.
@@ -421,16 +424,36 @@ func (h *Health) Register(mux *http.ServeMux) {
 			http.Error(w, "starting", http.StatusServiceUnavailable)
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), storeAnswers)
 		defer cancel()
 		if err := h.check(ctx); err != nil {
-			h.m.storeReachable.Set(0)
 			h.log.ErrorContext(ctx, "not ready", "error", err.Error())
 			http.Error(w, "not ready", http.StatusServiceUnavailable)
 			return
 		}
-		h.m.storeReachable.Set(1)
 		_, _ = io.WriteString(w, "ok\n")
 	})
-	mux.Handle("GET /metrics", h.m.Handler())
+	metrics := h.m.Handler()
+	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
+		h.measureStore(r.Context())
+		metrics.ServeHTTP(w, r)
+	})
+}
+
+// measureStore asks the store once for a scrape, so that minosd_store_up is
+// true also where nothing asks /readyz. A hub that is still starting has no
+// store to ask: the gauge stays 0.
+func (h *Health) measureStore(ctx context.Context) {
+	if !h.serving.Load() {
+		return
+	}
+	bound, cancel := context.WithTimeout(ctx, storeAnswers)
+	defer cancel()
+	err := h.check(bound)
+	switch {
+	case err == nil:
+		h.m.storeReachable.Set(1)
+	case ctx.Err() == nil: // a scraper that went away says nothing of the store
+		h.m.storeReachable.Set(0)
+	}
 }

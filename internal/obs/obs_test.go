@@ -2,6 +2,8 @@ package obs
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -113,5 +115,58 @@ func TestStoreTimesAreHistograms(t *testing.T) {
 	}
 	for name := range want {
 		t.Errorf("%s is not registered", name)
+	}
+}
+
+// TestStoreUpIsOfTheScrape: minosd_store_up says whether the store answers
+// now, on a hub nobody asks /readyz too (one machine under systemd has no
+// prober). A hub that is starting says 0 and asks no store, a store that does
+// not answer holds a scrape for a bounded time, and a scraper that goes away
+// is not taken for a store that is gone.
+func TestStoreUpIsOfTheScrape(t *testing.T) {
+	m := NewMetrics("test")
+	asked := 0
+	check := func(context.Context) error { asked++; return nil }
+	h := NewHealth(func(ctx context.Context) error { return check(ctx) }, m, slog.New(slog.DiscardHandler))
+	mux := http.NewServeMux()
+	h.Register(mux)
+	scrape := func(ctx context.Context, want string) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", "/metrics", nil).WithContext(ctx))
+		if !strings.Contains(w.Body.String(), "\nminosd_store_up "+want+"\n") {
+			t.Errorf("a scrape does not say minosd_store_up %s", want)
+		}
+	}
+	scrape(t.Context(), "0")
+	if asked != 0 {
+		t.Error("a hub that is starting asked its store")
+	}
+	h.Serving()
+	scrape(t.Context(), "1")
+	if asked != 1 {
+		t.Errorf("one scrape asked the store %d times", asked)
+	}
+
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	check = func(ctx context.Context) error { return ctx.Err() }
+	scrape(gone, "1")
+	check = func(context.Context) error { return errors.New("no store") }
+	scrape(t.Context(), "0")
+	check = func(context.Context) error { return nil }
+	scrape(t.Context(), "1")
+	check = func(ctx context.Context) error {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(10 * time.Second):
+			return errors.New("the scrape has no bound")
+		}
+	}
+	began := time.Now()
+	scrape(t.Context(), "0")
+	if took := time.Since(began); took > 8*time.Second {
+		t.Errorf("a store that does not answer held the scrape for %v", took)
 	}
 }
