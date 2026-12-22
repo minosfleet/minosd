@@ -632,7 +632,8 @@ func recordFor(st *recordState, name string) (*MachineRecord, string) {
 
 // BuildPlan reads the cluster and decides what detach would do. Only the
 // control plane machines are asked through the Talos API, each on its own:
-// a worker has no part in the feature, and neither a node that is down nor
+// a worker has no part in the feature (one that the record names as a control
+// plane, or that shares a control plane's address, is asked too), and neither a node that is down nor
 // a Talos line this version does not know keeps detach from removing its
 // Kubernetes objects.
 func (a *Access) BuildPlan(ctx context.Context) (*Plan, error) {
@@ -668,7 +669,7 @@ func (a *Access) BuildPlan(ctx context.Context) (*Plan, error) {
 		return nil, err
 	}
 	p.RecordExists, p.RecordProblem = st.Exists, st.Problem
-	a.recordedWithoutLabel(ctx, facts, st)
+	unlabeled := a.recordedWithoutLabel(ctx, facts, st)
 
 	p.OtherTalosServiceAccounts, err = a.otherTalosServiceAccounts(ctx)
 	if err != nil {
@@ -698,6 +699,9 @@ func (a *Access) BuildPlan(ctx context.Context) (*Plan, error) {
 		if p.NotAttachs && (c.Remove || c.Blocked) {
 			c.Remove, c.Restore, c.Blocked = false, nil, true
 			c.Reason = "the namespace " + Namespace + " is not attach's: detach changes nothing on the word of a record in it"
+		}
+		if c.Blocked && unlabeled[n.Name] {
+			c.Reason += ". The Node has no control plane label, and the record names it. If the machine is no control plane of this cluster any more, remove its Node (kubectl delete node " + n.Name + ") and detach again"
 		}
 		p.Config = append(p.Config, c)
 		p.RecordStays = p.RecordStays || (st.Exists && (c.needsRecord() || (c.Blocked && st.Record == nil)))
@@ -795,15 +799,20 @@ func (a *Access) featureOff(ctx context.Context, address string) bool {
 // recordedWithoutLabel makes a control plane of each Node that a record
 // names, that has no control plane label now and whose machine is not known
 // to have the feature off: whoever may change a Node can take the label off,
-// and detach would leave that machine open without a word.
-func (a *Access) recordedWithoutLabel(ctx context.Context, f *Facts, st *recordState) {
+// and detach would leave that machine open without a word. It returns the
+// names of those Nodes.
+func (a *Access) recordedWithoutLabel(ctx context.Context, f *Facts, st *recordState) map[string]bool {
+	put := map[string]bool{}
 	for i := range f.Nodes {
 		n := &f.Nodes[i]
 		if n.ControlPlane || n.Address == "" || (st.Record.machine(n.Name) == nil && a.OwnersRecord.machine(n.Name) == nil) {
 			continue
 		}
-		n.ControlPlane = !a.featureOff(ctx, n.Address)
+		if !a.featureOff(ctx, n.Address) {
+			n.ControlPlane, put[n.Name] = true, true
+		}
 	}
+	return put
 }
 
 // clientMinor returns the minor line of the Talos client at hand, or
