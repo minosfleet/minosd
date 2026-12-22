@@ -656,7 +656,7 @@ const maxProbes = 64
 // probeNodes is how many nodes of a document one load is counted for: a
 // document of n of them counts for a load more with each probeNodes, so
 // that the bound holds the work and not only the loads. A configuration of
-// some 5,000 lines still has them all.
+// a little under 5,000 lines (two nodes a line) still has them all.
 const probeNodes = 10_000
 
 // nodes counts the nodes under n, itself included.

@@ -86,12 +86,13 @@ five virtual machines (three control planes, two workers).
   fields only it holds that its agent counts and does not name (config
   imports forbidden, or over 1000 paths): describe them, or remove them
   with `talosctl`.
-- An intent's text: at most 1000 paths, 2000 keys in a map, 100 levels.
+- An intent's text: at most 1000 paths, 2000 keys in a map, 100
+  levels; few empty fields if long.
 - A revert makes a new version and removes a value from the machines
   only in narrow cases. With no earlier apply there is no revert.
 - Apply and upgrade requests are taken over by the agent's next pod.
-  When an upgrade's pod cannot renew its Lease for a while (a control
-  plane's API server restarting under it), its session stops the run at
+  When an upgrade's pod cannot renew its Lease (its API
+  server restarting under it), its session stops the run at
   a fence, and the hub gives the request to the next session after two
   quiet minutes. A request no
   session takes within ten minutes ends `agentLost`.
