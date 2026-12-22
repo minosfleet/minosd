@@ -2190,6 +2190,13 @@ func Run(t *testing.T, d Dialect) {
 		if acquire("b", 19, 30) {
 			t.Error("a renewed lease was given to another holder before it expired")
 		}
+		lease := func() (l store.Lease, err error) {
+			read(t, s, func(q store.Queries) error { l, err = q.GetLease(ctx, "jobs"); return nil })
+			return l, err
+		}
+		if l, err := lease(); err != nil || l != (store.Lease{Name: "jobs", Holder: "a", ExpiresAt: 20}) {
+			t.Errorf("the lease reads %+v, %v", l, err)
+		}
 		if !acquire("b", 20, 30) {
 			t.Error("an expired lease was not given")
 		}
@@ -2202,6 +2209,9 @@ func Run(t *testing.T, d Dialect) {
 			}
 			return nil
 		})
+		if _, err := lease(); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("a released lease reads %v", err)
+		}
 		if !acquire("a", 21, 40) {
 			t.Error("a released lease was not given")
 		}

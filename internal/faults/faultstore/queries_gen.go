@@ -440,6 +440,14 @@ func (q queries) GetJoinTokenByHash(a0 context.Context, a1 string) (store.JoinTo
 	return q.q.GetJoinTokenByHash(a0, a1)
 }
 
+func (q queries) GetLease(a0 context.Context, a1 string) (store.Lease, error) {
+	if err := q.s.step(Statement, "GetLease"); err != nil {
+		var zero store.Lease
+		return zero, err
+	}
+	return q.q.GetLease(a0, a1)
+}
+
 func (q queries) GetLinkBinding(a0 context.Context, a1 string) (store.LinkBinding, error) {
 	if err := q.s.step(Statement, "GetLinkBinding"); err != nil {
 		var zero store.LinkBinding

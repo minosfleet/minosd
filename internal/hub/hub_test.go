@@ -324,6 +324,177 @@ func TestLeaseElectorHasOneLeader(t *testing.T) {
 	}
 }
 
+// leaders says who leads, and whether two ever did at once.
+type leaders struct {
+	mu   sync.Mutex
+	now  map[string]bool
+	both bool
+}
+
+func (l *leaders) set(name string, leading bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.now == nil {
+		l.now = map[string]bool{}
+	}
+	if leading {
+		l.both = l.both || len(l.now) > 0
+		l.now[name] = true
+	} else {
+		delete(l.now, name)
+	}
+}
+
+func (l *leaders) wait(t *testing.T, want string) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		l.mu.Lock()
+		ok := len(l.now) == 1 && l.now[want]
+		l.mu.Unlock()
+		if ok {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s does not lead", want)
+		}
+	}
+}
+
+// A lease written by a clock that was an hour ahead, whose holder died and
+// whose clock was put right, is over when it was not renewed for the length
+// of a lease: the jobs do not wait for the hour. A holder that is there
+// keeps its lease from replicas whose clocks are behind its own or ahead of
+// it, however far: two never lead at once.
+func TestALeaseIsOverOnlyWhenNobodyRenewsIt(t *testing.T) {
+	const ttl, renew = 300 * time.Millisecond, 20 * time.Millisecond
+	st := openStore(t)
+	var led leaders
+	lead := func(name string, ahead time.Duration) (stop func()) {
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		e := &LeaseElector{Store: st, Holder: name, Log: quiet(), TTL: ttl, Renew: renew, now: func() time.Time { return time.Now().Add(ahead) }}
+		go func() {
+			defer close(done)
+			e.Lead(ctx, "jobs", func(ctx context.Context) {
+				led.set(name, true)
+				<-ctx.Done()
+				led.set(name, false)
+			})
+		}()
+		return func() { cancel(); <-done }
+	}
+
+	// The lease of a hub that is gone.
+	dead := time.Now().Add(time.Hour)
+	if err := st.Write(context.Background(), func(q store.Queries) error {
+		_, err := q.AcquireLease(context.Background(), "jobs", "dead", store.Micros(dead), store.Micros(dead.Add(ttl)))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stopAhead := lead("ahead", 30*time.Minute)
+	led.wait(t, "ahead")
+
+	// Now that one leads, half an hour ahead of the next and behind another.
+	stopRight := lead("right", 0)
+	stopFurther := lead("further", time.Hour)
+	time.Sleep(4 * ttl)
+	led.wait(t, "ahead")
+	led.mu.Lock()
+	both := led.both
+	led.mu.Unlock()
+	if both {
+		t.Error("two led at once")
+	}
+	stopFurther()
+	stopAhead()
+	led.wait(t, "right")
+	stopRight()
+}
+
+// leaseLooks notes when the lease was first seen as it is now.
+type leaseLooks struct {
+	store.Store
+	mu    sync.Mutex
+	lease store.Lease
+	first time.Time
+}
+
+type leaseQueries struct {
+	store.Queries
+	l *leaseLooks
+}
+
+func (l *leaseLooks) Write(ctx context.Context, fn func(store.Queries) error) error {
+	return l.Store.Write(ctx, func(q store.Queries) error { return fn(leaseQueries{q, l}) })
+}
+
+func (q leaseQueries) GetLease(ctx context.Context, name string) (store.Lease, error) {
+	at := time.Now()
+	lease, err := q.Queries.GetLease(ctx, name)
+	q.l.mu.Lock()
+	defer q.l.mu.Unlock()
+	if err == nil && lease != q.l.lease {
+		q.l.lease, q.l.first = lease, at
+	}
+	return lease, err
+}
+
+func (l *leaseLooks) seen() (store.Lease, time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.lease, l.first
+}
+
+// A lease is taken no sooner than its length after it was first seen as it
+// is, and a renewal in that time starts the wait anew. Only "not before" is
+// asserted: a slow machine takes it later.
+func TestALeaseIsTakenNoSoonerThanItsLength(t *testing.T) {
+	const ttl, renew = 600 * time.Millisecond, 10 * time.Millisecond
+	st := openStore(t)
+	// The other's hold, written by a clock that is behind: its time has
+	// passed by any other clock, and says nothing.
+	hold := func(expires int64) (held bool) {
+		t.Helper()
+		if err := st.Write(context.Background(), func(q store.Queries) (err error) {
+			held, err = q.AcquireLease(context.Background(), "jobs", "other", 0, expires)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return held
+	}
+	hold(1)
+	looks := &leaseLooks{Store: st}
+	ctx, cancel := context.WithCancel(context.Background())
+	took, done := make(chan time.Time, 1), make(chan struct{})
+	go func() {
+		defer close(done)
+		e := &LeaseElector{Store: looks, Holder: "waits", Log: quiet(), TTL: ttl, Renew: renew}
+		e.Lead(ctx, "jobs", func(ctx context.Context) { took <- time.Now(); <-ctx.Done() })
+	}()
+	defer func() { cancel(); <-done }()
+
+	first := time.Time{}
+	for first.IsZero() {
+		time.Sleep(time.Millisecond)
+		_, first = looks.seen()
+	}
+	time.Sleep(ttl / 2)
+	renewed := hold(2)
+	if after := time.Since(first); !renewed && after < ttl {
+		t.Fatalf("the lease was taken within %s of the first look; its length is %s", after, ttl)
+	}
+	at := <-took
+	lease, since := looks.seen()
+	if renewed && lease.ExpiresAt != 2 {
+		t.Errorf("the lease was taken as %+v, before its renewal was seen", lease)
+	}
+	if waited := at.Sub(since); waited < ttl {
+		t.Errorf("the lease was taken %s after it was first seen as it was; want no sooner than %s", waited, ttl)
+	}
+}
+
 type recorded struct {
 	mu     sync.Mutex
 	events []string

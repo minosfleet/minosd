@@ -36,3 +36,6 @@ operator sets, and where a browser is sent, were not written down.
 Later: the ID token kept in memory for sign-out
 ([0044](0044-sign-out-and-cross-site-bodies.md)); ready only when serving
 ([0065](0065-ready-when-serving.md)).
+
+Later: 2026-12-22: a lease is over when it has not changed for its length,
+measured by the replica that waits; the replicas' clocks are not compared.

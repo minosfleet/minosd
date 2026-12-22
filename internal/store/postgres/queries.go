@@ -716,6 +716,11 @@ func (a queries) AcquireLease(ctx context.Context, name, holder string, now, exp
 	return true, wrap(a.q.PutLease(ctx, db.PutLeaseParams{Name: name, Holder: holder, ExpiresAt: expiresAt}))
 }
 
+func (a queries) GetLease(ctx context.Context, name string) (store.Lease, error) {
+	r, err := a.q.GetLease(ctx, name)
+	return store.Lease(r), wrap(err)
+}
+
 func (a queries) ReleaseLease(ctx context.Context, name, holder string) (bool, error) {
 	return found(a.q.ReleaseLease(ctx, db.ReleaseLeaseParams{Name: name, Holder: holder}))
 }
