@@ -640,10 +640,8 @@ func (r *run) before(ctx context.Context, en *entry) bool {
 		why, g = r.gatesBefore(ctx, en)
 	}
 	if why != "" {
-		if why = r.calledOffOr(ctx, why); why != ReasonCanceled {
-			r.failedAt(en, g)
-		}
-		r.skip(en, why)
+		r.failedAt(en, g)
+		r.skip(en, r.calledOffOr(ctx, why))
 		return false
 	}
 	return true
@@ -713,7 +711,8 @@ func (r *run) skip(en *entry, why Reason) {
 	r.set(en, func(s *MachineStep) { s.State, s.Reason = Skipped, why })
 }
 
-// failedAt says the gate for which en ends now, before its end is said.
+// failedAt says the gate for which en ends now, before its end is said; set
+// takes it back from an end that is a call-off.
 func (r *run) failedAt(en *entry, g failedGate) {
 	if g.gate == "" {
 		return
@@ -1398,10 +1397,8 @@ func (r *run) calledOffOr(ctx context.Context, why Reason) Reason {
 // time (checkSettled): the gate's word when one does not pass, or canceled.
 func (r *run) beforeReboot(ctx context.Context, en *entry) Reason {
 	why, g, _ := r.checkSettled(ctx, en, func() (Reason, failedGate) { return r.rebootGates(ctx, en) })
-	if why = r.calledOffOr(ctx, why); why != "" && why != ReasonCanceled {
-		r.failedAt(en, g)
-	}
-	return why
+	r.failedAt(en, g)
+	return r.calledOffOr(ctx, why)
 }
 
 func (r *run) rebootGates(ctx context.Context, en *entry) (Reason, failedGate) {

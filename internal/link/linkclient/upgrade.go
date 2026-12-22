@@ -392,6 +392,13 @@ func lastSteps(in []*linkv1alpha1.UpgradeMachineStep) ([]UpgradeMachineStep, boo
 		seen[m.GetMachine()] = true
 		st := UpgradeMachineStep{Machine: m.GetMachine(), ControlPlane: m.GetControlPlane(), State: m.GetState(), Reason: m.GetReason(),
 			FromVersion: m.GetFromVersion(), InstalledDigest: m.GetInstalledDigest(), NodeUID: m.GetNodeUid(), Holds: holds, Waiting: waiting}
+		// The gate only explains the reason: one of another form is left out.
+		if upgradeWordForm.MatchString(m.GetGate()) {
+			st.Gate = m.GetGate()
+			if g, err := netip.ParseAddr(m.GetGateMachine()); err == nil && g.Zone() == "" && g.String() == m.GetGateMachine() {
+				st.GateMachine = m.GetGateMachine()
+			}
+		}
 		if us := m.GetStartedMicros(); us > 0 {
 			st.Started = time.UnixMicro(us).UTC()
 		}

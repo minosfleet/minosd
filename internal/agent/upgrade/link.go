@@ -32,7 +32,8 @@ func RequestOf(o linkclient.UpgradeOffer) Request {
 	r.Resumed = o.Resumed
 	for _, s := range o.Last {
 		r.Last = append(r.Last, MachineStep{Machine: s.Machine, ControlPlane: s.ControlPlane, State: State(s.State), Reason: Reason(s.Reason),
-			FromVersion: s.FromVersion, Started: s.Started, Ended: s.Ended, InstalledDigest: s.InstalledDigest, NodeUID: s.NodeUID, Holds: holdsFrom(s.Holds), Waiting: waitingFrom(s.Waiting)})
+			FromVersion: s.FromVersion, Started: s.Started, Ended: s.Ended, InstalledDigest: s.InstalledDigest, NodeUID: s.NodeUID, Holds: holdsFrom(s.Holds), Waiting: waitingFrom(s.Waiting),
+			Gate: s.Gate, GateMachine: s.GateMachine})
 	}
 	return r
 }

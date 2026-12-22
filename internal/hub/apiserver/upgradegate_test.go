@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"testing"
+	"time"
 
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/store"
@@ -41,6 +42,20 @@ func TestAnUpgradesGateIsShown(t *testing.T) {
 			if string(m.State) != "failed" || gate != tc.wantGate || machine != tc.wantMachine {
 				t.Errorf("%s, gate %q of %q, want %q of %q", m.State, gate, machine, tc.wantGate, tc.wantMachine)
 			}
+			// The session that takes the run over is told it too.
+			f.clock = f.clock.Add(UpgradeTakeoverQuiet + time.Minute)
+			f.hello(true)
+			o, _ := f.poll()
+			if l := o.GetLast(); !o.GetTakeover() || len(l) != 1 || l[0].GetGate() != tc.wantGate || l[0].GetGateMachine() != tc.wantMachine {
+				t.Errorf("the takeover's last steps: %v", l)
+			}
 		})
+	}
+}
+
+// A gate explains a machine's reason: a machine without one shows none.
+func TestAGateOfAMachineWithoutAReasonIsLeftOut(t *testing.T) {
+	if g, m := upgradeGate(&linkv1alpha1.UpgradeMachineStep{State: "done", Gate: "etcdUnhealthy", GateMachine: "10.5.0.3"}); g != "" || m != "" {
+		t.Errorf("gate %q of %q", g, m)
 	}
 }

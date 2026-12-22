@@ -234,6 +234,20 @@ func TestATakeoverIsReadInItsForm(t *testing.T) {
 	if l := got.Upgrade.Last[0]; l.Machine != "10.5.0.3" || l.State != "rebooting" || l.FromVersion != "v1.13.12" || !l.Started.Equal(started) || !l.Ended.IsZero() || l.InstalledDigest == "" {
 		t.Errorf("the last step: %+v", l)
 	}
+	// The gate that stopped a machine: one of another form is left out, and
+	// the takeover is kept.
+	for _, tc := range []struct{ gate, machine, wantGate, wantMachine string }{
+		{"etcdMemberUnhealthy", "10.5.0.2", "etcdMemberUnhealthy", "10.5.0.2"},
+		{"etcdUnhealthy", "a text", "etcdUnhealthy", ""},
+		{"a text", "10.5.0.2", "", ""},
+	} {
+		got, ok, err := clientOf(t, upgradeHub{resp: offer(func(o *linkv1alpha1.UpgradeOffer) {
+			o.Last[0].State, o.Last[0].Reason, o.Last[0].Gate, o.Last[0].GateMachine = "failed", "gatesFailed", tc.gate, tc.machine
+		})}).Poll(context.Background(), 1, "s1", true, false)
+		if err != nil || !ok || len(got.Upgrade.Last) != 1 || got.Upgrade.Last[0].Gate != tc.wantGate || got.Upgrade.Last[0].GateMachine != tc.wantMachine {
+			t.Errorf("gate %q of %q: %+v %v %v", tc.gate, tc.machine, got.Upgrade, ok, err)
+		}
+	}
 	// A machine paused on a held drain carries its held pods.
 	hold := func() *linkv1alpha1.DrainHold {
 		return &linkv1alpha1.DrainHold{Namespace: "istio-system", Name: "istiod-1", Uid: "0000aaaa-0000-4000-8000-000000000001", Budgets: []string{"istiod"},
