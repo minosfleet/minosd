@@ -81,7 +81,7 @@ export function reasonWords(reason: IntentRefusalReason | string): string {
     case "patchDirective":
       return "A merge directive. Only a node label or taint key may hold one: $patch: delete removes it.";
     case "limit":
-      return "Over a limit: at most 1,000 paths of bounded length, 2,000 keys in one map, 100 levels, and few empty fields in a very long document.";
+      return "Over a limit: at most 1,000 paths of bounded length, 2,000 keys in one map and 100 levels; a very long document takes few empty fields.";
     default:
       return `Refused (${reason}).`;
   }
