@@ -726,6 +726,10 @@ func (a queries) GetIdempotencyKey(ctx context.Context, scope, key string) (stor
 	return one(r, err, toIdempotencyKey)
 }
 
+func (a queries) DeleteFinishedOperationsBefore(ctx context.Context, before int64) (int64, error) {
+	return count(a.q.DeleteFinishedOperationsBefore(ctx, before))
+}
+
 func (a queries) DeleteIdempotencyKeysBefore(ctx context.Context, before int64) (int64, error) {
 	return count(a.q.DeleteIdempotencyKeysBefore(ctx, before))
 }

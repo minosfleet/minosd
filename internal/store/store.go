@@ -1534,6 +1534,10 @@ type Queries interface {
 	ListOperationsInState(ctx context.Context, state string) ([]Operation, error)
 	// UpdateOperation writes state, the time of the update and the error.
 	UpdateOperation(ctx context.Context, o Operation) (bool, error)
+	// DeleteFinishedOperationsBefore deletes the operations that succeeded
+	// or failed and were last written before the time; one that waits or
+	// runs stays, however old.
+	DeleteFinishedOperationsBefore(ctx context.Context, before int64) (int64, error)
 
 	// PutIdempotencyKey records the answer to a create, replacing an older
 	// record of the same scope and key.

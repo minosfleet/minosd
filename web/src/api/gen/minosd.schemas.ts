@@ -6399,6 +6399,7 @@ export interface Problem {
 
 /**
  * A long-running piece of work started by an action on a resource. Poll it until its state is final.
+ * A finished operation is kept for 30 days.
  */
 export interface Operation {
   /** @minLength 1 */

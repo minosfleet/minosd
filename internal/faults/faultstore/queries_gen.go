@@ -120,6 +120,14 @@ func (q queries) DeleteExpiredSessions(a0 context.Context, a1 int64, a2 int64) (
 	return q.q.DeleteExpiredSessions(a0, a1, a2)
 }
 
+func (q queries) DeleteFinishedOperationsBefore(a0 context.Context, a1 int64) (int64, error) {
+	if err := q.s.step(Statement, "DeleteFinishedOperationsBefore"); err != nil {
+		var zero int64
+		return zero, err
+	}
+	return q.q.DeleteFinishedOperationsBefore(a0, a1)
+}
+
 func (q queries) DeleteIdempotencyKeysBefore(a0 context.Context, a1 int64) (int64, error) {
 	if err := q.s.step(Statement, "DeleteIdempotencyKeysBefore"); err != nil {
 		var zero int64
