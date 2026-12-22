@@ -249,6 +249,10 @@ type PathResult struct {
 	Message        string
 	// Layer is the id of the layer the path came from, "" for the text.
 	Layer string
+	// Changed: the machine held another value there at its last comparison
+	// the hub took in this session, and no apply of this agent wrote to it
+	// since.
+	Changed bool
 }
 
 // IntentReport is how one machine stands against a version of the intent.
@@ -383,7 +387,7 @@ func (c *Client) ReportIntent(ctx context.Context, epoch uint64, stream string, 
 		Whole: r.Whole, ReachedLayers: r.Reached, Unnamed: r.Unnamed, ValuesDigest: r.Values}
 	for _, p := range r.Paths {
 		req.Paths = append(req.Paths, &linkv1alpha1.IntentPathResult{Document: p.Document, Path: p.Path,
-			State: linkv1alpha1.IntentPathState(p.State), Message: p.Message, Layer: p.Layer})
+			State: linkv1alpha1.IntentPathState(p.State), Message: p.Message, Layer: p.Layer, Changed: p.Changed})
 	}
 	ctx, try := newAttempt(ctx)
 	resp, err := c.link.IntentReport(ctx, connect.NewRequest(req))

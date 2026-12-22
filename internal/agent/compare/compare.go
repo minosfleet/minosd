@@ -73,35 +73,48 @@ func Machine(raw []byte, tag string, leaves []intent.Leaf) ([]linkclient.PathRes
 // redacted, at each path that does not match (Held). Where the merge
 // replaces a field above the path, that is the whole field.
 func MachineHeld(raw []byte, tag string, leaves []intent.Leaf) (out []linkclient.PathResult, held []Held, err error) {
-	docs := map[string]map[string]any{}
+	out, held, _, err = machineHeld(raw, tag, leaves)
+	return out, held, err
+}
+
+// machineHeld is MachineHeld, with the machine's documents, their secrets
+// redacted, by kind and name.
+func machineHeld(raw []byte, tag string, leaves []intent.Leaf) (out []linkclient.PathResult, held []Held, docs map[string]map[string]any, err error) {
+	docs = map[string]map[string]any{}
 	if out, err = machineIn(raw, tag, leaves, docs); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	defer func() {
 		if recover() != nil {
-			out, held, err = nil, nil, ErrUndecided
+			out, held, docs, err = nil, nil, nil, ErrUndecided
 		}
 	}()
 	for i, r := range out {
 		if r.State == linkclient.Matches {
 			continue
 		}
-		l := leaves[i]
-		names := l.Names
-		if k, err := replacedAt(l); err == nil && k > 0 {
-			names = names[:k]
-		}
 		h := Held{Document: r.Document, Path: r.Path, State: fmt.Sprint(r.State)}
-		if v, ok := at(docs[l.Kind+"\x00"+l.Name], names); ok {
-			b, err := yaml.Marshal(v)
-			if err != nil {
-				return nil, nil, ErrUndecided
-			}
-			h.Value = string(b)
+		if h.Value, err = heldAt(docs, leaves[i]); err != nil {
+			return nil, nil, nil, ErrUndecided
 		}
 		held = append(held, h)
 	}
-	return out, held, nil
+	return out, held, docs, nil
+}
+
+// heldAt is the value docs hold at a leaf's path, "" for none; the whole
+// field where the merge replaces one above the path.
+func heldAt(docs map[string]map[string]any, l intent.Leaf) (string, error) {
+	names := l.Names
+	if k, err := replacedAt(l); err == nil && k > 0 {
+		names = names[:k]
+	}
+	v, ok := at(docs[l.Kind+"\x00"+l.Name], names)
+	if !ok {
+		return "", nil
+	}
+	b, err := yaml.Marshal(v)
+	return string(b), err
 }
 
 // machineIn is Machine; it fills docs with the machine's documents, their

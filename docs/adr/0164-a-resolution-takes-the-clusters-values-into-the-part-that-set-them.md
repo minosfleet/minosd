@@ -42,3 +42,5 @@ and nowhere else.
 Later (2026-12-22): 0222 widens the mark and the question to every form and
 every way a layer selects. A failed pass no longer clears the
 mark.
+
+Later (2026-12-22): 0231 tells a change made around a save from the save's.

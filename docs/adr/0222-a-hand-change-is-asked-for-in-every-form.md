@@ -42,3 +42,5 @@ apply of patches in between asks by it, also for a machine the intent no
 longer reaches.
 
 Later (2026-12-22): values changed again at the same paths mark them all.
+
+Later (2026-12-22): 0231 tells a change made around a save from the save's.

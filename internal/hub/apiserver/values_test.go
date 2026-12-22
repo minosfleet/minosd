@@ -5,6 +5,7 @@ import (
 	"maps"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/store"
@@ -125,5 +126,50 @@ func TestAnOfferCarriesTheValuesOfItsRequest(t *testing.T) {
 	o := h.offer()
 	if o == nil || len(o.GetValues()) != 1 || o.GetValues()[0].GetMachine() != "10.5.0.2" || o.GetValues()[0].GetDigest() != "0123456789abcdef:"+strings.Repeat("a", 64) {
 		t.Errorf("the offer's values: %v", o.GetValues())
+	}
+}
+
+// A path that differs from a new version is the save's doing, unless the
+// agent says that the machine held another value there at its last
+// comparison: then an apply asks before it overwrites it, in every form.
+// Not when an apply ran since: the value may be one it wrote.
+func TestAHandChangeAroundASaveIsAskedAbout(t *testing.T) {
+	const at = "v1alpha1\x00" + `machine.sysctls."net.core.somaxconn"`
+	for form := range handForms {
+		for name, c := range map[string]struct {
+			moved   map[string]bool
+			applied bool
+			want    bool
+		}{
+			"the save alone":                    {nil, false, false},
+			"changed on the machine":            {map[string]bool{at: true}, false, true},
+			"another path of it":                {map[string]bool{at + "x": true}, false, false},
+			"changed, and an apply ran besides": {map[string]bool{at: true}, true, false},
+		} {
+			t.Run(string(form)+", "+name, func(t *testing.T) {
+				h := handHub(t, form, "role")
+				reached := []string{"ly-1"}
+				for _, id := range h.ids {
+					h.handReport(form, id, server.IntentMatches, reached, h.clock.Add(-2*time.Minute))
+				}
+				if c.applied {
+					h.made(h.create())
+					if h.offer() == nil {
+						t.Fatal("no request to run")
+					}
+				}
+				h.handVersion(form, 2)
+				h.handMoved(form, h.ids[1], server.IntentDiffers, reached, h.clock, c.moved)
+				var paths string
+				h.write(func(q store.Queries) error {
+					r, err := q.GetIntentReport(h.ctx, h.ids[1])
+					paths = r.Paths
+					return err
+				})
+				if got := strings.Contains(paths, `"changedOnMachine":true`); got != c.want {
+					t.Errorf("marked %v, want %v: %s", got, c.want, paths)
+				}
+			})
+		}
 	}
 }

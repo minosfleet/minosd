@@ -157,7 +157,12 @@ type reportIn struct {
 	// values is the agent's digest of what the machine holds at the paths
 	// that do not match; "" for none.
 	values string
+	// moved are the paths where the agent says the machine held another
+	// value at its last comparison (movedAt).
+	moved map[string]bool
 }
+
+func movedAt(e server.IntentPathResult) string { return e.Document + "\x00" + e.Path }
 
 func reportInput(clusterID string, r *linkv1alpha1.IntentReportRequest) (reportIn, error) {
 	in := reportIn{clusterID: clusterID, digest: r.GetIntentDigest(), talos: r.GetTalosVersion(), notCompared: r.GetNotCompared(),
@@ -197,6 +202,12 @@ func reportInput(clusterID string, r *linkv1alpha1.IntentReportRequest) (reportI
 		}
 		if e.GetLayer() != "" {
 			out.LayerId = ptr(e.GetLayer())
+		}
+		if e.GetChanged() && st != server.IntentMatches {
+			if in.moved == nil {
+				in.moved = map[string]bool{}
+			}
+			in.moved[movedAt(out)] = true
 		}
 		in.entries = append(in.entries, out)
 	}
@@ -303,6 +314,21 @@ func writeReport(ctx context.Context, q store.Queries, in reportIn, paths string
 		if paths, err = withSince(paths, before, same, now, arrived); err != nil {
 			return false, nil, err
 		}
+		// A path that does not match a new version was made to differ by the
+		// save, unless the agent says the machine held another value there
+		// at its last comparison, and no apply wrote to the cluster since.
+		moved := false
+		if !same && hasLast && last.ClusterID == in.clusterID && len(in.moved) > 0 {
+			wrote, err := appliedSince(ctx, q, in.clusterID, last.ReportedAt)
+			if err != nil {
+				return false, nil, err
+			}
+			if !wrote {
+				if paths, moved, err = markPaths(paths, func(e server.IntentPathResult) bool { return in.moved[movedAt(e)] }); err != nil {
+					return false, nil, err
+				}
+			}
+		}
 		// The same differences with other values: the machine was changed
 		// again where it differed already. The digest is of what the machine
 		// holds, so it says so across a save too, unless an apply wrote to
@@ -322,14 +348,14 @@ func writeReport(ctx context.Context, q store.Queries, in reportIn, paths string
 					}
 				}
 				if !wrote {
-					if paths, again, err = markedAgain(paths); err != nil {
+					if paths, again, err = markPaths(paths, func(server.IntentPathResult) bool { return true }); err != nil {
 						return false, nil, err
 					}
 				}
 			}
 		}
 		switch {
-		case !again && has && kept.ClusterID == in.clusterID && kept.IntentVersion == in.version && kept.IntentDigest == in.digest &&
+		case !again && !moved && has && kept.ClusterID == in.clusterID && kept.IntentVersion == in.version && kept.IntentDigest == in.digest &&
 			kept.TalosVersion == in.talos && keptBare == bare && kept.UnnamedExtra == in.unnamed && kept.Reached == reached:
 			// The same comparison again: nothing changed for a reader, so
 			// no event. Its time is the record's age (pathsBefore), so it
@@ -641,17 +667,16 @@ func sameDifferences(paths, before string) bool {
 	return ok && ok2 && maps.Equal(a, b)
 }
 
-// markedAgain marks every path of a report that does not match as changed
-// on the machine: the digest says that one of the values is another, not
-// which. marked says that a path got the mark now.
-func markedAgain(paths string) (out string, marked bool, err error) {
+// markPaths marks the paths of a report that do not match, and that of says,
+// as changed on the machine. marked says that a path got the mark now.
+func markPaths(paths string, of func(server.IntentPathResult) bool) (out string, marked bool, err error) {
 	var entries []server.IntentPathResult
 	if err := json.Unmarshal([]byte(paths), &entries); err != nil {
 		return "", false, err
 	}
 	for i := range entries {
 		e := &entries[i]
-		if e.State != server.IntentMatches && (e.ChangedOnMachine == nil || !*e.ChangedOnMachine) {
+		if e.State != server.IntentMatches && (e.ChangedOnMachine == nil || !*e.ChangedOnMachine) && of(*e) {
 			e.ChangedOnMachine, marked = ptr(true), true
 		}
 	}

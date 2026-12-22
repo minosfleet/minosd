@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/apply"
+	"github.com/minosfleet/minosd/internal/agent/compare"
 	"github.com/minosfleet/minosd/internal/agent/readyz"
 	"github.com/minosfleet/minosd/internal/agent/signature"
 	"github.com/minosfleet/minosd/internal/agent/upgrade"
@@ -145,23 +146,29 @@ func TestTheEngineAsksTheAPIServersThroughReadyz(t *testing.T) {
 	refusal := errors.New("no reader")
 	asked := false
 	apiServerOf = func() (upgrade.APIServer, error) { asked = true; return nil, refusal }
-	if _, err := newEngine(slog.New(slog.DiscardHandler), true); !asked || !errors.Is(err, refusal) {
+	if _, err := newEngine(slog.New(slog.DiscardHandler), true, nil); !asked || !errors.Is(err, refusal) {
 		t.Errorf("newEngine: asked %v, %v", asked, err)
 	}
 	podAsked := false
-	if _, err := engineConfig(func() (enginePod, error) { podAsked = true; return enginePod{}, nil }, slog.New(slog.DiscardHandler), true); !errors.Is(err, refusal) || podAsked {
+	if _, err := engineConfig(func() (enginePod, error) { podAsked = true; return enginePod{}, nil }, slog.New(slog.DiscardHandler), true, nil); !errors.Is(err, refusal) || podAsked {
 		t.Errorf("a refused reader: %v, the pod asked %v", err, podAsked)
 	}
 	api, roles := &stubReader{}, &stubRoles{}
 	apiServerOf = func() (upgrade.APIServer, error) { return api, nil }
+	memory := &compare.Memory{}
 	cfg, err := engineConfig(func() (enginePod, error) {
 		return enginePod{events: &apply.KubeEvents{}, answers: func(context.Context) error { return nil }, roles: roles,
 			taints: func(context.Context, string) (map[string][]apply.Taint, error) {
 				return map[string][]apply.Taint{"the pod's": nil}, nil
 			}}, nil
-	}, slog.New(slog.DiscardHandler), true)
+	}, slog.New(slog.DiscardHandler), true, memory)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Without it a change made since the last comparison is overwritten by
+	// an apply asked before the next.
+	if cfg.Memory != memory {
+		t.Error("the engine does not have the memory the comparisons fill")
 	}
 	// The built step names the paths back to Talos's base only where the
 	// command was told config imports are allowed.
@@ -187,7 +194,7 @@ func TestTheEngineAsksTheAPIServersThroughReadyz(t *testing.T) {
 }
 
 // newEngine is one call, requestsOf(engineConfig(inClusterPod, log,
-// namesExtra)): it
+// namesExtra, memory)): it
 // cannot change the configuration the test above holds before the engine
 // is made.
 func TestNewEngineIsTheTestedConfig(t *testing.T) {
@@ -208,14 +215,14 @@ func TestNewEngineIsTheTestedConfig(t *testing.T) {
 	if len(fn.Body.List) == 1 {
 		if ret, isRet := fn.Body.List[0].(*ast.ReturnStmt); isRet && len(ret.Results) == 1 {
 			if outer, isCall := ret.Results[0].(*ast.CallExpr); isCall && isIdent(outer.Fun, "requestsOf") && len(outer.Args) == 1 {
-				if inner, isCall := outer.Args[0].(*ast.CallExpr); isCall && isIdent(inner.Fun, "engineConfig") && len(inner.Args) == 3 && isIdent(inner.Args[0], "inClusterPod") && isIdent(inner.Args[2], "namesExtra") {
+				if inner, isCall := outer.Args[0].(*ast.CallExpr); isCall && isIdent(inner.Fun, "engineConfig") && len(inner.Args) == 4 && isIdent(inner.Args[0], "inClusterPod") && isIdent(inner.Args[2], "namesExtra") && isIdent(inner.Args[3], "memory") {
 					ok = true
 				}
 			}
 		}
 	}
 	if !ok {
-		t.Error("newEngine is not the one statement return requestsOf(engineConfig(inClusterPod, log, namesExtra))")
+		t.Error("newEngine is not the one statement return requestsOf(engineConfig(inClusterPod, log, namesExtra, memory))")
 	}
 }
 

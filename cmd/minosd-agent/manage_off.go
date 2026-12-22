@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 
+	"github.com/minosfleet/minosd/internal/agent/compare"
 	"github.com/minosfleet/minosd/internal/agent/run"
 )
 
@@ -25,7 +26,7 @@ var errObserveOnly = errors.New("this image of the agent observes only and holds
 // newEngine refuses: this build has no engine. The agent does not start,
 // so that an owner who asked for the manage mode is not left with an
 // agent that silently observes.
-func newEngine(*slog.Logger, bool) (run.Applier, error) { return nil, errObserveOnly }
+func newEngine(*slog.Logger, bool, *compare.Memory) (run.Applier, error) { return nil, errObserveOnly }
 
 // newUpdater refuses: this build has no agent update. It is asked only in
 // the manage mode, which this build refuses before.

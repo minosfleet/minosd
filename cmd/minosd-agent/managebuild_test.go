@@ -37,7 +37,7 @@ func TestTheManageBuildMakesTheEngineInAPod(t *testing.T) {
 		t.Errorf("the build says it is %q", buildKind)
 	}
 	t.Setenv("KUBERNETES_SERVICE_HOST", "")
-	if ok, err := newEngine(slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)), true); ok != nil || err == nil || errors.Is(err, errNotHere) {
+	if ok, err := newEngine(slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)), true, nil); ok != nil || err == nil || errors.Is(err, errNotHere) {
 		t.Errorf("an engine outside a pod: %v, %v", ok, err)
 	}
 }

@@ -3813,7 +3813,14 @@ type IntentPathResult struct {
 	// machine and names the path, whose value takes effect. Empty for the
 	// text. A hub that does not know the field refuses a report of an intent
 	// with layers, which it never gives.
-	Layer         string `protobuf:"bytes,5,opt,name=layer,proto3" json:"layer,omitempty"`
+	Layer string `protobuf:"bytes,5,opt,name=layer,proto3" json:"layer,omitempty"`
+	// The path does not match, and the machine held another value there when
+	// the hub last took a comparison of it in this session; no apply of this
+	// agent wrote to the machine since. It tells a change made on the machine
+	// from one a save made when the version is another than the last report's.
+	// Never said of a machine the agent remembers nothing of. A hub that does
+	// not know the field ignores it.
+	Changed       bool `protobuf:"varint,6,opt,name=changed,proto3" json:"changed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3881,6 +3888,13 @@ func (x *IntentPathResult) GetLayer() string {
 		return x.Layer
 	}
 	return ""
+}
+
+func (x *IntentPathResult) GetChanged() bool {
+	if x != nil {
+		return x.Changed
+	}
+	return false
 }
 
 type IntentReportRequest struct {
@@ -8946,13 +8960,14 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\bresolved\x18\x05 \x01(\tR\bresolved\x12\x12\n" +
 	"\x04role\x18\x06 \x01(\tR\x04role\"\n" +
 	"\n" +
-	"\bNoIntent\"\xaf\x01\n" +
+	"\bNoIntent\"\xc9\x01\n" +
 	"\x10IntentPathResult\x12\x1a\n" +
 	"\bdocument\x18\x01 \x01(\tR\bdocument\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12;\n" +
 	"\x05state\x18\x03 \x01(\x0e2%.minosd.link.v1alpha1.IntentPathStateR\x05state\x12\x18\n" +
 	"\amessage\x18\x04 \x01(\tR\amessage\x12\x14\n" +
-	"\x05layer\x18\x05 \x01(\tR\x05layer\"\xab\x03\n" +
+	"\x05layer\x18\x05 \x01(\tR\x05layer\x12\x18\n" +
+	"\achanged\x18\x06 \x01(\bR\achanged\"\xab\x03\n" +
 	"\x13IntentReportRequest\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x12\x16\n" +
 	"\x06stream\x18\x02 \x01(\tR\x06stream\x12\x18\n" +

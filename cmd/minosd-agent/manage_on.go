@@ -10,6 +10,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/minosfleet/minosd/internal/agent/apply"
+	"github.com/minosfleet/minosd/internal/agent/compare"
 	"github.com/minosfleet/minosd/internal/agent/kube"
 	"github.com/minosfleet/minosd/internal/agent/nodes"
 	"github.com/minosfleet/minosd/internal/agent/observe"
@@ -45,8 +46,8 @@ const buildKind = "manage"
 // apply requests the hub offers. It is one call, held to that form by
 // TestNewEngineIsTheTestedConfig, so that what reaches the engine is what
 // engineConfig makes.
-func newEngine(log *slog.Logger, namesExtra bool) (run.Applier, error) {
-	return requestsOf(engineConfig(inClusterPod, log, namesExtra))
+func newEngine(log *slog.Logger, namesExtra bool, memory *compare.Memory) (run.Applier, error) {
+	return requestsOf(engineConfig(inClusterPod, log, namesExtra, memory))
 }
 
 // enginePod is what only a pod gives the engine: the Events recorder, the
@@ -111,7 +112,7 @@ func taintsOf(r *nodes.Roles) apply.TaintReader {
 // it: the gates' read of a control plane's API server first, the same as
 // the upgrade engine's (apiServerOf), then what only a pod has
 // (TestTheEngineAsksTheAPIServersThroughReadyz).
-func engineConfig(pod func() (enginePod, error), log *slog.Logger, namesExtra bool) (apply.Config, error) {
+func engineConfig(pod func() (enginePod, error), log *slog.Logger, namesExtra bool, memory *compare.Memory) (apply.Config, error) {
 	api, err := apiServerOf()
 	if err != nil {
 		return apply.Config{}, err
@@ -132,6 +133,7 @@ func engineConfig(pod func() (enginePod, error), log *slog.Logger, namesExtra bo
 		Roles:       p.roles,
 		Taints:      p.taints,
 		Key:         p.key,
+		Memory:      memory,
 		Dial:        readyz.Dial,
 		Log:         log,
 		MaxMachines: run.MaxMachines,
