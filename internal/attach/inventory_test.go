@@ -693,6 +693,53 @@ func TestTheManageRoleGrantsItsOwn(t *testing.T) {
 	}
 }
 
+// What the owner reads before saying yes to the manage mode names every
+// right of its ClusterRole that changes something, in words written here by
+// hand: a new such right fails until its words are given. The reads are not
+// held (manage.yaml's first lines name them), nor what the agent does with a
+// right.
+func TestTheConsentNamesTheRightsThatChange(t *testing.T) {
+	words := map[string]string{
+		"nodes patch": "patch every Node", "pods delete": "list, evict and delete any Pod (a delete passes by disruption budgets",
+		"pods/eviction create": "list, evict and delete any Pod", "clusterroles escalate": "with escalate and bind", "clusterroles bind": "with escalate and bind",
+	}
+	for _, verb := range []string{"create", "patch", "delete"} {
+		for _, kind := range []string{"clusterroles", "clusterrolebindings"} {
+			words[kind+" "+verb] = "write ClusterRoles and ClusterRoleBindings"
+		}
+	}
+	for _, verb := range []string{"create", "patch"} {
+		words["customresourcedefinitions "+verb] = "write CustomResourceDefinitions"
+	}
+	rbac, _, err := renderMode("cl-1", "https://hub.example:8443", testImage, true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := 0
+	for _, d := range documents(t, rbac) {
+		if d["kind"] != "ClusterRole" {
+			continue
+		}
+		for _, rule := range at(t, d, "rules").([]any) {
+			for _, kind := range at(t, rule, "resources").([]any) {
+				for _, verb := range at(t, rule, "verbs").([]any) {
+					if verb == "get" || verb == "list" {
+						continue
+					}
+					held++
+					right := fmt.Sprint(kind, " ", verb)
+					if w := words[right]; w == "" || !strings.Contains(manageGrant, w) {
+						t.Errorf("the ClusterRole grants %q; the text before the yes does not say %q:\n%s", right, w, manageGrant)
+					}
+				}
+			}
+		}
+	}
+	if held == 0 {
+		t.Error("the manage mode's ClusterRole grants no right that changes anything: is it still read?")
+	}
+}
+
 // manageClusterRules are the rules of the manage mode's ClusterRole, as
 // fmt prints them: the drain of an upgrade, then the sync of the bootstrap
 // manifests. The agent's own test holds the same list to the rights its
