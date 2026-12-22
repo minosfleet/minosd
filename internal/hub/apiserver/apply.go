@@ -2119,7 +2119,13 @@ func (a *ApplyLink) Progress(ctx context.Context, q store.Queries, clusterID str
 			r.SentAt = heard
 		}
 	}
-	r.Machines, r.UpdatedAt = machines, store.Micros(now)
+	if len(steps) > 0 || r.Machines == "" {
+		// A report that names no machine says nothing of any: what earlier
+		// reports said of them stays. A session that takes a run over may
+		// have reached none yet, or end refused.
+		r.Machines = machines
+	}
+	r.UpdatedAt = store.Micros(now)
 	if !r.CancelRequested {
 		r.HeardAt = heard
 	}

@@ -165,3 +165,45 @@ func TestWithoutATakeoverTheNextTermReportsTheEnd(t *testing.T) {
 	})
 	f.end()
 }
+
+// Every report of a run taken over, from its first and also when it ends
+// before the engine began, carries what the earlier session said of the
+// machines: a machine it confirmed keeps the change.
+func TestARunTakenOverReportsWhatTheEarlierSessionSaid(t *testing.T) {
+	last := []linkclient.MachineStep{{Machine: "10.5.0.2", ControlPlane: true, State: "confirmed"}, {Machine: "10.5.0.3", State: "applying"}}
+	for name, c := range map[string]struct {
+		version uint64
+		err     error
+		refused string
+	}{
+		"the engine runs":               {version: 4},
+		"another version of the intent": {version: 5, refused: refusedIntentChanged},
+		"the intent cannot be read":     {version: 4, err: errors.New("no answer"), refused: refusedIntentUnreadable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			link := &scripted{has: true, applyRequests: true, applyTakeover: true, intentErr: c.err,
+				intentNow: &linkclient.Intent{Patches: "machine: {}", Version: c.version, Digest: offerDigest},
+				offers:    []linkclient.ApplyOffer{{Request: "ar-1", IntentVersion: 4, IntentDigest: offerDigest, Takeover: true, Last: last}}}
+			f := newFixture(t, link)
+			e := &takeoverEngine{engine: newEngine()}
+			managing(f, e.engine)
+			f.agent.cfg.Apply = e
+			close(e.release)
+			f.start()
+			f.eventually("the end is reported", func() bool {
+				r := link.reports()
+				return len(r) > 0 && r[len(r)-1].Ended
+			})
+			f.end()
+			r := link.reports()
+			for _, p := range []linkclient.ApplyProgress{r[0], r[len(r)-1]} {
+				if len(p.Machines) != 2 || p.Machines[0].State != "confirmed" {
+					t.Errorf("a report names %+v", p.Machines)
+				}
+			}
+			if got := r[len(r)-1].Refused; got != c.refused {
+				t.Errorf("refused %q, want %q", got, c.refused)
+			}
+		})
+	}
+}

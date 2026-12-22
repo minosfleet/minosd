@@ -3,6 +3,7 @@ package apply
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -311,5 +312,34 @@ func TestATakeoverHoldsTheSightOfTheRunItTakesOver(t *testing.T) {
 	}
 	if !strings.Contains(fmt.Sprint(r.Machines), string(GateMachinesNotListed)) {
 		t.Errorf("no machine's log names the gate %s", GateMachinesNotListed)
+	}
+}
+
+// A takeover refused whole still returns what the last report said of the
+// machines: a machine it confirmed keeps the change.
+func TestATakeoverRefusedWholeReturnsTheLastReport(t *testing.T) {
+	c := newCluster(t, "1.13", "worker", "worker")
+	cfg := Config{
+		Open: c.open, Events: &events{}, Log: slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)),
+		APIAnswers: c.apiAnswers, APIServer: c, Roles: c,
+		Now: c.clock.Now, Sleep: c.clock.Sleep,
+	}
+	long(&cfg)
+	r, err := NewRequests(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := linkclient.Intent{Patches: sysctl}
+	last, refused := r.ApplyBatched(context.Background(), in, nil, 0, 0, nil, nil, nil, nil, nil)
+	if refused != "" || len(last) != 2 || last[0].State != string(Confirmed) {
+		t.Fatalf("the first run: %q %+v", refused, last)
+	}
+	last[1] = linkclient.MachineStep{Machine: last[1].Machine, State: string(Pending)}
+	c.openErr = errors.New("the Talos API does not answer yet")
+	for name, in := range map[string]linkclient.Intent{"unreachable": in, refusedIntentUnreadable: {Patches: "machine: ["}} {
+		got, refused := r.ApplyTakeover(context.Background(), in, nil, 0, 0, nil, nil, nil, last, nil, nil)
+		if refused != name || len(got) != 2 || got[0].State != string(Confirmed) || len(got[0].Steps) != len(last[0].Steps) {
+			t.Errorf("refused %q with %+v, want %q with the last report", refused, got, name)
+		}
 	}
 }

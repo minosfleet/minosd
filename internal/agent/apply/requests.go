@@ -74,7 +74,7 @@ func (r *Requests) ApplyBatched(ctx context.Context, in linkclient.Intent, chose
 // With last empty it is ApplyBatched.
 func (r *Requests) ApplyTakeover(ctx context.Context, in linkclient.Intent, chosen []string, count, percent int, ack []livelist.Word, shown, reads map[string]string, last []linkclient.MachineStep, progress func([]linkclient.MachineStep), proceed func(context.Context) error) ([]linkclient.MachineStep, string) {
 	if !r.one.TryLock() {
-		return nil, string(ReasonBusy)
+		return last, string(ReasonBusy)
 	}
 	defer r.one.Unlock()
 	// An intent of the whole form is the machines' configuration: each
@@ -90,14 +90,14 @@ func (r *Requests) ApplyTakeover(ctx context.Context, in linkclient.Intent, chos
 	}
 	parts, err := read(in)
 	if err != nil {
-		return nil, refusedIntentUnreadable
+		return last, refusedIntentUnreadable
 	}
 	r.relay.begin(progress)
 	defer r.relay.finish()
 	r.relay.seed(last)
 	rep := r.engine.RunBatched(ctx, parts, chosen, Batch{Count: count, Percent: percent, Acknowledged: ack, Shown: shown, Reads: reads, Last: fromLink(last), Members: in.Members}, proceed)
 	if rep.Refused != "" {
-		return nil, string(rep.Refused)
+		return last, string(rep.Refused)
 	}
 	out := make([]linkclient.MachineStep, 0, len(rep.Machines))
 	for _, m := range rep.Machines {
