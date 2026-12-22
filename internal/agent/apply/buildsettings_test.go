@@ -572,3 +572,26 @@ func TestBuildSettingsTakesAConfigurationThatEndsWithAMarker(t *testing.T) {
 		}
 	}
 }
+
+// An image upgrades own that the machine's text writes as an alias stays
+// what the machine runs: the value is written out in the result.
+func TestBuildSettingsKeepsAnImageWrittenAsAnAlias(t *testing.T) {
+	cp, w := settingsMachines(t, "1.13", settingsOwner["1.13"], settingsOwner["1.13"])
+	img, err := ImageOf(w, ImageKubelet)
+	if err != nil || img == "" {
+		t.Fatalf("no kubelet image: %v", err)
+	}
+	raw := []byte(strings.Replace(string(w), "    kubelet:\n        image: "+img+"\n",
+		"    nodeAnnotations:\n        own/image: &img "+img+"\n    kubelet:\n        image: *img\n", 1))
+	if bytes.Equal(raw, w) {
+		t.Fatal("the alias was not written")
+	}
+	edited := strings.Replace(importedSettings(t, "1.13", cp, raw), "4096", "8192", 1)
+	out, why := settingsWantOf(t, "1.13", "", machineLayer(edited), cp, raw).build(raw, tags["1.13"], livelist.Words)
+	if why != "" {
+		t.Fatalf("refused: %s", why)
+	}
+	if got, err := ImageOf(out, ImageKubelet); err != nil || got != img {
+		t.Errorf("the kubelet's image went from %q to %q (%v)", img, got, err)
+	}
+}
