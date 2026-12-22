@@ -33,6 +33,27 @@ development install.
 {{- fail (printf "minosd: hub.%s %q is not pinned by digest; write it as registry/name[:tag]@sha256:<64 hex>, or leave it empty (the hub refuses an agent image without a digest too)" $key $ref) -}}
 {{- end -}}
 {{- end -}}
+{{- $observe := .Values.hub.agentImage | default "" -}}
+{{- $manage := .Values.hub.agentManageImage | default "" -}}
+{{- if and $observe (eq $observe $manage) -}}
+{{- fail "minosd: hub.agentManageImage is the same as hub.agentImage: give the image of the manage mode, or leave both empty" -}}
+{{- end -}}
+{{- if and $observe $manage .Values.hub.agentRegistry -}}
+{{- fail "minosd: hub.agentRegistry is not used when hub.agentImage and hub.agentManageImage are both given: leave it empty, or one of them" -}}
+{{- end -}}
+{{- /* Two pairs of times the hub refuses at its start in the wrong order,
+one often changed without the other. mustDateModify reads a duration as the
+hub does. */ -}}
+{{- range $pair := list (list "groupsRefresh" "groupsMaxAge") (list "agentStale" "agentSilence") -}}
+{{- $low := index $.Values.hub (first $pair) -}}
+{{- $high := index $.Values.hub (last $pair) -}}
+{{- if and $low $high -}}
+{{- $day := toDate "2006-01-02" "2000-01-01" -}}
+{{- if not ((mustDateModify $low $day).Before (mustDateModify $high $day)) -}}
+{{- fail (printf "minosd: hub.%s (%s) must be below hub.%s (%s): set both" (first $pair) $low (last $pair) $high) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- with .Values.hub.agentRegistry -}}
 {{- if not (regexMatch "^[a-z0-9]+([.-][a-z0-9]+)*(:[0-9]{1,5})?(/[a-z0-9]+([._-]+[a-z0-9]+)*)+$" .) -}}
 {{- fail (printf "minosd: hub.agentRegistry %q is not a registry and a path; write it as registry.example/minosfleet, with no scheme, tag or trailing slash" .) -}}

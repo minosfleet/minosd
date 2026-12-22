@@ -1,0 +1,9 @@
+# expect: minosd: hub.agentStale (2m) must be below hub.agentSilence (90s)
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: minosd-link.example.com:8443
+  oidc:
+    issuer: https://idp.example.com
+    clientID: minosd
+  agentSilence: 90s

@@ -1,0 +1,9 @@
+# expect: at '/hub/trustedProxies/0'
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: minosd-link.example.com:8443
+  oidc:
+    issuer: https://idp.example.com
+    clientID: minosd
+  trustedProxies: [0.0.0.0/0]

@@ -1,0 +1,10 @@
+# expect: invalid propertyName 'minosd.io/serves-link'
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: minosd-link.example.com:8443
+  oidc:
+    issuer: https://idp.example.com
+    clientID: minosd
+podLabels:
+  minosd.io/serves-link: "true"

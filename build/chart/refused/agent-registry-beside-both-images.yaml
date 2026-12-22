@@ -1,0 +1,11 @@
+# expect: minosd: hub.agentRegistry is not used when
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: minosd-link.example.com:8443
+  oidc:
+    issuer: https://idp.example.com
+    clientID: minosd
+  agentImage: registry.example.com/minosd-agent@sha256:2222222222222222222222222222222222222222222222222222222222222222
+  agentManageImage: registry.example.com/minosd-agent-manage@sha256:3333333333333333333333333333333333333333333333333333333333333333
+  agentRegistry: mirror.example.com/minosfleet

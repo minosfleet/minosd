@@ -1,0 +1,9 @@
+# expect: minosd: hub.groupsRefresh (1h) must be below hub.groupsMaxAge (60m)
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: minosd-link.example.com:8443
+  oidc:
+    issuer: https://idp.example.com
+    clientID: minosd
+  groupsMaxAge: 60m

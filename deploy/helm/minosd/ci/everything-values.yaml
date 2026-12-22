@@ -23,6 +23,11 @@ hub:
   agentManageImage: registry.example.com/minosd/minosd-agent-manage:v0.1.0@sha256:1111111111111111111111111111111111111111111111111111111111111111
   publicTLSPin: sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
   publicTLSTrusted: true
+  trustedProxies: [10.0.0.0/8, 192.0.2.7, "2001:db8::/32", "::1", "::ffff:198.51.100.7"]
+  groupsRefresh: 1h29m
+  groupsMaxAge: 1.5h
+  agentStale: 90s
+  agentSilence: 2m
   logLevel: debug
   otlpEndpoint: http://otel-collector.observability:4318
   tls:
