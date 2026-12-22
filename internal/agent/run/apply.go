@@ -407,7 +407,10 @@ func (a *Agent) proceed(run *applyRun) func(context.Context) error {
 				return err
 			}
 			if run.tookSince(need) {
-				return nil
+				// A stop calls the run off before its report counts as
+				// taken (reportRun), and may have come since the look
+				// above: it is never passed over.
+				return ctx.Err()
 			}
 			t := time.NewTimer(min(time.Second, a.cfg.ApplyBeat))
 			select {
