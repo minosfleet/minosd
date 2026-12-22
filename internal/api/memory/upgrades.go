@@ -710,6 +710,11 @@ func (s *Server) CreateUpgradeRequest(_ context.Context, req server.CreateUpgrad
 			return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("an agent update of the cluster is not finished: its agent's pod is about to be replaced", server.UpgradeConflictAgentUpdateOpen)), nil
 		}
 	}
+	if !kube && (b.AllowTwoControlPlanes == nil || !*b.AllowTwoControlPlanes) {
+		if rule := upgradetargets.TwoControlPlanesRule(s.targetsClusterOf(req.ClusterId, c)); rule != "" {
+			return upgradeRefused(upgradetargets.TwoControlPlanesDetail, rule), nil
+		}
+	}
 	if kube {
 		if rule := upgradetargets.KubernetesRule(b.ToVersion, s.targetsClusterOf(req.ClusterId, c), chosen); rule != "" {
 			return upgradeRefused(upgradetargets.KubernetesRuleDetail[rule], rule), nil

@@ -17,6 +17,11 @@ SELECT * FROM upgrade_requests WHERE cluster_id = ? ORDER BY created_at, id;
 -- name: ListOpenUpgradeRequestsOfCluster :many
 SELECT * FROM upgrade_requests WHERE cluster_id = ? AND state IN ('pending', 'sent', 'running', 'paused') ORDER BY created_at, id;
 
+-- name: LastTalosUpgradeEnd :one
+SELECT ended_at FROM upgrade_requests
+WHERE cluster_id = ? AND kind = 'talos' AND started_at IS NOT NULL AND ended_at IS NOT NULL
+ORDER BY ended_at DESC LIMIT 1;
+
 -- name: ListOpenUpgradeRequests :many
 SELECT * FROM upgrade_requests WHERE state IN ('pending', 'sent', 'running', 'paused') ORDER BY created_at, id;
 

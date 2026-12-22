@@ -2727,7 +2727,8 @@ export interface ClusterIntentVersionLayer {
  * One saved version of a cluster's intent: a record of what the owner asked the hub for, kept by the
  * hub and never changed. Every save that gives the intent a new version (a create, and a replace
  * with another text) keeps one. The hub keeps the newest 100 versions of a cluster, the current one
- * among them; deleting the intent keeps them, deleting the cluster removes them. It is not the
+ * among them, and beside them the last two an apply left a machine holding; deleting the intent
+ * keeps them, deleting the cluster removes them. It is not the
  * cluster's configuration: what was applied lives in the cluster.
  */
 export interface ClusterIntentVersion {
@@ -6958,6 +6959,7 @@ export const UpgradeCreateRule = {
   UpgradeRuleSkipsMinor: 'skipsMinor',
   UpgradeRuleTalosNotSupported: 'talosNotSupported',
   UpgradeRuleVersionsUnknown: 'versionsUnknown',
+  UpgradeRuleTwoControlPlanes: 'twoControlPlanes',
 } as const;
 
 /**

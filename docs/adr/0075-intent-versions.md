@@ -32,3 +32,8 @@ versions; a pruned record cannot be read or returned to.
 
 Later: a version also holds the targeted layers
 ([0076](0076-targeted-intent-layers.md)).
+
+Later (2026-12-22): the last two versions an apply left a machine holding
+are kept beside the newest 100. A hundred saves without an apply had pushed
+them out, and with them the way back that
+[0082](0082-revert-of-an-apply.md) gives.

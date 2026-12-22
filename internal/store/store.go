@@ -744,6 +744,11 @@ type ClusterDescription struct {
 // keeps: the newest, the current one among them.
 const IntentVersionsKept = 100
 
+// IntentVersionsHeldKept is how many versions the store keeps beside those:
+// the last ones an apply left a machine holding, whatever their age. A
+// revert of the latest apply reads both, however many saves came between.
+const IntentVersionsHeldKept = 2
+
 // IntentVersion is one saved version of a cluster's intent (minosd-owned):
 // a record of what the owner asked the hub for, written when the version is
 // saved and never changed. It is not the cluster's configuration. A list
@@ -1289,6 +1294,9 @@ type Queries interface {
 	// ListUpgradeRequests lists a cluster's upgrade requests, the oldest
 	// first.
 	ListUpgradeRequests(ctx context.Context, clusterID string) ([]UpgradeRequest, error)
+	// LastTalosUpgradeEnd is when the last Talos upgrade of a cluster that
+	// began ended (microseconds), ErrNotFound when none did.
+	LastTalosUpgradeEnd(ctx context.Context, clusterID string) (int64, error)
 	// ListOpenUpgradeRequests lists the upgrade requests of every cluster
 	// that are pending, sent, running or paused, the oldest first.
 	ListOpenUpgradeRequests(ctx context.Context) ([]UpgradeRequest, error)
@@ -1342,7 +1350,8 @@ type Queries interface {
 	// same transaction it keeps the text, with the cluster's layers as they
 	// are now, as the cluster's version i.Version, unless that version is
 	// kept already (a kept version is never changed), and deletes the
-	// cluster's versions beyond the newest IntentVersionsKept. An intent
+	// cluster's versions beyond the newest IntentVersionsKept, except the
+	// last IntentVersionsHeldKept an apply left a machine holding. An intent
 	// without a text of its own has empty Patches and Digest.
 	PutClusterIntent(ctx context.Context, i ClusterIntent) error
 	// GetIntentVersion reads one kept version of a cluster's intent, with

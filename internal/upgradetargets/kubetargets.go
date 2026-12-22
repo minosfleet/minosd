@@ -3,6 +3,7 @@ package upgradetargets
 import (
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/siderolabs/talos/pkg/machinery/compatibility"
 
@@ -293,6 +294,8 @@ func TalosSupportsCheck(target string, c Cluster, reach map[string]bool) server.
 	switch {
 	case seen == 0:
 		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonNoMachines)
+	case refused+tables > 0 && c.talosNotReadSince():
+		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonViewNotCurrent)
 	case refused > 0:
 		return counted(server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, refused)
 	case tables > 0:
@@ -302,6 +305,37 @@ func TalosSupportsCheck(target string, c Cluster, reach map[string]bool) server.
 	}
 	return check(server.UpgradeCheckPass, server.UpgradeCheckReasonSupported)
 }
+
+// reportLag is how long after its reading a report may reach the hub.
+const reportLag = time.Minute
+
+// talosNotReadSince says that the view may still show the machines' Talos
+// as it was before the last Talos upgrade: it was reported before the end
+// of the run, or so soon after that it may have been read before it.
+func (c Cluster) talosNotReadSince() bool {
+	return !c.TalosUpgradeEnded.IsZero() && c.ObservedAt.Before(c.TalosUpgradeEnded.Add(reportLag))
+}
+
+// TwoControlPlanesRule is the rule of the contract a request of kind talos
+// that does not allow two control planes breaks: the view, current, shows
+// exactly two, and as many etcd members. A machine whose role the view
+// could not tell is shown as a worker, so the members are asked too; where
+// they disagree the request is made, and the agent counts.
+func TwoControlPlanesRule(c Cluster) server.UpgradeCreateRule {
+	n := 0
+	for _, m := range c.Machines {
+		if m.ControlPlane {
+			n++
+		}
+	}
+	if c.ViewCurrent && n == 2 && len(c.Etcd) == 2 {
+		return server.UpgradeRuleTwoControlPlanes
+	}
+	return ""
+}
+
+// TwoControlPlanesDetail says it in the words of a refusal.
+const TwoControlPlanesDetail = "the cluster has two control planes: etcd loses its quorum, and the Kubernetes API is down, while one of them reboots; set allowTwoControlPlanes to upgrade it so"
 
 // KubernetesAgentCheck is AgentCheck for kind kubernetes: the agent must
 // also have said that it runs upgrades of Kubernetes.
@@ -365,7 +399,7 @@ func KubernetesRule(target string, c Cluster, chosen []string) server.UpgradeCre
 	switch s := TalosSupportsCheck(target, c, reach); {
 	case r.unknown > 0 || !r.known || r.noControlPlane:
 		return server.UpgradeRuleVersionsUnknown
-	case s.Reason == server.UpgradeCheckReasonMachineVersionUnknown || s.Reason == server.UpgradeCheckReasonNoMachines:
+	case s.Reason == server.UpgradeCheckReasonMachineVersionUnknown || s.Reason == server.UpgradeCheckReasonNoMachines || s.Reason == server.UpgradeCheckReasonViewNotCurrent:
 		return server.UpgradeRuleVersionsUnknown
 	case newerThan(t, c) > 0:
 		return server.UpgradeRuleWouldDowngrade
@@ -428,7 +462,7 @@ func ControlPlaneVersionsOf(cc server.ClusterComponents) (versions []string, kno
 // KubernetesRuleDetail says each rule of KubernetesRule in the words of a
 // refusal: the hub and the in-memory server answer with the same text.
 var KubernetesRuleDetail = map[server.UpgradeCreateRule]string{
-	server.UpgradeRuleVersionsUnknown:    "the hub cannot judge the request from the cluster's view: the agent does not report now, the view names no control plane, or the Talos or Kubernetes version of a machine, or the versions of the control plane's components, are not known; try again when the view is current",
+	server.UpgradeRuleVersionsUnknown:    "the hub cannot judge the request from the cluster's view: the agent does not report now, the view names no control plane, or the Talos or Kubernetes version of a machine, or the versions of the control plane's components, are not known, or the Talos versions were not read since the last Talos upgrade ended; try again when the view is current",
 	server.UpgradeRuleWouldDowngrade:     "a machine of the cluster runs a Kubernetes newer than toVersion, whether the request reaches it or not: the hub moves the cluster from its lowest version; bring machines more than one minor apart within one minor of each other first, outside minosd",
 	server.UpgradeRuleSkipsMinor:         "toVersion is more than one minor after the lowest Kubernetes a machine of the cluster runs, whether the request reaches it or not: upgrade one minor at a time, from the lowest",
 	server.UpgradeRuleTalosNotSupported:  "the Talos of a machine the request reaches does not support toVersion, or is newer than the tables of this hub know: upgrade Talos first, or read the upgrade targets of kind kubernetes",

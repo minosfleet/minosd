@@ -3453,6 +3453,7 @@ const (
 	UpgradeRuleSkipsMinor               UpgradeCreateRule = "skipsMinor"
 	UpgradeRuleTalosNotSupported        UpgradeCreateRule = "talosNotSupported"
 	UpgradeRuleTalosOnly                UpgradeCreateRule = "talosOnly"
+	UpgradeRuleTwoControlPlanes         UpgradeCreateRule = "twoControlPlanes"
 	UpgradeRuleUnknownMachine           UpgradeCreateRule = "unknownMachine"
 	UpgradeRuleVersionsUnknown          UpgradeCreateRule = "versionsUnknown"
 	UpgradeRuleWouldDowngrade           UpgradeCreateRule = "wouldDowngrade"
@@ -3480,6 +3481,8 @@ func (e UpgradeCreateRule) Valid() bool {
 	case UpgradeRuleTalosNotSupported:
 		return true
 	case UpgradeRuleTalosOnly:
+		return true
+	case UpgradeRuleTwoControlPlanes:
 		return true
 	case UpgradeRuleUnknownMachine:
 		return true
@@ -4879,7 +4882,8 @@ type ClusterIntentReplace struct {
 // ClusterIntentVersion One saved version of a cluster's intent: a record of what the owner asked the hub for, kept by the
 // hub and never changed. Every save that gives the intent a new version (a create, and a replace
 // with another text) keeps one. The hub keeps the newest 100 versions of a cluster, the current one
-// among them; deleting the intent keeps them, deleting the cluster removes them. It is not the
+// among them, and beside them the last two an apply left a machine holding; deleting the intent
+// keeps them, deleting the cluster removes them. It is not the
 // cluster's configuration: what was applied lives in the cluster.
 type ClusterIntentVersion struct {
 	// ClusterId The cluster the intent is for.
@@ -10565,7 +10569,7 @@ type ClientInterface interface {
 	// GetClusterIntentVersion performs a GET /api/v1alpha1/clusters/{clusterId}/intent/versions/{version} (the `GetClusterIntentVersion` operationId) request.
 	//
 	// Read one kept version with its text. A version the cluster never had, or one no longer kept
-	// (beyond the newest 100), gets 404. A kept text this hub refuses is read without its text and
+	// (beyond the newest 100 and the last two applied), gets 404. A kept text this hub refuses is read without its text and
 	// digest, with the refused parts.
 	GetClusterIntentVersion(ctx context.Context, clusterId string, version int64, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -12471,7 +12475,7 @@ func (c *Client) ListClusterIntentVersions(ctx context.Context, clusterId string
 // GetClusterIntentVersion performs a GET /api/v1alpha1/clusters/{clusterId}/intent/versions/{version} (the `GetClusterIntentVersion` operationId) request.
 //
 // Read one kept version with its text. A version the cluster never had, or one no longer kept
-// (beyond the newest 100), gets 404. A kept text this hub refuses is read without its text and
+// (beyond the newest 100 and the last two applied), gets 404. A kept text this hub refuses is read without its text and
 // digest, with the refused parts.
 func (c *Client) GetClusterIntentVersion(ctx context.Context, clusterId string, version int64, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetClusterIntentVersionRequest(c.Server, clusterId, version)
@@ -21052,7 +21056,7 @@ type ClientWithResponsesInterface interface {
 	// GetClusterIntentVersionWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent/versions/{version} (the `GetClusterIntentVersion` operationId) request.
 	//
 	// Read one kept version with its text. A version the cluster never had, or one no longer kept
-	// (beyond the newest 100), gets 404. A kept text this hub refuses is read without its text and
+	// (beyond the newest 100 and the last two applied), gets 404. A kept text this hub refuses is read without its text and
 	// digest, with the refused parts.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -32428,7 +32432,7 @@ func (c *ClientWithResponses) ListClusterIntentVersionsWithResponse(ctx context.
 // GetClusterIntentVersionWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent/versions/{version} (the `GetClusterIntentVersion` operationId) request.
 //
 // Read one kept version with its text. A version the cluster never had, or one no longer kept
-// (beyond the newest 100), gets 404. A kept text this hub refuses is read without its text and
+// (beyond the newest 100 and the last two applied), gets 404. A kept text this hub refuses is read without its text and
 // digest, with the refused parts.
 //
 // Returns a wrapper object for the known response body format(s).

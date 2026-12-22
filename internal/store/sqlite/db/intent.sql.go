@@ -27,15 +27,20 @@ DELETE FROM cluster_intent_history
 WHERE cluster_intent_history.cluster_id = ?1 AND cluster_intent_history.version NOT IN (
     SELECT kept.version FROM cluster_intent_history AS kept WHERE kept.cluster_id = ?1
     ORDER BY kept.version DESC LIMIT ?2)
+AND cluster_intent_history.version NOT IN (
+    SELECT held.intent_version FROM apply_requests AS held
+    WHERE held.cluster_id = ?1 AND (held.state = 'done' OR held.machines LIKE '%"state":"confirmed"%')
+    GROUP BY held.intent_version ORDER BY MAX(held.created_at) DESC, held.intent_version DESC LIMIT ?3)
 `
 
 type DeleteClusterIntentHistoryBeyondParams struct {
 	ClusterID string
 	Keep      int64
+	KeepHeld  int64
 }
 
 func (q *Queries) DeleteClusterIntentHistoryBeyond(ctx context.Context, arg DeleteClusterIntentHistoryBeyondParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteClusterIntentHistoryBeyond, arg.ClusterID, arg.Keep)
+	result, err := q.db.ExecContext(ctx, deleteClusterIntentHistoryBeyond, arg.ClusterID, arg.Keep, arg.KeepHeld)
 	if err != nil {
 		return 0, err
 	}

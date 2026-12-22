@@ -703,6 +703,14 @@ func (q queries) InsertUser(a0 context.Context, a1 store.User) error {
 	return q.q.InsertUser(a0, a1)
 }
 
+func (q queries) LastTalosUpgradeEnd(a0 context.Context, a1 string) (int64, error) {
+	if err := q.s.step(Statement, "LastTalosUpgradeEnd"); err != nil {
+		var zero int64
+		return zero, err
+	}
+	return q.q.LastTalosUpgradeEnd(a0, a1)
+}
+
 func (q queries) ListAgentImages(a0 context.Context) ([]store.AgentImage, error) {
 	if err := q.s.step(Statement, "ListAgentImages"); err != nil {
 		var zero []store.AgentImage

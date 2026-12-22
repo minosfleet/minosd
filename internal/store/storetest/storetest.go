@@ -1225,6 +1225,43 @@ func Run(t *testing.T, d Dialect) {
 			return nil
 		})
 
+		// The last two versions an apply left a machine holding stay beyond
+		// the bound: a revert reads them. A request that changed no machine
+		// holds none, and an older one of the two goes once another apply
+		// comes after it.
+		const kept100 = int64(store.IntentVersionsKept)
+		apply := func(id string, version, at int64, state, machine string) {
+			t.Helper()
+			write(t, s, func(q store.Queries) error {
+				return q.InsertApplyRequest(ctx, store.ApplyRequest{ID: id, ClusterID: cl, IntentVersion: version, IntentDigest: "sha256:" + strings.Repeat("a", 64), State: state,
+					RequestedByKind: "user", CreatedAt: at, UpdatedAt: at, Machines: `[{"machine":"10.0.0.1","controlPlane":true,"state":"` + machine + `"}]`})
+			})
+		}
+		save := func(v int64) (got []int64) {
+			t.Helper()
+			write(t, s, func(q store.Queries) error { return q.PutClusterIntent(ctx, intent(v)) })
+			read(t, s, func(q store.Queries) error { got = versions(q); return nil })
+			return got
+		}
+		apply("ar-h2", 2, 10, "done", "confirmed")
+		apply("ar-h3", 3, 20, "failed", "confirmed")
+		apply("ar-h3b", 3, 25, "done", "confirmed")
+		apply("ar-h4", 4, 30, "failed", "failed")
+		var got []int64
+		for v := kept100 + 2; v <= kept100+5; v++ {
+			got = save(v)
+		}
+		if len(got) != store.IntentVersionsKept+2 || got[0] != 2 || got[1] != 3 || got[2] != 6 {
+			t.Errorf("two versions held, then saves: %d versions, first %v; want 2, 3, then from 6", len(got), got[:3])
+		}
+		apply("ar-h9", 9, 40, "done", "refused")
+		for v := kept100 + 6; v <= kept100+9; v++ {
+			got = save(v)
+		}
+		if len(got) != store.IntentVersionsKept+2 || got[0] != 3 || got[1] != 9 || got[2] != 10 {
+			t.Errorf("a later version held: %d versions, first %v; want 3, 9, then from 10", len(got), got[:3])
+		}
+
 		// The intent's delete keeps them; another cluster's versions are
 		// its own; the cluster's delete takes them.
 		write(t, s, func(q store.Queries) error {
@@ -1240,8 +1277,8 @@ func Run(t *testing.T, d Dialect) {
 			return err
 		})
 		read(t, s, func(q store.Queries) error {
-			if got := versions(q); len(got) != store.IntentVersionsKept {
-				t.Errorf("after the intent's delete: %d versions, want %d", len(got), store.IntentVersionsKept)
+			if got := versions(q); len(got) != store.IntentVersionsKept+store.IntentVersionsHeldKept {
+				t.Errorf("after the intent's delete: %d versions, want %d", len(got), store.IntentVersionsKept+store.IntentVersionsHeldKept)
 			}
 			return nil
 		})
@@ -1540,14 +1577,17 @@ func Run(t *testing.T, d Dialect) {
 		held, ended, never, old, open := req("up-held", "failed", 10), req("up-ended", "failed", 5), req("up-never", "canceled", 6), req("up-old", "failed", 4), req("up-open", "running", 20)
 		held.StartedAt, held.EndedAt, held.Reason = ni(11), ni(100), ns("agentLost")
 		ended.StartedAt, ended.EndedAt, ended.AgentEnded = ni(6), ni(100), true
-		never.EndedAt = ni(100)
+		// Never begun: later than the others, and not the end of a run.
+		never.EndedAt = ni(120)
 		old.StartedAt, old.EndedAt = ni(5), ni(49)
+		kube := req("up-kube", "done", 7)
+		kube.Kind, kube.StartedAt, kube.EndedAt, kube.AgentEnded = "kubernetes", ni(8), ni(110), true
 		open.FrozenMachines, open.Resumed, open.TakeoverSent, open.PauseHeld = ns(`["10.5.0.2","10.5.0.3"]`), true, true, true
 		write(t, s, func(q store.Queries) error {
 			if err := q.InsertCluster(ctx, cluster("cl-1", "one")); err != nil {
 				return err
 			}
-			for _, r := range []store.UpgradeRequest{held, ended, never, old, open} {
+			for _, r := range []store.UpgradeRequest{held, ended, never, old, open, kube} {
 				if err := q.InsertUpgradeRequest(ctx, r); err != nil {
 					return err
 				}
@@ -1562,7 +1602,14 @@ func Run(t *testing.T, d Dialect) {
 			}
 			list, err := q.ListHeldUpgradeRequestsOfCluster(ctx, "cl-1", 50)
 			same(t, "the requests that hold the cluster", list, []store.UpgradeRequest{held})
-			return err
+			if err != nil {
+				return err
+			}
+			at, err := q.LastTalosUpgradeEnd(ctx, "cl-1")
+			if _, none := q.LastTalosUpgradeEnd(ctx, "cl-none"); err != nil || at != 100 || !errors.Is(none, store.ErrNotFound) {
+				t.Errorf("the last end of a Talos upgrade: %d, %v; of a cluster without one: %v", at, err, none)
+			}
+			return nil
 		})
 		moved := open
 		moved.FrozenMachines, moved.Resumed, moved.TakeoverSent, moved.PauseHeld, moved.UpdatedAt = ns(`["10.5.0.2"]`), false, false, false, 30
@@ -1582,8 +1629,8 @@ func Run(t *testing.T, d Dialect) {
 		write(t, s, func(q store.Queries) error {
 			ids, err := q.DeleteUpgradeRequestsBeyond(ctx, "cl-1", 1, 50)
 			slices.Sort(ids)
-			if err == nil && !slices.Equal(ids, []string{"up-ended", "up-never", "up-old"}) {
-				t.Errorf("deleted %v beyond the newest one, want up-ended, up-never, up-old", ids)
+			if err == nil && !slices.Equal(ids, []string{"up-ended", "up-kube", "up-never", "up-old"}) {
+				t.Errorf("deleted %v beyond the newest one, want up-ended, up-kube, up-never, up-old", ids)
 			}
 			return err
 		})

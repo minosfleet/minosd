@@ -133,6 +133,14 @@ func (s *Server) targetsCluster(ctx context.Context, q store.Queries, clusterID 
 		}
 	}
 	c.ViewCurrent = AttachmentState(row.AttachmentState, lastSeen, now, s.stale, s.silence) == server.AttachmentStateConnected
+	ended, err := q.LastTalosUpgradeEnd(ctx, clusterID)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+	case err != nil:
+		return c, true, err
+	default:
+		c.TalosUpgradeEnded = store.Time(ended)
+	}
 	machines, err := q.ListClusterMachines(ctx, clusterID)
 	if err != nil {
 		return c, true, err

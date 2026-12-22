@@ -27,7 +27,11 @@ ON CONFLICT (cluster_id, version) DO NOTHING;
 DELETE FROM cluster_intent_history
 WHERE cluster_intent_history.cluster_id = sqlc.arg(cluster_id) AND cluster_intent_history.version NOT IN (
     SELECT kept.version FROM cluster_intent_history AS kept WHERE kept.cluster_id = sqlc.arg(cluster_id)
-    ORDER BY kept.version DESC LIMIT sqlc.arg(keep));
+    ORDER BY kept.version DESC LIMIT sqlc.arg(keep))
+AND cluster_intent_history.version NOT IN (
+    SELECT held.intent_version FROM apply_requests AS held
+    WHERE held.cluster_id = sqlc.arg(cluster_id) AND (held.state = 'done' OR held.machines LIKE '%"state":"confirmed"%')
+    GROUP BY held.intent_version ORDER BY MAX(held.created_at) DESC, held.intent_version DESC LIMIT sqlc.arg(keep_held));
 
 -- name: GetClusterIntentHistory :one
 SELECT * FROM cluster_intent_history WHERE cluster_id = $1 AND version = $2;

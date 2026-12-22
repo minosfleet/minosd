@@ -247,7 +247,7 @@ export function checkWords(c: UpgradeCheck, to: string, kube?: string): string {
     case "wouldDowngrade":
       return `${plural(n, "machine")} ${n === 1 ? "runs" : "run"} a newer version: this would take ${n === 1 ? "it" : "them"} back.`;
     case "viewNotCurrent":
-      return "The agent does not report now: the hub does not judge the cluster by an old view.";
+      return "The view is old: the agent does not report, or a Talos upgrade just ended. The hub does not judge the cluster by it.";
     case "skipsMinor":
       return "More than one minor on: upgrade one minor at a time.";
     case "agentCannotUpgradeKubernetes":
@@ -1076,7 +1076,9 @@ export function upgradeRuleWords(rule: UpgradeCreateRule | string | undefined): 
     case "talosOnly":
       return "A schematic and two control planes are options of a Talos upgrade only.";
     case "versionsUnknown":
-      return "The hub cannot judge the versions the cluster runs now. Try again when the agent reports.";
+      return "The hub does not know the versions the cluster runs now: no report yet, or none since the last Talos upgrade. Try again after the agent's next report.";
+    case "twoControlPlanes":
+      return "The cluster has two control planes: go back to the options and allow it.";
     case "wouldDowngrade":
       return "A machine runs a newer Kubernetes: this would take it back.";
     case "skipsMinor":

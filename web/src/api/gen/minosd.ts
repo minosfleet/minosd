@@ -6555,7 +6555,7 @@ export const getGetClusterIntentVersionUrl = (clusterId: string,
 
 /**
  * Read one kept version with its text. A version the cluster never had, or one no longer kept
- * (beyond the newest 100), gets 404. A kept text this hub refuses is read without its text and
+ * (beyond the newest 100 and the last two applied), gets 404. A kept text this hub refuses is read without its text and
  * digest, with the refused parts.
  */
 export const getClusterIntentVersion = async (clusterId: string,
@@ -6607,7 +6607,7 @@ export type GetClusterIntentVersionQueryError = Problem
 
 /**
  * Read one kept version with its text. A version the cluster never had, or one no longer kept
- * (beyond the newest 100), gets 404. A kept text this hub refuses is read without its text and
+ * (beyond the newest 100 and the last two applied), gets 404. A kept text this hub refuses is read without its text and
  * digest, with the refused parts.
  */
 export function useGetClusterIntentVersion<TData = Awaited<ReturnType<typeof getClusterIntentVersion>>, TError = Problem>(
@@ -6623,7 +6623,7 @@ export function useGetClusterIntentVersion<TData = Awaited<ReturnType<typeof get
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * Read one kept version with its text. A version the cluster never had, or one no longer kept
- * (beyond the newest 100), gets 404. A kept text this hub refuses is read without its text and
+ * (beyond the newest 100 and the last two applied), gets 404. A kept text this hub refuses is read without its text and
  * digest, with the refused parts.
  */
 export function useGetClusterIntentVersion<TData = Awaited<ReturnType<typeof getClusterIntentVersion>>, TError = Problem>(
@@ -6639,7 +6639,7 @@ export function useGetClusterIntentVersion<TData = Awaited<ReturnType<typeof get
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * Read one kept version with its text. A version the cluster never had, or one no longer kept
- * (beyond the newest 100), gets 404. A kept text this hub refuses is read without its text and
+ * (beyond the newest 100 and the last two applied), gets 404. A kept text this hub refuses is read without its text and
  * digest, with the refused parts.
  */
 export function useGetClusterIntentVersion<TData = Awaited<ReturnType<typeof getClusterIntentVersion>>, TError = Problem>(
@@ -6649,7 +6649,7 @@ export function useGetClusterIntentVersion<TData = Awaited<ReturnType<typeof get
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * Read one kept version with its text. A version the cluster never had, or one no longer kept
- * (beyond the newest 100), gets 404. A kept text this hub refuses is read without its text and
+ * (beyond the newest 100 and the last two applied), gets 404. A kept text this hub refuses is read without its text and
  * digest, with the refused parts.
  */
 export function useGetClusterIntentVersion<TData = Awaited<ReturnType<typeof getClusterIntentVersion>>, TError = Problem>(
