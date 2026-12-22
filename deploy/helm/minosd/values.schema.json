@@ -249,7 +249,7 @@
               }
             },
             "params": {
-              "description": "Other libpq parameters; none that carries a credential or that the keys above set.",
+              "description": "Other libpq parameters that pgx acts on, and settings of the server's session; none that carries a credential or that the keys above set. The templates refuse the libpq parameters pgx does not know, and say why.",
               "type": "object",
               "propertyNames": {
                 "pattern": "^[a-z_]+$",
