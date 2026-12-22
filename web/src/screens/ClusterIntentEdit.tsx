@@ -18,7 +18,7 @@ import { ApiError, describedClusterText, intentTooLargeText, isDescribedCluster,
 import { createClusterIntent, deleteClusterIntent, getGetClusterIntentQueryKey, getGetClusterIntentQueryOptions, replaceClusterIntent } from "../api/gen/minosd";
 import type { Cluster, ClusterIntent, IntentRefusedPart } from "../api/gen/minosd.schemas";
 import { count, plural, utc } from "../lib/format";
-import { reasonWords } from "../lib/intent";
+import { reasonWords, textChecked } from "../lib/intent";
 import { canOperate, ROLE_WHY, useOnceTrue } from "../lib/roles";
 import { meQuery } from "../shell/session";
 import { dropsAValue } from "../lib/linediff";
@@ -120,15 +120,18 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
   // With nothing declared the hub numbers the save itself, after the versions it kept: no number is promised here.
   const next = base ? base.version + 1 : undefined;
   const area = useRef<EditorHandle>(null);
-  // The whole form is checked at save; the hub's validators read the patches form only.
   // The form of what was read stays the draft's form when the configuration is deleted meanwhile.
   const [readWhole] = useState(() => isWhole(current));
   const whole = base ? isWhole(base) : readWhole;
-  const { v, check } = useValidation(c.id, whole ? "" : text);
+  // Without a saved version the next save declares patches, whatever a deleted one of settings was.
+  const asked = !whole && textChecked(base, text);
+  // What the hub's check and Format are given: a text neither reads is not sent.
+  const read = asked ? text : "";
+  const { v, check } = useValidation(c.id, read);
   // Format and Rewrite answer a new text; it replaces this one only on the person's word.
   const fmt = useFormat({
     clusterId: c.id,
-    text,
+    text: read,
     v,
     onReplace: (t) => {
       setText(t);
@@ -291,7 +294,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
         actions={reviewing ? reviewActions : editActions}
       />
       <ChangeSteps at={reviewing ? 2 : 1} manage={manage} />
-      {reviewing && <Review base={base} next={next} add={add} del={del} lines={lines} diff={diff} whole={whole} manage={manage} v={v} errors={errors} />}
+      {reviewing && <Review base={base} next={next} add={add} del={del} lines={lines} diff={diff} whole={whole} asked={asked} manage={manage} v={v} errors={errors} />}
       <div hidden={reviewing}>
       <Result outcome={outcome} base={base} onLine={goTo} onReload={() => void reload()} />
       {base && !whole && dropsAValue(diff) && (
@@ -355,7 +358,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
               <PatchText area={area} value={text} onChange={setText} onKeyDown={onKey} v={v} label={whole ? "Configuration, YAML" : "Patches, YAML"} whole={whole} focus talosVersions={c.observed?.talosVersions} />
             )}
             <div className="pf">
-              {whole ? <span className="dim">checked when saved</span> : <ValidationLine v={v} />}
+              {asked ? <ValidationLine v={v} /> : <span className="dim">checked when saved</span>}
               <span className="sp" />
               <span data-row>{plural(lines, "line")} · YAML</span>
             </div>
@@ -596,6 +599,7 @@ function Review(p: {
   lines: number;
   diff: ReturnType<typeof useDiff>;
   whole: boolean;
+  asked: boolean;
   manage: boolean;
   v: Validation;
   errors: boolean;
@@ -614,7 +618,7 @@ function Review(p: {
       <div className="ph">
         <h2 id="rv-h">What the draft changes</h2>
         {base && <Counts add={add} del={del} />}
-        <div className="r">{p.whole ? <span className="dim">checked when saved</span> : <ValidationLine v={p.v} />}</div>
+        <div className="r">{p.asked ? <ValidationLine v={p.v} /> : <span className="dim">checked when saved</span>}</div>
       </div>
       <p className="body">
         <b>{what}</b> {then}

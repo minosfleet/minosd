@@ -72,7 +72,7 @@ let layers = allLayers;
 /** The intent holds only layers: no text, so no paths of a text. */
 let layersOnly = false;
 /** The form of the served intent. */
-let form: "patches" | "whole" = "patches";
+let form: "patches" | "whole" | "settings" = "patches";
 /** A test's path summaries and reports, with the layer each path is of; null for the plain ones. */
 let byLayer: { paths: object[]; reports: object[]; mine: object } | null = null;
 /** The cluster's machines as the machines list gives them. */
@@ -111,6 +111,8 @@ function hub() {
         const s = { method, path: u.pathname, headers: new Headers(init?.headers), body: init?.body ? JSON.parse(String(init.body)) : undefined, signal: init?.signal };
         if (u.pathname.endsWith("/intent/validation")) {
           validations.push(s);
+          // The check reads patches: a value kept on the machine is refused in them, as the hub does it.
+          if (String(init?.body).includes("!kept")) return json(422, { title: "Unprocessable Entity", status: 422, refused: [{ line: 2, reason: "notYaml" }] });
           return json(200, validation);
         }
         sent.push(s);
@@ -653,6 +655,26 @@ describe("Patch this machine", () => {
     expect(sent[1]?.path).toBe(`${api}/clusters/cl-a/apply-requests`);
     expect(sent[1]?.body).toEqual({ intentVersion: 5, machineIds: ["mc-2"] });
     await waitFor(() => expect(screen.getAllByTestId("where")[0]?.textContent).toBe("/clusters/cl-a/intent/requests/ar-1"));
+  });
+
+  it("saves and applies a machine's settings that hold a value kept on the machine: the check of patches is not asked", async () => {
+    cluster = manage;
+    form = "settings";
+    hub();
+    show("/machines/mc-2/patches?patch");
+    const dialog = await screen.findByRole("dialog", { name: "Patch alpha-w-001" });
+    const text = "machine:\n  registries: {config: {r.example: {auth: {password: !kept}}}}\n";
+    typeText(await area(), text);
+    // Past the delay after which a text is sent to the check.
+    await act(() => new Promise((r) => setTimeout(r, 700)));
+    const go = within(dialog).getByRole("button", { name: "Save and apply to alpha-w-001" }) as HTMLButtonElement;
+    expect(go.disabled).toBe(false);
+    expect(dialog.textContent).not.toMatch(/The hub finds|would be refused/);
+    fireEvent.click(go);
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect((sent[0]?.body as { patches: string }).patches).toBe(text);
+    expect(sent[1]?.body).toEqual({ intentVersion: 5, machineIds: ["mc-2"] });
+    expect(validations).toHaveLength(0);
   });
 
   it("shows the hub's problems at their lines, keeps Save and holds the apply while there are errors", async () => {

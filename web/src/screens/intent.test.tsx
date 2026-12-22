@@ -1024,6 +1024,28 @@ describe("the whole form in the editor", () => {
   });
 });
 
+describe("the settings form in the editor", () => {
+  it("asks the hub for no check of patches, which would refuse the kept value, and says the text is checked when saved", async () => {
+    const patches = "machine:\n  registries: {config: {r.example: {auth: {password: !kept}}}}\n";
+    declared = { ...intent, form: "settings", contract: "1.14", patches };
+    hub();
+    openEdit();
+    const area = await screen.findByRole("textbox", { name: "Patches, YAML" });
+    typeText(area, `${patches}  # more\n`);
+    await act(() => new Promise((r) => setTimeout(r, 700)));
+    expect(validations).toBe(0);
+    expect(screen.getByText("checked when saved")).toBeTruthy();
+    // The panel keeps its place, and Format, which reads patches too, is held.
+    expect(screen.getByRole("heading", { name: "Problems" })).toBeTruthy();
+    expect((screen.getByRole("button", { name: /^Format/ }) as HTMLButtonElement).disabled).toBe(true);
+    // Without the value the text is checked again.
+    typeText(area, "machine:\n  sysctls: {a: \"1\"}\n");
+    await waitFor(() => expect(validations).toBe(1));
+    expect(await screen.findByText(/^Checked by Talos 1\.14 validators/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: /^Format/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
 describe("the settings form in the Machine configuration view", () => {
   const settings = { ...intent, form: "settings", contract: "1.14", patches: "machine:\n  sysctls:\n    a: \"1\"\n" };
   const only = {
