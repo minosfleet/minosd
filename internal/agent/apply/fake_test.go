@@ -185,6 +185,11 @@ func (c *cluster) Ready(ctx context.Context, addr string, port int) error {
 		c.readyzLeft = time.Until(dl)
 	}
 	n := c.nodes[addr]
+	for _, o := range c.nodes {
+		if n == nil && o.lower != "" && o.lower == addr && !o.gone {
+			n = o // it listens on every address of its machine
+		}
+	}
 	switch {
 	case n == nil:
 		return readyzError("unreachable")

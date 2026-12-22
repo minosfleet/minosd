@@ -221,6 +221,38 @@ func TestATakeoverWritesToNoAddressThatDoesNotSayWhoseItIs(t *testing.T) {
 	}
 }
 
+// A control plane that is gone, not chosen, and named by a virtual IP
+// because its node IP could not be read there: the machine that holds the
+// address answers every Talos read for it, but no Node has that address, so
+// the API server gate does not pass and no worker is rolled with a control
+// plane down. A healthy one whose node IP was not read once, at its own
+// address, holds nothing.
+func TestAGoneControlPlaneDoesNotPassTheGatesByTheHoldersHealth(t *testing.T) {
+	for name, gone := range map[string]bool{"gone": true, "not read once": false} {
+		t.Run(name, func(t *testing.T) {
+			c := newCluster(t, "1.13", "cp", "cp", "cp", "worker")
+			b, holder, w := c.byHost("cp-b"), c.byHost("cp-c"), c.byHost("worker-d")
+			if gone {
+				b.lower, b.gone = "10.7.0.1", true
+				holder.lower, holder.nodeIPErrs = "10.7.0.1", 1
+			} else {
+				b.nodeIPErrs = 1
+			}
+			r := chosenRun(t, c, w.addr)
+			got := r.Machines[len(r.Machines)-1]
+			if r.Refused != "" || got.Machine != w.addr {
+				t.Fatalf("refused %q: %+v", r.Refused, r.Machines)
+			}
+			if gone && (got.State == Confirmed || len(c.applies) != 0) {
+				t.Errorf("the worker is %s, %s; written: %v; want nothing written with a control plane down", got.State, got.Reason, c.applies)
+			}
+			if !gone && got.State != Confirmed {
+				t.Errorf("the worker is %s, %s; want confirmed", got.State, got.Reason)
+			}
+		})
+	}
+}
+
 // A rollout of every machine still takes every machine: nothing is not
 // chosen.
 func TestARolloutOfEveryMachineHasNoneNotChosen(t *testing.T) {

@@ -70,3 +70,28 @@ func TestADeadHolderOfTheVirtualIPIsItself(t *testing.T) {
 		})
 	}
 }
+
+// A control plane that is gone, not chosen, and named by the virtual IP
+// because its node IP could not be read there: the machine that holds the
+// address answers every Talos read for it, but no Node has that address, so
+// the API server gate does not pass. No worker is upgraded with a control
+// plane down.
+func TestAGoneControlPlaneDoesNotPassTheGatesByTheHoldersHealth(t *testing.T) {
+	c := newCluster(3, 1)
+	dead, holder := c.m("10.0.0.10"), c.m("10.0.0.11")
+	dead.neverBack, dead.boot = true, 2
+	holder.vip, holder.nodeIPErrs = "10.0.0.2", 1
+	r := req()
+	r.Machines = []string{"10.0.1.10"}
+	rep := engine(t, c, "10.0.1.10", func(cfg *Config) {
+		cfg.Open = func(context.Context) (Talos, error) {
+			return vipTalos{ft: ft{c}, vip: netip.MustParseAddr(holder.vip), before: dead.addr, holds: holder.addr}, nil
+		}
+	}).Run(context.Background(), r, Control{})
+	if len(rep.Machines) != 4 || rep.Machines[0].Machine != holder.vip {
+		t.Fatalf("the gone machine is not named by the virtual IP: %v, refused %q", states(rep), rep.Refused)
+	}
+	if rep.End == "" || len(c.writes) != 0 {
+		t.Errorf("ended %q: %v; wrote %v; want nothing written", rep.End, states(rep), c.writes)
+	}
+}

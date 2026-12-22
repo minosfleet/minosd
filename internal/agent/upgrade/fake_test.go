@@ -86,6 +86,8 @@ type fm struct {
 	noScheduler   bool         // no scheduler static pod
 	more          []netip.Addr // its addresses besides addr
 	nodeIPFails   bool
+	nodeIPErrs    int    // so many reads of its node IP fail first
+	vip           string // a virtual IP it holds: it answers there too
 	// A Kubernetes upgrade's machine (kubefake_test.go).
 	kc *kfake
 	// cm and sched are its controller manager's and scheduler's images
@@ -222,7 +224,7 @@ func newCluster(cps, workers int) *cluster {
 
 func (c *cluster) m(addr string) *fm {
 	for _, m := range c.machines {
-		if m.addr == addr {
+		if m.addr == addr || (m.vip != "" && m.vip == addr) {
 			return m
 		}
 	}
@@ -293,6 +295,10 @@ func (t ft) NodeIP(_ context.Context, node string) ([]netip.Addr, error) {
 	t.c.mu.Lock()
 	defer t.c.mu.Unlock()
 	if m := t.c.m(node); m != nil && m.nodeIPFails {
+		return nil, errFake
+	}
+	if m := t.c.m(node); m != nil && m.nodeIPErrs > 0 {
+		m.nodeIPErrs--
 		return nil, errFake
 	}
 	if m := t.c.m(node); m != nil && m.nodeIPElse {
@@ -708,7 +714,8 @@ func (n fn) ControlPlane(_ context.Context, m Machine) (bool, error) {
 	n.c.mu.Lock()
 	defer n.c.mu.Unlock()
 	fm := n.c.m(m.Address)
-	if fm == nil || fm.nodeCPFails {
+	// The Node is found by its InternalIP, which a virtual IP is not.
+	if fm == nil || fm.addr != m.Address || fm.nodeCPFails {
 		return false, errFake
 	}
 	return fm.cp && !fm.nodeNoCPRole, nil
