@@ -30,9 +30,9 @@ on   applies what manage.yaml holds: the Role and RoleBinding
      ClusterRole and ClusterRoleBinding minosd-agent-manage, which let it
      list and patch Nodes, list, evict and delete Pods (a delete passes
      by disruption budgets, which hold an eviction; the agent deletes only
-     a Pod a person picked), and list PodDisruptionBudgets,
-     PersistentVolumes and PersistentVolumeClaims, for the drain of an
-     upgrade, and get, list, create, patch and delete ClusterRoles and
+     a Pod picked when an upgrade that paused on it is resumed), and list
+     PodDisruptionBudgets, PersistentVolumes and PersistentVolumeClaims,
+     for the drain of an upgrade, and get, list, create, patch and delete ClusterRoles and
      ClusterRoleBindings, escalate and bind ClusterRoles, get, list,
      create and patch CustomResourceDefinitions, get the namespace
      kube-system, and list resource.k8s.io podschedulingcontexts and

@@ -35,7 +35,7 @@
 # controllers (nothing else of a pod or a budget leaves), so that the hub
 # can say before an upgrade where a drain would pause; when a budget holds
 # a drain the request pauses on that machine with the held pods named, and
-# the agent deletes a pod only when a person picked
+# the agent deletes a pod only when the request's resume picked
 # it at that pause, only on that machine's node, by its UID, with its own
 # grace period. Without a pick it deletes no pod. It also lets the agent
 # list PersistentVolumes and PersistentVolumeClaims (whole objects are read

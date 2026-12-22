@@ -102,7 +102,7 @@ newer than its own. It also holds the ClusterRole and ClusterRoleBinding
 `minosd-agent-manage`, of no namespace, which let the agent cordon, drain
 by eviction and uncordon the nodes of an upgrade (list and patch of
 Nodes, list of Pods, create of `pods/eviction`), read the disruption
-budgets that hold a drain and delete the pods a person picks past them
+budgets that hold a drain and delete the pods a resume picks past them
 (list of PodDisruptionBudgets, delete of Pods), find the pods a drain
 could not move because their volume only their node can mount (list of
 PersistentVolumes and PersistentVolumeClaims), and write ClusterRoles
