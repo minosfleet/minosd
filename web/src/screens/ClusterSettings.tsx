@@ -25,6 +25,7 @@ import { canOperate, failure } from "../lib/applyStart";
 import { ago, plural } from "../lib/format";
 import { draftEdits, draftPatch, editable, rowName, sectionTitle, type Draft } from "../lib/settings";
 import { useOnceTrue } from "../lib/roles";
+import { modeWord } from "../lib/tone";
 import { useNow } from "../lib/useNow";
 import { meQuery } from "../shell/session";
 import { ClusterFrame } from "../ui/ClusterFrame";
@@ -129,7 +130,7 @@ function Settings({ c }: { c: Cluster }) {
       {reviewing && draft.size > 0 ? <Review c={c} draft={draft} onDone={() => (setDraft(new Map()), setReviewing(false))} onBack={() => setReviewing(false)} /> : null}
       <section className="panel" aria-labelledby="st-h">
         <PageHead
-          badge={<span className="tag">{manage ? "Manage" : "Observe"}</span>}
+          badge={<span className="tag">{modeWord(c.attachment.mode)}</span>}
           facts={`node labels, annotations and taints · read ${ago(s.observedAt, now)} ago from ${plural(s.machines, "machine")}${s.notRead.length > 0 ? ` · ${s.notRead.length} not read` : ""}${s.tooMany ? " · more than are shown" : ""}`}
           actions={
             mayEdit && (

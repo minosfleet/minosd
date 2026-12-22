@@ -369,6 +369,21 @@ describe("the Activity page", () => {
     await waitFor(() => expect(asked.some((u) => u.pathname.endsWith("/history") && u.searchParams.getAll("kind").join() === "apply,upgrade")).toBe(true));
   });
 
+  it("shows an entry of a kind it does not know by the hub's word for it, beside the others", async () => {
+    shown = [{ kind: "certificateRenewed", id: "cr-1", at: now }, ...feed];
+    hub();
+    show();
+    const table = await screen.findByRole("table", { name: "Activity of alpha" });
+    await waitFor(() => expect(table.querySelectorAll("tbody > tr.ev")).toHaveLength(5));
+    const row = table.querySelector("tbody > tr.ev");
+    expect(row?.textContent).toContain("certificateRenewed");
+    expect(row?.textContent).toContain("This console does not know this kind of entry.");
+    // Nothing is said of it that the hub did not say: neither a change by hand nor one through minosd.
+    expect(row?.textContent).not.toMatch(/minosd|by hand/i);
+    fireEvent.click(within(table).getByRole("button", { name: /^Details of certificateRenewed/ }));
+    expect(row?.nextElementSibling?.textContent).toBe("This console does not know this kind of entry.");
+  });
+
   it("says when nothing is kept", async () => {
     shown = [];
     hub();

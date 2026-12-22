@@ -419,6 +419,29 @@ describe("the Intent tab when a read fails", () => {
   });
 });
 
+describe("a machine with a path in a state this console does not know", () => {
+  const newer = () => [baseReports[0]!, report("mc-2", "alpha-w-001", ["matches", "withheld", "matches"]), baseReports[2]!];
+
+  it("is not counted as one that runs the version", async () => {
+    reports = newer();
+    hub();
+    show("/clusters/cl-a/intent?view=differences");
+    expect(await screen.findByText("The machines compared run version 4.")).toBeTruthy();
+    expect(screen.queryByText("The cluster runs version 4.")).toBeNull();
+    const table = await screen.findByRole("table", { name: "What reaches each machine" });
+    expect(within(table).getByText("alpha-w-001").closest("tr")?.textContent).toContain("1 withheld");
+  });
+
+  it("shows the agent's word for it in the cluster's machines", async () => {
+    reports = newer();
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(900);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1400);
+    hub();
+    show("/clusters/cl-a/machines");
+    expect(await screen.findByText("withheld · 1 setting")).toBeTruthy();
+  });
+});
+
 describe("fields a machine's report counts and does not name", () => {
   // The agent of a cluster that forbids config imports says how many fields only the machine holds, and none of them.
   const three = () => baseReports.map((r) => ({ ...r, paths: r.paths.map((p) => ({ document: p.document, path: p.path, state: "matches" })), ...(r.machineId === "mc-2" ? { unnamedExtra: 3 } : {}) }));

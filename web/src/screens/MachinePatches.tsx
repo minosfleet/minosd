@@ -86,8 +86,12 @@ function MachinePatches({ m, c, onPatch }: { m: Machine; c: Cluster; onPatch(): 
           <b>No configuration yet</b>
         ) : !r ? (
           <b>{report.isError ? "Comparison not read" : "Loading…"}</b>
-        ) : !st ? (
+        ) : worst === "notCompared" ? (
           <b>Not compared yet</b>
+        ) : !st ? (
+          <b>
+            {worst} on {plural(bad, "path")}
+          </b>
         ) : worst === "matches" ? (
           <b>Matches the intent</b>
         ) : st.state === "extra" ? (

@@ -243,6 +243,10 @@ function Who({ a }: { a: Actor }) {
   );
 }
 
+/** An entry of a newer hub: its kind in the hub's word, and nothing said of what it holds. */
+const NOT_KNOWN = "This console does not know this kind of entry.";
+const unknownKind = (e: { kind: string }) => e.kind;
+
 const none = <span className="dim">—</span>;
 
 /** One entry as a row: when, what in a line, the version, the machines, who, and how it ended. */
@@ -300,6 +304,10 @@ function Row({ e, hostnames, now, shown, onToggle }: { e: HistoryEntry; hostname
     machines = p.n ? `${count(p.done)} of ${count(p.n)} done` : none;
     by = <Who a={r.requestedBy} />;
     result = <StateBadge tone={t} word={w} />;
+  } else if (e.kind !== "change") {
+    title = unknownKind(e);
+    line = NOT_KNOWN;
+    result = none;
   } else if (e.membership) {
     const m = e.membership;
     icon = m.event === "left" ? "log-out" : "server";
@@ -358,8 +366,10 @@ function Detail({ c, e, hostnames, byAddress, onRevert }: { c: Cluster; e: Histo
     <ApplyEntry c={c} a={e} hostnames={hostnames} byAddress={byAddress} onRevert={onRevert} />
   ) : e.kind === "upgrade" ? (
     <UpgradeEntry c={c} u={e} hostnames={hostnames} />
-  ) : (
+  ) : e.kind === "change" ? (
     <ChangeEntry c={c} ch={e} />
+  ) : (
+    <p className="note">{NOT_KNOWN}</p>
   );
 }
 

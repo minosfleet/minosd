@@ -15,7 +15,7 @@ import { Link } from "react-router";
 
 import { deleteJoinToken, getListJoinTokensQueryOptions } from "../api/gen/minosd";
 import type { Cluster, JoinToken } from "../api/gen/minosd.schemas";
-import { agentTone } from "../lib/tone";
+import { agentTone, modeWord } from "../lib/tone";
 import { ago, minorLine, utc } from "../lib/format";
 import { useNow } from "../lib/useNow";
 import { Icon } from "../shell/icons";
@@ -212,7 +212,7 @@ function Attachment({ c }: { c: Cluster }) {
         <Card title={state === "pending" ? "Added, no agent yet" : state === "detached" ? "Detached by the owner" : `Attached, ${c.attachment.mode} mode`}>
           <Details
             items={[
-              ["Mode", manage ? "Manage · the owner's grant, made in the cluster" : "Observe · minosd changes nothing in the cluster"],
+              ["Mode", manage ? "Manage · the owner's grant, made in the cluster" : c.attachment.mode === "observe" ? "Observe · minosd changes nothing in the cluster" : modeWord(c.attachment.mode)],
               ...(manage ? [["Applying", <Applying c={c} />] as [string, ReactNode]] : []),
               [
                 manage ? "Back to observe" : "Manage",

@@ -11,7 +11,7 @@ import { getGetClusterQueryOptions, getGetHubQueryOptions, getGetMachineQueryOpt
 import type { Caller, Cluster, IntentNodeCounts } from "../api/gen/minosd.schemas";
 import { useLiveUpdates, type LiveState } from "../api/live";
 import { ScreenBoundary } from "./boundary";
-import { healthTone, lastKnown, viewState } from "../lib/tone";
+import { healthTone, lastKnown, modeWord, viewState } from "../lib/tone";
 import { useNow } from "../lib/useNow";
 import { StateBadge } from "../ui/page";
 import { clusterTree } from "./clusterTree";
@@ -287,7 +287,7 @@ function ClusterNav({ id, rest, c }: { id?: string; rest?: string; c?: Cluster }
           {c && (
             <>
               <StateBadge tone={o ? healthTone(o.health) : "off"} word={o?.health ?? c.attachment.state} known={known} />
-              <span>{c.attachment.mode === "manage" ? "Manage" : "Observe"}</span>
+              <span>{modeWord(c.attachment.mode)}</span>
               {o && <span>{o.machines.total === 1 ? "1 machine" : `${o.machines.total} machines`}</span>}
             </>
           )}

@@ -73,3 +73,8 @@ export function machineTone(m: { ready: boolean; stage: string }): Tone | "ok" {
   }
   return m.stage === "running" ? "crit" : "warn";
 }
+
+/** The agent's mode in a word; one this interface does not know as the hub gives it. */
+export function modeWord(mode: string): string {
+  return mode === "manage" ? "Manage" : mode === "observe" ? "Observe" : mode;
+}

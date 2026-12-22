@@ -15,6 +15,7 @@ import { agentTone, conditionWord, issuesOf, lastKnown, machineTone, viewState, 
 import { componentNotes, mixedControlPlane } from "../lib/components";
 import { commandVersion } from "../lib/upgrade";
 import { ago, count, plural, utc } from "../lib/format";
+import { modeWord } from "../lib/tone";
 import { useNow } from "../lib/useNow";
 import { Known, KnownStatus, Status } from "../ui/bits";
 import { ClusterFrame } from "../ui/ClusterFrame";
@@ -131,7 +132,7 @@ function Summary({ c }: { c: Cluster }) {
                 "—"
               ),
             ],
-            ["Mode", c.attachment.mode === "manage" ? "Manage" : "Observe"],
+            ["Mode", modeWord(c.attachment.mode)],
             ["Machines", o ? `${count(o.machines.total)} · ${plural(o.machines.controlPlane, "control plane")}, ${plural(o.machines.worker, "worker")}` : "—"],
             [
               "Agent",
