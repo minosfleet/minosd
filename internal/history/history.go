@@ -116,6 +116,8 @@ func (n Namer) path(p string) *string {
 // when kinds is empty). versions are the kept versions, applies and
 // upgrades the cluster's requests as their reads give them, changes the
 // cluster's observed changes; now ends a machine's step that has not ended.
+// The logs of an apply's machines may be left out: its entry is then
+// without them until ApplyItem makes it again from the whole request.
 // A change an upgrade explains is in that upgrade's entry, unless change is
 // asked for and upgrade is not: then it is an entry of its own that names
 // the upgrade.
@@ -135,8 +137,8 @@ func Entries(versions []Version, applies []server.ApplyRequest, upgrades []serve
 	}
 	if want(server.HistoryKindApply) {
 		for _, r := range applies {
-			var item server.HistoryEntry
-			if err := item.FromHistoryApplyEntry(server.HistoryApplyEntry{Kind: server.HistoryEntryApply, Id: r.Id, At: r.CreatedAt, Request: r}); err != nil {
+			item, err := ApplyItem(r)
+			if err != nil {
 				return nil, err
 			}
 			out = append(out, Entry{ID: r.Id, At: r.CreatedAt, Kind: server.HistoryKindApply, Item: item})
@@ -181,6 +183,12 @@ func Entries(versions []Version, applies []server.ApplyRequest, upgrades []serve
 		out = append(out, ups...)
 	}
 	return out, nil
+}
+
+// ApplyItem is the entry of an apply request.
+func ApplyItem(r server.ApplyRequest) (item server.HistoryEntry, err error) {
+	err = item.FromHistoryApplyEntry(server.HistoryApplyEntry{Kind: server.HistoryEntryApply, Id: r.Id, At: r.CreatedAt, Request: r})
+	return item, err
 }
 
 func versionID(v int64) string {

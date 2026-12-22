@@ -13,7 +13,10 @@ import (
 // ListClusterHistory lists a cluster's history: its kept intent versions,
 // its apply and upgrade requests and its observed changes, newest first. The feed is
 // built from those records at each read; only the page's versions have
-// their texts read, to list what changed.
+// their texts read, to list what changed, and only the page's apply
+// requests their logs. Of every other apply request the times of its
+// machines are read, one request at a time: they say which changes went
+// through minosd.
 func (s *Server) ListClusterHistory(ctx context.Context, req server.ListClusterHistoryRequestObject) (server.ListClusterHistoryResponseObject, error) {
 	p := req.Params
 	if p.Sort == nil {
@@ -23,23 +26,7 @@ func (s *Server) ListClusterHistory(ctx context.Context, req server.ListClusterH
 	if *p.Sort != server.HistoryAscending && *p.Sort != server.HistoryDescending {
 		spec.key = nil
 	}
-	rows, machineSet, names, found, err := s.applyRows(ctx, req.ClusterId)
-	if err != nil {
-		return nil, err
-	}
-	if !found {
-		return server.ListClusterHistory404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
-	}
 	now := s.now()
-	applies := make([]server.ApplyRequest, 0, len(rows))
-	for _, r := range rows {
-		v, err := applyView(r, now, s.applyLostAfter(), machineSet)
-		if err != nil {
-			return nil, err
-		}
-		named(&v, names)
-		applies = append(applies, v)
-	}
 	ups, upMachines, upNames, found, err := s.upgradeRows(ctx, req.ClusterId)
 	if err != nil {
 		return nil, err
@@ -88,6 +75,26 @@ func (s *Server) ListClusterHistory(ctx context.Context, req server.ListClusterH
 		if err != nil {
 			return err
 		}
+		ids := make(map[string]bool, len(machines))
+		for _, m := range machines {
+			ids[m.Id] = true
+		}
+		heads, err := q.ListApplyRequestHeads(ctx, req.ClusterId)
+		if err != nil {
+			return err
+		}
+		applies := make([]server.ApplyRequest, 0, len(heads))
+		for _, h := range heads {
+			r, err := q.GetApplyRequest(ctx, h.ID)
+			if err != nil {
+				return err
+			}
+			v, err := applyTimes(r, now, s.applyLostAfter(), ids)
+			if err != nil {
+				return err
+			}
+			applies = append(applies, v)
+		}
 		n := history.NamerFor(machines)
 		entries, err := history.Entries(versions, applies, upgrades, changes, kinds, n, now)
 		if err != nil {
@@ -108,8 +115,20 @@ func (s *Server) ListClusterHistory(ctx context.Context, req server.ListClusterH
 			return err
 		}
 		items = make([]server.HistoryEntry, len(page))
+		names := userNames{}
 		for i, e := range page {
-			if e.Kind != server.HistoryKindVersion {
+			switch e.Kind {
+			case server.HistoryKindVersion:
+			case server.HistoryKindApply:
+				r, err := s.readApply(ctx, q, e.ID, now, ids, names)
+				if err != nil {
+					return err
+				}
+				if items[i], err = history.ApplyItem(r); err != nil {
+					return err
+				}
+				continue
+			default:
 				items[i] = e.Item
 				continue
 			}

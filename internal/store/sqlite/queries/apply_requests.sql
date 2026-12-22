@@ -17,6 +17,9 @@ SELECT * FROM apply_requests WHERE id = ?;
 -- name: ListApplyRequests :many
 SELECT * FROM apply_requests WHERE cluster_id = ? ORDER BY created_at, id;
 
+-- name: ListApplyRequestHeads :many
+SELECT id, cluster_id, state, created_at, sent_at, heard_at FROM apply_requests WHERE cluster_id = ? ORDER BY created_at, id;
+
 -- name: ListOpenApplyRequests :many
 SELECT * FROM apply_requests WHERE state IN ('pending', 'sent', 'running') ORDER BY created_at, id;
 

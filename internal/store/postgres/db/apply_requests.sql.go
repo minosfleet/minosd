@@ -155,6 +155,49 @@ func (q *Queries) InsertApplyRequest(ctx context.Context, arg InsertApplyRequest
 	return err
 }
 
+const listApplyRequestHeads = `-- name: ListApplyRequestHeads :many
+SELECT id, cluster_id, state, created_at, sent_at, heard_at FROM apply_requests WHERE cluster_id = $1 ORDER BY created_at, id
+`
+
+type ListApplyRequestHeadsRow struct {
+	ID        string
+	ClusterID string
+	State     string
+	CreatedAt int64
+	SentAt    sql.NullInt64
+	HeardAt   sql.NullInt64
+}
+
+func (q *Queries) ListApplyRequestHeads(ctx context.Context, clusterID string) ([]ListApplyRequestHeadsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listApplyRequestHeads, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListApplyRequestHeadsRow{}
+	for rows.Next() {
+		var i ListApplyRequestHeadsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ClusterID,
+			&i.State,
+			&i.CreatedAt,
+			&i.SentAt,
+			&i.HeardAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listApplyRequests = `-- name: ListApplyRequests :many
 SELECT id, cluster_id, intent_version, intent_digest, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, started_at, ended_at, heard_at, sent_epoch, agent_ended, machines, chosen_machines, paths_before, workers_at_once, acknowledged_warnings, shown, config_import_id, bound_reads FROM apply_requests WHERE cluster_id = $1 ORDER BY created_at, id
 `
