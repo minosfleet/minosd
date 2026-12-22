@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/agentimage"
@@ -259,6 +258,7 @@ func (s *Server) CreateAgentUpdate(ctx context.Context, req server.CreateAgentUp
 	img := s.attach.images()
 	target := img.Manage
 	ender := &updateEnder{audit: s.audit, batch: &events.Batch{}}
+	applyEnds := &applyEnder{audit: s.audit, batch: &events.Batch{}}
 	// The signature is read before the store's transaction: it may ask the
 	// registry. It is kept, so that the link offers what was found here.
 	sigErr := agentsig.ErrNoImage
@@ -271,6 +271,7 @@ func (s *Server) CreateAgentUpdate(ctx context.Context, req server.CreateAgentUp
 	now := s.now()
 	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
 		ender.batch, ender.announces = ev, nil
+		applyEnds.batch, applyEnds.announces, applyEnds.woken = ev, nil, nil
 		c, err := q.GetCluster(ctx, req.ClusterId)
 		if errors.Is(err, store.ErrNotFound) {
 			resp = server.CreateAgentUpdate404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
@@ -308,7 +309,7 @@ func (s *Server) CreateAgentUpdate(ctx context.Context, req server.CreateAgentUp
 		if err != nil {
 			return err
 		}
-		applies, err := q.ListOpenApplyRequestsOfCluster(ctx, req.ClusterId)
+		applying, err := expireOpen(ctx, q, applyEnds, req.ClusterId, now, s.applyLostAfter())
 		if err != nil {
 			return err
 		}
@@ -345,7 +346,7 @@ func (s *Server) CreateAgentUpdate(ctx context.Context, req server.CreateAgentUp
 		case len(open) > 0:
 			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("another agent update of the cluster is not finished", server.AgentUpdateConflictUpdateOpen))
 			return nil
-		case slices.ContainsFunc(applies, func(r store.ApplyRequest) bool { return !applyFinal(r.State) }):
+		case len(applying) > 0:
 			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("an apply request of the cluster is not finished: its run would end with the agent's pod", server.AgentUpdateConflictApplyOpen))
 			return nil
 		case upgrading:
@@ -379,6 +380,7 @@ func (s *Server) CreateAgentUpdate(ctx context.Context, req server.CreateAgentUp
 	})
 	if err == nil {
 		ender.flush(nil)
+		applyEnds.flush(nil)
 		if s.applyWord != nil {
 			// The agent asks at once, as for an apply request.
 			s.applyWord(req.ClusterId)

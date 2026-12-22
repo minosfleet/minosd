@@ -269,6 +269,34 @@ func TestOneOpenUpdateAndNoneDuringAnApply(t *testing.T) {
 	}
 }
 
+// An apply request whose agent was silent past its bound reads as failed: an
+// update takes it as ended at once, as an upgrade request and a delete of
+// the cluster do, and its end is recorded.
+func TestAnUpdateTakesAnApplyPastItsBoundAsEnded(t *testing.T) {
+	const id = "ar-000000000000000000000001"
+	f := newUpdFixture(t)
+	heard := store.Micros(f.clock.Add(-ApplyLost - time.Second))
+	f.write(func(q store.Queries) error {
+		return q.InsertApplyRequest(f.ctx, store.ApplyRequest{ID: id, ClusterID: "cl-1", IntentVersion: 1, IntentDigest: "d",
+			State: string(server.ApplyRunning), RequestedByKind: "anonymous", CreatedAt: heard, UpdatedAt: heard, Machines: "[]"})
+	})
+	read, err := f.s.GetApplyRequest(f.ctx, server.GetApplyRequestRequestObject{ClusterId: "cl-1", Id: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, ok := read.(server.GetApplyRequest200JSONResponse); !ok || a.State != server.ApplyFailed {
+		t.Fatalf("the apply request reads as %+v, want failed", read)
+	}
+	f.create()
+	f.write(func(q store.Queries) error {
+		r, err := q.GetApplyRequest(f.ctx, id)
+		if r.State != string(server.ApplyFailed) || r.Reason.String != string(server.ApplyReasonAgentLost) {
+			t.Errorf("the apply request is kept as %s %s", r.State, r.Reason.String)
+		}
+		return err
+	})
+}
+
 // The rules on the images: the agent must have said one, the hub must have
 // one, the two must differ in digest and agree in repository.
 func TestTheImageRules(t *testing.T) {
