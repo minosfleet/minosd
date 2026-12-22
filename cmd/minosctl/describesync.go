@@ -359,13 +359,21 @@ func localUpload(file string, d *describe.Description) (describe.Upload, error) 
 	if err != nil {
 		return u, err
 	}
-	u.Files = append(u.Files, describe.UploadFile{Path: u.File, Text: string(b)})
+	text, err := sentText(u.File, b)
+	if err != nil {
+		return u, err
+	}
+	u.Files = append(u.Files, describe.UploadFile{Path: u.File, Text: text})
 	for _, p := range d.Paths(u.File)[1:] {
 		b, err := describe.ReadInside(d.Dir, p)
 		if err != nil {
 			return u, fmt.Errorf("%s: %v", p, err)
 		}
-		u.Files = append(u.Files, describe.UploadFile{Path: p, Text: string(b)})
+		text, err := sentText(p, b)
+		if err != nil {
+			return u, err
+		}
+		u.Files = append(u.Files, describe.UploadFile{Path: p, Text: text})
 	}
 	return u, nil
 }
