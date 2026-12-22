@@ -425,10 +425,14 @@ func TestTheSweepDeletesLoginTokensThatEnded(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	events := &recorded{}
-	jobs := &Jobs{Store: st, Events: events, Refresher: noRefresh{}, Log: quiet(), SessionIdle: time.Hour, IdempotencyTTL: time.Hour}
+	events, emptied := &recorded{}, 0
+	jobs := &Jobs{Store: st, Events: events, Refresher: noRefresh{}, Log: quiet(), SessionIdle: time.Hour, IdempotencyTTL: time.Hour,
+		EmptyLog: func(context.Context) error { emptied++; return nil }}
 	jobs.sweep(ctx)
 	jobs.sweep(ctx)
+	if emptied != 2 {
+		t.Errorf("the store's log was emptied %d times after 2 sweeps", emptied)
+	}
 	var left []string
 	if err := st.Read(ctx, func(q store.Queries) error {
 		tokens, err := q.ListTokens(ctx)

@@ -678,7 +678,7 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 	if cfg.Has(RoleWorker) {
 		jobs := &Jobs{Store: st, Events: published, Refresher: gateway, Log: log, Poll: time.Second, Wake: wake,
 			Sweep: time.Minute, SessionIdle: cfg.SessionIdle, IdempotencyTTL: apiserver.IdempotencyTTL, OnFinished: metrics.OperationFinished,
-			Audit: audit.NewRecorder(st, published, log)}
+			Audit: audit.NewRecorder(st, published, log), EmptyLog: st.EmptyLog}
 		elector := &LeaseElector{Store: st, Holder: replica, Log: log, TTL: 15 * time.Second, Renew: 5 * time.Second, OnChange: metrics.Leader}
 		goRun("jobs", func() error { elector.Lead(runCtx, "jobs", jobs.Run); return nil })
 	}
@@ -737,11 +737,12 @@ func attachLinksOf(cfg *Config, caPEM []byte) (apiserver.AttachLinks, error) {
 	return a, nil
 }
 
-// observedStore is a store whose writes can be timed for the metrics: both
-// dialects are.
+// observedStore is a store whose writes can be timed for the metrics and
+// whose log the sweep empties: both dialects are.
 type observedStore interface {
 	store.Store
 	Observe(store.WriteObserver)
+	EmptyLog(context.Context) error
 }
 
 // openConfigured opens the store the configuration names: PostgreSQL when it

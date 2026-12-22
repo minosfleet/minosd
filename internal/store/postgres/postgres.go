@@ -310,6 +310,10 @@ func (s *Store) Read(ctx context.Context, fn func(store.Queries) error) error {
 // once, before the store is shared; nil stops the telling.
 func (s *Store) Observe(o store.WriteObserver) { s.observer = o }
 
+// EmptyLog does nothing: the server keeps its own log and drops it as its
+// owner set it to.
+func (s *Store) EmptyLog(context.Context) error { return nil }
+
 // Write runs fn in a transaction that holds the write lock of the database
 // from its first statement to its end. The writer of this dialect is that
 // lock: the observer is told how long a write waited for it (its turn in
