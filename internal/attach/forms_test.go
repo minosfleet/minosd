@@ -1824,6 +1824,10 @@ func TestDetachAsksAMachineWhoseLabelIsGone(t *testing.T) {
 			if orphan := slices.Contains(plan.RecordOrphans, "cp-3"); orphan != tc.worker {
 				t.Errorf("said to be no control plane: %v", orphan)
 			}
+			named := slices.ContainsFunc(plan.Config, func(c NodeConfig) bool { return strings.Contains(c.Reason, "kubectl delete node cp-3") })
+			if named != tc.down {
+				t.Errorf("the way out is named: %v", named)
+			}
 			err = a.Detach(context.Background(), plan, &bytes.Buffer{})
 			if (err != nil) != tc.down || !tc.down && (f.state("10.6.0.5").Enabled || f.nsExists) {
 				t.Errorf("detach: %v; the feature on: %v, the namespace there: %v", err, f.state("10.6.0.5").Enabled, f.nsExists)
