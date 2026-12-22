@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/pem"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -269,5 +270,81 @@ func TestDescribePullOfAnExportAgain(t *testing.T) {
 	}
 	if got := readText(t, b); got != "b: mine\n" {
 		t.Errorf("the edited file: %q", got)
+	}
+}
+
+// foldingCase skips the test on a file system that keeps letter case apart.
+func foldingCase(t *testing.T) {
+	t.Helper()
+	d := t.TempDir()
+	writeText(t, filepath.Join(d, "A"), "")
+	if _, err := os.Stat(filepath.Join(d, "a")); err != nil {
+		t.Skip("this file system keeps letter case apart")
+	}
+}
+
+// A layer file renamed by letter case only is there after the next pull,
+// under its new name and with the hub's text, also where the file system
+// takes both names for one file; an edit of it is still not lost.
+func TestDescribePullOfAFileRenamedByCase(t *testing.T) {
+	foldingCase(t)
+	pull, set := pullHub(t)
+	const first = `[{"path":"cluster.yaml","text":"kind: Cluster\n"},{"path":"patches/GPU.yaml","text":"a: 1\n"}]`
+	for _, text := range []string{"a: 1\n", "a: 2\n"} {
+		set(first)
+		out := filepath.Join(t.TempDir(), "d")
+		if code, _, errOut := pull(out); code != 0 {
+			t.Fatalf("first pull: %d %s", code, errOut)
+		}
+		set(fmt.Sprintf(`[{"path":"cluster.yaml","text":"kind: Cluster\nv: 2\n"},{"path":"patches/gpu.yaml","text":%q}]`, text))
+		code, stdout, errOut := pull(out)
+		if code != 0 || strings.Contains(stdout, "removed") {
+			t.Fatalf("exit %d\n%s%s", code, stdout, errOut)
+		}
+		names, err := os.ReadDir(filepath.Join(out, "patches"))
+		if err != nil || len(names) != 1 || names[0].Name() != "gpu.yaml" || readText(t, filepath.Join(out, "patches", "gpu.yaml")) != text {
+			t.Errorf("patches holds %v %v", names, err)
+		}
+	}
+	set(first)
+	out := filepath.Join(t.TempDir(), "d")
+	if code, _, errOut := pull(out); code != 0 {
+		t.Fatalf("first pull: %d %s", code, errOut)
+	}
+	writeText(t, filepath.Join(out, "patches", "GPU.yaml"), "mine: 1\n")
+	set(`[{"path":"cluster.yaml","text":"kind: Cluster\n"},{"path":"patches/gpu.yaml","text":"a: 2\n"}]`)
+	if code, _, errOut := pull(out); code != 1 || !strings.Contains(errOut, "patches/gpu.yaml: edited since the last pull") {
+		t.Errorf("an edited file: %d %s", code, errOut)
+	}
+	if got := readText(t, filepath.Join(out, "patches", "GPU.yaml")); got != "mine: 1\n" {
+		t.Errorf("the edit was lost: %q", got)
+	}
+}
+
+// Two files whose names differ in letter case only cannot both be written
+// where the file system takes them for one: the pull says so and writes
+// nothing, also when one name is a directory of the other.
+func TestDescribePullOfTwoNamesOneByCase(t *testing.T) {
+	foldingCase(t)
+	pull, set := pullHub(t)
+	for _, two := range []string{
+		`{"path":"patches/GPU.yaml","text":"a: 1\n"},{"path":"patches/gpu.yaml","text":"b: 2\n"}`,
+		`{"path":"Patches/gpu.yaml","text":"a: 1\n"},{"path":"patches","text":"b: 2\n"}`,
+	} {
+		set(`[{"path":"cluster.yaml","text":"kind: Cluster\n"},` + two + `]`)
+		out := filepath.Join(t.TempDir(), "d")
+		code, stdout, errOut := pull(out)
+		if code != 1 || !strings.Contains(errOut, "takes for one name: nothing written") {
+			t.Errorf("exit %d\n%s%s", code, stdout, errOut)
+		}
+		if left, err := os.ReadDir(out); err != nil || len(left) != 0 {
+			t.Errorf("left in the directory: %v %v", left, err)
+		}
+	}
+	// Directories spelled two ways are one directory, and lose nothing.
+	set(`[{"path":"cluster.yaml","text":"kind: Cluster\n"},{"path":"Patches/a.yaml","text":"a: 1\n"},{"path":"patches/b.yaml","text":"b: 2\n"}]`)
+	out := filepath.Join(t.TempDir(), "d")
+	if code, _, errOut := pull(out); code != 0 || readText(t, filepath.Join(out, "patches", "a.yaml")) != "a: 1\n" {
+		t.Errorf("one directory: %d %s", code, errOut)
 	}
 }

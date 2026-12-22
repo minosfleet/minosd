@@ -205,6 +205,44 @@ func placeable(root *os.Root, p string, all []client.DescriptionFile) string {
 	return ""
 }
 
+// oneByCase names two paths of files that differ in letter case only, or
+// of which one is then a directory of the other; "" when there are none.
+func oneByCase(files []client.DescriptionFile) (a, b string) {
+	within := func(p, dir string) bool {
+		return len(p) > len(dir) && p[len(dir)] == '/' && strings.EqualFold(p[:len(dir)], dir)
+	}
+	for i, f := range files {
+		for _, o := range files[:i] {
+			if strings.EqualFold(f.Path, o.Path) || within(f.Path, o.Path) || within(o.Path, f.Path) {
+				return o.Path, f.Path
+			}
+		}
+	}
+	return "", ""
+}
+
+// foldsCase reports whether the file system of root takes names that
+// differ in letter case only for one, as those of macOS and Windows do. It
+// is asked with a file that is removed again.
+func foldsCase(root *os.Root) (bool, error) {
+	const probe = ".minosd-case"
+	if err := writeFresh(root, probe, nil); err != nil {
+		return false, err
+	}
+	_, err := root.Lstat(strings.ToUpper(probe))
+	return err == nil, root.Remove(probe)
+}
+
+// oneFile reports whether two names in root are one file.
+func oneFile(root *os.Root, a, b string) bool {
+	x, err := root.Lstat(filepath.FromSlash(a))
+	if err != nil {
+		return false
+	}
+	y, err := root.Lstat(filepath.FromSlash(b))
+	return err == nil && os.SameFile(x, y)
+}
+
 // pullPlan is what a pull does to the files already in its directory,
 // besides writing the hub's: the files the last pull wrote, unedited,
 // that the hub no longer names go; those edited stay; and every file
@@ -242,6 +280,20 @@ func planPull(root *os.Root, last *pulled, files []client.DescriptionFile) (pull
 	named := map[string]bool{}
 	for _, f := range files {
 		named[f.Path] = true
+	}
+	// A file renamed by letter case only is still the one the last pull
+	// wrote, where the file system takes both names for one: it is
+	// replaced under the new name, and not removed under the old one.
+	was := map[string]string{}
+	recased := map[string]bool{}
+	for p := range last.Files {
+		for _, f := range files {
+			if !named[p] && strings.EqualFold(p, f.Path) && oneFile(root, p, f.Path) {
+				was[f.Path], recased[p] = p, true
+			}
+		}
+	}
+	for _, f := range files {
 		b, err := root.ReadFile(filepath.FromSlash(f.Path))
 		switch {
 		case errors.Is(err, os.ErrNotExist):
@@ -251,7 +303,11 @@ func planPull(root *os.Root, last *pulled, files []client.DescriptionFile) (pull
 		case string(b) == *f.Text:
 			continue
 		}
-		switch d, ok := last.Files[f.Path]; {
+		wrote := f.Path
+		if p, ok := was[wrote]; ok {
+			wrote = p
+		}
+		switch d, ok := last.Files[wrote]; {
 		case !ok:
 			plan.refusals = append(plan.refusals, f.Path+": not written by the last pull")
 		case d != digestOf(b):
@@ -260,7 +316,7 @@ func planPull(root *os.Root, last *pulled, files []client.DescriptionFile) (pull
 	}
 	var gone []string
 	for p := range last.Files {
-		if !named[p] {
+		if !named[p] && !recased[p] {
 			gone = append(gone, p)
 		}
 	}
@@ -463,6 +519,15 @@ func runDescribePull(ctx context.Context, args []string, stdout, stderr io.Write
 	for _, f := range files {
 		if why := placeable(root, f.Path, files); why != "" {
 			return fail(1, fmt.Errorf("%s: %s: nothing written", printable(f.Path), why))
+		}
+	}
+	if a, b := oneByCase(files); a != "" {
+		folds, err := foldsCase(root)
+		if err != nil {
+			return fail(1, err)
+		}
+		if folds {
+			return fail(1, fmt.Errorf("the description has %s and %s, which this file system takes for one name: nothing written. Pull on one that keeps letter case apart, or rename one of the two there", printable(a), printable(b)))
 		}
 	}
 	// Nothing edited here is lost unless asked: a file the hub names is

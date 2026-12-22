@@ -91,12 +91,12 @@ minosctl describe render -f cluster.yaml --base current/ --out rendered/   # bas
 
 `render` writes `rendered/<machine>.yaml` and `rendered/sha256sums`.
 The same inputs give the same bytes with the same minosctl. The files
-hold the cluster's keys: the directory and the files are made readable
-by you alone. With `--patches`, each machine's patches are written in
+hold the cluster's keys: they, their directory and that of `--patches`
+are made readable by you alone. With `--patches`, each machine's patches are written in
 order, a `replace` as a `$patch: delete` file before its layer; a
 machine's patches of an earlier run are removed. `--out`, `--patches`,
-`--base` and the description's directory are different directories,
-and the first two are made readable by you alone. Applied with `talosctl` over the same base, they give the same
+`--base` and the description's directory are different directories.
+Applied with `talosctl` over the same base, the patches give the same
 configuration. You can leave minosd at any time with them.
 
 ```sh
@@ -135,9 +135,11 @@ Both keep the version and each file's SHA-256 in
 `.minosd-description.json`: a push over a description changed since
 then is refused (pull again, or `--force`). So is a pull that would
 replace a file edited since, or write into a directory that holds files
-and no such record (hidden entries, as `.git`, aside); `pull --force`
+and no such record (hidden entries aside); `pull --force`
 replaces them. A layer file the description no longer names is removed
-when unedited; edited, it is named, and kept under `--force`.
+when unedited; edited, it is named, and kept under `--force`. A
+pull refuses two paths that differ in letter case only where the file
+system takes them for one.
 Keep that file out of git (`.gitignore`): committed, it makes the next
 CI checkout's push refuse.
 Only operators and admins of the cluster read the files.
@@ -154,7 +156,7 @@ with `--replace-intent`: it replaces only the version pulled (in
 
 In the console, the Configuration page of a described cluster shows its
 machines and layers in the file's order and offers its files, or the
-export, as one archive ("Download as files").
+export, as one archive.
 
 With `base: imported`, each push makes the intent's next version: role layers for
 `to: all` and `to: role`, which reach every machine of the cluster of
