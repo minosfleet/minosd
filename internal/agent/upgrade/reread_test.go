@@ -1,0 +1,322 @@
+package upgrade
+
+import (
+	"context"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/agent/observe"
+)
+
+// unread is the cluster with reads that fail while left is above 0: the
+// read named by what, of the machine node. Each failed read counts it down
+// and calls onFail.
+type unread struct {
+	ft
+	node, what string
+	left       *atomic.Int32
+	onFail     func()
+}
+
+func (u unread) fails(node, what string) bool {
+	if node != u.node || what != u.what || u.left.Load() <= 0 {
+		return false
+	}
+	u.left.Add(-1)
+	if u.onFail != nil {
+		u.onFail()
+	}
+	return true
+}
+
+func (u unread) KubeletImage(ctx context.Context, node string) (string, error) {
+	if u.fails(node, "kubelet") {
+		return "", errFake
+	}
+	return u.ft.KubeletImage(ctx, node)
+}
+
+func (u unread) Version(ctx context.Context, node string) (observe.Version, error) {
+	if u.fails(node, "version") {
+		return observe.Version{}, errFake
+	}
+	return u.ft.Version(ctx, node)
+}
+
+// StaticPodStatuses fails; or, for "hangs", answers nothing until its
+// context ends; or, for "made again", shows the pods as the kubelet writes
+// them when it has just made them: no container has a status.
+func (u unread) StaticPodStatuses(ctx context.Context, node string) ([]observe.StaticPodStatus, error) {
+	if u.fails(node, "pods") {
+		return nil, errFake
+	}
+	if u.fails(node, "hangs") {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	pods, err := u.ft.StaticPodStatuses(ctx, node)
+	if u.fails(node, "made again") {
+		for i := range pods {
+			pods[i].Images, pods[i].Containers, pods[i].Ready = nil, nil, false
+		}
+	}
+	return pods, err
+}
+
+// unreadManifests answers with word while left is above 0: what is asked,
+// "check" or "sync".
+type unreadManifests struct {
+	fms
+	what   string
+	word   Reason
+	left   *atomic.Int32
+	onFail func()
+}
+
+func (u unreadManifests) fails(what string) bool {
+	if what != u.what || u.left.Load() <= 0 {
+		return false
+	}
+	u.left.Add(-1)
+	if u.onFail != nil {
+		u.onFail()
+	}
+	return true
+}
+
+func (u unreadManifests) Check(ctx context.Context, from, to string, cps, workers []string) Reason {
+	if u.fails("check") {
+		return u.word
+	}
+	return u.fms.Check(ctx, from, to, cps, workers)
+}
+
+func (u unreadManifests) Sync(ctx context.Context, node, target string, cps []string, nodes int, proxies []string) Reason {
+	if u.fails("sync") {
+		return u.word
+	}
+	return u.fms.Sync(ctx, node, target, cps, nodes, proxies)
+}
+
+// failing makes the read what of node fail while left is above 0, or, for
+// "check" and "sync", the manifests answer word.
+func failing(e *Engine, c *cluster, node, what string, word Reason, left *atomic.Int32, onFail func()) {
+	if what == "check" || what == "sync" {
+		e.cfg.Manifests = unreadManifests{fms{c}, what, word, left, onFail}
+		return
+	}
+	e.cfg.Open = func(context.Context) (Talos, error) { return unread{ft{c}, node, what, left, onFail}, nil }
+}
+
+// always is more failed reads than any wait makes.
+const always = 1 << 20
+
+// planReads are the reads of a Kubernetes request's plan and the word a
+// plan ends with when one keeps failing.
+var planReads = []struct {
+	what string
+	word Reason
+}{
+	{"pods", ReasonK8sUnknown}, {"made again", ReasonK8sUnknown}, {"kubelet", ReasonK8sUnknown}, {"version", ReasonUnreachable},
+	{"check", ReasonManifestsUnread}, {"check", ReasonPreCheckUnread},
+}
+
+// A session that takes a Kubernetes upgrade over while a control plane's
+// healthy try is pending reads its plan again when one read fails: it goes
+// on, keeps the try and ends the request done. One that gave up would leave
+// the try to Talos, which takes it back, and the upgrade half done. A read
+// that keeps failing ends the request with its word, after ReadRetry; a
+// call-off ends the wait at once.
+func TestATakeoversPlanReadsAgain(t *testing.T) {
+	for _, tc := range planReads {
+		takeover := func(t *testing.T, fails int32, onFail func()) (c *cluster, e *Engine, r Request, left *atomic.Int32) {
+			c = newKubeCluster(3, 1, k8sFrom)
+			e, last := fencedAt(t, c, "10.0.1.10", "10.0.0.11", "apiServer")
+			r = kreq(k8sTo)
+			r.Last = last.Machines
+			left = &atomic.Int32{}
+			left.Store(fails)
+			failing(e, c, "10.0.0.11", tc.what, tc.word, left, onFail)
+			return c, e, r, left
+		}
+		name := tc.what + " " + string(tc.word)
+		t.Run(name+", once", func(t *testing.T) {
+			c, e, r, left := takeover(t, 1, nil)
+			rep := e.Run(context.Background(), r, Control{})
+			if left.Load() != 0 {
+				t.Fatal("the read was not made")
+			}
+			if rep.End != "" {
+				t.Fatalf("the takeover ended %q (refused %q): %v", rep.End, rep.Refused, states(rep))
+			}
+			if n := c.triedTimes("10.0.0.11", "apiServer"); n != 1 {
+				t.Errorf("the pending change was made %d times, want the one kept", n)
+			}
+		})
+		t.Run(name+", always", func(t *testing.T) {
+			c, e, r, _ := takeover(t, always, nil)
+			start := c.now()
+			rep := e.Run(context.Background(), r, Control{})
+			if rep.End != EndMachineFailed || rep.Refused != tc.word {
+				t.Errorf("ended %q (refused %q), want %q and %q", rep.End, rep.Refused, EndMachineFailed, tc.word)
+			}
+			if d := c.now().Sub(start); d < DefaultReadRetry-DefaultPoll || d > DefaultReadRetry {
+				t.Errorf("gave up after %s", d)
+			}
+		})
+		t.Run(name+", called off", func(t *testing.T) {
+			ctx, stop := context.WithCancel(context.Background())
+			defer stop()
+			c, e, r, left := takeover(t, always, stop)
+			start := c.now()
+			rep := e.Run(ctx, r, Control{})
+			if rep.End != EndCanceled {
+				t.Errorf("ended %q (refused %q), want %q", rep.End, rep.Refused, EndCanceled)
+			}
+			if n, d := always-left.Load(), c.now().Sub(start); n != 1 || d != 0 {
+				t.Errorf("read %d times over %s after the call-off", n-1, d)
+			}
+		})
+	}
+}
+
+// An image whose tag is no version is the machine's answer, not a failed
+// read: the request is refused at once.
+func TestAnImageWithoutAVersionIsNotReadAgain(t *testing.T) {
+	c := newKubeCluster(1, 1, k8sFrom)
+	c.m("10.0.1.10").kubelet = "registry.example/kubelet:latest"
+	start := c.now()
+	rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), kreq(k8sTo), Control{})
+	if rep.End != EndRefused || rep.Refused != ReasonK8sUnknown {
+		t.Errorf("ended %q (refused %q)", rep.End, rep.Refused)
+	}
+	if d := c.now().Sub(start); d != 0 {
+		t.Errorf("refused after %s", d)
+	}
+}
+
+// Once every machine is done, a read that fails before the manifests sync
+// is made again, in a cluster whose one control plane is all there is to
+// sync from. One that keeps failing ends the sync manifestsUnread; only a
+// control plane that was read, on another version, ends it
+// noControlPlaneOnTarget. A call-off during the wait skips the sync, and
+// nothing is applied.
+func TestTheSyncReadsItsControlPlaneAgain(t *testing.T) {
+	run := func(t *testing.T, what string, fails int32, stop func(), ctx context.Context) (*cluster, Report) {
+		c := newKubeCluster(1, 1, k8sFrom)
+		e := kubeEngine(t, c, "10.0.1.10")
+		left := &atomic.Int32{}
+		failing(e, c, "10.0.0.10", what, ReasonManifestsUnread, left, stop)
+		began := false
+		rep := e.Run(ctx, kreq(k8sTo), Control{Report: func(rp Report) {
+			if rp.Manifests != nil && rp.Manifests.State == SyncingManifests && !began {
+				began = true
+				left.Store(fails)
+			}
+		}})
+		if !began {
+			t.Fatalf("the sync did not begin: %q %v", rep.End, states(rep))
+		}
+		return c, rep
+	}
+	for _, what := range []string{"pods", "made again", "kubelet", "sync"} {
+		t.Run(what+", once", func(t *testing.T) {
+			c, rep := run(t, what, 1, nil, context.Background())
+			if rep.End != "" || rep.Manifests.State != Done || len(c.syncs) != 1 {
+				t.Errorf("ended %q, the manifests %s/%s, synced %v", rep.End, rep.Manifests.State, rep.Manifests.Reason, c.syncs)
+			}
+		})
+		t.Run(what+", always", func(t *testing.T) {
+			c, rep := run(t, what, always, nil, context.Background())
+			if rep.End != EndManifests || rep.Manifests.State != Failed || rep.Manifests.Reason != ReasonManifestsUnread {
+				t.Errorf("ended %q, the manifests %s/%s", rep.End, rep.Manifests.State, rep.Manifests.Reason)
+			}
+			if d := rep.Manifests.Ended.Sub(rep.Manifests.Started); d < DefaultReadRetry-DefaultPoll || d > DefaultReadRetry {
+				t.Errorf("gave up after %s", d)
+			}
+			if len(c.syncs) != 0 {
+				t.Errorf("synced %v", c.syncs)
+			}
+		})
+		t.Run(what+", called off", func(t *testing.T) {
+			ctx, stop := context.WithCancel(context.Background())
+			defer stop()
+			c, rep := run(t, what, always, stop, ctx)
+			if rep.End != EndCanceled || rep.Manifests.State != Skipped || rep.Manifests.Reason != ReasonCanceled {
+				t.Errorf("ended %q, the manifests %s/%s", rep.End, rep.Manifests.State, rep.Manifests.Reason)
+			}
+			if d := rep.Manifests.Ended.Sub(rep.Manifests.Started); d != 0 || len(c.syncs) != 0 {
+				t.Errorf("ended %s after the call-off, synced %v", d, c.syncs)
+			}
+		})
+	}
+	t.Run("called off while a read hangs", func(t *testing.T) {
+		ctx, stop := context.WithCancel(context.Background())
+		defer stop()
+		start := time.Now()
+		c, rep := run(t, "hangs", 1, stop, ctx)
+		if rep.End != EndCanceled || len(c.syncs) != 0 {
+			t.Errorf("ended %q, synced %v", rep.End, c.syncs)
+		}
+		if d := time.Since(start); d > DefaultReadTimeout/2 {
+			t.Errorf("the call-off waited %s for the read", d)
+		}
+	})
+	t.Run("on another version", func(t *testing.T) {
+		c := newKubeCluster(1, 1, k8sFrom)
+		e := kubeEngine(t, c, "10.0.1.10")
+		began := false
+		rep := e.Run(context.Background(), kreq(k8sTo), Control{Report: func(rp Report) {
+			if rp.Manifests != nil && rp.Manifests.State == SyncingManifests && !began {
+				began = true
+				setK8s(c, "10.0.0.10", k8sFrom)
+			}
+		}})
+		if !began || rep.Manifests.State != Failed || rep.Manifests.Reason != ReasonNoCPOnTarget {
+			t.Errorf("the manifests %s/%s", rep.Manifests.State, rep.Manifests.Reason)
+		}
+	})
+}
+
+// Right before a kubelet change a control plane's API server that was not
+// read is read again; one that keeps from being read stops the machine, a
+// call-off ends the wait, and one read on an older version is the answer.
+func TestTheAPIServersAreReadAgainBeforeAKubelet(t *testing.T) {
+	at := func(t *testing.T, ctx context.Context, what string, fails int32, stop func()) (*cluster, Reason, int32) {
+		c := newKubeCluster(2, 1, k8sTo)
+		e := kubeEngine(t, c, "10.0.1.10")
+		r := &run{e: e, req: kreq(k8sTo), toEnd: context.Background()}
+		r.entries, _ = e.members(context.Background(), ft{c}, nil)
+		left := &atomic.Int32{}
+		left.Store(fails)
+		failing(e, c, "10.0.0.11", what, "", left, stop)
+		start := c.now()
+		why := r.apiServersAt(ctx)
+		if d := c.now().Sub(start); d > DefaultReadRetry {
+			t.Errorf("waited %s", d)
+		}
+		return c, why, fails - left.Load()
+	}
+	for _, what := range []string{"pods", "made again"} {
+		if _, why, n := at(t, context.Background(), what, 1, nil); why != "" || n != 1 {
+			t.Errorf("%s, once: %q after %d failed reads", what, why, n)
+		}
+		if _, why, n := at(t, context.Background(), what, always, nil); why != ReasonNotHealthy || n < 2 {
+			t.Errorf("%s, always: %q after %d failed reads", what, why, n)
+		}
+		ctx, stop := context.WithCancel(context.Background())
+		if _, _, n := at(t, ctx, what, always, stop); n != 1 {
+			t.Errorf("%s, called off: read %d times", what, n)
+		}
+		stop()
+	}
+	c := newKubeCluster(1, 1, k8sFrom)
+	e := kubeEngine(t, c, "10.0.1.10")
+	r := &run{e: e, req: kreq(k8sTo), toEnd: context.Background()}
+	r.entries, _ = e.members(context.Background(), ft{c}, nil)
+	start := c.now()
+	if why := r.apiServersAt(context.Background()); why != ReasonAPIServerBehind || !c.now().Equal(start) {
+		t.Errorf("an older API server: %q after %s", why, c.now().Sub(start))
+	}
+}
