@@ -1175,9 +1175,9 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 	// oneCP: the stand has one control plane (set once its facts are read).
 	oneCP := false
 	virtualIP := os.Getenv("MINOSD_E2E_VIRTUAL_IP")
-	linkRequests := map[string]bool{} // filled by the virtual IP phase
+	linkRequests := map[string]bool{} // filled by the apply phase (e2eApplyRun.linkRequests)
 	churn := func(u string) bool {
-		return csrCleaned(u) || (virtualIP != "" && linkChurn(u, linkRequests)) || ((upgrade || kube || drain) && rebootChurn(u)) || ((kube || os.Getenv("MINOSD_E2E_SCEN_TALOS") == "1") && kubeChurn(u)) || (dns && dnsChurn(u)) || (apply && taintChurn(u)) ||
+		return csrCleaned(u) || ownRequest(u, linkRequests) || (virtualIP != "" && endpointStamps(u)) || ((upgrade || kube || drain) && rebootChurn(u)) || ((kube || os.Getenv("MINOSD_E2E_SCEN_TALOS") == "1") && kubeChurn(u)) || (dns && dnsChurn(u)) || (apply && taintChurn(u)) ||
 			// The apply phase's API server flag, on a stand of one control
 			// plane (standapply_test.go, step 1c).
 			(apply && oneCP && apiServerChurn(u)) ||

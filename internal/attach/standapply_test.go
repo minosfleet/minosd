@@ -104,7 +104,9 @@ type e2eApplyRun struct {
 	// virtualIP, a directory of QEMU monitors, runs the virtual IP phase
 	// (standvirtualip_test.go) in place of the phase's own steps.
 	virtualIP string
-	// linkRequests: see e2eVirtualIPRun.requests.
+	// linkRequests takes the names of the certificate requests that are
+	// the run's own doing: after the link it cut (e2eVirtualIPRun.requests)
+	// and after the configurations it gave back.
 	linkRequests map[string]bool
 }
 
@@ -241,6 +243,7 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 		return err
 	}
 	restore := func() {
+		began := time.Now().Truncate(time.Second)
 		for addr, raw := range originals {
 			args := []string{"--talosconfig", a.Talosconfig}
 			if a.TalosContext != "" {
@@ -278,6 +281,16 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 				steady = time.Now()
 			case time.Since(steady) >= 30*time.Second:
 				t.Logf("the API server runs without the apply phase's flag and has answered ready for 30 s")
+				// A DHCP document given back starts DHCP anew: the host name
+				// falls back to Talos's own for a moment, and Talos drops the
+				// kubelet's certificate, which asks for a new one. The agent
+				// is in the observe mode by now and writes nothing.
+				for _, c := range kubeletRequests(t, a) {
+					if !c.created.Before(began) {
+						t.Logf("the configuration given back: %s asked for a certificate: %s at %s", c.node, c.name, c.created.UTC().Format(time.TimeOnly))
+						r.linkRequests[c.name] = true
+					}
+				}
 				return
 			}
 			if time.Now().After(deadline) {

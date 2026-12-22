@@ -37,7 +37,7 @@ type e2eVirtualIPRun struct {
 	setIntent func(text string) int64
 	cleanup   *e2eCleanup
 	// requests takes the names of the certificate requests the holder's
-	// kubelet made after its link came back (linkChurn).
+	// kubelet made after its link came back (ownRequest).
 	requests map[string]bool
 }
 
