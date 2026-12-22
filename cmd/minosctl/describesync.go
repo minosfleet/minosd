@@ -790,7 +790,7 @@ func runDescribePush(ctx context.Context, args []string, stdout, stderr io.Write
 		return fail(1, fmt.Errorf("the hub answered %d: %s", status, printable(string(body))))
 	}
 	if err := writePulled(d.Dir, base, saved); err != nil {
-		return fail(1, err)
+		return fail(1, fmt.Errorf("the hub saved the description as version %d, but the record of it here, %s, could not be written: %v. Pull into another directory before the next push", saved.Version, pulledFile, err))
 	}
 	if last != nil && last.Version == saved.Version {
 		fmt.Fprintf(stdout, "%s: unchanged, version %d\n", saved.Name, saved.Version)

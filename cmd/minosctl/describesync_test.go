@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -499,5 +500,27 @@ func TestDescribePushOfAnExportReplacesOnlyItsVersion(t *testing.T) {
 	call(http.MethodGet, "/description", "", "", http.StatusNotFound)
 	if code, out, errOut := minosctl(append(push, "--force")...); code != 0 || !strings.Contains(out, "the cluster's intent is its rendering now") {
 		t.Errorf("with --force: %d %s %s", code, out, errOut)
+	}
+}
+
+// A push the hub saved, from a directory that cannot be written (a
+// read-only checkout), fails, and says that the hub has the version.
+func TestDescribePushSavedAndNotRecorded(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a directory this user cannot write")
+	}
+	url, ca, clusterID, _ := intentHub(t)
+	dir := describedCopy(t, false)
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	args := []string{"-f", filepath.Join(dir, "cluster.yaml"), "--cluster-id", clusterID, "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)}
+	code, _, errOut := minosctl(append([]string{"describe", "push"}, args...)...)
+	if code != 1 || !strings.Contains(errOut, "the hub saved the description as version 1") || !strings.Contains(errOut, pulledFile) {
+		t.Errorf("exit %d %s", code, errOut)
+	}
+	if _, out, _ := minosctl(append([]string{"describe", "plan"}, args...)...); !strings.Contains(out, "files: as the hub keeps them, version 1") {
+		t.Errorf("the hub did not save it: %s", out)
 	}
 }
