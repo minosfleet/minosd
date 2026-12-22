@@ -246,6 +246,11 @@ func renderSettings(m merge, texts []string, controlPlane bool, c *Cluster, raw 
 	} else if len(kept) > 0 {
 		return "", &TalosKeepsError{At: kept}
 	}
+	// The machine's own value for each the settings keep, so that the
+	// redaction takes the same from the rendering as from the machine.
+	if out, err = talosbase.FillKept(out, live); err != nil {
+		return "", ErrSettingsRender
+	}
 	b, err := out.EncodeBytes(encoder.WithComments(encoder.CommentsDisabled))
 	if err != nil {
 		return "", ErrSettingsRender

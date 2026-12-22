@@ -279,6 +279,32 @@ func TestBuildSettingsKeepsAKeptValue(t *testing.T) {
 	}
 }
 
+// SideroLink's address, whose token alone Talos redacts, is kept whole: the
+// machine's own settings are no change, and a change of another setting
+// leaves the address as the machine holds it.
+func TestBuildSettingsKeepsTheLinksAddress(t *testing.T) {
+	const address = "https://link.example/?jointoken=not-a-real-one"
+	cp, _ := settingsMachines(t, "1.14", settingsOwner["1.14"]+"---\napiVersion: v1alpha1\nkind: SideroLinkConfig\napiUrl: "+address+"\n", "")
+	text := importedSettings(t, "1.14", cp, cp)
+	if !strings.Contains(text, "apiUrl: !kept") {
+		t.Fatalf("the import does not keep the address:\n%s", text)
+	}
+	if _, why := settingsWantOf(t, "1.14", "", machineLayer(text), cp, cp).build(cp, tags["1.14"], nil); why != ReasonNoChange {
+		t.Errorf("the machine's own settings give %q", why)
+	}
+	edited := replaceOnce(t, text, "minosd.io/own: x", "minosd.io/own: \"y\"")
+	out, why := settingsWantOf(t, "1.14", "", machineLayer(edited), cp, cp).build(cp, tags["1.14"], livelist.Words)
+	if why != "" {
+		t.Fatalf("refused: %s", why)
+	}
+	if !bytes.Contains(out, []byte("apiUrl: "+address+"\n")) {
+		t.Error("the result lost the machine's address")
+	}
+	if ch := changedKeys(t, cp, out); len(ch) != 1 || !strings.Contains(ch[0], "minosd.io/own") {
+		t.Errorf("the result changes %q, want the label alone", ch)
+	}
+}
+
 // The images upgrades own, and the installer's image of 1.14's own
 // document, are the machine's in the result, whatever the base of the
 // contract says.

@@ -91,6 +91,7 @@ var compareCalls = map[string]string{
 	"github.com/minosfleet/minosd/internal/talosbase.Base":                            "generates a configuration in memory",
 	"github.com/minosfleet/minosd/internal/talosbase.Strip":                           "takes fields away in memory",
 	"github.com/minosfleet/minosd/internal/talosbase.Own":                             "takes the fields upgrades own from the machine's configuration, in memory",
+	"github.com/minosfleet/minosd/internal/talosbase.FillKept":                        "takes the values the settings keep from the machine's configuration, in memory",
 	"github.com/minosfleet/minosd/internal/talosbase.Difference":                      "computes a difference in memory",
 	"github.com/minosfleet/minosd/internal/talosbase.MarshalKeepingText":              "writes YAML in memory",
 	"github.com/minosfleet/minosd/internal/talosbase.Text":                            "writes settings as text in memory",
