@@ -3,6 +3,19 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
+## Unreleased
+
+### Changes
+
+- A settings text with a field Talos does not know, or with a value of the
+  wrong type, is refused by the line and the path of that field (`unknownField`,
+  `invalidValue`). Before, the hub said `notYaml` at line 1, and the console
+  spoke of an anchor or a repeated key.
+
+### Upgrade notes
+
+- None.
+
 ## 0.2.0-alpha.21
 
 A pre-release for testing. A value changed by hand is no longer overwritten

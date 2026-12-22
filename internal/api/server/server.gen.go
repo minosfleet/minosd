@@ -1995,6 +1995,7 @@ const (
 	Empty             IntentRefusalReason = "empty"
 	HeaderOnly        IntentRefusalReason = "headerOnly"
 	IdentityValue     IntentRefusalReason = "identityValue"
+	InvalidValue      IntentRefusalReason = "invalidValue"
 	Json6902          IntentRefusalReason = "json6902"
 	KeptMisplaced     IntentRefusalReason = "keptMisplaced"
 	KeyMaterial       IntentRefusalReason = "keyMaterial"
@@ -2005,6 +2006,7 @@ const (
 	PatchDirective    IntentRefusalReason = "patchDirective"
 	RedactedPath      IntentRefusalReason = "redactedPath"
 	SecretField       IntentRefusalReason = "secretField"
+	UnknownField      IntentRefusalReason = "unknownField"
 )
 
 // Valid indicates whether the value is a known member of the IntentRefusalReason enum.
@@ -2017,6 +2019,8 @@ func (e IntentRefusalReason) Valid() bool {
 	case HeaderOnly:
 		return true
 	case IdentityValue:
+		return true
+	case InvalidValue:
 		return true
 	case Json6902:
 		return true
@@ -2037,6 +2041,8 @@ func (e IntentRefusalReason) Valid() bool {
 	case RedactedPath:
 		return true
 	case SecretField:
+		return true
+	case UnknownField:
 		return true
 	default:
 		return false

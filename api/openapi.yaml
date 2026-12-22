@@ -13583,6 +13583,8 @@ components:
         - identityValue
         - ownedByUpgrades
         - headerOnly
+        - unknownField
+        - invalidValue
       description: Why a part of an intent's text was refused.
     IntentRefusedPart:
       type: object

@@ -12,6 +12,7 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/types/v1alpha1"
 	"github.com/siderolabs/talos/pkg/machinery/constants"
 
+	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/intent/wholeimport"
 )
@@ -220,5 +221,18 @@ func TestTheProposalOfAWorkerWithKMSIsSaved(t *testing.T) {
 	}
 	for _, rp := range view.RefusedParts {
 		t.Errorf("a refused part: %+v", rp)
+	}
+}
+
+// A settings text the hub refuses names the field that is wrong; a secret is
+// refused without a place.
+func TestCheckSettingsTextNamesTheField(t *testing.T) {
+	got := CheckSettingsText("machine:\n  nosuchfield: 1\n")
+	if len(got) != 1 || got[0].Reason != server.UnknownField || got[0].Line != 2 || got[0].Path == nil || *got[0].Path != "machine.nosuchfield" {
+		t.Errorf("a mistyped field: %+v", got)
+	}
+	got = CheckSettingsText("machine:\n  nosuchfield: 1\n  token: abc\n")
+	if len(got) != 1 || got[0].Reason != server.SecretField || got[0].Path != nil {
+		t.Errorf("a secret beside it: %+v", got)
 	}
 }

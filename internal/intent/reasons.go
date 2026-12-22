@@ -21,6 +21,8 @@ const (
 	ReasonIdentityValue     Reason = "identityValue"
 	ReasonOwnedByUpgrades   Reason = "ownedByUpgrades"
 	ReasonHeaderOnly        Reason = "headerOnly"
+	ReasonUnknownField      Reason = "unknownField"
+	ReasonInvalidValue      Reason = "invalidValue"
 )
 
 // Part is a refused part of a text: its line, its field path when known,
