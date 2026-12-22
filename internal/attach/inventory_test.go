@@ -740,6 +740,33 @@ func TestTheConsentNamesTheRightsThatChange(t *testing.T) {
 	}
 }
 
+// Where agent.yaml and STEPS.md say what of the agent's lies outside
+// attach's namespace, they name every object of Outside: an owner who
+// applies by hand reads them first. Not seen: what they say of its rights.
+func TestTheFilesNameWhatLiesOutsideTheNamespace(t *testing.T) {
+	m, err := render(testParams(t, Line114), testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	for _, f := range m.Files {
+		files[f.Name] = string(f.Content)
+	}
+	head, _, _ := strings.Cut(files["agent.yaml"], "apiVersion:")
+	_, row, _ := strings.Cut(files["STEPS.md"], "| `agent.yaml` |")
+	row, _, _ = strings.Cut(row, "\n")
+	for name, text := range map[string]string{"agent.yaml's first lines": head, "STEPS.md's row of agent.yaml": row} {
+		for _, o := range Outside {
+			if !strings.Contains(text, o.Kind) || !strings.Contains(text, o.Name) {
+				t.Errorf("%s do not name the %s %s:\n%s", name, o.Kind, o.Name, text)
+			}
+		}
+	}
+	if strings.Contains(files["agent.yaml"], "one other right") {
+		t.Error("agent.yaml counts one right outside the namespace; the agent has two")
+	}
+}
+
 // manageClusterRules are the rules of the manage mode's ClusterRole, as
 // fmt prints them: the drain of an upgrade, then the sync of the bootstrap
 // manifests. The agent's own test holds the same list to the rights its
