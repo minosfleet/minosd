@@ -74,7 +74,9 @@ func lastTry(steps []LogStep, answer time.Duration) (at, begun time.Time, window
 //     judged as the run would have judged it (the settling time or the
 //     Node, the gates, the workers before) from the time the report gives
 //     for the try, and kept with the window's margin left. Without that
-//     time the window decides alone: nothing is sent.
+//     time, or with too little of the window left to judge it, nothing is
+//     sent until Talos took the try back; the machine is then one whose
+//     try went back.
 //   - No try is pending and the machine holds the intent: the run kept it
 //     before it ended; it is confirmed.
 //   - No try is pending and the machine does not hold the intent: the try
@@ -212,7 +214,7 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, pre
 		e.cfg.Log.Warn("agent: apply: at a takeover a try of the request is pending and its time is not known; it is left to its window", "machine", tg.addr)
 		locked = false
 		unlock()
-		return e.untilBack(ctx, tg, cps, w, prev, r, sent, fresh && tryTimes(last) <= 1)
+		return e.untilBack(ctx, tg, cps, w, prev, r, sent, 0, fresh && tryTimes(last) <= 1)
 	}
 	// The run's timing: the longer one for a change that restarts the
 	// control plane's pods, or when what was there before is not known on
@@ -247,6 +249,20 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, pre
 			return e.afterWindow(ctx, t, r, tg, before, sent, tried, tw, why)
 		}
 		tw.settle = max(tw.settle, settle)
+	}
+	least := tw.settle
+	if nw != nil {
+		least = 0 // the Node may show the change already
+	}
+	// The passes of the gates in a row, and one more poll for their reads.
+	least += time.Duration(e.cfg.Stable) * e.cfg.Poll
+	if !e.cfg.Now().Add(least).Before(tried.Add(tw.window - tw.margin)) {
+		// The gates could not pass in time, however healthy the machine
+		// is: judging it would only call it unhealthy.
+		e.cfg.Log.Info("agent: apply: at a takeover too little is left of the window of a pending try to judge it; it is left to its window", "machine", tg.addr)
+		locked = false
+		unlock()
+		return e.untilBack(ctx, tg, cps, w, prev, r, sent, window, fresh && tryTimes(last) <= 1)
 	}
 	e.cfg.Log.Info("agent: apply: at a takeover a try of the request is pending; it is judged", "machine", tg.addr, "tried", tried.UTC().Format(time.RFC3339))
 	// The settling time counts from the takeover: what happened before it
@@ -296,17 +312,32 @@ func (e *Engine) judgeLeft(ctx context.Context, targets []target, ms []MachineRe
 	}
 }
 
-// untilBack waits, with reads only, for a pending try whose time is not
-// known to go back, at most the longest window and the wait for a
-// rollback; then the machine is run again from what it holds. A try that
-// does not go back fails the machine (rollbackNotSeen).
-func (e *Engine) untilBack(ctx context.Context, tg target, cps []target, w want, prev *prevCheck, r MachineResult, sent []byte, fresh bool) MachineResult {
-	until := e.cfg.Now().Add(e.cfg.long().window + e.cfg.RollbackWait)
+// untilBack waits, with reads only, for a pending try to go back that
+// cannot be judged, at most window (0: not known) or the longest one, and
+// the wait for a rollback; then the machine is run again from what it
+// holds. A try that does not go back fails the machine (rollbackNotSeen).
+//
+// The wait takes minutes: before the machine is run again, what a machine
+// begins with is asked again, the run's term and for a worker the control
+// planes (a control plane's own run reads them). Without either the
+// machine ends rolled back, for that reason. Called off during the wait, it
+// is still read until the try went back, and is not run again.
+func (e *Engine) untilBack(ctx context.Context, tg target, cps []target, w want, prev *prevCheck, r MachineResult, sent []byte, window time.Duration, fresh bool) MachineResult {
+	until := e.cfg.Now().Add(max(window, e.cfg.long().window) + e.cfg.RollbackWait)
+	why := ReasonWindow
+	back := func(why Reason) MachineResult {
+		e.note(tg.addr, LogStep{Kind: StepRolledBack, Outcome: OutcomeDone, Reason: why})
+		return e.end(ctx, r, RolledBack, why)
+	}
 	for {
-		if back := e.tryGone(ctx, tg.addr, sent); back {
-			if !fresh {
-				e.note(tg.addr, LogStep{Kind: StepRolledBack, Outcome: OutcomeDone, Reason: ReasonWindow})
-				return e.end(ctx, r, RolledBack, ReasonWindow)
+		if e.tryGone(ctx, tg.addr, sent) {
+			switch {
+			case !fresh:
+				return back(why)
+			case e.proceed != nil && e.proceed(ctx) != nil:
+				return back(ReasonCanceled)
+			case !tg.controlPlane && e.controlPlanesCheck(ctx, cps).gate != "":
+				return back(ReasonControlPlanes)
 			}
 			return e.machine(ctx, tg, cps, w, prev)
 		}
@@ -315,8 +346,15 @@ func (e *Engine) untilBack(ctx context.Context, tg target, cps []target, w want,
 			return e.end(ctx, r, Failed, ReasonRollbackNotSeen)
 		}
 		if err := e.cfg.Sleep(ctx, e.cfg.Poll); err != nil {
-			e.note(tg.addr, LogStep{Kind: StepRolledBack, Outcome: OutcomeFailed, Reason: ReasonCanceled})
-			return e.end(context.WithoutCancel(ctx), r, Failed, ReasonCanceled)
+			switch {
+			case abandoned(ctx):
+				return e.left(r)
+			case ctx.Err() == nil:
+				// A sleep that failed without its context ending.
+				e.note(tg.addr, LogStep{Kind: StepRolledBack, Outcome: OutcomeFailed, Reason: ReasonCanceled})
+				return e.end(ctx, r, Failed, ReasonCanceled)
+			}
+			ctx, fresh, why = context.WithoutCancel(ctx), false, ReasonCanceled
 		}
 	}
 }

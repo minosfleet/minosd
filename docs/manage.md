@@ -183,8 +183,8 @@ a workload passes them): workers go one at a time by default.
 **Cancel and loss.** A cancel, or two minutes without the hub, starts
 no further machine; Talos takes one under its try back when its window
 ends. Unheard of for ten minutes: `agentLost`.
-The agent's next session takes a run over, keeping a pending try if the
-machine is healthy in time.
+The agent's next session takes a run over, keeping a healthy machine's
+pending try or running it again.
 
 **Revert** makes a new intent version from the version the machines
 held before the apply; with none it is refused (`noEarlierVersion`).

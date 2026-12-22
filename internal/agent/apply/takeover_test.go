@@ -527,19 +527,149 @@ func TestATakeoverRefusedWholeReturnsTheLastReport(t *testing.T) {
 }
 
 // With the engine's own times: the session gone right after an ordinary
-// change's try and the next one there soon after. The machine is healthy
-// all along, and its try is kept.
-func TestATakeoverKeepsAnOrdinaryTryWithTheDefaultTimes(t *testing.T) {
-	for _, gone := range []time.Duration{0, 5 * time.Second, 20 * time.Second} {
+// change's try, the machine healthy all along. The next one there soon
+// after keeps the try. One that comes too late to judge it in its window
+// does not call the machine unhealthy: the try goes back, only then the
+// machine is run again, and the rollout goes on.
+func TestATakeoverConfirmsAHealthyMachineWithTheDefaultTimes(t *testing.T) {
+	kept := []string{"worker-a try", "worker-a no-reboot", "worker-b try", "worker-b no-reboot"}
+	again := append([]string{"worker-a try"}, kept...)
+	for gone, want := range map[time.Duration][]string{
+		0: kept, 5 * time.Second: kept, 15 * time.Second: kept,
+		20 * time.Second: again, 25 * time.Second: again, 60 * time.Second: again, 120 * time.Second: again, 145 * time.Second: again, 160 * time.Second: again,
+	} {
 		t.Run(gone.String(), func(t *testing.T) {
 			c := newCluster(t, "1.13", "worker", "worker")
 			c.byHost("worker-a").keptRes = true
-			last, _ := leftWithDefaults(t, c, 0)
+			last, began := leftWithDefaults(t, c, 0)
 			c.clock.Sleep(context.Background(), gone) //nolint:errcheck // the test's clock
 			r := defaults(t, c, context.Background(), last)
 			wantOutcome(t, c, r, "worker-a confirmed", "worker-b confirmed")
-			wantApplies(t, c, "worker-a try", "worker-a no-reboot", "worker-b try", "worker-b no-reboot")
+			wantApplies(t, c, want...)
+			if len(want) == len(again) && len(c.tries) > 1 && c.tries[1].Before(began.Add(DefaultWindow)) {
+				t.Errorf("the second try was sent %s after the first, whose window is %s", c.tries[1].Sub(began), DefaultWindow)
+			}
 		})
+	}
+}
+
+// lateTakeover is a run whose machine under the try cannot be judged in
+// what is left of its window; ctx is the takeover's, ask answers for its
+// term, and slept, when not nil, is called after each of its waits.
+func lateTakeover(t *testing.T, ctx context.Context, ev *events, ask func(*cluster) error, slept func(*cluster)) (*cluster, Report) {
+	t.Helper()
+	c := newCluster(t, "1.13", "cp", "worker", "worker")
+	c.byHost("worker-b").keptRes = true
+	actx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	c.abandon, c.cancelAt = cancel, 3
+	last := defaults(t, c, actx, nil).Machines
+	c.abandon, c.cancelAt = nil, 0
+	lagging(c, last, "worker-b")
+	last[2].State, last[2].Reason, last[2].Steps = Pending, "", nil
+	c.clock.Sleep(context.Background(), time.Minute) //nolint:errcheck // the test's clock
+	e := c.engineWith(t, ev, func(cfg *Config) {
+		cfg.Sleep = func(ctx context.Context, d time.Duration) error {
+			err := c.clock.Sleep(ctx, d)
+			if slept != nil {
+				slept(c)
+			}
+			return err
+		}
+	})
+	r := e.RunBatched(ctx, []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Last: last}, func(context.Context) error { return ask(c) })
+	return c, r
+}
+
+// After the wait for a try to go back, a machine is run again only as any
+// machine begins: with the run's term, and a worker with healthy control
+// planes. Otherwise it ends rolled back, with nothing sent.
+func TestATakeoverAsksAgainBeforeItRunsAMachineAgain(t *testing.T) {
+	tried := []string{"cp-a try", "cp-a no-reboot", "worker-b try"}
+	t.Run("the term is lost", func(t *testing.T) {
+		c, r := lateTakeover(t, context.Background(), &events{}, func(c *cluster) error {
+			if c.byHost("worker-b").tryUntil.After(c.clock.Now()) {
+				return nil
+			}
+			return context.Canceled
+		}, nil)
+		wantOutcome(t, c, r, "cp-a confirmed", "worker-b rolledBack canceled", "worker-c skipped halted")
+		wantApplies(t, c, tried...)
+	})
+	t.Run("a control plane is not healthy", func(t *testing.T) {
+		c, r := lateTakeover(t, context.Background(), &events{}, func(c *cluster) error {
+			c.byHost("cp-a").sickBefore = !c.byHost("worker-b").tryUntil.After(c.clock.Now())
+			return nil
+		}, nil)
+		wantOutcome(t, c, r, "cp-a confirmed", "worker-b rolledBack controlPlanesUnhealthy", "worker-c skipped halted")
+		wantApplies(t, c, tried...)
+	})
+}
+
+// Called off while it waits for a try to go back, a takeover still reads
+// the machine until it did, and says so; left to the next session, it
+// writes nothing.
+func TestATakeoverCalledOffWhileATryGoesBack(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cause error
+		want  string
+	}{
+		"called off":              {nil, "worker-b rolledBack canceled"},
+		"left to another session": {ErrAbandoned, "worker-b failed canceled"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancelCause(context.Background())
+			defer cancel(nil)
+			ev := &events{}
+			c, r := lateTakeover(t, ctx, ev, func(*cluster) error { return nil }, func(c *cluster) {
+				if c.clock.Now().Sub(c.tried) > 100*time.Second {
+					cancel(tc.cause)
+				}
+			})
+			if got := outcome(c, r)[1]; got != tc.want {
+				t.Errorf("the machine under the try ended %q, want %q", got, tc.want)
+			}
+			wantApplies(t, c, "cp-a try", "cp-a no-reboot", "worker-b try")
+			if tc.cause != nil && len(ev.steps) != 0 {
+				t.Errorf("Events were written: %+v", ev.steps)
+			}
+		})
+	}
+}
+
+// Workers of one batch left under their tries: the first one's settling
+// time uses up what the others had left. They are run again, and none is
+// called unhealthy.
+func TestATakeoverConfirmsABatchLeftUnderItsTries(t *testing.T) {
+	c := newCluster(t, "1.13", "worker", "worker", "worker")
+	for _, n := range c.nodes {
+		n.keptRes = true
+	}
+	parts := []compare.Part{{Leaves: leaves(t, sysctl)}}
+	run := func(ctx context.Context, last []MachineResult) Report {
+		return c.engineWith(t, &events{}, func(*Config) {}).RunBatched(ctx, parts, nil, Batch{Count: 2, Last: last}, nil)
+	}
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	// The two tries of the batch are held until both were sent; the session
+	// is gone then.
+	c.x = newExt()
+	c.x.groups = []int{1, 2}
+	c.abandon, c.cancelAt = cancel, 4
+	last := run(ctx, nil).Machines
+	c.abandon, c.cancelAt = nil, 0
+	lagging(c, last, "worker-b")
+	lagging(c, last, "worker-c")
+	for _, h := range []string{"worker-b", "worker-c"} {
+		if c.byHost(h).tryUntil.IsZero() {
+			t.Fatalf("%s is not under a try: %v", h, c.applies)
+		}
+	}
+	r := run(context.Background(), last)
+	wantOutcome(t, c, r, "worker-a confirmed", "worker-b confirmed", "worker-c confirmed")
+	// One of the two is judged in its window, the other is run again.
+	if n := len(c.tries); n != 4 {
+		t.Errorf("%d tries were sent, want 4: %v", n, c.applies)
 	}
 }
 
