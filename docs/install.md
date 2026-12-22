@@ -373,6 +373,10 @@ verified file with `--reset-then-reuse-values`. On one machine, replace
 `/usr/local/bin/minosd` and `systemctl restart minosd`. The hub is down
 until the new version is ready.
 
+To go back to an earlier release, restore the backup made before the
+upgrade: an earlier hub opens a newer store without a warning and does not
+know all it holds.
+
 ## Limits
 
 - One pod on SQLite; on PostgreSQL the agent link is still one process.
