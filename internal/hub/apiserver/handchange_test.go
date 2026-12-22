@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -112,7 +113,7 @@ func (h *chosenHub) handValues(form server.IntentForm, id string, state server.I
 		if err != nil {
 			return err
 		}
-		in := reportIn{clusterID: "cl-1", machineID: id, version: set.Version, digest: set.digest, talos: "v1.14.5", whole: form != server.IntentFormPatches, values: values}
+		in := reportIn{clusterID: "cl-1", machineID: id, version: set.Version, digest: set.digest, talos: "v1.14.5", whole: form != server.IntentFormPatches, values: values, unnamed: h.extra}
 		if in.whole {
 			in.reached = reached
 		}
@@ -299,35 +300,88 @@ func (h *chosenHub) handMarked(id string) (marked bool) {
 	return marked
 }
 
-// When the paths that differ are not the same ones, the digests are of
-// other paths and mark nothing; when they are, each is marked.
-func TestTheValuesOfOtherPathsMarkNothing(t *testing.T) {
-	path := func(name string, state server.IntentPathState, changed bool) server.IntentPathResult {
-		e := server.IntentPathResult{Document: "v1alpha1", Path: name, State: state}
-		if changed {
-			e.ChangedOnMachine = ptr(true)
+// A comparison whose digest the agent could not make leaves the last one to
+// hold the next against, and a save between two comparisons hides no
+// change; an apply that ran between them may have written the other value.
+// Differences the report could not name are told by no digest.
+func TestAValueChangedAgainIsSeenAcrossAGap(t *testing.T) {
+	const key = "0123456789abcdef:"
+	a, b := key+strings.Repeat("a", 64), key+strings.Repeat("b", 64)
+	for form := range handForms {
+		for what, c := range map[string]struct {
+			between func(h *chosenHub, say func(values string))
+			want    bool
+		}{
+			"no digest once":        {func(_ *chosenHub, say func(string)) { say("") }, true},
+			"differences not named": {func(h *chosenHub, say func(string)) { h.extra = 1; say(a) }, false},
+			"a save":                {func(h *chosenHub, _ func(string)) { h.handVersion(form, 3) }, true},
+			"a save after an apply that ran": {func(h *chosenHub, _ func(string)) {
+				h.ranApply(h.clock.Add(-time.Minute))
+				h.handVersion(form, 3)
+			}, false},
+			"a save after an apply before the last comparison": {func(h *chosenHub, _ func(string)) {
+				h.ranApply(h.clock.Add(-time.Hour))
+				h.handVersion(form, 3)
+			}, true},
+		} {
+			t.Run(string(form)+"/"+what, func(t *testing.T) {
+				t.Parallel()
+				h := handHub(t, form, "role")
+				say := func(values string) {
+					h.handValues(form, h.ids[1], server.IntentDiffers, []string{"ly-1"}, h.clock.Add(-2*time.Minute), values)
+				}
+				h.handVersion(form, 2)
+				say(a)
+				c.between(h, say)
+				say(b)
+				if got := h.handMarked(h.ids[1]); got != c.want {
+					t.Errorf("marked as changed on the machine: %v, want %v", got, c.want)
+				}
+			})
 		}
-		return e
+	}
+}
+
+// ranApply keeps a request that ended at the time.
+func (h *chosenHub) ranApply(ended time.Time) {
+	h.t.Helper()
+	h.write(func(q store.Queries) error {
+		at := sql.NullInt64{Int64: store.Micros(ended), Valid: true}
+		return q.InsertApplyRequest(h.ctx, store.ApplyRequest{ID: "ar-ran", ClusterID: "cl-1", IntentVersion: 2, IntentDigest: "d", State: "done",
+			RequestedByKind: "anonymous", CreatedAt: at.Int64, UpdatedAt: at.Int64, SentAt: at, StartedAt: at, EndedAt: at, Machines: "[]"})
+	})
+}
+
+// The digests of two comparisons speak of the same places only when they
+// name the same differences, each in the same state.
+func TestTheSameDifferences(t *testing.T) {
+	path := func(name string, state server.IntentPathState) server.IntentPathResult {
+		return server.IntentPathResult{Document: "v1alpha1", Path: name, State: state}
 	}
 	js := func(es ...server.IntentPathResult) string { return mustJSON(es) }
-	x, y, m := path("x", server.IntentDiffers, false), path("y", server.IntentAbsent, false), path("m", server.IntentMatches, false)
+	x, y, m := path("x", server.IntentDiffers), path("y", server.IntentAbsent), path("m", server.IntentMatches)
 	for what, c := range map[string]struct {
 		now, before string
-		marked      bool
-		want        string
+		want        bool
 	}{
-		"the same two":     {js(x, m, y), js(y, x), true, js(path("x", server.IntentDiffers, true), m, path("y", server.IntentAbsent, true))},
-		"one more now":     {js(x, y), js(x), false, js(x, y)},
-		"one less now":     {js(x), js(x, y), false, js(x)},
-		"another state":    {js(x), js(path("x", server.IntentAbsent, false)), false, js(x)},
-		"marked already":   {js(path("x", server.IntentDiffers, true)), js(x), false, js(path("x", server.IntentDiffers, true))},
-		"nothing differs":  {js(m), js(m), false, js(m)},
-		"an unread report": {js(x), "not json", false, js(x)},
+		"the same two":     {js(x, m, y), js(y, x), true},
+		"one more now":     {js(x, y), js(x), false},
+		"one less now":     {js(x), js(x, y), false},
+		"another state":    {js(x), js(path("x", server.IntentAbsent)), false},
+		"nothing differs":  {js(m), js(m), false},
+		"an unread report": {js(x), "not json", false},
+		"no report before": {js(x), "", false},
 	} {
-		got, marked, err := markedAgain(c.now, c.before)
-		if err != nil || marked != c.marked || got != c.want {
-			t.Errorf("%s: marked %v, %v\n%s, want\n%s", what, marked, err, got, c.want)
+		if got := sameDifferences(c.now, c.before); got != c.want {
+			t.Errorf("%s: %v, want %v", what, got, c.want)
 		}
+	}
+	got, marked, err := markedAgain(js(x, m, y))
+	if err != nil || !marked || strings.Count(got, `"changedOnMachine":true`) != 2 {
+		t.Errorf("marked: %v %v %s", marked, err, got)
+	}
+	if again, marked, err := markedAgain(got); err != nil || marked || again != got {
+		t.Errorf("marked twice: %v %v %s", marked, err, again)
 	}
 }
 

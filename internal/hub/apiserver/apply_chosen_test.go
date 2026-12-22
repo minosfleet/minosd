@@ -24,6 +24,7 @@ import (
 // intent of version 1, and machines at the addresses given, the first a
 // control plane.
 type chosenHub struct {
+	extra int64 // the differences not named in the reports handValues makes
 	t     *testing.T
 	ctx   context.Context
 	db    store.Store
