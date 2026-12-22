@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -195,6 +196,33 @@ func TestThePatchesWrittenOutGiveTheRender(t *testing.T) {
 			names = append(names, s.Name)
 		}
 		t.Errorf("w-1's steps %v: the replace goes right before its layer, last", names)
+	}
+}
+
+// Setting a layer's variables changes nothing else the layer says: a file's
+// content that starts with spaces, an empty line or a tab stays the text its
+// owner wrote.
+func TestSettingAVariableKeepsTheOtherTexts(t *testing.T) {
+	for _, content := range []string{
+		`"    a: 1\n    b: 2\n"`, `"\n[plugins]\n  x = 1\n"`, `"\n# managed by us\n"`, `"\ttab\n x\n"`, `"a: 1\n"`,
+		"|\n\n        [plugins]\n          x = 1", "|2\n            a: 1\n          b: 2", ">+\n        a\n\n\n",
+	} {
+		text := "machine:\n  env:\n    V: !var v\n  files:\n    - path: /var/x\n      content: " + content + "\n"
+		got, ps := setVarsIn([]byte(text), map[string]string{"v": "one"}, "layer")
+		if len(ps) > 0 {
+			t.Fatalf("%s: %v", content, ps)
+		}
+		var have, want any
+		if err := yaml.Unmarshal([]byte(got), &have); err != nil {
+			t.Errorf("%s: not YAML any more: %v\n%s", content, err, got)
+			continue
+		}
+		if err := yaml.Unmarshal([]byte(strings.Replace(text, "!var v", "one", 1)), &want); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(have, want) {
+			t.Errorf("the layer says %v, the owner wrote %v", have, want)
+		}
 	}
 }
 

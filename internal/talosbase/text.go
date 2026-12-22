@@ -403,7 +403,7 @@ func encodeNodes(ns []*yaml.Node) ([]byte, error) {
 		if i > 0 {
 			buf.WriteString("---\n")
 		}
-		b, err := yaml.Marshal(n)
+		b, err := MarshalKeepingText(n)
 		if err != nil {
 			return nil, ErrUnreadable
 		}

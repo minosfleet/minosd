@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
+	"go.yaml.in/yaml/v3"
 )
 
 func problems(t *testing.T, text, line string, roles ...machine.Type) []Problem {
@@ -270,5 +271,24 @@ func TestARemovedNodeLabelOrTaintIsNoError(t *testing.T) {
 	bad := "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  a: {$patch: delete}\n  \"-bad-\": x\n"
 	if es := errorsOf(problems(t, bad, "1.14")); len(es) == 0 {
 		t.Error("an invalid label beside a removal is no error")
+	}
+}
+
+// A file whose content starts with an empty line, a space or a tab is
+// written again for Talos's decoder as it is: beside a removed label, and
+// where one field is read alone.
+func TestAFilesContentIsWrittenAgainAsItIs(t *testing.T) {
+	for _, content := range []string{"|\n\n        [plugins]\n          x = true", "|2\n            a: 1\n          b: 2", `"\tx\n"`} {
+		text := "machine:\n  nodeLabels:\n    a: {$patch: delete}\n  files:\n    - path: /var/x\n      op: create\n      permissions: 0o600\n      content: " + content + "\n"
+		if es := errorsOf(problems(t, text, "1.13", machine.TypeWorker)); len(es) > 0 {
+			t.Errorf("%s beside a removal: %s", content, show(es))
+		}
+		var n yaml.Node
+		if err := yaml.Unmarshal([]byte(text), &n); err != nil {
+			t.Fatal(err)
+		}
+		if err := decodesAlone(doc{root: n.Content[0]}, []string{"machine", "files"}); err != nil {
+			t.Errorf("%s alone: %v", content, err)
+		}
 	}
 }

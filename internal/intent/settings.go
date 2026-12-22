@@ -202,7 +202,7 @@ func streamOf(ds []map[string]any) ([]byte, error) {
 		if i > 0 {
 			buf.WriteString("---\n")
 		}
-		b, err := yaml.Marshal(d)
+		b, err := talosbase.MarshalKeepingText(d)
 		if err != nil {
 			return nil, err
 		}

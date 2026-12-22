@@ -1,6 +1,7 @@
 package compare
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/configpatcher"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
 
+	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 	"github.com/minosfleet/minosd/internal/talosbase"
 )
@@ -97,5 +99,54 @@ func TestAListOfTwoLayersKeepsEachElementAsWritten(t *testing.T) {
 	}
 	if sans := fmt.Sprint(cfg.RawV1Alpha1().MachineConfig.MachineCertSANs); sans != "[1.10 010]" {
 		t.Errorf("the machine gets %s", sans)
+	}
+}
+
+// A file's content is the owner's text in every way a text reaches a
+// machine and back: in a patch, in the settings and in an import of the
+// settings, whatever the content starts with and however the text writes it.
+func TestAFilesContentIsKeptAsTheOwnerWroteIt(t *testing.T) {
+	raw := node(t, "1.13", machine.TypeWorker, "")
+	content := func(cfg config.Provider) string { return cfg.RawV1Alpha1().MachineConfig.MachineFiles[0].FileContent }
+	for _, written := range []string{
+		`"a = 1\nb = 2\n"`, `"\n[plugins]\n  x = true\n"`, `"  a: 1\n  b: 2\n"`, `"    a: 1\n    b: 2\n"`, `"\n# managed by us\n"`, `"  hello\n"`, `" x"`, `"\tx\n\ty\n"`,
+		"|2\n        \tx\n        \ty", "|\n\n        [plugins]\n          x = true", "|2\n            a: 1\n          b: 2", ">+\n        a\n\n\n",
+	} {
+		text := "machine:\n  files:\n    - path: /var/etc/x.conf\n      op: create\n      permissions: 0o644\n      content: " + written + "\n"
+		ours, theirs := oursAndTheirs(t, raw, text)
+		want := content(theirs)
+		if got := content(ours); got != want {
+			t.Errorf("the owner wrote %q, the patch gives %q", want, got)
+		}
+		judged, why := intent.CheckSettings(text, intent.TalosRedaction)
+		if why != "" {
+			t.Errorf("%q: the settings are refused: %s", want, why)
+			continue
+		}
+		c, err := talosbase.Compile([]byte(judged))
+		if err != nil {
+			t.Errorf("%q: %v", want, err)
+			continue
+		}
+		cfg, err := talosbase.Load(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg, err = talosbase.Render(cfg, c); err != nil {
+			t.Fatal(err)
+		}
+		if got := content(cfg); got != want {
+			t.Errorf("the owner wrote %q, the settings give %q", want, got)
+		}
+		machines := lineCluster(t, "1.14", "", text, "")
+		p := settingsPass(machines, lineTags["1.14"])
+		imported := importOf(t, p, "1.14")
+		for name, second := range map[string]string{"the import": imported[1], "the owner's text": text} {
+			for _, r := range p.Compare(context.Background(), settingsIntent("1.14", "", []string{imported[0], second, imported[2]}), settingsAddrs) {
+				if r.NotCompared || !r.Whole || len(r.Paths) > 0 {
+					t.Errorf("%q: %s does not compare equal: %+v", want, name, r)
+				}
+			}
+		}
 	}
 }

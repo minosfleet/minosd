@@ -15,6 +15,8 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
 	"github.com/siderolabs/talos/pkg/machinery/config/encoder"
 	"go.yaml.in/yaml/v3"
+
+	"github.com/minosfleet/minosd/internal/talosbase"
 )
 
 // Errors of ReadWhole. None of them names a value of the configuration.
@@ -397,6 +399,7 @@ func readWholeWith(raw []byte, redact Redaction) (text string, owned []Path, err
 			out.WriteString("---\n")
 		}
 		first = false
+		talosbase.KeepText(root)
 		enc := yaml.NewEncoder(&out)
 		enc.SetIndent(2)
 		if err := enc.Encode(root); err != nil {

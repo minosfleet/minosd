@@ -50,6 +50,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/minosfleet/minosd/internal/intent"
+	"github.com/minosfleet/minosd/internal/talosbase"
 )
 
 // Severity says whether Talos refuses what a problem names.
@@ -245,7 +246,7 @@ func split(text string) []doc {
 		// checks, and its loader refuses the directive outside a patch:
 		// the document is checked without it.
 		if r, ok := intent.WithoutDeletes(root, d.kind); ok {
-			b, err := yaml.Marshal(r)
+			b, err := talosbase.MarshalKeepingText(r)
 			if err != nil {
 				return
 			}
@@ -373,7 +374,7 @@ func decodesAlone(d doc, path []string) error {
 	if err := graft(mini, d.root, path); err != nil {
 		return nil // the path is not in the document: nothing to say of it
 	}
-	b, err := yaml.Marshal(&yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{mini}})
+	b, err := talosbase.MarshalKeepingText(&yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{mini}})
 	if err != nil {
 		return nil
 	}

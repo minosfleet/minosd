@@ -23,6 +23,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/minosfleet/minosd/internal/machinekeys"
+	"github.com/minosfleet/minosd/internal/talosbase"
 )
 
 // APIVersion and Kind name the format.
@@ -596,7 +597,7 @@ func setVarsIn(text []byte, vars map[string]string, where string) (string, Probl
 		if ps := setVars(&doc, vars, where); len(ps) > 0 {
 			return "", ps
 		}
-		b, err := yaml.Marshal(&doc)
+		b, err := talosbase.MarshalKeepingText(&doc)
 		if err != nil {
 			return "", Problems{{Where: where, What: oneLine(err)}}
 		}

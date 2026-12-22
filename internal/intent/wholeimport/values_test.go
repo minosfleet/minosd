@@ -3,6 +3,8 @@ package wholeimport
 import (
 	"fmt"
 	"testing"
+
+	"go.yaml.in/yaml/v3"
 )
 
 func TestCompareValuesGivesWhatEachSideHolds(t *testing.T) {
@@ -85,5 +87,29 @@ func TestCompareValuesAtTheEdges(t *testing.T) {
 	v = one(t, head+"  sysctls:\n    a: \"2\"\n", head+"  sysctls:\n    a: \"2\"\n    a: \"1\"\n", "machine.sysctls.a")
 	if v.Cluster != "\"1\"\n" {
 		t.Errorf("a key twice: %q", v.Cluster)
+	}
+}
+
+// A value that is shown reads back as the value it is, whatever its texts
+// start with: a person copies it from there.
+func TestCompareValuesShowsATextAsItIs(t *testing.T) {
+	head := "version: v1alpha1\nmachine:\n  token: !kept\n  files:\n    - path: /x\n      content: "
+	for written, content := range map[string]string{
+		"|\n\n        [plugins]\n          x = true": "\n[plugins]\n  x = true\n",
+		"|2\n            a: 1\n            b: 2":     "    a: 1\n    b: 2\n",
+		"|2\n        \tx\n        \ty":               "\tx\n\ty\n",
+	} {
+		r, err := Render([]Layer{{Text: head + "a\n"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		vs, err := CompareValues(r, head+written+"\n")
+		if err != nil || len(vs) != 1 {
+			t.Fatalf("%q: %+v, %v", content, vs, err)
+		}
+		var got []struct{ Path, Content string }
+		if err := yaml.Unmarshal([]byte(vs[0].Cluster), &got); err != nil || len(got) != 1 || got[0].Content != content {
+			t.Errorf("%q is shown as %v (%v):\n%s", content, got, err, vs[0].Cluster)
+		}
 	}
 }

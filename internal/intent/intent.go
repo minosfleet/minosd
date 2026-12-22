@@ -35,6 +35,8 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
 	"github.com/siderolabs/talos/pkg/machinery/config/encoder"
 	"go.yaml.in/yaml/v3"
+
+	"github.com/minosfleet/minosd/internal/talosbase"
 )
 
 // Bounds of the contract: a report holds at most MaxPaths paths, a path is
@@ -728,7 +730,7 @@ func changedByRedaction(root *yaml.Node, redact Redaction) (paths [][]seg, ok bo
 			paths, ok = nil, false
 		}
 	}()
-	text, err := yaml.Marshal(root)
+	text, err := talosbase.MarshalKeepingText(root)
 	if err != nil {
 		return nil, false
 	}

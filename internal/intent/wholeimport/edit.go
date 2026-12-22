@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/minosfleet/minosd/internal/talosbase"
 )
 
 // Edits of a part's text, as a resolution of differences makes them: a
@@ -66,7 +68,9 @@ func (t *texts) write() (string, error) {
 		var b bytes.Buffer
 		enc := yaml.NewEncoder(&b)
 		enc.SetIndent(2)
-		if err := enc.Encode(cleanCopy(m)); err != nil {
+		root := cleanCopy(m)
+		talosbase.KeepText(root)
+		if err := enc.Encode(root); err != nil {
 			return "", err
 		}
 		if err := enc.Close(); err != nil {

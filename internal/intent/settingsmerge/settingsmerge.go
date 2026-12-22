@@ -300,6 +300,7 @@ func encodeSettings(docs []*yaml.Node) (string, error) {
 		if i > 0 {
 			b.WriteString("---\n")
 		}
+		talosbase.KeepText(d)
 		enc := yaml.NewEncoder(&b)
 		enc.SetIndent(2)
 		if err := enc.Encode(d); err != nil {
