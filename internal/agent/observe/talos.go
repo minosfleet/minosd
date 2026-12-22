@@ -154,6 +154,9 @@ type Version struct {
 	Tag  string
 	OS   string
 	Arch string
+	// Mode is Talos's word for how the machine runs (metal, cloud,
+	// container), "" when it says none.
+	Mode string
 }
 
 // MachineStatus is the stage of a machine and what keeps it from ready.
@@ -295,7 +298,7 @@ func (t *talosClient) Version(ctx context.Context, node string) (Version, error)
 	}
 	for _, m := range resp.GetMessages() {
 		if v := m.GetVersion(); v != nil {
-			return Version{Tag: v.GetTag(), OS: v.GetOs(), Arch: v.GetArch()}, nil
+			return Version{Tag: v.GetTag(), OS: v.GetOs(), Arch: v.GetArch(), Mode: m.GetPlatform().GetMode()}, nil
 		}
 	}
 	return Version{}, errors.New("observe: a version answer without a version")

@@ -28,7 +28,11 @@ const (
 // fm is one machine of a fake cluster.
 type fm struct {
 	addr, host string
-	cp         bool
+	// mode is Talos's word for how it runs; raw is its configuration in a
+	// Talos upgrade, a plain one of its role when nil.
+	mode string
+	raw  []byte
+	cp   bool
 	// fromNode: listed from a Kubernetes Node (no Talos discovery);
 	// nodeIPElse: its node IP is an address none of its own.
 	fromNode   bool
@@ -51,6 +55,7 @@ type fm struct {
 	flapped     bool
 	sickReads   int  // so many next reads of its status fail its gates
 	mute        int  // so many next reads of its Node's kubelet fail
+	configFails bool // its configuration cannot be read
 	sickAfter   bool // fails its gates after its reboot
 	learner     bool // its etcd member is a learner
 	etcdSick    bool // its etcd member has no leader
@@ -216,7 +221,7 @@ func newCluster(cps, workers int) *cluster {
 		c.machines = append(c.machines, &fm{addr: fmt.Sprintf("10.0.1.%d", 10+i), host: fmt.Sprintf("w-%02d", i+1)})
 	}
 	for _, m := range c.machines {
-		m.version, m.boot, m.kubelet = from, 1, kubelet
+		m.version, m.boot, m.kubelet, m.mode = from, 1, kubelet, "metal"
 		m.bootAt = c.clock.Add(-24 * time.Hour)
 		m.src = Source{Schematic: empty, Factory: FactoryURL, Platform: "metal"}
 		if m.cp {
@@ -322,7 +327,7 @@ func (t ft) Version(_ context.Context, node string) (observe.Version, error) {
 	if !t.up(m) {
 		return observe.Version{}, errFake
 	}
-	return observe.Version{Tag: m.version}, nil
+	return observe.Version{Tag: m.version, Mode: m.mode}, nil
 }
 
 func (t ft) sick(m *fm) bool {
@@ -821,16 +826,17 @@ func (v fv) Check(b []byte, d, image string) string {
 func engine(t *testing.T, c *cluster, own string, edit ...func(*Config)) *Engine {
 	t.Helper()
 	cfg := Config{
-		Open:       func(context.Context) (Talos, error) { return ft{c}, nil },
-		Nodes:      fn{c},
-		Registry:   fr{c},
-		Verifier:   fv{c},
-		APIAnswers: func(context.Context) error { return nil },
-		APIServer:  fa{c},
-		Own:        own,
-		Log:        slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Now:        c.now,
-		Sleep:      c.sleep,
+		Open:        func(context.Context) (Talos, error) { return ft{c}, nil },
+		Nodes:       fn{c},
+		Registry:    fr{c},
+		Verifier:    fv{c},
+		APIAnswers:  func(context.Context) error { return nil },
+		APIServer:   fa{c},
+		Own:         own,
+		OpenConfigs: func(context.Context) (Configs, error) { return tc{fc{c}}, nil },
+		Log:         slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Now:         c.now,
+		Sleep:       c.sleep,
 	}
 	for _, f := range edit {
 		f(&cfg)
@@ -840,6 +846,31 @@ func engine(t *testing.T, c *cluster, own string, edit ...func(*Config)) *Engine
 		t.Fatal(err)
 	}
 	return e
+}
+
+// tc is what a Talos upgrade reads of the machines' configurations.
+type tc struct{ fc }
+
+func (t tc) Active(_ context.Context, node string) ([]byte, error) {
+	t.c.mu.Lock()
+	defer t.c.mu.Unlock()
+	m := t.c.m(node)
+	switch {
+	case m.configFails:
+		return nil, errFake
+	case m.raw != nil:
+		return m.raw, nil
+	case m.cp:
+		return []byte(plainConfig("controlplane", "key: a2V5")), nil
+	}
+	return []byte(plainConfig("worker", `key: ""`)), nil
+}
+
+// plainConfig is a configuration Talos takes, of a role; caKey is the line
+// of its CA's key.
+func plainConfig(role, caKey string) string {
+	return "version: v1alpha1\nmachine:\n  type: " + role + "\n  token: abcdef.0123456789abcdef\n  ca:\n    crt: Y3J0\n    " + caKey +
+		"\n  install:\n    disk: /dev/sda\n    image: ghcr.io/siderolabs/installer:v1.13.13\ncluster:\n  controlPlane:\n    endpoint: https://10.0.0.10:6443\n"
 }
 
 // reports keeps every report of a run.

@@ -142,7 +142,14 @@ const (
 	// The machine has no schematic and no extension, as one installed from
 	// Talos's own installer, but is not amd64: an image built with an
 	// overlay looks the same, so its installer cannot be named.
-	ReasonStockArch   Reason = "stockOtherArch"
+	ReasonStockArch Reason = "stockOtherArch"
+	// The target's installer would refuse the machine's configuration
+	// (installerconfig.go): machine.install.extraKernelArgs stands beside
+	// machine.install.grubUseUKICmdline: true, or Talos's validation
+	// refuses it for another reason.
+	ReasonKernelArgs       Reason = "kernelArgsConflict"
+	ReasonInstallerRefuses Reason = "installerRefusesConfig"
+
 	ReasonNotFactory  Reason = "notFactory"
 	ReasonSecureBoot  Reason = "secureBoot"
 	ReasonPlatform    Reason = "platformUnknown"
@@ -348,7 +355,7 @@ const (
 var Reasons = []Reason{
 	ReasonBusy, ReasonUnreachable, ReasonMembers, ReasonTooMany, ReasonChosenGone, ReasonOwnUnknown, ReasonTwoCPs,
 	ReasonBadRequest, ReasonVersionUnknown, ReasonNotNewer, ReasonPath, ReasonTalosTooOld, ReasonK8sUnknown,
-	ReasonK8sNotSupported, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonSchematicNotAck, ReasonNotExtensionsOnly, ReasonOwnNotExtensionsOnly, ReasonStockArch,
+	ReasonK8sNotSupported, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonSchematicNotAck, ReasonNotExtensionsOnly, ReasonOwnNotExtensionsOnly, ReasonStockArch, ReasonKernelArgs, ReasonInstallerRefuses,
 	ReasonNotFactory, ReasonSecureBoot, ReasonPlatform, ReasonRegistry, ReasonNoInstaller, ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature,
 	ReasonOtherInstaller, ReasonNotHealthy, ReasonVersionChange, ReasonEtcd, ReasonPull, ReasonInstall, ReasonInstallLost, ReasonCordon,
 	ReasonCordoning, ReasonCordonedByRun, ReasonCordonedBefore, ReasonDrainBlocked, ReasonDrainHeld,
@@ -400,7 +407,7 @@ func endOf(r Reason) End {
 		ReasonImageSigMissing, ReasonImageSigInvalid, ReasonImageSigner, ReasonImageOtherDigest:
 		return EndSignatureRefused
 	case ReasonBusy, ReasonUnreachable, ReasonMembers, ReasonTooMany, ReasonChosenGone, ReasonOwnUnknown, ReasonTwoCPs,
-		ReasonBadRequest, ReasonVersionUnknown, ReasonK8sUnknown, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonSchematicNotAck, ReasonNotExtensionsOnly, ReasonOwnNotExtensionsOnly, ReasonStockArch,
+		ReasonBadRequest, ReasonVersionUnknown, ReasonK8sUnknown, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonSchematicNotAck, ReasonNotExtensionsOnly, ReasonOwnNotExtensionsOnly, ReasonStockArch, ReasonKernelArgs, ReasonInstallerRefuses,
 		ReasonNotFactory, ReasonSecureBoot, ReasonPlatform, ReasonRegistry, ReasonNoInstaller, ReasonRights,
 		ReasonCPsFirst, ReasonConfigUnread, ReasonImageNotSet, ReasonImagePinned, ReasonImageNotBuilt, ReasonTryPending,
 		ReasonRemovedFlags, ReasonRemovedKubeletFlags, ReasonRemovedAPIs, ReasonPreCheckUnread, ReasonManifestsOutside, ReasonManifestsUnread,
@@ -953,7 +960,9 @@ type Config struct {
 	Log     *slog.Logger
 	// OpenConfigs and Images are what a Kubernetes upgrade changes a
 	// machine's configuration with (kube.go); a request of that kind is
-	// refused without them.
+	// refused without them. A Talos upgrade reads the configurations with
+	// OpenConfigs, for the installer's check of them
+	// (installerconfig.go), and is refused without it.
 	OpenConfigs func(ctx context.Context) (Configs, error)
 	Images      Images
 	// Manifests runs a Kubernetes upgrade's pre-checks and its last step,

@@ -918,6 +918,8 @@ const MACHINE_REASON: Record<string, string> = {
   schematicNotExtensionsOnly: "the chosen schematic holds more than official extensions",
   ownSchematicNotExtensionsOnly: "its own schematic holds more than official extensions: it is never replaced",
   stockOtherArch: "no schematic, no extensions, not amd64: upgrade it with talosctl, or name a schematic if it has no overlay",
+  kernelArgsConflict: "the version's installer refuses its configuration: machine.install.extraKernelArgs stands beside grubUseUKICmdline: true; delete the key extraKernelArgs",
+  installerRefusesConfig: "the version's installer would refuse its configuration: talosctl validate --mode metal says why",
   notFactory: "its installer does not come from the image factory",
   secureBoot: "secure boot is not supported yet",
   platformUnknown: "its platform is not known",
