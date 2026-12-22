@@ -43,6 +43,9 @@ func tryTimes(m MachineResult) int {
 	for _, s := range m.Steps {
 		switch {
 		case s.Kind == StepReadAgain && s.Outcome == OutcomeDone:
+			if about {
+				n++ // the one before was never answered: its session was gone
+			}
 			about = true
 		case s.Kind == StepSentTry:
 			about = false
@@ -63,8 +66,10 @@ func tryTimes(m MachineResult) int {
 // answer, the most an apply may take, before at when there is none. at is
 // zero when the report has no such step, and when a later try was sent, or
 // was about to be, whose answer it does not say: the one pending may be
-// that one, and its time is not known.
-func lastTry(steps []LogStep, answer time.Duration) (at, begun time.Time, window time.Duration) {
+// that one, and its time is not known. Steps left out stand before the
+// newest: a try found before them may not be the last.
+func lastTry(m MachineResult, answer time.Duration) (at, begun time.Time, window time.Duration) {
+	steps := m.Steps
 	for i := len(steps) - 1; i >= 0; i-- {
 		s := steps[i]
 		if s.Kind == StepReadAgain && s.Outcome == OutcomeDone {
@@ -73,7 +78,7 @@ func lastTry(steps []LogStep, answer time.Duration) (at, begun time.Time, window
 		if s.Kind != StepSentTry {
 			continue
 		}
-		if s.Outcome != OutcomeDone || s.At.IsZero() || s.Seconds <= 0 {
+		if s.Outcome != OutcomeDone || s.At.IsZero() || s.Seconds <= 0 || (m.StepsLeftOut > 0 && i < len(steps)-1) {
 			break
 		}
 		begun = s.At.Add(-answer)
@@ -229,7 +234,7 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, pre
 		return e.machine(ctx, tg, cps, w, prev)
 	}
 	sent := active
-	at, tried, window := lastTry(last.Steps, e.cfg.ApplyTimeout)
+	at, tried, window := lastTry(last, e.cfg.ApplyTimeout)
 	// The report's times are another pod's: the window is counted from the
 	// earliest the try may have begun by this pod's clock. A time from the
 	// future or a window longer than any the engine sends is no time.
@@ -422,6 +427,19 @@ func (e *Engine) tryGone(ctx context.Context, addr string, before, sent []byte) 
 	}
 	kept, ok := e.keptSinceBoot(ctx, t, addr)
 	return ok, ok && !kept
+}
+
+// wentBack says whether a machine that does not run what was sent went back
+// to before; known is false when that cannot be read. Of a machine that
+// kept nothing since its boot (a takeover; before is nil) what the try goes
+// back to is not known: Talos taking it back keeps nothing either, and what
+// is kept now is someone else's (tryGone).
+func (e *Engine) wentBack(ctx context.Context, t Talos, addr string, now, before []byte) (back, known bool) {
+	if before != nil {
+		return sameConfig(now, before), true
+	}
+	kept, known := e.keptSinceBoot(ctx, t, addr)
+	return known && !kept, known
 }
 
 // keptSinceBoot says whether an apply kept a configuration on the machine
