@@ -194,3 +194,26 @@ func TestCompareAnEmptyMachineMapMatches(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// An empty map that is the choice an element of a list makes is no nothing
+// beside another choice: a disk's key by the TPM is not one by the node's id.
+func TestCompareTellsTwoChoicesOfAnElementApart(t *testing.T) {
+	disk := func(key string) string {
+		return "version: v1alpha1\nmachine:\n  systemDiskEncryption:\n    state:\n      provider: luks2\n      keys:\n        - slot: 0\n          " + key + "\n"
+	}
+	for _, c := range []struct {
+		hub, machine string
+		differs      bool
+	}{
+		{"tpm: {}", "nodeID: {}", true},
+		{"nodeID: {}", "tpm: {}", true},
+		{"tpm: {}", "tpm: {}", false},
+		{"tpm: {}", "lockToState: null", false},
+		{"nodeID: {}", "nodeID: {}\n          tpm: null", false},
+	} {
+		got := diffs(t, []Layer{{Text: disk(c.hub)}}, disk(c.machine))
+		if (len(got) == 1 && strings.HasPrefix(got[0], "differs v1alpha1 machine.systemDiskEncryption.state.keys ")) != c.differs || len(got) > 1 {
+			t.Errorf("%s against %s: %q", c.hub, c.machine, got)
+		}
+	}
+}

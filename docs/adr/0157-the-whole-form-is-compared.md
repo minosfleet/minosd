@@ -34,3 +34,7 @@ not what the configuration says.
   differs until the owner writes Talos's form.
 
 Later: the agent applies the whole form ([0158](0158-the-whole-form-is-applied.md)).
+
+Later: 2026-12-22: in a list, two elements that each hold an empty map
+under a name the other lacks differ: there the name is the choice, as a
+disk's key by `tpm: {}` or by `nodeID: {}`.
