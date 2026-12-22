@@ -40,4 +40,5 @@ and nowhere else.
   marked.
 
 Later (2026-12-22): 0222 widens the mark and the question to every form and
-every way a layer selects.
+every way a layer selects. A failed pass no longer clears the
+mark.

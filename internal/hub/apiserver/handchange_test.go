@@ -217,6 +217,17 @@ func TestAHandChangeOutlivesAMachineThatIsNotCompared(t *testing.T) {
 					t.Errorf("a change taken back is asked for: %v", got)
 				}
 			})
+			t.Run(string(form)+"/"+name+"/taken back meanwhile", func(t *testing.T) {
+				t.Parallel()
+				h := handHub(t, form, name)
+				h.handReport(form, h.ids[1], server.IntentMatches, reached, h.clock.Add(-time.Minute))
+				h.handReport(form, h.ids[1], server.IntentDiffers, reached, h.clock)
+				h.handNotCompared(h.ids[1])
+				h.handReport(form, h.ids[1], server.IntentMatches, reached, h.clock)
+				if got := h.needOf(1, h.ids[1]); slices.Contains(got, server.ApplyWarningOverwritesChange) {
+					t.Errorf("a change taken back while the machine was not compared is asked for: %v", got)
+				}
+			})
 		}
 	}
 }
