@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/minosfleet/minosd/internal/agent/apply"
 	"github.com/minosfleet/minosd/internal/agent/msync"
 	"github.com/minosfleet/minosd/internal/agent/nodes"
 	"github.com/minosfleet/minosd/internal/agent/run"
@@ -38,6 +39,19 @@ func TestTheManageBuildMakesTheEngineInAPod(t *testing.T) {
 	t.Setenv("KUBERNETES_SERVICE_HOST", "")
 	if ok, err := newEngine(slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)), true); ok != nil || err == nil || errors.Is(err, errNotHere) {
 		t.Errorf("an engine outside a pod: %v, %v", ok, err)
+	}
+}
+
+// The agent reads both facts of its own Deployment through the update: the
+// mode, and whether it names the image its pod runs. Without the second a pod
+// that made an update would never serve again.
+func TestTheUpdateReadsTheOwnDeployment(t *testing.T) {
+	u := &apply.SelfUpdate{}
+	if templateOf(u) == nil || ownTemplateOf(u) == nil {
+		t.Error("the manage build's agent does not read its own Deployment")
+	}
+	if templateOf(nil) != nil || ownTemplateOf(nil) != nil {
+		t.Error("an agent without the update reads its Deployment for it")
 	}
 }
 

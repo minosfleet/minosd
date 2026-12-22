@@ -223,6 +223,12 @@ type Config struct {
 	// again (Rejoin). An error decides nothing: no
 	// offer is taken until it is read. Only the manage build sets it.
 	Template func(ctx context.Context) (manage bool, err error)
+	// OwnTemplate, when set with Update, reads the agent's own Deployment
+	// and says whether it runs the manage mode with the image this
+	// process runs: a process that took an agent update serves again only
+	// then (Rejoin). An error decides nothing. Without it such a process
+	// never serves again. Only the manage build sets it.
+	OwnTemplate func(ctx context.Context) (own bool, err error)
 	// TemplateEvery overrides how often Template is read while nothing
 	// is asked of the hub (templateEvery); tests shorten it.
 	TemplateEvery time.Duration
@@ -365,11 +371,12 @@ type Agent struct {
 	agentUpdates bool
 	updateReport *pendingUpdate
 	// updated says that this process took an agent update (or may have):
-	// for the rest of its life it says no image and asks for no apply
-	// request or update. Not reset by a new session.
+	// it says no image and asks for no apply request or update until its
+	// Deployment names the image it runs again (Rejoin). Not reset by a
+	// new session.
 	updated bool
 	// retired is why this process gave up acting as the manage mode, ""
-	// while it acts (Rejoin clears a retirement for the mode); nextTemplate is when Template is read next.
+	// while it acts (Rejoin clears it); nextTemplate is when Template is read next.
 	// retired is read by the Lease's holder (Retired) after Run returned.
 	retired string
 	// yielding is the upgrade request this process handed over at a
@@ -382,8 +389,12 @@ type Agent struct {
 	// end; read by Yielded. Reset by Run.
 	unidentified string
 	nextTemplate time.Time
-	nextPoll     time.Time
-	run          *applyRun
+	// rejoinFails counts the reads of Rejoin that failed in a row;
+	// nextRejoin is when it reads again after them.
+	rejoinFails int
+	nextRejoin  time.Time
+	nextPoll    time.Time
+	run         *applyRun
 	// endedFor is the apply request whose machines endedSeen holds: those
 	// whose end the hub took; each such end owes a snapshot and comparison
 	// (ends taken together share one).

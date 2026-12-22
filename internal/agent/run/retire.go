@@ -13,8 +13,17 @@ const templateEvery = 30 * time.Second
 // templateRead bounds one read of the agent's own Deployment.
 const templateRead = 10 * time.Second
 
-// The reasons a process gives the Lease up: for good after an agent update;
-// for the mode, until its Deployment runs the manage mode again (Rejoin).
+// rejoinBackoff and rejoinBackoffMax bound how long a retired process
+// waits, beside the holder's own pace, after a second failed read of its
+// Deployment in a row: twice as long after each.
+const (
+	rejoinBackoff    = time.Minute
+	rejoinBackoffMax = 5 * time.Minute
+)
+
+// The reasons a process gives the Lease up, each until its Deployment is
+// this pod's again (Rejoin): after an agent update, until it names the
+// image the pod runs; for the mode, until it runs the manage mode.
 const (
 	retiredMode    = "its Deployment no longer runs the manage mode"
 	retiredUpdated = "it took an agent update and its pod is being replaced"
@@ -87,8 +96,8 @@ func (a *Agent) yield(request string) {
 	}
 }
 
-// retire ends this process's service, for good unless it retired for the
-// mode and took no agent update (Rejoin): Run returns after the step, and the term ends as at a lost Lease (a run is called off, an
+// retire ends this process's service until its Deployment is this pod's
+// again (Rejoin): Run returns after the step, and the term ends as at a lost Lease (a run is called off, an
 // upgrade request's run is fenced, the session is handed over).
 func (a *Agent) retire(why string) {
 	a.mu.Lock()
@@ -104,7 +113,7 @@ func (a *Agent) retire(why string) {
 		a.say(slog.LevelWarn, StateWaiting, "this pod serves no more and gives the agent's Lease up, so that a pod of the Deployment's current template takes it; it waits to be replaced, and serves again if its Deployment runs the manage mode again first", "why", why)
 		return
 	}
-	a.say(slog.LevelWarn, StateWaiting, "this pod serves no more and gives the agent's Lease up for good, so that a pod of the Deployment's current template takes it; it waits to be replaced", "why", why)
+	a.say(slog.LevelWarn, StateWaiting, "this pod serves no more and gives the agent's Lease up, so that another pod takes it; it waits to be replaced, and serves again if its Deployment names the image this pod runs again first", "why", why)
 }
 
 // Rejoin is asked while this process is retired (kube.Holder's Rejoin):
@@ -113,26 +122,43 @@ func (a *Agent) retire(why string) {
 // pod makes at its start, the mode alone. The owner may switch the mode
 // off and back on before the rollout replaced this pod; the template may
 // then be this pod's own again, and nothing would replace it. A process
-// that took an agent update (or may have) never serves again, whatever
-// reason it retired for. A Deployment that
-// cannot be read decides nothing.
+// that took an agent update (or may have), whatever reason it retired for,
+// serves again only once the Deployment also names the image this pod runs
+// (OwnTemplate): the update was undone, or never written, and nothing would
+// replace the pod. While the Deployment names the new image, the rollout's
+// new pods and the old pods that made no update serve. Serving again is no
+// more than a try for the Lease, which one pod holds. A Deployment that
+// cannot be read decides nothing, and is read less often each time.
 func (a *Agent) Rejoin(ctx context.Context) bool {
 	a.mu.Lock()
 	why := a.retired
 	a.mu.Unlock()
-	if why != retiredMode || a.updated || !a.manage() || a.cfg.Template == nil {
+	read, said := a.cfg.Template, "agent: this pod's Deployment runs the manage mode again; the pod serves again and tries for the agent's Lease"
+	if a.updated || why == retiredUpdated {
+		read, said = a.cfg.OwnTemplate, "agent: this pod's Deployment names the image this pod runs again, or still: the agent update this pod made is undone or was never written; the pod serves again and tries for the agent's Lease"
+	}
+	if why == "" || !a.manage() || read == nil || a.now().Before(a.nextRejoin) {
 		return false
 	}
 	rctx, cancel := context.WithTimeout(ctx, templateRead)
 	defer cancel()
-	if manage, err := a.cfg.Template(rctx); err != nil || !manage {
+	ours, err := read(rctx)
+	if err != nil {
+		if a.rejoinFails++; a.rejoinFails > 1 {
+			a.nextRejoin = a.now().Add(min(rejoinBackoff<<min(a.rejoinFails-2, 3), rejoinBackoffMax))
+		}
+		return false
+	}
+	a.rejoinFails = 0
+	if !ours {
 		return false
 	}
 	a.mu.Lock()
 	a.retired = ""
 	a.mu.Unlock()
+	a.updated, a.updateReport = false, nil
 	a.nextTemplate = time.Time{}
-	a.log.Info("agent: this pod's Deployment runs the manage mode again; the pod serves again and tries for the agent's Lease")
+	a.log.Info(said)
 	return true
 }
 

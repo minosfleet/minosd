@@ -30,6 +30,7 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/minosfleet/minosd/internal/agent/signature"
+	"github.com/minosfleet/minosd/internal/agentimage"
 	"github.com/minosfleet/minosd/internal/attach"
 )
 
@@ -723,6 +724,114 @@ func TestRunsManageReadsTheMode(t *testing.T) {
 	f = newUpdFixture(t, nil)
 	if _, err := f.u.RunsManage(context.Background()); err == nil {
 		t.Error("no Deployment decided the mode")
+	}
+}
+
+// RunsOwnImage says whether the Deployment runs the manage mode with the
+// image the pod of an update ran, by its digest: not while it names the new
+// image, and again after each way back, "kubectl rollout undo" before or
+// after "minosctl manage on". An undo after manage on goes back to the new
+// image, the revision before.
+func TestRunsOwnImageFollowsTheWaysBack(t *testing.T) {
+	names := func(t *testing.T, f *updFixture, want bool, when string) {
+		t.Helper()
+		if got, err := f.u.RunsOwnImage(context.Background()); err != nil || got != want {
+			t.Errorf("%s: %v, %v; want %v", when, got, err, want)
+		}
+	}
+	manageOn := func(t *testing.T, f *updFixture) {
+		t.Helper()
+		if err := f.applyAs(t, agentDeployment(updFrom), attach.FieldManager, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// undo writes the template of a revision back, as kubectl does.
+	undo := func(t *testing.T, f *updFixture, image string) {
+		t.Helper()
+		d := f.current(t)
+		d.Spec.Template = agentDeployment(image).Spec.Template
+		if _, err := f.cs.AppsV1().Deployments(namespace).Update(context.Background(), d, metav1.UpdateOptions{FieldManager: "kubectl-rollout"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	updated := func(t *testing.T) *updFixture {
+		t.Helper()
+		f := newUpdFixture(t, agentDeployment(updFrom))
+		if refused := update(f, updTo); refused != "" {
+			t.Fatalf("refused %q", refused)
+		}
+		names(t, f, false, "after the update")
+		return f
+	}
+	t.Run("undo, then manage on", func(t *testing.T) {
+		f := updated(t)
+		undo(t, f, updFrom)
+		names(t, f, true, "after the undo")
+		manageOn(t, f)
+		names(t, f, true, "after manage on")
+	})
+	t.Run("manage on, then undo", func(t *testing.T) {
+		f := updated(t)
+		manageOn(t, f)
+		names(t, f, true, "after manage on")
+		undo(t, f, updTo)
+		names(t, f, false, "after the undo to the new image")
+		undo(t, f, updFrom)
+		names(t, f, true, "after the second undo")
+	})
+	t.Run("the write never made", func(t *testing.T) {
+		f := newUpdFixture(t, agentDeployment(updFrom))
+		f.d.lose, f.d.lostBeforeWrite = true, true
+		if refused := update(f, updTo); refused != UpdateUnknown {
+			t.Fatalf("refused %q", refused)
+		}
+		names(t, f, true, "after the lost answer")
+	})
+	t.Run("the same image under another name", func(t *testing.T) {
+		f := updated(t)
+		undo(t, f, "mirror.example/minosd-agent-manage:other@"+agentimage.Digest(updFrom))
+		names(t, f, true, "the digest the pod runs")
+	})
+	t.Run("the observe mode", func(t *testing.T) {
+		f := updated(t)
+		d := f.current(t)
+		d.Spec.Template = agentDeployment(updFrom).Spec.Template
+		d.Spec.Template.Spec.Containers[0].Args = []string{"--cluster-id=cl-1"}
+		if _, err := f.cs.AppsV1().Deployments(namespace).Update(context.Background(), d, metav1.UpdateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		names(t, f, false, "a Deployment that observes")
+	})
+}
+
+// RunsOwnImage decides nothing without the pod's image (an update is then
+// refused, so no process has made one) or without its Deployment, and reads
+// nothing else than the Deployment, the one read both modes' Roles give.
+func TestRunsOwnImageThatIsNotKnown(t *testing.T) {
+	f := newUpdFixture(t, agentDeployment(updFrom))
+	f.u.PodImage = func(context.Context) (string, error) { return "", ErrOwnPodImage }
+	if refused := update(f, updTo); refused != UpdateUnreadable {
+		t.Errorf("an update by a pod whose image is not known: refused %q", refused)
+	}
+	if yes, err := f.u.RunsOwnImage(context.Background()); yes || !errors.Is(err, ErrOwnPodImage) {
+		t.Errorf("a pod whose image is not known: %v, %v", yes, err)
+	}
+
+	f = newUpdFixture(t, agentDeployment(updFrom))
+	if refused := update(f, updTo); refused != "" {
+		t.Fatalf("refused %q", refused)
+	}
+	f.u.PodImage = func(context.Context) (string, error) {
+		t.Error("the pod was listed")
+		return "", ErrNoRight
+	}
+	f.log = nil
+	if _, err := f.u.RunsOwnImage(context.Background()); err != nil || !slices.Equal(f.log, []string{"get"}) {
+		t.Errorf("the calls %v, %v; want one get", f.log, err)
+	}
+	f.d.getErrAfterApply = true
+	if yes, err := f.u.RunsOwnImage(context.Background()); yes || err == nil {
+		t.Errorf("a Deployment that cannot be read: %v, %v", yes, err)
 	}
 }
 

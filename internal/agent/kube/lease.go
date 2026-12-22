@@ -77,9 +77,9 @@ type Holder struct {
 	Retired func() bool
 	// Rejoin, when set, is asked every RejoinEvery while this process is
 	// retired; true makes Run try for the Lease again. The owner may switch
-	// the mode off and back on before the rollout replaced this pod: the
-	// template may then be this pod's own again, and nothing would replace
-	// it. Unset, a retired process waits for ctx to end.
+	// the mode off and back on, or undo an agent update, before the rollout
+	// replaced this pod: the template may then be this pod's own again, and
+	// nothing would replace it. Unset, a retired process waits for ctx to end.
 	Rejoin func(ctx context.Context) bool
 	// Yielded, when set and true after work has returned on its own, says
 	// that this process handed its work over to another pod: the Lease is
