@@ -366,7 +366,10 @@ enum ConfigImportConflict {
   /** The cluster's intent changed after the import was read: import again. */
   intentChanged,
 
-  /** A preview: the cluster's intent is not of the whole form, or it has none. */
+  /**
+   * A preview or a resolution: the cluster's intent is not of the whole form, or it has none. Of the
+   * settings form, a resolution only adds machines.
+   */
   notWhole,
 
   /**
@@ -631,7 +634,11 @@ model ConfigImportResolution {
 
   /**
    * Machines the import read that the version does not cover: each one's values that differ from
-   * what reaches it go into its own layer, and the version covers it.
+   * what reaches it go into its own layer, and the version covers it, so the version made changes
+   * nothing on it. The only choice in an intent of the settings form (take gets 409 notWhole): there
+   * a value that differs from Talos's defaults counts too, by the agent's rendering in the read. It
+   * is refused (409 notResolved) when the agent did not render the machine (an intent with layers
+   * by labels or by a machine's keys), and when the version covers machines by a description's keys.
    */
   @maxItems(256)
   addMachines?: string[];

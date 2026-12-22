@@ -346,13 +346,16 @@ export function Differences({
 }
 
 /** 6A: a machine not in the configuration, taken in with its own layer. */
-export function AddMachine({ c, i, machineId, name, back }: { c: Cluster; i: ConfigImport; machineId: string; name(id: string): string; back: string }) {
+export function AddMachine({ c, i, into, machineId, name, back }: { c: Cluster; i: ConfigImport; into: ClusterIntent; machineId: string; name(id: string): string; back: string }) {
   const layers = useIntentLayers(c.id);
-  const diffs = useQuery({ ...getGetConfigImportDifferencesQueryOptions(c.id, i.id), retry: false, staleTime: Infinity });
+  // Settings have no comparison with a read: the plan itself says why a machine cannot be taken in.
+  const settings = into.form === "settings";
+  const diffs = useQuery({ ...getGetConfigImportDifferencesQueryOptions(c.id, i.id), enabled: !settings, retry: false, staleTime: Infinity });
   const r = useResolve(c, i, back);
-  const body = useMemo<ConfigImportResolution | undefined>(() => (diffs.data ? { intentVersion: diffs.data.intentVersion, addMachines: [machineId] } : undefined), [diffs.data, machineId]);
+  const at = settings ? into.version : diffs.data?.intentVersion;
+  const body = useMemo<ConfigImportResolution | undefined>(() => (at !== undefined ? { intentVersion: at, addMachines: [machineId] } : undefined), [at, machineId]);
   const plan = useQuery({
-    queryKey: ["resolution-plan", c.id, i.id, machineId, diffs.data?.intentVersion],
+    queryKey: ["resolution-plan", c.id, i.id, machineId, at],
     queryFn: () => planConfigImportResolution(c.id, i.id, body as ConfigImportResolution),
     enabled: Boolean(body),
     retry: false,
@@ -375,14 +378,14 @@ export function AddMachine({ c, i, machineId, name, back }: { c: Cluster; i: Con
       <Card title={`Import ${who}`}>
         <div className="cbody">
           {own?.text ? (
-            <p>What reaches {who} from the base and the layers stays as it is. Its own values, where they differ from that, go to its own layer below.</p>
+            <p>What {who} holds stays as it is: its values, where they differ from what the shared parts{settings ? " and Talos's defaults" : ""} give it, go to its own layer below.</p>
           ) : (
-            <p>{who} holds what reaches it from the base and the layers: nothing of its own is added.</p>
+            <p>{who} holds what the shared parts give it: nothing of its own is added.</p>
           )}
           <p className="dim">The other machines do not change. Version {plan.data.intentVersion + 1} then covers {who}, and Apply reaches it.</p>
         </div>
       </Card>
-      <Plan plan={plan.data} layers={layers.data?.items ?? []} name={name} />
+      {own?.text && <Plan plan={plan.data} layers={layers.data?.items ?? []} name={name} />}
       {r.outcome && (
         <p className="note stale" role="alert">
           {r.outcome}

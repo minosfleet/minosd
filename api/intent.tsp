@@ -135,8 +135,8 @@ model ClusterIntent {
   /**
    * Only for the whole and the settings form: the machines the intent covers, the machines of the
    * config import it was saved from. An apply reaches no other machine; a machine that joined later is
-   * not in the configuration until the cluster is imported again (which replaces the text and every
-   * layer). An intent saved from a cluster description of `base: generated` covers instead the
+   * not in the configuration until it is added from an import's read (resolveConfigImport, addMachines),
+   * or the cluster is imported again, which replaces the text and every layer. An intent saved from a cluster description of `base: generated` covers instead the
    * machines its described machines match now, as the agent last said: the list is read at each
    * read, and a machine that matches a described machine later is covered from then.
    */

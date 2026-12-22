@@ -40,7 +40,7 @@ export default function Differences(p: {
   const { c, intent, parts, items, partial, pathsRead, machines, reports, notCovered, operator, offCount, onlyOnMachines, total, live, allPaths, showAll } = p;
   return (
     <>
-          <Reach parts={parts} items={items} machines={machines} reports={reports} version={intent.version} notCovered={notCovered} importTo={operator && c.attachment.configImport === "allowed" ? (id) => `/clusters/${c.id}/intent/config-import?add=${encodeURIComponent(id)}` : undefined} />
+          <Reach parts={parts} items={items} machines={machines} reports={reports} version={intent.version} notCovered={notCovered} importTo={operator && intent.descriptionVersion === undefined && c.attachment.configImport === "allowed" ? (id) => `/clusters/${c.id}/intent/config-import?add=${encodeURIComponent(id)}` : undefined} />
           <section className="panel" aria-labelledby="ip-h">
             <div className="ph">
               <h2 id="ip-h">

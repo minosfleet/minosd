@@ -105,6 +105,8 @@ function Import({ c }: { c: Cluster }) {
   const convert = search.get("convert") === "1";
   const read = useIntent(c.id);
   const intent = read.state === "declared" && read.intent.form === "whole" ? read.intent : undefined;
+  // One machine is taken into settings too; settings are not compared with a read here.
+  const into = add && read.state === "declared" && read.intent.form !== "patches" ? read.intent : undefined;
   const [id, setId] = useState<string | undefined>(undefined);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -145,7 +147,7 @@ function Import({ c }: { c: Cluster }) {
         {!intent && !add && <ImportSteps at={1} />}
         <div className="cbody">
           <p>The agent reads each machine's configuration. Talos's secrets and the cluster's identity stay on the machines.</p>
-          {intent && <p>{add ? "The hub then shows what the machine would add to the configuration." : `The hub then shows where the machines differ from version ${intent.version}.`}</p>}
+          {(intent ?? into) && <p>{add ? "The hub then shows what the machine would add to the configuration." : `The hub then shows where the machines differ from version ${intent?.version}.`}</p>}
           <p className="dim">Nothing is saved until you save. The hub drops the values within an hour.</p>
           {setting === "forbidden" && <p className="note stale">{failureWords.importForbidden}</p>}
           {setting === undefined && <p className="note stale">{failureWords.agentTooOld}</p>}
@@ -189,6 +191,7 @@ function Import({ c }: { c: Cluster }) {
           });
         }}
         intent={intent}
+        into={into}
         known={read.state !== "loading"}
         add={add}
         convert={convert}
@@ -215,6 +218,7 @@ function Following({
   error,
   readAgainst,
   intent,
+  into,
   known,
   add,
   convert,
@@ -230,6 +234,8 @@ function Following({
   error: string;
   readAgainst(line: string): void;
   intent: ClusterIntent | undefined;
+  /** The version one machine (add) is taken into. */
+  into: ClusterIntent | undefined;
   /** Whether the intent was read: until then the read is neither compared nor proposed. */
   known: boolean;
   add: string | undefined;
@@ -306,8 +312,8 @@ function Following({
       {what}
     </>
   );
-  if (add && intent) {
-    return shown(<AddMachine c={c} i={i} machineId={add} name={nameOf} back={back} />);
+  if (add && into) {
+    return shown(<AddMachine c={c} i={i} into={into} machineId={add} name={nameOf} back={back} />);
   }
   if (compare && intent) {
     return shown(<Differences c={c} i={i} intent={intent} name={nameOf} back={back} onWhole={() => setWhole(true)} onAdd={onAdd} />);

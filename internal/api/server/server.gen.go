@@ -4848,8 +4848,8 @@ type ClusterIntent struct {
 
 	// MachineIds Only for the whole and the settings form: the machines the intent covers, the machines of the
 	// config import it was saved from. An apply reaches no other machine; a machine that joined later is
-	// not in the configuration until the cluster is imported again (which replaces the text and every
-	// layer). An intent saved from a cluster description of `base: generated` covers instead the
+	// not in the configuration until it is added from an import's read (resolveConfigImport, addMachines),
+	// or the cluster is imported again, which replaces the text and every layer. An intent saved from a cluster description of `base: generated` covers instead the
 	// machines its described machines match now, as the agent last said: the list is read at each
 	// read, and a machine that matches a described machine later is covered from then.
 	MachineIds *[]string `json:"machineIds,omitempty"`
@@ -5528,7 +5528,11 @@ type ConfigImportProposal struct {
 // that reach it unedited, so values go to the named machines' own layers.
 type ConfigImportResolution struct {
 	// AddMachines Machines the import read that the version does not cover: each one's values that differ from
-	// what reaches it go into its own layer, and the version covers it.
+	// what reaches it go into its own layer, and the version covers it, so the version made changes
+	// nothing on it. The only choice in an intent of the settings form (take gets 409 notWhole): there
+	// a value that differs from Talos's defaults counts too, by the agent's rendering in the read. It
+	// is refused (409 notResolved) when the agent did not render the machine (an intent with layers
+	// by labels or by a machine's keys), and when the version covers machines by a description's keys.
 	AddMachines *[]string `json:"addMachines,omitempty"`
 
 	// IntentVersion The cluster's current intent version; the resolution makes the next one.
