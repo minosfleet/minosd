@@ -73,6 +73,7 @@ func TestContract(t *testing.T) {
 		t.Run("upgrades in steps", func(t *testing.T) { testUpgradeSteps(t, h) })
 		t.Run("history", func(t *testing.T) { testHistory(t, h) })
 		t.Run("revert", func(t *testing.T) { testRevert(t, h) })
+		t.Run("settings by hand", func(t *testing.T) { testSettingsByHand(t, h) })
 		t.Run("notifications", func(t *testing.T) { testNotifications(t, h) })
 
 		t.Run("every operation of the contract was called", func(t *testing.T) {

@@ -337,10 +337,11 @@ func (s *Server) setLayers(clusterID string) ([]intent.SetLayer, map[string]stri
 
 // layersServed says whether this server keeps the text of every layer.
 func (s *Server) layersServed(clusterID string) bool {
-	whole := s.formOf(clusterID) == server.IntentFormWhole
+	form := s.formOf(clusterID)
+	held := form == server.IntentFormWhole || form == server.IntentFormSettings
 	for _, l := range s.intentLayers[clusterID] {
 		text := textOf(&server.ClusterIntent{Patches: l.Patches})
-		if whole && checkLayerAs(server.IntentFormWhole, text) != nil || !whole && !intent.Serves(text) {
+		if held && checkLayerAs(form, text) != nil || !held && !intent.Serves(text) {
 			return false
 		}
 	}
@@ -366,6 +367,8 @@ func (s *Server) setSummaries(in *server.ClusterIntent) []server.IntentPathSumma
 	var sums []server.IntentPathSummary
 	if in.Form == server.IntentFormWhole {
 		sums = intent.WholeSetSummaries(textOf(in), layers, notCompared)
+	} else if in.Form == server.IntentFormSettings {
+		sums = intent.SettingsSetSummaries(textOf(in), layers, notCompared)
 	} else {
 		sums = intent.SetSummaries(textOf(in), nil, layers, notCompared)
 	}

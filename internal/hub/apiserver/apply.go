@@ -249,7 +249,7 @@ func coveredChoice(ctx context.Context, q store.Queries, set intentSet, asked *[
 				if byMatch {
 					return nil, "a chosen machine is not in the configuration: the intent's version covers the machines the agent matched the description's machines to; leave it out, or describe it", nil
 				}
-				return nil, "a chosen machine is not in the configuration: the intent's version covers the machines of the config import it was saved from; leave it out, or import the cluster again (an import replaces the text and every layer)", nil
+				return nil, "a chosen machine is not in the configuration: the intent's version covers the machines an import read into it; leave it out, or import it", nil
 			}
 		}
 		return *asked, "", nil
@@ -267,7 +267,7 @@ func coveredChoice(ctx context.Context, q store.Queries, set intentSet, asked *[
 		if byMatch {
 			return nil, "no machine of the cluster is in the configuration: the agent has not matched the described machines yet, or none of them is in the cluster", nil
 		}
-		return nil, "no machine of the cluster is in the configuration: import the cluster again", nil
+		return nil, "no machine of the cluster is in the configuration: import the machines first", nil
 	}
 	return ids, "", nil
 }

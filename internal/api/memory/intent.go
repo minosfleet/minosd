@@ -7,6 +7,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
+	"github.com/minosfleet/minosd/internal/talosbase"
 )
 
 // A cluster's intent and the agent's reports against it. The text is held
@@ -54,10 +55,10 @@ func (s *Server) saveIntent(clusterID, text string, prev *server.ClusterIntent) 
 // saveIntentForm is saveIntent with the form given: only the save of a
 // config import writes the whole form.
 func (s *Server) saveIntentForm(clusterID, text string, form server.IntentForm, prev *server.ClusterIntent) *server.ClusterIntent {
-	// A version of the whole form covers the machines the one before it
-	// covered, as the hub keeps them.
+	// A version of the whole or the settings form covers the machines the
+	// one before it covered, as the hub keeps them.
 	var covers *[]string
-	if prev != nil && prev.Form == server.IntentFormWhole && form == server.IntentFormWhole && prev.MachineIds != nil {
+	if prev != nil && prev.Form == form && form != server.IntentFormPatches && prev.MachineIds != nil {
 		ids := slices.Clone(*prev.MachineIds)
 		covers = &ids
 	}
@@ -65,13 +66,17 @@ func (s *Server) saveIntentForm(clusterID, text string, form server.IntentForm, 
 }
 
 // saveIntentCovering is saveIntentForm with the machines a version of the
-// whole form covers given.
+// whole or the settings form covers given.
 func (s *Server) saveIntentCovering(clusterID, text string, form server.IntentForm, prev *server.ClusterIntent, covers *[]string) *server.ClusterIntent {
-	if form == server.IntentFormWhole && covers == nil {
+	if form != server.IntentFormPatches && covers == nil {
 		covers = &[]string{}
 	}
-	if form != server.IntentFormWhole {
+	if form == server.IntentFormPatches {
 		covers = nil
+	}
+	var contract *server.TalosLine
+	if prev != nil && prev.Form == form {
+		contract = prev.Contract
 	}
 	s.intentVersions[clusterID]++
 	now := s.now()
@@ -85,6 +90,7 @@ func (s *Server) saveIntentCovering(clusterID, text string, form server.IntentFo
 		Etag:       s.nextETag(),
 		Form:       form,
 		MachineIds: covers,
+		Contract:   contract,
 	}
 	// An intent that holds only targeted layers has no text of its own.
 	if text != "" {
@@ -101,7 +107,7 @@ func (s *Server) saveIntentCovering(clusterID, text string, form server.IntentFo
 	layers := s.versionLayers(clusterID)
 	kept := append(s.intentHistory[clusterID], server.ClusterIntentVersion{
 		Id: fmt.Sprintf("%s@%d", clusterID, in.Version), ClusterId: clusterID, Version: in.Version, Patches: in.Patches, Digest: in.Digest, SavedBy: in.SavedBy, SavedAt: in.SavedAt, Form: form,
-		Layers: &layers, MachineIds: covers,
+		Layers: &layers, MachineIds: covers, Contract: contract,
 	})
 	if n := len(kept) - intentVersionsKept; n > 0 {
 		held := s.lastHeldVersions(clusterID)
@@ -155,10 +161,21 @@ func (s *Server) CreateClusterIntent(_ context.Context, req server.CreateCluster
 		return server.CreateClusterIntent409ApplicationProblemPlusJSONResponse(problem(409,
 			"the cluster has an intent; read it and replace it with its etag")), nil
 	}
-	if refused := checkText(textOfBody(req.Body.Patches)); refused != nil {
+	form := server.IntentFormPatches
+	if req.Body.Contract != nil {
+		form = server.IntentFormSettings
+	}
+	if refused := checkTextAs(form, textOfBody(req.Body.Patches)); refused != nil {
 		return server.CreateClusterIntent422ApplicationProblemPlusJSONResponse(intent.Refused(refused)), nil
 	}
-	in := s.saveIntent(req.ClusterId, textOfBody(req.Body.Patches), nil)
+	if req.Body.Contract != nil && talosbase.ContractNamed(*req.Body.Contract) == nil {
+		return server.CreateClusterIntent422ApplicationProblemPlusJSONResponse(intentProblem(422, "contract names a Talos line this hub makes no defaults for")), nil
+	}
+	in := s.saveIntentForm(req.ClusterId, textOfBody(req.Body.Patches), form, nil)
+	if req.Body.Contract != nil {
+		in.Contract = ptr(*req.Body.Contract)
+		s.intentHistory[req.ClusterId][len(s.intentHistory[req.ClusterId])-1].Contract = in.Contract
+	}
 	s.events.publish(server.ResourceKindClusterIntent, in.Id, server.Created, req.ClusterId)
 	resp := server.CreateClusterIntent201JSONResponse{
 		Body:    clone(*in),
@@ -213,7 +230,7 @@ func checkTextAs(form server.IntentForm, text string) []server.IntentRefusedPart
 // may also remove what broader parts set.
 func checkLayerAs(form server.IntentForm, text string) []server.IntentRefusedPart {
 	if form != server.IntentFormWhole {
-		return checkText(text)
+		return checkTextAs(form, text)
 	}
 	if text == "" {
 		return nil

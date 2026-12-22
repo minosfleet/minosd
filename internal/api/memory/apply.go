@@ -234,9 +234,9 @@ func (s *Server) CreateApplyRequest(_ context.Context, req server.CreateApplyReq
 		return server.CreateApplyRequest422ApplicationProblemPlusJSONResponse{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail}, nil
 	}
 	in := s.intents[req.ClusterId]
-	// A request of the whole form reaches only the machines the version
+	// A request of the whole or the settings form reaches only the machines the version
 	// covers, as the hub keeps them, judged after the version.
-	if in != nil && in.Version == req.Body.IntentVersion && in.Form == server.IntentFormWhole {
+	if in != nil && in.Version == req.Body.IntentVersion && in.Form != server.IntentFormPatches {
 		covered := []string{}
 		if in.MachineIds != nil {
 			covered = *in.MachineIds
@@ -328,8 +328,8 @@ func (s *Server) CreateApplyRequest(_ context.Context, req server.CreateApplyReq
 // textServed says whether this hub takes the intent's own text, by the
 // checks of its form.
 func textServed(in *server.ClusterIntent) bool {
-	if in.Form == server.IntentFormWhole {
-		return checkTextAs(server.IntentFormWhole, textOf(in)) == nil
+	if in.Form == server.IntentFormWhole || in.Form == server.IntentFormSettings {
+		return checkTextAs(in.Form, textOf(in)) == nil
 	}
 	return intent.Serves(textOf(in))
 }
