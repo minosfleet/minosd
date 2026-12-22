@@ -266,3 +266,23 @@ func TestAWarningOfAVersionNotComparedYetIsOfThePathsThatChange(t *testing.T) {
 		})
 	}
 }
+
+// Two versions that spell a number in a field of text in two ways (1.1 and
+// 1.10) leave a machine two values: their document is not one and the same,
+// so a report of the earlier version never holds the later one's paths.
+func TestAVersionThatSpellsANumberAnewIsAnotherDocument(t *testing.T) {
+	words := func(v string) string {
+		set, err := setOf(store.ClusterIntent{Patches: "machine:\n  nodeLabels:\n    release: " + v + "\n"}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w, err := wordsOfDocuments(set)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w["v1alpha1"]
+	}
+	if a, b := words("1.1"), words("1.10"); a == "" || a == b {
+		t.Errorf("1.1 and 1.10 read as one value: %q, %q", a, b)
+	}
+}

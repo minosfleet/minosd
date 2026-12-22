@@ -1,8 +1,10 @@
 package intent
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -111,5 +113,39 @@ func TestValidMessage(t *testing.T) {
 		if got := ValidMessage(c.msg, c.doc, c.path, "v1.13.12"); got != c.ok {
 			t.Errorf("ValidMessage(%q, %q, %q) = %v, want %v", c.msg, c.doc, c.path, got, c.ok)
 		}
+	}
+}
+
+// A leaf's value as JSON is the text's own spelling wherever JSON would
+// give another one, so that two texts Talos reads apart are told apart, and
+// is the plain value everywhere else, quoted or not.
+func TestALeafsValueIsSpelledAsTheTextSpellsIt(t *testing.T) {
+	for written, want := range map[string]string{
+		"1.10": `"1.10"`, `"1.10"`: `"1.10"`, "1.1": "1.1", "010": `"010"`, "0x10": `"0x10"`, "1e3": `"1e3"`, "1.0": `"1.0"`,
+		"True": `"True"`, "true": "true", "2024-01-01": `"2024-01-01"`, "5": "5", "x": `"x"`, "null": "null",
+		"12345678901234567890123": `"12345678901234567890123"`, "[{destination: 1.10, options: [a, 1.0]}]": `[{"destination":"1.10","options":["a","1.0"]}]`,
+	} {
+		ls, err := Leaves("machine:\n  sysctls:\n    a: " + written + "\n")
+		if strings.HasPrefix(written, "[") {
+			ls, err = Leaves("machine:\n  kubelet:\n    extraMounts: " + written + "\n")
+		}
+		if err != nil || len(ls) != 1 {
+			t.Errorf("%s: %d leaves, %v", written, len(ls), err)
+			continue
+		}
+		if got, err := ls[0].ValueJSON(); err != nil || string(got) != want {
+			t.Errorf("%s is given as %s (%v), want %s", written, got, err, want)
+		}
+	}
+	marker, err := json.Marshal(DeleteMarker())
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := RemovalLeaf(Removal{Names: []string{"machine", "sysctls", "a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := l.ValueJSON(); err != nil || string(got) != string(marker) {
+		t.Errorf("a removal's value: %s (%v)", got, err)
 	}
 }

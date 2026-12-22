@@ -354,7 +354,7 @@ func leavesOf(t Text) ([]leafAt, error) {
 			return err
 		}
 		for _, l := range ls {
-			b, err := json.Marshal(l.Value)
+			b, err := l.ValueJSON()
 			if err != nil {
 				b = nil // a value JSON cannot hold is compared as none and never shown
 			}

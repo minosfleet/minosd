@@ -327,6 +327,15 @@ func encode(d cfgdoc.Document) (map[string]any, error) {
 	return m, nil
 }
 
+// written is a leaf's value for a patch: as the text writes it, so that the
+// patch says to Talos what the text would.
+func written(l intent.Leaf) any {
+	if l.Node != nil {
+		return l.Node
+	}
+	return l.Value
+}
+
 // leafPatch is the strategic-merge patch of one leaf: its document's
 // identity and the leaf's value at its path.
 func leafPatch(l intent.Leaf) (configpatcher.Patch, error) {
@@ -334,7 +343,7 @@ func leafPatch(l intent.Leaf) (configpatcher.Patch, error) {
 	for k, v := range l.Identity {
 		doc[k] = v
 	}
-	set(doc, l.Names, l.Value)
+	set(doc, l.Names, written(l))
 	return loadPatch(doc)
 }
 
@@ -368,7 +377,7 @@ func wholePatch(leaves []intent.Leaf) configpatcher.Patch {
 			docs[k] = d
 			order = append(order, k)
 		}
-		set(d, l.Names, l.Value)
+		set(d, l.Names, written(l))
 	}
 	var buf bytes.Buffer
 	for _, k := range order {
@@ -522,7 +531,7 @@ func intendedUnder(l intent.Leaf, all []intent.Leaf, k int) (any, error) {
 		if o.Kind != l.Kind || o.Name != l.Name || len(o.Names) <= k || !slices.Equal(o.Names[:k], prefix) {
 			continue
 		}
-		set(doc, o.Names, o.Value)
+		set(doc, o.Names, written(o))
 		set(value, o.Names[k:], o.Value)
 	}
 	patch, err := loadPatch(doc)

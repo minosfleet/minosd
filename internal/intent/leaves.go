@@ -3,6 +3,7 @@ package intent
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strconv"
@@ -26,6 +27,10 @@ type Leaf struct {
 	// Value is what the intent sets at the path, as YAML decodes it: a
 	// scalar, a list, or an empty map.
 	Value any
+	// Node is the value as the text writes it, nil for a removal: what a
+	// patch is made of. Decoded and written again, a number or a date in a
+	// field of text is another text (1.10 becomes 1.1).
+	Node *yaml.Node
 	// Identity are the document's identity fields as written: version for
 	// the machine configuration, apiVersion, kind and name for the others.
 	Identity map[string]string
@@ -90,10 +95,49 @@ func newLeaf(p Path, root *yaml.Node, identity map[string]bool, l leaf) Leaf {
 	if l.node != nil {
 		var v any
 		if l.node.Decode(&v) == nil {
-			out.Value = v
+			out.Value, out.Node = v, l.node
 		}
 	}
 	return out
+}
+
+// ValueJSON is the leaf's value as JSON, to show it or to tell two texts'
+// values apart. A number, a boolean or a date that JSON would spell
+// otherwise than the text does (1.10, 010, True) is given as a string of
+// what the text says: in a field of text Talos takes it as written.
+func (l Leaf) ValueJSON() ([]byte, error) {
+	if l.Node == nil {
+		return json.Marshal(l.Value)
+	}
+	return json.Marshal(asWritten(l.Node))
+}
+
+func asWritten(n *yaml.Node) any {
+	switch n.Kind {
+	case yaml.MappingNode:
+		m := map[string]any{}
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			m[n.Content[i].Value] = asWritten(n.Content[i+1])
+		}
+		return m
+	case yaml.SequenceNode:
+		s := make([]any, 0, len(n.Content))
+		for _, e := range n.Content {
+			s = append(s, asWritten(e))
+		}
+		return s
+	}
+	var v any
+	if n.Decode(&v) != nil {
+		return n.Value
+	}
+	if _, text := v.(string); text || v == nil {
+		return v
+	}
+	if b, err := json.Marshal(v); err != nil || string(b) != n.Value {
+		return n.Value
+	}
+	return v
 }
 
 // Line is a Talos line, "1.14", read from a version tag such as "v1.14.5".
