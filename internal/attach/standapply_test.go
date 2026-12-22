@@ -104,6 +104,8 @@ type e2eApplyRun struct {
 	// virtualIP, a directory of QEMU monitors, runs the virtual IP phase
 	// (standvirtualip_test.go) in place of the phase's own steps.
 	virtualIP string
+	// linkRequests: see e2eVirtualIPRun.requests.
+	linkRequests map[string]bool
 }
 
 // e2eLabelIntent is the label intent of a Talos line, as the engine's
@@ -585,7 +587,7 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 	}
 	if r.virtualIP != "" {
 		e2eVirtualIP(t, &e2eVirtualIPRun{e2eSettingsRun: e2eSettingsRun{hub: hub, a: a, facts: r.facts, base: base, cluster: r.clusterID, talos: cp.Talos, request: request},
-			monitors: r.virtualIP, setIntent: setIntent, cleanup: r.cleanup})
+			monitors: r.virtualIP, setIntent: setIntent, cleanup: r.cleanup, requests: r.linkRequests})
 	}
 	if !r.settingsForm && r.virtualIP == "" {
 		// 0. A label on the worker alone: a request of one chosen machine.

@@ -36,6 +36,9 @@ type e2eVirtualIPRun struct {
 	monitors  string
 	setIntent func(text string) int64
 	cleanup   *e2eCleanup
+	// requests takes the names of the certificate requests the holder's
+	// kubelet made after its link came back (linkChurn).
+	requests map[string]bool
 }
 
 func e2eVirtualIP(t *testing.T, r *e2eVirtualIPRun) {
@@ -162,6 +165,16 @@ func e2eVirtualIP(t *testing.T, r *e2eVirtualIPRun) {
 	}
 	mustKubectl(t, r.a, nil, "wait", "node", "--all", "--for=condition=Ready", "--timeout=300s")
 	waitReports(t, r.hub, r.base, version, len(r.facts.Nodes))
+	// Before minosd writes anything: what the cut itself left.
+	for _, c := range kubeletRequests(t, r.a) {
+		if c.created.Before(cut.Truncate(time.Second)) {
+			continue
+		}
+		t.Logf("virtual IP: after the cut %s asked for a certificate: %s at %s", c.node, c.name, c.created.UTC().Format(time.TimeOnly))
+		if c.node == before.Hostname {
+			r.requests[c.name] = true
+		}
+	}
 	ar = r.request("every machine with the holder back", version)
 	if ar.State != client.ApplyDone || len(ar.Machines) != len(r.facts.Nodes) {
 		t.Errorf("virtual IP: the request after the link came back ended %s with %d machines", ar.State, len(ar.Machines))
