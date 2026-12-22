@@ -106,8 +106,15 @@ func testUpgradeTargets(t *testing.T, h *harness) {
 		check("runs upgrades", got.Versions[1].Checks.Agent, client.UpgradeCheckPass, client.UpgradeCheckReasonRunsUpgrades)
 		check("nothing open", got.Versions[1].Checks.Open, client.UpgradeCheckPass, client.UpgradeCheckReasonNothingOpen)
 
-		r, err := h.c.CreateUpgradeRequestWithResponse(ctx, cl.Id, nil, client.UpgradeRequestCreate{Kind: client.UpgradeKindTalos, ToVersion: got.Versions[1].Version})
+		// Its etcd check warned of two control planes: the request says that it takes them.
+		create := client.UpgradeRequestCreate{Kind: client.UpgradeKindTalos, ToVersion: got.Versions[1].Version}
+		r, err := h.c.CreateUpgradeRequestWithResponse(ctx, cl.Id, nil, create)
 		if err != nil {
+			t.Fatal(err)
+		}
+		wantUpgradeRule(t, "two control planes, not allowed", r.StatusCode(), r.Body, client.UpgradeRuleTwoControlPlanes)
+		create.AllowTwoControlPlanes = ptr(true)
+		if r, err = h.c.CreateUpgradeRequestWithResponse(ctx, cl.Id, nil, create); err != nil {
 			t.Fatal(err)
 		}
 		wantStatus(t, "an upgrade request", r.StatusCode(), http.StatusCreated, r.Body)

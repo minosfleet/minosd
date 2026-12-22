@@ -52,7 +52,7 @@ var refusedBodies = map[string]string{
 	"editClusterIntent":           `{"edits":[{"document":"v1alpha1","path":"machine.sysctls{=vm.refused}","value":"3","type":"string"}]}`,
 	"editIntentLayer":             `{"edits":[{"document":"v1alpha1","path":"machine.sysctls{=vm.refused}","value":"4","type":"string"}]}`,
 	"createApplyRequest":          `{"intentVersion":1}`,
-	"createUpgradeRequest":        `{"kind":"talos","toVersion":"v1.14.7"}`,
+	"createUpgradeRequest":        `{"kind":"talos","toVersion":"v1.14.7","allowTwoControlPlanes":true}`,
 	"resumeUpgradeRequest":        `{}`,
 	"createIntentLayer":           `{"target":{"kind":"role","role":"worker"},"patches":"machine:\n  sysctls:\n    vm.refused: \"3\"\n"}`,
 	"replaceIntentLayer":          `{"target":{"kind":"role","role":"controlplane"},"patches":"machine:\n  sysctls:\n    vm.refused: \"4\"\n"}`,
