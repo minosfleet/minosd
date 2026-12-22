@@ -969,7 +969,11 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 			if err != nil {
 				return err
 			}
-			need, notApplied, readable = requestWarnings(machines, ids, cur, held)
+			overwrites, err := overwrittenPaths(ctx, q, cur, machines, ids, now)
+			if err != nil {
+				return err
+			}
+			need, notApplied, readable = requestWarnings(machines, ids, cur, held, overwrites)
 		}
 		switch {
 		case !readable:

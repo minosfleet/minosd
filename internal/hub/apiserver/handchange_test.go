@@ -1,0 +1,203 @@
+package apiserver
+
+import (
+	"encoding/json"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/auth"
+	core "github.com/minosfleet/minosd/internal/intent"
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
+	"github.com/minosfleet/minosd/internal/store"
+)
+
+// handForms are the forms of an intent, each with a text of its own and a
+// layer's text that sets one sysctl.
+var handForms = map[server.IntentForm]struct{ text, layer string }{
+	server.IntentFormPatches:  {"machine:\n  nodeLabels:\n    example.com/a: \"1\"\n", "machine:\n  sysctls:\n    net.core.somaxconn: \"4631\"\n"},
+	server.IntentFormSettings: {"machine:\n  nodeLabels:\n    example.com/a: \"1\"\n", "machine:\n  sysctls:\n    net.core.somaxconn: \"4631\"\n"},
+	server.IntentFormWhole: {"version: v1alpha1\nmachine:\n  type: !kept\n  token: !kept\n",
+		"version: v1alpha1\nmachine:\n  sysctls:\n    net.core.somaxconn: \"4631\"\n"},
+}
+
+// handTargets are the ways a layer selects a machine. An intent of the whole
+// form takes no layer by keys (layerProblem).
+var handTargets = map[string]func(h *chosenHub) string{
+	"role":     func(*chosenHub) string { return `{"kind":"role","role":"worker"}` },
+	"labels":   func(*chosenHub) string { return `{"kind":"labels","labels":{"pool":"a"}}` },
+	"machine":  func(h *chosenHub) string { return `{"kind":"machine","machineId":"` + h.ids[1] + `"}` },
+	"address":  func(*chosenHub) string { return `{"kind":"match","match":{"address":"10.5.0.3"}}` },
+	"hostname": func(*chosenHub) string { return `{"kind":"match","match":{"hostname":"node-2"}}` },
+}
+
+func byKeys(name string) bool { return name == "address" || name == "hostname" }
+
+// handHub is a hub with an intent of the form at version 1, whose one layer
+// selects the second machine in the named way.
+func handHub(t *testing.T, form server.IntentForm, name string) *chosenHub {
+	t.Helper()
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+	epoch := h.agentSays(true)
+	h.write(func(q store.Queries) error {
+		if _, err := q.SetClusterAgentIntentWhole(h.ctx, "cl-1", epoch); err != nil {
+			return err
+		}
+		_, err := q.SetClusterAgentIntentSettings(h.ctx, "cl-1", epoch)
+		return err
+	})
+	h.agentMatches(epoch)
+	h.handVersion(form, 1)
+	h.write(func(q store.Queries) error {
+		return q.PutIntentLayer(h.ctx, store.IntentLayer{ID: "ly-1", ClusterID: "cl-1", Target: handTargets[name](h), Patches: handForms[form].layer, SavedByKind: "anonymous", Etag: "e"})
+	})
+	h.handMatched(name)
+	return h
+}
+
+func (h *chosenHub) handVersion(form server.IntentForm, version int64) {
+	h.t.Helper()
+	text := handForms[form].text
+	in := store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: version, Digest: core.Digest(text), Form: string(form), SavedByKind: "anonymous", Etag: "e2"}
+	if form != server.IntentFormPatches {
+		in.MachineIds = h.covers()
+	}
+	if form == server.IntentFormSettings {
+		in.Contract = "1.14"
+	}
+	h.write(func(q store.Queries) error { return q.PutClusterIntent(h.ctx, in) })
+}
+
+// handMatched is the agent's word on the layer that selects by keys: they
+// match the second machine.
+func (h *chosenHub) handMatched(name string) {
+	h.t.Helper()
+	if !byKeys(name) {
+		return
+	}
+	var set intentSet
+	h.write(func(q store.Queries) (err error) { set, _, err = readIntentSet(h.ctx, q, "cl-1"); return err })
+	said := matchedAt("10.5.0.3")
+	said.Layer = "ly-1"
+	if changed, err := h.said(&linkv1alpha1.ClusterIntent{Version: uint64(set.Version), Digest: set.digest}, said); err != nil || changed { //nolint:gosec // a version of the test
+		h.t.Fatalf("the agent's word on the layer: changed %v, %v", changed, err)
+	}
+}
+
+// handReport is what the agent says of the machine at a time: the layer's
+// sysctl in the state, and the layers it counts as reached, which are role
+// and label layers only (compare.Render). A path that matches is named in
+// the patches form alone.
+func (h *chosenHub) handReport(form server.IntentForm, id string, state server.IntentPathState, reached []string, when time.Time) {
+	h.t.Helper()
+	entries := []server.IntentPathResult{}
+	if state != server.IntentMatches || form == server.IntentFormPatches {
+		entries = append(entries, server.IntentPathResult{Document: "v1alpha1", Path: `machine.sysctls."net.core.somaxconn"`, State: state, LayerId: ptr("ly-1")})
+	}
+	js, err := json.Marshal(entries)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	h.write(func(q store.Queries) error {
+		set, _, err := readIntentSet(h.ctx, q, "cl-1")
+		if err != nil {
+			return err
+		}
+		in := reportIn{clusterID: "cl-1", machineID: id, version: set.Version, digest: set.digest, talos: "v1.14.5", whole: form != server.IntentFormPatches}
+		if in.whole {
+			in.reached = reached
+		}
+		_, _, err = writeReport(h.ctx, q, in, string(js), when)
+		return err
+	})
+}
+
+// A value changed by hand on a machine is never put back unasked: the first
+// request over it is refused with overwritesChange, in every form of the
+// intent and whichever way the layer that sets the value selects the
+// machine. The console's read warns of it and names the path.
+func TestAHandChangeAsksWhicheverWayItsLayerSelects(t *testing.T) {
+	for form := range handForms {
+		for name := range handTargets {
+			if form == server.IntentFormWhole && byKeys(name) {
+				continue
+			}
+			t.Run(string(form)+"/"+name, func(t *testing.T) {
+				t.Parallel()
+				h := handHub(t, form, name)
+				id := h.ids[1]
+				var reached []string
+				if name == "role" || name == "labels" {
+					reached = []string{"ly-1"}
+				}
+				h.handReport(form, id, server.IntentMatches, reached, h.clock.Add(-time.Minute))
+				h.handReport(form, id, server.IntentDiffers, reached, h.clock)
+				if got := h.needOf(1, id); !slices.Contains(got, server.ApplyWarningOverwritesChange) {
+					t.Errorf("a request over a hand change asks for %v; want overwritesChange", got)
+				}
+				operator := auth.WithPrincipal(h.ctx, &auth.Principal{Kind: auth.KindUser, UserID: "us-1", Grants: []auth.Grant{{Role: auth.Operator, Clusters: []string{"cl-1"}}}})
+				read, err := h.s.GetClusterIntent(operator, server.GetClusterIntentRequestObject{ClusterId: "cl-1"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				r, ok := read.(server.GetClusterIntent200JSONResponse)
+				if !ok || r.Body.ApplyWarnings == nil || len(*r.Body.ApplyWarnings) != 1 {
+					t.Fatalf("the intent's read: %#v", read)
+				}
+				line := (*r.Body.ApplyWarnings)[0]
+				if !slices.Contains(line.Warnings, server.ApplyWarningOverwritesChange) || !slices.ContainsFunc(line.Paths, func(p server.ApplyWarningPath) bool {
+					return pathText(p.Path) == `machine.sysctls."net.core.somaxconn"` && slices.Contains(p.Warnings, server.ApplyWarningOverwritesChange)
+				}) {
+					t.Errorf("the intent's read warns %v of %v; want overwritesChange with its path", line.Warnings, line.Paths)
+				}
+			})
+		}
+	}
+}
+
+// What a save brings is not the machine's doing: the first apply of a new
+// layer does not ask, whichever way it selects.
+func TestANewLayersFirstApplyIsNoHandChange(t *testing.T) {
+	for form := range handForms {
+		for _, name := range []string{"role", "machine", "address"} {
+			if form == server.IntentFormWhole && byKeys(name) {
+				continue
+			}
+			t.Run(string(form)+"/"+name, func(t *testing.T) {
+				t.Parallel()
+				h := handHub(t, form, name)
+				id := h.ids[1]
+				h.handReport(form, id, server.IntentMatches, nil, h.clock.Add(-time.Minute))
+				h.handVersion(form, 2)
+				h.handMatched(name)
+				var reached []string
+				if name == "role" {
+					reached = []string{"ly-1"}
+				}
+				h.handReport(form, id, server.IntentDiffers, reached, h.clock)
+				if got := h.needOf(2, id); slices.Contains(got, server.ApplyWarningOverwritesChange) {
+					t.Errorf("the first apply of a new layer asks for %v", got)
+				}
+			})
+		}
+	}
+}
+
+// An intent of patches may be applied right after a save, before the agent
+// compared the new version: a change by hand the report before it marked is
+// still asked for, and only on the machine it was made on.
+func TestASaveDoesNotHideAHandChangeOfPatches(t *testing.T) {
+	h := handHub(t, server.IntentFormPatches, "role")
+	form, id := server.IntentFormPatches, h.ids[1]
+	h.handReport(form, id, server.IntentMatches, nil, h.clock.Add(-time.Minute))
+	h.handReport(form, id, server.IntentDiffers, nil, h.clock)
+	h.handReport(form, h.ids[0], server.IntentMatches, nil, h.clock)
+	h.handVersion(form, 2)
+	if got := h.needOf(2, id); !slices.Contains(got, server.ApplyWarningOverwritesChange) {
+		t.Errorf("a request right after a save asks for %v; want overwritesChange", got)
+	}
+	if got := h.needOf(2, h.ids[0]); slices.Contains(got, server.ApplyWarningOverwritesChange) {
+		t.Errorf("a request of the machine nobody changed asks for %v", got)
+	}
+}

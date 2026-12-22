@@ -37,19 +37,19 @@ import (
 // machine of ids has no current report of the set (the agent did not
 // compare it, or not yet), one that counted paths it did not name, one
 // that names a path or a state the hub cannot judge, or no address the
-// agent names it by. overwrites names the machines (by id) whose report
-// names a path changed on the machine, not by a save (overwritesChange).
+// agent names it by. overwrites names, by machine id, the paths its
+// report marks as changed on the machine, not by a save (overwritesChange).
 // defaults names, by machine id, the paths an apply of an intent of the
 // settings form returns to Talos's base: those its report marks
 // talosDefault, as the hub checked it against the parts that reach the
 // machine (returnsToDefault). An intent saved from a description has no
 // text, so every path it does not describe is one.
-func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines []server.Machine, ids []string, now time.Time) (changing []core.Leaf, shown map[string]string, overwrites map[string]bool, defaults map[string][]server.ApplyWarningPath, compared bool, err error) {
+func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines []server.Machine, ids []string, now time.Time) (changing []core.Leaf, shown map[string]string, overwrites, defaults map[string][]server.ApplyWarningPath, compared bool, err error) {
 	rows, err := q.ListIntentReports(ctx, s.ClusterID)
 	if err != nil {
 		return nil, nil, nil, nil, false, err
 	}
-	shown, overwrites, defaults = map[string]string{}, map[string]bool{}, map[string][]server.ApplyWarningPath{}
+	shown, overwrites, defaults = map[string]string{}, map[string][]server.ApplyWarningPath{}, map[string][]server.ApplyWarningPath{}
 	settings := s.Form == string(server.IntentFormSettings)
 	current := map[string]store.IntentReport{}
 	for _, r := range rows {
@@ -102,7 +102,7 @@ func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines [
 			}
 			named = append(named, core.Shown{Document: e.Document, Path: e.Path, State: string(e.State), Layer: layer})
 			if e.ChangedOnMachine != nil && *e.ChangedOnMachine {
-				overwrites[m.Id] = true
+				overwrites[m.Id] = append(overwrites[m.Id], overwritten(e))
 			}
 			if settings && e.TalosDefault != nil && *e.TalosDefault {
 				defaults[m.Id] = append(defaults[m.Id], server.ApplyWarningPath{Document: e.Document, Path: ptr(e.Path),
@@ -244,27 +244,16 @@ func wholeSetWarnings(ctx context.Context, q store.Queries, s intentSet, now tim
 	out := []server.ApplyWarningsLine{}
 	for _, line := range machineLines(machines, nil) {
 		w := intent.ApplyWarnings(changing, line)
+		// The changes made on a machine that the apply overwrites, and the
+		// paths a description does not state, which go back to Talos's base.
 		for _, m := range machines {
-			if overwrites[m.Id] && talosLineOf(m.Versions.Talos) == line && w.Managed && !slices.Contains(w.Warnings, server.ApplyWarningOverwritesChange) {
-				w.Warnings = append(w.Warnings, server.ApplyWarningOverwritesChange)
+			if talosLineOf(m.Versions.Talos) == line && w.Managed {
+				warnPaths(&w, server.ApplyWarningOverwritesChange, overwrites[m.Id])
 			}
 		}
-		// The paths a description does not state go back to Talos's base:
-		// each named once, after the paths the list holds, within its cap.
 		for _, m := range machines {
-			if talosLineOf(m.Versions.Talos) != line || !w.Managed {
-				continue
-			}
-			for _, p := range defaults[m.Id] {
-				if !slices.Contains(w.Warnings, server.ApplyWarningReturnsToDefault) {
-					w.Warnings = append(w.Warnings, server.ApplyWarningReturnsToDefault)
-				}
-				if len(w.Paths) >= intent.MaxWarningPaths || slices.ContainsFunc(w.Paths, func(x server.ApplyWarningPath) bool {
-					return x.Document == p.Document && pathText(x.Path) == pathText(p.Path) && slices.Contains(x.Warnings, server.ApplyWarningReturnsToDefault)
-				}) {
-					continue
-				}
-				w.Paths = append(w.Paths, p)
+			if talosLineOf(m.Versions.Talos) == line && w.Managed {
+				warnPaths(&w, server.ApplyWarningReturnsToDefault, defaults[m.Id])
 			}
 		}
 		// The machines of the line with no current comparison: what an

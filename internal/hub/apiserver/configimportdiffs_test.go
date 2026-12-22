@@ -470,7 +470,7 @@ func TestADifferenceOfALayerThatJustReachedIsNotTheMachines(t *testing.T) {
 	late := server.IntentPathResult{Document: "v1alpha1", Path: "machine.nodeAnnotations.m", State: server.IntentAbsent, LayerId: ptr("ly-late")}
 	old := server.IntentPathResult{Document: "v1alpha1", Path: "machine.nodeAnnotations.o", State: server.IntentAbsent, LayerId: ptr("ly-old")}
 	// The whole form: the kept report counted ly-old, and named nothing.
-	out, err := withSince(enc(base, late, old), "[]", true, now, arrivedLayers(true, `["ly-old"]`))
+	out, err := withSince(enc(base, late, old), "[]", true, now, arrivedLayers(true, `["ly-old"]`, func(string) bool { return false }))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -480,7 +480,7 @@ func TestADifferenceOfALayerThatJustReachedIsNotTheMachines(t *testing.T) {
 	// The patches form: the kept report named ly-old's path as matching.
 	was := old
 	was.State = server.IntentMatches
-	out, err = withSince(enc(base, late, old), enc(was), true, now, arrivedLayers(false, ""))
+	out, err = withSince(enc(base, late, old), enc(was), true, now, arrivedLayers(false, "", func(string) bool { return false }))
 	if err != nil {
 		t.Fatal(err)
 	}

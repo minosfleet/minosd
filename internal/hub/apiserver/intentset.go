@@ -37,6 +37,13 @@ type intentSet struct {
 	memberMatched map[string]store.IntentMemberMatch
 }
 
+// layerForOne says whether a layer of the set is for one machine, named by
+// its id or by keys: the agent does not count such a layer among those that
+// reached a machine (compare.Render).
+func (s intentSet) layerForOne(id string) bool {
+	return slices.ContainsFunc(s.kept, func(l intent.SetLayer) bool { return l.ID == id && l.Rank == intent.RankMachine })
+}
+
 // readIntentSet reads a cluster's intent with its layers; found is false
 // when the cluster has none. A kept target that cannot be read is an
 // error: nothing is given or held against a set the hub cannot order.

@@ -146,6 +146,71 @@ func heldPaths(ctx context.Context, q store.Queries, s intentSet, machines []ser
 	return held, nil
 }
 
+// overwrittenPaths are, by machine id, the paths of a set of the patches
+// form whose value changed on the machine and not by a save, as the
+// machine's current report marks them (changedOnMachine): an apply puts the
+// intent's value over that change (overwritesChange). A current report of an
+// earlier version counts for the paths this set still sets, so that a save
+// right before the apply does not hide a change nobody was asked about; when
+// that save took the change in, the apply asks until the next comparison.
+func overwrittenPaths(ctx context.Context, q store.Queries, s intentSet, machines []server.Machine, ids []string, now time.Time) (map[string][]server.ApplyWarningPath, error) {
+	leaves, err := setLeaves(s)
+	if err != nil {
+		return nil, nil
+	}
+	set := map[core.Path]bool{}
+	for _, l := range leaves {
+		set[l.Path] = true
+	}
+	rows, err := q.ListIntentReports(ctx, s.ClusterID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]server.ApplyWarningPath{}
+	for _, r := range rows {
+		age := now.Sub(store.Time(r.ReportedAt))
+		if age < 0 || age > recordAge || r.IntentVersion > s.Version || (ids != nil && !slices.Contains(ids, r.MachineID)) ||
+			!slices.ContainsFunc(machines, func(m server.Machine) bool { return m.Id == r.MachineID }) {
+			continue
+		}
+		var entries []server.IntentPathResult
+		if err := json.Unmarshal([]byte(r.Paths), &entries); err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if e.State != server.IntentMatches && e.ChangedOnMachine != nil && *e.ChangedOnMachine && set[core.Path{Document: e.Document, Path: e.Path}] {
+				out[r.MachineID] = append(out[r.MachineID], overwritten(e))
+			}
+		}
+	}
+	return out, nil
+}
+
+// overwritten is a report's path as a warning names it (overwritesChange).
+func overwritten(e server.IntentPathResult) server.ApplyWarningPath {
+	return server.ApplyWarningPath{Document: e.Document, Path: ptr(e.Path), Warnings: []server.ApplyWarning{server.ApplyWarningOverwritesChange}}
+}
+
+// warnPaths adds a warning of the hub's own to a line's warnings, with the
+// paths it is of: each named once, after the paths the list holds, within
+// its cap.
+func warnPaths(w *server.ApplyWarningsLine, word server.ApplyWarning, paths []server.ApplyWarningPath) {
+	if len(paths) == 0 {
+		return
+	}
+	if !slices.Contains(w.Warnings, word) {
+		w.Warnings = append(w.Warnings, word)
+	}
+	for _, p := range paths {
+		if len(w.Paths) >= intent.MaxWarningPaths || slices.ContainsFunc(w.Paths, func(x server.ApplyWarningPath) bool {
+			return x.Document == p.Document && pathText(x.Path) == pathText(p.Path) && slices.Contains(x.Warnings, word)
+		}) {
+			continue
+		}
+		w.Paths = append(w.Paths, p)
+	}
+}
+
 // versionDocuments are the documents of an earlier version of a
 // cluster's intent (wordsOfDocuments), when the store keeps it and its digest
 // is the one the report was of; nil otherwise.
@@ -294,6 +359,10 @@ func setWarnings(ctx context.Context, q store.Queries, s intentSet, now time.Tim
 	if err != nil {
 		return nil, err
 	}
+	overwrites, err := overwrittenPaths(ctx, q, s, machines, nil, now)
+	if err != nil {
+		return nil, err
+	}
 	changing := changingLeaves(leaves, held)
 	out := []server.ApplyWarningsLine{}
 	for _, line := range machineLines(machines, nil) {
@@ -304,6 +373,11 @@ func setWarnings(ctx context.Context, q store.Queries, s intentSet, now time.Tim
 		w.Paths = slices.DeleteFunc(w.Paths, func(p server.ApplyWarningPath) bool {
 			return !p.NotApplied && held[core.Path{Document: p.Document, Path: pathText(p.Path)}]
 		})
+		for _, m := range machines {
+			if talosLineOf(m.Versions.Talos) == line && w.Managed {
+				warnPaths(&w, server.ApplyWarningOverwritesChange, overwrites[m.Id])
+			}
+		}
 		out = append(out, w)
 	}
 	return out, nil
@@ -313,8 +387,9 @@ func setWarnings(ctx context.Context, q store.Queries, s intentSet, now time.Tim
 // (nil: every machine) must acknowledge, and the paths the manage mode
 // never applies there. ok is false when the set's leaves cannot be read.
 // The warnings are of the leaves that may change (changingLeaves); the
-// paths never applied are of every leaf.
-func requestWarnings(machines []server.Machine, ids []string, s intentSet, held map[core.Path]bool) (need []server.ApplyWarning, notApplied []server.ApplyWarningPath, ok bool) {
+// paths never applied are of every leaf. overwrites names the machines whose
+// own change the apply puts the intent's value over (overwrittenPaths).
+func requestWarnings(machines []server.Machine, ids []string, s intentSet, held map[core.Path]bool, overwrites map[string][]server.ApplyWarningPath) (need []server.ApplyWarning, notApplied []server.ApplyWarningPath, ok bool) {
 	leaves, err := setLeaves(s)
 	if err != nil {
 		return nil, nil, false
@@ -334,7 +409,13 @@ func requestWarnings(machines []server.Machine, ids []string, s intentSet, held 
 			classes = append(classes, livelist.Class{Words: []livelist.Word{livelist.Word(x)}})
 		}
 	}
-	return intent.Warnings(livelist.Union(classes...)), notApplied, true
+	need = intent.Warnings(livelist.Union(classes...))
+	// A word of the hub's alone: the agent does not see what changed on
+	// the machine since the version, the hub's reports do.
+	if len(overwrites) > 0 {
+		need = append(need, server.ApplyWarningOverwritesChange)
+	}
+	return need, notApplied, true
 }
 
 // hubWords are the warnings the hub alone gives, of what it read of the

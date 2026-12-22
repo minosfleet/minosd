@@ -164,7 +164,7 @@ later record that amends one is named in its "Later" paragraph.
 | [0161](0161-a-whole-form-request-is-bound-to-the-read-it-was-shown.md) | A whole-form request is bound to the read it was shown | 2026-12-15 | accepted |
 | [0162](0162-a-whole-form-version-covers-the-machines-it-was-imported-from.md) | A whole-form version covers the machines it was imported from | 2026-12-15 | accepted |
 | [0163](0163-the-differences-of-an-import-carry-values-and-a-time.md) | The differences of an import carry values and a time | 2026-12-15 | accepted |
-| [0164](0164-a-resolution-takes-the-clusters-values-into-the-part-that-set-them.md) | A resolution takes the cluster's values into the part that set them | 2026-12-15 | accepted |
+| [0164](0164-a-resolution-takes-the-clusters-values-into-the-part-that-set-them.md) | A resolution takes the cluster's values into the part that set them | 2026-12-15 | accepted, extended by 0222 |
 | [0165](0165-the-console-compares-and-imports-a-machine.md) | The console compares with the cluster and imports a machine | 2026-12-15 | accepted |
 | [0166](0166-a-request-names-the-previews-it-was-shown.md) | A request names the previews it was shown | 2026-12-15 | accepted |
 | [0167](0167-the-configuration-page-shows-differences-first.md) | The Configuration page shows differences first | 2026-12-15 | accepted |
@@ -222,5 +222,6 @@ later record that amends one is named in its "Later" paragraph.
 | [0219](0219-a-description-of-base-generated-covers-its-described-machines.md) | A description of base generated covers its described machines | 2026-12-21 | accepted |
 | [0220](0220-settings-apply-log-names-paths-back-to-talos-default.md) | A settings apply's log names the paths back to Talos's default | 2026-12-21 | accepted |
 | [0221](0221-a-dependency-licence-is-a-text-someone-has-read.md) | A dependency's licence is a text someone has read | 2026-12-22 | accepted |
+| [0222](0222-a-hand-change-is-asked-for-in-every-form.md) | A hand change is asked for in every form, whichever way its layer selects | 2026-12-22 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |
