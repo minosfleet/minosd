@@ -11,7 +11,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 
-import { ApiError, describedClusterText, isDescribedCluster } from "../api/fetcher";
+import { ApiError, describedClusterText, intentTooLargeText, isDescribedCluster, isIntentTooLarge } from "../api/fetcher";
 import {
   createClusterIntent,
   editClusterIntent,
@@ -21,10 +21,12 @@ import {
   getListIntentLayersQueryOptions,
 } from "../api/gen/minosd";
 import type { Cluster, Setting, SettingKind } from "../api/gen/minosd.schemas";
+import { failure } from "../lib/applyStart";
 import { ago, plural } from "../lib/format";
 import { draftEdits, draftPatch, editable, rowName, sectionTitle, type Draft } from "../lib/settings";
 import { useNow } from "../lib/useNow";
 import { ClusterFrame } from "../ui/ClusterFrame";
+import { useDraftGuard } from "../ui/draftGuard";
 import { LeadSection } from "../ui/lead";
 import { PageHead } from "../ui/head";
 import { useClusterMachines } from "../ui/clusterMachines";
@@ -55,7 +57,10 @@ function Settings({ c }: { c: Cluster }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const [text, setText] = useState("");
+  // Text typed into an open field and not kept in the draft yet.
+  const [typed, setTyped] = useState(false);
   const manage = c.attachment.mode === "manage";
+  const guard = useDraftGuard(draft.size > 0 || typed);
   const s = q.data;
   // A read that fails later keeps the draft and what is being typed, and is said in a line.
   if (q.isError && !s) {
@@ -80,11 +85,15 @@ function Settings({ c }: { c: Cluster }) {
       </Alert>
     );
   }
+  const close = () => {
+    setEditing(null);
+    setTyped(false);
+  };
   const keep = (st: Setting, value: string) => {
     const n = new Map(draft);
     n.set(st.document + " " + st.path, { document: st.document, path: st.path, kind: st.kind, value });
     setDraft(n);
-    setEditing(null);
+    close();
   };
   const filter = text.trim().toLowerCase();
   const sections = s.sections
@@ -93,6 +102,7 @@ function Settings({ c }: { c: Cluster }) {
   const fields = s.sections.reduce((n, sec) => n + sec.settings.length, 0);
   return (
     <div className="stack">
+      {guard.question}
       {q.isError && (
         <p className="note stale" role="status">
           The hub did not answer the last read ({String(q.error.message)}): what is shown may be out of date.
@@ -168,7 +178,7 @@ function Settings({ c }: { c: Cluster }) {
                       <td className={first?.value === undefined ? "dim" : "mono"}>
                         {d ? <b>{d.value}</b> : (first?.value ?? HIDDEN[st.kind])}
                         {d && <span className="tag acc">new · unsaved</span>}
-                        {editing === k ? <Edit st={st} onKeep={(v) => keep(st, v)} onCancel={() => setEditing(null)} /> : null}
+                        {editing === k ? <Edit st={st} onKeep={(v) => keep(st, v)} onCancel={close} onTyped={setTyped} /> : null}
                       </td>
                       <td>
                         {st.machines === s.machines ? `all ${st.machines}` : `${st.machines} of ${s.machines}`}
@@ -183,7 +193,7 @@ function Settings({ c }: { c: Cluster }) {
                       </td>
                       <td className="r">
                         {manage && editable(st) && editing !== k ? (
-                          <button type="button" className="btn sm" onClick={() => setEditing(k)}>
+                          <button type="button" className="btn sm" onClick={() => (setEditing(k), setTyped(false))}>
                             {first?.value === undefined ? "Replace" : "Edit"}
                           </button>
                         ) : manage && !editable(st) ? (
@@ -206,8 +216,13 @@ function Settings({ c }: { c: Cluster }) {
   );
 }
 
-function Edit({ st, onKeep, onCancel }: { st: Setting; onKeep(v: string): void; onCancel(): void }) {
-  const [v, setV] = useState(st.variants[0]?.value ?? "");
+function Edit({ st, onKeep, onCancel, onTyped }: { st: Setting; onKeep(v: string): void; onCancel(): void; onTyped(on: boolean): void }) {
+  const [was] = useState(st.variants[0]?.value ?? "");
+  const [v, setText] = useState(was);
+  const setV = (x: string) => {
+    setText(x);
+    onTyped(x !== was);
+  };
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (v.trim() !== "") {
@@ -248,7 +263,7 @@ function Review({ c, draft, onDone, onBack }: { c: Cluster; draft: Draft; onDone
       if (into) {
         const l = layers.data?.items.find((x) => x.id === into);
         if (!l) {
-          throw new Error("layer");
+          throw new Error("gone");
         }
         await editIntentLayer(c.id, l.id, body, { headers: { "If-Match": `"${l.etag}"` } });
       } else {
@@ -277,7 +292,9 @@ function Review({ c, draft, onDone, onBack }: { c: Cluster; draft: Draft; onDone
               ? "The text changed meanwhile: review again."
               : e instanceof Error && e.message === "refused"
                 ? "The cluster's text is refused: replace it under Configuration first."
-                : "Not saved: the hub did not answer.",
+                : e instanceof Error && e.message === "gone"
+                  ? "Not saved: the layer chosen is no longer there. Choose again."
+                  : `Not saved: ${isIntentTooLarge(e) ? intentTooLargeText : failure(e)}.`,
       );
     } finally {
       setBusy(false);

@@ -5,9 +5,10 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { describedClusterType, intentTooLargeType } from "../api/fetcher";
 import { draftPatch, editable, rowName, steps } from "../lib/settings";
 import ClusterSettings from "./ClusterSettings";
 
@@ -38,6 +39,12 @@ let hasIntent = true;
 /** The read of the settings fails (503) while set. */
 let settingsFail = false;
 let cluster: object = manage;
+const caller = (role: string) => ({ kind: "user", userId: "us-1", grants: [{ role, scope: "fleet", clusterIds: [] }] });
+let me = caller("operator");
+/** What the hub answers a save with instead of taking it. */
+let refusal: { status: number; type?: string } | null = null;
+/** The layers of the cluster's configuration, one answer per read; the last one stays. */
+let layers: object[][] = [[]];
 const writes: { method: string; path: string; body: string; ifMatch: string | null }[] = [];
 
 function hub() {
@@ -48,9 +55,12 @@ function hub() {
       const method = init?.method ?? "GET";
       const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
       if (method !== "GET") {
+        if (refusal) return json(refusal.status, { title: "Refused", ...refusal });
         writes.push({ method, path, body: String(init?.body ?? ""), ifMatch: new Headers(init?.headers).get("If-Match") });
         return json(200, { id: "in-1", clusterId: "cl-a", version: 5, etag: "e5", patches: "x" });
       }
+      if (path === `${api}/me`) return json(200, me);
+      if (path === `${api}/clusters/cl-a/intent/layers`) return json(200, { items: layers.length > 1 ? layers.shift() : layers[0] });
       if (path === `${api}/clusters/cl-a`) return json(200, cluster);
       if (path === `${api}/clusters/cl-a/settings`) return settingsFail ? json(503, { title: "Service Unavailable", status: 503 }) : json(200, shown);
       if (path === `${api}/clusters/cl-a/intent` && !hasIntent) return json(404, { title: "Not Found", status: 404 });
@@ -68,7 +78,8 @@ function show() {
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/clusters/cl-a/settings"]}>
         <Routes>
-          <Route path="/clusters/:id/settings" element={<ClusterSettings />} />
+          <Route path="/clusters/:id/settings" element={<><Link to="/elsewhere">elsewhere</Link><ClusterSettings /></>} />
+          <Route path="/elsewhere" element={<p>another screen</p>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -82,6 +93,81 @@ afterEach(() => {
   writes.length = 0;
   hasIntent = true;
   settingsFail = false;
+  me = caller("operator");
+  refusal = null;
+  layers = [[]];
+});
+
+/** Opens the label's field and types a value into it. */
+async function typeLabel(value: string) {
+  fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+  fireEvent.change(screen.getByLabelText("New value"), { target: { value } });
+}
+
+describe("a save of the settings that the hub refuses", () => {
+  it.each([
+    [{ status: 403 }, "Not saved: your role does not allow it."],
+    [{ status: 409 }, "Not saved: the hub answered 409."],
+    [{ status: 409, type: intentTooLargeType }, /^Not saved: the configuration would be more than the cluster's agent reads at once .*\.$/],
+    [{ status: 409, type: describedClusterType }, /^Not saved: the cluster has a description: .*\.$/],
+    [{ status: 500 }, "Not saved: the hub answered 500."],
+  ])("with %o says why, and keeps the change", async (answer, words) => {
+    refusal = answer;
+    hub();
+    show();
+    await typeLabel("billing");
+    fireEvent.click(screen.getByRole("button", { name: "Keep" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review 1 changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const said = await waitFor(() => {
+      const p = screen.getAllByRole("alert").find((x) => x.textContent?.startsWith("Not saved"));
+      expect(p).toBeTruthy();
+      return p?.textContent ?? "";
+    });
+    expect(said).toMatch(words instanceof RegExp ? words : new RegExp(`^${words.replaceAll(".", "\\.")}$`));
+    expect(screen.getByRole("button", { name: "Review 1 changes" })).toBeTruthy();
+    expect(screen.getByText("billing")).toBeTruthy();
+  });
+
+  it("says that the layer chosen is gone", async () => {
+    layers = [[{ id: "ly-1", target: { kind: "role", role: "worker" }, patches: "machine: {}\n", position: 1, etag: "l1" }], []];
+    hub();
+    show();
+    await typeLabel("billing");
+    fireEvent.click(screen.getByRole("button", { name: "Keep" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review 1 changes" }));
+    await screen.findByRole("option", { name: "layer role worker" });
+    fireEvent.change(screen.getByRole("combobox", { name: /^Save into/ }), { target: { value: "ly-1" } });
+    await act(async () => void (await client.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).endsWith("/intent/layers") })));
+    await waitFor(() => expect(screen.queryByRole("option", { name: "layer role worker" })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Not saved: the layer chosen is no longer there. Choose again.")).toBeTruthy();
+    expect(writes).toEqual([]);
+  });
+});
+
+describe("changes of the settings not saved yet", () => {
+  it("are asked about before a link leaves the screen, kept or still being typed", async () => {
+    hub();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("New value"), { target: { value: "billing" } });
+    fireEvent.click(screen.getByText("elsewhere"));
+    expect(await screen.findByRole("alertdialog", { name: "Leave without saving?" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keep" }));
+    fireEvent.click(screen.getByText("elsewhere"));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave without saving" }));
+    expect(await screen.findByText("another screen")).toBeTruthy();
+  });
+
+  it("are not asked about when nothing was typed", async () => {
+    hub();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByText("elsewhere"));
+    expect(await screen.findByText("another screen")).toBeTruthy();
+  });
 });
 
 describe("the settings tab", () => {
