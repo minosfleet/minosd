@@ -584,3 +584,29 @@ func TestTheSettingsMigrationKeepsTheIntents(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestANewerDatabaseIsRefused: a version of minosd does not start on a
+// database that a newer one migrated, and says what to do; the newer one
+// still does.
+func TestANewerDatabaseIsRefused(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "minosd.db")
+	newer, err := open(ctx, path, migrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := newer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := open(ctx, path, upTo(t, 59)); err == nil || !strings.Contains(err.Error(), "belongs to a newer version of minosd") {
+		if err == nil {
+			_ = s.Close()
+		}
+		t.Errorf("an older version on a newer database: %v", err)
+	}
+	again, err := open(ctx, path, migrations)
+	if err != nil {
+		t.Fatalf("the newer version after the refusal: %v", err)
+	}
+	_ = again.Close()
+}

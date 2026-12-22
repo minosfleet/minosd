@@ -306,6 +306,16 @@ func (s *Store) migrate(ctx context.Context, fsys fs.FS) error {
 	if err != nil {
 		return fmt.Errorf("postgres: migrations: %w", hide(err))
 	}
+	// A database that a newer version migrated is refused: this version
+	// would not know what its rows mean.
+	has, err := provider.GetDBVersion(ctx)
+	if err != nil {
+		return fmt.Errorf("postgres: migrations: %w", hide(err))
+	}
+	known := provider.ListSources()
+	if knows := known[len(known)-1].Version; has > knows {
+		return fmt.Errorf("postgres: %w", store.NewerSchema(has, knows))
+	}
 	if _, err := provider.Up(ctx); err != nil {
 		return fmt.Errorf("postgres: migrate: %w", hide(err))
 	}
