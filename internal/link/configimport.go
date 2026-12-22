@@ -96,6 +96,9 @@ const importTries = 2
 // keeps: the same read is taken later.
 var errImportPoolFull = errors.New("the hub holds too much of reads not yet whole")
 
+// errImportForm is the rule a read out of form breaks.
+var errImportForm = errors.New("a read of another form than this hub takes")
+
 // refusedAgain counts a refusal of the cluster's import; it says that the
 // agent sends its read no more.
 func (r *importReads) refusedAgain(clusterID, request string) bool {
@@ -133,6 +136,13 @@ func (r *importReads) drop(clusterID string) {
 		r.bytes -= p.bytes
 		delete(r.by, clusterID)
 	}
+}
+
+// forget ends the count of the cluster's refusals: its read was taken.
+func (r *importReads) forget(clusterID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.refused, clusterID)
 }
 
 // dropOf drops the cluster's read only when it is the session of epoch's:
@@ -285,10 +295,16 @@ func (s *Server) configImportPoll(ctx context.Context, id pki.AgentIdentity, req
 // name one the hub does not, and only its settings go.
 var contractForm = regexp.MustCompile(`^1\.[0-9]{1,3}$`)
 
+// configImportReadNames says whether a read out of form still names its
+// session and its import.
+func configImportReadNames(req *linkv1alpha1.ConfigImportReadRequest) bool {
+	return req.GetEpoch() != 0 && req.GetEpoch() <= math.MaxInt64 && nameRE.MatchString(req.GetStream()) && ConfigImportIDRE.MatchString(req.GetRequest())
+}
+
 // configImportReadForm says whether a read is in the form the link takes.
 // What the text holds is the hook's to hold.
 func configImportReadForm(req *linkv1alpha1.ConfigImportReadRequest) bool {
-	if req.GetEpoch() == 0 || req.GetEpoch() > math.MaxInt64 || !nameRE.MatchString(req.GetStream()) || !ConfigImportIDRE.MatchString(req.GetRequest()) {
+	if !configImportReadNames(req) {
 		return false
 	}
 	if req.GetTooLarge() {
@@ -361,7 +377,8 @@ func (s *Server) configImportRead(ctx context.Context, id pki.AgentIdentity, req
 	if s.configImport == nil {
 		return nil, s.unimplemented()
 	}
-	if !configImportReadForm(req) {
+	form := configImportReadForm(req)
+	if !form && !configImportReadNames(req) {
 		return nil, s.refusedError(ctx, RefusedRequest, id.ClusterID, remote)
 	}
 	unlock, err := s.sessions.lock(ctx, id.ClusterID)
@@ -370,6 +387,11 @@ func (s *Server) configImportRead(ctx context.Context, id pki.AgentIdentity, req
 	}
 	defer unlock()
 	now := s.now()
+	if !form {
+		// An agent of another release may send what this hub does not take:
+		// it stops after its tries as with any refusal.
+		return nil, s.importRefused(ctx, id, req, remote, now, RefusedRequest, errImportForm)
+	}
 	epoch := int64(req.GetEpoch())
 	// The session first: a call of another session, or of none, never
 	// touches what the live one has sent. Then the import: nothing of a
@@ -413,7 +435,7 @@ func (s *Server) configImportRead(ctx context.Context, id pki.AgentIdentity, req
 			if errors.Is(err, errImportPoolFull) {
 				return nil, s.unavailable(ctx, "a config import read could not be held", id.ClusterID, remote, err)
 			}
-			return nil, s.importRefused(ctx, id, req, remote, now, err)
+			return nil, s.importRefused(ctx, id, req, remote, now, RefusedReport, err)
 		}
 	}
 	// The read is judged before the write transaction: the parse of every
@@ -448,7 +470,7 @@ func (s *Server) configImportRead(ctx context.Context, id pki.AgentIdentity, req
 	switch {
 	case isReadRefusal(err):
 		s.importReads.dropOf(id.ClusterID, epoch)
-		return nil, s.importRefused(ctx, id, req, remote, now, err)
+		return nil, s.importRefused(ctx, id, req, remote, now, RefusedReport, err)
 	case err != nil:
 		s.importReads.dropOf(id.ClusterID, epoch)
 		return nil, s.unavailable(ctx, "a config import read could not be kept", id.ClusterID, remote, err)
@@ -476,6 +498,7 @@ func (s *Server) configImportRead(ctx context.Context, id pki.AgentIdentity, req
 		s.importReads.dropRead(id.ClusterID, epoch, req.GetRequest())
 	}
 	if whole != nil || req.GetTooLarge() {
+		s.importReads.forget(id.ClusterID)
 		s.log.InfoContext(ctx, "link: the cluster's agent sent a config import read", "cluster", id.ClusterID, "request", req.GetRequest(), "machines", len(whole), "tooLarge", req.GetTooLarge(), "remote", remote)
 	}
 	return &linkv1alpha1.ConfigImportReadResponse{Reply: &linkv1alpha1.ConfigImportReadResponse_Taken{Taken: &linkv1alpha1.ConfigImportReadTaken{}}}, nil
@@ -485,9 +508,9 @@ func (s *Server) configImportRead(ctx context.Context, id pki.AgentIdentity, req
 // read of one import importTries times and no more, whatever its version:
 // at the last of them the import ends, instead of waiting for a read that
 // does not come.
-func (s *Server) importRefused(ctx context.Context, id pki.AgentIdentity, req *linkv1alpha1.ConfigImportReadRequest, remote string, now time.Time, why error) error {
-	s.refused(RefusedReport)
-	s.log.WarnContext(ctx, "link: a config import read was refused", "reason", string(RefusedReport), "cluster", id.ClusterID, "request", req.GetRequest(), "remote", remote, "rule", why.Error())
+func (s *Server) importRefused(ctx context.Context, id pki.AgentIdentity, req *linkv1alpha1.ConfigImportReadRequest, remote string, now time.Time, reason Refusal, why error) error {
+	s.refused(reason)
+	s.log.WarnContext(ctx, "link: a config import read was refused", "reason", string(reason), "cluster", id.ClusterID, "request", req.GetRequest(), "remote", remote, "rule", why.Error())
 	if s.importReads.refusedAgain(id.ClusterID, req.GetRequest()) {
 		var announce func()
 		err := s.store.Write(ctx, func(q store.Queries) (err error) {
@@ -506,8 +529,8 @@ func (s *Server) importRefused(ctx context.Context, id pki.AgentIdentity, req *l
 			announce()
 		}
 	}
-	cerr := connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s", RefusedReport))
-	cerr.Meta().Set(RefusedHeader, string(RefusedReport))
+	cerr := connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s", reason))
+	cerr.Meta().Set(RefusedHeader, string(reason))
 	return cerr
 }
 
