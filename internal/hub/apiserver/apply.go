@@ -1052,6 +1052,9 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 				return err
 			}
 		}
+		if row.ShownValues, err = comparedValues(ctx, q, cur, machines, ids); err != nil {
+			return err
+		}
 		// What the machines had at the intent's paths now, for a later
 		// revert of this request to tell a field it adds from one it
 		// changes.
@@ -1653,8 +1656,12 @@ func (a *ApplyLink) offerOf(ctx context.Context, q store.Queries, c store.Cluste
 		// given to no agent: it would reach a machine that was never read.
 		return nil, string(server.ApplyReasonIntentRefused), nil
 	}
+	values, err := valuesOf(r)
+	if err != nil {
+		return nil, "", err
+	}
 	return &linkv1alpha1.ApplyOffer{Request: r.ID, IntentVersion: uint64(r.IntentVersion), IntentDigest: r.IntentDigest, Machines: chosen,
-		BatchCount: batch.count, BatchPercent: batch.percent, AcknowledgedWarnings: words, Shown: shown}, "", nil
+		BatchCount: batch.count, BatchPercent: batch.percent, AcknowledgedWarnings: words, Shown: shown, Values: values}, "", nil
 }
 
 // Takeover gives the cluster's running request whose session is gone to

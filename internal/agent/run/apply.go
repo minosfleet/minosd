@@ -34,7 +34,7 @@ type Applier interface {
 // both 0 is one at a time. The manage build's Applier is one; with another,
 // a request runs one machine at a time.
 type BatchApplier interface {
-	ApplyBatched(ctx context.Context, in linkclient.Intent, chosen []string, count, percent int, ack []livelist.Word, shown, reads map[string]string, progress func([]linkclient.MachineStep), proceed func(context.Context) error) (machines []linkclient.MachineStep, refused string)
+	ApplyBatched(ctx context.Context, in linkclient.Intent, chosen []string, count, percent int, ack []livelist.Word, shown, reads, values map[string]string, progress func([]linkclient.MachineStep), proceed func(context.Context) error) (machines []linkclient.MachineStep, refused string)
 }
 
 // TakeoverApplier is a BatchApplier that takes a request over from an
@@ -42,7 +42,7 @@ type BatchApplier interface {
 // report of its machines the hub took. Only an agent whose Applier is one
 // asks for takeovers.
 type TakeoverApplier interface {
-	ApplyTakeover(ctx context.Context, in linkclient.Intent, chosen []string, count, percent int, ack []livelist.Word, shown, reads map[string]string, last []linkclient.MachineStep, progress func([]linkclient.MachineStep), proceed func(context.Context) error) (machines []linkclient.MachineStep, refused string)
+	ApplyTakeover(ctx context.Context, in linkclient.Intent, chosen []string, count, percent int, ack []livelist.Word, shown, reads, values map[string]string, last []linkclient.MachineStep, progress func([]linkclient.MachineStep), proceed func(context.Context) error) (machines []linkclient.MachineStep, refused string)
 }
 
 // takesTakeover says that the agent asks for takeovers in this session.
@@ -312,9 +312,9 @@ func (a *Agent) start(ctx context.Context, offer linkclient.ApplyOffer) {
 		var machines []linkclient.MachineStep
 		var refused string
 		if t, ok := a.cfg.Apply.(TakeoverApplier); ok && offer.Takeover {
-			machines, refused = t.ApplyTakeover(runCtx, in, chosen, offer.BatchCount, offer.BatchPercent, livelist.Known(offer.Acknowledged), offer.Shown, offer.Reads, offer.Last, run.progress, a.proceed(run))
+			machines, refused = t.ApplyTakeover(runCtx, in, chosen, offer.BatchCount, offer.BatchPercent, livelist.Known(offer.Acknowledged), offer.Shown, offer.Reads, offer.Values, offer.Last, run.progress, a.proceed(run))
 		} else if b, ok := a.cfg.Apply.(BatchApplier); ok {
-			machines, refused = b.ApplyBatched(runCtx, in, chosen, offer.BatchCount, offer.BatchPercent, livelist.Known(offer.Acknowledged), offer.Shown, offer.Reads, run.progress, a.proceed(run))
+			machines, refused = b.ApplyBatched(runCtx, in, chosen, offer.BatchCount, offer.BatchPercent, livelist.Known(offer.Acknowledged), offer.Shown, offer.Reads, offer.Values, run.progress, a.proceed(run))
 		} else {
 			machines, refused = a.cfg.Apply.Apply(runCtx, in, chosen, run.progress, a.proceed(run))
 		}

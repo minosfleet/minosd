@@ -267,6 +267,9 @@ type IntentReport struct {
 	Whole   bool
 	Reached []string
 	Unnamed uint32
+	// Values is the agent's keyed digest of what the machine holds at the
+	// paths that do not match (intent.ReadDigestForm); "" without one.
+	Values string
 }
 
 var digestForm = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
@@ -377,7 +380,7 @@ func (c *Client) ReportIntent(ctx context.Context, epoch uint64, stream string, 
 	}
 	req := &linkv1alpha1.IntentReportRequest{Epoch: epoch, Stream: stream, Machine: r.Machine,
 		IntentVersion: r.IntentVersion, IntentDigest: r.IntentDigest, TalosVersion: r.TalosVersion, NotCompared: r.NotCompared,
-		Whole: r.Whole, ReachedLayers: r.Reached, Unnamed: r.Unnamed}
+		Whole: r.Whole, ReachedLayers: r.Reached, Unnamed: r.Unnamed, ValuesDigest: r.Values}
 	for _, p := range r.Paths {
 		req.Paths = append(req.Paths, &linkv1alpha1.IntentPathResult{Document: p.Document, Path: p.Path,
 			State: linkv1alpha1.IntentPathState(p.State), Message: p.Message, Layer: p.Layer})

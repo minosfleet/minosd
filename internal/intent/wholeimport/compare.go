@@ -1,6 +1,7 @@
 package wholeimport
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -59,13 +60,24 @@ type Difference struct {
 //   - A document on one side only is named as a document first (its
 //     header alone included), then by its fields.
 func Compare(r Rendering, machine string) ([]Difference, error) {
+	out, _, err := CompareHeld(r, machine)
+	return out, err
+}
+
+// CompareHeld is Compare, and held says for each difference what the
+// machine holds there, in a form that is the same for the same value
+// whatever its writing: the value at the path, every value under or above
+// it, "" for a document and where the machine holds nothing. It is the
+// machine's own text: it is digested with the cluster's key and goes
+// nowhere else.
+func CompareHeld(r Rendering, machine string) (out []Difference, held []string, err error) {
 	want := newTable(1)
 	if err := want.read(0, r.Text); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	have := newTable(1)
 	if err := have.read(0, machine); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	layerOf := make(map[intent.Path]string, len(r.Sources))
 	for _, s := range r.Sources {
@@ -75,15 +87,15 @@ func Compare(r Rendering, machine string) ([]Difference, error) {
 	// a path under it, or the one above it. Found by ancestors, so that
 	// the cost grows with the depth of a path, not with the machine's size.
 	covered := map[string]bool{}
-	// near[key]: the machine holds a value under or above the rendering's
-	// path key.
-	near := map[string]bool{}
+	// near[key]: the machine's paths that hold a value under or above the
+	// rendering's path key.
+	near := map[string][]string{}
 	for _, hk := range have.order {
 		for a := ancestor(hk); a != ""; a = ancestor(a) {
 			if want.leaves[a] != nil {
 				covered[hk] = true
 				if !nothing(have.leaves[hk].values[0].node) {
-					near[a] = true
+					near[a] = append(near[a], hk)
 				}
 			}
 		}
@@ -93,7 +105,7 @@ func Compare(r Rendering, machine string) ([]Difference, error) {
 			if h := have.leaves[a]; h != nil {
 				covered[a] = true
 				if !nothing(h.values[0].node) {
-					near[key] = true
+					near[key] = append(near[key], a)
 				}
 			}
 		}
@@ -104,16 +116,16 @@ func Compare(r Rendering, machine string) ([]Difference, error) {
 		}
 		return r.TakenBy(p)
 	}
-	var out []Difference
+	add := func(d Difference, h string) { out, held = append(out, d), append(held, h) }
 	for _, id := range want.dorder {
 		if have.docs[id] == nil {
-			out = append(out, Difference{Path: intent.Path{Document: id}, State: Absent})
+			add(Difference{Path: intent.Path{Document: id}, State: Absent}, "")
 		}
 	}
 	for _, id := range have.dorder {
 		if want.docs[id] == nil {
 			p := intent.Path{Document: id}
-			out = append(out, Difference{Path: p, State: Extra, Layer: takenBy(p)})
+			add(Difference{Path: p, State: Extra, Layer: takenBy(p)}, "")
 		}
 	}
 	for _, key := range want.order {
@@ -128,19 +140,21 @@ func Compare(r Rendering, machine string) ([]Difference, error) {
 		switch {
 		case wv.kept:
 			continue
-		case near[key]:
+		case near[key] != nil:
 			// The machine holds a value under the path (or above it): an
 			// apply of the rendering, which holds another value here or
 			// nothing, would replace it.
-			out = append(out, Difference{Path: p, State: Differs, Layer: layerOf[p]})
+			var b strings.Builder
+			for _, hk := range near[key] {
+				fmt.Fprintf(&b, "%q %q\n", hk, have.leaves[hk].values[0].canon)
+			}
+			add(Difference{Path: p, State: Differs, Layer: layerOf[p]}, b.String())
 		case hv == nil || nothing(hv.node):
 			if !nothing(wv.node) {
-				out = append(out, Difference{Path: p, State: Absent, Layer: layerOf[p]})
+				add(Difference{Path: p, State: Absent, Layer: layerOf[p]}, "")
 			}
-		case nothing(wv.node):
-			out = append(out, Difference{Path: p, State: Differs, Layer: layerOf[p]})
-		case !sameValue(wv.node, hv.node):
-			out = append(out, Difference{Path: p, State: Differs, Layer: layerOf[p]})
+		case nothing(wv.node), !sameValue(wv.node, hv.node):
+			add(Difference{Path: p, State: Differs, Layer: layerOf[p]}, hv.canon)
 		}
 	}
 	for _, key := range have.order {
@@ -151,9 +165,9 @@ func Compare(r Rendering, machine string) ([]Difference, error) {
 		// A document the rendering removes whole, or never had, holds its
 		// paths as extra too: an apply would remove them.
 		p := intent.Path{Document: h.doc.id, Path: intent.RenderNames(h.names)}
-		out = append(out, Difference{Path: p, State: Extra, Layer: takenBy(p)})
+		add(Difference{Path: p, State: Extra, Layer: takenBy(p)}, h.values[0].canon)
 	}
-	return out, nil
+	return out, held, nil
 }
 
 // ancestor is the key of the path above a leaf's key, "" at a document's

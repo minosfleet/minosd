@@ -64,7 +64,49 @@ func (mode) InContainer() bool     { return false }
 // Machine compares one machine's configuration (raw, as the machine holds
 // it, secrets included) with the leaves of an intent, for a machine of the
 // Talos version tag. It returns one result per leaf, in their order.
-func Machine(raw []byte, tag string, leaves []intent.Leaf) (out []linkclient.PathResult, err error) {
+func Machine(raw []byte, tag string, leaves []intent.Leaf) ([]linkclient.PathResult, error) {
+	out, _, err := MachineHeld(raw, tag, leaves)
+	return out, err
+}
+
+// MachineHeld is Machine, and held says what the machine holds, its secrets
+// redacted, at each path that does not match (Held). Where the merge
+// replaces a field above the path, that is the whole field.
+func MachineHeld(raw []byte, tag string, leaves []intent.Leaf) (out []linkclient.PathResult, held []Held, err error) {
+	docs := map[string]map[string]any{}
+	if out, err = machineIn(raw, tag, leaves, docs); err != nil {
+		return nil, nil, err
+	}
+	defer func() {
+		if recover() != nil {
+			out, held, err = nil, nil, ErrUndecided
+		}
+	}()
+	for i, r := range out {
+		if r.State == linkclient.Matches {
+			continue
+		}
+		l := leaves[i]
+		names := l.Names
+		if k, err := replacedAt(l); err == nil && k > 0 {
+			names = names[:k]
+		}
+		h := Held{Document: r.Document, Path: r.Path, State: fmt.Sprint(r.State)}
+		if v, ok := at(docs[l.Kind+"\x00"+l.Name], names); ok {
+			b, err := yaml.Marshal(v)
+			if err != nil {
+				return nil, nil, ErrUndecided
+			}
+			h.Value = string(b)
+		}
+		held = append(held, h)
+	}
+	return out, held, nil
+}
+
+// machineIn is Machine; it fills docs with the machine's documents, their
+// secrets redacted, by kind and name (docKey).
+func machineIn(raw []byte, tag string, leaves []intent.Leaf, docs map[string]map[string]any) (out []linkclient.PathResult, err error) {
 	defer func() {
 		// A machinery that behaves in a way this code did not foresee
 		// decides nothing; its panic may quote the configuration.
@@ -101,7 +143,6 @@ func Machine(raw []byte, tag string, leaves []intent.Leaf) (out []linkclient.Pat
 		return nil, ErrUndecided
 	}
 	base := problems(sameCfg)
-	docs := map[string]map[string]any{}
 	for _, d := range red.Documents() {
 		m, err := encode(d)
 		if err != nil {

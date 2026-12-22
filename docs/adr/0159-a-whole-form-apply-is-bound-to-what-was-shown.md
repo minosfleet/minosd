@@ -43,3 +43,7 @@ it with no word that said why.
 Later: a request that names a config import is also bound to its read
 of each machine, values included
 ([0161](0161-a-whole-form-request-is-bound-to-the-read-it-was-shown.md)).
+
+Later (2026-12-22): every request is also bound to the values its
+machines were compared with
+([0223](0223-an-apply-is-bound-to-the-values-its-machines-were-compared-with.md)).

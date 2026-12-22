@@ -13,6 +13,7 @@ import (
 	"github.com/minosfleet/minosd/internal/agent/allowlist"
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/hub/events"
+	core "github.com/minosfleet/minosd/internal/intent"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/link/content"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
@@ -151,6 +152,9 @@ type reportIn struct {
 	whole   bool
 	reached []string
 	unnamed int64
+	// values is the agent's digest of what the machine holds at the paths
+	// that do not match; "" for none.
+	values string
 }
 
 func reportInput(clusterID string, r *linkv1alpha1.IntentReportRequest) (reportIn, error) {
@@ -170,6 +174,9 @@ func reportInput(clusterID string, r *linkv1alpha1.IntentReportRequest) (reportI
 			return in, reportRefused("entries in a report of a machine not compared")
 		}
 		return in, nil
+	}
+	if in.values = r.GetValuesDigest(); in.values != "" && !core.ReadDigestForm.MatchString(in.values) {
+		return in, reportRefused("a digest of values that is not one")
 	}
 	if _, ok := allowlist.StringFormats[allowlist.FormatVersion](in.talos); !ok {
 		return in, reportRefused("a Talos version that is not one")
@@ -291,15 +298,19 @@ func writeReport(ctx context.Context, q store.Queries, in reportIn, paths string
 			// on a short period does not make every report a write.
 			// A kept time later than now (a clock that ran ahead) is
 			// written back to now at once.
-			if age := now.Sub(store.Time(kept.ReportedAt)); age >= 0 && age < reportRefresh {
+			// Another value at a path that differed already is no change
+			// for a reader either, but the next request is bound to it.
+			if age := now.Sub(store.Time(kept.ReportedAt)); age >= 0 && age < reportRefresh && kept.ValuesDigest == in.values {
 				return false, nil, nil
 			}
+			kept.ValuesDigest = in.values
 			kept.ReportedAt = store.Micros(now)
 			return false, nil, q.PutIntentReport(ctx, kept)
 		}
 		if err := q.PutIntentReport(ctx, store.IntentReport{
 			MachineID: in.machineID, ClusterID: in.clusterID, IntentVersion: in.version, IntentDigest: in.digest,
 			TalosVersion: in.talos, ReportedAt: store.Micros(now), Paths: paths, UnnamedExtra: in.unnamed, Reached: reached,
+			ValuesDigest: in.values,
 		}); err != nil {
 			return false, nil, err
 		}

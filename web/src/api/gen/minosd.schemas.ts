@@ -859,9 +859,9 @@ export interface ApplyRequestCreate {
      * before it changes a machine, reads it again and refuses it when its configuration is no longer
      * that read (changedSinceShown): nothing changes on a machine that the previews did not show as
      * it is. The import must be ready and have read every machine of the request (409
-     * importNotUsable otherwise). Absent: each machine is bound only to the differences its
-     * comparison named; a value changed afterwards at a path already named differing is applied
-     * without having been shown.
+     * importNotUsable otherwise). Absent: each machine is bound to the differences its comparison
+     * named and to the values it held there (changedSinceCompared), not to the rest of its
+     * configuration.
      */
   configImportId?: string;
   /**

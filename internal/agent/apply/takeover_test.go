@@ -209,13 +209,13 @@ func TestARequestTakenOverGoesOnFromItsLastReport(t *testing.T) {
 	defer cancel(nil)
 	c.abandon, c.cancelAt = cancel, 1
 	var last []linkclient.MachineStep
-	r.ApplyBatched(ctx, linkclient.Intent{Patches: sysctl}, nil, 0, 0, nil, nil, nil, func(ms []linkclient.MachineStep) { last = ms }, nil)
+	r.ApplyBatched(ctx, linkclient.Intent{Patches: sysctl}, nil, 0, 0, nil, nil, nil, nil, func(ms []linkclient.MachineStep) { last = ms }, nil)
 	c.abandon, c.cancelAt = nil, 0
 	if len(last) != 2 || last[0].State != string(Applying) || len(last[0].Steps) == 0 {
 		t.Fatalf("the last report the hub took: %+v", last)
 	}
 	var first []linkclient.MachineStep
-	ms, refused := r.ApplyTakeover(context.Background(), linkclient.Intent{Patches: sysctl}, nil, 0, 0, nil, nil, nil, last, func(ms []linkclient.MachineStep) {
+	ms, refused := r.ApplyTakeover(context.Background(), linkclient.Intent{Patches: sysctl}, nil, 0, 0, nil, nil, nil, nil, last, func(ms []linkclient.MachineStep) {
 		if first == nil {
 			first = ms
 		}
@@ -512,14 +512,14 @@ func TestATakeoverRefusedWholeReturnsTheLastReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	in := linkclient.Intent{Patches: sysctl}
-	last, refused := r.ApplyBatched(context.Background(), in, nil, 0, 0, nil, nil, nil, nil, nil)
+	last, refused := r.ApplyBatched(context.Background(), in, nil, 0, 0, nil, nil, nil, nil, nil, nil)
 	if refused != "" || len(last) != 2 || last[0].State != string(Confirmed) {
 		t.Fatalf("the first run: %q %+v", refused, last)
 	}
 	last[1] = linkclient.MachineStep{Machine: last[1].Machine, State: string(Pending)}
 	c.openErr = errors.New("the Talos API does not answer yet")
 	for name, in := range map[string]linkclient.Intent{"unreachable": in, refusedIntentUnreadable: {Patches: "machine: ["}} {
-		got, refused := r.ApplyTakeover(context.Background(), in, nil, 0, 0, nil, nil, nil, last, nil, nil)
+		got, refused := r.ApplyTakeover(context.Background(), in, nil, 0, 0, nil, nil, nil, nil, last, nil, nil)
 		if refused != name || len(got) != 2 || got[0].State != string(Confirmed) || len(got[0].Steps) != len(last[0].Steps) {
 			t.Errorf("refused %q with %+v, want %q with the last report", refused, got, name)
 		}

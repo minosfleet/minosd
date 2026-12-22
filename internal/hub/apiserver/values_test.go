@@ -1,0 +1,101 @@
+package apiserver
+
+import (
+	"encoding/json"
+	"maps"
+	"strings"
+	"testing"
+
+	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/store"
+)
+
+// A request carries to the agent the digest of the values each of its
+// machines was compared with, in every form: of the current version's
+// comparisons only, and of no machine the request does not reach.
+func TestARequestIsBoundToTheValuesItsMachinesWereComparedWith(t *testing.T) {
+	digest := func(c string) string { return "0123456789abcdef:" + strings.Repeat(c, 64) }
+	for form := range handForms {
+		t.Run(string(form), func(t *testing.T) {
+			t.Parallel()
+			h := handHub(t, form, "role")
+			compared := func(id, values string) {
+				t.Helper()
+				reached := []string{"ly-1"}
+				h.handReport(form, id, server.IntentDiffers, reached, h.clock)
+				h.write(func(q store.Queries) error {
+					r, err := q.GetIntentReport(h.ctx, id)
+					if err != nil {
+						return err
+					}
+					r.ValuesDigest = values
+					return q.PutIntentReport(h.ctx, r)
+				})
+			}
+			compared(h.ids[0], digest("a"))
+			compared(h.ids[1], digest("b"))
+			boundTo := func(version int64, ids ...string) map[string]string {
+				t.Helper()
+				var out map[string]string
+				h.write(func(q store.Queries) error {
+					cur, _, err := readIntentSet(h.ctx, q, "cl-1")
+					if err != nil {
+						return err
+					}
+					cur.Version = version
+					machines, err := clusterMachines(h.ctx, q, "cl-1")
+					if err != nil {
+						return err
+					}
+					row, err := comparedValues(h.ctx, q, cur, machines, ids)
+					if err != nil || !row.Valid {
+						return err
+					}
+					if err := json.Unmarshal([]byte(row.String), &out); err != nil {
+						return err
+					}
+					offered, err := valuesOf(store.ApplyRequest{ShownValues: row})
+					if len(offered) != len(out) {
+						t.Errorf("the offer names %v of %v", offered, out)
+					}
+					return err
+				})
+				return out
+			}
+			if got, want := boundTo(1), map[string]string{"10.5.0.2": digest("a"), "10.5.0.3": digest("b")}; !maps.Equal(got, want) {
+				t.Errorf("every machine: %v, want %v", got, want)
+			}
+			if got, want := boundTo(1, h.ids[1]), map[string]string{"10.5.0.3": digest("b")}; !maps.Equal(got, want) {
+				t.Errorf("one machine: %v, want %v", got, want)
+			}
+			if got := boundTo(2); got != nil {
+				t.Errorf("by comparisons of an earlier version: %v, want none", got)
+			}
+			compared(h.ids[1], "")
+			if got, want := boundTo(1), map[string]string{"10.5.0.2": digest("a")}; !maps.Equal(got, want) {
+				t.Errorf("an agent without a digest: %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// The request itself, and the offer of it, hold the digests.
+func TestAnOfferCarriesTheValuesOfItsRequest(t *testing.T) {
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+	h.agentSays(true)
+	h.handVersion(server.IntentFormPatches, 1)
+	h.handReport(server.IntentFormPatches, h.ids[0], server.IntentMatches, nil, h.clock)
+	h.write(func(q store.Queries) error {
+		r, err := q.GetIntentReport(h.ctx, h.ids[0])
+		if err != nil {
+			return err
+		}
+		r.ValuesDigest = "0123456789abcdef:" + strings.Repeat("a", 64)
+		return q.PutIntentReport(h.ctx, r)
+	})
+	h.made(h.create())
+	o := h.offer()
+	if o == nil || len(o.GetValues()) != 1 || o.GetValues()[0].GetMachine() != "10.5.0.2" || o.GetValues()[0].GetDigest() != "0123456789abcdef:"+strings.Repeat("a", 64) {
+		t.Errorf("the offer's values: %v", o.GetValues())
+	}
+}

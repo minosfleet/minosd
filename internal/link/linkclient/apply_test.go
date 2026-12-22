@@ -84,6 +84,7 @@ func TestAnOfferOfChosenMachinesIsTakenOnlyAsSuch(t *testing.T) {
 	reads := map[string]string{"10.5.0.3": read}
 	bound := func(o *linkv1alpha1.ApplyOffer) *linkv1alpha1.ApplyOffer {
 		o.Shown = []*linkv1alpha1.MachineShown{{Machine: "10.5.0.3", Digest: strings.Repeat("a", 64), Read: read}}
+		o.Values = []*linkv1alpha1.MachineValues{{Machine: "10.5.0.3", Digest: read}}
 		return o
 	}
 	for name, c := range map[string]struct {
@@ -133,7 +134,7 @@ func TestAnOfferOfChosenMachinesIsTakenOnlyAsSuch(t *testing.T) {
 			switch {
 			case c.bad && (!errors.Is(err, ErrBadAnswer) || ok):
 				t.Errorf("taken: %+v %v %v", got, ok, err)
-			case !c.bad && (err != nil || !ok || !slices.Equal(got.Machines, c.want) || got.BatchCount != c.count || got.BatchPercent != c.percent || !maps.Equal(got.Reads, c.reads)):
+			case !c.bad && (err != nil || !ok || !slices.Equal(got.Machines, c.want) || got.BatchCount != c.count || got.BatchPercent != c.percent || !maps.Equal(got.Reads, c.reads) || !maps.Equal(got.Values, c.reads)):
 				t.Errorf("the offer: %+v %v %v", got, ok, err)
 			}
 		})
@@ -178,6 +179,39 @@ func TestWhatARequestWasJudgedOnIsTakenOnlyInItsForm(t *testing.T) {
 		"an upper-case read":           shown(r("10.0.0.1", d, "0123456789abcdef:"+strings.Repeat("B", 64))),
 	} {
 		if _, _, ok := shownForm(o); ok {
+			t.Errorf("%s: taken", name)
+		}
+	}
+}
+
+// The digests of the machines' values are taken only in their form.
+func TestTheValuesOfAnOfferAreTakenOnlyInTheirForm(t *testing.T) {
+	d := "0123456789abcdef:" + strings.Repeat("b", 64)
+	of := func(vs ...string) *linkv1alpha1.ApplyOffer {
+		o := &linkv1alpha1.ApplyOffer{}
+		for i := 0; i < len(vs); i += 2 {
+			o.Values = append(o.Values, &linkv1alpha1.MachineValues{Machine: vs[i], Digest: vs[i+1]})
+		}
+		return o
+	}
+	if got, ok := valuesForm(of()); !ok || got != nil {
+		t.Errorf("none: %v %v", got, ok)
+	}
+	if got, ok := valuesForm(of("10.0.0.1", d, "fd00::1", d)); !ok || len(got) != 2 || got["fd00::1"] != d {
+		t.Errorf("two machines: %v %v", got, ok)
+	}
+	many := make([]string, 0, 2*maxLast+2)
+	for i := range maxLast + 1 {
+		many = append(many, fmt.Sprintf("10.0.%d.%d", i/256, i%256), d)
+	}
+	for name, o := range map[string]*linkv1alpha1.ApplyOffer{
+		"a machine twice":        of("10.0.0.1", d, "10.0.0.1", d),
+		"a name, not an address": of("node-1", d),
+		"a digest without a key": of("10.0.0.1", strings.Repeat("b", 64)),
+		"no digest":              of("10.0.0.1", ""),
+		"too many":               of(many...),
+	} {
+		if _, ok := valuesForm(o); ok {
 			t.Errorf("%s: taken", name)
 		}
 	}
