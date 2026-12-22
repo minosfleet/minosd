@@ -69,7 +69,8 @@ from the package times in `tools/go-shard-weights.txt` (`make go-shard-test`
 proves that every package runs in exactly one shard). CI runs
 on pull requests and on the entries of the merge queue, which rebases a
 branch on `main` and checks the tree that merges; the race shards run
-there only. The tests run once, under the race detector;
+there only, and `make check-stores` and `make release-reproducible` too
+unless the change is about them. The tests run once, under the race detector;
 `make test-norace` runs, without it, the tests behind a build tag and the
 tests whose bounds of memory or time hold only without it.
 
