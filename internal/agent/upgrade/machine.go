@@ -1518,7 +1518,7 @@ func (r *run) gates(ctx context.Context, en *entry) bool {
 		}
 		if !e.cfg.Now().Add(e.cfg.Poll).Before(until) {
 			r.failedAt(en, last)
-			return r.fail(en, Failed, ReasonGates)
+			return r.fail(en, Failed, r.cutBy(ReasonGates))
 		}
 		if err := e.cfg.Sleep(ctx, e.cfg.Poll); err != nil {
 			return r.fail(en, Failed, r.cutBy(ReasonGates))
