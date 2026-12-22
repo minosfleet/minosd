@@ -329,12 +329,57 @@ func encode(d cfgdoc.Document) (map[string]any, error) {
 }
 
 // written is a leaf's value for a patch: as the text writes it, so that the
-// patch says to Talos what the text would.
+// patch says to Talos what the text would. Only a whole number written as a
+// float (1.0, 1e3) in a field without a type is given as the integer Talos
+// writes back: its merge refuses a float over the integer the machine then
+// holds. In a field of text such a value stays as written.
 func written(l intent.Leaf) any {
-	if l.Node != nil {
+	if l.Node == nil {
+		return l.Value
+	}
+	if !holdsFloat(l.Node) {
 		return l.Node
 	}
-	return l.Value
+	doc := map[string]any{}
+	for k, v := range l.Identity {
+		doc[k] = v
+	}
+	set(doc, l.Names, l.Node)
+	patch, err := loadPatch(doc)
+	if err != nil {
+		return l.Node
+	}
+	read, err := intendedAt(l, patch, l.Names, nil)
+	if err != nil {
+		return l.Node
+	}
+	return wholeFloats(l.Node, read)
+}
+
+func isFloat(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.ShortTag() == "!!float" }
+
+func holdsFloat(n *yaml.Node) bool { return isFloat(n) || slices.ContainsFunc(n.Content, holdsFloat) }
+
+// wholeFloats is n with each float that Talos reads as an integer, read
+// being n as Talos writes it back, written as that integer.
+func wholeFloats(n *yaml.Node, read any) *yaml.Node {
+	out := *n
+	out.Content = slices.Clone(n.Content)
+	switch r := read.(type) {
+	case int, int64, uint64:
+		if isFloat(n) {
+			return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: fmt.Sprint(r)}
+		}
+	case map[string]any:
+		for i := 1; n.Kind == yaml.MappingNode && i < len(n.Content); i += 2 {
+			out.Content[i] = wholeFloats(n.Content[i], r[n.Content[i-1].Value])
+		}
+	case []any:
+		for i := 0; n.Kind == yaml.SequenceNode && len(r) == len(n.Content) && i < len(r); i++ {
+			out.Content[i] = wholeFloats(n.Content[i], r[i])
+		}
+	}
+	return &out
 }
 
 // leafPatch is the strategic-merge patch of one leaf: its document's

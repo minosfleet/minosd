@@ -76,6 +76,81 @@ func TestAValueIsPatchedAsTheTextWritesIt(t *testing.T) {
 	}
 }
 
+// A machine that holds what Talos reads from the text matches it, whatever
+// the text's spelling and the field's type, also a whole number written as a
+// float in a field without a type, which Talos keeps as an integer and will
+// not merge a float over. So does a machine given the same value in another
+// spelling (as an agent once wrote it: the value read and written again)
+// where Talos takes the two for one; where it does not, as in a field of
+// text, the machine differs. No spelling is invalid.
+func TestAMachineMatchesWhatTalosReadsFromTheText(t *testing.T) {
+	raw := node(t, "1.13", machine.TypeWorker, "")
+	spellings := []string{"1.0", "1e3", "5.", "0.0", "!!float 1", "1e20", "1.10", "010", "0x10", "1_000", "+5", "True", "true", "5", "~", "12345678901234567890123", `"1.0"`}
+	same := map[string]bool{}
+	for place, form := range map[string]string{
+		"text":               "machine:\n  sysctls:\n    a: %s\n",
+		"text in a list":     "machine:\n  certSANs:\n    - %s\n",
+		"no type":            "machine:\n  kubelet:\n    extraConfig:\n      a: %s\n      b: 1.0\n",
+		"no type, in a list": "machine:\n  kubelet:\n    extraConfig:\n      l:\n        - {a: %s}\n        - 2.0\n",
+		"replaced whole":     "cluster:\n  apiServer:\n    auditPolicy:\n      a: %s\n      b: 1.0\n",
+	} {
+		for _, v := range spellings {
+			if v == "~" && place == "text in a list" {
+				continue
+			}
+			text := fmt.Sprintf(form, v)
+			ls := leaves(t, text)
+			_, now := oursAndTheirs(t, raw, text)
+			for i := range ls {
+				ls[i].Node = nil
+			}
+			respelled, err := Patch(ls)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := talosbase.Load(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before, err := apply(cfg, respelled)
+			if err != nil {
+				t.Fatal(err)
+			}
+			d, err := talosbase.Equal(now, before)
+			if err != nil {
+				t.Fatal(err)
+			}
+			same[place] = same[place] || len(d) > 0
+			for held, c := range map[string]struct {
+				cfg  config.Provider
+				want bool
+			}{"Talos's own reading": {now, true}, "the value spelled anew": {before, len(d) == 0}} {
+				b, err := c.cfg.EncodeBytes()
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, err := Machine(b, tags["1.13"], leaves(t, text))
+				if err != nil {
+					t.Fatal(err)
+				}
+				matches := true
+				for _, r := range got {
+					matches = matches && r.State == linkclient.Matches
+					if r.State == linkclient.Invalid {
+						t.Errorf("%s: %s: %s: invalid: %s", place, v, held, r.Message)
+					}
+				}
+				if matches != c.want {
+					t.Errorf("%s: %s: %s: %+v, want a match: %v", place, v, held, got, c.want)
+				}
+			}
+		}
+	}
+	if !same["text"] || same["no type"] {
+		t.Errorf("a spelling is another value in %v; the test proves nothing", same)
+	}
+}
+
 // Two layers' lists that Talos appends keep each element as its layer
 // writes it.
 func TestAListOfTwoLayersKeepsEachElementAsWritten(t *testing.T) {
@@ -117,6 +192,13 @@ func TestAFilesContentIsKeptAsTheOwnerWroteIt(t *testing.T) {
 		want := content(theirs)
 		if got := content(ours); got != want {
 			t.Errorf("the owner wrote %q, the patch gives %q", want, got)
+		}
+		held, err := theirs.EncodeBytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := Machine(held, tags["1.13"], leaves(t, text)); err != nil || len(got) != 1 || got[0].State != linkclient.Matches {
+			t.Errorf("the machine that holds %q: %+v, %v", want, got, err)
 		}
 		judged, why := intent.CheckSettings(text, intent.TalosRedaction)
 		if why != "" {
