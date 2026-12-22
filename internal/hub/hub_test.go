@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -393,6 +394,57 @@ func TestJobsCarryOutOperations(t *testing.T) {
 		}
 		return err
 	})
+}
+
+// TestTheSweepDeletesLoginTokensThatEnded: every minosctl login issues a
+// token of some hours. Once it has ended it is deleted, as a session is, and
+// those who list tokens are told; one that still works stays, and so does a
+// token its owner made, which the owner deletes.
+func TestTheSweepDeletesLoginTokensThatEnded(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t)
+	at := now()
+	if err := st.Write(ctx, func(q store.Queries) error {
+		if err := q.InsertUser(ctx, store.User{ID: "us-1", Issuer: "https://idp.example", Subject: "s", Etag: "e"}); err != nil {
+			return err
+		}
+		for id, k := range map[string]struct {
+			kind string
+			ends time.Duration
+		}{
+			"tk-login-ended": {store.TokenKindLogin, -time.Second},
+			"tk-login-works": {store.TokenKindLogin, time.Hour},
+			"tk-api-ended":   {"api", -time.Hour},
+		} {
+			if err := q.InsertToken(ctx, store.Token{ID: id, Kind: k.kind, SecretHash: id, Role: "admin", Scope: "fleet", ClusterIds: "[]",
+				ExpiresAt: store.Micros(at.Add(k.ends)), CreatedBy: "us-1"}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	events := &recorded{}
+	jobs := &Jobs{Store: st, Events: events, Refresher: noRefresh{}, Log: quiet(), SessionIdle: time.Hour, IdempotencyTTL: time.Hour}
+	jobs.sweep(ctx)
+	jobs.sweep(ctx)
+	var left []string
+	if err := st.Read(ctx, func(q store.Queries) error {
+		tokens, err := q.ListTokens(ctx)
+		for _, k := range tokens {
+			left = append(left, k.ID)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"tk-api-ended", "tk-login-works"}; !slices.Equal(left, want) {
+		t.Errorf("tokens after the sweep: %v, want %v", left, want)
+	}
+	if want := []string{"token tk-login-ended deleted"}; !slices.Equal(events.events, want) {
+		t.Errorf("events: %v, want %v", events.events, want)
+	}
 }
 
 type answering struct{}

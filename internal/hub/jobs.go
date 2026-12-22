@@ -165,18 +165,26 @@ func (j *Jobs) carryOut(ctx context.Context, op store.Operation) *server.Problem
 	return nil
 }
 
-// sweep deletes sessions that have ended and answers kept for retries that
-// are past their time, and ends the apply requests, agent updates and
+// sweep deletes sessions and login tokens that have ended and answers kept
+// for retries that are past their time, and ends the apply requests, agent updates and
 // upgrade requests that waited too long.
 func (j *Jobs) sweep(ctx context.Context) {
 	t := now()
-	if err := j.Store.Write(ctx, func(q store.Queries) error {
+	var logins []string
+	if err := j.Store.Write(ctx, func(q store.Queries) (err error) {
 		if _, err := q.DeleteExpiredSessions(ctx, store.Micros(t), store.Micros(t.Add(-j.SessionIdle))); err != nil {
 			return err
 		}
-		_, err := q.DeleteIdempotencyKeysBefore(ctx, store.Micros(t.Add(-j.IdempotencyTTL)))
+		if logins, err = q.DeleteExpiredLoginTokens(ctx, store.Micros(t)); err != nil {
+			return err
+		}
+		_, err = q.DeleteIdempotencyKeysBefore(ctx, store.Micros(t.Add(-j.IdempotencyTTL)))
 		return err
-	}); err != nil && ctx.Err() == nil {
+	}); err == nil {
+		for _, id := range logins {
+			j.Events.Publish(server.ResourceKindToken, id, server.Deleted, "")
+		}
+	} else if ctx.Err() == nil {
 		j.Log.ErrorContext(ctx, "what has run out could not be deleted", "error", err.Error())
 	}
 	// An apply request the agent did not take, or stopped speaking of,

@@ -104,6 +104,14 @@ func (q queries) DeleteConfigImport(a0 context.Context, a1 string, a2 string) (b
 	return q.q.DeleteConfigImport(a0, a1, a2)
 }
 
+func (q queries) DeleteExpiredLoginTokens(a0 context.Context, a1 int64) ([]string, error) {
+	if err := q.s.step(Statement, "DeleteExpiredLoginTokens"); err != nil {
+		var zero []string
+		return zero, err
+	}
+	return q.q.DeleteExpiredLoginTokens(a0, a1)
+}
+
 func (q queries) DeleteExpiredSessions(a0 context.Context, a1 int64, a2 int64) (int64, error) {
 	if err := q.s.step(Statement, "DeleteExpiredSessions"); err != nil {
 		var zero int64

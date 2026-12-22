@@ -10,6 +10,33 @@ import (
 	"database/sql"
 )
 
+const deleteExpiredLoginTokens = `-- name: DeleteExpiredLoginTokens :many
+DELETE FROM tokens WHERE kind = 'login' AND expires_at <= $1 RETURNING id
+`
+
+func (q *Queries) DeleteExpiredLoginTokens(ctx context.Context, now int64) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, deleteExpiredLoginTokens, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteExpiredSessions = `-- name: DeleteExpiredSessions :execrows
 DELETE FROM sessions WHERE expires_at <= $1 OR last_seen_at <= $2
 `

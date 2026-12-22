@@ -1449,6 +1449,10 @@ type Queries interface {
 	ListTokensOfUser(ctx context.Context, userID string) ([]Token, error)
 	TouchToken(ctx context.Context, id string, at int64) (bool, error)
 	DeleteToken(ctx context.Context, id string) (bool, error)
+	// DeleteExpiredLoginTokens deletes the tokens of the kind login that
+	// ended at or before now, and returns their ids. A token its owner
+	// made stays, expired, until the owner deletes it.
+	DeleteExpiredLoginTokens(ctx context.Context, now int64) ([]string, error)
 
 	InsertSession(ctx context.Context, s Session) error
 	GetSessionByHash(ctx context.Context, secretHash string) (Session, error)

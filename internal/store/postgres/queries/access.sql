@@ -76,6 +76,9 @@ UPDATE tokens SET last_used_at = $1 WHERE id = $2;
 -- name: DeleteToken :execrows
 DELETE FROM tokens WHERE id = $1;
 
+-- name: DeleteExpiredLoginTokens :many
+DELETE FROM tokens WHERE kind = 'login' AND expires_at <= sqlc.arg(now) RETURNING id;
+
 -- name: InsertSession :exec
 INSERT INTO sessions (id, secret_hash, user_id, created_at, expires_at, last_seen_at)
 VALUES ($1, $2, $3, $4, $5, $6);

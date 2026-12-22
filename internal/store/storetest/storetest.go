@@ -2103,6 +2103,19 @@ func Run(t *testing.T, d Dialect) {
 				q.PutIdempotencyKey(ctx, store.IdempotencyKey{Scope: "s", Key: "new", CreatedAt: 99}))
 		})
 		write(t, s, func(q store.Queries) error {
+			// A login token that ends at the time given has ended.
+			for _, k := range []store.Token{
+				{ID: "tk-ended", Kind: store.TokenKindLogin, ExpiresAt: 100}, {ID: "tk-works", Kind: store.TokenKindLogin, ExpiresAt: 101},
+				{ID: "tk-api", Kind: "api", ExpiresAt: 1},
+			} {
+				k.SecretHash, k.Role, k.Scope, k.ClusterIds, k.CreatedBy = "h-"+k.ID, "viewer", "fleet", "[]", "us-1"
+				if err := q.InsertToken(ctx, k); err != nil {
+					return err
+				}
+			}
+			if ids, err := q.DeleteExpiredLoginTokens(ctx, 100); err != nil || !slices.Equal(ids, []string{"tk-ended"}) {
+				t.Errorf("login tokens deleted: %v, %v", ids, err)
+			}
 			if n, err := q.DeleteExpiredSessions(ctx, 100, 60); err != nil || n != 2 {
 				t.Errorf("sessions deleted: %d, %v", n, err)
 			}
