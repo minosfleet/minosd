@@ -1223,7 +1223,11 @@ func runDetach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			fmt.Fprintf(stderr, "note: %s\n", n)
 		}
 	}
-	if clusterID != "" {
+	if clusterID != "" && len(taken) > 0 && !plan.FoundAttach() {
+		// Nothing of attach's was there, and the id could not be checked:
+		// the kube context may name another cluster.
+		fmt.Fprintf(stderr, "note: nothing of attach's was found in this cluster, so the record files of %s are not marked as detached. Check that the kube context %s names that cluster.\n", clusterID, c.kubeContext)
+	} else if clusterID != "" {
 		// A later detach --cluster-id takes only what a later attach
 		// writes.
 		marked, err := attach.MarkDetached(clusterID, taken)

@@ -863,7 +863,7 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 		if err := a.applyChange(ctx, d.Node.Address, d.Change); err != nil {
 			var changed *featureChangedError
 			if errors.As(err, &changed) {
-				return fmt.Errorf("%w; run attach again, which decides on what is there now. %s", err, notStarted)
+				return fmt.Errorf("%w; run attach again, which decides on what is there now. The record of attach was written before the machines are changed and names this one as switched on by attach: a detach by it switches the feature off there when it finds it exactly as attach writes it. %s", err, notStarted)
 			}
 			return fmt.Errorf("%w. %s", err, notStarted)
 		}

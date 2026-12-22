@@ -592,6 +592,9 @@ func (a *Access) manageOn(ctx context.Context, rbac []byte, mode string, w io.Wr
 	undoSaying = func(cause error, stays string) error {
 		// What ended ctx, an interrupt or a deadline, does not keep the
 		// rights this run created with the agent.
+		if ctx.Err() != nil {
+			fmt.Fprintf(a.notices(w), "Interrupted: taking back the rights this run gave the agent. This takes at most %s; let it end.\n", undoFor)
+		}
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), undoFor)
 		defer cancel()
 		now, err := present(ctx)

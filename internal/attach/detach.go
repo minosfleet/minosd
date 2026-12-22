@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 )
@@ -853,6 +854,14 @@ func dependents(entries []Entry) []Entry {
 		}
 	}
 	return out
+}
+
+// FoundAttach says that the plan found something of attach's in the cluster:
+// its namespace, its record, an object outside the namespace, or a machine
+// whose configuration detach puts back. Without any, detach has nothing to
+// do there.
+func (p *Plan) FoundAttach() bool {
+	return p.NamespaceExists || p.RecordExists || len(p.Outside) > 0 || len(p.ClusterWide) > 0 || slices.ContainsFunc(p.Config, func(c NodeConfig) bool { return c.Remove })
 }
 
 // Notices returns what a reader of a detach that ended well must still

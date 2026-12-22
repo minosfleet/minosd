@@ -1424,7 +1424,7 @@ func TestAttachDoesNotEditWhatWasSwitchedOnMeanwhile(t *testing.T) {
 			}
 			err := a.Apply(context.Background(), m, dir, &bytes.Buffer{})
 			if err == nil || !strings.Contains(err.Error(), "the Talos configuration of "+cp1+" was changed by someone else after it was read") ||
-				!strings.Contains(err.Error(), `namespaces ["ci"]`) || !strings.Contains(err.Error(), "run attach again") {
+				!strings.Contains(err.Error(), `namespaces ["ci"]`) || !strings.Contains(err.Error(), "run attach again") || !strings.Contains(err.Error(), "names this one as switched on by attach") {
 				t.Errorf("attach: %v", err)
 			}
 			if got, want := f.state(cp1).String(), `on, roles ["os:reader"], namespaces ["ci"]`; got != want || len(talosChanges(f)) != 0 {
