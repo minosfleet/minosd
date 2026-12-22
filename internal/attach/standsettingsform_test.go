@@ -491,7 +491,11 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 
 	// 3a. That apply reverted, then the revert's own apply.
 	back := e2eSettingsReturn{e2eSettingsRun: r, held: held, matching: matching,
-		apply: func(what string, version int64) client.ApplyRequest { applied(what, version); return last }}
+		apply: func(what string, version int64) client.ApplyRequest {
+			fresh(what, version, time.Time{}) // the hub takes no apply of settings before their comparison
+			applied(what, version)
+			return last
+		}}
 	back.reverted(t, last, text, withSysctl)
 
 	// 3b. A value Talos's base gives (hostDNS.forwardKubeDNSToHost, true)
