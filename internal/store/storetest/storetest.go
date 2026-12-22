@@ -1291,6 +1291,76 @@ func Run(t *testing.T, d Dialect) {
 		}
 	})
 
+	t.Run("a report set aside is no report, stays until the machine's next one, and goes with its machine", func(t *testing.T) {
+		s := d.Open(t)
+		ctx := context.Background()
+		r := func(machine string, version int64) store.IntentReport {
+			return store.IntentReport{MachineID: machine, ClusterID: "cl-1", IntentVersion: version, IntentDigest: "sha256:" + strings.Repeat("a", 64), TalosVersion: "v1.14.6",
+				ReportedAt: 5 + version, Paths: `[{"document":"v1alpha1","path":"machine.a","state":"differs"}]`, UnnamedExtra: 1, Reached: `["ly-1"]`, ValuesDigest: "0123456789abcdef:" + strings.Repeat("c", 64)}
+		}
+		held := func(when string, reports, aside []store.IntentReport) {
+			t.Helper()
+			read(t, s, func(q store.Queries) error {
+				got, err := q.ListIntentReports(ctx, "cl-1")
+				if err != nil || !slices.Equal(got, reports) {
+					t.Errorf("%s: the reports: %+v, %v, want %+v", when, got, err, reports)
+				}
+				got, err = q.ListIntentReportsAside(ctx, "cl-1")
+				if err != nil || !slices.Equal(got, aside) {
+					t.Errorf("%s: set aside: %+v, %v, want %+v", when, got, err, aside)
+				}
+				return nil
+			})
+		}
+		setAside := func(machine string, want bool) {
+			t.Helper()
+			write(t, s, func(q store.Queries) error {
+				moved, err := q.SetIntentReportAside(ctx, machine)
+				if err != nil || moved != want {
+					t.Errorf("set %s aside: %v, %v, want %v", machine, moved, err, want)
+				}
+				return nil
+			})
+		}
+		put := func(rs ...store.IntentReport) {
+			t.Helper()
+			write(t, s, func(q store.Queries) error {
+				for _, r := range rs {
+					if err := q.PutIntentReport(ctx, r); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+		}
+		write(t, s, func(q store.Queries) error {
+			return errors.Join(q.InsertCluster(ctx, cluster("cl-1", "one")), q.UpsertMachine(ctx, store.Machine{ID: "mc-1", ClusterID: "cl-1", Doc: "{}"}),
+				q.UpsertMachine(ctx, store.Machine{ID: "mc-2", ClusterID: "cl-1", Doc: "{}"}))
+		})
+		put(r("mc-1", 1), r("mc-2", 1))
+		setAside("mc-1", true)
+		held("one aside", []store.IntentReport{r("mc-2", 1)}, []store.IntentReport{r("mc-1", 1)})
+		setAside("mc-1", false)
+		held("aside again without a report", []store.IntentReport{r("mc-2", 1)}, []store.IntentReport{r("mc-1", 1)})
+		read(t, s, func(q store.Queries) error {
+			if got, err := q.GetIntentReportAside(ctx, "mc-1"); err != nil || got != r("mc-1", 1) {
+				t.Errorf("the one set aside: %+v, %v", got, err)
+			}
+			if _, err := q.GetIntentReportAside(ctx, "mc-2"); !errors.Is(err, store.ErrNotFound) {
+				t.Errorf("one never set aside: %v, want ErrNotFound", err)
+			}
+			return nil
+		})
+		put(r("mc-1", 2))
+		held("compared again", []store.IntentReport{r("mc-1", 2), r("mc-2", 1)}, nil)
+		setAside("mc-1", true)
+		setAside("mc-2", true)
+		write(t, s, func(q store.Queries) error { _, err := q.DeleteMachine(ctx, "mc-2"); return err })
+		held("a machine gone", nil, []store.IntentReport{r("mc-1", 2)})
+		write(t, s, func(q store.Queries) error { _, err := q.DeleteIntentReports(ctx, "cl-1"); return err })
+		held("the intent gone", nil, nil)
+	})
+
 	t.Run("apply requests read back as written, change, and go with their cluster", func(t *testing.T) {
 		s := d.Open(t)
 		ctx := context.Background()

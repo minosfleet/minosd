@@ -1389,7 +1389,16 @@ type Queries interface {
 	// DeleteIntentReports removes every report of a cluster: its intent
 	// was deleted.
 	DeleteIntentReports(ctx context.Context, clusterID string) (int64, error)
-	// DeleteIntentReport removes a machine's report: it is not compared.
+	// SetIntentReportAside moves a machine's report aside, over one set
+	// aside before: the machine could not be compared. The report is not
+	// read or listed any more; GetIntentReportAside and
+	// ListIntentReportsAside give it, until PutIntentReport of the machine
+	// or DeleteIntentReports of its cluster removes it. Without a report it
+	// does nothing, and one set aside before stays.
+	SetIntentReportAside(ctx context.Context, machineID string) (bool, error)
+	GetIntentReportAside(ctx context.Context, machineID string) (IntentReport, error)
+	ListIntentReportsAside(ctx context.Context, clusterID string) ([]IntentReport, error)
+	// DeleteIntentReport removes a machine's report.
 	DeleteIntentReport(ctx context.Context, machineID string) (bool, error)
 
 	UpsertClusterObserved(ctx context.Context, o ClusterObserved) error

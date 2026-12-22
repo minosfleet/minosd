@@ -381,7 +381,35 @@ func (a queries) NextClusterIntentVersion(ctx context.Context, clusterID string)
 }
 
 func (a queries) PutIntentReport(ctx context.Context, r store.IntentReport) error {
-	return wrap(a.q.PutIntentReport(ctx, db.PutIntentReportParams(r)))
+	if err := a.q.PutIntentReport(ctx, db.PutIntentReportParams(r)); err != nil {
+		return wrap(err)
+	}
+	_, err := a.q.DeleteIntentReportAside(ctx, r.MachineID)
+	return wrap(err)
+}
+
+func (a queries) SetIntentReportAside(ctx context.Context, machineID string) (bool, error) {
+	if err := a.q.PutIntentReportAside(ctx, machineID); err != nil {
+		return false, wrap(err)
+	}
+	return found(a.q.DeleteIntentReport(ctx, machineID))
+}
+
+func (a queries) GetIntentReportAside(ctx context.Context, machineID string) (store.IntentReport, error) {
+	r, err := a.q.GetIntentReportAside(ctx, machineID)
+	return store.IntentReport(r), wrap(err)
+}
+
+func (a queries) ListIntentReportsAside(ctx context.Context, clusterID string) ([]store.IntentReport, error) {
+	rows, err := a.q.ListIntentReportsAside(ctx, clusterID)
+	if err != nil {
+		return nil, wrap(err)
+	}
+	out := make([]store.IntentReport, len(rows))
+	for i, r := range rows {
+		out[i] = store.IntentReport(r)
+	}
+	return out, nil
 }
 
 func (a queries) GetIntentReport(ctx context.Context, machineID string) (store.IntentReport, error) {
@@ -406,6 +434,9 @@ func (a queries) DeleteIntentReport(ctx context.Context, machineID string) (bool
 }
 
 func (a queries) DeleteIntentReports(ctx context.Context, clusterID string) (int64, error) {
+	if _, err := a.q.DeleteIntentReportsAside(ctx, clusterID); err != nil {
+		return 0, wrap(err)
+	}
 	n, err := a.q.DeleteIntentReports(ctx, clusterID)
 	return n, wrap(err)
 }
