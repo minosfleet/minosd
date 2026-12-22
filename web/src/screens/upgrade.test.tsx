@@ -1067,7 +1067,7 @@ describe("an upgrade's page", () => {
     const row = within(table).getByText("failed").closest("tr");
     expect(row?.textContent).not.toContain("read from this control plane");
     expect(row?.textContent).toContain("the last control plane the sync was tried from");
-    expect(row?.textContent).toContain("the manifests of a control plane, or the inventory, could not be read");
+    expect(row?.textContent).toContain("a control plane, its manifests or the inventory could not be read");
   });
 
   it("an object kept for want of an inventory annotation: the card gives the command that deletes it and the one that keeps it", async () => {

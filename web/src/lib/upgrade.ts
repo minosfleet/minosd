@@ -975,7 +975,7 @@ const MACHINE_REASON: Record<string, string> = {
   removedApisInUse: "the cluster holds objects of an API the version removes",
   preCheckUnread: "the checks of the minor step could not be read",
   manifestsOutsideSync: "a bootstrap manifest is of a kind the sync does not change",
-  manifestsUnread: "the manifests of a control plane, or the inventory, could not be read",
+  manifestsUnread: "a control plane, its manifests or the inventory could not be read",
   manifestsDiffer: "the control planes render different bootstrap manifests",
   imageRepositoryNotChecked: "an image is not of the repository whose signatures the agent checks: upgrade with talosctl upgrade-k8s",
   imageNotFound: "the registry has no image of the version",
