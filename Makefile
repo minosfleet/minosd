@@ -1766,6 +1766,14 @@ stand-e2e-line: $(TALOSCTL_113) $(TALOSCTL_114)
 	  MINOSD_E2E_CLIENTS="$(abspath $(E2E_LINE_WORK)/clients)" MINOSD_E2E_LINE_AGENT="$(E2E_LINE_AGENT)" MINOSD_E2E_LINE_MANAGE="$(E2E_LINE_MANAGE)" \
 	  $(abspath $(E2E_LINE_WORK)/attach.test) -test.count=1 -test.v -test.timeout 45m -test.run '^TestStandAttachLine$$'
 
+# A run of stand-e2e that was killed leaves its registry container, and the
+# next run stops at it and names it. This removes that one container and
+# nothing else: make stand-e2e-registry-rm REGISTRY=minosd-registry-<run>
+stand-e2e-registry-rm:
+	@echo "$(REGISTRY)" | grep -Eq '^minosd-registry-[0-9a-f]{8}$$' || { echo "stand-e2e-registry-rm: REGISTRY is the name a stopped run said: minosd-registry- and 8 hex digits"; exit 2; }
+	docker inspect --format '{{.Name}} {{.Config.Image}} started {{.State.StartedAt}}' "$(REGISTRY)"
+	docker rm --force --volumes "$(REGISTRY)"
+
 stand-e2e: $(TALOSCTL_113) $(TALOSCTL_114) build agent-image-build $(if $(E2E_APPLY)$(E2E_UPGRADE)$(E2E_KUBE)$(E2E_SCEN_KUBE)$(E2E_SCEN_TALOS),agent-manage-image-build)
 	mkdir -p $(E2E_WORK)
 	CGO_ENABLED=0 go build -o $(E2E_WORK)/minosctl ./cmd/minosctl
