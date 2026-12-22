@@ -143,12 +143,13 @@ setting `apply` at `onRequest`. The console shows both as the
 2. Control planes go first, one at a time, then one worker alone, then the
    rest one at a time or in batches (`workersAtOnce`).
 3. Each machine gets the intent patched into its running configuration
-   and applied in Talos's **try** mode, which Talos reverts by itself
+   and applied in Talos's **try** mode, which Talos reverts
    after 2.5 minutes (5 when a control-plane component restarts).
 4. The agent reads **health gates** until they pass three times in a row:
-   machine and kubelet healthy; on control planes, etcd healthy and the
-   API server answering `/readyz`. Every control plane is
-   gated again before each control plane and each batch.
+   machine and kubelet healthy, both taking fresh connections; on control
+   planes, etcd healthy and the API server answering `/readyz`. Every
+   control plane is gated again before each control plane and each batch.
+   A gate missed before a change is read again for 80 seconds, then named.
 5. If the gates pass, the configuration is kept (no-reboot mode). If not,
    Talos rolls the try back and the rollout stops.
 
@@ -175,8 +176,6 @@ acknowledged (`acknowledgedWarnings`), or the hub answers 409.
 | `createdOnlyIfMissing` | existing objects stay |
 | `noEffect` | ignored once installed |
 | `notTriedByMinosd` | unclassified |
-
-Fresh Talos and kubelet connections are gates too.
 
 **Gates read Talos and Kubernetes, not workloads** (a label that moves
 a workload passes them): workers go one at a time by default.
@@ -208,8 +207,7 @@ overwrite its change, or be overwritten: Talos has no locking.
 An upgrade request moves Talos (kind `talos`) or Kubernetes (kind
 `kubernetes`) to a version: control planes one at a time, one worker
 alone, then the rest. Before a step on the machine the agent runs on, the
-agent hands the request to its standby pod on another node, which goes on
-in the same order; with no standby ready, that machine goes last. A cluster of two
+agent hands the request to its standby pod on another node; with none ready, that machine goes last. A cluster of two
 control planes needs `allowTwoControlPlanes`. Only one upgrade, apply or
 agent update is open per cluster.
 

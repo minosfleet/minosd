@@ -75,7 +75,9 @@ type fnode struct {
 	// sickReadsAfterKeep: so many reads of the machine's status after a
 	// configuration was kept fail the gates, and the reads after them pass.
 	sickReadsAfterKeep int
-	statusReads        int // reads of the machine's status
+	// sickReads: so many next reads of the machine's status fail.
+	sickReads   int
+	statusReads int // reads of the machine's status
 	// sickPattern, when not empty, is the machine's status read by read,
 	// repeated: 'x' fails the gates, any other letter passes.
 	sickPattern string
@@ -321,6 +323,10 @@ func (f *fake) sick(n *fnode) bool {
 		return true
 	}
 	if n.sickPattern != "" && n.statusReads > 0 && n.sickPattern[(n.statusReads-1)%len(n.sickPattern)] == 'x' {
+		return true
+	}
+	if n.sickReads > 0 {
+		n.sickReads--
 		return true
 	}
 	if n.kept && n.sickReadsAfterKeep > 0 {

@@ -4451,6 +4451,13 @@ export interface MachineUpgradeProgress {
      * @pattern ^[a-zA-Z]{1,64}$
      */
   reason?: string;
+  /** When a health gate stopped the machine: the gate that did not pass. Absent from an older agent. */
+  gate?: ApplyGate;
+  /**
+     * When a health gate stopped the machine: the address of the machine the gate read, when it read one.
+     * @maxLength 64
+     */
+  gateMachine?: string;
   /**
      * The version the machine ran before it was upgraded: Talos's for a Talos upgrade; for a
      * Kubernetes upgrade, the lowest of its API server's, controller manager's, scheduler's and

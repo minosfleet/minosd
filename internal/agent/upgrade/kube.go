@@ -886,13 +886,20 @@ func (r *run) change(ctx context.Context, en *entry, ch kubeChange) bool {
 		}
 		var hb time.Time
 		if ch.c == compKubelet {
-			rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
-			k, err := e.cfg.Nodes.Kubelet(rctx, Machine{Address: en.addr, Hostname: en.hostname})
-			cancel()
-			if err != nil {
-				return r.fail(en, Failed, r.calledOffOr(ctx, ReasonNotHealthy))
+			why, g, _ := r.checkSettled(ctx, en, func() (Reason, failedGate) {
+				rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+				defer cancel()
+				k, err := e.cfg.Nodes.Kubelet(rctx, Machine{Address: en.addr, Hostname: en.hostname})
+				if err != nil {
+					return ReasonNotHealthy, failedGate{gate: gateAPIRefused}
+				}
+				hb = k.Heartbeat
+				return "", failedGate{}
+			})
+			if why != "" {
+				r.failedAt(en, g)
+				return r.fail(en, Failed, r.calledOffOr(ctx, why))
 			}
-			hb = k.Heartbeat
 		}
 		// Read again right before the try: a configuration changed since
 		// it was read would be overwritten by it.
@@ -1193,30 +1200,32 @@ func (r *run) kubeGates(ctx context.Context, en *entry, ch kubeChange, heartbeat
 	e := r.e
 	passed := 0
 	var w watched
+	var last failedGate
 	for {
-		ok := false
+		g := failedGate{gate: gateUnreachable}
 		if t, err := e.cfg.Open(ctx); err == nil {
 			signal := ""
 			if watch {
 				signal = r.terminal(ctx, t, en, ch, &w)
 			}
 			if signal == "" {
-				ok = r.kubeGateOnce(ctx, t, en, ch, heartbeat)
+				g = r.kubeGateOnce(ctx, t, en, ch, heartbeat)
 			}
 			t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
 			if signal != "" {
 				return false, signal
 			}
 		}
-		if ok {
+		if g.gate == "" {
 			passed++
 			if passed >= e.cfg.Stable {
 				return true, ""
 			}
 		} else {
-			passed = 0
+			passed, last = 0, g
 		}
 		if !e.cfg.Now().Add(e.cfg.Poll).Before(until) || !r.live() {
+			r.failedAt(en, last)
 			return false, ""
 		}
 		if err := e.cfg.Sleep(ctx, e.cfg.Poll); err != nil {
@@ -1487,16 +1496,10 @@ func (r *run) restoreNotHeard(cs Configs, en *entry, rec *tried) bool {
 // answering the agent, and the field's own: a static pod that runs the
 // target and is Ready; a kubelet Talos runs on the target, whose Node says
 // the target and Ready with a heartbeat after heartbeat.
-func (r *run) kubeGateOnce(ctx context.Context, t Talos, en *entry, ch kubeChange, heartbeat time.Time) bool {
+func (r *run) kubeGateOnce(ctx context.Context, t Talos, en *entry, ch kubeChange, heartbeat time.Time) failedGate {
 	e := r.e
-	cps := r.controlPlanes()
-	if !e.check(ctx, t, en, cps) {
-		return false
-	}
-	for _, cp := range cps {
-		if cp != en && !e.check(ctx, t, cp, cps) {
-			return false
-		}
+	if g := r.everyGate(ctx, t, en); g.gate != "" {
+		return g
 	}
 	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
 	defer cancel()
@@ -1505,7 +1508,7 @@ func (r *run) kubeGateOnce(ctx context.Context, t Talos, en *entry, ch kubeChang
 	case ch.c.pod != "":
 		pods, err := t.StaticPodStatuses(rctx, en.addr)
 		if err != nil {
-			return false
+			return failedGate{gatePod, en.addr}
 		}
 		found := false
 		for _, p := range pods {
@@ -1513,29 +1516,29 @@ func (r *run) kubeGateOnce(ctx context.Context, t Talos, en *entry, ch kubeChang
 				continue
 			}
 			if !p.Ready || len(p.Images) == 0 {
-				return false
+				return failedGate{gatePod, en.addr}
 			}
 			for _, image := range p.Images {
 				if imageVersion(image) != target {
-					return false
+					return failedGate{gatePod, en.addr}
 				}
 			}
 			found = true
 		}
 		if !found {
-			return false
+			return failedGate{gatePod, en.addr}
 		}
 	case ch.c == compKubelet:
 		image, err := t.KubeletImage(rctx, en.addr)
 		if err != nil || imageVersion(image) != target {
-			return false
+			return failedGate{gateKubelet, en.addr}
 		}
 		k, err := e.cfg.Nodes.Kubelet(rctx, Machine{Address: en.addr, Hostname: en.hostname})
 		if err != nil || k.Version != target || !k.Ready || !k.Heartbeat.After(heartbeat) {
-			return false
+			return failedGate{gateKubelet, en.addr}
 		}
 	}
-	return e.cfg.APIAnswers(rctx) == nil
+	return r.apiGate(rctx)
 }
 
 // kubeFirst moves, before any kubelet, the static pods of every chosen

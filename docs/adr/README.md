@@ -224,5 +224,6 @@ later record that amends one is named in its "Later" paragraph.
 | [0221](0221-a-dependency-licence-is-a-text-someone-has-read.md) | A dependency's licence is a text someone has read | 2026-12-22 | accepted |
 | [0222](0222-a-hand-change-is-asked-for-in-every-form.md) | A hand change is asked for in every form, whichever way its layer selects | 2026-12-22 | accepted |
 | [0223](0223-an-apply-is-bound-to-the-values-its-machines-were-compared-with.md) | An apply is bound to the values its machines were compared with | 2026-12-22 | accepted |
+| [0224](0224-a-gate-before-a-change-settles-and-is-named.md) | A gate before a change settles, and an upgrade names the one that failed | 2026-12-22 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |

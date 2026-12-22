@@ -1437,26 +1437,36 @@ func (e *Engine) machine(ctx context.Context, tg target, cps []target, w want, p
 		e.note(tg.addr, LogStep{Kind: StepChecksBefore, Outcome: OutcomeFailed, Reason: ReasonNotHealthy, Gate: f.gate, GateMachine: f.machine})
 		return e.end(ctx, r, Refused, ReasonNotHealthy)
 	}
+	waited := false
 	if tg.controlPlane {
-		ok, f, waited := e.controlPlanesSettled(ctx, cps, tg.addr)
-		if ok && waited {
-			// The wait may have outlasted the run's term: it is asked
-			// again, as before a batch, and every control plane is read
-			// once more after it, right before this machine's own gates.
-			if e.proceed != nil {
-				if err := e.proceed(ctx); err != nil {
-					return refuse(StepChecksBefore, ReasonCanceled)
-				}
-			}
-			f = e.controlPlanesCheck(ctx, cps)
-			ok = f.gate == ""
-		}
+		ok, f, again := e.controlPlanesSettled(ctx, cps, tg.addr)
 		if !ok {
 			return notHealthy(f)
 		}
+		waited = again
 	}
-	if g, at := e.check(ctx, t, tg, cps); g != "" {
-		return notHealthy(failedGate{g, at})
+	// The machine itself, the same way: one look that fails is no reason to
+	// stop a rollout half-way, a machine still sick at the end of the
+	// settling time is.
+	ok, f, again := e.settled(ctx, tg.addr, func() failedGate { return e.machineCheck(ctx, tg, cps) })
+	if !ok {
+		return notHealthy(f)
+	}
+	if waited || again {
+		// The wait may have outlasted the run's term: it is asked again,
+		// as before a batch, and every control plane and the machine are
+		// read once more after it.
+		if e.proceed != nil {
+			if err := e.proceed(ctx); err != nil {
+				return refuse(StepChecksBefore, ReasonCanceled)
+			}
+		}
+		if f = e.controlPlanesCheck(ctx, cps); f.gate == "" {
+			f = e.machineCheck(ctx, tg, cps)
+		}
+		if f.gate != "" {
+			return notHealthy(f)
+		}
 	}
 	// A layer by keys reaches this machine: the keys must still give it
 	// alone now, at its turn, not only when the rollout began.
@@ -2069,25 +2079,30 @@ func (e *Engine) stillHealthy(ctx context.Context, tg target, cps []target) fail
 }
 
 // controlPlanesSettled is the gate of every control plane before a batch
-// of workers and before each control plane's own gates (before names
-// which, for the log: "workers" or the control plane's address). A first
-// read that passes passes. A read that does not is not final: a control
-// plane just confirmed can miss one read on a loaded machine. The gate
-// then reads every control plane afresh each Poll, as a machine's gates do
-// after its try, and passes only after Stable reads in a row, each read
+// of workers and before each control plane's own gates (settled).
+func (e *Engine) controlPlanesSettled(ctx context.Context, cps []target, before string) (healthy bool, failed failedGate, waited bool) {
+	return e.settled(ctx, before, func() failedGate { return e.controlPlanesCheck(ctx, cps) })
+}
+
+// settled is a gate read before a change: read is one look at it, before
+// names what is waited for ("workers" or a machine's address), for the
+// log. A first look that passes passes. A look that does not is not final:
+// a machine can miss one read, a control plane just confirmed most of all.
+// The gate is then read afresh each Poll, as a machine's gates are after
+// its try, and passes only after Stable reads in a row, each read
 // begun within the settling time (Settle) from its first read; past it, or
 // when the run is called off, it does not pass, and failed is the last
 // gate that did not pass. waited says that it read more than once: the
-// caller then asks the run's term again and reads every control plane once
-// more after it.
-func (e *Engine) controlPlanesSettled(ctx context.Context, cps []target, before string) (healthy bool, failed failedGate, waited bool) {
+// caller then asks the run's term again and reads the gate once more after
+// it.
+func (e *Engine) settled(ctx context.Context, before string, read func() failedGate) (healthy bool, failed failedGate, waited bool) {
 	deadline := e.cfg.Now().Add(e.cfg.Settle)
 	need, passed := 1, 0
 	for {
 		if ctx.Err() != nil {
 			return false, failed, waited
 		}
-		f := e.controlPlanesCheck(ctx, cps)
+		f := read()
 		if f.gate == "" {
 			passed++
 			if passed >= need {
@@ -2095,7 +2110,7 @@ func (e *Engine) controlPlanesSettled(ctx context.Context, cps []target, before 
 			}
 		} else {
 			if need == 1 {
-				e.cfg.Log.Info("agent: apply: a control plane did not pass the gate; reading again within the settling time",
+				e.cfg.Log.Info("agent: apply: a machine did not pass the gate; reading again within the settling time",
 					"before", before, "gate", f.gate, "machine", f.machine, "settle", e.cfg.Settle)
 			}
 			need, passed, failed = e.cfg.Stable, 0, f
@@ -2124,6 +2139,18 @@ func (e *Engine) controlPlanesCheck(ctx context.Context, cps []target) failedGat
 		}
 	}
 	return failedGate{}
+}
+
+// machineCheck is one read of the gates of a machine, over a connection
+// of its own.
+func (e *Engine) machineCheck(ctx context.Context, tg target, cps []target) failedGate {
+	t, err := e.cfg.Open(ctx)
+	if err != nil {
+		return failedGate{GateUnreachable, tg.addr}
+	}
+	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+	g, at := e.check(ctx, t, tg, cps)
+	return failedGate{g, at}
 }
 
 // healthy is one read of the gates of a machine.

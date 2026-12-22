@@ -26,6 +26,7 @@ import {
   machineChips,
   machineMark,
   machineReasonWords,
+  machineWhy,
   machineState,
   manifestsLeft,
   manifestsMark,
@@ -167,6 +168,16 @@ describe("the words of each closed list", () => {
     for (const r of ["schematicUnknown", "extensionsNoSchematic", "schematicNotAcknowledged", "schematicNotExtensionsOnly", "ownSchematicNotExtensionsOnly", "stockOtherArch", "notFactory", "secureBoot", "platformUnknown", "installerNotFound"]) {
       expect(machineReasonWords(r), r).not.toBe(r);
     }
+  });
+});
+
+describe("why a machine stopped", () => {
+  const host = (a: string) => (a === "10.5.0.3" ? "cp-2" : a);
+  it("names the gate that did not pass and the machine it read", () => {
+    expect(machineWhy({ reason: "gatesFailed", gate: "etcdMemberUnhealthy", gateMachine: "10.5.0.3" }, host)).toBe("a health gate did not pass: cp-2 etcd member not healthy");
+    expect(machineWhy({ reason: "gatesFailed", gate: "kubernetesApiRefused" }, host)).toBe("a health gate did not pass: the Kubernetes API did not answer the agent");
+    expect(machineWhy({ reason: "gatesFailed" }, host)).toBe("a health gate did not pass");
+    expect(machineWhy({}, host)).toBe("");
   });
 });
 

@@ -7285,6 +7285,12 @@ type MachineUpgradeProgress struct {
 	// kubelet's.
 	FromVersion *string `json:"fromVersion,omitempty"`
 
+	// Gate When a health gate stopped the machine: the gate that did not pass. Absent from an older agent.
+	Gate *ApplyGate `json:"gate,omitempty"`
+
+	// GateMachine When a health gate stopped the machine: the address of the machine the gate read, when it read one.
+	GateMachine *string `json:"gateMachine,omitempty"`
+
 	// HeldUntil While the request runs and waits for the holds of this machine, by the agent's clock: when the
 	// agent stops waiting. Before the machine's cordon (reason drainHeld) the node is untouched; in its
 	// drain (state draining) the agent then gives back the cordon it made. Either way the machine

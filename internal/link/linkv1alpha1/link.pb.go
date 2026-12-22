@@ -6605,8 +6605,14 @@ type UpgradeMachineStep struct {
 	// microseconds since the Unix epoch by the agent's clock; 0 otherwise.
 	// A hub that does not know the field ignores it.
 	HeldUntilMicros int64 `protobuf:"varint,12,opt,name=held_until_micros,json=heldUntilMicros,proto3" json:"held_until_micros,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// For a machine a health gate stopped: one word of the closed list of
+	// gates (ApplyLogStep.gate), and the address of the machine the gate
+	// read, when it read one. Empty otherwise. A hub leaves a word it does
+	// not know out of what it keeps, and does not refuse the report for it.
+	Gate          string `protobuf:"bytes,13,opt,name=gate,proto3" json:"gate,omitempty"`
+	GateMachine   string `protobuf:"bytes,14,opt,name=gate_machine,json=gateMachine,proto3" json:"gate_machine,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UpgradeMachineStep) Reset() {
@@ -6721,6 +6727,20 @@ func (x *UpgradeMachineStep) GetHeldUntilMicros() int64 {
 		return x.HeldUntilMicros
 	}
 	return 0
+}
+
+func (x *UpgradeMachineStep) GetGate() string {
+	if x != nil {
+		return x.Gate
+	}
+	return ""
+}
+
+func (x *UpgradeMachineStep) GetGateMachine() string {
+	if x != nil {
+		return x.GateMachine
+	}
+	return ""
 }
 
 // A pod a drain evicted whose volume only its node can mount: names only.
@@ -8933,7 +8953,7 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x12AgentUpdateUnknown\"\x8a\x01\n" +
 	"\rStoredObjects\x12>\n" +
 	"\aobjects\x18\x01 \x03(\v2$.minosd.link.v1alpha1.ObservedObjectR\aobjects\x129\n" +
-	"\bproblems\x18\x02 \x03(\v2\x1d.minosd.link.v1alpha1.ProblemR\bproblems\"\xd3\x03\n" +
+	"\bproblems\x18\x02 \x03(\v2\x1d.minosd.link.v1alpha1.ProblemR\bproblems\"\x8a\x04\n" +
 	"\x12UpgradeMachineStep\x12\x18\n" +
 	"\amachine\x18\x01 \x01(\tR\amachine\x12#\n" +
 	"\rcontrol_plane\x18\x02 \x01(\bR\fcontrolPlane\x12\x14\n" +
@@ -8947,7 +8967,9 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x05holds\x18\n" +
 	" \x03(\v2\x1f.minosd.link.v1alpha1.DrainHoldR\x05holds\x12:\n" +
 	"\awaiting\x18\v \x03(\v2 .minosd.link.v1alpha1.WaitingPodR\awaiting\x12*\n" +
-	"\x11held_until_micros\x18\f \x01(\x03R\x0fheldUntilMicros\"\xb8\x01\n" +
+	"\x11held_until_micros\x18\f \x01(\x03R\x0fheldUntilMicros\x12\x12\n" +
+	"\x04gate\x18\r \x01(\tR\x04gate\x12!\n" +
+	"\fgate_machine\x18\x0e \x01(\tR\vgateMachine\"\xb8\x01\n" +
 	"\n" +
 	"WaitingPod\x12\x1c\n" +
 	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12\x12\n" +

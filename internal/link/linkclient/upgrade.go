@@ -489,6 +489,9 @@ type UpgradeMachineStep struct {
 	// HeldUntil is, while the run waits for the holds it names, when it
 	// stops waiting and pauses on them; zero otherwise.
 	HeldUntil time.Time
+	// Gate is, for a machine a gate stopped, the gate's word, and
+	// GateMachine the address of the machine it read, when it read one.
+	Gate, GateMachine string
 }
 
 // UpgradeManifestsStep is a Kubernetes request's bootstrap manifests
@@ -583,7 +586,8 @@ func (c *Client) ReportUpgrade(ctx context.Context, epoch uint64, stream string,
 		}
 		req.Machines = append(req.Machines, &linkv1alpha1.UpgradeMachineStep{Machine: m.Machine, ControlPlane: m.ControlPlane,
 			State: m.State, Reason: m.Reason, FromVersion: m.FromVersion, StartedMicros: micros(m.Started), EndedMicros: micros(m.Ended),
-			InstalledDigest: m.InstalledDigest, NodeUid: m.NodeUID, Holds: holds, Waiting: waiting, HeldUntilMicros: micros(m.HeldUntil)})
+			InstalledDigest: m.InstalledDigest, NodeUid: m.NodeUID, Holds: holds, Waiting: waiting, HeldUntilMicros: micros(m.HeldUntil),
+			Gate: m.Gate, GateMachine: m.GateMachine})
 	}
 	ctx, try := newAttempt(ctx)
 	resp, err := c.link.UpgradeProgress(ctx, connect.NewRequest(req))

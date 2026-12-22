@@ -21,6 +21,7 @@ import type {
   UpgradeStep,
   UpgradeTarget,
 } from "../api/gen/minosd.schemas";
+import { gateText } from "./apply";
 import { batchSize } from "./applyStart";
 import { isHostName, isIPv4, isIPv6 } from "./commands";
 import { count, plural } from "./format";
@@ -994,6 +995,12 @@ const MACHINE_REASON: Record<string, string> = {
 /** A machine's reason in words; an unknown word is said as it is. */
 export function machineReasonWords(reason: string | undefined): string {
   return reason ? (MACHINE_REASON[reason] ?? reason) : "";
+}
+
+/** Why a machine is in its state: its reason, and the health gate that did not pass with the machine it read. */
+export function machineWhy(m: Pick<MachineUpgradeProgress, "reason" | "gate" | "gateMachine">, host: (addr: string) => string): string {
+  const why = machineReasonWords(m.reason);
+  return m.gate ? `${why}${why ? ": " : ""}${gateText(m.gate, m.gateMachine, host)}` : why;
 }
 
 /** How far a request is: which machine of how many, and how many ended done. */

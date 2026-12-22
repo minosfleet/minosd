@@ -1563,6 +1563,12 @@ message UpgradeMachineStep {
   // microseconds since the Unix epoch by the agent's clock; 0 otherwise.
   // A hub that does not know the field ignores it.
   int64 held_until_micros = 12;
+  // For a machine a health gate stopped: one word of the closed list of
+  // gates (ApplyLogStep.gate), and the address of the machine the gate
+  // read, when it read one. Empty otherwise. A hub leaves a word it does
+  // not know out of what it keeps, and does not refuse the report for it.
+  string gate = 13;
+  string gate_machine = 14;
 }
 
 // A pod a drain evicted whose volume only its node can mount: names only.

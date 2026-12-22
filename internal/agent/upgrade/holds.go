@@ -222,8 +222,21 @@ func (r *run) settle(ctx context.Context, group []*entry) bool {
 		}
 		// The pause has no bound: what was read before these machines is
 		// read again before anything changes on them.
-		if why := r.gatesBefore(ctx, held[0]); why != "" {
-			r.heldEnds(held, r.calledOffOr(ctx, why))
+		why, g, waited := r.checkSettled(ctx, held[0], func() (Reason, failedGate) { return r.gatesBefore(ctx, held[0]) })
+		if why == "" && waited {
+			// The run's term is asked again after the wait, as before any
+			// machine.
+			if r.ctl.Proceed != nil && r.ctl.Proceed(ctx) != nil {
+				why = ReasonCanceled
+			} else {
+				why, g = r.gatesBefore(ctx, held[0])
+			}
+		}
+		if why != "" {
+			if why = r.calledOffOr(ctx, why); why != ReasonCanceled {
+				r.failedAt(held[0], g)
+			}
+			r.heldEnds(held, why)
 			return false
 		}
 		group = held
