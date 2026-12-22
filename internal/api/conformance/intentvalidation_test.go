@@ -65,7 +65,7 @@ func testIntentValidation(t *testing.T, h *harness) {
 
 	t.Run("a text is read in the form it names", func(t *testing.T) {
 		settings, whole := client.IntentFormSettings, client.IntentFormWhole
-		const removes = "machine:\n  sysctls:\n    a.b: !remove\n  nodeLabels:\n    tier: web\n"
+		const removes = "machine:\n  sysctls:\n    a.b: !remove\n  install:\n    wipe: !remove\n  nodeLabels:\n    tier: web\n"
 		resp := validate(t, cl.Id, client.IntentValidationRequest{Patches: removes})
 		wantStatus(t, "a tag of settings in patches", resp.StatusCode(), http.StatusUnprocessableEntity, resp.Body)
 		resp = validate(t, cl.Id, client.IntentValidationRequest{Patches: removes, Form: &settings})
