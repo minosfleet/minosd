@@ -225,3 +225,63 @@ func TestATakeoverNeverReportedGivesNoMoreTime(t *testing.T) {
 		t.Errorf("a request no session reported is %s %s past the bound from its move", st, why)
 	}
 }
+
+// A session that takes a request over and reaches no machine reports none:
+// its first report, and its end when it is refused. What the earlier
+// session said of the machines stays, so that the apply can be reverted,
+// and a later one is reverted to the version this one left, not to an
+// older one.
+func TestAReportThatNamesNoMachineKeepsWhatIsKnown(t *testing.T) {
+	// Versions 1 and 2, both applied, the second a minute after.
+	h, _ := revertHubOf(t, 0, func(h *chosenHub, _ map[string]string) { h.clock = h.clock.Add(time.Minute) }, confirmedSteps())
+	save := func(v int64, text string) string {
+		t.Helper()
+		h.clock = h.clock.Add(time.Minute)
+		resp, err := h.s.ReplaceClusterIntent(h.ctx, server.ReplaceClusterIntentRequestObject{ClusterId: "cl-1",
+			Params: server.ReplaceClusterIntentParams{IfMatch: h.etag()}, Body: &server.ReplaceClusterIntentJSONRequestBody{Patches: ptr(text)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := resp.(server.ReplaceClusterIntent200JSONResponse); !ok {
+			t.Fatalf("version %d was not saved: %#v", v, resp)
+		}
+		return h.made(h.createVersion(v)).Id
+	}
+	report := func(id string, phase linkv1alpha1.ApplyPhase, refused string, ms []*linkv1alpha1.MachineStep) {
+		t.Helper()
+		h.clock = h.clock.Add(time.Second)
+		if err := h.progress(&linkv1alpha1.ApplyProgressRequest{Epoch: 1, Stream: "s", Request: id, Phase: phase, Refused: refused, Machines: ms}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	earlier := func(id string) int64 {
+		t.Helper()
+		resp := h.revert(id, true)
+		dry, ok := resp.(server.RevertClusterIntent200JSONResponse)
+		if !ok {
+			t.Fatalf("the revert's dry run: %#v", resp)
+		}
+		return dry.Body.EarlierVersion
+	}
+
+	third := save(3, "machine:\n  nodeLabels:\n    example.com/apply: \"3\"\n")
+	h.offer()
+	report(third, linkv1alpha1.ApplyPhase_APPLY_PHASE_RUNNING, "", confirmedSteps())
+	report(third, linkv1alpha1.ApplyPhase_APPLY_PHASE_RUNNING, "", nil)
+	report(third, linkv1alpha1.ApplyPhase_APPLY_PHASE_ENDED, "unreachable", nil)
+	got := h.read(third)
+	if got.State != server.ApplyFailed || got.Reason == nil || *got.Reason != server.ApplyReasonUnreachable {
+		t.Errorf("the request ended %s", got.State)
+	}
+	if len(got.Machines) != 2 || got.Machines[0].State != server.MachineApplyConfirmed {
+		t.Errorf("the machines confirmed before are no longer in the record: %+v", got.Machines)
+	}
+	if v := earlier(third); v != 2 {
+		t.Errorf("the apply of version 3 is reverted to %d, want 2", v)
+	}
+	fourth := save(4, "machine:\n  nodeLabels:\n    example.com/apply: \"4\"\n")
+	h.endConfirmed(fourth)
+	if v := earlier(fourth); v != 3 {
+		t.Errorf("the apply of version 4 is reverted to %d, but the machines held 3", v)
+	}
+}

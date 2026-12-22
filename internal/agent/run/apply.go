@@ -269,7 +269,10 @@ func (a *Agent) applyStep(ctx context.Context) (wait time.Duration, ended bool) 
 // is the version and the digest the offer names; otherwise it ends at once,
 // refused, and nothing is applied.
 func (a *Agent) start(ctx context.Context, offer linkclient.ApplyOffer) {
-	run := &applyRun{request: offer.Request, done: make(chan struct{}), changed: true, seq: 1, heard: a.now()}
+	run := &applyRun{request: offer.Request, done: make(chan struct{}), changed: true, seq: 1, heard: a.now(),
+		// At a takeover every report carries what the earlier session
+		// said of the machines, until the engine says more.
+		machines: slices.Clone(offer.Last)}
 	a.run = run
 	var (
 		in  linkclient.Intent
@@ -282,12 +285,12 @@ func (a *Agent) start(ctx context.Context, offer linkclient.ApplyOffer) {
 	switch {
 	case err != nil:
 		a.log.Warn("agent: an apply request was offered and the intent could not be read; it is refused", "request", offer.Request, "error", err.Error())
-		run.end(nil, refusedIntentUnreadable)
+		run.end(offer.Last, refusedIntentUnreadable)
 		close(run.done)
 		return
 	case !has || in.Version != offer.IntentVersion || in.Digest != offer.IntentDigest:
 		a.log.Warn("agent: an apply request names another version of the intent than the hub gives now; it is refused", "request", offer.Request, "intentVersion", offer.IntentVersion)
-		run.end(nil, refusedIntentChanged)
+		run.end(offer.Last, refusedIntentChanged)
 		close(run.done)
 		return
 	}
