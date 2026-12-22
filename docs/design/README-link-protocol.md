@@ -160,7 +160,7 @@ read its record.
 | `HandOver` | epoch, stream, the upgrade request it hands over or none | `HandedOver`, `Fenced`, `Unknown`, `Revoked` |
 | `Intent` | epoch, stream | `Intent(text, version, digest)`, `None`, `Fenced`, `Unknown`, `Revoked` |
 | `IntentReport` | epoch, stream, machine, intent version and digest, Talos version, a state per path | `Taken`, `Changed`, `Fenced`, `Unknown`, `Revoked`, `report` |
-| `ApplyPoll` | epoch, stream, whether it takes a takeover | `Offer(request, intent version and digest)`, `Chosen(request, intent version and digest, machines)`, `Update(update, image, bundle)`, `Upgrade(request)`, `UpgradeResume(request, next, pods picked)`, `None`, `Fenced`, `Unknown`, `Revoked` |
+| `ApplyPoll` | epoch, stream, whether it takes a takeover | `Offer(request, intent version and digest)`, `Chosen(request, intent version and digest, machines)`, `Update(update, image, bundle)`, `Upgrade(request)`, `UpgradeResume(request, next, pods picked)`, `UpgradeHeldPicks(request, machine and pod of each)`, `None`, `Fenced`, `Unknown`, `Revoked` |
 | `ApplyProgress` | epoch, stream, request, running or ended, a state and a reason per machine, or why the run reached no machine | `Taken(stop)`, `Unknown request`, `Fenced`, `Unknown`, `Revoked`, `report` |
 | `ApplyWait` | epoch, stream, the mark of the last answer | `Word(mark)`, `Quiet(mark)`, `Fenced`, `Unknown`, `Revoked`, `request` |
 | `AgentUpdateReport` | epoch, stream, update, a refusal word or none | `Taken`, `Unknown update`, `Fenced`, `Unknown`, `Revoked`, `request`, `report` |
@@ -818,6 +818,12 @@ side.
    `UpgradeResume(request, next, pods picked)` in the reply of the polls of the session
    the request was given to, until the agent reports that it went on
    (`running`) or ended, and never once a caller asked to cancel it.
+   While the run waits for held pods, those a caller picked go to it as
+   `UpgradeHeldPicks`, on each poll until its report no longer holds them:
+   only of a machine whose step says `takes_picks`, never after a pause,
+   to another session or after a cancel. The agent takes one only when its
+   own last report holds that pod on that machine, and says in
+   `deleted_pods` what it deleted.
    `next` is the step the agent named in its `paused` report (its machine
    and part: `machine`, `controlPlaneImages`, `kubelet` or `manifests`),
    kept by the hub; the pods picked go only to a session that said

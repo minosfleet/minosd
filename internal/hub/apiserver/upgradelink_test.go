@@ -270,7 +270,7 @@ func TestTheWordIsTheSessions(t *testing.T) {
 	// session.
 	f.helloThrough(false, true)
 	f.write(func(q store.Queries) error {
-		offer, _, _, err := f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
+		offer, _, _, _, err := f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
 		if offer != nil {
 			t.Errorf("offered in a session whose Hello did not say it: %v", offer)
 		}
@@ -278,7 +278,7 @@ func TestTheWordIsTheSessions(t *testing.T) {
 	})
 	f.hello(true)
 	f.write(func(q store.Queries) error {
-		offer, _, _, err := f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
+		offer, _, _, _, err := f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
 		if offer.GetRequest() != r.Id {
 			t.Errorf("not offered in a session whose Hello said it: %v", offer)
 		}
@@ -295,7 +295,7 @@ func TestTheLinksEndsAreAudited(t *testing.T) {
 	f.hello(true)
 	b := f.created()
 	f.write(func(q store.Queries) error {
-		_, _, _, err := f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
+		_, _, _, _, err := f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
 		return err
 	})
 	f.write(func(q store.Queries) error {

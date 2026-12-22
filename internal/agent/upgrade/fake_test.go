@@ -638,14 +638,19 @@ func (n fn) Cordon(_ context.Context, m Machine) (bool, string, error) {
 	return already, n.c.m(m.Address).uid(), nil
 }
 
-func (n fn) Drain(_ context.Context, m Machine, _ time.Duration, picks []PodPick, held func([]Hold)) error {
+func (n fn) Drain(_ context.Context, m Machine, _ time.Duration, w DrainWait) error {
+	held := w.Held
 	n.c.mu.Lock()
 	mid := slices.Clone(n.c.m(m.Address).heldMidDrain)
 	n.c.mu.Unlock()
 	if len(mid) > 0 && held != nil {
 		held(mid)
 	}
-	err, said := n.drain(m, picks)
+	var picks []PodPick
+	if w.Picks != nil {
+		picks = w.Picks()
+	}
+	err, said := n.drain(m, picks, w.Deleted)
 	if len(said) > 0 && held != nil {
 		// Said while the drain waits, outside the cluster's lock, as the
 		// real drain calls it from its own goroutine between rounds.
@@ -654,7 +659,7 @@ func (n fn) Drain(_ context.Context, m Machine, _ time.Duration, picks []PodPick
 	return err
 }
 
-func (n fn) drain(m Machine, picks []PodPick) (error, []Hold) {
+func (n fn) drain(m Machine, picks []PodPick, deleted func(PodPick)) (error, []Hold) {
 	n.c.mu.Lock()
 	defer n.c.mu.Unlock()
 	n.c.write("drain %s", m.Address)
@@ -663,6 +668,9 @@ func (n fn) drain(m Machine, picks []PodPick) (error, []Hold) {
 	for _, h := range fm.holds {
 		if slices.ContainsFunc(picks, func(p PodPick) bool { return p.UID == h.UID }) {
 			n.c.write("delete %s/%s", h.Namespace, h.Name)
+			if deleted != nil {
+				deleted(PodPick{Namespace: h.Namespace, Name: h.Name, UID: h.UID})
+			}
 			continue
 		}
 		left = append(left, h)

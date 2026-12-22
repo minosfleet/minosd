@@ -16,6 +16,8 @@ import { useEffect } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { MachineUpgradeProgress, UpgradeRequest } from "../api/gen/minosd.schemas";
+
 import ClusterUpgradeNew from "./ClusterUpgradeNew";
 import ClusterUpgrades from "./ClusterUpgrades";
 
@@ -879,6 +881,64 @@ describe("an upgrade's page", () => {
     expect(row).toContain("pg-primary allows no disruption while its one pod runs (1 kept healthy of 1): no replica count changes that. Cluster pg made pg-1: move it the operator's way, as a switchover, and the drain goes on; or pick pg-1 at the pause.");
     expect(row).not.toContain("second replica");
     expect(screen.getByRole("table", { name: /Machines/ }).textContent).toContain("a disruption budget holds the drain");
+  });
+
+  it("waiting for a disruption budget with an agent that takes picks: deletes only the picked pod now, without a resume; then says who deleted it", async () => {
+    const hold = (pod: string, uid: string) => ({ namespace: "cert-manager", pod, podUid: uid, budgets: [pod], disruptionsAllowed: 0, currentHealthy: 1, desiredHealthy: 1, expectedPods: 2, always: false });
+    const a = hold("cm-0", "11111111-1111-4111-8111-111111111111");
+    const b = hold("ca-0", "22222222-2222-4222-8222-222222222222");
+    const until = new Date(Date.now() + 200_000).toISOString();
+    const w = (over: Partial<MachineUpgradeProgress>) => mu("10.0.0.8", "mc-2", false, "draining", { reason: "cordonedByRun", startedAt: now, holds: [a, b], heldUntil: until, takesPicks: true, ...over });
+    const waits = (over: Partial<MachineUpgradeProgress>, more: Partial<UpgradeRequest> = {}) => up({ state: "running", startedAt: now, machines: [mu("10.0.0.7", "mc-1", true, "done"), w(over)], ...more });
+    const del = { namespace: "cert-manager", pod: "cm-0", podUid: a.podUid, machine: "10.0.0.8", at: "2026-12-04T14:07:00Z", by: { kind: "user" as const, id: "us-1", name: "operator@example.test" } };
+    requests = [waits({})];
+    answer = () => {
+      requests = [waits({}, { podDeletions: [{ ...del, waits: true }] })];
+      return json(200, requests[0]);
+    };
+    hub();
+    show("/clusters/cl-a/upgrades/ur-1");
+    const held = await screen.findByRole("table", { name: "Pods a disruption budget holds on alpha-w-1" });
+    expect((screen.getByRole("button", { name: "Delete picked pods now" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(held).getByRole("checkbox", { name: "Delete cert-manager/cm-0" }));
+    next("Delete 1 pod now");
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete 1 pod past its budget now?" });
+    expect(dialog.textContent).toContain("At the agent's next try:cert-manager/cm-0 on alpha-w-1");
+    expect(dialog.textContent).toContain("only while this drain waits");
+    expect(dialog.textContent).not.toContain("installed");
+    expect(sent).toEqual([]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete 1 pod now" }));
+    await waitFor(() => expect(sent[0]?.path).toBe(`${api}/clusters/cl-a/upgrade-requests/ur-1/delete-held-pods`));
+    expect(sent[0]?.body).toEqual({ pods: [{ namespace: "cert-manager", pod: "cm-0", podUid: a.podUid }] });
+    // Asked: its row says who, and it cannot be picked twice; the other still can.
+    await screen.findByText(/^Picked 14:07 UTC by/);
+    expect(screen.queryByRole("checkbox", { name: "Delete cert-manager/cm-0" })).toBeNull();
+    expect((screen.getByRole("checkbox", { name: "Delete cert-manager/ca-0" }) as HTMLInputElement).checked).toBe(false);
+    cleanup();
+    // Deleted: the row stays with who and when beside the pod still held.
+    requests = [waits({ holds: [b] }, { podDeletions: [{ ...del, deletedAt: "2026-12-04T14:08:00Z" }] })];
+    show("/clusters/cl-a/upgrades/ur-1");
+    const after = await screen.findByRole("table", { name: "Pods a disruption budget holds on alpha-w-1" });
+    expect(after.textContent).toMatch(/cert-manager\/cm-0Deleted 14:08 UTC, picked by .*operator@example\.test/);
+    cleanup();
+    // Before the install the deletion comes after it: the dialog says so.
+    requests = [waits({ state: "pending", reason: "drainHeld" })];
+    show("/clusters/cl-a/upgrades/ur-1");
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Delete cert-manager/ca-0" }));
+    next("Delete 1 pod now");
+    expect((await screen.findByRole("alertdialog")).textContent).toContain("On alpha-w-1 the new version is installed and the node cordoned first: some minutes.");
+  });
+
+  it("waiting for a disruption budget, the pods no longer waited for are refused in words", async () => {
+    const h = { namespace: "db", pod: "pg-1", podUid: "0b4f3c1e-8a2d-4e55-9c1a-2f6d7e8a9b01", budgets: ["pg"], always: false };
+    requests = [up({ state: "running", startedAt: now, machines: [mu("10.0.0.8", "mc-2", false, "draining", { reason: "cordonedByRun", startedAt: now, holds: [h], heldUntil: new Date(Date.now() + 200_000).toISOString(), takesPicks: true })] })];
+    answer = () => json(409, { title: "Conflict", status: 409, conflict: "podNotHeld" });
+    hub();
+    show("/clusters/cl-a/upgrades/ur-1");
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Delete db/pg-1" }));
+    next("Delete 1 pod now");
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete 1 pod now" }));
+    await screen.findByText("The request no longer waits for a picked pod: read the list again.");
   });
 
   it("waiting for a disruption budget before the cordon: the node untouched, a budget short of healthy lets go by itself", async () => {

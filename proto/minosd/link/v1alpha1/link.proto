@@ -1004,6 +1004,12 @@ message ApplyPollResponse {
     // agent reports that it goes on (UPGRADE_PHASE_RUNNING) or that the run
     // ended.
     UpgradeResume upgrade_resume = 7;
+    // Pods a caller picked to delete past their disruption budgets while
+    // the running upgrade request waits for them. Given only to the
+    // session that runs the request, only for a machine whose step said
+    // takes_picks, until its step no longer names the pod as held; the
+    // agent is given the same pick more than once and acts on it once.
+    UpgradeHeldPicks upgrade_held_picks = 8;
   }
 }
 
@@ -1169,6 +1175,26 @@ message UpgradeResume {
   // the machine it drains with that UID, with its own grace period, and
   // evicts every other.
   repeated PodPick delete_pods = 3;
+}
+
+// Pods a caller picked to delete during the wait for them, each with its
+// machine. The agent takes a pick only while its run is not paused and its
+// own last report says that the machine waits and holds that pod, by
+// namespace, name and UID. It then ends the wait before the cordon and
+// drains the machine; the drain deletes the pod once, by its UID, with its
+// own grace period, and evicts every other. A pick lasts until the run's
+// next pause and is not carried to another session.
+message UpgradeHeldPicks {
+  // The request, as its offer named it.
+  string request = 1;
+  // At most 256.
+  repeated HeldPodPick picks = 2;
+}
+
+message HeldPodPick {
+  // The machine, by the address its step names it by.
+  string machine = 1;
+  PodPick pod = 2;
 }
 
 // A pod, by its namespace, name and UID.
@@ -1574,6 +1600,16 @@ message UpgradeMachineStep {
   // not know out of what it keeps, and does not refuse the report for it.
   string gate = 13;
   string gate_machine = 14;
+  // Only with held_until_micros: the agent takes picks of the pods it
+  // names in holds while this wait lasts (UpgradeHeldPicks). Never from an
+  // agent of an earlier release, to which the hub gives none. A hub that
+  // does not know the field ignores it.
+  bool takes_picks = 15;
+  // The UIDs of the pods the run deleted on this machine because a caller
+  // picked them, the newest 32: each a deletion the API server took. The
+  // hub keeps of them only those it knows as picks of this machine. A hub
+  // that does not know the field ignores it.
+  repeated string deleted_pods = 16;
 }
 
 // A pod a drain evicted whose volume only its node can mount: names only.

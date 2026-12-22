@@ -75,7 +75,7 @@ func TestKubernetesOnlyToAnAgentThatRunsIt(t *testing.T) {
 	offer := func() (o *linkv1alpha1.UpgradeOffer) {
 		g.t.Helper()
 		g.write(func(q store.Queries) (err error) {
-			o, _, _, err = g.link.Offer(g.ctx, q, "cl-1", g.epoch, g.clock)
+			o, _, _, _, err = g.link.Offer(g.ctx, q, "cl-1", g.epoch, g.clock)
 			return err
 		})
 		return o
@@ -226,7 +226,7 @@ func TestAViewWithoutAControlPlaneJudgesNothing(t *testing.T) {
 		}
 	}
 	f.write(func(q store.Queries) error {
-		offer, _, _, err := f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
+		offer, _, _, _, err := f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
 		if offer != nil {
 			t.Errorf("offered: %v", offer)
 		}

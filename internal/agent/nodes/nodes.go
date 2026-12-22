@@ -443,7 +443,7 @@ func (n *Nodes) Alone(ctx context.Context, m upgrade.Machine) (bool, error) {
 // holds, for at most timeout, and waits until a listing no longer holds
 // them. The node must be cordoned already, and the agent's own pod must be
 // found under its name and UID.
-func (n *Nodes) Drain(ctx context.Context, m upgrade.Machine, timeout time.Duration, picks []upgrade.PodPick, held func([]upgrade.Hold)) error {
+func (n *Nodes) Drain(ctx context.Context, m upgrade.Machine, timeout time.Duration, w upgrade.DrainWait) error {
 	if timeout <= 0 {
 		return ErrNoTimeout
 	}
@@ -462,11 +462,15 @@ func (n *Nodes) Drain(ctx context.Context, m upgrade.Machine, timeout time.Durat
 	if !node.Spec.Unschedulable {
 		return ErrNotCordoned
 	}
-	d := &drain{n: n, node: node.Name, asked: map[types.UID]answer{}, picks: map[types.UID]upgrade.PodPick{}, evicted: map[types.UID]*corev1.Pod{}}
-	for _, p := range picks {
-		d.picks[types.UID(p.UID)] = p
-	}
+	d := &drain{n: n, node: node.Name, asked: map[types.UID]answer{}, deleted: w.Deleted, evicted: map[types.UID]*corev1.Pod{}}
 	for round := 1; ; round++ {
+		// Read again each round: a caller may pick while the drain waits.
+		d.picks = map[types.UID]upgrade.PodPick{}
+		if w.Picks != nil {
+			for _, p := range w.Picks() {
+				d.picks[types.UID(p.UID)] = p
+			}
+		}
 		done, err := d.round(dctx)
 		switch {
 		case err != nil && !errors.Is(err, errListFailed):
@@ -477,7 +481,7 @@ func (n *Nodes) Drain(ctx context.Context, m upgrade.Machine, timeout time.Durat
 		}
 		if err == nil {
 			n.cfg.Log.Info("nodes: pods still on the node", "left", len(d.want), "refusedByABudget", d.blocked(), "round", round)
-			d.say(dctx, held)
+			d.say(dctx, w.Held)
 		}
 		if serr := n.cfg.Sleep(dctx, n.cfg.Retry); serr != nil || dctx.Err() != nil {
 			switch {
@@ -553,8 +557,11 @@ type drain struct {
 	want  map[types.UID]*corev1.Pod
 	asked map[types.UID]answer
 	// picks are the pods a caller picked to delete past their budgets, by
-	// UID.
+	// UID, as the round that runs read them.
 	picks map[types.UID]upgrade.PodPick
+	// deleted is told each picked pod whose deletion the API accepted; nil
+	// for nobody.
+	deleted func(upgrade.PodPick)
 	// evicted are the pods whose eviction (or picked deletion) the API
 	// accepted, as the drain last listed them, also once they are gone.
 	evicted map[types.UID]*corev1.Pod
@@ -691,6 +698,9 @@ func (d *drain) round(ctx context.Context) (done bool, err error) {
 			}
 			if a != cutOff {
 				d.asked[uid] = a
+			}
+			if a == accepted && d.deleted != nil {
+				d.deleted(pick)
 			}
 			if a == accepted && !finished(p) {
 				d.evicted[uid] = p

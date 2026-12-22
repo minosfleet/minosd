@@ -178,6 +178,33 @@ func TestAnUpgradeOfferIsTakenOnlyInItsFormAndOnlyWhenAsked(t *testing.T) {
 	if got, ok, err := clientOf(t, upgradeHub{resp: bad}).Poll(context.Background(), 1, "s1", true, false); !errors.Is(err, ErrBadAnswer) || ok {
 		t.Errorf("a resume out of form: %+v %v %v", got, ok, err)
 	}
+	// Picks of a waiting run: each names a machine's address and a pod.
+	picks := func(request string, machine ...string) *linkv1alpha1.ApplyPollResponse {
+		p := &linkv1alpha1.UpgradeHeldPicks{Request: request}
+		for _, m := range machine {
+			p.Picks = append(p.Picks, &linkv1alpha1.HeldPodPick{Machine: m, Pod: &linkv1alpha1.PodPick{Namespace: "istio-system", Name: "istiod-1", Uid: "0000aaaa-0000-4000-8000-000000000001"}})
+		}
+		return &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_UpgradeHeldPicks{UpgradeHeldPicks: p}}
+	}
+	cl = clientOf(t, upgradeHub{resp: picks(upgA, "10.5.0.3")})
+	want := HeldPodPick{Machine: "10.5.0.3", Pod: PodPick{Namespace: "istio-system", Name: "istiod-1", UID: "0000aaaa-0000-4000-8000-000000000001"}}
+	if got, ok, err := cl.Poll(context.Background(), 1, "s1", true, false); err != nil || !ok || got.HeldPicks == nil || got.HeldPicks.Request != upgA ||
+		len(got.HeldPicks.Picks) != 1 || got.HeldPicks.Picks[0] != want {
+		t.Errorf("the picks of a wait: %+v %v %v", got.HeldPicks, ok, err)
+	}
+	if got, ok, err := cl.ApplyPoll(context.Background(), 1, "s1"); !errors.Is(err, ErrBadAnswer) || ok {
+		t.Errorf("an agent that does not run upgrades read picks: %+v %v %v", got, ok, err)
+	}
+	noPod := picks(upgA, "10.5.0.3")
+	noPod.GetUpgradeHeldPicks().Picks[0].Pod = nil
+	for name, r := range map[string]*linkv1alpha1.ApplyPollResponse{
+		"no pick": picks(upgA), "another request's form": picks("up-1", "10.5.0.3"), "no machine": picks(upgA, ""), "a host name": picks(upgA, "worker-1"),
+		"one pod twice": picks(upgA, "10.5.0.3", "10.5.0.4"), "no pod": noPod,
+	} {
+		if got, ok, err := clientOf(t, upgradeHub{resp: r}).Poll(context.Background(), 1, "s1", true, false); !errors.Is(err, ErrBadAnswer) || ok {
+			t.Errorf("picks with %s: %+v %v %v", name, got.HeldPicks, ok, err)
+		}
+	}
 	// A resume names the step its pause waits before, in its form.
 	namedResume := &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_UpgradeResume{UpgradeResume: &linkv1alpha1.UpgradeResume{Request: upgA,
 		Next: &linkv1alpha1.UpgradeStep{Machine: "10.5.0.3", Part: linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_CONTROL_PLANE_IMAGES}}}}

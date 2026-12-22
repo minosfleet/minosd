@@ -145,11 +145,12 @@ func (s *Server) applyPoll(ctx context.Context, id pki.AgentIdentity, req *linkv
 		update   *linkv1alpha1.AgentUpdateOffer
 		upgrade  *linkv1alpha1.UpgradeOffer
 		resume   *linkv1alpha1.UpgradeResume
+		picks    *linkv1alpha1.UpgradeHeldPicks
 		announce func()
 	)
 	err = s.store.Write(ctx, func(q store.Queries) error {
 		var err error
-		offer, update, upgrade, resume, announce = nil, nil, nil, nil, nil
+		offer, update, upgrade, resume, picks, announce = nil, nil, nil, nil, nil, nil
 		if refusal, fenced, over, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
 			return err
 		}
@@ -181,7 +182,7 @@ func (s *Server) applyPoll(ctx context.Context, id pki.AgentIdentity, req *linkv
 			// An upgrade request, or its resume, only when neither of the
 			// others is given; the hook holds that none of them is open.
 			var upgraded func()
-			if upgrade, resume, upgraded, err = s.upgrade.Offer(ctx, q, id.ClusterID, int64(req.GetEpoch()), now); err != nil {
+			if upgrade, resume, picks, upgraded, err = s.upgrade.Offer(ctx, q, id.ClusterID, int64(req.GetEpoch()), now); err != nil {
 				return err
 			}
 			announce = joinAnnounce(announce, upgraded)
@@ -213,6 +214,10 @@ func (s *Server) applyPoll(ctx context.Context, id pki.AgentIdentity, req *linkv
 	if resume != nil {
 		s.log.InfoContext(ctx, "link: the resume of an upgrade request was given to the cluster's agent", "cluster", id.ClusterID, "request", resume.GetRequest(), "remote", remote)
 		return &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_UpgradeResume{UpgradeResume: resume}}, nil
+	}
+	if picks != nil {
+		s.log.DebugContext(ctx, "link: pods picked during the wait of an upgrade request were given to the cluster's agent", "cluster", id.ClusterID, "request", picks.GetRequest(), "pods", len(picks.GetPicks()), "remote", remote)
+		return &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_UpgradeHeldPicks{UpgradeHeldPicks: picks}}, nil
 	}
 	if offer == nil {
 		return &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_None{None: &linkv1alpha1.NoApply{}}}, nil

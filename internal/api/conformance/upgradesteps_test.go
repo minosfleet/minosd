@@ -195,7 +195,21 @@ func testUpgradeSteps(t *testing.T, h *harness) {
 		}
 		p = pause(id)
 		wantStatus(t, "pause after this step again", p.StatusCode(), http.StatusOK, p.Body)
+		// Pods are deleted only while the agent says that the request waits
+		// for them.
+		del := func() *client.DeleteHeldPodsResponse {
+			t.Helper()
+			d, err := h.c.DeleteHeldPodsWithResponse(ctx, cl.Id, id, client.HeldPodPicks{Pods: []client.PodPick{{Namespace: "default", Pod: "web-0", PodUid: "00000000-0000-4000-8000-000000000001"}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return d
+		}
+		d := del()
+		wantUpgradeConflict(t, "a deletion of a pod the request does not wait for", d.StatusCode(), d.Body, client.UpgradeConflictPodNotHeld)
 		cancel(id)
+		d = del()
+		wantUpgradeConflict(t, "a deletion of a pod of a canceled request", d.StatusCode(), d.Body, client.UpgradeConflictCancelRequested)
 		p = pause(id)
 		wantUpgradeConflict(t, "a pause of a request a caller canceled", p.StatusCode(), p.Body, client.UpgradeConflictCancelRequested)
 		w = rest(id)

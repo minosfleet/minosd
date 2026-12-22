@@ -240,7 +240,7 @@ func (f *mfFixture) resume(t *testing.T) {
 	}
 	var resume *linkv1alpha1.UpgradeResume
 	f.write(func(q store.Queries) (err error) {
-		_, resume, _, err = f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
+		_, resume, _, _, err = f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
 		return err
 	})
 	if resume.GetNext().GetPart() != linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_MANIFESTS {

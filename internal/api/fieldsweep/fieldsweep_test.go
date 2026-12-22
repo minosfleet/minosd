@@ -36,6 +36,7 @@ var unset = map[string]string{
 	"MachineExtension.Version": "the agent reads no Talos extensions yet",
 	// A resume's picks: sent by the console, read by the hub.
 	"UpgradeResume.DeletePods": "a request body only the console sends",
+	"HeldPodPicks.Pods":        "a request body only the console sends",
 	"PodPick.Namespace":        "a request body only the console sends",
 	"PodPick.Pod":              "a request body only the console sends",
 	"PodPick.PodUid":           "a request body only the console sends",

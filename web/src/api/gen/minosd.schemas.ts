@@ -4050,6 +4050,37 @@ export const GroupSort = {
   '-lastSignInAt': '-lastSignInAt',
 } as const;
 
+/**
+ * A pod of a held machine that a caller picks to delete past its budgets.
+ */
+export interface PodPick {
+  /**
+     * @maxLength 63
+     * @pattern ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+     */
+  namespace: string;
+  /**
+     * @maxLength 253
+     * @pattern ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+     */
+  pod: string;
+  /** @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  podUid: string;
+  [key: string]: unknown;
+}
+
+/**
+ * The pods a caller picks to delete while the request waits for them.
+ */
+export interface HeldPodPicks {
+  /**
+     * @minItems 1
+     * @maxItems 32
+     */
+  pods: PodPick[];
+  [key: string]: unknown;
+}
+
 export type HistoryApplyEntryKind = typeof HistoryApplyEntryKind[keyof typeof HistoryApplyEntryKind];
 
 
@@ -4293,7 +4324,7 @@ export const UpgradePausedFor = {
 } as const;
 
 /**
- * A pod a caller picked to delete past its budgets, on a machine the request paused on.
+ * A pod a caller picked to delete past its budgets, on a machine the request waited or paused on.
  */
 export interface UpgradePodDeletion {
   /**
@@ -4316,7 +4347,19 @@ export interface UpgradePodDeletion {
   machine: string;
   /** Who picked it. */
   by: Actor;
+  /** When it was picked. */
   at: string;
+  /**
+     * When the hub took the agent's report that it deleted the pod: the API server accepted the
+     * deletion, and the pod ends within its own grace period. Absent before that, for a pick the agent
+     * did not act on, and from an agent of an earlier release.
+     */
+  deletedAt?: string;
+  /**
+     * True while the pick was made during the request's wait (deleteHeldPods) and that wait goes on:
+     * the agent may still act on it. Absent otherwise.
+     */
+  waits?: boolean;
   [key: string]: unknown;
 }
 
@@ -4543,6 +4586,12 @@ export interface MachineUpgradeProgress {
      * an agent of an earlier release.
      */
   heldUntil?: string;
+  /**
+     * With heldUntil: whether the agent takes picks of these holds during the wait
+     * (deleteHeldPods). False from an agent of an earlier release, or once a caller asked to cancel
+     * the request.
+     */
+  takesPicks?: boolean;
   [key: string]: unknown;
 }
 
@@ -4636,10 +4685,10 @@ export interface UpgradeRequest {
   readonly pausedAt?: string;
   /**
      * The pods callers picked to delete past their budgets, in the order they were picked, newest 256.
-     * A pick is for the retry of its machine that its resume starts: the agent deletes only a pod of
-     * that UID on that machine's node, and a pick it did not act on (the run stopped, or another
-     * session took the request over) is not carried to a later try. So a pick says who asked, not
-     * that the pod was deleted. Also in the audit log.
+     * A pick is for the retry of its machine that its resume starts, or for the wait it was made in:
+     * the agent deletes only a pod of that UID on that machine's node, and a pick it did not act on
+     * (the run paused or stopped, or another session took the request over) is not carried to a later
+     * try. So a pick says who asked; deletedAt says that the pod was deleted. Also in the audit log.
      * @maxItems 256
      */
   readonly podDeletions?: readonly UpgradePodDeletion[];
@@ -6436,25 +6485,6 @@ export const OperationSort = {
   createdAt: 'createdAt',
   '-createdAt': '-createdAt',
 } as const;
-
-/**
- * A pod of a held machine that a caller picks to delete past its budgets.
- */
-export interface PodPick {
-  /**
-     * @maxLength 63
-     * @pattern ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
-     */
-  namespace: string;
-  /**
-     * @maxLength 253
-     * @pattern ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
-     */
-  pod: string;
-  /** @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
-  podUid: string;
-  [key: string]: unknown;
-}
 
 /**
  * The data of an event named "reset": the stream cannot resume from the Last-Event-ID the client

@@ -87,6 +87,13 @@ type upgradePodDeletion struct {
 	ByKind    string `json:"byKind"`
 	ByID      string `json:"byId,omitempty"`
 	At        int64  `json:"at"`
+	// Wait says that it was picked while the run waits for the pod, and is
+	// given to the agent until the run pauses, another session takes the
+	// request over, or the pod is no longer held.
+	Wait bool `json:"wait,omitempty"`
+	// DeletedAt is when the hub took the agent's word that it deleted the
+	// pod; 0 before, and for a pick it did not act on.
+	DeletedAt int64 `json:"deletedAt,omitempty"`
 }
 
 // upgradeHoldsOf reads a machine's holds of a report: each in its forms,
@@ -281,8 +288,119 @@ func upgradeHoldsView(in []upgradeHold) *[]server.DrainHold {
 	return &out
 }
 
+// setDeletions keeps dels as the request's pod deletions, the newest
+// maxPodDeletions.
+func setDeletions(r *store.UpgradeRequest, dels []upgradePodDeletion) error {
+	if len(dels) > maxPodDeletions {
+		dels = dels[len(dels)-maxPodDeletions:]
+	}
+	b, err := json.Marshal(dels)
+	if err != nil {
+		return err
+	}
+	r.PodDeletions = sql.NullString{String: string(b), Valid: true}
+	return nil
+}
+
+// dropWaitPicks ends what was picked during a wait: the agent is given none
+// of it any more. The record of who picked stays.
+func dropWaitPicks(r *store.UpgradeRequest) error {
+	dels, err := upgradeDeletionsOf(*r)
+	if err != nil {
+		return err
+	}
+	changed := false
+	for i := range dels {
+		if dels[i].Wait {
+			dels[i].Wait, changed = false, true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return setDeletions(r, dels)
+}
+
+// keepDeleted keeps, of the pods the agent says it deleted, those that are
+// picks of the machine: the newest pick of each, at now. Any other is left
+// out: the record names only pods a person picked.
+func keepDeleted(r *store.UpgradeRequest, machines []*linkv1alpha1.UpgradeMachineStep, now time.Time) error {
+	if !slices.ContainsFunc(machines, func(m *linkv1alpha1.UpgradeMachineStep) bool { return len(m.GetDeletedPods()) > 0 }) {
+		return nil
+	}
+	dels, err := upgradeDeletionsOf(*r)
+	if err != nil {
+		return err
+	}
+	changed := false
+	for _, m := range machines {
+		for _, uid := range m.GetDeletedPods() {
+			for i := len(dels) - 1; i >= 0; i-- {
+				if d := &dels[i]; d.Machine == m.GetMachine() && d.PodUID == uid {
+					if d.DeletedAt == 0 {
+						d.DeletedAt, d.Wait, changed = store.Micros(now), false, true
+					}
+					break
+				}
+			}
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return setDeletions(r, dels)
+}
+
+// upgradeWaitsFor is the machine the running request waits on for the pod,
+// as the agent last said it; nil for none.
+func upgradeWaitsFor(ms []upgradeMachine, held func(m upgradeMachine, h upgradeHold) bool) *upgradeMachine {
+	for i := range ms {
+		m := &ms[i]
+		if m.HeldUntil == 0 || (m.State != string(server.MachineUpgradeDraining) && m.Reason != "drainHeld") {
+			continue
+		}
+		if slices.ContainsFunc(m.Holds, func(h upgradeHold) bool { return held(*m, h) }) {
+			return m
+		}
+	}
+	return nil
+}
+
+// upgradeWaitPicksOf are the pods picked during the wait of the machines
+// that still wait for them, for the agent; nil for none.
+func upgradeWaitPicksOf(r store.UpgradeRequest) (*linkv1alpha1.UpgradeHeldPicks, error) {
+	dels, err := upgradeDeletionsOf(r)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(dels, func(d upgradePodDeletion) bool { return d.Wait }) {
+		return nil, nil
+	}
+	var ms []upgradeMachine
+	if err := json.Unmarshal([]byte(r.Machines), &ms); err != nil {
+		return nil, fmt.Errorf("machines of upgrade request %s: %w", r.ID, err)
+	}
+	out := &linkv1alpha1.UpgradeHeldPicks{Request: r.ID}
+	for _, d := range dels {
+		if !d.Wait {
+			continue
+		}
+		m := upgradeWaitsFor(ms, func(m upgradeMachine, h upgradeHold) bool {
+			return m.Machine == d.Machine && h.PodUID == d.PodUID && h.Namespace == d.Namespace && h.Pod == d.Pod
+		})
+		if m == nil || !m.TakesPicks {
+			continue
+		}
+		out.Picks = append(out.Picks, &linkv1alpha1.HeldPodPick{Machine: d.Machine, Pod: &linkv1alpha1.PodPick{Namespace: d.Namespace, Name: d.Pod, Uid: d.PodUID}})
+	}
+	if len(out.Picks) == 0 {
+		return nil, nil
+	}
+	return out, nil
+}
+
 // upgradeDeletionsView is the request's pod deletions as the API shows them.
-func upgradeDeletionsView(dels []upgradePodDeletion) *[]server.UpgradePodDeletion {
+func upgradeDeletionsView(r store.UpgradeRequest, dels []upgradePodDeletion) *[]server.UpgradePodDeletion {
 	if len(dels) == 0 {
 		return nil
 	}
@@ -292,7 +410,14 @@ func upgradeDeletionsView(dels []upgradePodDeletion) *[]server.UpgradePodDeletio
 		if d.ByID != "" {
 			by.Id = ptr(d.ByID)
 		}
-		out = append(out, server.UpgradePodDeletion{Machine: d.Machine, Namespace: d.Namespace, Pod: d.Pod, PodUid: d.PodUID, By: by, At: store.Time(d.At)})
+		v := server.UpgradePodDeletion{Machine: d.Machine, Namespace: d.Namespace, Pod: d.Pod, PodUid: d.PodUID, By: by, At: store.Time(d.At)}
+		if d.DeletedAt > 0 {
+			v.DeletedAt = ptr(store.Time(d.DeletedAt))
+		}
+		if d.Wait && r.State == string(server.UpgradeRunning) {
+			v.Waits = ptr(true)
+		}
+		out = append(out, v)
 	}
 	return &out
 }
@@ -349,6 +474,59 @@ func upgradePicksOn(r store.UpgradeRequest, c store.Cluster, picks []server.PodP
 	return on, "", ""
 }
 
+// upgradeWaitPicksOn says why pods picked during r's wait are refused: ""
+// when they are taken, with those not picked in this wait before and the
+// machine of each. Each must name, by namespace, pod and UID, once, a pod
+// of the holds of a machine the agent says it waits on and takes picks for,
+// in the session that runs the request.
+func upgradeWaitPicksOn(r store.UpgradeRequest, c store.Cluster, picks []server.PodPick) (fresh []server.PodPick, on []string, detail string, why server.UpgradeConflict, err error) {
+	no := func(detail string, why server.UpgradeConflict) ([]server.PodPick, []string, string, server.UpgradeConflict, error) {
+		return nil, nil, detail, why, nil
+	}
+	switch {
+	case upgradeFinal(r.State):
+		return no("the request has ended: no pod is deleted for it", server.UpgradeConflictEnded)
+	case r.CancelRequested:
+		return no("a caller asked to cancel the request: no pod is deleted for it", server.UpgradeConflictCancelRequested)
+	case r.State == string(server.UpgradePaused):
+		return no("the request is paused: pick the pods with its resume", server.UpgradeConflictPodNotHeld)
+	case len(picks) == 0 || len(picks) > maxPicks:
+		return no(fmt.Sprintf("pick one to %d pods", maxPicks), server.UpgradeConflictPodNotHeld)
+	case r.State != string(server.UpgradeRunning) || r.TakeoverSent:
+		return no("the agent has not said yet, in the session that runs the request, what the request waits for", server.UpgradeConflictPodNotHeld)
+	}
+	var ms []upgradeMachine
+	if err := json.Unmarshal([]byte(r.Machines), &ms); err != nil {
+		return nil, nil, "", "", fmt.Errorf("machines of upgrade request %s: %w", r.ID, err)
+	}
+	dels, err := upgradeDeletionsOf(r)
+	if err != nil {
+		return nil, nil, "", "", err
+	}
+	says := r.SentEpoch.Valid && c.AgentUpgradesEpoch == r.SentEpoch.Int64 && c.AgentUpgradeDrainHoldsEpoch == r.SentEpoch.Int64
+	seen := map[string]bool{}
+	for _, p := range picks {
+		if seen[p.PodUid] {
+			return no("a pod is picked twice", server.UpgradeConflictPodNotHeld)
+		}
+		seen[p.PodUid] = true
+		m := upgradeWaitsFor(ms, func(_ upgradeMachine, h upgradeHold) bool {
+			return h.Namespace == p.Namespace && h.Pod == p.Pod && h.PodUID == p.PodUid
+		})
+		switch {
+		case m == nil:
+			return no("pod "+quoteName(p.Namespace)+"/"+quoteName(p.Pod)+" with that UID is not among the pods the request waits for now", server.UpgradeConflictPodNotHeld)
+		case !says || !m.TakesPicks:
+			return no("the cluster's agent does not take picks while it waits (an agent of an earlier release, or one whose account may not delete pods): pick at the pause, or delete the pod yourself", server.UpgradeConflictAgentCannotDeletePods)
+		case slices.ContainsFunc(dels, func(d upgradePodDeletion) bool { return d.Wait && d.Machine == m.Machine && d.PodUID == p.PodUid }):
+			// Picked in this wait already: the same request again.
+			continue
+		}
+		fresh, on = append(fresh, p), append(on, m.Machine)
+	}
+	return fresh, on, "", "", nil
+}
+
 // quoteName is a caller's name for a message, cut to its form's bound.
 func quoteName(s string) string {
 	if len(s) > 253 {
@@ -357,14 +535,30 @@ func quoteName(s string) string {
 	return fmt.Sprintf("%q", s)
 }
 
+// auditPodDelete is the audit entry of each pod picked.
 const auditPodDelete = "deleteHeldPod"
 
 // keepPicks keeps a resume's picks for the agent and among the request's
-// pod deletions, with who picked them, and adds one audit entry per pod in
-// the same transaction. The deletions keep the newest maxPodDeletions. It
-// returns the functions that announce the entries once the transaction
-// committed.
+// pod deletions (keepDeletions).
 func (s *Server) keepPicks(ctx context.Context, q store.Queries, r *store.UpgradeRequest, picks []server.PodPick, on []string, now time.Time) ([]func(), error) {
+	keep := make([]upgradePick, 0, len(picks))
+	for _, p := range picks {
+		keep = append(keep, upgradePick{Namespace: p.Namespace, Pod: p.Pod, PodUID: p.PodUid})
+	}
+	b, err := json.Marshal(keep)
+	if err != nil {
+		return nil, err
+	}
+	r.ResumePicks = sql.NullString{String: string(b), Valid: true}
+	return s.keepDeletions(ctx, q, r, picks, on, false, now)
+}
+
+// keepDeletions keeps picks among the request's pod deletions, with who
+// picked them, and adds one audit entry per pod in the same transaction;
+// wait says that they were picked while the run waits for them. The
+// deletions keep the newest maxPodDeletions. It returns the functions that
+// announce the entries once the transaction committed.
+func (s *Server) keepDeletions(ctx context.Context, q store.Queries, r *store.UpgradeRequest, picks []server.PodPick, on []string, wait bool, now time.Time) ([]func(), error) {
 	dels, err := upgradeDeletionsOf(*r)
 	if err != nil {
 		return nil, err
@@ -373,29 +567,17 @@ func (s *Server) keepPicks(ctx context.Context, q store.Queries, r *store.Upgrad
 		return nil, errors.New("upgrade: a pick without its machine")
 	}
 	kind, id := actorOf(ctx)
-	keep := make([]upgradePick, 0, len(picks))
 	for i, p := range picks {
-		keep = append(keep, upgradePick{Namespace: p.Namespace, Pod: p.Pod, PodUID: p.PodUid})
 		dels = append(dels, upgradePodDeletion{Machine: on[i], Namespace: p.Namespace, Pod: p.Pod, PodUID: p.PodUid,
-			ByKind: kind, ByID: id.String, At: store.Micros(now)})
+			ByKind: kind, ByID: id.String, At: store.Micros(now), Wait: wait})
 	}
-	if len(dels) > maxPodDeletions {
-		dels = dels[len(dels)-maxPodDeletions:]
-	}
-	b, err := json.Marshal(keep)
-	if err != nil {
+	if err := setDeletions(r, dels); err != nil {
 		return nil, err
 	}
-	d, err := json.Marshal(dels)
-	if err != nil {
-		return nil, err
-	}
-	r.ResumePicks = sql.NullString{String: string(b), Valid: true}
-	r.PodDeletions = sql.NullString{String: string(d), Valid: true}
 	if s.audit == nil {
 		return nil, nil
 	}
-	// The resume's own entry has the request's client; the deletions it
+	// The call's own entry has the request's client; the deletions it
 	// asked for have it too.
 	source, userAgent := auth.RequestClient(ctx)
 	var announces []func()

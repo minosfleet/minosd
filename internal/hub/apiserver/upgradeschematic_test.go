@@ -56,7 +56,7 @@ func TestANamedSchematicTravelsToTheAgent(t *testing.T) {
 				t.Errorf("read: schematic %v, override %v", read.Schematic, read.SchematicOverride)
 			}
 			f.write(func(q store.Queries) error {
-				offer, _, _, err := f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
+				offer, _, _, _, err := f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
 				want := ""
 				if tc.schematic != nil {
 					want = *tc.schematic
@@ -119,7 +119,7 @@ func TestANamedSchematicOnlyToAnAgentThatTakesIt(t *testing.T) {
 		t.Fatal("a request without a schematic was not made")
 	}
 	f.write(func(q store.Queries) error {
-		offer, _, _, err := f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
+		offer, _, _, _, err := f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
 		if offer == nil || offer.GetSchematic() != "" {
 			t.Errorf("the request without a schematic: %v", offer)
 		}
@@ -135,7 +135,7 @@ func TestANamedSchematicOnlyToAnAgentThatTakesIt(t *testing.T) {
 	g.noSchematic = true
 	g.hello(true)
 	g.write(func(q store.Queries) error {
-		offer, _, _, err := g.link.Offer(g.ctx, q, "cl-1", g.epoch, g.clock)
+		offer, _, _, _, err := g.link.Offer(g.ctx, q, "cl-1", g.epoch, g.clock)
 		if offer != nil {
 			t.Errorf("offered to a session that does not take a schematic: %v", offer)
 		}
@@ -144,7 +144,7 @@ func TestANamedSchematicOnlyToAnAgentThatTakesIt(t *testing.T) {
 	g.noSchematic = false
 	g.hello(true)
 	g.write(func(q store.Queries) error {
-		offer, _, _, err := g.link.Offer(g.ctx, q, "cl-1", g.epoch, g.clock)
+		offer, _, _, _, err := g.link.Offer(g.ctx, q, "cl-1", g.epoch, g.clock)
 		if offer.GetRequest() != made.Body.Id || offer.GetSchematic() != namedSchematic {
 			t.Errorf("not offered to a session that takes it: %v", offer)
 		}
@@ -168,7 +168,7 @@ func TestTheSchematicGateKeepsTheEarlierSessionsRules(t *testing.T) {
 	offer := func(f *upFixture) (o *linkv1alpha1.UpgradeOffer) {
 		f.t.Helper()
 		f.write(func(q store.Queries) (err error) {
-			o, _, _, err = f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
+			o, _, _, _, err = f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
 			return err
 		})
 		return o

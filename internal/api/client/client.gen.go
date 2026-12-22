@@ -5891,6 +5891,11 @@ type HealthCondition struct {
 // HealthStatus Health of a cluster or of a machine, as last observed.
 type HealthStatus string
 
+// HeldPodPicks The pods a caller picks to delete while the request waits for them.
+type HeldPodPicks struct {
+	Pods []PodPick `json:"pods"`
+}
+
 // HistoryApplyEntry An apply request of the cluster, as its own read gives it.
 type HistoryApplyEntry struct {
 	// At When the request was made.
@@ -7361,6 +7366,11 @@ type MachineUpgradeProgress struct {
 	// State Where a machine is in an upgrade, as the agent says.
 	State MachineUpgradeState `json:"state"`
 
+	// TakesPicks With heldUntil: whether the agent takes picks of these holds during the wait
+	// (deleteHeldPods). False from an agent of an earlier release, or once a caller asked to cancel
+	// the request.
+	TakesPicks *bool `json:"takesPicks,omitempty"`
+
 	// Waiting With the reason drainHeld: the pods the drain of this machine evicted whose volume only its
 	// node can mount, as the agent read them when the drain was held. Made again, they wait for the
 	// node, and a budget that counts them may be what holds the drain; a resume cordons the node and
@@ -8002,18 +8012,28 @@ type UpgradeNotChecked string
 // UpgradePausedFor Why a paused upgrade request paused.
 type UpgradePausedFor string
 
-// UpgradePodDeletion A pod a caller picked to delete past its budgets, on a machine the request paused on.
+// UpgradePodDeletion A pod a caller picked to delete past its budgets, on a machine the request waited or paused on.
 type UpgradePodDeletion struct {
+	// At When it was picked.
 	At time.Time `json:"at"`
 
 	// By Who picked it.
 	By Actor `json:"by"`
+
+	// DeletedAt When the hub took the agent's report that it deleted the pod: the API server accepted the
+	// deletion, and the pod ends within its own grace period. Absent before that, for a pick the agent
+	// did not act on, and from an agent of an earlier release.
+	DeletedAt *time.Time `json:"deletedAt,omitempty"`
 
 	// Machine The machine's address, as the request's machines name it.
 	Machine   string `json:"machine"`
 	Namespace string `json:"namespace"`
 	Pod       string `json:"pod"`
 	PodUid    string `json:"podUid"`
+
+	// Waits True while the pick was made during the request's wait (deleteHeldPods) and that wait goes on:
+	// the agent may still act on it. Absent otherwise.
+	Waits *bool `json:"waits,omitempty"`
 }
 
 // UpgradeProblem Problem details of a refused upgrade request, cancel, resume, pause or run without pauses (409): conflict says which rule refused it.
@@ -8127,10 +8147,10 @@ type UpgradeRequest struct {
 	PausedFor *UpgradePausedFor `json:"pausedFor,omitempty"`
 
 	// PodDeletions The pods callers picked to delete past their budgets, in the order they were picked, newest 256.
-	// A pick is for the retry of its machine that its resume starts: the agent deletes only a pod of
-	// that UID on that machine's node, and a pick it did not act on (the run stopped, or another
-	// session took the request over) is not carried to a later try. So a pick says who asked, not
-	// that the pod was deleted. Also in the audit log.
+	// A pick is for the retry of its machine that its resume starts, or for the wait it was made in:
+	// the agent deletes only a pod of that UID on that machine's node, and a pick it did not act on
+	// (the run paused or stopped, or another session took the request over) is not carried to a later
+	// try. So a pick says who asked; deletedAt says that the pod was deleted. Also in the audit log.
 	PodDeletions *[]UpgradePodDeletion `json:"podDeletions,omitempty"`
 
 	// Reason Present when state is failed or canceled.
@@ -9351,6 +9371,9 @@ type ReplaceClusterLeadJSONRequestBody = ClusterLeadReplace
 
 // CreateUpgradeRequestJSONRequestBody defines body for CreateUpgradeRequest for application/json ContentType.
 type CreateUpgradeRequestJSONRequestBody = UpgradeRequestCreate
+
+// DeleteHeldPodsJSONRequestBody defines body for DeleteHeldPods for application/json ContentType.
+type DeleteHeldPodsJSONRequestBody = HeldPodPicks
 
 // ResumeUpgradeRequestJSONRequestBody defines body for ResumeUpgradeRequest for application/json ContentType.
 type ResumeUpgradeRequestJSONRequestBody = UpgradeResume
@@ -10711,6 +10734,38 @@ type ClientInterface interface {
 	// agent reports that it stopped. Canceling a canceled request, also a second time, returns it;
 	// one that ended otherwise gets 409. A Terraform provider models its destroy as a cancel.
 	CancelUpgradeRequest(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteHeldPodsWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/delete-held-pods (the `DeleteHeldPods` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Delete pods past their disruption budgets now, while the running request waits for them
+	// (machines[].heldUntil), without waiting for the pause. Each pod must be one of the holds of a
+	// machine whose takesPicks is true. The agent takes the picks at its next look, some seconds later:
+	// before the machine's cordon it ends the wait and drains the node (kind talos: after the install,
+	// which takes minutes), and the drain deletes each picked pod by its UID, with its own grace
+	// period, never by force; every other pod is evicted as before. A pod that was replaced meanwhile
+	// is not deleted. What the pods serve may stop until their controllers make them again. The picks
+	// are kept in podDeletions and in the audit log; the same picks sent again in the same wait change
+	// nothing. A request that ended gets 409 ended; one a caller asked to cancel, 409 cancelRequested;
+	// a paused one, or a pod it does not wait for, 409 podNotHeld; an agent that does not take picks
+	// during the wait, 409 agentCannotDeletePods.
+	DeleteHeldPodsWithBody(ctx context.Context, clusterId string, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteHeldPods performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/delete-held-pods (the `DeleteHeldPods` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Delete pods past their disruption budgets now, while the running request waits for them
+	// (machines[].heldUntil), without waiting for the pause. Each pod must be one of the holds of a
+	// machine whose takesPicks is true. The agent takes the picks at its next look, some seconds later:
+	// before the machine's cordon it ends the wait and drains the node (kind talos: after the install,
+	// which takes minutes), and the drain deletes each picked pod by its UID, with its own grace
+	// period, never by force; every other pod is evicted as before. A pod that was replaced meanwhile
+	// is not deleted. What the pods serve may stop until their controllers make them again. The picks
+	// are kept in podDeletions and in the audit log; the same picks sent again in the same wait change
+	// nothing. A request that ended gets 409 ended; one a caller asked to cancel, 409 cancelRequested;
+	// a paused one, or a pod it does not wait for, 409 podNotHeld; an agent that does not take picks
+	// during the wait, 409 agentCannotDeletePods.
+	DeleteHeldPods(ctx context.Context, clusterId string, id string, body DeleteHeldPodsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// PauseUpgradeRequest performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/pause (the `PauseUpgradeRequest` operationId) request.
 	//
@@ -12778,6 +12833,58 @@ func (c *Client) GetUpgradeRequest(ctx context.Context, clusterId string, id str
 // one that ended otherwise gets 409. A Terraform provider models its destroy as a cancel.
 func (c *Client) CancelUpgradeRequest(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCancelUpgradeRequestRequest(c.Server, clusterId, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteHeldPodsWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/delete-held-pods (the `DeleteHeldPods` operationId) request,
+// with any type of body and a specified content type.
+//
+// Delete pods past their disruption budgets now, while the running request waits for them
+// (machines[].heldUntil), without waiting for the pause. Each pod must be one of the holds of a
+// machine whose takesPicks is true. The agent takes the picks at its next look, some seconds later:
+// before the machine's cordon it ends the wait and drains the node (kind talos: after the install,
+// which takes minutes), and the drain deletes each picked pod by its UID, with its own grace
+// period, never by force; every other pod is evicted as before. A pod that was replaced meanwhile
+// is not deleted. What the pods serve may stop until their controllers make them again. The picks
+// are kept in podDeletions and in the audit log; the same picks sent again in the same wait change
+// nothing. A request that ended gets 409 ended; one a caller asked to cancel, 409 cancelRequested;
+// a paused one, or a pod it does not wait for, 409 podNotHeld; an agent that does not take picks
+// during the wait, 409 agentCannotDeletePods.
+func (c *Client) DeleteHeldPodsWithBody(ctx context.Context, clusterId string, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteHeldPodsRequestWithBody(c.Server, clusterId, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteHeldPods performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/delete-held-pods (the `DeleteHeldPods` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Delete pods past their disruption budgets now, while the running request waits for them
+// (machines[].heldUntil), without waiting for the pause. Each pod must be one of the holds of a
+// machine whose takesPicks is true. The agent takes the picks at its next look, some seconds later:
+// before the machine's cordon it ends the wait and drains the node (kind talos: after the install,
+// which takes minutes), and the drain deletes each picked pod by its UID, with its own grace
+// period, never by force; every other pod is evicted as before. A pod that was replaced meanwhile
+// is not deleted. What the pods serve may stop until their controllers make them again. The picks
+// are kept in podDeletions and in the audit log; the same picks sent again in the same wait change
+// nothing. A request that ended gets 409 ended; one a caller asked to cancel, 409 cancelRequested;
+// a paused one, or a pod it does not wait for, 409 podNotHeld; an agent that does not take picks
+// during the wait, 409 agentCannotDeletePods.
+func (c *Client) DeleteHeldPods(ctx context.Context, clusterId string, id string, body DeleteHeldPodsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteHeldPodsRequest(c.Server, clusterId, id, body)
 	if err != nil {
 		return nil, err
 	}
@@ -18160,6 +18267,60 @@ func NewCancelUpgradeRequestRequest(server string, clusterId string, id string) 
 	return req, nil
 }
 
+// NewDeleteHeldPodsRequest calls the generic DeleteHeldPods builder with application/json body
+func NewDeleteHeldPodsRequest(server string, clusterId string, id string, body DeleteHeldPodsJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewDeleteHeldPodsRequestWithBody(server, clusterId, id, "application/json", bodyReader)
+}
+
+// NewDeleteHeldPodsRequestWithBody constructs an http.Request for the DeleteHeldPods method, with any body, and a specified content type
+func NewDeleteHeldPodsRequestWithBody(server string, clusterId string, id string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/upgrade-requests/%s/delete-held-pods", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewPauseUpgradeRequestRequest constructs an http.Request for the PauseUpgradeRequest method
 func NewPauseUpgradeRequestRequest(server string, clusterId string, id string) (*http.Request, error) {
 	var err error
@@ -21226,6 +21387,40 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	CancelUpgradeRequestWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*CancelUpgradeRequestResponse, error)
+
+	// DeleteHeldPodsWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/delete-held-pods (the `DeleteHeldPods` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Delete pods past their disruption budgets now, while the running request waits for them
+	// (machines[].heldUntil), without waiting for the pause. Each pod must be one of the holds of a
+	// machine whose takesPicks is true. The agent takes the picks at its next look, some seconds later:
+	// before the machine's cordon it ends the wait and drains the node (kind talos: after the install,
+	// which takes minutes), and the drain deletes each picked pod by its UID, with its own grace
+	// period, never by force; every other pod is evicted as before. A pod that was replaced meanwhile
+	// is not deleted. What the pods serve may stop until their controllers make them again. The picks
+	// are kept in podDeletions and in the audit log; the same picks sent again in the same wait change
+	// nothing. A request that ended gets 409 ended; one a caller asked to cancel, 409 cancelRequested;
+	// a paused one, or a pod it does not wait for, 409 podNotHeld; an agent that does not take picks
+	// during the wait, 409 agentCannotDeletePods.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	DeleteHeldPodsWithBodyWithResponse(ctx context.Context, clusterId string, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DeleteHeldPodsResponse, error)
+
+	// DeleteHeldPodsWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/delete-held-pods (the `DeleteHeldPods` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Delete pods past their disruption budgets now, while the running request waits for them
+	// (machines[].heldUntil), without waiting for the pause. Each pod must be one of the holds of a
+	// machine whose takesPicks is true. The agent takes the picks at its next look, some seconds later:
+	// before the machine's cordon it ends the wait and drains the node (kind talos: after the install,
+	// which takes minutes), and the drain deletes each picked pod by its UID, with its own grace
+	// period, never by force; every other pod is evicted as before. A pod that was replaced meanwhile
+	// is not deleted. What the pods serve may stop until their controllers make them again. The picks
+	// are kept in podDeletions and in the audit log; the same picks sent again in the same wait change
+	// nothing. A request that ended gets 409 ended; one a caller asked to cancel, 409 cancelRequested;
+	// a paused one, or a pod it does not wait for, 409 podNotHeld; an agent that does not take picks
+	// during the wait, 409 agentCannotDeletePods.
+	DeleteHeldPodsWithResponse(ctx context.Context, clusterId string, id string, body DeleteHeldPodsJSONRequestBody, reqEditors ...RequestEditorFn) (*DeleteHeldPodsResponse, error)
 
 	// PauseUpgradeRequestWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/pause (the `PauseUpgradeRequest` operationId) request.
 	//
@@ -28069,6 +28264,96 @@ func (r CancelUpgradeRequestResponse) ContentType() string {
 	return ""
 }
 
+type DeleteHeldPodsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *UpgradeRequest
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *UpgradeProblem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r DeleteHeldPodsResponse) GetJSON200() *UpgradeRequest {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r DeleteHeldPodsResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r DeleteHeldPodsResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r DeleteHeldPodsResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r DeleteHeldPodsResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r DeleteHeldPodsResponse) GetApplicationproblemJSON409() *UpgradeProblem {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r DeleteHeldPodsResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r DeleteHeldPodsResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteHeldPodsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteHeldPodsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteHeldPodsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteHeldPodsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type PauseUpgradeRequestResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -32703,6 +32988,52 @@ func (c *ClientWithResponses) CancelUpgradeRequestWithResponse(ctx context.Conte
 		return nil, err
 	}
 	return ParseCancelUpgradeRequestResponse(rsp)
+}
+
+// DeleteHeldPodsWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/delete-held-pods (the `DeleteHeldPods` operationId) request,
+// with any type of body and a specified content type.
+//
+// Delete pods past their disruption budgets now, while the running request waits for them
+// (machines[].heldUntil), without waiting for the pause. Each pod must be one of the holds of a
+// machine whose takesPicks is true. The agent takes the picks at its next look, some seconds later:
+// before the machine's cordon it ends the wait and drains the node (kind talos: after the install,
+// which takes minutes), and the drain deletes each picked pod by its UID, with its own grace
+// period, never by force; every other pod is evicted as before. A pod that was replaced meanwhile
+// is not deleted. What the pods serve may stop until their controllers make them again. The picks
+// are kept in podDeletions and in the audit log; the same picks sent again in the same wait change
+// nothing. A request that ended gets 409 ended; one a caller asked to cancel, 409 cancelRequested;
+// a paused one, or a pod it does not wait for, 409 podNotHeld; an agent that does not take picks
+// during the wait, 409 agentCannotDeletePods.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) DeleteHeldPodsWithBodyWithResponse(ctx context.Context, clusterId string, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DeleteHeldPodsResponse, error) {
+	rsp, err := c.DeleteHeldPodsWithBody(ctx, clusterId, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteHeldPodsResponse(rsp)
+}
+
+// DeleteHeldPodsWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/delete-held-pods (the `DeleteHeldPods` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Delete pods past their disruption budgets now, while the running request waits for them
+// (machines[].heldUntil), without waiting for the pause. Each pod must be one of the holds of a
+// machine whose takesPicks is true. The agent takes the picks at its next look, some seconds later:
+// before the machine's cordon it ends the wait and drains the node (kind talos: after the install,
+// which takes minutes), and the drain deletes each picked pod by its UID, with its own grace
+// period, never by force; every other pod is evicted as before. A pod that was replaced meanwhile
+// is not deleted. What the pods serve may stop until their controllers make them again. The picks
+// are kept in podDeletions and in the audit log; the same picks sent again in the same wait change
+// nothing. A request that ended gets 409 ended; one a caller asked to cancel, 409 cancelRequested;
+// a paused one, or a pod it does not wait for, 409 podNotHeld; an agent that does not take picks
+// during the wait, 409 agentCannotDeletePods.
+func (c *ClientWithResponses) DeleteHeldPodsWithResponse(ctx context.Context, clusterId string, id string, body DeleteHeldPodsJSONRequestBody, reqEditors ...RequestEditorFn) (*DeleteHeldPodsResponse, error) {
+	rsp, err := c.DeleteHeldPods(ctx, clusterId, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteHeldPodsResponse(rsp)
 }
 
 // PauseUpgradeRequestWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/pause (the `PauseUpgradeRequest` operationId) request.
@@ -38889,6 +39220,81 @@ func ParseCancelUpgradeRequestResponse(rsp *http.Response) (*CancelUpgradeReques
 	}
 
 	response := &CancelUpgradeRequestResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest UpgradeRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest UpgradeProblem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteHeldPodsResponse parses an HTTP response from a DeleteHeldPodsWithResponse call
+func ParseDeleteHeldPodsResponse(rsp *http.Response) (*DeleteHeldPodsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteHeldPodsResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}

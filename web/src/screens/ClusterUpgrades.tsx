@@ -27,6 +27,7 @@ import {
   getGetUpgradeRequestQueryOptions,
   getListUpgradeRequestsQueryOptions,
   pauseUpgradeRequest,
+  deleteHeldPods,
   resumeUpgradeRequest,
   runUpgradeRequestWithoutPauses,
 } from "../api/gen/minosd";
@@ -75,6 +76,9 @@ import { ResumeLink } from "../ui/ManageSwitch";
 import { Who } from "../ui/who";
 import { EndpointHint } from "../ui/endpointhint";
 import { HeldDelete, HeldPods, HeldWait, HoldHints, WaitingPods, type HeldPick } from "./HeldPods";
+
+/** The calls of the page's buttons that name no pod. */
+const CALLS = { stop: cancelUpgradeRequest, resume: resumeUpgradeRequest, pause: pauseUpgradeRequest, rest: runUpgradeRequestWithoutPauses };
 
 export default function ClusterUpgrades() {
   return <ClusterFrame>{(c) => <Page c={c} />}</ClusterFrame>;
@@ -395,8 +399,11 @@ export function Progress({
     setBusy(true);
     setErr("");
     try {
-      const call = { stop: cancelUpgradeRequest, resume: resumeUpgradeRequest, pause: pauseUpgradeRequest, rest: runUpgradeRequestWithoutPauses }[what];
-      const fresh = picks.length > 0 ? await resumeUpgradeRequest(c.id, r.id, { deletePods: picks }) : await call(c.id, r.id);
+      const fresh =
+        what === "deletePods"
+          ? await deleteHeldPods(c.id, r.id, { pods: picks })
+          : await (what === "resume" && picks.length > 0 ? resumeUpgradeRequest(c.id, r.id, { deletePods: picks }) : CALLS[what](c.id, r.id));
+      setPick({ uids: new Set() });
       client.setQueryData(getGetUpgradeRequestQueryKey(c.id, r.id), fresh);
       head.current?.focus();
     } catch (e) {
@@ -423,6 +430,10 @@ export function Progress({
   const heldOn = held
     ? r.machines.filter((m) => (m.machine === r.nextStep?.machine || m.reason === "drainHeld") && ((m.holds?.length ?? 0) > 0 || (m.waiting?.length ?? 0) > 0))
     : [];
+  // The machines a running request waits on (before the cordon, or in the drain).
+  const waitOn = !paused && open ? r.machines.filter((m) => m.heldUntil && (m.holds?.length ?? 0) > 0) : [];
+  // The agent takes picks while it waits: the boxes and the bar of the pause come forward to the wait.
+  const mayPick = waitOn.filter((m) => m.takesPicks);
   // Picks are of one pause: the next one (a new pausedAt) starts with none.
   const [pick, setPick] = useState<{ at?: string; uids: ReadonlySet<string> }>({ uids: new Set() });
   const picked: ReadonlySet<string> = pick.at === r.pausedAt ? pick.uids : new Set();
@@ -434,7 +445,11 @@ export function Progress({
     setPick({ at: r.pausedAt, uids: n });
   };
   // A pod no longer held (the agent read again) is no longer picked.
-  const picks: HeldPick[] = heldOn.flatMap((m) => (m.holds ?? []).filter((h) => picked.has(h.podUid)).map((h) => ({ namespace: h.namespace, pod: h.pod, podUid: h.podUid, machine: name(m) })));
+  const picks: HeldPick[] = [...heldOn, ...mayPick].flatMap((m) =>
+    (m.holds ?? [])
+      .filter((h) => picked.has(h.podUid))
+      .map((h) => ({ namespace: h.namespace, pod: h.pod, podUid: h.podUid, machine: name(m), installs: !paused && !kube && m.state === "pending" })),
+  );
   const at = liveMachines(r)[0];
   const left = useMemo(
     () =>
@@ -559,8 +574,11 @@ export function Progress({
                         // The step is in the chips and the line above; the reason is said once the agent is not at work on it.
                         const holds = heldOn.includes(m) ? (m.holds ?? []) : [];
                         const waiting = heldOn.includes(m) ? (m.waiting ?? []) : [];
-                        // The request waits for this machine's holds (before its cordon, or in its drain): shown as at the pause, without boxes.
-                        const waitsFor = !paused && open && m.heldUntil && heldOn.length === 0 ? (m.holds ?? []) : [];
+                        // The request waits for this machine's holds (before its cordon, or in its drain): shown as at the pause, with its boxes where the agent takes picks now.
+                        const waitsFor = waitOn.includes(m) ? (m.holds ?? []) : [];
+                        const picksNow = mayPick.includes(m);
+                        const deletions = (r.podDeletions ?? []).filter((d) => d.machine === m.machine);
+                        const deleted = deletions.some((d) => d.deletedAt);
                         const why =
                           holds.length > 0 || waiting.length > 0
                             ? machineReasonWords("drainHeld")
@@ -606,7 +624,7 @@ export function Progress({
                           {(holds.length > 0 || waiting.length > 0) && (
                             <tr className="heldrow">
                               <td colSpan={COLS}>
-                                {holds.length > 0 && <HeldPods machine={shown} holds={holds} picked={picked} onFlip={flip} mayAct={canResume} busy={busy} />}
+                                {holds.length > 0 && <HeldPods machine={shown} holds={holds} deletions={deletions} picked={picked} onFlip={flip} mayAct={canResume} busy={busy} />}
                                 {holds.length > 0 && <HoldHints holds={holds} paused />}
                                 {waiting.length > 0 && <WaitingPods pods={waiting} />}
                               </td>
@@ -615,9 +633,20 @@ export function Progress({
                           {waitsFor.length > 0 && m.heldUntil && (
                             <tr className="heldrow">
                               <td colSpan={COLS}>
-                                <HeldPods machine={shown} holds={waitsFor} />
+                                {picksNow ? (
+                                  <HeldPods machine={shown} holds={waitsFor} deletions={deletions} picked={picked} onFlip={flip} mayAct={mayAct} busy={busy} />
+                                ) : (
+                                  <HeldPods machine={shown} holds={waitsFor} deletions={deletions} />
+                                )}
                                 <HeldWait until={m.heldUntil} now={now} givesBack={m.state === "draining" && m.reason === "cordonedByRun"} />
-                                <HoldHints holds={waitsFor} paused={false} />
+                                <HoldHints holds={waitsFor} paused={false} below={picksNow} />
+                              </td>
+                            </tr>
+                          )}
+                          {deleted && holds.length === 0 && waitsFor.length === 0 && (
+                            <tr className="heldrow">
+                              <td colSpan={COLS}>
+                                <HeldPods machine={shown} holds={[]} deletions={deletions} />
                               </td>
                             </tr>
                           )}
@@ -631,6 +660,7 @@ export function Progress({
               </table>
             )}
             {heldOn.length > 0 && <HeldDelete picks={picks} mayAct={canResume} busy={busy} onDelete={(p) => void act("resume", p)} />}
+            {mayPick.length > 0 && <HeldDelete waits picks={picks} mayAct={mayAct} busy={busy} onDelete={(p) => void act("deletePods", p)} />}
             <p className="fhint ufoot">Stop is not a rollback: machines already upgraded stay upgraded.</p>
           </section>
         </div>

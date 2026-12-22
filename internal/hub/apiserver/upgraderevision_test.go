@@ -24,7 +24,7 @@ func (f *upFixture) offered() *linkv1alpha1.UpgradeOffer {
 	f.t.Helper()
 	var offer *linkv1alpha1.UpgradeOffer
 	f.write(func(q store.Queries) (err error) {
-		offer, _, _, err = f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
+		offer, _, _, _, err = f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
 		return err
 	})
 	return offer

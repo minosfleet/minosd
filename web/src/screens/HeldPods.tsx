@@ -2,13 +2,15 @@
 // on: one box each under its machine's row, so that the pause is read where
 // the machine is, and one bar under the table that deletes the picked ones,
 // of any of those machines, past their budgets when the machines are tried
-// again (Continue alone is the page's).
+// again (Continue alone is the page's). While the request still waits for
+// them the same boxes and bar delete them at once, without the pause.
 
 import { useState } from "react";
 
-import type { DrainHold, MachinePinnedPods, PinnedPod, PodPick } from "../api/gen/minosd.schemas";
+import type { DrainHold, MachinePinnedPods, PinnedPod, PodPick, UpgradePodDeletion } from "../api/gen/minosd.schemas";
 import { plural } from "../lib/format";
 import { Dialog } from "../ui/Dialog";
+import { Who } from "../ui/who";
 
 /** What a budget allows, in words: its count, and what it keeps. */
 export function allowed(h: DrainHold): { n: string; why: string } {
@@ -22,9 +24,14 @@ export function allowed(h: DrainHold): { n: string; why: string } {
   return { n, why: `${h.currentHealthy} healthy of ${h.desiredHealthy} kept${h.always ? " · always" : ""}` };
 }
 
-/** The held pods of one machine; with picking, a box each. */
-export function HeldPods(p: { machine: string; holds: DrainHold[]; picked?: ReadonlySet<string>; mayAct?: boolean; busy?: boolean; onFlip?(uid: string): void; showMachine?: boolean }) {
+/**
+ * The held pods of one machine; with picking, a box each. deletions: the picks of this machine; one
+ * the agent may still act on is said in its pod's row, one it deleted keeps a row of its own.
+ */
+export function HeldPods(p: { machine: string; holds: DrainHold[]; deletions?: UpgradePodDeletion[]; picked?: ReadonlySet<string>; mayAct?: boolean; busy?: boolean; onFlip?(uid: string): void; showMachine?: boolean }) {
   const picking = p.picked !== undefined && p.onFlip !== undefined;
+  const held = new Set(p.holds.map((h) => h.podUid));
+  const gone = (p.deletions ?? []).filter((d) => d.deletedAt && !held.has(d.podUid));
   return (
     <table className="t pick" aria-label={`Pods a disruption budget holds on ${p.machine}`}>
       <thead>
@@ -46,26 +53,56 @@ export function HeldPods(p: { machine: string; holds: DrainHold[]; picked?: Read
           const a = allowed(h);
           const id = `${h.namespace}/${h.pod}`;
           const on = p.picked?.has(h.podUid) ?? false;
+          const asked = p.deletions?.find((d) => d.podUid === h.podUid && (d.waits || d.deletedAt));
           return (
             <tr key={h.podUid} className={on ? "pk" : undefined}>
               {picking && (
                 <td>
-                  <input type="checkbox" aria-label={`Delete ${id}`} checked={on} disabled={!p.mayAct || p.busy} onChange={() => p.onFlip?.(h.podUid)} />
+                  {!asked && <input type="checkbox" aria-label={`Delete ${id}`} checked={on} disabled={!p.mayAct || p.busy} onChange={() => p.onFlip?.(h.podUid)} />}
                 </td>
               )}
               {p.showMachine && <td>{i === 0 ? <b>{p.machine}</b> : ""}</td>}
               <td className="mono">{id}</td>
               <td className="mono">{h.budgets.join(", ")}</td>
               <td>
-                {a.n}
-                {a.why && <span className="wy dim"> {a.why}</span>}
+                {asked ? (
+                  <DeletedBy d={asked} />
+                ) : (
+                  <>
+                    {a.n}
+                    {a.why && <span className="wy dim"> {a.why}</span>}
+                  </>
+                )}
               </td>
               <td>{h.controllerKind && h.controllerName ? `${h.controllerKind} ${h.controllerName}` : "–"}</td>
             </tr>
           );
         })}
+        {gone.map((d) => (
+          <tr key={d.podUid}>
+            {picking && <td />}
+            {p.showMachine && <td />}
+            <td className="mono">
+              {d.namespace}/{d.pod}
+            </td>
+            <td colSpan={3}>
+              <DeletedBy d={d} />
+            </td>
+          </tr>
+        ))}
       </tbody>
     </table>
+  );
+}
+
+/** Who picked a pod and when, and whether the agent deleted it. */
+function DeletedBy({ d }: { d: UpgradePodDeletion }) {
+  const at = new Date(d.deletedAt ?? d.at).toISOString().slice(11, 16);
+  return (
+    <span className="dim">
+      {d.deletedAt ? `Deleted ${at} UTC, picked` : `Picked ${at} UTC`} by <Who a={d.by} compact />
+      {!d.deletedAt && ": deleted at the agent's next try"}
+    </span>
   );
 }
 
@@ -85,9 +122,10 @@ export function operatorOf(h: DrainHold): string {
 /**
  * What a machine's holds ask of the owner, from the counts the agent sent: one line per budget (or
  * set of budgets), never "a second replica" where replicas would change nothing. paused: the hint
- * is read at the pause, where the pods may be picked below; else during the wait before it.
+ * is read at the pause, where the pods may be picked below; else during the wait before it, where
+ * they may be when the agent takes picks then (below).
  */
-export function holdHints(holds: DrainHold[], paused: boolean): string[] {
+export function holdHints(holds: DrainHold[], paused: boolean, below = paused): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
   for (const h of holds) {
@@ -97,7 +135,7 @@ export function holdHints(holds: DrainHold[], paused: boolean): string[] {
     }
     seen.add(key);
     const b = h.budgets.join(", ");
-    const pick = paused ? `pick ${h.pod} below` : `pick ${h.pod} at the pause`;
+    const pick = below ? `pick ${h.pod} below` : `pick ${h.pod} at the pause`;
     // An operator keeps its own budget and moves its own pods (a database's switchover): a changed budget is put back, a picked pod is deleted under it.
     const op = operatorOf(h);
     const opWay = op ? `${op} made ${h.pod}: move it the operator's way, as a switchover, ${paused ? "then Continue" : "and the drain goes on"}; or ${pick}.` : "";
@@ -124,8 +162,8 @@ export function holdHints(holds: DrainHold[], paused: boolean): string[] {
 }
 
 /** The hints of a machine's holds, under its table. */
-export function HoldHints(p: { holds: DrainHold[]; paused: boolean }) {
-  const hints = holdHints(p.holds, p.paused);
+export function HoldHints(p: { holds: DrainHold[]; paused: boolean; below?: boolean }) {
+  const hints = holdHints(p.holds, p.paused, p.below);
   return (
     <>
       {hints.map((h) => (
@@ -237,17 +275,22 @@ export function WaitingPods(p: { pods: PinnedPod[] }) {
   );
 }
 
-/** A pod picked, with the machine it is held on. */
-export type HeldPick = PodPick & { machine: string };
+/** A pod picked, with the machine it is held on; installs: the machine is installed first, which takes minutes. */
+export type HeldPick = PodPick & { machine: string; installs?: boolean };
 
-/** The bar that deletes the picked pods, of every held machine, and continues. */
-export function HeldDelete(p: { picks: HeldPick[]; mayAct: boolean; busy: boolean; onDelete(picks: PodPick[]): void }) {
+/**
+ * The bar that deletes the picked pods, of every held machine: at the pause it continues the
+ * request too; waits: the request waits for them now, and goes on by itself.
+ */
+export function HeldDelete(p: { waits?: boolean; picks: HeldPick[]; mayAct: boolean; busy: boolean; onDelete(picks: PodPick[]): void }) {
   const [asking, setAsking] = useState(false);
   const pods = plural(p.picks.length, "pod");
   const on = [...new Set(p.picks.map((x) => x.machine))];
+  const then = p.waits ? "now" : "and continue";
+  const later = [...new Set(p.picks.filter((x) => x.installs).map((x) => x.machine))];
   return (
     <div className="heldbar">
-      <p className="fhint">Or delete picked pods past their budgets: what they serve may be down until made again.</p>
+      <p className="fhint">Or delete picked pods past their budgets{p.waits ? " now" : ""}: what they serve may be down until made again.</p>
       {p.mayAct && (
         <div className="acts">
           {p.picks.length > 0 && (
@@ -256,13 +299,13 @@ export function HeldDelete(p: { picks: HeldPick[]; mayAct: boolean; busy: boolea
             </span>
           )}
           <button type="button" className="btn danger" disabled={p.busy || p.picks.length === 0} onClick={() => setAsking(true)}>
-            {p.picks.length ? `Delete ${pods} and continue` : "Delete picked pods and continue"}
+            {p.picks.length ? `Delete ${pods} ${then}` : `Delete picked pods ${then}`}
           </button>
         </div>
       )}
       {asking && (
-        <Dialog title={`Delete ${pods} past ${p.picks.length === 1 ? "its budget" : "their budgets"}?`} role="alertdialog" onClose={() => setAsking(false)}>
-          <p>When {on.length === 1 ? "its machine is" : "their machines are"} tried again:</p>
+        <Dialog title={`Delete ${pods} past ${p.picks.length === 1 ? "its budget" : "their budgets"}${p.waits ? " now" : ""}?`} role="alertdialog" onClose={() => setAsking(false)}>
+          <p>{p.waits ? "At the agent's next try:" : `When ${on.length === 1 ? "its machine is" : "their machines are"} tried again:`}</p>
           <ul className="mono">
             {p.picks.map((x) => (
               <li key={x.podUid}>
@@ -270,7 +313,14 @@ export function HeldDelete(p: { picks: HeldPick[]; mayAct: boolean; busy: boolea
               </li>
             ))}
           </ul>
-          <p className="dim">Only these, each only on its machine, only at this try; every other pod is evicted as before. The audit log records it under your name.</p>
+          {later.length > 0 && (
+            <p>
+              On {later.join(", ")} the new version is installed and the node cordoned first: some minutes.
+            </p>
+          )}
+          <p className="dim">
+            Only these, each only on its machine, only {p.waits ? "while this drain waits" : "at this try"}; every other pod is evicted as before. The audit log records it under your name.
+          </p>
           <div className="acts">
             <button type="button" className="btn" data-focus onClick={() => setAsking(false)}>
               Back
@@ -284,7 +334,7 @@ export function HeldDelete(p: { picks: HeldPick[]; mayAct: boolean; busy: boolea
                 p.onDelete(p.picks.map(({ namespace, pod, podUid }) => ({ namespace, pod, podUid })));
               }}
             >
-              Delete {pods} and continue
+              Delete {pods} {then}
             </button>
           </div>
         </Dialog>

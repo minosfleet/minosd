@@ -5891,6 +5891,11 @@ type HealthCondition struct {
 // HealthStatus Health of a cluster or of a machine, as last observed.
 type HealthStatus string
 
+// HeldPodPicks The pods a caller picks to delete while the request waits for them.
+type HeldPodPicks struct {
+	Pods []PodPick `json:"pods"`
+}
+
 // HistoryApplyEntry An apply request of the cluster, as its own read gives it.
 type HistoryApplyEntry struct {
 	// At When the request was made.
@@ -7361,6 +7366,11 @@ type MachineUpgradeProgress struct {
 	// State Where a machine is in an upgrade, as the agent says.
 	State MachineUpgradeState `json:"state"`
 
+	// TakesPicks With heldUntil: whether the agent takes picks of these holds during the wait
+	// (deleteHeldPods). False from an agent of an earlier release, or once a caller asked to cancel
+	// the request.
+	TakesPicks *bool `json:"takesPicks,omitempty"`
+
 	// Waiting With the reason drainHeld: the pods the drain of this machine evicted whose volume only its
 	// node can mount, as the agent read them when the drain was held. Made again, they wait for the
 	// node, and a budget that counts them may be what holds the drain; a resume cordons the node and
@@ -8002,18 +8012,28 @@ type UpgradeNotChecked string
 // UpgradePausedFor Why a paused upgrade request paused.
 type UpgradePausedFor string
 
-// UpgradePodDeletion A pod a caller picked to delete past its budgets, on a machine the request paused on.
+// UpgradePodDeletion A pod a caller picked to delete past its budgets, on a machine the request waited or paused on.
 type UpgradePodDeletion struct {
+	// At When it was picked.
 	At time.Time `json:"at"`
 
 	// By Who picked it.
 	By Actor `json:"by"`
+
+	// DeletedAt When the hub took the agent's report that it deleted the pod: the API server accepted the
+	// deletion, and the pod ends within its own grace period. Absent before that, for a pick the agent
+	// did not act on, and from an agent of an earlier release.
+	DeletedAt *time.Time `json:"deletedAt,omitempty"`
 
 	// Machine The machine's address, as the request's machines name it.
 	Machine   string `json:"machine"`
 	Namespace string `json:"namespace"`
 	Pod       string `json:"pod"`
 	PodUid    string `json:"podUid"`
+
+	// Waits True while the pick was made during the request's wait (deleteHeldPods) and that wait goes on:
+	// the agent may still act on it. Absent otherwise.
+	Waits *bool `json:"waits,omitempty"`
 }
 
 // UpgradeProblem Problem details of a refused upgrade request, cancel, resume, pause or run without pauses (409): conflict says which rule refused it.
@@ -8127,10 +8147,10 @@ type UpgradeRequest struct {
 	PausedFor *UpgradePausedFor `json:"pausedFor,omitempty"`
 
 	// PodDeletions The pods callers picked to delete past their budgets, in the order they were picked, newest 256.
-	// A pick is for the retry of its machine that its resume starts: the agent deletes only a pod of
-	// that UID on that machine's node, and a pick it did not act on (the run stopped, or another
-	// session took the request over) is not carried to a later try. So a pick says who asked, not
-	// that the pod was deleted. Also in the audit log.
+	// A pick is for the retry of its machine that its resume starts, or for the wait it was made in:
+	// the agent deletes only a pod of that UID on that machine's node, and a pick it did not act on
+	// (the run paused or stopped, or another session took the request over) is not carried to a later
+	// try. So a pick says who asked; deletedAt says that the pod was deleted. Also in the audit log.
 	PodDeletions *[]UpgradePodDeletion `json:"podDeletions,omitempty"`
 
 	// Reason Present when state is failed or canceled.
@@ -9352,6 +9372,9 @@ type ReplaceClusterLeadJSONRequestBody = ClusterLeadReplace
 // CreateUpgradeRequestJSONRequestBody defines body for CreateUpgradeRequest for application/json ContentType.
 type CreateUpgradeRequestJSONRequestBody = UpgradeRequestCreate
 
+// DeleteHeldPodsJSONRequestBody defines body for DeleteHeldPods for application/json ContentType.
+type DeleteHeldPodsJSONRequestBody = HeldPodPicks
+
 // ResumeUpgradeRequestJSONRequestBody defines body for ResumeUpgradeRequest for application/json ContentType.
 type ResumeUpgradeRequestJSONRequestBody = UpgradeResume
 
@@ -10041,6 +10064,9 @@ type ServerInterface interface {
 
 	// (POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/cancel)
 	CancelUpgradeRequest(w http.ResponseWriter, r *http.Request, clusterId string, id string)
+
+	// (POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/delete-held-pods)
+	DeleteHeldPods(w http.ResponseWriter, r *http.Request, clusterId string, id string)
 
 	// (POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/pause)
 	PauseUpgradeRequest(w http.ResponseWriter, r *http.Request, clusterId string, id string)
@@ -14040,6 +14066,41 @@ func (siw *ServerInterfaceWrapper) CancelUpgradeRequest(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// DeleteHeldPods operation middleware
+func (siw *ServerInterfaceWrapper) DeleteHeldPods(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "clusterId" -------------
+	var clusterId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "clusterId", r.PathValue("clusterId"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteHeldPods(w, r, clusterId, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // PauseUpgradeRequest operation middleware
 func (siw *ServerInterfaceWrapper) PauseUpgradeRequest(w http.ResponseWriter, r *http.Request) {
 
@@ -15870,6 +15931,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/upgrade-requests", wrapper.CreateUpgradeRequest)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}", wrapper.GetUpgradeRequest)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/cancel", wrapper.CancelUpgradeRequest)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/delete-held-pods", wrapper.DeleteHeldPods)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/pause", wrapper.PauseUpgradeRequest)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/resume", wrapper.ResumeUpgradeRequest)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/run-without-pauses", wrapper.RunUpgradeRequestWithoutPauses)
@@ -24484,6 +24546,128 @@ func (response CancelUpgradeRequest503ApplicationProblemPlusJSONResponse) VisitC
 	return err
 }
 
+type DeleteHeldPodsRequestObject struct {
+	ClusterId string `json:"clusterId"`
+	Id        string `json:"id"`
+	Body      *DeleteHeldPodsJSONRequestBody
+}
+
+type DeleteHeldPodsResponseObject interface {
+	VisitDeleteHeldPodsResponse(w http.ResponseWriter) error
+}
+
+type DeleteHeldPods200JSONResponse UpgradeRequest
+
+func (response DeleteHeldPods200JSONResponse) VisitDeleteHeldPodsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteHeldPods400ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteHeldPods400ApplicationProblemPlusJSONResponse) VisitDeleteHeldPodsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteHeldPods401ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteHeldPods401ApplicationProblemPlusJSONResponse) VisitDeleteHeldPodsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteHeldPods403ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteHeldPods403ApplicationProblemPlusJSONResponse) VisitDeleteHeldPodsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteHeldPods404ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteHeldPods404ApplicationProblemPlusJSONResponse) VisitDeleteHeldPodsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteHeldPods409ApplicationProblemPlusJSONResponse UpgradeProblem
+
+func (response DeleteHeldPods409ApplicationProblemPlusJSONResponse) VisitDeleteHeldPodsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteHeldPods500ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteHeldPods500ApplicationProblemPlusJSONResponse) VisitDeleteHeldPodsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteHeldPods503ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteHeldPods503ApplicationProblemPlusJSONResponse) VisitDeleteHeldPodsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type PauseUpgradeRequestRequestObject struct {
 	ClusterId string `json:"clusterId"`
 	Id        string `json:"id"`
@@ -28745,6 +28929,9 @@ type StrictServerInterface interface {
 	// (POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/cancel)
 	CancelUpgradeRequest(ctx context.Context, request CancelUpgradeRequestRequestObject) (CancelUpgradeRequestResponseObject, error)
 
+	// (POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/delete-held-pods)
+	DeleteHeldPods(ctx context.Context, request DeleteHeldPodsRequestObject) (DeleteHeldPodsResponseObject, error)
+
 	// (POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/pause)
 	PauseUpgradeRequest(ctx context.Context, request PauseUpgradeRequestRequestObject) (PauseUpgradeRequestResponseObject, error)
 
@@ -30941,6 +31128,40 @@ func (sh *strictHandler) CancelUpgradeRequest(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CancelUpgradeRequestResponseObject); ok {
 		if err := validResponse.VisitCancelUpgradeRequestResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteHeldPods operation middleware
+func (sh *strictHandler) DeleteHeldPods(w http.ResponseWriter, r *http.Request, clusterId string, id string) {
+	var request DeleteHeldPodsRequestObject
+
+	request.ClusterId = clusterId
+	request.Id = id
+
+	var body DeleteHeldPodsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteHeldPods(ctx, request.(DeleteHeldPodsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteHeldPods")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteHeldPodsResponseObject); ok {
+		if err := validResponse.VisitDeleteHeldPodsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

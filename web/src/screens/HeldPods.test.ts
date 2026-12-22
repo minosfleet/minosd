@@ -13,6 +13,8 @@ describe("holdHints", () => {
   it("always: no replica count changes it, at the wait and at the pause", () => {
     const x = h({ always: true, disruptionsAllowed: 0, currentHealthy: 3, desiredHealthy: 3, expectedPods: 3 });
     expect(holdHints([x], false)).toEqual(["pg allows no disruption while its 3 pods run (3 kept healthy of 3): no replica count changes that. Change the budget, or pick pg-1 at the pause."]);
+    // The agent takes picks during the wait: the boxes are below.
+    expect(holdHints([x], false, true)[0]).toContain("Change the budget, or pick pg-1 below.");
     expect(holdHints([x], true)).toEqual(["pg allows no disruption while its 3 pods run (3 kept healthy of 3): no replica count changes that. Change the budget and Continue, or pick pg-1 below."]);
   });
 

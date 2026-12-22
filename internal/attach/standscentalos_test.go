@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -29,8 +30,9 @@ import (
 //     of its node;
 //   - node: a DaemonSet, which a drain passes.
 //
-// Every held drain must pause the request and name the db pod that holds
-// it; the resume picks the pods named; the request ends done with every
+// The first held drain must pause the request and name the db pod that holds
+// it; the resume picks the pods named. On a later worker the pod is picked
+// while the request still waits for it. The request ends done with every
 // machine on the new version, etcd and the cluster healthy, and every
 // workload back. The workloads are removed before the detach, so the
 // stand compares with its start.
@@ -304,6 +306,8 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 	t.Logf("request %s to %s made", ur.Id, to)
 	began, last, pauses := time.Now(), "", 0
 	heldOn := map[string]bool{}
+	// waitPicked is the machine of each pod picked during a wait, by UID.
+	waitPicked := map[string]string{}
 	// The hub is restarted once in the middle of the request (step 8 of
 	// the walk): a machine done and another in a step. A machine once
 	// done stays done, with the same end, and the request never shows a
@@ -430,6 +434,29 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 		if ur.State == client.UpgradeDone || ur.State == client.UpgradeFailed || ur.State == client.UpgradeCanceled {
 			break
 		}
+		// The first held worker goes through the pause; on a later one the
+		// pods are picked while the request still waits, without a pause.
+		if ur.State == client.UpgradeRunning && pauses > 0 {
+			var picks []client.PodPick
+			for _, m := range ur.Machines {
+				if m.Holds == nil || m.HeldUntil == nil || m.TakesPicks == nil || !*m.TakesPicks {
+					continue
+				}
+				for _, h := range *m.Holds {
+					if h.Namespace == scenNS && strings.HasPrefix(h.Pod, "db-") && waitPicked[h.PodUid] == "" {
+						picks = append(picks, client.PodPick{Namespace: h.Namespace, Pod: h.Pod, PodUid: h.PodUid})
+						heldOn[m.Machine], waitPicked[h.PodUid] = true, m.Machine
+					}
+				}
+			}
+			if len(picks) > 0 {
+				var raw json.RawMessage
+				if code := hub.callWith(http.MethodPost, base+"/upgrade-requests/"+ur.Id+"/delete-held-pods", client.HeldPodPicks{Pods: picks}, &raw); code != http.StatusOK {
+					t.Fatalf("the deletion of %d pods during the wait: %d %s", len(picks), code, raw)
+				}
+				t.Logf("+%s: %d held pods picked during the wait", time.Since(began).Round(time.Second), len(picks))
+			}
+		}
 		if ur.State == client.UpgradePaused {
 			if ur.PausedFor == nil || *ur.PausedFor != client.UpgradePausedForDrainHeld {
 				t.Fatalf("the request paused for %v, not a held drain: %s", ur.PausedFor, last)
@@ -499,9 +526,19 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 	}
 	// Each worker with a db pod held its drain, and the pause said so.
 	if len(heldOn) < len(workers) {
-		t.Errorf("the db pods hold the drain of each of %d workers; the request paused on %d of them (%v)", len(workers), len(heldOn), heldOn)
+		t.Errorf("the db pods hold the drain of each of %d workers; the request waited or paused on %d of them (%v)", len(workers), len(heldOn), heldOn)
 	}
 	t.Logf("the request is done after %s, with %d pauses on held drains", time.Since(began).Round(time.Second), pauses)
+	if len(waitPicked) == 0 {
+		t.Errorf("no held pod was picked during a wait: only pauses were seen (%d)", pauses)
+	}
+	for uid, machine := range waitPicked {
+		if ur.PodDeletions == nil || !slices.ContainsFunc(*ur.PodDeletions, func(d client.UpgradePodDeletion) bool {
+			return d.PodUid == uid && d.Machine == machine && d.DeletedAt != nil
+		}) {
+			t.Errorf("the pod %s was picked during the wait of %s, and the request does not say it was deleted: %+v", uid, machine, ur.PodDeletions)
+		}
+	}
 	// The contract: holds are absent when nothing holds the machine; in a
 	// request that is done nothing does.
 	for _, m := range ur.Machines {

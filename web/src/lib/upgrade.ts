@@ -1015,9 +1015,9 @@ export function upgradeProgress(ms: readonly MachineUpgradeProgress[]) {
 }
 
 /** What a caller asked of a request: the words of a refusal name it. */
-export type UpgradeAction = "start" | "stop" | "resume" | "pause" | "rest";
+export type UpgradeAction = "start" | "stop" | "resume" | "pause" | "rest" | "deletePods";
 
-/** Which rule refused a request, a cancel, a resume, a pause or a run without pauses (409), in one line. */
+/** Which rule refused a request, a cancel, a resume, a pause, a run without pauses or a deletion of held pods (409), in one line. */
 export function upgradeConflictWords(c: UpgradeConflict | string | undefined, action: UpgradeAction = "stop"): string {
   switch (c) {
     case "applyOff":
@@ -1031,7 +1031,7 @@ export function upgradeConflictWords(c: UpgradeConflict | string | undefined, ac
     case "agentUpdateOpen":
       return "An update of the agent is not finished: upgrade after it ends.";
     case "ended":
-      return action === "stop" ? "It ended before the stop arrived: nothing to stop." : "It has ended: nothing to pause or run.";
+      return action === "stop" ? "It ended before the stop arrived: nothing to stop." : action === "deletePods" ? "It has ended: no pod was deleted." : "It has ended: nothing to pause or run.";
     case "notPaused":
       return "It is not paused, or a stop was asked: nothing to resume.";
     case "agentCannotUpgrade":
@@ -1045,9 +1045,9 @@ export function upgradeConflictWords(c: UpgradeConflict | string | undefined, ac
     case "cancelRequested":
       return "A stop was asked already: the request is ending.";
     case "podNotHeld":
-      return "A picked pod is no longer held on this machine: read the list again.";
+      return action === "deletePods" ? "The request no longer waits for a picked pod: read the list again." : "A picked pod is no longer held on this machine: read the list again.";
     case "agentCannotDeletePods":
-      return "The agent may not delete pods: run minosctl manage on with this release, then Continue.";
+      return action === "deletePods" ? "This agent deletes picked pods only at the pause: wait for it, or update the agent." : "The agent may not delete pods: run minosctl manage on with this release, then Continue.";
     default:
       return c ? `The hub refused it (${c}).` : "The hub refused it.";
   }

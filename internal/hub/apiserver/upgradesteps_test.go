@@ -54,7 +54,7 @@ func newStepFixture(t *testing.T, extra ...string) *stepFixture {
 func (f *stepFixture) poll() (offer *linkv1alpha1.UpgradeOffer, resume *linkv1alpha1.UpgradeResume) {
 	f.t.Helper()
 	f.write(func(q store.Queries) (err error) {
-		offer, resume, _, err = f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
+		offer, resume, _, _, err = f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
 		return err
 	})
 	return offer, resume

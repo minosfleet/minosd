@@ -1120,7 +1120,8 @@ func (r *run) drain(ctx context.Context, en *entry) bool {
 			r.set(en, func(s *MachineStep) { s.Holds, s.HeldUntil = holds, until })
 		}
 	}
-	err = e.cfg.Nodes.Drain(ctx, m, r.req.DrainTimeout, r.picked(), sayHeld)
+	err = e.cfg.Nodes.Drain(ctx, m, r.req.DrainTimeout, DrainWait{
+		Picks: func() []PodPick { return r.drainPicks(en) }, Held: sayHeld, Deleted: func(p PodPick) { r.sayDeleted(en, p) }})
 	if said {
 		r.set(en, func(s *MachineStep) { s.Holds, s.HeldUntil = nil, time.Time{} })
 	}
