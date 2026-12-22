@@ -6,6 +6,15 @@ import { ApiError } from "./fetcher";
 import { getGetMeQueryKey } from "./gen/minosd";
 
 /**
+ * How long after a read failed a part of the screen that mounts with the same
+ * read takes the failure as its answer. Without it the part starts the read
+ * again, and a screen that draws nothing while the read is on its way takes
+ * the part away and brings it back when the read fails, without end. A
+ * screen opened later than this reads again.
+ */
+const JUST_FAILED = 5_000;
+
+/**
  * A new client. A 401 of any read or write but GET /me means the session
  * has ended: GET /me is asked again, and the console shows the sign-in when
  * it says so too. A burst of 401s (the screen's reads and the top bar's)
@@ -27,6 +36,7 @@ export function newQueryClient(): QueryClient {
         // Live updates mark data stale; there is no polling.
         staleTime: 30_000,
         refetchOnWindowFocus: false,
+        retryOnMount: (query) => Date.now() - query.state.errorUpdatedAt > JUST_FAILED,
         // A refusal (4xx) is not retried; a failure of the hub is, twice.
         retry: (n, err) => !(err instanceof ApiError && err.status < 500) && n < 2,
       },
