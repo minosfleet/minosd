@@ -476,6 +476,10 @@ type MachineStep struct {
 	// word of apply.Gate), and GateMachine the address of the machine it
 	// read; "" otherwise.
 	Gate, GateMachine string
+	// Deleted are the UIDs of the pods the run deleted on the machine
+	// because a caller picked them, the newest MaxDeleted; never given back
+	// by a takeover.
+	Deleted []string
 }
 
 // ManifestsStep is the last step of a Kubernetes upgrade: the bootstrap
@@ -682,6 +686,11 @@ type Control struct {
 	// budgets, read when a held machine is tried again: the drain deletes
 	// those on the machine's node instead of evicting them. nil for none.
 	Picks func() []PodPick
+	// WaitPicks are the pods callers picked while the run waits for the
+	// holds of the machine at the address, since the run's last pause: read
+	// at each look of that wait, before the cordon and in the drain. nil
+	// for none.
+	WaitPicks func(machine string) []PodPick
 	// HandOver is asked at a step's boundary, before a step on the
 	// agent's own machine, when a standby is ready (Config.Standby) and
 	// nothing of the run is held (no step in flight, no try pending, no
@@ -716,6 +725,26 @@ var ErrNodeReplaced = errors.New("upgrade: the Node at the machine's address is 
 // ErrDrainTimeout is Nodes.Drain's answer when the drain did not end in its
 // time (a disruption budget, for one).
 var ErrDrainTimeout = errors.New("upgrade: the drain did not end in its time")
+
+// DrainWait is what a drain asks and says while it waits, each in the
+// goroutine that called Drain; each may be nil.
+type DrainWait struct {
+	// Picks are read before each round of evictions: a pod of them (by
+	// namespace, name and UID) on the node is deleted instead, past its
+	// budgets, with its own grace period; a pick that is not on the node
+	// is not deleted.
+	Picks func() []PodPick
+	// Held is called, while a budget refuses an eviction, with the pods
+	// budgets refuse as the bound would name them, each time that set of
+	// pods changes (nil once none is refused); a reading that fails says
+	// nothing.
+	Held func([]Hold)
+	// Deleted is called with each pick whose deletion the API accepted.
+	Deleted func(PodPick)
+}
+
+// MaxDeleted is the most deleted pods a machine's step names.
+const MaxDeleted = 32
 
 // MaxHolds is the most pods a machine's holds name.
 const MaxHolds = 32
@@ -799,15 +828,8 @@ type Nodes interface {
 	// Drain evicts the node's pods, respecting their disruption budgets,
 	// for at most timeout: ErrDrainTimeout when it did not end in it, a
 	// *DrainHeld that names the pods when budgets still refused evictions.
-	// A pod of picks (by namespace, name and UID) on the node is deleted
-	// instead, past its budgets, with its own grace period; a pick that
-	// is not on the node is not deleted.
-	//
-	// While a budget refuses an eviction, held is called, in the caller's
-	// goroutine, with the pods budgets refuse as the bound would name
-	// them, each time that set of pods changes (nil once none is
-	// refused); a reading that fails says nothing. held may be nil.
-	Drain(ctx context.Context, m Machine, timeout time.Duration, picks []PodPick, held func([]Hold)) error
+	// w is what the drain asks and says while it waits.
+	Drain(ctx context.Context, m Machine, timeout time.Duration, w DrainWait) error
 	// Holds reads the pods of the machine's node, those a drain would
 	// evict, that disruption budgets would refuse now, as the Eviction API
 	// decides: none, or a *DrainHeld's list. It changes nothing.

@@ -71,6 +71,10 @@ type ApplyOffer struct {
 	// them.
 	Upgrade *UpgradeOffer
 	Resume  *UpgradeResume
+	// HeldPicks, when not nil, are the pods callers picked while the
+	// upgrade request the agent runs waits for them: every other field is
+	// empty. Only Poll with upgrades gives them.
+	HeldPicks *UpgradeHeldPicks
 }
 
 // maxAcknowledged is the most words an offer's acknowledgement is read
@@ -334,6 +338,10 @@ func (c *Client) Poll(ctx context.Context, epoch uint64, stream string, upgrades
 	case *linkv1alpha1.ApplyPollResponse_UpgradeResume:
 		if upgrades {
 			return upgradeResume(r.UpgradeResume)
+		}
+	case *linkv1alpha1.ApplyPollResponse_UpgradeHeldPicks:
+		if upgrades {
+			return upgradeHeldPicks(r.UpgradeHeldPicks)
 		}
 	}
 	return ApplyOffer{}, false, ErrBadAnswer

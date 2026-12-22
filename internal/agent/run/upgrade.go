@@ -67,6 +67,10 @@ type UpgradeControl struct {
 	// budgets in the resume that ended the run's last pause, until the
 	// next one: the engine reads them when it tries a held machine again.
 	Picks func() []linkclient.PodPick
+	// WaitPicks are the pods callers picked while the run waits for the
+	// holds of the machine, given since the run's last pause: the engine
+	// reads them at each look of that wait.
+	WaitPicks func(machine string) []linkclient.PodPick
 	// HandOver returns once a report of the run made after the call began
 	// was taken by the hub without stop, as Proceed; from then on the run
 	// is handed over: when the Upgrader returns, its end is not reported,
@@ -188,6 +192,9 @@ type upgradeRun struct {
 	// not taken: a session that takes a request over deletes nothing a
 	// person did not pick at a pause it reached itself.
 	picks []linkclient.PodPick
+	// waitPicks are the pods picked while the run waits for them, by
+	// machine, once by UID, until the run's next pause.
+	waitPicks map[string][]linkclient.PodPick
 
 	// Used by the loop only: the session was ended for this run's silence.
 	ended0 bool
@@ -202,6 +209,9 @@ func (r *upgradeRun) progress(p linkclient.UpgradeProgress) {
 	if entered {
 		r.pauseSeq = r.seq
 		r.resume, r.resumePicks, r.resumeGot = nil, nil, false
+		// A pick made during a wait does not outlive it: what a person
+		// picks at the pause comes with its resume.
+		r.waitPicks = nil
 	}
 	r.mu.Unlock()
 	r.poke()
@@ -375,6 +385,43 @@ func addPicks(have, picks []linkclient.PodPick) []linkclient.PodPick {
 		}
 	}
 	return have
+}
+
+// gotWaitPicks latches the picks the hub gave while the run waits, and
+// returns the new ones. A pick is taken only while the run is not paused
+// and its own last report says that the machine takes picks and holds that
+// pod, by namespace, name and UID: whatever the hub says, no other pod is
+// deleted.
+func (r *upgradeRun) gotWaitPicks(picks []linkclient.HeldPodPick) (fresh []linkclient.HeldPodPick) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.last.Phase != linkclient.UpgradeRunning {
+		return nil
+	}
+	for _, p := range picks {
+		held := slices.ContainsFunc(r.last.Machines, func(m linkclient.UpgradeMachineStep) bool {
+			return m.Machine == p.Machine && m.TakesPicks && slices.ContainsFunc(m.Holds, func(h linkclient.DrainHold) bool {
+				return h.UID == p.Pod.UID && h.Namespace == p.Pod.Namespace && h.Name == p.Pod.Name
+			})
+		})
+		have := r.waitPicks[p.Machine]
+		if !held || slices.Contains(have, p.Pod) {
+			continue
+		}
+		if r.waitPicks == nil {
+			r.waitPicks = map[string][]linkclient.PodPick{}
+		}
+		r.waitPicks[p.Machine] = append(have, p.Pod)
+		fresh = append(fresh, p)
+	}
+	return fresh
+}
+
+// getWaitPicks are the pods picked during the machine's wait so far.
+func (r *upgradeRun) getWaitPicks(machine string) []linkclient.PodPick {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.waitPicks[machine])
 }
 
 // getPicks are the pods picked to delete so far.
@@ -609,6 +656,13 @@ func (a *Agent) upgradeStep(ctx context.Context, woken bool) (wait time.Duration
 		a.log.Info("agent: the hub gave the resume of the upgrade request's pause", "request", run.request, "step", stepWords(offer.Resume.Next),
 			"podsPicked", len(offer.Resume.DeletePods))
 		run.gotResume(offer.Resume.Next, offer.Resume.DeletePods)
+	case offer.HeldPicks != nil && offer.HeldPicks.Request == run.request:
+		// Given again on each poll until the report no longer names the
+		// pod: said once.
+		for _, p := range run.gotWaitPicks(offer.HeldPicks.Picks) {
+			a.log.Info("agent: a caller picked a pod the upgrade request waits for, to be deleted past its disruption budgets", "request", run.request,
+				"machine", p.Machine, "pod", p.Pod.Namespace+"/"+p.Pod.Name, "uid", p.Pod.UID)
+		}
 	case offer.Upgrade != nil && offer.Upgrade.Request == run.request:
 		// The same request given again: the answer that took it may have
 		// been lost. It is the run that goes on, never a second one.
@@ -674,7 +728,7 @@ func (a *Agent) startUpgrade(ctx context.Context, offer linkclient.UpgradeOffer,
 	a.log.Info("agent: an upgrade request was taken; it changes no machine before the hub took a report of it", "request", offer.Request,
 		"toVersion", offer.ToVersion, "chosenMachines", len(offer.Machines), "drain", offer.Drain, "takeover", offer.Takeover, "lastMachines", len(offer.Last))
 	ctl := UpgradeControl{Report: run.progress, Proceed: a.upgradeTaken(run), Taken: a.upgradeTaken(run), Resume: run.waitResume, Pauses: run.getPauses,
-		Picks: run.getPicks, Fence: fence, Live: run.live, HandOver: a.upgradeHandOver(run)}
+		Picks: run.getPicks, WaitPicks: run.getWaitPicks, Fence: fence, Live: run.live, HandOver: a.upgradeHandOver(run)}
 	go a.reportUpgrades(run)
 	go func() {
 		defer close(run.done)

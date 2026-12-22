@@ -352,6 +352,9 @@ type upgradeMachine struct {
 	// HeldUntil is, while the run waits for the holds it names, when it
 	// stops waiting, by the agent's clock (microseconds).
 	HeldUntil int64 `json:"heldUntil,omitempty"`
+	// TakesPicks says, with HeldUntil, that the agent takes picks of the
+	// holds while this wait lasts.
+	TakesPicks bool `json:"takesPicks,omitempty"`
 	// Gate is the health gate that stopped the machine, and GateMachine
 	// the address of the machine it read.
 	Gate        string `json:"gate,omitempty"`
@@ -510,7 +513,7 @@ func upgradeView(r store.UpgradeRequest, now time.Time, notTaken, lost time.Dura
 	if err != nil {
 		return out, err
 	}
-	out.PodDeletions = upgradeDeletionsView(dels)
+	out.PodDeletions = upgradeDeletionsView(r, dels)
 	if r.CanceledByKind.Valid {
 		out.CanceledBy = &server.Actor{Kind: server.ActorKind(r.CanceledByKind.String), Id: store.StringPtr(r.CanceledByID)}
 	}
@@ -544,6 +547,7 @@ func upgradeView(r store.UpgradeRequest, now time.Time, notTaken, lost time.Dura
 			// Only while the request runs and the machine waits: a bound
 			// a stopped agent left is not a wait.
 			v.HeldUntil = ptr(store.Time(m.HeldUntil))
+			v.TakesPicks = ptr(m.TakesPicks && !r.CancelRequested && !r.TakeoverSent)
 		}
 		if m.Gate != "" {
 			v.Gate = ptr(server.ApplyGate(m.Gate))
@@ -580,7 +584,13 @@ func upgradeView(r store.UpgradeRequest, now time.Time, notTaken, lost time.Dura
 }
 
 func nameUpgrade(ctx context.Context, q store.Queries, v *server.UpgradeRequest) error {
-	return nameActors(ctx, q, &v.RequestedBy, v.CanceledBy)
+	as := []*server.Actor{&v.RequestedBy, v.CanceledBy}
+	if v.PodDeletions != nil {
+		for i := range *v.PodDeletions {
+			as = append(as, &(*v.PodDeletions)[i].By)
+		}
+	}
+	return nameActors(ctx, q, as...)
 }
 
 func upgradeLocation(clusterID, id string) string {
@@ -1116,6 +1126,71 @@ func (s *Server) ResumeUpgradeRequest(ctx context.Context, req server.ResumeUpgr
 		}
 	}
 	if err == nil && resumed && s.applyWord != nil {
+		s.applyWord(req.ClusterId)
+	}
+	return resp, err
+}
+
+// DeleteHeldPods picks pods to delete past their budgets while a running
+// request waits for them: the agent deletes them at its next look, on the
+// machine that waits, without a pause.
+func (s *Server) DeleteHeldPods(ctx context.Context, req server.DeleteHeldPodsRequestObject) (resp server.DeleteHeldPodsResponseObject, err error) {
+	picked := false
+	now := s.now()
+	ender := &upgradeEnder{audit: s.audit, batch: &events.Batch{}}
+	var announces []func()
+	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
+		picked, announces = false, nil
+		ender.batch, ender.announces = ev, nil
+		if _, err := expireOpenUpgrades(ctx, q, ender, req.ClusterId, now, s.upgradeNotTaken(), s.applyLostAfter()); err != nil {
+			return err
+		}
+		r, err := upgradeOf(ctx, q, req.ClusterId, req.Id)
+		if err != nil {
+			return err
+		}
+		if r == nil {
+			resp = server.DeleteHeldPods404ApplicationProblemPlusJSONResponse(problem(404, "no such upgrade request"))
+			return nil
+		}
+		c, err := q.GetCluster(ctx, req.ClusterId)
+		if err != nil {
+			return err
+		}
+		picks, on, detail, why, err := upgradeWaitPicksOn(*r, c, req.Body.Pods)
+		if err != nil {
+			return err
+		}
+		if detail != "" {
+			resp = server.DeleteHeldPods409ApplicationProblemPlusJSONResponse(upgradeProblem(detail, why))
+			return nil
+		}
+		if len(picks) > 0 {
+			if announces, err = s.keepDeletions(ctx, q, r, picks, on, true, now); err != nil {
+				return err
+			}
+			r.UpdatedAt = store.Micros(now)
+			if _, err := q.UpdateUpgradeRequest(ctx, *r); err != nil {
+				return err
+			}
+			ev.Publish(server.ResourceKindUpgradeRequest, r.ID, server.Updated, r.ClusterID)
+			picked = true
+		}
+		v, err := s.upgradeAnswer(ctx, q, *r, now)
+		if err != nil {
+			return err
+		}
+		resp = server.DeleteHeldPods200JSONResponse(v)
+		return nil
+	})
+	if err == nil {
+		ender.flush(nil)
+		for _, a := range announces {
+			a()
+		}
+	}
+	if err == nil && picked && s.applyWord != nil {
+		// The agent asks now, not at its next poll.
 		s.applyWord(req.ClusterId)
 	}
 	return resp, err

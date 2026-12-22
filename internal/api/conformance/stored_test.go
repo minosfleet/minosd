@@ -627,7 +627,7 @@ func (s *storedHub) ReportUpgradeStep(id string, phase memory.UpgradePhase, reas
 	// later session takes over a running one.
 	offered := false
 	if err := s.storedWrite(func(q store.Queries) (func(), error) {
-		offer, _, announce, err := link.Offer(ctx, q, r.ClusterID, s.upgradeEpoch, s.upgradeNow())
+		offer, _, _, announce, err := link.Offer(ctx, q, r.ClusterID, s.upgradeEpoch, s.upgradeNow())
 		offered = offer.GetRequest() == id
 		return announce, err
 	}); err != nil {

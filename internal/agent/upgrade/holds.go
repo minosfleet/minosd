@@ -18,7 +18,9 @@ import (
 // still hold at its bound gives the node back and stops it the same way.
 // Once every machine of its batch ended its step, the run pauses before
 // the held machines (PausedForDrainHeld); a resume tries them again, the
-// pods it picks deleted instead of evicted. Without Request.DrainHolds
+// pods it picks deleted instead of evicted. A pod picked while the run
+// waits for it (Control.WaitPicks) ends the wait before the cordon, and the
+// drain deletes it. Without Request.DrainHolds
 // nothing is read before the cordon, no pick is deleted, and a held drain
 // ends the machine drainBlocked.
 
@@ -30,6 +32,34 @@ func (r *run) picked() []PodPick {
 		return nil
 	}
 	return r.ctl.Picks()
+}
+
+// waitPicked are the pods callers picked while the run waits for the
+// machine's holds, as the run reads them now.
+func (r *run) waitPicked(en *entry) []PodPick {
+	if !r.req.DrainHolds || r.ctl.WaitPicks == nil {
+		return nil
+	}
+	return r.ctl.WaitPicks(en.addr)
+}
+
+// drainPicks are the pods the machine's drain deletes instead of evicting,
+// as it reads them before each round.
+func (r *run) drainPicks(en *entry) []PodPick {
+	return append(slices.Clone(r.picked()), r.waitPicked(en)...)
+}
+
+// sayDeleted says on the machine's step that a picked pod was deleted.
+func (r *run) sayDeleted(en *entry, p PodPick) {
+	r.set(en, func(s *MachineStep) {
+		if slices.Contains(s.Deleted, p.UID) {
+			return
+		}
+		s.Deleted = append(slices.Clone(s.Deleted), p.UID)
+		if n := len(s.Deleted); n > MaxDeleted {
+			s.Deleted = s.Deleted[n-MaxDeleted:]
+		}
+	})
 }
 
 // unpicked are the holds no pick names, by UID.
@@ -92,6 +122,15 @@ func (r *run) clearHolds(ctx context.Context, en *entry) bool {
 			return true
 		}
 		picks := r.picked()
+		if len(unpicked(holds, r.waitPicked(en))) < len(holds) {
+			// A person picked one of them during this wait: the drain goes
+			// on now. It deletes that pod once the node is cordoned, so that
+			// the pod is made again elsewhere, and waits for the others with
+			// its own bound.
+			e.cfg.Log.Info("agent: upgrade: a pod that holds the machine's node was picked to be deleted; the machine's drain goes on", "machine", en.addr)
+			r.clearSaid(en)
+			return true
+		}
 		if len(unpicked(holds, picks)) == 0 {
 			if !waitedSince.IsZero() {
 				e.cfg.Log.Info("agent: upgrade: the disruption budgets over the machine's pods no longer hold", "machine", en.addr)

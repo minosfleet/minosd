@@ -55,6 +55,8 @@ const (
 	maxUpgradeDigest  = len("sha256:") + 64
 	// maxNodeUID is the length of a Kubernetes UID.
 	maxNodeUID = 36
+	// maxDeletedPods is the most deleted pods a machine names.
+	maxDeletedPods = 32
 	// maxUpgradeProgressBytes is the largest body of a report: every
 	// machine at its bounds with its framing, and the rest of the request.
 	// The manifests step is within the rest's 4096.
@@ -82,9 +84,10 @@ type UpgradeHooks interface {
 	// deletes the pods a resume picks.
 	Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, upgrades, schematic, kubernetes, steps, drainHolds bool, now time.Time) (announce func(), err error)
 	// Offer returns the upgrade request to give the cluster's agent in the
-	// session of epoch, marked sent, or the resume of the request the agent
-	// paused, or neither.
-	Offer(ctx context.Context, q store.Queries, clusterID string, epoch int64, now time.Time) (offer *linkv1alpha1.UpgradeOffer, resume *linkv1alpha1.UpgradeResume, announce func(), err error)
+	// session of epoch, marked sent, or what a caller asked of the request
+	// it runs: the resume of its pause, or pods picked during its wait; or
+	// nothing.
+	Offer(ctx context.Context, q store.Queries, clusterID string, epoch int64, now time.Time) (offer *linkv1alpha1.UpgradeOffer, resume *linkv1alpha1.UpgradeResume, picks *linkv1alpha1.UpgradeHeldPicks, announce func(), err error)
 	// Progress keeps a report of the cluster's agent: known is false when
 	// the cluster has no such request offered in the report's session;
 	// stop says that the agent stops the run (canceled, or no longer
@@ -137,7 +140,7 @@ func upgradeProgressForm(req *linkv1alpha1.UpgradeProgressRequest) bool {
 	for _, m := range req.GetMachines() {
 		if m.GetMachine() == "" || len(m.GetMachine()) > maxApplyMachine || !wordRE.MatchString(m.GetState()) ||
 			(m.GetReason() != "" && !wordRE.MatchString(m.GetReason())) || m.GetStartedMicros() < 0 || m.GetEndedMicros() < 0 ||
-			len(m.GetFromVersion()) > maxUpgradeVersion || len(m.GetInstalledDigest()) > maxUpgradeDigest || len(m.GetNodeUid()) > maxNodeUID {
+			len(m.GetFromVersion()) > maxUpgradeVersion || len(m.GetInstalledDigest()) > maxUpgradeDigest || len(m.GetNodeUid()) > maxNodeUID || len(m.GetDeletedPods()) > maxDeletedPods {
 			return false
 		}
 	}

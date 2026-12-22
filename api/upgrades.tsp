@@ -338,6 +338,13 @@ model MachineUpgradeProgress {
    * an agent of an earlier release.
    */
   heldUntil?: utcDateTime;
+
+  /**
+   * With heldUntil: whether the agent takes picks of these holds during the wait
+   * (deleteHeldPods). False from an agent of an earlier release, or once a caller asked to cancel
+   * the request.
+   */
+  takesPicks?: boolean;
 }
 
 /**
@@ -476,7 +483,7 @@ model PodPick {
   podUid: string;
 }
 
-/** A pod a caller picked to delete past its budgets, on a machine the request paused on. */
+/** A pod a caller picked to delete past its budgets, on a machine the request waited or paused on. */
 model UpgradePodDeletion {
   ...PodPick;
 
@@ -488,7 +495,21 @@ model UpgradePodDeletion {
   /** Who picked it. */
   by: Actor;
 
+  /** When it was picked. */
   at: utcDateTime;
+
+  /**
+   * When the hub took the agent's report that it deleted the pod: the API server accepted the
+   * deletion, and the pod ends within its own grace period. Absent before that, for a pick the agent
+   * did not act on, and from an agent of an earlier release.
+   */
+  deletedAt?: utcDateTime;
+
+  /**
+   * True while the pick was made during the request's wait (deleteHeldPods) and that wait goes on:
+   * the agent may still act on it. Absent otherwise.
+   */
+  waits?: boolean;
 }
 
 /** Why a paused upgrade request paused. */
@@ -720,10 +741,10 @@ model UpgradeRequest {
 
   /**
    * The pods callers picked to delete past their budgets, in the order they were picked, newest 256.
-   * A pick is for the retry of its machine that its resume starts: the agent deletes only a pod of
-   * that UID on that machine's node, and a pick it did not act on (the run stopped, or another
-   * session took the request over) is not carried to a later try. So a pick says who asked, not
-   * that the pod was deleted. Also in the audit log.
+   * A pick is for the retry of its machine that its resume starts, or for the wait it was made in:
+   * the agent deletes only a pod of that UID on that machine's node, and a pick it did not act on
+   * (the run paused or stopped, or another session took the request over) is not carried to a later
+   * try. So a pick says who asked; deletedAt says that the pod was deleted. Also in the audit log.
    */
   @visibility(Lifecycle.Read)
   @maxItems(256)
@@ -1084,13 +1105,16 @@ enum UpgradeConflict {
   /**
    * The resume names a pod to delete that is not one of the holds of the machines the request paused
    * on for them (pausedFor drainHeld), by namespace, name and UID, or the request is not paused so.
+   * deleteHeldPods: the pod is not one of those the running request waits for now, or the request is
+   * paused.
    */
   podNotHeld,
 
   /**
    * The resume names pods to delete and the cluster's agent has not said in its session that it
    * deletes picked pods: an agent of an earlier release, or a manage agent whose rights lack the
-   * delete (minosctl manage on again).
+   * delete (minosctl manage on again). deleteHeldPods: or an agent of an earlier release that takes
+   * picks only at the pause.
    */
   agentCannotDeletePods,
 }
@@ -1105,6 +1129,13 @@ model UpgradeResume {
    */
   @maxItems(32)
   deletePods?: PodPick[];
+}
+
+/** The pods a caller picks to delete while the request waits for them. */
+model HeldPodPicks {
+  @minItems(1)
+  @maxItems(32)
+  pods: PodPick[];
 }
 
 /** Problem details of a refused upgrade request, cancel, resume, pause or run without pauses (409): conflict says which rule refused it. */
@@ -1210,6 +1241,31 @@ interface UpgradeRequests {
   @post
   @route("/{id}/resume")
   resume(...ClusterPath, @path id: string, @bodyRoot body?: UpgradeResume):
+    | {
+        @statusCode statusCode: 200;
+        @body body: UpgradeRequest;
+      }
+    | CommonErrors
+    | ProblemResponse<404>
+    | UpgradeConflictResponse;
+
+  /**
+   * Delete pods past their disruption budgets now, while the running request waits for them
+   * (machines[].heldUntil), without waiting for the pause. Each pod must be one of the holds of a
+   * machine whose takesPicks is true. The agent takes the picks at its next look, some seconds later:
+   * before the machine's cordon it ends the wait and drains the node (kind talos: after the install,
+   * which takes minutes), and the drain deletes each picked pod by its UID, with its own grace
+   * period, never by force; every other pod is evicted as before. A pod that was replaced meanwhile
+   * is not deleted. What the pods serve may stop until their controllers make them again. The picks
+   * are kept in podDeletions and in the audit log; the same picks sent again in the same wait change
+   * nothing. A request that ended gets 409 ended; one a caller asked to cancel, 409 cancelRequested;
+   * a paused one, or a pod it does not wait for, 409 podNotHeld; an agent that does not take picks
+   * during the wait, 409 agentCannotDeletePods.
+   */
+  @operationId("deleteHeldPods")
+  @post
+  @route("/{id}/delete-held-pods")
+  deleteHeldPods(...ClusterPath, @path id: string, @bodyRoot picks: HeldPodPicks):
     | {
         @statusCode statusCode: 200;
         @body body: UpgradeRequest;

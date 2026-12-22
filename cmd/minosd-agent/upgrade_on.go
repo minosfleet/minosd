@@ -306,9 +306,10 @@ func controlOf(request string, ctl run.UpgradeControl) upgrade.Control {
 		Pauses:  pausesOf(ctl.Pauses),
 		Taken:   ctl.Taken,
 		// The pods callers picked to delete past their budgets.
-		Picks: picksOf(ctl.Picks),
-		Fence: ctl.Fence,
-		Live:  ctl.Live,
+		Picks:     picksOf(ctl.Picks),
+		WaitPicks: waitPicksOf(ctl.WaitPicks),
+		Fence:     ctl.Fence,
+		Live:      ctl.Live,
 		// The run is handed over to a standby only where the loop can end
 		// its term for it.
 		HandOver: ctl.HandOver,
@@ -375,6 +376,15 @@ func picksOf(read func() []linkclient.PodPick) func() []upgrade.PodPick {
 		return nil
 	}
 	return func() []upgrade.PodPick { return upgrade.PicksOf(read()) }
+}
+
+// waitPicksOf is the engine's reading of the picks made during a wait; nil
+// when the loop gives none.
+func waitPicksOf(read func(string) []linkclient.PodPick) func(string) []upgrade.PodPick {
+	if read == nil {
+		return nil
+	}
+	return func(machine string) []upgrade.PodPick { return upgrade.PicksOf(read(machine)) }
 }
 
 // pausesOf is the engine's reading of where the hub says the run pauses;

@@ -54,6 +54,7 @@ var refusedBodies = map[string]string{
 	"createApplyRequest":          `{"intentVersion":1}`,
 	"createUpgradeRequest":        `{"kind":"talos","toVersion":"v1.14.7","allowTwoControlPlanes":true}`,
 	"resumeUpgradeRequest":        `{}`,
+	"deleteHeldPods":              `{"pods":[{"namespace":"default","pod":"web-0","podUid":"00000000-0000-4000-8000-000000000001"}]}`,
 	"createIntentLayer":           `{"target":{"kind":"role","role":"worker"},"patches":"machine:\n  sysctls:\n    vm.refused: \"3\"\n"}`,
 	"replaceIntentLayer":          `{"target":{"kind":"role","role":"controlplane"},"patches":"machine:\n  sysctls:\n    vm.refused: \"4\"\n"}`,
 	"createJoinToken":             `{"expiresAt":"%LATER%"}`,

@@ -93,6 +93,7 @@ import type {
   GetConfigImportProposalParams,
   GetUpgradeTargetsParams,
   GroupPage,
+  HeldPodPicks,
   HistoryEntryPage,
   HubInfo,
   IntentFieldEdits,
@@ -7986,6 +7987,117 @@ export const useCancelUpgradeRequest = <TError = Problem | UpgradeProblem,
         TContext
       > => {
       return useMutation(getCancelUpgradeRequestMutationOptions(options), queryClient);
+    }
+
+export const getDeleteHeldPodsUrl = (clusterId: string,
+    id: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/upgrade-requests/${id}/delete-held-pods`
+}
+
+/**
+ * Delete pods past their disruption budgets now, while the running request waits for them
+ * (machines[].heldUntil), without waiting for the pause. Each pod must be one of the holds of a
+ * machine whose takesPicks is true. The agent takes the picks at its next look, some seconds later:
+ * before the machine's cordon it ends the wait and drains the node (kind talos: after the install,
+ * which takes minutes), and the drain deletes each picked pod by its UID, with its own grace
+ * period, never by force; every other pod is evicted as before. A pod that was replaced meanwhile
+ * is not deleted. What the pods serve may stop until their controllers make them again. The picks
+ * are kept in podDeletions and in the audit log; the same picks sent again in the same wait change
+ * nothing. A request that ended gets 409 ended; one a caller asked to cancel, 409 cancelRequested;
+ * a paused one, or a pod it does not wait for, 409 podNotHeld; an agent that does not take picks
+ * during the wait, 409 agentCannotDeletePods.
+ */
+export const deleteHeldPods = async (clusterId: string,
+    id: string,
+    heldPodPicks: HeldPodPicks, options?: Parameters<typeof apiFetch>[1]): Promise<UpgradeRequest> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<UpgradeRequest>(getDeleteHeldPodsUrl(clusterId,id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(heldPodPicks)
+  }
+);}
+
+
+
+
+
+export const getDeleteHeldPodsMutationKey = () => ['deleteHeldPods'] as const;
+
+export const getDeleteHeldPodsMutationOptions = <TError = Problem | UpgradeProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteHeldPods>>, TError,DeleteHeldPodsMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteHeldPods>>, TError,DeleteHeldPodsMutationVariables, TContext> => {
+
+const mutationKey = getDeleteHeldPodsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteHeldPods>>, DeleteHeldPodsMutationVariables> = (props) => {
+          const {clusterId,id,data} = props ?? {};
+
+          return  deleteHeldPods(clusterId,id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteHeldPodsMutationResult = NonNullable<Awaited<ReturnType<typeof deleteHeldPods>>>
+    export type DeleteHeldPodsMutationBody = HeldPodPicks
+    export type DeleteHeldPodsMutationError = Problem | UpgradeProblem
+    export type DeleteHeldPodsMutationVariables = {clusterId: string;id: string;data: HeldPodPicks}
+
+    /**
+ * Delete pods past their disruption budgets now, while the running request waits for them
+ * (machines[].heldUntil), without waiting for the pause. Each pod must be one of the holds of a
+ * machine whose takesPicks is true. The agent takes the picks at its next look, some seconds later:
+ * before the machine's cordon it ends the wait and drains the node (kind talos: after the install,
+ * which takes minutes), and the drain deletes each picked pod by its UID, with its own grace
+ * period, never by force; every other pod is evicted as before. A pod that was replaced meanwhile
+ * is not deleted. What the pods serve may stop until their controllers make them again. The picks
+ * are kept in podDeletions and in the audit log; the same picks sent again in the same wait change
+ * nothing. A request that ended gets 409 ended; one a caller asked to cancel, 409 cancelRequested;
+ * a paused one, or a pod it does not wait for, 409 podNotHeld; an agent that does not take picks
+ * during the wait, 409 agentCannotDeletePods.
+ */
+export const useDeleteHeldPods = <TError = Problem | UpgradeProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteHeldPods>>, TError,DeleteHeldPodsMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteHeldPods>>,
+        TError,
+        DeleteHeldPodsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteHeldPodsMutationOptions(options), queryClient);
     }
 
 export const getPauseUpgradeRequestUrl = (clusterId: string,

@@ -252,10 +252,9 @@ disruption budgets hold. Before a machine's cordon the agent reads the
 budgets over its pods; if one holds, it waits up to the drain timeout with
 the node untouched, then pauses the request on that machine with the pods
 and budgets named (`pausedFor: drainHeld`). A drain still held at its
-bound gives the node back and pauses the same way. On Continue you may
-pick pods of that machine to delete: the agent deletes exactly those, by
-UID, with their own grace period, and evicts the rest, for that retry
-only. In a batch of workers the pause comes once every machine
+bound gives the node back and pauses the same way. During the wait, or on
+Continue, you may pick pods to delete: the agent deletes exactly those, by
+UID, with their own grace period, and evicts the rest, for that try. In a batch of workers the pause comes once every machine
 of the batch has ended or is held; one Continue may pick pods on each. Such a pause says since when, rings
 the bell once and has no time bound. The wizard's Checks step shows the
 pods budgets hold now and the pods whose

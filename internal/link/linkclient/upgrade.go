@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/netip"
 	"regexp"
+	"slices"
 	"time"
 
 	"connectrpc.com/connect"
@@ -347,6 +348,45 @@ type UpgradeResume struct {
 	DeletePods []PodPick
 }
 
+// HeldPodPick is a pod a caller picked to delete while the run waits for it,
+// with its machine.
+type HeldPodPick struct {
+	Machine string
+	Pod     PodPick
+}
+
+// UpgradeHeldPicks are the pods callers picked while the run waits for
+// them.
+type UpgradeHeldPicks struct {
+	Request string
+	Picks   []HeldPodPick
+}
+
+// MaxHeldPicks is the most picks one answer gives a waiting run.
+const MaxHeldPicks = 256
+
+// upgradeHeldPicks reads the picks of a waiting run: at least one, each in
+// its forms with a machine's address, once by UID.
+func upgradeHeldPicks(r *linkv1alpha1.UpgradeHeldPicks) (ApplyOffer, bool, error) {
+	pods := make([]*linkv1alpha1.PodPick, 0, len(r.GetPicks()))
+	for _, p := range r.GetPicks() {
+		a, err := netip.ParseAddr(p.GetMachine())
+		if err != nil || a.Zone() != "" || a.String() != p.GetMachine() {
+			return ApplyOffer{}, false, ErrBadAnswer
+		}
+		pods = append(pods, p.GetPod())
+	}
+	picks, ok := picksOf(pods, MaxHeldPicks)
+	if !upgradeForm.MatchString(r.GetRequest()) || !ok || len(picks) == 0 {
+		return ApplyOffer{}, false, ErrBadAnswer
+	}
+	out := &UpgradeHeldPicks{Request: r.GetRequest()}
+	for i, p := range picks {
+		out.Picks = append(out.Picks, HeldPodPick{Machine: r.GetPicks()[i].GetMachine(), Pod: p})
+	}
+	return ApplyOffer{HeldPicks: out}, true, nil
+}
+
 var (
 	upgradeForm = regexp.MustCompile(`^up-[0-9a-f]{24}$`)
 	// versionForm is a Talos version as an upgrade request names it.
@@ -499,6 +539,12 @@ type UpgradeMachineStep struct {
 	// Gate is, for a machine a gate stopped, the gate's word, and
 	// GateMachine the address of the machine it read, when it read one.
 	Gate, GateMachine string
+	// TakesPicks, only with HeldUntil, says that the run reads the pods a
+	// caller picks while this wait lasts.
+	TakesPicks bool
+	// Deleted are the UIDs of the pods the run deleted on the machine
+	// because a caller picked them, at most MaxHolds.
+	Deleted []string
 }
 
 // UpgradeManifestsStep is a Kubernetes request's bootstrap manifests
@@ -588,13 +634,14 @@ func (c *Client) ReportUpgrade(ctx context.Context, epoch uint64, stream string,
 	for _, m := range p.Machines {
 		holds, ok := holdsOf(m.Holds)
 		waiting, wok := waitingOf(m.Waiting)
-		if (m.NodeUID != "" && !nodeUIDForm.MatchString(m.NodeUID)) || !ok || !wok {
+		if (m.NodeUID != "" && !nodeUIDForm.MatchString(m.NodeUID)) || !ok || !wok || len(m.Deleted) > MaxHolds ||
+			slices.ContainsFunc(m.Deleted, func(u string) bool { return !nodeUIDForm.MatchString(u) }) {
 			return false, PausesUnsaid, ErrBadAnswer
 		}
 		req.Machines = append(req.Machines, &linkv1alpha1.UpgradeMachineStep{Machine: m.Machine, ControlPlane: m.ControlPlane,
 			State: m.State, Reason: m.Reason, FromVersion: m.FromVersion, StartedMicros: micros(m.Started), EndedMicros: micros(m.Ended),
 			InstalledDigest: m.InstalledDigest, NodeUid: m.NodeUID, Holds: holds, Waiting: waiting, HeldUntilMicros: micros(m.HeldUntil),
-			Gate: m.Gate, GateMachine: m.GateMachine})
+			Gate: m.Gate, GateMachine: m.GateMachine, TakesPicks: m.TakesPicks && !m.HeldUntil.IsZero(), DeletedPods: slices.Clone(m.Deleted)})
 	}
 	ctx, try := newAttempt(ctx)
 	resp, err := c.link.UpgradeProgress(ctx, connect.NewRequest(req))

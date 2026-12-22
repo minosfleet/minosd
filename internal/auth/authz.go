@@ -180,6 +180,9 @@ var rules = map[string]rule{
 	"cancelUpgradeRequest": {role: Operator, where: onCluster, param: "clusterId"},
 	"resumeUpgradeRequest": {role: Operator, where: onCluster, param: "clusterId"},
 	"pauseUpgradeRequest":  {role: Operator, where: onCluster, param: "clusterId"},
+	// Deleting pods past their budgets during a wait, as a resume picks
+	// them at a pause.
+	"deleteHeldPods": {role: Operator, where: onCluster, param: "clusterId"},
 	// Running the rest without pauses resumes a paused request as resume
 	// does.
 	"runUpgradeRequestWithoutPauses": {role: Operator, where: onCluster, param: "clusterId"},

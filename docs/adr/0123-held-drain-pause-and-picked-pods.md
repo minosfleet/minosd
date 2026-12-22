@@ -40,7 +40,10 @@ pod past every budget.
 - A pause on a held drain has no bound: it waits for a person.
 
 Later: [ADR-0124](0124-holds-before-a-request.md) reports holds before a
-request and lets one resume pick pods of every held machine.
+request; one resume picks pods of every held machine.
 
-Later: 2026-12-22: after a held pause the gates are read again; a held
-machine found on the target ends `alreadyAt` after the resume.
+Later: 2026-12-22: after a held pause the gates are read again; one
+found on the target ends `alreadyAt`.
+
+Later: [ADR-0226](0226-held-pods-are-deleted-during-the-wait.md) takes picks
+during the wait.

@@ -32,7 +32,7 @@ func TestADrainSaysWhatABudgetHoldsWhileItWaits(t *testing.T) {
 		return ctx.Err()
 	}
 	var said [][]upgrade.Hold
-	if err := n.Drain(context.Background(), machine, time.Minute, nil, func(h []upgrade.Hold) { said = append(said, h) }); err != nil {
+	if err := n.Drain(context.Background(), machine, time.Minute, upgrade.DrainWait{Held: func(h []upgrade.Hold) { said = append(said, h) }}); err != nil {
 		t.Fatalf("a drain the budget let go: %v", err)
 	}
 	if len(said) != 2 {
@@ -57,7 +57,7 @@ func TestADrainWhoseBudgetReadFailsSaysNothingYet(t *testing.T) {
 	})
 	n := newNodes(t, c)
 	said := 0
-	err := n.Drain(context.Background(), machine, 100*time.Millisecond, nil, func([]upgrade.Hold) { said++ })
+	err := n.Drain(context.Background(), machine, 100*time.Millisecond, upgrade.DrainWait{Held: func([]upgrade.Hold) { said++ }})
 	if !errors.Is(err, upgrade.ErrDrainTimeout) || said != 0 {
 		t.Errorf("a drain whose budgets cannot be read: %v, said %d times", err, said)
 	}
@@ -86,11 +86,11 @@ func TestADrainWaitsRoundsAfterAFailedBudgetRead(t *testing.T) {
 		}
 		return ctx.Err()
 	}
-	if err := n.Drain(context.Background(), machine, time.Minute, nil, func(h []upgrade.Hold) {
+	if err := n.Drain(context.Background(), machine, time.Minute, upgrade.DrainWait{Held: func(h []upgrade.Hold) {
 		if len(h) > 0 && saidAt == 0 {
 			saidAt = rounds + 1
 		}
-	}); err != nil {
+	}}); err != nil {
 		t.Fatal(err)
 	}
 	if saidAt < 1+sayBackoff+1 || lists != 2 {

@@ -226,6 +226,7 @@ var needs = map[string]need{
 	"getUpgradeRequest":              {1, "cluster", false},
 	"cancelUpgradeRequest":           {2, "cluster", false},
 	"resumeUpgradeRequest":           {2, "cluster", false},
+	"deleteHeldPods":                 {2, "cluster", false},
 	"pauseUpgradeRequest":            {2, "cluster", false},
 	"runUpgradeRequestWithoutPauses": {2, "cluster", false},
 
@@ -413,6 +414,7 @@ func TestPermissions(t *testing.T) {
 		"createApplyRequest": `{"intentVersion":1}`,
 		// Cluster a takes no upgrade request either: let through, 409.
 		"createUpgradeRequest": `{"kind":"talos","toVersion":"v1.14.7"}`,
+		"deleteHeldPods":       `{"pods":[{"namespace":"default","pod":"web-0","podUid":"00000000-0000-4000-8000-000000000001"}]}`,
 		// No import of that id: let through, 404.
 		"saveConfigImport":           `{}`,
 		"createConfigImport":         `{}`,

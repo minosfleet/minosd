@@ -874,6 +874,56 @@ func (s *Server) ResumeUpgradeRequest(_ context.Context, req server.ResumeUpgrad
 	return server.ResumeUpgradeRequest200JSONResponse(clone(*r)), nil
 }
 
+// DeleteHeldPods picks pods a running request waits for.
+func (s *Server) DeleteHeldPods(_ context.Context, req server.DeleteHeldPodsRequestObject) (server.DeleteHeldPodsResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.upgradeRequests[req.Id]
+	if !ok || r.ClusterId != req.ClusterId {
+		return server.DeleteHeldPods404ApplicationProblemPlusJSONResponse(problem(404, "no such upgrade request")), nil
+	}
+	refuse := func(detail string, why server.UpgradeConflict) (server.DeleteHeldPodsResponseObject, error) {
+		return server.DeleteHeldPods409ApplicationProblemPlusJSONResponse(upgradeProblem(detail, why)), nil
+	}
+	switch {
+	case upgradeFinal(r.State):
+		return refuse("the request has ended: no pod is deleted for it", server.UpgradeConflictEnded)
+	case r.CancelRequested:
+		return refuse("a caller asked to cancel the request: no pod is deleted for it", server.UpgradeConflictCancelRequested)
+	}
+	var dels []server.UpgradePodDeletion
+	if r.PodDeletions != nil {
+		dels = slices.Clone(*r.PodDeletions)
+	}
+	now, seen := s.now(), map[string]bool{}
+	for _, p := range req.Body.Pods {
+		if seen[p.PodUid] {
+			return refuse("a pod is picked twice", server.UpgradeConflictPodNotHeld)
+		}
+		seen[p.PodUid] = true
+		i := slices.IndexFunc(r.Machines, func(m server.MachineUpgradeProgress) bool {
+			return r.State == server.UpgradeRunning && m.HeldUntil != nil && m.Holds != nil && slices.ContainsFunc(*m.Holds, func(h server.DrainHold) bool {
+				return h.Namespace == p.Namespace && h.Pod == p.Pod && h.PodUid == p.PodUid
+			})
+		})
+		switch {
+		case i < 0:
+			return refuse("a pod the request does not wait for now", server.UpgradeConflictPodNotHeld)
+		case r.Machines[i].TakesPicks == nil || !*r.Machines[i].TakesPicks:
+			return refuse("the cluster's agent does not take picks while it waits", server.UpgradeConflictAgentCannotDeletePods)
+		case slices.ContainsFunc(dels, func(d server.UpgradePodDeletion) bool { return d.Waits != nil && *d.Waits && d.PodUid == p.PodUid }):
+			continue
+		}
+		dels = append(dels, server.UpgradePodDeletion{At: now, By: server.Actor{Kind: server.ActorKindAnonymous}, Machine: r.Machines[i].Machine,
+			Namespace: p.Namespace, Pod: p.Pod, PodUid: p.PodUid, Waits: ptr(true)})
+	}
+	if len(dels) > 256 {
+		dels = dels[len(dels)-256:]
+	}
+	r.PodDeletions = &dels
+	return server.DeleteHeldPods200JSONResponse(clone(*r)), nil
+}
+
 func (s *Server) resumeUpgrade(r *server.UpgradeRequest) {
 	r.State, r.UpdatedAt = server.UpgradeRunning, s.now()
 	s.upgradeResumes[r.Id] = true

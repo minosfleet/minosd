@@ -85,7 +85,7 @@ func TestOnlyAPickedPodIsDeletedAndByItsUID(t *testing.T) {
 		// The web pod's UID under another name.
 		{Namespace: "default", Name: "web-6f7-99999", UID: string(other.UID)},
 	}
-	err := newNodes(t, c).Drain(context.Background(), machine, 300*time.Millisecond, picks, nil)
+	err := newNodes(t, c).Drain(context.Background(), machine, 300*time.Millisecond, upgrade.DrainWait{Picks: func() []upgrade.PodPick { return picks }})
 	if err == nil {
 		t.Fatal("the drain ended although the web pod's budget held it")
 	}
@@ -119,7 +119,7 @@ func TestAPickOfAPodOnAnotherNodeDeletesNothing(t *testing.T) {
 	c := newCluster(t, node(on, "10.0.1.11", true), node("worker-2", "10.0.1.12", true), there)
 	_ = c.deletes()
 	picks := []upgrade.PodPick{{Namespace: there.Namespace, Name: there.Name, UID: string(there.UID)}}
-	if err := newNodes(t, c).Drain(context.Background(), machine, time.Minute, picks, nil); err != nil {
+	if err := newNodes(t, c).Drain(context.Background(), machine, time.Minute, upgrade.DrainWait{Picks: func() []upgrade.PodPick { return picks }}); err != nil {
 		t.Fatalf("drain: %v", err)
 	}
 	if len(*c.deleted) != 0 {
@@ -134,7 +134,7 @@ func TestWithoutPicksNothingIsDeleted(t *testing.T) {
 	c := newCluster(t, node(on, "10.0.1.11", true), istiod)
 	c.budget["istio-system/istiod-6f7-12345"] = true
 	_ = c.deletes()
-	if err := newNodes(t, c).Drain(context.Background(), machine, 100*time.Millisecond, nil, nil); err == nil {
+	if err := newNodes(t, c).Drain(context.Background(), machine, 100*time.Millisecond, upgrade.DrainWait{}); err == nil {
 		t.Fatal("the drain ended although a budget held it")
 	}
 	if len(*c.deleted) != 0 {
@@ -227,5 +227,57 @@ func TestClusterHoldsWithoutAHoldReadsOnlyTheBudgets(t *testing.T) {
 		if a.GetResource().Resource != "poddisruptionbudgets" {
 			t.Errorf("read %s %s", a.GetVerb(), a.GetResource().Resource)
 		}
+	}
+}
+
+// A pod picked while the drain waits for it is deleted at the next round,
+// and said once; the pick is read again each round.
+func TestAPodPickedDuringTheDrainIsDeletedAtTheNextRound(t *testing.T) {
+	const on = "worker-1"
+	istiod := pod("istio-system", "istiod-6f7-12345", on, ctrl("ReplicaSet", "apps/v1", "istiod-6f7"))
+	c := newCluster(t, node(on, "10.0.1.11", true), istiod)
+	c.budget["istio-system/istiod-6f7-12345"] = true
+	_ = c.deletes()
+	n := newNodes(t, c)
+	rounds := 0
+	n.cfg.Sleep = func(ctx context.Context, _ time.Duration) error { rounds++; return ctx.Err() }
+	pick := upgrade.PodPick{Namespace: istiod.Namespace, Name: istiod.Name, UID: string(istiod.UID)}
+	var deleted []upgrade.PodPick
+	err := n.Drain(context.Background(), machine, time.Minute, upgrade.DrainWait{
+		Picks: func() []upgrade.PodPick {
+			if rounds < 3 {
+				return nil
+			}
+			return []upgrade.PodPick{pick}
+		},
+		Deleted: func(p upgrade.PodPick) { deleted = append(deleted, p) }})
+	if err != nil {
+		t.Fatalf("drain: %v", err)
+	}
+	if len(*c.deleted) != 1 || len(deleted) != 1 || deleted[0] != pick || rounds != 4 {
+		t.Errorf("deleted %v, said %v, after %d rounds", *c.deleted, deleted, rounds)
+	}
+}
+
+// A deletion the API did not take is not said to have happened: it is asked
+// again, and the pod holds the drain to its bound.
+func TestADeletionOfAPickedPodNotTakenIsNotSaid(t *testing.T) {
+	const on = "worker-1"
+	istiod := pod("istio-system", "istiod-6f7-12345", on, ctrl("ReplicaSet", "apps/v1", "istiod-6f7"))
+	c := newCluster(t, node(on, "10.0.1.11", true), istiod)
+	c.budget["istio-system/istiod-6f7-12345"] = true
+	asked := 0
+	c.PrependReactor("delete", "pods", func(k8stesting.Action) (bool, runtime.Object, error) {
+		asked++
+		return true, nil, apierrors.NewServiceUnavailable("the API server is going down")
+	})
+	said := 0
+	err := newNodes(t, c).Drain(context.Background(), machine, 200*time.Millisecond, upgrade.DrainWait{
+		Picks: func() []upgrade.PodPick {
+			return []upgrade.PodPick{{Namespace: istiod.Namespace, Name: istiod.Name, UID: string(istiod.UID)}}
+		},
+		Deleted: func(upgrade.PodPick) { said++ }})
+	if err == nil || asked < 2 || said != 0 {
+		t.Errorf("drain: %v; asked %d times, said deleted %d times", err, asked, said)
 	}
 }
