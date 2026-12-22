@@ -4,7 +4,7 @@ import type { Cluster } from "../api/gen/minosd.schemas";
 import { fleetIssues, issuesOf } from "./attention";
 import { ago, minorLine, utc, utcInstant } from "./format";
 import { setStreamLost } from "./stream";
-import { agentTone, lastKnown, viewState } from "./tone";
+import { agentTone, lastKnown, modeWord, viewState } from "./tone";
 import { blocked } from "./applyStart";
 import { clusterState } from "../ui/clusterCells";
 import { movedFields, movedFor, movedText, reasonWords } from "./intent";
@@ -311,5 +311,11 @@ describe("reasonWords", () => {
   it("tells a document of its header alone from a text with no document", () => {
     expect(reasonWords("headerOnly")).toBe("A document of its header alone sets nothing. Give it a field (for a kernel module, parameters: []).");
     expect(reasonWords("empty")).toBe("No document, only comments or blank lines.");
+  });
+});
+
+describe("the agent's mode in a word", () => {
+  it("is the hub's own word for a mode this console does not know, never Observe", () => {
+    expect(["manage", "observe", "strict"].map(modeWord)).toEqual(["Manage", "Observe", "strict"]);
   });
 });

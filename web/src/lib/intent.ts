@@ -18,18 +18,21 @@ export const states = [
 
 export type ShownState = (typeof states)[number]["state"];
 
-/** How a node stands as a whole: its worst path, or "not compared" when its report is not against the current version. */
-export function worstOf(r: IntentReport): ShownState | "notCompared" {
+/**
+ * How a node stands as a whole: its worst path, or "not compared" when its report is not against the current version.
+ * A state this interface does not know is given as it is: such a node is never one that matches.
+ */
+export function worstOf(r: IntentReport): string {
   if (r.comparison !== "current") {
     return "notCompared";
   }
   for (const s of states) {
     // Fields the agent counted and did not name are extra too.
-    if (r.paths.some((p) => p.state === s.state) || (s.state === "extra" && (r.unnamedExtra ?? 0) > 0)) {
+    if ((s.state !== "matches" && r.paths.some((p) => p.state === s.state)) || (s.state === "extra" && (r.unnamedExtra ?? 0) > 0)) {
       return s.state;
     }
   }
-  return "matches";
+  return r.paths.find((p) => p.state !== "matches")?.state ?? "matches";
 }
 
 /**

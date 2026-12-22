@@ -5,7 +5,7 @@
 // whose cluster has a problem. Styles in src/styles/fleet.css.
 
 import type { Cluster } from "../api/gen/minosd.schemas";
-import { healthTone, lastKnown, viewState } from "../lib/tone";
+import { healthTone, lastKnown, modeWord, viewState } from "../lib/tone";
 import { ago, count } from "../lib/format";
 import { Known, KnownStatus } from "./bits";
 import { StateBadge } from "./page";
@@ -78,7 +78,7 @@ export function ModeBox({ c }: { c: Cluster }) {
     return <span className="dim">—</span>;
   }
   const m = c.attachment.mode;
-  return <span className={m === "manage" ? "mode m" : "mode"}>{m === "manage" ? "Manage" : "Observe"}</span>;
+  return <span className={m === "manage" ? "mode m" : "mode"}>{modeWord(m)}</span>;
 }
 
 export function ReadyCell({ c, now }: { c: Cluster; now: number }) {

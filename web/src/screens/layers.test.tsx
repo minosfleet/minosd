@@ -561,6 +561,14 @@ describe("a machine's patches, when a read fails or the report counts fields it 
     expect(screen.queryByText(/not compared this machine yet|Not compared yet/)).toBeNull();
   });
 
+  it("shows a state it does not know by the agent's word, never as a match", async () => {
+    byLayer = { ...cases, mine: mine({ paths: [{ document: "v1alpha1", path: "machine.time.servers", state: "withheld" }] }) };
+    hub();
+    show("/machines/mc-2/patches");
+    expect((await screen.findAllByText("withheld on 1 path")).map((x) => x.tagName)).toContain("B");
+    expect(screen.queryByText("Matches the intent")).toBeNull();
+  });
+
   it("says the patches were not read, not that none reaches the machine", async () => {
     layersOnly = true;
     failing = { "/clusters/cl-a/intent/layers": 503 };

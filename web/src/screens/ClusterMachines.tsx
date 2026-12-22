@@ -154,7 +154,10 @@ function ConfigCell({ id }: { id: string }): ReactNode {
     return <span className="dim">older version {r.intentVersion}</span>;
   }
   const w = worstOf(r);
-  if (w === "matches" || w === "notCompared") {
+  if (w === "notCompared") {
+    return <span className="dim">{r.comparison}</span>;
+  }
+  if (w === "matches") {
     return <span>version {r.intentVersion}</span>;
   }
   const s = states.find((x) => x.state === w);

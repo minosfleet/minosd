@@ -182,7 +182,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
     for (const r of reports.data?.items ?? []) {
       const w = worstOf(r);
       const m = ms.get(r.machineId);
-      const k = notCovered(r.machineId) ? "notImported" : w === "notCompared" && m && declaredFor(parts, items, m, r).nothing ? "nothing" : w;
+      const k = notCovered(r.machineId) ? "notImported" : w === "notCompared" && m && declaredFor(parts, items, m, r).nothing ? "nothing" : states.some((s) => s.state === w) ? w : "notCompared";
       by[k] = (by[k] ?? 0) + 1;
     }
     return by;
