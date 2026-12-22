@@ -198,6 +198,7 @@ function Attachment({ c }: { c: Cluster }) {
   const state = c.attachment.state;
   const inv = useInventory();
   const manage = c.attachment.mode === "manage";
+  const operator = operates(useQuery(meQuery()).data, c.id);
   // Drawn once the inventory (a file of the console's own build) answered, so that nothing moves when its rows arrive.
   if (inv.isPending) {
     return null;
@@ -293,7 +294,7 @@ function Attachment({ c }: { c: Cluster }) {
                     <td>{utc(t.expiresAt)}</td>
                     <td>{t.usedAt ? utc(t.usedAt) : <span className="dim">—</span>}</td>
                     <td className="r">
-                      {t.state === "active" && (
+                      {operator && t.state === "active" && (
                         <button type="button" className="btn sm" onClick={() => setRevoking({ clusterId: c.id, token: t })}>
                           Revoke<span className="vh"> {t.id}</span>
                         </button>
@@ -305,9 +306,11 @@ function Attachment({ c }: { c: Cluster }) {
             </tbody>
           </table>
         </div>
-        <div className="cl-b">
-          <IssueJoinToken clusterId={c.id} clusterName={c.name} />
-        </div>
+        {operator && (
+          <div className="cl-b">
+            <IssueJoinToken clusterId={c.id} clusterName={c.name} />
+          </div>
+        )}
       </section>
       <section className="panel dz" aria-labelledby="det-h">
         <div className="ph">

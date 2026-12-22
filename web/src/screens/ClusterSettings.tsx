@@ -21,10 +21,12 @@ import {
   getListIntentLayersQueryOptions,
 } from "../api/gen/minosd";
 import type { Cluster, Setting, SettingKind } from "../api/gen/minosd.schemas";
-import { failure } from "../lib/applyStart";
+import { canOperate, failure } from "../lib/applyStart";
 import { ago, plural } from "../lib/format";
 import { draftEdits, draftPatch, editable, rowName, sectionTitle, type Draft } from "../lib/settings";
+import { useOnceTrue } from "../lib/roles";
 import { useNow } from "../lib/useNow";
+import { meQuery } from "../shell/session";
 import { ClusterFrame } from "../ui/ClusterFrame";
 import { useDraftGuard } from "../ui/draftGuard";
 import { LeadSection } from "../ui/lead";
@@ -60,6 +62,9 @@ function Settings({ c }: { c: Cluster }) {
   // Text typed into an open field and not kept in the draft yet.
   const [typed, setTyped] = useState(false);
   const manage = c.attachment.mode === "manage";
+  // The buttons once shown stay, with the draft, when the role is read again and is lower: the hub refuses the save.
+  const operator = useOnceTrue(canOperate(useQuery(meQuery()).data, c.id));
+  const mayEdit = manage && operator;
   const guard = useDraftGuard(draft.size > 0 || typed);
   const s = q.data;
   // A read that fails later keeps the draft and what is being typed, and is said in a line.
@@ -127,7 +132,7 @@ function Settings({ c }: { c: Cluster }) {
           badge={<span className="tag">{manage ? "Manage" : "Observe"}</span>}
           facts={`node labels, annotations and taints · read ${ago(s.observedAt, now)} ago from ${plural(s.machines, "machine")}${s.notRead.length > 0 ? ` · ${s.notRead.length} not read` : ""}${s.tooMany ? " · more than are shown" : ""}`}
           actions={
-            manage && (
+            mayEdit && (
               <button type="button" className="btn primary" disabled={draft.size === 0} onClick={() => setReviewing(true)}>
                 Review {draft.size} changes
               </button>
@@ -145,7 +150,7 @@ function Settings({ c }: { c: Cluster }) {
           <span className="sp" />
           <span className="count">{plural(fields, "field")}</span>
         </div>
-        {!manage ? <p className="cl-note dim">Changing them needs the manage mode.</p> : null}
+        {!manage ? <p className="cl-note dim">Changing them needs the manage mode.</p> : !operator ? <p className="cl-note dim">Your role views only: an operator of the cluster changes them.</p> : null}
         {sections.map((sec) => (
           <div key={sec.name} className="st-s">
             <h3>{sectionTitle(sec.name)}</h3>
@@ -192,11 +197,11 @@ function Settings({ c }: { c: Cluster }) {
                         ) : null}
                       </td>
                       <td className="r">
-                        {manage && editable(st) && editing !== k ? (
+                        {mayEdit && editable(st) && editing !== k ? (
                           <button type="button" className="btn sm" onClick={() => (setEditing(k), setTyped(false))}>
                             {first?.value === undefined ? "Replace" : "Edit"}
                           </button>
-                        ) : manage && !editable(st) ? (
+                        ) : mayEdit && !editable(st) ? (
                           <span className="dim">not editable</span>
                         ) : null}
                       </td>
