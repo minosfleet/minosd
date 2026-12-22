@@ -216,7 +216,7 @@ func ownedImage(text string) string {
 	for _, p := range paths {
 		kind, _, _ := strings.Cut(p.Document, "/")
 		names, ok := intent.PathNames(p.Path)
-		if ok && slices.ContainsFunc(intent.SettingsOwned(kind), func(f []string) bool { return slices.Equal(f, names) }) {
+		if ok && slices.ContainsFunc(intent.ImagesOwned(kind), func(f []string) bool { return slices.Equal(f, names) }) {
 			return p.Path
 		}
 	}

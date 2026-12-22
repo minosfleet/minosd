@@ -169,7 +169,7 @@ func TestALayerSettingsNeverCarryIsRefusedOverAGeneratedBase(t *testing.T) {
 		{"the installer's image", "machine:\n  install:\n    image: ghcr.io/siderolabs/installer:v1.14.7\n", "refused: sets machine.install.image, an image upgrades own"},
 		{"the kubelet's image", "machine:\n  kubelet:\n    image: ghcr.io/siderolabs/kubelet:v1.36.3\n", "refused: sets machine.kubelet.image, an image upgrades own"},
 		{"the endpoint", "cluster:\n  controlPlane:\n    endpoint: https://10.0.0.10:6443\n", "refused: sets the cluster's identity (its name, id, endpoint or authorities, or a machine's type)"},
-		{"the cluster's name", "cluster:\n  clusterName: example\n", "refused: sets the cluster's identity"},
+		{"the cluster's name", "cluster:\n  clusterName: example\n", "refused: sets the cluster's identity (its name, id, endpoint or authorities, or a machine's type); "},
 		{"an image and the identity", "machine:\n  type: worker\n  install:\n    image: ghcr.io/siderolabs/installer:v1.14.7\n", "refused: sets the cluster's identity (its name, id, endpoint or authorities, or a machine's type), and machine.install.image, an image upgrades own"},
 		{"a label removed", "machine:\n  nodeLabels:\n    example.com/old:\n      $patch: delete\n", ""},
 	} {

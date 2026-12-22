@@ -67,13 +67,13 @@ const reasonWords: Record<ConfigImportMachineReason, string> = {
 // do about it where something can be done.
 const settingsWords: Record<string, string> = {
   noControlPlane: "no control plane was read to make Talos's defaults with. Import again when one answers",
-  noCleanContract: "a secret of the cluster stands where no Talos version's defaults keep it, such as an aescbc key of a 1.14 cluster. Settings cannot say it yet",
+  noCleanContract: "a secret of the cluster stands where the defaults of that Talos version do not keep it. Read again with the closest version; if none was asked for, settings cannot say this cluster yet",
   unknownContract: "it was not read against the Talos version asked, or the hub does not know that version. Read again with another version",
   secretInSettings: "it holds a private key in a text of its own (a manifest, a file), or a token other than its cluster's. Move the key out of the configuration, then import again",
   identityInSettings: "it says who the cluster is otherwise than its control plane does (an endpoint, a CA). Make them the same with talosctl, then import again",
   tooLarge: "its configuration and settings are too large to send together. Move its long files or manifests out, then import again",
   notFixpoint: "Talos's defaults with its settings do not give back what it runs. This is a fault of minosd: please report it",
-  unreadable: "its defaults could not be made: its cluster endpoint or its kubelet's version cannot be read",
+  unreadable: "its settings could not be made from its configuration, for example without a cluster endpoint or a kubelet version",
 };
 
 /** Why the import proposes the whole configuration and not settings, in a sentence. */

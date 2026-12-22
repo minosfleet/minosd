@@ -141,7 +141,7 @@ func TestReadImportSettingsReasons(t *testing.T) {
 		{[]string{"10.0.0.1", "10.0.0.2"}, "1.14", "", "1.14"},
 		// The cluster is laid out as 1.14 makes one: 1.13's base would put
 		// its secrets in the settings.
-		{[]string{"10.0.0.1", "10.0.0.2"}, "1.13", linkclient.SettingsSecretInSettings, ""},
+		{[]string{"10.0.0.1", "10.0.0.2"}, "1.13", linkclient.SettingsNoCleanContract, ""},
 	} {
 		got, _ := p.ReadImport(context.Background(), c.machines, c.contract, nil)
 		for _, m := range got {
@@ -314,6 +314,91 @@ func madeCluster(t *testing.T, made, patch string) [][]byte {
 		out = append(out, raw)
 	}
 	return out
+}
+
+// A contract asked for by name that lays the cluster's secrets out
+// another way is refused for the contract, and the closest one is not.
+func TestImportSettingsOfANamedContract(t *testing.T) {
+	p := settingsPass(madeCluster(t, "v1.10.0", ""), "v1.14.5")
+	for contract, reason := range map[string]string{"1.14": linkclient.SettingsNoCleanContract, "1.13": ""} {
+		read, _ := p.ReadImport(context.Background(), settingsAddrs, contract, nil)
+		for _, m := range read {
+			if m.SettingsReason != reason {
+				t.Errorf("%s asked, %s: reason %q, not %q", contract, m.Role, m.SettingsReason, reason)
+			}
+		}
+	}
+}
+
+// otherAuthority is the certificate of another cluster's authority, as a
+// machine's text holds one.
+func otherAuthority(t *testing.T) string {
+	t.Helper()
+	p, err := talosbase.Load(madeCluster(t, "v1.13.0", "")[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := talosbase.BundleOf(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b.Certs.K8s.Crt)
+}
+
+// An authority accepted besides the cluster's own, in each place of the old
+// form, is no setting and is no reason to refuse the machine.
+func TestImportSettingsWithAcceptedAuthorities(t *testing.T) {
+	crt := base64.StdEncoding.EncodeToString([]byte(otherAuthority(t)))
+	for _, at := range []string{"machine", "cluster"} {
+		p := settingsPass(madeCluster(t, "v1.13.0", at+":\n  acceptedCAs:\n    - crt: "+crt+"\n"), "v1.14.5")
+		read, _ := p.ReadImport(context.Background(), settingsAddrs, "", nil)
+		for _, m := range read {
+			if m.SettingsReason != "" || strings.Contains(m.Settings, "acceptedCAs") {
+				t.Errorf("%s.acceptedCAs, %s: reason %q, settings:\n%s", at, m.Role, m.SettingsReason, m.Settings)
+			}
+		}
+	}
+}
+
+// A worker that trusts another cluster's Kubernetes authority gets no
+// settings, in the form of 1.14 (its document KubeAPIServerCAConfig) as in
+// the older one (cluster.ca).
+func TestImportSettingsRefusesAnotherAPIServersAuthority(t *testing.T) {
+	for _, made := range []string{"v1.13.0", "v1.14.0"} {
+		machines, others := madeCluster(t, made, ""), madeCluster(t, made, "")
+		own, other := apiServerCA(t, made, machines[1]), apiServerCA(t, made, others[1])
+		swapped := strings.Replace(string(machines[1]), own, other, 1)
+		if own == other || swapped == string(machines[1]) {
+			t.Fatalf("%s: the authority was not swapped", made)
+		}
+		machines[1] = []byte(swapped)
+		read, _ := settingsPass(machines, "v1.14.5").ReadImport(context.Background(), settingsAddrs, "", nil)
+		if len(read) != 3 || read[1].SettingsReason == "" || read[1].Settings != "" || read[2].SettingsReason != "" {
+			t.Errorf("%s: %q for the worker of another authority, %q for its neighbour", made, read[1].SettingsReason, read[2].SettingsReason)
+		}
+	}
+}
+
+// apiServerCA is the text a worker's configuration names its Kubernetes
+// authority by.
+func apiServerCA(t *testing.T, made string, worker []byte) string {
+	t.Helper()
+	text := string(worker)
+	if made == "v1.14.0" {
+		for _, d := range strings.Split(text, "\n---\n") {
+			if strings.Contains(d, "kind: KubeAPIServerCAConfig\n") {
+				return d
+			}
+		}
+		t.Fatal("no KubeAPIServerCAConfig on the worker")
+	}
+	_, cluster, _ := strings.Cut(text, "\ncluster:\n")
+	_, ca, ok := strings.Cut(cluster, "    ca:\n        crt: ")
+	if !ok {
+		t.Fatal("no cluster.ca on the worker")
+	}
+	crt, _, _ := strings.Cut(ca, "\n")
+	return crt
 }
 
 // Every machine of a cluster gives settings that compare equal with it,

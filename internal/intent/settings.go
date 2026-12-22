@@ -27,23 +27,29 @@ const (
 	SettingsUnreadable = "unreadable"
 )
 
-// SettingsOwned are the fields settings never carry and an apply takes from
-// the machine: the image fields upgrades own (UpgradeOwned), since Talos
-// 1.14 the installer's image in its own document, and what of the cluster's
-// identity a machine may hold otherwise than the cluster's secrets bundle
-// says: the authorities it accepts besides the cluster's own (an owner's,
-// or a rotation's), and the cluster's name, which a worker generated before
-// Talos 1.8 does not hold.
-func SettingsOwned(kind string) [][]string {
+// ImagesOwned are the image fields settings never carry: the ones upgrades
+// own (UpgradeOwned) and, since Talos 1.14, the installer's image in its
+// own document.
+func ImagesOwned(kind string) [][]string {
 	out := UpgradeOwned(kind)
-	switch docKind(kind) {
-	case "v1alpha1":
-		out = append(out, []string{"cluster", "clusterName"}, []string{"machine", "acceptedCAs"}, []string{"cluster", "acceptedCAs"})
-	case "KubeAPIServerCAConfig", "KubeAggregatorCAConfig":
-		out = append(out, []string{"acceptedCAs"})
-	}
 	if kind == "UnattendedInstallConfig" {
 		out = append(out, []string{"installer", "image"})
+	}
+	return out
+}
+
+// SettingsOwned are the fields settings never carry and an apply takes from
+// the machine: the images (ImagesOwned), and what of the cluster's identity
+// a machine may hold beside what the cluster's secrets bundle says: the
+// authorities accepted besides the cluster's own (an owner's, or a
+// rotation's), and the cluster's name, which a worker generated before
+// Talos 1.8 does not hold. The document KubeAPIServerCAConfig is not among
+// them: a worker's acceptedCAs there are the cluster's own CA, the one it
+// trusts the API server by, and it is held to the bundle.
+func SettingsOwned(kind string) [][]string {
+	out := ImagesOwned(kind)
+	if docKind(kind) == "v1alpha1" {
+		out = append(out, []string{"cluster", "clusterName"}, []string{"machine", "acceptedCAs"}, []string{"cluster", "acceptedCAs"})
 	}
 	return out
 }
