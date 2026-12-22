@@ -99,6 +99,7 @@ type fnode struct {
 	lower      string
 	nodeIPErr  bool
 	nodeIPNone bool
+	nodeIPErrs int // so many of its node IP reads fail first
 	nodeIPs    int // reads of the node IP
 	// gone: the machine is switched off and still a member; an address it
 	// shares with another machine (lower) is answered by that one.
@@ -494,7 +495,7 @@ func (f *fake) NodeIP(_ context.Context, at string) ([]netip.Addr, error) {
 		}
 		n.nodeIPs++
 		switch {
-		case n.nodeIPErr:
+		case n.nodeIPErr, n.nodeIPs <= n.nodeIPErrs:
 			return nil, f.unreachable()
 		case n.nodeIPNone:
 			return []netip.Addr{netip.MustParseAddr("192.0.2.1")}, nil

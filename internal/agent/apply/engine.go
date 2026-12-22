@@ -577,6 +577,10 @@ type target struct {
 	addr         string
 	hostname     string
 	controlPlane bool
+	// guess says that nobody could be told at addr: the machine's node IP
+	// was not read, and another machine may answer there. It is never
+	// written to (plan).
+	guess bool
 	// chosen says that the rollout changes the machine: every machine of a
 	// rollout of the whole cluster, the named ones of a rollout limited to
 	// chosen machines.
@@ -986,7 +990,7 @@ func (e *Engine) targets(ctx context.Context, chosen []string, layered []string)
 			// a choice the engine makes.
 			return nil, ReasonMembers
 		}
-		tg := target{addr: addr, hostname: m.Hostname, controlPlane: m.ControlPlane, chosen: len(chosen) == 0 || want[addr]}
+		tg := target{addr: addr, hostname: m.Hostname, controlPlane: m.ControlPlane, guess: !decided, chosen: len(chosen) == 0 || want[addr]}
 		if len(chosen) > 0 && !decided && !tg.chosen {
 			// Its node IP was not read: the member might be a chosen machine
 			// under another of its addresses, and it is not told apart.
@@ -1119,8 +1123,9 @@ func (e *Engine) nodeAddress(ctx context.Context, t Talos, m observe.Member) (ad
 
 // plan builds every chosen machine's configuration once and keeps only the
 // outcome. It returns false at the first machine that refuses for any
-// reason but "no change": nothing is changed then. A machine not chosen is
-// not read.
+// reason but "no change": nothing is changed then. A machine named by a
+// guess refuses as one that does not answer. A machine not chosen is not
+// read.
 func (e *Engine) plan(ctx context.Context, targets []target, ms []MachineResult) bool {
 	t, err := e.cfg.Open(ctx)
 	if err != nil {
@@ -1136,6 +1141,10 @@ func (e *Engine) plan(ctx context.Context, targets []target, ms []MachineResult)
 	for i, tg := range targets {
 		if !tg.chosen || ms[i].State != Pending || tg.last != nil {
 			continue
+		}
+		if tg.guess {
+			ms[i] = e.planRefused(ctx, ms[i], ReasonUnreachable)
+			return false
 		}
 		why := e.judge(ctx, t, tg.addr, tg.want)
 		switch why {

@@ -166,6 +166,28 @@ func TestADeadHolderOfTheVirtualIPIsItself(t *testing.T) {
 	}
 }
 
+// Two workers share an address, listed first for both; the one that held
+// it before is switched off, and the read of the node IP there fails once.
+// Nobody can be told at that address: a rollout of every machine refuses
+// the gone worker as one that does not answer, and writes nothing there,
+// where the other worker would take it.
+func TestAnAddressThatDoesNotSayWhoseItIsIsNotWrittenTo(t *testing.T) {
+	c := newCluster(t, "1.13", "cp", "worker", "worker")
+	dead, holder := c.byHost("worker-b"), c.byHost("worker-c")
+	dead.lower, dead.gone = "10.7.0.1", true
+	holder.lower, holder.nodeIPErrs = "10.7.0.1", 1
+	r := chosenRun(t, c)
+	if r.Refused != "" || len(r.Machines) != 3 {
+		t.Fatalf("refused %q: %+v", r.Refused, r.Machines)
+	}
+	if m := r.Machines[1]; m.Machine != "10.7.0.1" || m.State != Refused || m.Reason != ReasonUnreachable {
+		t.Errorf("the gone worker is %s, %s %s; want refused as one that does not answer", m.Machine, m.State, m.Reason)
+	}
+	if len(c.applies) != 0 {
+		t.Errorf("written: %v", c.applies)
+	}
+}
+
 // A rollout of every machine still takes every machine: nothing is not
 // chosen.
 func TestARolloutOfEveryMachineHasNoneNotChosen(t *testing.T) {

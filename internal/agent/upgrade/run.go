@@ -19,6 +19,9 @@ type entry struct {
 	cp       bool
 	chosen   bool
 	own      bool
+	// guess says that nobody could be told at addr: the machine's node IP
+	// was not read, and another machine may answer there.
+	guess bool
 	// putOff says that the run came to a step on the agent's own machine
 	// with no standby ready to take the run over: the machine goes after
 	// every other, and its row is reported last from then on.
@@ -228,6 +231,13 @@ func (e *Engine) Run(ctx context.Context, req Request, ctl Control) (rep Report)
 	if r.req.Kind == KindTalos && !r.inflight(ctx) {
 		return r.finish()
 	}
+	// A machine not begun is not written to at an address that did not say
+	// whose it is: refused as one that does not answer.
+	for _, en := range r.entries {
+		if en.chosen && en.guess && en.step.State == Pending {
+			return r.refuse(en, ReasonUnreachable)
+		}
+	}
 	// The plan reads through a client opened now: the wait above can be
 	// long, and the credential is renewed by the cluster.
 	pt, err := e.cfg.Open(ctx)
@@ -265,7 +275,7 @@ func (e *Engine) members(ctx context.Context, t Talos, chosen []string) ([]*entr
 			return nil, ReasonMembers
 		}
 		seen[addr] = true
-		en := &entry{addr: addr, hostname: m.Hostname, cp: m.ControlPlane, chosen: len(chosen) == 0 || slices.Contains(chosen, addr)}
+		en := &entry{addr: addr, hostname: m.Hostname, cp: m.ControlPlane, guess: !decided, chosen: len(chosen) == 0 || slices.Contains(chosen, addr)}
 		if !decided && len(addrs) > 1 {
 			// The member is named by a guess: it may be a chosen machine,
 			// or the agent's own, under another of its addresses.
