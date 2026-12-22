@@ -112,3 +112,13 @@ func TestDescribeValidateSaysWhatIsRefused(t *testing.T) {
 		t.Errorf("the example: exit %d %s %s", code, stdout, stderr)
 	}
 }
+
+// A person who asks a describe command how it is used did not use it
+// wrong: -h exits 0, as that of every other command.
+func TestDescribeHelpExitsZero(t *testing.T) {
+	for _, cmd := range []string{"validate", "render", "plan", "push", "pull", "delete"} {
+		if code, _, errOut := minosctl("describe", cmd, "-h"); code != 0 || !strings.Contains(errOut, "minosctl describe "+cmd) {
+			t.Errorf("describe %s -h: exit %d %s", cmd, code, errOut)
+		}
+	}
+}

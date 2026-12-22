@@ -145,6 +145,9 @@ func runDescribeValidate(ctx context.Context, args []string, stdout, stderr io.W
 	values := fs.String("values", "", "a YAML mapping of variables")
 	if err := fs.Parse(args); err != nil || fs.NArg() > 0 || *file == "" {
 		fmt.Fprintln(stderr, "usage: minosctl describe validate -f FILE [--values FILE]")
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 	d := describeLoad(ctx, *file, *values, stderr)
@@ -166,6 +169,9 @@ func runDescribeRender(ctx context.Context, args []string, stdout, stderr io.Wri
 	patches := fs.String("patches", "", "also write each machine's patches here")
 	if err := fs.Parse(args); err != nil || fs.NArg() > 0 || *file == "" || *out == "" {
 		fmt.Fprintln(stderr, "usage: minosctl describe render -f FILE --out DIR [--secrets FILE] [--base DIR] [--values FILE] [--patches DIR]")
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 	if same := sameDirs(*out, *baseDir, *patches, filepath.Dir(*file)); same != "" {
