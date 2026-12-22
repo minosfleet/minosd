@@ -197,6 +197,9 @@ func fillWhole(text string, raw []byte) ([]byte, Reason) {
 	machine := make(map[string]*document, len(order))
 	rank := make(map[string]int, len(order))
 	for i, d := range order {
+		// The machine's values are copied into another text: without its
+		// aliases, whose anchors stay behind.
+		d.root = deepCopy(d.root)
 		machine[d.key] = d
 		rank[d.key] = i
 	}
@@ -350,9 +353,15 @@ func setAt(n *yaml.Node, path []string, v *yaml.Node) {
 	}
 }
 
+// deepCopy is a copy of a value of the machine's configuration with every
+// alias in it written out as the value it names. An alias that holds
+// itself never comes here: the machinery has read the configuration.
 func deepCopy(n *yaml.Node) *yaml.Node {
+	if n.Kind == yaml.AliasNode {
+		n = n.Alias
+	}
 	c := *n
-	c.Content = nil
+	c.Content, c.Anchor = nil, ""
 	for _, x := range n.Content {
 		c.Content = append(c.Content, deepCopy(x))
 	}
