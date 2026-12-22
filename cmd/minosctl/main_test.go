@@ -857,3 +857,14 @@ func TestAttachRefusesAClusterIDNotOfTheHubsForm(t *testing.T) {
 		}
 	}
 }
+
+// `--cluster-id "$ID"` with ID unset asks for a check and names no
+// cluster: detach refuses it, as attach and manage do, and does not go on
+// as if the flag were not there.
+func TestDetachRefusesAnEmptyClusterID(t *testing.T) {
+	s, args := withScript(t, "v1.14.7", false)
+	code, _, errOut := minosctl(append(args, "--cluster-id", "")...)
+	if code != 2 || !strings.Contains(errOut, "is not a cluster id of the hub") || len(s.changes()) != 0 {
+		t.Errorf("exit %d, changes %v: %s", code, s.changes(), errOut)
+	}
+}

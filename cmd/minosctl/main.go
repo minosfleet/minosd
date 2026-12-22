@@ -1032,7 +1032,9 @@ func runDetach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		failed(stderr, fmt.Sprintf("unexpected argument %s", shownArg(fs.Arg(0))), "")
 		return 2
 	}
-	if clusterID != "" && !ids.Cluster(clusterID) {
+	named := false
+	fs.Visit(func(f *flag.Flag) { named = named || f.Name == "cluster-id" })
+	if named && !ids.Cluster(clusterID) {
 		failed(stderr, fmt.Sprintf("--cluster-id %s is not a cluster id of the hub: an id is %s", shownArg(clusterID), ids.ClusterForm), "")
 		return 2
 	}
