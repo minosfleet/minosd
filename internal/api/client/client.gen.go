@@ -1509,6 +1509,7 @@ func (e HistoryPathChange) Valid() bool {
 // Defines values for HistoryPathsNotShown.
 const (
 	HistoryPathsPreviousNotKept HistoryPathsNotShown = "previousNotKept"
+	HistoryPathsPreviousRefused HistoryPathsNotShown = "previousRefused"
 	HistoryPathsRefused         HistoryPathsNotShown = "refused"
 )
 
@@ -1516,6 +1517,8 @@ const (
 func (e HistoryPathsNotShown) Valid() bool {
 	switch e {
 	case HistoryPathsPreviousNotKept:
+		return true
+	case HistoryPathsPreviousRefused:
 		return true
 	case HistoryPathsRefused:
 		return true

@@ -204,7 +204,9 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
   const invalid = paths.data && reports.data ? invalidEverywhere(nodes.invalid ?? 0, compared, items.filter((p) => !p.refused && p.invalid > 0 && p.invalid === current).length) : "";
   // An agent that cannot read its cluster can neither compare nor apply (blocked says so): the next step is the owner's.
   const blind = viewState(c.attachment) === "cannotRead" ? c.attachment.readFailure : undefined;
-  const canStart = manage && !blocked(c, operator) && !invalid && !openReq;
+  // The hub answers 409 to an apply of a text it refuses (one an earlier hub kept).
+  const refusedWhy = refused || intent.refused?.length ? `This hub refuses the text of version ${intent.version}: nothing is applied until it is corrected.` : "";
+  const canStart = manage && !blocked(c, operator) && !refusedWhy && !invalid && !openReq;
   useScreenKey("a", () => setConfirming(true), { enabled: canStart && !confirming && ready });
   // "Apply again" on a request's page, and "Save and apply" on the edit page, come here and open the confirmation once.
   const again = (location.state as { apply?: boolean } | null)?.apply === true;
@@ -550,6 +552,14 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
                   intent={intent}
                   operator={operator}
                   allMatch={Boolean(compared && !first && !(nodes.notCompared ?? 0))}
+                  refused={refusedWhy}
+                  correct={
+                    intent.refused?.length && !isDescribed ? (
+                      <Link className="lk" to={`/clusters/${c.id}/intent/edit`}>
+                        Edit text
+                      </Link>
+                    ) : undefined
+                  }
                   invalid={invalid}
                   onStart={() => setConfirming(true)}
                   btn={applyBtn}

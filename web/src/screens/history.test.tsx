@@ -384,6 +384,16 @@ describe("the Activity page", () => {
     expect(row?.nextElementSibling?.textContent).toBe("This console does not know this kind of entry.");
   });
 
+  it("says whose text this hub refuses: the version's own, or the one before it", async () => {
+    const v = (version: number, pathsNotShown: string) => ({ kind: "version", id: `version-${version}`, at: now, version, savedBy: ada, comparedWith: version - 1, pathsNotShown, paths: [], pathsLeftOut: 0 });
+    shown = [v(9, "previousRefused"), v(8, "refused")];
+    hub();
+    show();
+    const row = async (n: number) => (await screen.findByText(`Version ${n} saved`)).closest("tr")?.textContent;
+    expect(await row(9)).toContain("This hub refuses the text of the version before, so no change is shown.");
+    expect(await row(8)).toContain("This hub refuses the text, so no path is shown.");
+  });
+
   it("says when nothing is kept", async () => {
     shown = [];
     hub();

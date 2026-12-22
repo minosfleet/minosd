@@ -12165,10 +12165,12 @@ components:
       enum:
         - refused
         - previousNotKept
+        - previousRefused
       description: Why a saved version's entry lists no paths.
       x-enum-varnames:
         - HistoryPathsRefused
         - HistoryPathsPreviousNotKept
+        - HistoryPathsPreviousRefused
     HistorySort:
       type: string
       enum:
