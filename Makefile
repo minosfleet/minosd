@@ -1654,9 +1654,11 @@ stand-e2e-apply-matrix:
 # two workers: an import saved in the settings form that every machine
 # matches; a sysctl added, then its line deleted (back to Talos's default);
 # machine.certSANs replaced whole; a value removed on one worker by its
-# layer; then an intent of the patches form applied as before.
+# layer; values changed by hand with talosctl, asked about before they are
+# overwritten and left alone when changed during a request; then an intent of
+# the patches form applied as before.
 stand-e2e-settings-form:
-	$(MAKE) stand-e2e E2E_APPLY=1 E2E_SETTINGS_FORM=1 E2E_MINUTES=110
+	$(MAKE) stand-e2e E2E_APPLY=1 E2E_SETTINGS_FORM=1 E2E_MINUTES=150
 
 # Upgrade requests through the API (internal/attach/standupgrade_test.go),
 # on a stand of one control plane and one worker of the 1.14 line: a stop

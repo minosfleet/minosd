@@ -46,8 +46,15 @@ import (
 //     agent rendered it from that version, gives the sysctl of step 5 by
 //     the settings (not on that worker) and the rest by Talos's base, and
 //     holds no secret of the cluster.
+//  5c. Values changed by hand on a worker (standhandchange_test.go), given
+//     by the text and by a layer of each kind of selection: each is named
+//     changed on the machine and is overwritten only by a request that
+//     says so. Then a worker changed by hand while it waits its turn in a
+//     running request: its value stays. Then a worker not ready for a
+//     moment before its turn: the request waits for it.
 //  6. The intent deleted and a text of the patches form saved (a node
-//     label): it applies as it did before the settings form.
+//     label): it applies as it did before the settings form. Step 5c's
+//     first half again in this form, by the text and by a machine layer.
 //  7. The intent deleted and a description of base generated pushed:
 //     the settings form with no text, every machine a member by host
 //     name and role, one worker layer. The intent covers every machine
@@ -644,6 +651,26 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 		t.Logf("settings: step 5b: %s: %d fields, %d of Talos's base (%d kept), %d of the settings", nd.Address, len(whole.Fields), bases, kept, len(sets))
 	}
 
+	// 5c. Changes made by hand.
+	names := map[string]string{}
+	for _, m := range listed.Items {
+		if len(m.Addresses) > 0 {
+			names[m.Addresses[0]] = m.Hostname
+		}
+	}
+	current := func() int64 {
+		t.Helper()
+		in, _ := readIntent()
+		return in.Version
+	}
+	byHand := workers[0]
+	ways := e2eHandWays(ids[byHand.Address], byHand.Address, names[byHand.Address])
+	hand := e2eHandRun{e2eSettingsRun: r, what: "settings: step 5c", id: ids[byHand.Address], worker: byHand,
+		text: withSecond, version: current, replace: replaceText, held: held}
+	hand.change(t, ways)
+	hand.during(t)
+	hand.settles(t)
+
 	// 6. The patches form again on the same cluster.
 	cur6, _ := readIntent()
 	if code := hub.callWith(http.MethodDelete, r.base+"/intent", nil, nil, "If-Match", `"`+cur6.Etag+`"`); code != http.StatusNoContent {
@@ -675,6 +702,17 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 		t.Errorf("settings: step 6: the label is %v on the nodes; want 1 on all %d", on, n)
 	}
 	t.Logf("settings: step 6: an intent of the patches form, version %d, applied; the label is on %d nodes", created.Version, len(on))
+	hand = e2eHandRun{e2eSettingsRun: r, what: "settings: step 6: by hand", id: ids[byHand.Address], worker: byHand,
+		text: label, version: current, held: held, replace: func(what, text string) int64 {
+			t.Helper()
+			cur, _ := readIntent()
+			var raw json.RawMessage
+			if code := hub.callWith(http.MethodPut, r.base+"/intent", client.ClusterIntentReplace{Patches: &text}, &raw, "If-Match", `"`+cur.Etag+`"`); code != http.StatusOK {
+				t.Fatalf("settings: step 6: %s: %d %s", what, code, e2eProblem(raw))
+			}
+			return current()
+		}}
+	hand.change(t, []e2eHandWay{ways[0], ways[2]})
 
 	// 7. A description of base generated: its intent is of the settings
 	// form, Talos's base and a worker layer; its machines are members by
@@ -687,11 +725,8 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 	if code := hub.callWith(http.MethodDelete, r.base+"/intent", nil, nil, "If-Match", `"`+cur7.Etag+`"`); code != http.StatusNoContent {
 		t.Fatalf("settings: step 7: deleting the intent: %d", code)
 	}
-	names7, kube7 := map[string]string{}, ""
+	kube7 := ""
 	for _, m := range listed.Items {
-		if len(m.Addresses) > 0 {
-			names7[m.Addresses[0]] = m.Hostname
-		}
 		if len(m.Addresses) > 0 && m.Addresses[0] == cp.Address && m.Versions.Kubelet != nil {
 			kube7 = *m.Versions.Kubelet
 		}
@@ -708,7 +743,7 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 		if nd.ControlPlane {
 			role = "controlplane"
 		}
-		fmt.Fprintf(&desc7, "    - {name: %s, match: {hostname: %s}, role: %s}\n", names7[nd.Address], names7[nd.Address], role)
+		fmt.Fprintf(&desc7, "    - {name: %s, match: {hostname: %s}, role: %s}\n", names[nd.Address], names[nd.Address], role)
 	}
 	desc7.WriteString("  layers:\n    - {to: {role: worker}, file: workers.yaml}\n")
 	layer7 := "machine:\n  sysctls:\n    " + e2eSettingsSysctl + ": \"" + e2eSettingsValue + "\"\n"
@@ -783,7 +818,7 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 			t.Errorf("settings: step 7: %s, not chosen, was changed", nd.Address)
 		}
 	}
-	on7 := strings.Fields(string(mustKubectl(t, r.a, nil, "get", "node", names7[worker7.Address], "-o", `jsonpath={.metadata.labels.minosd\.io/settings-e2e}`)))
+	on7 := strings.Fields(string(mustKubectl(t, r.a, nil, "get", "node", names[worker7.Address], "-o", `jsonpath={.metadata.labels.minosd\.io/settings-e2e}`)))
 	if len(on7) != 0 {
 		t.Errorf("settings: step 7: the label of step 6, which the description does not state, is still on %s", worker7.Address)
 	}
