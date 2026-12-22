@@ -261,8 +261,7 @@ timeout 60 sh -c 'until curl -fs http://127.0.0.1:9090/readyz; do sleep 1; done'
 
 The last command prints `ok`. `journalctl -u minosd` is the hub's log;
 its line `a new link CA was created` gives the fingerprint agents will
-check (at a later start, unless the log level is `warn`: `the link CA was
-loaded`).
+check (later, at level `info`: `the link CA was loaded`).
 
 ## 8. Sign in
 

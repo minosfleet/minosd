@@ -179,8 +179,8 @@ and `--apply`, `minosctl` does the steps itself and writes
   `MINOSD_JOIN_TOKEN`, and never printed. Its form is checked before
   anything in the cluster changes, and again by the agent.
 - `minosctl link-ca --out ca.pem` saves the hub's CA; compare its
-  fingerprint with the hub's log line "a new link CA was created" (first
-  start) or "the link CA was loaded" (not written at log level `warn`).
+  fingerprint with its log line "a new link CA was created" (first
+  start) or "the link CA was loaded" (`info`).
 - Images are pinned by digest: `ghcr.io/minosfleet/minosd-agent` and
   `ghcr.io/minosfleet/minosd-agent-manage`. With `--apply`, the
   `--agent-image` is checked as a link's image is, before the cluster is
