@@ -43,3 +43,7 @@ digests and allow-listed values.
 
 Later: the whole form is edited ([0156](0156-the-whole-form-is-edited-and-rendered.md)), compared ([0157](0157-the-whole-form-is-compared.md)),
 applied ([0158](0158-the-whole-form-is-applied.md)).
+
+Later: 2026-12-22: SQLite overwrites what is dropped with zeros, so the
+file and later backups hold none of it; PostgreSQL keeps dropped rows until
+its vacuum.

@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -108,6 +109,7 @@ func TestConnectionSettings(t *testing.T) {
 		{"write", "foreign_keys", "1"},
 		{"write", "busy_timeout", "5000"},
 		{"write", "query_only", "0"},
+		{"write", "secure_delete", "1"},
 		{"read", "journal_mode", "wal"},
 		{"read", "synchronous", "2"},
 		{"read", "fullfsync", "1"},
@@ -128,6 +130,63 @@ func TestConnectionSettings(t *testing.T) {
 	// A write transaction takes the write lock when it begins.
 	if !strings.Contains(dsn("/x", false), "_txlock=immediate") {
 		t.Errorf("the writer's connection string does not ask for immediate transactions: %s", dsn("/x", false))
+	}
+}
+
+// TestDroppedValuesLeaveTheFile: the values of a config import that expired
+// are gone from the database file, and so from a backup of it, and not only
+// from what the store answers.
+func TestDroppedValuesLeaveTheFile(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "minosd.db")
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	const text = "the owner's free text"
+	imp := store.ConfigImport{ID: "ci-1", ClusterID: "cl-1", State: "pending", Machines: "[]", RequestedByKind: "user", CreatedAt: 1}
+	held := func() int {
+		t.Helper()
+		// The write-ahead log is folded into the file first, as the hub
+		// does as it goes and when it stops.
+		if _, err := s.write.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return bytes.Count(b, []byte(text))
+	}
+	if err := s.Write(ctx, func(q store.Queries) error {
+		if err := q.InsertCluster(ctx, store.Cluster{ID: "cl-1", Name: "one", AttachmentState: "connected", Etag: "e"}); err != nil {
+			return err
+		}
+		if err := q.InsertConfigImport(ctx, imp); err != nil {
+			return err
+		}
+		imp.State, imp.ReadAt, imp.ExpiresAt = "ready", sql.NullInt64{Int64: 2, Valid: true}, sql.NullInt64{Int64: 3, Valid: true}
+		imp.Reading = sql.NullString{String: strings.Repeat(text+" ", 2000), Valid: true}
+		_, err := q.UpdateConfigImport(ctx, imp)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if held() == 0 {
+		t.Fatal("the values are not found in the file while they are kept: the test sees nothing")
+	}
+	if err := s.Write(ctx, func(q store.Queries) error {
+		n, err := q.ExpireConfigImports(ctx, 4)
+		if err == nil && n != 1 {
+			t.Errorf("%d imports expired, want 1", n)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n := held(); n != 0 {
+		t.Errorf("the file still holds the expired values, %d times", n)
 	}
 }
 
