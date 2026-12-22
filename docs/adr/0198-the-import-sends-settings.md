@@ -33,3 +33,6 @@ to the hub without carrying a cluster secret.
 
 Later: 2026-12-20. A value Talos redacts that the owner wrote is kept
 on the machine (ADR 0200), so such a machine has settings.
+
+Later: a machine of an old cluster, etcd's settings on a worker and accepted
+authorities give settings too ([0230](0230-settings-of-a-cluster-made-long-ago.md)).
