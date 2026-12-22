@@ -417,7 +417,7 @@ func upgradeOfferOf(r store.UpgradeRequest, takeover bool) (*linkv1alpha1.Upgrad
 	for _, m := range last {
 		offer.Last = append(offer.Last, &linkv1alpha1.UpgradeMachineStep{Machine: m.Machine, ControlPlane: m.ControlPlane, State: m.State,
 			Reason: m.Reason, FromVersion: m.FromVersion, StartedMicros: m.StartedAt, EndedMicros: m.EndedAt, InstalledDigest: m.InstalledDigest,
-			NodeUid: m.NodeUID, Holds: upgradeHoldsProto(m.Holds), Waiting: upgradeWaitingProto(m.Waiting)})
+			NodeUid: m.NodeUID, Holds: upgradeHoldsProto(m.Holds), Waiting: upgradeWaitingProto(m.Waiting), Gate: m.Gate, GateMachine: m.GateMachine})
 	}
 	// A resume of a pause on a held drain is not the resume of the pause
 	// after the first worker. No pick goes with a takeover: the session
@@ -551,11 +551,11 @@ var upgradeRefusalBefore = map[string]bool{
 }
 
 // upgradeGate is the health gate a report names for a machine. It only
-// explains the machine's reason: a gate this hub does not know, or a
+// explains the machine's reason: one of a machine without a reason, a gate this hub does not know, or a
 // machine of it that is not an address, is left out and the report is kept,
 // so that an agent with a gate more than this hub still ends its run here.
 func upgradeGate(m *linkv1alpha1.UpgradeMachineStep) (gate, machine string) {
-	if !server.ApplyGate(m.GetGate()).Valid() {
+	if m.GetReason() == "" || !server.ApplyGate(m.GetGate()).Valid() {
 		return "", ""
 	}
 	addr, err := netip.ParseAddr(m.GetGateMachine())

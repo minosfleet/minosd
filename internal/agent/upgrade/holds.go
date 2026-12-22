@@ -233,10 +233,8 @@ func (r *run) settle(ctx context.Context, group []*entry) bool {
 			}
 		}
 		if why != "" {
-			if why = r.calledOffOr(ctx, why); why != ReasonCanceled {
-				r.failedAt(held[0], g)
-			}
-			r.heldEnds(held, why)
+			r.failedAt(held[0], g)
+			r.heldEnds(held, r.calledOffOr(ctx, why))
 			return false
 		}
 		group = held

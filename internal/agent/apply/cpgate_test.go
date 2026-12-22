@@ -272,3 +272,24 @@ func TestAMachinesOwnGateReadsAgainWithinTheSettle(t *testing.T) {
 		t.Errorf("the gate waited %s, want within %s and close to it", took, DefaultSettle)
 	}
 }
+
+// After a wait for a machine's own gates the run's term is asked again,
+// also for a worker: a term lost meanwhile changes nothing on it.
+func TestATermLostWhileAMachinesOwnGateWaitedChangesNothing(t *testing.T) {
+	c := newCluster(t, "1.13", "cp", "worker")
+	c.byHost("worker-b").sickReads = 1
+	asked := 0
+	proceed := func(context.Context) error {
+		asked++
+		if c.byHost("worker-b").sickReads == 0 {
+			return errors.New("the term is another session's")
+		}
+		return nil
+	}
+	r := c.engine(t, &events{}, nil).RunGated(context.Background(), leaves(t, labels["1.13"]), []string{c.byHost("worker-b").addr}, proceed)
+	wantOutcome(t, c, r, "cp-a notChosen", "worker-b refused canceled")
+	wantApplies(t, c)
+	if asked != 2 {
+		t.Errorf("the term was asked %d times, want 2: before the machine and after its gate's wait", asked)
+	}
+}

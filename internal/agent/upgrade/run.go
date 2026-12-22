@@ -422,6 +422,10 @@ func (r *run) takeover() (*entry, Reason) {
 		}
 		en.step.FromVersion, en.step.Started, en.step.Ended, en.step.InstalledDigest = s.FromVersion, s.Started, s.Ended, s.InstalledDigest
 		en.step.NodeUID = s.NodeUID
+		if s.State.final() {
+			// The gate that stopped it; one not ended is read again.
+			en.step.Gate, en.step.GateMachine = s.Gate, s.GateMachine
+		}
 	}
 	return nil, ""
 }

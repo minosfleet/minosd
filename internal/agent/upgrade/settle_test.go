@@ -3,8 +3,11 @@ package upgrade
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
 
 // One missed read of a health gate does not stop an upgrade half-way: the
@@ -211,5 +214,116 @@ func TestTheGatesAfterAHeldPauseSettle(t *testing.T) {
 	c, rep = run(once, true)
 	if m := stepOf(rep, "10.0.1.10"); m.State == Done || m.Reason != ReasonCanceled || m.Gate != "" || len(c.kindsOf("10.0.1.10")) != 0 {
 		t.Errorf("the term ended in the wait: %+v, wrote %v", m, c.kindsOf("10.0.1.10"))
+	}
+}
+
+// The gates are read once more after the term was asked again: what turned
+// sick while the hub was asked stops the machine, before the first one and
+// after a pause for a held drain alike.
+func TestTheGatesAreReadAfterTheTerm(t *testing.T) {
+	c := newCluster(3, 1)
+	c.m("10.0.0.11").sickReads = 1
+	n := 0
+	rep := engine(t, c, "10.0.1.10").Run(context.Background(), req(), Control{Proceed: func(context.Context) error {
+		if n++; n == 2 {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.m("10.0.0.11").sick = true
+		}
+		return nil
+	}})
+	if m := stepOf(rep, "10.0.0.10"); m.State != Skipped || m.Reason != ReasonNotHealthy || m.Gate != gateNodeReady || len(c.writes) != 0 {
+		t.Errorf("before the first machine: %+v, wrote %v", m, c.writes)
+	}
+
+	c = newCluster(1, 1)
+	c.m("10.0.1.10").holds = []Hold{held}
+	p, resumed := &pick{}, false
+	rep = engine(t, c, "10.0.0.10").Run(context.Background(), heldReq(), Control{Picks: p.read,
+		Proceed: func(context.Context) error {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if m := c.m("10.0.0.10"); resumed && m.sickReads == 0 {
+				m.sick = true
+			}
+			return nil
+		},
+		Resume: func(context.Context) error {
+			p.uids = []PodPick{{Namespace: held.Namespace, Name: held.Name, UID: held.UID}}
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.m("10.0.0.10").sickReads = 1
+			resumed = true
+			return nil
+		}})
+	if m := stepOf(rep, "10.0.1.10"); m.Reason != ReasonNotHealthy || m.Gate != gateNodeReady || m.GateMachine != "10.0.0.10" || len(c.kindsOf("10.0.1.10")) != 0 {
+		t.Errorf("after a held pause: %+v, wrote %v", m, c.kindsOf("10.0.1.10"))
+	}
+}
+
+// A session that is not the run's any more stops waiting for a gate at
+// once, says the call-off and names no gate: before the first machine,
+// before a control plane's reboot, and after it.
+func TestALostSessionEndsTheWaitForAGate(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		sick func(c *cluster) Control
+		want State
+	}{
+		{"before the first machine", func(c *cluster) Control { c.m("10.0.0.11").sick = true; return Control{} }, Skipped},
+		{"before the reboot", func(c *cluster) Control {
+			var once sync.Once
+			return Control{Taken: takenLog(c, func() error { once.Do(func() { c.m("10.0.0.11").sick = true }); return nil })}
+		}, InstalledNotRebooted},
+		{"after the reboot", func(c *cluster) Control { c.m("10.0.0.10").sickAfter = true; return Control{} }, Failed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newCluster(3, 1)
+			ctl := tc.sick(c)
+			var lost atomic.Bool
+			ctl.Live = func() bool { return !lost.Load() }
+			waits := 0
+			rep := engine(t, c, "10.0.1.10", func(cfg *Config) {
+				cfg.Sleep = func(ctx context.Context, d time.Duration) error {
+					c.mu.Lock()
+					sick := c.m("10.0.0.11").sick || (c.m("10.0.0.10").sickAfter && c.m("10.0.0.10").boot > 1)
+					c.mu.Unlock()
+					if sick {
+						waits++
+						lost.Store(true)
+					}
+					return c.sleep(ctx, d)
+				}
+			}).Run(context.Background(), req(), ctl)
+			m := stepOf(rep, "10.0.0.10")
+			if m.State != tc.want || m.Reason != ReasonCanceled || m.Gate != "" || m.GateMachine != "" {
+				t.Errorf("%+v", m)
+			}
+			if tc.want != Failed && waits != 1 {
+				t.Errorf("waited %d times after the session was lost", waits-1)
+			}
+		})
+	}
+}
+
+// The gate that stopped a machine stays said when another session takes the
+// run over.
+func TestATakeoverKeepsTheGateOfAStoppedMachine(t *testing.T) {
+	c := newCluster(1, 2)
+	r := req()
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: from},
+		{Machine: "10.0.1.10", State: Failed, Reason: ReasonGates, FromVersion: from, Gate: gateNodeReady, GateMachine: "10.0.1.10"},
+		{Machine: "10.0.1.11", State: Pending},
+	}
+	c.m("10.0.0.10").version = r.ToVersion
+	rep := engine(t, c, "10.0.1.11").Run(context.Background(), r, Control{})
+	if m := stepOf(rep, "10.0.1.10"); m.State != Failed || m.Gate != gateNodeReady || m.GateMachine != "10.0.1.10" {
+		t.Errorf("%+v", m)
+	}
+	// And it crosses the link's offer.
+	o := linkclient.UpgradeOffer{Takeover: true, Last: []linkclient.UpgradeMachineStep{{Machine: "10.0.1.10", State: "failed", Gate: gateNodeReady, GateMachine: "10.0.1.10"}}}
+	if l := RequestOf(o).Last; len(l) != 1 || l[0].Gate != gateNodeReady || l[0].GateMachine != "10.0.1.10" {
+		t.Errorf("of the offer: %+v", l)
 	}
 }
