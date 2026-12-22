@@ -3,6 +3,7 @@ package compare
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -1127,5 +1128,74 @@ func TestCompareSettingsKeepsTheLinksAddress(t *testing.T) {
 		if strings.Contains(one, s) || strings.Contains(log.String(), s) {
 			t.Error("the token is in what leaves or in the log")
 		}
+	}
+}
+
+// What the hub writes in a free field tells it nothing of a value the
+// machine keeps: a text that holds such a value, whole, in part or in
+// base64, gives the same reports, imports, digests and log as one that holds
+// another value in its place. Otherwise the hub could try guesses, in the
+// observe mode too.
+func TestCompareSettingsAnswersNoGuessOfAKeptValue(t *testing.T) {
+	const wgRight, wgWrong = "yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=", "zBoa6UG+mYYKuf25ukj4amNOr+ie3sZVJhKChC4gCnl="
+	const token, wrong = "correct-horse.battery-staple-0001", "mistake-camel.capacitor-pencil-02"
+	for name, c := range map[string]struct{ doc, right, wrong string }{
+		"a registry's password":    {"machine:\n  registries:\n    config:\n      r.example:\n        auth:\n          username: u\n          password: %s\n", token, wrong},
+		"a registry's identity":    {"machine:\n  registries:\n    config:\n      r.example:\n        auth:\n          identityToken: %s\n", token, wrong},
+		"a registry's auth":        {"machine:\n  registries:\n    config:\n      r.example:\n        auth:\n          auth: %s\n", "dXNlcjpodW50ZXIyLXJlZ2lzdHJ5", "dXNlcjphbm90aGVyLW9uZS1oZXJl"},
+		"a WireGuard key":          {"machine:\n  network:\n    interfaces:\n      - interface: wg0\n        wireguard:\n          privateKey: %s\n", wgRight, wgWrong},
+		"a disk's passphrase":      {"machine:\n  systemDiskEncryption:\n    state:\n      provider: luks2\n      keys:\n        - slot: 0\n          static:\n            passphrase: %s\n", token, wrong},
+		"a volume's passphrase":    {"apiVersion: v1alpha1\nkind: VolumeConfig\nname: STATE\nencryption:\n  provider: luks2\n  keys:\n    - slot: 0\n      static:\n        passphrase: %s\n", token, wrong},
+		"the link's join token":    {"apiVersion: v1alpha1\nkind: SideroLinkConfig\napiUrl: https://link.example/?jointoken=%s&user=x\n", token, wrong},
+		"the link's address":       {"apiVersion: v1alpha1\nkind: SideroLinkConfig\napiUrl: https://%s.example/?jointoken=another-token-here\n", "right-host-of-the-link", "wrong-host-of-the-link"},
+		"the link's unique token":  {"apiVersion: v1alpha1\nkind: SideroLinkConfig\napiUrl: https://link.example/?jointoken=another-token-here\nuniqueToken: %s\n", token, wrong},
+		"a document's private key": {"apiVersion: v1alpha1\nkind: WireguardConfig\nname: wg1\nprivateKey: %s\nup: true\n", wgRight, wgWrong},
+	} {
+		t.Run(name, func(t *testing.T) {
+			doc := fmt.Sprintf(c.doc, c.right)
+			machines := lineCluster(t, "1.14", doc, doc, "")
+			key, err := observe.NewKey()
+			if err != nil {
+				t.Fatal(err)
+			}
+			texts := importOf(t, settingsPass(machines, "v1.14.5"), "1.14")
+			if !strings.Contains(texts[1], "!kept") {
+				t.Fatalf("nothing is kept:\n%s", texts[1])
+			}
+			left := func(guess string) string {
+				var log bytes.Buffer
+				p := settingsPass(machines, "v1.14.5")
+				p.Log = slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug, ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+					if a.Key == slog.TimeKey {
+						return slog.Attr{}
+					}
+					return a
+				}}))
+				p.Key = func(context.Context) (*observe.Key, error) { return key, nil }
+				half := len(guess) / 2
+				forms := []string{guess, "x" + guess + "y", guess[:half], guess[half:], guess[2:], strings.ToUpper(guess), base64.StdEncoding.EncodeToString([]byte(guess)), "https://" + guess + ".example/?jointoken=" + guess}
+				common := "machine:\n  env:\n"
+				for i, f := range forms {
+					common += fmt.Sprintf("    V%d: %q\n", i, f)
+				}
+				in := settingsIntent("1.14", common, texts)
+				reports := p.Compare(context.Background(), in, settingsAddrs)
+				for _, r := range reports {
+					if r.NotCompared || len(r.Paths) != len(forms) {
+						t.Errorf("a text with a guess in it is not compared as any other: %+v", r)
+					}
+				}
+				read, _ := p.ReadImport(context.Background(), settingsAddrs, "1.14", &in)
+				out := fmt.Sprintf("%+v\n%+v\n%s", reports, read, log.String())
+				for i, f := range forms {
+					out = strings.ReplaceAll(out, fmt.Sprintf("V%d: %s\n", i, f), "")
+					out = strings.ReplaceAll(out, fmt.Sprintf("V%d: %q\n", i, f), "")
+				}
+				return out
+			}
+			if right, wrong := left(c.right), left(c.wrong); right != wrong {
+				t.Error("what leaves says that the guess is right")
+			}
+		})
 	}
 }

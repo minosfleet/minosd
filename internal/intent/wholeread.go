@@ -333,7 +333,25 @@ func ReadWhole(raw []byte) (text string, owned []Path, err error) {
 	return readWholeWith(raw, TalosRedaction)
 }
 
+// ReadRendered is ReadWhole of a configuration rendered from settings, in
+// which mark stands for each value the machine keeps: at a field Talos
+// redacts it is written `!kept`, as the redacted value itself is. The
+// redaction alone does not say so of every field: of SideroLink's address it
+// takes the token in the query, and mark is an address without one. The
+// machine's own value is never put in mark's place: the settings are written
+// by the hub, and a value that is also looked for in them (secretElsewhere)
+// would answer the hub's guesses.
+func ReadRendered(raw []byte, mark string) (text string, err error) {
+	text, _, err = readWholeMarked(raw, TalosRedaction, mark)
+	return text, err
+}
+
 func readWholeWith(raw []byte, redact Redaction) (text string, owned []Path, err error) {
+	return readWholeMarked(raw, redact, "")
+}
+
+// readWholeMarked is ReadWhole with a mark (ReadRendered), "" for none.
+func readWholeMarked(raw []byte, redact Redaction, mark string) (text string, owned []Path, err error) {
 	defer func() {
 		// A machinery that behaves in a way this code did not foresee
 		// decides nothing; its panic may quote the configuration.
@@ -368,7 +386,7 @@ func readWholeWith(raw []byte, redact Redaction) (text string, owned []Path, err
 		return "", nil, ErrWholeUnreadable
 	}
 
-	r := wholeReader{markers: []string{marker, base64.StdEncoding.EncodeToString([]byte(marker))}}
+	r := wholeReader{mark: mark, markers: []string{marker, base64.StdEncoding.EncodeToString([]byte(marker))}}
 	var out bytes.Buffer
 	dec := yaml.NewDecoder(bytes.NewReader(encoded))
 	first := true
@@ -455,6 +473,7 @@ func newMarker(raw []byte) (string, error) {
 
 type wholeReader struct {
 	markers []string
+	mark    string // ReadRendered's, "" for none
 	// kind and doc are the document being read: its kind ("" for the
 	// machine configuration) and its id as a Path names it.
 	kind, doc string
@@ -480,7 +499,7 @@ func (r *wholeReader) mapping(n *yaml.Node, segs []seg) {
 			r.owned = append(r.owned, Path{Document: r.doc, Path: render(at)})
 			n.Content = slices.Delete(n.Content, i, i+2)
 			continue
-		case r.redactedAt(at) && r.holdsMarker(v):
+		case r.redactedAt(at) && (r.holdsMarker(v) || r.mark != "" && v.Kind == yaml.ScalarNode && v.Value == r.mark):
 			n.Content[i+1] = kept()
 		default:
 			if r.value(v, at) {

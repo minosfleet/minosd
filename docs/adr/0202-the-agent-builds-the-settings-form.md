@@ -46,4 +46,4 @@ restate back to a Talos default.
 Later: given through the API ([0207](0207-the-settings-form-end-to-end.md)); `base: generated`
 reaches its described machines ([0219](0219-a-description-of-base-generated-covers-its-described-machines.md)).
 
-Later: 2026-12-22: a `!kept` value is filled from the machine before redaction.
+Later: 2026-12-22: SideroLink's address that holds a token is kept too.

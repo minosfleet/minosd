@@ -246,22 +246,17 @@ func renderSettings(m merge, texts []string, controlPlane bool, c *Cluster, raw 
 	} else if len(kept) > 0 {
 		return "", &TalosKeepsError{At: kept}
 	}
-	// The machine's own value for each the settings keep, so that the
-	// redaction takes the same from the rendering as from the machine.
-	if out, err = talosbase.FillKept(out, live); err != nil {
-		return "", ErrSettingsRender
-	}
 	b, err := out.EncodeBytes(encoder.WithComments(encoder.CommentsDisabled))
 	if err != nil {
 		return "", ErrSettingsRender
 	}
-	text, _, err := intent.ReadWhole(b)
+	text, err := intent.ReadRendered(b, talosbase.Marker)
 	if err != nil {
 		return "", ErrSettingsRender
 	}
 	// A kept value lands where Talos redacts (CheckSettings holds each
-	// part to that), so the redaction took it: the marker left in the
-	// text would be written to the machine as a value.
+	// part to that), so it reads `!kept`: the marker left in the text
+	// would be written to the machine as a value.
 	if strings.Contains(text, talosbase.Marker) {
 		return "", ErrSettingsRender
 	}
