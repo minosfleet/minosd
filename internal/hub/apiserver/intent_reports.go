@@ -277,7 +277,7 @@ func writeReport(ctx context.Context, q store.Queries, in reportIn, paths string
 		// differences the machine did not make.
 		var arrived func(server.IntentPathResult, bool) bool
 		if same {
-			arrived = arrivedLayers(in.whole, kept.Reached)
+			arrived = arrivedLayers(in.whole, kept.Reached, cur.layerForOne)
 		}
 		if paths, err = withSince(paths, before, same, now, arrived); err != nil {
 			return false, nil, err
@@ -550,11 +550,16 @@ func withSince(paths, before string, sameVersion bool, now time.Time, arrived fu
 
 // arrivedLayers judges a path new in a report of the same version: whether
 // it came because a layer began to reach the machine. A report of the whole
-// form says which role and label layers reached it, so a path of a layer
-// the kept report did not count is one. A report of the patches form names
-// every path that reaches the machine, matching ones too, so a path of a
-// layer the kept report did not name at all is one.
-func arrivedLayers(whole bool, reachedBefore string) func(server.IntentPathResult, bool) bool {
+// or settings form says which role and label layers reached it, so a path
+// of such a layer the kept report did not count is one. It counts no layer
+// for one machine (forOne), so nothing is said of one by its absence: its
+// path is the machine's doing. A layer by an address or a host name that
+// begins to match under the same version reads so too, and an apply asks
+// once more than it must; the other way round a change made by hand would
+// be overwritten unasked. A report of the patches form names every path
+// that reaches the machine, matching ones too, so a path of a layer the
+// kept report did not name at all is one.
+func arrivedLayers(whole bool, reachedBefore string, forOne func(layerID string) bool) func(server.IntentPathResult, bool) bool {
 	var before []string
 	known := json.Unmarshal([]byte(reachedBefore), &before) == nil
 	return func(e server.IntentPathResult, listed bool) bool {
@@ -562,7 +567,7 @@ func arrivedLayers(whole bool, reachedBefore string) func(server.IntentPathResul
 			return false
 		}
 		if whole {
-			return known && !slices.Contains(before, *e.LayerId)
+			return known && !forOne(*e.LayerId) && !slices.Contains(before, *e.LayerId)
 		}
 		return !listed
 	}

@@ -38,3 +38,6 @@ and nowhere else.
   counts as the save's, a pass that could not compare the machine
   clears it, and a value changed again in the same state is not
   marked.
+
+Later (2026-12-22): 0222 widens the mark and the question to every form and
+every way a layer selects.
