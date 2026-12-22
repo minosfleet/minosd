@@ -15118,7 +15118,9 @@ components:
           description: Present when state is failed.
       unevaluatedProperties:
         not: {}
-      description: A long-running piece of work started by an action on a resource. Poll it until its state is final.
+      description: |-
+        A long-running piece of work started by an action on a resource. Poll it until its state is final.
+        A finished operation is kept for 30 days.
     OperationKind:
       type: string
       enum:

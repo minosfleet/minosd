@@ -10,6 +10,18 @@ import (
 	"database/sql"
 )
 
+const deleteFinishedOperationsBefore = `-- name: DeleteFinishedOperationsBefore :execrows
+DELETE FROM operations WHERE state IN ('succeeded', 'failed') AND updated_at < $1
+`
+
+func (q *Queries) DeleteFinishedOperationsBefore(ctx context.Context, updatedAt int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteFinishedOperationsBefore, updatedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteIdempotencyKeysBefore = `-- name: DeleteIdempotencyKeysBefore :execrows
 DELETE FROM idempotency_keys WHERE created_at <= $1
 `

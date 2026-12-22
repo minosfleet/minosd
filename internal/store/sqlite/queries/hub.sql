@@ -40,6 +40,9 @@ SELECT * FROM operations WHERE state = ? ORDER BY created_at, id;
 -- name: UpdateOperation :execrows
 UPDATE operations SET state = ?, updated_at = ?, error = ? WHERE id = ?;
 
+-- name: DeleteFinishedOperationsBefore :execrows
+DELETE FROM operations WHERE state IN ('succeeded', 'failed') AND updated_at < ?;
+
 -- name: InsertIdempotencyKey :exec
 INSERT INTO idempotency_keys (scope, key, request_hash, created_at, created_id, response)
 VALUES (?, ?, ?, ?, ?, ?)

@@ -7454,6 +7454,7 @@ type ObservedValue struct {
 }
 
 // Operation A long-running piece of work started by an action on a resource. Poll it until its state is final.
+// A finished operation is kept for 30 days.
 type Operation struct {
 	CreatedAt time.Time `json:"createdAt"`
 

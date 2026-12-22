@@ -2274,6 +2274,27 @@ func Run(t *testing.T, d Dialect) {
 			if n, err := q.DeleteExpiredSessions(ctx, 100, 60); err != nil || n != 2 {
 				t.Errorf("sessions deleted: %d, %v", n, err)
 			}
+			// Of the operations only those that ended, by the time of the end.
+			for _, o := range []store.Operation{
+				{ID: "op-old", State: "succeeded", UpdatedAt: 99}, {ID: "op-old-failed", State: "failed", UpdatedAt: 99},
+				{ID: "op-kept", State: "succeeded", UpdatedAt: 100}, {ID: "op-runs", State: "running", UpdatedAt: 1}, {ID: "op-waits", State: "pending", UpdatedAt: 1},
+			} {
+				o.Kind, o.TargetType, o.TargetID = "refresh", "clusters", "cl-1"
+				if err := q.InsertOperation(ctx, o); err != nil {
+					return err
+				}
+			}
+			if n, err := q.DeleteFinishedOperationsBefore(ctx, 100); err != nil || n != 2 {
+				t.Errorf("finished operations deleted: %d, %v", n, err)
+			}
+			var ops []string
+			left, err := q.ListOperations(ctx)
+			for _, o := range left {
+				ops = append(ops, o.ID)
+			}
+			if want := []string{"op-kept", "op-runs", "op-waits"}; err != nil || !slices.Equal(ops, want) {
+				t.Errorf("operations left: %v, %v, want %v", ops, err, want)
+			}
 			if n, err := q.DeleteIdempotencyKeysBefore(ctx, 10); err != nil || n != 1 {
 				t.Errorf("idempotency keys deleted: %d, %v", n, err)
 			}

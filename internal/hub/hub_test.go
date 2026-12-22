@@ -655,6 +655,36 @@ func TestTheSweepDeletesLoginTokensThatEnded(t *testing.T) {
 	}
 }
 
+// TestTheSweepDeletesOperationsFinishedLongAgo: each refresh leaves an
+// operation; without this they stay for ever, also of clusters long gone.
+func TestTheSweepDeletesOperationsFinishedLongAgo(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t)
+	at := now()
+	if err := st.Write(ctx, func(q store.Queries) error {
+		for id, age := range map[string]time.Duration{"op-old": operationsKept + time.Hour, "op-kept": operationsKept - time.Hour} {
+			if err := q.InsertOperation(ctx, store.Operation{ID: id, Kind: "refresh", TargetType: "clusters", TargetID: "cl-gone", State: "failed",
+				UpdatedAt: store.Micros(at.Add(-age))}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	jobs := &Jobs{Store: st, Events: &recorded{}, Refresher: noRefresh{}, Log: quiet(), SessionIdle: time.Hour, IdempotencyTTL: time.Hour}
+	jobs.sweep(ctx)
+	if err := st.Read(ctx, func(q store.Queries) error {
+		ops, err := q.ListOperations(ctx)
+		if len(ops) != 1 || ops[0].ID != "op-kept" {
+			t.Errorf("operations after the sweep: %+v", ops)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 type answering struct{}
 
 func (answering) Refresh(context.Context, string) error { return nil }

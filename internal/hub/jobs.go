@@ -169,8 +169,12 @@ func (j *Jobs) carryOut(ctx context.Context, op store.Operation) *server.Problem
 	return nil
 }
 
-// sweep deletes sessions and login tokens that have ended and answers kept
-// for retries that are past their time, and ends the apply requests, agent updates and
+// operationsKept is how long a finished operation is kept, as the contract
+// says at Operation.
+const operationsKept = 30 * 24 * time.Hour
+
+// sweep deletes sessions and login tokens that have ended, answers kept for
+// retries that are past their time and operations finished long ago, and ends the apply requests, agent updates and
 // upgrade requests that waited too long.
 func (j *Jobs) sweep(ctx context.Context) {
 	t := now()
@@ -180,6 +184,9 @@ func (j *Jobs) sweep(ctx context.Context) {
 			return err
 		}
 		if logins, err = q.DeleteExpiredLoginTokens(ctx, store.Micros(t)); err != nil {
+			return err
+		}
+		if _, err = q.DeleteFinishedOperationsBefore(ctx, store.Micros(t.Add(-operationsKept))); err != nil {
 			return err
 		}
 		_, err = q.DeleteIdempotencyKeysBefore(ctx, store.Micros(t.Add(-j.IdempotencyTTL)))
