@@ -471,7 +471,11 @@ func (r *run) changed() bool {
 // ends machineFailed: the contract's refusals say that nothing was. A
 // call-off ends canceled.
 func (r *run) refuse(en *entry, why Reason) Report {
-	r.e.cfg.Log.Warn("agent: upgrade: the request was refused before any machine changed", "reason", string(why))
+	what := "the request was refused before any machine changed"
+	if r.changed() {
+		what = "the rest of the request was refused; a machine changed before"
+	}
+	r.e.cfg.Log.Warn("agent: upgrade: "+what, "reason", string(why))
 	r.mu.Lock()
 	if en != nil && en.step.State == Pending {
 		en.step.State, en.step.Reason = Skipped, why
