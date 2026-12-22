@@ -6,12 +6,12 @@
 // cluster has none, as one tar archive.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
 import { ApiError } from "../api/fetcher";
 import { deleteClusterDescription, getClusterDescription, getClusterDescriptionExport, getGetClusterDescriptionQueryOptions, getGetClusterLeadQueryOptions } from "../api/gen/minosd";
-import type { Cluster, ClusterDescription, DescriptionFile, DescriptionLayer, Machine } from "../api/gen/minosd.schemas";
+import type { Cluster, ClusterDescription, ClusterIntent, DescriptionFile, DescriptionLayer, DescriptionUnmatched, Machine } from "../api/gen/minosd.schemas";
 import { versionOrder } from "../lib/components";
 import { count, plural, utc } from "../lib/format";
 import { ledElsewhere } from "../lib/lead";
@@ -100,7 +100,80 @@ function Versions({ c, kind, declared, runs, label, operator }: { c: Cluster; ki
   );
 }
 
-export function DescriptionCard({ c, d, machines, operator = false }: { c: Cluster; d: ClusterDescription; machines: readonly Machine[]; operator?: boolean }) {
+/** Why machines of the files are reached by none of them, said of one or of many. */
+function unmatchedWords(state: DescriptionUnmatched["state"], many: boolean): string {
+  switch (state) {
+    case "none":
+      return many ? "match no machine" : "matches no machine";
+    case "several":
+      return many ? "match more than one machine each, so none" : "matches more than one machine, so none";
+    case "unread":
+      return `${many ? "are" : "is"} not told apart: a machine's keys could not be read`;
+    case "otherRole":
+      return `${many ? "are" : "is"} of the other role than the files give`;
+    case "agentOutdated":
+      return `${many ? "wait" : "waits"} for an agent that holds a machine to its role`;
+    default:
+      return `${many ? "are" : "is"} not matched by the agent yet`;
+  }
+}
+
+/** At most six names, then how many more. */
+function names(all: readonly string[]): ReactNode {
+  return (
+    <>
+      <span className="mono">{all.slice(0, 6).join(", ")}</span>
+      {all.length > 6 && ` and ${count(all.length - 6)} more`}
+    </>
+  );
+}
+
+/**
+ * What a removed line does and which machines the files reach. A description
+ * of base generated is of the settings form: Talos's defaults plus the files,
+ * for the machines matched to the ones it names and no others. One of base
+ * imported adds patches to what each machine runs, by role as well as by name.
+ */
+function baseRows(d: ClusterDescription, intent: ClusterIntent, machines: readonly Machine[], more: boolean): [string, ReactNode][] {
+  if (intent.form !== "settings") {
+    return [
+      ["Built on", "What each machine runs. A line removed from the files changes nothing on the machine."],
+      ["Reaches", "All machines of a role a file is for, named or not."],
+    ];
+  }
+  const covered = new Set(intent.machineIds ?? []);
+  const outside = machines.filter((m) => !covered.has(m.id)).map((m) => m.hostname);
+  const by = new Map<DescriptionUnmatched["state"], string[]>();
+  for (const u of d.unmatched ?? []) {
+    by.set(u.state, [...(by.get(u.state) ?? []), u.name]);
+  }
+  return [
+    ["Built on", `Talos ${d.versions.contract.replace(/^v/, "")} defaults. A line removed from the files returns to Talos's default at the next apply.`],
+    [
+      "Reaches",
+      <span key="r" data-row>
+        {!more && machines.length > 0 && !outside.length ? `All ${plural(covered.size, "machine")} of the cluster.` : `${count(covered.size)}${more ? "" : ` of ${count(machines.length)}`} machines.`}
+        {[...by].map(([state, who]) => (
+          <span key={state}>
+            {" "}
+            <b>
+              {names(who)} of the files {unmatchedWords(state, who.length > 1)}.
+            </b>
+          </span>
+        ))}
+        {outside.length > 0 && (
+          <>
+            {" "}
+            Not in the files, left as they are: {names(outside)}
+            {more && " (of the first 200)"}.
+          </>
+        )}
+      </span>,
+    ],
+  ];
+}
+
+export function DescriptionCard({ c, d, intent, machines, more = false, operator = false }: { c: Cluster; d: ClusterDescription; intent: ClusterIntent; machines: readonly Machine[]; more?: boolean; operator?: boolean }) {
   const dir = d.name || c.name;
   const lead = useQuery(getGetClusterLeadQueryOptions(c.id)).data;
   const outside = ledElsewhere(lead);
@@ -155,6 +228,7 @@ export function DescriptionCard({ c, d, machines, operator = false }: { c: Clust
           ["Talos", <Versions key="t" c={c} kind="talos" declared={d.versions.talos} runs={machines.map((m) => m.versions.talos)} label="running" operator={operator} />],
           ["Kubernetes", <Versions key="k" c={c} kind="kubernetes" declared={d.versions.kubernetes} runs={machines.map((m) => m.versions.kubelet)} label="kubelet" operator={operator} />],
           ["Config contract", d.versions.contract],
+          ...baseRows(d, intent, machines, more),
         ]}
       />
       <table className="t" aria-label="Machines of the description">

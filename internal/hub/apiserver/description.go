@@ -306,7 +306,10 @@ func (s *Server) GetClusterDescription(ctx context.Context, req server.GetCluste
 	if !describe.Refuses(u) {
 		// Nor what the kept layers say of machines of files it refuses.
 		if err := s.store.Read(ctx, func(q store.Queries) (err error) {
-			mismatches, err = roleMismatches(ctx, q, req.ClusterId, view.Machines)
+			if mismatches, err = roleMismatches(ctx, q, req.ClusterId, view.Machines); err != nil {
+				return err
+			}
+			view.Unmatched, err = unmatchedMembers(ctx, q, req.ClusterId)
 			return err
 		}); err != nil {
 			return nil, err
@@ -547,6 +550,30 @@ func roleMismatches(ctx context.Context, q store.Queries, clusterID string, mach
 		out = append(out, m)
 	}
 	return out, nil
+}
+
+// unmatchedMembers are the machines the cluster's intent covers by match
+// that no one machine of the cluster is matched to, in the description's
+// order, with what the agent last said of their keys; nil for an intent that
+// does not cover by match (a description of base imported, or none).
+func unmatchedMembers(ctx context.Context, q store.Queries, clusterID string) (*[]server.DescriptionUnmatched, error) {
+	set, found, err := readIntentSet(ctx, q, clusterID)
+	if err != nil || !found || set.CoversBy != store.CoversMatch {
+		return nil, err
+	}
+	out := []server.DescriptionUnmatched{}
+	for _, m := range set.members {
+		got, said := set.memberMatched[m.ID]
+		if memberAddress(got, said) != "" {
+			continue
+		}
+		u := server.DescriptionUnmatched{Name: m.ID, State: server.IntentMatchUnknown}
+		if said && got.State != store.IntentMatchMatched {
+			u.State = server.IntentMatchState(got.State)
+		}
+		out = append(out, u)
+	}
+	return &out, nil
 }
 
 // describedKeys is the keys of a described machine in the form the hub

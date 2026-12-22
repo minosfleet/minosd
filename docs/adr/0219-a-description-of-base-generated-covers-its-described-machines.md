@@ -44,4 +44,4 @@ description has no read, only machines named by keys.
 - The covered machines change without a new version, as matches change.
 
 Later: 2026-12-22: the push refuses a layer settings cannot hold. Fields
-the agent may not name refuse an apply.
+the agent may not name refuse applies. Reads name `unmatched` machines.

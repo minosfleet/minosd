@@ -93,6 +93,28 @@ func memberNone(id string) *linkv1alpha1.IntentMatchOutcome {
 	return &linkv1alpha1.IntentMatchOutcome{Layer: id, State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_NONE}
 }
 
+// unmatchedNow is the described machines matched to none, as the
+// description's read says: "name state" of each; nil when it gives no list.
+func (h *chosenHub) unmatchedNow() []string {
+	h.t.Helper()
+	resp, err := h.s.GetClusterDescription(h.ctx, server.GetClusterDescriptionRequestObject{ClusterId: "cl-1"})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	r, ok := resp.(server.GetClusterDescription200JSONResponse)
+	if !ok {
+		h.t.Fatalf("the description's read: %#v", resp)
+	}
+	if r.Body.Unmatched == nil {
+		return nil
+	}
+	out := []string{}
+	for _, u := range *r.Body.Unmatched {
+		out = append(out, u.Name+" "+string(u.State))
+	}
+	return out
+}
+
 // coveredNow is the machines the cluster's intent covers, as its read
 // says.
 func (h *chosenHub) coveredNow() []string {
@@ -143,6 +165,9 @@ func TestADescriptionOfBaseGeneratedCoversTheMachinesItsMembersMatch(t *testing.
 	if got := h.coveredNow(); len(got) != 0 {
 		t.Errorf("covered before the agent said: %v", got)
 	}
+	if got := h.unmatchedNow(); !slices.Equal(got, []string{"cp-0 unknown", "wk-1 unknown"}) {
+		t.Errorf("not matched before the agent said: %q", got)
+	}
 
 	epoch := h.agentBuildsMembers(false)
 	if in, _ := h.linkIntent(); in != nil {
@@ -188,6 +213,9 @@ func TestADescriptionOfBaseGeneratedCoversTheMachinesItsMembersMatch(t *testing.
 	if got := h.coveredNow(); !slices.Equal(got, []string{h.ids[0]}) {
 		t.Errorf("covered with one member matched: %v, want %v", got, h.ids[:1])
 	}
+	if got := h.unmatchedNow(); !slices.Equal(got, []string{"wk-1 none"}) {
+		t.Errorf("not matched with one member matched: %q", got)
+	}
 	if in, _ = h.linkIntent(); in.GetMembers()[0].GetMatch().GetResolved() != "10.5.0.2" || in.GetMembers()[1].GetMatch().GetResolved() != "" {
 		t.Errorf("resolved: %v", in.GetMembers())
 	}
@@ -205,6 +233,9 @@ func TestADescriptionOfBaseGeneratedCoversTheMachinesItsMembersMatch(t *testing.
 	want := slices.Sorted(slices.Values(h.ids))
 	if got := h.coveredNow(); !slices.Equal(got, want) {
 		t.Errorf("covered with both matched: %v, want %v", got, want)
+	}
+	if got := h.unmatchedNow(); got == nil || len(got) != 0 {
+		t.Errorf("not matched with both matched: %#v", got)
 	}
 
 	// Deleted, the description leaves its intent covering what is matched

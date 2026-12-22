@@ -7,7 +7,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { Cluster, ClusterDescription, Machine } from "../api/gen/minosd.schemas";
+import type { Cluster, ClusterDescription, ClusterIntent, Machine } from "../api/gen/minosd.schemas";
 import { DescriptionCard, upgradeWaiting } from "./description";
 
 const api = "/api/v1alpha1";
@@ -56,12 +56,14 @@ function hub(p: { lead: object; deleteStatus?: number }) {
   return sent;
 }
 
-function show(operator: boolean, machines: Machine[] = []) {
+const imported = { form: "patches", version: 3 } as unknown as ClusterIntent;
+
+function show(operator: boolean, machines: Machine[] = [], intent: ClusterIntent = imported, over: Partial<ClusterDescription> = {}, more = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <DescriptionCard c={c} d={d} machines={machines} operator={operator} />
+        <DescriptionCard c={c} d={{ ...d, ...over }} intent={intent} machines={machines} more={more} operator={operator} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -129,5 +131,50 @@ describe("an upgrade the description asks for", () => {
     show(false, [on("v1.37.1")]);
     await screen.findAllByText("waits for a person");
     expect(screen.queryByRole("link", { name: /^Upgrade to/ })).toBeNull();
+  });
+});
+
+describe("what a description is built on and which machines it reaches", () => {
+  const ms = ["cp-1", "worker-1", "worker-3", "worker-4"].map((hostname, i) => ({ id: `mc-${i}`, hostname, versions: {} }) as unknown as Machine);
+  const settings = (...ids: string[]) => ({ form: "settings", version: 3, machineIds: ids }) as unknown as ClusterIntent;
+  const row = (name: string) => screen.getByRole("rowheader", { name }).parentElement?.querySelector("td")?.textContent;
+
+  it("of base generated: Talos's defaults, the machines reached, the named one that matches none, and those left out", () => {
+    hub({ lead: hubLead });
+    show(false, ms, settings("mc-0", "mc-1"), { unmatched: [{ name: "worker-2", state: "none" }] });
+    expect(row("Built on")).toBe("Talos 1.14 defaults. A line removed from the files returns to Talos's default at the next apply.");
+    expect(row("Reaches")).toBe("2 of 4 machines. worker-2 of the files matches no machine. Not in the files, left as they are: worker-3, worker-4.");
+  });
+
+  it("says all of them in one short line when every one matches", () => {
+    hub({ lead: hubLead });
+    show(false, ms, settings("mc-0", "mc-1", "mc-2", "mc-3"), { unmatched: [] });
+    expect(row("Reaches")).toBe("All 4 machines of the cluster.");
+  });
+
+  it("says why each named machine is not matched, in words for one and for many", () => {
+    hub({ lead: hubLead });
+    show(false, ms, settings(), {
+      unmatched: [
+        { name: "a", state: "unknown" },
+        { name: "b", state: "several" },
+        { name: "e", state: "unknown" },
+        { name: "f", state: "otherRole" },
+      ],
+    });
+    expect(row("Reaches")).toContain("0 of 4 machines. a, e of the files are not matched by the agent yet. b of the files matches more than one machine, so none. f of the files is of the other role than the files give.");
+  });
+
+  it("gives no total and no 'all' when the cluster has more machines than were read", () => {
+    hub({ lead: hubLead });
+    show(false, ms, settings("mc-0", "mc-1", "mc-2", "mc-3"), { unmatched: [] }, true);
+    expect(row("Reaches")).toBe("4 machines.");
+  });
+
+  it("of base imported: a removed line changes nothing, and a role's file reaches every machine of the role", () => {
+    hub({ lead: hubLead });
+    show(false, ms);
+    expect(row("Built on")).toBe("What each machine runs. A line removed from the files changes nothing on the machine.");
+    expect(row("Reaches")).toBe("All machines of a role a file is for, named or not.");
   });
 });

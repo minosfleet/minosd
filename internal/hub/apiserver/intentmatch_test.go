@@ -443,6 +443,11 @@ func TestTheDescriptionsReadSaysAMachineOfAnotherRole(t *testing.T) {
 	if got := read(); len(got) != 0 {
 		t.Errorf("before the agent said: %+v", got)
 	}
+	// Of base imported: its files reach by role as well as by name, and no
+	// machine is said to be left out.
+	if got := h.unmatchedNow(); got != nil {
+		t.Errorf("a description of base imported names machines not matched: %q", got)
+	}
 	h.agentMatches(h.agentSays(true))
 	in, _ := h.linkIntent()
 	var outcomes []*linkv1alpha1.IntentMatchOutcome
