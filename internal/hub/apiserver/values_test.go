@@ -71,6 +71,34 @@ func TestARequestIsBoundToTheValuesItsMachinesWereComparedWith(t *testing.T) {
 			if got := boundTo(2); got != nil {
 				t.Errorf("by comparisons of an earlier version: %v, want none", got)
 			}
+			h.write(func(q store.Queries) error {
+				r, err := q.GetIntentReport(h.ctx, h.ids[1])
+				if err != nil {
+					return err
+				}
+				was := r.IntentDigest
+				r.IntentDigest = "sha256:" + strings.Repeat("e", 64)
+				if err := q.PutIntentReport(h.ctx, r); err != nil {
+					return err
+				}
+				cur, _, err := readIntentSet(h.ctx, q, "cl-1")
+				if err != nil {
+					return err
+				}
+				machines, err := clusterMachines(h.ctx, q, "cl-1")
+				if err != nil {
+					return err
+				}
+				row, err := comparedValues(h.ctx, q, cur, machines, h.ids[1:2])
+				if err != nil {
+					return err
+				}
+				if row.Valid {
+					t.Errorf("a comparison with another text of the version: %v, want none", row.String)
+				}
+				r.IntentDigest = was
+				return q.PutIntentReport(h.ctx, r)
+			})
 			compared(h.ids[1], "")
 			if got, want := boundTo(1), map[string]string{"10.5.0.2": digest("a")}; !maps.Equal(got, want) {
 				t.Errorf("an agent without a digest: %v, want %v", got, want)

@@ -1263,6 +1263,34 @@ func Run(t *testing.T, d Dialect) {
 		})
 	})
 
+	t.Run("a machine's newest intent report replaces the one before whole", func(t *testing.T) {
+		s := d.Open(t)
+		ctx := context.Background()
+		first := store.IntentReport{MachineID: "mc-1", ClusterID: "cl-1", IntentVersion: 1, IntentDigest: "sha256:" + strings.Repeat("a", 64), TalosVersion: "v1.13.12",
+			ReportedAt: 5, Paths: `[]`, UnnamedExtra: 1, Reached: `["ly-1"]`, ValuesDigest: "0123456789abcdef:" + strings.Repeat("c", 64)}
+		next := store.IntentReport{MachineID: "mc-1", ClusterID: "cl-1", IntentVersion: 2, IntentDigest: "sha256:" + strings.Repeat("b", 64), TalosVersion: "v1.14.6",
+			ReportedAt: 6, Paths: `[{"document":"v1alpha1","path":"machine.a","state":"differs"}]`, UnnamedExtra: 2, Reached: `["ly-2"]`, ValuesDigest: "0123456789abcdef:" + strings.Repeat("d", 64)}
+		none := next
+		none.ReportedAt, none.Reached, none.ValuesDigest = 7, "", ""
+		write(t, s, func(q store.Queries) error {
+			return errors.Join(q.InsertCluster(ctx, cluster("cl-1", "one")), q.UpsertMachine(ctx, store.Machine{ID: "mc-1", ClusterID: "cl-1", Doc: "{}"}))
+		})
+		for i, r := range []store.IntentReport{first, next, none} {
+			write(t, s, func(q store.Queries) error { return q.PutIntentReport(ctx, r) })
+			read(t, s, func(q store.Queries) error {
+				got, err := q.GetIntentReport(ctx, "mc-1")
+				if err != nil || got != r {
+					t.Errorf("report %d: %+v, %v, want %+v", i, got, err, r)
+				}
+				rows, err := q.ListIntentReports(ctx, "cl-1")
+				if err != nil || len(rows) != 1 || rows[0] != r {
+					t.Errorf("the cluster's reports after report %d: %+v, %v", i, rows, err)
+				}
+				return nil
+			})
+		}
+	})
+
 	t.Run("apply requests read back as written, change, and go with their cluster", func(t *testing.T) {
 		s := d.Open(t)
 		ctx := context.Background()

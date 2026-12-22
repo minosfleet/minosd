@@ -27,16 +27,17 @@ held to values (0161).
 
 ## Consequences
 
-- A change by hand after the comparison is kept, the rollout stops at that
-  machine, and the next comparison shows what is there.
-- The fields of the link are optional: with an earlier agent or hub the
-  second part of the binding still holds where the agent is new, and
-  nothing else changes.
+- A change by hand after the comparison is kept: the machine is refused,
+  no further one is begun, and the next comparison shows what is there. A
+  change made before the rollout began refuses it whole.
+- The link's fields are optional: with an earlier hub the plan's reading
+  still binds.
 - Before the first comparison of a version, a change made between the
   request and the plan (seconds) is not seen.
-- After a takeover by another pod, a machine without a digest is held to
-  what that pod reads when it plans.
+- A pod that takes a rollout over runs a machine again after its try went
+  back only when the request's digest, or what the machine keeps under the
+  try, says what it held before. Otherwise it ends rolled back.
 - A lost digest key makes a new one: requests made before are refused
   once, until the next comparison.
-- What the intent does not touch may change meanwhile: the rollout keeps
-  it as it is.
+- What an intent of patches does not name may change meanwhile, and is
+  kept. The other forms take such values away: there a change refuses.

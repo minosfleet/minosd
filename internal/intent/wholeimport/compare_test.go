@@ -217,3 +217,37 @@ func TestCompareTellsTwoChoicesOfAnElementApart(t *testing.T) {
 		}
 	}
 }
+
+// CompareHeld says beside each difference what the machine holds there: a
+// value changed by hand changes what is said at a path that differs, at one
+// only the machine holds, and at a value under a path the rendering sets.
+func TestCompareHeldSaysTheValueOfEachDifference(t *testing.T) {
+	const base = "version: v1alpha1\nmachine:\n  type: !kept\n  sysctls:\n    x: \"1\"\n"
+	for name, tc := range map[string]struct{ machine, was, is string }{
+		"differs":   {"version: v1alpha1\nmachine:\n  type: !kept\n  sysctls:\n    x: VALUE\n", "\"2\"", "\"3\""},
+		"extra":     {"version: v1alpha1\nmachine:\n  type: !kept\n  sysctls:\n    x: \"1\"\n    y: VALUE\n", "\"2\"", "\"3\""},
+		"under one": {"version: v1alpha1\nmachine:\n  type: !kept\n  sysctls:\n    x:\n      deeper: VALUE\n", "\"2\"", "\"3\""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, err := Render([]Layer{{Text: base}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			held := func(value string) (string, string) {
+				ds, hs, err := CompareHeld(r, strings.Replace(tc.machine, "VALUE", value, 1))
+				if err != nil || len(ds) == 0 || len(hs) != len(ds) {
+					t.Fatalf("%v with %v: %v", ds, hs, err)
+				}
+				return fmt.Sprint(ds), strings.Join(hs, "|")
+			}
+			d1, h1 := held(tc.was)
+			d2, h2 := held(tc.is)
+			if d1 != d2 {
+				t.Fatalf("the value alone changed the differences: %s, %s", d1, d2)
+			}
+			if h1 == h2 {
+				t.Errorf("both values are said to be %q", h1)
+			}
+		})
+	}
+}

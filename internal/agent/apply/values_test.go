@@ -7,7 +7,9 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/compare"
 	"github.com/minosfleet/minosd/internal/agent/livelist"
@@ -15,6 +17,29 @@ import (
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
+
+var theKey = sync.OnceValues(observe.NewKey)
+
+func hubKey(context.Context) (*observe.Key, error) { return theKey() }
+
+// sysctlValues is what the hub gives with a request of sysctl: per machine
+// the digest its comparison made before anything changed on it.
+func (c *cluster) sysctlValues(t *testing.T) map[string]string {
+	t.Helper()
+	key, err := theKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for addr, raw := range c.was {
+		_, hs, err := compare.MachineHeld(raw, c.nodes[addr].tag, leaves(t, sysctl))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[addr] = compare.ValuesDigest(key, addr, hs)
+	}
+	return out
+}
 
 // valuesCluster is a cluster of one control plane and two workers whose
 // sysctl is 4096, and an intent of the form that sets it to 1024 on the
@@ -166,5 +191,75 @@ func TestValuesUnderAnotherKeyHoldNoMachine(t *testing.T) {
 		if got := hosts(c, r, Refused, ReasonChangedCompared); !slices.Equal(got, []string{"worker-b"}) || len(hosts(c, r, Confirmed, "")) > 0 {
 			t.Errorf("%s: %v", name, outcome(c, r))
 		}
+	}
+}
+
+// A machine whose try went back before or during a takeover is not run
+// again over a value changed by hand since the try, with the values the
+// request names and without: with none, what the machine kept under the
+// try is what it is held to, and where the try is gone already nothing
+// says what it held, so it is not run again at all.
+func TestATakeoverPutsNothingOverAHandChange(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		digest bool
+		hand   bool
+		want   string
+	}{
+		{"digest, by hand", true, true, "worker-a refused changedSinceCompared"},
+		{"no digest, by hand", false, true, "worker-a rolledBack windowExpired"},
+		{"no digest, unchanged", false, false, "worker-a rolledBack windowExpired"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newCluster(t, "1.13", "worker")
+			n := c.byHost("worker-a")
+			n.keptRes = true
+			_, last := abandonedAt(t, c, 1)
+			c.clock.Sleep(context.Background(), 2*time.Hour) //nolint:errcheck // the test's clock
+			if tc.hand {
+				n.byHand(t, "2048")
+			}
+			b := Batch{Last: last, Values: map[string]string{}}
+			if tc.digest {
+				b.Values = c.sysctlValues(t)
+			}
+			r := batched(t, c, b, nil)
+			wantOutcome(t, c, r, tc.want)
+			wantApplies(t, c, "worker-a try")
+			if tc.hand && !bytes.Contains(n.stored, []byte("2048")) {
+				t.Error("the value set by hand is gone")
+			}
+		})
+	}
+
+	// The try is pending at the takeover and too late to be judged: with no
+	// digest the machine is held to what it keeps under the try.
+	for _, hand := range []bool{false, true} {
+		c := newCluster(t, "1.13", "worker", "worker")
+		n := c.byHost("worker-a")
+		n.keptRes = true
+		last, _ := leftWithDefaults(t, c, 0)
+		c.clock.Sleep(context.Background(), time.Minute) //nolint:errcheck // the test's clock
+		e := c.engineWith(t, &events{}, func(cfg *Config) {
+			cfg.Key = hubKey
+			cfg.Sleep = func(ctx context.Context, d time.Duration) error {
+				err := c.clock.Sleep(ctx, d)
+				if hand && !n.tryUntil.IsZero() && !n.tryUntil.After(c.clock.Now()) {
+					// Talos took the try back, and the owner's change came next.
+					n.tryUntil = time.Time{}
+					n.byHand(t, "2048")
+				}
+				return err
+			}
+		})
+		r := e.RunBatched(context.Background(), []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Last: last}, nil)
+		if hand {
+			if !bytes.Contains(n.stored, []byte("2048")) || resultOf(t, c, r, "worker-a").State == Confirmed {
+				t.Errorf("changed by hand after the wait: %v", outcome(c, r))
+			}
+			continue
+		}
+		wantOutcome(t, c, r, "worker-a confirmed", "worker-b confirmed")
 	}
 }

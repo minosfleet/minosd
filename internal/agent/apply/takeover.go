@@ -81,8 +81,9 @@ func lastTry(steps []LogStep, answer time.Duration) (at, begun time.Time, window
 //     before it ended; it is confirmed.
 //   - No try is pending and the machine does not hold the intent: the try
 //     went back, and the machine is run again as a fresh one; or, when
-//     fresh is false (the run taken over had stopped), it ends rolled
-//     back.
+//     fresh is false (the run taken over had stopped), or nothing says
+//     what the machine held before the try (compared), so that a change made
+//     by hand since would be overwritten unasked, it ends rolled back.
 //   - Anything else (a pending try of something else): failed, as
 //     overwritten, with nothing sent.
 //
@@ -159,6 +160,18 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, pre
 		}
 		pending = v != bootVersion
 	}
+	if pending && found && !w.compared() {
+		// The kept configuration is what the machine held before the try:
+		// a request that named no values holds it to those.
+		if b, err := bindValues(tg.addr, stored, tag, w); err == nil {
+			w.values = b
+		}
+	}
+	// again says whether the machine may be run again once its try went
+	// back: not where the run taken over had stopped, not when it was run
+	// again once already (a try that cost the term each time would
+	// otherwise be sent without end), and not over values nobody compared.
+	again := fresh && tryTimes(last) <= 1 && w.compared()
 	_, holds := w.build(active, tag, e.ack)
 	holdsIntent := holds == ReasonNoChange
 	if !pending {
@@ -167,10 +180,7 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, pre
 			e.note(tg.addr, LogStep{Kind: StepKept, Outcome: OutcomeDone})
 			return e.end(ctx, r, Confirmed, "")
 		}
-		if !fresh || tryTimes(last) > 1 {
-			// The run taken over had stopped, or the machine was run again
-			// once already: a try that cost the term each time would
-			// otherwise be sent without end.
+		if !again {
 			e.note(tg.addr, LogStep{Kind: StepRolledBack, Outcome: OutcomeDone, Reason: ReasonWindow})
 			return e.end(ctx, r, RolledBack, ReasonWindow)
 		}
@@ -191,7 +201,7 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, pre
 		// Without a kept configuration a try that went back since the boot
 		// reads as pending: the machine does not run the request's change,
 		// so its try is gone; the machine is judged as any other, once.
-		if !fresh || tryTimes(last) > 1 {
+		if !again {
 			e.note(tg.addr, LogStep{Kind: StepRolledBack, Outcome: OutcomeDone, Reason: ReasonWindow})
 			return e.end(ctx, r, RolledBack, ReasonWindow)
 		}
@@ -219,7 +229,7 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, pre
 		e.cfg.Log.Warn("agent: apply: at a takeover a try of the request is pending and its time is not known; it is left to its window", "machine", tg.addr)
 		locked = false
 		unlock()
-		return e.untilBack(ctx, tg, cps, w, prev, r, before, sent, 0, fresh && tryTimes(last) <= 1)
+		return e.untilBack(ctx, tg, cps, w, prev, r, before, sent, 0, again)
 	}
 	// The run's timing: the longer one for a change that restarts the
 	// control plane's pods, or when what was there before is not known on
@@ -267,7 +277,7 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, pre
 		e.cfg.Log.Info("agent: apply: at a takeover too little is left of the window of a pending try to judge it; it is left to its window", "machine", tg.addr)
 		locked = false
 		unlock()
-		return e.untilBack(ctx, tg, cps, w, prev, r, before, sent, window, fresh && tryTimes(last) <= 1)
+		return e.untilBack(ctx, tg, cps, w, prev, r, before, sent, window, again)
 	}
 	e.cfg.Log.Info("agent: apply: at a takeover a try of the request is pending; it is judged", "machine", tg.addr, "tried", tried.UTC().Format(time.RFC3339))
 	// The settling time counts from the takeover: what happened before it
