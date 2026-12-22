@@ -68,14 +68,14 @@ func endpointStamps(u string) bool {
 			at == ".metadata.annotations.endpoints.kubernetes.io/last-change-trigger-time, .metadata.generation")
 }
 
-// linkChurn is what a machine's link cut and given back leaves (the
-// virtual IP phase): the endpoints written again, and the certificate
-// requests the machine's own kubelet made when it came back. own holds the
-// names of those requests, read in the phase before minosd's next write; a
-// request of another machine, or a later one, stays a difference.
-func linkChurn(u string, own map[string]bool) bool {
+// ownRequest says whether a difference is a certificate request that the
+// run itself made a kubelet ask for: by a machine's link cut and given back
+// (the virtual IP phase), or by the configurations given back at the end of
+// the apply phase. own holds their names, read when minosd wrote nothing in
+// between; any other new request stays a difference.
+func ownRequest(u string, own map[string]bool) bool {
 	name, ok := strings.CutPrefix(u, "added: certificatesigningrequests.certificates.k8s.io /")
-	return ok && own[name] || endpointStamps(u)
+	return ok && own[name]
 }
 
 // apiServerChurn is what the apply phase's API server flag on the only
@@ -124,24 +124,34 @@ func TestAPIServerChurn(t *testing.T) {
 	}
 }
 
-func TestLinkChurn(t *testing.T) {
+func TestOwnRequest(t *testing.T) {
 	own := map[string]bool{"csr-w5qnv": true}
 	for u, want := range map[string]bool{
-		"added: certificatesigningrequests.certificates.k8s.io /csr-w5qnv":                                                  true,
-		"added: certificatesigningrequests.certificates.k8s.io /csr-other":                                                  false,
-		"changed: certificatesigningrequests.certificates.k8s.io /csr-w5qnv at .status":                                     false,
+		"added: certificatesigningrequests.certificates.k8s.io /csr-w5qnv":                    true,
+		"added: certificatesigningrequests.certificates.k8s.io /csr-other":                    false,
+		"changed: certificatesigningrequests.certificates.k8s.io /csr-w5qnv at .status":       false,
+		"changed: endpointslices.discovery.k8s.io default/kubernetes at .metadata.generation": false,
+	} {
+		if ownRequest(u, own) != want {
+			t.Errorf("ownRequest(%q) = %v, want %v", u, !want, want)
+		}
+	}
+	if ownRequest("added: certificatesigningrequests.certificates.k8s.io /csr-w5qnv", nil) {
+		t.Error("a run that named no request of its own forgives a new one")
+	}
+}
+
+func TestEndpointStamps(t *testing.T) {
+	for u, want := range map[string]bool{
 		"changed: endpointslices.discovery.k8s.io default/kubernetes at .metadata.generation":                               true,
 		"changed: endpoints kube-system/kube-dns at .metadata.annotations.endpoints.kubernetes.io/last-change-trigger-time": true,
 		"changed: endpoints kube-system/kube-dns at .subsets":                                                               false,
 		"changed: endpointslices.discovery.k8s.io kube-system/kube-dns-tx5z7 at .endpoints[0].addresses[0]":                 false,
 		"changed: pods kube-system/kube-apiserver-cp-1 at .metadata.uid":                                                    false,
 	} {
-		if linkChurn(u, own) != want {
-			t.Errorf("linkChurn(%q) = %v, want %v", u, !want, want)
+		if endpointStamps(u) != want {
+			t.Errorf("endpointStamps(%q) = %v, want %v", u, !want, want)
 		}
-	}
-	if linkChurn("added: certificatesigningrequests.certificates.k8s.io /csr-w5qnv", nil) {
-		t.Error("a run that cut no link forgives a new certificate request")
 	}
 }
 
