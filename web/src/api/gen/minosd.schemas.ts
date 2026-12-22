@@ -925,7 +925,8 @@ export interface ApplyWarningsLine {
   warnings: ApplyWarning[];
   /**
      * The paths that carry a warning or are not applied, in the order of the text (the intent's text,
-     * then its layers), at most the first 100; the paths applied without a word are not listed.
+     * then its layers), then those that changed on a machine (overwritesChange), at most the first 100;
+     * the paths applied without a word are not listed.
      * @maxItems 100
      */
   paths: ApplyWarningPath[];
@@ -2487,7 +2488,8 @@ export interface ClusterIntent {
      * of the cluster's machines, in ascending order: the warnings an apply request acknowledges and the
      * paths never applied. A path that every machine already holds, as the agent's current reports
      * say, carries no warning; a report of an earlier version counts only for the documents both
-     * versions set alike in every part, path and value. Without a current report of every machine, every path counts. Computed
+     * versions set alike in every part, path and value. Without a current report of every machine, every path counts.
+     * A path that changed on a machine (changedOnMachine) is named with overwritesChange. Computed
      * at each read, never stored; absent when the hub refuses the stored intent, and for a viewer.
      * @maxItems 8
      */

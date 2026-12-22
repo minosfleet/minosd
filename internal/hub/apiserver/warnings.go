@@ -148,12 +148,14 @@ func heldPaths(ctx context.Context, q store.Queries, s intentSet, machines []ser
 
 // overwrittenPaths are, by machine id, the paths of a set of the patches
 // form whose value changed on the machine and not by a save, as the
-// machine's current report marks them (changedOnMachine): an apply puts the
-// intent's value over that change (overwritesChange). A current report of an
-// earlier version counts for the paths this set still sets, so that a save
-// right before the apply does not hide a change nobody was asked about; when
-// that save took the change in, the apply asks until the next comparison.
-func overwrittenPaths(ctx context.Context, q store.Queries, s intentSet, machines []server.Machine, ids []string, now time.Time) (map[string][]server.ApplyWarningPath, error) {
+// machine's last report marks them (changedOnMachine): an apply puts the
+// intent's value over that change (overwritesChange). The report counts
+// whatever its age: only a newer one says that the change is gone, and an
+// agent that was silent since has said nothing. One of an earlier version
+// counts for the paths this set still sets, so that a save right before the
+// apply does not hide a change nobody was asked about; when that save took
+// the change in, the apply asks until the next comparison.
+func overwrittenPaths(ctx context.Context, q store.Queries, s intentSet, machines []server.Machine, ids []string) (map[string][]server.ApplyWarningPath, error) {
 	leaves, err := setLeaves(s)
 	if err != nil {
 		return nil, nil
@@ -168,14 +170,13 @@ func overwrittenPaths(ctx context.Context, q store.Queries, s intentSet, machine
 	}
 	out := map[string][]server.ApplyWarningPath{}
 	for _, r := range rows {
-		age := now.Sub(store.Time(r.ReportedAt))
-		if age < 0 || age > recordAge || r.IntentVersion > s.Version || (ids != nil && !slices.Contains(ids, r.MachineID)) ||
+		if r.IntentVersion > s.Version || (ids != nil && !slices.Contains(ids, r.MachineID)) ||
 			!slices.ContainsFunc(machines, func(m server.Machine) bool { return m.Id == r.MachineID }) {
 			continue
 		}
 		var entries []server.IntentPathResult
 		if err := json.Unmarshal([]byte(r.Paths), &entries); err != nil {
-			continue
+			return nil, fmt.Errorf("the intent report of machine %s: %w", r.MachineID, err)
 		}
 		for _, e := range entries {
 			if e.State != server.IntentMatches && e.ChangedOnMachine != nil && *e.ChangedOnMachine && set[core.Path{Document: e.Document, Path: e.Path}] {
@@ -359,7 +360,7 @@ func setWarnings(ctx context.Context, q store.Queries, s intentSet, now time.Tim
 	if err != nil {
 		return nil, err
 	}
-	overwrites, err := overwrittenPaths(ctx, q, s, machines, nil, now)
+	overwrites, err := overwrittenPaths(ctx, q, s, machines, nil)
 	if err != nil {
 		return nil, err
 	}

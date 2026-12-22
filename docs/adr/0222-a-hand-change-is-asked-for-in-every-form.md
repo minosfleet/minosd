@@ -19,8 +19,8 @@ patches form the change was marked and nothing was asked.
   because the agent says of those alone when they do. The hub decides
   this, so it holds for agents of earlier releases too.
 - A request of an intent of patches asks for `overwritesChange` as the
-  other forms do: by the machine's current report, also one of an earlier
-  version for the paths the new one still sets.
+  other forms do: by the machine's last report, however old, also one of an
+  earlier version for the paths the new one still sets.
 - The intent's read names the paths beside the warning.
 
 ## Consequences
@@ -30,5 +30,8 @@ patches form the change was marked and nothing was asked.
   The other way round a person's change would be lost.
 - A save that takes a machine's value into an intent of patches is asked
   about until the next comparison.
+- What is asked for is what a comparison marked. A change made after the
+  last comparison, or whose mark a failed comparison cleared (0164), is not
+  asked for; a change an earlier hub kept unmarked stays so.
 - A script that applies patches over a hand change gets a 409 where it got
-  a 201; the contract always said so.
+  a 201.
