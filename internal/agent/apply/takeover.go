@@ -271,11 +271,19 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, pre
 // ended, when the rollout stops before their turn for why: each may hold or
 // even keep the change, and none is run again. A call-off and control
 // planes that are not healthy, read again before each worker, let nothing
-// more be kept.
+// more be kept. Keeping a try is a write as any other: the run's term is
+// asked for once before the first (Engine.proceed), and an error calls the
+// rest off.
 func (e *Engine) judgeLeft(ctx context.Context, targets []target, ms []MachineResult, cps []target, why Reason) {
+	asked := false
 	for i, t := range targets {
 		if t.last == nil || ms[i].State != Pending {
 			continue
+		}
+		if why == ReasonHalted && !asked && e.proceed != nil {
+			if asked = true; e.proceed(ctx) != nil {
+				why = ReasonCanceled
+			}
 		}
 		leave := why
 		if why == ReasonHalted {
