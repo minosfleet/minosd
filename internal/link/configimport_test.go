@@ -296,6 +296,39 @@ func TestAnImportWhoseReadIsRefusedTwiceEnds(t *testing.T) {
 	if f.refused[0] != importID || len(s.server.importReads.refused) != 0 {
 		t.Errorf("ended %v; still counted %v", f.refused, s.server.importReads.refused)
 	}
+	// A read that does not fit the parts before it is refused too, and one
+	// out of the form the hub takes, which an agent of another release may
+	// send. A read taken in between ends the count.
+	f.refuses, f.refused = false, nil
+	parts := func(total uint32) {
+		t.Helper()
+		if _, err := s.importRead(a.id, e, "s1", "10.0.0.1", total); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.importRead(a.id, e, "s1", "10.0.0.2", total+1); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Fatalf("a read whose total changed: %v; want refused", err)
+		}
+	}
+	form := func() {
+		t.Helper()
+		_, err := s.server.configImportRead(context.Background(), a.id, &linkv1alpha1.ConfigImportReadRequest{Epoch: e, Stream: "s1", Request: importID, Total: 1,
+			Machine: &linkv1alpha1.ConfigImportMachine{Machine: "10.0.0.1", Role: "worker", Text: "version: v1alpha1\n", Contract: "2.0"}}, "test")
+		if connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Fatalf("a read out of form: %v; want refused", err)
+		}
+	}
+	parts(2)
+	if _, err := s.importRead(a.id, e, "s1", "10.0.0.1", 1); err != nil {
+		t.Fatal(err)
+	}
+	form()
+	if len(f.refused) != 0 {
+		t.Fatalf("one refusal after a read taken ended %v", f.refused)
+	}
+	parts(2)
+	if len(f.refused) != 1 {
+		t.Fatalf("a read out of form and one that did not fit ended %v", f.refused)
+	}
 	// Another import begins at none.
 	var r importReads
 	if r.refusedAgain("cl-1", "ci-1") || r.refusedAgain("cl-1", "ci-2") || r.refusedAgain("cl-2", "ci-2") || !r.refusedAgain("cl-1", "ci-2") {
