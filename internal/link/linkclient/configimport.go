@@ -3,6 +3,7 @@ package linkclient
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"regexp"
 
@@ -67,6 +68,10 @@ var contractForm = regexp.MustCompile(`^1\.[0-9]{1,3}$`)
 // ErrImportUnknown says that the hub has no such import offered in this
 // session: the agent sends no more of it.
 var ErrImportUnknown = errors.New("linkclient: the hub has no such config import in this session")
+
+// ErrImportRefused says that the hub does not take the read for what it
+// carries: the same read is refused again.
+var ErrImportRefused = errors.New("linkclient: the hub refused the config import's read")
 
 var configImportForm = regexp.MustCompile(`^ci-[0-9a-f]{24}$`)
 
@@ -169,7 +174,7 @@ func (c *Client) ConfigImportPoll(ctx context.Context, epoch uint64, stream stri
 // ConfigImportRead sends one machine of the read of an offered import,
 // total being the machines the read sends in all; with m nil, it says that
 // the read is too large and sends nothing of it. ErrImportUnknown: send no
-// more of it. ErrFenced: the session is gone.
+// more of it. ErrImportRefused: the hub does not take what it carries. ErrFenced: the session is gone.
 func (c *Client) ConfigImportRead(ctx context.Context, epoch uint64, stream, request string, m *ConfigImportMachine, total uint32) error {
 	if _, err := c.ready(); err != nil {
 		return err
@@ -192,6 +197,9 @@ func (c *Client) ConfigImportRead(ctx context.Context, epoch uint64, stream, req
 	}
 	ctx, try := newAttempt(ctx)
 	resp, err := c.link.ConfigImportRead(ctx, connect.NewRequest(req))
+	if connect.CodeOf(err) == connect.CodeInvalidArgument {
+		return fmt.Errorf("%w: %w", ErrImportRefused, unimplemented(try, "config import read", err))
+	}
 	if err != nil {
 		return unimplemented(try, "config import read", err)
 	}

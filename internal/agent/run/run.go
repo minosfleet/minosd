@@ -329,6 +329,12 @@ type Agent struct {
 	intent         *linkclient.Intent
 	// configImports says that the hub of the session takes config imports.
 	configImports bool
+	// importRefused is the last import whose read the hub refused for what
+	// it carries, and how often.
+	importRefused struct {
+		request string
+		times   int
+	}
 	// apiServerAddressesProblem says that the hub of the session takes the
 	// member list's problem code "no-api-server-addresses".
 	apiServerAddressesProblem bool
