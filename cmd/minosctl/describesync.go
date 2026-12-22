@@ -840,7 +840,7 @@ func lastVersion(p *pulled) int64 {
 // saved in between gets 412 and stays. Nothing changes in the cluster, and
 // the intent stays as last rendered; it can then be edited again.
 func runDescribeDelete(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	fs := newFlagSet("describe delete", "minosctl describe delete deletes the cluster's description on the hub, so that its intent can be edited again in the console or with minosctl intent.", stderr)
+	fs := newFlagSet("describe delete", "minosctl describe delete deletes the cluster's description on the hub, so that its intent can be edited again, in the console or through the API.", stderr)
 	var hub hubFlags
 	var clusterID string
 	var version int64
