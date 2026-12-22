@@ -566,6 +566,11 @@ func (r *run) stopAll(why Reason) {
 		if en.begun || en.step.State.final() {
 			continue
 		}
+		if en.heldAtTarget {
+			// Its owner took it to the target during a held pause.
+			en.step.State, en.step.Reason, en.step.Holds, en.step.Waiting = AlreadyAt, "", nil, nil
+			continue
+		}
 		switch en.step.State {
 		case Pending:
 			en.step.State, en.step.Reason = Skipped, why
@@ -977,13 +982,16 @@ func (r *run) drain(ctx context.Context, en *entry) bool {
 	cancel()
 	if err != nil {
 		// The answer was cut by a call-off, or lost: the patch may have
-		// reached the node, and nothing gives it back.
-		name := m.Hostname
-		if name == "" {
-			name = "<the Node at " + en.addr + ">"
+		// reached the node, and nothing gives it back, unless the node was
+		// the run's to give back before.
+		if !en.uncordon {
+			name := m.Hostname
+			if name == "" {
+				name = "<the Node at " + en.addr + ">"
+			}
+			e.cfg.Log.Warn("agent: upgrade: cordoning the machine's node had no good answer; it may stay cordoned: uncordon it by hand once checked", "machine", en.addr,
+				"command", "kubectl uncordon "+name)
 		}
-		e.cfg.Log.Warn("agent: upgrade: cordoning the machine's node had no good answer; it may stay cordoned: uncordon it by hand once checked", "machine", en.addr,
-			"command", "kubectl uncordon "+name)
 		return r.giveUp(ctx, en, r.calledOffOr(ctx, ReasonCordon))
 	}
 	// A node cordoned before the run is left cordoned; one the session

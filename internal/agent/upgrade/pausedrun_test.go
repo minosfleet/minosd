@@ -155,8 +155,102 @@ func TestAHeldMachineRebootedDuringThePauseIsTakenOver(t *testing.T) {
 		if pausedOn == Done {
 			t.Errorf("stop %v: the run paused for the held drain of a machine that is done", stop)
 		}
-		if s := stepOf(rep, "10.0.1.10"); !stop && s.State != Done && s.State != AlreadyAt {
-			t.Errorf("stop %v: the machine runs %s and ended %s/%s, the run %q", stop, c.m("10.0.1.10").version, s.State, s.Reason, rep.End)
+		want := Done // it passed the gates on what this request installed
+		if stop {
+			want = AlreadyAt
+		}
+		if s := stepOf(rep, "10.0.1.10"); s.State != want || s.Reason != "" {
+			t.Errorf("stop %v: the machine runs %s and ended %s/%s, not %s; the run %q", stop, c.m("10.0.1.10").version, s.State, s.Reason, want, rep.End)
+		}
+	}
+}
+
+// twoHeld is a run paused on two workers this request installed, which
+// their owner rebooted into the target during the pause, with a third
+// worker not begun.
+func twoHeld() (*cluster, Request) {
+	c := newCluster(1, 3)
+	for _, a := range []string{"10.0.0.10", "10.0.1.10", "10.0.1.11"} {
+		c.m(a).version = target
+	}
+	r := heldReq()
+	r.Last = heldAfterInstall()
+	second := r.Last[1]
+	second.Machine = "10.0.1.11"
+	r.Last = append(r.Last, second, MachineStep{Machine: "10.0.1.12", State: Pending})
+	return c, r
+}
+
+// A run called off while it paused on machines that run the target already
+// does not say that they were not rebooted, and does not end as one that
+// upgraded every machine.
+func TestACallOffOfAPauseLeavesMachinesOnTheTargetAsTheyAre(t *testing.T) {
+	c, r := twoHeld()
+	rep := engine(t, c, "10.0.0.10").Run(context.Background(), r, Control{Resume: func(context.Context) error { return errors.New("canceled") }})
+	for _, a := range []string{"10.0.1.10", "10.0.1.11"} {
+		if s := stepOf(rep, a); s.State != AlreadyAt || s.Reason != "" {
+			t.Errorf("%s ended %s/%s", a, s.State, s.Reason)
+		}
+	}
+	if s := stepOf(rep, "10.0.1.12"); s.State != Skipped || rep.End != EndCanceled {
+		t.Errorf("the worker not begun ended %s/%s, the run %q", s.State, s.Reason, rep.End)
+	}
+}
+
+// After the resume the held machines on the target are looked at one after
+// another. What one of them ended with stands, whatever stops the run at
+// the next: a call-off, a version that is another one by then, or no answer.
+func TestAHeldMachineThatEndedStaysEnded(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		state  State
+		reason Reason
+	}{
+		{"called off", AlreadyAt, ""},
+		{"went back", InstalledNotRebooted, ReasonVersionChange},
+		{"no answer", Failed, ReasonUnreachable},
+		{"sick", Failed, ReasonGates},
+	} {
+		c, r := twoHeld()
+		ctx, cancel := context.WithCancel(context.Background())
+		resumed, ended := false, State("")
+		silent := false
+		rep := engine(t, c, "10.0.0.10", func(cfg *Config) {
+			cfg.Open = func(context.Context) (Talos, error) {
+				if silent {
+					return nil, errors.New("no route")
+				}
+				return ft{c}, nil
+			}
+		}).Run(ctx, r, Control{Report: func(rp Report) {
+			s := stepOf(rp, "10.0.1.10").State
+			if ended != "" && s != ended {
+				t.Errorf("%s: a machine that ended %s was moved to %s", tc.name, ended, s)
+			}
+			if !resumed || ended != "" || !s.final() {
+				return
+			}
+			ended = s
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			switch m := c.m("10.0.1.11"); tc.name {
+			case "called off":
+				silent = true
+				cancel()
+			case "went back":
+				m.version = from
+			case "no answer":
+				silent = true
+			case "sick":
+				m.sick = true
+			}
+		}, Resume: func(context.Context) error { resumed = true; return nil }})
+		cancel()
+		if s := stepOf(rep, "10.0.1.11"); ended != Done || s.State != tc.state || (tc.reason != "" && s.Reason != tc.reason) {
+			t.Errorf("%s: the first ended %q, the second %s/%s", tc.name, ended, s.State, s.Reason)
+		}
+		if s := stepOf(rep, "10.0.1.12"); s.State != Skipped || rep.End == "" {
+			t.Errorf("%s: the worker not begun ended %s/%s, the run %q", tc.name, s.State, s.Reason, rep.End)
 		}
 	}
 }
@@ -259,5 +353,43 @@ func TestACordonWhoseAnswerWasLostIsSaid(t *testing.T) {
 	s := stepOf(rep, "10.0.0.10")
 	if c.cordoned["10.0.0.10"] && !saysCordoned(logText(&b, &mu), "10.0.0.10") {
 		t.Errorf("the node stays cordoned; the step says %s/%s and nothing says that it is cordoned:\n%s", s.State, s.Reason, logText(&b, &mu))
+	}
+}
+
+// A tried change may be pending until its window and the wait for Talos's
+// rollback are both over; no pause begins before that.
+func TestATryIsOpenUntilItsRollbackWasWaitedFor(t *testing.T) {
+	c := newCluster(1, 1)
+	e := engine(t, c, "10.0.0.10")
+	at := c.now()
+	e.remember("10.0.1.10", &tried{field: "kubelet", at: at, window: time.Minute})
+	for _, tc := range []struct {
+		after time.Duration
+		open  bool
+	}{{0, true}, {time.Minute + e.cfg.RollbackWait, true}, {time.Minute + e.cfg.RollbackWait + time.Second, false}} {
+		c.mu.Lock()
+		c.clock = at.Add(tc.after)
+		c.mu.Unlock()
+		if got := e.tryOpen("10.0.1.10"); got != tc.open {
+			t.Errorf("%v after the try it is open: %v", tc.after, got)
+		}
+	}
+}
+
+// A held machine on the target that the run did not reach after the
+// resume, since it stopped at the one before, is said as the plan found it.
+func TestAHeldMachineNotReachedIsOnTheTarget(t *testing.T) {
+	c, r := twoHeld()
+	rep := engine(t, c, "10.0.0.10").Run(context.Background(), r, Control{Resume: func(context.Context) error {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.m("10.0.1.10").sick = true
+		return nil
+	}})
+	if s := stepOf(rep, "10.0.1.10"); s.State != Failed || s.Reason != ReasonGates || rep.End == "" {
+		t.Errorf("the sick machine ended %s/%s, the run %q", s.State, s.Reason, rep.End)
+	}
+	if s := stepOf(rep, "10.0.1.11"); s.State != AlreadyAt || s.Reason != "" {
+		t.Errorf("the machine not reached ended %s/%s", s.State, s.Reason)
 	}
 }

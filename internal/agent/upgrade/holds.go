@@ -233,9 +233,16 @@ func (r *run) settle(ctx context.Context, group []*entry) bool {
 
 // heldEnds ends machines a hold stopped, for why.
 func (r *run) heldEnds(held []*entry, why Reason) {
+	onTarget := false
 	for _, en := range held {
 		r.setHeld(en, false)
 		r.heldEnd(en, why)
+		onTarget = onTarget || en.heldAtTarget
+	}
+	if onTarget && why == ReasonCanceled {
+		// Those on the target end well: the others say the call-off, so
+		// that the run does not end as one that upgraded them all.
+		r.stopAll(ReasonCanceled)
 	}
 }
 
@@ -349,23 +356,33 @@ func (r *run) heldTaken(ctx context.Context) bool {
 
 // passHeld passes the held machines the plan found on the target: their
 // versions are read again, since the pause has no bound, and one that left
-// the target meanwhile stops the run.
+// the target meanwhile stops the run. One this request had installed runs
+// what the request gave it: it passes the gates, as after its own reboot.
 func (r *run) passHeld(ctx context.Context, held []*entry) bool {
-	for _, en := range held {
+	for i, en := range held {
 		if !en.heldAtTarget {
 			continue
 		}
 		tag, read := r.versionWithin(ctx, en, r.e.cfg.Now().Add(r.e.cfg.BootWait))
 		switch {
 		case ctx.Err() != nil || !r.live():
-			r.heldEnds(held, ReasonCanceled)
+			// Those before this one have ended.
+			r.heldEnds(held[i:], ReasonCanceled)
 			return false
+		case !read && r.heldState(en) == Installed:
+			// It ran the target and does not answer: not "not rebooted".
+			return r.fail(en, Failed, ReasonUnreachable)
 		case !read:
-			r.heldEnd(en, ReasonUnreachable)
-			return false
+			en.heldAtTarget = false
+			return r.heldEnd(en, ReasonUnreachable)
 		case tag != r.req.ToVersion:
-			r.heldEnd(en, ReasonVersionChange)
-			return false
+			en.heldAtTarget = false
+			return r.heldEnd(en, ReasonVersionChange)
+		case r.heldState(en) == Installed:
+			if !r.atTarget(ctx, en) {
+				return false
+			}
+			continue
 		}
 		r.set(en, func(s *MachineStep) {
 			s.State, s.Reason, s.Holds, s.Waiting, s.Ended = AlreadyAt, "", nil, nil, r.e.cfg.Now()
@@ -377,7 +394,14 @@ func (r *run) passHeld(ctx context.Context, held []*entry) bool {
 // heldEnd ends a machine the run waited or paused on, for why: one not
 // changed yet is skipped; one installed is installed and not rebooted; a
 // Kubernetes control plane between its static pods and its kubelet failed.
+// One the plan found on the target runs it, whatever called the run off.
 func (r *run) heldEnd(en *entry, why Reason) bool {
+	if en.heldAtTarget && why == ReasonCanceled {
+		r.set(en, func(s *MachineStep) {
+			s.State, s.Reason, s.Holds, s.Waiting, s.Ended = AlreadyAt, "", nil, nil, r.e.cfg.Now()
+		})
+		return false
+	}
 	switch r.heldState(en) {
 	case Pending:
 		r.set(en, func(s *MachineStep) { s.State, s.Reason = Skipped, why })
