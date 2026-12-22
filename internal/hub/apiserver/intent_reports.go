@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/netip"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/allowlist"
@@ -301,8 +302,16 @@ func writeReport(ctx context.Context, q store.Queries, in reportIn, paths string
 		if paths, err = withSince(paths, before, same, now, arrived); err != nil {
 			return false, nil, err
 		}
+		// The same differences with other values: the machine was changed
+		// again where it differed already.
+		again := false
+		if same && in.unnamed == 0 && last.UnnamedExtra == 0 && valuesMoved(last.ValuesDigest, in.values) {
+			if paths, again, err = markedAgain(paths, before); err != nil {
+				return false, nil, err
+			}
+		}
 		switch {
-		case has && kept.ClusterID == in.clusterID && kept.IntentVersion == in.version && kept.IntentDigest == in.digest &&
+		case !again && has && kept.ClusterID == in.clusterID && kept.IntentVersion == in.version && kept.IntentDigest == in.digest &&
 			kept.TalosVersion == in.talos && keptBare == bare && kept.UnnamedExtra == in.unnamed && kept.Reached == reached:
 			// The same comparison again: nothing changed for a reader, so
 			// no event. Its time is the record's age (pathsBefore), so it
@@ -310,8 +319,9 @@ func writeReport(ctx context.Context, q store.Queries, in reportIn, paths string
 			// on a short period does not make every report a write.
 			// A kept time later than now (a clock that ran ahead) is
 			// written back to now at once.
-			// Another value at a path that differed already is no change
-			// for a reader either, but the next request is bound to it.
+			// Other values that marked nothing (another key made the
+			// digest) are no change for a reader either, but the next
+			// request is bound to them.
 			if age := now.Sub(store.Time(kept.ReportedAt)); age >= 0 && age < reportRefresh && kept.ValuesDigest == in.values {
 				return false, nil, nil
 			}
@@ -569,6 +579,54 @@ func withSince(paths, before string, sameVersion bool, now time.Time, arrived fu
 	}
 	b, err := json.Marshal(entries)
 	return string(b), err
+}
+
+// valuesMoved says that a machine held other values at the paths its two
+// comparisons did not match. Digests of two keys say nothing of it.
+func valuesMoved(before, now string) bool {
+	a, _, ok := strings.Cut(before, ":")
+	b, _, ok2 := strings.Cut(now, ":")
+	return ok && ok2 && a == b && before != now
+}
+
+// markedAgain marks every path of a report that does not match as changed
+// on the machine, when they are those of the report before, each in the
+// same state: the digest says that one of the values is another, not which.
+// Otherwise the values are of other paths, and nothing is marked. marked
+// says that a path got the mark now.
+func markedAgain(paths, before string) (out string, marked bool, err error) {
+	var entries, old []server.IntentPathResult
+	if err := json.Unmarshal([]byte(paths), &entries); err != nil {
+		return "", false, err
+	}
+	if json.Unmarshal([]byte(before), &old) != nil {
+		return paths, false, nil
+	}
+	key := func(e server.IntentPathResult) string { return e.Document + "\x00" + e.Path + "\x00" + string(e.State) }
+	was := map[string]bool{}
+	for _, e := range old {
+		if e.State != server.IntentMatches {
+			was[key(e)] = true
+		}
+	}
+	for i := range entries {
+		e := &entries[i]
+		if e.State == server.IntentMatches {
+			continue
+		}
+		if !was[key(*e)] {
+			return paths, false, nil
+		}
+		delete(was, key(*e))
+		if e.ChangedOnMachine == nil || !*e.ChangedOnMachine {
+			e.ChangedOnMachine, marked = ptr(true), true
+		}
+	}
+	if len(was) > 0 || !marked {
+		return paths, false, nil
+	}
+	b, err := json.Marshal(entries)
+	return string(b), err == nil, err
 }
 
 // arrivedLayers judges a path new in a report of the same version: whether

@@ -93,6 +93,12 @@ func (h *chosenHub) handMatched(name string) {
 // the patches form alone.
 func (h *chosenHub) handReport(form server.IntentForm, id string, state server.IntentPathState, reached []string, when time.Time) {
 	h.t.Helper()
+	h.handValues(form, id, state, reached, when, "")
+}
+
+// handValues is handReport with the digest of what the machine holds.
+func (h *chosenHub) handValues(form server.IntentForm, id string, state server.IntentPathState, reached []string, when time.Time, values string) {
+	h.t.Helper()
 	entries := []server.IntentPathResult{}
 	if state != server.IntentMatches || form == server.IntentFormPatches {
 		entries = append(entries, server.IntentPathResult{Document: "v1alpha1", Path: `machine.sysctls."net.core.somaxconn"`, State: state, LayerId: ptr("ly-1")})
@@ -106,7 +112,7 @@ func (h *chosenHub) handReport(form server.IntentForm, id string, state server.I
 		if err != nil {
 			return err
 		}
-		in := reportIn{clusterID: "cl-1", machineID: id, version: set.Version, digest: set.digest, talos: "v1.14.5", whole: form != server.IntentFormPatches}
+		in := reportIn{clusterID: "cl-1", machineID: id, version: set.Version, digest: set.digest, talos: "v1.14.5", whole: form != server.IntentFormPatches, values: values}
 		if in.whole {
 			in.reached = reached
 		}
@@ -228,6 +234,99 @@ func TestAHandChangeOutlivesAMachineThatIsNotCompared(t *testing.T) {
 					t.Errorf("a change taken back while the machine was not compared is asked for: %v", got)
 				}
 			})
+		}
+	}
+}
+
+// A value changed again where the machine differed already, as after a save
+// that is not applied yet, is a hand change like the first: the states of
+// the paths stay, and the digest of the values says it. Another key's
+// digest says nothing.
+func TestAValueChangedAgainAsks(t *testing.T) {
+	const key, other = "0123456789abcdef:", "fedcba9876543210:"
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	for form := range handForms {
+		for what, c := range map[string]struct {
+			before, now string
+			fails       bool
+			want        bool
+		}{
+			"the same values":               {key + a, key + a, false, false},
+			"another value":                 {key + a, key + b, false, true},
+			"another value after a failure": {key + a, key + b, true, true},
+			"the digest of another key":     {key + a, other + b, false, false},
+			"no digest before":              {"", key + b, false, false},
+			"no digest now":                 {key + a, "", false, false},
+		} {
+			t.Run(string(form)+"/"+what, func(t *testing.T) {
+				t.Parallel()
+				h := handHub(t, form, "role")
+				reached := []string{"ly-1"}
+				h.handReport(form, h.ids[1], server.IntentMatches, reached, h.clock.Add(-3*time.Minute))
+				h.handVersion(form, 2)
+				h.handValues(form, h.ids[1], server.IntentDiffers, reached, h.clock.Add(-2*time.Minute), c.before)
+				if h.handMarked(h.ids[1]) {
+					t.Fatal("a difference of the save itself is marked")
+				}
+				if c.fails {
+					h.handNotCompared(h.ids[1])
+				}
+				h.handValues(form, h.ids[1], server.IntentDiffers, reached, h.clock.Add(-time.Minute), c.now)
+				if got := h.handMarked(h.ids[1]); got != c.want {
+					t.Errorf("marked as changed on the machine: %v, want %v", got, c.want)
+				}
+				// The mark stays while the values do, and a request asks.
+				h.handValues(form, h.ids[1], server.IntentDiffers, reached, h.clock, c.now)
+				if got := slices.Contains(h.needOf(2, h.ids[1]), server.ApplyWarningOverwritesChange); got != c.want {
+					t.Errorf("a request over the machine's values asks for overwritesChange: %v, want %v", got, c.want)
+				}
+			})
+		}
+	}
+}
+
+// handMarked says whether the kept report of the machine marks a path as
+// changed on it.
+func (h *chosenHub) handMarked(id string) (marked bool) {
+	h.t.Helper()
+	h.write(func(q store.Queries) error {
+		rows, err := q.ListIntentReports(h.ctx, "cl-1")
+		for _, r := range rows {
+			marked = marked || r.MachineID == id && strings.Contains(r.Paths, `"changedOnMachine":true`)
+		}
+		return err
+	})
+	return marked
+}
+
+// When the paths that differ are not the same ones, the digests are of
+// other paths and mark nothing; when they are, each is marked.
+func TestTheValuesOfOtherPathsMarkNothing(t *testing.T) {
+	path := func(name string, state server.IntentPathState, changed bool) server.IntentPathResult {
+		e := server.IntentPathResult{Document: "v1alpha1", Path: name, State: state}
+		if changed {
+			e.ChangedOnMachine = ptr(true)
+		}
+		return e
+	}
+	js := func(es ...server.IntentPathResult) string { return mustJSON(es) }
+	x, y, m := path("x", server.IntentDiffers, false), path("y", server.IntentAbsent, false), path("m", server.IntentMatches, false)
+	for what, c := range map[string]struct {
+		now, before string
+		marked      bool
+		want        string
+	}{
+		"the same two":     {js(x, m, y), js(y, x), true, js(path("x", server.IntentDiffers, true), m, path("y", server.IntentAbsent, true))},
+		"one more now":     {js(x, y), js(x), false, js(x, y)},
+		"one less now":     {js(x), js(x, y), false, js(x)},
+		"another state":    {js(x), js(path("x", server.IntentAbsent, false)), false, js(x)},
+		"marked already":   {js(path("x", server.IntentDiffers, true)), js(x), false, js(path("x", server.IntentDiffers, true))},
+		"nothing differs":  {js(m), js(m), false, js(m)},
+		"an unread report": {js(x), "not json", false, js(x)},
+	} {
+		got, marked, err := markedAgain(c.now, c.before)
+		if err != nil || marked != c.marked || got != c.want {
+			t.Errorf("%s: marked %v, %v\n%s, want\n%s", what, marked, err, got, c.want)
 		}
 	}
 }

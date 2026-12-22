@@ -6580,8 +6580,10 @@ type IntentPathResult struct {
 	// ChangedOnMachine True when the comparison came to name the path in this state while the intent stayed at the
 	// version compared: the machine changed (talosctl, a person), not a save of the intent. Kept while
 	// the state stays, also over a pass that could not compare the machine (it rebooted): the next
-	// comparison is held against the last one. An apply puts the intent's value over that change. A
-	// hint, not a record: a value changed again in the same state is not marked.
+	// comparison is held against the last one. An apply puts the intent's value over that change. Also
+	// true when the machine's values changed again while the same paths stayed in the same states:
+	// the agent says that one of them changed, not which, so each is marked. A hint, not a record: a
+	// second change made while another path began or ceased to differ is not marked.
 	ChangedOnMachine *bool `json:"changedOnMachine,omitempty"`
 
 	// Document The configuration document: its kind, and for a named document "kind/name" ("v1alpha1" for the machine configuration).
