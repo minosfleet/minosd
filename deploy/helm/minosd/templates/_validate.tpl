@@ -112,12 +112,19 @@ schema cannot say well. Every value is read with dig: an upgrade with
 {{- $params := dig "params" (dict) $pg -}}
 {{- /* dbname's alias database: pgx reads either, and the later wins. */ -}}
 {{- $refused := list "password" "passfile" "sslpassword" "sslkey" "sslcert" "sslrootcert" "service" "servicefile" "host" "hostaddr" "port" "dbname" "database" "user" "sslmode" -}}
+{{- /* What libpq acts on itself and pgx does not know: pgx sends such a name
+to the server as a setting of the session, and the server refuses the
+connection. render-test.sh holds the list against pgx. */ -}}
+{{- $unknown := list "keepalives" "keepalives_idle" "keepalives_interval" "keepalives_count" "fallback_application_name" "load_balance_hosts" "requirepeer" "replication" "gssencmode" "gsslib" "gssdelegation" "sslcompression" "sslcrl" "sslcrldir" "sslkeylogfile" "ssl_min_protocol_version" "ssl_max_protocol_version" "scram_client_key" "scram_server_key" "oauth_issuer" "oauth_client_id" "oauth_client_secret" "oauth_scope" -}}
 {{- range $key, $value := $params -}}
 {{- if not (regexMatch "^[a-z_]+$" $key) -}}
 {{- fail (printf "minosd: store.postgres.params.%s is not a libpq parameter name: lower-case letters and underscores" $key) -}}
 {{- end -}}
 {{- if has $key $refused -}}
 {{- fail (printf "minosd: store.postgres.params.%s is refused: a credential, a file of one, or a parameter the chart sets from store.postgres itself. The password comes from store.postgres.existingSecret" $key) -}}
+{{- end -}}
+{{- if has $key $unknown -}}
+{{- fail (printf "minosd: store.postgres.params.%s is refused: the hub's driver (pgx) does not act on it and would send it to the server, which refuses the connection" $key) -}}
 {{- end -}}
 {{- if or (kindIs "map" $value) (kindIs "slice" $value) (kindIs "invalid" $value) -}}
 {{- fail (printf "minosd: store.postgres.params.%s is not a string or a number" $key) -}}

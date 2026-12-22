@@ -36,3 +36,7 @@ from a file only the gateway's volume holds, unchecked against the store.
   gateway's and API processes' start and is not served.
 - The database refuses a certificate column that is not a certificate or
   names a key, and any change beyond filling it once.
+
+Later: 2026-12-22: the chart refuses the libpq parameters that pgx does not
+act on (keepalives, sslcrl and others): pgx sends such a name to the server,
+which refuses the connection.

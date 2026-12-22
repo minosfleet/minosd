@@ -303,6 +303,19 @@ has 1 'sslrootcert=true'
 has 1 "param application_name=\"my hub's \\\\ name\""
 has 1 'tls=on servername="minosd-db-rw.databases.svc" verify=true'
 end
+begin "postgres: refuses the parameters of libpq that pgx would send to the server"
+unknown="keepalives keepalives_idle keepalives_interval keepalives_count fallback_application_name load_balance_hosts requirepeer replication gssencmode gsslib gssdelegation sslcompression sslcrl sslcrldir sslkeylogfile ssl_min_protocol_version ssl_max_protocol_version scram_client_key scram_server_key oauth_issuer oauth_client_id oauth_client_secret oauth_scope"
+for p in $unknown; do
+  refused "minosd: store\.postgres\.params\.$p is refused: the hub's driver" "${pg[@]}" --set-string "store.postgres.params.$p=1"
+done
+# pgx does send each of them: one it learns to act on need not be refused.
+out=$(devtool dsn <<<"host='db' sslmode='disable'$(printf " %s='1'" $unknown)" 2>&1) || bad "pgx does not read them: $out"
+for p in $unknown; do has 1 "param $p=\"1\""; done
+# What pgx acts on, and a setting of the server's session, still pass.
+render templates/store-configmap.yaml "${pg[@]}" --set-string store.postgres.params.channel_binding=require --set-string store.postgres.params.statement_timeout=30s
+matches "channel_binding='require'"
+matches "statement_timeout='30s'"
+end
 begin "postgres: the user from values goes into the string when the Secret has no user key"
 dsn "${pg[@]}" --set store.postgres.existingSecret.userKey= --set store.postgres.user=hub
 matches " user='hub' "

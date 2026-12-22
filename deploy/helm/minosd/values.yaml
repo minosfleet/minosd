@@ -196,8 +196,12 @@ store:
       configMap:
         name: ""
         key: ca.crt
-    # Other libpq parameters, as name: value, such as connect_timeout or
-    # target_session_attrs. Refused here: password, passfile, sslpassword,
+    # Other parameters of the connection, as name: value: those of libpq
+    # that the hub's driver (pgx) acts on, such as connect_timeout or
+    # target_session_attrs, and settings of the server's session, such as
+    # statement_timeout. The driver sends any name it does not know to the
+    # server; the chart refuses those of libpq among them (keepalives,
+    # sslcrl, gssencmode and the like). Refused too: password, passfile, sslpassword,
     # sslkey, sslcert, service, servicefile, and what the keys above set
     # (host, hostaddr, port, dbname and its alias database, user, sslmode,
     # sslrootcert).
