@@ -65,3 +65,17 @@ func TestSettingsOwnIsBounded(t *testing.T) {
 		t.Errorf("past the bound: %v", err)
 	}
 }
+
+// A text that cannot be brought to what the machine holds is refused by the
+// last look at the result, never given: a key that Talos's patcher reads as
+// its own word.
+func TestSettingsOwnGivesNothingItCannotStandBehind(t *testing.T) {
+	for name, c := range map[string]struct{ rendered, machine string }{
+		"$patch as a field":           {ownHead + "  $patch: delete\n", ownHead + "  $patch: x\n  a: 1\n"},
+		"$patch in the machine's map": {ownHead + "  a: {b: 1}\n", ownHead + "  a: {$patch: delete}\n---\napiVersion: v1alpha1\nkind: X\n$patch: delete\n"},
+	} {
+		if own, err := SettingsOwn(c.rendered, c.machine); !errors.Is(err, ErrEdit) || own != "" {
+			t.Errorf("%s: %v %q", name, err, own)
+		}
+	}
+}
