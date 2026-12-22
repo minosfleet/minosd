@@ -197,9 +197,12 @@ func TestWhatAChunkMayNotCarry(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	// The member list made while Talos holds no API server's address.
-	if err := Check(nil, []*linkv1alpha1.Problem{{What: KindMember, Code: "no-api-server-addresses"}}); err != nil {
-		t.Errorf("the member list's no-api-server-addresses was refused: %v", err)
+	// The member list made while Talos holds no API server's address, and
+	// the one that misses machines.
+	for _, code := range []string{"no-api-server-addresses", "members-partial"} {
+		if err := Check(nil, []*linkv1alpha1.Problem{{What: KindMember, Code: code}}); err != nil {
+			t.Errorf("the member list's %s was refused: %v", code, err)
+		}
 	}
 }
 

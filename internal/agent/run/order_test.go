@@ -571,28 +571,30 @@ func TestTheAgentSendsPinnedPodsOnlyWhenTheSessionTakesThem(t *testing.T) {
 	}
 }
 
-// The member list's code no-api-server-addresses goes only to a hub whose
-// session says it takes it; another hub is sent read-failed in its place.
-func TestTheAgentSendsTheAPIServerAddressesCodeOnlyToAHubThatTakesIt(t *testing.T) {
+// The member list's own codes go only to a hub whose session says it takes
+// each; another hub is sent read-failed in its place.
+func TestTheAgentSendsTheMemberListsCodesOnlyToAHubThatTakesThem(t *testing.T) {
 	read := observe.Snapshot{KeyGen: "k1",
-		Objects:  []observe.Object{{Machine: "10.0.0.1", Kind: observe.KindVersion, Fields: []observe.Field{{Path: "tag", Value: observe.Value{Kind: observe.KindClear, Clear: "v1.14.7"}}}}},
-		Problems: []observe.Problem{{What: observe.KindMember, Code: observe.ProblemNoAPIServerAddresses}},
+		Objects: []observe.Object{{Machine: "10.0.0.1", Kind: observe.KindVersion, Fields: []observe.Field{{Path: "tag", Value: observe.Value{Kind: observe.KindClear, Clear: "v1.14.7"}}}}},
 	}
-	for _, takes := range []bool{false, true} {
-		link := &scripted{has: true, apiServerAddrs: takes}
-		f := newFixture(t, link)
-		f.reads = read
-		f.start()
-		f.eventually("a snapshot", func() bool { return f.agent.Status().Published >= 1 })
-		f.end()
-		link.mu.Lock()
-		code, failed := link.sentKinds["problem "+observe.KindMember+" "+observe.ProblemNoAPIServerAddresses], link.sentKinds["problem "+observe.KindMember+" "+observe.ProblemRead]
-		link.mu.Unlock()
-		if takes && (code == 0 || failed != 0) {
-			t.Errorf("a hub that takes the code was sent it %d times and read-failed %d times", code, failed)
-		}
-		if !takes && (code != 0 || failed == 0) {
-			t.Errorf("a hub that does not take the code was sent it %d times and read-failed %d times", code, failed)
+	for _, code := range []string{observe.ProblemNoAPIServerAddresses, observe.ProblemMembersPartial} {
+		for _, takes := range []bool{false, true} {
+			link := &scripted{has: true, apiServerAddrs: takes == (code == observe.ProblemNoAPIServerAddresses), membersPartial: takes == (code == observe.ProblemMembersPartial)}
+			f := newFixture(t, link)
+			read.Problems = []observe.Problem{{What: observe.KindMember, Code: code}}
+			f.reads = read
+			f.start()
+			f.eventually("a snapshot", func() bool { return f.agent.Status().Published >= 1 })
+			f.end()
+			link.mu.Lock()
+			sent, failed := link.sentKinds["problem "+observe.KindMember+" "+code], link.sentKinds["problem "+observe.KindMember+" "+observe.ProblemRead]
+			link.mu.Unlock()
+			if takes && (sent == 0 || failed != 0) {
+				t.Errorf("a hub that takes %s was sent it %d times and read-failed %d times", code, sent, failed)
+			}
+			if !takes && (sent != 0 || failed == 0) {
+				t.Errorf("a hub that does not take %s was sent it %d times and read-failed %d times", code, sent, failed)
+			}
 		}
 	}
 }

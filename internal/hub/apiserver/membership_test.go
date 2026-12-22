@@ -173,7 +173,7 @@ func TestAPartialListIsNoMachineLeaving(t *testing.T) {
 		}
 		return v
 	}
-	for _, code := range []string{"permission-denied", "too-many"} {
+	for _, code := range []string{"permission-denied", "too-many", "members-partial"} {
 		t.Run(code, func(t *testing.T) {
 			s, c := quietCluster(t, time.Minute, 2*time.Minute)
 			ctx := asFleetAdmin()

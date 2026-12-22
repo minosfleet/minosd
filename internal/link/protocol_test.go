@@ -57,7 +57,7 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// cannot move, and that it hands a running apply request to the
 		// next session (asked for only by an agent that takes one), and that
 		// it takes kernel parameter names and registry hosts in clear.
-		"AgentLink.Hello": "busy session.agent_updates session.api_server_addresses_problem session.apply_requests session.apply_takeover session.apply_wait session.components session.config_imports session.config_names session.drain_holds session.epoch session.etcd_member_status session.host_names session.intent_match session.kernel_and_boot session.numbered_snapshots session.pinned_pods session.position session.read_failures session.resume session.settings session.upgrade_requests",
+		"AgentLink.Hello": "busy session.agent_updates session.api_server_addresses_problem session.apply_requests session.apply_takeover session.apply_wait session.components session.config_imports session.config_names session.drain_holds session.epoch session.etcd_member_status session.host_names session.intent_match session.kernel_and_boot session.members_partial_problem session.numbered_snapshots session.pinned_pods session.position session.read_failures session.resume session.settings session.upgrade_requests",
 		// "Send a snapshot" is the one thing an answer asks for, and it is
 		// what the protocol has the agent do by itself after any break.
 		"AgentLink.SnapshotChunk": "chunk_ack.index fenced need_snapshot.position need_snapshot.why",

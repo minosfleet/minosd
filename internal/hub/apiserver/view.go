@@ -527,11 +527,12 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 		}
 		problems++
 		// The codes by which the agent says that machines are left out of
-		// its list: the workers it may not list, or more than it sends.
-		// "read-failed" does not tell a list that misses machines from a
-		// whole one with a machine that does not say what it is, as one
-		// that is switched off for good: it counts as whole.
-		if pr.GetWhat() == content.KindMember && pr.GetMachine() == "" && (pr.GetCode() == "permission-denied" || pr.GetCode() == "too-many") {
+		// its list: the workers it may not list, more than it sends, or a
+		// discovery that misses machines. "read-failed" is a whole list with
+		// a machine that does not say what it is, as one that is switched
+		// off for good; an older agent says it of a list that misses
+		// machines too, and it counts as whole.
+		if pr.GetWhat() == content.KindMember && pr.GetMachine() == "" && (pr.GetCode() == "permission-denied" || pr.GetCode() == "too-many" || pr.GetCode() == "members-partial") {
 			o.MachinesPartial = true
 		}
 		c := server.HealthCondition{Type: "observed", Status: server.ConditionStatusFalse, Source: server.Talos,

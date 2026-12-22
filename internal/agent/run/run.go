@@ -344,6 +344,9 @@ type Agent struct {
 	// apiServerAddressesProblem says that the hub of the session takes the
 	// member list's problem code "no-api-server-addresses".
 	apiServerAddressesProblem bool
+	// membersPartialProblem says that the hub of the session takes the
+	// member list's problem code "members-partial".
+	membersPartialProblem bool
 	// readFailures says that the hub of the session takes the word that
 	// the cluster could not be read; failSaid is when it was last taken in
 	// this session (zero for never), failWord which reason it was.
@@ -619,7 +622,7 @@ func name() string {
 func (a *Agent) newStream() {
 	a.stream, a.highestSent = name(), 0
 	a.session, a.epoch, a.numbered, a.components, a.settings, a.hostNames, a.etcdMembers, a.kernelAndBoot, a.configNames, a.applyRequests, a.applyWaits, a.agentUpdates, a.upgradeRequests, a.applyTakeover = false, 0, false, false, false, false, false, false, false, false, false, false, false, false
-	a.apiServerAddressesProblem = false
+	a.apiServerAddressesProblem, a.membersPartialProblem = false, false
 	a.drainHolds, a.holdsTaken, a.pinnedTaken = false, false, false
 	a.pending, a.owed = nil, true
 }
@@ -1114,6 +1117,7 @@ func (a *Agent) hello(ctx context.Context) time.Duration {
 	// session.
 	a.readFailures, a.failSaid, a.failWord = sess.ReadFailures, time.Time{}, 0
 	a.apiServerAddressesProblem = sess.APIServerAddressesProblem
+	a.membersPartialProblem = sess.MembersPartialProblem
 	a.intentMatch = sess.IntentMatch
 	a.applyRequests, a.noApply = sess.ApplyRequests, false
 	a.applyTakeover = sess.ApplyTakeover
@@ -1197,6 +1201,9 @@ func (a *Agent) snapshot(ctx context.Context) time.Duration {
 		}
 		if !a.apiServerAddressesProblem {
 			observed = observe.WithoutAPIServerAddressesProblem(observed)
+		}
+		if !a.membersPartialProblem {
+			observed = observe.WithoutMembersPartialProblem(observed)
 		}
 		if !a.kernelAndBoot {
 			observed = observe.WithoutKernelAndBoot(observed)

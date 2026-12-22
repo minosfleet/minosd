@@ -345,7 +345,7 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 		ApplyRequests: s.apply != nil, ApplyTakeover: s.apply != nil, ApplyWait: s.apply != nil && s.applyWords,
 		AgentUpdates: s.apply != nil && s.update != nil, UpgradeRequests: s.apply != nil && s.upgrade != nil,
 		ConfigImports: s.configImport != nil, ReadFailures: s.readFailure != nil, IntentMatch: s.intentMatchFn != nil,
-		ApiServerAddressesProblem: true,
+		ApiServerAddressesProblem: true, MembersPartialProblem: true,
 	}}}, nil
 }
 

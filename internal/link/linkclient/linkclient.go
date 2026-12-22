@@ -743,6 +743,9 @@ type Session struct {
 	// APIServerAddressesProblem says that the hub takes the problem code
 	// "no-api-server-addresses"; another is sent "read-failed" instead.
 	APIServerAddressesProblem bool
+	// MembersPartialProblem says that the hub takes the problem code
+	// "members-partial"; another is sent "read-failed" instead.
+	MembersPartialProblem bool
 	// IntentMatch says that the hub takes IntentMatch. An agent sends it
 	// only to a hub that says so.
 	IntentMatch bool
@@ -808,7 +811,7 @@ func (c *Client) Hello(ctx context.Context, h Hello) (Session, error) {
 		return Session{}, ErrBusy
 	case *linkv1alpha1.HelloResponse_Session:
 		s := r.Session
-		out := Session{Epoch: s.GetEpoch(), Position: s.GetPosition(), HasPosition: s.Position != nil, Numbered: s.GetNumberedSnapshots(), Components: s.GetComponents(), Settings: s.GetSettings(), HostNames: s.GetHostNames(), EtcdMemberStatus: s.GetEtcdMemberStatus(), KernelAndBoot: s.GetKernelAndBoot(), DrainHolds: s.GetDrainHolds(), PinnedPods: s.GetPinnedPods(), ConfigNames: s.GetConfigNames(), ApplyRequests: s.GetApplyRequests(), ApplyTakeover: s.GetApplyTakeover(), ApplyWait: s.GetApplyWait(), AgentUpdates: s.GetAgentUpdates(), UpgradeRequests: s.GetUpgradeRequests(), ConfigImports: s.GetConfigImports(), ReadFailures: s.GetReadFailures(), IntentMatch: s.GetIntentMatch(), APIServerAddressesProblem: s.GetApiServerAddressesProblem()}
+		out := Session{Epoch: s.GetEpoch(), Position: s.GetPosition(), HasPosition: s.Position != nil, Numbered: s.GetNumberedSnapshots(), Components: s.GetComponents(), Settings: s.GetSettings(), HostNames: s.GetHostNames(), EtcdMemberStatus: s.GetEtcdMemberStatus(), KernelAndBoot: s.GetKernelAndBoot(), DrainHolds: s.GetDrainHolds(), PinnedPods: s.GetPinnedPods(), ConfigNames: s.GetConfigNames(), ApplyRequests: s.GetApplyRequests(), ApplyTakeover: s.GetApplyTakeover(), ApplyWait: s.GetApplyWait(), AgentUpdates: s.GetAgentUpdates(), UpgradeRequests: s.GetUpgradeRequests(), ConfigImports: s.GetConfigImports(), ReadFailures: s.GetReadFailures(), IntentMatch: s.GetIntentMatch(), APIServerAddressesProblem: s.GetApiServerAddressesProblem(), MembersPartialProblem: s.GetMembersPartialProblem()}
 		switch s.GetResume() {
 		case linkv1alpha1.Resume_RESUME_SNAPSHOT:
 			out.Snapshot = true
