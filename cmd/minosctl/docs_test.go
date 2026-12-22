@@ -14,3 +14,12 @@ func TestManageHelpNamesTheDeleteOfPods(t *testing.T) {
 		t.Errorf("exit %d; the help does not say that the agent may delete Pods past their budgets:\n%s", code, help)
 	}
 }
+
+// "describe delete -h" sends nobody to minosctl intent to edit the intent it
+// leaves: that command saves nothing.
+func TestDescribeDeleteHelpNamesWhereAnIntentIsSaved(t *testing.T) {
+	code, stdout, stderr := minosctl("describe", "delete", "-h")
+	if help := stdout + stderr; code != 0 || !strings.Contains(help, "through the API") || strings.Contains(help, "minosctl intent") {
+		t.Errorf("exit %d:\n%s", code, help)
+	}
+}
