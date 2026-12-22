@@ -605,6 +605,31 @@ describe("a machine's patches, when a read fails or the report counts fields it 
     expect(band?.textContent).toContain("3 paths");
   });
 
+  it("says that the machine's cluster was not read, not that it loads for ever", async () => {
+    failing = { "/clusters/cl-a": 403 };
+    hub();
+    show("/machines/mc-2/patches");
+    expect(await screen.findByText(/^The hub did not answer for this machine's cluster: /)).toBeTruthy();
+    expect(screen.queryByText("Loading…")).toBeNull();
+  });
+
+  it("says of a machine that holds the whole configuration that nothing differs, and counts fields not named", async () => {
+    form = "settings";
+    byLayer = { paths: [text], reports: [], mine: mine({}) };
+    hub();
+    const first = show("/machines/mc-2");
+    await waitFor(() => expect(screen.getByRole("table", { name: "Paths on this machine" }).textContent).toBe("Nothing on it differs."));
+    first.unmount();
+    byLayer = { paths: [text], reports: [], mine: mine({ unnamedExtra: 3 }) };
+    const second = show("/machines/mc-2");
+    await waitFor(() => expect(screen.getByRole("table", { name: "Paths on this machine" }).textContent).toBe("3 fields only this machine has; its agent does not name them."));
+    second.unmount();
+    form = "patches";
+    byLayer = { paths: [text], reports: [], mine: mine({}) };
+    show("/machines/mc-2");
+    await waitFor(() => expect(screen.getByRole("table", { name: "Paths on this machine" }).textContent).toBe("No path of the declared configuration reaches it."));
+  });
+
   it("keeps the patch being typed when a later read of the machine fails, and says so", async () => {
     hub();
     show("/machines/mc-2/patches?patch");

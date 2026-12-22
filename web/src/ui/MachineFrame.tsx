@@ -56,6 +56,7 @@ export function MachineFrame({ tab, children }: { tab: "" | "patches"; children(
     );
   }
   const c = cluster.data;
+  const unread = cluster.isError && (cluster.error instanceof Error ? cluster.error.message : "no answer");
   // Grey, as last known, unless the machine's cluster is known to be connected.
   const known = m ? lastKnown(c ? viewState(c.attachment) : "", m.lastSeenAt, now) : undefined;
   return (
@@ -127,6 +128,10 @@ export function MachineFrame({ tab, children }: { tab: "" | "patches"; children(
       {!m ? (
         <section className="panel">
           <p className="note dim">Loading…</p>
+        </section>
+      ) : tab === "patches" && !c && unread ? (
+        <section className="panel">
+          <p className="note">The hub did not answer for this machine&apos;s cluster: {unread}.</p>
         </section>
       ) : (
         children(m, c, known)
