@@ -285,6 +285,13 @@ var (
 	errNotRead   = errors.New("upgrade: what the machines run or render was not read")
 )
 
+// leftOut says that the run was taken over and does not change en, a worker:
+// the session taken over checked it before any machine changed. Its silence
+// now ends nothing, or a try pending elsewhere would be taken back for it.
+func (r *run) leftOut(en *entry) bool {
+	return len(r.req.Last) > 0 && !en.cp && !en.chosen
+}
+
 // kubePlan decides, before any machine changes, the request's path and
 // each chosen machine's changes.
 func (r *run) kubePlan(ctx context.Context, t Talos) (*entry, Reason) {
@@ -298,17 +305,25 @@ func (r *run) kubePlan(ctx context.Context, t Talos) (*entry, Reason) {
 		return nil, ReasonBadRequest
 	}
 	running := map[*entry][]string{}
+	silent := map[*entry]bool{}
 	lowest := ""
 	for _, en := range r.entries {
 		var vs []string
 		var unread error
 		_ = e.retried(ctx, func(context.Context) error {
-			if vs, unread = r.kubeRunning(ctx, t, en); errors.Is(unread, errNoVersion) {
+			// A machine left out is asked once: the window of a pending
+			// try runs meanwhile.
+			if vs, unread = r.kubeRunning(ctx, t, en); errors.Is(unread, errNoVersion) || r.leftOut(en) {
 				return nil
 			}
 			return unread
 		})
 		if unread != nil {
+			if r.leftOut(en) && ctx.Err() == nil {
+				e.cfg.Log.Warn("agent: upgrade: a worker the request does not name does not answer; the run taken over goes on without its checks", "machine", en.addr)
+				silent[en] = true
+				continue
+			}
 			return en, r.calledOffOr(ctx, ReasonK8sUnknown)
 		}
 		running[en] = vs
@@ -345,9 +360,11 @@ func (r *run) kubePlan(ctx context.Context, t Talos) (*entry, Reason) {
 	// machine changes. A patch step runs no pre-check.
 	var cps, workers []string
 	for _, en := range r.entries {
-		if en.cp {
+		switch {
+		case silent[en]:
+		case en.cp:
 			cps = append(cps, en.addr)
-		} else {
+		default:
 			workers = append(workers, en.addr)
 		}
 	}

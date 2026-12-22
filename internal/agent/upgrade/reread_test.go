@@ -2,6 +2,7 @@ package upgrade
 
 import (
 	"context"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -188,6 +189,114 @@ func TestATakeoversPlanReadsAgain(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A worker the request does not name went off after the session taken over
+// had checked it: the takeover goes on without it at once, keeps the pending
+// try, and the pre-checks ask the others only. A new request is refused for
+// it, and so is a takeover for a machine the request names.
+func TestATakeoverGoesOnWithoutAWorkerNotNamed(t *testing.T) {
+	named := func() Request {
+		r := kreq(k8sTo)
+		r.Machines = []string{"10.0.0.10", "10.0.0.11", "10.0.0.12", "10.0.1.10"}
+		return r
+	}
+	left := func() *atomic.Int32 { n := &atomic.Int32{}; n.Store(always); return n }
+	t.Run("at a takeover", func(t *testing.T) {
+		c := newKubeCluster(3, 2, k8sFrom)
+		e, taken := fencedRun(t, c, "10.0.1.10", "10.0.0.11", "apiServer", named())
+		r := named()
+		r.Last = taken[len(taken)-1].Machines
+		failing(e, c, "10.0.1.11", "kubelet", "", left(), nil)
+		start, n := c.now(), len(c.checks)
+		var planned time.Time
+		rep := e.Run(context.Background(), r, Control{Proceed: func(context.Context) error {
+			if planned.IsZero() {
+				planned = c.now()
+			}
+			return nil
+		}})
+		if rep.End != "" {
+			t.Fatalf("the takeover ended %q (refused %q): %v", rep.End, rep.Refused, states(rep))
+		}
+		if d := planned.Sub(start); planned.IsZero() || d >= DefaultReadRetry-DefaultPoll {
+			t.Errorf("the first machine's turn came after %s", d)
+		}
+		if n := c.triedTimes("10.0.0.11", "apiServer"); n != 1 {
+			t.Errorf("the pending change was made %d times, want the one kept", n)
+		}
+		if got := c.checks[n:]; len(got) != 1 || !strings.HasSuffix(got[0], " 3+1") {
+			t.Errorf("the pre-checks asked %v, want 3 control planes and 1 worker", got)
+		}
+	})
+	t.Run("a new request", func(t *testing.T) {
+		c := newKubeCluster(3, 2, k8sFrom)
+		e := kubeEngine(t, c, "10.0.1.10")
+		failing(e, c, "10.0.1.11", "kubelet", "", left(), nil)
+		rep := e.Run(context.Background(), named(), Control{})
+		if rep.End != EndRefused || rep.Refused != ReasonK8sUnknown || len(c.tries()) != 0 {
+			t.Errorf("ended %q (refused %q), tries %v", rep.End, rep.Refused, c.tries())
+		}
+	})
+	t.Run("a named worker at a takeover", func(t *testing.T) {
+		c := newKubeCluster(3, 2, k8sFrom)
+		e, taken := fencedRun(t, c, "10.0.1.10", "10.0.0.11", "apiServer", named())
+		r := named()
+		r.Last = taken[len(taken)-1].Machines
+		failing(e, c, "10.0.1.10", "kubelet", "", left(), nil)
+		if rep := e.Run(context.Background(), r, Control{}); rep.Refused != ReasonK8sUnknown {
+			t.Errorf("ended %q (refused %q)", rep.End, rep.Refused)
+		}
+	})
+}
+
+// One failed open of the machines' API, or one failed read of the members,
+// does not end a run before it began.
+func TestTheRunsFirstReadsAreMadeAgain(t *testing.T) {
+	for _, what := range []string{"open", "members"} {
+		for name, fails := range map[string]int32{"once": 1, "always": always} {
+			t.Run(what+", "+name, func(t *testing.T) {
+				c := newKubeCluster(1, 1, k8sFrom)
+				left := &atomic.Int32{}
+				left.Store(fails)
+				e := kubeEngine(t, c, "10.0.1.10", func(cfg *Config) {
+					cfg.Open = func(context.Context) (Talos, error) {
+						if what == "open" && left.Add(-1) >= 0 {
+							return nil, errFake
+						}
+						return lostMembers{ft{c}, what == "members", left}, nil
+					}
+				})
+				start := c.now()
+				rep := e.Run(context.Background(), kreq(k8sTo), Control{})
+				if fails == 1 {
+					if rep.End != "" {
+						t.Fatalf("ended %q (refused %q)", rep.End, rep.Refused)
+					}
+					return
+				}
+				want := map[string]Reason{"open": ReasonUnreachable, "members": ReasonMembers}[what]
+				if d := c.now().Sub(start); rep.Refused != want || d > DefaultReadRetry {
+					t.Errorf("refused %q after %s, want %q", rep.Refused, d, want)
+				}
+			})
+		}
+	}
+}
+
+// lostMembers is the cluster whose list of members fails while left is
+// above 0.
+type lostMembers struct {
+	ft
+	fails bool
+	left  *atomic.Int32
+}
+
+func (l lostMembers) Members(ctx context.Context) ([]observe.Member, error) {
+	if l.fails && l.left.Add(-1) >= 0 {
+		return nil, errFake
+	}
+	return l.ft.Members(ctx)
 }
 
 // An image whose tag is no version is the machine's answer, not a failed

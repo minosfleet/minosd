@@ -210,9 +210,9 @@ func (e *Engine) Run(ctx context.Context, req Request, ctl Control) (rep Report)
 	if !req.valid() {
 		return r.refuse(nil, ReasonBadRequest)
 	}
-	t, err := e.cfg.Open(ctx)
+	t, err := e.open(ctx)
 	if err != nil {
-		return r.refuse(nil, ReasonUnreachable)
+		return r.refuse(nil, r.calledOffOr(ctx, ReasonUnreachable))
 	}
 	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
 
@@ -254,9 +254,9 @@ func (e *Engine) Run(ctx context.Context, req Request, ctl Control) (rep Report)
 	}
 	// The plan reads through a client opened now: the wait above can be
 	// long, and the credential is renewed by the cluster.
-	pt, err := e.cfg.Open(ctx)
+	pt, err := e.open(ctx)
 	if err != nil {
-		return r.refuse(nil, ReasonUnreachable)
+		return r.refuse(nil, r.calledOffOr(ctx, ReasonUnreachable))
 	}
 	defer pt.Close() //nolint:errcheck // a reader that does not close has nothing to lose
 	if en, why := r.plan(ctx, pt); why != "" {
@@ -266,13 +266,25 @@ func (e *Engine) Run(ctx context.Context, req Request, ctl Control) (rep Report)
 	return r.execute(ctx)
 }
 
+// open opens a reader of the machines, again for up to ReadRetry while it
+// fails: a run taken over may have a try pending.
+func (e *Engine) open(ctx context.Context) (t Talos, err error) {
+	err = e.retried(ctx, func(context.Context) error {
+		t, err = e.cfg.Open(ctx)
+		return err
+	})
+	return t, err
+}
+
 // members reads the cluster's members, each named as the agent's snapshots
 // name it (its node IP), control planes first, then workers, by host name
 // and address; marks the chosen ones and the agent's own machine.
 func (e *Engine) members(ctx context.Context, t Talos, chosen []string) ([]*entry, Reason) {
-	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
-	members, err := t.Members(rctx)
-	cancel()
+	var members []observe.Member
+	err := e.retried(ctx, func(rctx context.Context) (err error) {
+		members, err = t.Members(rctx)
+		return err
+	})
 	if err != nil || len(members) == 0 {
 		return nil, ReasonMembers
 	}
