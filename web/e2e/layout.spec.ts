@@ -117,6 +117,58 @@ for (const [what, viewport] of [
   });
 }
 
+// A card cut a table wider than itself at its edge, and nothing scrolled:
+// on a phone the state of a machine against the configuration could not be
+// read at all. A table's cells are inside every box that cuts, or inside
+// one that scrolls to them; and no column is left without width.
+for (const width of [390, 768, 1280]) {
+  test(`no table is cut where it cannot be scrolled to at ${width} px`, async ({ page, request }) => {
+    test.setTimeout(180_000);
+    await page.setViewportSize({ width, height: 900 });
+    const wrong: string[] = [];
+    let tables = 0;
+    const intent = `/clusters/${await clusterId(request, DEMO, "prod-us-gw")}/intent?view=differences`;
+    for (const [path, title] of [...(await screensOf(request)), [intent, "Base and layers"] as const]) {
+      await page.goto(DEMO + path);
+      await settled(page, title);
+      if (path === intent) {
+        await expect(page.getByRole("table", { name: "What reaches each machine" }).locator("tbody a").first()).toBeVisible();
+      }
+      const seen = await page.evaluate(() => {
+        const all = [...document.querySelectorAll("table")].filter((t) => t.getBoundingClientRect().width > 0);
+        const cut = all.filter((t) => {
+          let right = t.getBoundingClientRect().right;
+          for (let e = t.parentElement; e; e = e.parentElement) {
+            const x = getComputedStyle(e).overflowX;
+            const edge = e.getBoundingClientRect().right;
+            if (x === "auto" || x === "scroll") {
+              // What scrolls is itself inside the boxes around it.
+              right = edge;
+            } else if (x !== "visible" && right > edge + 1) {
+              return true;
+            }
+          }
+          return false;
+        });
+        // A column left with no width writes its text a letter to a line.
+        const thin = all.filter((t) =>
+          [...t.querySelectorAll("td")].some((c) => {
+            const st = getComputedStyle(c);
+            const room = c.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight);
+            return st.visibility !== "hidden" && c.clientHeight > 0 && room < 24 && c.innerText.trim().length > 3;
+          }),
+        );
+        const name = (t: Element) => t.getAttribute("aria-label") ?? (t.textContent ?? "").slice(0, 40);
+        return { tables: all.length, cut: [...cut.map(name), ...thin.map((t) => `${name(t)}, a column without width`)] };
+      });
+      tables += seen.tables;
+      wrong.push(...seen.cut.map((w) => `${path}: ${w}`));
+    }
+    expect(wrong).toEqual([]);
+    expect(tables).toBeGreaterThan(15);
+  });
+}
+
 // The Activity's columns took 640 px and more, so a phone and a tablet
 // scrolled to see how an entry ended. Every part of an entry is inside the
 // window, its details and what they hold too.
