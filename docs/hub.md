@@ -315,13 +315,14 @@ must agree.
 
 - No rate limits, except on attach link fetches and claims: five, then
   one every six seconds per client address; progress reports: twenty,
-  then one every six seconds; reads of the client files and of the link
-  CA: ten, then one every six seconds. Tokens and join tokens are never
-  pruned.
+  then one every six seconds; the client files and the link CA: ten, then
+  one every six seconds.
+- Login tokens that ended are deleted; tokens you made and join tokens
+  are not.
 - The audit log grows without limit. Behind a proxy it names the
-  proxy's address unless `--trusted-proxies` lists the proxy.
+  proxy unless `--trusted-proxies` lists it.
 - An `X-Forwarded-For` entry with a port (`ip:port`) or a bracketed IPv6
-  is not read: the audit log names the proxy's address instead.
+  is not read: the audit log names the proxy.
 - Observed changes are not recovered after a wipe.
 - An audit entry is written after its call: when that write fails, the
   call may have taken effect, and the caller gets 500.
