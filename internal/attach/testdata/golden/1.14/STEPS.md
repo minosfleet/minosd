@@ -8,7 +8,7 @@ your cluster the Talos role `os:admin`.
 |---|---|
 | `talos-attach-patch.yaml` | the one change of the Talos configuration, for every control plane machine |
 | `namespace.yaml` | the namespace `minosd-system` |
-| `agent.yaml` | the agent and what it needs, in `minosd-system`, and one Role with its RoleBinding in `kube-system` that lets the agent list the Deployments and DaemonSets there |
+| `agent.yaml` | the agent and what it needs, in `minosd-system`; one Role with its RoleBinding in `kube-system` that lets the agent list the Deployments and DaemonSets there (`minosd-agent-components`); and one ClusterRole with its ClusterRoleBinding, of no namespace, that lets it list Nodes (`minosd-agent-nodes`) |
 | `talos-detach-patch.yaml` | removes the change of `talos-attach-patch.yaml` again |
 
 The join token is not in these files. It stays in your file

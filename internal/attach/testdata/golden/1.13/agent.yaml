@@ -1,7 +1,8 @@
 # Written by minosctl attach for the cluster c-7f3a9d2e.
-# Everything here lives in the namespace minosd-system, but for one Role and
-# its RoleBinding in kube-system, and carries the label
-# app.kubernetes.io/part-of=minosd. The full list of what attach adds to a
+# Everything here lives in the namespace minosd-system, but for the Role and
+# RoleBinding minosd-agent-components in kube-system and the ClusterRole and
+# ClusterRoleBinding minosd-agent-nodes, of no namespace, and carries the
+# label app.kubernetes.io/part-of=minosd. The full list of what attach adds to a
 # cluster, and what stays after detach, is the published attach inventory.
 apiVersion: v1
 kind: ServiceAccount
@@ -65,8 +66,9 @@ metadata:
 # Kubernetes cannot limit "create" to a name, so both objects are created
 # above and the agent is given no "create" at all. It cannot delete
 # anything, cannot read the join token or the Talos certificate through the
-# API, and lists nothing in this namespace. Its one other right is the Role
-# in kube-system below: list of the Deployments and DaemonSets there.
+# API, and lists nothing in this namespace. Its two other rights are
+# below: the Role in kube-system, to list the Deployments and DaemonSets
+# there, and the ClusterRole minosd-agent-nodes, to list Nodes.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -108,7 +110,7 @@ subjects:
     name: minosd-agent
     namespace: minosd-system
 ---
-# The one right the agent has outside its namespace: list the Deployments
+# One of the agent's two rights outside its namespace: list the Deployments
 # and DaemonSets of kube-system, to show the cluster's system components.
 # The agent asks only for their Table form without the objects (the columns
 # "kubectl get" prints, of which it reads name, ready, desired and images), so no
