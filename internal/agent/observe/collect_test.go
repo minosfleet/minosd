@@ -758,6 +758,22 @@ func TestTheKeptNodeIPs(t *testing.T) {
 		f.members = []Member{member("n1", low, kubelet)}
 		want(t, named(t, c), low)
 	})
+	t.Run("an address another machine took is not used", func(t *testing.T) {
+		f, c := setup(t)
+		f.nodeIPs[low] = addrs(low)
+		want(t, named(t, c), low)
+		// Another machine answers at the kept address, nobody at the other.
+		f.nodeIPs[low] = addrs("192.0.2.77")
+		want(t, named(t, c), kubelet)
+	})
+	t.Run("a machine that says it has no node IP is not named by an earlier one", func(t *testing.T) {
+		f, c := setup(t)
+		want(t, named(t, c), kubelet)
+		f.nodeIPs[low] = nil
+		want(t, named(t, c), low)
+		f.nodeIPs = nil
+		want(t, named(t, c), low)
+	})
 	t.Run("a member list that failed forgets nothing", func(t *testing.T) {
 		f, c := setup(t)
 		want(t, named(t, c), kubelet)

@@ -66,7 +66,8 @@ A pass has limits of its own. All reads of one machine share a deadline
 accepts a call and never answers costs that long and no other machine its
 turn: sixteen machines are read side by side, so a pass costs at most one
 deadline for the member list and one for every sixteen machines, beside the
-lists read from Kubernetes. One configuration is decoded at a time, for
+lists read from Kubernetes. About 64 machines that do not answer at once
+make a pass of two minutes again, and the hub shows the cluster stale. One configuration is decoded at a time, for
 the memory it takes. One pass reads at most 1,024 machines (the package's default;
 the shipped agent asks for at most 256, the most the hub takes of one
 view: `internal/agent/run`), 256 services and 64 etcd
@@ -295,7 +296,9 @@ at the member's first address), when that is one of the addresses the
 member's object sends in clear; otherwise by the first of its addresses
 that has no zone. An answer that names only addresses the member does not
 have is another machine's (a virtual IP that moved): the member's next
-address is asked then, and one that does not answer names the member. A
+address is asked then, and one that does not answer names the member. When
+another machine answers at every address, the member is shown with the
+problems of one that does not answer and nothing is read there. A
 read that fails keeps the node IP of the last read
 that answered, held in the agent's memory by member id. A second member at
 an address already named sends no member object (the hub refuses a machine

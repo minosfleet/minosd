@@ -34,7 +34,8 @@ something not shown yet. The ones asked about most:
 - `minosctl login` needs a browser on the same computer and has no
   `logout` (revoke its token). Commands that need a credential do not
   work on Windows.
-- Of a cluster over 256 machines only the first 256 are read.
+- Of a cluster over 256 machines only the first 256 are read; with about 64
+  silent at once it shows stale.
 
 ## The manage mode (experimental)
 
