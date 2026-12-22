@@ -133,6 +133,9 @@ func runLeadCommand(ctx context.Context, cmd string, args []string, stdout, stde
 	}
 	switch r.StatusCode() {
 	case http.StatusOK:
+		if r.JSON200 == nil {
+			return fail(1, errors.New("the hub answered 200 with no lead in it: run lead show to see whether it changed"))
+		}
 		printLead(stdout, *r.JSON200)
 		return 0
 	case http.StatusForbidden:
