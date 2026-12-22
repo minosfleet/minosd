@@ -515,6 +515,11 @@ message Session {
   // member list. An agent sends "read-failed" in its place unless told
   // this in its session.
   bool api_server_addresses_problem = 21;
+
+  // The hub takes the problem code "members-partial" of the member list:
+  // machines are missing from it. An agent sends "read-failed" in its
+  // place unless told this in its session.
+  bool members_partial_problem = 22;
 }
 
 // A live session belongs to another stream. Nothing changed; the agent

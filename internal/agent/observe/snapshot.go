@@ -145,6 +145,9 @@ const (
 	// held no address of an API server (sight.go); only a hub whose
 	// session says so takes it, any other is sent ProblemRead.
 	ProblemNoAPIServerAddresses = "no-api-server-addresses"
+	// ProblemMembersPartial: machines are missing from the member list. A
+	// view keeps those it knew.
+	ProblemMembersPartial = "members-partial"
 )
 
 // Snapshot is everything observed in one pass over the cluster.

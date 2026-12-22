@@ -232,9 +232,14 @@ func (c *Collector) Collect(ctx context.Context) (Snapshot, error) {
 		// Listed while Talos holds no API server's address: said by its
 		// own code; the engines refuse it.
 		b.limit("", KindMember, ProblemNoAPIServerAddresses)
-		if errors.Is(err, ErrRolesConflict) || errors.Is(err, ErrRolesUnconfirmed) || errors.Is(err, ErrMembersPartial) {
+		switch {
+		case errors.Is(err, ErrMembersPartial):
+			b.limit("", KindMember, ProblemMembersPartial)
+		case errors.Is(err, ErrRolesConflict) || errors.Is(err, ErrRolesUnconfirmed):
 			b.problem("", KindMember, err)
 		}
+	case errors.Is(err, ErrMembersPartial):
+		b.limit("", KindMember, ProblemMembersPartial)
 	case errors.Is(err, ErrNodesUnchecked):
 		// Discovery's members, as before the Nodes were read: no
 		// problem for a view; the engines refuse them.
@@ -856,10 +861,21 @@ var kernelAndBootPaths = map[[2]string]bool{{KindVersion, "kernel"}: true, {Kind
 // ProblemNoAPIServerAddresses told as ProblemRead: for a hub that does
 // not take that code.
 func WithoutAPIServerAddressesProblem(s Snapshot) Snapshot {
+	return toldAsRead(s, ProblemNoAPIServerAddresses)
+}
+
+// WithoutMembersPartialProblem is the snapshot with the problem
+// ProblemMembersPartial told as ProblemRead: for a hub that does not take
+// that code.
+func WithoutMembersPartialProblem(s Snapshot) Snapshot {
+	return toldAsRead(s, ProblemMembersPartial)
+}
+
+func toldAsRead(s Snapshot, code string) Snapshot {
 	out := s
 	out.Problems = nil
 	for _, p := range s.Problems {
-		if p.Code == ProblemNoAPIServerAddresses {
+		if p.Code == code {
 			p.Code = ProblemRead
 		}
 		out.Problems = append(out.Problems, p)

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -767,6 +768,47 @@ func TestWhyNoMachineIsListed(t *testing.T) {
 // A pass whose list was made without the API servers' addresses reads the
 // machines and says that the list is not whole; a pass that lists nothing
 // keeps why for the hub.
+// A list that misses machines says so by its own code, alone or with the
+// API servers' addresses missing; one whose machine did not say what it is
+// is whole, and does not.
+func TestCollectSaysAListThatMissesMachines(t *testing.T) {
+	cp := "10.0.0.2"
+	for name, c := range map[string]struct {
+		err  error
+		want []string
+	}{
+		"misses machines":                {ErrMembersPartial, []string{ProblemMembersPartial}},
+		"and the addresses":              {errors.Join(ErrMembersPartial, ErrNoAPIServerAddresses), []string{ProblemNoAPIServerAddresses, ProblemMembersPartial}},
+		"a machine without a role":       {ErrRolesUnconfirmed, []string{ProblemRead}},
+		"the addresses, and such a role": {errors.Join(ErrRolesUnconfirmed, ErrNoAPIServerAddresses), []string{ProblemNoAPIServerAddresses, ProblemRead}},
+	} {
+		f := &fakeTalos{
+			members:   []Member{{ID: "cp", MachineType: MachineTypeControlPlane, ControlPlane: true, Addresses: addrs(cp)}},
+			membersEr: c.err,
+			versions:  map[string]Version{cp: {Tag: "v1.14.7", OS: "linux", Arch: "amd64"}},
+			configs:   map[string][]byte{cp: generatedConfig(t, machine.TypeControlPlane)},
+		}
+		snap, err := collector(f, testKey(t)).Collect(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		said := func(s Snapshot) (out []string) {
+			for _, p := range s.Problems {
+				if p.Machine == "" && p.What == KindMember {
+					out = append(out, p.Code)
+				}
+			}
+			return out
+		}
+		if got := said(snap); !slices.Equal(got, c.want) {
+			t.Errorf("%s: said %v, want %v", name, got, c.want)
+		}
+		if got := said(WithoutMembersPartialProblem(snap)); slices.Contains(got, ProblemMembersPartial) || len(got) != len(c.want) {
+			t.Errorf("%s: an older hub is told %v", name, got)
+		}
+	}
+}
+
 func TestCollectWithoutTheAPIServersAddresses(t *testing.T) {
 	cp, wk := "10.0.0.2", "10.0.0.5"
 	f := &fakeTalos{

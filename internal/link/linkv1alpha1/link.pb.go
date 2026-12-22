@@ -1656,8 +1656,12 @@ type Session struct {
 	// member list. An agent sends "read-failed" in its place unless told
 	// this in its session.
 	ApiServerAddressesProblem bool `protobuf:"varint,21,opt,name=api_server_addresses_problem,json=apiServerAddressesProblem,proto3" json:"api_server_addresses_problem,omitempty"`
-	unknownFields             protoimpl.UnknownFields
-	sizeCache                 protoimpl.SizeCache
+	// The hub takes the problem code "members-partial" of the member list:
+	// machines are missing from it. An agent sends "read-failed" in its
+	// place unless told this in its session.
+	MembersPartialProblem bool `protobuf:"varint,22,opt,name=members_partial_problem,json=membersPartialProblem,proto3" json:"members_partial_problem,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *Session) Reset() {
@@ -1833,6 +1837,13 @@ func (x *Session) GetIntentMatch() bool {
 func (x *Session) GetApiServerAddressesProblem() bool {
 	if x != nil {
 		return x.ApiServerAddressesProblem
+	}
+	return false
+}
+
+func (x *Session) GetMembersPartialProblem() bool {
+	if x != nil {
+		return x.MembersPartialProblem
 	}
 	return false
 }
@@ -8626,7 +8637,7 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\rHelloResponse\x129\n" +
 	"\asession\x18\x01 \x01(\v2\x1d.minosd.link.v1alpha1.SessionH\x00R\asession\x120\n" +
 	"\x04busy\x18\x02 \x01(\v2\x1a.minosd.link.v1alpha1.BusyH\x00R\x04busyB\a\n" +
-	"\x05reply\"\xb5\x06\n" +
+	"\x05reply\"\xed\x06\n" +
 	"\aSession\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x124\n" +
 	"\x06resume\x18\x02 \x01(\x0e2\x1c.minosd.link.v1alpha1.ResumeR\x06resume\x12\x1f\n" +
@@ -8655,7 +8666,8 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x0econfig_imports\x18\x12 \x01(\bR\rconfigImports\x12#\n" +
 	"\rread_failures\x18\x13 \x01(\bR\freadFailures\x12!\n" +
 	"\fintent_match\x18\x14 \x01(\bR\vintentMatch\x12?\n" +
-	"\x1capi_server_addresses_problem\x18\x15 \x01(\bR\x19apiServerAddressesProblemB\v\n" +
+	"\x1capi_server_addresses_problem\x18\x15 \x01(\bR\x19apiServerAddressesProblem\x126\n" +
+	"\x17members_partial_problem\x18\x16 \x01(\bR\x15membersPartialProblemB\v\n" +
 	"\t_position\"\x06\n" +
 	"\x04Busy\"\x81\x03\n" +
 	"\x14SnapshotChunkRequest\x12\x14\n" +

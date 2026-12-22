@@ -40,3 +40,7 @@ upgrade's reboots, and the agent listed no machine.
   list marked unconfirmed, as in ADR 0180.
 - An older hub refuses the new word as a request; the agent then tells
   it `noMachinesListed`.
+
+Later: 2026-12-22: a list that misses machines has its own code,
+`members-partial`. As `read-failed`, also said of a whole list, it made
+the hub drop the missing machines. An older hub gets `read-failed`.
