@@ -7,7 +7,7 @@ import type { ApplyWarning, ApplyWarningPath, ApplyWarningsLine } from "../api/g
 
 /** What each warning means, in one sentence. */
 export const WARNING_WORDS: Record<ApplyWarning, string> = {
-  mayCutNetwork: "The network or firewall changes; if the machine stops answering, Talos takes the try back.",
+  mayCutNetwork: "The network or firewall changes; if the machine stops answering, Talos takes the try back. The first link or DHCP document stops Talos's default DHCP: a machine that lives on it needs a DHCPv4Config in the same change.",
   renamesNode: "The node's name changes; a Node of the old name may stay.",
   restartsKubelet: "The kubelet restarts.",
   restartsContainerd: "containerd restarts.",
