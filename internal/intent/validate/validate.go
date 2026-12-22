@@ -261,11 +261,19 @@ func split(text string, settings bool) []doc {
 		root := n.Content[0]
 		d := doc{chunk: chunk, root: root, line: root.Line, kind: scalar(root, "kind"), api: scalar(root, "apiVersion"), name: scalar(root, "name")}
 		if settings {
-			d2, ok := settingsDoc(d, root)
-			if !ok {
+			removes, values, err := talosbase.Split(root, standIn)
+			if err != nil {
 				return
 			}
-			d = d2
+			d.removes, d.bare = removes, values == nil
+			if values == nil {
+				values = root
+			}
+			b, err := talosbase.MarshalKeepingText(values)
+			if err != nil {
+				return
+			}
+			d.root, d.chunk = values, string(b)
 		}
 		// A node label or taint the text removes is no value Talos
 		// checks, and its loader refuses the directive outside a patch:
@@ -303,45 +311,19 @@ func split(text string, settings bool) []doc {
 
 // keptStandIn stands in a check for a value the machine keeps, which the
 // hub does not know: 32 bytes in base64, which Talos takes for a WireGuard
-// key, a password, a token and a certificate's or a key's bytes alike.
-// Without it Talos says that a key it needs is missing.
+// key, a password, a passphrase and a token alike; keptURL for the one kept
+// value that is an address, SideroLinkConfig's apiUrl. Without them Talos
+// says that a value it needs is missing. A save takes !kept only where
+// Talos redacts a secret, so no other field needs one.
 var keptStandIn = base64.StdEncoding.EncodeToString([]byte("minosd: a value the machine keep"))
 
-// settingsDoc is a document of a settings text as Talos's check takes it:
-// what it removes, and its values, with a stand-in for each value kept. A
-// field that takes no such text (a number, a list) is left out instead.
-func settingsDoc(d doc, root *yaml.Node) (doc, bool) {
-	with := func(standIn string) (doc, bool) {
-		d := d
-		removes, values, err := talosbase.Split(root, standIn)
-		if err != nil {
-			return d, false
-		}
-		d.removes, d.bare = removes, values == nil
-		if values == nil {
-			values = root
-		}
-		b, err := talosbase.MarshalKeepingText(values)
-		if err != nil {
-			return d, false
-		}
-		d.root, d.chunk = values, string(b)
-		return d, true
+const keptURL = "https://kept.invalid"
+
+func standIn(key string) string {
+	if key == "apiUrl" {
+		return keptURL
 	}
-	decodes := func(d doc) bool {
-		if d.bare {
-			return true
-		}
-		_, err := configloader.NewFromBytes([]byte(d.chunk), configloader.WithNoValidation())
-		return err == nil
-	}
-	out, ok := with(keptStandIn)
-	if ok && strings.Contains(out.chunk, keptStandIn) && !decodes(out) {
-		if bare, ok := with(""); ok && decodes(bare) {
-			return bare, true
-		}
-	}
-	return out, ok
+	return keptStandIn
 }
 
 func scalar(m *yaml.Node, key string) string {
