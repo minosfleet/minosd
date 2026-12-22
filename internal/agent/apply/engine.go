@@ -218,6 +218,11 @@ type Config struct {
 	// request bound to a config import is checked against its read
 	// (Batch.Reads). Nil, or an error: every such machine is refused.
 	Key func(ctx context.Context) (*observe.Key, error)
+	// Memory, when not nil, is what the machines held at the last
+	// comparisons the hub took: a machine of a request with no comparison of
+	// its version is refused where it holds another value now. A machine is
+	// forgotten before it is written to.
+	Memory *compare.Memory
 	// APIAnswers is one authenticated request to the Kubernetes API as the
 	// agent's own account (it reads its own Lease): a gate, so that a
 	// change that leaves the API server up but refusing the agent is not
@@ -1321,6 +1326,16 @@ func (e *Engine) judge(ctx context.Context, t Talos, tg *target) (why Reason) {
 	}
 	_, why = w.build(raw, tag, e.ack)
 	if why == "" && w.values == nil {
+		if e.cfg.Memory != nil && w.whole == nil && w.settings == nil {
+			// The hub asked by the comparison before: a value changed since
+			// was asked about by nobody.
+			switch changed, err := e.cfg.Memory.Changed(node, raw, tag, w.leaves); {
+			case err != nil:
+				return ReasonNotJudged
+			case changed:
+				return ReasonChangedCompared
+			}
+		}
 		b, err := bindValues(node, raw, tag, w)
 		if err != nil {
 			return ReasonNotJudged
@@ -1809,6 +1824,9 @@ func (e *Engine) calledOffUnderTry(said *bool, addr string, windowEnds time.Time
 func (e *Engine) send(ctx context.Context, t Talos, node string, cfg []byte, mode Mode, tw timing) error {
 	actx, cancel := context.WithTimeout(ctx, e.cfg.ApplyTimeout)
 	defer cancel()
+	if e.cfg.Memory != nil {
+		e.cfg.Memory.Forget(node)
+	}
 	err := t.Apply(actx, node, cfg, mode, tw.window)
 	switch {
 	case err == nil:

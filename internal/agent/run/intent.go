@@ -124,6 +124,9 @@ func (a *Agent) compareIntent(ctx context.Context, machines []string) (wait time
 		if done, w, ended := a.intentAnswer(ctx, "sending a comparison", err); done {
 			return w, ended
 		}
+		if a.cfg.Memory != nil && !r.NotCompared {
+			a.cfg.Memory.Taken(r.Machine)
+		}
 	}
 	return 0, false
 }

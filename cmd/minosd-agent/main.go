@@ -190,8 +190,11 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 		return err
 	}
 	collector := newCollector(keys, workloads, log)
+	// What the comparisons saw of each machine, for the next one and for the
+	// engine: a value another than then was changed on the machine.
+	memory := &compare.Memory{}
 	// The engine is built before the loop, and only in the manage mode.
-	applier, err := engineFor(o.mode, func() (run.Applier, error) { return newEngine(log, namesExtraOf(o.configImport)) })
+	applier, err := engineFor(o.mode, func() (run.Applier, error) { return newEngine(log, namesExtraOf(o.configImport), memory) })
 	if err != nil {
 		return err
 	}
@@ -216,12 +219,13 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 	// names of the machine's own configuration.
 	// Each machine's read goes with its digest, keyed as the snapshot's
 	// digests are: an apply request made after the read is bound to it.
-	comparison := &compare.Pass{Open: collector.Open, Log: log, NamesExtra: namesExtraOf(o.configImport), Key: keys.Key}
+	comparison := &compare.Pass{Open: collector.Open, Log: log, NamesExtra: namesExtraOf(o.configImport), Key: keys.Key, Memory: memory}
 	agent, err := run.New(run.Config{
 		Link:    client,
 		Collect: collector.Collect,
 		Compare: comparison.CompareAmong,
 		Match:   comparison.Match,
+		Memory:  memory,
 		// A config import reads as the comparison does, and only when the
 		// owner did not forbid it.
 		ConfigImport: o.configImport,

@@ -182,6 +182,22 @@ func TestAReportIsHeldAgainstWhatTheHubHolds(t *testing.T) {
 			t.Errorf("the kept digest of the values: %q, want %q", r.ValuesDigest, held.ValuesDigest)
 		}
 	}
+	// A path the agent says was changed on the machine is marked when the
+	// version is another than the last report's.
+	s.saveIntent("cl-1", intentText+"# saved again\n", 3)
+	again := intent.Digest(intentText + "# saved again\n")
+	moved := reportOf(e, "s1", "10.0.0.1", 3, again, linkv1alpha1.IntentPathState_INTENT_PATH_STATE_ABSENT)
+	moved.Paths[0].Changed = true
+	if resp, reason, err := s.report(a.id, moved); err != nil || resp.GetTaken() == nil {
+		t.Fatalf("a report of a change made on the machine: %v, refused %q, %v", resp, reason, err)
+	}
+	if r, _ := s.keptReport(id); strings.Count(r.Paths, `"changedOnMachine":true`) != 1 {
+		t.Errorf("the change made on the machine is not marked once: %s", r.Paths)
+	}
+	s.saveIntent("cl-1", intentText, 4)
+	if resp, reason, err := s.report(a.id, reportOf(e, "s1", "10.0.0.1", 4, digest, linkv1alpha1.IntentPathState_INTENT_PATH_STATE_DIFFERS)); err != nil || resp.GetTaken() == nil {
+		t.Fatalf("a report after it: %v, refused %q, %v", resp, reason, err)
+	}
 	if resp, _, _ := s.report(a.id, reportOf(e, "s1", "10.0.0.1", 1, digest)); resp.GetChanged() == nil {
 		t.Errorf("a report of an older version: %v, want Changed", resp)
 	}
@@ -190,32 +206,32 @@ func TestAReportIsHeldAgainstWhatTheHubHolds(t *testing.T) {
 	}
 
 	bad := map[string]*linkv1alpha1.IntentReportRequest{
-		"a version never given":        reportOf(e, "s1", "10.0.0.1", 3, digest),
-		"another digest":               reportOf(e, "s1", "10.0.0.1", 2, intent.Digest("x")),
-		"a machine not in the view":    reportOf(e, "s1", "10.0.0.9", 2, digest),
-		"a machine that is no address": reportOf(e, "s1", "node-1", 2, digest),
-		"a state out of the enum":      reportOf(e, "s1", "10.0.0.1", 2, digest, 9),
-		"an unspecified state":         reportOf(e, "s1", "10.0.0.1", 2, digest, linkv1alpha1.IntentPathState_INTENT_PATH_STATE_UNSPECIFIED),
+		"a version never given":        reportOf(e, "s1", "10.0.0.1", 5, digest),
+		"another digest":               reportOf(e, "s1", "10.0.0.1", 4, intent.Digest("x")),
+		"a machine not in the view":    reportOf(e, "s1", "10.0.0.9", 4, digest),
+		"a machine that is no address": reportOf(e, "s1", "node-1", 4, digest),
+		"a state out of the enum":      reportOf(e, "s1", "10.0.0.1", 4, digest, 9),
+		"an unspecified state":         reportOf(e, "s1", "10.0.0.1", 4, digest, linkv1alpha1.IntentPathState_INTENT_PATH_STATE_UNSPECIFIED),
 	}
-	extra := reportOf(e, "s1", "10.0.0.1", 2, digest)
+	extra := reportOf(e, "s1", "10.0.0.1", 4, digest)
 	extra.Paths = append(extra.Paths, &linkv1alpha1.IntentPathResult{Document: "v1alpha1", Path: "machine.files", State: linkv1alpha1.IntentPathState_INTENT_PATH_STATE_MATCHES})
 	bad["a path the intent does not name"] = extra
-	missing := reportOf(e, "s1", "10.0.0.1", 2, digest)
+	missing := reportOf(e, "s1", "10.0.0.1", 4, digest)
 	missing.Paths = missing.Paths[:1]
 	bad["a path of the intent left out"] = missing
-	twice := reportOf(e, "s1", "10.0.0.1", 2, digest)
+	twice := reportOf(e, "s1", "10.0.0.1", 4, digest)
 	twice.Paths[1] = twice.Paths[0]
 	bad["a path twice"] = twice
-	valued := reportOf(e, "s1", "10.0.0.1", 2, digest, linkv1alpha1.IntentPathState_INTENT_PATH_STATE_INVALID)
+	valued := reportOf(e, "s1", "10.0.0.1", 4, digest, linkv1alpha1.IntentPathState_INTENT_PATH_STATE_INVALID)
 	valued.Paths[0].Message = "the patched configuration fails Talos validation at 262144"
 	bad["a message that carries a value"] = valued
-	onMatch := reportOf(e, "s1", "10.0.0.1", 2, digest)
+	onMatch := reportOf(e, "s1", "10.0.0.1", 4, digest)
 	onMatch.Paths[0].Message = intent.MsgInvalid
 	bad["a message on a matching path"] = onMatch
-	badValues := reportOf(e, "s1", "10.0.0.1", 2, digest)
+	badValues := reportOf(e, "s1", "10.0.0.1", 4, digest)
 	badValues.ValuesDigest = "secret-value"
 	bad["a digest of values that is not one"] = badValues
-	badTalos := reportOf(e, "s1", "10.0.0.1", 2, digest)
+	badTalos := reportOf(e, "s1", "10.0.0.1", 4, digest)
 	badTalos.TalosVersion = "secret-value"
 	bad["a Talos version that is not one"] = badTalos
 	for what, req := range bad {
@@ -230,12 +246,12 @@ func TestAReportIsHeldAgainstWhatTheHubHolds(t *testing.T) {
 	if r, _ := s.keptReport(id); !strings.Contains(r.Paths, `"state":"differs"`) {
 		t.Error("a refused report changed the kept one")
 	}
-	good := reportOf(e, "s1", "10.0.0.1", 2, digest, linkv1alpha1.IntentPathState_INTENT_PATH_STATE_INVALID)
+	good := reportOf(e, "s1", "10.0.0.1", 4, digest, linkv1alpha1.IntentPathState_INTENT_PATH_STATE_INVALID)
 	good.Paths[0].Message = intent.MsgInvalidAt("machine.sysctls")
 	if resp, reason, err := s.report(a.id, good); resp.GetTaken() == nil {
 		t.Errorf("an invalid path with a fixed message: %v, refused %q, %v", resp, reason, err)
 	}
-	if resp, _, _ := s.report(a.id, reportOf(e+1, "s1", "10.0.0.1", 2, digest)); resp.GetFenced() == nil {
+	if resp, _, _ := s.report(a.id, reportOf(e+1, "s1", "10.0.0.1", 4, digest)); resp.GetFenced() == nil {
 		t.Errorf("a report of another epoch: %v, want Fenced", resp)
 	}
 }

@@ -31,6 +31,10 @@ type Pass struct {
 	// of the values at the paths it names (ValuesDigest). Nil, or an
 	// error: they go without one, and no request can be bound to it.
 	Key func(ctx context.Context) (*observe.Key, error)
+	// Memory, when set, is what the machines held at the last comparisons
+	// the hub took: a path that does not match is marked where the machine
+	// held another value then.
+	Memory *Memory
 
 	// said is what the log last said of a machine the settings' merge
 	// refuses (its intent's digest and paths), so that a pass says it
@@ -145,6 +149,7 @@ func (p *Pass) machine(ctx context.Context, r observe.TalosReader, addr string, 
 	if _, ok := allowlist.StringFormats[allowlist.FormatVersion](v.Tag); !ok {
 		return linkclient.IntentReport{}, "its version is not in the form of a Talos version"
 	}
+	was, since := p.Memory.of(addr)
 	raw, err := r.MachineConfig(ctx, addr)
 	switch {
 	case err != nil:
@@ -162,10 +167,12 @@ func (p *Pass) machine(ctx context.Context, r observe.TalosReader, addr string, 
 	case len(leaves) == 0:
 		return linkclient.IntentReport{}, "no part of the intent reaches it"
 	}
-	paths, held, err := MachineHeld(raw, v.Tag, leaves)
+	paths, held, docs, err := machineHeld(raw, v.Tag, leaves)
 	if err != nil {
 		return linkclient.IntentReport{}, "its version or configuration cannot be judged by this agent"
 	}
+	markDocs(paths, held, leaves, was.docs)
+	p.Memory.read(addr, since, seen{docs: docs})
 	for i := range paths {
 		paths[i].Layer = layers[i]
 	}

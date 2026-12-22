@@ -100,6 +100,17 @@ func (h *chosenHub) handReport(form server.IntentForm, id string, state server.I
 // handValues is handReport with the digest of what the machine holds.
 func (h *chosenHub) handValues(form server.IntentForm, id string, state server.IntentPathState, reached []string, when time.Time, values string) {
 	h.t.Helper()
+	h.handSays(form, id, state, reached, when, values, nil)
+}
+
+// handMoved is handReport with the paths the agent says the machine changed.
+func (h *chosenHub) handMoved(form server.IntentForm, id string, state server.IntentPathState, reached []string, when time.Time, moved map[string]bool) {
+	h.t.Helper()
+	h.handSays(form, id, state, reached, when, "", moved)
+}
+
+func (h *chosenHub) handSays(form server.IntentForm, id string, state server.IntentPathState, reached []string, when time.Time, values string, moved map[string]bool) {
+	h.t.Helper()
 	entries := []server.IntentPathResult{}
 	if state != server.IntentMatches || form == server.IntentFormPatches {
 		entries = append(entries, server.IntentPathResult{Document: "v1alpha1", Path: `machine.sysctls."net.core.somaxconn"`, State: state, LayerId: ptr("ly-1")})
@@ -113,7 +124,7 @@ func (h *chosenHub) handValues(form server.IntentForm, id string, state server.I
 		if err != nil {
 			return err
 		}
-		in := reportIn{clusterID: "cl-1", machineID: id, version: set.Version, digest: set.digest, talos: "v1.14.5", whole: form != server.IntentFormPatches, values: values, unnamed: h.extra}
+		in := reportIn{clusterID: "cl-1", machineID: id, version: set.Version, digest: set.digest, talos: "v1.14.5", whole: form != server.IntentFormPatches, values: values, moved: moved, unnamed: h.extra}
 		if in.whole {
 			in.reached = reached
 		}
@@ -376,11 +387,12 @@ func TestTheSameDifferences(t *testing.T) {
 			t.Errorf("%s: %v, want %v", what, got, c.want)
 		}
 	}
-	got, marked, err := markedAgain(js(x, m, y))
+	every := func(server.IntentPathResult) bool { return true }
+	got, marked, err := markPaths(js(x, m, y), every)
 	if err != nil || !marked || strings.Count(got, `"changedOnMachine":true`) != 2 {
 		t.Errorf("marked: %v %v %s", marked, err, got)
 	}
-	if again, marked, err := markedAgain(got); err != nil || marked || again != got {
+	if again, marked, err := markPaths(got, every); err != nil || marked || again != got {
 		t.Errorf("marked twice: %v %v %s", marked, err, again)
 	}
 }

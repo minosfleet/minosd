@@ -175,3 +175,38 @@ func TestNoComparisonAsksNothing(t *testing.T) {
 		t.Errorf("an agent without a comparison called the intent: %v", link.log())
 	}
 }
+
+// remembered notes what the agent's memory is told.
+type remembered struct{ s *scripted }
+
+func (r remembered) Taken(m string) { r.s.mu.Lock(); r.s.note("taken machine=%s", m); r.s.mu.Unlock() }
+func (r remembered) Clear()         { r.s.mu.Lock(); r.s.note("clear"); r.s.mu.Unlock() }
+
+// The memory of the machines is of one session, and of the comparisons the
+// hub took: one it refused, or did not take because the intent changed
+// meanwhile, moves nothing, or a change made by hand since would be lost.
+func TestTheMemoryIsOfComparisonsTheHubTook(t *testing.T) {
+	link := &scripted{has: true, intentNow: &linkclient.Intent{Patches: "x", Version: 1, Digest: "d"},
+		reportErrs: []error{linkclient.ErrIntentChanged, linkclient.ErrReportRefused}}
+	f := newFixture(t, link)
+	comparing(f)
+	f.agent.cfg.Memory = remembered{link}
+	f.start()
+	f.eventually("a period whose reports are taken", func() bool { return link.count("taken machine=10.0.0.1") >= 1 })
+	f.end()
+	var got []string
+	for _, c := range link.log() {
+		for _, p := range []string{"hello ", "clear", "report ", "taken "} {
+			if strings.HasPrefix(c, p) {
+				got = append(got, strings.TrimSpace(p+field(c, "machine")))
+			}
+		}
+	}
+	want := []string{"hello", "clear", "report 10.0.0.1", // the intent changed
+		"report 10.0.0.1", "report 10.0.0.1", // refused, then told not compared
+		"report 10.0.0.2", "taken 10.0.0.2",
+		"report 10.0.0.1", "taken 10.0.0.1"}
+	if len(got) < len(want) || strings.Join(got[:len(want)], ",") != strings.Join(want, ",") {
+		t.Errorf("the memory was told\n%v\nwant\n%v", got, want)
+	}
+}

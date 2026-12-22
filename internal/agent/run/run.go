@@ -184,6 +184,13 @@ type Config struct {
 	// for the intent.
 	// all are every machine of the snapshot, machines those to compare.
 	Compare func(ctx context.Context, in linkclient.Intent, machines, all []string) []linkclient.IntentReport
+	// Memory, when set, is what the machines held at the comparisons the
+	// hub took (compare.Memory): Taken after each, Clear when a session
+	// begins.
+	Memory interface {
+		Taken(machine string)
+		Clear()
+	}
 	// Match, when set, says which machine each layer of the intent that
 	// names its machine by keys matches among the machines named, as
 	// compare.Pass.Match does; it reads and never writes. Its answer goes
@@ -1107,6 +1114,10 @@ func (a *Agent) hello(ctx context.Context) time.Duration {
 	// The hub may say that deltas can go on; this agent has none, and a
 	// snapshot is what follows either way.
 	a.session, a.epoch, a.owed, a.numbered, a.components, a.settings, a.hostNames, a.etcdMembers, a.kernelAndBoot, a.configNames = true, sess.Epoch, true, sess.Numbered, sess.Components, sess.Settings, sess.HostNames, sess.EtcdMemberStatus, sess.KernelAndBoot, sess.ConfigNames
+	if a.cfg.Memory != nil {
+		// Another agent may have compared, or applied, since this one's last.
+		a.cfg.Memory.Clear()
+	}
 	a.holdsTaken = sess.DrainHolds
 	a.pinnedTaken = sess.PinnedPods
 	// A hub of the new session may have the intent calls that the last
