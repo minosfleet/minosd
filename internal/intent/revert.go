@@ -1,9 +1,9 @@
 package intent
 
 import (
+	"bytes"
 	"errors"
 	"io"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -132,6 +132,13 @@ func scalarLeaf(l Leaf) bool {
 	return false
 }
 
+// sameValue says whether two leaves of one path set the same value.
+func sameValue(a, b Leaf) bool {
+	x, errX := a.ValueJSON()
+	y, errY := b.ValueJSON()
+	return errX == nil && errY == nil && bytes.Equal(x, y)
+}
+
 func revertErr(reason string, p *PartPath) error { return &RevertError{Reason: reason, Path: p} }
 
 // partLeaves are a kept part's leaves; an empty part has none.
@@ -220,7 +227,7 @@ func PlanRevert(earlier, reverted []RevertPart, before *Before, choices map[Part
 			rAt[l.Path] = true
 			pp := PartPath{Layer: layer, Path: l.Path}
 			if el, ok := eAt[l.Path]; ok {
-				if el.Remove != l.Remove || !reflect.DeepEqual(el.Value, l.Value) {
+				if el.Remove != l.Remove || !sameValue(el, l) {
 					plan.Entries = append(plan.Entries, RevertEntry{PartPath: pp, Action: RevertRestore})
 				}
 				continue

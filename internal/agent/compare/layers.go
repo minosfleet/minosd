@@ -249,6 +249,9 @@ func Effective(parts []Part, f Facts) (leaves []intent.Leaf, layers []string, er
 				out := l
 				if aList && bList && ks[i] == 0 {
 					out.Value = append(slices.Clone(a), b...)
+					both := *have[j].leaf.Node
+					both.Content = append(slices.Clone(both.Content), l.Node.Content...)
+					out.Node = &both
 				}
 				have[j] = entry{leaf: out, layer: p.Layer, part: pi}
 				merged = true

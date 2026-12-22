@@ -147,6 +147,17 @@ func TestAVersionListsWhatChangedWithTheNewValueOnly(t *testing.T) {
 	}
 }
 
+// A version that changes 1.1 to 1.10 in a field of text changes the
+// machine: it is listed, with the value as the text says it.
+func TestAVersionListsANumberSpelledAnew(t *testing.T) {
+	text := func(v string) Text { return Text{Text: "machine:\n  nodeLabels:\n    release: " + v + "\n"} }
+	prev := text("1.1")
+	v := versionOf(t, Entry{ID: "version-2", At: t0, Version: Version{Version: 2}, Previous: 1}, text("1.10"), &prev)
+	if len(v.Paths) != 1 || v.Paths[0].Change != server.HistoryPathChanged || v.Paths[0].Value == nil || *v.Paths[0].Value != `"1.10"` {
+		t.Errorf("1.1 to 1.10: %+v", v.Paths)
+	}
+}
+
 func TestAVersionListsAtMostMaxPaths(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("machine:\n  nodeLabels:\n")

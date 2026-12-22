@@ -189,7 +189,7 @@ func wordsOfDocuments(s intentSet) (map[string]string, error) {
 			ls = append(ls, l)
 		}
 		for _, l := range ls {
-			v, err := json.Marshal(l.Value)
+			v, err := l.ValueJSON()
 			if err != nil {
 				return err
 			}

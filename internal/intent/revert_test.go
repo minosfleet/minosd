@@ -66,6 +66,21 @@ func TestPlanRevertSaysEachPath(t *testing.T) {
 	}
 }
 
+// A path whose number or date only the spelling tells apart is restored too:
+// in a field of text the two are two values.
+func TestPlanRevertRestoresANumberSpelledAnew(t *testing.T) {
+	text := func(v string) []RevertPart {
+		return []RevertPart{{Patches: "machine:\n  nodeLabels:\n    release: " + v + "\n"}}
+	}
+	plan, err := PlanRevert(text("1.1"), text("1.10"), nil, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := entriesOf(plan); got[pp("", "machine.nodeLabels.release")] != RevertRestore {
+		t.Errorf("the plan says %v", got)
+	}
+}
+
 // The owner's choices: leave writes nothing, remove writes a removal, a
 // value is written into the text, and a choice for a path that is not
 // unknown is refused.
