@@ -71,7 +71,9 @@ let listed: URLSearchParams[] = [];
 /** The path summaries the stand-in serves. */
 let served: Record<string, unknown>[] = [path];
 let machinesAsked: URLSearchParams[] = [];
-let ofCluster: ReturnType<typeof machine>[] = [];
+/** The machines the cluster's own list gives, page by page: a status for a read that fails, "never" for one without an answer. */
+let ofCluster: ReturnType<typeof machine>[] | number | "never" = machines;
+let pagesAsked = 0;
 /** The problems the stand-in's validation finds in any text. */
 let validated: Record<string, unknown>[] = [];
 /** How many times the hub's validation was asked. */
@@ -132,7 +134,14 @@ function hub() {
         case `${api}/clusters/cl-a/intent/reports`:
           return json(200, { items: reports });
         case `${api}/clusters/cl-a/machines`:
-          return json(200, { items: ofCluster });
+          {
+            if (ofCluster === "never") return new Promise<Response>(() => undefined);
+            if (typeof ofCluster === "number") return json(ofCluster, { title: "Failed", status: ofCluster });
+            pagesAsked++;
+            const from = Number(u.searchParams.get("cursor") ?? 0);
+            const to = from + Number(u.searchParams.get("pageSize") ?? 50);
+            return json(200, { items: ofCluster.slice(from, to), ...(to < ofCluster.length ? { nextCursor: String(to) } : {}) });
+          }
         case `${api}/machines`:
           machinesAsked.push(u.searchParams);
           return json(200, { items: u.searchParams.getAll("clusterId").includes("cl-a") ? machines : [] });
@@ -186,7 +195,8 @@ afterEach(() => {
   listed = [];
   served = [path];
   machinesAsked = [];
-  ofCluster = [];
+  ofCluster = machines;
+  pagesAsked = 0;
   validated = [];
   validations = 0;
   imports = [];
@@ -331,6 +341,64 @@ describe("applying the intent", () => {
     } finally {
       reports.splice(0, reports.length, report("mc-1", "alpha-cp-1", "matches"), report("mc-2", "alpha-w-001", "differs"), report("mc-3", "alpha-w-002", "matches"));
     }
+  });
+
+  describe("a configuration that covers named machines", () => {
+    const covers = (n: number) => Array.from({ length: n }, (_, i) => machine(`mc-${i}`, `10.0.1.${i}`, i < 3 ? "controlplane" : "worker"));
+    const own = (ms: { id: string }[], form = "whole") => ({ ...intent, form, machineIds: ms.map((m) => m.id) }) as typeof intent;
+    const open = async () => {
+      cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "forbidden" } };
+      hub();
+      show("/clusters/cl-a/intent?view=settings");
+      fireEvent.click(await applyButton());
+      return (await screen.findByRole("dialog", { name: "Apply version 4?" })) as HTMLElement;
+    };
+    const go = (dialog: HTMLElement) => within(dialog).getByRole("button", { name: /^Apply version 4/ }) as HTMLButtonElement;
+    const why = (b: HTMLButtonElement) => document.getElementById(b.getAttribute("aria-describedby") ?? "")?.textContent;
+
+    it.each([
+      ["never" as const, "The cluster's machines are being read."],
+      [503, "The cluster's machines were not read: the hub answered 503."],
+    ])("is not applied while they are not read (%s), and says why without a number", async (answered, words) => {
+      ofCluster = answered;
+      current = own(machines);
+      const dialog = await open();
+      await waitFor(() => expect(why(go(dialog))).toBe(words));
+      expect(go(dialog).disabled).toBe(true);
+      expect(go(dialog).textContent).toBe("Apply version 4");
+      expect(dialog.textContent).not.toMatch(/\b0 (machines|control planes|workers)/);
+      fireEvent.click(go(dialog));
+      expect(sent).toHaveLength(0);
+    });
+
+    it.each(["whole", "settings"])("counts them past the first page of the cluster's list, in the %s form", async (form) => {
+      ofCluster = covers(240);
+      current = own(ofCluster, form);
+      const dialog = await open();
+      await waitFor(() => expect(go(dialog).textContent).toBe("Apply version 4 to 240 machines"));
+      expect(go(dialog).disabled).toBe(false);
+      expect(dialog.textContent).toContain("3 control planes, then 237 workers");
+    });
+
+    it("is not applied when the list ends before all of them were found, and offers the choice of machines", async () => {
+      const all = covers(1100);
+      ofCluster = all;
+      current = own([...all.slice(0, 2), ...all.slice(-1)]);
+      const dialog = await open();
+      await waitFor(() => expect(why(go(dialog))).toBe("The first 1,000 machines were read, and not all of version 4 are among them: choose the machines."));
+      expect(go(dialog).disabled).toBe(true);
+      fireEvent.click(within(dialog).getByRole("radio", { name: "Chosen machines" }));
+      fireEvent.click(within(dialog).getByRole("checkbox", { name: /10\.0\.1\.1 / }));
+      expect(go(dialog).textContent).toBe("Apply version 4 to 1 machine");
+      expect(go(dialog).disabled).toBe(false);
+    });
+
+    it("is not applied when none of them is in the cluster now", async () => {
+      current = own([{ id: "mc-gone" }]);
+      const dialog = await open();
+      await waitFor(() => expect(why(go(dialog))).toBe("No machine of version 4 is in the cluster now."));
+      expect(go(dialog).disabled).toBe(true);
+    });
   });
 
   it("applies a whole form only to the machines its version covers, and says how many it leaves", async () => {
@@ -605,8 +673,8 @@ describe("applying the intent", () => {
     expect((go as HTMLButtonElement).disabled).toBe(true);
     const w2 = await screen.findByRole("checkbox", { name: /10\.0\.0\.9 worker/ });
     expect(screen.getByRole("checkbox", { name: /10\.0\.0\.7 control plane/ })).toBeTruthy();
-    // The cluster's machines, in one page the contract takes.
-    expect(machinesAsked.map((q) => [q.getAll("clusterId").join(), Number(q.get("pageSize"))])).toEqual([["cl-a", 200]]);
+    // The cluster's machines, in the one page they take.
+    expect(pagesAsked).toBe(1);
     fireEvent.click(w2);
     expect(screen.getByText(/0 control planes, then 1 worker/)).toBeTruthy();
     expect(screen.getByText(/Machines not chosen are not changed/)).toBeTruthy();

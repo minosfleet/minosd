@@ -19,6 +19,8 @@ export interface ClusterMachines {
   partial: boolean;
   /** Machines were read, and are kept when a later read fails. Settled and not loaded: the hub did not answer. */
   loaded: boolean;
+  /** Why the last read failed. */
+  error: unknown;
   /** Read, or failed to be read: nothing more will come of this read. */
   settled: boolean;
 }
@@ -47,8 +49,9 @@ export function useClusterMachines(clusterId: string, enabled = true): ClusterMa
       hostnames: new Map((q.data?.machines ?? []).map((m) => [m.id, m.hostname])),
       partial: q.data?.partial ?? false,
       loaded: q.data !== undefined,
+      error: q.error,
       settled: q.isSuccess || q.isError,
     }),
-    [q.data, q.isSuccess, q.isError],
+    [q.data, q.error, q.isSuccess, q.isError],
   );
 }

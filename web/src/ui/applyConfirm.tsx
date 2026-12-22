@@ -10,15 +10,16 @@ import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { ApiError } from "../api/fetcher";
-import { createApplyRequest, getGetApplyRequestQueryKey, getGetClusterIntentVersionQueryOptions, getListMachinesQueryOptions } from "../api/gen/minosd";
+import { createApplyRequest, getGetApplyRequestQueryKey, getGetClusterIntentVersionQueryOptions } from "../api/gen/minosd";
 import type { ApplyConflict, ApplyCreateProblem, ApplyPreviewed, ApplyProblem, Cluster, ClusterIntent } from "../api/gen/minosd.schemas";
 import { AT_ONCE, blocked, conflictWords, failure, isOpen, rolloutEstimate, stoppedOn, WINDOW, type AtOnce } from "../lib/applyStart";
 import { fromProblem, lineOf, needed, notAppliedWhy, WARNING_WORDS, warningPath, type Needed } from "../lib/applyWarnings";
 import { conflictOf, hubsWords, useApplyList, useRefresh } from "./applyList";
-import { plural, utc } from "../lib/format";
+import { count as counted, plural, utc } from "../lib/format";
 import { Icon } from "../shell/icons";
 import { Dialog } from "./Dialog";
 import { Alert, Details } from "./parts";
+import { useClusterMachines } from "./clusterMachines";
 import { useVersionAdvice, VersionAdvice } from "./versionAdvice";
 import { ResumeLink } from "./ManageSwitch";
 import { WholeChanges } from "./applyPreview";
@@ -67,9 +68,6 @@ export function ApplyButton({ c, intent, operator, allMatch, invalid, onStart, b
   );
 }
 
-/** The machines listed to choose from: one page of the contract's largest. */
-const LISTED = 200;
-
 /** A 422 that names a rule of the machines: one is no longer the cluster's. */
 const CHOSEN_GONE = "A chosen machine is no longer in the cluster. Choose again.";
 
@@ -97,18 +95,35 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
   const batches = useId();
   const whole = intent.form === "whole";
   const reports = useIntentReports(c.id);
-  const listed = useQuery({ ...getListMachinesQueryOptions({ clusterId: [c.id], pageSize: LISTED }), enabled: pick || whole });
-  const all = listed.data?.items ?? [];
-  // A whole form reaches only the machines its version covers; a machine that joined later is not in the configuration.
-  const covered = whole ? (intent.machineIds ?? []) : null;
+  const listed = useClusterMachines(c.id, pick || whole || Boolean(intent.machineIds));
+  const all = listed.machines;
+  // A whole form, and one of settings, reaches only the machines its version covers; a machine that joined later is not in the configuration.
+  const covered = intent.machineIds ?? (whole ? [] : null);
   const machines = covered ? all.filter((x) => covered.includes(x.id)) : all;
-  const left = covered ? all.length - machines.length : 0;
+  const left = covered && !listed.partial ? all.length - machines.length : 0;
   // The last apply, when it failed: the new one starts from the same first machine, when that machine is among the chosen.
   const last = useApplyList(c.id, 3).data?.items[0];
   const lastBad = last?.state === "failed" ? stoppedOn(last.machines) : undefined;
 
   const m = c.observed?.machines;
   const total = m?.total ?? 0;
+  // Which machines the request reaches is said before it is made: while the list that says it is not
+  // read, or was not read to its end with a covered machine still missing, there is no request.
+  const unknown = pick
+    ? ""
+    : covered
+      ? !listed.settled
+        ? "The cluster's machines are being read."
+        : !listed.loaded
+          ? `The cluster's machines were not read: ${failure(listed.error)}.`
+          : listed.partial && machines.length < covered.length
+            ? `The first ${counted(all.length)} machines were read, and not all of version ${version} are among them: choose the machines.`
+            : machines.length
+              ? ""
+              : `No machine of version ${version} is in the cluster now.`
+      : m
+        ? ""
+        : "The agent has not reported the cluster's machines yet.";
   // The machines in the order the agent takes them, as chosen.
   const picked = machines.filter((x) => chosen.includes(x.id));
   const cps = picked.filter((x) => x.role === "controlplane").length;
@@ -118,9 +133,9 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
   const workerCount = pick ? picked.length - cps : covered ? machines.length - cpsAll : (m?.worker ?? 0);
   const order = pick
     ? `${plural(cps, "control plane")}, then ${plural(picked.length - cps, "worker")}`
-    : covered
+    : covered && !unknown
       ? `${plural(cpsAll, "control plane")}, then ${plural(machines.length - cpsAll, "worker")}`
-    : m
+    : !covered && m
       ? `${plural(m.controlPlane, "control plane")}, then ${plural(m.worker, "worker")}`
       : "control planes, then workers";
   // The version before, read once machines are chosen: a changed base reaches every machine.
@@ -157,7 +172,7 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
   const [readId, setReadId] = useState<string | undefined>(undefined);
   const [previewed, setPreviewed] = useState<ApplyPreviewed[]>([]);
   const needsRead = whole && c.attachment.configImport === "allowed" && !readId;
-  const stop = need.notApplied.length > 0 || !acked || needsRead || (advice.state === "done" && advice.errors > 0);
+  const stop = need.notApplied.length > 0 || !acked || needsRead || unknown !== "" || (advice.state === "done" && advice.errors > 0);
   const toggle = (id: string, on: boolean) => setChosen((was) => (on ? [...was.filter((x) => x !== id), id] : was.filter((x) => x !== id)));
   const start = async () => {
     if (busy || (pick && picked.length === 0) || stop) {
@@ -194,9 +209,6 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
     } catch (e) {
       const conflict = conflictOf(e);
       const gone = e instanceof ApiError && e.status === 422 && Boolean((e.problem as ApplyCreateProblem | undefined)?.rule);
-      if (gone) {
-        void listed.refetch();
-      }
       if (conflict === "previewChanged") {
         // Shown again as the machines are compared now.
         void client.invalidateQueries({
@@ -228,9 +240,9 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
       </div>
       {pick && (
         <div className="picks" role="group" aria-label="Chosen machines">
-          {listed.isPending ? (
+          {!listed.settled ? (
             <p className="note dim">Loading…</p>
-          ) : listed.isError ? (
+          ) : !listed.loaded ? (
             <p className="note stale">The machines were not read: {failure(listed.error)}.</p>
           ) : (
             <>
@@ -241,12 +253,12 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
                   <span className="dim">{x.role === "controlplane" ? "control plane" : "worker"}</span>
                 </label>
               ))}
-              {listed.data?.nextCursor && <p className="note dim">The first {LISTED} machines.</p>}
+              {listed.partial && <p className="note dim">The first {counted(all.length)} machines.</p>}
             </>
           )}
         </div>
       )}
-      {left > 0 && <p className="note dim">{plural(left, "machine")} not in the configuration: Apply leaves {left === 1 ? "it" : "them"}; an import of the cluster takes {left === 1 ? "it" : "them"} in.</p>}
+      {left > 0 && <p className="note dim">{plural(left, "machine")} not in the configuration: Apply leaves {left === 1 ? "it" : "them"}{whole && `; an import of the cluster takes ${left === 1 ? "it" : "them"} in`}.</p>}
     </div>
   );
   const atOnceRow = (
@@ -384,17 +396,20 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
         <p className="fhint">
           {!pick && p.matching > 0 && `${plural(p.matching, "machine")} already ${p.matching === 1 ? "matches" : "match"}: passed over. `}
           {pick && "Machines not chosen are not changed. "}
-          {rolloutEstimate(cpCount, workerCount, atOnce, p.meta)}
+          {!unknown && rolloutEstimate(cpCount, workerCount, atOnce, p.meta)}
         </p>
       </div>
       <div className="acts">
-        <span className="fhint">You can stop it from the apply request.</span>
+        <span id={`${group}-why`} className="fhint">
+          {unknown || "You can stop it from the apply request."}
+        </span>
         <button type="button" className="btn" onClick={() => p.onClose(true)}>
           Back
         </button>
-        <button type="button" className="btn primary" disabled={busy || (pick && count === 0) || stop} onClick={() => void start()}>
+        <button type="button" className="btn primary" disabled={busy || (pick && count === 0) || stop} aria-describedby={unknown ? `${group}-why` : undefined} onClick={() => void start()}>
           <Icon name="play" />
-          Apply version {version} to {plural(count, "machine")}
+          Apply version {version}
+          {!unknown && ` to ${plural(count, "machine")}`}
         </button>
       </div>
     </Dialog>
