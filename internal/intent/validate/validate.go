@@ -32,6 +32,7 @@ package validate
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"regexp"
@@ -165,8 +166,8 @@ func TextOn(ctx context.Context, text, line string, roles []machine.Type, held [
 // SettingsOn validates a text of the settings form, one a save takes
 // (intent.CheckSettings), as TextOn validates patches: what it removes is
 // taken from the configurations first, as an apply does, then its values
-// are set. A value the machine keeps (!kept) is not in the text, and
-// nothing is said of it.
+// are set. A value the machine keeps (!kept) is not judged: a stand-in
+// Talos takes is checked in its place.
 func SettingsOn(ctx context.Context, text, line string, roles []machine.Type, held []Held) ([]Problem, error) {
 	return textOn(ctx, text, line, roles, nil, held, true)
 }
@@ -260,19 +261,11 @@ func split(text string, settings bool) []doc {
 		root := n.Content[0]
 		d := doc{chunk: chunk, root: root, line: root.Line, kind: scalar(root, "kind"), api: scalar(root, "apiVersion"), name: scalar(root, "name")}
 		if settings {
-			removes, values, err := talosbase.Split(root)
-			if err != nil {
+			d2, ok := settingsDoc(d, root)
+			if !ok {
 				return
 			}
-			d.removes, d.bare = removes, values == nil
-			if values == nil {
-				values = root
-			}
-			b, err := talosbase.MarshalKeepingText(values)
-			if err != nil {
-				return
-			}
-			d.root, d.chunk = values, string(b)
+			d = d2
 		}
 		// A node label or taint the text removes is no value Talos
 		// checks, and its loader refuses the directive outside a patch:
@@ -306,6 +299,49 @@ func split(text string, settings bool) []doc {
 	}
 	flush(len(lines))
 	return out
+}
+
+// keptStandIn stands in a check for a value the machine keeps, which the
+// hub does not know: 32 bytes in base64, which Talos takes for a WireGuard
+// key, a password, a token and a certificate's or a key's bytes alike.
+// Without it Talos says that a key it needs is missing.
+var keptStandIn = base64.StdEncoding.EncodeToString([]byte("minosd: a value the machine keep"))
+
+// settingsDoc is a document of a settings text as Talos's check takes it:
+// what it removes, and its values, with a stand-in for each value kept. A
+// field that takes no such text (a number, a list) is left out instead.
+func settingsDoc(d doc, root *yaml.Node) (doc, bool) {
+	with := func(standIn string) (doc, bool) {
+		d := d
+		removes, values, err := talosbase.Split(root, standIn)
+		if err != nil {
+			return d, false
+		}
+		d.removes, d.bare = removes, values == nil
+		if values == nil {
+			values = root
+		}
+		b, err := talosbase.MarshalKeepingText(values)
+		if err != nil {
+			return d, false
+		}
+		d.root, d.chunk = values, string(b)
+		return d, true
+	}
+	decodes := func(d doc) bool {
+		if d.bare {
+			return true
+		}
+		_, err := configloader.NewFromBytes([]byte(d.chunk), configloader.WithNoValidation())
+		return err == nil
+	}
+	out, ok := with(keptStandIn)
+	if ok && strings.Contains(out.chunk, keptStandIn) && !decodes(out) {
+		if bare, ok := with(""); ok && decodes(bare) {
+			return bare, true
+		}
+	}
+	return out, ok
 }
 
 func scalar(m *yaml.Node, key string) string {
