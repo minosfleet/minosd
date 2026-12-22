@@ -170,6 +170,8 @@ var reads = map[string]string{
 	"(*github.com/siderolabs/talos/pkg/machinery/api/machine.Version).GetVersion":                  "getter",
 	"(*github.com/siderolabs/talos/pkg/machinery/api/machine.VersionInfo).GetTag":                  "getter",
 	"(*github.com/siderolabs/talos/pkg/machinery/api/machine.VersionInfo).GetOs":                   "getter",
+	"(*github.com/siderolabs/talos/pkg/machinery/api/machine.Version).GetPlatform":                 "getter",
+	"(*github.com/siderolabs/talos/pkg/machinery/api/machine.PlatformInfo).GetMode":                "getter",
 	"(*github.com/siderolabs/talos/pkg/machinery/api/machine.VersionInfo).GetArch":                 "getter",
 	"(*github.com/siderolabs/talos/pkg/machinery/api/machine.ServiceListResponse).GetMessages":     "getter",
 	"(*github.com/siderolabs/talos/pkg/machinery/api/machine.ServiceList).GetServices":             "getter",

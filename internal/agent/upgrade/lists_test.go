@@ -40,7 +40,7 @@ func TestTheWordsAreTheContracts(t *testing.T) {
 func TestEveryReasonHasItsEnd(t *testing.T) {
 	before := []Reason{ReasonBusy, ReasonUnreachable, ReasonMembers, ReasonTooMany, ReasonChosenGone, ReasonOwnUnknown, ReasonTwoCPs,
 		ReasonBadRequest, ReasonVersionUnknown, ReasonNotNewer, ReasonPath, ReasonTalosTooOld, ReasonK8sUnknown, ReasonK8sNotSupported,
-		ReasonSchematic, ReasonExtensionsNoSchematic, ReasonSchematicNotAck, ReasonNotExtensionsOnly, ReasonOwnNotExtensionsOnly, ReasonStockArch, ReasonNotFactory, ReasonSecureBoot, ReasonPlatform, ReasonRegistry, ReasonNoInstaller,
+		ReasonSchematic, ReasonExtensionsNoSchematic, ReasonSchematicNotAck, ReasonNotExtensionsOnly, ReasonOwnNotExtensionsOnly, ReasonStockArch, ReasonKernelArgs, ReasonInstallerRefuses, ReasonNotFactory, ReasonSecureBoot, ReasonPlatform, ReasonRegistry, ReasonNoInstaller,
 		ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature, ReasonOtherInstaller, ReasonRights,
 		ReasonCPsFirst, ReasonConfigUnread, ReasonImageNotSet, ReasonImagePinned, ReasonImageNotBuilt, ReasonTryPending,
 		ReasonRemovedFlags, ReasonRemovedKubeletFlags, ReasonRemovedAPIs, ReasonPreCheckUnread, ReasonManifestsOutside, ReasonManifestsUnread, ReasonManifestsDiffer,

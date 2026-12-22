@@ -102,6 +102,7 @@ func TestATryOfAnEarlierRequestHoldsNoLaterPause(t *testing.T) {
 		r2 := kreq("v1.37.4")
 		if kind == KindTalos {
 			r2 = Request{ToVersion: target}
+			e.cfg.OpenConfigs = func(context.Context) (Configs, error) { return tc{fc{c}}, nil }
 		}
 		r2.Pauses = PausesEachStep
 		pauses := 0

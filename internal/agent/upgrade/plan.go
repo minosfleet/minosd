@@ -45,7 +45,8 @@ func installerRepo(s Source) string {
 
 // plan decides, for every chosen machine, before any machine changes:
 // where the run takes it (resume), its version's path to the target, the
-// Kubernetes it runs, and its installer, resolved and verified. The first
+// Kubernetes it runs, that the target's installer takes its configuration,
+// and its installer, resolved and verified. The first
 // machine that refuses ends the plan with its reason.
 func (r *run) plan(ctx context.Context, t Talos) (*entry, Reason) {
 	if r.req.Kind == KindKubernetes {
@@ -107,6 +108,9 @@ func (r *run) plan(ctx context.Context, t Talos) (*entry, Reason) {
 		return nil, ""
 	}
 	if en, why := r.kubernetes(ctx, t, tv, work); why != "" {
+		return en, why
+	}
+	if en, why := r.configs(ctx, t, work); why != "" {
 		return en, why
 	}
 	return r.installers(ctx, t, work)
