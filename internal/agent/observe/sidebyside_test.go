@@ -32,11 +32,11 @@ func rack(t *testing.T, n, up int) *wireNet {
 // Ten of thirty machines are gone, behind a router that says nothing. The
 // hub hears the agent once a pass and shows its cluster stale after two
 // minutes, disconnected after three: the ten do not make a pass that long,
-// and the twenty others stay seen. Times are a hundredth of the real ones:
-// a machine's deadline is 300 ms for 30 s, the 20 s Talos's proxy gives a
-// connection are 200 ms.
+// and the twenty others stay seen. Times are a tenth of the real ones: a
+// machine's deadline is 3 s for 30 s, the 20 s Talos's proxy gives a
+// connection are 2 s.
 func TestARackThatDoesNotAnswerLeavesTheOthersSeen(t *testing.T) {
-	const deadline = 300 * time.Millisecond
+	const deadline = 3 * time.Second
 	const scale = DefaultMachineTimeout / deadline
 	net := rack(t, 30, 20)
 	net.refusedAfter = 20 * time.Second / scale

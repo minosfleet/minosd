@@ -37,6 +37,10 @@ type wireNet struct {
 	first        map[string]time.Time
 }
 
+// goneAfter is how soon an address nobody holds fails in a test that is not
+// about time: the others keep the whole deadline of a machine to answer in.
+const goneAfter = 20 * time.Millisecond
+
 func (n *wireNet) who(ctx context.Context, node string) (*wireMachine, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -159,8 +163,9 @@ func TestADeadHolderOfTheVirtualIPIsNotShownAlive(t *testing.T) {
 	}
 	after := func() *wireNet {
 		return &wireNet{
-			members: []Member{member(1, vip, ip(1)), member(2, vip, ip(2)), member(3, ip(3))},
-			at:      map[string]*wireMachine{vip.String(): cp2, ip(2).String(): cp2, ip(3).String(): cp3},
+			refusedAfter: goneAfter,
+			members:      []Member{member(1, vip, ip(1)), member(2, vip, ip(2)), member(3, ip(3))},
+			at:           map[string]*wireMachine{vip.String(): cp2, ip(2).String(): cp2, ip(3).String(): cp3},
 		}
 	}
 	check := func(t *testing.T, s Snapshot) {
@@ -193,7 +198,7 @@ func TestADeadHolderOfTheVirtualIPIsNotShownAlive(t *testing.T) {
 		}
 	}
 	net := before()
-	c := &Collector{Open: func(context.Context) (TalosReader, error) { return net, nil }, Keys: StaticKey{testKey(t)}, MachineTimeout: 400 * time.Millisecond}
+	c := &Collector{Open: func(context.Context) (TalosReader, error) { return net, nil }, Keys: StaticKey{testKey(t)}}
 	first, err := c.Collect(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -213,7 +218,7 @@ func TestADeadHolderOfTheVirtualIPIsNotShownAlive(t *testing.T) {
 	// An agent that starts after the machine went (it ran on it) knows no
 	// node IP: the machine is to be shown at an address nobody else
 	// answers for.
-	c2 := &Collector{Open: func(context.Context) (TalosReader, error) { return net, nil }, Keys: StaticKey{testKey(t)}, MachineTimeout: 400 * time.Millisecond}
+	c2 := &Collector{Open: func(context.Context) (TalosReader, error) { return net, nil }, Keys: StaticKey{testKey(t)}}
 	fresh, err := c2.Collect(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -234,8 +239,8 @@ func TestAMemberWhoseEveryAddressIsAnotherMachinesIsNotRead(t *testing.T) {
 	}
 	see := func(at map[string]*wireMachine) (map[string]int, []Problem) {
 		at[own2.String()], at[own3.String()] = cp2, cp3
-		net := &wireNet{members: []Member{cp("cp1", a, b), cp("cp2", own2), cp("cp3", own3)}, at: at}
-		c := &Collector{Open: func(context.Context) (TalosReader, error) { return net, nil }, Keys: StaticKey{testKey(t)}, MachineTimeout: 200 * time.Millisecond}
+		net := &wireNet{refusedAfter: goneAfter, members: []Member{cp("cp1", a, b), cp("cp2", own2), cp("cp3", own3)}, at: at}
+		c := &Collector{Open: func(context.Context) (TalosReader, error) { return net, nil }, Keys: StaticKey{testKey(t)}}
 		s, err := c.Collect(context.Background())
 		if err != nil {
 			t.Fatal(err)
