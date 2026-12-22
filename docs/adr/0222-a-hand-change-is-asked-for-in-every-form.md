@@ -38,8 +38,8 @@ patches form the change was marked and nothing was asked.
 
 Later (2026-12-22): a failed comparison clears no mark. The last comparison is
 set aside, and the next one is held against it; an apply of patches in
-between asks by it, also for a machine the intent no longer reaches.
+between asks by it, also for a machine no longer reached.
 
 Later (2026-12-22): values changed again at the same paths mark them all.
 
-Later: 0231, a change made around a save.
+Later: 0231 (around a save).
