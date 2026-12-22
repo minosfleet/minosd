@@ -308,13 +308,21 @@ enum MachineApplyReason {
   readBackFailed,
   halted,
   canceled,
+
+  /**
+   * A control plane does not pass its checks. A skipped machine was not reached. A rolledBack one
+   * was under a try when another session of the agent took the rollout over: the change was not
+   * kept, and the machine holds its configuration from before.
+   */
   controlPlanesUnhealthy,
+
   previousUnhealthy,
 
   /**
    * The intent has a layer for node labels and the machine's node labels could not be read before
-   * the rollout began: the agent cannot tell whether the layer reaches it, and the rollout changes
-   * no machine.
+   * the rollout began or was taken over: the agent cannot tell whether the layer reaches it, and
+   * the rollout begins no machine. To a refused machine nothing was sent. A failed one had been sent
+   * its try by an earlier session of the agent: it may hold the change, under its try or kept.
    */
   labelsUnknown,
 

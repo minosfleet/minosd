@@ -46,6 +46,21 @@ describe("the words of applying", () => {
     expect(conflictWords("quota")).toBe("The hub refused it (quota).");
   });
 
+  it("says of a machine under an earlier session's try what its state says, not that nothing changed", () => {
+    expect(machineWhy("refused", "labelsUnknown")).toBe("Its node labels could not be read, so its layers are unknown. Nothing changed.");
+    const left = machineWhy("failed", "labelsUnknown");
+    expect(left).toContain("Its node labels could not be read");
+    expect(left).toContain("it may hold the change");
+    expect(left).not.toContain("Nothing changed");
+    expect(machineWhy("skipped", "controlPlanesUnhealthy")).toBe("Not reached: a control plane no longer passes its checks.");
+    const back = machineWhy("rolledBack", "controlPlanesUnhealthy");
+    expect(back).toContain("control plane");
+    expect(back).toContain("the machine holds its earlier configuration");
+    expect(back).not.toContain("Not reached");
+    // The step's own words claim nothing about the machine.
+    expect(stepText({ step: "planned", outcome: "failed", reason: "labelsUnknown", at: "2026-12-05T09:14:30Z" }, (x) => x)).not.toContain("Nothing changed");
+  });
+
   it("calls a machine that met the intent already no change, not refused", () => {
     expect(machineWord("refused", "noChange")).toEqual(["ok", "no change"]);
     expect(machineWord("refused", "fieldNotLive")).toEqual(["warn", "refused"]);
