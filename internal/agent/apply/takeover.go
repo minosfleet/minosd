@@ -214,7 +214,7 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, pre
 		e.cfg.Log.Warn("agent: apply: at a takeover a try of the request is pending and its time is not known; it is left to its window", "machine", tg.addr)
 		locked = false
 		unlock()
-		return e.untilBack(ctx, tg, cps, w, prev, r, sent, 0, fresh && tryTimes(last) <= 1)
+		return e.untilBack(ctx, tg, cps, w, prev, r, before, sent, 0, fresh && tryTimes(last) <= 1)
 	}
 	// The run's timing: the longer one for a change that restarts the
 	// control plane's pods, or when what was there before is not known on
@@ -262,7 +262,7 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, pre
 		e.cfg.Log.Info("agent: apply: at a takeover too little is left of the window of a pending try to judge it; it is left to its window", "machine", tg.addr)
 		locked = false
 		unlock()
-		return e.untilBack(ctx, tg, cps, w, prev, r, sent, window, fresh && tryTimes(last) <= 1)
+		return e.untilBack(ctx, tg, cps, w, prev, r, before, sent, window, fresh && tryTimes(last) <= 1)
 	}
 	e.cfg.Log.Info("agent: apply: at a takeover a try of the request is pending; it is judged", "machine", tg.addr, "tried", tried.UTC().Format(time.RFC3339))
 	// The settling time counts from the takeover: what happened before it
@@ -322,28 +322,35 @@ func (e *Engine) judgeLeft(ctx context.Context, targets []target, ms []MachineRe
 // planes (a control plane's own run reads them). Without either the
 // machine ends rolled back, for that reason. Called off during the wait, it
 // is still read until the try went back, and is not run again.
-func (e *Engine) untilBack(ctx context.Context, tg target, cps []target, w want, prev *prevCheck, r MachineResult, sent []byte, window time.Duration, fresh bool) MachineResult {
+//
+// A machine that is not run again ends rolled back only once it holds what
+// it held before the try: one that holds something else until the wait ends
+// was changed by someone else (overwritten).
+func (e *Engine) untilBack(ctx context.Context, tg target, cps []target, w want, prev *prevCheck, r MachineResult, before, sent []byte, window time.Duration, fresh bool) MachineResult {
 	until := e.cfg.Now().Add(max(window, e.cfg.long().window) + e.cfg.RollbackWait)
-	why := ReasonWindow
-	back := func(why Reason) MachineResult {
-		e.note(tg.addr, LogStep{Kind: StepRolledBack, Outcome: OutcomeDone, Reason: why})
-		return e.end(ctx, r, RolledBack, why)
-	}
+	why, seen := ReasonWindow, ReasonRollbackNotSeen
 	for {
-		if e.tryGone(ctx, tg.addr, sent) {
+		gone, back := e.tryGone(ctx, tg.addr, before, sent)
+		if gone && fresh {
 			switch {
-			case !fresh:
-				return back(why)
 			case e.proceed != nil && e.proceed(ctx) != nil:
-				return back(ReasonCanceled)
+				fresh, why = false, ReasonCanceled
 			case !tg.controlPlane && e.controlPlanesCheck(ctx, cps).gate != "":
-				return back(ReasonControlPlanes)
+				fresh, why = false, ReasonControlPlanes
+			default:
+				return e.machine(ctx, tg, cps, w, prev)
 			}
-			return e.machine(ctx, tg, cps, w, prev)
+		}
+		if back {
+			e.note(tg.addr, LogStep{Kind: StepRolledBack, Outcome: OutcomeDone, Reason: why})
+			return e.end(ctx, r, RolledBack, why)
+		}
+		if gone {
+			seen = ReasonOverwritten
 		}
 		if !e.cfg.Now().Before(until) {
-			e.note(tg.addr, LogStep{Kind: StepRolledBack, Outcome: OutcomeFailed, Reason: ReasonRollbackNotSeen})
-			return e.end(ctx, r, Failed, ReasonRollbackNotSeen)
+			e.note(tg.addr, LogStep{Kind: StepRolledBack, Outcome: OutcomeFailed, Reason: seen})
+			return e.end(ctx, r, Failed, seen)
 		}
 		if err := e.cfg.Sleep(ctx, e.cfg.Poll); err != nil {
 			switch {
@@ -359,17 +366,33 @@ func (e *Engine) untilBack(ctx context.Context, tg target, cps []target, w want,
 	}
 }
 
-// tryGone says that the machine no longer runs sent: the request's try
-// went back. What it runs then is judged by the machine's own path, which
-// refuses a try still pending.
-func (e *Engine) tryGone(ctx context.Context, addr string, sent []byte) bool {
+// tryGone says that the machine no longer runs sent (gone), and that it
+// holds what it held before the try (back). What a machine gone runs is
+// judged by the machine's own path, which refuses a try still pending.
+//
+// Without before, nothing was kept since the machine's boot. Talos taking a
+// try back writes no kept configuration, only an apply that keeps does: one
+// that is there now is someone else's.
+func (e *Engine) tryGone(ctx context.Context, addr string, before, sent []byte) (gone, back bool) {
 	t, err := e.cfg.Open(ctx)
 	if err != nil {
-		return false
+		return false, false
 	}
 	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
 	now, why := e.read(ctx, t, addr)
-	return why == "" && !sameConfig(now, sent)
+	if why != "" || sameConfig(now, sent) {
+		return false, false
+	}
+	if before != nil {
+		return true, sameConfig(now, before)
+	}
+	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+	defer cancel()
+	_, found, err := t.StoredConfig(rctx, addr)
+	if err != nil {
+		return false, false
+	}
+	return true, !found
 }
 
 // takeOver applies a takeover's last report to the rollout's machines:
