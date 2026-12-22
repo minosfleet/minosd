@@ -76,6 +76,10 @@ let ofCluster: ReturnType<typeof machine>[] | number | "never" = machines;
 let pagesAsked = 0;
 /** The problems the stand-in's validation finds in any text. */
 let validated: Record<string, unknown>[] = [];
+/** The stand-in's validation fails: a status in place of an answer. */
+let validationFails = 0;
+/** The layers of the served intent. */
+let layers: object[] = [];
 /** How many times the hub's validation was asked. */
 let validations = 0;
 /** The cluster's config imports, newest first, and the preview of each machine (a status and a body). */
@@ -98,6 +102,9 @@ function hub() {
       // The hub's validation of the shown text is advice, asked on its own: not a write.
       if (u.pathname.endsWith("/intent/validation")) {
         validations++;
+        if (validationFails) return json(validationFails, { title: "Failed", status: validationFails });
+        // The check reads patches: the tags of settings are refused in them, as the hub does it.
+        if (/!(kept|remove|replace)/.test(String(init?.body))) return json(422, { title: "Unprocessable Entity", status: 422, refused: [{ line: 6, reason: "notYaml" }] });
         return json(200, { lines: [{ line: "1.14", validated: true, problems: validated }] });
       }
       if (method !== "GET") {
@@ -127,6 +134,8 @@ function hub() {
           return json(200, me);
         case `${api}/clusters/cl-a`:
           return json(200, cluster);
+        case `${api}/clusters/cl-a/intent/layers`:
+          return json(200, { items: layers });
         case `${api}/clusters/cl-a/intent`:
           return json(200, current);
         case `${api}/clusters/cl-a/intent/paths`:
@@ -198,6 +207,8 @@ afterEach(() => {
   ofCluster = machines;
   pagesAsked = 0;
   validated = [];
+  validationFails = 0;
+  layers = [];
   validations = 0;
   imports = [];
   previews = {};
@@ -414,6 +425,54 @@ describe("applying the intent", () => {
     expect((await screen.findAllByText("checked when saved")).length).toBeGreaterThan(0);
     expect(screen.queryByText(/did not answer/)).toBeNull();
     expect(validations).toBe(0);
+  });
+
+  it("does not have a saved text of settings with `!kept` checked as patches, which would refuse it", async () => {
+    const patches = "machine:\n  registries:\n    config:\n      r.example:\n        auth:\n          password: !kept\n";
+    current = { ...intent, form: "settings", contract: "1.14", patches } as typeof intent;
+    hub();
+    show("/clusters/cl-a/intent?view=settings");
+    fireEvent.click(await applyButton());
+    await screen.findByRole("button", { name: "Apply version 4 to 3 machines" });
+    // Past the delay after which a text is sent to the check.
+    await act(() => new Promise((r) => setTimeout(r, 700)));
+    expect(document.body.textContent).not.toMatch(/did not answer|would be refused/);
+    expect(screen.getByText(/Version 4 is of the settings form: the hub checked its text when it was saved/)).toBeTruthy();
+    expect(screen.getAllByText("checked when saved").length).toBeGreaterThan(0);
+    expect(validations).toBe(0);
+  });
+
+  it("has the parts of settings that hold no such value checked, says what it finds in them, and what holds of the rest", async () => {
+    current = { ...intent, form: "settings", contract: "1.14" } as typeof intent;
+    layers = [{ id: "ly-w", clusterId: "cl-a", target: { kind: "role", role: "worker" }, position: 0, patches: "machine:\n  sysctls:\n    a: !remove\n", savedBy: intent.savedBy, savedAt: now, createdAt: now, etag: "le-w" }];
+    validated = [{ severity: "error", kind: "unknownField", document: "v1alpha1", path: "machine.sysctl", line: 2, message: "unknown field sysctl" }];
+    hub();
+    show("/clusters/cl-a/intent");
+    fireEvent.click(await applyButton());
+    expect((await screen.findByText("The hub finds 1 error in version 4")).closest(".alert")?.textContent).toContain("the base, Talos 1.14:");
+    expect((screen.getByRole("button", { name: "Apply version 4 to 3 machines" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/Version 4 is of the settings form: the hub checked its text when it was saved/)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/did not answer/);
+  });
+
+  it("has a plain text of settings checked, and says nothing of the save", async () => {
+    current = { ...intent, form: "settings", contract: "1.14" } as typeof intent;
+    validated = [{ severity: "warning", kind: "deprecated", document: "v1alpha1", path: "machine.nodeLabels", line: 2, message: "Talos still takes it" }];
+    hub();
+    show("/clusters/cl-a/intent?view=settings");
+    fireEvent.click(await applyButton());
+    await screen.findByText("The hub finds 1 warning in version 4");
+    expect(await screen.findByText(/^Checked by Talos 1\.14 validators/)).toBeTruthy();
+    expect(screen.queryByText(/checked its text when it was saved|^checked when saved$/)).toBeNull();
+  });
+
+  it("says that the check of a version of patches did not answer, when it did not", async () => {
+    validationFails = 500;
+    hub();
+    show("/clusters/cl-a/intent");
+    fireEvent.click(await applyButton());
+    expect(await screen.findByText(/The hub's check of version 4 did not answer/)).toBeTruthy();
+    expect(screen.queryByText(/checked its text when it was saved/)).toBeNull();
   });
 
   it("gives a machine that differs a band of its own: take it into the text, or apply the version to it alone", async () => {

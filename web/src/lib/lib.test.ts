@@ -7,8 +7,22 @@ import { setStreamLost } from "./stream";
 import { agentTone, lastKnown, modeWord, viewState } from "./tone";
 import { blocked } from "./applyStart";
 import { clusterState } from "../ui/clusterCells";
-import { movedFields, movedFor, movedText, reasonWords } from "./intent";
+import { movedFields, movedFor, movedText, reasonWords, textChecked } from "./intent";
 import { parseClusterFilter } from "./query";
+
+describe("textChecked", () => {
+  it("is true of patches and of plain settings, never of the whole form", () => {
+    const plain = "machine:\n  sysctls:\n    a: \"!kept\"\n    b: x!remove\n";
+    expect([undefined, { form: "patches" }, { form: "settings" }, { form: "whole" }].map((i) => textChecked(i as never, plain))).toEqual([true, true, true, false]);
+  });
+
+  it("is false of settings with a tag that patches refuse, in any place YAML takes it", () => {
+    for (const text of ["a: !kept", "a: !remove\n", "a: !replace [x]", "- !replace\n  b: 1", "a: {b: !kept}", "a: {b: 1, !remove c: }", "a: [!kept]", "!replace\na: 1"]) {
+      expect(textChecked({ form: "settings" }, text), text).toBe(false);
+      expect(textChecked({ form: "patches" }, text), text).toBe(true);
+    }
+  });
+});
 
 describe("parseClusterFilter", () => {
   it("turns words into the API's query parameters", () => {

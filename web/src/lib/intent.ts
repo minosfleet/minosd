@@ -3,8 +3,18 @@
 // enums of the contract are open: a value this interface does not know is
 // shown plainly, never dropped.
 
-import type { IntentPathResult, IntentPathSummary, IntentRefusalReason, IntentReport } from "../api/gen/minosd.schemas";
+import type { ClusterIntent, IntentPathResult, IntentPathSummary, IntentRefusalReason, IntentReport } from "../api/gen/minosd.schemas";
 import type { Tone } from "./attention";
+
+/** A tag that settings take and patches refuse. One in a comment counts too: it only skips the advice. */
+const SETTINGS_TAG = /(^|[\s[{,])!(kept|remove|replace)\b/;
+
+/**
+ * Whether the hub's check of a text (its validation, and Format) reads this text of the intent: it
+ * reads patches. It takes settings too while they hold no tag of their own; what it does not take,
+ * the hub holds to the rules of the intent's form when it is saved.
+ */
+export const textChecked = (i: Pick<ClusterIntent, "form"> | undefined, text: string): boolean => i?.form !== "whole" && !(i?.form === "settings" && SETTINGS_TAG.test(text));
 
 /** The states of a path on a node, worst first, with how each is shown. */
 export const states = [
