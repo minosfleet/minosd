@@ -234,6 +234,8 @@ func runManage(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	var w io.Writer = &steps
 	if verbose {
 		w = stderr
+	} else {
+		access.Notices = stderr
 	}
 	access.Confirm = ask.confirm(stdout, stderr, func() {
 		fmt.Fprintf(stderr, "Switching the agent of %s to the %s mode...\n", clusterID, mode)

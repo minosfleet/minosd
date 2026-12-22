@@ -629,9 +629,13 @@ func TestAnInterruptedManageOnTakesItsRightsBack(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			a.Runner = &interrupted{fakeCluster: f, holding: holding, cancel: cancel}
-			err := a.SwitchMode(ctx, true, "c-7f3a9d2e", manageImage, &bytes.Buffer{})
+			var said bytes.Buffer
+			err := a.SwitchMode(ctx, true, "c-7f3a9d2e", manageImage, &said)
 			if err == nil || !strings.Contains(err.Error(), "asked to be deleted again") {
 				t.Errorf("manage on, interrupted: %v", err)
+			}
+			if !strings.Contains(said.String(), "Interrupted: taking back the rights") {
+				t.Errorf("the person who interrupted is not told what goes on:\n%s", said.String())
 			}
 			if k := f.clusterKinds(); k != "" || f.has("Role", ManageRBAC) || f.has("RoleBinding", ManageRBAC) {
 				t.Errorf("the manage mode's rights are left: %q, Role %v, RoleBinding %v", k, f.has("Role", ManageRBAC), f.has("RoleBinding", ManageRBAC))

@@ -616,3 +616,37 @@ func TestDetachByClusterIDWithFilesGiven(t *testing.T) {
 		t.Error("the id's run was marked detached though it was not taken")
 	}
 }
+
+// TestAnUncheckedDetachThatFoundNothingMarksNothing: the kube context names
+// a cluster that was never attached, so the id cannot be checked and there
+// is nothing to detach. The record files of the cluster that was meant stay
+// where a later detach takes them.
+func TestAnUncheckedDetachThatFoundNothingMarksNothing(t *testing.T) {
+	t.Setenv(attach.StateHomeEnv, t.TempDir())
+	id := "cl-" + strings.Repeat("7f", 12)
+	run := writeRun(t, id, time.Now())
+	s, args := withScript(t, "v1.14.5", false)
+	s.agentID, s.namespaceGone, s.disabled, s.noRecord = "", true, true, true
+	code, stdout, stderr := minosctl(append(withoutRecordFile(args), "--cluster-id", id, "--record-file", filepath.Join(run, attach.FileRecord))...)
+	if code != 0 {
+		t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	if _, err := os.Stat(run); err != nil {
+		t.Errorf("the record files of another cluster were marked as detached: %v", err)
+	}
+	if !strings.Contains(stderr, "are not marked as detached") {
+		t.Errorf("stderr does not say so:\n%s", stderr)
+	}
+
+	// With attach's Role in kube-system still there, the run finishes a
+	// detach that had taken the namespace: it was this cluster.
+	s, _ = withScript(t, "v1.14.5", false)
+	s.agentID, s.namespaceGone, s.disabled, s.noRecord, s.components = "", true, true, true, true
+	code, stdout, stderr = minosctl(append(withoutRecordFile(args), "--cluster-id", id, "--record-file", filepath.Join(run, attach.FileRecord))...)
+	if code != 0 {
+		t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	if _, err := os.Stat(run + attach.DetachedSuffix); err != nil {
+		t.Errorf("the run that finished the detach did not mark its record file's run: %v\n%s", err, stderr)
+	}
+}
