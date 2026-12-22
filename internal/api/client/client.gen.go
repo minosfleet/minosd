@@ -8031,8 +8031,8 @@ type UpgradePodDeletion struct {
 	Pod       string `json:"pod"`
 	PodUid    string `json:"podUid"`
 
-	// Waits True while the pick was made during the request's wait (deleteHeldPods) and that wait goes on:
-	// the agent may still act on it. Absent otherwise.
+	// Waits True while the pick was made during the request's wait (deleteHeldPods), that wait goes on and
+	// nobody asked to cancel the request: the agent acts on it at its next look. Absent otherwise.
 	Waits *bool `json:"waits,omitempty"`
 }
 

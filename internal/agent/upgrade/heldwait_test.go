@@ -67,6 +67,14 @@ func TestAHeldDrainSaysItsPodsAndItsBoundWhileItWaits(t *testing.T) {
 	if lw := ProgressOf("ur-1", Report{Phase: PhaseRunning, Machines: []MachineStep{w}}); !stepOfLink(lw, "10.0.1.10").HeldUntil.Equal(w.HeldUntil) {
 		t.Errorf("the link's report does not carry the bound: %+v", lw.Machines)
 	}
+	// Only a wait with a bound reads picks: holds said after it take none.
+	past := w
+	past.HeldUntil = time.Time{}
+	for _, s := range []MachineStep{w, past} {
+		if got := stepOfLink(ProgressOf("ur-1", Report{Phase: PhaseRunning, Machines: []MachineStep{s}}), "10.0.1.10").TakesPicks; got == s.HeldUntil.IsZero() {
+			t.Errorf("a wait until %v takes picks: %v", s.HeldUntil, got)
+		}
+	}
 	if s := stepOf(rep, "10.0.1.10"); !s.HeldUntil.IsZero() || len(s.Holds) != 0 {
 		t.Errorf("at the end: %+v", s)
 	}
