@@ -279,3 +279,21 @@ func logged(logs *lockedBuffer, line string, within time.Duration, each func()) 
 		}
 	}
 }
+
+// TestTheUnitNeverGivesTheHubUp: the systemd unit starts a hub that ended
+// with an error again for as long as it takes. A hub whose database is away
+// ends its start each time, and must run once the database is back, whatever
+// start limit the machine's systemd has by default.
+func TestTheUnitNeverGivesTheHubUp(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "deploy", "systemd", "minosd.service"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit, service, _ := strings.Cut(string(b), "\n[Service]\n")
+	if !strings.Contains(unit, "\nStartLimitIntervalSec=0\n") {
+		t.Error("the unit's [Unit] section has no StartLimitIntervalSec=0: the machine's start limit applies")
+	}
+	if !strings.Contains(service, "\nRestart=on-failure\n") {
+		t.Error("the unit does not restart a hub that ended with an error")
+	}
+}

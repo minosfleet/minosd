@@ -7,6 +7,10 @@ Description=minosd hub
 Documentation=https://github.com/minosfleet/minosd/blob/main/docs/install.md#one-machine
 Wants=network-online.target
 After=network-online.target
+# No start limit: a hub that waits for its database, or for a name to
+# resolve, is started again until it can run. NRestarts of `systemctl show
+# minosd` counts the tries, and the journal says why each one ended.
+StartLimitIntervalSec=0
 
 [Service]
 # exec: a missing binary or user fails the start instead of passing it.
@@ -15,7 +19,7 @@ User=minosd
 Group=minosd
 ExecStart=/usr/local/bin/minosd --config /etc/minosd/minosd.json
 # SIGTERM is a clean stop and is not restarted; a crash or a refused start
-# is, every 5 s, until the start limit stops it.
+# is, every 5 s, for as long as it takes.
 Restart=on-failure
 RestartSec=5s
 # The hub reports "not ready" for drain-delay (5s), then gives requests in
