@@ -6274,16 +6274,18 @@ export interface NotificationPage {
 }
 
 /**
- * The caller's read mark: everything up to readThrough is read.
+ * The caller's read mark: every notification the caller may read, up to readThrough, is read.
  */
 export interface NotificationReadMark {
   /**
-     * The sequence number read through; 0 before the caller set one.
+     * The newest notification that is read, of those the caller may read now: its sequence number,
+     * 0 when there is none. It can become smaller when that notification is no longer kept or the
+     * caller no longer may read its cluster; nothing read becomes unread by that.
      * @minimum 0
      */
   readThrough: number;
   /**
-     * How many notifications the caller may read now have a larger sequence number.
+     * How many notifications the caller may read now are not read.
      * @minimum 0
      */
   unread: number;
