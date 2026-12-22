@@ -124,8 +124,8 @@ defaults, its image digests included, so the new chart would run the old
 images. The Deployments use the `Recreate` strategy, because one process
 writes the SQLite file, the agent link is one process, and with PostgreSQL
 there is no rolling upgrade across a change of the schema: the hub is down
-from the moment the old pods stop until the new ones are ready. Read the upgrade sections of
-[docs/install.md](https://github.com/minosfleet/minosd/blob/main/docs/install.md) for the release you come from.
+from the moment the old pods stop until the new ones are ready. Back up first
+([docs/install.md](https://github.com/minosfleet/minosd/blob/main/docs/install.md#upgrade-in-place)) and read the release notes.
 
 ## PostgreSQL
 
