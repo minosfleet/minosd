@@ -1179,9 +1179,6 @@ func (a *Agent) snapshot(ctx context.Context) time.Duration {
 			a.say(slog.LevelError, StateReporting, "the cluster could not be read; nothing is sent", "error", err.Error())
 			return a.readFailed(ctx, err)
 		}
-		// A read that succeeds ends the failure: the next one is said at
-		// once.
-		a.failSaid, a.failWord = time.Time{}, 0
 		if !a.components {
 			// A hub that does not take the system components refuses a
 			// chunk that holds one: it is sent the rest.
@@ -1215,8 +1212,10 @@ func (a *Agent) snapshot(ctx context.Context) time.Duration {
 		}
 		chunks, err := report.Chunks(observed)
 		if err != nil {
+			// One object is larger than a chunk: the hub shows nothing of
+			// the cluster, and is told so as for a read that failed.
 			a.say(slog.LevelError, StateReporting, "what was read cannot be put into chunks; nothing is sent", "error", err.Error())
-			return a.fail()
+			return a.readFailed(ctx, err)
 		}
 		// For a hub that takes numbered snapshots, each read is the next
 		// position of the stream, declared a whole re-read: a late copy of
@@ -1258,6 +1257,9 @@ func (a *Agent) snapshot(ctx context.Context) time.Duration {
 		chunks := len(a.pending.Chunks)
 		machines := machinesOf(a.pending)
 		a.pending, a.again, a.backoff = nil, 0, 0
+		// A snapshot the hub took ends the failure: the next one is said
+		// at once.
+		a.failSaid, a.failWord = time.Time{}, 0
 		a.reached("the hub took a snapshot")
 		a.mu.Lock()
 		a.status.Published++
@@ -1321,10 +1323,11 @@ func (a *Agent) snapshot(ctx context.Context) time.Duration {
 		return a.fail()
 	case errors.Is(err, linkclient.ErrReportRefused), errors.Is(err, linkclient.ErrSnapshotTooLarge):
 		// Sending the same again does not help: the cluster is read anew
-		// after a pause.
+		// after a pause. The hub is told that it shows nothing new of the
+		// cluster: without a word it would age the agent into offline.
 		a.pending, a.owed = nil, true
 		a.say(slog.LevelError, StateReporting, "the hub refused the snapshot; the cluster is read again later", "error", err.Error(), "hint", hint(err))
-		return a.fail()
+		return a.readFailed(ctx, err)
 	case final(err):
 		return a.stop(ctx, err)
 	case errors.Is(err, linkclient.ErrRequest) && a.pending.Reason == linkclient.ReasonReRead:
@@ -1447,8 +1450,9 @@ func readFailure(err error) linkclient.ReadFailure {
 }
 
 // readFailed tells the hub of the session that the cluster could not be
-// read, when the hub takes it: at the first failure, then once a period
-// while reads keep failing, and at once when the reason changes. It returns
+// read, or that what was read cannot be sent or was refused, when the hub
+// takes the word: at the first failure, then once a period until the hub
+// takes a snapshot, and at once when the reason changes. It returns
 // how long to wait before the next read. The word is a courtesy to the
 // people looking at the hub: one that is not taken is not sent again before
 // its time, and only an answer that ends the session or the certificate
@@ -1472,7 +1476,7 @@ func (a *Agent) readFailed(ctx context.Context, cause error) time.Duration {
 	}
 	switch {
 	case err == nil:
-		a.log.Info("agent: the hub was told that the cluster cannot be read", "reason", word.String())
+		a.log.Info("agent: the hub was told that the cluster cannot be read or shown", "reason", word.String())
 	case ctx.Err() != nil:
 		return 0
 	case errors.Is(err, linkclient.ErrUnimplemented):
@@ -1489,7 +1493,7 @@ func (a *Agent) readFailed(ctx context.Context, cause error) time.Duration {
 		if errors.Is(err, linkclient.ErrNoIdentity) {
 			a.identity = false
 		}
-		a.log.Warn("agent: the hub could not be told that the cluster cannot be read; told again in a period", "error", err.Error())
+		a.log.Warn("agent: the hub could not be told that the cluster cannot be read or shown; told again in a period", "error", err.Error())
 	}
 	return a.untilWord(wait, a.now())
 }

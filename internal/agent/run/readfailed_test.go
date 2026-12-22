@@ -172,3 +172,43 @@ func TestAnOlderHubIsToldTheWordItKnows(t *testing.T) {
 		t.Errorf("the new word was not tried first:\n%s", log)
 	}
 }
+
+// A cluster that is read well and whose snapshot does not reach the hub's
+// view, refused for its size or never sent because one object is larger
+// than a chunk, is told by the word, once a period and not at every try:
+// a hub told nothing would show an agent that talks to it as offline.
+func TestAnAgentWhoseSnapshotCannotBeTakenSaysSo(t *testing.T) {
+	big := observe.Object{Machine: "10.0.0.9", Kind: "config/v1alpha1"}
+	for i := range 12000 {
+		big.Fields = append(big.Fields, observe.Field{Path: fmt.Sprintf("machine.network.extraHostEntries[%05d].aliases[0]", i),
+			Value: observe.Value{Kind: observe.KindDigest, KeyGen: "k1"}})
+	}
+	for name, tc := range map[string]struct {
+		refusal error
+		reads   observe.Snapshot
+	}{
+		"the hub refuses its size":            {refusal: linkclient.ErrSnapshotTooLarge},
+		"the hub refuses what it holds":       {refusal: linkclient.ErrReportRefused},
+		"one object is larger than one chunk": {reads: observe.Snapshot{KeyGen: "k1", Objects: []observe.Object{big}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			link := &scripted{has: true, readFailures: true}
+			for range 1000 {
+				if tc.refusal != nil {
+					link.sends = append(link.sends, sendAnswer{next: 1, err: tc.refusal})
+				}
+			}
+			f := newFixture(t, link)
+			f.agent.cfg.Period = time.Hour
+			if tc.refusal == nil {
+				f.reads = tc.reads
+			}
+			f.start()
+			f.eventually("reads", func() bool { return f.collected() >= 6 })
+			f.end()
+			if n := link.count("readfailed epoch=1 reason=readFailed"); n != 1 {
+				t.Errorf("after %d reads and %d snapshots that were not taken the hub was told %d times that the cluster is not shown, want once a period", f.collected(), link.count("send "), n)
+			}
+		})
+	}
+}
