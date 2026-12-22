@@ -312,6 +312,9 @@ func (s *Server) saveIntentCovering(ctx context.Context, q store.Queries, cluste
 	return s.saveIntentContract(ctx, q, clusterID, text, removals, form, prev, covers, contract)
 }
 
+// unknownContract refuses a contract this hub makes no base for.
+const unknownContract = "contract names a Talos line this hub makes no defaults for"
+
 // validContract says whether a contract names one agents make a base for
 // (talosbase.Contracts).
 func validContract(name string) bool { return talosbase.ContractNamed(name) != nil }
@@ -372,6 +375,9 @@ func (s *Server) CreateClusterIntent(ctx context.Context, req server.CreateClust
 	// it was, after the cluster, the replay and the conflict.
 	text := textOf(body.Patches)
 	refused := checkText(text)
+	if body.Contract != nil {
+		refused = checkSettings(text)
+	}
 	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
 		if found, err := clusterExists(ctx, q, req.ClusterId); err != nil || !found {
 			resp = server.CreateClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
@@ -422,7 +428,18 @@ func (s *Server) CreateClusterIntent(ctx context.Context, req server.CreateClust
 			resp = server.CreateClusterIntent422ApplicationProblemPlusJSONResponse(intent.Refused(refused))
 			return nil
 		}
-		row, err := s.saveIntent(ctx, q, req.ClusterId, text, nil)
+		var row store.ClusterIntent
+		if body.Contract == nil {
+			row, err = s.saveIntent(ctx, q, req.ClusterId, text, nil)
+		} else {
+			if !validContract(*body.Contract) {
+				resp = server.CreateClusterIntent422ApplicationProblemPlusJSONResponse(intentProblem(422, unknownContract))
+				return nil
+			}
+			// It covers no machine: what the text does not say is Talos's
+			// default, and nobody has read what the machines hold.
+			row, err = s.saveIntentContract(ctx, q, req.ClusterId, text, "", string(server.IntentFormSettings), nil, imported(store.NullString(ptr("[]"))), *body.Contract)
+		}
 		if err != nil {
 			return err
 		}

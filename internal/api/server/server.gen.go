@@ -4811,8 +4811,8 @@ type ClusterIntent struct {
 	ClusterId string `json:"clusterId"`
 
 	// Contract Only for the settings form: the version contract of the Talos base the text and layers are a
-	// difference from, a Talos minor line as "1.14". Kept with each version; a save of a config
-	// import's settings sets it.
+	// difference from, a Talos minor line as "1.14". Kept with each version; the intent's
+	// creation or a save of a config import's settings sets it.
 	Contract *TalosLine `json:"contract,omitempty"`
 
 	// CreatedAt When the intent was first created for the cluster.
@@ -4889,6 +4889,13 @@ type ClusterIntent struct {
 
 // ClusterIntentCreate The fields a client sends to create an intent.
 type ClusterIntentCreate struct {
+	// Contract Start an intent of the settings form: the text is a difference from Talos's defaults of this
+	// version, a line this hub knows (else 422), in that form's text. It covers no machine yet, since
+	// what a text does not say goes back to Talos's default and nobody has read the machines: an apply
+	// gets 409 machineNotImported until a config import's read adds them (resolveConfigImport,
+	// addMachines), or an import is saved. Absent: the patches form.
+	Contract *TalosLine `json:"contract,omitempty"`
+
 	// Patches The patches that reach every machine, as YAML text in the strategic-merge form of Talos. Absent
 	// for an intent that holds only targeted layers.
 	Patches *string `json:"patches,omitempty"`

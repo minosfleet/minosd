@@ -117,3 +117,32 @@ func testRevert(t *testing.T, h *harness) {
 		t.Errorf("the intent after the revert is version %d", now.Version)
 	}
 }
+
+// An intent started with a contract is of the settings form, keeps its
+// contract over a write, covers no machine and is applied to none.
+func testSettingsByHand(t *testing.T, h *harness) {
+	ctx := context.Background()
+	cl := attach(t, h, "by-hand")
+	text := "machine:\n  sysctls:\n    hand.one: \"1\"\n"
+	bad, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: &text, Contract: ptr("1.2")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, "a contract nobody makes a base for", bad.StatusCode(), http.StatusUnprocessableEntity, bad.Body)
+	made, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: &text, Contract: ptr("1.14")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, "settings by hand", made.StatusCode(), http.StatusCreated, made.Body)
+	next := "machine:\n  sysctls:\n    hand.one: !remove\n    hand.two: \"1\"\n"
+	put, err := h.c.ReplaceClusterIntentWithResponse(ctx, cl.Id, &client.ReplaceClusterIntentParams{IfMatch: quoted(made.JSON201.Etag)}, client.ClusterIntentReplace{Patches: &next})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, "a write over it, in its form", put.StatusCode(), http.StatusOK, put.Body)
+	for name, in := range map[string]client.ClusterIntent{"created": *made.JSON201, "written": *put.JSON200, "read": intentNow(t, h, cl.Id)} {
+		if in.Form != client.IntentFormSettings || in.Contract == nil || *in.Contract != "1.14" || in.MachineIds == nil || len(*in.MachineIds) != 0 {
+			t.Errorf("%s: %+v", name, in)
+		}
+	}
+}

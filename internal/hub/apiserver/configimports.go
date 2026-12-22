@@ -162,7 +162,7 @@ func (s *Server) CreateConfigImport(ctx context.Context, req server.CreateConfig
 			// A line this hub makes a base for: the read's settings
 			// are kept only of a contract the hub knows.
 			if talosbase.ContractNamed(*body.Contract) == nil {
-				resp = server.CreateConfigImport422ApplicationProblemPlusJSONResponse(problem(422, "contract names a Talos line this hub makes no defaults for"))
+				resp = server.CreateConfigImport422ApplicationProblemPlusJSONResponse(problem(422, unknownContract))
 				return nil
 			}
 			row.Contract = *body.Contract
