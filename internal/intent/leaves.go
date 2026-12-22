@@ -101,10 +101,60 @@ func newLeaf(p Path, root *yaml.Node, identity map[string]bool, l leaf) Leaf {
 	return out
 }
 
-// ValueJSON is the leaf's value as JSON, to show it or to tell two texts'
-// values apart. A number, a boolean or a date that JSON would spell
-// otherwise than the text does (1.10, 010, True) is given as a string of
-// what the text says: in a field of text Talos takes it as written.
+// SameValue says whether two leaves set the same value whatever the type of
+// their field is (ValueWords).
+func (l Leaf) SameValue(o Leaf) bool { return l.ValueWords() == o.ValueWords() }
+
+// ValueWords is the leaf's value as words that are equal only for values
+// every field of Talos reads alike: each scalar with its type in YAML and as
+// the text spells it. A field of text keeps a number's spelling (1.10 is not
+// 1.1), a field without a type whether it was quoted (1.10 is not "1.10").
+// They are for comparing, never shown: ValueJSON is.
+func (l Leaf) ValueWords() string {
+	if l.Node == nil {
+		return "removed"
+	}
+	var b strings.Builder
+	valueWords(&b, l.Node)
+	return b.String()
+}
+
+func valueWords(b *strings.Builder, n *yaml.Node) {
+	switch n.Kind {
+	case yaml.MappingNode:
+		var keys []string
+		at := map[string]*yaml.Node{}
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			keys = append(keys, n.Content[i].Value)
+			at[n.Content[i].Value] = n.Content[i+1]
+		}
+		slices.Sort(keys)
+		b.WriteString("{")
+		for _, k := range keys {
+			b.WriteString(strconv.Quote(k) + ":")
+			valueWords(b, at[k])
+			b.WriteString(",")
+		}
+		b.WriteString("}")
+	case yaml.SequenceNode:
+		b.WriteString("[")
+		for _, e := range n.Content {
+			valueWords(b, e)
+			b.WriteString(",")
+		}
+		b.WriteString("]")
+	default:
+		b.WriteString(n.ShortTag())
+		if n.ShortTag() != "!!null" {
+			b.WriteString(strconv.Quote(n.Value))
+		}
+	}
+}
+
+// ValueJSON is the leaf's value as JSON, to show it. A number, a boolean or
+// a date that JSON would spell otherwise than the text does (1.10, 010,
+// True) is given as a string of what the text says: in a field of text Talos
+// takes it as written.
 func (l Leaf) ValueJSON() ([]byte, error) {
 	if l.Node == nil {
 		return json.Marshal(l.Value)

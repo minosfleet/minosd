@@ -335,10 +335,11 @@ type leafAt struct {
 	key   leafKey
 	kind  string
 	names []string
-	value string
+	value string // as JSON, to show
+	words string // to compare (intent.Leaf.ValueWords)
 }
 
-// leavesOf are a version's paths with their values as JSON, the intent's
+// leavesOf are a version's paths with their values, the intent's
 // own text first, then each layer.
 func leavesOf(t Text) ([]leafAt, error) {
 	var out []leafAt
@@ -356,9 +357,9 @@ func leavesOf(t Text) ([]leafAt, error) {
 		for _, l := range ls {
 			b, err := l.ValueJSON()
 			if err != nil {
-				b = nil // a value JSON cannot hold is compared as none and never shown
+				b = nil // a value JSON cannot hold is never shown
 			}
-			out = append(out, leafAt{key: leafKey{layer, l.Document, l.Path.Path}, kind: l.Kind, names: l.Names, value: string(b)})
+			out = append(out, leafAt{key: leafKey{layer, l.Document, l.Path.Path}, kind: l.Kind, names: l.Names, value: string(b), words: l.ValueWords()})
 		}
 		return nil
 	}
@@ -388,7 +389,7 @@ func diff(cur Text, prev *Text, n Namer) ([]server.HistoryPath, int32, error) {
 	}
 	was := make(map[leafKey]string, len(before))
 	for _, l := range before {
-		was[l.key] = l.value
+		was[l.key] = l.words
 	}
 	is := make(map[leafKey]bool, len(now))
 	out := []server.HistoryPath{}
@@ -413,7 +414,7 @@ func diff(cur Text, prev *Text, n Namer) ([]server.HistoryPath, int32, error) {
 		switch {
 		case !ok:
 			add(l, server.HistoryPathAdded)
-		case old != l.value:
+		case old != l.words:
 			add(l, server.HistoryPathChanged)
 		}
 	}

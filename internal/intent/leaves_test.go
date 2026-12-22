@@ -122,7 +122,7 @@ func TestValidMessage(t *testing.T) {
 func TestALeafsValueIsSpelledAsTheTextSpellsIt(t *testing.T) {
 	for written, want := range map[string]string{
 		"1.10": `"1.10"`, `"1.10"`: `"1.10"`, "1.1": "1.1", "010": `"010"`, "0x10": `"0x10"`, "1e3": `"1e3"`, "1.0": `"1.0"`,
-		"True": `"True"`, "true": "true", "2024-01-01": `"2024-01-01"`, "5": "5", "x": `"x"`, "null": "null",
+		"True": `"True"`, "true": "true", "2024-01-01": `"2024-01-01"`, "5": "5", "x": `"x"`, "null": "null", "~": "null",
 		"12345678901234567890123": `"12345678901234567890123"`, "[{destination: 1.10, options: [a, 1.0]}]": `[{"destination":"1.10","options":["a","1.0"]}]`,
 	} {
 		ls, err := Leaves("machine:\n  sysctls:\n    a: " + written + "\n")
@@ -147,5 +147,54 @@ func TestALeafsValueIsSpelledAsTheTextSpellsIt(t *testing.T) {
 	}
 	if got, err := l.ValueJSON(); err != nil || string(got) != string(marker) {
 		t.Errorf("a removal's value: %s (%v)", got, err)
+	}
+}
+
+// Two values are one only where every field of Talos reads them alike: a
+// number and the same characters in quotes are two (a field without a type
+// keeps which it was), and so are two spellings of a number (a field of text
+// keeps each). Quotes that change nothing and the order of a map's keys are
+// no difference.
+func TestSameValueTellsWhatTalosReadsApart(t *testing.T) {
+	leaf := func(written string) Leaf {
+		ls, err := Leaves("machine:\n  kubelet:\n    extraConfig:\n      a: " + written + "\n")
+		if err != nil || len(ls) != 1 {
+			t.Fatalf("%s: %d leaves, %v", written, len(ls), err)
+		}
+		return ls[0]
+	}
+	for _, c := range []struct {
+		a, b string
+		same bool
+	}{
+		{"1.10", `"1.10"`, false},
+		{"True", `"True"`, false},
+		{"010", `"010"`, false},
+		{"5", `"5"`, false},
+		{"~", `"~"`, false},
+		{"~", `""`, false},
+		{"1.1", "1.10", false},
+		{"true", "True", false},
+		{"[1.10]", `["1.10"]`, false},
+		{"[{x: 1.10}]", `[{x: "1.10"}]`, false},
+		{"[a, b]", "[b, a]", false},
+		{`["a,b"]`, "[a, b]", false},
+		{"[[a], b]", "[[a, b]]", false},
+		{"1.10", "1.10", true},
+		{"x", `"x"`, true},
+		{"'x y'", `"x y"`, true},
+		{"null", "~", true},
+		{"[{x: 1, y: z}]", "[{y: 'z', x: 1}]", true},
+	} {
+		if got := leaf(c.a).SameValue(leaf(c.b)); got != c.same {
+			t.Errorf("%s and %s: the same %v, want %v", c.a, c.b, got, c.same)
+		}
+	}
+	removal, err := RemovalLeaf(Removal{Names: []string{"machine", "kubelet", "extraConfig", "a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !removal.SameValue(removal) || removal.SameValue(leaf("x")) || leaf("delete").SameValue(removal) {
+		t.Error("a removal is the same as a value, or not as itself")
 	}
 }

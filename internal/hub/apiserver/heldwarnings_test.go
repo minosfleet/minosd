@@ -282,7 +282,9 @@ func TestAVersionThatSpellsANumberAnewIsAnotherDocument(t *testing.T) {
 		}
 		return w["v1alpha1"]
 	}
-	if a, b := words("1.1"), words("1.10"); a == "" || a == b {
-		t.Errorf("1.1 and 1.10 read as one value: %q, %q", a, b)
+	for _, c := range [][2]string{{"1.1", "1.10"}, {"1.10", `"1.10"`}, {"True", `"True"`}, {"010", `"010"`}} {
+		if a, b := words(c[0]), words(c[1]); a == "" || a == b {
+			t.Errorf("%s and %s read as one value: %q, %q", c[0], c[1], a, b)
+		}
 	}
 }
