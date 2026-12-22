@@ -1416,8 +1416,9 @@ func (e *Engine) lock(node string) func() {
 }
 
 // forget drops what the comparisons remember of a machine whose step ended
-// after a try: one read under it holds what Talos may have taken back. A
-// machine refused was not written to, and what is remembered of it stands.
+// as anything but refused: one read under a try holds what Talos may have
+// taken back. A machine refused was not written to, and what is remembered
+// of it stands.
 func (e *Engine) forget(r MachineResult) {
 	if e.cfg.Memory != nil && r.State != Refused && r.State != Pending {
 		e.cfg.Memory.Forget(r.Machine)

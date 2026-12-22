@@ -34,7 +34,7 @@ values would put more about the machines in the hub.
 ## Consequences
 
 - Still taken for the save's: a change made in the same minute as a save when
-  in that minute the agent also began a new session, an apply wrote to that
+  in that minute the agent also began a new session, an apply took that
   machine, or the save changed the intent's form.
 - A machine that takes another's address may be asked about once for nothing.
 - Nothing about values leaves the cluster: one more bit per path does.

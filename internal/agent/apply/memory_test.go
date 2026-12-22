@@ -13,6 +13,7 @@ import (
 	"github.com/minosfleet/minosd/internal/agent/compare"
 	"github.com/minosfleet/minosd/internal/agent/livelist"
 	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
 
@@ -249,4 +250,29 @@ func readOf(t *testing.T, c *cluster, addr string) []byte {
 		t.Fatal(err)
 	}
 	return raw
+}
+
+// A machine taken over under another agent's try can have been compared
+// under it before the takeover. However the takeover ends, refused
+// included, what Talos took back is no change made on the machine.
+func TestATakenOverMachineIsForgottenHoweverItEnds(t *testing.T) {
+	c := newCluster(t, "1.13", "worker")
+	addr := c.byHost("worker-a").addr
+	_, last := abandonedAt(t, c, 1)
+	m := &compare.Memory{}
+	p := &compare.Pass{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Memory: m,
+		Open: func(ctx context.Context) (observe.TalosReader, error) { return c.open(ctx) }}
+	in := linkclient.Intent{Patches: sysctl, Version: 1, Digest: intent.Digest(sysctl)}
+	if r := p.Compare(context.Background(), in, []string{addr}); len(r) != 1 || r[0].NotCompared || r[0].Paths[0].State != linkclient.Matches {
+		t.Fatalf("under the try: %+v", r)
+	}
+	m.Taken(addr)
+	c.clock.Sleep(context.Background(), 2*time.Hour) //nolint:errcheck // the test's clock
+	e := c.engineWith(t, &events{}, func(cfg *Config) { long(cfg); cfg.Memory, cfg.Key = m, hubKey })
+	r := e.RunBatched(context.Background(), []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Last: last, Values: c.sysctlValues(t)}, nil)
+	wantOutcome(t, c, r, "worker-a refused tryPending")
+	again := p.Compare(context.Background(), in, []string{addr})
+	if len(again) != 1 || again[0].NotCompared || again[0].Paths[0].State == linkclient.Matches || again[0].Paths[0].Changed {
+		t.Errorf("after the try went back: %+v", again)
+	}
 }
