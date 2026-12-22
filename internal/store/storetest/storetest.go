@@ -1346,6 +1346,14 @@ func Run(t *testing.T, d Dialect) {
 			if err != nil {
 				t.Error(err)
 			}
+			head := func(r store.ApplyRequest) store.ApplyRequestHead {
+				return store.ApplyRequestHead{ID: r.ID, ClusterID: r.ClusterID, State: r.State, CreatedAt: r.CreatedAt, SentAt: r.SentAt, HeardAt: r.HeardAt}
+			}
+			heads, err := q.ListApplyRequestHeads(ctx, "cl-1")
+			same(t, "the heads of the cluster's requests, oldest first", heads, []store.ApplyRequestHead{head(b), head(a)})
+			if err != nil {
+				t.Error(err)
+			}
 			open, err := q.ListOpenApplyRequests(ctx)
 			same(t, "the open requests, oldest first", open, []store.ApplyRequest{c, a})
 			if err != nil {

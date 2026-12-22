@@ -711,6 +711,14 @@ func (q queries) ListAllUserGroups(a0 context.Context) ([]store.UserGroup, error
 	return q.q.ListAllUserGroups(a0)
 }
 
+func (q queries) ListApplyRequestHeads(a0 context.Context, a1 string) ([]store.ApplyRequestHead, error) {
+	if err := q.s.step(Statement, "ListApplyRequestHeads"); err != nil {
+		var zero []store.ApplyRequestHead
+		return zero, err
+	}
+	return q.q.ListApplyRequestHeads(a0, a1)
+}
+
 func (q queries) ListApplyRequests(a0 context.Context, a1 string) ([]store.ApplyRequest, error) {
 	if err := q.s.step(Statement, "ListApplyRequests"); err != nil {
 		var zero []store.ApplyRequest

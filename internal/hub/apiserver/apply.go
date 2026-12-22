@@ -564,6 +564,38 @@ func applyView(r store.ApplyRequest, now time.Time, lost time.Duration, machines
 	return out, nil
 }
 
+// applyTimes is applyView without the logs of the machines: of each its id,
+// its state and when it was changed.
+func applyTimes(r store.ApplyRequest, now time.Time, lost time.Duration, machines map[string]bool) (server.ApplyRequest, error) {
+	whole := r.Machines
+	r.Machines = "[]"
+	out, err := applyView(r, now, lost, machines)
+	if err != nil {
+		return out, err
+	}
+	var steps []struct {
+		Machine   string `json:"machine"`
+		State     string `json:"state"`
+		StartedAt int64  `json:"startedAt"`
+		EndedAt   int64  `json:"endedAt"`
+	}
+	if err := json.Unmarshal([]byte(whole), &steps); err != nil {
+		return out, fmt.Errorf("machines of apply request %s: %w", r.ID, err)
+	}
+	for _, st := range steps {
+		id := MachineID(r.ClusterID, st.Machine)
+		if !machines[id] || st.StartedAt <= 0 {
+			continue
+		}
+		m := server.MachineApplyProgress{Machine: st.Machine, MachineId: ptr(id), State: server.MachineApplyState(st.State), StartedAt: ptr(store.Time(st.StartedAt))}
+		if st.EndedAt > 0 {
+			m.EndedAt = ptr(store.Time(st.EndedAt))
+		}
+		out.Machines = append(out.Machines, m)
+	}
+	return out, nil
+}
+
 // logStepView is a step of a machine's log as the API shows it.
 func logStepView(ls applyLogStep) server.MachineApplyStep {
 	v := server.MachineApplyStep{Step: server.ApplyStepKind(ls.Step), Outcome: server.ApplyStepOutcome(ls.Outcome), At: store.Time(ls.At)}
@@ -1055,51 +1087,66 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 	return resp, err
 }
 
-// applyRows reads a cluster's requests with the ids of its machines and
-// the names of the users who asked or canceled; found is false when there
-// is no such cluster.
-func (s *Server) applyRows(ctx context.Context, clusterID string) (rows []store.ApplyRequest, machines map[string]bool, names userNames, found bool, err error) {
-	names = userNames{}
-	err = s.store.Read(ctx, func(q store.Queries) error {
-		if found, err = clusterExists(ctx, q, clusterID); err != nil || !found {
-			return err
-		}
-		if rows, err = q.ListApplyRequests(ctx, clusterID); err != nil {
-			return err
-		}
-		if err := names.readApply(ctx, q, rows); err != nil {
-			return err
-		}
-		machines, err = machineIDs(ctx, q, clusterID)
-		return err
-	})
-	return rows, machines, names, found, err
-}
-
-// readApply looks up the users who asked for or canceled rows.
-func (n userNames) readApply(ctx context.Context, q store.Queries, rows []store.ApplyRequest) error {
-	for _, r := range rows {
-		if err := n.read(ctx, q, &server.Actor{Kind: server.ActorKind(r.RequestedByKind), Id: store.StringPtr(r.RequestedByID)}); err != nil {
-			return err
-		}
-		if r.CanceledByKind.Valid {
-			if err := n.read(ctx, q, &server.Actor{Kind: server.ActorKind(r.CanceledByKind.String), Id: store.StringPtr(r.CanceledByID)}); err != nil {
-				return err
+// applyPage cuts the page of a list of requests from their heads: filtered
+// by the state shown at now, sorted and cut by what a head holds. Only the
+// page's requests are read whole, with their machines and logs. bad is what
+// is wrong with the cursor.
+func (s *Server) applyPage(ctx context.Context, q store.Queries, heads []store.ApplyRequestHead, states *[]server.ApplyRequestState, now time.Time,
+	spec sortSpec[store.ApplyRequestHead], sig string, after *string, size *int32) (items []server.ApplyRequest, next *string, bad, err error) {
+	if states != nil {
+		heads = slices.DeleteFunc(heads, func(h store.ApplyRequestHead) bool {
+			state, _, _, _ := applyDue(store.ApplyRequest{State: h.State, CreatedAt: h.CreatedAt, SentAt: h.SentAt, HeardAt: h.HeardAt}, now, s.applyLostAfter())
+			return !contains(*states, server.ApplyRequestState(state))
+		})
+	}
+	page, next, bad := paginate(heads, func(h store.ApplyRequestHead) string { return h.ID }, spec, sig, after, size)
+	if bad != nil {
+		return nil, nil, bad, nil
+	}
+	machines := map[string]map[string]bool{}
+	names := userNames{}
+	for _, h := range page {
+		if machines[h.ClusterID] == nil {
+			if machines[h.ClusterID], err = machineIDs(ctx, q, h.ClusterID); err != nil {
+				return nil, nil, nil, err
 			}
 		}
+		v, err := s.readApply(ctx, q, h.ID, now, machines[h.ClusterID], names)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		items = append(items, v)
 	}
-	return nil
+	return items, next, nil, nil
 }
 
-// named sets the names of a request's actors from names.
-func named(v *server.ApplyRequest, names userNames) {
-	names.fill(&v.RequestedBy)
-	names.fill(v.CanceledBy)
+// readApply reads one request whole, as the API shows it at now, with the
+// names of the users who asked for it or canceled it.
+func (s *Server) readApply(ctx context.Context, q store.Queries, id string, now time.Time, machines map[string]bool, names userNames) (server.ApplyRequest, error) {
+	r, err := q.GetApplyRequest(ctx, id)
+	if err != nil {
+		return server.ApplyRequest{}, err
+	}
+	v, err := applyView(r, now, s.applyLostAfter(), machines)
+	if err != nil {
+		return v, err
+	}
+	for _, a := range []*server.Actor{&v.RequestedBy, v.CanceledBy} {
+		if err := names.read(ctx, q, a); err != nil {
+			return v, err
+		}
+		names.fill(a)
+	}
+	return v, nil
 }
 
-var applySorts = map[server.ApplyRequestSort]sortSpec[server.ApplyRequest]{
-	server.ApplyRequestSortCreatedAt:      {key: func(r server.ApplyRequest) string { return r.CreatedAt.UTC().Format(sortableTime) }},
-	server.ApplyRequestSortMinusCreatedAt: {key: func(r server.ApplyRequest) string { return r.CreatedAt.UTC().Format(sortableTime) }, desc: true},
+var applySorts = map[server.ApplyRequestSort]sortSpec[store.ApplyRequestHead]{
+	server.ApplyRequestSortCreatedAt:      {key: applyCreated},
+	server.ApplyRequestSortMinusCreatedAt: {key: applyCreated, desc: true},
+}
+
+func applyCreated(h store.ApplyRequestHead) string {
+	return store.Time(h.CreatedAt).UTC().Format(sortableTime)
 }
 
 const sortableTime = "2006-01-02T15:04:05.000000Z"
@@ -1114,29 +1161,30 @@ func (s *Server) ListApplyRequests(ctx context.Context, req server.ListApplyRequ
 	if !ok {
 		return server.ListApplyRequests400ApplicationProblemPlusJSONResponse(problem(400, "unknown sort")), nil
 	}
-	rows, machines, names, found, err := s.applyRows(ctx, req.ClusterId)
-	if err != nil {
-		return nil, err
-	}
-	if !found {
-		return server.ListApplyRequests404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
-	}
-	now := s.now()
-	var items []server.ApplyRequest
-	for _, r := range rows {
-		v, err := applyView(r, now, s.applyLostAfter(), machines)
+	var (
+		found bool
+		page  []server.ApplyRequest
+		next  *string
+		bad   error
+	)
+	err := s.store.Read(ctx, func(q store.Queries) (err error) {
+		if found, err = clusterExists(ctx, q, req.ClusterId); err != nil || !found {
+			return err
+		}
+		heads, err := q.ListApplyRequestHeads(ctx, req.ClusterId)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		named(&v, names)
-		if p.State != nil && !contains(*p.State, v.State) {
-			continue
-		}
-		items = append(items, v)
-	}
-	page, next, err := paginate(items, func(r server.ApplyRequest) string { return r.Id }, spec, signature(p, req.ClusterId), p.Cursor, p.PageSize)
-	if err != nil {
-		return server.ListApplyRequests400ApplicationProblemPlusJSONResponse(problem(400, err.Error())), nil
+		page, next, bad, err = s.applyPage(ctx, q, heads, p.State, s.now(), spec, signature(p, req.ClusterId), p.Cursor, p.PageSize)
+		return err
+	})
+	switch {
+	case err != nil:
+		return nil, err
+	case !found:
+		return server.ListApplyRequests404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
+	case bad != nil:
+		return server.ListApplyRequests400ApplicationProblemPlusJSONResponse(problem(400, bad.Error())), nil
 	}
 	return server.ListApplyRequests200JSONResponse{Items: nonNil(page), NextCursor: next}, nil
 }
@@ -1168,10 +1216,13 @@ func (s *Server) ListFleetApplyRequests(ctx context.Context, req server.ListFlee
 	if !ok {
 		return server.ListFleetApplyRequests400ApplicationProblemPlusJSONResponse(problem(400, "unknown sort")), nil
 	}
-	var rows []store.ApplyRequest
-	machines := map[string]map[string]bool{}
-	names := userNames{}
+	var (
+		page []server.ApplyRequest
+		next *string
+		bad  error
+	)
 	err := s.store.Read(ctx, func(q store.Queries) error {
+		var heads []store.ApplyRequestHead
 		if onlyOpen(p.State) {
 			open, err := q.ListOpenApplyRequests(ctx)
 			if err != nil {
@@ -1179,7 +1230,7 @@ func (s *Server) ListFleetApplyRequests(ctx context.Context, req server.ListFlee
 			}
 			for _, r := range open {
 				if canSee(ctx, r.ClusterID) {
-					rows = append(rows, r)
+					heads = append(heads, store.ApplyRequestHead{ID: r.ID, ClusterID: r.ClusterID, State: r.State, CreatedAt: r.CreatedAt, SentAt: r.SentAt, HeardAt: r.HeardAt})
 				}
 			}
 		} else {
@@ -1191,44 +1242,22 @@ func (s *Server) ListFleetApplyRequests(ctx context.Context, req server.ListFlee
 				if !canSee(ctx, c.ID) {
 					continue
 				}
-				of, err := q.ListApplyRequests(ctx, c.ID)
+				of, err := q.ListApplyRequestHeads(ctx, c.ID)
 				if err != nil {
 					return err
 				}
-				rows = append(rows, of...)
+				heads = append(heads, of...)
 			}
 		}
-		for _, r := range rows {
-			if _, ok := machines[r.ClusterID]; ok {
-				continue
-			}
-			ids, err := machineIDs(ctx, q, r.ClusterID)
-			if err != nil {
-				return err
-			}
-			machines[r.ClusterID] = ids
-		}
-		return names.readApply(ctx, q, rows)
+		var err error
+		page, next, bad, err = s.applyPage(ctx, q, heads, p.State, s.now(), spec, signature(p), p.Cursor, p.PageSize)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	now := s.now()
-	var items []server.ApplyRequest
-	for _, r := range rows {
-		v, err := applyView(r, now, s.applyLostAfter(), machines[r.ClusterID])
-		if err != nil {
-			return nil, err
-		}
-		named(&v, names)
-		if p.State != nil && !contains(*p.State, v.State) {
-			continue
-		}
-		items = append(items, v)
-	}
-	page, next, err := paginate(items, func(r server.ApplyRequest) string { return r.Id }, spec, signature(p), p.Cursor, p.PageSize)
-	if err != nil {
-		return server.ListFleetApplyRequests400ApplicationProblemPlusJSONResponse(problem(400, err.Error())), nil
+	if bad != nil {
+		return server.ListFleetApplyRequests400ApplicationProblemPlusJSONResponse(problem(400, bad.Error())), nil
 	}
 	return server.ListFleetApplyRequests200JSONResponse{Items: nonNil(page), NextCursor: next}, nil
 }
@@ -1243,24 +1272,31 @@ func contains[T comparable](list []T, v T) bool {
 }
 
 // GetApplyRequest reads one request of a cluster.
-func (s *Server) GetApplyRequest(ctx context.Context, req server.GetApplyRequestRequestObject) (server.GetApplyRequestResponseObject, error) {
-	rows, machines, names, found, err := s.applyRows(ctx, req.ClusterId)
+func (s *Server) GetApplyRequest(ctx context.Context, req server.GetApplyRequestRequestObject) (resp server.GetApplyRequestResponseObject, err error) {
+	resp = server.GetApplyRequest404ApplicationProblemPlusJSONResponse(problem(404, "no such apply request"))
+	err = s.store.Read(ctx, func(q store.Queries) error {
+		r, err := requestOf(ctx, q, req.ClusterId, req.Id)
+		if err != nil || r == nil {
+			return err
+		}
+		machines, err := machineIDs(ctx, q, req.ClusterId)
+		if err != nil {
+			return err
+		}
+		v, err := applyView(*r, s.now(), s.applyLostAfter(), machines)
+		if err != nil {
+			return err
+		}
+		if err := nameRequest(ctx, q, &v); err != nil {
+			return err
+		}
+		resp = server.GetApplyRequest200JSONResponse(v)
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	if found {
-		for _, r := range rows {
-			if r.ID == req.Id {
-				v, err := applyView(r, s.now(), s.applyLostAfter(), machines)
-				if err != nil {
-					return nil, err
-				}
-				named(&v, names)
-				return server.GetApplyRequest200JSONResponse(v), nil
-			}
-		}
-	}
-	return server.GetApplyRequest404ApplicationProblemPlusJSONResponse(problem(404, "no such apply request")), nil
+	return resp, nil
 }
 
 // CancelApplyRequest cancels a request: at once when the agent has not

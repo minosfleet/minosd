@@ -311,6 +311,19 @@ type ApplyRequest struct {
 	BoundReads     sql.NullString
 }
 
+// ApplyRequestHead is what a list of requests is filtered, sorted and cut
+// by. It is a few bytes, where the machines of a request with their logs are
+// hundreds of kilobytes for a large cluster: a list reads those of its page
+// only.
+type ApplyRequestHead struct {
+	ID        string
+	ClusterID string
+	State     string
+	CreatedAt int64
+	SentAt    sql.NullInt64
+	HeardAt   sql.NullInt64
+}
+
 // ApplyRequestsKept is how many requests of a cluster the store keeps: a
 // new one deletes the oldest ended ones beyond it.
 const ApplyRequestsKept = 100
@@ -1170,6 +1183,9 @@ type Queries interface {
 	GetApplyRequest(ctx context.Context, id string) (ApplyRequest, error)
 	// ListApplyRequests lists a cluster's requests, the oldest first.
 	ListApplyRequests(ctx context.Context, clusterID string) ([]ApplyRequest, error)
+	// ListApplyRequestHeads lists the heads of a cluster's requests, the
+	// oldest first.
+	ListApplyRequestHeads(ctx context.Context, clusterID string) ([]ApplyRequestHead, error)
 	// ListOpenApplyRequests lists the requests of every cluster that are
 	// pending, sent or running, the oldest first.
 	ListOpenApplyRequests(ctx context.Context) ([]ApplyRequest, error)

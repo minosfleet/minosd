@@ -37,3 +37,6 @@ whether a change came through the hub. Talos's schema, already embedded
 
 Later: 2026-12-08, upgrade requests are entries too and own the image
 changes they made ([ADR-0122](0122-upgrades-in-the-history.md)).
+
+Later: 2026-12-22: the logs of apply requests are read for the page alone;
+of the others the machines and their times.

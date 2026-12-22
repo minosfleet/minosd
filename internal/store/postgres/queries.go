@@ -93,6 +93,11 @@ func (a queries) ListApplyRequests(ctx context.Context, clusterID string) ([]sto
 	return many(r, err, func(r db.ApplyRequest) store.ApplyRequest { return store.ApplyRequest(r) })
 }
 
+func (a queries) ListApplyRequestHeads(ctx context.Context, clusterID string) ([]store.ApplyRequestHead, error) {
+	r, err := a.q.ListApplyRequestHeads(ctx, clusterID)
+	return many(r, err, func(r db.ListApplyRequestHeadsRow) store.ApplyRequestHead { return store.ApplyRequestHead(r) })
+}
+
 func (a queries) ListOpenApplyRequests(ctx context.Context) ([]store.ApplyRequest, error) {
 	r, err := a.q.ListOpenApplyRequests(ctx)
 	return many(r, err, func(r db.ApplyRequest) store.ApplyRequest { return store.ApplyRequest(r) })
