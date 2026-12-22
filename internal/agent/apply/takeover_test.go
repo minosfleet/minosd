@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -59,7 +60,7 @@ func TestATakeoverKeepsThePendingTryOfTheRequest(t *testing.T) {
 	r, last := abandonedAt(t, c, 1)
 	wantOutcome(t, c, r, "worker-a failed canceled", "worker-b skipped canceled")
 	wantApplies(t, c, "worker-a try")
-	if at, _, w := lastTry(last[0].Steps, DefaultApplyTimeout); at.IsZero() || w <= 0 {
+	if at, _, w := lastTry(last[0], DefaultApplyTimeout); at.IsZero() || w <= 0 {
 		t.Fatalf("the last report has no time for the try: %+v", last[0].Steps)
 	}
 	r = takenOver(t, c, last)
@@ -814,7 +815,7 @@ func TestATakeoverNeverKeepsALateAnsweredTryPastItsWindow(t *testing.T) {
 func TestTheStepBeforeATryIsNotedBeforeItIsSent(t *testing.T) {
 	c := newCluster(t, "1.13", "worker")
 	last, began := leftWithDefaults(t, c, 20*time.Second)
-	at, begun, window := lastTry(last[0].Steps, DefaultApplyTimeout)
+	at, begun, window := lastTry(last[0], DefaultApplyTimeout)
 	if begun.IsZero() || begun.After(began) || began.Sub(begun) > time.Second || !at.After(began) || window != DefaultWindow {
 		t.Errorf("the try began at %s; its log gives %s, answered %s, window %s", began, begun, at, window)
 	}
@@ -868,11 +869,13 @@ func TestAHaltedTakeoverAsksBeforeItKeepsATry(t *testing.T) {
 // is overwritten, never the other way round.
 func TestATryLeftToItsWindowOnAMachineThatKeptNothingSinceItsBoot(t *testing.T) {
 	for name, tc := range map[string]struct {
-		changed bool
-		want    string
+		changed, unread bool
+		want            string
 	}{
-		"taken back by Talos":     {want: "worker-a rolledBack canceled"},
-		"changed by someone else": {changed: true, want: "worker-a failed overwritten"},
+		"taken back by Talos":                    {want: "worker-a rolledBack canceled"},
+		"changed by someone else":                {changed: true, want: "worker-a failed overwritten"},
+		"what it keeps is not read":              {unread: true, want: "worker-a failed rollbackNotSeen"},
+		"changed, and what it keeps is not read": {changed: true, unread: true, want: "worker-a failed rollbackNotSeen"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := newCluster(t, "1.13", "worker")
@@ -894,6 +897,14 @@ func TestATryLeftToItsWindowOnAMachineThatKeptNothingSinceItsBoot(t *testing.T) 
 						c.mu.Unlock()
 					}
 					return err
+				}
+				if tc.unread {
+					// The first stored read is the takeover's own.
+					open, reads := cfg.Open, 0
+					cfg.Open = func(ctx context.Context) (Talos, error) {
+						tl, err := open(ctx)
+						return storedUnread{tl, &reads}, err
+					}
 				}
 			})
 			r := e.RunBatched(ctx, []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Last: last}, nil)
@@ -926,31 +937,114 @@ func TestTheTimeOfATryIsTheLastOnes(t *testing.T) {
 	at := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 	about := LogStep{Kind: StepReadAgain, Outcome: OutcomeDone, At: at}
 	sent := LogStep{Kind: StepSentTry, Outcome: OutcomeDone, At: at.Add(time.Second), Seconds: 150}
+	read := LogStep{Kind: StepReadConfig, Outcome: OutcomeDone, At: at}
 	back := LogStep{Kind: StepRolledBack, Outcome: OutcomeDone, At: at.Add(3 * time.Minute)}
 	failed := func(why Reason) LogStep {
 		return LogStep{Kind: StepSentTry, Outcome: OutcomeFailed, Reason: why, At: at.Add(5 * time.Minute), Seconds: 150}
 	}
 	for name, tc := range map[string]struct {
-		steps []LogStep
-		known bool
-		tries int
+		steps   []LogStep
+		leftOut int
+		known   bool
+		tries   int
 	}{
-		"answered":                         {[]LogStep{about, sent}, true, 1},
-		"judged by a takeover since":       {[]LogStep{about, sent, {Kind: StepReadConfig, Outcome: OutcomeDone, At: at}}, true, 1},
-		"about to be sent":                 {[]LogStep{about}, false, 1},
-		"a second one about to be sent":    {[]LogStep{about, sent, back, about}, false, 2},
-		"the second one's answer lost":     {[]LogStep{about, sent, back, about, failed(ReasonAnswerLost)}, false, 2},
-		"called off at the second one":     {[]LogStep{about, sent, back, about, failed(ReasonCanceled)}, false, 2},
-		"Talos was busy, and then took it": {[]LogStep{about, failed(ReasonLocked), about, sent}, true, 1},
+		"answered":                         {[]LogStep{about, sent}, 0, true, 1},
+		"judged by a takeover since":       {[]LogStep{about, sent, read}, 0, true, 1},
+		"about to be sent":                 {[]LogStep{about}, 0, false, 1},
+		"a second one about to be sent":    {[]LogStep{about, sent, back, about}, 0, false, 2},
+		"the first one never answered":     {[]LogStep{about, read, about, sent}, 0, true, 2},
+		"neither answered":                 {[]LogStep{about, read, about}, 0, false, 2},
+		"the second one's answer lost":     {[]LogStep{about, sent, back, about, failed(ReasonAnswerLost)}, 0, false, 2},
+		"an answer lost, its start unsaid": {[]LogStep{about, sent, back, failed(ReasonAnswerLost)}, 0, false, 2},
+		"called off at the second one":     {[]LogStep{about, sent, back, about, failed(ReasonCanceled)}, 0, false, 2},
+		"Talos was busy, and then took it": {[]LogStep{about, failed(ReasonLocked), about, sent}, 0, true, 1},
+		"steps left out since":             {[]LogStep{about, sent, back}, 3, false, 2},
+		"steps left out before it":         {[]LogStep{about, back, sent}, 3, true, 2},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, begun, window := lastTry(tc.steps, 30*time.Second)
-			if !got.IsZero() != tc.known || tc.known && (!begun.Equal(at) || window != 150*time.Second) {
+			got, begun, window := lastTry(MachineResult{Steps: tc.steps, StepsLeftOut: tc.leftOut}, 30*time.Second)
+			if !got.IsZero() != tc.known || tc.known && (begun.IsZero() || window != 150*time.Second) {
 				t.Errorf("the try's time: %v begun %v window %v", got, begun, window)
 			}
-			if n := tryTimes(MachineResult{Steps: tc.steps}); n != tc.tries {
+			if n := tryTimes(MachineResult{Steps: tc.steps, StepsLeftOut: tc.leftOut}); n != tc.tries {
 				t.Errorf("%d tries, want %d", n, tc.tries)
 			}
 		})
 	}
+}
+
+// storedUnread is a machine whose kept configuration is read once and then
+// no more.
+type storedUnread struct {
+	Talos
+	reads *int
+}
+
+func (s storedUnread) StoredConfig(ctx context.Context, a string) ([]byte, bool, error) {
+	if *s.reads++; *s.reads > 1 {
+		return nil, false, errors.New("the fake does not answer")
+	}
+	return s.Talos.StoredConfig(ctx, a)
+}
+
+// The same machine judged and found well, its try gone right before it is
+// kept: a reboot took it back, or someone else kept another configuration.
+func TestAKeepOnAMachineThatKeptNothingSinceItsBoot(t *testing.T) {
+	for name, tc := range map[string]struct {
+		changed bool
+		want    string
+	}{
+		"rebooted":                {want: "worker-a rolledBack windowExpired"},
+		"changed by someone else": {changed: true, want: "worker-a failed overwritten"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newCluster(t, "1.13", "worker")
+			n := c.byHost("worker-a")
+			was := n.active
+			_, last := abandonedAt(t, c, 1)
+			gone := false
+			e := c.engineWith(t, &events{}, func(cfg *Config) {
+				long(cfg)
+				cfg.Key = hubKey
+				cfg.Sleep = func(ctx context.Context, d time.Duration) error {
+					err := c.clock.Sleep(ctx, d)
+					if !gone {
+						gone = true
+						c.mu.Lock()
+						n.active, n.tryUntil, n.activeVersion = was, time.Time{}, 1
+						if tc.changed {
+							n.active, n.stored, n.keptRes = n.other, n.other, true
+						}
+						c.mu.Unlock()
+					}
+					return err
+				}
+			})
+			r := e.RunBatched(context.Background(), []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Last: last, Values: c.sysctlValues(t)}, nil)
+			wantOutcome(t, c, r, tc.want)
+			wantApplies(t, c, "worker-a try")
+		})
+	}
+}
+
+// A try whose session was gone before its answer counts for every later
+// session: a machine is tried twice at most, whoever takes the run over.
+func TestATryNeverAnsweredCountsForTheThirdSession(t *testing.T) {
+	c := newCluster(t, "1.13", "worker")
+	c.byHost("worker-a").keptRes = true
+	_, last := abandonedAt(t, c, 1)
+	i := slices.IndexFunc(last[0].Steps, func(s LogStep) bool { return s.Kind == StepReadAgain && s.Outcome == OutcomeDone })
+	last[0].Steps = last[0].Steps[:i+1]
+	ctx, gone := context.WithCancelCause(context.Background())
+	defer gone(nil)
+	c.abandon, c.cancelAt = gone, len(c.applies)+1
+	e := c.engineWith(t, &events{}, func(cfg *Config) { long(cfg); cfg.Key = hubKey })
+	last = e.RunBatched(ctx, []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Last: last, Values: c.sysctlValues(t)}, nil).Machines
+	c.abandon, c.cancelAt = nil, 0
+	wantApplies(t, c, "worker-a try", "worker-a try")
+	lagging(c, last, "worker-a")
+	c.clock.Sleep(context.Background(), 3*time.Hour) //nolint:errcheck // the test's clock
+	r := takenOver(t, c, last)
+	wantOutcome(t, c, r, "worker-a rolledBack windowExpired")
+	wantApplies(t, c, "worker-a try", "worker-a try")
 }
