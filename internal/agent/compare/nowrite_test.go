@@ -95,7 +95,7 @@ var compareCalls = map[string]string{
 	"github.com/minosfleet/minosd/internal/talosbase.Difference":                      "computes a difference in memory",
 	"github.com/minosfleet/minosd/internal/talosbase.MarshalKeepingText":              "writes YAML in memory",
 	"github.com/minosfleet/minosd/internal/talosbase.Text":                            "writes settings as text in memory",
-	"github.com/minosfleet/minosd/internal/intent/wholeimport.Compare":                "compares two texts in memory",
+	"github.com/minosfleet/minosd/internal/intent/wholeimport.CompareHeld":            "compares two texts in memory",
 	"github.com/minosfleet/minosd/internal/intent/settingsmerge.Merge":                "merges settings texts in memory",
 	"github.com/minosfleet/minosd/internal/intent/settingsmerge.ValueAt":              "reads a YAML mapping in memory",
 	"github.com/minosfleet/minosd/internal/intent/settingsmerge.ListKey":              "names a path, text",

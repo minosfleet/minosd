@@ -233,7 +233,10 @@ func long(cfg *Config) { cfg.Window, cfg.RestartWindow = time.Hour, 2*time.Hour 
 
 func batched(t *testing.T, c *cluster, b Batch, proceed func(context.Context) error) Report {
 	t.Helper()
-	e := c.engineWith(t, &events{}, long)
+	if b.Last != nil && b.Values == nil {
+		b.Values = c.sysctlValues(t)
+	}
+	e := c.engineWith(t, &events{}, func(cfg *Config) { long(cfg); cfg.Key = hubKey })
 	return e.RunBatched(context.Background(), []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, b, proceed)
 }
 

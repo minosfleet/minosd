@@ -128,7 +128,8 @@ type cluster struct {
 	clock   *clock
 	nodes   map[string]*fnode
 	order   []string
-	applies []string // "addr mode"
+	was     map[string][]byte // what each machine held when the cluster was made
+	applies []string          // "addr mode"
 	openErr error
 	// opensLeft, when above zero, is how many opens answer before openErr
 	// is given: an API that goes away during a rollout.
@@ -626,7 +627,7 @@ func genConfig(t *testing.T, line string, cp bool) []byte {
 // newCluster is a cluster of the line, its machines given as "cp" and
 // "worker" in the order the member list names them.
 func newCluster(t *testing.T, line string, kinds ...string) *cluster {
-	c := &cluster{t: t, clock: &clock{now: time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)}, nodes: map[string]*fnode{}}
+	c := &cluster{t: t, clock: &clock{now: time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)}, nodes: map[string]*fnode{}, was: map[string][]byte{}}
 	for i, k := range kinds {
 		cp := k == "cp"
 		addr := netip.AddrFrom4([4]byte{10, 99, 0, byte(10 + i)}).String()
@@ -638,6 +639,7 @@ func newCluster(t *testing.T, line string, kinds ...string) *cluster {
 		c.nodes[addr] = &fnode{addr: addr, hostname: host, tag: tags[line], cp: cp, active: raw, stored: raw, podVersion: 7, activeVersion: 1,
 			other: patched(t, raw, "machine:\n  nodeAnnotations:\n    by-another: \"1\"\n")}
 		c.order = append(c.order, addr)
+		c.was[addr] = raw
 	}
 	return c
 }

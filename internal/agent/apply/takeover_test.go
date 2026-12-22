@@ -569,6 +569,7 @@ func lateTakeover(t *testing.T, ctx context.Context, ev *events, ask func(*clust
 	last[2].State, last[2].Reason, last[2].Steps = Pending, "", nil
 	c.clock.Sleep(context.Background(), time.Minute) //nolint:errcheck // the test's clock
 	e := c.engineWith(t, ev, func(cfg *Config) {
+		cfg.Key = hubKey
 		cfg.Sleep = func(ctx context.Context, d time.Duration) error {
 			err := c.clock.Sleep(ctx, d)
 			if slept != nil {
@@ -577,7 +578,7 @@ func lateTakeover(t *testing.T, ctx context.Context, ev *events, ask func(*clust
 			return err
 		}
 	})
-	r := e.RunBatched(ctx, []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Last: last}, func(context.Context) error { return ask(c) })
+	r := e.RunBatched(ctx, []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Last: last, Values: c.sysctlValues(t)}, func(context.Context) error { return ask(c) })
 	return c, r
 }
 
@@ -742,7 +743,11 @@ func TestATakeoverConfirmsABatchLeftUnderItsTries(t *testing.T) {
 
 func defaults(t *testing.T, c *cluster, ctx context.Context, last []MachineResult) Report {
 	t.Helper()
-	return c.engineWith(t, &events{}, func(*Config) {}).RunBatched(ctx, []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Last: last}, nil)
+	b := Batch{Last: last}
+	if last != nil {
+		b.Values = c.sysctlValues(t)
+	}
+	return c.engineWith(t, &events{}, func(cfg *Config) { cfg.Key = hubKey }).RunBatched(ctx, []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, b, nil)
 }
 
 // leftWithDefaults leaves a run with the engine's own times under its

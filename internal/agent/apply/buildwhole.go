@@ -515,6 +515,11 @@ type want struct {
 	values *valuesBound
 }
 
+// compared says whether the machine is held to what it held when the request
+// was made or planned: to its whole configuration or to the values at the
+// paths that differ.
+func (w want) compared() bool { return w.read != nil || w.values != nil }
+
 // valuesBound is a machine's binding to the values it was compared with.
 type valuesBound struct {
 	addr, digest string
