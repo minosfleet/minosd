@@ -217,6 +217,19 @@ func (q *Queries) InsertUpgradeRequest(ctx context.Context, arg InsertUpgradeReq
 	return err
 }
 
+const lastTalosUpgradeEnd = `-- name: LastTalosUpgradeEnd :one
+SELECT ended_at FROM upgrade_requests
+WHERE cluster_id = $1 AND kind = 'talos' AND started_at IS NOT NULL AND ended_at IS NOT NULL
+ORDER BY ended_at DESC LIMIT 1
+`
+
+func (q *Queries) LastTalosUpgradeEnd(ctx context.Context, clusterID string) (sql.NullInt64, error) {
+	row := q.db.QueryRowContext(ctx, lastTalosUpgradeEnd, clusterID)
+	var ended_at sql.NullInt64
+	err := row.Scan(&ended_at)
+	return ended_at, err
+}
+
 const listHeldUpgradeRequestsOfCluster = `-- name: ListHeldUpgradeRequestsOfCluster :many
 SELECT id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines, resume_asked, agent_ended, cancel_at, frozen_machines, resumed, takeover_sent, pause_held, schematic, schematic_override, revision, refused_because, pause_after_each_step, without_pauses, next_machine, next_part, manifests, handed_over_epoch, paused_for, pod_deletions, resume_picks, paused_at FROM upgrade_requests
 WHERE cluster_id = $1 AND state IN ('done', 'failed', 'canceled') AND agent_ended = FALSE AND started_at IS NOT NULL

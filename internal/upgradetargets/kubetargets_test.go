@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/minosfleet/minosd/internal/api/server"
 )
@@ -13,7 +14,7 @@ import (
 // etcd healthy, its agent ready for upgrades of Kubernetes.
 func kube(k string) Cluster {
 	return Cluster{
-		ViewCurrent: true,
+		ViewCurrent: true, ObservedAt: time.Date(2026, 12, 21, 21, 9, 0, 0, time.UTC),
 		Machines: []Machine{
 			{ID: "cp-1", ControlPlane: true, Talos: "v1.14.5", Kubelet: k},
 			{ID: "cp-2", ControlPlane: true, Talos: "v1.14.5", Kubelet: k},
@@ -252,6 +253,20 @@ func TestKubernetesRule(t *testing.T) {
 		{"a kubelet not known", "v1.36.7", func() Cluster { c := kube("v1.35.2"); c.Machines[2].Kubelet = ""; return c }, nil, server.UpgradeRuleVersionsUnknown},
 		{"the pods not known", "v1.36.7", func() Cluster { c := kube("v1.35.2"); c.ComponentsKnown = false; return c }, nil, server.UpgradeRuleVersionsUnknown},
 		{"a Talos not known", "v1.36.7", func() Cluster { c := kube("v1.35.2"); c.Machines[2].Talos = ""; return c }, nil, server.UpgradeRuleVersionsUnknown},
+		{"a Talos read before its upgrade ended", "v1.37.3", func() Cluster { c := kube("v1.36.7"); c.TalosUpgradeEnded = c.ObservedAt.Add(time.Second); return c }, nil, server.UpgradeRuleVersionsUnknown},
+		{"a Talos reported just after its upgrade", "v1.37.3", func() Cluster {
+			c := kube("v1.36.7")
+			c.TalosUpgradeEnded = c.ObservedAt.Add(-59 * time.Second)
+			return c
+		}, nil, server.UpgradeRuleVersionsUnknown},
+		{"a Talos read since its upgrade", "v1.37.3", func() Cluster { c := kube("v1.36.7"); c.TalosUpgradeEnded = c.ObservedAt.Add(-time.Minute); return c }, nil, server.UpgradeRuleTalosNotSupported},
+		{"past the tables, read before its upgrade ended", "v1.36.7", func() Cluster {
+			c := kube("v1.35.2")
+			c.Machines[0].Talos = "v1.99.0"
+			c.TalosUpgradeEnded = c.ObservedAt
+			return c
+		}, nil, server.UpgradeRuleVersionsUnknown},
+		{"a supported Talos, read before its upgrade ended", "v1.36.7", func() Cluster { c := kube("v1.35.2"); c.TalosUpgradeEnded = c.ObservedAt; return c }, nil, ""},
 		{"not a version", "1.36", func() Cluster { return kube("v1.35.2") }, nil, server.UpgradeRuleVersionsUnknown},
 	} {
 		if got := KubernetesRule(c.target, c.c(), c.chosen); got != c.want {

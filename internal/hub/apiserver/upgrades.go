@@ -801,11 +801,19 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("an agent update of the cluster is not finished: its agent's pod is about to be replaced", server.UpgradeConflictAgentUpdateOpen))
 			return nil
 		}
-		if kube {
-			tc, _, err := s.targetsCluster(ctx, q, req.ClusterId, now)
-			if err != nil {
+		var tc upgradetargets.Cluster
+		if kube || !d.twoControlPlanes {
+			if tc, _, err = s.targetsCluster(ctx, q, req.ClusterId, now); err != nil {
 				return err
 			}
+		}
+		if !kube && !d.twoControlPlanes {
+			if rule := upgradetargets.TwoControlPlanesRule(tc); rule != "" {
+				resp = upgradeRefused(upgradetargets.TwoControlPlanesDetail, rule)
+				return nil
+			}
+		}
+		if kube {
 			var ids []string
 			if body.MachineIds != nil {
 				ids = *body.MachineIds

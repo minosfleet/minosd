@@ -770,7 +770,8 @@ model IntentLayerPath {
  * One saved version of a cluster's intent: a record of what the owner asked the hub for, kept by the
  * hub and never changed. Every save that gives the intent a new version (a create, and a replace
  * with another text) keeps one. The hub keeps the newest 100 versions of a cluster, the current one
- * among them; deleting the intent keeps them, deleting the cluster removes them. It is not the
+ * among them, and beside them the last two an apply left a machine holding; deleting the intent
+ * keeps them, deleting the cluster removes them. It is not the
  * cluster's configuration: what was applied lives in the cluster.
  */
 model ClusterIntentVersion {
@@ -912,7 +913,7 @@ interface ClusterIntentVersions {
 
   /**
    * Read one kept version with its text. A version the cluster never had, or one no longer kept
-   * (beyond the newest 100), gets 404. A kept text this hub refuses is read without its text and
+   * (beyond the newest 100 and the last two applied), gets 404. A kept text this hub refuses is read without its text and
    * digest, with the refused parts.
    */
   @operationId("getClusterIntentVersion")
@@ -1661,7 +1662,7 @@ enum IntentRevertRefusal {
 
   /**
    * No earlier apply request of another version left a machine holding it, or its version is not kept
-   * (beyond the newest 100): a revert would change no machine back.
+   * (beyond the newest 100 and the last two applied): a revert would change no machine back.
    */
   noEarlierVersion,
 

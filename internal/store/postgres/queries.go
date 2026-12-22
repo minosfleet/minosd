@@ -325,7 +325,7 @@ func (a queries) PutClusterIntent(ctx context.Context, i store.ClusterIntent) er
 	}); err != nil {
 		return wrap(err)
 	}
-	_, err = a.q.DeleteClusterIntentHistoryBeyond(ctx, db.DeleteClusterIntentHistoryBeyondParams{ClusterID: i.ClusterID, Keep: store.IntentVersionsKept})
+	_, err = a.q.DeleteClusterIntentHistoryBeyond(ctx, db.DeleteClusterIntentHistoryBeyondParams{ClusterID: i.ClusterID, Keep: store.IntentVersionsKept, KeepHeld: store.IntentVersionsHeldKept})
 	return wrap(err)
 }
 
@@ -971,6 +971,11 @@ func (a queries) ListUpgradeRequests(ctx context.Context, clusterID string) ([]s
 func (a queries) ListOpenUpgradeRequestsOfCluster(ctx context.Context, clusterID string) ([]store.UpgradeRequest, error) {
 	r, err := a.q.ListOpenUpgradeRequestsOfCluster(ctx, clusterID)
 	return many(r, err, func(r db.UpgradeRequest) store.UpgradeRequest { return store.UpgradeRequest(r) })
+}
+
+func (a queries) LastTalosUpgradeEnd(ctx context.Context, clusterID string) (int64, error) {
+	r, err := a.q.LastTalosUpgradeEnd(ctx, clusterID)
+	return r.Int64, wrap(err)
 }
 
 func (a queries) ListOpenUpgradeRequests(ctx context.Context) ([]store.UpgradeRequest, error) {

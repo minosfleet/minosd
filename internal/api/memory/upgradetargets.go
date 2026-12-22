@@ -111,5 +111,10 @@ func (s *Server) targetsClusterOf(clusterID string, cl *server.Cluster) upgradet
 	if cl.Observed != nil {
 		c.ObservedAt = cl.Observed.ObservedAt
 	}
+	for _, r := range s.upgradeRequests {
+		if r.ClusterId == clusterID && r.Kind == server.UpgradeKindTalos && r.StartedAt != nil && r.EndedAt != nil && r.EndedAt.After(c.TalosUpgradeEnded) {
+			c.TalosUpgradeEnded = *r.EndedAt
+		}
+	}
 	return c
 }

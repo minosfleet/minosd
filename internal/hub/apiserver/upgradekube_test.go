@@ -148,6 +148,54 @@ func TestTheKubernetesRulesOfTheCreate(t *testing.T) {
 	}
 }
 
+// Right after a Talos upgrade the view still shows the Talos of before it:
+// a Kubernetes request the new Talos supports is not refused as not
+// supported, but as not read since. The next report settles it.
+func TestAKubernetesRequestRightAfterATalosUpgrade(t *testing.T) {
+	f := newUpFixture(t)
+	f.kubernetes = true
+	f.hello(true)
+	f.kubeView("v1.37.3")
+	f.clock = f.clock.Add(20 * time.Second)
+	f.write(func(q store.Queries) error {
+		at := sql.NullInt64{Int64: store.Micros(f.clock), Valid: true}
+		return q.InsertUpgradeRequest(f.ctx, store.UpgradeRequest{ID: "up-talos", ClusterID: "cl-1", Kind: "talos", ToVersion: "v1.14.7", DrainTimeoutSeconds: 600, State: "done",
+			RequestedByKind: "user", CreatedAt: at.Int64, UpdatedAt: at.Int64, StartedAt: at, EndedAt: at, AgentEnded: true, Machines: "[]"})
+	})
+	refused := func(want server.UpgradeCreateRule) {
+		t.Helper()
+		resp := f.createWith(kubeRequest("v1.38.0"))
+		if r, ok := resp.(server.CreateUpgradeRequest422ApplicationProblemPlusJSONResponse); !ok || r.Rule == nil || *r.Rule != want {
+			t.Errorf("%+v, want the rule %s", resp, want)
+		}
+	}
+	f.clock = f.clock.Add(9 * time.Second)
+	refused(server.UpgradeRuleVersionsUnknown)
+	f.clock = f.clock.Add(time.Minute)
+	f.kubeView("v1.37.3")
+	refused(server.UpgradeRuleTalosNotSupported)
+}
+
+// Two control planes are refused at the request, not after it was taken.
+func TestTwoControlPlanesAreRefusedAtTheRequest(t *testing.T) {
+	f := newUpFixture(t)
+	f.kubeView("v1.36.7")
+	f.write(func(q store.Queries) error {
+		id := MachineID("cl-1", "10.5.0.3")
+		if err := q.UpsertMachine(f.ctx, store.Machine{ID: id, ClusterID: "cl-1", Doc: `{"id":"` + id + `","role":"controlplane","addresses":["10.5.0.3"],"versions":{"talos":"v1.14.5"}}`}); err != nil {
+			return err
+		}
+		return q.UpsertClusterHealth(f.ctx, store.ClusterDoc{ClusterID: "cl-1", Doc: `{"etcdMembers":[{"memberId":"a","healthy":true},{"memberId":"b","healthy":true}]}`})
+	})
+	resp := f.createWith(func(*server.UpgradeRequestCreate) {})
+	if r, ok := resp.(server.CreateUpgradeRequest422ApplicationProblemPlusJSONResponse); !ok || r.Rule == nil || *r.Rule != server.UpgradeRuleTwoControlPlanes {
+		t.Errorf("%+v, want the rule twoControlPlanes", resp)
+	}
+	if _, ok := f.createWith(func(b *server.UpgradeRequestCreate) { b.AllowTwoControlPlanes = ptr(true) }).(server.CreateUpgradeRequest201JSONResponse); !ok {
+		t.Error("not made when it is allowed")
+	}
+}
+
 // A view that names no control plane (the hub writes worker for a role it
 // cannot tell) judges nothing: the targets say the path unknown and the
 // create is refused versionsUnknown, so nothing is offered.

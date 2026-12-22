@@ -34,6 +34,9 @@ type Cluster struct {
 	ViewCurrent bool
 	// ObservedAt is when the view was reported; zero when never.
 	ObservedAt time.Time
+	// TalosUpgradeEnded is when the last run of a Talos upgrade ended;
+	// zero when none the hub keeps did.
+	TalosUpgradeEnded time.Time
 
 	Machines []Machine
 	// Etcd are the cluster's etcd members as its view shows them.

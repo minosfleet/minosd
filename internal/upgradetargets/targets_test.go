@@ -128,6 +128,32 @@ func TestEtcdCheck(t *testing.T) {
 	wantCheck(t, "no member reported", EtcdCheck(none), server.UpgradeCheckUnknown, server.UpgradeCheckReasonNotReported, -1)
 }
 
+// A request that does not allow two control planes is refused when the view
+// is current and both the machines and the etcd members are two.
+func TestTwoControlPlanesRule(t *testing.T) {
+	two := three()
+	two.Machines, two.Etcd = two.Machines[1:], two.Etcd[1:]
+	stale, unsure, none := two, two, two
+	stale.ViewCurrent = false
+	unsure.Etcd = three().Etcd
+	none.Etcd = nil
+	for _, c := range []struct {
+		name string
+		c    Cluster
+		want server.UpgradeCreateRule
+	}{
+		{"two", two, server.UpgradeRuleTwoControlPlanes},
+		{"three", three(), ""},
+		{"an old view", stale, ""},
+		{"three members: a role not told", unsure, ""},
+		{"no member reported", none, ""},
+	} {
+		if got := TwoControlPlanesRule(c.c); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
 // A view of an earlier time is not judged: path, Kubernetes and etcd are
 // unknown while the agent does not report.
 func TestAViewNotCurrentIsNotJudged(t *testing.T) {

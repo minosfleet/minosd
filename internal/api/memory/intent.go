@@ -24,6 +24,10 @@ func intentProblem(status int, detail string) server.IntentProblem {
 // test trims both at the same number.
 const intentVersionsKept = 100
 
+// intentVersionsHeldKept is how many versions are kept beside those, the
+// last an apply left a machine holding (store.IntentVersionsHeldKept).
+const intentVersionsHeldKept = 2
+
 func intentLocation(clusterID string) string { return apiPrefix + "/clusters/" + clusterID + "/intent" }
 
 // saveIntent makes the next version of a cluster's intent from an accepted
@@ -100,10 +104,31 @@ func (s *Server) saveIntentCovering(clusterID, text string, form server.IntentFo
 		Layers: &layers, MachineIds: covers,
 	})
 	if n := len(kept) - intentVersionsKept; n > 0 {
-		kept = slices.Delete(kept, 0, n)
+		held := s.lastHeldVersions(clusterID)
+		newest := slices.Clone(kept[n:])
+		kept = append(slices.DeleteFunc(kept[:n:n], func(v server.ClusterIntentVersion) bool { return !slices.Contains(held, v.Version) }), newest...)
 	}
 	s.intentHistory[clusterID] = kept
 	return in
+}
+
+// lastHeldVersions are the last versions an apply left a machine of the
+// cluster holding, the newest apply first.
+func (s *Server) lastHeldVersions(clusterID string) []int64 {
+	var of []*server.ApplyRequest
+	for _, r := range s.applyRequests {
+		if r.ClusterId == clusterID && (r.State == server.ApplyDone || slices.ContainsFunc(r.Machines, func(m server.MachineApplyProgress) bool { return m.State == server.MachineApplyConfirmed })) {
+			of = append(of, r)
+		}
+	}
+	slices.SortFunc(of, func(a, b *server.ApplyRequest) int { return b.CreatedAt.Compare(a.CreatedAt) })
+	var out []int64
+	for _, r := range of {
+		if len(out) < intentVersionsHeldKept && !slices.Contains(out, r.IntentVersion) {
+			out = append(out, r.IntentVersion)
+		}
+	}
+	return out
 }
 
 // CreateClusterIntent declares a cluster's intent.

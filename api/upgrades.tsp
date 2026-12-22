@@ -924,7 +924,8 @@ model UpgradeRequestCreate {
     "UpgradeRuleWouldDowngrade",
     "UpgradeRuleSkipsMinor",
     "UpgradeRuleTalosNotSupported",
-    "UpgradeRuleVersionsUnknown"
+    "UpgradeRuleVersionsUnknown",
+    "UpgradeRuleTwoControlPlanes"
   ]
 )
 enum UpgradeCreateRule {
@@ -975,9 +976,17 @@ enum UpgradeCreateRule {
   /**
    * Kind kubernetes: the hub cannot judge the request from the cluster's view: the agent does not
    * report now, the view names no control plane, or the Talos or Kubernetes version of a machine,
-   * or the control plane's components, are not known. Try again when the cluster's view is current.
+   * or the control plane's components, are not known, or the Talos versions were not read since the
+   * last Talos upgrade ended. Try again when the cluster's view is current.
    */
   versionsUnknown,
+
+  /**
+   * Kind talos: the cluster has two control planes and allowTwoControlPlanes is not true. The hub
+   * says so when its view of the cluster is current and names two; otherwise the agent counts, and
+   * the request ends with the reason twoControlPlanes.
+   */
+  twoControlPlanes,
 }
 
 /**
@@ -1450,7 +1459,8 @@ enum UpgradeCheckReason {
   /**
    * path, kubernetes, etcd: the cluster's agent does not report now (the attachment is stale,
    * disconnected, detached or pending): the view is of an earlier time, observedAt, and the hub does
-   * not judge the cluster by it.
+   * not judge the cluster by it. path of kind kubernetes also: the view was not read since the last
+   * Talos upgrade ended.
    */
   viewNotCurrent,
 

@@ -110,8 +110,8 @@ hub: patches, a whole import or settings.
 - **A machine by keys** (`"kind": "match"`, API):
   `hostname`, `address`, `mac` or `serial`, matched in the agent;
   Apply needs one machine. `uuid` is refused.
-- **Versions.** Every save makes a numbered, read-only version. The hub
-  keeps the newest 100 per cluster.
+- **Versions.** Every save makes a read-only version; the newest 100 and
+  the last two applied stay.
 - **Validation.** The hub checks a text with Talos's patcher and
   validation for each Talos line before a save or an apply. An error
   keeps Apply closed, also a field Talos refuses beside a document the
