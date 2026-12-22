@@ -179,7 +179,7 @@ talosconfig and the contexts you name in them (--kube-context,
 API and the Talos API itself: no kubectl and no talosctl is started.
 
 Three forms:
-  --link URL   the console's one-time link (Add cluster), with --pin as the
+  --link URL   the console's one-time link (Attach cluster), with --pin as the
                console shows it, or --link-ca-file. --link - asks for the
                link on a terminal without showing it, or reads it from a
                pipe or a file (then --yes is needed); --link-file FILE from a
