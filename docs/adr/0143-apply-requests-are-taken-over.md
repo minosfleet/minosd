@@ -43,5 +43,5 @@ over ([0105](0105-upgrade-takeover.md)).
   the machine holds the intent. A restarted pod's status since the try
   cannot be read; the full settling time stands in.
 
-Later: 2026-12-22: machines left under a try are judged also when the
-takeover stops before their turn.
+Later: 2026-12-22: a takeover that stops judges machines left under a
+try; a try too late to judge is waited out.
