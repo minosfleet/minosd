@@ -8,7 +8,8 @@ import (
 )
 
 // MarshalKeepingText is yaml.Marshal of a document (maps, lists, scalars,
-// yaml.v3's nodes) that reads back as the same document. yaml.v3 writes a
+// yaml.v3's nodes) whose values read back as they were; a map's keys are
+// written as yaml.Marshal writes them. yaml.v3 writes a
 // text of several lines as a block, and such a block reads as another text,
 // or not at all, when the text starts with a tab, and inside a list also
 // when it starts with a space or a line break: the content of a file whose
