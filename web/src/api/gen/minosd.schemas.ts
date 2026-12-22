@@ -5790,6 +5790,7 @@ export const IntentRevertAction = {
   IntentRevertUnnamed: 'unnamed',
   IntentRevertUnknown: 'unknown',
   IntentRevertDocumentAdded: 'documentAdded',
+  IntentRevertUnset: 'unset',
 } as const;
 
 /**
@@ -5903,6 +5904,9 @@ export const IntentRevertRefusal = {
   IntentRevertRefusedNotLatest: 'notLatest',
   IntentRevertRefusedNotRemovable: 'notRemovable',
   IntentRevertRefusedDescribedCluster: 'describedCluster',
+  IntentRevertRefusedOtherForm: 'otherForm',
+  IntentRevertRefusedOtherContract: 'otherContract',
+  IntentRevertRefusedOtherMachines: 'otherMachines',
 } as const;
 
 /**

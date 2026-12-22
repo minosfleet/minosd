@@ -35,7 +35,7 @@ func intentLocation(clusterID string) string { return apiPrefix + "/clusters/" +
 // also when that intent was deleted.
 // wholeHeld is the hub's answer to the revert of an apply over an intent of
 // the whole form, which does not have it yet.
-const wholeHeld = "the intent is the machines' whole configuration, saved from a config import: an apply is not reverted in it yet. Edit the text or a layer, or save a new import"
+const wholeHeld = "the intent is the machines' whole configuration, saved from a config import: an apply is not reverted in it. Convert it to settings, or edit the text or a layer, or save a new import"
 
 // wholeIntent says whether the cluster's intent is of the whole form.
 func (s *Server) wholeIntent(clusterID string) bool {

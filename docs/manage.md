@@ -188,8 +188,8 @@ reruns it (`refused tryPending` if nothing was kept since its boot).
 
 **Revert** makes a new intent version from the version the machines
 held before the apply; with none it is refused (`noEarlierVersion`).
-A field only the reverted version set is removed only if it is a scalar
-no machine held before.
+Settings come back whole. In patches, a field only it set is removed
+if a scalar no machine held.
 Deleting a line removes nothing: give a label's or taint's key the value
 `$patch: delete` (on 1.14, also the control-plane taint of a single
 control plane).

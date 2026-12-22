@@ -134,6 +134,36 @@ describe("what a revert leaves on the machines", () => {
   });
 });
 
+describe("a revert of settings", () => {
+  const paths = [
+    { document: "v1alpha1", path: "machine.sysctls.a", action: "restore" as const },
+    { document: "v1alpha1", path: "machine.sysctls.b", action: "unset" as const },
+    { layerId: "workers", document: "v1alpha1", path: "machine.sysctls.c", action: "unset" as const },
+  ];
+
+  it("says what is no longer set goes back to Talos's default, and asks nothing", async () => {
+    expect(onMachines(paths, 2)).toEqual([
+      "v1alpha1 machine.sysctls.a: back to version 2's value on every machine.",
+      "v1alpha1 machine.sysctls.b: no longer set: back to what another part sets, or to Talos's default.",
+      "v1alpha1 machine.sysctls.c: no longer set by layer workers: back to what another part sets, or to Talos's default.",
+    ]);
+    dryAnswer = [200, { ...dry, paths }];
+    hub();
+    show("/clusters/cl-a/history?revert=ar-1");
+    const d = await panel();
+    expect(await within(d).findByRole("heading", { name: /^No longer set/ })).toBeTruthy();
+    expect((within(d).getByRole("button", { name: "Make the new version" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("says in words why the settings before are not saved", async () => {
+    dryAnswer = [409, { type: "about:blank", title: "Conflict", status: 409, revertRefusal: "otherMachines" }];
+    hub();
+    show("/clusters/cl-a/history?revert=ar-1");
+    const d = await panel();
+    expect((await within(d).findByRole("alert")).textContent).toContain("did not cover every machine this one does");
+  });
+});
+
 describe("Revert… on an apply", () => {
   it("is offered on an ended apply only, and opens its panel with a dry run at the intent's etag", async () => {
     hub();

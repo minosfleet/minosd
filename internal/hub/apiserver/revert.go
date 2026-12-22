@@ -188,7 +188,7 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 			resp = server.RevertClusterIntent412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag; read the intent again"))
 			return nil
 		}
-		if heldForm(&row) {
+		if isWhole(&row) {
 			// Said before anything else, on a dry run too: the earlier
 			// texts would be refused as unreadable, which is not why.
 			resp = server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(409, wholeHeld), nil))
@@ -242,6 +242,10 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 			return nil
 		}
 		if err != nil {
+			return err
+		}
+		if isSettings(&row) {
+			resp, err = s.revertSettings(ctx, q, ev, row, ar.ID, reverted, earlier, choices, dryRun)
 			return err
 		}
 		if intentForm(earlier.Form) != server.IntentFormPatches {
@@ -310,64 +314,23 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 			resp = server.RevertClusterIntent200JSONResponse{Body: out, Headers: server.RevertClusterIntent200ResponseHeaders{ETag: quoteETag(row.Etag)}}
 			return nil
 		}
-		// The layers become the earlier version's, with what the revert
-		// adds to them; a layer the earlier version did not have and of
-		// which nothing stays goes.
-		cur, err := q.ListIntentLayers(ctx, req.ClusterId)
-		if err != nil {
-			return err
-		}
-		for _, l := range cur {
-			if _, keep := layers[l.ID]; keep {
-				continue
-			}
-			if _, err := q.DeleteIntentLayer(ctx, req.ClusterId, l.ID); err != nil {
-				return err
-			}
-			ev.Publish(server.ResourceKindIntentLayer, l.ID, server.Deleted, req.ClusterId)
-		}
-		have := map[string]bool{}
-		for _, l := range cur {
-			have[l.ID] = true
-		}
-		kind, id := savedBy(ctx)
+		parts := make([]core.RevertPart, 0, len(layers))
 		for _, p := range plan.Parts {
-			if p.Layer == "" {
-				continue
+			if p.Layer != "" {
+				parts = append(parts, p)
 			}
-			js, err := core.RemovalsJSON(p.Removals)
-			if err != nil {
-				return err
-			}
-			l := store.IntentLayer{ID: p.Layer, ClusterID: req.ClusterId, Target: p.Target, Patches: p.Patches, Position: p.Position,
-				SavedByKind: kind, SavedByID: id, SavedAt: store.Micros(s.now()), Etag: newETag(), Removals: js}
-			if err := q.PutIntentLayer(ctx, l); err != nil {
-				return err
-			}
-			action := server.Created
-			if have[l.ID] {
-				action = server.Updated
-			}
-			ev.Publish(server.ResourceKindIntentLayer, l.ID, action, req.ClusterId)
+		}
+		if err := s.putRevertedLayers(ctx, q, ev, req.ClusterId, parts); err != nil {
+			return err
 		}
 		js, err := core.RemovalsJSON(textRemovals)
 		if err != nil {
 			return err
 		}
-		next, err := s.saveIntentWith(ctx, q, req.ClusterId, text, js, string(server.IntentFormPatches), &row)
+		resp, err = s.revertedAnswer(ctx, q, ev, row, text, js, server.IntentFormPatches, out)
 		if err != nil {
 			return err
 		}
-		ev.Publish(server.ResourceKindClusterIntent, next.ID, server.Updated, req.ClusterId)
-		view, err := intentViewIn(ctx, q, next)
-		if err != nil {
-			return err
-		}
-		if err := nameActors(ctx, q, &view.SavedBy); err != nil {
-			return err
-		}
-		out.Intent = &view
-		resp = server.RevertClusterIntent200JSONResponse{Body: out, Headers: server.RevertClusterIntent200ResponseHeaders{ETag: quoteETag(next.Etag)}}
 		return nil
 	})
 	if errors.Is(err, errWholeHeld) {
@@ -377,4 +340,67 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 		return server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(e.problem(), nil)), nil
 	}
 	return resp, err
+}
+
+// putRevertedLayers makes the cluster's layers those of the parts: a layer
+// not among them goes.
+func (s *Server) putRevertedLayers(ctx context.Context, q store.Queries, ev *events.Batch, clusterID string, parts []core.RevertPart) error {
+	keep := map[string]bool{}
+	for _, p := range parts {
+		keep[p.Layer] = true
+	}
+	cur, err := q.ListIntentLayers(ctx, clusterID)
+	if err != nil {
+		return err
+	}
+	have := map[string]bool{}
+	for _, l := range cur {
+		have[l.ID] = true
+		if keep[l.ID] {
+			continue
+		}
+		if _, err := q.DeleteIntentLayer(ctx, clusterID, l.ID); err != nil {
+			return err
+		}
+		ev.Publish(server.ResourceKindIntentLayer, l.ID, server.Deleted, clusterID)
+	}
+	kind, id := savedBy(ctx)
+	for _, p := range parts {
+		if p.Layer == "" {
+			continue
+		}
+		js, err := core.RemovalsJSON(p.Removals)
+		if err != nil {
+			return err
+		}
+		l := store.IntentLayer{ID: p.Layer, ClusterID: clusterID, Target: p.Target, Patches: p.Patches, Position: p.Position,
+			SavedByKind: kind, SavedByID: id, SavedAt: store.Micros(s.now()), Etag: newETag(), Removals: js}
+		if err := q.PutIntentLayer(ctx, l); err != nil {
+			return err
+		}
+		action := server.Created
+		if have[l.ID] {
+			action = server.Updated
+		}
+		ev.Publish(server.ResourceKindIntentLayer, l.ID, action, clusterID)
+	}
+	return nil
+}
+
+// revertedAnswer saves the version a revert makes and answers with it.
+func (s *Server) revertedAnswer(ctx context.Context, q store.Queries, ev *events.Batch, row store.ClusterIntent, text, removals string, form server.IntentForm, out server.IntentRevert) (server.RevertClusterIntentResponseObject, error) {
+	next, err := s.saveIntentWith(ctx, q, row.ClusterID, text, removals, string(form), &row)
+	if err != nil {
+		return nil, err
+	}
+	ev.Publish(server.ResourceKindClusterIntent, next.ID, server.Updated, row.ClusterID)
+	view, err := intentViewIn(ctx, q, next)
+	if err != nil {
+		return nil, err
+	}
+	if err := nameActors(ctx, q, &view.SavedBy); err != nil {
+		return nil, err
+	}
+	out.Intent = &view
+	return server.RevertClusterIntent200JSONResponse{Body: out, Headers: server.RevertClusterIntent200ResponseHeaders{ETag: quoteETag(next.Etag)}}, nil
 }

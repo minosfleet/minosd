@@ -2071,6 +2071,7 @@ const (
 	IntentRevertRestores      IntentRevertAction = "restore"
 	IntentRevertUnknown       IntentRevertAction = "unknown"
 	IntentRevertUnnamed       IntentRevertAction = "unnamed"
+	IntentRevertUnset         IntentRevertAction = "unset"
 )
 
 // Valid indicates whether the value is a known member of the IntentRevertAction enum.
@@ -2085,6 +2086,8 @@ func (e IntentRevertAction) Valid() bool {
 	case IntentRevertUnknown:
 		return true
 	case IntentRevertUnnamed:
+		return true
+	case IntentRevertUnset:
 		return true
 	default:
 		return false
@@ -2122,6 +2125,9 @@ const (
 	IntentRevertRefusedNotConfirmed     IntentRevertRefusal = "notConfirmed"
 	IntentRevertRefusedNotLatest        IntentRevertRefusal = "notLatest"
 	IntentRevertRefusedNotRemovable     IntentRevertRefusal = "notRemovable"
+	IntentRevertRefusedOtherContract    IntentRevertRefusal = "otherContract"
+	IntentRevertRefusedOtherForm        IntentRevertRefusal = "otherForm"
+	IntentRevertRefusedOtherMachines    IntentRevertRefusal = "otherMachines"
 	IntentRevertRefusedTargetChanged    IntentRevertRefusal = "targetChanged"
 	IntentRevertRefusedTextRefused      IntentRevertRefusal = "textRefused"
 	IntentRevertRefusedUnreadable       IntentRevertRefusal = "unreadable"
@@ -2146,6 +2152,12 @@ func (e IntentRevertRefusal) Valid() bool {
 	case IntentRevertRefusedNotLatest:
 		return true
 	case IntentRevertRefusedNotRemovable:
+		return true
+	case IntentRevertRefusedOtherContract:
+		return true
+	case IntentRevertRefusedOtherForm:
+		return true
+	case IntentRevertRefusedOtherMachines:
 		return true
 	case IntentRevertRefusedTargetChanged:
 		return true
@@ -10545,6 +10557,12 @@ type ClientInterface interface {
 	// does a reverted version that changed a layer's target, and one whose earlier version is not
 	// kept; a choice that is missing, not asked or not writable gets 422, as does a new text a save
 	// would refuse.
+	//
+	// An intent of the settings form goes back whole: the earlier version's text and layers with their
+	// targets, no removal and no choice (one gets 422 choiceNotAsked), since a setting no part says
+	// is Talos's default. The new version keeps the current contract and covers the current machines;
+	// an earlier version of another form or contract, or one that did not cover each of them, gets
+	// 409. An intent of the whole form gets 409.
 	RevertClusterIntentWithBody(ctx context.Context, clusterId string, params *RevertClusterIntentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RevertClusterIntent performs a POST /api/v1alpha1/clusters/{clusterId}/intent/reverts (the `RevertClusterIntent` operationId) request.
@@ -10562,6 +10580,12 @@ type ClientInterface interface {
 	// does a reverted version that changed a layer's target, and one whose earlier version is not
 	// kept; a choice that is missing, not asked or not writable gets 422, as does a new text a save
 	// would refuse.
+	//
+	// An intent of the settings form goes back whole: the earlier version's text and layers with their
+	// targets, no removal and no choice (one gets 422 choiceNotAsked), since a setting no part says
+	// is Talos's default. The new version keeps the current contract and covers the current machines;
+	// an earlier version of another form or contract, or one that did not cover each of them, gets
+	// 409. An intent of the whole form gets 409.
 	RevertClusterIntent(ctx context.Context, clusterId string, params *RevertClusterIntentParams, body RevertClusterIntentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ValidateIntentTextWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/intent/validation (the `ValidateIntentText` operationId) request,
@@ -12433,6 +12457,12 @@ func (c *Client) ListIntentReports(ctx context.Context, clusterId string, params
 // does a reverted version that changed a layer's target, and one whose earlier version is not
 // kept; a choice that is missing, not asked or not writable gets 422, as does a new text a save
 // would refuse.
+//
+// An intent of the settings form goes back whole: the earlier version's text and layers with their
+// targets, no removal and no choice (one gets 422 choiceNotAsked), since a setting no part says
+// is Talos's default. The new version keeps the current contract and covers the current machines;
+// an earlier version of another form or contract, or one that did not cover each of them, gets
+// 409. An intent of the whole form gets 409.
 func (c *Client) RevertClusterIntentWithBody(ctx context.Context, clusterId string, params *RevertClusterIntentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRevertClusterIntentRequestWithBody(c.Server, clusterId, params, contentType, body)
 	if err != nil {
@@ -12460,6 +12490,12 @@ func (c *Client) RevertClusterIntentWithBody(ctx context.Context, clusterId stri
 // does a reverted version that changed a layer's target, and one whose earlier version is not
 // kept; a choice that is missing, not asked or not writable gets 422, as does a new text a save
 // would refuse.
+//
+// An intent of the settings form goes back whole: the earlier version's text and layers with their
+// targets, no removal and no choice (one gets 422 choiceNotAsked), since a setting no part says
+// is Talos's default. The new version keeps the current contract and covers the current machines;
+// an earlier version of another form or contract, or one that did not cover each of them, gets
+// 409. An intent of the whole form gets 409.
 func (c *Client) RevertClusterIntent(ctx context.Context, clusterId string, params *RevertClusterIntentParams, body RevertClusterIntentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRevertClusterIntentRequest(c.Server, clusterId, params, body)
 	if err != nil {
@@ -21165,6 +21201,12 @@ type ClientWithResponsesInterface interface {
 	// kept; a choice that is missing, not asked or not writable gets 422, as does a new text a save
 	// would refuse.
 	//
+	// An intent of the settings form goes back whole: the earlier version's text and layers with their
+	// targets, no removal and no choice (one gets 422 choiceNotAsked), since a setting no part says
+	// is Talos's default. The new version keeps the current contract and covers the current machines;
+	// an earlier version of another form or contract, or one that did not cover each of them, gets
+	// 409. An intent of the whole form gets 409.
+	//
 	// Returns a wrapper object for the known response body format(s).
 	RevertClusterIntentWithBodyWithResponse(ctx context.Context, clusterId string, params *RevertClusterIntentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RevertClusterIntentResponse, error)
 
@@ -21183,6 +21225,12 @@ type ClientWithResponsesInterface interface {
 	// does a reverted version that changed a layer's target, and one whose earlier version is not
 	// kept; a choice that is missing, not asked or not writable gets 422, as does a new text a save
 	// would refuse.
+	//
+	// An intent of the settings form goes back whole: the earlier version's text and layers with their
+	// targets, no removal and no choice (one gets 422 choiceNotAsked), since a setting no part says
+	// is Talos's default. The new version keeps the current contract and covers the current machines;
+	// an earlier version of another form or contract, or one that did not cover each of them, gets
+	// 409. An intent of the whole form gets 409.
 	RevertClusterIntentWithResponse(ctx context.Context, clusterId string, params *RevertClusterIntentParams, body RevertClusterIntentJSONRequestBody, reqEditors ...RequestEditorFn) (*RevertClusterIntentResponse, error)
 
 	// ValidateIntentTextWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/intent/validation (the `ValidateIntentText` operationId) request,
@@ -32635,6 +32683,12 @@ func (c *ClientWithResponses) ListIntentReportsWithResponse(ctx context.Context,
 // kept; a choice that is missing, not asked or not writable gets 422, as does a new text a save
 // would refuse.
 //
+// An intent of the settings form goes back whole: the earlier version's text and layers with their
+// targets, no removal and no choice (one gets 422 choiceNotAsked), since a setting no part says
+// is Talos's default. The new version keeps the current contract and covers the current machines;
+// an earlier version of another form or contract, or one that did not cover each of them, gets
+// 409. An intent of the whole form gets 409.
+//
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) RevertClusterIntentWithBodyWithResponse(ctx context.Context, clusterId string, params *RevertClusterIntentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RevertClusterIntentResponse, error) {
 	rsp, err := c.RevertClusterIntentWithBody(ctx, clusterId, params, contentType, body, reqEditors...)
@@ -32659,6 +32713,12 @@ func (c *ClientWithResponses) RevertClusterIntentWithBodyWithResponse(ctx contex
 // does a reverted version that changed a layer's target, and one whose earlier version is not
 // kept; a choice that is missing, not asked or not writable gets 422, as does a new text a save
 // would refuse.
+//
+// An intent of the settings form goes back whole: the earlier version's text and layers with their
+// targets, no removal and no choice (one gets 422 choiceNotAsked), since a setting no part says
+// is Talos's default. The new version keeps the current contract and covers the current machines;
+// an earlier version of another form or contract, or one that did not cover each of them, gets
+// 409. An intent of the whole form gets 409.
 func (c *ClientWithResponses) RevertClusterIntentWithResponse(ctx context.Context, clusterId string, params *RevertClusterIntentParams, body RevertClusterIntentJSONRequestBody, reqEditors ...RequestEditorFn) (*RevertClusterIntentResponse, error) {
 	rsp, err := c.RevertClusterIntent(ctx, clusterId, params, body, reqEditors...)
 	if err != nil {
