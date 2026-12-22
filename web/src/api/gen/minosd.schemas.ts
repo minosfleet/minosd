@@ -7465,7 +7465,7 @@ export type MachineFiltersStageParameter = MachineStage[];
 export type MachineFiltersTalosVersionParameter = string[];
 
 /**
- * The nextCursor of the previous page. Valid only with the same sort and filters.
+ * The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
  */
 export type PageParamsCursorParameter = string;
 
@@ -7482,7 +7482,7 @@ export type ListFleetApplyRequestsParams = {
    */
   pageSize?: PageParamsPageSizeParameter;
   /**
-   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
    * @minLength 1
    * @maxLength 2048
    */
@@ -7499,7 +7499,7 @@ export type ListAuditEventsParams = {
    */
   pageSize?: PageParamsPageSizeParameter;
   /**
-   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
    * @minLength 1
    * @maxLength 2048
    */
@@ -7531,7 +7531,7 @@ export type ListChangesParams = {
    */
   pageSize?: PageParamsPageSizeParameter;
   /**
-   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
    * @minLength 1
    * @maxLength 2048
    */
@@ -7562,7 +7562,7 @@ export type ListClustersParams = {
    */
   pageSize?: PageParamsPageSizeParameter;
   /**
-   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
    * @minLength 1
    * @maxLength 2048
    */
@@ -7594,7 +7594,7 @@ export type ListClusterAccessParams = {
    */
   pageSize?: PageParamsPageSizeParameter;
   /**
-   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
    * @minLength 1
    * @maxLength 2048
    */
@@ -7610,7 +7610,7 @@ export type ListAgentUpdatesParams = {
    */
   pageSize?: PageParamsPageSizeParameter;
   /**
-   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
    * @minLength 1
    * @maxLength 2048
    */
@@ -7627,7 +7627,7 @@ export type ListApplyRequestsParams = {
    */
   pageSize?: PageParamsPageSizeParameter;
   /**
-   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
    * @minLength 1
    * @maxLength 2048
    */
@@ -7644,7 +7644,7 @@ export type ListAttachLinksParams = {
    */
   pageSize?: PageParamsPageSizeParameter;
   /**
-   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
    * @minLength 1
    * @maxLength 2048
    */
@@ -7661,7 +7661,7 @@ export type ListConfigImportsParams = {
    */
   pageSize?: PageParamsPageSizeParameter;
   /**
-   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
    * @minLength 1
    * @maxLength 2048
    */
@@ -7682,7 +7682,7 @@ export type ListClusterHistoryParams = {
    */
   pageSize?: PageParamsPageSizeParameter;
   /**
-   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
    * @minLength 1
    * @maxLength 2048
    */
@@ -7700,7 +7700,7 @@ export type ListIntentLayersParams = {
    */
   pageSize?: PageParamsPageSizeParameter;
   /**
-   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
    * @minLength 1
    * @maxLength 2048
    */
@@ -7725,7 +7725,7 @@ export type ListIntentPathsParams = {
    */
   pageSize?: PageParamsPageSizeParameter;
   /**
-   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
    * @minLength 1
    * @maxLength 2048
    */
@@ -7746,7 +7746,7 @@ export type ListIntentReportsParams = {
    */
   pageSize?: PageParamsPageSizeParameter;
   /**
-   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
    * @minLength 1
    * @maxLength 2048
    */
@@ -7768,7 +7768,7 @@ export type ListClusterIntentVersionsParams = {
    */
   pageSize?: PageParamsPageSizeParameter;
   /**
-   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
    * @minLength 1
    * @maxLength 2048
    */
@@ -7784,7 +7784,7 @@ export type ListJoinTokensParams = {
    */
   pageSize?: PageParamsPageSizeParameter;
   /**
-   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
    * @minLength 1
    * @maxLength 2048
    */
@@ -7801,7 +7801,7 @@ export type ListClusterMachinesParams = {
    */
   pageSize?: PageParamsPageSizeParameter;
   /**
-   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
    * @minLength 1
    * @maxLength 2048
    */
@@ -7829,7 +7829,7 @@ export type ListUpgradeRequestsParams = {
    */
   pageSize?: PageParamsPageSizeParameter;
   /**
-   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
    * @minLength 1
    * @maxLength 2048
    */
@@ -7856,7 +7856,7 @@ export type ListGroupsParams = {
    */
   pageSize?: PageParamsPageSizeParameter;
   /**
-   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
    * @minLength 1
    * @maxLength 2048
    */
@@ -7882,7 +7882,7 @@ export type ListMachinesParams = {
    */
   pageSize?: PageParamsPageSizeParameter;
   /**
-   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
    * @minLength 1
    * @maxLength 2048
    */
@@ -7911,7 +7911,7 @@ export type ListNotificationsParams = {
    */
   pageSize?: PageParamsPageSizeParameter;
   /**
-   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
    * @minLength 1
    * @maxLength 2048
    */
@@ -7927,7 +7927,7 @@ export type ListOperationsParams = {
    */
   pageSize?: PageParamsPageSizeParameter;
   /**
-   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
    * @minLength 1
    * @maxLength 2048
    */
@@ -7946,7 +7946,7 @@ export type ListRoleBindingsParams = {
    */
   pageSize?: PageParamsPageSizeParameter;
   /**
-   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
    * @minLength 1
    * @maxLength 2048
    */
@@ -7977,7 +7977,7 @@ export type ListTokensParams = {
    */
   pageSize?: PageParamsPageSizeParameter;
   /**
-   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
    * @minLength 1
    * @maxLength 2048
    */
@@ -7995,7 +7995,7 @@ export type ListUsersParams = {
    */
   pageSize?: PageParamsPageSizeParameter;
   /**
-   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
    * @minLength 1
    * @maxLength 2048
    */
