@@ -35,6 +35,8 @@ from, its agent's report.
 - A bell notification names no machine: it keeps no value of a cluster.
   Activity does.
 
-Later: 2026-12-22: a report whose list the agent says is not all records no
-machine as gone. One it leaves out stays, as a machine that did not answer;
-the next whole list says who left.
+Later: 2026-12-22: a report whose list was made without the right to list
+Nodes, or is cut at the most machines sent, records no machine as gone. One
+it leaves out stays, as a machine that did not answer; the next whole list
+says who left, and where none ever comes nobody is recorded. A list the
+agent could not check in another way still counts as whole.
