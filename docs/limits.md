@@ -69,7 +69,6 @@ five virtual machines (three control planes, two workers).
   installer: upgrade such machines with `talosctl`.
 - The gates ask each control plane's API server at its node address: a
   firewall in the way fails every gate, and nothing changes.
-- Your own `talosctl apply-config` and an apply: the last one wins.
 - The agent holds the machines' secrets in memory while it applies.
 - An apply changes whatever Talos accepts, with warnings you
   acknowledge. The gates read health and fresh connections, not every
@@ -80,13 +79,14 @@ five virtual machines (three control planes, two workers).
   and the whole form set the list. `cluster.inlineManifests`, disk
   encryption `keys` and `diskSelector.size` cannot be set (`invalid`).
 - A CRI fragment replaces a machine's fragment of the same name whole,
-  whatever that held (a registry password included). Changes marked
+  a registry password included. Changes marked
   `notUndone` (kernel modules, volumes, udev rules, a CRI fragment) are
   not taken back by a revert: remove them with `talosctl`.
 - Settings or a whole configuration are not applied to a machine with
   fields only it holds that its agent counts and does not name (config
   imports forbidden, or over 1000 paths): describe them, or remove them
   with `talosctl`.
+- An intent's text: at most 1000 paths, 2000 keys in a map, 100 levels.
 - A revert makes a new version and removes a value from the machines
   only in narrow cases. With no earlier apply there is no revert.
 - Apply and upgrade requests are taken over by the agent's next pod.
