@@ -833,6 +833,14 @@ type ClusterDoc struct {
 	Doc       string
 }
 
+// Lease says which process does a job that one of them does at a time, and
+// until when by that process's own clock.
+type Lease struct {
+	Name      string
+	Holder    string
+	ExpiresAt int64
+}
+
 type Change struct {
 	ID         string
 	ClusterID  string
@@ -1607,4 +1615,6 @@ type Queries interface {
 	// not expired at now.
 	AcquireLease(ctx context.Context, name, holder string, now, expiresAt int64) (bool, error)
 	ReleaseLease(ctx context.Context, name, holder string) (bool, error)
+	// GetLease reads a lease; ErrNotFound when nobody has it.
+	GetLease(ctx context.Context, name string) (Lease, error)
 }

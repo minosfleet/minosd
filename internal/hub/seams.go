@@ -92,10 +92,16 @@ type Elector interface {
 }
 
 // LeaseElector elects through a lease in the store: a row that names the
-// holder and when its hold runs out. The holder renews it; when it stops,
-// another replica takes the lease after it has run out. The times are those
-// of the replicas' own clocks, so the replicas' clocks must agree to well
-// within the length of a lease.
+// holder and when its hold runs out. The holder renews it, which changes the
+// row; another replica takes a lease that it has seen unchanged for the
+// length of a lease, by its own measure of time passed, or that was given
+// back.
+//
+// No clock's reading is compared with another's: the time in the row only
+// tells one renewal from the next. So a lease is never taken from a holder
+// that renews it, however far apart the replicas' clocks are, and one written
+// by a clock that was ahead does not outlive its holder by more than others
+// do.
 type LeaseElector struct {
 	Store  store.Store
 	Holder string
@@ -109,6 +115,8 @@ type LeaseElector struct {
 	// OnChange, when set, is told when this replica starts or stops
 	// leading a job.
 	OnChange func(job string, leading bool)
+
+	now func() time.Time // the replica's clock; nil is the system's
 }
 
 var _ Elector = (*LeaseElector)(nil)
@@ -145,13 +153,38 @@ func (e *LeaseElector) Lead(ctx context.Context, job string, run func(ctx contex
 	}()
 	tick := time.NewTicker(e.Renew)
 	defer tick.Stop()
+	clock := e.now
+	if clock == nil {
+		clock = time.Now
+	}
+	// The other's lease as last seen, and since when it has not changed.
+	var seen store.Lease
+	var since time.Time
 	for {
-		now := time.Now()
+		now := clock()
 		held := false
+		var other store.Lease
 		err := e.Store.Write(ctx, func(q store.Queries) (err error) {
-			held, err = q.AcquireLease(ctx, job, e.Holder, store.Micros(now), store.Micros(now.Add(e.TTL)))
+			other = store.Lease{}
+			// Nobody's, or this replica's own: at 0 no lease has run out.
+			acquire := func() (bool, error) {
+				return q.AcquireLease(ctx, job, e.Holder, 0, store.Micros(now.Add(e.TTL)))
+			}
+			if held, err = acquire(); err != nil || held {
+				return err
+			}
+			if other, err = q.GetLease(ctx, job); err != nil || other != seen || time.Since(since) < e.TTL {
+				return err
+			}
+			if _, err = q.ReleaseLease(ctx, job, other.Holder); err != nil {
+				return err
+			}
+			held, err = acquire()
 			return err
 		})
+		if err == nil && other != seen {
+			seen, since = other, time.Now()
+		}
 		switch {
 		case err != nil:
 			// Without the store nobody can tell who leads: stop.
