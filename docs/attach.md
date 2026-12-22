@@ -177,10 +177,10 @@ and `--apply`, `minosctl` does the steps itself and writes
 - The join token is single use, from a 0600 file, `--join-token -` (asked
   on a terminal without showing it, or read from a pipe) or
   `MINOSD_JOIN_TOKEN`, and never printed. Its form is checked before
-  anything in the cluster changes, and again by the agent before it calls
-  the hub.
+  anything in the cluster changes, and again by the agent.
 - `minosctl link-ca --out ca.pem` saves the hub's CA; compare its
-  fingerprint with the hub's log line "the link CA was loaded".
+  fingerprint with the hub's log line "a new link CA was created" (first
+  start) or "the link CA was loaded".
 - Images are pinned by digest: `ghcr.io/minosfleet/minosd-agent` and
   `ghcr.io/minosfleet/minosd-agent-manage`. With `--apply`, the
   `--agent-image` is checked as a link's image is, before the cluster is

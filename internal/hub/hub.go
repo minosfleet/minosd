@@ -444,10 +444,10 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 			return err
 		}
 		if created {
-			log.WarnContext(ctx, "a new link CA was created: neither of its files existed and the store recorded no CA. Its fingerprint is now recorded in the store, and the hub will not start without these two files; back them up as carefully as the key is kept",
+			log.WarnContext(ctx, linkCACreated+": neither of its files existed and the store recorded no CA. Its fingerprint is now recorded in the store, and the hub will not start without these two files; back them up as carefully as the key is kept",
 				"certificate", cfg.LinkCACertFile, "key", cfg.LinkCAKeyFile, "fingerprint", ca.Fingerprint())
 		} else {
-			log.InfoContext(ctx, "the link CA was loaded", "certificate", cfg.LinkCACertFile, "fingerprint", ca.Fingerprint())
+			log.InfoContext(ctx, linkCALoaded, "certificate", cfg.LinkCACertFile, "fingerprint", ca.Fingerprint())
 		}
 		linkCAPEM = ca.CertificatePEM()
 		dnsNames, ips, err := cfg.linkNames()
