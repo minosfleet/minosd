@@ -6,16 +6,23 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 )
 
 // nulDetail is all a caller is told of a request that carries a NUL.
 const nulDetail = "the request carries a NUL character, which no value of the API may hold"
 
+// notTextDetail is the same of a path, a query or an Idempotency-Key that is
+// not UTF-8.
+const notTextDetail = "the request's path, query or Idempotency-Key is not UTF-8 text"
+
 // refuseUnkept answers 400 to a request whose path, query or JSON body holds a
 // NUL character, before the request is routed, authenticated or audited, as
 // the HTTP server itself refuses a malformed request. No value of the API
 // holds one, PostgreSQL text cannot store one, and a stored one would cut
-// text short where SQLite's functions read it.
+// text short where SQLite's functions read it. A path, a query and an
+// Idempotency-Key that are not UTF-8 are refused with it: PostgreSQL takes no
+// such text either, and the hub would answer 500.
 //
 // A JSON body can carry a NUL only escaped, as \u0000, so it is decoded only
 // when that sequence appears in it. A body that is not JSON, or does not
@@ -23,8 +30,8 @@ const nulDetail = "the request carries a NUL character, which no value of the AP
 // would then read another text than was sent (lossyBody).
 func refuseUnkept(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.ContainsRune(r.URL.Path, 0) || queryHasNUL(r) {
-			WriteProblem(w, http.StatusBadRequest, nulDetail)
+		if why := unkeptText(r); why != "" {
+			WriteProblem(w, http.StatusBadRequest, why)
 			return
 		}
 		if r.Body != nil && r.Body != http.NoBody {
@@ -51,21 +58,24 @@ func refuseUnkept(next http.Handler) http.Handler {
 	})
 }
 
-func queryHasNUL(r *http.Request) bool {
-	if !strings.Contains(r.URL.RawQuery, "%00") && !strings.ContainsRune(r.URL.RawQuery, 0) {
-		return false
-	}
-	for k, vs := range r.URL.Query() {
-		if strings.ContainsRune(k, 0) {
-			return true
-		}
-		for _, v := range vs {
-			if strings.ContainsRune(v, 0) {
-				return true
-			}
+// unkeptText says why the text of a request outside its body cannot be kept,
+// or is empty. The HTTP server lets no NUL into a header.
+func unkeptText(r *http.Request) string {
+	texts := append([]string{r.URL.Path}, r.Header.Values("Idempotency-Key")...)
+	if strings.Contains(r.URL.RawQuery, "%") || !utf8.ValidString(r.URL.RawQuery) || strings.ContainsRune(r.URL.RawQuery, 0) {
+		for k, vs := range r.URL.Query() {
+			texts = append(append(texts, k), vs...)
 		}
 	}
-	return false
+	for _, s := range texts {
+		switch {
+		case strings.ContainsRune(s, 0):
+			return nulDetail
+		case !utf8.ValidString(s):
+			return notTextDetail
+		}
+	}
+	return ""
 }
 
 // jsonHasNUL reports whether a key or a string of the JSON document holds a

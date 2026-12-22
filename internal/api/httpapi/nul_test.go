@@ -67,3 +67,43 @@ func TestARequestWithANULIsRefused(t *testing.T) {
 		t.Errorf(`a body with the text \\u0000: %d %s, audited %d times`, code, body, auditor.calls)
 	}
 }
+
+// TestTextThatIsNotUTF8IsRefused: PostgreSQL refuses such text wherever a
+// query compares or stores it, and the caller would be told of a failure of
+// the hub.
+func TestTextThatIsNotUTF8IsRefused(t *testing.T) {
+	h, err := httpapi.NewHandler(memory.New(time.Second), httpapi.Options{
+		Authenticate: func(context.Context, *openapi3filter.AuthenticationInput) error { return nil },
+		Auditor:      &counting{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for what, c := range map[string]struct {
+		method, target, key string
+		want                int
+	}{
+		"in the path":               {http.MethodGet, "/api/v1alpha1/clusters/a%ffb", "", http.StatusBadRequest},
+		"in the query":              {http.MethodGet, "/api/v1alpha1/clusters?name=a%ffb", "", http.StatusBadRequest},
+		"in the Idempotency-Key":    {http.MethodPost, "/api/v1alpha1/clusters", "\u00e9\xff", http.StatusBadRequest},
+		"a UTF-8 name and key pass": {http.MethodPost, "/api/v1alpha1/clusters", "\u00e9", http.StatusCreated},
+		"a UTF-8 query passes":      {http.MethodGet, "/api/v1alpha1/clusters?name=%C3%A9", "", http.StatusOK},
+	} {
+		var body io.Reader
+		if c.method == http.MethodPost {
+			body = strings.NewReader(`{"name":"ok"}`)
+		}
+		req := httptest.NewRequest(c.method, c.target, body)
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if c.key != "" {
+			req.Header.Set("Idempotency-Key", c.key)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != c.want || c.want == http.StatusBadRequest && !strings.Contains(rec.Body.String(), "not UTF-8 text") {
+			t.Errorf("%s: %d %s, want %d", what, rec.Code, rec.Body, c.want)
+		}
+	}
+}
