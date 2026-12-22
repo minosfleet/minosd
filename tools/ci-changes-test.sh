@@ -13,11 +13,25 @@ want() {
   desc=$1
   expect=$2
   shift 2
-  got=$(printf '%s\n' "$@" | tools/ci-changes.sh | tr '\n' ' ' | sed 's/ $//')
+  got=$(printf '%s\n' "$@" | tools/ci-changes.sh | grep -v _pr= | tr '\n' ' ' | sed 's/ $//')
   if [ "$got" = "$expect" ]; then
     echo "  ok   $desc"
   else
     echo "  FAIL $desc: got '$got', want '$expect'"
+    fail=1
+  fi
+}
+# want_pr is the same for what a pull request's own run repeats of the
+# queue's entry.
+want_pr() {
+  desc=$1
+  expect=$2
+  shift 2
+  got=$(printf '%s\n' "$@" | tools/ci-changes.sh | grep _pr= | tr '\n' ' ' | sed 's/ $//')
+  if [ "$got" = "$expect" ]; then
+    echo "  ok   on the pull request: $desc"
+  else
+    echo "  FAIL on the pull request: $desc: got '$got', want '$expect'"
     fail=1
   fi
 }
@@ -71,6 +85,16 @@ want "the chart (unknown)" "$ALL" deploy/helm/minosd/values.yaml
 want "the build scripts (unknown)" "$ALL" build/interface-check.sh
 want "a new top-level file (unknown)" "$ALL" .gitignore
 want "no paths at all" "$ALL"
+# The stores and the release on the pull request's own run.
+want_pr "the hub's code runs neither" 'stores_pr=false release_pr=false' internal/hub/hub.go api/main.tsp web/src/main.tsx
+want_pr "the store" 'stores_pr=true release_pr=false' internal/store/store.go docs/faq.md
+want_pr "sign-in" 'stores_pr=true release_pr=false' internal/auth/idp.go
+want_pr "the release's files" 'stores_pr=false release_pr=true' build/release/goreleaser.yaml
+want_pr "a command" 'stores_pr=false release_pr=true' cmd/minosctl/main.go
+want_pr "the Makefile, how both run" 'stores_pr=true release_pr=true' internal/hub/hub.go Makefile
+want_pr "a workflow" 'stores_pr=true release_pr=true' .github/workflows/ci.yml
+want_pr "the Go module" 'stores_pr=true release_pr=true' go.mod
+want_pr "no paths at all" 'stores_pr=true release_pr=true'
 
 # The list as the workflow makes it: moving a Go file into docs/ must still
 # run the Go group for the place it left.
@@ -88,7 +112,7 @@ trap 'rm -rf "$repo"' EXIT
   git -c user.name=t -c user.email=t@example.invalid commit -q -m two
   git diff --name-only --no-renames HEAD~1...HEAD
 ) >"$repo.list"
-got=$(tools/ci-changes.sh <"$repo.list" | tr '\n' ' ' | sed 's/ $//')
+got=$(tools/ci-changes.sh <"$repo.list" | grep -v _pr= | tr '\n' ' ' | sed 's/ $//')
 rm -f "$repo.list"
 if [ "$got" = "$GO" ]; then
   echo "  ok   a Go file moved into docs/ runs the Go group"

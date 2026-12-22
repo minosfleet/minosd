@@ -61,6 +61,8 @@ jobs:
       stores: ${{ steps.what.outputs.stores }}
       web: ${{ steps.what.outputs.web }}
       hub: ${{ steps.what.outputs.hub }}
+      stores_pr: ${{ steps.what.outputs.stores_pr }}
+      release_pr: ${{ steps.what.outputs.release_pr }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -178,11 +180,13 @@ jobs:
       - run: make check-go-shard SHARD=${{ matrix.shard }}/6
 
   # The PostgreSQL store and sign-in at Dex, each against a server in a
-  # container.
+  # container. With release-reproducible the longest job of a pull request's
+  # own run, which the queue's entry would repeat: there it runs only for a
+  # change of the stores, of sign-in or of how the checks run.
   stores:
     name: make check-stores
     needs: changes
-    if: needs.changes.outputs.stores == 'true'
+    if: needs.changes.outputs.stores == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.stores_pr == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -297,11 +301,12 @@ jobs:
   # Builds the release archives and SBOMs twice, the second time with an
   # empty Go build cache, and fails when they differ: the check behind the
   # word "reproducible". Nothing is signed or published.
-  # It runs when the hub's group does: the archives hold the binaries.
+  # It runs when the hub's group does: the archives hold the binaries; on a
+  # pull request's own run only for a change of the release or the commands.
   release-reproducible:
     name: make release-reproducible
     needs: changes
-    if: needs.changes.outputs.hub == 'true'
+    if: needs.changes.outputs.hub == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.release_pr == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
