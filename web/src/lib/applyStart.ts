@@ -35,7 +35,7 @@ export function conflictWords(conflict: ApplyConflict | string | undefined, aske
         ? `Version ${asked} is no longer current: the intent is version ${current} now. Review it, then apply.`
         : "That version is no longer current. Review the intent, then apply.";
     case "intentRefused":
-      return "This hub refuses the stored intent: replace it, then apply.";
+      return "This hub refuses the stored intent: correct it, or the description's files, then apply.";
     case "requestOpen":
       return "Another apply of this cluster is not finished.";
     case "ended":
@@ -63,7 +63,7 @@ export function conflictWords(conflict: ApplyConflict | string | undefined, aske
     case "agentCannotApplySettings":
       return "The agent has not said it builds settings over Talos's base: update it, or restart its pod after a hub upgrade.";
     case "intentNotCompared":
-      return "What the apply would change on a machine cannot be told. Not compared with this version yet: wait for the next comparison. Holding extra fields the agent does not name: describe or remove them, waiting does not help. Or leave the machine out.";
+      return "What the apply would change on a machine cannot be told. Not compared with this version yet: wait for the next comparison. Holding extra fields the agent does not name: describe or remove them. Or leave the machine out.";
     case "importNotUsable":
       return "The read shown cannot bind this apply: read the machines again, or choose the machines it read.";
     case "machineNotImported":

@@ -147,7 +147,7 @@ const requestReasons: Record<string, [string, string]> = {
   busy: ["Another rollout runs in the agent.", "Wait for it, then apply again."],
   unexpected: ["The agent stopped for a reason it cannot judge.", "Read the agent's Events, then apply again."],
   intentChanged: ["The intent changed after the request.", "Apply the new version."],
-  intentRefused: ["This hub refuses the stored intent.", "Replace it, then apply."],
+  intentRefused: ["This hub refuses the stored intent.", "Correct it, or the description's files, then apply."],
   intentUnreadable: ["The agent could not read the intent.", "Save the intent again, then apply."],
   agentObserves: ["The agent switched to observe.", "Switch it to manage in the cluster."],
   notTaken: ["The agent did not take it within 10 min. Nothing changed.", "Check that the agent runs and is connected."],

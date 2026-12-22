@@ -14,7 +14,7 @@ import { createApplyRequest, getGetApplyRequestQueryKey, getGetClusterIntentVers
 import type { ApplyConflict, ApplyCreateProblem, ApplyPreviewed, ApplyProblem, Cluster, ClusterIntent } from "../api/gen/minosd.schemas";
 import { AT_ONCE, blocked, conflictWords, failure, isOpen, rolloutEstimate, stoppedOn, WINDOW, type AtOnce } from "../lib/applyStart";
 import { fromProblem, lineOf, needed, notAppliedWhy, WARNING_WORDS, warningPath, type Needed } from "../lib/applyWarnings";
-import { conflictOf, useApplyList, useRefresh } from "./applyList";
+import { conflictOf, hubsWords, useApplyList, useRefresh } from "./applyList";
 import { plural, utc } from "../lib/format";
 import { Icon } from "../shell/icons";
 import { Dialog } from "./Dialog";
@@ -207,7 +207,7 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
         setFromHub({ choice: choiceOf(ids), need: fromProblem((e as ApiError).problem && ((e as ApiError).problem as ApplyProblem).warnings) });
         setAck({ key: "", words: new Set() });
       }
-      setRefused({ conflict: conflict ?? "", asked: version, text: gone ? CHOSEN_GONE : conflict === undefined ? failure(e) : "" });
+      setRefused({ conflict: conflict ?? "", asked: version, text: gone ? CHOSEN_GONE : conflict === undefined ? failure(e) : hubsWords(e, conflict) });
       await refresh();
     } finally {
       setBusy(false);
@@ -267,8 +267,8 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
           <div className="live-s bad" role="alert">
             <span>
               <b>Not applied.</b>{" "}
-              {refused.text === CHOSEN_GONE
-                ? CHOSEN_GONE
+              {refused.text === CHOSEN_GONE || (refused.conflict && refused.text)
+                ? refused.text
                 : refused.conflict || !refused.text
                   ? conflictWords(refused.conflict, refused.asked, intent.version)
                   : `Not sent: ${refused.text}. Apply again: it is not made twice.`}

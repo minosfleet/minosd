@@ -796,20 +796,25 @@ func TestTheLeadStaysOnAVersionOfAnotherBaseOrOtherMachines(t *testing.T) {
 
 // Fields only a machine holds that its agent counts and does not name
 // refuse an apply, since nobody can be shown what it would remove. The
-// refusal says which machines and how many fields, that waiting changes
-// nothing, and why they are not named: the owner's setting only where the
-// agent said that it forbids config imports, else the bound of a report.
+// refusal says which machines and how many fields, why they are not named,
+// and to wait only where a later comparison may name them: not while the
+// owner forbids config imports, nor when the report was full (it names some
+// such fields and leaves others out).
 func TestAnApplyOverUnnamedFieldsSaysWhyAndWhatToDo(t *testing.T) {
-	const setting, bound = "forbids config imports", "names at most 1000 paths"
-	for _, c := range []struct{ said, want, not string }{
-		{store.ConfigImportForbidden, setting, bound},
-		{store.ConfigImportAllowed, bound, setting},
-		{"", bound, setting},
+	const setting, full, wait = "forbids config imports", "names at most 1000 paths", "its next comparison may name them. Wait for it"
+	const none, some = `[]`, `[{"document":"v1alpha1","path":"machine.sysctls.\"vm.x\"","state":"extra"}]`
+	for _, c := range []struct {
+		name, said, paths, want string
+	}{
+		{"forbidden", store.ConfigImportForbidden, none, setting},
+		{"forbidden since a report that named some", store.ConfigImportForbidden, some, setting},
+		{"allowed, the report full", store.ConfigImportAllowed, some, full},
+		{"allowed, the report full of others", store.ConfigImportAllowed, differing(1000), full},
+		{"allowed since a report that named none", store.ConfigImportAllowed, none, wait},
+		{"not said", "", none, wait},
 	} {
 		h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
-		if r, ok := h.describeGenerated().(server.CreateClusterDescription201JSONResponse); !ok {
-			t.Fatalf("the push: %#v", r)
-		}
+		digest := h.putSettings(settingsText, "1.14")
 		epoch := h.agentBuildsMembers(true)
 		if c.said != "" {
 			h.write(func(q store.Queries) error {
@@ -817,42 +822,74 @@ func TestAnApplyOverUnnamedFieldsSaysWhyAndWhatToDo(t *testing.T) {
 				return err
 			})
 		}
-		in, _ := h.linkIntent()
-		if err := h.membersSaid(in, true, memberAt("cp-0", "10.5.0.2"), memberAt("wk-1", "10.5.0.3")); err != nil {
-			t.Fatal(err)
-		}
-		report := func(id string, unnamed int64) {
-			h.write(func(q store.Queries) error {
-				return q.PutIntentReport(h.ctx, store.IntentReport{MachineID: id, ClusterID: "cl-1", IntentVersion: int64(in.GetVersion()), IntentDigest: in.GetDigest(),
-					TalosVersion: "v1.14.5", ReportedAt: store.Micros(h.clock), Paths: "[]", UnnamedExtra: unnamed})
-			})
-		}
-		refused := func(ids ...string) string {
-			t.Helper()
-			p, ok := h.create(ids...).(server.CreateApplyRequest409ApplicationProblemPlusJSONResponse)
-			if !ok || p.Conflict != server.ApplyConflictIntentNotCompared || p.Detail == nil {
-				t.Fatalf("%q: %#v, want 409 %s", c.said, p, server.ApplyConflictIntentNotCompared)
-			}
-			return *p.Detail
-		}
 		// Not compared yet: that is what waiting is for.
-		if why := refused(); !strings.Contains(why, "wait for the agent's next comparison") {
-			t.Errorf("%q: before a comparison: %s", c.said, why)
+		if why := h.notCompared(); !strings.Contains(why, "wait for the agent's next comparison") {
+			t.Errorf("%s: before a comparison: %s", c.name, why)
 		}
-		report(h.ids[0], 0)
-		report(h.ids[1], 3)
-		why := refused()
-		for _, w := range []string{"node-1 (3)", c.want, "neither the intent nor Talos's base states", "Describe those fields, remove them with talosctl"} {
+		h.unnamed(h.ids[0], digest, none, 0)
+		h.unnamed(h.ids[1], digest, c.paths, 3)
+		why := h.notCompared()
+		for _, w := range []string{"node-1 (3)", c.want, "neither the intent nor Talos's base states", "escribe those fields, remove them with talosctl"} {
 			if !strings.Contains(why, w) {
-				t.Errorf("%q: %s\nwant %q in it", c.said, why, w)
+				t.Errorf("%s: %s\nwant %q in it", c.name, why, w)
 			}
 		}
-		for _, w := range []string{"node-0", c.not, "wait for"} {
-			if strings.Contains(why, w) {
-				t.Errorf("%q: %s\nwant no %q in it", c.said, why, w)
+		for _, w := range []string{"node-0", setting, full, wait} {
+			if w != c.want && strings.Contains(why, w) {
+				t.Errorf("%s: %s\nwant no %q in it", c.name, why, w)
 			}
 		}
 		// The machine left out, the other one is applied.
 		h.made(h.create(h.ids[0]))
 	}
+}
+
+// differing is a report's paths, n of them, none only the machine's.
+func differing(n int) string {
+	paths := make([]string, n)
+	for i := range paths {
+		paths[i] = fmt.Sprintf(`{"document":"v1alpha1","path":"machine.sysctls.\"vm.x%d\"","state":"differs"}`, i)
+	}
+	return "[" + strings.Join(paths, ",") + "]"
+}
+
+// The refusal names ten machines and counts the rest.
+func TestAnApplyOverUnnamedFieldsNamesTenMachines(t *testing.T) {
+	var addrs []string
+	for i := range 12 {
+		addrs = append(addrs, fmt.Sprintf("10.5.0.%d", i+2))
+	}
+	h := newChosenHub(t, true, addrs...)
+	digest := h.putSettings(settingsText, "1.14")
+	h.agentBuildsMembers(true)
+	for i, id := range h.ids {
+		h.unnamed(id, digest, "[]", int64(i+1))
+		why := h.notComparedOf(h.ids[:i+1])
+		if named, more := strings.Count(why, "node-"), strings.Contains(why, fmt.Sprintf("and %d more", i+1-10)); named != min(i+1, 10) || more != (i+1 > 10) {
+			t.Errorf("%d machines: %d named, the rest counted %v: %s", i+1, named, more, why)
+		}
+	}
+}
+
+// unnamed keeps a machine's current comparison of version 1 that named
+// paths and counted extra fields it did not name.
+func (h *chosenHub) unnamed(id, digest, paths string, extra int64) {
+	h.t.Helper()
+	h.write(func(q store.Queries) error {
+		return q.PutIntentReport(h.ctx, store.IntentReport{MachineID: id, ClusterID: "cl-1", IntentVersion: 1, IntentDigest: digest,
+			TalosVersion: "v1.14.5", ReportedAt: store.Micros(h.clock), Paths: paths, UnnamedExtra: extra})
+	})
+}
+
+// notCompared is the detail of the refusal, for want of a comparison that
+// names everything, of an apply of every machine; notComparedOf of ids.
+func (h *chosenHub) notCompared() string { h.t.Helper(); return h.notComparedOf(nil) }
+
+func (h *chosenHub) notComparedOf(ids []string) string {
+	h.t.Helper()
+	p, ok := h.create(ids...).(server.CreateApplyRequest409ApplicationProblemPlusJSONResponse)
+	if !ok || p.Conflict != server.ApplyConflictIntentNotCompared || p.Detail == nil {
+		h.t.Fatalf("%#v, want 409 %s", p, server.ApplyConflictIntentNotCompared)
+	}
+	return *p.Detail
 }

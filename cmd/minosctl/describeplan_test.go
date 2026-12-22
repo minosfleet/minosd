@@ -207,3 +207,25 @@ func TestDescribePlanSaysAMachineOfAnotherRole(t *testing.T) {
 		t.Errorf("no machine of another role: exit %d\n%s\n%s", code, out, errOut)
 	}
 }
+
+// plan refuses what push refuses over a generated base, in the same words,
+// so that CI says it before the merge; validate takes the file, which a
+// render offline still uses.
+func TestDescribePlanRefusesALayerAHubDoesNotKeep(t *testing.T) {
+	file := exampleEdited(t, "kind: Cluster", "kind: Cluster")
+	workers := filepath.Join(filepath.Dir(file), "patches", "workers.yaml")
+	if err := os.WriteFile(workers, []byte("machine:\n  install:\n    image: ghcr.io/siderolabs/installer:v1.14.7\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	url, ca := planHub(t, `{"observedAt":"2026-12-18T10:00:00Z","talosVersions":["v1.14.7"],"kubernetesVersions":["v1.36.3"],"health":"healthy","machines":{"total":3,"controlPlane":1,"worker":2,"ready":3}}`)
+	for _, extra := range [][]string{nil, {"--detailed-exitcode"}} {
+		code, out, errOut := minosctl(append([]string{"describe", "plan", "-f", file, "--cluster-id", "cl-1",
+			"--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)}, extra...)...)
+		if code != 1 || !strings.Contains(errOut, "(patches/workers.yaml): refused: sets machine.install.image, an image upgrades own") {
+			t.Errorf("plan %v: exit %d\n%s\n%s", extra, code, out, errOut)
+		}
+	}
+	if code, out, errOut := minosctl("describe", "validate", "-f", file); code != 0 {
+		t.Errorf("validate: exit %d\n%s\n%s", code, out, errOut)
+	}
+}

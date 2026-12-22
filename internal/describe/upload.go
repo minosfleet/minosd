@@ -157,8 +157,8 @@ func CheckUpload(ctx context.Context, u Upload) (*Description, Problems, error) 
 		return nil, nil, err
 	}
 	out = append(out, problems...)
-	if len(out) == 0 && d.Base == BaseGenerated {
-		out = settingsProblems(d)
+	if len(out) == 0 {
+		out = SettingsProblems(d)
 	}
 	if len(out) > 0 {
 		return nil, out, nil
@@ -166,11 +166,14 @@ func CheckUpload(ctx context.Context, u Upload) (*Description, Problems, error) 
 	return d, nil, nil
 }
 
-// settingsProblems are the layers of a description of `base: generated`
+// SettingsProblems are the layers of a description of `base: generated`
 // that a hub cannot keep: it saves them as settings over Talos's base, and
 // gives an agent no intent with a text the settings' own check refuses. The
 // layers passed Check. A render offline takes them, so Check does not say it.
-func settingsProblems(d *Description) (out Problems) {
+func SettingsProblems(d *Description) (out Problems) {
+	if d.Base != BaseGenerated {
+		return nil
+	}
 	// Many layers may name one file.
 	judged := map[string]string{}
 	for i, l := range d.Layers {
@@ -192,11 +195,16 @@ func settingsProblem(text string) string {
 	if why == "" {
 		return ""
 	}
-	what := "is not text settings can hold"
+	var sets []string
 	if why == intent.SettingsIdentity {
-		what = "sets the cluster's identity (its name, id, endpoint or authorities, or a machine's type)"
-	} else if image := ownedImage(text); image != "" {
-		what = "sets " + image + ", an image upgrades own"
+		sets = append(sets, "the cluster's identity (its name, id, endpoint or authorities, or a machine's type)")
+	}
+	if image := ownedImage(text); image != "" {
+		sets = append(sets, image+", an image upgrades own")
+	}
+	what := "is not text settings can hold"
+	if len(sets) > 0 {
+		what = "sets " + strings.Join(sets, ", and ")
 	}
 	return "refused: " + what + "; with base generated a hub keeps the layers as settings over Talos's base, which never carry it"
 }

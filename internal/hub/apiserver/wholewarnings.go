@@ -136,43 +136,61 @@ func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines [
 
 // unnamedWhy is the refusal of a request on a chosen machine whose current
 // comparison counted fields only the machine holds and did not name them:
-// the apply would take away what nobody can be shown, and a later
-// comparison names no more. It says which machines and how many, why the
-// agent names none (the owner's setting, as the agent said it; otherwise
-// the bound of a report), and what the owner can do; "" when no such
-// machine is chosen.
+// the apply would take away what nobody can be shown. It says which
+// machines and how many, why, whether a later comparison may name them, and
+// what the owner can do; "" when no such machine is chosen.
+//
+// While the agent says that config imports are forbidden it names none. Else
+// it names them until the report is full: a report that names one and
+// leaves others out is full, as is one of the most paths, and the next is as
+// well. Another one that names none was made before the agent said that it
+// may (it says so at its start, a comparison later).
 func unnamedWhy(ctx context.Context, q store.Queries, c store.Cluster, s intentSet, machines []server.Machine, ids []string, now time.Time) (string, error) {
 	rows, err := q.ListIntentReports(ctx, s.ClusterID)
 	if err != nil {
 		return "", err
 	}
-	var held []string
+	var held, full []string
 	for _, m := range machines {
 		if ids != nil && !slices.Contains(ids, m.Id) {
 			continue
 		}
 		for _, r := range rows {
 			age := now.Sub(store.Time(r.ReportedAt))
-			if r.MachineID == m.Id && r.UnnamedExtra > 0 && age >= 0 && age <= recordAge && r.IntentVersion == s.Version && r.IntentDigest == s.digest {
-				held = append(held, fmt.Sprintf("%s (%d)", cmp.Or(m.Hostname, m.Id), r.UnnamedExtra))
+			if r.MachineID != m.Id || r.UnnamedExtra == 0 || age < 0 || age > recordAge || r.IntentVersion != s.Version || r.IntentDigest != s.digest {
+				continue
+			}
+			said := fmt.Sprintf("%s (%d)", cmp.Or(m.Hostname, m.Id), r.UnnamedExtra)
+			held = append(held, said)
+			var entries []server.IntentPathResult
+			if err := json.Unmarshal([]byte(r.Paths), &entries); err != nil {
+				return "", err
+			}
+			if len(entries) >= core.MaxPaths || slices.ContainsFunc(entries, func(e server.IntentPathResult) bool { return e.State == server.IntentExtra }) {
+				full = append(full, said)
 			}
 		}
 	}
 	if len(held) == 0 {
 		return "", nil
 	}
+	because, then := "its next comparison may name them", "Wait for it, describe those fields"
+	switch {
+	case c.AgentConfigImport == store.ConfigImportForbidden:
+		because, then = "the cluster's owner forbids config imports, so it only counts them, and a later comparison says the same", "Describe those fields"
+	case len(full) > 0:
+		// Those that waiting does not help are said first, alone.
+		held = full
+		because, then = fmt.Sprintf("a comparison names at most %d paths, and a later one says the same", core.MaxPaths), "Describe those fields"
+	}
 	if n := len(held) - maxUnnamedMachines; n > 0 {
-		held = append(held[:maxUnnamedMachines], fmt.Sprintf("and %d more machines", n))
+		held = append(held[:maxUnnamedMachines:maxUnnamedMachines], fmt.Sprintf("and %d more", n))
 	}
 	states := "the intent does not state"
 	if s.Form == string(server.IntentFormSettings) {
 		states = "neither the intent nor Talos's base states"
 	}
-	because := fmt.Sprintf("a comparison names at most %d paths", core.MaxPaths)
-	if c.AgentConfigImport == store.ConfigImportForbidden {
-		because = "the cluster's owner forbids config imports, so its agent only counts them"
-	}
-	return fmt.Sprintf("machines hold fields %s, and the agent did not name them: %s. %s. The apply would remove them, and nobody can be shown which: a later comparison says the same. Describe those fields, remove them with talosctl, or leave these machines out", states, strings.Join(held, ", "), because), nil
+	return fmt.Sprintf("machines hold fields %s, and the agent has not named them: %s. The apply would remove them, and nobody can be shown which: %s. %s, remove them with talosctl, or leave these machines out", states, strings.Join(held, ", "), because, then), nil
 }
 
 // maxUnnamedMachines is the most machines unnamedWhy names.
