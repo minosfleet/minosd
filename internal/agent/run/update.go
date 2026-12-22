@@ -73,15 +73,16 @@ func (a *Agent) update(ctx context.Context, offer linkclient.UpdateOffer) {
 	if refused == "" || refused == UpdateUnknown {
 		// This process serves no more: it takes no update and asks for no
 		// apply request, and once its report is taken or dropped it ends
-		// its term and gives the Lease up for good (retireDue), so that
+		// its term and gives the Lease up (retireDue), so that
 		// neither its word nor a run of its own outlives the change and a
 		// pod of the Deployment's current template, or one of the old image
-		// still running, serves.
+		// still running, serves. It serves again only when the Deployment
+		// names the image it runs (Rejoin).
 		a.updated = true
 	}
 	switch refused {
 	case UpdateUnknown:
-		a.log.Warn("agent: an agent update was asked of the cluster and whether the image changed is not known (its answer was lost or not the one expected), so nothing is reported, nothing more is taken, and this pod gives the agent's Lease up for good to another pod", "request", offer.Request, "image", offer.Image)
+		a.log.Warn("agent: an agent update was asked of the cluster and whether the image changed is not known (its answer was lost or not the one expected), so nothing is reported, nothing more is taken, and this pod gives the agent's Lease up to another pod until its Deployment is read to name the image it runs", "request", offer.Request, "image", offer.Image)
 		return
 	case "":
 		a.log.Info("agent: an agent update was taken: the image of the agent's own Deployment was changed; this pod serves no more and the pods are replaced by ones of the new image", "request", offer.Request, "image", offer.Image)

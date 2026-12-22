@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -201,7 +202,7 @@ func TestAnUpdateReportIsTriedAgainThenDropped(t *testing.T) {
 
 // A process that took an update (or may have) reports it, then serves no
 // more: its term ends (Run returns), it says Retired so that the Lease's
-// holder gives the Lease up for good, and it sends nothing after: no
+// holder gives the Lease up, and it sends nothing after: no
 // apply request is asked for and no later Hello says its image. The next
 // pod of the Deployment serves.
 func TestAProcessThatTookAnUpdateGivesTheLeaseUp(t *testing.T) {
@@ -253,7 +254,9 @@ func TestAProcessThatTookAnUpdateGivesTheLeaseUp(t *testing.T) {
 // Deployment runs the manage mode again (the owner switched it off and on
 // before the rollout replaced the pod): Rejoin says so and the process is
 // no longer retired. While the Deployment observes, or cannot be read, it
-// stays retired; one retired by an agent update never serves again.
+// stays retired; one that took an agent update stays so while the
+// Deployment names another image than the pod runs, also when the mode
+// retired it, and serves again once it names the pod's own.
 func TestARetiredAgentRejoinsWhenItsDeploymentManagesAgain(t *testing.T) {
 	retire := func(t *testing.T) (*fixture, *atomic.Int32) {
 		link := &scripted{has: true, applyRequests: true, agentUpdates: true}
@@ -301,26 +304,87 @@ func TestARetiredAgentRejoinsWhenItsDeploymentManagesAgain(t *testing.T) {
 			t.Errorf("a retirement for the mode is said to be for good: %s", f.logs)
 		}
 	})
+	// The Deployment runs the manage mode all along here: the image it
+	// names decides.
+	updated := func(t *testing.T, retired string) {
+		f, mode := retire(t)
+		mode.Store(1)
+		f.agent.updated = true
+		f.agent.mu.Lock()
+		f.agent.retired = retired
+		f.agent.mu.Unlock()
+		if f.agent.Rejoin(context.Background()) || !f.agent.Retired() {
+			t.Fatal("rejoined without a read of the image its Deployment names")
+		}
+		var own atomic.Bool
+		f.agent.cfg.OwnTemplate = func(context.Context) (bool, error) { return own.Load(), nil }
+		if f.agent.Rejoin(context.Background()) || !f.agent.Retired() {
+			t.Fatal("rejoined while the Deployment names the new image")
+		}
+		own.Store(true)
+		if !f.agent.Rejoin(context.Background()) || f.agent.Retired() {
+			t.Fatal("did not rejoin when the Deployment names the image the pod runs")
+		}
+		if f.agent.updated {
+			t.Error("the process that serves again still says that it took an update")
+		}
+	}
 	t.Run("an agent update, then the mode", func(t *testing.T) {
 		// The update's report is still owed when the mode switch retires
 		// the process: it retired for the mode, and took an update.
-		f, mode := retire(t)
-		f.agent.updated = true
-		mode.Store(1)
-		if f.agent.Rejoin(context.Background()) || !f.agent.Retired() {
-			t.Fatal("a process that took an agent update rejoined")
-		}
+		updated(t, retiredMode)
 	})
-	t.Run("an agent update", func(t *testing.T) {
-		f, mode := retire(t)
-		f.agent.mu.Lock()
-		f.agent.retired = retiredUpdated
-		f.agent.mu.Unlock()
-		mode.Store(1)
-		if f.agent.Rejoin(context.Background()) || !f.agent.Retired() {
-			t.Fatal("a process retired by an agent update rejoined")
+	t.Run("an agent update", func(t *testing.T) { updated(t, retiredUpdated) })
+}
+
+// The reads of a retired process that fail decide nothing and come less
+// often each time: the second in a row waits a minute, the next ones twice
+// as long, five minutes at most. Each is bounded in time. A read that
+// answers starts the count again.
+func TestARetiredAgentReadsAnUnreadableDeploymentLessOften(t *testing.T) {
+	link := &scripted{}
+	f := newFixture(t, link)
+	managing(f, newEngine())
+	clock := time.Unix(1700000000, 0)
+	f.agent.now = func() time.Time { return clock }
+	f.agent.retired, f.agent.updated = retiredUpdated, true
+	reads, answers := 0, false
+	f.agent.cfg.OwnTemplate = func(ctx context.Context) (bool, error) {
+		reads++
+		if d, ok := ctx.Deadline(); !ok || time.Until(d) > templateRead {
+			t.Error("the read of the Deployment is not bounded")
 		}
-	})
+		if answers {
+			return false, nil
+		}
+		return false, errors.New("the API server does not answer")
+	}
+	start := clock
+	var at []time.Duration
+	for clock.Sub(start) < 20*time.Minute {
+		before := reads
+		if f.agent.Rejoin(context.Background()) || !f.agent.Retired() {
+			t.Fatal("a read that failed made the pod serve")
+		}
+		if reads != before {
+			at = append(at, clock.Sub(start))
+		}
+		clock = clock.Add(30 * time.Second)
+	}
+	want := []time.Duration{0, 30 * time.Second, 90 * time.Second, 210 * time.Second, 450 * time.Second, 750 * time.Second, 1050 * time.Second}
+	if !slices.Equal(at, want) {
+		t.Errorf("read at %v, want %v", at, want)
+	}
+	answers = true
+	clock = clock.Add(rejoinBackoffMax)
+	for range 3 {
+		before := reads
+		f.agent.Rejoin(context.Background())
+		if reads != before+1 {
+			t.Error("a Deployment that is read again is not read at the holder's pace")
+		}
+		clock = clock.Add(30 * time.Second)
+	}
 }
 
 // A managing agent whose Deployment no longer runs the manage mode (the

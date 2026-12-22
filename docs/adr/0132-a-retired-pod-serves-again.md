@@ -27,3 +27,9 @@ restart.
   of that template would.
 - A rollout to observe that never ends costs one read of the Deployment
   per retired pod every 30 s.
+
+Later: 2026-12-22: a pod that took an agent update, or may have, serves
+again too, once its Deployment runs the manage mode with the image, by
+digest, that the pod runs: two updates that came to nothing had left no pod
+serving. While the Deployment names the new image it does not, and reads
+that fail come less often, up to five minutes apart.

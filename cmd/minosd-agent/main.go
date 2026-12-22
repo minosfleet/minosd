@@ -242,6 +242,7 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 		Apply:           applier,
 		Update:          updater,
 		Template:        templateOf(updater),
+		OwnTemplate:     ownTemplateOf(updater),
 		Upgrade:         upgrader,
 	})
 	if err != nil {
@@ -263,8 +264,9 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 		// A pod that no longer runs what its Deployment says (the mode was
 		// switched, or it took an agent update) gives the Lease up.
 		Retired: agent.Retired,
-		// It serves again when its Deployment runs the manage mode again
-		// (the mode switched off and on before the pod was replaced).
+		// It serves again when its Deployment is its own again (the mode
+		// switched off and on, or the update undone, before the pod was
+		// replaced).
 		Rejoin: agent.Rejoin,
 		// A pod that handed an upgrade request over before a step on its
 		// own machine leaves the Lease to the standby for a while.
@@ -373,6 +375,18 @@ func templateOf(updater run.Updater) func(context.Context) (bool, error) {
 		RunsManage(context.Context) (bool, error)
 	}); ok {
 		return m.RunsManage
+	}
+	return nil
+}
+
+// ownTemplateOf is the agent's read of whether its own Deployment runs the
+// image of this process's pod: the manage build's updater reads it; nothing
+// in the observe mode, whose agent takes no update.
+func ownTemplateOf(updater run.Updater) func(context.Context) (bool, error) {
+	if m, ok := updater.(interface {
+		RunsOwnImage(context.Context) (bool, error)
+	}); ok {
+		return m.RunsOwnImage
 	}
 	return nil
 }

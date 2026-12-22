@@ -58,8 +58,9 @@ import (
 // run for 30 seconds (minReadySeconds): once the apply is taken, pods of
 // the new image replace the old ones one at a time, and the Lease, not the
 // strategy, keeps one agent at a time. The process that took the update
-// serves no more and gives the Lease up for good once its report is taken
-// (package run), so another pod serves. When the new image does not start,
+// serves no more and gives the Lease up once its report is taken (package
+// run), so another pod serves, until the Deployment names the image it runs
+// again (RunsOwnImage). When the new image does not start,
 // or ends within its first 30 seconds, the rollout stops there and the old
 // pods run on, and the hub fails the update when no agent of the new image
 // comes back. minosd does not roll back; the owner does it with minosctl or
@@ -151,6 +152,11 @@ type SelfUpdate struct {
 	// says no image and is offered no update.
 	PodImage func(ctx context.Context) (string, error)
 	Now      func() time.Time
+
+	// ran is the image this process read as its own pod's at its last
+	// Update, "" before one: what RunsOwnImage compares with. The agent
+	// calls the two one after the other, never at once.
+	ran string
 }
 
 // InClusterSelfUpdate returns the agent update for the pod this process
@@ -265,6 +271,25 @@ func (u *SelfUpdate) RunsManage(ctx context.Context) (bool, error) {
 		return false, errors.New("apply: the agent's own Deployment could not be read: " + refused)
 	}
 	return slices.Contains(d.Spec.Template.Spec.Containers[0].Args, ModeManageArg), nil
+}
+
+// RunsOwnImage reads the agent's own Deployment once and says whether it
+// runs the manage mode with the image, by its digest, that this process's
+// pod ran when it made an agent update: the update came to nothing or was
+// taken back, and no rollout will replace the pod. It needs no right but
+// the read of the Deployment, which both modes have. An image not known (no
+// update was made: one is refused while the pod's image is not known) or a
+// Deployment not read as attach's decides nothing: an error.
+func (u *SelfUpdate) RunsOwnImage(ctx context.Context) (bool, error) {
+	if u.ran == "" {
+		return false, ErrOwnPodImage
+	}
+	d, refused := u.own(ctx)
+	if refused != "" {
+		return false, errors.New("apply: the agent's own Deployment could not be read: " + refused)
+	}
+	c := d.Spec.Template.Spec.Containers[0]
+	return slices.Contains(c.Args, ModeManageArg) && agentimage.Digest(c.Image) == agentimage.Digest(u.ran), nil
 }
 
 // Image reads the image the agent runs, for its Hello: its own pod's, once
@@ -390,6 +415,8 @@ func (u *SelfUpdate) Update(ctx context.Context, image string, bundle []byte) (r
 		return UpdateUnreadable
 	case own != current:
 		return UpdateDeploymentChanged
+	default:
+		u.ran = own
 	}
 	if refused := u.Check(current, image); refused != "" {
 		return refused
