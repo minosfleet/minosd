@@ -640,6 +640,9 @@ func (a *Access) BuildPlan(ctx context.Context) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := a.dropReplaced(ctx, facts); err != nil {
+		return nil, err
+	}
 	p := &Plan{Facts: facts, access: a}
 
 	ns, err := a.readNamespace(ctx)
@@ -735,6 +738,39 @@ func (a *Access) BuildPlan(ctx context.Context) (*Plan, error) {
 		return nil, err
 	}
 	return p, nil
+}
+
+// dropReplaced takes out of the facts a control plane Node whose machine was
+// installed again as a worker: a worker's Node has the same address, and the
+// machine there says that it is the worker. The feature lived in the
+// configuration that machine no longer has; what a record says of the old
+// Node is said as of any machine that is no control plane now. A machine
+// that does not answer, or gives any other name, is left for readMachine.
+func (a *Access) dropReplaced(ctx context.Context, f *Facts) error {
+	workers := map[string]map[string]bool{}
+	for _, n := range f.Nodes {
+		if !n.ControlPlane && n.Address != "" {
+			if workers[n.Address] == nil {
+				workers[n.Address] = map[string]bool{}
+			}
+			workers[n.Address][n.Name] = true
+		}
+	}
+	var kept []Node
+	for _, n := range f.Nodes {
+		if n.ControlPlane && len(workers[n.Address]) > 0 {
+			name, _ := a.nodeName(ctx, n.Address)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if workers[n.Address][name] {
+				continue
+			}
+		}
+		kept = append(kept, n)
+	}
+	f.Nodes = kept
+	return nil
 }
 
 // clientMinor returns the minor line of the Talos client at hand, or
@@ -1095,18 +1131,31 @@ var (
 	waitFor   = 2 * time.Minute
 )
 
-// poll calls done until it reports true, fails, or the wait is over.
+// unreadError is a read in a wait that gave nothing: the wait goes on.
+type unreadError struct{ what string }
+
+func (e *unreadError) Error() string { return e.what }
+
+// poll calls done until it reports true, fails, or the wait is over. A read
+// that failed (a tool's error, an unreadError) is made again until then: the
+// wait follows a change, and one missed answer says nothing of it. Any other
+// error is what done found, and ends the wait.
 func poll(ctx context.Context, what string, done func() (bool, error)) error {
 	deadline := time.Now().Add(waitFor)
 	for {
 		ok, err := done()
-		if err != nil {
+		var failed *ToolError
+		var unread *unreadError
+		if err != nil && (ctx.Err() != nil || !errors.As(err, &failed) && !errors.As(err, &unread)) {
 			return err
 		}
-		if ok {
+		if err == nil && ok {
 			return nil
 		}
 		if time.Now().After(deadline) {
+			if err != nil {
+				return fmt.Errorf("gave up after %s waiting until %s: the last read failed: %w", waitFor, what, err)
+			}
 			return fmt.Errorf("gave up after %s waiting until %s", waitFor, what)
 		}
 		select {

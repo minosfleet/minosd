@@ -409,31 +409,46 @@ type machine struct {
 	Problem string
 }
 
+// oneResource asks one machine for one resource; problem says why there is
+// none.
+func (a *Access) oneResource(ctx context.Context, address, what string, args ...string) (r *resource, problem string) {
+	out, err := a.talosctl(ctx, []string{address}, args...)
+	if err != nil {
+		return nil, fmt.Sprintf("%s could not be read (%v)", what, err)
+	}
+	rs, err := decodeResources(out)
+	if err != nil || len(rs) != 1 || rs[0].Node != address {
+		return nil, what + " could not be read: talosctl did not answer with one result for this machine"
+	}
+	return &rs[0], ""
+}
+
+// nodeName is the name under which the machine at an address is a node, as
+// it says itself.
+func (a *Access) nodeName(ctx context.Context, address string) (name, problem string) {
+	r, problem := a.oneResource(ctx, address, "the name under which it is a node", "get", "nodename", "-o", "json")
+	if problem != "" {
+		return "", problem
+	}
+	return r.Spec.Nodename, ""
+}
+
 // readMachine reads one control plane machine for detach. Only a machine
 // that turns out to belong to another cluster is an error: then nothing at
 // all may be done. What cannot be read is a Problem of that machine.
 func (a *Access) readMachine(ctx context.Context, n Node) (machine, error) {
 	m := machine{Node: n, State: AccessState{Node: n.Address}}
-	one := func(what string, args ...string) (*resource, string) {
-		out, err := a.talosctl(ctx, []string{n.Address}, args...)
-		if err != nil {
-			return nil, fmt.Sprintf("%s could not be read (%v)", what, err)
-		}
-		rs, err := decodeResources(out)
-		if err != nil || len(rs) != 1 || rs[0].Node != n.Address {
-			return nil, what + " could not be read: talosctl did not answer with one result for this machine"
-		}
-		return &rs[0], ""
-	}
-	r, problem := one("the name under which it is a node", "get", "nodename", "-o", "json")
+	one := func(what string, args ...string) (*resource, string) { return a.oneResource(ctx, n.Address, what, args...) }
+	name, problem := a.nodeName(ctx, n.Address)
 	if problem != "" {
 		m.Problem = problem
 		return m, nil
 	}
-	if r.Spec.Nodename == "" || r.Spec.Nodename != n.Name {
-		return m, wrongCluster(n, r.Spec.Nodename)
+	if name == "" || name != n.Name {
+		return m, wrongCluster(n, name)
 	}
-	if r, problem = one("its Talos version", "get", "version", "-o", "json"); problem != "" {
+	r, problem := one("its Talos version", "get", "version", "-o", "json")
+	if problem != "" {
 		m.Problem = problem
 		return m, nil
 	}
