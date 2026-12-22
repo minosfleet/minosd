@@ -637,6 +637,42 @@ func TestATakeoverCalledOffWhileATryGoesBack(t *testing.T) {
 	}
 }
 
+// A machine that is not run again after the wait is said to be back only
+// when it holds what it held before the try. Someone else's configuration,
+// kept during the wait, is said to be that, also when nothing was kept
+// since the machine's boot and what it held before cannot be read.
+func TestATakeoverSaysOfAMachineChangedInTheWaitThatItIs(t *testing.T) {
+	for name, tc := range map[string]struct {
+		booted, changed bool
+		want            string
+	}{
+		"changed by someone else":                                 {changed: true, want: "worker-b failed overwritten"},
+		"nothing kept since the boot, taken back":                 {booted: true, want: "worker-b rolledBack canceled"},
+		"nothing kept since the boot and changed by someone else": {booted: true, changed: true, want: "worker-b failed overwritten"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			waited := false
+			c, r := lateTakeover(t, context.Background(), &events{}, func(c *cluster) error {
+				if waited {
+					return context.Canceled // the term is lost: not run again
+				}
+				c.byHost("worker-b").keptRes = !tc.booted
+				return nil
+			}, func(c *cluster) {
+				if n := c.byHost("worker-b"); !waited && tc.changed {
+					n.active, n.stored, n.keptRes, n.tryUntil = n.other, n.other, true, time.Time{}
+					n.activeVersion++
+				}
+				waited = true
+			})
+			if got := outcome(c, r)[1]; got != tc.want {
+				t.Errorf("the machine under the try ended %q, want %q", got, tc.want)
+			}
+			wantApplies(t, c, "cp-a try", "cp-a no-reboot", "worker-b try")
+		})
+	}
+}
+
 // Workers of one batch left under their tries: the first one's settling
 // time uses up what the others had left. They are run again, and none is
 // called unhealthy.
