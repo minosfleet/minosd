@@ -190,7 +190,7 @@ func TestLabelBindingsAreBounded(t *testing.T) {
 		body string
 		want int
 	}{
-		"admin by labels":           {`"role":"admin","scope":"labels","clusterIds":[],"clusterLabels":{"env":"prod"}}`, 422},
+		"admin by labels":           {`"role":"admin","scope":"labels","clusterIds":[],"clusterLabels":{"env":"prod"}`, 422},
 		"labels without labels":     {`"role":"viewer","scope":"labels","clusterIds":[]`, 422},
 		"labels with clusters":      {`"role":"viewer","scope":"labels","clusterIds":["cl-x"],"clusterLabels":{"env":"prod"}`, 422},
 		"labels on scope fleet":     {`"role":"viewer","scope":"fleet","clusterIds":[],"clusterLabels":{"env":"prod"}`, 422},

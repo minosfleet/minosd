@@ -43,3 +43,6 @@ Later (2026-12-13): without the ID token (after a restart, or on another
 hub process) the hub sends `client_id` alone, without the return: Dex
 answers a return without `id_token_hint` with an error page when it
 holds no session. The provider keeps the browser on its own page.
+
+Later: 2026-12-22, a body that is not UTF-8 or goes on after its JSON
+value is a 400 before the sign-in, not kept changed or in part.
