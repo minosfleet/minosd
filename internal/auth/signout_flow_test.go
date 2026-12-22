@@ -126,6 +126,41 @@ func TestARefusedOnlineRefreshKeepsTheWayBack(t *testing.T) {
 	}
 }
 
+// TestARefusedOnlineRefreshAfterASignIn: the person signs in again while the
+// provider refuses the refresh of the earlier sign-in. The hub holds the
+// newer token and goes on reading the groups by it, and does not log that it
+// stops.
+func TestARefusedOnlineRefreshAfterASignIn(t *testing.T) {
+	s := newStand(t)
+	s.opts.Auth.GroupsRefresh = refreshAge
+	s.opts.OIDC.OfflineAccess = false
+	s.restart()
+	c := &clock{at: time.Now().UTC()}
+	auth.SetNow(s.api.SignIn, c.now)
+	first := s.signIn().session
+	var second *http.Cookie
+	s.idp.set(func(p *idp) {
+		p.refreshWrong = "invalid_grant"
+		p.onRefresh = func() {
+			if second == nil {
+				second = s.signIn().session
+			}
+		}
+	})
+	c.add(refreshAge + time.Minute)
+	if got := s.api_(http.MethodGet, "/api/v1alpha1/me", first); got != http.StatusOK || second == nil {
+		t.Fatalf("the first session: %d, signed in again %v", got, second != nil)
+	}
+	if strings.Contains(s.logs.String(), "stops reading the groups again") {
+		t.Error("the log says that the hub stops reading the groups, by a token a newer one has replaced")
+	}
+	s.idp.set(func(p *idp) { p.refreshWrong = "" })
+	c.add(refreshAge + time.Minute)
+	if got := s.api_(http.MethodGet, "/api/v1alpha1/me", second); got != http.StatusOK || s.refreshed() != 2 {
+		t.Errorf("the second session: %d after %d refreshes, want 200 after 2", got, s.refreshed())
+	}
+}
+
 // TestSignOutWhileTheProviderHangs: after a restart the hub has no discovery
 // document, and the provider takes longer to fail than the pause between two
 // attempts. Several people open the sign-in and one signs out: they share one
