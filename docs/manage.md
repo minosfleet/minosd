@@ -19,13 +19,12 @@ There are two images:
   on requests through the hub's API, each checked first.
 
 **Two pods on one Lease.** The Deployment `minosd-agent` runs two pods.
-The one that holds the Lease `minosd-agent` reports; the other stands by
-and takes over when the first stops. An orderly stop hands over at once;
-when a pod's machine dies, the other takes over within 30 to 90 seconds.
+The one that holds the Lease `minosd-agent` reports; the other takes
+over at once when it stops, within 30 to 90 seconds when its machine dies.
 The pods prefer control planes and different machines; after a reboot
 or a drain both may share one; `kubectl rollout restart
 deployment/minosd-agent -n minosd-system` spreads them again. No
-PodDisruptionBudget holds them. Both pods hold the agent's credentials in
+PodDisruptionBudget holds them. Both hold the agent's credentials in
 memory.
 
 **What it reads.** From Talos: each machine's version, status, services,
@@ -33,7 +32,7 @@ etcd's own status and its configuration, from which secrets are removed
 at once with Talos's own redaction. From Kubernetes: its own Secrets,
 Lease and Deployment, the Deployments and DaemonSets of `kube-system`
 as tables, and Nodes when discovery misses a machine.
-In the manage mode also: every Node, every Pod in every namespace as whole objects (environment values included, kept in memory
+In the manage mode also: every Node and Pod as whole objects (environment values included, kept in memory
 only), PersistentVolumes and PersistentVolumeClaims (likewise), and the objects and Secrets of `kube-system` that Talos's
 bootstrap manifests name.
 
@@ -133,10 +132,9 @@ cluster's operators and admins read them back.
 
 ## Apply requests
 
-An apply request asks the agent to apply the current intent version. Two
-switches must both be on: the agent in the manage mode, and the cluster's
-setting `apply` at `onRequest`. The console shows both as the
-**Management** slider.
+A request applies the current intent version. Two switches must be on:
+the agent in the manage mode, and the cluster's setting `apply` at
+`onRequest` (both are the console's **Management** slider).
 
 1. The agent checks every machine first. If any cannot take the change,
    nothing changes.
@@ -176,6 +174,10 @@ acknowledged (`acknowledgedWarnings`), or the hub answers 409.
 | `createdOnlyIfMissing` | existing objects stay |
 | `noEffect` | ignored once installed |
 | `notTriedByMinosd` | unclassified |
+
+The first link or DHCP document stops Talos's default DHCP on every
+interface: a machine that lives on it needs a `DHCPv4Config` in the same
+change.
 
 **Gates read Talos and Kubernetes, not workloads** (a label that moves
 a workload passes them): workers go one at a time by default.
