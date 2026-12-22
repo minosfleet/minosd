@@ -3,6 +3,7 @@ package apiserver
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -200,4 +201,52 @@ func TestASaveDoesNotHideAHandChangeOfPatches(t *testing.T) {
 	if got := h.needOf(2, h.ids[0]); slices.Contains(got, server.ApplyWarningOverwritesChange) {
 		t.Errorf("a request of the machine nobody changed asks for %v", got)
 	}
+}
+
+// What a mark counts for: the machine's last report, however old or ahead
+// of the hub's clock; only a path the intent still sets; only a machine
+// still in the cluster.
+func TestWhichMarksOfPatchesAreAskedFor(t *testing.T) {
+	form := server.IntentFormPatches
+	marked := func(t *testing.T) (*chosenHub, string) {
+		t.Helper()
+		h := handHub(t, form, "role")
+		h.handReport(form, h.ids[1], server.IntentMatches, nil, h.clock.Add(-time.Minute))
+		h.handReport(form, h.ids[1], server.IntentDiffers, nil, h.clock)
+		return h, h.ids[1]
+	}
+	edit := func(h *chosenHub, id string, f func(*store.IntentReport)) {
+		h.write(func(q store.Queries) error {
+			r, err := q.GetIntentReport(h.ctx, id)
+			if err != nil {
+				return err
+			}
+			f(&r)
+			return q.PutIntentReport(h.ctx, r)
+		})
+	}
+	for name, by := range map[string]time.Duration{"an old report": -2 * recordAge, "a report ahead of the hub's clock": time.Minute} {
+		h, id := marked(t)
+		edit(h, id, func(r *store.IntentReport) { r.ReportedAt = store.Micros(h.clock.Add(by)) })
+		if got := h.needOf(1, id); !slices.Contains(got, server.ApplyWarningOverwritesChange) {
+			t.Errorf("%s: asks for %v; want overwritesChange", name, got)
+		}
+	}
+	h, id := marked(t)
+	edit(h, id, func(r *store.IntentReport) { r.Paths = strings.ReplaceAll(r.Paths, "somaxconn", "netdev_max_backlog") })
+	if got := h.needOf(1, id); slices.Contains(got, server.ApplyWarningOverwritesChange) {
+		t.Errorf("a path the intent does not set asks for %v", got)
+	}
+	h, id = marked(t)
+	h.write(func(q store.Queries) error {
+		cur, _, err := readIntentSet(h.ctx, q, "cl-1")
+		if err != nil {
+			return err
+		}
+		got, err := overwrittenPaths(h.ctx, q, cur, []server.Machine{{Id: h.ids[0]}}, nil)
+		if err == nil && len(got) != 0 {
+			t.Errorf("a machine that left the cluster (%s) is asked for: %v", id, got)
+		}
+		return err
+	})
 }

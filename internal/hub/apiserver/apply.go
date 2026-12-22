@@ -969,7 +969,7 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 			if err != nil {
 				return err
 			}
-			overwrites, err := overwrittenPaths(ctx, q, cur, machines, ids, now)
+			overwrites, err := overwrittenPaths(ctx, q, cur, machines, ids)
 			if err != nil {
 				return err
 			}

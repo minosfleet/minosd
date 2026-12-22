@@ -841,8 +841,8 @@ enum ApplyWarning {
 
   /**
    * A path that changed on the machine (talosctl, a person) and not by a save of the intent: the
-   * apply puts the intent's value over that change. Take the change into the intent first (a config
-   * import's differences) to keep it.
+   * apply puts the intent's value over that change. In every form of the intent; put the change into
+   * the intent first to keep it.
    */
   overwritesChange,
 
@@ -919,7 +919,8 @@ model ApplyWarningsLine {
 
   /**
    * The paths that carry a warning or are not applied, in the order of the text (the intent's text,
-   * then its layers), at most the first 100; the paths applied without a word are not listed.
+   * then its layers), then those that changed on a machine (overwritesChange), at most the first 100;
+   * the paths applied without a word are not listed.
    */
   @maxItems(100)
   paths: ApplyWarningPath[];
