@@ -30,12 +30,13 @@ import (
 // And a machine that is not ready for a moment before its turn is waited
 // for, not taken as a reason to stop the rollout half-way.
 
+// e2eHandTime is what the changes by hand add to the settings form's walk:
+// each is compared, refused, asked again and applied.
+const e2eHandTime = 50 * time.Minute
+
 const (
 	// e2eHandRunning is the sysctl of the change made during a request.
 	e2eHandRunning = "net.core.somaxconn"
-	// What the settings give, and what a person sets over it.
-	e2eHandGiven = "7"
-	e2eHandSet   = "9"
 )
 
 // e2eHandWay is one way a setting reaches a machine: by the text
@@ -77,6 +78,9 @@ type e2eHandRun struct {
 	version func() int64
 	replace func(what, text string) int64
 	held    func() map[string]settingsHeld
+	// What the settings give, and what a person sets over it: another pair
+	// in each run, since patches leave a machine what it held before.
+	given, set string
 }
 
 // e2eHandPatch changes a sysctl of a machine with talosctl.
@@ -138,7 +142,7 @@ func (r *e2eHandRun) change(t *testing.T, ways []e2eHandWay) {
 	text, err := settingsEdit(r.text, func(m *yaml.Node) {
 		for _, w := range ways {
 			if w.target == nil {
-				settingsSet(m, []string{"machine", "sysctls", w.sysctl}, e2eHandGiven, "")
+				settingsSet(m, []string{"machine", "sysctls", w.sysctl}, r.given, "")
 			}
 		}
 	})
@@ -151,7 +155,7 @@ func (r *e2eHandRun) change(t *testing.T, ways []e2eHandWay) {
 		if w.target == nil {
 			continue
 		}
-		body := client.IntentLayerWrite{Patches: "machine:\n  sysctls:\n    " + w.sysctl + ": \"" + e2eHandGiven + "\"\n"}
+		body := client.IntentLayerWrite{Patches: "machine:\n  sysctls:\n    " + w.sysctl + ": \"" + r.given + "\"\n"}
 		if err := w.target(&body.Target); err != nil {
 			t.Fatal(err)
 		}
@@ -168,13 +172,13 @@ func (r *e2eHandRun) change(t *testing.T, ways []e2eHandWay) {
 	}
 	r.confirmed(t, "sysctls by every way", r.request(r.what+": sysctls by every way", v, r.id))
 	for _, w := range ways {
-		if got := r.held()[r.worker.Address].sysctls[w.sysctl]; got != e2eHandGiven {
-			t.Fatalf("%s: %s: the worker holds %s=%q after the apply; want %q", r.what, w.name, w.sysctl, got, e2eHandGiven)
+		if got := r.held()[r.worker.Address].sysctls[w.sysctl]; got != r.given {
+			t.Fatalf("%s: %s: the worker holds %s=%q after the apply; want %q", r.what, w.name, w.sysctl, got, r.given)
 		}
 		r.path(t, w.name+", applied", w.sysctl, v, matches)
 	}
 	for _, w := range ways {
-		e2eHandPatch(t, r.a, r.worker.Address, w.sysctl, e2eHandSet)
+		e2eHandPatch(t, r.a, r.worker.Address, w.sysctl, r.set)
 		r.path(t, w.name+", changed by hand", w.sysctl, v, func(p *client.IntentPathResult) bool {
 			return p != nil && p.State == client.IntentDiffers && p.ChangedOnMachine != nil && *p.ChangedOnMachine
 		})
@@ -190,12 +194,12 @@ func (r *e2eHandRun) change(t *testing.T, ways []e2eHandWay) {
 			!slices.Contains(*refused.Warnings, client.ApplyWarningOverwritesChange) {
 			t.Fatalf("%s: %s: a request over the change made by hand: %d %q; want 409 that asks for overwritesChange", r.what, w.name, code, refused.Conflict)
 		}
-		if got := r.held()[r.worker.Address].sysctls[w.sysctl]; got != e2eHandSet {
-			t.Errorf("%s: %s: after the refused request the worker holds %s=%q; want the person's %q", r.what, w.name, w.sysctl, got, e2eHandSet)
+		if got := r.held()[r.worker.Address].sysctls[w.sysctl]; got != r.set {
+			t.Errorf("%s: %s: after the refused request the worker holds %s=%q; want the person's %q", r.what, w.name, w.sysctl, got, r.set)
 		}
 		r.confirmed(t, w.name, r.request(r.what+": "+w.name+": the change overwritten with the word", v, r.id))
-		if got := r.held()[r.worker.Address].sysctls[w.sysctl]; got != e2eHandGiven {
-			t.Errorf("%s: %s: the worker holds %s=%q after the acknowledged request; want %q", r.what, w.name, w.sysctl, got, e2eHandGiven)
+		if got := r.held()[r.worker.Address].sysctls[w.sysctl]; got != r.given {
+			t.Errorf("%s: %s: the worker holds %s=%q after the acknowledged request; want %q", r.what, w.name, w.sysctl, got, r.given)
 		}
 		// The next change is judged against a comparison that matches.
 		r.path(t, w.name+", put back", w.sysctl, v, matches)
