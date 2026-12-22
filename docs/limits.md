@@ -86,6 +86,9 @@ five virtual machines (three control planes, two workers).
   fields only it holds that its agent counts and does not name (config
   imports forbidden, or over 1000 paths): describe them, or remove them
   with `talosctl`.
+- An intent of patches cannot set `cluster.inlineManifests`, a volume's
+  `encryption.keys` or `machine.install.diskSelector.size`: the apply is
+  refused, and a machine that already holds the value reads `invalid`.
 - A revert makes a new version and removes a value from the machines
   only in narrow cases. With no earlier apply there is no revert.
 - Apply and upgrade requests are taken over by the agent's next pod.
