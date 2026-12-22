@@ -317,7 +317,7 @@ must agree.
   one every six seconds per client address; progress reports: twenty,
   then one every six seconds; the client files and the link CA: ten, then
   one every six seconds.
-- Login tokens that ended are deleted; tokens you made and join tokens
+- Ended login tokens are deleted; tokens you made and join tokens
   are not.
 - The audit log grows without limit. Behind a proxy it names the
   proxy unless `--trusted-proxies` lists it.
