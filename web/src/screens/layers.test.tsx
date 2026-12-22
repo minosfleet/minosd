@@ -5,7 +5,7 @@
 // last key, with the call before it called off.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -389,6 +389,19 @@ describe("the Intent tab", () => {
     await screen.findByText("Machines with pool=gpu");
     const rows = [...container.querySelectorAll(".parts .pn")].map((b) => b.textContent);
     expect(rows).toEqual(["Common", "Control planes", "Workers", "Workers", "Machines with pool=gpu", "Machine mc-2", "Machine mc-9"]);
+  });
+
+  it("says that the patches were not read, and does not show the common part as all there is", async () => {
+    failing = { "/clusters/cl-a/intent/layers": 503 };
+    hub();
+    const { container } = show("/clusters/cl-a/intent");
+    expect(await screen.findByText("The patches were not read")).toBeTruthy();
+    expect([...container.querySelectorAll(".parts .pn")].map((b) => b.textContent)).toEqual(["Common"]);
+    cleanup();
+    failing = {};
+    show("/clusters/cl-a/intent");
+    await screen.findByText("Machines with pool=gpu");
+    expect(screen.queryByText("The patches were not read")).toBeNull();
   });
 
   it("lists a layer that names its machine by keys with its keys and what the agent matched", async () => {
