@@ -1019,7 +1019,7 @@ type Config struct {
 	Settle        time.Duration // how long a check before a change may take to pass (run.checkSettled)
 	Poll          time.Duration // between two reads while waiting
 	HoldPoll      time.Duration // between two reads of the budgets that hold a node's pods before its cordon
-	RolloutWait   time.Duration // for the agent's Deployment to finish rolling, before a step on the agent's own machine
+	RolloutWait   time.Duration // for the agent's Deployment to finish rolling, before steps on the agent's own machine, in one run
 	Stable        int           // gates passed this many reads in a row
 	MaxMachines   int
 	MaxBundles    int // signature bundles read of one installer

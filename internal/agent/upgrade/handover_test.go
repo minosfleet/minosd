@@ -162,8 +162,9 @@ func TestTheOwnMachineWaitsForTheAgentsRollout(t *testing.T) {
 
 // The agent's own machine alone in the request waits too: put off, it would
 // be next at once, and its reboot would give the Lease to the older pod. A
-// rollout that does not end is waited for a bounded time, once in the order
-// and once at the end, then the machine is run as without a standby.
+// rollout that does not end is waited for a bounded time in the whole run,
+// asked about once more at the end, then the machine is run as without a
+// standby.
 func TestTheOnlyMachineWaitsForTheAgentsRolloutForABoundedTime(t *testing.T) {
 	one := req()
 	one.Machines = []string{"10.0.0.10"}
@@ -180,8 +181,84 @@ func TestTheOnlyMachineWaitsForTheAgentsRolloutForABoundedTime(t *testing.T) {
 	c = newCluster(3, 0)
 	s = &standby{rolling: -1}
 	rep = engine(t, c, "10.0.0.10", withStandby(s)).Run(context.Background(), one, Control{HandOver: (&handOvers{}).call})
-	if want := 2 * (int(DefaultRolloutWait/DefaultPoll) + 1); rep.End != "" || states(rep)["10.0.0.10"] != "done/" || s.asked != want {
+	if want := int(DefaultRolloutWait/DefaultPoll) + 2; rep.End != "" || states(rep)["10.0.0.10"] != "done/" || s.asked != want {
 		t.Fatalf("a rollout without an end: end %q, asked %d, want %d: %v", rep.End, s.asked, want, states(rep))
+	}
+}
+
+// A pause asked while the run waits for the rollout, its own machine further
+// in a batch of workers, comes before anything of that batch.
+func TestAPauseAskedDuringTheRolloutWaitComesBeforeTheBatch(t *testing.T) {
+	c := newCluster(3, 4)
+	s := &standby{rolling: 3}
+	r := req()
+	r.BatchCount = 3
+	resumes := 0
+	var atPause []string
+	rep := engine(t, c, "10.0.1.12", withStandby(s)).Run(context.Background(), r, Control{HandOver: (&handOvers{}).call,
+		Proceed: func(context.Context) error { return nil },
+		Pauses: func() Pauses {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if s.asked >= 2 {
+				return PausesEachStep
+			}
+			return PausesAsAsked
+		},
+		Resume: func(context.Context) error {
+			if resumes++; resumes == 1 {
+				atPause = c.written("install")
+			}
+			return nil
+		}})
+	eq(t, "installed at the first pause", atPause, []string{"10.0.0.10", "10.0.0.11", "10.0.0.12", "10.0.1.10"})
+	eq(t, "installs", c.written("install"), []string{"10.0.0.10", "10.0.0.11", "10.0.0.12", "10.0.1.10", "10.0.1.11", "10.0.1.13", "10.0.1.12"})
+	if rep.End != "" || resumes != 3 {
+		t.Errorf("end %q, %d pauses: %v", rep.End, resumes, states(rep))
+	}
+}
+
+// A machine the run was handed over at before, and that this pod has back,
+// waits for a rollout too before its step here.
+func TestAMachineHandedOverBeforeWaitsForTheRollout(t *testing.T) {
+	c := newCluster(3, 0)
+	s := &standby{ready: true}
+	var h handOvers
+	e := engine(t, c, "10.0.0.10", withStandby(s))
+	r := req()
+	r.ID = "up-1"
+	rep := e.Run(context.Background(), r, Control{HandOver: h.call})
+	if !rep.HandedOver {
+		t.Fatalf("not handed over: %v", states(rep))
+	}
+	s.asked, s.rolling = 0, 5
+	began := c.now()
+	sawInstall := false
+	rep = e.Run(context.Background(), lastOf(r, rep), Control{HandOver: h.call, Proceed: func(context.Context) error {
+		sawInstall = sawInstall || c.now().Sub(began) < 5*DefaultPoll && len(c.written("install")) > 0
+		return nil
+	}})
+	if rep.End != "" || rep.HandedOver || s.asked < 6 || sawInstall {
+		t.Fatalf("end %q, handed %v, asked %d, installed during the rollout %v: %v", rep.End, rep.HandedOver, s.asked, sawInstall, states(rep))
+	}
+}
+
+// The wait ends with the run's context, not at its bound.
+func TestTheRolloutWaitEndsWithTheRun(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := newCluster(3, 0)
+	s := &standby{rolling: -1}
+	n := 0
+	rep := engine(t, c, "10.0.0.10", withStandby(s)).Run(ctx, req(), Control{HandOver: (&handOvers{}).call,
+		Proceed: func(context.Context) error {
+			if n++; n == 2 {
+				cancel()
+			}
+			return nil
+		}})
+	if s.asked > 4 || len(c.written("install")) != 0 {
+		t.Fatalf("asked %d times, installs %v: %v", s.asked, c.written("install"), states(rep))
 	}
 }
 
@@ -193,7 +270,7 @@ func TestARunCalledOffWhileTheAgentRollsEnds(t *testing.T) {
 	n := 0
 	rep := engine(t, c, "10.0.0.10", withStandby(&standby{ready: true, rolling: -1})).Run(context.Background(), req(), Control{HandOver: h.call,
 		Proceed: func(context.Context) error {
-			if n++; n > 2 {
+			if n++; n == 2 {
 				return errors.New("called off")
 			}
 			return nil
