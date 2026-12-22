@@ -285,11 +285,15 @@ var (
 	errNotRead   = errors.New("upgrade: what the machines run or render was not read")
 )
 
-// leftOut says that the run was taken over and does not change en, a worker:
-// the session taken over checked it before any machine changed. Its silence
-// now ends nothing, or a try pending elsewhere would be taken back for it.
+// leftOut says that en is a worker the request does not name, in a run
+// taken over that had begun its machines: the session taken over checked it
+// before the first of them. Its silence now ends nothing, or a try pending
+// elsewhere would be taken back for it. A report from before the plan (every
+// machine pending) proves no check, and no try is pending then.
 func (r *run) leftOut(en *entry) bool {
-	return len(r.req.Last) > 0 && !en.cp && !en.chosen
+	return !en.cp && !en.chosen && slices.ContainsFunc(r.req.Last, func(s MachineStep) bool {
+		return s.State != Pending && s.State != NotChosen
+	})
 }
 
 // kubePlan decides, before any machine changes, the request's path and
@@ -318,12 +322,18 @@ func (r *run) kubePlan(ctx context.Context, t Talos) (*entry, Reason) {
 			}
 			return unread
 		})
-		if unread != nil {
-			if r.leftOut(en) && ctx.Err() == nil {
+		if r.leftOut(en) && ctx.Err() == nil && !errors.Is(unread, errNoVersion) {
+			why := ReasonUnreachable
+			if unread == nil {
+				_, why = e.version(ctx, t, en.addr)
+			}
+			if ctx.Err() == nil && (why == ReasonUnreachable || why == ReasonVersionUnknown) {
 				e.cfg.Log.Warn("agent: upgrade: a worker the request does not name does not answer; the run taken over goes on without its checks", "machine", en.addr)
 				silent[en] = true
 				continue
 			}
+		}
+		if unread != nil {
 			return en, r.calledOffOr(ctx, ReasonK8sUnknown)
 		}
 		running[en] = vs

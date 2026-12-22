@@ -40,3 +40,7 @@ try back at once; [0118](0118-apiserver-gate-readyz.md): the gates ask each
 API server's `/readyz`.
 2026-12-10, [0126](0126-every-api-server-first.md): every API server moves
 before any other component.
+2026-12-22: a run taken over that had begun its machines goes on past a
+silent worker the request does not name: it was checked before the first
+machine changed. Not with Talos discovery off, where such a machine has no
+name: the request ends `membersUnknown`.

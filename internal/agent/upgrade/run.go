@@ -216,9 +216,14 @@ func (e *Engine) Run(ctx context.Context, req Request, ctl Control) (rep Report)
 	}
 	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
 
-	entries, why := e.members(ctx, t, req.Machines)
-	if why != "" {
-		return r.refuse(nil, why)
+	// Read again while a machine is not named: one listed from a Node that
+	// missed one ask has no name at all.
+	var entries []*entry
+	if why := e.reread(ctx, func() (why Reason) {
+		entries, why = e.members(ctx, t, req.Machines)
+		return why
+	}, ReasonMembers); why != "" {
+		return r.refuse(nil, r.calledOffOr(ctx, why))
 	}
 	r.entries = entries
 	if en, why := r.takeover(); why != "" {
@@ -237,14 +242,17 @@ func (e *Engine) Run(ctx context.Context, req Request, ctl Control) (rep Report)
 		return r.finish()
 	}
 	// No machine is written to at an address that did not say whose it is.
-	// One not begun is refused as one that does not answer; one the session
-	// taken over left in a step is asked again, as any read is.
+	// Each is asked again, as any read is; one not begun that still does not
+	// answer is refused.
 	for _, en := range r.entries {
 		switch {
 		case !en.chosen || !en.guess || en.step.State.final():
 			continue
 		case en.step.State == Pending:
-			return r.refuse(en, ReasonUnreachable)
+			if !r.named(ctx, en) {
+				return r.refuse(en, r.calledOffOr(ctx, ReasonUnreachable))
+			}
+			continue
 		}
 		if !r.itself(ctx, en, e.cfg.Now().Add(e.cfg.ReadRetry)) {
 			en.begun = true
@@ -280,11 +288,9 @@ func (e *Engine) open(ctx context.Context) (t Talos, err error) {
 // name it (its node IP), control planes first, then workers, by host name
 // and address; marks the chosen ones and the agent's own machine.
 func (e *Engine) members(ctx context.Context, t Talos, chosen []string) ([]*entry, Reason) {
-	var members []observe.Member
-	err := e.retried(ctx, func(rctx context.Context) (err error) {
-		members, err = t.Members(rctx)
-		return err
-	})
+	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+	members, err := t.Members(rctx)
+	cancel()
 	if err != nil || len(members) == 0 {
 		return nil, ReasonMembers
 	}
@@ -382,6 +388,26 @@ func (e *Engine) nodeAddress(ctx context.Context, t Talos, all []netip.Addr, fro
 		return "", false, own
 	}
 	return at.String(), err == nil, own
+}
+
+// named asks a machine that did not say whose it is once more, for up to
+// ReadRetry, and says whether its answer names it as the list did.
+func (r *run) named(ctx context.Context, en *entry) bool {
+	e := r.e
+	_ = e.retried(ctx, func(context.Context) error {
+		t, err := e.cfg.Open(ctx)
+		if err != nil {
+			return err
+		}
+		defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+		addr, decided, _ := e.nodeAddress(ctx, t, en.addrs, false)
+		if !decided && addr != "" {
+			return errNotRead
+		}
+		en.guess = !decided || addr != en.addr
+		return nil
+	})
+	return !en.guess
 }
 
 // takeover takes the last report of a run another session began: each

@@ -2,6 +2,7 @@ package upgrade
 
 import (
 	"context"
+	"net/netip"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -238,65 +239,152 @@ func TestATakeoverGoesOnWithoutAWorkerNotNamed(t *testing.T) {
 			t.Errorf("ended %q (refused %q), tries %v", rep.End, rep.Refused, c.tries())
 		}
 	})
-	t.Run("a named worker at a takeover", func(t *testing.T) {
+	// taken is a takeover of a run that left a try pending on 10.0.0.11,
+	// with the request's machines chosen.
+	taken := func(t *testing.T, chosen []string) (*cluster, *Engine, Request) {
 		c := newKubeCluster(3, 2, k8sFrom)
-		e, taken := fencedRun(t, c, "10.0.1.10", "10.0.0.11", "apiServer", named())
-		r := named()
-		r.Last = taken[len(taken)-1].Machines
-		failing(e, c, "10.0.1.10", "kubelet", "", left(), nil)
+		r := kreq(k8sTo)
+		r.Machines = chosen
+		e, reports := fencedRun(t, c, "10.0.1.10", "10.0.0.11", "apiServer", r)
+		r.Last = reports[len(reports)-1].Machines
+		return c, e, r
+	}
+	t.Run("silent after its first answer", func(t *testing.T) {
+		c, e, r := taken(t, named().Machines)
+		failing(e, c, "10.0.1.11", "version", "", left(), nil)
+		if rep := e.Run(context.Background(), r, Control{}); rep.End != "" {
+			t.Errorf("ended %q (refused %q)", rep.End, rep.Refused)
+		}
+	})
+	t.Run("called off at its read", func(t *testing.T) {
+		c, e, r := taken(t, named().Machines)
+		ctx, stop := context.WithCancel(context.Background())
+		defer stop()
+		failing(e, c, "10.0.1.11", "kubelet", "", left(), stop)
+		if rep := e.Run(ctx, r, Control{}); rep.End != EndCanceled {
+			t.Errorf("ended %q (refused %q)", rep.End, rep.Refused)
+		}
+	})
+	for name, node := range map[string]string{"a named worker": "10.0.1.10", "a control plane not named": "10.0.0.12"} {
+		t.Run(name+" at a takeover", func(t *testing.T) {
+			chosen := []string{"10.0.0.10", "10.0.0.11", "10.0.1.10"}
+			c, e, _ := taken(t, named().Machines)
+			r := kreq(k8sTo)
+			r.Machines, r.Last = chosen, []MachineStep{
+				{Machine: "10.0.0.10", ControlPlane: true, State: Done}, {Machine: "10.0.0.11", ControlPlane: true, State: UpgradingAPIServer},
+				{Machine: "10.0.0.12", ControlPlane: true, State: NotChosen}, {Machine: "10.0.1.10", State: Pending}, {Machine: "10.0.1.11", State: NotChosen}}
+			failing(e, c, node, "kubelet", "", left(), nil)
+			if rep := e.Run(context.Background(), r, Control{}); rep.Refused != ReasonK8sUnknown {
+				t.Errorf("ended %q (refused %q)", rep.End, rep.Refused)
+			}
+		})
+	}
+	t.Run("an answer without a version", func(t *testing.T) {
+		c, e, r := taken(t, named().Machines)
+		c.m("10.0.1.11").kubelet = "registry.example/kubelet:latest"
 		if rep := e.Run(context.Background(), r, Control{}); rep.Refused != ReasonK8sUnknown {
 			t.Errorf("ended %q (refused %q)", rep.End, rep.Refused)
 		}
 	})
+	// The session taken over was gone before its plan: nobody checked the
+	// worker, whose kubelet is two minors below the target.
+	t.Run("nothing had begun", func(t *testing.T) {
+		c := newKubeCluster(3, 2, "v1.36.4")
+		w := c.m("10.0.1.11")
+		w.kubelet = "registry.example/kubelet:v1.35.9"
+		e := kubeEngine(t, c, "10.0.1.10")
+		r := named()
+		r.ToVersion = "v1.37.3"
+		ctx, stop := context.WithCancel(context.Background())
+		defer stop()
+		e.Run(ctx, r, Control{Report: func(rp Report) {
+			if len(r.Last) == 0 {
+				r.Last = rp.Machines
+				stop()
+			}
+		}})
+		failing(e, c, "10.0.1.11", "kubelet", "", left(), nil)
+		if rep := e.Run(context.Background(), r, Control{}); rep.End != EndRefused || rep.Refused != ReasonK8sUnknown || len(c.tries()) != 0 {
+			t.Errorf("ended %q (refused %q), tries %v", rep.End, rep.Refused, c.tries())
+		}
+	})
 }
 
-// One failed open of the machines' API, or one failed read of the members,
-// does not end a run before it began.
+// One failed open of the machines' API, one failed read of the members, or
+// one ask of a machine whose it is that got no answer does not end a run
+// before it began. What keeps failing ends it with its word after ReadRetry,
+// and a call-off meanwhile ends it canceled.
 func TestTheRunsFirstReadsAreMadeAgain(t *testing.T) {
-	for _, what := range []string{"open", "members"} {
-		for name, fails := range map[string]int32{"once": 1, "always": always} {
-			t.Run(what+", "+name, func(t *testing.T) {
-				c := newKubeCluster(1, 1, k8sFrom)
-				left := &atomic.Int32{}
-				left.Store(fails)
-				e := kubeEngine(t, c, "10.0.1.10", func(cfg *Config) {
-					cfg.Open = func(context.Context) (Talos, error) {
-						if what == "open" && left.Add(-1) >= 0 {
-							return nil, errFake
-						}
-						return lostMembers{ft{c}, what == "members", left}, nil
+	for what, want := range map[string]Reason{
+		"open": ReasonUnreachable, "second open": ReasonUnreachable, "members": ReasonMembers,
+		"node IP": ReasonUnreachable, "node IP, discovery off": ReasonMembers,
+	} {
+		// run fails the read fails times and calls failed at each.
+		run := func(t *testing.T, ctx context.Context, fails int32, failed func()) (*cluster, Report, time.Duration) {
+			c := newKubeCluster(1, 1, k8sFrom)
+			left := &atomic.Int32{}
+			left.Store(fails)
+			opens := 0
+			for _, m := range c.machines {
+				m.fromNode = what == "node IP, discovery off"
+			}
+			e := kubeEngine(t, c, "10.0.1.10", func(cfg *Config) {
+				cfg.Open = func(context.Context) (Talos, error) {
+					opens++
+					if (what == "open" || what == "second open" && opens > 1) && left.Add(-1) >= 0 {
+						failed()
+						return nil, errFake
 					}
-				})
-				start := c.now()
-				rep := e.Run(context.Background(), kreq(k8sTo), Control{})
-				if fails == 1 {
-					if rep.End != "" {
-						t.Fatalf("ended %q (refused %q)", rep.End, rep.Refused)
-					}
-					return
-				}
-				want := map[string]Reason{"open": ReasonUnreachable, "members": ReasonMembers}[what]
-				if d := c.now().Sub(start); rep.Refused != want || d > DefaultReadRetry {
-					t.Errorf("refused %q after %s, want %q", rep.Refused, d, want)
+					return lostFirst{ft{c}, what, left, failed}, nil
 				}
 			})
+			start := c.now()
+			rep := e.Run(ctx, kreq(k8sTo), Control{})
+			return c, rep, c.now().Sub(start)
 		}
+		t.Run(what+", once", func(t *testing.T) {
+			if _, rep, _ := run(t, context.Background(), 1, func() {}); rep.End != "" {
+				t.Errorf("ended %q (refused %q)", rep.End, rep.Refused)
+			}
+		})
+		t.Run(what+", always", func(t *testing.T) {
+			if c, rep, d := run(t, context.Background(), always, func() {}); rep.Refused != want || d > DefaultReadRetry || len(c.tries()) != 0 {
+				t.Errorf("refused %q after %s, want %q; tries %v", rep.Refused, d, want, c.tries())
+			}
+		})
+		t.Run(what+", called off", func(t *testing.T) {
+			ctx, stop := context.WithCancel(context.Background())
+			defer stop()
+			if _, rep, d := run(t, ctx, always, stop); rep.End != EndCanceled || d != 0 {
+				t.Errorf("ended %q (refused %q) after %s", rep.End, rep.Refused, d)
+			}
+		})
 	}
 }
 
-// lostMembers is the cluster whose list of members fails while left is
-// above 0.
-type lostMembers struct {
+// lostFirst is the cluster whose list of members, or whose worker's node
+// IP, fails while left is above 0.
+type lostFirst struct {
 	ft
-	fails bool
-	left  *atomic.Int32
+	what   string
+	left   *atomic.Int32
+	failed func()
 }
 
-func (l lostMembers) Members(ctx context.Context) ([]observe.Member, error) {
-	if l.fails && l.left.Add(-1) >= 0 {
+func (l lostFirst) Members(ctx context.Context) ([]observe.Member, error) {
+	if l.what == "members" && l.left.Add(-1) >= 0 {
+		l.failed()
 		return nil, errFake
 	}
 	return l.ft.Members(ctx)
+}
+
+func (l lostFirst) NodeIP(ctx context.Context, node string) ([]netip.Addr, error) {
+	if strings.HasPrefix(l.what, "node IP") && node == "10.0.1.10" && l.left.Add(-1) >= 0 {
+		l.failed()
+		return nil, errFake
+	}
+	return l.ft.NodeIP(ctx, node)
 }
 
 // An image whose tag is no version is the machine's answer, not a failed
