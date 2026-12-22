@@ -94,6 +94,10 @@ func TestALargeDocumentIsLoadedOnlyAFewTimes(t *testing.T) {
 	if _, refused := CheckDetailed(text(1)); len(refused) > 0 {
 		t.Fatalf("a small text: %+v", refused)
 	}
+	// Just under a load's nodes: every empty field is still told apart.
+	if _, refused := CheckDetailed(text(9_800)); len(refused) > 0 {
+		t.Errorf("a long text: %+v", refused)
+	}
 	_, refused := CheckDetailed(text(100_000))
 	if len(refused) != 1 || refused[0].Part.Reason != ReasonLimit {
 		t.Errorf("a large text: %+v; want limit", refused)
