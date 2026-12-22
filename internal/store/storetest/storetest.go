@@ -1245,7 +1245,7 @@ func Run(t *testing.T, d Dialect) {
 		}
 		apply("ar-h2", 2, 10, "done", "confirmed")
 		apply("ar-h3", 3, 20, "failed", "confirmed")
-		apply("ar-h3b", 3, 25, "done", "confirmed")
+		apply("ar-h3b", 3, 25, "canceled", "confirmed")
 		apply("ar-h4", 4, 30, "failed", "failed")
 		var got []int64
 		for v := kept100 + 2; v <= kept100+5; v++ {
