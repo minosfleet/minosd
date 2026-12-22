@@ -786,66 +786,6 @@ func Own(c, live config.Provider, owned Owned) (p config.Provider, err error) {
 	return Render(c, Settings{Sets: b})
 }
 
-// FillKept is c with each Marker taken from live, where live holds at the
-// same place a string Talos redacts; the places are those reached through
-// maps alone. A kept value has to be the machine's own before Talos's
-// redaction of c says anything of it: of SideroLink's address Talos redacts
-// the token in the query, and Marker alone is an address without one. What
-// FillKept gives holds live's secrets, as c already holds the cluster's: it
-// is redacted before anything of it is read or leaves.
-func FillKept(c, live config.Provider) (p config.Provider, err error) {
-	defer func() {
-		if recover() != nil {
-			p, err = nil, ErrInternal
-		}
-	}()
-	docs, order, err := documents(c)
-	if err != nil {
-		return nil, err
-	}
-	have, _, err := documents(live)
-	if err != nil {
-		return nil, err
-	}
-	redacted, _, err := documents(live.RedactSecrets(constants.Redacted))
-	if err != nil {
-		return nil, err
-	}
-	var sets []map[string]any
-	for _, id := range order {
-		if set := keptFrom(docs[id].body, have[id].body, redacted[id].body); len(set) > 0 {
-			sets = append(sets, with(clone(docs[id].head), set))
-		}
-	}
-	if len(sets) == 0 {
-		return c, nil
-	}
-	b, err := stream(sets)
-	if err != nil {
-		return nil, err
-	}
-	return Render(c, Settings{Sets: b})
-}
-
-// keptFrom are live's strings at the places of m that hold Marker and that
-// Talos's redaction of live changes.
-func keptFrom(m, live, redacted map[string]any) map[string]any {
-	out := map[string]any{}
-	for k, v := range m {
-		l, r := live[k], redacted[k]
-		if inner, ok := v.(map[string]any); ok {
-			lm, _ := l.(map[string]any)
-			rm, _ := r.(map[string]any)
-			if set := keptFrom(inner, lm, rm); len(set) > 0 {
-				out[k] = set
-			}
-		} else if s, ok := l.(string); ok && v == Marker && r != s {
-			out[k] = s
-		}
-	}
-	return out
-}
-
 // valueAt is body's value at the path of field names.
 func valueAt(body map[string]any, f []string) (any, bool) {
 	var at any = body
