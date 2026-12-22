@@ -1145,6 +1145,9 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 	if apply {
 		body += e2eApplyTime
 	}
+	if os.Getenv("MINOSD_E2E_SETTINGS_FORM") == "1" {
+		body += e2eHandTime
+	}
 	// MINOSD_E2E_MATRIX=1 (make stand-e2e-apply-matrix) runs the apply
 	// matrix (standmatrix_test.go) at the start of the apply phase.
 	matrix := apply && os.Getenv("MINOSD_E2E_MATRIX") == "1"

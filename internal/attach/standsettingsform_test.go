@@ -665,7 +665,7 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 	}
 	byHand := workers[0]
 	ways := e2eHandWays(ids[byHand.Address], byHand.Address, names[byHand.Address])
-	hand := e2eHandRun{e2eSettingsRun: r, what: "settings: step 5c", id: ids[byHand.Address], worker: byHand,
+	hand := e2eHandRun{e2eSettingsRun: r, what: "settings: step 5c", id: ids[byHand.Address], worker: byHand, given: "7", set: "9",
 		text: withSecond, version: current, replace: replaceText, held: held}
 	hand.change(t, ways)
 	hand.during(t)
@@ -702,7 +702,7 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 		t.Errorf("settings: step 6: the label is %v on the nodes; want 1 on all %d", on, n)
 	}
 	t.Logf("settings: step 6: an intent of the patches form, version %d, applied; the label is on %d nodes", created.Version, len(on))
-	hand = e2eHandRun{e2eSettingsRun: r, what: "settings: step 6: by hand", id: ids[byHand.Address], worker: byHand,
+	hand = e2eHandRun{e2eSettingsRun: r, what: "settings: step 6: by hand", id: ids[byHand.Address], worker: byHand, given: "8", set: "10",
 		text: label, version: current, held: held, replace: func(what, text string) int64 {
 			t.Helper()
 			cur, _ := readIntent()

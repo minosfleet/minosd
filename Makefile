@@ -1660,7 +1660,7 @@ stand-e2e-apply-matrix:
 # overwritten and left alone when changed during a request; then an intent of
 # the patches form applied as before.
 stand-e2e-settings-form:
-	$(MAKE) stand-e2e E2E_APPLY=1 E2E_SETTINGS_FORM=1 E2E_MINUTES=150
+	$(MAKE) stand-e2e E2E_APPLY=1 E2E_SETTINGS_FORM=1 E2E_MINUTES=200
 
 # The control plane that holds Talos's virtual IP goes silent
 # (internal/attach/standvirtualip_test.go), in place of the apply phase's own
