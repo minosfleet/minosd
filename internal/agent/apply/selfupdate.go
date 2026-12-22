@@ -496,7 +496,12 @@ func (u *SelfUpdate) readBack(ctx context.Context, current, image string) string
 		return ""
 	case current:
 		// Still the old image: but a write whose answer was lost may land
-		// after this read. Nothing is reported and nothing more is taken.
+		// after this read. Nothing is reported and nothing more is taken
+		// until the pod serves again (RunsOwnImage). A write that lands
+		// after that is an ordinary rollout to an image whose signature was
+		// checked: the pod serves until the rollout replaces it, and an
+		// update it is given meanwhile is refused, since the Deployment no
+		// longer names its image.
 		return UpdateUnknown
 	}
 	// Somebody else changed it meanwhile.

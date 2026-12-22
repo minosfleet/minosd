@@ -28,7 +28,8 @@ import (
 // against the Sigstore root built into it, changes that one field of its own
 // Deployment on a right only the owner's manage switch grants, and says it
 // did or why it refused. It is done when the Hello of a later session says
-// the new image's digest: the process that took it says no image.
+// the new image's digest: the process that took it says no image, or, once
+// it serves again because the update came to nothing, its own old one.
 //
 // An update the agent stops speaking of is not left open: requested for
 // AgentUpdateLost without being taken, it fails notTaken; sent and not back
@@ -544,8 +545,9 @@ func (u *UpdateLink) Hello(ctx context.Context, q store.Queries, clusterID strin
 		case r.State == string(server.AgentUpdateSent) && r.SentEpoch.Valid && epoch > r.SentEpoch.Int64 &&
 			image != "" && agentimage.Digest(image) == agentimage.Digest(r.ToImage):
 			// A session after the one the update was given in, whose agent
-			// says the new image's digest: the process that took it says no
-			// image, so this is a new pod's word.
+			// says the new image's digest. The process that took it says no
+			// image or, when it serves again, its own old one, which an
+			// update never names as its new image: this is a new pod's word.
 			if err := e.end(ctx, q, r, string(server.AgentUpdateDone), "", now, now); err != nil {
 				return nil, err
 			}
