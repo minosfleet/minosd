@@ -246,3 +246,29 @@ func TestATermLostAtAControlPlanesTurnStopsTheRollout(t *testing.T) {
 	wantOutcome(t, c, r, "cp-a confirmed", "cp-b refused canceled", "worker-c skipped canceled")
 	wantApplies(t, c, "cp-a try", "cp-a no-reboot")
 }
+
+// A machine that misses one read of its own gates before its change is
+// read again and changed; one that stays sick is refused at the end of the
+// settling time, with its gate named.
+func TestAMachinesOwnGateReadsAgainWithinTheSettle(t *testing.T) {
+	c := newCluster(t, "1.13", "cp", "worker", "worker")
+	c.byHost("worker-b").sickReads = 1
+	r, _ := run(t, c, "1.13")
+	wantOutcome(t, c, r, "cp-a confirmed", "worker-b confirmed", "worker-c confirmed")
+	if n := c.byHost("worker-b").sickReads; n != 0 {
+		t.Errorf("worker-b's failing read was never taken: %d left", n)
+	}
+
+	c = newCluster(t, "1.13", "cp", "worker")
+	c.byHost("worker-b").sickBefore = true
+	r, _ = run(t, c, "1.13")
+	wantOutcome(t, c, r, "cp-a confirmed", "worker-b refused notHealthyBefore")
+	m := resultOf(t, c, r, "worker-b")
+	last := m.Steps[len(m.Steps)-1]
+	if last.Kind != StepChecksBefore || last.Gate != GateKubeletNotReady || last.GateMachine != c.byHost("worker-b").addr {
+		t.Errorf("worker-b's last step: %+v", last)
+	}
+	if took := last.At.Sub(m.Started); took < DefaultSettle-DefaultPoll || took > DefaultSettle {
+		t.Errorf("the gate waited %s, want within %s and close to it", took, DefaultSettle)
+	}
+}

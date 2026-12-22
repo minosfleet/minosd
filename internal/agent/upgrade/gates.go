@@ -23,21 +23,32 @@ import (
 // asks the API server whether machined may read it), so a status can stay
 // Ready over an API server that is gone. The status's Ready is kept as a
 // condition that can only refuse: a pod it says is not Ready, or none,
-// fails the gate. Only whether it passed comes back, never what Talos or
-// the API server said.
-func (e *Engine) check(ctx context.Context, t Talos, en *entry, cps []*entry) bool {
+// fails the gate. Only the gate's word and the machine come back, never
+// what Talos or the API server said.
+func (e *Engine) check(ctx context.Context, t Talos, en *entry, cps []*entry) failedGate {
+	at := func(gate string) failedGate { return failedGate{gate, en.addr} }
 	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
 	defer cancel()
 	if _, err := t.Version(rctx, en.addr); err != nil {
-		return false
+		return at(gateUnreachable)
 	}
 	st, err := t.MachineStatus(rctx, en.addr)
-	if err != nil || st.Stage != "running" || !st.Ready || len(st.Unmet) > 0 {
-		return false
+	switch {
+	case err != nil:
+		return at(gateUnreachable)
+	case st.Stage != "running":
+		return at(gateNotRunning)
+	case !st.Ready, len(st.Unmet) > 0:
+		for _, u := range st.Unmet {
+			if u.Name == kubeletCondition {
+				return at(gateNodeReady)
+			}
+		}
+		return at(gateNotReady)
 	}
 	services, err := t.Services(rctx, en.addr)
 	if err != nil {
-		return false
+		return at(gateUnreachable)
 	}
 	up := func(id string) bool {
 		for _, s := range services {
@@ -48,17 +59,20 @@ func (e *Engine) check(ctx context.Context, t Talos, en *entry, cps []*entry) bo
 		return false
 	}
 	if !up("kubelet") {
-		return false
+		return at(gateKubelet)
 	}
 	if !en.cp {
-		return true
+		return failedGate{}
 	}
-	if !up("etcd") || !e.etcdGate(ctx, t, en, cps) {
-		return false
+	if !up("etcd") {
+		return at(gateEtcd)
+	}
+	if g := e.etcdGate(ctx, t, en, cps); g.gate != "" {
+		return g
 	}
 	pods, err := t.StaticPodStatuses(rctx, en.addr)
 	if err != nil {
-		return false
+		return at(gateUnreachable)
 	}
 	ready := false
 	for _, p := range pods {
@@ -66,8 +80,34 @@ func (e *Engine) check(ctx context.Context, t Talos, en *entry, cps []*entry) bo
 			ready = true
 		}
 	}
-	return ready && e.apiServerReady(rctx, t, en)
+	if !ready || !e.apiServerReady(rctx, t, en) {
+		return at(gateAPIServer)
+	}
+	return failedGate{}
 }
+
+// failedGate is the gate that did not pass and the address of the machine
+// it read; the zero one says that every gate passed. The words are the
+// apply engine's (apply.Gate): the hub and the console know one list.
+type failedGate struct{ gate, machine string }
+
+const (
+	gateUnreachable = "machineUnreachable"
+	gateNotRunning  = "machineNotRunning"
+	gateNotReady    = "machineNotReady"
+	gateNodeReady   = "kubeletNotReady"
+	gateKubelet     = "kubeletUnhealthy"
+	gateEtcd        = "etcdUnhealthy"
+	gateEtcdMembers = "etcdMembersWrong"
+	gateEtcdMember  = "etcdMemberUnhealthy"
+	gateAPIServer   = "apiServerNotReady"
+	gatePod         = "staticPodNotRestarted"
+	gateAPIRefused  = "kubernetesApiRefused"
+)
+
+// kubeletCondition is the name of Talos's unmet condition for the
+// machine's Kubernetes node.
+const kubeletCondition = "nodeReady"
 
 // apiServerReady asks the control plane's API server at the address the
 // agent names the machine by (en.addr) and the port of its configuration
@@ -116,22 +156,25 @@ func (e *Engine) saidAPIServer(addr, class string) {
 // cluster has control planes, each started (it has a name) and voting (not
 // a learner); and every control plane's member answers now with a leader,
 // no error and no alarm.
-func (e *Engine) etcdGate(ctx context.Context, t Talos, en *entry, cps []*entry) bool {
+func (e *Engine) etcdGate(ctx context.Context, t Talos, en *entry, cps []*entry) failedGate {
 	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
 	defer cancel()
 	members, err := t.EtcdMembers(rctx, en.addr)
-	if err != nil || len(members) != len(cps) {
-		return false
+	if err != nil {
+		return failedGate{gateEtcd, en.addr}
+	}
+	if len(members) != len(cps) {
+		return failedGate{gateEtcdMembers, en.addr}
 	}
 	for _, m := range members {
 		if m.Hostname == "" || m.Learner {
-			return false
+			return failedGate{gateEtcdMembers, en.addr}
 		}
 	}
 	for _, cp := range cps {
 		if ok, err := t.EtcdMemberHealthy(rctx, cp.addr); err != nil || !ok {
-			return false
+			return failedGate{gateEtcdMember, cp.addr}
 		}
 	}
-	return true
+	return failedGate{}
 }

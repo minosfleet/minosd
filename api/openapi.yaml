@@ -14728,6 +14728,13 @@ components:
           type: string
           pattern: ^[a-zA-Z]{1,64}$
           description: Why the machine is in its state, as one word of the agent's closed list; never a text of Talos.
+        gate:
+          $ref: '#/components/schemas/ApplyGate'
+          description: 'When a health gate stopped the machine: the gate that did not pass. Absent from an older agent.'
+        gateMachine:
+          type: string
+          maxLength: 64
+          description: 'When a health gate stopped the machine: the address of the machine the gate read, when it read one.'
         fromVersion:
           type: string
           maxLength: 64

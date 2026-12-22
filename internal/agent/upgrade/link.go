@@ -71,7 +71,8 @@ func ProgressOf(request string, rep Report) linkclient.UpgradeProgress {
 	for _, m := range rep.Machines {
 		p.Machines = append(p.Machines, linkclient.UpgradeMachineStep{Machine: m.Machine, ControlPlane: m.ControlPlane,
 			State: string(m.State), Reason: string(m.Reason), FromVersion: m.FromVersion, Started: m.Started, Ended: m.Ended,
-			InstalledDigest: m.InstalledDigest, NodeUID: m.NodeUID, Holds: holdsOf(m.Holds), Waiting: waitingOf(m.Waiting), HeldUntil: m.HeldUntil})
+			InstalledDigest: m.InstalledDigest, NodeUID: m.NodeUID, Holds: holdsOf(m.Holds), Waiting: waitingOf(m.Waiting), HeldUntil: m.HeldUntil,
+			Gate: m.Gate, GateMachine: m.GateMachine})
 	}
 	return p
 }

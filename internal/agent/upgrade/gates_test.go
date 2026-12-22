@@ -19,7 +19,7 @@ func gateOf(t *testing.T, c *cluster, buf *bytes.Buffer) bool {
 		}
 	})
 	en := &entry{addr: "10.0.0.10", hostname: "cp-1", cp: true}
-	return e.check(context.Background(), ft{c}, en, []*entry{en})
+	return e.check(context.Background(), ft{c}, en, []*entry{en}).gate == ""
 }
 
 // A control plane's API server passes the gate only when it answers 200
@@ -75,7 +75,7 @@ func TestTheAPIServerIsAskedAtTheMachinesAddressAndPort(t *testing.T) {
 	c = newCluster(1, 1)
 	e := engine(t, c, "10.0.0.10")
 	cp := &entry{addr: "10.0.0.10", cp: true}
-	if !e.check(context.Background(), ft{c}, &entry{addr: "10.0.1.10"}, []*entry{cp}) {
+	if e.check(context.Background(), ft{c}, &entry{addr: "10.0.1.10"}, []*entry{cp}).gate != "" {
 		t.Error("a worker's gate failed")
 	}
 	eq(t, "asked for a worker", c.readyzAsked, nil)
@@ -92,7 +92,7 @@ func TestTheAPIServerGateLogsTheClassOnly(t *testing.T) {
 	})
 	en := &entry{addr: "10.0.0.10", hostname: "cp-1", cp: true}
 	for range 3 {
-		if e.check(context.Background(), ft{c}, en, []*entry{en}) {
+		if e.check(context.Background(), ft{c}, en, []*entry{en}).gate == "" {
 			t.Fatal("passed on a 503")
 		}
 	}
@@ -106,7 +106,7 @@ func TestTheAPIServerGateLogsTheClassOnly(t *testing.T) {
 	// Back to ready: said once.
 	e.cfg.APIServer = fa{c}
 	for range 2 {
-		if !e.check(context.Background(), ft{c}, en, []*entry{en}) {
+		if e.check(context.Background(), ft{c}, en, []*entry{en}).gate != "" {
 			t.Fatal("did not pass on 200")
 		}
 	}
@@ -184,7 +184,7 @@ func TestTheReadyzReadIsBounded(t *testing.T) {
 		cfg.ReadTimeout = time.Minute
 	})
 	en := &entry{addr: "10.0.0.10", hostname: "cp-1", cp: true}
-	if !e.check(context.Background(), ft{c}, en, []*entry{en}) {
+	if e.check(context.Background(), ft{c}, en, []*entry{en}).gate != "" {
 		t.Fatal("the gate failed")
 	}
 	if left <= 0 || left > 2*time.Second {

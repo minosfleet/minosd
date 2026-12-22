@@ -256,6 +256,12 @@ export function stepMark(s: Pick<MachineApplyStep, "step" | "outcome">): [string
   return ["off", "minus"];
 }
 
+/** A health gate that did not pass, in words: with the machine it read, when it names one. */
+export function gateText(gate: string, machine: string | undefined, host: (addr: string) => string): string {
+  const g = gateWords[gate] ?? gate;
+  return machine ? `${host(machine)} ${g}` : g;
+}
+
 const gateWords: Record<string, string> = {
   machineUnreachable: "did not answer",
   machineNotRunning: "not in its running stage",
@@ -315,8 +321,7 @@ export function stepText(s: MachineApplyStep, host: (addr: string) => string, ca
     }
   }
   if (s.gate) {
-    const g = gateWords[s.gate] ?? s.gate;
-    t += s.gateMachine ? `: ${host(s.gateMachine)} ${g}` : `: ${g}`;
+    t += `: ${gateText(s.gate, s.gateMachine, host)}`;
   }
   if (s.outcome === "failed" && s.reason === "canceled" && !s.gate && s.step !== "rolledBack") {
     t += canceled ? ": canceled" : ": called off without a cancel";

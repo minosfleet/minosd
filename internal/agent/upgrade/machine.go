@@ -627,32 +627,82 @@ func (r *run) finish() Report {
 
 // before is the check before a machine, or a batch of workers, begins:
 // every control plane passes its gates, and before a control plane etcd
-// passes its own gate. Otherwise the machine is skipped and the run stops.
+// passes its own gate, within the settling time (checkSettled). Otherwise the
+// machine is skipped and the run stops.
 func (r *run) before(ctx context.Context, en *entry) bool {
-	if why := r.gatesBefore(ctx, en); why != "" {
+	why, g, waited := r.checkSettled(ctx, en, func() (Reason, failedGate) { return r.gatesBefore(ctx, en) })
+	if why == "" && waited {
+		// The wait may have outlasted the run's term: it is asked again,
+		// and the gates are read once more after it.
+		if !r.begin(ctx, en) {
+			return false
+		}
+		why, g = r.gatesBefore(ctx, en)
+	}
+	if why != "" {
+		if why = r.calledOffOr(ctx, why); why != ReasonCanceled {
+			r.failedAt(en, g)
+		}
 		r.skip(en, why)
 		return false
 	}
 	return true
 }
 
-// gatesBefore is the gate that does not pass before en, or "".
-func (r *run) gatesBefore(ctx context.Context, en *entry) Reason {
+// checkSettled is a check before a change to en: look is one look at it, "" when
+// it passes. A first look that passes passes. A look that does not is not
+// final: a machine changed before, or a loaded one, can miss one read, and a
+// run would stop half-way for it. The check is then read afresh each Poll
+// and passes only after Stable looks in a row, within Settle from the first
+// one; past it, or when the run is called off, it does not, for the last
+// look's word and gate. waited says that it looked more than once.
+func (r *run) checkSettled(ctx context.Context, en *entry, look func() (Reason, failedGate)) (why Reason, g failedGate, waited bool) {
+	e := r.e
+	until := e.cfg.Now().Add(e.cfg.Settle)
+	need, passed := 1, 0
+	for {
+		w, f := look()
+		if w == "" {
+			if passed++; passed >= need {
+				return "", failedGate{}, waited
+			}
+		} else {
+			if need == 1 {
+				e.cfg.Log.Info("agent: upgrade: a check before a change did not pass; reading again within the settling time",
+					"before", en.addr, "reason", string(w), "gate", f.gate, "machine", f.machine, "settle", e.cfg.Settle)
+			}
+			need, passed, why, g = e.cfg.Stable, 0, w, f
+		}
+		if ctx.Err() != nil || !r.live() || !e.cfg.Now().Add(e.cfg.Poll).Before(until) {
+			return why, g, waited
+		}
+		if err := e.cfg.Sleep(ctx, e.cfg.Poll); err != nil {
+			return why, g, waited
+		}
+		waited = true
+	}
+}
+
+// gatesBefore is one look at the gates before en: the word of the one that
+// does not pass and what it read, or "".
+func (r *run) gatesBefore(ctx context.Context, en *entry) (Reason, failedGate) {
 	t, err := r.e.cfg.Open(ctx)
 	if err != nil {
-		return ReasonNotHealthy
+		return ReasonNotHealthy, failedGate{gate: gateUnreachable}
 	}
 	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
 	cps := r.controlPlanes()
-	if en.cp && !r.e.etcdGate(ctx, t, en, cps) {
-		return ReasonEtcd
-	}
-	for _, cp := range cps {
-		if !r.e.check(ctx, t, cp, cps) {
-			return ReasonNotHealthy
+	if en.cp {
+		if g := r.e.etcdGate(ctx, t, en, cps); g.gate != "" {
+			return ReasonEtcd, g
 		}
 	}
-	return ""
+	for _, cp := range cps {
+		if g := r.e.check(ctx, t, cp, cps); g.gate != "" {
+			return ReasonNotHealthy, g
+		}
+	}
+	return "", failedGate{}
 }
 
 // skip ends a machine not begun, and stops the run.
@@ -661,6 +711,17 @@ func (r *run) skip(en *entry, why Reason) {
 		r.e.cfg.Log.Warn("agent: upgrade: a machine was not begun", "machine", en.addr, "reason", string(why))
 	}
 	r.set(en, func(s *MachineStep) { s.State, s.Reason = Skipped, why })
+}
+
+// failedAt says the gate for which en ends now, before its end is said.
+func (r *run) failedAt(en *entry, g failedGate) {
+	if g.gate == "" {
+		return
+	}
+	r.e.cfg.Log.Warn("agent: upgrade: a gate did not pass", "machine", en.addr, "gate", g.gate, "gateMachine", g.machine)
+	r.mu.Lock()
+	en.step.Gate, en.step.GateMachine = g.gate, g.machine
+	r.mu.Unlock()
 }
 
 func (r *run) controlPlanes() []*entry {
@@ -1222,7 +1283,7 @@ func (r *run) reboot(ctx context.Context, en *entry) bool {
 	// and drain, which can take long.
 	if en.cp {
 		if why := r.beforeReboot(ctx, en); why != "" {
-			return r.giveUp(ctx, en, r.calledOffOr(ctx, why))
+			return r.giveUp(ctx, en, why)
 		}
 	}
 	r.set(en, func(s *MachineStep) { s.State = Rebooting })
@@ -1243,7 +1304,7 @@ func (r *run) reboot(ctx context.Context, en *entry) bool {
 	// kept cordoned).
 	if en.cp {
 		if why := r.beforeReboot(ctx, en); why != "" {
-			return r.giveUp(ctx, en, r.calledOffOr(ctx, why))
+			return r.giveUp(ctx, en, why)
 		}
 		if ctx.Err() != nil || !r.live() {
 			return r.giveUp(ctx, en, ReasonCanceled)
@@ -1333,24 +1394,35 @@ func (r *run) calledOffOr(ctx context.Context, why Reason) Reason {
 }
 
 // beforeReboot is the etcd gate of a control plane and the gates of the
-// other control planes, read right before its reboot: the gate's word
-// when one does not pass.
+// other control planes, read right before its reboot within the settling
+// time (checkSettled): the gate's word when one does not pass, or canceled.
 func (r *run) beforeReboot(ctx context.Context, en *entry) Reason {
+	why, g, _ := r.checkSettled(ctx, en, func() (Reason, failedGate) { return r.rebootGates(ctx, en) })
+	if why = r.calledOffOr(ctx, why); why != "" && why != ReasonCanceled {
+		r.failedAt(en, g)
+	}
+	return why
+}
+
+func (r *run) rebootGates(ctx context.Context, en *entry) (Reason, failedGate) {
 	t, err := r.e.cfg.Open(ctx)
 	if err != nil {
-		return ReasonEtcd
+		return ReasonEtcd, failedGate{gate: gateUnreachable}
 	}
 	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
 	cps := r.controlPlanes()
-	if !r.e.etcdGate(ctx, t, en, cps) {
-		return ReasonEtcd
+	if g := r.e.etcdGate(ctx, t, en, cps); g.gate != "" {
+		return ReasonEtcd, g
 	}
 	for _, cp := range cps {
-		if cp != en && !r.e.check(ctx, t, cp, cps) {
-			return ReasonNotHealthy
+		if cp == en {
+			continue
+		}
+		if g := r.e.check(ctx, t, cp, cps); g.gate != "" {
+			return ReasonNotHealthy, g
 		}
 	}
-	return ""
+	return "", failedGate{}
 }
 
 // bootID is one read of the machine's boot ID; ok is false when it was not
@@ -1425,21 +1497,27 @@ func (r *run) gates(ctx context.Context, en *entry) bool {
 	e := r.e
 	until := e.cfg.Now().Add(e.cfg.GateWait)
 	passed := 0
+	var last failedGate
 	m := Machine{Address: en.addr, Hostname: en.hostname}
 	for {
 		tag := r.versionNow(ctx, en)
 		if tag != "" && tag != r.req.ToVersion {
 			return r.notTarget(en, tag)
 		}
-		if tag != "" && r.gatesOnce(ctx, en, m) {
+		g := failedGate{gateUnreachable, en.addr}
+		if tag != "" {
+			g = r.gatesOnce(ctx, en, m)
+		}
+		if g.gate == "" {
 			passed++
 			if passed >= e.cfg.Stable {
 				return true
 			}
 		} else {
-			passed = 0
+			passed, last = 0, g
 		}
 		if !e.cfg.Now().Add(e.cfg.Poll).Before(until) {
+			r.failedAt(en, last)
 			return r.fail(en, Failed, ReasonGates)
 		}
 		if err := e.cfg.Sleep(ctx, e.cfg.Poll); err != nil {
@@ -1459,28 +1537,47 @@ func (r *run) versionNow(ctx context.Context, en *entry) string {
 	return tag
 }
 
-func (r *run) gatesOnce(ctx context.Context, en *entry, m Machine) bool {
+func (r *run) gatesOnce(ctx context.Context, en *entry, m Machine) failedGate {
 	e := r.e
 	t, err := e.cfg.Open(ctx)
 	if err != nil {
-		return false
+		return failedGate{gate: gateUnreachable}
 	}
 	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
-	cps := r.controlPlanes()
-	if !e.check(ctx, t, en, cps) {
-		return false
-	}
-	for _, cp := range cps {
-		if cp != en && !e.check(ctx, t, cp, cps) {
-			return false
-		}
+	if g := r.everyGate(ctx, t, en); g.gate != "" {
+		return g
 	}
 	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
 	defer cancel()
 	if ready, err := e.cfg.Nodes.Ready(rctx, m); err != nil || !ready {
-		return false
+		return failedGate{gateNodeReady, en.addr}
 	}
-	return e.cfg.APIAnswers(rctx) == nil
+	return r.apiGate(rctx)
+}
+
+// everyGate is one read of the gates of en and of every control plane.
+func (r *run) everyGate(ctx context.Context, t Talos, en *entry) failedGate {
+	cps := r.controlPlanes()
+	if g := r.e.check(ctx, t, en, cps); g.gate != "" {
+		return g
+	}
+	for _, cp := range cps {
+		if cp == en {
+			continue
+		}
+		if g := r.e.check(ctx, t, cp, cps); g.gate != "" {
+			return g
+		}
+	}
+	return failedGate{}
+}
+
+// apiGate asks whether the Kubernetes API answers the agent.
+func (r *run) apiGate(ctx context.Context) failedGate {
+	if r.e.cfg.APIAnswers(ctx) != nil {
+		return failedGate{gate: gateAPIRefused}
+	}
+	return failedGate{}
 }
 
 // uncordon makes the machine's node schedulable again, a few times when it

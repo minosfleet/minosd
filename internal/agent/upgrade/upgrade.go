@@ -465,6 +465,10 @@ type MachineStep struct {
 	// the run pauses on it. Zero otherwise; never given back by a
 	// takeover (a new session waits anew).
 	HeldUntil time.Time
+	// Gate is, for a machine a gate stopped, the gate that did not pass (a
+	// word of apply.Gate), and GateMachine the address of the machine it
+	// read; "" otherwise.
+	Gate, GateMachine string
 }
 
 // ManifestsStep is the last step of a Kubernetes upgrade: the bootstrap
@@ -975,6 +979,7 @@ type Config struct {
 	InstallTime   time.Duration // one install
 	BootWait      time.Duration // from the reboot to a new boot ID and the version read
 	GateWait      time.Duration // from the version read to the gates passed
+	Settle        time.Duration // how long a check before a change may take to pass (run.checkSettled)
 	Poll          time.Duration // between two reads while waiting
 	HoldPoll      time.Duration // between two reads of the budgets that hold a node's pods before its cordon
 	Stable        int           // gates passed this many reads in a row
@@ -1018,6 +1023,7 @@ const (
 	DefaultInstallTime   = 15 * time.Minute
 	DefaultBootWait      = 20 * time.Minute
 	DefaultGateWait      = 15 * time.Minute
+	DefaultSettle        = 80 * time.Second // the apply engine's
 	DefaultPoll          = 5 * time.Second
 	DefaultHoldPoll      = 15 * time.Second
 	DefaultStable        = 3
@@ -1095,6 +1101,7 @@ func New(cfg Config) (*Engine, error) {
 	def(&cfg.InstallTime, DefaultInstallTime)
 	def(&cfg.BootWait, DefaultBootWait)
 	def(&cfg.GateWait, DefaultGateWait)
+	def(&cfg.Settle, DefaultSettle)
 	def(&cfg.Poll, DefaultPoll)
 	def(&cfg.HoldPoll, DefaultHoldPoll)
 	if cfg.Stable <= 0 {

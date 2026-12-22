@@ -550,6 +550,21 @@ var upgradeRefusalBefore = map[string]bool{
 	string(server.UpgradeReasonRefused):          true,
 }
 
+// upgradeGate is the health gate a report names for a machine. It only
+// explains the machine's reason: a gate this hub does not know, or a
+// machine of it that is not an address, is left out and the report is kept,
+// so that an agent with a gate more than this hub still ends its run here.
+func upgradeGate(m *linkv1alpha1.UpgradeMachineStep) (gate, machine string) {
+	if !server.ApplyGate(m.GetGate()).Valid() {
+		return "", ""
+	}
+	addr, err := netip.ParseAddr(m.GetGateMachine())
+	if err != nil || addr.Zone() != "" || addr.String() != m.GetGateMachine() {
+		return m.GetGate(), ""
+	}
+	return m.GetGate(), m.GetGateMachine()
+}
+
 // upgradeSteps holds a report's machines to their closed lists and forms.
 func upgradeSteps(r *linkv1alpha1.UpgradeProgressRequest, now time.Time) ([]upgradeMachine, error) {
 	keep := func(us int64) int64 {
@@ -596,9 +611,11 @@ func upgradeSteps(r *linkv1alpha1.UpgradeProgressRequest, now time.Time) ([]upgr
 		if err != nil {
 			return nil, err
 		}
+		gate, gateMachine := upgradeGate(m)
 		out = append(out, upgradeMachine{Machine: m.GetMachine(), ControlPlane: m.GetControlPlane(), State: m.GetState(), Reason: m.GetReason(),
 			FromVersion: m.GetFromVersion(), StartedAt: keep(m.GetStartedMicros()), EndedAt: keep(m.GetEndedMicros()), InstalledDigest: m.GetInstalledDigest(),
-			NodeUID: m.GetNodeUid(), Holds: holds, Waiting: waiting, HeldUntil: keep(m.GetHeldUntilMicros())})
+			NodeUID: m.GetNodeUid(), Holds: holds, Waiting: waiting, HeldUntil: keep(m.GetHeldUntilMicros()),
+			Gate: gate, GateMachine: gateMachine})
 	}
 	if !agentUpgradeEnds[r.GetReason()] {
 		return nil, upgradeRefusedReport("an end of the run that is not one of the list")

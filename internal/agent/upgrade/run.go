@@ -587,6 +587,10 @@ func (r *run) set(en *entry, change func(s *MachineStep)) {
 		// The pods a held drain left waiting are said only with its word.
 		en.step.Waiting = nil
 	}
+	if en.step.State == Done || en.step.Reason == ReasonCanceled {
+		// A gate is said only of a machine it stopped.
+		en.step.Gate, en.step.GateMachine = "", ""
+	}
 	rep := r.snapshot()
 	r.mu.Unlock()
 	if r.ctl.Report != nil {

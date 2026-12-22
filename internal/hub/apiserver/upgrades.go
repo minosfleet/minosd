@@ -352,6 +352,10 @@ type upgradeMachine struct {
 	// HeldUntil is, while the run waits for the holds it names, when it
 	// stops waiting, by the agent's clock (microseconds).
 	HeldUntil int64 `json:"heldUntil,omitempty"`
+	// Gate is the health gate that stopped the machine, and GateMachine
+	// the address of the machine it read.
+	Gate        string `json:"gate,omitempty"`
+	GateMachine string `json:"gateMachine,omitempty"`
 }
 
 // upgradeManifests is the sync of the bootstrap manifests of a request of
@@ -540,6 +544,12 @@ func upgradeView(r store.UpgradeRequest, now time.Time, notTaken, lost time.Dura
 			// Only while the request runs and the machine waits: a bound
 			// a stopped agent left is not a wait.
 			v.HeldUntil = ptr(store.Time(m.HeldUntil))
+		}
+		if m.Gate != "" {
+			v.Gate = ptr(server.ApplyGate(m.Gate))
+		}
+		if m.GateMachine != "" {
+			v.GateMachine = ptr(m.GateMachine)
 		}
 		out.Machines = append(out.Machines, v)
 	}

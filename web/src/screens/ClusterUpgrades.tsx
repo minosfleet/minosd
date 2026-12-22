@@ -43,6 +43,7 @@ import {
   machineChips,
   machineMark,
   machineReasonWords,
+  machineWhy,
   machineState,
   manifestsLeft,
   manifestsMark,
@@ -569,7 +570,7 @@ export function Progress({
                                 ? `next: ${next}`
                                 : st.live
                                   ? ""
-                                  : machineReasonWords(m.reason);
+                                  : machineWhy(m, (addr) => name({ machine: addr }));
                         const shown = name(m);
                         return (
                           <Fragment key={m.machine}>

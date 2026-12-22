@@ -47,6 +47,10 @@ type fm struct {
 	ignoresBoot bool // answers the reboot and does not reboot
 	neverBack   bool // does not answer after the reboot
 	sick        bool // fails its gates
+	flaps       bool // every other read of its status fails its gates
+	flapped     bool
+	sickReads   int  // so many next reads of its status fail its gates
+	mute        int  // so many next reads of its Node's kubelet fail
 	sickAfter   bool // fails its gates after its reboot
 	learner     bool // its etcd member is a learner
 	etcdSick    bool // its etcd member has no leader
@@ -321,7 +325,17 @@ func (t ft) Version(_ context.Context, node string) (observe.Version, error) {
 	return observe.Version{Tag: m.version}, nil
 }
 
-func (t ft) sick(m *fm) bool { return m.sick || (m.sickAfter && m.boot > 1) }
+func (t ft) sick(m *fm) bool {
+	if m.sickReads > 0 {
+		m.sickReads--
+		return true
+	}
+	if m.flaps {
+		m.flapped = !m.flapped
+		return m.flapped
+	}
+	return m.sick || (m.sickAfter && m.boot > 1)
+}
 
 func (t ft) MachineStatus(_ context.Context, node string) (observe.MachineStatus, error) {
 	t.c.mu.Lock()
@@ -697,6 +711,10 @@ func (n fn) Kubelet(_ context.Context, m Machine) (KubeletState, error) {
 	n.c.mu.Lock()
 	defer n.c.mu.Unlock()
 	fm := n.c.m(m.Address)
+	if fm.mute > 0 {
+		fm.mute--
+		return KubeletState{}, errFake
+	}
 	k := KubeletState{Version: imageVersion(fm.kubelet), Ready: !fm.sick, Heartbeat: n.c.clock.Add(-time.Minute)}
 	if fm.kc != nil {
 		k.Heartbeat = fm.kc.heartbeat
