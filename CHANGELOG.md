@@ -3,6 +3,109 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
+## 0.2.0-alpha.21
+
+A pre-release for testing. A value changed by hand is no longer overwritten
+unasked, an apply in the settings form can be reverted, machines can be added
+to it, and a settings text can be written without an import. Clusters whose
+machines were made before Talos 1.8 can use the settings form.
+
+### Changes
+
+**A change made by hand**
+
+- An apply asks before it overwrites a value changed on a machine, whichever
+  way the layer finds the machine (role, labels, machine, host name, address)
+  and in every form. Before, a layer by machine, address or host name, and
+  every patches intent, overwrote it unasked.
+- A value changed on a machine after the comparison, also while the machine
+  waits for its turn in a running apply, is not overwritten: the machine is
+  refused `changedSinceCompared`. A value changed by hand a second time is
+  asked about like the first.
+- A value changed by hand in the minute before a new version is saved is told
+  from the save's difference and asked about. Not covered: the same minute
+  with a new agent session, an apply of that machine, or a save that changes
+  the intent's form in it.
+- A comparison that failed no longer forgets which values were changed by hand.
+
+**The settings form**
+
+- An apply can be reverted: the earlier version's text and layers become a new
+  version. A revert says why it cannot be made: `otherForm`, `otherContract`,
+  `otherMachines`.
+- `addMachines` adds machines that joined later, from an import's read, when
+  they differ in at most 2000 places.
+- An intent of the settings form can be started from a text alone, with its
+  `contract`. An apply is held (`machineNotImported`) until an import has read
+  the machines.
+- Clusters made before Talos 1.8, control-plane settings left on workers, and
+  a cluster's accepted certificate authorities no longer keep a cluster from
+  the settings form.
+
+**Upgrades**
+
+- Before the first machine changes, the new Talos's own validation reads the
+  configuration of every machine; one it refuses stops the request. Before, a
+  configuration only the installer refuses could stop an upgrade half-way.
+- One missed health check no longer ends an upgrade or an apply: a gate has 80
+  seconds to settle, and an upgrade names the gate that stopped it.
+- A pod a disruption budget holds can be picked and deleted while the drain
+  still waits, not only at the pause. The page names who picked it.
+- A cluster with two control planes is refused at the request
+  (`twoControlPlanes`) when the hub's view of it is current; before, only the
+  agent said so, after the request had started.
+- The agent writes to a machine only after it said that it is the one named: one
+  that took another's address is neither changed nor upgraded.
+
+**Imports, attach, the hub**
+
+- An import whose read the hub or the agent refused twice fails at once with
+  `readRefused`, not after its time is over.
+- `attach` and `detach` read again for two minutes before they give up; detach
+  also reaches a recorded machine whose label is gone.
+- The description's card says what it is built on and which machines each part
+  reaches; a file that matches no machine is named.
+- A renewed TLS certificate is served without a restart. A path, a query or an
+  `Idempotency-Key` that is not UTF-8 gets 400, before 500 on PostgreSQL.
+- The Overview no longer goes blank, and asks the hub no more than it should,
+  when its health read is refused.
+- A text sent to the hub can no longer be used to guess a value a machine keeps,
+  and a SideroLink address that holds a token stays on the machine.
+- The console offers a viewer no change of settings, says why a save was
+  refused, and asks before it drops what was typed.
+- No table is cut at its card's edge any more: a wide one scrolls, also on a
+  phone, and long paths wrap.
+- The network warning says that one link or DHCP document stops Talos's
+  default DHCP on every interface, and what to add.
+
+### Upgrade notes
+
+- **Hub first, then the agents.** Clusters with settings made before Talos
+  1.8, or with accepted certificate authorities, need the new agent before
+  their next apply. Held pods are deleted during the wait only by an agent of
+  this release.
+- **A hub does not start on the database of a newer version**, so going back
+  to alpha.20 needs the database saved before the upgrade. On PostgreSQL an
+  old replica that restarts during a rolling upgrade waits for its replacement.
+- A value changed by hand before the upgrade, which alpha.20 did not mark,
+  stays unmarked until it changes again: look at the differences before the
+  first apply.
+- Activity says "Changed through minosd" of any change on a machine up to five
+  minutes after an apply of it, one made by hand too. The Configuration page
+  tells the two apart.
+- An apply of a patches intent over a hand change gets 409 where it got 201:
+  acknowledge `overwritesChange`.
+- A text with a map of more than 2000 keys or nested deeper than 100 levels is
+  refused. A settings file with a name given twice, text after the object, or
+  only `null` stops the hub at start.
+- A cursor of a list kept over the upgrade gets one 400: start the list again.
+- `1.10` in a field of text is applied as written: a machine that got `1.1`
+  from an earlier release shows a difference.
+- An operation that ended is kept for 30 days. Of an intent's versions the
+  newest 100 and the last two applied are kept.
+- Offers of the Git lead pending at the upgrade are sent and taken again. The
+  chart refuses values the hub refuses.
+
 ## 0.2.0-alpha.20
 
 A pre-release of the one configuration model, for testing: a cluster's
