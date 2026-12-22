@@ -694,6 +694,31 @@ describe("the second review", () => {
     expect(d.textContent).not.toMatch(/\b0 own bindings/);
   });
 
+  it("a name typed into Give access is not dropped by Esc: only the close button drops it", async () => {
+    hub();
+    show("/access/bindings");
+    fireEvent.click(await screen.findByRole("button", { name: /^Add access/ }));
+    const dialog = screen.getByRole("dialog", { name: "Give access" });
+    const group = within(dialog).getByRole("combobox", { name: "Group, as the provider sends it" });
+    fireEvent.change(group, { target: { value: "platform-operators" } });
+    // The first Esc may close the list of names under the field.
+    fireEvent.keyDown(group, { key: "Escape" });
+    fireEvent.keyDown(group, { key: "Escape" });
+    expect((within(dialog).getByRole("combobox", { name: "Group, as the provider sends it" }) as HTMLInputElement).value).toBe("platform-operators");
+    expect(within(dialog).getByText("What you typed is not saved: close with ✕ to drop it.")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("Give access with nothing typed closes with Esc", async () => {
+    hub();
+    show("/access/bindings");
+    fireEvent.click(await screen.findByRole("button", { name: /^Add access/ }));
+    const dialog = screen.getByRole("dialog", { name: "Give access" });
+    fireEvent.keyDown(within(dialog).getByRole("radio", { name: "Person" }), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
   it("a change of Person to Group and back keeps nothing of the first", async () => {
     hub();
     show("/access/bindings");

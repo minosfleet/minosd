@@ -9,7 +9,7 @@
 // only then.
 
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 
 import { ApiError } from "../api/fetcher";
 import {
@@ -29,7 +29,7 @@ import type { BindingFilter } from "../lib/filters";
 import { answerLost, attemptFor, idempotent, type Attempt } from "../lib/issue";
 import { meQuery } from "../shell/session";
 import { Facts, Rows, Status } from "./bits";
-import { Confirm, Dialog } from "./Dialog";
+import { Confirm, Dialog, KEEP_TYPED } from "./Dialog";
 import { useClusterNames } from "./names";
 
 /** The most bindings, users or groups the console reads to group them. */
@@ -634,7 +634,7 @@ export function grantSentence(who: string, role: Role, where: Where, matching: n
  * before the button. A person may be fixed (a user's page); a cluster may be
  * chosen beforehand (a cluster's Access tab).
  */
-export function NewGrant(p: { person?: { id: string; name: string }; cluster?: string; onDone(): void }) {
+export function NewGrant(p: { person?: { id: string; name: string }; cluster?: string; onDone(): void; onKeep(keep: string): void }) {
   const ids = { role: useId() };
   const create = useCreate();
   const names = useClusterNames();
@@ -693,18 +693,15 @@ export function NewGrant(p: { person?: { id: string; name: string }; cluster?: s
   const email = picked?.email && picked.email !== text.trim() ? ` (${picked.email})` : "";
   const who = p.person ? p.person.name : subject ? (kind === "group" ? `Group ${subject.id}` : `Person ${text.trim()}${email}`) : "";
   const count = matching.data ? matching.data.items.length : undefined;
+  const { onKeep } = p;
+  const keep = text.trim() || where.labels.trim() || where.ids.some((id) => id !== p.cluster) ? KEEP_TYPED : "";
+  useEffect(() => onKeep(keep), [keep, onKeep]);
   return (
     <form
       className="newgrant"
       aria-label={p.person ? `Give ${p.person.name} access` : "Give access"}
       onSubmit={(e) => void submit(e)}
-      onKeyDown={(e) => {
-        formKeys(e);
-        if (e.key === "Escape" && !e.defaultPrevented) {
-          e.preventDefault();
-          p.onDone();
-        }
-      }}
+      onKeyDown={formKeys}
     >
       <div className="add">
         {!p.person && (
@@ -768,9 +765,10 @@ export function NewGrant(p: { person?: { id: string; name: string }; cluster?: s
 
 /** Give access, as one side panel: from the Access screen, a cluster's Access tab, or a user's page. */
 export function GiveAccess(p: { person?: { id: string; name: string }; cluster?: string; onClose(): void }) {
+  const [keep, setKeep] = useState("");
   return (
-    <Dialog title={p.person ? `Give ${p.person.name} access` : "Give access"} panel onClose={p.onClose}>
-      <NewGrant person={p.person} cluster={p.cluster} onDone={p.onClose} />
+    <Dialog title={p.person ? `Give ${p.person.name} access` : "Give access"} panel onClose={p.onClose} keep={keep}>
+      <NewGrant person={p.person} cluster={p.cluster} onDone={p.onClose} onKeep={setKeep} />
     </Dialog>
   );
 }
