@@ -13,6 +13,7 @@ import (
 	"github.com/minosfleet/minosd/internal/agent/compare"
 	"github.com/minosfleet/minosd/internal/agent/livelist"
 	"github.com/minosfleet/minosd/internal/intent"
+	"github.com/minosfleet/minosd/internal/intent/wholeimport"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 	"github.com/minosfleet/minosd/internal/machinekeys"
 	"github.com/minosfleet/minosd/internal/talosbase"
@@ -168,6 +169,85 @@ func TestBuildSettingsOfTheImportIsNoChange(t *testing.T) {
 			if _, why := wt.build(raw, tags[line], nil); why != ReasonNoChange {
 				t.Errorf("%s %s: the machine's own settings give %q, want %q", line, name, why, ReasonNoChange)
 			}
+		}
+	}
+}
+
+// The settings of control planes and workers imported together are split
+// into the text, a layer of each role and a machine's own. Merged back
+// they build no change on any machine, wherever it holds the documents a
+// role's layer gives; and one value changed is written alone, in the
+// machine's own order of documents and keys.
+func TestBuildSettingsOfAnImportSplitByRoleIsNoChange(t *testing.T) {
+	const (
+		line     = "1.14"
+		common   = "machine:\n  sysctls:\n    net.core.somaxconn: \"4096\"\n"
+		watchdog = "---\napiVersion: v1alpha1\nkind: WatchdogTimerConfig\ndevice: /dev/watchdog0\ntimeout: 5m0s\n"
+		kmsg     = "---\napiVersion: v1alpha1\nkind: KmsgLogConfig\nname: far\nurl: tcp://10.0.0.1:514\n"
+	)
+	cp, w := settingsMachines(t, line, common+watchdog, common+kmsg)
+	// The role's document second, before those of Talos's base.
+	second := func(raw []byte, kind string) []byte {
+		docs := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n---\n")
+		i := slices.IndexFunc(docs, func(d string) bool { return strings.Contains(d, "\nkind: "+kind+"\n") })
+		if i < 1 || len(docs) < 3 {
+			t.Fatalf("%s is not among the machine's %d documents after the first", kind, len(docs))
+		}
+		d := docs[i]
+		return []byte(strings.Join(slices.Insert(slices.Delete(docs, i, i+1), 1, d), "\n---\n") + "\n")
+	}
+	cp, w = second(cp, "WatchdogTimerConfig"), second(w, "KmsgLogConfig")
+	if !bytes.Contains(cp, []byte("kind: KubeAPIServerCAConfig\n")) {
+		t.Fatal("the control plane holds no KubeAPIServerCAConfig: the test shows less than it says")
+	}
+	own := patched(t, w, "machine:\n  sysctls:\n    vm.swappiness: \"10\"\n")
+	machines := []struct {
+		id   string
+		role wholeimport.Role
+		raw  []byte
+	}{{"cp-1", wholeimport.ControlPlane, cp}, {"cp-2", wholeimport.ControlPlane, cp}, {"w-1", wholeimport.Worker, w}, {"w-2", wholeimport.Worker, own}}
+	var read []wholeimport.SettingsMachine
+	for _, m := range machines {
+		read = append(read, wholeimport.SettingsMachine{ID: m.id, Role: m.role, Contract: line, Settings: importedSettings(t, line, cp, m.raw)})
+	}
+	p, err := wholeimport.ProposeSettings(read)
+	if err != nil || p.State != wholeimport.SettingsReady {
+		t.Fatalf("no proposal: %q %v", p.State, err)
+	}
+	layersFor := func(id string, edit func(string) string) (text string, layers []linkclient.Layer) {
+		for _, part := range p.Parts {
+			switch tg := part.Target; tg.Kind {
+			case wholeimport.All:
+				text = edit(part.Text)
+			case wholeimport.OfRole:
+				layers = append(layers, linkclient.Layer{ID: "r-" + string(tg.Role), Rank: linkclient.RankRole, Role: string(tg.Role), Patches: edit(part.Text)})
+			case wholeimport.OneMachine:
+				if tg.MachineID == id {
+					layers = append(layers, machineLayer(edit(part.Text))...)
+				}
+			}
+		}
+		return text, layers
+	}
+	if _, ls := layersFor("w-2", func(s string) string { return s }); len(ls) != 3 {
+		t.Fatalf("the import is split into %d layers for w-2, want one of each role and its own", len(ls))
+	}
+	for _, m := range machines {
+		text, layers := layersFor(m.id, func(s string) string { return s })
+		if _, why := settingsWantOf(t, line, text, layers, cp, m.raw).build(m.raw, tags[line], nil); why != ReasonNoChange {
+			t.Errorf("%s: the settings imported give %q, want %q", m.id, why, ReasonNoChange)
+		}
+		text, layers = layersFor(m.id, func(s string) string { return strings.ReplaceAll(s, `"4096"`, `"8192"`) })
+		out, why := settingsWantOf(t, line, text, layers, cp, m.raw).build(m.raw, tags[line], livelist.Words)
+		if why != "" {
+			t.Errorf("%s: one sysctl changed is refused: %q", m.id, why)
+			continue
+		}
+		if ch := changedKeys(t, m.raw, out); len(ch) != 1 || !strings.Contains(ch[0], "somaxconn") {
+			t.Errorf("%s: the result changes %q, want the sysctl alone", m.id, ch)
+		}
+		if got, want := keyOrder(t, out), keyOrder(t, m.raw); !slices.Equal(got, want) {
+			t.Errorf("%s: the result is not in the machine's order:\n%s\nwant:\n%s", m.id, strings.Join(got, "\n"), strings.Join(want, "\n"))
 		}
 	}
 }
