@@ -553,3 +553,37 @@ func TestTheAPIServersAreReadAgainBeforeAKubelet(t *testing.T) {
 		t.Errorf("an older API server: %q after %s", why, c.now().Sub(start))
 	}
 }
+
+// A machine that missed the first ask and then answers with another of its
+// addresses as its node IP is not the one the list named: nothing is sent to
+// it under that name.
+func TestAMachineThatAnswersUnderAnotherNameIsRefused(t *testing.T) {
+	c := newKubeCluster(1, 1, k8sFrom)
+	c.m("10.0.1.10").more = []netip.Addr{netip.MustParseAddr("10.9.0.10")}
+	missed := false
+	e := kubeEngine(t, c, "10.0.0.10", func(cfg *Config) {
+		cfg.Open = func(context.Context) (Talos, error) { return renamed{ft{c}, &missed}, nil }
+	})
+	rep := e.Run(context.Background(), kreq(k8sTo), Control{})
+	if rep.Refused != ReasonUnreachable || len(c.tries()) != 0 || !missed {
+		t.Errorf("ended %q (refused %q), tries %v", rep.End, rep.Refused, c.tries())
+	}
+}
+
+// renamed is the cluster whose worker misses its first ask, and then says
+// that its node IP is its second address.
+type renamed struct {
+	ft
+	missed *bool
+}
+
+func (r renamed) NodeIP(ctx context.Context, node string) ([]netip.Addr, error) {
+	if node != "10.0.1.10" && node != "10.9.0.10" {
+		return r.ft.NodeIP(ctx, node)
+	}
+	if !*r.missed {
+		*r.missed = true
+		return nil, errFake
+	}
+	return []netip.Addr{netip.MustParseAddr("10.9.0.10")}, nil
+}
