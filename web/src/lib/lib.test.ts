@@ -83,6 +83,11 @@ describe("issues", () => {
     expect(issuesOf(cluster("ok"))).toEqual([]);
   });
 
+  it("does not say of an unhealthy cluster that minosd changes nothing: it may be in the manage mode", () => {
+    const [i] = issuesOf(cluster("m", { attachment: { state: "connected", mode: "manage" } }, { health: "unhealthy" }));
+    expect(i?.sentence).toBe("The agent reports failing health conditions.");
+  });
+
   it("names every kind, most severe first", () => {
     const kinds = issuesOf(
       cluster("bad", { attachment: { state: "disconnected", mode: "observe" } }, {
