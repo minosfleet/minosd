@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/minosfleet/minosd/internal/api/client"
 )
@@ -257,6 +258,20 @@ func readPatches(ctx context.Context, file string) (string, error) {
 	}
 	if strings.TrimSpace(string(raw)) == "" {
 		return "", fmt.Errorf("%s is empty", file)
+	}
+	if file == "-" {
+		file = "standard input"
+	}
+	return sentText(file, raw)
+}
+
+// sentText is the text of a file that goes to a hub, refused when it is not
+// UTF-8: JSON carries no other, and its encoder would put U+FFFD in the
+// place of each byte it cannot carry instead of saying so. The refusal
+// names the file and nothing of its content, which may hold a secret.
+func sentText(name string, raw []byte) (string, error) {
+	if !utf8.Valid(raw) {
+		return "", fmt.Errorf("%s is not UTF-8 text: save it as UTF-8 first", name)
 	}
 	return string(raw), nil
 }

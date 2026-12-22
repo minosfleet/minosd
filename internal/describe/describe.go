@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 
@@ -456,6 +457,9 @@ func ParseWith(data []byte, read FileReader, values map[string]string) (*Descrip
 			continue
 		}
 		text, err := read(l.File)
+		if err == nil && !utf8.Valid(text) {
+			err = errors.New("not UTF-8 text: save it as UTF-8 first")
+		}
 		if err != nil {
 			add(where+".file", "%s: %v", l.File, oneLine(err))
 			d.Layers = append(d.Layers, l)
