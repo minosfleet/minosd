@@ -58,6 +58,11 @@ var _ store.Store = (*Store)(nil)
 // so the writer runs the closing checkpoint; every connection gets them all
 // the same, because SQLite lets a read connection checkpoint too, and a
 // reader can outlive a writer connection the pool replaced.
+//
+// secure_delete makes the writer overwrite with zeros what it deletes. The
+// hub promises to drop some values, those of a config import after an hour
+// among them; without it they stay in the free pages of the file, and in
+// every backup of it, until something else is written there.
 func dsn(path string, readOnly bool) string {
 	q := url.Values{}
 	q.Add("_pragma", "busy_timeout(5000)")
@@ -68,6 +73,7 @@ func dsn(path string, readOnly bool) string {
 		q.Add("_pragma", "query_only(1)")
 	} else {
 		q.Add("_pragma", "journal_mode(WAL)")
+		q.Add("_pragma", "secure_delete(1)")
 		q.Set("_txlock", "immediate")
 	}
 	return (&url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: q.Encode()}).String()
