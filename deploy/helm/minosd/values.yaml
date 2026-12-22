@@ -65,7 +65,8 @@ hub:
   # How long an agent may go without a report before its cluster is shown
   # as stale (what it reported shown as last known), and then as
   # disconnected; keep agentStale above the agents' snapshot period and
-  # below agentSilence.
+  # below agentSilence. The hub does not start with an agentStale under 20s,
+  # or an agentSilence under 30s or over 24h.
   agentStale: 2m
   agentSilence: 3m
   # The agent's images the hub hands to clusters (docs/hub.md, "The agent's
