@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -201,11 +202,17 @@ func TestAWaitPickDoesNotOutliveItsWait(t *testing.T) {
 	}
 	f.clock = f.clock.Add(UpgradeTakeoverQuiet + time.Minute)
 	f.hello(true)
+	if c := waitConflict(f.deleteNow(istiodPick)); c != server.UpgradeConflictPodNotHeld {
+		t.Errorf("a pick between the sessions: %q", c)
+	}
 	if o, _ := f.poll(); !o.GetTakeover() {
 		t.Fatalf("not taken over: %v", o)
 	}
 	if c := waitConflict(f.deleteNow(istiodPick)); c != server.UpgradeConflictPodNotHeld {
 		t.Errorf("a pick before the new session said what it waits for: %q", c)
+	}
+	if v := f.view(); *v.Machines[0].TakesPicks || slices.ContainsFunc(*v.PodDeletions, func(d server.UpgradePodDeletion) bool { return d.Waits != nil }) {
+		t.Errorf("the view between the sessions: takes picks %v, %+v", *v.Machines[0].TakesPicks, *v.PodDeletions)
 	}
 	f.rev = 0
 	f.wait(true, nil, heldPod())
@@ -227,6 +234,9 @@ func TestACanceledRequestDeletesNoPod(t *testing.T) {
 	}
 	if got := f.given(); len(got) != 0 {
 		t.Errorf("given after the cancel: %v", got)
+	}
+	if v := f.view(); *v.Machines[0].TakesPicks || (*v.PodDeletions)[0].Waits != nil {
+		t.Errorf("the view after the cancel: takes picks %v, %+v", *v.Machines[0].TakesPicks, *v.PodDeletions)
 	}
 	if c := waitConflict(f.deleteNow(istiodPick)); c != server.UpgradeConflictCancelRequested {
 		t.Errorf("after the cancel: %q", c)

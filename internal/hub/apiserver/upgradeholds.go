@@ -414,7 +414,7 @@ func upgradeDeletionsView(r store.UpgradeRequest, dels []upgradePodDeletion) *[]
 		if d.DeletedAt > 0 {
 			v.DeletedAt = ptr(store.Time(d.DeletedAt))
 		}
-		if d.Wait && r.State == string(server.UpgradeRunning) {
+		if d.Wait && r.State == string(server.UpgradeRunning) && !r.CancelRequested && !r.TakeoverSent {
 			v.Waits = ptr(true)
 		}
 		out = append(out, v)
@@ -516,7 +516,9 @@ func upgradeWaitPicksOn(r store.UpgradeRequest, c store.Cluster, picks []server.
 		switch {
 		case m == nil:
 			return no("pod "+quoteName(p.Namespace)+"/"+quoteName(p.Pod)+" with that UID is not among the pods the request waits for now", server.UpgradeConflictPodNotHeld)
-		case !says || !m.TakesPicks:
+		case !says:
+			return no("the agent's session that waited for the pod has ended: read the request again once another session runs it", server.UpgradeConflictPodNotHeld)
+		case !m.TakesPicks:
 			return no("the cluster's agent does not take picks while it waits (an agent of an earlier release, or one whose account may not delete pods): pick at the pause, or delete the pod yourself", server.UpgradeConflictAgentCannotDeletePods)
 		case slices.ContainsFunc(dels, func(d upgradePodDeletion) bool { return d.Wait && d.Machine == m.Machine && d.PodUID == p.PodUid }):
 			// Picked in this wait already: the same request again.
