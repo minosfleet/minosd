@@ -6,15 +6,17 @@
 import type { ClusterIntent, IntentPathResult, IntentPathSummary, IntentRefusalReason, IntentReport } from "../api/gen/minosd.schemas";
 import type { Tone } from "./attention";
 
-/** A tag that settings take and patches refuse. One in a comment counts too: it only skips the advice. */
+/** A tag that settings take and patches refuse. One in a comment counts too: it only skips Format. */
 const SETTINGS_TAG = /(^|[\s[{,])!(kept|remove|replace)\b/;
 
 /**
- * Whether the hub's check of a text (its validation, and Format) reads this text of the intent: it
- * reads patches. It takes settings too while they hold no tag of their own; what it does not take,
- * the hub holds to the rules of the intent's form when it is saved.
+ * Whether the hub's Format reads this text of the intent: it reads patches, and settings while they
+ * hold no tag of their own.
  */
-export const textChecked = (i: Pick<ClusterIntent, "form"> | undefined, text: string): boolean => i?.form !== "whole" && !(i?.form === "settings" && SETTINGS_TAG.test(text));
+export const textFormatted = (i: Pick<ClusterIntent, "form"> | undefined, text: string): boolean => i?.form !== "whole" && !(i?.form === "settings" && SETTINGS_TAG.test(text));
+
+/** The form a text is checked in, named in the request only when it is not patches. */
+export const checkedForm = (i: Pick<ClusterIntent, "form"> | undefined): "settings" | undefined => (i?.form === "settings" ? "settings" : undefined);
 
 /** The states of a path on a node, worst first, with how each is shown. */
 export const states = [

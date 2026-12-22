@@ -45,3 +45,4 @@ diff lists only the resources that differ, one section per object.
 Later: the tree counts on Configuration the machines this page leads with.
 Later: 2026-12-22: nor is a settings text with `!kept`, `!remove` or
 `!replace`, on any screen.
+Later: 2026-12-22: it is, as settings: the check is told the form (0077).

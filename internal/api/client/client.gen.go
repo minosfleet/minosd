@@ -2163,6 +2163,7 @@ const (
 	IntentProblemDeprecated      IntentValidationKind = "deprecated"
 	IntentProblemInvalidValue    IntentValidationKind = "invalidValue"
 	IntentProblemMoved           IntentValidationKind = "moved"
+	IntentProblemNoEffect        IntentValidationKind = "noEffect"
 	IntentProblemUnknownDocument IntentValidationKind = "unknownDocument"
 	IntentProblemUnknownField    IntentValidationKind = "unknownField"
 )
@@ -2177,6 +2178,8 @@ func (e IntentValidationKind) Valid() bool {
 	case IntentProblemInvalidValue:
 		return true
 	case IntentProblemMoved:
+		return true
+	case IntentProblemNoEffect:
 		return true
 	case IntentProblemUnknownDocument:
 		return true
@@ -6948,6 +6951,12 @@ type IntentValidationProblem struct {
 
 // IntentValidationRequest The text to validate, and for what.
 type IntentValidationRequest struct {
+	// Form The form of the intent the text will be saved to (ClusterIntent.form): a text of settings is
+	// held to a settings save's rules, what it removes is taken from the configurations tried before
+	// its values are set, and a value it keeps from the machine is not judged. A text of the whole
+	// form is not validated here (422): its save checks it. Absent: patches.
+	Form *IntentForm `json:"form,omitempty"`
+
 	// Patches The text, as the intent's text or a layer's text is written. The text is held to the rules of
 	// the intent's text first: a text a save would refuse gets the same 422, and is not validated.
 	Patches string `json:"patches"`

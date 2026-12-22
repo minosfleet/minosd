@@ -4956,6 +4956,7 @@ export const IntentValidationKind = {
   IntentProblemConflict: 'conflict',
   IntentProblemDeprecated: 'deprecated',
   IntentProblemMoved: 'moved',
+  IntentProblemNoEffect: 'noEffect',
 } as const;
 
 /**
@@ -5890,6 +5891,13 @@ export interface IntentValidationRequest {
      * @maxLength 262144
      */
   patches: string;
+  /**
+     * The form of the intent the text will be saved to (ClusterIntent.form): a text of settings is
+     * held to a settings save's rules, what it removes is taken from the configurations tried before
+     * its values are set, and a value it keeps from the machine is not judged. A text of the whole
+     * form is not validated here (422): its save checks it. Absent: patches.
+     */
+  form?: IntentForm;
   /**
      * The target the text will be saved with as a layer; absent for the intent's own text. A role
      * target is validated on that role only, a machine target on that machine's role and Talos line; a

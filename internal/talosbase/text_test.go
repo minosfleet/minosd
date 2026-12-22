@@ -424,3 +424,39 @@ func keysOf(m map[string]doc) []string {
 	}
 	return out
 }
+
+// Split gives a document's removals and its values: what the machine keeps
+// is in neither, nor is a map that held nothing else.
+func TestSplitLeavesOutWhatTheMachineKeeps(t *testing.T) {
+	for _, tc := range []struct{ name, text, removes, values string }{
+		{"kept beside a value", "machine:\n  a: !kept\n  b: 1\n", "", "machine:\n    b: 1\n"},
+		{"kept alone in a map", "machine:\n  a:\n    k: !kept\n  b: !remove\n", "machine:\n    b:\n        $patch: delete\n", ""},
+		{"a list replaced", "machine:\n  a: !replace [x]\n", "machine:\n    a:\n        $patch: delete\n", "machine:\n    a: [x]\n"},
+		{"a header alone", "apiVersion: v1alpha1\nkind: A\n", "", "apiVersion: v1alpha1\nkind: A\n"},
+		{"a document removed", "apiVersion: v1alpha1\nkind: A\n$patch: delete\n", "apiVersion: v1alpha1\nkind: A\n$patch: delete\n", ""},
+	} {
+		docs, err := decodeNodes([]byte(tc.text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		before, _ := encodeNodes(docs)
+		removes, values, err := Split(docs[0])
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		got := ""
+		if values != nil {
+			b, err := MarshalKeepingText(values)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = string(b)
+		}
+		if string(removes) != tc.removes || got != tc.values {
+			t.Errorf("%s: removes %q, values %q", tc.name, removes, got)
+		}
+		if after, _ := encodeNodes(docs); string(after) != string(before) {
+			t.Errorf("%s: the document changed: %s", tc.name, after)
+		}
+	}
+}

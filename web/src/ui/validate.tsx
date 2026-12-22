@@ -1,4 +1,4 @@
-// The hub's validation of a patch text (the intent's or a layer's): asked a
+// The hub's validation of a text (the intent's or a layer's): asked a
 // moment after the last key, with the call before it called off, and again
 // before a save or an apply; and what it came to, in one line. The hub
 // answers per Talos line, and its answer is advice: each machine's Talos has
@@ -29,11 +29,12 @@ export const VALIDATE_AFTER = 500;
 
 /**
  * The validation of text for a cluster, for the target it will be saved with
- * (none for the intent's own text). A new text calls off the call made for
+ * (none for the intent's own text), read in the form of the intent it is saved
+ * to: settings when form says so, else patches. A new text calls off the call made for
  * the one before; check() validates at once and gives the outcome, for a
  * save or an apply to wait on.
  */
-export function useValidation(clusterId: string, text: string, target?: IntentLayerTarget, delay = VALIDATE_AFTER) {
+export function useValidation(clusterId: string, text: string, target?: IntentLayerTarget, form?: "settings", delay = VALIDATE_AFTER) {
   const [v, setV] = useState<Validation>({ state: "idle" });
   const ctl = useRef<AbortController | null>(null);
   const targetKey = JSON.stringify(target ?? null);
@@ -59,7 +60,7 @@ export function useValidation(clusterId: string, text: string, target?: IntentLa
       const tg = JSON.parse(tk) as IntentLayerTarget | null;
       let out: Validation;
       try {
-        const res = await validateIntentText(clusterId, { patches: t, ...(tg ? { target: tg } : {}) }, { signal: a.signal });
+        const res = await validateIntentText(clusterId, { patches: t, ...(tg ? { target: tg } : {}), ...(form ? { form } : {}) }, { signal: a.signal });
         out = { state: "done", result: checked(res) };
       } catch (e) {
         if (a.signal.aborted) {
@@ -72,7 +73,7 @@ export function useValidation(clusterId: string, text: string, target?: IntentLa
       }
       return out;
     },
-    [clusterId],
+    [clusterId, form],
   );
   useEffect(() => {
     const timer = setTimeout(() => void run(text, targetKey), delay);

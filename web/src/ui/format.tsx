@@ -25,7 +25,7 @@ type Answer = { state: "asking" } | { state: "done"; f: IntentFormat } | { state
 function failedOf(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.status === 422) {
-      return "the hub refuses this text as a save would; fix the refused parts first";
+      return "Format reads the text as patches, and a save of patches would refuse it; fix the refused parts first";
     }
     if (e.status === 503) {
       return "it took longer than the hub allows";

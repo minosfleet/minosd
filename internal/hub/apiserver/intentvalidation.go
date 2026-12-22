@@ -22,7 +22,7 @@ func (s *Server) ValidateIntentText(ctx context.Context, req server.ValidateInte
 	// and the audit log is for what changed.
 	httpapi.ChangesNothing(ctx)
 	body := *req.Body
-	if refused := checkText(body.Patches); refused != nil {
+	if refused := checkTextAs(intent.FormOf(body.Form), body.Patches); refused != nil {
 		return server.ValidateIntentText422ApplicationProblemPlusJSONResponse(intent.Refused(refused)), nil
 	}
 	var (

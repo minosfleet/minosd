@@ -104,6 +104,12 @@ const noProblems = { lines: [{ line: "1.14", validated: true, problems: [] as un
 let validated: unknown = noProblems;
 /** How many times the editor asked the hub to validate a text. */
 let validations = 0;
+/** The texts sent to the check, as they were asked. */
+interface AskedText {
+  patches: string;
+  form?: string;
+}
+let asked: AskedText[] = [];
 /** What the stand-in renders for mc-2; a number: that status. */
 let rendered: unknown = { machineId: "mc-2", version: 4, text: "", fields: [], labelLayerIds: [] };
 // The rendering of the whole configuration from an import, and the imports listed.
@@ -129,6 +135,7 @@ function hub() {
         // The editor's validation is advice beside the text: it is not one of the writes the tests count.
         if (u.pathname === `${api}/clusters/cl-a/intent/validation`) {
           validations++;
+          asked.push(JSON.parse(String(init?.body)) as AskedText);
           return json(200, validated);
         }
         const s = { method, path: u.pathname, headers: new Headers(init?.headers), body: init?.body ? JSON.parse(String(init.body)) : undefined };
@@ -223,6 +230,7 @@ afterEach(() => {
   me = undefined;
   attachment = undefined;
   validations = 0;
+  asked = [];
   rendered = { machineId: "mc-2", version: 4, text: "", fields: [], labelLayerIds: [] };
   reports = baseReports;
   renderedAll = 409;
@@ -1025,24 +1033,18 @@ describe("the whole form in the editor", () => {
 });
 
 describe("the settings form in the editor", () => {
-  it("asks the hub for no check of patches, which would refuse the kept value, and says the text is checked when saved", async () => {
+  it("has the text checked as settings; Format, which reads patches, is held while it holds a tag of settings", async () => {
     const patches = "machine:\n  registries: {config: {r.example: {auth: {password: !kept}}}}\n";
     declared = { ...intent, form: "settings", contract: "1.14", patches };
     hub();
     openEdit();
     const area = await screen.findByRole("textbox", { name: "Patches, YAML" });
     typeText(area, `${patches}  # more\n`);
-    await act(() => new Promise((r) => setTimeout(r, 700)));
-    expect(validations).toBe(0);
-    expect(screen.getByText("checked when saved")).toBeTruthy();
-    // The panel keeps its place, and Format, which reads patches too, is held.
-    expect(screen.getByRole("heading", { name: "Problems" })).toBeTruthy();
-    expect((screen.getByRole("button", { name: /^Format/ }) as HTMLButtonElement).disabled).toBe(true);
-    // Without the value the text is checked again.
-    typeText(area, "machine:\n  sysctls: {a: \"1\"}\n");
-    await waitFor(() => expect(validations).toBe(1));
     expect(await screen.findByText(/^Checked by Talos 1\.14 validators/)).toBeTruthy();
-    expect((screen.getByRole("button", { name: /^Format/ }) as HTMLButtonElement).disabled).toBe(false);
+    expect(asked.at(-1)).toEqual({ patches: `${patches}  # more\n`, form: "settings" });
+    expect((screen.getByRole("button", { name: /^Format/ }) as HTMLButtonElement).disabled).toBe(true);
+    typeText(area, "machine:\n  sysctls: {a: \"1\"}\n");
+    await waitFor(() => expect((screen.getByRole("button", { name: /^Format/ }) as HTMLButtonElement).disabled).toBe(false));
   });
 });
 

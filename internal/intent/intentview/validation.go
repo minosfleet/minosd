@@ -13,7 +13,9 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
 
 	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/intent/settingsmerge"
 	"github.com/minosfleet/minosd/internal/intent/validate"
+	"github.com/minosfleet/minosd/internal/talosbase"
 )
 
 // The validation of a text, as the hub and the in-memory server answer it:
@@ -40,6 +42,13 @@ const maxValidationText = 262144
 func Validate(ctx context.Context, req server.IntentValidationRequest, machines []server.Machine, documents map[string][]string) (out server.IntentValidation, detail string, err error) {
 	if len(req.Patches) > maxValidationText {
 		return out, "a text holds at most " + strconv.Itoa(maxValidationText) + " bytes", nil
+	}
+	advice, leavesOf := validate.TextOn, core.Leaves
+	switch FormOf(req.Form) {
+	case server.IntentFormSettings:
+		advice, leavesOf = validate.SettingsOn, settingsLeaves
+	case server.IntentFormWhole:
+		return out, "a text of the whole form is not validated: its save checks it", nil
 	}
 	reached, roles, bad := reach(req.Target, machines)
 	if bad != "" {
@@ -83,7 +92,7 @@ func Validate(ctx context.Context, req server.IntentValidationRequest, machines 
 					held = append(held, validate.Held{Role: roleType(m.Role), Kinds: documents[m.Id]})
 				}
 			}
-			ps, err := validate.TextOn(ctx, req.Patches, l, roles, held)
+			ps, err := advice(ctx, req.Patches, l, roles, held)
 			if err != nil {
 				if ctx.Err() != nil {
 					return server.IntentValidation{}, "", ctx.Err()
@@ -94,7 +103,7 @@ func Validate(ctx context.Context, req server.IntentValidationRequest, machines 
 			for _, p := range ps {
 				entry.Problems = append(entry.Problems, problemView(p))
 			}
-			if leaves, err := core.Leaves(req.Patches); err == nil {
+			if leaves, err := leavesOf(req.Patches); err == nil {
 				w := ApplyWarnings(leaves, l)
 				entry.Apply = &w
 			}
@@ -102,6 +111,46 @@ func Validate(ctx context.Context, req server.IntentValidationRequest, machines 
 		out.Lines = append(out.Lines, entry)
 	}
 	return out, "", nil
+}
+
+// FormOf is the form a request names, patches when it names none.
+func FormOf(f *server.IntentForm) server.IntentForm {
+	if f == nil {
+		return server.IntentFormPatches
+	}
+	return *f
+}
+
+// settingsLeaves are what a text of the settings form changes on a machine,
+// for the warnings of its apply: its values and what it removes, without
+// the values the machine keeps.
+func settingsLeaves(text string) ([]core.Leaf, error) {
+	r, err := settingsmerge.Merge([]settingsmerge.Part{{Text: text}})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]core.Leaf, 0, len(r.Leaves))
+	for _, l := range r.Leaves {
+		kind, name, _ := strings.Cut(l.Document, "/")
+		if kind == "v1alpha1" {
+			kind = ""
+		}
+		leaf := core.Leaf{Path: core.Path{Document: l.Document}, Kind: kind, Name: name}
+		if len(l.Names) == 1 && l.Names[0] == "$patch" {
+			leaf.Remove = true
+			out = append(out, leaf)
+			continue
+		}
+		if n := l.Node(); n != nil {
+			if n.Tag == talosbase.KeptTag {
+				continue
+			}
+			leaf.Remove = n.Tag == talosbase.RemoveTag
+		}
+		leaf.Names, leaf.Path.Path = l.Names, core.RenderNames(l.Names)
+		out = append(out, leaf)
+	}
+	return out, nil
 }
 
 // reach is what a text saved with target reaches of a cluster's machines,
