@@ -35,5 +35,5 @@ upgrade after it.
   another target, as before.
 - A configuration changed while the upgrade runs is checked again only when
   another session takes the run over.
-- A configuration the agent's Talos library cannot read refuses an upgrade
-  of Talos (`configUnread`), as it does one of Kubernetes.
+- For another target, a configuration the agent's Talos library cannot read
+  refuses an upgrade of Talos (`configUnread`), as it does one of Kubernetes.
