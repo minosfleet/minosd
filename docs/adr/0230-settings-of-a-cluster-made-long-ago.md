@@ -23,8 +23,9 @@ commonly give, 279 of 838 machines gave none. Three causes were ours:
   holds none.
 - The cluster's name and the accepted authorities are taken from the machine
   when its configuration is rendered, like the images upgrades own. Not the
-  ones of 1.14's `KubeAPIServerCAConfig`: on a worker they are the cluster's
-  own CA, and a worker that trusts another is still refused. Settings
+  ones of 1.14's Kubernetes CA documents: in `KubeAPIServerCAConfig` a
+  worker's are the cluster's own CA, and a worker that trusts another is
+  still refused. Settings
   still never name them, and an apply still never changes them.
 - A null at a field of the identity is left out of the settings.
 - A contract asked for by name that would put the cluster's secrets in the
