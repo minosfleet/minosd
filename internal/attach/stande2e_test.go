@@ -1213,7 +1213,7 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 	if out, err := exec.Command("docker", "ps", "-a", "--filter", "name=^minosd-registry-", "--format", "{{.Names}}").Output(); err != nil {
 		t.Fatalf("docker cannot be asked for its containers: %v", err)
 	} else if left := strings.Fields(string(out)); len(left) > 0 {
-		t.Fatalf("containers of an earlier run are still there: %v; remove them first", left)
+		t.Fatalf("containers of an earlier run are still there: %v; if no other run is using them, remove each with make stand-e2e-registry-rm REGISTRY=NAME", left)
 	}
 	registry := net.JoinHostPort(host, freePort(t, host))
 	image := registry + "/minosd-agent@" + digest
