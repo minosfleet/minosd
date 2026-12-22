@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -84,8 +85,11 @@ type Observation struct {
 	// plane's API server and every kubelet, in version order.
 	KubernetesVersions []string
 	Machines           []ObservedMachine
-	Health             server.ClusterHealth
-	Changes            []server.Change
+	// MachinesPartial says that the agent said that Machines are not all: a
+	// machine known before that is not among them has not left for it.
+	MachinesPartial bool
+	Health          server.ClusterHealth
+	Changes         []server.Change
 	// Components are the system components; nil keeps what was known.
 	Components *server.ClusterComponents
 	// Holds are the pods disruption budgets hold, drawn from the same
@@ -210,9 +214,20 @@ func writeObservation(ctx context.Context, q store.Queries, ev *events.Batch, cl
 	var came, reported []server.Machine
 	versions := map[string]bool{}
 	counts := server.MachineCounts{}
+	machines := make([]server.Machine, 0, len(o.Machines))
 	for _, om := range o.Machines {
 		m := om.Machine
 		m.Id, m.ClusterId = MachineID(clusterID, om.UID), clusterID
+		seen[m.Id] = true
+		machines = append(machines, m)
+	}
+	if o.MachinesPartial {
+		for _, m := range notListed(earlier, seen) {
+			seen[m.Id] = true
+			machines = append(machines, m)
+		}
+	}
+	for _, m := range machines {
 		// A report that leaves the time unset did not see the machine: the
 		// time it was last seen stays, and so do the versions it was last
 		// seen with. A machine that was never seen keeps the zero time,
@@ -232,7 +247,6 @@ func writeObservation(ctx context.Context, q store.Queries, ev *events.Batch, cl
 		if !known[m.Id] {
 			action = server.Created
 		}
-		seen[m.Id] = true
 		// A machine whose version was not read has none to count.
 		if m.Versions.Talos != "" {
 			versions[m.Versions.Talos] = true
@@ -372,6 +386,25 @@ func writeObservation(ctx context.Context, q store.Queries, ev *events.Batch, cl
 	}
 	ev.Publish(server.ResourceKindCluster, clusterID, server.Updated, clusterID)
 	return nil
+}
+
+// notListed gives the machines known before that a partial list leaves out,
+// each as a machine that did not answer: what it is and when it was last
+// seen. They are at most as many as a view holds, the last seen first, so
+// that an agent that never sends a whole list does not make them grow
+// without end; the others are taken as gone.
+func notListed(known map[string]server.Machine, listed map[string]bool) []server.Machine {
+	var out []server.Machine
+	for id, m := range known {
+		if !listed[id] {
+			out = append(out, server.Machine{Id: id, ClusterId: m.ClusterId, Hostname: m.Hostname, Role: m.Role, Addresses: m.Addresses,
+				Stage: server.MachineStageUnknown, Versions: m.Versions, LastSeenAt: m.LastSeenAt})
+		}
+	}
+	slices.SortFunc(out, func(a, b server.Machine) int {
+		return cmp.Or(b.LastSeenAt.Compare(a.LastSeenAt), cmp.Compare(a.Id, b.Id))
+	})
+	return out[:min(len(out), MaxViewMachines)]
 }
 
 // ---------------------------------------------------------------------------

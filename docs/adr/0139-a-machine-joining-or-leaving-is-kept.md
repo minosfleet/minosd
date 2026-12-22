@@ -34,3 +34,7 @@ from, its agent's report.
 - These records share the newest 10,000 changes kept per cluster.
 - A bell notification names no machine: it keeps no value of a cluster.
   Activity does.
+
+Later: 2026-12-22: a report whose list the agent says is not all records no
+machine as gone. One it leaves out stays, as a machine that did not answer;
+the next whole list says who left.
