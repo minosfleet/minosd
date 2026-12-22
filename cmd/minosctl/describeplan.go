@@ -58,6 +58,11 @@ func runDescribePlan(ctx context.Context, args []string, stdout, stderr io.Write
 	if d == nil {
 		return 1
 	}
+	// What push would refuse, so that CI says it before the merge.
+	if problems := describe.SettingsProblems(d); len(problems) > 0 {
+		fmt.Fprintf(stderr, "minosctl describe plan: a hub refuses this description:\n%s\n", indent(problems))
+		return 1
+	}
 	c, base, err := hub.apiClient()
 	if err != nil {
 		code := exitOf(err)

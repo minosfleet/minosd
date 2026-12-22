@@ -2,6 +2,7 @@ package intent
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"io"
 	"regexp"
@@ -210,6 +211,18 @@ func streamOf(ds []map[string]any) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// graver is the reason said of a text that has both: a secret, then the
+// identity, then any other, so that one text always gets one answer
+// whatever order its maps are walked in.
+func graver(a, b string) string {
+	for _, why := range []string{SettingsSecret, SettingsIdentity} {
+		if a == why || b == why {
+			return why
+		}
+	}
+	return cmp.Or(a, b)
+}
+
 // touches says whether a value at the path at sets, replaces or removes
 // the identity or an owned field. A map is walked into, and an empty one
 // changes nothing in a merge; at a leaf (a scalar, a list, or a `$patch:
@@ -218,12 +231,11 @@ func streamOf(ds []map[string]any) ([]byte, error) {
 // there.)
 func touches(kind string, v any, at []string) string {
 	if m, ok := v.(map[string]any); ok && m["$patch"] != "delete" {
+		why := ""
 		for k, c := range m {
-			if why := touches(kind, c, append(slices.Clone(at), k)); why != "" {
-				return why
-			}
+			why = graver(why, touches(kind, c, append(slices.Clone(at), k)))
 		}
-		return ""
+		return why
 	}
 	for _, f := range identityFields[docKind(kind)] {
 		if prefixOf(f, at) || prefixOf(at, f) {
@@ -256,11 +268,11 @@ func touches(kind string, v any, at []string) string {
 func keptPlaces(kind string, v any, at []string) string {
 	switch x := v.(type) {
 	case map[string]any:
+		why := ""
 		for k, c := range x {
-			if why := keptPlaces(kind, c, append(slices.Clone(at), k)); why != "" {
-				return why
-			}
+			why = graver(why, keptPlaces(kind, c, append(slices.Clone(at), k)))
 		}
+		return why
 	case []any:
 		for _, c := range x {
 			if c == talosbase.Marker {

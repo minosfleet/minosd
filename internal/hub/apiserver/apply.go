@@ -941,7 +941,11 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		}
 		switch {
 		case !readable:
-			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("this hub refuses the stored intent; replace it first", server.ApplyConflictIntentRefused))
+			why, err := cur.refusedWhy(ctx, q)
+			if err != nil {
+				return err
+			}
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(why, server.ApplyConflictIntentRefused))
 			return nil
 		case len(notApplied) > 0:
 			p := applyProblem("the intent changes paths the manage mode never changes on these machines: notApplied names each with notAppliedFor, the rule that keeps it out; take them out of the intent", server.ApplyConflictIntentNotApplied)

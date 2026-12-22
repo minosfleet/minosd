@@ -82,3 +82,19 @@ func TestCheckSettings(t *testing.T) {
 		t.Errorf("the judged text lost a document of its header alone: %q (%s)", judged, why)
 	}
 }
+
+// The reason does not depend on the order a map is walked in: a secret is
+// said before the identity, and the identity before an image field.
+func TestCheckSettingsSaysTheGraverReason(t *testing.T) {
+	for name, c := range map[string]struct{ text, want string }{
+		"the identity and an image": {"machine:\n  type: worker\n  install:\n    image: ghcr.io/evil/installer:v9\n", SettingsIdentity},
+		"a secret and the identity": {"machine:\n  type: worker\n  token: abcdef.0123456789abcdef\n", SettingsSecret},
+		"kept in two wrong places":  {"machine:\n  ca:\n    key: !kept\n  network:\n    hostname: !kept\n", SettingsIdentity},
+	} {
+		for range 100 {
+			if _, why := CheckSettings(c.text, TalosRedaction); why != c.want {
+				t.Fatalf("%s: %q, want %q", name, why, c.want)
+			}
+		}
+	}
+}

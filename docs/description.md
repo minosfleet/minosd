@@ -136,12 +136,11 @@ then is refused (pull again, or `--force`). So is a pull that would
 replace a file edited since, or write into a directory that holds files
 and no such record (hidden entries aside); `pull --force`
 replaces them. A layer file the description no longer names is removed
-when unedited; edited, it is named, and kept under `--force`. A
-pull refuses two paths that differ in letter case only where the file
-system takes them for one.
+when unedited; edited, it is named, and kept under `--force`. A pull refuses two
+paths the file system takes for one.
 Keep that file out of git (`.gitignore`): committed, it makes a CI's
 next push refuse. A CI pushes with `--force`.
-Only operators and admins of the cluster read the files.
+Only the cluster's operators and admins read the files.
 
 A cluster with an intent and no description starts from `pull`: it
 writes the hub's export of the intent.
@@ -174,9 +173,9 @@ layer).
 
 With `base: generated` the intent is Talos's generated configuration
 plus the layers, for the described machines as matched now (last
-matched, once it is deleted). `push` then refuses a layer that sets an
-image upgrades own (`machine.install.image`) or the cluster's name, id
-or endpoint; `render` keeps it. The first apply returns
+matched, once it is deleted). `push` and `plan` refuse a layer that
+sets an image upgrades own (`machine.install.image`) or the cluster's
+name, id or endpoint; `render` keeps it. The first apply returns
 what is left out to Talos's defaults (`returnsToDefault`). Where config
 imports are forbidden the agent only counts such fields: describe or
 remove them first.
@@ -203,7 +202,7 @@ names, files and comments do not count. A push that differs is refused
 (409, `lead-not-equal`) with the differences, and nothing is saved. Then the lead is `active`,
 and every other push or delete of the description is refused (409,
 `led-elsewhere`, naming the source). `minosctl lead hub` takes the
-lead back at any time and deletes the writer's token. Put no
+lead back and deletes the writer's token. Put no
 credential in `source`: viewers read it.
 
 A pending lead keeps the writer's last refused version as an offer:

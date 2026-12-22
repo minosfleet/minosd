@@ -32,3 +32,13 @@ export function conflictOf(e: unknown): ApplyConflict | undefined {
   }
   return undefined;
 }
+
+/**
+ * The hub's own words of a refusal, as a sentence, where they say what the rule's name does not:
+ * why the hub refuses the intent and where it is corrected, which machines cannot be judged and
+ * whether waiting helps. "" for any other rule, or when the hub said none.
+ */
+export function hubsWords(e: unknown, conflict: ApplyConflict): string {
+  const said = e instanceof ApiError ? (e.problem as ApplyProblem | undefined)?.detail : undefined;
+  return said && (conflict === "intentRefused" || conflict === "intentNotCompared") ? `${said.charAt(0).toUpperCase()}${said.slice(1)}.` : "";
+}

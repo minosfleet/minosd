@@ -667,7 +667,6 @@ describe("applying the intent", () => {
     ["applyOff", "Apply requests are off for this cluster: switch them to On request."],
     ["agentObserves", "The agent observes now: switch it to manage in the cluster."],
     ["intentNotCurrent", "That version is no longer current. Review the intent, then apply."],
-    ["intentRefused", "This hub refuses the stored intent: replace it, then apply."],
     ["requestOpen", "Another apply of this cluster is not finished."],
   ])("says a refusal for %s in one line naming the rule", async (conflict, words) => {
     hub();
@@ -679,6 +678,24 @@ describe("applying the intent", () => {
     expect(line.textContent).toContain(`Not applied. ${words}`);
     expect(line.textContent).not.toContain("hub's own words");
     expect(seen.where).toBe("/clusters/cl-a/intent");
+  });
+
+  // On a described cluster the intent itself takes no write: only the hub's words say where to correct it.
+  it.each([
+    ["intentRefused", "This hub refuses the stored intent: correct it, or the description's files, then apply."],
+    ["intentNotCompared", "What the apply would change on a machine cannot be told."],
+  ])("says the hub's own words of %s, and its own when the hub gave none", async (conflict, words) => {
+    hub();
+    let detail: string | undefined = "hub's own words";
+    answer = () => json(409, { title: "Conflict", status: 409, detail, conflict });
+    show("/clusters/cl-a/intent");
+    fireEvent.click(await applyButton());
+    const go = await screen.findByRole("button", { name: "Apply version 4 to 3 machines" });
+    fireEvent.click(go);
+    expect((await screen.findByRole("alert")).textContent).toContain("Not applied. Hub's own words.");
+    detail = undefined;
+    fireEvent.click(go);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain(`Not applied. ${words}`));
   });
 
   it("keeps the same key when the answer of a request is lost and it is sent again", async () => {

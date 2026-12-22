@@ -170,6 +170,7 @@ func TestALayerSettingsNeverCarryIsRefusedOverAGeneratedBase(t *testing.T) {
 		{"the kubelet's image", "machine:\n  kubelet:\n    image: ghcr.io/siderolabs/kubelet:v1.36.3\n", "refused: sets machine.kubelet.image, an image upgrades own"},
 		{"the endpoint", "cluster:\n  controlPlane:\n    endpoint: https://10.0.0.10:6443\n", "refused: sets the cluster's identity (its name, id, endpoint or authorities, or a machine's type)"},
 		{"the cluster's name", "cluster:\n  clusterName: example\n", "refused: sets the cluster's identity"},
+		{"an image and the identity", "machine:\n  type: worker\n  install:\n    image: ghcr.io/siderolabs/installer:v1.14.7\n", "refused: sets the cluster's identity (its name, id, endpoint or authorities, or a machine's type), and machine.install.image, an image upgrades own"},
 		{"a label removed", "machine:\n  nodeLabels:\n    example.com/old:\n      $patch: delete\n", ""},
 	} {
 		u := exampleUpload(t)
@@ -205,6 +206,21 @@ func TestALayerSettingsNeverCarryIsRefusedOverAGeneratedBase(t *testing.T) {
 		u.Files[0].Text = strings.Replace(u.Files[0].Text, "base: generated", "base: imported", 1)
 		if _, ps, err := CheckUpload(context.Background(), u); err != nil || ps != nil {
 			t.Errorf("%s: base imported: %v %v", c.name, ps, err)
+		}
+	}
+}
+
+// A text with more than one thing settings never carry gets one answer,
+// every one of them named, however often it is asked.
+func TestALayersRefusalIsTheSameEveryTime(t *testing.T) {
+	const text = "machine:\n  type: worker\n  install:\n    image: ghcr.io/siderolabs/installer:v1.14.7\ncluster:\n  clusterName: example\n"
+	want := settingsProblem(text)
+	if !strings.Contains(want, "the cluster's identity") || !strings.Contains(want, "machine.install.image") {
+		t.Fatalf("said %q, want the identity and the image", want)
+	}
+	for range 100 {
+		if got := settingsProblem(text); got != want {
+			t.Fatalf("said %q, then %q", want, got)
 		}
 	}
 }

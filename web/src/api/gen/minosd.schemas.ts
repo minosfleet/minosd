@@ -2852,9 +2852,9 @@ export interface LeadOffer {
  * Who leads a cluster's configuration: one writer at a time. Every cluster has one; the hub leads
  * until it is changed. A move to an external writer waits for its first equal version: it is
  * pending until the writer's token sends a description that renders as the hub's reference does,
- * with the same versions and contract (the reference is the cluster's description, or the export
- * of its intent when it has none). A version that differs is refused (409 leadNotEqual), and the
- * hub keeps leading.
+ * with the same versions, contract and base and, when the base is generated, the same machines (the
+ * reference is the cluster's description, or the export of its intent when it has none). A version
+ * that differs is refused (409 leadNotEqual), and the hub keeps leading.
  */
 export interface ClusterLead {
   readonly clusterId: string;
@@ -2895,9 +2895,9 @@ export interface ClusterLead {
  * Who leads a cluster's configuration: one writer at a time. Every cluster has one; the hub leads
  * until it is changed. A move to an external writer waits for its first equal version: it is
  * pending until the writer's token sends a description that renders as the hub's reference does,
- * with the same versions and contract (the reference is the cluster's description, or the export
- * of its intent when it has none). A version that differs is refused (409 leadNotEqual), and the
- * hub keeps leading.
+ * with the same versions, contract and base and, when the base is generated, the same machines (the
+ * reference is the cluster's description, or the export of its intent when it has none). A version
+ * that differs is refused (409 leadNotEqual), and the hub keeps leading.
  */
 export interface ClusterLeadReplace {
   by: LeadBy;

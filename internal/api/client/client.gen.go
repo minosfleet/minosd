@@ -4962,9 +4962,9 @@ type ClusterLabelMatch map[string]LabelValue
 // ClusterLead Who leads a cluster's configuration: one writer at a time. Every cluster has one; the hub leads
 // until it is changed. A move to an external writer waits for its first equal version: it is
 // pending until the writer's token sends a description that renders as the hub's reference does,
-// with the same versions and contract (the reference is the cluster's description, or the export
-// of its intent when it has none). A version that differs is refused (409 leadNotEqual), and the
-// hub keeps leading.
+// with the same versions, contract and base and, when the base is generated, the same machines (the
+// reference is the cluster's description, or the export of its intent when it has none). A version
+// that differs is refused (409 leadNotEqual), and the hub keeps leading.
 type ClusterLead struct {
 	// By Who changes a cluster's configuration. Clients must accept values not listed here.
 	By LeadBy `json:"by"`
@@ -5001,9 +5001,9 @@ type ClusterLead struct {
 // ClusterLeadReplace Who leads a cluster's configuration: one writer at a time. Every cluster has one; the hub leads
 // until it is changed. A move to an external writer waits for its first equal version: it is
 // pending until the writer's token sends a description that renders as the hub's reference does,
-// with the same versions and contract (the reference is the cluster's description, or the export
-// of its intent when it has none). A version that differs is refused (409 leadNotEqual), and the
-// hub keeps leading.
+// with the same versions, contract and base and, when the base is generated, the same machines (the
+// reference is the cluster's description, or the export of its intent when it has none). A version
+// that differs is refused (409 leadNotEqual), and the hub keeps leading.
 type ClusterLeadReplace struct {
 	// By Who changes a cluster's configuration. Clients must accept values not listed here.
 	By LeadBy `json:"by"`

@@ -998,7 +998,7 @@ enum ApplyConflict {
   /** The intent version named is not the cluster's current one, or the cluster has no intent. */
   intentNotCurrent,
 
-  /** This hub refuses the stored intent: the owner replaces it first. */
+  /** This hub refuses the stored intent: the owner corrects it, or its description, first. */
   intentRefused,
 
   /** Another request of the cluster is not finished. */
@@ -1073,8 +1073,8 @@ enum ApplyConflict {
    * The intent is the machines' whole configuration, or settings over Talos's base, and a chosen
    * machine has no comparison of this version yet, or its comparison counted paths it did not name, or
    * says the settings cannot be given to it: what the apply would change there cannot be told. Wait
-   * for the agent's next comparison, or choose the compared machines. Waiting does not help where
-   * paths were not named (detail says so): describe those fields, or remove them with talosctl.
+   * for the agent's next comparison, or choose the compared machines. Where paths were not named,
+   * detail says whether waiting helps: else describe those fields, or remove them with talosctl.
    */
   intentNotCompared,
 
