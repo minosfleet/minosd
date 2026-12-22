@@ -149,6 +149,47 @@ for (const width of [390, 430, 768, 1023, 1024, 1280]) {
   });
 }
 
+// An upgrade's page while a budget holds a drain. The machines' table was
+// wider than its card: the notes under it lost their ends, the steps had no
+// width at all, and a phone scrolled sideways.
+for (const width of [320, 390, 768, 1024, 1280, 1440]) {
+  test(`an upgrade that waits for a held pod is read whole at ${width} px`, async ({ page, request }) => {
+    const cl = await clusterId(request, DEMO, "prod-us-gw");
+    const path = (await screensOf(request)).map(([p]) => p).find((p) => /\/upgrades\/up-/.test(p));
+    expect(path).toBeTruthy();
+    await page.setViewportSize({ width, height: 900 });
+    await page.route(new RegExp(`/api/v1alpha1/clusters/${cl}/upgrade-requests/up-[^/]+$`), async (route) => {
+      const r = await (await route.fetch()).json();
+      const m = r.machines.at(-1);
+      Object.assign(r, { state: "running", endedAt: undefined, reason: undefined, pausedFor: undefined, nextStep: undefined });
+      Object.assign(m, { state: "pending", reason: "drainHeld", endedAt: undefined, takesPicks: true, heldUntil: new Date(Date.now() + 9 * 60_000).toISOString() });
+      m.holds = [
+        { always: true, budgets: ["db"], controllerKind: "Deployment", controllerName: "db", currentHealthy: 1, desiredHealthy: 1, disruptionsAllowed: 0, expectedPods: 1, namespace: "shop", pod: "db-665b7bd9f4-bh99p", podUid: "ce6e7237-2c20-4993-b6e9-b6bc8c3ac295" },
+      ];
+      await route.fulfill({ json: r });
+    });
+    await page.goto(DEMO + path);
+    const table = page.getByRole("table", { name: "Machines, in the order the agent takes them" });
+    const held = table.getByRole("table", { name: /^Pods a disruption budget holds/ });
+    await expect(held).toBeVisible();
+    const seen = await table.evaluate((t) => {
+      const card = (t.closest("section") as HTMLElement).getBoundingClientRect();
+      const edge = Math.min(card.right, innerWidth) + 0.5;
+      const shown = (e: Element) => getComputedStyle(e).display !== "none";
+      const cells = [...t.querySelectorAll("td, th, p")].filter(shown);
+      return {
+        page: document.documentElement.scrollWidth - innerWidth,
+        outside: cells.filter((e) => e.getBoundingClientRect().right > edge).map((e) => (e.textContent ?? "").slice(0, 40)),
+        // The steps' chips have a column of their own, and the rows are as tall as what they show.
+        steps: [...t.querySelectorAll(".cs .c")].filter((e) => e.getBoundingClientRect().right > (e.closest("td") as HTMLElement).getBoundingClientRect().right + 0.5).length,
+        cut: [...t.querySelectorAll(".pick td, .pick th, td.held p, .host > *")].filter(shown).filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent),
+      };
+    });
+    expect(seen).toEqual({ page: 0, outside: [], steps: 0, cut: [] });
+    expect((await misplaced(page)).wrong).toEqual([]);
+  });
+}
+
 // The rule itself can fail: the faults it is for, put back one at a time on
 // the screen that had them (three actions of an empty Configuration page,
 // which touched, one of them higher).

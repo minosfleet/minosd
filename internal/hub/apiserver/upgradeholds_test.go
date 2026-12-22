@@ -136,6 +136,19 @@ func TestAHeldDrainPausesAndAPickReachesTheAgent(t *testing.T) {
 		(*v.PodDeletions)[0].By.Id == nil || *(*v.PodDeletions)[0].By.Id != "us-op" {
 		t.Fatalf("the deletions: %+v", v.PodDeletions)
 	}
+	// Who picked it is read by name, as who asked for the upgrade is.
+	f.write(func(q store.Queries) error {
+		return q.InsertUser(f.ctx, store.User{ID: "us-op", Issuer: "https://idp.example", Subject: "op", Etag: "e", CreatedAt: store.Micros(f.clock), Email: store.NullString(ptr("op@example.com"))})
+	})
+	list, err := f.s.ListUpgradeRequests(f.ctx, server.ListUpgradeRequestsRequestObject{ClusterId: "cl-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for what, r := range map[string]server.UpgradeRequest{"one request": f.view(), "the list": list.(server.ListUpgradeRequests200JSONResponse).Items[0]} {
+		if n := (*r.PodDeletions)[0].By.Name; n == nil || *n != "op@example.com" {
+			t.Errorf("%s names who picked the pod %v", what, n)
+		}
+	}
 	var entries []store.AuditEvent
 	f.write(func(q store.Queries) (err error) {
 		entries, err = q.ListAuditEvents(f.ctx, store.AuditFromStart(false, 10))
