@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -218,6 +219,37 @@ func TestADeadHolderOfTheVirtualIPIsNotShownAlive(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Run("a new agent", func(t *testing.T) { check(t, fresh) })
+}
+
+// The gone control plane's every address is answered by others. It is still
+// a member, with the problems of a machine that answers nothing, and
+// nothing that the others say there is shown as its own.
+func TestAMemberWhoseEveryAddressIsAnotherMachinesIsNotRead(t *testing.T) {
+	cfg := generatedConfig(t, machine.TypeControlPlane)
+	a, b, own2, own3 := addrs("10.0.0.2")[0], addrs("10.0.0.3")[0], addrs("10.0.0.12")[0], addrs("10.0.0.13")[0]
+	cp2 := &wireMachine{name: "cp2", nodeIP: own2, version: "v1.14.6", etcdID: 0xa2, config: cfg}
+	cp3 := &wireMachine{name: "cp3", nodeIP: own3, version: "v1.14.6", etcdID: 0xa3, config: cfg}
+	cp := func(id string, as ...netip.Addr) Member {
+		return Member{ID: id, Hostname: id, MachineType: MachineTypeControlPlane, ControlPlane: true, Addresses: as}
+	}
+	see := func(at map[string]*wireMachine) (map[string]int, []Problem) {
+		at[own2.String()], at[own3.String()] = cp2, cp3
+		net := &wireNet{members: []Member{cp("cp1", a, b), cp("cp2", own2), cp("cp3", own3)}, at: at}
+		c := &Collector{Open: func(context.Context) (TalosReader, error) { return net, nil }, Keys: StaticKey{testKey(t)}, MachineTimeout: 200 * time.Millisecond}
+		s, err := c.Collect(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return kinds(s, a.String()), s.Problems
+	}
+	silent, said := see(map[string]*wireMachine{})
+	got, problems := see(map[string]*wireMachine{a.String(): cp2, b.String(): cp3})
+	if got[KindMember] != 1 || !reflect.DeepEqual(got, silent) {
+		t.Errorf("objects of the gone machine: %v, want those of one that is silent: %v", got, silent)
+	}
+	if len(said) == 0 || !reflect.DeepEqual(problems, said) {
+		t.Errorf("problems %+v, want those of a machine that is silent: %+v", problems, said)
+	}
 }
 
 // The address a member is asked its node IP at: the next one only when

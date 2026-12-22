@@ -212,3 +212,32 @@ func TestAnAgentWhoseSnapshotCannotBeTakenSaysSo(t *testing.T) {
 		})
 	}
 }
+
+// A snapshot the hub took ends a failure. A read can be owed before its
+// period (a machine of an apply ended): when it fails as the one before the
+// snapshot did, the hub is told at once and not a period later, for the
+// snapshot took the word out of its view.
+func TestASnapshotTakenEndsAFailure(t *testing.T) {
+	link := &scripted{has: true, readFailures: true}
+	f := newFixture(t, link)
+	f.agent.cfg.Period = time.Hour
+	set := failing(f, observe.ErrNoMachines)
+	a := f.agent
+	a.session, a.epoch, a.readFailures = true, 1, true
+	read := func() {
+		a.owed = true
+		a.snapshot(context.Background())
+	}
+	read()
+	set(nil)
+	read()
+	if link.count("readfailed ") != 1 || a.Status().Published != 1 {
+		t.Fatalf("before the second failure: %s", strings.Join(link.log(), "\n"))
+	}
+	set(observe.ErrNoMachines)
+	read()
+	read()
+	if n := link.count("readfailed "); n != 2 {
+		t.Errorf("the word was said %d times, want once before the snapshot and once after it:\n%s", n, strings.Join(link.log(), "\n"))
+	}
+}

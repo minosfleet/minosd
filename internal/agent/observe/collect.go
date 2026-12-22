@@ -426,11 +426,16 @@ func (b *builder) machine(ctx context.Context, r TalosReader, t target, timeout 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	another := false
 	if t.member != nil {
-		t.addr = b.nodeAddress(ctx, r, t.addr, *t.member, timeout)
+		t.addr, another = b.nodeAddress(ctx, r, t.addr, *t.member, timeout)
 		b.member(t.addr, *t.member)
 	}
 	b.at = t.addr
+	if another {
+		b.notRead(t)
+		return
+	}
 
 	var list *allowlist.List
 	v, err := r.Version(ctx, t.addr)
@@ -499,8 +504,9 @@ func (b *builder) machine(ctx context.Context, r TalosReader, t target, timeout 
 		// configuration leaves as digests only.
 		b.limit(t.addr, WhatConfig, ProblemLineNotSupported)
 	}
-	// One configuration is decoded at a time: decoded it takes many times
-	// its size in memory, and the machines are read side by side.
+	// One configuration is decoded at a time, by design and not by a
+	// measured need: what decoding takes in memory does not grow with the
+	// machines read side by side.
 	b.decode.Lock()
 	defer b.decode.Unlock()
 	objects, err := ConfigObjects(t.addr, raw, list, b.key, ConfigNamesTaken(ctx))
@@ -515,6 +521,23 @@ func (b *builder) machine(ctx context.Context, r TalosReader, t target, timeout 
 	}
 	b.snap.Objects = append(b.snap.Objects, objects...)
 	b.settings(t.addr, raw, v.Tag, list)
+}
+
+// notRead says of a machine what is said of one that answers nothing: each
+// part of it as a failed read. Another machine answers at its addresses,
+// and is not asked.
+func (b *builder) notRead(t target) {
+	whats := []string{KindVersion, KindMachineStatus, KindService}
+	if t.controlPlane {
+		whats = append(whats, KindEtcdMember)
+	}
+	whats = append(whats, WhatConfig, WhatSettings)
+	if t.controlPlane {
+		whats = append(whats, KindStaticPod, KindEtcdStatus)
+	}
+	for _, what := range append(whats, KindKubeletStatus) {
+		b.limit(t.addr, what, ProblemRead)
+	}
 }
 
 // settings adds the settings of a machine whose configuration was read.
@@ -564,9 +587,11 @@ func (b *builder) settings(addr string, raw []byte, tag string, list *allowlist.
 // machine answered there, and is named by the address that did not answer
 // when none is kept. So a machine that cannot be read for a while keeps its
 // name, and its hub id, and its problems stand under it; and one that is
-// gone is not shown with the answers of the machine that took its address.
-// No address leaves here that the member's addresses do not already send.
-func (b *builder) nodeAddress(ctx context.Context, r TalosReader, at string, m Member, timeout time.Duration) string {
+// gone is not shown with the answers of the machine that took its address:
+// when another machine answers at every address, another is true, and the
+// machine is not to be read at the address it is named by, the kept one or
+// its first. No address leaves here that the member's addresses do not already send.
+func (b *builder) nodeAddress(ctx context.Context, r TalosReader, at string, m Member, timeout time.Duration) (name string, another bool) {
 	var own []netip.Addr
 	for _, a := range m.Addresses[:min(len(m.Addresses), maxAddresses)] {
 		if sendable(a) {
@@ -574,7 +599,7 @@ func (b *builder) nodeAddress(ctx context.Context, r TalosReader, at string, m M
 		}
 	}
 	if len(own) == 0 {
-		return at
+		return at, false
 	}
 	rctx, cancel := context.WithTimeout(ctx, timeout/4)
 	defer cancel()
@@ -582,15 +607,18 @@ func (b *builder) nodeAddress(ctx context.Context, r TalosReader, at string, m M
 	switch {
 	case ip.IsValid():
 		b.kept = ip
-		return ip.String()
+		return ip.String(), false
 	case err != nil:
+		another = errors.Is(err, ErrAnotherMachine)
+		// Another machine answered at each address before asked: a kept
+		// one among them is not where the member is read.
 		if i := slices.Index(own, b.kept); i >= 0 && i >= slices.Index(own, asked) {
-			return b.kept.String()
+			return b.kept.String(), another
 		}
 	default:
 		b.kept = netip.Addr{}
 	}
-	return asked.String()
+	return asked.String(), another
 }
 
 // talosLine returns the line of a Talos version tag: "1.14" for "v1.14.5".

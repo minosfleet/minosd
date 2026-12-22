@@ -928,6 +928,18 @@ func TestAGoneMachineDoesNotRenameTheOthers(t *testing.T) {
 				t.Errorf("after w2 went the machines are\n%v\nwant\n%v", after, before)
 			}
 
+			// The gone machine is back and discovery lacks it still: a list
+			// the engines take holds only what the Nodes give.
+			if cps != nil {
+				src.types["10.0.0.3"] = "worker"
+				for id, got := range see(nil) {
+					if want := map[string]string{"cp1": "cp1 [10.0.0.1] controlPlane=true", "w1": "w1 [10.0.0.2] controlPlane=false", "w2": "w2 [10.0.0.3] controlPlane=false"}[id]; got != want {
+						t.Errorf("in a list the engines take, %s, want %s", got, want)
+					}
+				}
+				delete(src.types, "10.0.0.3")
+			}
+
 			src.members = []Member{full("cp1", true, "10.0.0.1", "10.9.0.1"), full("w1", true, "10.9.0.2")}
 			if got := see(ErrRolesUnconfirmed)["w1"]; got != "w1 [10.0.0.2] controlPlane=false" {
 				t.Errorf("a member without its Node's address is taken for its machine: %s", got)
