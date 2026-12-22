@@ -209,7 +209,9 @@ overwrite its change, or be overwritten: Talos has no locking.
 An upgrade request moves Talos (kind `talos`) or Kubernetes (kind
 `kubernetes`) to a version: control planes one at a time, one worker
 alone, then the rest. Before a step on the machine the agent runs on, the
-agent hands the request to its standby pod on another node; with none ready, that machine goes last. A cluster of two
+agent hands the request to its standby pod on another node; with none ready, that machine goes last. While the agent's own
+pods are being replaced (just after `manage on` or an agent update) it
+first waits for that, up to three minutes. A cluster of two
 control planes needs `allowTwoControlPlanes`. Only one upgrade, apply or
 agent update is open per cluster.
 

@@ -431,6 +431,9 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 			}
 			ms = append(ms, fmt.Sprintf("%s %s%s", m.Machine, m.State, reason))
 		}
+		if ur.Reason != nil {
+			ms = append(ms, fmt.Sprintf("the request's reason: %v", *ur.Reason))
+		}
 		if d := string(ur.State) + "; " + strings.Join(ms, "; "); d != last {
 			t.Logf("+%s: %s", time.Since(began).Round(time.Second), d)
 			last = d

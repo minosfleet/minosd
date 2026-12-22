@@ -15,12 +15,17 @@ type standby struct {
 	asked int
 	// readyAt, when not 0, makes it ready from that ask on.
 	readyAt int
+	// rolling is how many first asks find the Deployment rolling; -1: all.
+	rolling int
 }
 
 func (s *standby) Ready(context.Context) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.asked++
+	if s.rolling < 0 || s.asked <= s.rolling {
+		return false, ErrStandbyRolling
+	}
 	if s.readyAt > 0 {
 		return s.asked >= s.readyAt, nil
 	}
@@ -126,6 +131,75 @@ func TestWithoutAStandbyTheOwnMachineIsPutOff(t *testing.T) {
 	eq(t, "the last report's order", order(rep), []string{"10.0.0.10", "10.0.0.12", "10.0.1.10", "10.0.1.11", "10.0.0.11"})
 	if s.asked != 2 || h.count() != 0 {
 		t.Errorf("the standby asked %d times, HandOver %d", s.asked, h.count())
+	}
+}
+
+// While the agent's Deployment rolls, the run waits at the boundary of its
+// own machine with nothing begun there, tells the hub of itself meanwhile,
+// and is handed over in the natural order once the rollout is over: handed
+// over, or its pod ended, before, a pod that only observes could take the
+// Lease.
+func TestTheOwnMachineWaitsForTheAgentsRollout(t *testing.T) {
+	c := newCluster(3, 2)
+	s := &standby{ready: true, rolling: 6}
+	var h handOvers
+	proceeds, atBegin := 0, c.now()
+	rep := engine(t, c, "10.0.0.10", withStandby(s)).Run(context.Background(), req(), Control{HandOver: h.call,
+		Proceed: func(context.Context) error { proceeds++; return nil }})
+	if !rep.HandedOver || h.count() != 1 || s.asked != 7 {
+		t.Fatalf("handed %v, HandOver %d, asked %d: %v", rep.HandedOver, h.count(), s.asked, states(rep))
+	}
+	if n := len(c.written("install")); n != 0 {
+		t.Errorf("%d installs before the hand-over", n)
+	}
+	if proceeds < 6 {
+		t.Errorf("the hub heard of the waiting run %d times", proceeds)
+	}
+	if w := c.now().Sub(atBegin); w < 6*DefaultPoll || w > DefaultRolloutWait {
+		t.Errorf("waited %s", w)
+	}
+}
+
+// The agent's own machine alone in the request waits too: put off, it would
+// be next at once, and its reboot would give the Lease to the older pod. A
+// rollout that does not end is waited for a bounded time, once in the order
+// and once at the end, then the machine is run as without a standby.
+func TestTheOnlyMachineWaitsForTheAgentsRolloutForABoundedTime(t *testing.T) {
+	one := req()
+	one.Machines = []string{"10.0.0.10"}
+	c := newCluster(3, 0)
+	s := &standby{rolling: 4}
+	began := c.now()
+	rep := engine(t, c, "10.0.0.10", withStandby(s)).Run(context.Background(), one, Control{HandOver: (&handOvers{}).call})
+	if rep.End != "" || states(rep)["10.0.0.10"] != "done/" || s.asked != 6 {
+		t.Fatalf("end %q, asked %d: %v", rep.End, s.asked, states(rep))
+	}
+	if w := c.now().Sub(began); w < 4*DefaultPoll {
+		t.Errorf("the run took %s, less than the rollout", w)
+	}
+	c = newCluster(3, 0)
+	s = &standby{rolling: -1}
+	rep = engine(t, c, "10.0.0.10", withStandby(s)).Run(context.Background(), one, Control{HandOver: (&handOvers{}).call})
+	if want := 2 * (int(DefaultRolloutWait/DefaultPoll) + 1); rep.End != "" || states(rep)["10.0.0.10"] != "done/" || s.asked != want {
+		t.Fatalf("a rollout without an end: end %q, asked %d, want %d: %v", rep.End, s.asked, want, states(rep))
+	}
+}
+
+// A run called off while it waits for the rollout ends there, with nothing
+// begun.
+func TestARunCalledOffWhileTheAgentRollsEnds(t *testing.T) {
+	c := newCluster(3, 0)
+	var h handOvers
+	n := 0
+	rep := engine(t, c, "10.0.0.10", withStandby(&standby{ready: true, rolling: -1})).Run(context.Background(), req(), Control{HandOver: h.call,
+		Proceed: func(context.Context) error {
+			if n++; n > 2 {
+				return errors.New("called off")
+			}
+			return nil
+		}})
+	if rep.HandedOver || h.count() != 0 || len(c.written("install")) != 0 || states(rep)["10.0.0.10"] != "skipped/canceled" {
+		t.Fatalf("handed %v, HandOver %d, installs %v: %v", rep.HandedOver, h.count(), c.written("install"), states(rep))
 	}
 }
 

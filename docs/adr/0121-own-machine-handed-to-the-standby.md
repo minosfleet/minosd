@@ -41,3 +41,11 @@ fenced the run until a takeover. Since
   on". Earlier agents report it so too.
 - A hand-over costs seconds: the standby's Lease retry and one poll.
 - An older hub ignores the request's name and waits the two minutes.
+
+Later: 2026-12-22, a ready standby is not enough while the agent's
+Deployment rolls. Right after `manage on` a run was handed over with a
+standby of the new template ready, and the pod of the template before,
+which only observes, took the Lease first: the hub ended the request with
+no machine changed. The agent now waits, before a step on its own machine,
+until no pod of another template is left, for at most three minutes, then
+goes on as without a standby.

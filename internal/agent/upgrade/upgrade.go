@@ -705,7 +705,7 @@ type Control struct {
 // Standby says whether another pod of the agent could take a run over
 // now: a pod of the agent's Deployment other than its own, of the same
 // template, Running and Ready, not being deleted, on another node. An
-// error is a no.
+// error is a no; ErrStandbyRolling is waited out (Config.RolloutWait).
 type Standby interface {
 	Ready(ctx context.Context) (bool, error)
 }
@@ -721,6 +721,12 @@ type Machine struct {
 // machine's address is not the one the run cordoned (another UID) and is
 // cordoned. It is never asked again.
 var ErrNodeReplaced = errors.New("upgrade: the Node at the machine's address is not the one the run cordoned")
+
+// ErrStandbyRolling is Standby.Ready's answer while a pod of the agent of
+// another template is there: the agent's Deployment rolls, and when this
+// pod gives the run up or ends, that pod may take the Lease, and it may
+// only observe.
+var ErrStandbyRolling = errors.New("upgrade: the agent's Deployment is rolling: a pod of another template may take the run over")
 
 // ErrDrainTimeout is Nodes.Drain's answer when the drain did not end in its
 // time (a disruption budget, for one).
@@ -1013,6 +1019,7 @@ type Config struct {
 	Settle        time.Duration // how long a check before a change may take to pass (run.checkSettled)
 	Poll          time.Duration // between two reads while waiting
 	HoldPoll      time.Duration // between two reads of the budgets that hold a node's pods before its cordon
+	RolloutWait   time.Duration // for the agent's Deployment to finish rolling, before a step on the agent's own machine
 	Stable        int           // gates passed this many reads in a row
 	MaxMachines   int
 	MaxBundles    int // signature bundles read of one installer
@@ -1057,6 +1064,9 @@ const (
 	DefaultSettle        = 80 * time.Second // the apply engine's
 	DefaultPoll          = 5 * time.Second
 	DefaultHoldPoll      = 15 * time.Second
+	// Two pods, one after the other, each ready for minReadySeconds (30 s),
+	// and the pull of an image that is not on the node.
+	DefaultRolloutWait   = 3 * time.Minute
 	DefaultStable        = 3
 	DefaultMaxMachines   = 256
 	DefaultMaxBundles    = 4
@@ -1135,6 +1145,7 @@ func New(cfg Config) (*Engine, error) {
 	def(&cfg.Settle, DefaultSettle)
 	def(&cfg.Poll, DefaultPoll)
 	def(&cfg.HoldPoll, DefaultHoldPoll)
+	def(&cfg.RolloutWait, DefaultRolloutWait)
 	if cfg.Stable <= 0 {
 		cfg.Stable = DefaultStable
 	}
