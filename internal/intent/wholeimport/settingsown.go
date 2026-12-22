@@ -26,8 +26,10 @@ var ErrManyOwn = fmt.Errorf("wholeimport: the machine differs in more than %d pl
 // holds (machine: its read, in the same form). It is the machine's own
 // part when it is taken into the configuration: a value it holds otherwise
 // is set, a list or a map whole (!replace), what it does not hold is taken
-// out (!remove), and a value that stays on the machine is `!kept`. "" when
-// the machine is as rendered. The text is held to its purpose before it is
+// out (!remove), and a value that stays on the machine is `!kept`. A field
+// settings never carry (intent.SettingsOwned: the images), which the agent
+// takes from the machine when it renders, is left out. "" when the machine
+// is as rendered. The text is held to its purpose before it is
 // given: set over rendered, it leaves nothing that differs; else ErrEdit.
 // The two texts are an agent's: the work grows with their length, not with
 // its square, and ends at maxOwn values.
@@ -61,7 +63,9 @@ func SettingsOwn(rendered, machine string) (string, error) {
 		}
 		m, err := theirs.deletion(v.Path.Document)
 		if v.Cluster != "" {
-			m, err = oneNode(v.Cluster)
+			if m, err = oneNode(v.Cluster); err == nil {
+				withoutOwned(m)
+			}
 		}
 		if err != nil {
 			return "", err
@@ -173,11 +177,89 @@ func (h headers) deletion(id string) (*yaml.Node, error) {
 	return &yaml.Node{Kind: yaml.MappingNode, Content: append(header, scalarKey("$patch"), &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "delete"})}, nil
 }
 
+// ownedOf are the fields of a document that settings never carry.
+func ownedOf(m *yaml.Node) [][]string {
+	kind := ""
+	if i := keyIndex(m, "kind"); i >= 0 {
+		kind = m.Content[i+1].Value
+	}
+	return intent.SettingsOwned(kind)
+}
+
+// withoutOwned takes the fields settings never carry out of a document, and
+// a map left empty by that with them.
+func withoutOwned(m *yaml.Node) {
+	var take func(m *yaml.Node, names []string)
+	take = func(m *yaml.Node, names []string) {
+		i := keyIndex(m, names[0])
+		switch {
+		case i < 0:
+		case len(names) == 1:
+			removeKey(m, names[0])
+		case m.Content[i+1].Kind == yaml.MappingNode:
+			if take(m.Content[i+1], names[1:]); len(m.Content[i+1].Content) == 0 {
+				removeKey(m, names[0])
+			}
+		}
+	}
+	for _, names := range ownedOf(m) {
+		take(m, names)
+	}
+}
+
+// takeOwned is text with the fields settings never carry as the machine
+// holds them, in each document both hold: what the agent does when it
+// renders (talosbase.Own).
+func takeOwned(text, machine string) (string, error) {
+	t, err := readTexts(text)
+	if err != nil {
+		return "", err
+	}
+	its, err := readTexts(machine)
+	if err != nil {
+		return "", err
+	}
+	for _, from := range its.docs {
+		id, _ := settingsmerge.DocID(from)
+		i, err := t.find(id)
+		if err != nil {
+			return "", err
+		}
+		if i < 0 {
+			continue
+		}
+		for _, names := range ownedOf(from) {
+			if v := nodeAt(from, names); v != nil {
+				setAt(t.docs[i], names, v)
+			}
+		}
+	}
+	return t.write()
+}
+
+// nodeAt is the value at names in a document, nil for none.
+func nodeAt(m *yaml.Node, names []string) *yaml.Node {
+	for _, name := range names {
+		if m.Kind != yaml.MappingNode {
+			return nil
+		}
+		i := keyIndex(m, name)
+		if i < 0 {
+			return nil
+		}
+		m = m.Content[i+1]
+	}
+	return m
+}
+
 // SettingsGive says whether settings set over a machine's rendering give
 // what the machine holds: nothing then differs.
 func SettingsGive(rendered, settings, machine string) bool {
 	got, err := setOver(rendered, settings)
 	if err != nil {
+		return false
+	}
+	if got, err = takeOwned(got, machine); err != nil {
 		return false
 	}
 	r, err := Render([]Layer{{Text: got}})

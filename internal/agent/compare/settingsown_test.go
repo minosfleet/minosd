@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/intent/settingsmerge"
 	"github.com/minosfleet/minosd/internal/intent/wholeimport"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
@@ -27,6 +28,9 @@ func TestAnOwnLayerOfTheHubRendersWhatTheMachineHolds(t *testing.T) {
 			"cluster:\n  proxy:\n    extraArgs:\n      x: \"\"\n", "cluster:\n  proxy:\n    extraArgs:\n      x: !replace \"\"\n"},
 		"a label with an empty value": {"machine:\n  nodeLabels:\n    role.example/x: a\n",
 			"machine:\n  nodeLabels:\n    role.example/x: \"\"\n", "machine:\n  nodeLabels:\n    role.example/x: !replace \"\"\n"},
+		"what a machine installed on a disk holds": {"machine:\n  sysctls:\n    vm.common: \"1\"\n",
+			"apiVersion: v1alpha1\nkind: UnattendedInstallConfig\ninstaller:\n  image: ghcr.io/siderolabs/installer:v1.14.5\nprovisioning:\n  diskSelector:\n    match: disk.dev_path == \"/dev/vda\"\n  wipe: false\n---\napiVersion: v1alpha1\nkind: LinkAliasConfig\nname: net0\nselector:\n  match: link.driver == \"virtio_net\"\n---\napiVersion: v1alpha1\nkind: DHCPv4Config\nname: net0\n",
+			"apiVersion: v1alpha1\nkind: UnattendedInstallConfig\nprovisioning:\n  diskSelector:\n    match: disk.dev_path == \"/dev/vda\"\n  wipe: false\n---\napiVersion: v1alpha1\nkind: LinkAliasConfig\nname: net0\nselector:\n  match: link.driver == \"virtio_net\"\n---\napiVersion: v1alpha1\nkind: DHCPv4Config\nname: net0\n---\nmachine:\n  sysctls:\n    vm.common: !remove\n"},
 		"a list": {"machine:\n  network:\n    nameservers:\n      - 1.1.1.1\n",
 			"machine:\n  network:\n    nameservers:\n      - 9.9.9.9\n", "machine:\n  network:\n    nameservers: !replace\n      - 9.9.9.9\n"},
 	} {
@@ -43,6 +47,10 @@ func TestAnOwnLayerOfTheHubRendersWhatTheMachineHolds(t *testing.T) {
 			own, err := wholeimport.SettingsOwn(before[2].Rendered, before[2].Text)
 			if err != nil || own != c.own {
 				t.Fatalf("its own layer: %v\n%s\nwant\n%s", err, own, c.own)
+			}
+			// The hub saves no text a save would refuse.
+			if _, why := intent.CheckSettings(own, intent.TalosRedaction); why != "" {
+				t.Fatalf("a save refuses it: %s", why)
 			}
 			if _, err := settingsmerge.Merge([]settingsmerge.Part{{Text: c.common}, {Layer: "ly-m", Text: own}}); err != nil {
 				t.Fatal(err)
