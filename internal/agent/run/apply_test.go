@@ -685,3 +685,37 @@ func TestStopEndsTheRunBeforeTheNextMachine(t *testing.T) {
 		t.Errorf("the next machine began with the report that said stop: %d", e.workers)
 	}
 }
+
+// stopsAfterTheLook is a run's context: the hub's stop, and the report it
+// came with, arrive right after the first look at it.
+type stopsAfterTheLook struct {
+	context.Context
+	once   sync.Once
+	arrive func()
+}
+
+func (c *stopsAfterTheLook) Err() error {
+	err := c.Context.Err()
+	c.once.Do(c.arrive)
+	return err
+}
+
+// The stop comes between the two looks of a waiting machine, at the call-off
+// and at the report: the machine does not begin, whenever the stop comes.
+func TestAStopBetweenTheLooksEndsTheRun(t *testing.T) {
+	inner, cancel := context.WithCancelCause(context.Background())
+	run := &applyRun{request: "ar-1", cancel: cancel, ctx: inner}
+	ctx := &stopsAfterTheLook{Context: inner, arrive: func() {
+		// As reportRun has it: the call-off first, the taken report then.
+		_, _, seq := run.report()
+		run.stop()
+		run.taken(seq)
+	}}
+	a := &Agent{cfg: Config{ApplyBeat: time.Millisecond}}
+	if err := a.proceed(run)(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("a waiting machine was let begin by the report that said stop: %v", err)
+	}
+	if !run.tookSince(1) {
+		t.Fatal("the report did not count as taken: this test proves nothing")
+	}
+}
