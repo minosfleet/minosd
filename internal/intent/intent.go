@@ -167,6 +167,7 @@ type checker struct {
 	redact Redaction
 	// probes counts the loads spent telling empty values apart, for the
 	// whole text (maxProbes); halt stops the reading at the first limit.
+	// A load of a large document counts for more than one (probeNodes).
 	probes int
 	halt   bool
 	// whole: the text is of the whole form (whole.go).
@@ -226,8 +227,9 @@ func (c *checker) run(text string) {
 // Bounds of one document, asked before anything else reads it: how deep it
 // nests, and how many keys one map of it has. The work of the checks, and
 // of the YAML readers under Talos's loader, grows with the square of
-// either: without them a text of the largest size holds a processor for
-// minutes. No configuration of Talos comes near them.
+// either, and Talos's loader may read a document up to maxProbes times:
+// without them a text of the largest size held a processor for minutes. No
+// configuration of Talos comes near them.
 const (
 	maxDepth = 100
 	maxKeys  = 2000
@@ -651,6 +653,21 @@ const (
 // text to tell which of their empty values are at a place Talos redacts.
 const maxProbes = 64
 
+// probeNodes is how many nodes of a document one load is counted for: a
+// document of n of them counts for a load more with each probeNodes, so
+// that the bound holds the work and not only the loads. A configuration of
+// some 5,000 lines still has them all.
+const probeNodes = 10_000
+
+// nodes counts the nodes under n, itself included.
+func nodes(n *yaml.Node) int {
+	out := 1
+	for _, e := range n.Content {
+		out += nodes(e)
+	}
+	return out
+}
+
 // probe is the value put at an empty place to see whether Talos redacts
 // it: a text, and the base64 of three bytes, so that a field of bytes takes
 // it too.
@@ -676,7 +693,7 @@ func redactedPaths(root *yaml.Node, redact Redaction, spent *int) ([][]seg, prob
 	if len(empty) == 0 {
 		return paths, probeOK
 	}
-	more, outcome := probeEmpty(root, empty, redact, spent)
+	more, outcome := probeEmpty(root, empty, redact, 1+nodes(root)/probeNodes, spent)
 	if outcome != probeOK {
 		return nil, outcome
 	}
@@ -714,13 +731,13 @@ func emptyPlaces(n *yaml.Node, segs []seg, out *[]emptyPlace) {
 // the document is as it was after. When the machinery does not take the
 // filled document (a place of another type than a text), the places are
 // tried in halves, down to one place, which Talos then cannot redact. Each
-// load adds one to spent, which counts for the whole text; past maxProbes
-// is probeTooMany.
-func probeEmpty(root *yaml.Node, places []emptyPlace, redact Redaction, spent *int) ([][]seg, probeOutcome) {
+// load adds its cost to spent, which counts for the whole text; past
+// maxProbes is probeTooMany.
+func probeEmpty(root *yaml.Node, places []emptyPlace, redact Redaction, cost int, spent *int) ([][]seg, probeOutcome) {
 	if *spent >= maxProbes {
 		return nil, probeTooMany
 	}
-	*spent++
+	*spent += cost
 	type was struct {
 		tag, value string
 		style      yaml.Style
@@ -751,11 +768,11 @@ func probeEmpty(root *yaml.Node, places []emptyPlace, redact Redaction, spent *i
 		return nil, probeOK
 	}
 	half := len(places) / 2
-	a, outcome := probeEmpty(root, places[:half], redact, spent)
+	a, outcome := probeEmpty(root, places[:half], redact, cost, spent)
 	if outcome != probeOK {
 		return nil, outcome
 	}
-	b, outcome := probeEmpty(root, places[half:], redact, spent)
+	b, outcome := probeEmpty(root, places[half:], redact, cost, spent)
 	if outcome != probeOK {
 		return nil, outcome
 	}
