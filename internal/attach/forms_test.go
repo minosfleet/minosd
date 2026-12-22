@@ -1661,3 +1661,146 @@ func TestAttachWaitsForARoleOutsideThatIsBeingDeleted(t *testing.T) {
 		})
 	}
 }
+
+// missed is a Runner whose first command that holds read fails, once a
+// command that holds after was run.
+type missed struct {
+	*fakeCluster
+	after, read string
+	armed, done bool
+}
+
+func (m *missed) Run(ctx context.Context, bin string, args []string, stdin []byte) ([]byte, error) {
+	cmd := strings.Join(args, " ")
+	if m.armed && !m.done && strings.Contains(cmd, m.read) {
+		m.done = true
+		return nil, &ToolError{Bin: bin, Args: args, Err: errors.New("exit status 1"), Stderr: "etcdserver: leader changed"}
+	}
+	m.armed = m.armed || strings.Contains(cmd, m.after)
+	return m.fakeCluster.Run(ctx, bin, args, stdin)
+}
+
+// TestOneMissedReadEndsNoWait: attach and detach have changed something and
+// wait for what follows; one read that fails there is made again. A wait
+// whose reads keep failing ends with what the last one said.
+func TestOneMissedReadEndsNoWait(t *testing.T) {
+	quick := func(t *testing.T) {
+		was, long := pollEvery, waitFor
+		pollEvery, waitFor = time.Millisecond, time.Second
+		t.Cleanup(func() { pollEvery, waitFor = was, long })
+	}
+	for name, r := range map[string]missed{
+		"the machine's name after its patch": {after: "patch machineconfig", read: "get nodename"},
+		"the kind Talos creates":             {after: "patch machineconfig", read: "get " + crdResource},
+		"the certificate Talos issues":       {after: "apply --server-side", read: "get " + secretsResource + " " + TalosServiceAccount},
+	} {
+		t.Run("attach, "+name, func(t *testing.T) {
+			quick(t)
+			f := newFakeCluster(t, "v1.14.5")
+			a := f.access1()
+			r.fakeCluster = f
+			a.Runner = &r
+			m, dir := writtenMaterial(t, Line114)
+			if err := a.Apply(context.Background(), m, dir, &bytes.Buffer{}); err != nil || !r.done {
+				t.Errorf("attach: %v; the read was missed: %v", err, r.done)
+			}
+		})
+	}
+	for name, r := range map[string]missed{
+		"the namespace on its way out": {after: "delete namespaces.v1.", read: "get namespaces.v1."},
+		"the machine after its patch":  {after: "patch machineconfig", read: "get kubernetesaccessconfig"},
+	} {
+		t.Run("detach, "+name, func(t *testing.T) {
+			quick(t)
+			f, a, _, _ := attached(t, "v1.14.5")
+			plan, err := a.BuildPlan(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.fakeCluster = f
+			a.Runner = &r
+			if err := a.Detach(context.Background(), plan, &bytes.Buffer{}); err != nil || !r.done || f.nsExists {
+				t.Errorf("detach: %v; the read was missed: %v; the namespace there: %v", err, r.done, f.nsExists)
+			}
+		})
+	}
+	t.Run("every read", func(t *testing.T) {
+		quick(t)
+		waitFor = 20 * time.Millisecond
+		n := 0
+		err := poll(context.Background(), "it is gone", func() (bool, error) { n++; return false, &ToolError{Bin: "kubectl", Err: errors.New("refused")} })
+		if n < 2 || err == nil || !strings.Contains(err.Error(), "gave up after") || !strings.Contains(err.Error(), "refused") {
+			t.Errorf("%d reads, then %v", n, err)
+		}
+	})
+}
+
+// TestDetachPastAControlPlaneInstalledAgainAsAWorker: the Node of a control
+// plane whose machine was installed again as a worker is still there, with
+// the worker's address. Detach does not take it for a wrong talosconfig:
+// it asks nothing more there and removes the rest. A machine there that says
+// a name the cluster does not have at that address still stops detach.
+func TestDetachPastAControlPlaneInstalledAgainAsAWorker(t *testing.T) {
+	arrange := func(t *testing.T) (*fakeCluster, *Access) {
+		f, a := attachedThree(t)
+		f.nodes = append(f.nodes, Node{Name: "worker-9", Address: "10.6.0.5", Talos: "v1.14.5"})
+		f.conf["10.6.0.5"] = &nodeConf{}
+		f.talosNames = map[string]string{"10.6.0.5": "worker-9"}
+		return f, a
+	}
+	t.Run("the worker answers", func(t *testing.T) {
+		f, a := arrange(t)
+		plan, err := a.BuildPlan(context.Background())
+		if err != nil {
+			t.Fatalf("the plan of detach: %v", err)
+		}
+		if !slices.Contains(plan.RecordOrphans, "cp-3") {
+			t.Errorf("the plan does not say that cp-3 is no control plane now: %v", plan.RecordOrphans)
+		}
+		if err := a.Detach(context.Background(), plan, &bytes.Buffer{}); err != nil || f.nsExists || f.state(cp1).Enabled || f.state("10.6.0.4").Enabled {
+			t.Errorf("detach: %v; the namespace there: %v", err, f.nsExists)
+		}
+	})
+	t.Run("another cluster's machine answers", func(t *testing.T) {
+		f, a := arrange(t)
+		f.talosNames["10.6.0.5"] = "elsewhere"
+		if _, err := a.BuildPlan(context.Background()); err == nil || !strings.Contains(err.Error(), "do not name the same cluster") {
+			t.Errorf("the plan of detach: %v", err)
+		}
+	})
+}
+
+// TestARecordThatIsFullLeavesOutMachinesThatAreGone: machines of earlier
+// attaches that are no nodes now fill the record; attach goes on, keeps
+// what fits and says which ones it leaves to the owner's files.
+func TestARecordThatIsFullLeavesOutMachinesThatAreGone(t *testing.T) {
+	f, a, m, _ := attached(t, "v1.14.5")
+	st, err := a.readRecord(context.Background())
+	if err != nil || st.Record == nil {
+		t.Fatalf("the record: %v", err)
+	}
+	full := *st.Record
+	for i := len(full.Machines); i < maxRecordMachines; i++ {
+		gone := full.Machines[0]
+		gone.Name, gone.Address = fmt.Sprintf("gone-%02d", i), fmt.Sprintf("10.7.0.%d", i)
+		full.Machines = append(full.Machines, gone)
+	}
+	b, err := full.marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.record = string(b)
+	f.nodes = append(f.nodes, Node{Name: "cp-2", Address: "10.6.0.4", ControlPlane: true, Talos: "v1.14.5"})
+	f.conf["10.6.0.4"] = &nodeConf{}
+	_, dir := writtenMaterial(t, Line114)
+	var out bytes.Buffer
+	if err := a.Apply(context.Background(), m, dir, &out); err != nil {
+		t.Fatalf("attach again: %v", err)
+	}
+	if !strings.Contains(out.String(), "NO LONGER IN THE RECORD: 10.7.0.63 (gone-63).") {
+		t.Errorf("attach does not say which machine left the record:\n%s", out.String())
+	}
+	if st, err = a.readRecord(context.Background()); err != nil || st.Record == nil || st.Record.machine("cp-2") == nil || st.Record.machine("gone-62") == nil || st.Record.machine("gone-63") != nil {
+		t.Errorf("the record now: %+v %v", st, err)
+	}
+}
