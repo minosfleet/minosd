@@ -31,6 +31,10 @@ import (
 //  3. That sysctl's line deleted from the settings: every machine's
 //     comparison names the path extra and held to Talos's default; once
 //     applied, no machine holds it.
+//  3a. That apply reverted: a dry run names the sysctl as given again, the
+//     version made is the text of step 2, and once applied every machine
+//     holds the sysctl. That apply reverted in turn: the text of step 3,
+//     and no machine holds it (standsettingsreturn_test.go).
 //  3b. hostDNS.forwardKubeDNSToHost, which Talos's base sets true (in
 //     machine.features up to 1.13, in its own ResolverConfig document
 //     from 1.14), set false and applied, then its line deleted and
@@ -52,6 +56,11 @@ import (
 //     says so. Then a worker changed by hand while it waits its turn in a
 //     running request: its value stays. Then a worker not ready for a
 //     moment before its turn: the request waits for it.
+//  5d. The intent deleted and one of the settings form written by hand,
+//     with a value no machine holds: it covers no machine and no apply
+//     reaches one. Every machine added from a config import's read: each
+//     gets a layer of its own with what it holds otherwise, nothing
+//     differs, and an apply changes nothing (standsettingsreturn_test.go).
 //  6. The intent deleted and a text of the patches form saved (a node
 //     label): it applies as it did before the settings form. Step 5c's
 //     first half again in this form, by the text and by a machine layer.
@@ -480,6 +489,11 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 	matching("after the deleted line was applied", v3, at)
 	t.Logf("settings: step 3: the line deleted as version %d, applied; no machine holds %s", v3, e2eSettingsSysctl)
 
+	// 3a. That apply reverted, then the revert's own apply.
+	back := e2eSettingsReturn{e2eSettingsRun: r, held: held, matching: matching,
+		apply: func(what string, version int64) client.ApplyRequest { applied(what, version); return last }}
+	back.reverted(t, last, text, withSysctl)
+
 	// 3b. A value Talos's base gives (hostDNS.forwardKubeDNSToHost, true)
 	// set otherwise, then its line deleted: the apply puts the default
 	// back, names a path no part of the version names, and must end done.
@@ -670,6 +684,9 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 	hand.change(t, ways)
 	hand.during(t)
 	hand.settles(t)
+
+	// 5d. Settings written by hand, and the machines added from a read.
+	back.byHand(t, *saved.Contract, ids)
 
 	// 6. The patches form again on the same cluster.
 	cur6, _ := readIntent()
