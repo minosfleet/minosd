@@ -123,11 +123,12 @@ fi
 # Every Markdown file a Go file names, as a path from its own directory
 # (how a test reads one), must reach the Go group: a document a test reads
 # is not documentation alone. tools/doclinks and tools/docwords are
-# excluded: they are the tests behind make docs-links and make docs-words,
-# which run on every change.
+# excluded, and so are the two docs_test.go files: they are the tests behind
+# make docs-links, make docs-words and make docs-tests, which run on every
+# change.
 named=0
 for gofile in $(git ls-files '*.go'); do
-  case "$gofile" in tools/doclinks/* | tools/docwords/*) continue ;; esac
+  case "$gofile" in tools/doclinks/* | tools/docwords/* | cmd/minosctl/docs_test.go | internal/hub/docs_test.go) continue ;; esac
   dir=$(dirname "$gofile")
   for lit in $(grep -o '"[^" ]*\.md"' "$gofile" | tr -d '"'); do
     [ -f "$dir/$lit" ] || continue

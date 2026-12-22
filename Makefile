@@ -26,6 +26,8 @@
 #   make docs-links    fail if a relative link or #anchor in a Markdown file of the
 #                      repository does not resolve
 #   make docs-words    fail if a Markdown file is over its word cap or has none
+#   make docs-tests    fail if a page shows a minosctl command, a setting, a default
+#                      or an example that the programs do not take
 #   make ci-changes-test
 #                      the table test of tools/ci-changes.sh, which says which
 #                      groups of check a change needs
@@ -158,15 +160,16 @@ tar -xzf $(@D)/download.tar.gz -C $(@D) $(@F) || exit 1; \
 rm -f $(@D)/download.tar.gz
 endef
 
-.PHONY: check api-gen api-check api-lint api-breaking test test-tagged test-norace test-one test-pkg ci-lint docs-links docs-words quick quick-api
+.PHONY: check api-gen api-check api-lint api-breaking test test-tagged test-norace test-one test-pkg ci-lint docs-links docs-words docs-tests quick quick-api
 
 # make check is the whole set, in five groups. CI runs each group as a job
 # of its own, in parallel, and tools/ci-changes.sh says which groups a change
 # needs (check-contract runs on every change):
 #
 #   check-contract  the API contract and its gates, the lint of the workflows,
-#                   the links and word caps of the docs, the chart, the
-#                   tables of tools/ci-changes.sh and tools/go-shard.sh, the
+#                   the links and word caps of the docs, their commands
+#                   and settings, the chart, the tables of
+#                   tools/ci-changes.sh and tools/go-shard.sh, the
 #                   release's references
 #   check-go        check-go-static and check-go-tests:
 #     check-go-static   format, vet, the generated store and protocol code,
@@ -188,7 +191,7 @@ CHECK_GROUPS := check-contract check-go check-stores check-web check-hub
 .PHONY: $(CHECK_GROUPS) ci-changes-test go-shard-test check-go-static check-go-tests check-go-shard print-go-shard-targets
 check: $(CHECK_GROUPS)
 
-check-contract: api-check api-lint api-breaking ci-lint docs-links docs-words ci-changes-test go-shard-test
+check-contract: api-check api-lint api-breaking ci-lint docs-links docs-words docs-tests ci-changes-test go-shard-test
 
 # Node tools come from the committed lock file only, without install scripts.
 $(NODE_STAMP): $(API_DIR)/package.json $(API_DIR)/package-lock.json
@@ -388,6 +391,13 @@ docs-links:
 # The generated attach inventory and CHANGELOG.md are not counted.
 docs-words:
 	go test -count=1 ./tools/docwords
+
+# docs-tests: the pages held to the programs: every minosctl command they
+# show, the description's example, the hub's settings and the log lines they
+# name. The tests are the TestDocs... of the two packages (docs_test.go);
+# here they run also when only a page changed.
+docs-tests:
+	go test -count=1 -run '^TestDocs' ./cmd/minosctl ./internal/hub
 
 $(ACTIONLINT):
 	$(call fetch-tool,$(ACTIONLINT_URL),$(ACTIONLINT_SHA256))

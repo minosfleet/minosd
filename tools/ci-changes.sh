@@ -17,7 +17,8 @@
 #                      make release-reproducible
 #
 # make check-contract (the API contract, the lint of the workflows, the
-# links and word caps of the docs, the chart, this table's test, the test of
+# links and word caps of the docs, the tests of their commands and settings
+# (make docs-tests), the chart, this table's test, the test of
 # tools/go-shard.sh, the release's references) runs on every change and is
 # not listed here.
 #
