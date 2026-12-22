@@ -76,9 +76,8 @@ manage image:
 | Role and RoleBinding in `kube-system` | read and write ConfigMaps, Secrets, ServiceAccounts, Services, Deployments and DaemonSets |
 
 **These rights are close to cluster-admin**: an account that may write
-ClusterRoles with `escalate` and `bind` can grant itself anything. That
-the agent uses them only as this page says is held by its code, not by
-the cluster.
+ClusterRoles with `escalate` and `bind` can grant itself anything. The
+agent's code, not the cluster, holds it to this page.
 
 **Taking it back.** `minosctl manage off` deletes the six objects, runs
 the observe image and checks that the rights are gone. It needs no hub,
@@ -94,8 +93,8 @@ kubectl --kubeconfig FILE --context NAME apply --server-side \
 ```
 
 It empties the six objects and rolls the agent to the observe image.
-They stay, empty, until `manage off`, `manage on` or detach. Read the
-file's first lines: forced, it takes over a same-named object that is
+They stay, empty, until `manage off`, `manage on` or detach. Read its
+first lines: forced, it takes over a same-named object that is
 not attach's, and it belongs to its release.
 
 ## The intent
@@ -209,9 +208,9 @@ overwrite its change, or be overwritten: Talos has no locking.
 An upgrade request moves Talos (kind `talos`) or Kubernetes (kind
 `kubernetes`) to a version: control planes one at a time, one worker
 alone, then the rest. Before a step on the machine the agent runs on, the
-agent hands the request to its standby pod on another node; with none ready, that machine goes last. While the agent's own
-pods are being replaced (just after `manage on` or an agent update) it
-first waits for that, up to three minutes. A cluster of two
+agent waits for a rollout of its own (after `manage on`), three minutes
+at most, then hands the request to its standby pod on another
+node; with none ready, that machine goes last. A cluster of two
 control planes needs `allowTwoControlPlanes`. Only one upgrade, apply or
 agent update is open per cluster.
 
@@ -237,14 +236,13 @@ runs `upgrade-k8s`'s pre-checks.
   a digest signed by the Kubernetes release or Sidero Labs. There is no
   override: with a private registry, upgrade with `talosctl`.
 - **Early rollback.** If a changed static pod crash-loops or the kubelet
-  fails, the agent restores the previous configuration at once rather
-  than waiting for Talos's window. Not on a single control plane's API
+  fails, the agent restores the previous configuration at once, before
+  Talos's window ends. Not on a single control plane's API
   server, which waits for the window. On Talos 1.13 and 1.14.0 Talos may
   refuse that restore and also end its own rollback: the machine keeps
   the failed change and the request ends `rollbackUnconfirmed`.
 - **The manifests sync** ends the request: the agent applies what Talos
-  renders (kube-proxy, CoreDNS, the network, their RBAC) as `talosctl
-  upgrade-k8s` does. It deletes only objects with Talos's inventory mark,
+  renders (kube-proxy, CoreDNS, the network, their RBAC). It deletes only objects with Talos's inventory mark,
   never a CRD, and sets back Talos's fields you changed by hand.
   If it fails (a machine is off: `manifestsNotReady`), `talosctl upgrade-k8s
   --to VERSION` finishes it. What it

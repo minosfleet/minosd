@@ -125,7 +125,7 @@ later record that amends one is named in its "Later" paragraph.
 | [0118](0118-apiserver-gate-readyz.md) | The upgrade gates ask an API server for /readyz where it runs, the token sent only to an API server | 2026-12-07 | accepted |
 | [0119](0119-talos-without-cluster-dns.md) | The agent reaches Talos through the API servers' addresses it learned, beside the name the credential gives | 2026-12-07 | accepted |
 | [0120](0120-two-agent-pods.md) | The agent runs as two pods on one Lease, placed apart and on control planes first, with a rolling update and no disruption budget | 2026-12-07 | accepted, amended by 0121 and 0132 |
-| [0121](0121-own-machine-handed-to-the-standby.md) | Before a step on its own machine the agent hands the upgrade request to its standby pod | 2026-12-07 | accepted |
+| [0121](0121-own-machine-handed-to-the-standby.md) | Before a step on its own machine the agent hands the upgrade request to its standby pod | 2026-12-07 | accepted, amended by 0232 |
 | [0122](0122-upgrades-in-the-history.md) | An upgrade request is an entry of the history, and the image changes it made are its own | 2026-12-08 | accepted |
 | [0123](0123-held-drain-pause-and-picked-pods.md) | A drain a disruption budget holds pauses the request on that machine; a person may pick pods to delete | 2026-12-09 | accepted, amended by 0124 |
 | [0124](0124-holds-before-a-request.md) | Disruption budgets are reported before a request; one resume picks for every held machine; a held pause says since when | 2026-12-09 | accepted |
@@ -232,5 +232,6 @@ later record that amends one is named in its "Later" paragraph.
 | [0229](0229-settings-written-by-hand-cover-no-machine.md) | Settings written by hand cover no machine until a read adds one | 2026-12-22 | accepted |
 | [0230](0230-settings-of-a-cluster-made-long-ago.md) | Every ordinary machine gives settings, whatever made it | 2026-12-22 | accepted |
 | [0231](0231-a-hand-change-around-a-save.md) | A hand change made around a save is told from the save's | 2026-12-22 | accepted |
+| [0232](0232-a-run-waits-for-the-agents-rollout.md) | An upgrade waits for the agent's rollout before a step on the agent's own machine | 2026-12-22 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |

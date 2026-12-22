@@ -125,6 +125,7 @@ func (r *run) execute(ctx context.Context) Report {
 		r.firstDue = true
 	}
 	size := r.req.batchSize(chosenWorkers)
+batches:
 	for at := 0; at < len(workers); {
 		// The agent's own machine next: handed over or put off before
 		// anything of its step, its pause included, so that the session
@@ -151,7 +152,8 @@ func (r *run) execute(ctx context.Context) Report {
 		group := workers[at:min(at+n, len(workers))]
 		// The agent's own machine further in the batch: nothing of the
 		// batch has begun, so the run is handed over here, or the machine
-		// is put off and the batch goes without it.
+		// is put off and the batch is made again without it, from its
+		// boundary: a pause asked while ownTurn waited comes before it.
 		for i := 1; i < len(group); i++ {
 			switch r.ownTurn(ctx, group[i], false) {
 			case turnHanded:
@@ -161,8 +163,7 @@ func (r *run) execute(ctx context.Context) Report {
 			case turnPutOff:
 				later = append(later, group[i])
 				workers = slices.Delete(slices.Clone(workers), at+i, at+i+1)
-				group = workers[at:min(at+n, len(workers))]
-				i--
+				continue batches
 			}
 		}
 		if !r.begin(ctx, group[0]) || !r.before(ctx, group[0]) {
@@ -255,6 +256,12 @@ func (r *run) tryHandOver(ctx context.Context, en *entry, part Part) (handed, st
 	if r.ctl.HandOver == nil || r.e.cfg.Standby == nil || ctx.Err() != nil || !r.live() {
 		return false, false
 	}
+	// Asked before anything else: the step's reboot gives the Lease away as
+	// a hand-over does.
+	ready, stop := r.standbyReady(ctx, en)
+	if stop {
+		return false, true
+	}
 	key := r.req.ID + "/" + en.addr + "/" + string(part)
 	if r.e.wasHanded(key) {
 		r.e.cfg.Log.Info("agent: upgrade: this pod handed the run over at this step before and has it back; it goes on as without a standby", "machine", en.addr, "part", string(part))
@@ -264,8 +271,8 @@ func (r *run) tryHandOver(ctx context.Context, en *entry, part Part) (handed, st
 		r.e.cfg.Log.Info("agent: upgrade: the run is not handed over: a machine is still in a step or keeps the run's cordon", "machine", who.addr)
 		return false, false
 	}
-	if ready, stop := r.standbyReady(ctx, en); !ready {
-		return false, stop
+	if !ready {
+		return false, false
 	}
 	r.e.markHanded(key)
 	if err := r.ctl.HandOver(ctx); err != nil {
@@ -278,15 +285,16 @@ func (r *run) tryHandOver(ctx context.Context, en *entry, part Part) (handed, st
 }
 
 // standbyReady asks whether a standby is ready, and waits while the agent's
-// Deployment rolls, for at most RolloutWait: handed over then, or ended
-// with its machine, the run could go to a pod that only observes, and the
-// hub would end the request. Before each further ask the hub hears of the
-// run; stop: it was called off or fenced meanwhile. After the wait it is a
-// no, as without a standby.
+// Deployment rolls, for at most RolloutWait in the whole run: handed over
+// then, or ended with its machine, the run could go to a pod that only
+// observes, and the hub would end the request. Before each further ask the
+// hub hears of the run; stop: it was called off or fenced meanwhile. After
+// the wait it is a no, as without a standby.
 func (r *run) standbyReady(ctx context.Context, en *entry) (ready, stop bool) {
 	e := r.e
-	until, waited := e.cfg.Now().Add(e.cfg.RolloutWait), false
+	waited := false
 	for {
+		began := e.cfg.Now()
 		rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
 		ready, err := e.cfg.Standby.Ready(rctx)
 		cancel()
@@ -296,7 +304,7 @@ func (r *run) standbyReady(ctx context.Context, en *entry) (ready, stop bool) {
 		case !errors.Is(err, ErrStandbyRolling):
 			e.cfg.Log.Warn("agent: upgrade: whether a standby pod of the agent is ready could not be read; the run is not handed over", "machine", en.addr, "error", err.Error())
 			return false, false
-		case !e.cfg.Now().Before(until):
+		case r.rolloutWaited >= e.cfg.RolloutWait:
 			e.cfg.Log.Warn("agent: upgrade: the agent's Deployment is still rolling; the run goes on as without a standby", "machine", en.addr, "waited", e.cfg.RolloutWait.String())
 			return false, false
 		}
@@ -313,6 +321,7 @@ func (r *run) standbyReady(ctx context.Context, en *entry) (ready, stop bool) {
 				return false, true
 			}
 		}
+		r.rolloutWaited += e.cfg.Now().Sub(began)
 	}
 }
 
