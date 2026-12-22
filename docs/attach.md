@@ -180,7 +180,7 @@ and `--apply`, `minosctl` does the steps itself and writes
   anything in the cluster changes, and again by the agent.
 - `minosctl link-ca --out ca.pem` saves the hub's CA; compare its
   fingerprint with the hub's log line "a new link CA was created" (first
-  start) or "the link CA was loaded".
+  start) or "the link CA was loaded" (not written at log level `warn`).
 - Images are pinned by digest: `ghcr.io/minosfleet/minosd-agent` and
   `ghcr.io/minosfleet/minosd-agent-manage`. With `--apply`, the
   `--agent-image` is checked as a link's image is, before the cluster is
