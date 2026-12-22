@@ -318,6 +318,7 @@ type resolution struct {
 	r       *resolver
 	added   []string
 	covers  []string
+	form    server.IntentForm
 	// refused are the parts of a result the hub refuses (422).
 	refused []server.IntentRefusedPart
 	// layers are the version's layers as read, by id.
@@ -333,6 +334,7 @@ func (s *Server) planResolution(ctx context.Context, clusterID, importID string,
 		conflict                      *server.ConfigImportProblem
 		set                           intentSet
 		reports                       []store.IntentReport
+		machines                      []server.Machine
 	)
 	err := s.store.Read(ctx, func(q store.Queries) (err error) {
 		if found, err = clusterExists(ctx, q, clusterID); err != nil || !found {
@@ -342,6 +344,10 @@ func (s *Server) planResolution(ctx context.Context, clusterID, importID string,
 			return err
 		}
 		if set, hasIntent, err = readIntentSet(ctx, q, clusterID); err != nil || !hasIntent {
+			return err
+		}
+		if isSettings(&set.ClusterIntent) {
+			machines, err = clusterMachines(ctx, q, clusterID)
 			return err
 		}
 		reports, err = q.ListIntentReports(ctx, clusterID)
@@ -360,14 +366,17 @@ func (s *Server) planResolution(ctx context.Context, clusterID, importID string,
 		return nil, nil, 404, nil
 	case conflict != nil:
 		return nil, conflict, 409, nil
-	case !hasIntent || !isWhole(&set.ClusterIntent):
-		return refuse("the cluster's intent is not of the whole form: save the import instead", server.ConfigImportConflictNotWhole)
+	case !hasIntent || !heldForm(&set.ClusterIntent):
+		return refuse("the cluster's intent is not of the whole or the settings form: save the import instead", server.ConfigImportConflictNotWhole)
 	case set.Version != body.IntentVersion:
 		return refuse("intentVersion does not name the cluster's current intent", server.ConfigImportConflictIntentChanged)
 	}
 	var reading intent.ImportReading
 	if err := json.Unmarshal([]byte(row.Reading.String), &reading); err != nil {
 		return nil, nil, 0, fmt.Errorf("config import %s: reading: %w", row.ID, err)
+	}
+	if isSettings(&set.ClusterIntent) {
+		return planAdd(set, machines, reading, row.ReadAt.Int64, body)
 	}
 	parts, err := set.wholeParts()
 	if err != nil {
@@ -379,7 +388,7 @@ func (s *Server) planResolution(ctx context.Context, clusterID, importID string,
 	}
 	covered := set.covered()
 	r := &resolver{texts: map[string]string{}, own: map[string]string{}, machines: map[string]*resolveMachine{}, expect: map[string][]wholeimport.Valued{}, broadOK: true}
-	out := &resolution{version: set.Version, digest: set.digest, text: set.Patches, readAt: row.ReadAt.Int64, r: r, layers: map[string]store.IntentLayer{}}
+	out := &resolution{version: set.Version, digest: set.digest, text: set.Patches, readAt: row.ReadAt.Int64, form: server.IntentFormWhole, r: r, layers: map[string]store.IntentLayer{}}
 	for _, l := range set.layers {
 		out.layers[l.ID] = l
 	}
@@ -688,6 +697,8 @@ func (s *Server) ResolveConfigImport(ctx context.Context, req server.ResolveConf
 			switch {
 			case c.ID == "":
 				text = c.Text
+			case c.Machine != "" && strings.TrimSpace(c.Text) == "":
+				// The machine holds what reaches it: it needs no layer.
 			case c.Machine == "" && strings.TrimSpace(c.Text) == "":
 				count--
 				size -= len(res.layers[c.ID].Patches)
@@ -736,7 +747,7 @@ func (s *Server) ResolveConfigImport(ctx context.Context, req server.ResolveConf
 		if err != nil {
 			return err
 		}
-		next, err := s.saveIntentCovering(ctx, q, req.ClusterId, text, "", string(server.IntentFormWhole), &cur.ClusterIntent, imported(store.NullString(ptr(string(covers)))))
+		next, err := s.saveIntentCovering(ctx, q, req.ClusterId, text, "", string(res.form), &cur.ClusterIntent, imported(store.NullString(ptr(string(covers)))))
 		if err != nil {
 			return err
 		}

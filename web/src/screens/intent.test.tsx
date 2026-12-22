@@ -923,7 +923,22 @@ describe("Format and Rewrite in the editor", () => {
   });
 });
 
-describe("a machine the whole form does not cover", () => {
+describe("a machine the configuration does not cover", () => {
+  it("is said so for settings too, with its import; not for those of a description", async () => {
+    declared = { ...intent, form: "settings", contract: "1.14", machineIds: ["mc-1", "mc-3"] };
+    attachment = { ...cluster.attachment, configImport: "allowed" };
+    me = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
+    hub();
+    const { unmount } = show("/clusters/cl-a/intent?view=differences");
+    expect((await screen.findByRole("link", { name: "Import alpha-w-001…" })).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import?add=mc-2");
+    unmount();
+    declared = { ...declared, descriptionVersion: 3 };
+    show("/clusters/cl-a/intent?view=differences");
+    const row = within(await screen.findByRole("table", { name: "What reaches each machine" })).getByText("alpha-w-001").closest("tr");
+    expect(row?.textContent).toContain("not in the configuration");
+    expect(screen.queryByRole("link", { name: "Import alpha-w-001…" })).toBeNull();
+  });
+
   it("is said not in the configuration, counted apart, and an operator gets its import", async () => {
     declared = { ...intent, form: "whole", machineIds: ["mc-1", "mc-3"] };
     attachment = { ...cluster.attachment, configImport: "allowed" };

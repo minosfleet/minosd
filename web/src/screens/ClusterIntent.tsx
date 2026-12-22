@@ -172,9 +172,9 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
   const ordered = useMemo(() => inOrder(layers.data?.items ?? []), [layers.data]);
   const name = (id: string) => hosts.get(id) ?? id;
   const parts: Part[] = [{ key: "", name: "Common", rank: 1 }, ...ordered.map((l) => ({ key: l.id, layer: l, name: targetWords(l.target, name), rank: rankOf(l.target) + 1 }))];
-  // A machine a version of the whole form does not cover is not in the
+  // A machine a version of settings or of the whole form does not cover is not in the
   // configuration: Apply leaves it, so it is counted apart, whatever its comparison says.
-  const covers = useMemo(() => (intent.form === "whole" ? new Set(intent.machineIds ?? []) : undefined), [intent]);
+  const covers = useMemo(() => (intent.form === "whole" || (intent.form === "settings" && intent.machineIds) ? new Set(intent.machineIds ?? []) : undefined), [intent]);
   const notCovered = (id: string) => Boolean(covers && !covers.has(id));
   // A node no part reaches is never compared: it is counted apart, as nothing declared for it.
   const nodes = (() => {

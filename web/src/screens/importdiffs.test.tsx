@@ -39,6 +39,8 @@ const differences = {
 const plan = { intentVersion: 7, parts: [{ text: "version: v1alpha1\nkubelet: {}\n" }] };
 const addPlan = { intentVersion: 7, parts: [{ machineId: "mc-3", text: "apiVersion: v1alpha1\nkind: TimeSyncConfig\n" }] };
 
+/** The cluster's intent. */
+let declared: object = intent;
 /** What the read of the differences answers: a test changes it as the agents compare. */
 let compared: object = differences;
 /** The status the read of the import answers with; 200: the import, ready. */
@@ -70,7 +72,7 @@ function hub() {
       if (path === `${api}/me`) return json(200, admin);
       if (path === `${api}/machines`) return json(200, { items: machines });
       if (path === `${api}/clusters/cl-a/intent/paths`) return json(200, { items: [{ position: 1, document: "v1alpha1", path: "version", matches: 2, differs: 0, absent: 0, invalid: 0, notCompared: 0 }] });
-      if (path === `${api}/clusters/cl-a/intent`) return json(200, intent);
+      if (path === `${api}/clusters/cl-a/intent`) return json(200, declared);
       if (path === `${api}/clusters/cl-a/config-imports/ci-1`) {
         if (importStatus !== 200) return json(importStatus, { title: "Service Unavailable", status: importStatus });
         return json(200, { id: "ci-1", clusterId: "cl-a", state: "ready", createdAt: now, readAt: now, requestedBy: { kind: "user", id: "us-1" }, machines: machines.map((m) => ({ machineId: m.id, read: true })) });
@@ -102,6 +104,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   sent = [];
   compared = differences;
+  declared = intent;
   importStatus = 200;
 });
 
@@ -210,6 +213,20 @@ describe("an import against the whole form", () => {
     fireEvent.click(save);
     expect(await screen.findByText("the intent")).toBeTruthy();
     expect(sent.at(-1)).toMatchObject({ path: `${api}/clusters/cl-a/config-imports/ci-1/resolution`, body: { intentVersion: 7, addMachines: ["mc-3"] } });
+  });
+
+  it("takes a machine that joined later into settings, without asking for the differences", async () => {
+    declared = { ...intent, form: "settings", contract: "1.14" };
+    hub();
+    show("/clusters/cl-a/intent/config-import?add=mc-3");
+    fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }));
+    const save = await screen.findByRole("button", { name: "Save as version 8" }, { timeout: 6000 });
+    expect(screen.getByText(/What w-3 holds stays as it is: .*Talos's defaults/)).toBeTruthy();
+    expect(sent[1]).toMatchObject({ path: `${api}/clusters/cl-a/config-imports/ci-1/resolution-plan`, body: { intentVersion: 7, addMachines: ["mc-3"] } });
+    expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).includes("/differences"))).toBe(false);
+    fireEvent.click(save);
+    expect(await screen.findByText("the intent")).toBeTruthy();
+    expect(sent[2]).toMatchObject({ path: `${api}/clusters/cl-a/config-imports/ci-1/resolution`, body: sent[1]?.body });
   });
 
   it("opens on the proposal, with no comparison first, when the configuration page asked to convert", async () => {
