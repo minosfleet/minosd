@@ -1,4 +1,6 @@
-# Fills, after every push to main, the caches that the jobs of ci.yml
+# Fills, after a push to main that changes what their keys are made of (the
+# lock files, the release's configuration, this file) and once a night in
+# case GitHub evicted one, the caches that the jobs of ci.yml
 # restore. A pull request can restore the caches of main, the base branch,
 # so its first run starts warm instead of building every dependency. The
 # keys are those of ci.yml: each job below sets up Go and Node exactly as
@@ -15,6 +17,17 @@ name: caches
 on:
   push:
     branches: [main]
+    # Every cache-dependency-path below, and go.mod, which names Go's
+    # version.
+    paths:
+      - go.mod
+      - go.sum
+      - web/package-lock.json
+      - api/package-lock.json
+      - build/release/goreleaser.yaml
+      - .github/workflows/caches.yml
+  schedule:
+    - cron: "41 2 * * *"
   workflow_dispatch:
 
 permissions:

@@ -37,7 +37,7 @@ concurrency:
 # the hash of the files in cache-dependency-path, and the first job of a run
 # to end saves it when no cache had that key. A pull request's cache is seen
 # only by that pull request's later runs; the caches of main are seen by
-# every pull request, and caches.yml fills them after each push to main
+# every pull request, and caches.yml fills them when a key changes on main
 # with everything the jobs below build, so that a first run starts warm.
 # The jobs share a key by what they build: plain builds (go-static, web,
 # hub: go.sum), the race builds (the shards and stores: go.mod and go.sum),
