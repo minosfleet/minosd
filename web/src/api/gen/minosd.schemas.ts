@@ -5475,7 +5475,8 @@ export interface IntentPathResult {
      * comparison is held against the last one. An apply puts the intent's value over that change. Also
      * true when the machine's values changed again while the same paths stayed in the same states:
      * the agent says that one of them changed, not which, so each is marked. A hint, not a record: a
-     * second change made while another path began or ceased to differ is not marked.
+     * second change made while another path began or ceased to differ, or beside a save that followed
+     * an apply, is not marked.
      */
   readonly changedOnMachine?: boolean;
   /**

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net/netip"
 	"slices"
@@ -303,11 +304,28 @@ func writeReport(ctx context.Context, q store.Queries, in reportIn, paths string
 			return false, nil, err
 		}
 		// The same differences with other values: the machine was changed
-		// again where it differed already.
+		// again where it differed already. The digest is of what the machine
+		// holds, so it says so across a save too, unless an apply wrote to
+		// the cluster in between.
 		again := false
-		if same && in.unnamed == 0 && last.UnnamedExtra == 0 && valuesMoved(last.ValuesDigest, in.values) {
-			if paths, again, err = markedAgain(paths, before); err != nil {
-				return false, nil, err
+		if in.unnamed == 0 && last.UnnamedExtra == 0 && sameDifferences(paths, before) {
+			switch {
+			case in.values == "":
+				// The agent could not make the digest this time: the last one
+				// stays what the next is held against.
+				in.values = last.ValuesDigest
+			case valuesMoved(last.ValuesDigest, in.values):
+				wrote := false
+				if !same {
+					if wrote, err = appliedSince(ctx, q, in.clusterID, last.ReportedAt); err != nil {
+						return false, nil, err
+					}
+				}
+				if !wrote {
+					if paths, again, err = markedAgain(paths); err != nil {
+						return false, nil, err
+					}
+				}
 			}
 		}
 		switch {
@@ -589,40 +607,55 @@ func valuesMoved(before, now string) bool {
 	return ok && ok2 && a == b && before != now
 }
 
+// appliedSince says that an apply request of the cluster ran at the time or
+// later: a value another than before may be one it wrote.
+func appliedSince(ctx context.Context, q store.Queries, clusterID string, at int64) (bool, error) {
+	rows, err := q.ListApplyRequests(ctx, clusterID)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(rows, func(r store.ApplyRequest) bool {
+		return r.SentAt.Valid && (!r.EndedAt.Valid || r.EndedAt.Int64 >= at)
+	}), nil
+}
+
+// sameDifferences says that two reports name the same paths as not
+// matching, each in the same state, and at least one. Only then do the
+// digests of their values speak of the same places.
+func sameDifferences(paths, before string) bool {
+	differing := func(js string) (map[string]bool, bool) {
+		var entries []server.IntentPathResult
+		if json.Unmarshal([]byte(js), &entries) != nil {
+			return nil, false
+		}
+		at := map[string]bool{}
+		for _, e := range entries {
+			if e.State != server.IntentMatches {
+				at[e.Document+"\x00"+e.Path+"\x00"+string(e.State)] = true
+			}
+		}
+		return at, len(at) > 0
+	}
+	a, ok := differing(paths)
+	b, ok2 := differing(before)
+	return ok && ok2 && maps.Equal(a, b)
+}
+
 // markedAgain marks every path of a report that does not match as changed
-// on the machine, when they are those of the report before, each in the
-// same state: the digest says that one of the values is another, not which.
-// Otherwise the values are of other paths, and nothing is marked. marked
-// says that a path got the mark now.
-func markedAgain(paths, before string) (out string, marked bool, err error) {
-	var entries, old []server.IntentPathResult
+// on the machine: the digest says that one of the values is another, not
+// which. marked says that a path got the mark now.
+func markedAgain(paths string) (out string, marked bool, err error) {
+	var entries []server.IntentPathResult
 	if err := json.Unmarshal([]byte(paths), &entries); err != nil {
 		return "", false, err
 	}
-	if json.Unmarshal([]byte(before), &old) != nil {
-		return paths, false, nil
-	}
-	key := func(e server.IntentPathResult) string { return e.Document + "\x00" + e.Path + "\x00" + string(e.State) }
-	was := map[string]bool{}
-	for _, e := range old {
-		if e.State != server.IntentMatches {
-			was[key(e)] = true
-		}
-	}
 	for i := range entries {
 		e := &entries[i]
-		if e.State == server.IntentMatches {
-			continue
-		}
-		if !was[key(*e)] {
-			return paths, false, nil
-		}
-		delete(was, key(*e))
-		if e.ChangedOnMachine == nil || !*e.ChangedOnMachine {
+		if e.State != server.IntentMatches && (e.ChangedOnMachine == nil || !*e.ChangedOnMachine) {
 			e.ChangedOnMachine, marked = ptr(true), true
 		}
 	}
-	if len(was) > 0 || !marked {
+	if !marked {
 		return paths, false, nil
 	}
 	b, err := json.Marshal(entries)

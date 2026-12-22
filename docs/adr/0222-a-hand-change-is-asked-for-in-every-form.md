@@ -37,7 +37,8 @@ patches form the change was marked and nothing was asked.
   a 201.
 
 Later (2026-12-22): a failed comparison clears no mark. The machine's last
-comparison is set aside, and the next one is held against it; an apply of
-patches in between asks by it.
+comparison is set aside, in no list, and the next one is held against it; an
+apply of patches in between asks by it, also for a machine the intent no
+longer reaches.
 
 Later (2026-12-22): values changed again at the same paths mark them all.
