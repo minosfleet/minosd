@@ -173,3 +173,28 @@ func TestATakenOverMachineIsAskedAgainWhoseItsAddressIs(t *testing.T) {
 		})
 	}
 }
+
+// The log says that a request was refused before any machine changed only
+// when that is so: not for a run taken over from a session that changed one.
+func TestTheLogSaysWhetherAMachineChangedBeforeARefusal(t *testing.T) {
+	const untouched = "refused before any machine changed"
+	for name, last := range map[string][]MachineStep{
+		"a new run":  nil,
+		"taken over": {{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: from}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newCluster(1, 1)
+			c.m("10.0.1.10").src.Factory = ""
+			r := req()
+			r.Last = last
+			var log bytes.Buffer
+			rep := engine(t, c, "10.0.0.10", func(cfg *Config) { cfg.Log = slog.New(slog.NewTextHandler(&log, nil)) }).Run(context.Background(), r, Control{})
+			if rep.Refused != ReasonNotFactory {
+				t.Fatalf("refused %q", rep.Refused)
+			}
+			if got := strings.Contains(log.String(), untouched); got != (last == nil) || !strings.Contains(log.String(), string(ReasonNotFactory)) {
+				t.Errorf("the log:\n%s", log.String())
+			}
+		})
+	}
+}
