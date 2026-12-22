@@ -304,7 +304,7 @@ function Alerts({ issues, partial, counted, now }: { issues: Issue[]; partial: b
           {shown.map((i, n) => {
             const [to, verb] = nextStep(i);
             return (
-              <tr key={`${i.cluster.id}:${i.kind}`} data-index={n} aria-current={n === cursor || undefined} className={i.tone === "crit" ? "hl-err" : i.tone === "warn" ? "hl" : undefined}>
+              <tr key={`${i.cluster.id}:${i.kind}:${i.title}`} data-index={n} aria-current={n === cursor || undefined} className={i.tone === "crit" ? "hl-err" : i.tone === "warn" ? "hl" : undefined}>
                 <td>
                   <StateBadge tone={toneBadge[i.tone]} word={toneWord[i.tone]} />
                 </td>

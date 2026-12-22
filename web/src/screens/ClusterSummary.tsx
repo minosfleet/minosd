@@ -74,7 +74,7 @@ function Summary({ c }: { c: Cluster }) {
     <div className="stack">
       {issues.map((i, n) => (
         <Alert
-          key={i.kind}
+          key={`${i.kind}:${i.title}`}
           tone={ALERT_TONE[i.tone] ?? "info"}
           title={i.title}
           action={
