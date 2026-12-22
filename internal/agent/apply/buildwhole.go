@@ -262,7 +262,8 @@ type document struct {
 
 // documentList are the documents of a configuration in order, keyed by
 // kind and name; the machine configuration's kind is "". A document that
-// is not a mapping, or two with one key, make it unreadable.
+// is not a mapping, or two with one key, make it unreadable; an empty one is
+// skipped.
 func documentList(b []byte) ([]*document, error) {
 	var out []*document
 	seen := map[string]bool{}
@@ -272,6 +273,11 @@ func documentList(b []byte) ([]*document, error) {
 		err := dec.Decode(&doc)
 		if errors.Is(err, io.EOF) {
 			break
+		}
+		if err == nil && len(doc.Content) == 1 && doc.Content[0].Kind == yaml.ScalarNode && doc.Content[0].Tag == "!!null" {
+			// An empty document, as a text ending with "---" has: Talos
+			// skips it.
+			continue
 		}
 		if err != nil || doc.Kind != yaml.DocumentNode || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
 			return nil, errors.New("apply: a document cannot be read")

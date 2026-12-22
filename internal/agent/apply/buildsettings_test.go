@@ -554,3 +554,21 @@ func TestASettingsRunHoldsNothingAfterItEnds(t *testing.T) {
 		t.Errorf("the run's keyed targets outlive it: %d targets, %d parts", len(e.keyedTargets), len(e.keyedParts))
 	}
 }
+
+// A machine whose configuration ends with a document marker (an empty
+// document, which Talos skips) is built as the same one without it.
+func TestBuildSettingsTakesAConfigurationThatEndsWithAMarker(t *testing.T) {
+	for _, line := range []string{"1.13", "1.14"} {
+		cp, w := settingsMachines(t, line, settingsOwner[line], settingsOwner[line])
+		edited := strings.Replace(importedSettings(t, line, cp, w), "4096", "8192", 1)
+		wt := settingsWantOf(t, line, "", machineLayer(edited), cp, w)
+		plain, why := wt.build(w, tags[line], livelist.Words)
+		if why != "" {
+			t.Fatalf("%s: refused: %s", line, why)
+		}
+		marked, why := wt.build(append(bytes.Clone(w), "---\n"...), tags[line], livelist.Words)
+		if why != "" || !bytes.Equal(marked, plain) {
+			t.Errorf("%s: with a marker at its end: refused %q, the same result: %v", line, why, bytes.Equal(marked, plain))
+		}
+	}
+}
