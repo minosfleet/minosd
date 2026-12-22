@@ -6,6 +6,9 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+
+	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
+	"github.com/siderolabs/talos/pkg/machinery/gendata"
 )
 
 const kernelArgs = "    extraKernelArgs:\n      - quiet-value=20\n"
@@ -21,6 +24,11 @@ func conflicting() []byte {
 // order; on a platform whose installer does not ask, it does not.
 func TestAConfigurationTheInstallerRefusesStopsTheUpgradeFirst(t *testing.T) {
 	plain := plainConfig("worker", `key: ""`)
+	noDisk := strings.Replace(plain, "    disk: /dev/sda\n", "", 1)
+	unknown := plain + "---\napiVersion: v1alpha1\nkind: NoSuchConfig\n"
+	if gendata.VersionTag == target {
+		t.Fatalf("the tests' target is the library's own %s: another patch is wanted", target)
+	}
 	for _, tc := range []struct {
 		name string
 		raw  string
@@ -34,10 +42,14 @@ func TestAConfigurationTheInstallerRefusesStopsTheUpgradeFirst(t *testing.T) {
 		{"in a cloud, where the installer does not ask", string(conflicting()), "cloud", target, ""},
 		{"the arguments alone", strings.Replace(string(conflicting()), "    grubUseUKICmdline: true\n", "", 1), "metal", target, ""},
 		{"the image's alone", strings.Replace(string(conflicting()), kernelArgs, "", 1), "metal", target, ""},
-		{"no disk to install to", strings.Replace(plain, "    disk: /dev/sda\n", "", 1), "metal", target, ReasonInstallerRefuses},
-		// Passed: the plan goes on to the installer, which the fake registry has not.
-		{"no disk, to a minor whose rules are not at hand", strings.Replace(plain, "    disk: /dev/sda\n", "", 1), "metal", "v1.13.14", ReasonNoInstaller},
-		{"a document the version does not know", plain + "---\napiVersion: v1alpha1\nkind: NoSuchConfig\n", "metal", target, ReasonInstallerRefuses},
+		{"no disk to install to", noDisk, "metal", gendata.VersionTag, ReasonInstallerRefuses},
+		// Passed: the plan goes on to the installer, which the fake registry
+		// has of the target alone. Talos changes its rules between patches.
+		{"no disk, in a cloud", noDisk, "cloud", gendata.VersionTag, ReasonNoInstaller},
+		{"no disk, to another patch of the library's minor", noDisk, "metal", target, ""},
+		{"no disk, to another minor", noDisk, "metal", "v1.13.14", ReasonNoInstaller},
+		{"a document the version does not know", unknown, "metal", gendata.VersionTag, ReasonInstallerRefuses},
+		{"a document this agent does not know", unknown, "metal", target, ReasonConfigUnread},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := newCluster(3, 2)
@@ -84,9 +96,41 @@ func TestTheInstallersCheckReadsOnlyWhatItMust(t *testing.T) {
 		}
 	}
 
+	// Talos's own errors quote what the owner wrote: here a file's name.
+	c = newCluster(1, 2)
+	c.m("10.0.1.11").raw = []byte(plainConfig("worker", `key: ""`) + "---\napiVersion: v1alpha1\nkind: EtcFileConfig\nname: ../quoted-name\ncontents: a\n")
+	cfg, err := configloader.NewFromBytes(c.m("10.0.1.11").raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cfg.ValidateAsClient(talosMode("metal")); err == nil || !strings.Contains(err.Error(), "quoted-name") {
+		t.Fatalf("Talos does not quote the name: %v", err)
+	}
+	log.Reset()
+	r = req()
+	r.ToVersion = gendata.VersionTag
+	rep = engine(t, c, "10.0.0.10", func(cfg *Config) { cfg.Log = slog.New(slog.NewTextHandler(&log, nil)) }).Run(context.Background(), r, Control{})
+	if rep.Refused != ReasonInstallerRefuses || strings.Contains(log.String(), "quoted-name") {
+		t.Errorf("refused %q, the log: %s", rep.Refused, log.String())
+	}
+
 	c = newCluster(1, 1)
 	rep = engine(t, c, "10.0.0.10", func(cfg *Config) { cfg.OpenConfigs = nil }).Run(context.Background(), req(), Control{})
 	if rep.End != EndRefused || rep.Refused != ReasonConfigUnread || len(c.writes) != 0 {
 		t.Errorf("without a reader: %q (%q), wrote %v", rep.End, rep.Refused, c.writes)
 	}
+}
+
+// The read of how a machine runs may miss: it is read again, as its
+// configuration is, and a machine that does not answer refuses the request.
+func TestTheInstallersCheckReadsTheModeAgain(t *testing.T) {
+	c := newCluster(1, 1)
+	c.m("10.0.1.10").raw, c.m("10.0.1.10").mode = conflicting(), "cloud"
+	c.m("10.0.1.10").versionsAt, c.m("10.0.1.10").noVersion = 1, 1
+	if rep := engine(t, c, "10.0.0.10").Run(context.Background(), req(), Control{}); rep.End != "" || c.m("10.0.1.10").noVersion != 0 {
+		t.Errorf("one missed read: ended %q (%q), %d left", rep.End, rep.Refused, c.m("10.0.1.10").noVersion)
+	}
+	c = newCluster(1, 1)
+	c.m("10.0.1.10").versionsAt, c.m("10.0.1.10").noVersion = 1, 1<<20
+	refused(t, c, req(), "10.0.0.10", EndRefused, ReasonUnreachable)
 }

@@ -6,6 +6,8 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
 	"github.com/siderolabs/talos/pkg/machinery/gendata"
 	"golang.org/x/mod/semver"
+
+	"github.com/minosfleet/minosd/internal/agent/observe"
 )
 
 // A target's installer checks the machine's configuration before it writes
@@ -33,15 +35,17 @@ func (m talosMode) InContainer() bool     { return m == "container" }
 // machine's configuration, "" when it would not. What Talos says of it is
 // never kept: it may quote a value. checked is false when only the one rule
 // known of every supported version was asked: the validation at hand is of
-// the Talos this agent is built with, and another minor's may differ.
+// the very Talos release this agent is built with, and Talos changes its
+// rules between patches too, both ways.
 func installerRefuses(raw []byte, mode talosMode, target string) (why Reason, checked bool) {
-	checked = semver.MajorMinor(target) == semver.MajorMinor(gendata.VersionTag)
+	checked = semver.Compare(target, gendata.VersionTag) == 0
 	cfg, err := configloader.NewFromBytes(raw)
 	if err != nil {
 		if checked {
 			return ReasonInstallerRefuses, true
 		}
-		return "", false
+		// Not one this agent can judge, as one it could not read.
+		return ReasonConfigUnread, false
 	}
 	if v1 := cfg.RawV1Alpha1(); mode.RequiresInstall() && v1 != nil && v1.MachineConfig != nil {
 		if in := v1.MachineConfig.MachineInstall; in != nil && len(in.InstallExtraKernelArgs) > 0 && in.GrubUseUKICmdline() { //nolint:staticcheck // the deprecated section is what holds them
@@ -69,10 +73,11 @@ func (r *run) configs(ctx context.Context, t Talos, work []*entry) (*entry, Reas
 	}
 	defer cs.Close() //nolint:errcheck // a reader that does not close has nothing to lose
 	for _, en := range work {
-		rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
-		v, err := t.Version(rctx, en.addr)
-		cancel()
-		if err != nil {
+		var v observe.Version
+		if err := e.retried(ctx, func(rctx context.Context) (err error) {
+			v, err = t.Version(rctx, en.addr)
+			return err
+		}); err != nil {
 			return en, ReasonUnreachable
 		}
 		raw, why := e.activeConfig(ctx, cs, en.addr)
@@ -84,7 +89,7 @@ func (r *run) configs(ctx context.Context, t Talos, work []*entry) (*entry, Reas
 			return en, why
 		}
 		if !checked {
-			e.cfg.Log.Info("agent: upgrade: the target is of another minor version than this agent's Talos library: of the installer's checks of the configuration only the kernel arguments' was made",
+			e.cfg.Log.Info("agent: upgrade: the target is not the release of this agent's Talos library: of the installer's checks of the configuration only the kernel arguments' was made",
 				"machine", en.addr, "target", r.req.ToVersion, "library", gendata.VersionTag)
 		}
 	}
