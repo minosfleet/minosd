@@ -255,6 +255,69 @@ func TestAHeldMachineThatEndedStaysEnded(t *testing.T) {
 	}
 }
 
+// The agent's pod goes away while a held machine passes its gates after the
+// resume. What it reported last says that the machine is checked and not
+// that it is held, and the next pod finishes the request with it.
+func TestAHeldMachineInItsGatesIsTakenOver(t *testing.T) {
+	c, r := twoHeld()
+	fence, cut := context.WithCancel(context.Background())
+	defer cut()
+	var left []MachineStep
+	engine(t, c, "10.0.0.10").Run(fence, r, Control{Fence: fence, Report: func(rp Report) {
+		if s := stepOf(rp, "10.0.1.10"); left == nil && s.State == Checking {
+			if s.Reason != "" || len(s.Holds) != 0 || s.Waiting != nil {
+				t.Errorf("a machine in its gates is reported %s, held by %v", s.Reason, s.Holds)
+			}
+			left = append(left, rp.Machines...)
+			cut()
+		}
+	}, Resume: func(context.Context) error { return nil }})
+	if left == nil {
+		t.Fatal("the held machine was never in its gates")
+	}
+	r.Last = left
+	rep := engine(t, c, "10.0.0.10").Run(context.Background(), r, Control{Resume: func(context.Context) error { return nil }})
+	for _, a := range []string{"10.0.1.10", "10.0.1.11"} {
+		if s := stepOf(rep, a); s.State != Done || s.Reason != "" || len(s.Holds) != 0 {
+			t.Errorf("%s ended %s/%s held by %v, the run %q", a, s.State, s.Reason, s.Holds, rep.End)
+		}
+	}
+}
+
+// A machine whose node the run cordoned is found on the target, and the
+// agent's pod goes away again while it passes its gates: the word of the
+// cordon is in the report, and the third pod gives the node back by it.
+func TestACordonOfTheRunOutlivesTwoTakeovers(t *testing.T) {
+	c := newCluster(1, 1)
+	c.m("10.0.0.10").version, c.m("10.0.1.10").version = target, target
+	c.cordoned["10.0.1.10"] = true
+	r := heldReq()
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: from},
+		{Machine: "10.0.1.10", State: Rebooting, Reason: ReasonCordonedByRun, FromVersion: from, InstalledDigest: digest, Started: c.now(), NodeUID: c.m("10.0.1.10").uid()},
+	}
+	fence, cut := context.WithCancel(context.Background())
+	defer cut()
+	var left []MachineStep
+	engine(t, c, "10.0.0.10").Run(fence, r, Control{Fence: fence, Report: func(rp Report) {
+		if left == nil && stepOf(rp, "10.0.1.10").State == Checking {
+			left = append(left, rp.Machines...)
+			cut()
+		}
+	}})
+	if left == nil {
+		t.Fatal("the machine was never in its gates")
+	}
+	if !c.cordoned["10.0.1.10"] {
+		t.Fatal("the fenced session gave the node back")
+	}
+	r.Last = left
+	rep := engine(t, c, "10.0.0.10").Run(context.Background(), r, Control{})
+	if s := stepOf(rep, "10.0.1.10"); s.State != Done || c.cordoned["10.0.1.10"] {
+		t.Errorf("the worker ended %s/%s, its node cordoned: %v; the run %q", s.State, s.Reason, c.cordoned["10.0.1.10"], rep.End)
+	}
+}
+
 // The same with a worker held before its install that the owner
 // upgraded by hand during the pause.
 func TestAHeldMachineUpgradedByHandIsPassedAfterTheResume(t *testing.T) {
