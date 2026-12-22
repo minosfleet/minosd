@@ -20,6 +20,14 @@ import (
 	"github.com/minosfleet/minosd/internal/store"
 )
 
+// The log lines that give the link CA's fingerprint: a start writes one of
+// them, the first when it made the CA. The pages and minosctl link-ca send
+// the owner to both by these words.
+const (
+	linkCACreated = "a new link CA was created"
+	linkCALoaded  = "the link CA was loaded"
+)
+
 // recordedLinkCA returns the hub's link CA, held against the store: the
 // store records the fingerprint of the certificate of the CA it was first
 // started with, and from then on the hub runs with that CA or does not

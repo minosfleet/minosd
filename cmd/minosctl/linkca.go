@@ -87,7 +87,7 @@ func runLinkCA(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return fail(1, err)
 	}
 	fmt.Fprintf(stdout, "Saved the hub's link CA certificate to %s.\nSHA-256 fingerprint: %s\n", out, fingerprint)
-	fmt.Fprintln(stderr, "Compare the fingerprint with the hub's log line \"the link CA was loaded\" before you give the file to minosctl attach --hub-ca-file.")
+	fmt.Fprintln(stderr, "Compare the fingerprint with the hub's log line \"a new link CA was created\" (its first start) or \"the link CA was loaded\" (every later one) before you give the file to minosctl attach --hub-ca-file.")
 	return 0
 }
 

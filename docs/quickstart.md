@@ -216,8 +216,7 @@ The last command prints the start of Dex's discovery document,
 
 ## 7. Start the hub
 
-The settings name Dex, the name and the link address. `bootstrap-admin-subject`
-is the subject Dex gives the person with user id `admin`: that person is
+`bootstrap-admin-subject` is the subject Dex gives the person with user id `admin`: that person is
 admin of the whole fleet.
 
 <!-- make quickstart-test runs the next block -->
@@ -261,7 +260,8 @@ timeout 60 sh -c 'until curl -fs http://127.0.0.1:9090/readyz; do sleep 1; done'
 ```
 
 The last command prints `ok`. `journalctl -u minosd` is the hub's log;
-its line `the link CA was loaded` gives the fingerprint agents will check.
+its line `a new link CA was created` gives the fingerprint agents will
+check (at a later start: `the link CA was loaded`).
 
 ## 8. Sign in
 

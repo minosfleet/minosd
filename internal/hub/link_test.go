@@ -798,7 +798,7 @@ func TestRunServesTheAgentLink(t *testing.T) {
 	}
 
 	linkAddr, ops, logs, stop := start()
-	if !strings.Contains(logs.String(), "a new link CA was created") {
+	if !strings.Contains(logs.String(), linkCACreated) {
 		t.Errorf("the first start does not say that it created the CA:\n%s", logs)
 	}
 	first := fingerprint.FindStringSubmatch(logs.String())
@@ -1067,7 +1067,7 @@ func TestRunServesTheAgentLink(t *testing.T) {
 	linkAddr, _, logs, stop = start()
 	defer stop()
 	second := fingerprint.FindStringSubmatch(logs.String())
-	if second == nil || second[1] != first[1] || strings.Contains(logs.String(), "a new link CA was created") || !strings.Contains(logs.String(), "the link CA was loaded") {
+	if second == nil || second[1] != first[1] || strings.Contains(logs.String(), linkCACreated) || !strings.Contains(logs.String(), linkCALoaded) {
 		t.Errorf("the second start did not load the CA of the first:\n%s", logs)
 	}
 	if code, body, err := whoami(client(agent), linkAddr); err != nil || code != http.StatusForbidden || body["refused"] != "revoked" {
