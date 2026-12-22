@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -535,5 +536,21 @@ func TestTokenCreateLimitIsForOneClustersOperator(t *testing.T) {
 		if code != 2 || !strings.Contains(errOut, "--limit description is for an operator token of one cluster") {
 			t.Errorf("%s: exit %d, stderr %q", name, code, errOut)
 		}
+	}
+}
+
+// A token's value is shown once: when it could not be written, the command
+// fails and names the token to revoke.
+func TestTokenCreateThatCannotBeWritten(t *testing.T) {
+	h := newLoginHub(t)
+	configIn(t)
+	browser(t, h.ca, nil)
+	if code, _, errOut := minosctl("login", "--hub-url", h.url, "--hub-ca-file", h.caFile); code != 0 {
+		t.Fatalf("login: %d %q", code, errOut)
+	}
+	var errOut bytes.Buffer
+	code := run(context.Background(), []string{"token", "create", "--description", "ci", "--role", "viewer"}, noSpace{}, &errOut)
+	if code != 1 || !strings.Contains(errOut.String(), "revoke it with minosctl token revoke tk-") {
+		t.Errorf("exit %d %s", code, errOut.String())
 	}
 }

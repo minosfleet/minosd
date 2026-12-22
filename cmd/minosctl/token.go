@@ -243,7 +243,9 @@ func runTokenCreate(ctx context.Context, args []string, stdout, stderr io.Writer
 		return 0
 	}
 	fmt.Fprintf(stderr, "Token %s issued, valid until %s. Its value follows; it is not shown again:\n", t.Id, t.ExpiresAt.UTC().Format(time.RFC3339))
-	fmt.Fprintln(stdout, t.Secret)
+	if _, err := fmt.Fprintln(stdout, t.Secret); err != nil {
+		return fail(1, fmt.Errorf("token %s was issued but its value could not be written (%v); revoke it with minosctl token revoke %s", t.Id, err, t.Id))
+	}
 	return 0
 }
 

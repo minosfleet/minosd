@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/pem"
 	"errors"
@@ -213,5 +214,25 @@ func TestLineDiff(t *testing.T) {
 	got := strings.Join(lineDiff("a\nb\nc\n", "a\nx\nc\nd\n"), "|")
 	if want := "  a|- b|+ x|  c|+ d"; got != want {
 		t.Errorf("%q, want %q", got, want)
+	}
+}
+
+// noSpace is standard output on a full disk.
+type noSpace struct{}
+
+func (noSpace) Write([]byte) (int, error) { return 0, errors.New("no space left on device") }
+
+// A result that could not be written, `> FILE` on a full disk, is no
+// success: each form of intent format fails and says so, and never that
+// the text was formatted.
+func TestIntentFormatThatCannotBeWritten(t *testing.T) {
+	url, ca, empty, _ := intentHub(t)
+	f := patchesFile(t, "machine:\n    network:\n        hostname: x\n")
+	for _, extra := range [][]string{nil, {"--diff"}, {"--output", "json"}} {
+		var errOut bytes.Buffer
+		args := append([]string{"intent", "format", "--cluster-id", empty, "-f", f, "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)}, extra...)
+		if code := run(context.Background(), args, noSpace{}, &errOut); code != 1 || !strings.Contains(errOut.String(), "could not be written: no space left on device") || strings.Contains(errOut.String(), "Formatted") {
+			t.Errorf("%v: exit %d %s", extra, code, errOut.String())
+		}
 	}
 }

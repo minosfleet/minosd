@@ -157,7 +157,9 @@ func runIntentFormat(ctx context.Context, cmd string, args []string, stdout, std
 		if err != nil {
 			return fail(1, err)
 		}
-		fmt.Fprintln(stdout, escapeC1(string(raw)))
+		if _, err := fmt.Fprintln(stdout, escapeC1(string(raw))); err != nil {
+			return fail(1, fmt.Errorf("the answer could not be written: %v", err))
+		}
 		if len(f.Refusals) > 0 {
 			return 1
 		}
@@ -183,19 +185,23 @@ func runIntentFormat(ctx context.Context, cmd string, args []string, stdout, std
 			}
 		}
 	}
+	result := *f.Patches
 	if diff {
 		lines := lineDiff(text, *f.Patches)
 		if lines == nil && text != *f.Patches {
 			fmt.Fprintln(stderr, "The texts are too long to compare here: the new text follows instead of the difference.")
-			fmt.Fprint(stdout, *f.Patches)
-		}
-		for _, l := range lines {
-			if l[0] != ' ' {
-				fmt.Fprintln(stdout, l)
+		} else {
+			var changed strings.Builder
+			for _, l := range lines {
+				if l[0] != ' ' {
+					changed.WriteString(l + "\n")
+				}
 			}
+			result = changed.String()
 		}
-	} else {
-		fmt.Fprint(stdout, *f.Patches)
+	}
+	if _, err := io.WriteString(stdout, result); err != nil {
+		return fail(1, fmt.Errorf("the text could not be written: %v", err))
 	}
 	if len(f.Changes) == 0 {
 		done(stderr, "Nothing to change")
