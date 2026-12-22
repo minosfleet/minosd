@@ -29,6 +29,7 @@ import { Icon } from "../shell/icons";
 import "../styles/attach.css";
 import { DocRef, Facts } from "../ui/bits";
 import { LabelChips } from "../ui/clusterCells";
+import { KEEP_TYPED } from "../ui/Dialog";
 import { Checklist, Command, FilesFields, Pick } from "./parts";
 
 const namePattern = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
@@ -37,8 +38,6 @@ const listsOfClusters = (q: { queryKey: readonly unknown[] }) => String(q.queryK
 
 /** Link unused: its address cannot be shown again once the panel closes. */
 export const KEEP_LINK = "The link is unused: close with ✕ to end it.";
-/** A name or labels typed and not yet sent. */
-export const KEEP_TYPED = "What you typed is not saved: close with ✕ to drop it.";
 
 /**
  * onKeep is told what closing the panel would lose, or "" when nothing:

@@ -6,6 +6,9 @@ import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } f
 
 import { Icon } from "../shell/icons";
 
+/** What closing a dialog with typed text that is not yet sent would lose (keep). */
+export const KEEP_TYPED = "What you typed is not saved: close with ✕ to drop it.";
+
 /**
  * The dialog closes only when its owner stops rendering it: onClose is called
  * for what the person did (the close button, Esc, a click on the free part of
