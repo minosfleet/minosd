@@ -28,7 +28,10 @@ on   applies what manage.yaml holds: the Role and RoleBinding
      minosd-agent-manage in minosd-system, which let the agent create
      Events there and get and patch its own Deployment by its name; the
      ClusterRole and ClusterRoleBinding minosd-agent-manage, which let it
-     list and patch Nodes, list Pods and evict Pods, for the drain of an
+     list and patch Nodes, list, evict and delete Pods (a delete passes
+     by disruption budgets, which hold an eviction; the agent deletes only
+     a Pod a person picked), and list PodDisruptionBudgets,
+     PersistentVolumes and PersistentVolumeClaims, for the drain of an
      upgrade, and get, list, create, patch and delete ClusterRoles and
      ClusterRoleBindings, escalate and bind ClusterRoles, get, list,
      create and patch CustomResourceDefinitions, get the namespace
