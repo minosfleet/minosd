@@ -30,6 +30,9 @@ import (
 //     of its node;
 //   - node: a DaemonSet, which a drain passes.
 //
+// Before it, a machine whose configuration the new installer refuses must
+// end a request with no machine changed (standscenconfig_test.go).
+//
 // The first held drain must pause the request and name the db pod that holds
 // it; the resume picks the pods named. On a later worker the pod is picked
 // while the request still waits for it. The request ends done with every
@@ -289,6 +292,7 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 
 	// One request of every machine, with the drain.
 	body := client.UpgradeRequestCreate{Kind: client.UpgradeKindTalos, ToVersion: to, Drain: ptrTo(true), DrainTimeoutSeconds: ptrTo(int32(120))}
+	e2eScenInstallerRefuses(t, r, base, plan.Facts, body, versions)
 	var ur client.UpgradeRequest
 	for deadline := time.Now().Add(5 * time.Minute); ; time.Sleep(5 * time.Second) {
 		var raw json.RawMessage
