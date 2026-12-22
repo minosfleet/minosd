@@ -425,13 +425,13 @@ func keysOf(m map[string]doc) []string {
 	return out
 }
 
-// Split gives a document's removals and its values: what the machine keeps
-// is in neither, nor is a map that held nothing else.
-func TestSplitLeavesOutWhatTheMachineKeeps(t *testing.T) {
+// Split gives a document's removals and its values, with a stand-in for
+// what the machine keeps, wherever it stands.
+func TestSplitStandsInForWhatTheMachineKeeps(t *testing.T) {
 	for _, tc := range []struct{ name, text, removes, values string }{
-		{"kept beside a value", "machine:\n  a: !kept\n  b: 1\n", "", "machine:\n    b: 1\n"},
-		{"kept in a list's element", "machine:\n  a:\n    - b: !kept\n      c: 1\n", "", "machine:\n    a:\n        - c: 1\n"},
-		{"kept alone in a map", "machine:\n  a:\n    k: !kept\n  b: !remove\n", "machine:\n    b:\n        $patch: delete\n", ""},
+		{"kept beside a value", "machine:\n  a: !kept\n  b: 1\n", "", "machine:\n    a: \"for a\"\n    b: 1\n"},
+		{"kept in a list's element", "machine:\n  a:\n    - b: !kept\n      c: 1\n", "", "machine:\n    a:\n        - b: \"for b\"\n          c: 1\n"},
+		{"kept alone in a map", "machine:\n  a:\n    k: !kept\n  b: !remove\n", "machine:\n    b:\n        $patch: delete\n", "machine:\n    a:\n        k: \"for k\"\n"},
 		{"a list replaced", "machine:\n  a: !replace [x]\n", "machine:\n    a:\n        $patch: delete\n", "machine:\n    a: [x]\n"},
 		{"a header alone", "apiVersion: v1alpha1\nkind: A\n", "", "apiVersion: v1alpha1\nkind: A\n"},
 		{"a document removed", "apiVersion: v1alpha1\nkind: A\n$patch: delete\n", "apiVersion: v1alpha1\nkind: A\n$patch: delete\n", ""},
@@ -441,7 +441,7 @@ func TestSplitLeavesOutWhatTheMachineKeeps(t *testing.T) {
 			t.Fatal(err)
 		}
 		before, _ := encodeNodes(docs)
-		removes, values, err := Split(docs[0], "")
+		removes, values, err := Split(docs[0], func(key string) string { return "for " + key })
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
