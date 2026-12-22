@@ -11,7 +11,7 @@ import (
 // nulDetail is all a caller is told of a request that carries a NUL.
 const nulDetail = "the request carries a NUL character, which no value of the API may hold"
 
-// refuseNUL answers 400 to a request whose path, query or JSON body holds a
+// refuseUnkept answers 400 to a request whose path, query or JSON body holds a
 // NUL character, before the request is routed, authenticated or audited, as
 // the HTTP server itself refuses a malformed request. No value of the API
 // holds one, PostgreSQL text cannot store one, and a stored one would cut
@@ -19,8 +19,9 @@ const nulDetail = "the request carries a NUL character, which no value of the AP
 //
 // A JSON body can carry a NUL only escaped, as \u0000, so it is decoded only
 // when that sequence appears in it. A body that is not JSON, or does not
-// decode, is passed on unchanged for the validator to judge.
-func refuseNUL(next http.Handler) http.Handler {
+// decode, is passed on unchanged for the validator to judge, unless the hub
+// would then read another text than was sent (lossyBody).
+func refuseUnkept(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.ContainsRune(r.URL.Path, 0) || queryHasNUL(r) {
 			WriteProblem(w, http.StatusBadRequest, nulDetail)
@@ -31,6 +32,12 @@ func refuseNUL(next http.Handler) http.Handler {
 			if err == nil && bytes.Contains(b, []byte(`\u0000`)) && jsonHasNUL(b) {
 				WriteProblem(w, http.StatusBadRequest, nulDetail)
 				return
+			}
+			if err == nil && len(b) > 0 {
+				if why := lossyBody(b); why != "" {
+					WriteProblem(w, http.StatusBadRequest, why)
+					return
+				}
 			}
 			// The next reader sees the same bytes and, after them, the same
 			// error (a body over the limit stays one).

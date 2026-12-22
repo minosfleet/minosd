@@ -179,7 +179,7 @@ func NewHandler(s server.StrictServerInterface, opts Options) (http.Handler, err
 			}
 		},
 	})
-	return withState(refuseNUL(audit(router, opts.Auditor, opts.ClientAddress, validate(refuseUnknownQuery(router, h))))), nil
+	return withState(refuseUnkept(audit(router, opts.Auditor, opts.ClientAddress, validate(refuseUnknownQuery(router, h))))), nil
 }
 
 // ErrUnavailable is what an authenticator wraps when it could not decide
