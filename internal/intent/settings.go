@@ -60,6 +60,9 @@ func CheckSettings(text string, redact Redaction) (judged, why string) {
 	if HoldsKeyMaterial(text) {
 		return "", SettingsSecret
 	}
+	if textTooLarge(text) {
+		return "", SettingsUnreadable
+	}
 	s, err := talosbase.Compile([]byte(text))
 	if err != nil {
 		return "", SettingsUnreadable

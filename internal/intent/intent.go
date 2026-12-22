@@ -212,9 +212,51 @@ func (c *checker) run(text string) {
 			c.refuse(doc.Line, "", ReasonNotYaml)
 			continue
 		}
+		if line := tooLarge(doc.Content[0], 0); line > 0 {
+			c.refuse(line, "", ReasonLimit)
+			return
+		}
 		c.document(doc.Content[0])
 		if c.halt {
 			return
+		}
+	}
+}
+
+// Bounds of one document, asked before anything else reads it: how deep it
+// nests, and how many keys one map of it has. The work of the checks, and
+// of the YAML readers under Talos's loader, grows with the square of
+// either: without them a text of the largest size holds a processor for
+// minutes. No configuration of Talos comes near them.
+const (
+	maxDepth = 100
+	maxKeys  = 2000
+)
+
+// tooLarge is the line where a node passes a bound, or 0.
+func tooLarge(n *yaml.Node, depth int) int {
+	if depth > maxDepth || (n.Kind == yaml.MappingNode && len(n.Content) > 2*maxKeys) {
+		return max(n.Line, 1)
+	}
+	for _, e := range n.Content {
+		if line := tooLarge(e, depth+1); line > 0 {
+			return line
+		}
+	}
+	return 0
+}
+
+// textTooLarge says it of a text that is not read node by node. A text that
+// is no YAML is left to what reads it.
+func textTooLarge(text string) bool {
+	dec := yaml.NewDecoder(strings.NewReader(text))
+	for {
+		var doc yaml.Node
+		if err := dec.Decode(&doc); err != nil {
+			return false
+		}
+		if tooLarge(&doc, -1) > 0 {
+			return true
 		}
 	}
 }
