@@ -42,7 +42,7 @@ const refusals: Record<string, string> = {
   describedCluster: "the cluster has a description: revert in the description's files and push them",
   otherForm: "the version before was not saved as settings: edit the text or a layer, or save a new import",
   otherContract: "the version before stands on another Talos base: going back would change its values too. Edit the text or a layer instead",
-  otherMachines: "the version before did not cover every machine this one does, and what they held is not known: edit the text or a layer instead",
+  otherMachines: "the version before did not cover every machine this one does, or named them another way, so what each held is not known: edit the text or a layer instead",
 };
 
 type Choice = { action: IntentRevertChoiceAction; value: string };

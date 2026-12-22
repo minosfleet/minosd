@@ -10565,8 +10565,8 @@ type ClientInterface interface {
 	// An intent of the settings form goes back whole: the earlier version's text and layers with their
 	// targets, no removal and no choice (one gets 422 choiceNotAsked), since a setting no part says
 	// is Talos's default. The new version keeps the current contract and covers the current machines;
-	// an earlier version of another form or contract, or one that did not cover each of them, gets
-	// 409. An intent of the whole form gets 409.
+	// an earlier version of another form or contract, one that did not cover each of them, and one
+	// with a layer for other machines get 409. An intent of the whole form gets 409.
 	RevertClusterIntentWithBody(ctx context.Context, clusterId string, params *RevertClusterIntentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RevertClusterIntent performs a POST /api/v1alpha1/clusters/{clusterId}/intent/reverts (the `RevertClusterIntent` operationId) request.
@@ -10588,8 +10588,8 @@ type ClientInterface interface {
 	// An intent of the settings form goes back whole: the earlier version's text and layers with their
 	// targets, no removal and no choice (one gets 422 choiceNotAsked), since a setting no part says
 	// is Talos's default. The new version keeps the current contract and covers the current machines;
-	// an earlier version of another form or contract, or one that did not cover each of them, gets
-	// 409. An intent of the whole form gets 409.
+	// an earlier version of another form or contract, one that did not cover each of them, and one
+	// with a layer for other machines get 409. An intent of the whole form gets 409.
 	RevertClusterIntent(ctx context.Context, clusterId string, params *RevertClusterIntentParams, body RevertClusterIntentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ValidateIntentTextWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/intent/validation (the `ValidateIntentText` operationId) request,
@@ -12465,8 +12465,8 @@ func (c *Client) ListIntentReports(ctx context.Context, clusterId string, params
 // An intent of the settings form goes back whole: the earlier version's text and layers with their
 // targets, no removal and no choice (one gets 422 choiceNotAsked), since a setting no part says
 // is Talos's default. The new version keeps the current contract and covers the current machines;
-// an earlier version of another form or contract, or one that did not cover each of them, gets
-// 409. An intent of the whole form gets 409.
+// an earlier version of another form or contract, one that did not cover each of them, and one
+// with a layer for other machines get 409. An intent of the whole form gets 409.
 func (c *Client) RevertClusterIntentWithBody(ctx context.Context, clusterId string, params *RevertClusterIntentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRevertClusterIntentRequestWithBody(c.Server, clusterId, params, contentType, body)
 	if err != nil {
@@ -12498,8 +12498,8 @@ func (c *Client) RevertClusterIntentWithBody(ctx context.Context, clusterId stri
 // An intent of the settings form goes back whole: the earlier version's text and layers with their
 // targets, no removal and no choice (one gets 422 choiceNotAsked), since a setting no part says
 // is Talos's default. The new version keeps the current contract and covers the current machines;
-// an earlier version of another form or contract, or one that did not cover each of them, gets
-// 409. An intent of the whole form gets 409.
+// an earlier version of another form or contract, one that did not cover each of them, and one
+// with a layer for other machines get 409. An intent of the whole form gets 409.
 func (c *Client) RevertClusterIntent(ctx context.Context, clusterId string, params *RevertClusterIntentParams, body RevertClusterIntentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRevertClusterIntentRequest(c.Server, clusterId, params, body)
 	if err != nil {
@@ -21208,8 +21208,8 @@ type ClientWithResponsesInterface interface {
 	// An intent of the settings form goes back whole: the earlier version's text and layers with their
 	// targets, no removal and no choice (one gets 422 choiceNotAsked), since a setting no part says
 	// is Talos's default. The new version keeps the current contract and covers the current machines;
-	// an earlier version of another form or contract, or one that did not cover each of them, gets
-	// 409. An intent of the whole form gets 409.
+	// an earlier version of another form or contract, one that did not cover each of them, and one
+	// with a layer for other machines get 409. An intent of the whole form gets 409.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	RevertClusterIntentWithBodyWithResponse(ctx context.Context, clusterId string, params *RevertClusterIntentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RevertClusterIntentResponse, error)
@@ -21233,8 +21233,8 @@ type ClientWithResponsesInterface interface {
 	// An intent of the settings form goes back whole: the earlier version's text and layers with their
 	// targets, no removal and no choice (one gets 422 choiceNotAsked), since a setting no part says
 	// is Talos's default. The new version keeps the current contract and covers the current machines;
-	// an earlier version of another form or contract, or one that did not cover each of them, gets
-	// 409. An intent of the whole form gets 409.
+	// an earlier version of another form or contract, one that did not cover each of them, and one
+	// with a layer for other machines get 409. An intent of the whole form gets 409.
 	RevertClusterIntentWithResponse(ctx context.Context, clusterId string, params *RevertClusterIntentParams, body RevertClusterIntentJSONRequestBody, reqEditors ...RequestEditorFn) (*RevertClusterIntentResponse, error)
 
 	// ValidateIntentTextWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/intent/validation (the `ValidateIntentText` operationId) request,
@@ -32690,8 +32690,8 @@ func (c *ClientWithResponses) ListIntentReportsWithResponse(ctx context.Context,
 // An intent of the settings form goes back whole: the earlier version's text and layers with their
 // targets, no removal and no choice (one gets 422 choiceNotAsked), since a setting no part says
 // is Talos's default. The new version keeps the current contract and covers the current machines;
-// an earlier version of another form or contract, or one that did not cover each of them, gets
-// 409. An intent of the whole form gets 409.
+// an earlier version of another form or contract, one that did not cover each of them, and one
+// with a layer for other machines get 409. An intent of the whole form gets 409.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) RevertClusterIntentWithBodyWithResponse(ctx context.Context, clusterId string, params *RevertClusterIntentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RevertClusterIntentResponse, error) {
@@ -32721,8 +32721,8 @@ func (c *ClientWithResponses) RevertClusterIntentWithBodyWithResponse(ctx contex
 // An intent of the settings form goes back whole: the earlier version's text and layers with their
 // targets, no removal and no choice (one gets 422 choiceNotAsked), since a setting no part says
 // is Talos's default. The new version keeps the current contract and covers the current machines;
-// an earlier version of another form or contract, or one that did not cover each of them, gets
-// 409. An intent of the whole form gets 409.
+// an earlier version of another form or contract, one that did not cover each of them, and one
+// with a layer for other machines get 409. An intent of the whole form gets 409.
 func (c *ClientWithResponses) RevertClusterIntentWithResponse(ctx context.Context, clusterId string, params *RevertClusterIntentParams, body RevertClusterIntentJSONRequestBody, reqEditors ...RequestEditorFn) (*RevertClusterIntentResponse, error) {
 	rsp, err := c.RevertClusterIntent(ctx, clusterId, params, body, reqEditors...)
 	if err != nil {

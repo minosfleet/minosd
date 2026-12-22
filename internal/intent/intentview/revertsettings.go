@@ -16,7 +16,10 @@ import (
 // does not say is no setting any more (unset). Nothing is unknown and
 // nothing is computed for the new version: it is the earlier one, and the
 // base holds what it does not say. The parts are those of the earlier
-// version in their order, then those only the reverted one had.
+// version in their order, then those only the reverted one had. A layer
+// that stood at another place among the others comes back there: each of
+// its settings is said, since which part wins may change. One for other
+// machines is the core.RevertError RevertTargetChanged.
 func SettingsRevertPaths(earlier, reverted []core.RevertPart) ([]server.IntentRevertPath, error) {
 	type at struct{ document, path string }
 	read := func(p core.RevertPart) (order []at, said map[at]string, err error) {
@@ -59,11 +62,17 @@ func SettingsRevertPaths(earlier, reverted []core.RevertPart) ([]server.IntentRe
 	}
 	out := []server.IntentRevertPath{}
 	for _, layer := range parts {
-		eOrder, e, err := read(of(earlier, layer))
+		was, is := of(earlier, layer), of(reverted, layer)
+		both := was.Target != "" && is.Target != ""
+		if both && was.Target != is.Target {
+			return nil, &core.RevertError{Reason: core.RevertTargetChanged, Path: &core.PartPath{Layer: layer}}
+		}
+		moved := both && was.Position != is.Position
+		eOrder, e, err := read(was)
 		if err != nil {
 			return nil, err
 		}
-		rOrder, r, err := read(of(reverted, layer))
+		rOrder, r, err := read(is)
 		if err != nil {
 			return nil, err
 		}
@@ -76,7 +85,7 @@ func SettingsRevertPaths(earlier, reverted []core.RevertPart) ([]server.IntentRe
 			out = append(out, p)
 		}
 		for _, k := range eOrder {
-			if v, ok := r[k]; !ok || v != e[k] {
+			if v, ok := r[k]; !ok || v != e[k] || moved {
 				add(k, server.IntentRevertRestores)
 			}
 		}
