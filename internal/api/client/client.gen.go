@@ -4715,6 +4715,13 @@ type ClusterDescription struct {
 	// SavedBy Who saved this version.
 	SavedBy Actor `json:"savedBy"`
 
+	// Unmatched The described machines that no one machine of the cluster is matched to, in the file's order,
+	// with how the agent last found their keys: such a machine's layers reach none, and it gets no
+	// apply. `unknown` while the agent has not said it for the keys as they are now. Given by a read
+	// of a description of `base: generated` only, whose machines are the ones its configuration
+	// covers; absent for `base: imported`, and when the hub now refuses the kept files.
+	Unmatched *[]DescriptionUnmatched `json:"unmatched,omitempty"`
+
 	// Version The number of this description among the cluster's: 1 for the first save, one more for each
 	// save that changes a file. Never used twice for one cluster, also after a delete.
 	Version int64 `json:"version"`
@@ -5712,6 +5719,15 @@ type DescriptionRoleMismatch struct {
 
 	// Name The machine's name in the description the hub keeps.
 	Name string `json:"name"`
+}
+
+// DescriptionUnmatched A described machine that no one machine of the cluster is matched to.
+type DescriptionUnmatched struct {
+	// Name The machine's name in the description.
+	Name string `json:"name"`
+
+	// State How its keys stand against the cluster's machines; never matched.
+	State IntentMatchState `json:"state"`
 }
 
 // DescriptionVersions The versions a description names, as written in it.

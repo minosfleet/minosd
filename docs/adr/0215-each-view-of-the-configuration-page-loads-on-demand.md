@@ -34,3 +34,6 @@ views. No address does.
   on first use.
 - A test that reads a view's text waits for it (`findBy`), as for any
   part.
+
+Later: 2026-12-22: the machine's configuration is the third view in a
+chunk of its own: 47.2, 48.4 and 46.9 kB.

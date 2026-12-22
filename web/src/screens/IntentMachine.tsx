@@ -19,19 +19,9 @@ import { getListConfigImportsQueryOptions, getListMachinesQueryOptions, getRende
 import type { ClusterIntent, IntentLayer, IntentRenderedField } from "../api/gen/minosd.schemas";
 import { plural } from "../lib/format";
 import { targetWords } from "../lib/layers";
-import { CodeLines } from "./code";
+import { CodeLines } from "../ui/code";
 
-/** Whether an intent is of the whole form. */
-export function isWhole(i: ClusterIntent | undefined): boolean {
-  return i?.form === "whole";
-}
-
-/** Whether the hub renders a machine of the intent: the whole and the settings form. */
-export function isRendered(i: ClusterIntent | undefined): boolean {
-  return i?.form === "whole" || i?.form === "settings";
-}
-
-export function Rendering({ clusterId, intent, layers }: { clusterId: string; intent: ClusterIntent; layers: IntentLayer[] }) {
+export default function Rendering({ clusterId, intent, layers }: { clusterId: string; intent: ClusterIntent; layers: IntentLayer[] }) {
   const machines = useQuery(getListMachinesQueryOptions({ clusterId: [clusterId], pageSize: 200 }));
   const list = useMemo(() => [...(machines.data?.items ?? [])].sort((a, b) => a.hostname.localeCompare(b.hostname)), [machines.data]);
   const [picked, setPicked] = useState("");

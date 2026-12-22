@@ -2196,6 +2196,36 @@ export interface DescriptionRoleMismatch {
 }
 
 /**
+ * How the keys of a layer stand against the cluster's machines.
+ */
+export type IntentMatchState = typeof IntentMatchState[keyof typeof IntentMatchState];
+
+
+export const IntentMatchState = {
+  IntentMatchMatched: 'matched',
+  IntentMatchNone: 'none',
+  IntentMatchSeveral: 'several',
+  IntentMatchUnread: 'unread',
+  IntentMatchUnknown: 'unknown',
+  IntentMatchOtherRole: 'otherRole',
+  IntentMatchAgentOutdated: 'agentOutdated',
+} as const;
+
+/**
+ * A described machine that no one machine of the cluster is matched to.
+ */
+export interface DescriptionUnmatched {
+  /**
+     * The machine's name in the description.
+     * @maxLength 63
+     */
+  name: string;
+  /** How its keys stand against the cluster's machines; never matched. */
+  state: IntentMatchState;
+  [key: string]: unknown;
+}
+
+/**
  * A cluster's description, as its owner wrote it: the description file and the layer files it
  * names, which a pull gives back unchanged. The hub keeps it only when nothing in it is refused or
  * invalid. It holds no secret of the cluster: the files are refused where the intent refuses text
@@ -2251,6 +2281,15 @@ export interface ClusterDescription {
      * @maxItems 256
      */
   readonly roleMismatches?: readonly DescriptionRoleMismatch[];
+  /**
+     * The described machines that no one machine of the cluster is matched to, in the file's order,
+     * with how the agent last found their keys: such a machine's layers reach none, and it gets no
+     * apply. `unknown` while the agent has not said it for the keys as they are now. Given by a read
+     * of a description of `base: generated` only, whose machines are the ones its configuration
+     * covers; absent for `base: imported`, and when the hub now refuses the kept files.
+     * @maxItems 256
+     */
+  readonly unmatched?: readonly DescriptionUnmatched[];
   /**
      * The number of this description among the cluster's: 1 for the first save, one more for each
      * save that changes a file. Never used twice for one cluster, also after a delete.
@@ -5274,22 +5313,6 @@ export interface IntentImportProposal {
   documentsRead?: number;
   [key: string]: unknown;
 }
-
-/**
- * How the keys of a layer stand against the cluster's machines.
- */
-export type IntentMatchState = typeof IntentMatchState[keyof typeof IntentMatchState];
-
-
-export const IntentMatchState = {
-  IntentMatchMatched: 'matched',
-  IntentMatchNone: 'none',
-  IntentMatchSeveral: 'several',
-  IntentMatchUnread: 'unread',
-  IntentMatchUnknown: 'unknown',
-  IntentMatchOtherRole: 'otherRole',
-  IntentMatchAgentOutdated: 'agentOutdated',
-} as const;
 
 /**
  * Which machine a layer's keys match, as the cluster's agent last said it for the keys as they are

@@ -9784,6 +9784,18 @@ components:
             refuses every apply request of the cluster. Given by a read of the description only; empty when
             the agent said none, or when the hub now refuses the kept files.
           readOnly: true
+        unmatched:
+          type: array
+          items:
+            $ref: '#/components/schemas/DescriptionUnmatched'
+          maxItems: 256
+          description: |-
+            The described machines that no one machine of the cluster is matched to, in the file's order,
+            with how the agent last found their keys: such a machine's layers reach none, and it gets no
+            apply. `unknown` while the agent has not said it for the keys as they are now. Given by a read
+            of a description of `base: generated` only, whose machines are the ones its configuration
+            covers; absent for `base: imported`, and when the hub now refuses the kept files.
+          readOnly: true
         version:
           type: integer
           format: int64
@@ -11676,6 +11688,22 @@ components:
       unevaluatedProperties:
         not: {}
       description: A described machine its agent found of the other role than the description gives.
+    DescriptionUnmatched:
+      type: object
+      required:
+        - name
+        - state
+      properties:
+        name:
+          type: string
+          maxLength: 63
+          description: The machine's name in the description.
+        state:
+          $ref: '#/components/schemas/IntentMatchState'
+          description: How its keys stand against the cluster's machines; never matched.
+      unevaluatedProperties:
+        not: {}
+      description: A described machine that no one machine of the cluster is matched to.
     DescriptionVersions:
       type: object
       required:

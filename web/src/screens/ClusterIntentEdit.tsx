@@ -30,7 +30,7 @@ import { Confirm } from "../ui/Dialog";
 import { useDraftGuard } from "../ui/draftGuard";
 import { useFormat } from "../ui/format";
 import { useIntent } from "../ui/intent";
-import { isWhole } from "../ui/rendering";
+import { isWhole } from "../lib/intentform";
 import { PatchText, type EditorHandle } from "../ui/lazyText";
 import { ProblemTable, selectLine, useValidation, ValidationLine, type Validation } from "../ui/validation";
 import { Who } from "../ui/who";

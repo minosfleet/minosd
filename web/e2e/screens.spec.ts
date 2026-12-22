@@ -1390,6 +1390,7 @@ spec:
   await expect(machines.locator("tbody tr")).toHaveText([/cp-1\s*hostname cp-1\s*control plane/, /w-1\s*address 10\.9\.0\.21\s*worker · edge/]);
   const layers = card.getByRole("table", { name: "Layers of the description" });
   await expect(layers.locator("tbody tr")).toHaveText([/1\s*all\s*layers\/all\.yaml/, /2\s*machine w-1\s*patches\/machines\/w-1\.yaml/]);
+  await expect(card.getByRole("row", { name: /^Built on/ })).toContainText("What each machine runs.");
   await expect(card).toContainText(`minosctl describe pull --cluster-id ${id} --out e2e-described/`);
   // The files lead: the page offers no edit of its own.
   await expect(page.getByRole("link", { name: "Change…", exact: true })).toHaveCount(0);

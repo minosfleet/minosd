@@ -40,7 +40,7 @@ import { Card } from "../ui/parts";
 import { PageHead } from "../ui/head";
 import { useIntentLayers } from "../ui/intent";
 import { useFormat } from "../ui/format";
-import { isWhole } from "../ui/rendering";
+import { isWhole } from "../lib/intentform";
 import { PatchText, type EditorHandle } from "../ui/lazyText";
 import { errorsOf, Problems, selectLine, useValidation, type Validation } from "../ui/validation";
 

@@ -31,6 +31,7 @@ import { readFailureWords } from "../lib/readfailure";
 import { useNow } from "../lib/useNow";
 import { loadFiles, withFiles } from "../lib/minosctl";
 import { isOff, offOf, states, worstOf } from "../lib/intent";
+import { isRendered } from "../lib/intentform";
 import { declaredFor, inOrder, type Part, matchedWords, partStates, rankOf, reaches, roleWords, targetWords } from "../lib/layers";
 import { Icon } from "../shell/icons";
 import { useScreenKey } from "../shell/keys";
@@ -41,7 +42,6 @@ import { Cmds, TERMINAL } from "../ui/cluster";
 import { Rows } from "../ui/bits";
 import { ClusterFrame } from "../ui/ClusterFrame";
 import { PageHead } from "../ui/head";
-import { isRendered, Rendering } from "../ui/rendering";
 import { useIntent, useIntentLayers, useIntentPaths, useIntentReports } from "../ui/intent";
 import { Alert, Card, Details, RowMenu } from "../ui/parts";
 import { DESCRIBED_WHY, DescriptionCard, DownloadFiles, useDescription } from "../ui/description";
@@ -56,6 +56,7 @@ export default function ClusterIntentTab() {
 // Each view of the page loads on demand: no view carries another's code (ADR 0215).
 const Differences = lazy(() => import("./IntentDifferences"));
 const Settings = lazy(() => import("./IntentSettings"));
+const Rendering = lazy(() => import("./IntentMachine"));
 
 function Intent({ c }: { c: Cluster }) {
   const navigate = useNavigate();
@@ -416,7 +417,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
           </p>
         ) : null}
       </FirstLine>
-      {described && <DescriptionCard c={c} d={described} machines={machines.data?.items ?? []} operator={operator} />}
+      {described && <DescriptionCard c={c} d={described} intent={intent} machines={machines.data?.items ?? []} more={Boolean(machines.data?.nextCursor)} operator={operator} />}
       {differing.slice(0, BANDS).map((r) => {
         const off = offOf(r);
         const changed = off.named.some((x) => x.changedOnMachine);
@@ -479,7 +480,11 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
       </nav>
       <div className="cm">
         <div className="col">
-          {view === "machine" && <Rendering clusterId={c.id} intent={intent} layers={layers.data?.items ?? []} />}
+          {view === "machine" && (
+            <Suspense fallback={null}>
+              <Rendering clusterId={c.id} intent={intent} layers={layers.data?.items ?? []} />
+            </Suspense>
+          )}
           {view === "differences" && (
             <Suspense fallback={null}>
               <Differences
