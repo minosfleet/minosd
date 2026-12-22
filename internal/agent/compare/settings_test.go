@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"slices"
@@ -1066,5 +1067,65 @@ func TestCrossCheckTellsAnEmptyMapFromAMissingOne(t *testing.T) {
 	}
 	if err := crossCheck(base, base, nil, nil); err != nil {
 		t.Errorf("the same configuration: %v", err)
+	}
+}
+
+// The settings read from a machine with a SideroLink address compare equal
+// on it: of the address Talos redacts the token alone, and the settings keep
+// it whole. Another setting that differs is named, and the token is in
+// nothing that leaves and in no log line: with another token on the machines
+// every report and every import, digests included, is the same.
+func TestCompareSettingsKeepsTheLinksAddress(t *testing.T) {
+	const token, other = "join-token-of-a-test-one", "join-token-of-a-test-two"
+	doc := "apiVersion: v1alpha1\nkind: SideroLinkConfig\napiUrl: https://link.example/?jointoken=" + token + "\n"
+	key, err := observe.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer
+	pass := func(machines [][]byte) *Pass {
+		p := settingsPass(machines, "v1.14.5")
+		p.Log = slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		p.Key = func(context.Context) (*observe.Key, error) { return key, nil }
+		return p
+	}
+	machines := lineCluster(t, "1.14", doc, doc, "")
+	texts := importOf(t, pass(machines), "1.14")
+	if !strings.Contains(texts[0], "apiUrl: !kept") {
+		t.Fatalf("the import does not keep the address:\n%s", texts[0])
+	}
+	left := func(machines [][]byte) string {
+		p := pass(machines)
+		same := settingsIntent("1.14", "", texts)
+		for _, r := range p.Compare(context.Background(), same, settingsAddrs) {
+			if r.NotCompared || !r.Whole || len(r.Paths) > 0 {
+				t.Errorf("the machine's own settings: %+v", r)
+			}
+		}
+		changed := p.Compare(context.Background(), settingsIntent("1.14", "machine:\n  sysctls:\n    a: \"1\"\n", texts), settingsAddrs)
+		for _, r := range changed {
+			if r.NotCompared || len(r.Paths) != 1 || r.Paths[0].Path != "machine.sysctls.a" {
+				t.Errorf("a sysctl the machines lack: %+v", r)
+			}
+		}
+		read, _ := p.ReadImport(context.Background(), settingsAddrs, "1.14", &same)
+		for _, m := range read {
+			if m.Rendered == "" || m.Read == "" {
+				t.Errorf("%s: not rendered: %q", m.Machine, m.RenderedReason)
+			}
+		}
+		return fmt.Sprintf("%+v\n%+v", changed, read)
+	}
+	one := left(machines)
+	for i := range machines {
+		machines[i] = bytes.ReplaceAll(machines[i], []byte(token), []byte(other))
+	}
+	if two := left(machines); one != two {
+		t.Error("what leaves says which token the machine holds")
+	}
+	for _, s := range []string{token, other} {
+		if strings.Contains(one, s) || strings.Contains(log.String(), s) {
+			t.Error("the token is in what leaves or in the log")
+		}
 	}
 }
