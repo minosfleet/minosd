@@ -90,8 +90,9 @@ func e2eHandPatch(t *testing.T, a *Access, address, sysctl, value string) {
 }
 
 // path waits until the worker's comparison of the version names the
-// sysctl as the condition asks.
-func (r *e2eHandRun) path(t *testing.T, what, sysctl string, version int64, is func(client.IntentPathResult) bool) {
+// sysctl as the condition asks; nil is a sysctl it does not name, as one
+// that matches.
+func (r *e2eHandRun) path(t *testing.T, what, sysctl string, version int64, is func(*client.IntentPathResult) bool) {
 	t.Helper()
 	want, last := `machine.sysctls."`+sysctl+`"`, "not named"
 	for deadline := time.Now().Add(6 * time.Minute); ; time.Sleep(5 * time.Second) {
@@ -103,17 +104,18 @@ func (r *e2eHandRun) path(t *testing.T, what, sysctl string, version int64, is f
 			if rep.MachineId != r.id || rep.Comparison != client.Current || rep.IntentVersion == nil || *rep.IntentVersion != version {
 				continue
 			}
-			for _, p := range rep.Paths {
-				if p.Path != want {
-					continue
+			var named *client.IntentPathResult
+			last = "not named"
+			for i := range rep.Paths {
+				if p := &rep.Paths[i]; p.Path == want {
+					named, last = p, string(p.State)
+					if p.ChangedOnMachine != nil && *p.ChangedOnMachine {
+						last += ", changed on the machine"
+					}
 				}
-				last = string(p.State)
-				if p.ChangedOnMachine != nil && *p.ChangedOnMachine {
-					last += ", changed on the machine"
-				}
-				if is(p) {
-					return
-				}
+			}
+			if is(named) {
+				return
 			}
 		}
 		if time.Now().After(deadline) {
@@ -121,6 +123,10 @@ func (r *e2eHandRun) path(t *testing.T, what, sysctl string, version int64, is f
 		}
 	}
 }
+
+// matches is a path the comparison finds as the intent has it: in the
+// settings form the agent names only what does not match.
+func matches(p *client.IntentPathResult) bool { return p == nil || p.State == client.IntentMatches }
 
 // change adds the text's sysctl to the text and saves a layer for each
 // other way, applies them to the worker, then changes each by hand in
@@ -158,19 +164,19 @@ func (r *e2eHandRun) change(t *testing.T, ways []e2eHandWay) {
 	for _, w := range ways {
 		// A layer that matches by a key reaches the machine once the
 		// agent has matched it.
-		r.path(t, w.name+" reaches the worker", w.sysctl, v, func(client.IntentPathResult) bool { return true })
+		r.path(t, w.name+" reaches the worker", w.sysctl, v, func(p *client.IntentPathResult) bool { return p != nil })
 	}
 	r.confirmed(t, "sysctls by every way", r.request(r.what+": sysctls by every way", v, r.id))
 	for _, w := range ways {
 		if got := r.held()[r.worker.Address].sysctls[w.sysctl]; got != e2eHandGiven {
 			t.Fatalf("%s: %s: the worker holds %s=%q after the apply; want %q", r.what, w.name, w.sysctl, got, e2eHandGiven)
 		}
-		r.path(t, w.name+", applied", w.sysctl, v, func(p client.IntentPathResult) bool { return p.State == client.IntentMatches })
+		r.path(t, w.name+", applied", w.sysctl, v, matches)
 	}
 	for _, w := range ways {
 		e2eHandPatch(t, r.a, r.worker.Address, w.sysctl, e2eHandSet)
-		r.path(t, w.name+", changed by hand", w.sysctl, v, func(p client.IntentPathResult) bool {
-			return p.State == client.IntentDiffers && p.ChangedOnMachine != nil && *p.ChangedOnMachine
+		r.path(t, w.name+", changed by hand", w.sysctl, v, func(p *client.IntentPathResult) bool {
+			return p != nil && p.State == client.IntentDiffers && p.ChangedOnMachine != nil && *p.ChangedOnMachine
 		})
 		var raw json.RawMessage
 		code := r.hub.callWith(http.MethodPost, r.base+"/apply-requests", client.ApplyRequestCreate{IntentVersion: v, MachineIds: &[]string{r.id}}, &raw)
@@ -192,7 +198,7 @@ func (r *e2eHandRun) change(t *testing.T, ways []e2eHandWay) {
 			t.Errorf("%s: %s: the worker holds %s=%q after the acknowledged request; want %q", r.what, w.name, w.sysctl, got, e2eHandGiven)
 		}
 		// The next change is judged against a comparison that matches.
-		r.path(t, w.name+", put back", w.sysctl, v, func(p client.IntentPathResult) bool { return p.State == client.IntentMatches })
+		r.path(t, w.name+", put back", w.sysctl, v, matches)
 		t.Logf("%s: by %s: a change by hand was named and asked about, and overwritten only with the word", r.what, w.name)
 	}
 }

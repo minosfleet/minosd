@@ -1632,7 +1632,7 @@ stand-ci-driver: $(TALOSCTL_114) $(KUBECTL_PINNED)
 stand-ci-sweep-driver:
 	STAND_CI_RUN="$(STAND_CI_RUN)" build/stand/ci-driver.sh stop
 
-.PHONY: stand-e2e stand-e2e-line stand-faults stand-wipe stand-e2e-apply stand-e2e-apply-matrix stand-e2e-settings-form stand-e2e-upgrade stand-e2e-kube stand-e2e-dns stand-e2e-drain stand-scenario-kube stand-scenario-talos stand-scenarios
+.PHONY: stand-e2e stand-e2e-line stand-faults stand-wipe stand-e2e-apply stand-e2e-apply-matrix stand-e2e-settings-form stand-e2e-registry-rm stand-e2e-upgrade stand-e2e-kube stand-e2e-dns stand-e2e-drain stand-scenario-kube stand-scenario-talos stand-scenarios
 # The manage mode through the API (internal/attach/standapply_test.go): the
 # owner's manage.yaml, the setting apply, a request of a node label that
 # must end done, and one that cuts the worker off, which must end failed
