@@ -5742,7 +5742,8 @@ export interface IntentReport {
      */
   reportedAt?: string;
   /**
-     * One entry per field path the intent names, in the order of the intent; empty when comparison is
+     * One entry per field path the intent names, in the order of the intent; for an intent of the
+     * whole or settings form only the paths that do not match. Empty when comparison is
      * none or outdated: the text an outdated report was made against is no longer held, so the hub
      * cannot judge it and shows none of its states.
      * @maxItems 1000

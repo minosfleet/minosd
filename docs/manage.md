@@ -241,10 +241,11 @@ runs `upgrade-k8s`'s pre-checks.
 - **The manifests sync** ends the request: the agent applies what Talos
   renders (kube-proxy, CoreDNS, the network, their RBAC) as `talosctl
   upgrade-k8s` does. It deletes only objects with Talos's inventory mark,
-  never a CRD, and sets back fields Talos owns that you changed by hand.
-  If it fails, `talosctl upgrade-k8s --to VERSION` finishes it. What it
+  never a CRD, and sets back Talos's fields you changed by hand.
+  If it fails (a machine is off: `manifestsNotReady`), `talosctl upgrade-k8s
+  --to VERSION` finishes it. What it
   leaves (the ConfigMap `talos-bootstrap-manifests-inventory`, the field
-  manager `talos`) stays after detach as Talos's own.
+  manager `talos`) stays after detach.
 
 **Drain.** With `drain`, each node is cordoned and drained like `kubectl
 drain --ignore-daemonsets --delete-emptydir-data` without `--force`:

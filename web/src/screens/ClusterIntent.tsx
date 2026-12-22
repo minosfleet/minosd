@@ -465,6 +465,11 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
         );
       })}
       {differing.length > BANDS && <p className="fhint">and {plural(differing.length - BANDS, "more machine")} that differ: in the table below.</p>}
+      {layers.isError && !layers.data && (
+        <Alert tone="err" title="The patches were not read">
+          <p>Only the common part is shown. Machines may have more.</p>
+        </Alert>
+      )}
       <nav className="tabs" aria-label="Configuration views">
         <Link to={viewTo("settings")} replace aria-current={view === "settings" ? "page" : undefined}>
           Settings

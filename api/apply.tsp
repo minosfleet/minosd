@@ -196,7 +196,7 @@ enum MachineApplyState {
   /** Not reached yet. */
   pending,
 
-  /** The configuration was sent in Talos's try mode; the gates are watched. */
+  /** The configuration was sent in Talos's try mode; the gates are watched. In a request that has ended: last reported so. */
   applying,
 
   /** Kept by the machine and read back equal. */
