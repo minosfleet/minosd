@@ -40,3 +40,6 @@ warnings, though its configuration was never read or shown.
   change) is given to no agent.
 - A whole intent saved before this list covers no machine: import the
   cluster again.
+
+Later: one machine can be added from its read, in the whole form and in
+settings ([0228](0228-a-machine-that-joined-is-added-to-the-settings.md)).

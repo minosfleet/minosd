@@ -42,5 +42,5 @@ nor apply it, and the agent's refusals stayed in its log.
 - An agent of an earlier release is given no settings intent.
 
 Later: rendered ([0208](0208-the-settings-that-reach-a-machine.md), [0209](0209-the-agent-renders-each-machine-in-an-import.md)), in the console ([0211](0211-the-configuration-page-has-three-views.md)), with
-members ([0219](0219-a-description-of-base-generated-covers-its-described-machines.md)),
-reverted ([0227](0227-a-revert-of-settings-brings-them-back-whole.md)).
+members ([0219](0219-a-description-of-base-generated-covers-its-described-machines.md)), reverted ([0227](0227-a-revert-of-settings-brings-them-back-whole.md)), a machine
+added later ([0228](0228-a-machine-that-joined-is-added-to-the-settings.md)), started by hand ([0229](0229-settings-written-by-hand-cover-no-machine.md)).
