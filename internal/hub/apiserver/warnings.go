@@ -168,6 +168,13 @@ func overwrittenPaths(ctx context.Context, q store.Queries, s intentSet, machine
 	if err != nil {
 		return nil, err
 	}
+	// A machine that could not be compared since has its last comparison
+	// aside: nothing said that the change is gone.
+	aside, err := q.ListIntentReportsAside(ctx, s.ClusterID)
+	if err != nil {
+		return nil, err
+	}
+	rows = append(rows, aside...)
 	out := map[string][]server.ApplyWarningPath{}
 	for _, r := range rows {
 		if r.IntentVersion > s.Version || (ids != nil && !slices.Contains(ids, r.MachineID)) ||

@@ -245,7 +245,9 @@ func writeReport(ctx context.Context, q store.Queries, in reportIn, paths string
 		return false, nil, reportRefused("a machine that is not in the cluster's view")
 	}
 	if in.notCompared {
-		gone, err := q.DeleteIntentReport(ctx, in.machineID)
+		// The machine has no comparison now, and nothing shows the last one;
+		// it is set aside for the next, which carries its marks over.
+		gone, err := q.SetIntentReportAside(ctx, in.machineID)
 		if err != nil || !gone {
 			return false, nil, err
 		}
@@ -259,13 +261,23 @@ func writeReport(ctx context.Context, q store.Queries, in reportIn, paths string
 			return false, nil, err
 		}
 		has := err == nil
+		// last is the machine's last comparison: the one kept, or the one
+		// set aside while the machine could not be compared.
+		last, hasLast := kept, has
+		if !has {
+			last, err = q.GetIntentReportAside(ctx, in.machineID)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				return false, nil, err
+			}
+			hasLast = err == nil
+		}
 		var before string
 		same := false
-		if has && kept.ClusterID == in.clusterID {
-			before = kept.Paths
+		if hasLast && last.ClusterID == in.clusterID {
+			before = last.Paths
 			// A state that comes while the comparison stays against the
 			// same version came from the machine, not from a save.
-			same = kept.IntentVersion == in.version && kept.IntentDigest == in.digest
+			same = last.IntentVersion == in.version && last.IntentDigest == in.digest
 		}
 		// The same comparison is judged without the times: a report kept
 		// before the hub kept them is the same report.
@@ -284,7 +296,7 @@ func writeReport(ctx context.Context, q store.Queries, in reportIn, paths string
 		// differences the machine did not make.
 		var arrived func(server.IntentPathResult, bool) bool
 		if same {
-			arrived = arrivedLayers(in.whole, kept.Reached, cur.layerForOne)
+			arrived = arrivedLayers(in.whole, last.Reached, cur.layerForOne)
 		}
 		if paths, err = withSince(paths, before, same, now, arrived); err != nil {
 			return false, nil, err

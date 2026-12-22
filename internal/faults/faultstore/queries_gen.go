@@ -416,6 +416,14 @@ func (q queries) GetIntentReport(a0 context.Context, a1 string) (store.IntentRep
 	return q.q.GetIntentReport(a0, a1)
 }
 
+func (q queries) GetIntentReportAside(a0 context.Context, a1 string) (store.IntentReport, error) {
+	if err := q.s.step(Statement, "GetIntentReportAside"); err != nil {
+		var zero store.IntentReport
+		return zero, err
+	}
+	return q.q.GetIntentReportAside(a0, a1)
+}
+
 func (q queries) GetIntentVersion(a0 context.Context, a1 string, a2 int64) (store.IntentVersion, error) {
 	if err := q.s.step(Statement, "GetIntentVersion"); err != nil {
 		var zero store.IntentVersion
@@ -839,6 +847,14 @@ func (q queries) ListIntentReports(a0 context.Context, a1 string) ([]store.Inten
 	return q.q.ListIntentReports(a0, a1)
 }
 
+func (q queries) ListIntentReportsAside(a0 context.Context, a1 string) ([]store.IntentReport, error) {
+	if err := q.s.step(Statement, "ListIntentReportsAside"); err != nil {
+		var zero []store.IntentReport
+		return zero, err
+	}
+	return q.q.ListIntentReportsAside(a0, a1)
+}
+
 func (q queries) ListIntentVersions(a0 context.Context, a1 string) ([]store.IntentVersion, error) {
 	if err := q.s.step(Statement, "ListIntentVersions"); err != nil {
 		var zero []store.IntentVersion
@@ -1234,6 +1250,14 @@ func (q queries) SetClusterApply(a0 context.Context, a1 string, a2 string) (bool
 		return zero, err
 	}
 	return q.q.SetClusterApply(a0, a1, a2)
+}
+
+func (q queries) SetIntentReportAside(a0 context.Context, a1 string) (bool, error) {
+	if err := q.s.step(Statement, "SetIntentReportAside"); err != nil {
+		var zero bool
+		return zero, err
+	}
+	return q.q.SetIntentReportAside(a0, a1)
 }
 
 func (q queries) TouchSession(a0 context.Context, a1 string, a2 int64) (bool, error) {

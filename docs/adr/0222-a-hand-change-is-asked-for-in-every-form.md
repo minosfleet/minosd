@@ -35,3 +35,7 @@ patches form the change was marked and nothing was asked.
   asked for; a change an earlier hub kept unmarked stays so.
 - A script that applies patches over a hand change gets a 409 where it got
   a 201.
+
+Later (2026-12-22): a failed comparison clears no mark. The machine's last
+comparison is set aside, shown to nobody, and the next one is held against
+it; an apply of patches in between asks by it.

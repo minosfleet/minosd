@@ -310,6 +310,19 @@ type IntentReport struct {
 	ValuesDigest  string
 }
 
+type IntentReportsAside struct {
+	MachineID     string
+	ClusterID     string
+	IntentVersion int64
+	IntentDigest  string
+	TalosVersion  string
+	ReportedAt    int64
+	Paths         string
+	UnnamedExtra  int64
+	Reached       string
+	ValuesDigest  string
+}
+
 type JoinToken struct {
 	ID         string
 	ClusterID  string

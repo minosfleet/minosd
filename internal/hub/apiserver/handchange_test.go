@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -153,6 +154,83 @@ func TestAHandChangeAsksWhicheverWayItsLayerSelects(t *testing.T) {
 					t.Errorf("the intent's read warns %v of %v; want overwritesChange with its path", line.Warnings, line.Paths)
 				}
 			})
+		}
+	}
+}
+
+// handNotCompared is the agent's word that it could not compare the
+// machine: it restarts, or does not answer.
+func (h *chosenHub) handNotCompared(id string) {
+	h.t.Helper()
+	h.write(func(q store.Queries) error {
+		set, _, err := readIntentSet(h.ctx, q, "cl-1")
+		if err != nil {
+			return err
+		}
+		_, _, err = writeReport(h.ctx, q, reportIn{clusterID: "cl-1", machineID: id, version: set.Version, digest: set.digest, notCompared: true}, "", h.clock)
+		if _, none := q.GetIntentReport(h.ctx, id); !errors.Is(none, store.ErrNotFound) {
+			h.t.Errorf("a machine that was not compared has a report: %v", none)
+		}
+		return err
+	})
+}
+
+// A machine that could not be compared for a while loses no mark: a change
+// made by hand before it, or while it was silent, is asked for by the next
+// comparison, and by a request of patches made before that one.
+func TestAHandChangeOutlivesAMachineThatIsNotCompared(t *testing.T) {
+	for form := range handForms {
+		for _, name := range []string{"role", "machine"} {
+			var reached []string
+			if name == "role" {
+				reached = []string{"ly-1"}
+			}
+			asks := func(t *testing.T, h *chosenHub, when string) {
+				t.Helper()
+				if got := h.needOf(1, h.ids[1]); !slices.Contains(got, server.ApplyWarningOverwritesChange) {
+					t.Errorf("%s: a request asks for %v; want overwritesChange", when, got)
+				}
+			}
+			t.Run(string(form)+"/"+name+"/before", func(t *testing.T) {
+				t.Parallel()
+				h := handHub(t, form, name)
+				h.handReport(form, h.ids[1], server.IntentMatches, reached, h.clock.Add(-time.Minute))
+				h.handReport(form, h.ids[1], server.IntentDiffers, reached, h.clock)
+				h.handNotCompared(h.ids[1])
+				h.handNotCompared(h.ids[1])
+				if form == server.IntentFormPatches {
+					asks(t, h, "not compared yet")
+				}
+				h.handReport(form, h.ids[1], server.IntentDiffers, reached, h.clock)
+				asks(t, h, "compared again")
+			})
+			t.Run(string(form)+"/"+name+"/meanwhile", func(t *testing.T) {
+				t.Parallel()
+				h := handHub(t, form, name)
+				h.handReport(form, h.ids[1], server.IntentMatches, reached, h.clock.Add(-time.Minute))
+				h.handNotCompared(h.ids[1])
+				h.handReport(form, h.ids[1], server.IntentDiffers, reached, h.clock)
+				asks(t, h, "compared again")
+				// The change taken back: the comparison set aside is gone.
+				h.handReport(form, h.ids[1], server.IntentMatches, reached, h.clock)
+				if got := h.needOf(1, h.ids[1]); slices.Contains(got, server.ApplyWarningOverwritesChange) {
+					t.Errorf("a change taken back is asked for: %v", got)
+				}
+			})
+		}
+	}
+}
+
+// Nor does it make a mark: a label layer that began to reach the machine
+// while it could not be compared is not the machine's doing.
+func TestALayerThatArrivesWhileAMachineIsNotComparedIsNoHandChange(t *testing.T) {
+	for _, form := range []server.IntentForm{server.IntentFormSettings, server.IntentFormWhole} {
+		h := handHub(t, form, "labels")
+		h.handReport(form, h.ids[1], server.IntentMatches, nil, h.clock.Add(-time.Minute))
+		h.handNotCompared(h.ids[1])
+		h.handReport(form, h.ids[1], server.IntentDiffers, []string{"ly-1"}, h.clock)
+		if got := h.needOf(1, h.ids[1]); slices.Contains(got, server.ApplyWarningOverwritesChange) {
+			t.Errorf("%s: a layer that has just arrived asks for %v", form, got)
 		}
 	}
 }

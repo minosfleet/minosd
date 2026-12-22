@@ -21,12 +21,36 @@ func (q *Queries) DeleteIntentReport(ctx context.Context, machineID string) (int
 	return result.RowsAffected()
 }
 
+const deleteIntentReportAside = `-- name: DeleteIntentReportAside :execrows
+DELETE FROM intent_reports_aside WHERE machine_id = $1
+`
+
+func (q *Queries) DeleteIntentReportAside(ctx context.Context, machineID string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteIntentReportAside, machineID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteIntentReports = `-- name: DeleteIntentReports :execrows
 DELETE FROM intent_reports WHERE cluster_id = $1
 `
 
 func (q *Queries) DeleteIntentReports(ctx context.Context, clusterID string) (int64, error) {
 	result, err := q.db.ExecContext(ctx, deleteIntentReports, clusterID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteIntentReportsAside = `-- name: DeleteIntentReportsAside :execrows
+DELETE FROM intent_reports_aside WHERE cluster_id = $1
+`
+
+func (q *Queries) DeleteIntentReportsAside(ctx context.Context, clusterID string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteIntentReportsAside, clusterID)
 	if err != nil {
 		return 0, err
 	}
@@ -55,6 +79,28 @@ func (q *Queries) GetIntentReport(ctx context.Context, machineID string) (Intent
 	return i, err
 }
 
+const getIntentReportAside = `-- name: GetIntentReportAside :one
+SELECT machine_id, cluster_id, intent_version, intent_digest, talos_version, reported_at, paths, unnamed_extra, reached, values_digest FROM intent_reports_aside WHERE machine_id = $1
+`
+
+func (q *Queries) GetIntentReportAside(ctx context.Context, machineID string) (IntentReportsAside, error) {
+	row := q.db.QueryRowContext(ctx, getIntentReportAside, machineID)
+	var i IntentReportsAside
+	err := row.Scan(
+		&i.MachineID,
+		&i.ClusterID,
+		&i.IntentVersion,
+		&i.IntentDigest,
+		&i.TalosVersion,
+		&i.ReportedAt,
+		&i.Paths,
+		&i.UnnamedExtra,
+		&i.Reached,
+		&i.ValuesDigest,
+	)
+	return i, err
+}
+
 const listIntentReports = `-- name: ListIntentReports :many
 SELECT machine_id, cluster_id, intent_version, intent_digest, talos_version, reported_at, paths, unnamed_extra, reached, values_digest FROM intent_reports WHERE cluster_id = $1 ORDER BY machine_id
 `
@@ -68,6 +114,44 @@ func (q *Queries) ListIntentReports(ctx context.Context, clusterID string) ([]In
 	items := []IntentReport{}
 	for rows.Next() {
 		var i IntentReport
+		if err := rows.Scan(
+			&i.MachineID,
+			&i.ClusterID,
+			&i.IntentVersion,
+			&i.IntentDigest,
+			&i.TalosVersion,
+			&i.ReportedAt,
+			&i.Paths,
+			&i.UnnamedExtra,
+			&i.Reached,
+			&i.ValuesDigest,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listIntentReportsAside = `-- name: ListIntentReportsAside :many
+SELECT machine_id, cluster_id, intent_version, intent_digest, talos_version, reported_at, paths, unnamed_extra, reached, values_digest FROM intent_reports_aside WHERE cluster_id = $1 ORDER BY machine_id
+`
+
+func (q *Queries) ListIntentReportsAside(ctx context.Context, clusterID string) ([]IntentReportsAside, error) {
+	rows, err := q.db.QueryContext(ctx, listIntentReportsAside, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []IntentReportsAside{}
+	for rows.Next() {
+		var i IntentReportsAside
 		if err := rows.Scan(
 			&i.MachineID,
 			&i.ClusterID,
@@ -129,5 +213,21 @@ func (q *Queries) PutIntentReport(ctx context.Context, arg PutIntentReportParams
 		arg.Reached,
 		arg.ValuesDigest,
 	)
+	return err
+}
+
+const putIntentReportAside = `-- name: PutIntentReportAside :exec
+INSERT INTO intent_reports_aside (machine_id, cluster_id, intent_version, intent_digest, talos_version, reported_at, paths, unnamed_extra, reached, values_digest)
+SELECT machine_id, cluster_id, intent_version, intent_digest, talos_version, reported_at, paths, unnamed_extra, reached, values_digest
+FROM intent_reports WHERE intent_reports.machine_id = $1
+ON CONFLICT (machine_id) DO UPDATE SET
+    cluster_id = excluded.cluster_id, intent_version = excluded.intent_version, intent_digest = excluded.intent_digest,
+    talos_version = excluded.talos_version, reported_at = excluded.reported_at, paths = excluded.paths,
+    unnamed_extra = excluded.unnamed_extra, reached = excluded.reached,
+    values_digest = excluded.values_digest
+`
+
+func (q *Queries) PutIntentReportAside(ctx context.Context, machineID string) error {
+	_, err := q.db.ExecContext(ctx, putIntentReportAside, machineID)
 	return err
 }
