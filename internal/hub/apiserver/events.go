@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"slices"
 	"time"
 
@@ -147,14 +148,19 @@ func (s *Server) stream(ctx context.Context, w io.Writer, p *auth.Principal, seq
 	if _, err := io.WriteString(w, ": connected\n\n"); err != nil {
 		return err
 	}
+	regranted := false
 	for {
 		evs, last, complete := s.events.After(seq)
-		if reset || !complete {
-			data, _ := json.Marshal(server.ResetEvent{Reason: "the events after the given Last-Event-ID are no longer kept"})
+		if reset || regranted || !complete {
+			why := "the events after the given Last-Event-ID are no longer kept"
+			if regranted {
+				why = "the clusters this credential may read changed"
+			}
+			data, _ := json.Marshal(server.ResetEvent{Reason: why})
 			if _, err := fmt.Fprintf(w, "id: %s\nevent: reset\ndata: %s\n\n", s.events.ID(last), data); err != nil {
 				return err
 			}
-			reset, seq = false, last
+			reset, regranted, seq = false, false, last
 			continue
 		}
 		for _, e := range evs {
@@ -185,6 +191,10 @@ func (s *Server) stream(ctx context.Context, w io.Writer, p *auth.Principal, seq
 				// fails).
 				return nil
 			}
+			// The events until now were held to the grants of before:
+			// those of a cluster that came under them since were not
+			// said.
+			regranted = !reflect.DeepEqual(p.Grants, fresh.Grants)
 			p = fresh
 			if _, err := io.WriteString(w, ": keep-alive\n\n"); err != nil {
 				return err
