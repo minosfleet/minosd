@@ -3138,6 +3138,7 @@ export const ConfigImportFailure = {
   ConfigImportFailureAgentLost: 'agentLost',
   ConfigImportFailureNoMachineRead: 'noMachineRead',
   ConfigImportFailureTooLarge: 'tooLarge',
+  ConfigImportFailureReadRefused: 'readRefused',
 } as const;
 
 /**

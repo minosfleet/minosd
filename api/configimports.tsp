@@ -29,7 +29,7 @@ enum ConfigImportState {
 }
 
 /** Why a config import failed. New values may be added; a client shows the detail for one it does not know. */
-@extension("x-enum-varnames", #["ConfigImportFailureImportForbidden", "ConfigImportFailureAgentTooOld", "ConfigImportFailureAgentLost", "ConfigImportFailureNoMachineRead", "ConfigImportFailureTooLarge"])
+@extension("x-enum-varnames", #["ConfigImportFailureImportForbidden", "ConfigImportFailureAgentTooOld", "ConfigImportFailureAgentLost", "ConfigImportFailureNoMachineRead", "ConfigImportFailureTooLarge", "ConfigImportFailureReadRefused"])
 enum ConfigImportFailure {
   /** The cluster's owner forbade imports in the cluster (the agent's setting): nothing was read. */
   importForbidden,
@@ -45,6 +45,9 @@ enum ConfigImportFailure {
 
   /** The read is larger than the hub takes (the detail gives the bound). */
   tooLarge,
+
+  /** The hub refused what the agent sent, twice: a read that does not fit the import. The hub's log names the rule. Importing again is safe; when it fails the same way, update the agent or the hub. */
+  readRefused,
 }
 
 /** Why one machine was not read. New values may be added. */

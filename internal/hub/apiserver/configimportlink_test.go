@@ -85,6 +85,25 @@ func TestAnImportStillReadingIsGivenAgainInItsSession(t *testing.T) {
 	if id := given(4 * time.Minute); id != "ci-1" {
 		t.Errorf("with every import given, %q was given again; want the oldest", id)
 	}
+	// A refused read ends its own import and no other, in its session only.
+	ask("ci-3", now.Add(5*time.Minute))
+	if id := given(5 * time.Minute); id != "ci-3" {
+		t.Fatalf("the third import: %q", id)
+	}
+	for _, in := range []int64{epoch + 1, epoch} {
+		if r := row("ci-3"); r.State != string(server.ConfigImportStateReading) {
+			t.Errorf("a refusal of another session ended the import: %s %s", r.State, r.Failure.String)
+		}
+		if err := st.Write(ctx, func(q store.Queries) error {
+			_, err := l.Refused(ctx, q, "cl-1", in, "ci-3", now.Add(5*time.Minute))
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r := row("ci-3"); r.State != string(server.ConfigImportStateFailed) || r.Failure.String != string(server.ConfigImportFailureReadRefused) {
+		t.Errorf("the refused import is %s %s", r.State, r.Failure.String)
+	}
 	if id := given(ConfigImportLost); id != "ci-2" {
 		t.Errorf("past the first import's time %q was given", id)
 	}
