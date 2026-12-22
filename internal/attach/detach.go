@@ -135,6 +135,9 @@ type Plan struct {
 	// RecordOrphans are machines the record names that are not control
 	// plane machines of the cluster now.
 	RecordOrphans []string
+	// Replaced says of each control plane Node left from before its machine
+	// was installed again as a worker that nothing is done about it.
+	Replaced []string
 
 	// OtherTalosServiceAccounts use the feature besides the agent.
 	OtherTalosServiceAccounts []string
@@ -640,10 +643,11 @@ func (a *Access) BuildPlan(ctx context.Context) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := a.dropReplaced(ctx, facts); err != nil {
+	replaced, err := a.dropReplaced(ctx, facts)
+	if err != nil {
 		return nil, err
 	}
-	p := &Plan{Facts: facts, access: a}
+	p := &Plan{Facts: facts, access: a, Replaced: replaced}
 
 	ns, err := a.readNamespace(ctx)
 	if err != nil {
@@ -664,6 +668,7 @@ func (a *Access) BuildPlan(ctx context.Context) (*Plan, error) {
 		return nil, err
 	}
 	p.RecordExists, p.RecordProblem = st.Exists, st.Problem
+	a.recordedWithoutLabel(ctx, facts, st)
 
 	p.OtherTalosServiceAccounts, err = a.otherTalosServiceAccounts(ctx)
 	if err != nil {
@@ -741,12 +746,13 @@ func (a *Access) BuildPlan(ctx context.Context) (*Plan, error) {
 }
 
 // dropReplaced takes out of the facts a control plane Node whose machine was
-// installed again as a worker: a worker's Node has the same address, and the
-// machine there says that it is the worker. The feature lived in the
-// configuration that machine no longer has; what a record says of the old
-// Node is said as of any machine that is no control plane now. A machine
-// that does not answer, or gives any other name, is left for readMachine.
-func (a *Access) dropReplaced(ctx context.Context, f *Facts) error {
+// installed again under a worker's name, and returns what to say of each:
+// a worker's Node has the same address, the machine there says that it is
+// that worker, and its configuration does not hold the feature. A Node's
+// label alone says nothing: a control plane that still lets the agent in is
+// never dropped. Such a machine, one that does not answer, and one that gives
+// any other name are left for readMachine.
+func (a *Access) dropReplaced(ctx context.Context, f *Facts) ([]string, error) {
 	workers := map[string]map[string]bool{}
 	for _, n := range f.Nodes {
 		if !n.ControlPlane && n.Address != "" {
@@ -757,20 +763,47 @@ func (a *Access) dropReplaced(ctx context.Context, f *Facts) error {
 		}
 	}
 	var kept []Node
+	var said []string
 	for _, n := range f.Nodes {
 		if n.ControlPlane && len(workers[n.Address]) > 0 {
 			name, _ := a.nodeName(ctx, n.Address)
+			gone := workers[n.Address][name] && a.featureOff(ctx, n.Address)
 			if ctx.Err() != nil {
-				return ctx.Err()
+				return nil, ctx.Err()
 			}
-			if workers[n.Address][name] {
+			if gone {
+				said = append(said, fmt.Sprintf("The Node %s (%s) is of a machine that was installed again as %s: the machine says so, and the feature is off there. Nothing is done about it; kubectl delete node %s removes the old Node.", n.Name, n.Address, name, n.Name))
 				continue
 			}
 		}
 		kept = append(kept, n)
 	}
 	f.Nodes = kept
-	return nil
+	if len(f.controlPlanes()) == 0 {
+		return nil, errors.New("no control plane machine of this cluster answers under its own name: nothing says where the feature is. Nothing was changed")
+	}
+	return said, nil
+}
+
+// featureOff says that a machine's configuration was read and does not have
+// the feature on.
+func (a *Access) featureOff(ctx context.Context, address string) bool {
+	ft, err := a.readFeature(ctx, address)
+	return err == nil && !ft.on()
+}
+
+// recordedWithoutLabel makes a control plane of each Node that a record
+// names, that has no control plane label now and whose machine is not known
+// to have the feature off: whoever may change a Node can take the label off,
+// and detach would leave that machine open without a word.
+func (a *Access) recordedWithoutLabel(ctx context.Context, f *Facts, st *recordState) {
+	for i := range f.Nodes {
+		n := &f.Nodes[i]
+		if n.ControlPlane || n.Address == "" || (st.Record.machine(n.Name) == nil && a.OwnersRecord.machine(n.Name) == nil) {
+			continue
+		}
+		n.ControlPlane = !a.featureOff(ctx, n.Address)
+	}
 }
 
 // clientMinor returns the minor line of the Talos client at hand, or
@@ -915,6 +948,7 @@ func (p *Plan) Notices() []string {
 			out = append(out, c.label()+": the Talos configuration was left as it is ("+c.Reason+"); "+stillLetsIn+".")
 		}
 	}
+	out = append(out, p.Replaced...)
 	for _, name := range p.RecordOrphans {
 		out = append(out, fmt.Sprintf("The record names %q, which is not a control plane machine of this cluster now: nothing was done about it.", name))
 	}
@@ -1044,6 +1078,9 @@ func (p *Plan) Print(w io.Writer, dryRun bool) {
 		fmt.Fprintf(w, "  The record of attach (%s) is in the cluster. Your own copy of it was not given (--record-file,\n", TheRecord.ref())
 		fmt.Fprintf(w, "  the file %s that \"attach --apply\" wrote): on the word of the record in the cluster alone,\n", FileRecord)
 		fmt.Fprintln(w, "  detach changes no Talos configuration.")
+	}
+	for _, line := range p.Replaced {
+		fmt.Fprintln(w, "  "+line)
 	}
 	for _, name := range p.RecordOrphans {
 		fmt.Fprintf(w, "  The record names %q, which is not a control plane machine of this cluster now: nothing is done about it.\n", name)
