@@ -79,7 +79,28 @@
 
 /* An upgrade's page: what a stopped upgrade left, with its commands. */
 .mr .phase th { text-align: left; }
+/* Fixed, so that the steps wrap in what the other columns leave. */
+.t.um { table-layout: fixed; }
 .um .w-ust { width: 150px; }
+.um .held p { white-space: normal; }
+@media (max-width: 1599px) {
+  .mr.um .w-host { width: 152px; }
+  .um .w-ust { width: 126px; }
+  .um .w-ver { width: 92px; }
+  .mr.um .w-took { width: 66px; }
+}
+/* Where the steps would be left without room, the version and the time go: the
+   heading names the one, and the bar says how far it is. */
+@media (max-width: 980px) {
+  .um .w-ver, .mr.um .w-took { width: 0; }
+  .um > thead th:nth-child(n + 4), .um > tbody > tr > td:nth-child(n + 4) { padding: 0; visibility: hidden; }
+}
+@media (max-width: 760px) {
+  .mr.um .w-host { width: 38%; }
+  .um .w-ust { width: 29%; }
+}
+/* Machines of one cluster differ in the end of their names. */
+.um .host > * { white-space: normal; overflow-wrap: anywhere; }
 .um .sw .spin { display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px; }
 /* A machine's steps: a chip each, its mark in a slot of its own so that a
    chip keeps its width as it changes. */
@@ -97,9 +118,10 @@
 .left p { margin: 0 0 6px; }
 
 /* The pods a budget holds, under the paused machine's row. */
-.held { padding: 4px 10px 12px 24px; }
+.t td.held { padding: 4px 10px 12px 24px; }
 .held .pick { width: 100%; }
-.held .pick td:first-child, .held .pick th:first-child { width: 28px; }
+.held .pick .w-pk { width: 40px; }
+.held .pick td, .held .pick th { padding: 6px 8px; white-space: normal; overflow-wrap: anywhere; }
 .held .pick tr.pk td { background: var(--sel); }
 .held .acts { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 /* One bar under the table deletes the picks of every held machine. */
@@ -107,6 +129,7 @@
 .heldbar .fhint { margin: 0 0 8px; }
 .heldbar .acts { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 @media (max-width: 760px) {
+  .t td.held { padding: 4px 6px 10px; }
   .vr { grid-template-columns: auto 1fr; }
   .vr .marks, .vr .cl { grid-column: 2; }
   .chk th { width: auto; }

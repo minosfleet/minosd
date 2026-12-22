@@ -584,13 +584,19 @@ func upgradeView(r store.UpgradeRequest, now time.Time, notTaken, lost time.Dura
 }
 
 func nameUpgrade(ctx context.Context, q store.Queries, v *server.UpgradeRequest) error {
+	return nameActors(ctx, q, upgradeActors(v)...)
+}
+
+// upgradeActors are the people an upgrade request names: who asked, who
+// canceled, and who picked each pod.
+func upgradeActors(v *server.UpgradeRequest) []*server.Actor {
 	as := []*server.Actor{&v.RequestedBy, v.CanceledBy}
 	if v.PodDeletions != nil {
 		for i := range *v.PodDeletions {
 			as = append(as, &(*v.PodDeletions)[i].By)
 		}
 	}
-	return nameActors(ctx, q, as...)
+	return as
 }
 
 func upgradeLocation(clusterID, id string) string {
@@ -891,7 +897,7 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 }
 
 // upgradeRows reads a cluster's upgrade requests with the ids of its
-// machines and the names of who asked or canceled; found is false when
+// machines and the names of who asked, canceled or picked a pod; found is false when
 // there is no such cluster.
 func (s *Server) upgradeRows(ctx context.Context, clusterID string) (rows []store.UpgradeRequest, machines map[string]bool, names userNames, found bool, err error) {
 	names = userNames{}
@@ -908,6 +914,15 @@ func (s *Server) upgradeRows(ctx context.Context, clusterID string) (rows []stor
 			}
 			if r.CanceledByKind.Valid {
 				if err := names.read(ctx, q, &server.Actor{Kind: server.ActorKind(r.CanceledByKind.String), Id: store.StringPtr(r.CanceledByID)}); err != nil {
+					return err
+				}
+			}
+			dels, err := upgradeDeletionsOf(r)
+			if err != nil {
+				return err
+			}
+			for _, d := range dels {
+				if err := names.read(ctx, q, &server.Actor{Kind: server.ActorKind(d.ByKind), Id: ptr(d.ByID)}); err != nil {
 					return err
 				}
 			}
@@ -950,8 +965,9 @@ func (s *Server) ListUpgradeRequests(ctx context.Context, req server.ListUpgrade
 		if err != nil {
 			return nil, err
 		}
-		names.fill(&v.RequestedBy)
-		names.fill(v.CanceledBy)
+		for _, a := range upgradeActors(&v) {
+			names.fill(a)
+		}
 		items = append(items, v)
 	}
 	page, next, err := paginate(items, func(r server.UpgradeRequest) string { return r.Id }, spec, signature(p, req.ClusterId), p.Cursor, p.PageSize)
@@ -974,8 +990,9 @@ func (s *Server) GetUpgradeRequest(ctx context.Context, req server.GetUpgradeReq
 				if err != nil {
 					return nil, err
 				}
-				names.fill(&v.RequestedBy)
-				names.fill(v.CanceledBy)
+				for _, a := range upgradeActors(&v) {
+					names.fill(a)
+				}
 				return server.GetUpgradeRequest200JSONResponse(v), nil
 			}
 		}

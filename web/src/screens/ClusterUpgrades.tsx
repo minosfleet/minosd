@@ -292,7 +292,7 @@ function phases(r: UpgradeRequest): { title: string; ms: MachineUpgradeProgress[
 }
 
 /** The columns of the machines' table, after the phases' rows. */
-const COLS = 6;
+const COLS = 5;
 
 /** A machine's steps as chips: done in green with a tick, the current one with a spinner, a failed one in red, the rest grey; each keeps its place so that nothing moves as they change. */
 function Chips({ chips }: { chips: { name: string; state: string }[] }) {
@@ -344,11 +344,6 @@ function ManifestsRow({ s, to, name, open }: { s: UpgradeManifestsStep; to: stri
           <span className="mono dim" data-row>
             {name && s.machine && name !== s.machine ? `${s.machine} · ` : ""}
             {from}
-          </span>
-        </td>
-        <td>
-          <span className="dim" data-row>
-            cluster
           </span>
         </td>
         <td className="rsn">
@@ -543,7 +538,6 @@ export function Progress({
               <table className="t mr um" aria-label="Machines, in the order the agent takes them">
                 <colgroup>
                   <col className="w-host" />
-                  <col className="w-role" />
                   <col className="w-ust" />
                   <col />
                   <col className="w-ver" />
@@ -552,7 +546,6 @@ export function Progress({
                 <thead>
                   <tr>
                     <th>Machine</th>
-                    <th>Role</th>
                     <th>State</th>
                     <th>Steps</th>
                     <th>{kube ? "Kubelet" : "Talos"}</th>
@@ -601,11 +594,6 @@ export function Progress({
                                 </span>
                               )}
                             </td>
-                            <td>
-                              <span className="dim" data-row>
-                                {m.controlPlane ? "control plane" : "worker"}
-                              </span>
-                            </td>
                             <td className="rsn">
                               <StateWord {...st} />
                               {why && <span className={st.tone === "crit" ? "wy crit" : "wy dim"}> {why}</span>}
@@ -623,7 +611,7 @@ export function Progress({
                           </tr>
                           {(holds.length > 0 || waiting.length > 0) && (
                             <tr className="heldrow">
-                              <td colSpan={COLS}>
+                              <td colSpan={COLS} className="held">
                                 {holds.length > 0 && <HeldPods machine={shown} holds={holds} deletions={deletions} picked={picked} onFlip={flip} mayAct={canResume} busy={busy} />}
                                 {holds.length > 0 && <HoldHints holds={holds} paused />}
                                 {waiting.length > 0 && <WaitingPods pods={waiting} />}
@@ -632,7 +620,7 @@ export function Progress({
                           )}
                           {waitsFor.length > 0 && m.heldUntil && (
                             <tr className="heldrow">
-                              <td colSpan={COLS}>
+                              <td colSpan={COLS} className="held">
                                 {picksNow ? (
                                   <HeldPods machine={shown} holds={waitsFor} deletions={deletions} picked={picked} onFlip={flip} mayAct={mayAct} busy={busy} />
                                 ) : (
@@ -645,7 +633,7 @@ export function Progress({
                           )}
                           {deleted && holds.length === 0 && waitsFor.length === 0 && (
                             <tr className="heldrow">
-                              <td colSpan={COLS}>
+                              <td colSpan={COLS} className="held">
                                 <HeldPods machine={shown} holds={[]} deletions={deletions} />
                               </td>
                             </tr>

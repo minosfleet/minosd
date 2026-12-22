@@ -37,7 +37,7 @@ export function HeldPods(p: { machine: string; holds: DrainHold[]; deletions?: U
       <thead>
         <tr>
           {picking && (
-            <th>
+            <th className="w-pk">
               <span className="vh">Pick</span>
             </th>
           )}
