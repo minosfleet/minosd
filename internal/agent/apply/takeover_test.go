@@ -315,6 +315,188 @@ func TestATakeoverHoldsTheSightOfTheRunItTakesOver(t *testing.T) {
 	}
 }
 
+// lagging makes the last report one the hub took before the word of the
+// host's end reached it: the machine is still applying there.
+func lagging(c *cluster, last []MachineResult, host string) {
+	for i := range last {
+		if c.nodes[last[i].Machine].hostname == host {
+			last[i].State, last[i].Reason, last[i].Ended = Applying, "", time.Time{}
+		}
+	}
+}
+
+// A takeover that stops before a machine's turn never says of a machine it
+// was left under a try that nothing was done to it: one that keeps the
+// change is confirmed, whatever stopped the rollout, with nothing sent.
+func TestATakeoverThatStopsEarlyJudgesTheMachineItWasLeft(t *testing.T) {
+	kept := []string{"cp-a try", "cp-a no-reboot", "worker-b try", "worker-b no-reboot"}
+	for name, tc := range map[string]struct {
+		stop func(c *cluster)
+		ask  func(context.Context) error
+		want []string
+	}{
+		"another machine cannot be read": {
+			stop: func(c *cluster) { c.byHost("worker-c").failReadsFrom = c.byHost("worker-c").reads + 1 },
+			want: []string{"cp-a confirmed", "worker-b confirmed", "worker-c refused unreachable"},
+		},
+		"a control plane is not healthy": {
+			stop: func(c *cluster) { c.byHost("cp-a").sickBefore = true },
+			want: []string{"cp-a confirmed", "worker-b confirmed", "worker-c skipped controlPlanesUnhealthy"},
+		},
+		"the run is called off": {
+			ask:  func(context.Context) error { return context.Canceled },
+			want: []string{"cp-a confirmed", "worker-b confirmed", "worker-c skipped canceled"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newCluster(t, "1.13", "cp", "worker", "worker")
+			_, last := abandonedAt(t, c, 4)
+			wantApplies(t, c, kept...)
+			lagging(c, last, "worker-b")
+			if tc.stop != nil {
+				tc.stop(c)
+			}
+			r := batched(t, c, Batch{Last: last}, tc.ask)
+			wantOutcome(t, c, r, tc.want...)
+			wantApplies(t, c, kept...)
+		})
+	}
+}
+
+// The same stops with the try still pending: nothing more is kept once the
+// run is called off or a control plane is not healthy, the machine is read
+// until Talos took the try back, and it is said so.
+func TestATakeoverThatStopsEarlyKeepsNoTry(t *testing.T) {
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	for name, tc := range map[string]struct {
+		ctx  context.Context
+		stop func(c *cluster)
+		ask  func(context.Context) error
+		why  string
+	}{
+		"called off before it began":     {ctx: canceled, why: "canceled"},
+		"called off at the ask":          {ask: func(context.Context) error { return context.Canceled }, why: "canceled"},
+		"a control plane is not healthy": {stop: func(c *cluster) { c.byHost("cp-a").sickBefore = true }, why: "controlPlanesUnhealthy"},
+		"neither is another machine read": {stop: func(c *cluster) {
+			c.byHost("cp-a").sickBefore = true
+			c.byHost("worker-c").failReadsFrom = c.byHost("worker-c").reads + 1
+		}, why: "controlPlanesUnhealthy"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newCluster(t, "1.13", "cp", "worker", "worker")
+			c.byHost("worker-b").keptRes = true
+			_, last := abandonedAt(t, c, 3)
+			tried := []string{"cp-a try", "cp-a no-reboot", "worker-b try"}
+			wantApplies(t, c, tried...)
+			if tc.stop != nil {
+				tc.stop(c)
+			}
+			ctx := tc.ctx
+			if ctx == nil {
+				ctx = context.Background()
+			}
+			r := c.engineWith(t, &events{}, long).RunBatched(ctx, []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Last: last}, tc.ask)
+			if got := outcome(c, r)[1]; got != "worker-b rolledBack "+tc.why {
+				t.Errorf("the machine under the try ended %q", got)
+			}
+			wantApplies(t, c, tried...)
+			if n := c.byHost("worker-b"); !sameConfig(n.active, n.stored) {
+				t.Error("the machine still runs the try")
+			}
+		})
+	}
+}
+
+// A takeover that is itself left to the next one, before the turn of the
+// machine under the try, sends nothing and writes no Event of an end.
+func TestATakeoverLeftToAnotherWritesNoEnd(t *testing.T) {
+	c := newCluster(t, "1.13", "worker", "worker")
+	_, last := abandonedAt(t, c, 1)
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	ev := &events{}
+	c.engineWith(t, ev, long).RunBatched(ctx, []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Last: last}, func(ctx context.Context) error {
+		cancel(ErrAbandoned)
+		return ctx.Err()
+	})
+	wantApplies(t, c, "worker-a try")
+	for _, s := range ev.steps {
+		t.Errorf("an Event was written: %+v", s)
+	}
+}
+
+// Several workers of a batch were left under their tries and the first one
+// judged is not healthy: the others are judged too, not skipped.
+func TestATakeoverJudgesTheWholeBatchItWasLeft(t *testing.T) {
+	c := newCluster(t, "1.13", "worker", "worker", "worker")
+	r := batched(t, c, Batch{Count: 2}, nil)
+	wantOutcome(t, c, r, "worker-a confirmed", "worker-b confirmed", "worker-c confirmed")
+	last := r.Machines
+	lagging(c, last, "worker-b")
+	lagging(c, last, "worker-c")
+	c.byHost("worker-b").failReadsFrom = c.byHost("worker-b").reads + 1
+	n := len(c.applies)
+	r = batched(t, c, Batch{Count: 2, Last: last}, nil)
+	wantOutcome(t, c, r, "worker-a confirmed", "worker-b failed unreachable", "worker-c confirmed")
+	if len(c.applies) != n {
+		t.Errorf("sent %v", c.applies[n:])
+	}
+}
+
+// labelsRun runs a text and a layer that selects by a label on c.
+func labelsRun(t *testing.T, c *cluster, last []MachineResult) Report {
+	t.Helper()
+	ps, err := compare.Parts(linkclient.Intent{Patches: sysctl, Version: 5, Layers: []linkclient.Layer{
+		{ID: "ly-l", Rank: linkclient.RankLabels, Labels: map[string]string{"minosd.io/pool": "a"}, Patches: set("minosd.io/layer", "pool")}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c.engineWith(t, &events{}, long).RunBatched(context.Background(), ps, nil, Batch{Last: last}, nil)
+}
+
+func failLabels(c *cluster, host string) {
+	labelsMu.Lock()
+	defer labelsMu.Unlock()
+	labelsFail[c.byHost(host).addr] = true
+}
+
+// A machine the last report says confirmed stays confirmed when its labels
+// cannot be read at the takeover, and the rest goes on.
+func TestATakeoverAsksNothingOfAMachineThatEnded(t *testing.T) {
+	resetLabels(t)
+	c := newCluster(t, "1.13", "worker", "worker")
+	last := labelsRun(t, c, nil).Machines
+	last[1].State, last[1].Reason, last[1].Steps = Pending, "", nil
+	failLabels(c, "worker-a")
+	r := labelsRun(t, c, last)
+	wantOutcome(t, c, r, "worker-a confirmed", "worker-b refused noChange")
+}
+
+// When the labels of a machine cannot be read at a takeover, no other one
+// begins, and a machine left under a try is still judged on its own
+// labels. Its own unread, nobody can say what it is to hold: it failed, it
+// was not refused.
+func TestATakeoverWithoutTheLabelsOfAMachine(t *testing.T) {
+	for host, want := range map[string][]string{
+		"worker-a": {"worker-a refused labelsUnknown", "worker-b confirmed", "worker-c skipped halted"},
+		"worker-b": {"worker-a skipped halted", "worker-b failed labelsUnknown", "worker-c skipped halted"},
+		"worker-c": {"worker-a skipped halted", "worker-b confirmed", "worker-c refused labelsUnknown"},
+	} {
+		t.Run(host, func(t *testing.T) {
+			resetLabels(t)
+			c := newCluster(t, "1.13", "worker", "worker", "worker")
+			last := labelsRun(t, c, nil).Machines
+			lagging(c, last, "worker-b")
+			for _, i := range []int{0, 2} {
+				last[i].State, last[i].Reason, last[i].Steps = Pending, "", nil
+			}
+			failLabels(c, host)
+			wantOutcome(t, c, labelsRun(t, c, last), want...)
+		})
+	}
+}
+
 // A takeover refused whole still returns what the last report said of the
 // machines: a machine it confirmed keeps the change.
 func TestATakeoverRefusedWholeReturnsTheLastReport(t *testing.T) {
