@@ -1641,7 +1641,8 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 			// MINOSD_E2E_SETTINGS_FORM=1 (make stand-e2e-settings-form)
 			// runs the settings form's walk (standsettingsform_test.go) in
 			// place of the phase's own steps.
-			settingsForm: os.Getenv("MINOSD_E2E_SETTINGS_FORM") == "1"})
+			settingsForm: os.Getenv("MINOSD_E2E_SETTINGS_FORM") == "1",
+			virtualIP:    os.Getenv("MINOSD_E2E_VIRTUAL_IP")})
 
 		for _, n := range strings.Fields(string(mustKubectl(t, a, nil, "get", "pods", "--namespace", Namespace,
 			"--selector", "app.kubernetes.io/name="+AgentName, "-o", "jsonpath={.items[*].status.hostIP}"))) {

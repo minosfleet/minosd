@@ -101,6 +101,9 @@ type e2eApplyRun struct {
 	// settingsForm runs the settings form's walk (standsettingsform_test.go)
 	// in place of the phase's own steps.
 	settingsForm bool
+	// virtualIP, a directory of QEMU monitors, runs the virtual IP phase
+	// (standvirtualip_test.go) in place of the phase's own steps.
+	virtualIP string
 }
 
 // e2eLabelIntent is the label intent of a Talos line, as the engine's
@@ -580,7 +583,11 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 	if r.settingsForm {
 		e2eSettingsForm(t, e2eSettingsRun{hub: hub, a: a, facts: r.facts, base: base, cluster: r.clusterID, talos: cp.Talos, request: request})
 	}
-	if !r.settingsForm {
+	if r.virtualIP != "" {
+		e2eVirtualIP(t, &e2eVirtualIPRun{e2eSettingsRun: e2eSettingsRun{hub: hub, a: a, facts: r.facts, base: base, cluster: r.clusterID, talos: cp.Talos, request: request},
+			monitors: r.virtualIP, setIntent: setIntent, cleanup: r.cleanup})
+	}
+	if !r.settingsForm && r.virtualIP == "" {
 		// 0. A label on the worker alone: a request of one chosen machine.
 		// The control plane is not chosen and keeps no such label.
 		var listed client.MachinePage
