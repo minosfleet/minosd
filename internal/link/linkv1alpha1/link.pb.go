@@ -7787,10 +7787,10 @@ type ConfigImportMachine struct {
 	Settings string `protobuf:"bytes,7,opt,name=settings,proto3" json:"settings,omitempty"`
 	// Why the machine was read and its settings were not taken:
 	// noControlPlane (no control plane of the read holds the cluster's
-	// secrets bundle the base needs), noCleanContract (every contract's
-	// settings would hold a value Talos redacts: an aescbc secret, or a
-	// value the owner wrote in a field Talos redacts, such as a registry
-	// password; settings carry no value that stays on the machine),
+	// secrets bundle the base needs), noCleanContract (the settings of every
+	// contract, or of the one asked for by name, would hold a secret of the
+	// cluster: an aescbc secret, or a cluster laid out as another contract
+	// makes one),
 	// unknownContract, secretInSettings, identityInSettings, notFixpoint,
 	// tooLarge (the text and the settings together pass the bound of a
 	// machine, or the read's) or unreadable. settings is then empty.

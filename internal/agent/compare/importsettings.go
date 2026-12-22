@@ -59,10 +59,15 @@ func settingsOf(out []linkclient.ConfigImportMachine, live []config.Provider, co
 	var use *config.VersionContract
 	switch {
 	case contract != "":
-		// A contract named is used as named; each machine's settings are
-		// then judged for secrets as any are.
 		if use = talosbase.ContractNamed(contract); use == nil {
 			refuse(linkclient.SettingsUnknownContract)
+			return
+		}
+		// Another layout than the cluster's: the cluster's own secrets
+		// stand where this contract's base has none. The reason is the
+		// contract, not what a machine holds.
+		if ch.Secret[use.String()] {
+			refuse(linkclient.SettingsNoCleanContract)
 			return
 		}
 	case errors.Is(inferred, talosbase.ErrNoCleanContract):
