@@ -61,6 +61,9 @@ type AttachLinks struct {
 	// Pin is the SHA-256 of the public key of that certificate, in curl's
 	// form; empty when the hub does not know it.
 	Pin string
+	// OwnPin, when Pin is empty, gives the pin of the certificate the hub
+	// serves itself now, which may be renewed while it runs.
+	OwnPin func() string
 	// AgentsServeAttach: the agent link of this same process serves the
 	// whole attach at LinkURL to a connection without a client
 	// certificate, and the link CA, as given in LinkCAPEM, at
@@ -127,7 +130,7 @@ func (a AttachLinks) missingWith(img agentimages.Set, image bool) string {
 		return "this hub was not given the address agents reach its link at (link-public-address)"
 	case len(a.LinkCAPEM) == 0 && a.LoadLinkCA == nil:
 		return noLinkCA
-	case !a.PubliclyTrusted && a.Pin == "":
+	case !a.PubliclyTrusted && a.Pin == "" && a.OwnPin == nil:
 		return "this hub knows no way for a fetch to trust its certificate: give it tls-cert-file, public-tls-pin or public-tls-trusted"
 	}
 	return ""
@@ -320,6 +323,8 @@ func (s *Server) CreateAttachLink(ctx context.Context, req server.CreateAttachLi
 		trust := server.FetchTrust{PubliclyTrusted: s.attach.PubliclyTrusted}
 		if s.attach.Pin != "" {
 			trust.Pin = ptr(s.attach.Pin)
+		} else if s.attach.OwnPin != nil {
+			trust.Pin = ptr(s.attach.OwnPin())
 		}
 		resp = server.CreateAttachLink201JSONResponse{
 			Body: server.AttachLinkIssued{Id: v.Id, ClusterId: v.ClusterId, ExpiresAt: v.ExpiresAt, CreatedAt: v.CreatedAt, State: v.State,
