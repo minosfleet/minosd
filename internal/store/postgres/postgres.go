@@ -59,6 +59,11 @@ const (
 	migrateWait = 300
 )
 
+// firstAnswer is how long the server may take to give its first answer when
+// the store is opened, unless connect_timeout is longer. A variable, so that
+// a test can shorten it.
+var firstAnswer = 30 * time.Second
+
 // Store is a store.Store in a PostgreSQL database.
 type Store struct {
 	db *sql.DB
@@ -264,7 +269,13 @@ func openConfig(ctx context.Context, cfg *pgx.ConnConfig, fsys fs.FS) (*Store, e
 	conn.SetConnMaxIdleTime(5 * time.Minute)
 	conn.SetConnMaxLifetime(time.Hour)
 	s := &Store{db: conn, writing: make(chan struct{}, 1)}
-	if err := s.Ping(ctx); err != nil {
+	// A server that takes the connection and says nothing (a proxy whose
+	// backend is gone) would hold the start for ever, also after the database
+	// is back: the start fails, and whatever runs the hub starts it again.
+	first, cancel := context.WithTimeout(ctx, max(firstAnswer, cfg.ConnectTimeout))
+	err := s.Ping(first)
+	cancel()
+	if err != nil {
 		_ = conn.Close()
 		return nil, err
 	}

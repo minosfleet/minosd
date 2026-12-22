@@ -6,7 +6,9 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -155,6 +157,65 @@ func TestReadyOnlyWhenServing(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatalf("the hub did not stop; log:\n%s", logs)
+	}
+}
+
+// TestHealthAnswersWhileTheStoreOpens: a hub whose store does not answer yet
+// is live, is not ready, and says in its log what it waits for. The database
+// here takes the connection and says nothing, as a proxy without a backend
+// does; a schema that another replica is bringing up to date is waited for at
+// the same place. The chart's startup probe asks /healthz and would end the
+// pod after a minute of silence.
+func TestHealthAnswersWhileTheStoreOpens(t *testing.T) {
+	slow := startStepSlow
+	startStepSlow = 50 * time.Millisecond
+	t.Cleanup(func() { startStepSlow = slow })
+	db, err := net.Listen("tcp", "127.0.0.1:0") // never accepted: the system takes the connection
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	_, port, _ := net.SplitHostPort(db.Addr().String())
+	dsn := filepath.Join(t.TempDir(), "dsn")
+	if err := os.WriteFile(dsn, []byte("host=127.0.0.1 port="+port+" dbname=minosd user=minosd sslmode=disable"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	listeners, addrs := bound(t)
+	cfg, err := LoadConfig(append(addrs, "--role", "worker", "--store-dsn-file", dsn), noEnv, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Listeners = listeners
+	logs := &lockedBuffer{}
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	ended := make(chan error, 1)
+	go func() { ended <- Run(ctx, cfg, "v0.0.0-test", logs) }()
+
+	if !logged(logs, "the start waits for the store", 5*time.Second, nil) {
+		t.Errorf("the hub did not log that it waits for its store; log:\n%s", logs)
+	}
+	client := &http.Client{Timeout: 2 * time.Second}
+	for path, want := range map[string]int{"/healthz": http.StatusOK, "/readyz": http.StatusServiceUnavailable, "/metrics": http.StatusOK} {
+		resp, err := client.Get("http://" + listeners.Ops.Addr().String() + path)
+		if err != nil {
+			t.Errorf("%s while the store opens: %v", path, err)
+			continue
+		}
+		b, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != want || path == "/readyz" && string(b) != "starting\n" {
+			t.Errorf("%s while the store opens: %d %.80q, want %d", path, resp.StatusCode, b, want)
+		}
+	}
+	stop()
+	select {
+	case err := <-ended:
+		if err == nil {
+			t.Error("a hub stopped before its store answered ended without an error")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the hub did not stop while its store opened")
 	}
 }
 

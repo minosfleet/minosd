@@ -733,9 +733,8 @@ func TestRunRefusesABrokenStart(t *testing.T) {
 // their own files, given with a connection string that names no server, a
 // string that gives a password too, or a password file that is empty, stop
 // the start; neither value is in its error or in any line the hub logged.
-// The store is opened before the hub's first log line, so today the error,
-// which the binary prints, is the whole output; the log is scanned so that a
-// line added before the open cannot carry them either.
+// The hub logs that it opens the store and what it waits for: the log is
+// scanned as the error is, which the binary prints.
 func TestTheStoreFilesNeverReachALogOrAnError(t *testing.T) {
 	const marker = "pw-marker-e4a90d"
 	dir := t.TempDir()
