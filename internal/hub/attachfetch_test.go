@@ -9,6 +9,8 @@ import (
 	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/pem"
+	"io"
+	"log/slog"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -202,10 +204,11 @@ func TestTLSPinIsCurlsForm(t *testing.T) {
 	if err := os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got, err := tlsPin(certFile, keyFile)
+	own, err := openCertFiles(certFile, keyFile, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
+	got := own.pin()
 	spki, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
 	if err != nil {
 		t.Fatal(err)
@@ -218,22 +221,22 @@ func TestTLSPinIsCurlsForm(t *testing.T) {
 		t.Errorf("the pin %s does not have the form the setting takes", got)
 	}
 	cfg := &Config{PublicURL: "https://hub.example.test/", TLSCertFile: certFile, TLSKeyFile: keyFile, LinkPublicAddress: "hub.example.test:8443"}
-	links, err := attachLinksOf(cfg, []byte("ca"))
-	if err != nil || links.Pin != got || links.PublicURL != "https://hub.example.test" || links.LinkURL != "https://hub.example.test:8443" {
-		t.Errorf("attach links of the configuration: %+v, %v", links, err)
+	links := attachLinksOf(cfg, []byte("ca"), own)
+	if links.Pin != "" || links.OwnPin == nil || links.OwnPin() != got || links.PublicURL != "https://hub.example.test" || links.LinkURL != "https://hub.example.test:8443" {
+		t.Errorf("attach links of the configuration: %+v", links)
 	}
 	// A pin given counts over the certificate's: an ingress that encrypts
 	// again shows a certificate of its own.
 	given := "sha256//" + strings.Repeat("B", 43) + "="
 	cfg.PublicTLSPin = given
-	if links, err := attachLinksOf(cfg, []byte("ca")); err != nil || links.Pin != given {
-		t.Errorf("the pin given: %q, %v", links.Pin, err)
+	if links := attachLinksOf(cfg, []byte("ca"), own); links.OwnPin != nil || links.Pin != given {
+		t.Errorf("the pin given: %q", links.Pin)
 	}
 	// A process without the gateway gets its link CA from apiLinkCA
 	// (linkcastore_test.go), not from here.
 	cfg.PublicTLSPin = ""
 	cfg.LinkCACertFile = keyFile
-	if links, err := attachLinksOf(cfg, nil); err != nil || links.LinkCAPEM != nil {
-		t.Errorf("attach links without the gateway's certificate: %v, %d bytes", err, len(links.LinkCAPEM))
+	if links := attachLinksOf(cfg, nil, own); links.LinkCAPEM != nil {
+		t.Errorf("attach links without the gateway's certificate: %d bytes", len(links.LinkCAPEM))
 	}
 }

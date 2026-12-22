@@ -345,6 +345,9 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 	// Everything below runs until the first of them fails or ctx ends.
 	runCtx, stop := context.WithCancel(ctx)
 	defer stop()
+	// The agent link goes on through the drain, as the public listener does.
+	linkCtx, stopLink := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopLink()
 	var wg sync.WaitGroup
 	failed := make(chan error, 8)
 	goRun := func(name string, fn func() error) {
@@ -550,7 +553,15 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 		} else {
 			log.WarnContext(ctx, "this binary was built without the web interface: the public listener serves a page that says so; release binaries and the image carry it")
 		}
-		links, err := attachLinksOf(cfg, linkCAPEM)
+		// Read here, before anything says ready: a certificate that cannot
+		// be loaded stops the start.
+		var ownCert *certFiles
+		if cfg.TLSCertFile != "" {
+			if ownCert, err = openCertFiles(cfg.TLSCertFile, cfg.TLSKeyFile, log, time.Now); err != nil {
+				return fmt.Errorf("the public listener's certificate: %w", err)
+			}
+		}
+		links := attachLinksOf(cfg, linkCAPEM, ownCert)
 		if err != nil {
 			return err
 		}
@@ -656,24 +667,17 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 			log.InfoContext(ctx, "the agent link also serves the attach (attach links, attach.sh, minosctl, the link CA) to connections without a client certificate")
 		}
 		apiServer = newServer(cfg.Listen, api.Handler)
-		// The listener is bound and the certificate loaded here, not in
-		// the server's goroutine: the hub is ready only once both are done
-		// (health.Serving below), and a port that is taken or a certificate
-		// that cannot be loaded stops the start before anything says ready.
-		var tlsCert tls.Certificate
-		if cfg.TLSCertFile != "" {
-			if tlsCert, err = tls.LoadX509KeyPair(cfg.TLSCertFile, cfg.TLSKeyFile); err != nil {
-				return fmt.Errorf("the public listener's certificate: %w", err)
-			}
-		}
+		// The listener is bound here, not in the server's goroutine: the
+		// hub is ready only once it is (health.Serving below), and a port
+		// that is taken stops the start before anything says ready.
 		pub, err := bindOwned(cfg.Listeners.Public, cfg.Listen, &owned)
 		if err != nil {
 			return fmt.Errorf("public listener: %w", err)
 		}
-		if cfg.TLSCertFile != "" {
+		if ownCert != nil {
 			// With the certificate in the configuration, ServeTLS reads no
 			// file (its file arguments are empty).
-			apiServer.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{tlsCert}}
+			apiServer.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: ownCert.get}
 			goRun("public listener", func() error { return apiServer.ServeTLS(pub, "", "") })
 		} else {
 			log.WarnContext(ctx, "the public listener serves plain HTTP: TLS must end in front of the hub, or the session cookie will not be accepted by a browser")
@@ -687,7 +691,7 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 			return fmt.Errorf("agent link: %w", err)
 		}
 		log.InfoContext(ctx, "the agent link listens", "address", ln.Addr().String(), "publicAddress", cfg.LinkPublicAddress)
-		goRun("agent link", func() error { return agents.Serve(runCtx, ln, cfg.ShutdownGrace) })
+		goRun("agent link", func() error { return agents.Serve(linkCtx, ln, cfg.ShutdownGrace) })
 	}
 	if cfg.Has(RoleWorker) {
 		jobs := &Jobs{Store: st, Events: published, Refresher: gateway, Log: log, Poll: time.Second, Wake: wake,
@@ -714,6 +718,7 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 		time.Sleep(cfg.DrainDelay)
 	}
 	close(streamsDone)
+	stopLink()
 	grace, cancel := context.WithTimeout(context.Background(), cfg.ShutdownGrace)
 	defer cancel()
 	if apiServer != nil {
@@ -733,22 +738,19 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 
 // attachLinksOf is what the hub serves attach links with. caPEM is the link
 // CA's certificate when this process runs the gateway; otherwise it is nil,
-// and Run sets LoadLinkCA from apiLinkCA. The pin is read from the hub's own
-// certificate when it serves TLS itself and was given none.
-func attachLinksOf(cfg *Config, caPEM []byte) (apiserver.AttachLinks, error) {
+// and Run sets LoadLinkCA from apiLinkCA. own is the certificate the hub
+// serves itself, nil when it serves none: its pin is given to a fetch when
+// the configuration gives no pin.
+func attachLinksOf(cfg *Config, caPEM []byte, own *certFiles) apiserver.AttachLinks {
 	a := apiserver.AttachLinks{PublicURL: strings.TrimSuffix(cfg.PublicURL, "/"),
 		PubliclyTrusted: cfg.PublicTLSTrusted, Pin: cfg.PublicTLSPin, LinkCAPEM: caPEM}
 	if cfg.LinkPublicAddress != "" {
 		a.LinkURL = "https://" + cfg.LinkPublicAddress
 	}
-	if cfg.TLSCertFile != "" && cfg.PublicTLSPin == "" {
-		pin, err := tlsPin(cfg.TLSCertFile, cfg.TLSKeyFile)
-		if err != nil {
-			return a, fmt.Errorf("the public listener's certificate: %w", err)
-		}
-		a.Pin = pin
+	if own != nil && cfg.PublicTLSPin == "" {
+		a.OwnPin = own.pin
 	}
-	return a, nil
+	return a
 }
 
 // observedStore is a store whose writes can be timed for the metrics and

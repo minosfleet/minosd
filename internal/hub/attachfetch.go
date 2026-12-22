@@ -3,7 +3,6 @@ package hub
 import (
 	"container/list"
 	"crypto/sha256"
-	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
@@ -276,24 +275,8 @@ func (s *sourceLimits) allow(source string) bool {
 	return e.Value.(*heldLimit).limit.AllowN(s.now(), 1)
 }
 
-// tlsPin returns the pin of the certificate of a key pair as curl's
-// --pinnedpubkey takes it: sha256// and the base64 of the SHA-256 of the
-// leaf's public key.
-func tlsPin(certFile, keyFile string) (string, error) {
-	pair, err := tls.LoadX509KeyPair(certFile, keyFile)
-	if err != nil {
-		return "", err
-	}
-	if len(pair.Certificate) == 0 {
-		return "", errors.New("the certificate file holds no certificate")
-	}
-	leaf, err := x509.ParseCertificate(pair.Certificate[0])
-	if err != nil {
-		return "", err
-	}
-	return spkiPin(leaf), nil
-}
-
+// spkiPin is the pin of a certificate as curl's --pinnedpubkey takes it:
+// sha256// and the base64 of the SHA-256 of its public key.
 func spkiPin(cert *x509.Certificate) string {
 	sum := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
 	return "sha256//" + base64.StdEncoding.EncodeToString(sum[:])

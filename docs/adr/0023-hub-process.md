@@ -39,3 +39,9 @@ Later: the ID token kept in memory for sign-out
 
 Later: 2026-12-22: a lease is over when it has not changed for its length,
 measured by the replica that waits; the replicas' clocks are not compared.
+
+Later: 2026-12-22: the hub looks at the files of its own TLS certificate
+every 10 seconds and serves a renewed pair without a restart; attach links
+made from then on carry its pin. A pair that cannot be used leaves the one
+before and is logged. The agent link answers through `--drain-delay`, as
+the public listener does; it used to stop at the signal.

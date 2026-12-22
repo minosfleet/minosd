@@ -197,7 +197,7 @@ helm install minosd ./minosd-X.Y.Z.tgz -n minosd -f values.yaml
 |---|---|
 | `hub.publicTLSTrusted` / `hub.publicTLSPin` | The proxy's certificate is publicly trusted, or its pin. Attach links need one. |
 | `hub.oidc.scopes`, `groupsClaim`, `caConfigMap` | Scopes, the groups claim, the provider's private CA. |
-| `hub.tls.existingSecret` | Certificate and key, when the hub ends TLS itself. |
+| `hub.tls.existingSecret` | Certificate and key, when the hub ends TLS itself. A renewed pair is served within seconds of being written, without a restart. |
 | `hub.trustedProxies` | Your Ingress controller's addresses, so the audit log names clients, not the proxy. |
 | `image.repository`, `hub.agentRegistry` | Mirrors of the hub's image and of the agents' registry. |
 | `hub.agentImage`, `hub.agentManageImage` | Override the agent images, by digest. Leave empty normally. |
