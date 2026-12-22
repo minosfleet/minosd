@@ -38,3 +38,6 @@ Later: late copies of older snapshots acknowledged without effect; role
 differences removed ([0051](0051-no-comparison-of-machines-of-a-role.md));
 numbered snapshots ([0056](0056-numbered-snapshots.md)); gap markers kept to
 the newest 1,000 per cluster.
+
+Later: 2026-12-22: the old view a snapshot is compared with is read inside
+the gate, so waiting snapshots hold only themselves.
