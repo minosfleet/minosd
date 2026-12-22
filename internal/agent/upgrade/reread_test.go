@@ -34,6 +34,12 @@ func (u unread) KubeletImage(ctx context.Context, node string) (string, error) {
 	if u.fails(node, "kubelet") {
 		return "", errFake
 	}
+	if u.fails(node, "no kubelet image") {
+		return "", nil
+	}
+	if u.fails(node, "older kubelet") {
+		return "registry.example/kubelet:" + k8sFrom, nil
+	}
 	return u.ft.KubeletImage(ctx, node)
 }
 
@@ -45,7 +51,8 @@ func (u unread) Version(ctx context.Context, node string) (observe.Version, erro
 }
 
 // StaticPodStatuses fails; or, for "hangs", answers nothing until its
-// context ends; or, for "made again", shows the pods as the kubelet writes
+// context ends; or, for "answers", calls onFail and answers as it is; or,
+// for "made again", shows the pods as the kubelet writes
 // them when it has just made them: no container has a status.
 func (u unread) StaticPodStatuses(ctx context.Context, node string) ([]observe.StaticPodStatus, error) {
 	if u.fails(node, "pods") {
@@ -55,6 +62,7 @@ func (u unread) StaticPodStatuses(ctx context.Context, node string) ([]observe.S
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
+	u.fails(node, "answers")
 	pods, err := u.ft.StaticPodStatuses(ctx, node)
 	if u.fails(node, "made again") {
 		for i := range pods {
@@ -118,7 +126,8 @@ var planReads = []struct {
 	what string
 	word Reason
 }{
-	{"pods", ReasonK8sUnknown}, {"made again", ReasonK8sUnknown}, {"kubelet", ReasonK8sUnknown}, {"version", ReasonUnreachable},
+	{"pods", ReasonK8sUnknown}, {"made again", ReasonK8sUnknown}, {"kubelet", ReasonK8sUnknown}, {"no kubelet image", ReasonK8sUnknown},
+	{"version", ReasonUnreachable},
 	{"check", ReasonManifestsUnread}, {"check", ReasonPreCheckUnread},
 }
 
@@ -201,26 +210,31 @@ func TestAnImageWithoutAVersionIsNotReadAgain(t *testing.T) {
 // sync from. One that keeps failing ends the sync manifestsUnread; only a
 // control plane that was read, on another version, ends it
 // noControlPlaneOnTarget. A call-off during the wait skips the sync, and
-// nothing is applied.
+// nothing is applied. A fence that ends during the wait, or between the read
+// and the apply, ends the sync halted, and nothing is applied either.
 func TestTheSyncReadsItsControlPlaneAgain(t *testing.T) {
-	run := func(t *testing.T, what string, fails int32, stop func(), ctx context.Context) (*cluster, Report) {
+	runWith := func(t *testing.T, what string, fails int32, stop func(), ctx context.Context, ctl Control) (*cluster, Report) {
 		c := newKubeCluster(1, 1, k8sFrom)
 		e := kubeEngine(t, c, "10.0.1.10")
 		left := &atomic.Int32{}
 		failing(e, c, "10.0.0.10", what, ReasonManifestsUnread, left, stop)
 		began := false
-		rep := e.Run(ctx, kreq(k8sTo), Control{Report: func(rp Report) {
+		ctl.Report = func(rp Report) {
 			if rp.Manifests != nil && rp.Manifests.State == SyncingManifests && !began {
 				began = true
 				left.Store(fails)
 			}
-		}})
+		}
+		rep := e.Run(ctx, kreq(k8sTo), ctl)
 		if !began {
 			t.Fatalf("the sync did not begin: %q %v", rep.End, states(rep))
 		}
 		return c, rep
 	}
-	for _, what := range []string{"pods", "made again", "kubelet", "sync"} {
+	run := func(t *testing.T, what string, fails int32, stop func(), ctx context.Context) (*cluster, Report) {
+		return runWith(t, what, fails, stop, ctx, Control{})
+	}
+	for _, what := range []string{"pods", "made again", "kubelet", "no kubelet image", "sync"} {
 		t.Run(what+", once", func(t *testing.T) {
 			c, rep := run(t, what, 1, nil, context.Background())
 			if rep.End != "" || rep.Manifests.State != Done || len(c.syncs) != 1 {
@@ -261,6 +275,28 @@ func TestTheSyncReadsItsControlPlaneAgain(t *testing.T) {
 		}
 		if d := time.Since(start); d > DefaultReadTimeout/2 {
 			t.Errorf("the call-off waited %s for the read", d)
+		}
+	})
+	for _, tc := range []struct{ name, what string }{
+		{"the fence ends during the wait", "pods"},
+		{"the fence ends right before the apply", "answers"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fence, cut := context.WithCancel(context.Background())
+			defer cut()
+			c, rep := runWith(t, tc.what, always, cut, fence, Control{Fence: fence})
+			if rep.Manifests.State != Failed || rep.Manifests.Reason != ReasonHalted {
+				t.Errorf("ended %q, the manifests %s/%s, want failed/halted", rep.End, rep.Manifests.State, rep.Manifests.Reason)
+			}
+			if len(c.syncs) != 0 {
+				t.Errorf("synced %v past the fence", c.syncs)
+			}
+		})
+	}
+	t.Run("on another version, once", func(t *testing.T) {
+		c, rep := run(t, "older kubelet", 1, nil, context.Background())
+		if rep.End != "" || rep.Manifests.State != Done || len(c.syncs) != 1 {
+			t.Errorf("ended %q, the manifests %s/%s, synced %v", rep.End, rep.Manifests.State, rep.Manifests.Reason, c.syncs)
 		}
 	})
 	t.Run("on another version", func(t *testing.T) {
