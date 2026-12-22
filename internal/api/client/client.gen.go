@@ -7498,7 +7498,8 @@ type ReadFailure struct {
 type ReadFailureReason string
 
 // ResetEvent The data of an event named "reset": the stream cannot resume from the Last-Event-ID the client
-// sent, so events were missed. The client reads again whatever it shows.
+// sent, or the clusters the caller may read changed, so events were missed. The client reads again
+// whatever it shows.
 type ResetEvent struct {
 	Reason string `json:"reason"`
 }

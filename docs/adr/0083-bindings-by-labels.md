@@ -35,3 +35,7 @@ could change them.
 Later (2026-11-30): a binding the hub cannot read fails the binding list,
 its read and replace with 500 naming its id, and is removed by `DELETE`; the
 store refuses labels on scopes `fleet` and `clusters`.
+
+Later: 2026-12-22: an open stream whose caller's grants changed since the
+last check sends a reset: the events of a cluster that came under them had
+passed unsaid.
