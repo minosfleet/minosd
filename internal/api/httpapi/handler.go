@@ -25,6 +25,7 @@ import (
 	"github.com/getkin/kin-openapi/routers/gorillamux"
 	nethttpmiddleware "github.com/oapi-codegen/nethttp-middleware"
 
+	"github.com/minosfleet/minosd/api"
 	"github.com/minosfleet/minosd/internal/api/server"
 )
 
@@ -90,7 +91,7 @@ func NewHandler(s server.StrictServerInterface, opts Options) (http.Handler, err
 	if opts.Authenticate == nil {
 		return nil, errors.New("httpapi: Options.Authenticate is required")
 	}
-	spec, err := server.GetSwagger()
+	spec, err := openapi3.NewLoader().LoadFromData(api.OpenAPI)
 	if err != nil {
 		return nil, fmt.Errorf("load embedded OpenAPI document: %w", err)
 	}

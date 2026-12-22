@@ -5,7 +5,10 @@ generate:
   models: true
   std-http-server: true
   strict-server: true
-  embedded-spec: true
+  # The document is embedded once, by package api. A compressed copy here
+  # changed whole with every change of the contract, so that any two changes
+  # of it conflicted.
+  embedded-spec: false
 # Never follow a $ref to a URL: generate only from our own committed file.
 allow-remote-refs-from: []
 compatibility:
