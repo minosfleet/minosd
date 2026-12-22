@@ -223,7 +223,7 @@ func sameValue(a, b *yaml.Node) bool {
 	case yaml.ScalarNode:
 		return a.Value == b.Value
 	case yaml.SequenceNode:
-		return slices.EqualFunc(a.Content, b.Content, sameValue)
+		return slices.EqualFunc(a.Content, b.Content, sameElement)
 	case yaml.MappingNode:
 		// A key whose value is nothing is the same as no key.
 		for i := 0; i+1 < len(a.Content); i += 2 {
@@ -237,6 +237,27 @@ func sameValue(a, b *yaml.Node) bool {
 			}
 		}
 		return true
+	}
+	return false
+}
+
+// sameElement is sameValue for two elements of a list. There an empty map
+// can be the choice the element makes: Talos seals a disk's key by what
+// `tpm: {}` or `nodeID: {}` names. Two elements that each hold an empty map
+// under a name the other lacks are two choices, not the same nothing.
+func sameElement(a, b *yaml.Node) bool {
+	if a.Kind == yaml.MappingNode && b.Kind == yaml.MappingNode && choosesBeside(a, b) && choosesBeside(b, a) {
+		return false
+	}
+	return sameValue(a, b)
+}
+
+// choosesBeside says whether a holds an empty map under a name b lacks.
+func choosesBeside(a, b *yaml.Node) bool {
+	for i := 0; i+1 < len(a.Content); i += 2 {
+		if v := a.Content[i+1]; v.Kind == yaml.MappingNode && len(v.Content) == 0 && valueAt(b, a.Content[i].Value) == nil {
+			return true
+		}
 	}
 	return false
 }

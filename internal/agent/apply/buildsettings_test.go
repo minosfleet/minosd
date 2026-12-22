@@ -130,6 +130,29 @@ var settingsOwner = map[string]string{
 	"1.14": "machine:\n  certSANs: [owner.example]\n  sysctls:\n    net.core.somaxconn: \"4096\"\n---\napiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  minosd.io/own: x\n",
 }
 
+// Settings that seal a disk by another kind of key are a change, compared
+// and built: an empty map names the kind (`tpm: {}`, `nodeID: {}`).
+func TestBuildSettingsOfAnotherKindOfDiskKeyIsAChange(t *testing.T) {
+	for name, doc := range map[string]string{
+		"a volume's document": "apiVersion: v1alpha1\nkind: VolumeConfig\nname: STATE\nencryption:\n  provider: luks2\n  keys:\n    - slot: 0\n      KEY: {}\n",
+		"the machine's field": "machine:\n  systemDiskEncryption:\n    state:\n      provider: luks2\n      keys:\n        - slot: 0\n          KEY: {}\n",
+	} {
+		cp, w := settingsMachines(t, "1.14", "", strings.ReplaceAll(doc, "KEY", "nodeID"))
+		text := importedSettings(t, "1.14", cp, w)
+		if _, why := settingsWantOf(t, "1.14", "", machineLayer(text), cp, w).build(w, tags["1.14"], nil); why != ReasonNoChange {
+			t.Errorf("%s: the machine's own settings give %q", name, why)
+		}
+		out, why := settingsWantOf(t, "1.14", "", machineLayer(replaceOnce(t, text, "nodeID: {}", "tpm: {}")), cp, w).build(w, tags["1.14"], livelist.Words)
+		if why != "" {
+			t.Errorf("%s: a key by the TPM is not built: %q", name, why)
+			continue
+		}
+		if !bytes.Contains(out, []byte("tpm: {}")) || bytes.Contains(out, []byte("nodeID: {}")) {
+			t.Errorf("%s: the build does not hold the TPM's key alone", name)
+		}
+	}
+}
+
 // A machine's own settings, as the import sends them, build no change on
 // both lines and both roles: the base with the settings is the machine
 // (the fixpoint), its secrets and the images upgrades own included.
