@@ -315,18 +315,14 @@ func writeReport(ctx context.Context, q store.Queries, in reportIn, paths string
 			return false, nil, err
 		}
 		// A path that does not match a new version was made to differ by the
-		// save, unless the agent says the machine held another value there
-		// at its last comparison, and no apply wrote to the cluster since.
+		// save, unless the agent says the machine held another value there at
+		// its last comparison. The agent knows which machines it wrote to
+		// since; the hub knows of requests only, and one that was refused
+		// because of the change must not hide it.
 		moved := false
-		if !same && hasLast && last.ClusterID == in.clusterID && len(in.moved) > 0 {
-			wrote, err := appliedSince(ctx, q, in.clusterID, last.ReportedAt)
-			if err != nil {
+		if len(in.moved) > 0 {
+			if paths, moved, err = markPaths(paths, func(e server.IntentPathResult) bool { return in.moved[movedAt(e)] }); err != nil {
 				return false, nil, err
-			}
-			if !wrote {
-				if paths, moved, err = markPaths(paths, func(e server.IntentPathResult) bool { return in.moved[movedAt(e)] }); err != nil {
-					return false, nil, err
-				}
 			}
 		}
 		// The same differences with other values: the machine was changed

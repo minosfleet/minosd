@@ -20,7 +20,7 @@ func TestNamesExtraFollowsConfigImport(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := string(b)
-	for _, use := range []string{"NamesExtra: namesExtraOf(o.configImport)", "newEngine(log, namesExtraOf(o.configImport))"} {
+	for _, use := range []string{"NamesExtra: namesExtraOf(o.configImport)", "newEngine(log, namesExtraOf(o.configImport), memory)"} {
 		if strings.Count(src, use) != 1 {
 			t.Errorf("main.go does not take %q from namesExtraOf once", use)
 		}

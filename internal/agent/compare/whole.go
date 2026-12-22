@@ -165,7 +165,7 @@ func (p *Pass) wholeMachine(ctx context.Context, r observe.TalosReader, addr str
 	if _, ok := allowlist.StringFormats[allowlist.FormatVersion](v.Tag); !ok {
 		return linkclient.IntentReport{}, "its version is not in the form of a Talos version"
 	}
-	was, since := p.Memory.of(addr)
+	was, since := p.Memory.begin(addr)
 	raw, err := r.MachineConfig(ctx, addr)
 	switch {
 	case err != nil:
@@ -214,8 +214,10 @@ func (p *Pass) wholeMachine(ctx context.Context, r observe.TalosReader, addr str
 	if err != nil {
 		return linkclient.IntentReport{}, "its configuration cannot be compared in the whole form"
 	}
-	changed := changedText(rendered, was.text, diffs, held)
-	p.Memory.read(addr, since, seen{text: text})
+	changed := make([]bool, len(diffs))
+	if p.Memory.read(addr, since, seen{text: text}) {
+		changed = changedText(rendered, was.text, diffs, held)
+	}
 	// Of every difference, those not named below too.
 	rep := linkclient.IntentReport{Machine: addr, TalosVersion: v.Tag, Whole: true, Reached: reached,
 		Values: valuesDigest(k, addr, HeldWhole(diffs, held))}

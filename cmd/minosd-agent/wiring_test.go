@@ -291,3 +291,34 @@ func TestTheLeaseHolderAsksTheAgent(t *testing.T) {
 		t.Fatalf("%d Lease holders built in the agent, want 1", found)
 	}
 }
+
+// The comparisons and the loop are given the one memory the engine has: with
+// another, or none, a change made by hand around a save is overwritten
+// unasked and nothing says so.
+func TestTheComparisonsShareOneMemory(t *testing.T) {
+	got := map[string]string{}
+	for _, w := range wiredFiles(t, ".") {
+		if w.name != "main.go" {
+			continue
+		}
+		ast.Inspect(w.f, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.CompositeLit:
+				for _, e := range n.Elts {
+					if kv, ok := e.(*ast.KeyValueExpr); ok && text(kv.Key) == "Memory" {
+						got[text(n.Type)] = text(kv.Value)
+					}
+				}
+			case *ast.CallExpr:
+				if calledName(n) == "newEngine" {
+					got["newEngine"] = text(n.Args[len(n.Args)-1])
+				}
+			}
+			return true
+		})
+	}
+	want := map[string]string{"compare.Pass": "memory", "run.Config": "memory", "newEngine": "memory"}
+	if !maps.Equal(got, want) {
+		t.Errorf("the memory is given to %v, want %v", got, want)
+	}
+}

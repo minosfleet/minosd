@@ -124,6 +124,7 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, pre
 			unlock()
 		}
 	}()
+	defer func() { e.forget(r) }()
 	r = MachineResult{Machine: tg.addr, ControlPlane: tg.controlPlane, State: Applying, Started: last.Started}
 	if r.Started.IsZero() {
 		r.Started = e.cfg.Now()

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/compare"
 	"github.com/minosfleet/minosd/internal/agent/livelist"
@@ -149,6 +150,11 @@ func TestARequestBeforeItsComparisonKeepsAChangeMadeOnTheMachine(t *testing.T) {
 	if got := hosts(c, r, Refused, ReasonChangedCompared); !slices.Equal(got, []string{"worker-c"}) || !bytes.Contains(w.stored, []byte("9000")) {
 		t.Fatalf("changed by hand, saved, applied at once: %v", outcome(c, r))
 	}
+	// The refusal loses nothing: the comparison after it names the change,
+	// and the next request is asked about it by the hub.
+	if got, _ := changedOf(t, p, c, other(in, "2048")); len(got) != 1 {
+		t.Errorf("the comparison after the refusal: changed on the machine: %v", got)
+	}
 	compared()
 	for _, v := range []string{"2048", "3072"} { // the second with no comparison after the first
 		r = run(other(in, v))
@@ -156,4 +162,91 @@ func TestARequestBeforeItsComparisonKeepsAChangeMadeOnTheMachine(t *testing.T) {
 			t.Fatalf("to %s: %v", v, outcome(c, r))
 		}
 	}
+}
+
+// A machine changed while it waited its turn is refused with nothing
+// written, and what is remembered of it stands: the next comparison names
+// the change.
+func TestAMachineRefusedInItsTurnIsStillRemembered(t *testing.T) {
+	t.Parallel()
+	c, in, _ := valuesCluster(t, "patches")
+	b, w := c.byHost("worker-b"), c.byHost("worker-c")
+	m := &compare.Memory{}
+	p := &compare.Pass{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Memory: m,
+		Open: func(ctx context.Context) (observe.TalosReader, error) { return c.open(ctx) }}
+	changedOf(t, p, c, in)
+	m.Taken(w.addr)
+	parts, err := compare.Parts(other(in, "2048"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := c.engineWith(t, &events{}, func(cfg *Config) { long(cfg); cfg.Memory = m })
+	r := e.RunBatched(context.Background(), parts, []string{b.addr, w.addr}, Batch{Acknowledged: livelist.Words}, func(context.Context) error {
+		if bytes.Contains(b.stored, []byte("2048")) {
+			w.byHand(t, "9000")
+		}
+		return nil
+	})
+	if got := hosts(c, r, Refused, ReasonChangedCompared); !slices.Equal(got, []string{"worker-c"}) || !slices.Equal(hosts(c, r, Confirmed, ""), []string{"worker-b"}) {
+		t.Fatalf("%v", outcome(c, r))
+	}
+	if got, _ := changedOf(t, p, c, other(in, "2048")); len(got) != 1 {
+		t.Errorf("the comparison after the refusal: changed on the machine: %v", got)
+	}
+}
+
+// A comparison that was running when an apply began can read a machine under
+// its try, and Talos may take the try back afterwards. What it read is not
+// remembered past the machine's step, or the owner would be asked about a
+// change nobody made.
+func TestATryTakenBackIsNoChangeMadeOnTheMachine(t *testing.T) {
+	t.Parallel()
+	c, in, _ := valuesCluster(t, "patches")
+	w := c.byHost("worker-c")
+	w.sickAfterTry = true
+	m := &compare.Memory{}
+	p := &compare.Pass{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Memory: m,
+		Open: func(ctx context.Context) (observe.TalosReader, error) { return c.open(ctx) }}
+	under := 0
+	changedOf(t, p, c, in)
+	m.Taken(w.addr)
+	e := c.engineWith(t, &events{}, func(cfg *Config) {
+		cfg.Memory = m
+		cfg.Sleep = func(ctx context.Context, d time.Duration) error {
+			if raw := readOf(t, c, w.addr); under == 0 && bytes.Contains(raw, []byte("1024")) {
+				under++
+				// A version saved meanwhile: what the try wrote is the agent's.
+				if got, _ := changedOf(t, p, c, other(in, "2048")); len(got) > 0 {
+					t.Errorf("what the try wrote is said to be a change made on the machine: %v", got)
+				}
+				m.Taken(w.addr)
+			}
+			return c.clock.Sleep(ctx, d)
+		}
+	})
+	parts, err := compare.Parts(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := e.RunBatched(context.Background(), parts, []string{w.addr}, Batch{Acknowledged: livelist.Words}, nil)
+	if got := hosts(c, r, RolledBack, ReasonGates); !slices.Equal(got, []string{"worker-c"}) || under != 1 {
+		t.Fatalf("%v; compared under the try %d times", outcome(c, r), under)
+	}
+	if got, _ := changedOf(t, p, c, other(in, "2048")); len(got) > 0 {
+		t.Errorf("the try taken back is said to be a change made on the machine: %v", got)
+	}
+}
+
+func readOf(t *testing.T, c *cluster, addr string) []byte {
+	t.Helper()
+	r, err := c.open(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	raw, err := r.MachineConfig(context.Background(), addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
 }
