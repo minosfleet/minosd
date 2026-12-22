@@ -6,11 +6,12 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useParams } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import MachineDetail from "./MachineDetail";
 import Machines from "./Machines";
+import { MachineLink } from "../ui/names";
 
 const api = "/api/v1alpha1";
 const seen = new Date().toISOString();
@@ -35,18 +36,24 @@ function json(body: unknown) {
   return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
 }
 
+function Linked() {
+  return <MachineLink id={useParams().id ?? ""} />;
+}
+
 function show(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
-  return render(
+  const page = render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/machines" element={<Machines />} />
+          <Route path="/link/:id" element={<Linked />} />
           <Route path="/machines/:id" element={<MachineDetail />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return { ...page, client };
 }
 
 beforeEach(() => {
@@ -61,6 +68,8 @@ beforeEach(() => {
       let m = /^\/api\/v1alpha1\/machines\/([^/]+)\/intent-report$/.exec(p);
       if (m) return json({ machineId: m[1], clusterId: "cl-1", hostname: "", comparison: "none", paths: [] });
       m = /^\/api\/v1alpha1\/machines\/([^/]+)$/.exec(p);
+      const failed = { "mc-removed": 404, "mc-unread": 503 }[m?.[1] ?? ""];
+      if (failed) return new Response(JSON.stringify({ title: "Failed", status: failed }), { status: failed, headers: { "Content-Type": "application/problem+json" } });
       if (m) return json(machines.find((x) => x.id === m?.[1]));
       return json({ items: [] });
     }),
@@ -96,6 +105,15 @@ describe("machines are named by their host names", () => {
     const old = await rowOf("10.0.0.9");
     expect(old["Name"]).toBe("10.0.0.9");
     expect(old["Addresses"]).toBe("10.1.0.9");
+  });
+
+  it("a link to one: gone when the hub no longer has it, its id when it was not read", async () => {
+    const removed = show("/link/mc-removed");
+    expect(await screen.findByText("gone")).toBeTruthy();
+    removed.unmount();
+    const { client } = show("/link/mc-unread");
+    await waitFor(() => expect(client.getQueryCache().getAll()[0]?.state.status).toBe("error"));
+    expect(screen.getByRole("link").textContent).toBe("mc-unread");
   });
 
   it("the machine's page: its name and its addresses", async () => {

@@ -387,7 +387,7 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
       ) : form.kind === "kept" ? (
         <KeptTarget target={form.target} machines={machines.data?.items ?? []} matched={base?.matched} />
       ) : (
-        <Target c={c} form={form} onForm={setForm} machines={machines.data?.items ?? []} ids={ids} />
+        <Target c={c} form={form} onForm={setForm} machines={machines.data?.items} unread={machines.isError ? "machines not read" : "…"} ids={ids} />
       )}
       <PatchText area={area} value={text} onChange={setText} onKeyDown={onKey} v={shown} rows={14} focus whole={whole} talosVersions={c.observed?.talosVersions} />
       <Said outcome={outcome} />
@@ -532,13 +532,14 @@ function KeptTarget({ target, machines, matched }: { target: IntentLayerTarget; 
 }
 
 /** The target of a layer opened from the Intent tab: a role, node labels, or one machine. */
-function Target({ c, form, onForm, machines, ids }: { c: Cluster; form: Exclude<Form, { kind: "kept" }>; onForm(f: Form): void; machines: TargetMachine[]; ids: string }) {
+function Target({ c, form, onForm, machines: read, unread, ids }: { c: Cluster; form: Exclude<Form, { kind: "kept" }>; onForm(f: Form): void; machines: TargetMachine[] | undefined; /** What a count says while the machines are not read. */ unread: string; ids: string }) {
+  const machines = read ?? [];
   const labelsBad = form.kind === "labels" && form.text.trim() !== "" && !parseLabels(form.text);
   const [q, setQ] = useState("");
   const ofRole = (r: MachineRole) => machines.filter((m) => m.role === r);
   const on = (k: (typeof KINDS)[number]) => form.kind === k.kind && (k.kind !== "role" || (form.kind === "role" && form.role === k.role));
   const sub = (k: (typeof KINDS)[number]) =>
-    k.kind === "role" ? plural(ofRole(k.role as MachineRole).length, "machine") : k.kind === "labels" ? "machines whose labels match" : "wins over the rest";
+    k.kind === "role" ? !read ? unread : plural(ofRole(k.role as MachineRole).length, "machine") : k.kind === "labels" ? "machines whose labels match" : "wins over the rest";
   const reached = form.kind === "role" ? ofRole(form.role) : form.kind === "machine" ? machines.filter((m) => m.id === form.machineId) : [];
   const found = q.trim() ? machines.filter((m) => [m.hostname, ...m.addresses].some((x) => x.toLowerCase().includes(q.trim().toLowerCase()))).slice(0, 8) : [];
   return (

@@ -417,6 +417,15 @@ describe("the Intent tab", () => {
     expect(screen.queryByRole("button", { name: "Add a patch…" })).toBeNull();
   });
 
+  it("does not count the machines of a role before they are read, nor when they are not", async () => {
+    failing = { "/machines": 503 };
+    hub();
+    show("/clusters/cl-a/intent/layers/new");
+    const role = await screen.findByRole("radio", { name: /^Workers/ });
+    await waitFor(() => expect(role.textContent).toBe("Workersmachines not read"));
+    expect(screen.queryByText("0 machines")).toBeNull();
+  });
+
   it("adds a layer for a role from its panel, and replaces one with its etag", async () => {
     // No layer for the workers yet: a new patch starts on them.
     layers = allLayers.filter((l) => (l.target as { role?: string }).role !== "worker");
@@ -542,6 +551,15 @@ describe("a machine's Patches tab", () => {
 describe("a machine's patches, when a read fails or the report counts fields it does not name", () => {
   const mine = (over: object) => ({ machineId: "mc-2", clusterId: "cl-a", hostname: "alpha-w-001", comparison: "current", intentVersion: 4, talosVersion: "v1.14.5", reportedAt: now, paths: [], ...over });
   const text = { position: 1, document: "v1alpha1", path: "machine.time.servers", matches: 1, differs: 0, absent: 0, invalid: 0, notCompared: 0 };
+
+  it("says the comparison was not read, not that the agent has made none", async () => {
+    failing = { "/machines/mc-2/intent-report": 503 };
+    hub();
+    show("/machines/mc-2/patches");
+    expect(await screen.findByText("The comparison was not read: the hub answered 503.")).toBeTruthy();
+    expect(screen.getByText("Comparison not read")).toBeTruthy();
+    expect(screen.queryByText(/not compared this machine yet|Not compared yet/)).toBeNull();
+  });
 
   it("says the patches were not read, not that none reaches the machine", async () => {
     layersOnly = true;

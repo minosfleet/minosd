@@ -84,6 +84,8 @@ function MachinePatches({ m, c, onPatch }: { m: Machine; c: Cluster; onPatch(): 
       <p className="stl mp-s">
         {read.state === "none" ? (
           <b>No configuration yet</b>
+        ) : !r ? (
+          <b>{report.isError ? "Comparison not read" : "Loading…"}</b>
         ) : !st ? (
           <b>Not compared yet</b>
         ) : worst === "matches" ? (
@@ -175,7 +177,15 @@ function MachinePatches({ m, c, onPatch }: { m: Machine; c: Cluster; onPatch(): 
             <>
               <h2 id="mi-h">Against the declared configuration</h2>
               <p className="cl-note">
-                <Status tone="off" word="not compared" /> The agent has not compared this machine yet.
+                {r ? (
+                  <>
+                    <Status tone="off" word="not compared" /> The agent has not compared this machine yet.
+                  </>
+                ) : report.isError ? (
+                  `The comparison was not read: ${failure(report.error)}.`
+                ) : (
+                  "Loading…"
+                )}
               </p>
             </>
           )}

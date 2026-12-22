@@ -79,7 +79,7 @@ export function MachineLink({ id, hostnames }: { id: string; hostnames?: Map<str
   const name = known ?? q.data?.hostname;
   return (
     <Link className="cl" to={`/machines/${id}`} title={name ? undefined : id}>
-      {name ?? <span className="mono dim">{q.isError ? "gone" : id}</span>}
+      {name ?? <span className="mono dim">{q.error instanceof ApiError && q.error.status === 404 ? "gone" : id}</span>}
     </Link>
   );
 }
