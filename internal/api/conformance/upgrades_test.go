@@ -826,7 +826,7 @@ func upgradeRequestOf(t *testing.T, h *harness, clusterID string) client.Upgrade
 	if err := h.srv.SetAgentUpgrades(clusterID, true); err != nil {
 		t.Fatal(err)
 	}
-	r, err := h.c.CreateUpgradeRequestWithResponse(context.Background(), clusterID, nil, client.UpgradeRequestCreate{Kind: client.UpgradeKindTalos, ToVersion: "v1.14.7"})
+	r, err := h.c.CreateUpgradeRequestWithResponse(context.Background(), clusterID, nil, client.UpgradeRequestCreate{Kind: client.UpgradeKindTalos, ToVersion: "v1.14.7", AllowTwoControlPlanes: ptr(true)})
 	if err != nil {
 		t.Fatal(err)
 	}
