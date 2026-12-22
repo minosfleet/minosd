@@ -207,7 +207,10 @@ func (s *SignIn) refreshOnce(ctx context.Context, p *heldPerson, gen uint64, ref
 			offline := p.offline
 			s.mem.mu.Unlock()
 			if !offline {
-				s.rotate(p, gen, "") // the sessions keep their ID tokens, for the sign-out
+				// The sessions keep their ID tokens, for the sign-out.
+				if !s.rotate(p, gen, "") {
+					return refreshDropped, "", nil // a sign-in came meanwhile: its token is held
+				}
 				return refreshForgotten, "invalid_grant on a refresh token got without offline_access", args
 			}
 			return s.dropGroups(p, gen, "invalid_grant", args)
