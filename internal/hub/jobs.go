@@ -37,6 +37,10 @@ type Jobs struct {
 	SessionIdle    time.Duration
 	IdempotencyTTL time.Duration
 
+	// EmptyLog, when set, is called after every sweep: it takes what was
+	// dropped out of the log the store keeps next to its file.
+	EmptyLog func(context.Context) error
+
 	// OnFinished, when set, is told of every operation that finished.
 	OnFinished func(kind, state string)
 
@@ -204,5 +208,10 @@ func (j *Jobs) sweep(ctx context.Context) {
 	// So does an upgrade request.
 	if err := apiserver.SweepUpgradeRequests(ctx, j.Store, j.Audit, j.Events, 0, j.ApplyLost, t); err != nil && ctx.Err() == nil {
 		j.Log.ErrorContext(ctx, "upgrade requests that waited too long could not be ended", "error", err.Error())
+	}
+	if j.EmptyLog != nil {
+		if err := j.EmptyLog(ctx); err != nil && ctx.Err() == nil {
+			j.Log.WarnContext(ctx, "the store's log could not be emptied: what was dropped stays in it until the next sweep", "error", err.Error())
+		}
 	}
 }

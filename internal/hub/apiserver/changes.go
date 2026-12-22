@@ -14,7 +14,8 @@ import (
 // changesBatch is how many changes of a cluster are read from the store at a
 // time. A cluster keeps MaxChangesKept of them, so a list of the fleet's
 // never holds them all: it walks each cluster's in its order, a batch at a
-// time, and keeps the page.
+// time, and keeps the page. Changes of one time are read together, all of
+// them: at most what one snapshot reported.
 const changesBatch = 100
 
 // eachChange calls fn with the changes of a cluster in the order of from,

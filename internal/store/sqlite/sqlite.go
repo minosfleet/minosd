@@ -45,6 +45,10 @@ type Store struct {
 
 var _ store.Store = (*Store)(nil)
 
+// busyTimeout is how long a statement waits for a lock another connection
+// holds.
+const busyTimeout = 5 * time.Second
+
 // dsn builds the connection string of the file at path. The driver runs the
 // pragmas on every connection a pool opens, so a connection that replaces a
 // broken one gets them too.
@@ -62,10 +66,11 @@ var _ store.Store = (*Store)(nil)
 // secure_delete makes the writer overwrite with zeros what it deletes. The
 // hub promises to drop some values, those of a config import after an hour
 // among them; without it they stay in the free pages of the file, and in
-// every backup of it, until something else is written there.
+// every backup of it, until something else is written there. The write-ahead
+// log keeps what was written before: EmptyLog takes that away.
 func dsn(path string, readOnly bool) string {
 	q := url.Values{}
-	q.Add("_pragma", "busy_timeout(5000)")
+	q.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", busyTimeout.Milliseconds()))
 	q.Add("_pragma", "foreign_keys(1)")
 	q.Add("_pragma", "synchronous(FULL)")
 	q.Add("_pragma", "fullfsync(1)")
@@ -188,6 +193,36 @@ func (s *Store) Write(ctx context.Context, fn func(store.Queries) error) error {
 	}
 	if err != nil {
 		return fmt.Errorf("sqlite: commit: %w", err)
+	}
+	return nil
+}
+
+// emptyLogWait is how long EmptyLog, which holds the writer, waits for the
+// reads that still need the log.
+const emptyLogWait = 500 * time.Millisecond
+
+// EmptyLog folds the write-ahead log into the database file and cuts it to
+// nothing. SQLite does the first by itself as the log grows and never the
+// second while the store is open, so what was deleted and overwritten in
+// the file stays readable in the log. A read in progress that needs the log
+// keeps it as it is, which is no error: the next call finds it.
+func (s *Store) EmptyLog(ctx context.Context) error {
+	conn, err := s.write.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("sqlite: empty the log: %w", err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, fmt.Sprintf("PRAGMA busy_timeout(%d)", emptyLogWait.Milliseconds())); err != nil {
+		return fmt.Errorf("sqlite: empty the log: %w", err)
+	}
+	// The connection is the writer's only one: it gets its own wait back
+	// also when ctx has ended.
+	defer func() {
+		_, _ = conn.ExecContext(context.WithoutCancel(ctx), fmt.Sprintf("PRAGMA busy_timeout(%d)", busyTimeout.Milliseconds()))
+	}()
+	var busy, frames, folded int
+	if err := conn.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &frames, &folded); err != nil {
+		return fmt.Errorf("sqlite: empty the log: %w", err)
 	}
 	return nil
 }

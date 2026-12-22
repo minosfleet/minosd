@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/minosfleet/minosd/internal/store"
 	"github.com/minosfleet/minosd/internal/store/storetest"
@@ -134,8 +135,8 @@ func TestConnectionSettings(t *testing.T) {
 }
 
 // TestDroppedValuesLeaveTheFile: the values of a config import that expired
-// are gone from the database file, and so from a backup of it, and not only
-// from what the store answers.
+// are gone from the database file and from the write-ahead log next to it,
+// and so from any copy of them, and not only from what the store answers.
 func TestDroppedValuesLeaveTheFile(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "minosd.db")
@@ -148,16 +149,21 @@ func TestDroppedValuesLeaveTheFile(t *testing.T) {
 	imp := store.ConfigImport{ID: "ci-1", ClusterID: "cl-1", State: "pending", Machines: "[]", RequestedByKind: "user", CreatedAt: 1}
 	held := func() int {
 		t.Helper()
-		// The write-ahead log is folded into the file first, as the hub
-		// does as it goes and when it stops.
-		if _, err := s.write.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+		n := 0
+		for _, f := range []string{path, path + "-wal"} {
+			b, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			n += bytes.Count(b, []byte(text))
+		}
+		return n
+	}
+	emptyLog := func() {
+		t.Helper()
+		if err := s.EmptyLog(ctx); err != nil {
 			t.Fatal(err)
 		}
-		b, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return bytes.Count(b, []byte(text))
 	}
 	if err := s.Write(ctx, func(q store.Queries) error {
 		if err := q.InsertCluster(ctx, store.Cluster{ID: "cl-1", Name: "one", AttachmentState: "connected", Etag: "e"}); err != nil {
@@ -173,6 +179,7 @@ func TestDroppedValuesLeaveTheFile(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	emptyLog()
 	if held() == 0 {
 		t.Fatal("the values are not found in the file while they are kept: the test sees nothing")
 	}
@@ -185,8 +192,33 @@ func TestDroppedValuesLeaveTheFile(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// A read that began before keeps the log it needs, and the call does
+	// not wait for its end; the next one empties the log.
+	if err := s.Read(ctx, func(q store.Queries) error {
+		if _, err := q.ListClusters(ctx); err != nil {
+			return err
+		}
+		if err := s.Write(ctx, func(q store.Queries) error {
+			return q.InsertCluster(ctx, store.Cluster{ID: "cl-2", Name: "two", AttachmentState: "connected", Etag: "e"})
+		}); err != nil {
+			return err
+		}
+		began := time.Now()
+		emptyLog()
+		if took := time.Since(began); took > busyTimeout/2 {
+			t.Errorf("a read in progress held the writer for %s", took)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	emptyLog()
 	if n := held(); n != 0 {
-		t.Errorf("the file still holds the expired values, %d times", n)
+		t.Errorf("the store's files still hold the expired values, %d times", n)
+	}
+	var wait string
+	if err := s.write.QueryRowContext(ctx, "PRAGMA busy_timeout").Scan(&wait); err != nil || wait != "5000" {
+		t.Errorf("the writer waits %s ms for a lock after the log was emptied (%v), want 5000", wait, err)
 	}
 }
 
