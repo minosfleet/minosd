@@ -35,3 +35,9 @@ the console sent the owner to check pods that were running.
 - An older agent says nothing, and its cluster still ages into offline.
 - A stand scenario blinds the agent with a Talos ingress rule on port
   50000 and holds the hub to connected with a reason.
+
+Later: 2026-12-22: `readFailed` is also said when the cluster was read and
+its snapshot cannot reach the hub's view: refused by the hub for its size or
+its content, or not sent because one object is larger than a chunk. The
+agent's log says which. The word is said once a period until the hub takes
+a snapshot.
