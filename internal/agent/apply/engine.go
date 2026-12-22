@@ -1524,6 +1524,9 @@ func (e *Engine) machine(ctx context.Context, tg target, cps []target, w want, p
 		if pods, why = e.restarting(ctx, t, tg, before, sent); why != "" {
 			return refuse(StepReadAgain, why)
 		}
+		// Noted right before the try is sent: a takeover counts the try's
+		// window from this step's time (lastTry), so nothing may move it
+		// past the send.
 		e.note(tg.addr, LogStep{Kind: StepReadAgain, Outcome: OutcomeDone})
 		tw = e.timingFor(pods, settle)
 		if try == 0 && settle > DefaultSettle {

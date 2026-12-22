@@ -138,6 +138,10 @@ type cluster struct {
 	// takeover.
 	abandon context.CancelCauseFunc
 	tried   time.Time
+	// slowTry is how long the answer of a try takes once Talos runs it;
+	// keeps are the times of the applies that keep, in order.
+	slowTry time.Duration
+	keeps   []time.Time
 	windows []time.Duration // the window of every try, in order
 	apiDown bool            // the Kubernetes API refuses the agent while a try runs
 	// blind: while a try runs the agent lists only the machine under it
@@ -537,11 +541,13 @@ func (f *fake) Apply(_ context.Context, a string, cfg []byte, mode Mode, window 
 		n.activeVersion++
 		n.tryUntil = f.c.clock.Now().Add(window)
 		f.c.tried = f.c.clock.Now()
+		f.c.clock.Sleep(context.Background(), f.c.slowTry) //nolint:errcheck // the test's clock
 		if !n.staleStatus {
 			// The kubelet restarts the static pods; their statuses change.
 			n.podVersion += 2
 		}
 	case ModeNoReboot:
+		f.c.keeps = append(f.c.keeps, f.c.clock.Now())
 		n.active, n.stored = cfg, cfg
 		n.activeVersion++
 		n.keptRes = true
