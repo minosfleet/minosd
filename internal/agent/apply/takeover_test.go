@@ -637,6 +637,37 @@ func TestATakeoverCalledOffWhileATryGoesBack(t *testing.T) {
 	}
 }
 
+// However many sessions take a rollout over, a machine is run again once:
+// the second session is gone while it waits for the try to go back, the
+// third right after it tried again, and the fourth comes too late to judge
+// that try.
+func TestAChainOfTakeoversTriesAMachineTwiceAtMost(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	c, r := lateTakeover(t, ctx, &events{}, func(*cluster) error { return nil }, func(c *cluster) {
+		if c.clock.Now().Sub(c.tried) > 100*time.Second {
+			cancel(ErrAbandoned)
+		}
+	})
+	left := func(r Report) []MachineResult {
+		last := r.Machines
+		lagging(c, last, "worker-b")
+		last[2].State, last[2].Reason, last[2].Steps = Pending, "", nil
+		return last
+	}
+	third, gone := context.WithCancelCause(context.Background())
+	defer gone(nil)
+	c.abandon, c.cancelAt = gone, len(c.applies)+1
+	r = defaults(t, c, third, left(r))
+	c.abandon, c.cancelAt = nil, 0
+	twice := []string{"cp-a try", "cp-a no-reboot", "worker-b try", "worker-b try"}
+	wantApplies(t, c, twice...)
+	c.clock.Sleep(context.Background(), time.Minute) //nolint:errcheck // the test's clock
+	r = defaults(t, c, context.Background(), left(r))
+	wantOutcome(t, c, r, "cp-a confirmed", "worker-b rolledBack windowExpired", "worker-c skipped halted")
+	wantApplies(t, c, twice...)
+}
+
 // A machine that is not run again after the wait is said to be back only
 // when it holds what it held before the try. Someone else's configuration,
 // kept during the wait, is said to be that, also when nothing was kept
@@ -816,6 +847,7 @@ func TestAHaltedTakeoverAsksBeforeItKeepsATry(t *testing.T) {
 			c := newCluster(t, "1.13", "cp", "worker", "worker")
 			c.byHost("worker-b").keptRes = true
 			_, last := abandonedAt(t, c, 3)
+			lagging(c, last, "cp-a") // two machines to judge
 			c.byHost("worker-c").failReadsFrom = c.byHost("worker-c").reads + 1
 			asked := 0
 			r := batched(t, c, Batch{Last: last}, func(context.Context) error { asked++; return tc.answer })
