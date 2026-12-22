@@ -287,6 +287,23 @@ func (l *ImportLink) Reading(ctx context.Context, q store.Queries, clusterID str
 	return r != nil, err
 }
 
+// Refused ends the import id failed readRefused when it is reading in the
+// session of epoch: the link refused its read as often as the agent sends
+// one, so nothing more of it comes.
+func (l *ImportLink) Refused(ctx context.Context, q store.Queries, clusterID string, epoch int64, id string, now time.Time) (func(), error) {
+	b := &events.Batch{}
+	r, err := l.readingRow(ctx, q, clusterID, epoch, id, now)
+	if err != nil || r == nil {
+		return l.announce(b), err
+	}
+	r.State, r.Failure = string(server.ConfigImportStateFailed), store.NullString(ptr(string(server.ConfigImportFailureReadRefused)))
+	if _, err := q.UpdateConfigImport(ctx, *r); err != nil {
+		return nil, err
+	}
+	b.Publish(server.ResourceKindConfigImport, r.ID, server.Updated, clusterID)
+	return l.announce(b), nil
+}
+
 // readingRow reads the import id of the cluster when it is reading in the
 // session of epoch, or nil.
 func (l *ImportLink) readingRow(ctx context.Context, q store.Queries, clusterID string, epoch int64, id string, now time.Time) (*store.ConfigImport, error) {

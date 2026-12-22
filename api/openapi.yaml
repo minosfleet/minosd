@@ -11016,6 +11016,7 @@ components:
         - agentLost
         - noMachineRead
         - tooLarge
+        - readRefused
       description: Why a config import failed. New values may be added; a client shows the detail for one it does not know.
       x-enum-varnames:
         - ConfigImportFailureImportForbidden
@@ -11023,6 +11024,7 @@ components:
         - ConfigImportFailureAgentLost
         - ConfigImportFailureNoMachineRead
         - ConfigImportFailureTooLarge
+        - ConfigImportFailureReadRefused
     ConfigImportKept:
       type: object
       required:

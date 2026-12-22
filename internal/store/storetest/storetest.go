@@ -920,6 +920,14 @@ func Run(t *testing.T, d Dialect) {
 		if err := s.Write(ctx, func(q store.Queries) error { _, err := q.UpdateConfigImport(ctx, failed); return err }); err == nil {
 			t.Error("failed without a failure was written")
 		}
+		failed.Failure = store.NullString(new("noSuchFailure"))
+		if err := s.Write(ctx, func(q store.Queries) error { _, err := q.UpdateConfigImport(ctx, failed); return err }); err == nil {
+			t.Error("a failure off the list was written")
+		}
+		for _, why := range []string{"importForbidden", "agentTooOld", "agentLost", "noMachineRead", "tooLarge", "readRefused"} {
+			failed.Failure = store.NullString(&why)
+			write(t, s, func(q store.Queries) error { _, err := q.UpdateConfigImport(ctx, failed); return err })
+		}
 		pending := imp("ci-19", 119)
 		pending.Reading = sql.NullString{String: "x", Valid: true}
 		if err := s.Write(ctx, func(q store.Queries) error { _, err := q.UpdateConfigImport(ctx, pending); return err }); err == nil {

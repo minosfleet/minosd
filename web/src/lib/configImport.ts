@@ -9,4 +9,5 @@ export const failureWords: Record<ConfigImportFailure, string> = {
   agentLost: "The agent stopped answering before it sent the read.",
   noMachineRead: "No machine could be read.",
   tooLarge: "The configuration is larger than the hub takes.",
+  readRefused: "The hub refused the agent's read twice; its log names the rule.",
 };

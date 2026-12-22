@@ -2,6 +2,7 @@ package link
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"net/http"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/minosfleet/minosd/internal/link/content"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/pki"
@@ -34,6 +36,15 @@ type fakeImports struct {
 	unknown bool
 	// offer is given at every poll.
 	offer *linkv1alpha1.ConfigImportOffer
+	// refuses makes every read refused for what it carries.
+	refuses bool
+	// refused are the imports ended because their reads were.
+	refused []string
+}
+
+func (f *fakeImports) Refused(_ context.Context, _ store.Queries, _ string, _ int64, request string, _ time.Time) (func(), error) {
+	f.refused = append(f.refused, request)
+	return nil, nil
 }
 
 func (f *fakeImports) Reading(_ context.Context, _ store.Queries, _ string, _ int64, request string, _ time.Time) (bool, error) {
@@ -53,6 +64,9 @@ func (f *fakeImports) Offer(context.Context, store.Queries, string, int64, time.
 func (f *fakeImports) Result(_ context.Context, _ store.Queries, _ string, _ int64, _ string, machines []*linkv1alpha1.ConfigImportMachine, _ bool, _ time.Time) (func(context.Context, store.Queries) (bool, func(), error), error) {
 	if f.judging != nil {
 		f.judging()
+	}
+	if f.refuses {
+		return nil, fmt.Errorf("a read of the test: %w", content.ErrRefused)
 	}
 	return func(context.Context, store.Queries) (bool, func(), error) {
 		if f.unknown {
@@ -250,6 +264,42 @@ func TestAReadThatEndsTooLargeHoldsNothing(t *testing.T) {
 		if s.server.importReads.bytes != 0 || len(s.server.importReads.by) != 0 {
 			t.Errorf("%s: after the end too large the hub holds %d bytes of %d reads", name, s.server.importReads.bytes, len(s.server.importReads.by))
 		}
+	}
+}
+
+// The agent sends a read the hub refuses twice and no more, so at the
+// second refusal the import ends. A pool full of other clusters' reads is
+// no refusal: the answer says to try later, and nothing is counted.
+func TestAnImportWhoseReadIsRefusedTwiceEnds(t *testing.T) {
+	s := newStand(t)
+	f := &fakeImports{refuses: true}
+	s.server.configImport = f
+	a, e := s.joined("cl-1", "s1")
+	s.server.importReads.bytes = maxConfigImportPending
+	for range importTries + 1 {
+		if _, err := s.importRead(a.id, e, "s1", "10.0.0.1", 1); connect.CodeOf(err) != connect.CodeUnavailable {
+			t.Fatalf("a read past the full pool: %v; want unavailable", err)
+		}
+	}
+	if len(f.refused) != 0 {
+		t.Fatal("a full pool ended the import")
+	}
+	s.server.importReads.bytes = 0
+	for i, want := range []int{0, 1} {
+		if _, err := s.importRead(a.id, e, "s1", "10.0.0.1", 1); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Fatalf("read %d: %v; want refused", i+1, err)
+		}
+		if len(f.refused) != want {
+			t.Fatalf("after refusal %d the imports ended are %v", i+1, f.refused)
+		}
+	}
+	if f.refused[0] != importID || len(s.server.importReads.refused) != 0 {
+		t.Errorf("ended %v; still counted %v", f.refused, s.server.importReads.refused)
+	}
+	// Another import begins at none.
+	var r importReads
+	if r.refusedAgain("cl-1", "ci-1") || r.refusedAgain("cl-1", "ci-2") || r.refusedAgain("cl-2", "ci-2") || !r.refusedAgain("cl-1", "ci-2") {
+		t.Error("the refusals of one import were counted for another")
 	}
 }
 

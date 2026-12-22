@@ -35,6 +35,9 @@ type ConfigImportHooks interface {
 	// the session of epoch, in the link's write transaction: the hub holds
 	// nothing of a read before it says so.
 	Reading(ctx context.Context, q store.Queries, clusterID string, epoch int64, request string, now time.Time) (bool, error)
+	// Refused ends the import request as refused when it is reading in the
+	// session of epoch: its read is not sent again.
+	Refused(ctx context.Context, q store.Queries, clusterID string, epoch int64, request string, now time.Time) (announce func(), err error)
 	// Result judges the agent's read of an import offered in the session
 	// of epoch, in a read transaction, and returns what keeps it in the
 	// write transaction: known is false when the cluster has no such
@@ -76,6 +79,42 @@ type importReads struct {
 	mu    sync.Mutex
 	bytes int
 	by    map[string]*importRead
+	// refused counts the refusals of each cluster's last refused import.
+	refused map[string]importRefusals
+}
+
+type importRefusals struct {
+	request string
+	times   int
+}
+
+// importTries is how often an agent sends the read of one import the hub
+// refuses (internal/agent/run).
+const importTries = 2
+
+// errImportPoolFull says that the reads of other clusters hold all the hub
+// keeps: the same read is taken later.
+var errImportPoolFull = errors.New("the hub holds too much of reads not yet whole")
+
+// refusedAgain counts a refusal of the cluster's import; it says that the
+// agent sends its read no more.
+func (r *importReads) refusedAgain(clusterID, request string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := r.refused[clusterID]
+	if n.request != request {
+		n = importRefusals{request: request}
+	}
+	n.times++
+	if n.times >= importTries {
+		delete(r.refused, clusterID)
+		return true
+	}
+	if r.refused == nil {
+		r.refused = map[string]importRefusals{}
+	}
+	r.refused[clusterID] = n
+	return false
 }
 
 type importRead struct {
@@ -163,7 +202,7 @@ func (r *importReads) add(clusterID string, epoch int64, request string, total i
 		return nil, errors.New("a read larger than the hub keeps")
 	}
 	if r.bytes+size > maxConfigImportPending {
-		return nil, errors.New("the hub holds too much of reads not yet whole")
+		return nil, errImportPoolFull
 	}
 	p.machines = append(p.machines, m)
 	p.bytes += size
@@ -371,11 +410,10 @@ func (s *Server) configImportRead(ctx context.Context, id pki.AgentIdentity, req
 	if !req.GetTooLarge() {
 		if whole, err = s.importReads.add(id.ClusterID, epoch, req.GetRequest(), int(req.GetTotal()), req.GetMachine(), now); err != nil {
 			s.importReads.dropOf(id.ClusterID, epoch)
-			s.refused(RefusedReport)
-			s.log.WarnContext(ctx, "link: a config import read was refused", "reason", string(RefusedReport), "cluster", id.ClusterID, "remote", remote, "rule", err.Error())
-			cerr := connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s", RefusedReport))
-			cerr.Meta().Set(RefusedHeader, string(RefusedReport))
-			return nil, cerr
+			if errors.Is(err, errImportPoolFull) {
+				return nil, s.unavailable(ctx, "a config import read could not be held", id.ClusterID, remote, err)
+			}
+			return nil, s.importRefused(ctx, id, req, remote, now, err)
 		}
 	}
 	// The read is judged before the write transaction: the parse of every
@@ -410,11 +448,7 @@ func (s *Server) configImportRead(ctx context.Context, id pki.AgentIdentity, req
 	switch {
 	case isReadRefusal(err):
 		s.importReads.dropOf(id.ClusterID, epoch)
-		s.refused(RefusedReport)
-		s.log.WarnContext(ctx, "link: a config import read was refused", "reason", string(RefusedReport), "cluster", id.ClusterID, "remote", remote, "rule", err.Error())
-		cerr := connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s", RefusedReport))
-		cerr.Meta().Set(RefusedHeader, string(RefusedReport))
-		return nil, cerr
+		return nil, s.importRefused(ctx, id, req, remote, now, err)
 	case err != nil:
 		s.importReads.dropOf(id.ClusterID, epoch)
 		return nil, s.unavailable(ctx, "a config import read could not be kept", id.ClusterID, remote, err)
@@ -445,6 +479,36 @@ func (s *Server) configImportRead(ctx context.Context, id pki.AgentIdentity, req
 		s.log.InfoContext(ctx, "link: the cluster's agent sent a config import read", "cluster", id.ClusterID, "request", req.GetRequest(), "machines", len(whole), "tooLarge", req.GetTooLarge(), "remote", remote)
 	}
 	return &linkv1alpha1.ConfigImportReadResponse{Reply: &linkv1alpha1.ConfigImportReadResponse_Taken{Taken: &linkv1alpha1.ConfigImportReadTaken{}}}, nil
+}
+
+// importRefused answers a read the hub does not take. The agent sends the
+// read of one import importTries times and no more, whatever its version:
+// at the last of them the import ends, instead of waiting for a read that
+// does not come.
+func (s *Server) importRefused(ctx context.Context, id pki.AgentIdentity, req *linkv1alpha1.ConfigImportReadRequest, remote string, now time.Time, why error) error {
+	s.refused(RefusedReport)
+	s.log.WarnContext(ctx, "link: a config import read was refused", "reason", string(RefusedReport), "cluster", id.ClusterID, "request", req.GetRequest(), "remote", remote, "rule", why.Error())
+	if s.importReads.refusedAgain(id.ClusterID, req.GetRequest()) {
+		var announce func()
+		err := s.store.Write(ctx, func(q store.Queries) (err error) {
+			announce = nil
+			refusal, fenced, _, err := s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream())
+			if err != nil || refusal != "" || fenced {
+				return err
+			}
+			announce, err = s.configImport.Refused(ctx, q, id.ClusterID, int64(req.GetEpoch()), req.GetRequest(), now)
+			return err
+		})
+		if err != nil {
+			// The import then ends when its time does.
+			s.log.ErrorContext(ctx, "link: a config import whose read was refused could not be ended", "cluster", id.ClusterID, "request", req.GetRequest(), "error", err.Error())
+		} else if announce != nil {
+			announce()
+		}
+	}
+	cerr := connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s", RefusedReport))
+	cerr.Meta().Set(RefusedHeader, string(RefusedReport))
+	return cerr
 }
 
 // isReadRefusal says that a hook refused a read that does not fit its

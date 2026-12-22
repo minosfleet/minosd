@@ -1116,6 +1116,7 @@ const (
 	ConfigImportFailureAgentTooOld     ConfigImportFailure = "agentTooOld"
 	ConfigImportFailureImportForbidden ConfigImportFailure = "importForbidden"
 	ConfigImportFailureNoMachineRead   ConfigImportFailure = "noMachineRead"
+	ConfigImportFailureReadRefused     ConfigImportFailure = "readRefused"
 	ConfigImportFailureTooLarge        ConfigImportFailure = "tooLarge"
 )
 
@@ -1129,6 +1130,8 @@ func (e ConfigImportFailure) Valid() bool {
 	case ConfigImportFailureImportForbidden:
 		return true
 	case ConfigImportFailureNoMachineRead:
+		return true
+	case ConfigImportFailureReadRefused:
 		return true
 	case ConfigImportFailureTooLarge:
 		return true

@@ -46,5 +46,5 @@ applied ([0158](0158-the-whole-form-is-applied.md)).
 Later: 2026-12-22: SQLite's files hold none of what is dropped after some
 minutes; PostgreSQL keeps it until its vacuum.
 
-Later: 2026-12-22: an import still reading is given again in its session,
-and its read begins anew.
+Later: 2026-12-22: an import still reading is given again in its session;
+a read refused twice ends it.
