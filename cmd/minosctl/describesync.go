@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -457,6 +458,9 @@ func runDescribePull(ctx context.Context, args []string, stdout, stderr io.Write
 	fs.StringVar(&out, "out", "", "the `directory` to write the files to")
 	fs.BoolVar(&force, "force", false, "replace files in the directory that the last pull did not write as they are")
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 	fail := commandFail("describe pull", stderr)
@@ -629,6 +633,9 @@ func runDescribePush(ctx context.Context, args []string, stdout, stderr io.Write
 	fs.BoolVar(&force, "force", false, "replace the hub's description whatever version it is; on the first push of an export, the intent whatever version it is")
 	fs.BoolVar(&replaceIntent, "replace-intent", false, "on the first push, replace the cluster's intent written apart from a description")
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 	fail := commandFail("describe push", stderr)
@@ -841,6 +848,9 @@ func runDescribeDelete(ctx context.Context, args []string, stdout, stderr io.Wri
 	fs.StringVar(&clusterID, "cluster-id", "", "the cluster `ID`")
 	fs.Int64Var(&version, "version", 0, "the description's `version` to delete, as describe pull or the console shows it")
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 	fail := commandFail("describe delete", stderr)
