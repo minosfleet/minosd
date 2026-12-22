@@ -14,16 +14,21 @@ import (
 // who made it differ, the save or the machine; the memory does.
 //
 // It is of one session: another agent may have compared, or applied, since.
-// A machine an apply writes to is forgotten, so that what the apply wrote
-// is not taken for a change made on the machine.
+// A machine an apply writes to is forgotten before the write and when its
+// step ends, so that neither what the apply wrote nor what Talos took back
+// is taken for a change made on the machine.
 type Memory struct {
 	mu sync.Mutex
 	// fresh are the reads of the comparisons not yet taken by the hub.
 	fresh, kept map[string]seen
-	// dropped counts Forget and Clear: a read begun before one of them is
-	// not remembered, for the machine may have been written to since.
-	dropped uint64
+	// clears counts Clear, and drops Forget by machine: a read begun before
+	// one of them says nothing of who changed the machine.
+	clears uint64
+	drops  map[string]uint64
 }
+
+// begun is when a read of a machine began, in the memory's own count.
+type begun struct{ clears, drops uint64 }
 
 // seen is a read in the terms of the form it was compared in: the documents
 // for an intent of patches (machineIn's), else the text (intent.ReadWhole).
@@ -32,32 +37,36 @@ type seen struct {
 	text string
 }
 
-// read remembers a comparison's read of a machine; since is what of gave
-// before the machine was read.
-func (m *Memory) read(addr string, since uint64, s seen) {
+// read remembers a comparison's read of a machine that began at since. It
+// says whether the read stands: not when an apply wrote to the machine, or
+// a session began, meanwhile.
+func (m *Memory) read(addr string, since begun, s seen) bool {
 	if m == nil {
-		return
+		return false
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.dropped != since {
-		delete(m.fresh, addr)
-		return
+	if since != (begun{m.clears, m.drops[addr]}) {
+		return false
 	}
 	if m.fresh == nil {
 		m.fresh = map[string]seen{}
 	}
 	m.fresh[addr] = s
+	return true
 }
 
-// of is what is remembered of a machine, and the count read is given.
-func (m *Memory) of(addr string) (seen, uint64) {
+// begin is what is remembered of a machine as a comparison begins to read
+// it. The last read the hub did not take is dropped: this one's report
+// may be taken without a read of its own.
+func (m *Memory) begin(addr string) (seen, begun) {
 	if m == nil {
-		return seen{}, 0
+		return seen{}, begun{}
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.kept[addr], m.dropped
+	delete(m.fresh, addr)
+	return m.kept[addr], begun{m.clears, m.drops[addr]}
 }
 
 // Taken says that the hub took the machine's last comparison. One it did
@@ -76,13 +85,17 @@ func (m *Memory) Taken(addr string) {
 	delete(m.fresh, addr)
 }
 
-// Forget drops a machine's reads: an apply is about to write to it.
+// Forget drops a machine's reads: an apply is about to write to it, or its
+// step ended and Talos may have taken a try back.
 func (m *Memory) Forget(addr string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.fresh, addr)
 	delete(m.kept, addr)
-	m.dropped++
+	if m.drops == nil {
+		m.drops = map[string]uint64{}
+	}
+	m.drops[addr]++
 }
 
 // Clear drops every machine's reads: a new session began.
@@ -90,14 +103,16 @@ func (m *Memory) Clear() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.fresh, m.kept = nil, nil
-	m.dropped++
+	m.clears++
 }
 
 // Changed says whether the machine, whose configuration now is raw, holds
 // another value than at its last comparison the hub took, at a path of the
 // leaves that does not match. False when nothing is remembered of it.
 func (m *Memory) Changed(addr string, raw []byte, tag string, leaves []intent.Leaf) (bool, error) {
-	was, _ := m.of(addr)
+	m.mu.Lock()
+	was := m.kept[addr]
+	m.mu.Unlock()
 	if was.docs == nil {
 		return false, nil
 	}

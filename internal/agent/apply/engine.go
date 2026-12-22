@@ -221,7 +221,7 @@ type Config struct {
 	// Memory, when not nil, is what the machines held at the last
 	// comparisons the hub took: a machine of a request with no comparison of
 	// its version is refused where it holds another value now. A machine is
-	// forgotten before it is written to.
+	// forgotten before it is written to and when its step ends.
 	Memory *compare.Memory
 	// APIAnswers is one authenticated request to the Kubernetes API as the
 	// agent's own account (it reads its own Lease): a gate, so that a
@@ -1415,9 +1415,19 @@ func (e *Engine) lock(node string) func() {
 	return m.Unlock
 }
 
+// forget drops what the comparisons remember of a machine whose step ended
+// after a try: one read under it holds what Talos may have taken back. A
+// machine refused was not written to, and what is remembered of it stands.
+func (e *Engine) forget(r MachineResult) {
+	if e.cfg.Memory != nil && r.State != Refused && r.State != Pending {
+		e.cfg.Memory.Forget(r.Machine)
+	}
+}
+
 // machine is one machine's step.
 func (e *Engine) machine(ctx context.Context, tg target, cps []target, w want, prev *prevCheck) (r MachineResult) {
 	defer e.lock(tg.addr)()
+	defer func() { e.forget(r) }()
 	r = MachineResult{Machine: tg.addr, ControlPlane: tg.controlPlane, State: Pending, Started: e.cfg.Now()}
 	defer func() {
 		// Contained; the value is never printed. Once a try was sent the

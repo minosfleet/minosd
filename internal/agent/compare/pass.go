@@ -149,7 +149,7 @@ func (p *Pass) machine(ctx context.Context, r observe.TalosReader, addr string, 
 	if _, ok := allowlist.StringFormats[allowlist.FormatVersion](v.Tag); !ok {
 		return linkclient.IntentReport{}, "its version is not in the form of a Talos version"
 	}
-	was, since := p.Memory.of(addr)
+	was, since := p.Memory.begin(addr)
 	raw, err := r.MachineConfig(ctx, addr)
 	switch {
 	case err != nil:
@@ -171,8 +171,9 @@ func (p *Pass) machine(ctx context.Context, r observe.TalosReader, addr string, 
 	if err != nil {
 		return linkclient.IntentReport{}, "its version or configuration cannot be judged by this agent"
 	}
-	markDocs(paths, held, leaves, was.docs)
-	p.Memory.read(addr, since, seen{docs: docs})
+	if p.Memory.read(addr, since, seen{docs: docs}) {
+		markDocs(paths, held, leaves, was.docs)
+	}
 	for i := range paths {
 		paths[i].Layer = layers[i]
 	}

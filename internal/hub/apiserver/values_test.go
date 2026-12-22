@@ -3,11 +3,13 @@ package apiserver
 import (
 	"encoding/json"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/store"
 )
 
@@ -132,33 +134,38 @@ func TestAnOfferCarriesTheValuesOfItsRequest(t *testing.T) {
 // A path that differs from a new version is the save's doing, unless the
 // agent says that the machine held another value there at its last
 // comparison: then an apply asks before it overwrites it, in every form.
-// Not when an apply ran since: the value may be one it wrote.
+// An apply asked before that comparison, which the agent refused because of
+// the change, hides nothing: the next one asks.
 func TestAHandChangeAroundASaveIsAskedAbout(t *testing.T) {
 	const at = "v1alpha1\x00" + `machine.sysctls."net.core.somaxconn"`
 	for form := range handForms {
 		for name, c := range map[string]struct {
 			moved   map[string]bool
-			applied bool
+			refused bool
 			want    bool
 		}{
-			"the save alone":                    {nil, false, false},
-			"changed on the machine":            {map[string]bool{at: true}, false, true},
-			"another path of it":                {map[string]bool{at + "x": true}, false, false},
-			"changed, and an apply ran besides": {map[string]bool{at: true}, true, false},
+			"the save alone":         {nil, false, false},
+			"changed on the machine": {map[string]bool{at: true}, false, true},
+			"another path of it":     {map[string]bool{at + "x": true}, false, false},
+			"after a refused apply":  {map[string]bool{at: true}, true, true},
 		} {
+			if c.refused && form != server.IntentFormPatches {
+				continue // no other form is applied before its comparison
+			}
 			t.Run(string(form)+", "+name, func(t *testing.T) {
 				h := handHub(t, form, "role")
 				reached := []string{"ly-1"}
 				for _, id := range h.ids {
 					h.handReport(form, id, server.IntentMatches, reached, h.clock.Add(-2*time.Minute))
 				}
-				if c.applied {
-					h.made(h.create())
-					if h.offer() == nil {
-						t.Fatal("no request to run")
-					}
-				}
 				h.handVersion(form, 2)
+				if c.refused {
+					r := h.made(h.createVersion(2))
+					h.endWith(r.Id, []*linkv1alpha1.MachineStep{{Machine: "10.5.0.2", State: "refused", Reason: "noChange"},
+						{Machine: "10.5.0.3", State: "refused", Reason: "changedSinceCompared"}})
+					h.clock = h.clock.Add(30 * time.Second)
+				}
+				h.handReport(form, h.ids[0], server.IntentMatches, reached, h.clock)
 				h.handMoved(form, h.ids[1], server.IntentDiffers, reached, h.clock, c.moved)
 				var paths string
 				h.write(func(q store.Queries) error {
@@ -168,6 +175,11 @@ func TestAHandChangeAroundASaveIsAskedAbout(t *testing.T) {
 				})
 				if got := strings.Contains(paths, `"changedOnMachine":true`); got != c.want {
 					t.Errorf("marked %v, want %v: %s", got, c.want, paths)
+				}
+				resp := h.createVersion(2)
+				no, refused := resp.(server.CreateApplyRequest409ApplicationProblemPlusJSONResponse)
+				if asked := refused && no.Warnings != nil && slices.Contains(*no.Warnings, server.ApplyWarningOverwritesChange); asked != c.want {
+					t.Errorf("asked %v, want %v: %#v", asked, c.want, resp)
 				}
 			})
 		}
