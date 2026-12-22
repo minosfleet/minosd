@@ -42,3 +42,4 @@ Later (2026-12-10): a client text may remove a node label or taint with
 `$patch: delete` itself ([0128](0128-remove-a-node-label-or-taint.md)).
 Later (2026-12-13): it starts from the version last applied before.
 Later (2026-12-22): it refuses to go back to a version of another form.
+Later (2026-12-22): settings are reverted too, whole ([0227](0227-a-revert-of-settings-brings-them-back-whole.md)).

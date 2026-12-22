@@ -21,6 +21,7 @@ import { Dialog } from "../ui/Dialog";
 const groups: [IntentRevertAction, string, string][] = [
   ["remove", "Removed", "The reverted version added it; no machine had it before."],
   ["restore", "Restored", "The earlier version's value comes back."],
+  ["unset", "No longer set", "Goes back to what another part sets there, or to Talos's default."],
   ["unnamed", "Not named any more", "Nothing is removed."],
   ["documentAdded", "Kept on machines", "A document the reverted version added stays: remove it with talosctl."],
   ["unknown", "Unknown", "Its value before is not known: choose."],
@@ -39,6 +40,9 @@ const refusals: Record<string, string> = {
   notLatest: "a later version exists: revert it first",
   notRemovable: "a map or a list cannot be removed: leave it or write a value",
   describedCluster: "the cluster has a description: revert in the description's files and push them",
+  otherForm: "the version before was not saved as settings: edit the text or a layer, or save a new import",
+  otherContract: "the version before stands on another Talos base: going back would change its values too. Edit the text or a layer instead",
+  otherMachines: "the version before did not cover every machine this one does, and what they held is not known: edit the text or a layer instead",
 };
 
 type Choice = { action: IntentRevertChoiceAction; value: string };
@@ -69,6 +73,8 @@ export function onMachines(paths: readonly IntentRevertPath[], earlier: number):
         continue; // said with the base's line
       }
       out.push(`${where(x)}: stays as it is on ${x.layerId ? `the machines of layer ${x.layerId}` : "every machine"}; nothing removes it.`);
+    } else if (x.action === "unset") {
+      out.push(`${where(x)}: no longer set${x.layerId ? ` by layer ${x.layerId}` : ""}: back to what another part sets, or to Talos's default.`);
     } else if (x.action === "documentAdded") {
       out.push(`${x.document}: stays on the machines.`);
     }

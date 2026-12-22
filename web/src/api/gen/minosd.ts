@@ -6206,6 +6206,12 @@ export const getRevertClusterIntentUrl = (clusterId: string,) => {
  * does a reverted version that changed a layer's target, and one whose earlier version is not
  * kept; a choice that is missing, not asked or not writable gets 422, as does a new text a save
  * would refuse.
+ *
+ * An intent of the settings form goes back whole: the earlier version's text and layers with their
+ * targets, no removal and no choice (one gets 422 choiceNotAsked), since a setting no part says
+ * is Talos's default. The new version keeps the current contract and covers the current machines;
+ * an earlier version of another form or contract, or one that did not cover each of them, gets
+ * 409. An intent of the whole form gets 409.
  */
 export const revertClusterIntent = async (clusterId: string,
     intentRevertRequest: IntentRevertRequest, options?: Parameters<typeof apiFetch>[1]): Promise<IntentRevert> => {
@@ -6284,6 +6290,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * does a reverted version that changed a layer's target, and one whose earlier version is not
  * kept; a choice that is missing, not asked or not writable gets 422, as does a new text a save
  * would refuse.
+ *
+ * An intent of the settings form goes back whole: the earlier version's text and layers with their
+ * targets, no removal and no choice (one gets 422 choiceNotAsked), since a setting no part says
+ * is Talos's default. The new version keeps the current contract and covers the current machines;
+ * an earlier version of another form or contract, or one that did not cover each of them, gets
+ * 409. An intent of the whole form gets 409.
  */
 export const useRevertClusterIntent = <TError = Problem | IntentRevertProblem,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revertClusterIntent>>, TError,RevertClusterIntentMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}

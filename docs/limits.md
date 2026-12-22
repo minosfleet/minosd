@@ -88,8 +88,8 @@ five virtual machines (three control planes, two workers).
   with `talosctl`.
 - An intent's text: at most 1000 paths, 2000 keys in a map, 100
   levels; few empty fields if long.
-- A revert makes a new version and removes a value from the machines
-  only in narrow cases. With no earlier apply there is no revert.
+- A revert of patches removes a value from the machines only in narrow
+  cases. With no earlier apply there is no revert.
 - Apply and upgrade requests are taken over by the agent's next pod.
   When an upgrade's pod cannot renew its Lease (its API
   server restarting under it), its session stops the run at

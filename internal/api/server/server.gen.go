@@ -2074,6 +2074,7 @@ const (
 	IntentRevertRestores      IntentRevertAction = "restore"
 	IntentRevertUnknown       IntentRevertAction = "unknown"
 	IntentRevertUnnamed       IntentRevertAction = "unnamed"
+	IntentRevertUnset         IntentRevertAction = "unset"
 )
 
 // Valid indicates whether the value is a known member of the IntentRevertAction enum.
@@ -2088,6 +2089,8 @@ func (e IntentRevertAction) Valid() bool {
 	case IntentRevertUnknown:
 		return true
 	case IntentRevertUnnamed:
+		return true
+	case IntentRevertUnset:
 		return true
 	default:
 		return false
@@ -2125,6 +2128,9 @@ const (
 	IntentRevertRefusedNotConfirmed     IntentRevertRefusal = "notConfirmed"
 	IntentRevertRefusedNotLatest        IntentRevertRefusal = "notLatest"
 	IntentRevertRefusedNotRemovable     IntentRevertRefusal = "notRemovable"
+	IntentRevertRefusedOtherContract    IntentRevertRefusal = "otherContract"
+	IntentRevertRefusedOtherForm        IntentRevertRefusal = "otherForm"
+	IntentRevertRefusedOtherMachines    IntentRevertRefusal = "otherMachines"
 	IntentRevertRefusedTargetChanged    IntentRevertRefusal = "targetChanged"
 	IntentRevertRefusedTextRefused      IntentRevertRefusal = "textRefused"
 	IntentRevertRefusedUnreadable       IntentRevertRefusal = "unreadable"
@@ -2149,6 +2155,12 @@ func (e IntentRevertRefusal) Valid() bool {
 	case IntentRevertRefusedNotLatest:
 		return true
 	case IntentRevertRefusedNotRemovable:
+		return true
+	case IntentRevertRefusedOtherContract:
+		return true
+	case IntentRevertRefusedOtherForm:
+		return true
+	case IntentRevertRefusedOtherMachines:
 		return true
 	case IntentRevertRefusedTargetChanged:
 		return true

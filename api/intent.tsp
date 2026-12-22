@@ -1560,7 +1560,7 @@ model IntentRevertRequest {
 
 /** What a revert does at one path. */
 // The Go names say whose values they are: "unknown" and "remove" are words of other resources too.
-@extension("x-enum-varnames", #["IntentRevertRemoves", "IntentRevertRestores", "IntentRevertUnnamed", "IntentRevertUnknown", "IntentRevertDocumentAdded"])
+@extension("x-enum-varnames", #["IntentRevertRemoves", "IntentRevertRestores", "IntentRevertUnnamed", "IntentRevertUnknown", "IntentRevertDocumentAdded", "IntentRevertUnset"])
 enum IntentRevertAction {
   /**
    * The reverted version added the field with a scalar value (a string, a number or a boolean, also
@@ -1592,6 +1592,13 @@ enum IntentRevertAction {
    * nothing here: the document stays on the machines it reached (remove it with talosctl).
    */
   documentAdded,
+
+  /**
+   * Only for an intent of the settings form: the reverted version set the path and the earlier one
+   * does not. The new version does not set it, so each machine it reaches goes back to what another
+   * part sets there, or else to Talos's default.
+   */
+  unset,
 }
 
 /** One path of a revert. */
@@ -1644,7 +1651,7 @@ model IntentRevert {
 
 /** Why a revert cannot be made. */
 // The Go names say whose values they are.
-@extension("x-enum-varnames", #["IntentRevertRefusedTargetChanged", "IntentRevertRefusedChoiceNotAsked", "IntentRevertRefusedChoiceMissing", "IntentRevertRefusedValueNotWritable", "IntentRevertRefusedUnreadable", "IntentRevertRefusedApplyOpen", "IntentRevertRefusedNoEarlierVersion", "IntentRevertRefusedTextRefused", "IntentRevertRefusedNotConfirmed", "IntentRevertRefusedNotLatest", "IntentRevertRefusedNotRemovable", "IntentRevertRefusedDescribedCluster"])
+@extension("x-enum-varnames", #["IntentRevertRefusedTargetChanged", "IntentRevertRefusedChoiceNotAsked", "IntentRevertRefusedChoiceMissing", "IntentRevertRefusedValueNotWritable", "IntentRevertRefusedUnreadable", "IntentRevertRefusedApplyOpen", "IntentRevertRefusedNoEarlierVersion", "IntentRevertRefusedTextRefused", "IntentRevertRefusedNotConfirmed", "IntentRevertRefusedNotLatest", "IntentRevertRefusedNotRemovable", "IntentRevertRefusedDescribedCluster", "IntentRevertRefusedOtherForm", "IntentRevertRefusedOtherContract", "IntentRevertRefusedOtherMachines"])
 enum IntentRevertRefusal {
   /** The reverted version changed the target of a layer: revert it by hand. */
   targetChanged,
@@ -1693,6 +1700,18 @@ enum IntentRevertRefusal {
    * description's files and push, or delete the description first.
    */
   describedCluster,
+
+  /** The intent is of the settings form, and the version the machines held before is of another. */
+  otherForm,
+
+  /** The version the machines held before stands on another contract: another base of Talos. */
+  otherContract,
+
+  /**
+   * The current version covers a machine the one before did not: what that machine held before is
+   * not known, and a revert would put it back to Talos's defaults.
+   */
+  otherMachines,
 }
 
 /** Problem details of a refused revert. Never repeats a value. */
@@ -1738,6 +1757,12 @@ interface IntentReverts {
    * does a reverted version that changed a layer's target, and one whose earlier version is not
    * kept; a choice that is missing, not asked or not writable gets 422, as does a new text a save
    * would refuse.
+   *
+   * An intent of the settings form goes back whole: the earlier version's text and layers with their
+   * targets, no removal and no choice (one gets 422 choiceNotAsked), since a setting no part says
+   * is Talos's default. The new version keeps the current contract and covers the current machines;
+   * an earlier version of another form or contract, or one that did not cover each of them, gets
+   * 409. An intent of the whole form gets 409.
    */
   @operationId("revertClusterIntent")
   @post

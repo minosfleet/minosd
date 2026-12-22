@@ -58,7 +58,7 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 	}
 	if in.Form == server.IntentFormWhole {
 		// As the hub: the whole form has no revert yet.
-		return conflict("the intent is the machines' whole configuration, saved from a config import: an apply is not reverted in it yet. Edit the text or a layer, or save a new import", nil), nil
+		return conflict("the intent is the machines' whole configuration, saved from a config import: an apply is not reverted in it. Convert it to settings, or edit the text or a layer, or save a new import", nil), nil
 	}
 	ar, ok := s.applyRequests[body.ApplyRequestId]
 	if !ok || ar.ClusterId != req.ClusterId {
