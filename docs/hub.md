@@ -258,7 +258,7 @@ The hub writes what your `kubectl` applies. Read it first, or use
   query string.
 - **Metrics:** `/metrics` on the ops listener: requests, refusals
   (`minosd_auth_refused_total`, `minosd_link_refused_total`), store
-  latency, the leader, Go runtime. Watch
+  latency, the leader. Watch `minosd_store_up` (0: unreachable),
   `minosd_link_publication_gate_wait_seconds` (p95 above 1 s: reports
   queue) and `minosd_store_writer_wait_duration_seconds` (p95 above
   50 ms).
