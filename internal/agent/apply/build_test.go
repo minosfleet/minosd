@@ -19,6 +19,7 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
 	"github.com/siderolabs/talos/pkg/machinery/constants"
 
+	"github.com/minosfleet/minosd/internal/agent/compare"
 	"github.com/minosfleet/minosd/internal/agent/livelist"
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
@@ -667,5 +668,31 @@ func setType(typ string) func([]byte) []byte {
 			panic("setType: no machine type to replace")
 		}
 		return re.ReplaceAll(raw, []byte(`${1}type: "`+typ+`"`))
+	}
+}
+
+// The fields the page on limits says an intent of patches cannot set: the
+// apply is refused on a machine without the value, and a machine that holds
+// it reads invalid, as Talos takes the patch once and not twice.
+func TestAnIntentOfPatchesCannotSetTheseFields(t *testing.T) {
+	for name, c := range map[string]struct{ line, text string }{
+		"inline manifests":        {"1.14", "cluster:\n  inlineManifests:\n    - name: m\n      contents: \"apiVersion: v1\\nkind: Namespace\\nmetadata: {name: m}\\n\"\n"},
+		"a volume's keys":         {"1.14", "apiVersion: v1alpha1\nkind: VolumeConfig\nname: STATE\nencryption:\n  provider: luks2\n  keys:\n    - slot: 0\n      nodeID: {}\n"},
+		"the state's keys":        {"1.13", "machine:\n  systemDiskEncryption:\n    state:\n      provider: luks2\n      keys:\n        - slot: 0\n          nodeID: {}\n"},
+		"the ephemeral's keys":    {"1.13", "machine:\n  systemDiskEncryption:\n    ephemeral:\n      provider: luks2\n      keys:\n        - slot: 0\n          nodeID: {}\n"},
+		"the install disk's size": {"1.13", "machine:\n  install:\n    diskSelector:\n      size: \">= 100GB\"\n"},
+	} {
+		if _, why := Build(node(t, c.line, machine.TypeControlPlane, ""), tags[c.line], leaves(t, c.text), livelist.Words); why == "" || why == ReasonNoChange {
+			t.Errorf("%s: the apply is not refused: %q", name, why)
+		} else {
+			t.Logf("%s: %s", name, why)
+		}
+		got, err := compare.Machine(node(t, c.line, machine.TypeControlPlane, c.text), tags[c.line], leaves(t, c.text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(got, func(r linkclient.PathResult) bool { return r.State == linkclient.Invalid }) {
+			t.Errorf("%s: a machine that holds the value reads %+v", name, got)
+		}
 	}
 }

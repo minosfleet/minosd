@@ -76,8 +76,9 @@ five virtual machines (three control planes, two workers).
   path: a firewall rule against other traffic, or a change Talos makes
   only at the next boot, passes them.
 - In an intent of patches, a list the machine holds in part gets its
-  values twice where Talos appends, as with `talosctl patch`. Settings
-  and the whole form set the list.
+  values twice where Talos appends, like `talosctl patch`. Settings
+  and the whole form set the list. `cluster.inlineManifests`, disk
+  encryption `keys` and `diskSelector.size` cannot be set (`invalid`).
 - A CRI fragment replaces a machine's fragment of the same name whole,
   whatever that held (a registry password included). Changes marked
   `notUndone` (kernel modules, volumes, udev rules, a CRI fragment) are
@@ -86,9 +87,6 @@ five virtual machines (three control planes, two workers).
   fields only it holds that its agent counts and does not name (config
   imports forbidden, or over 1000 paths): describe them, or remove them
   with `talosctl`.
-- An intent of patches cannot set `cluster.inlineManifests`, a volume's
-  `encryption.keys` or `machine.install.diskSelector.size`: the apply is
-  refused, and a machine that already holds the value reads `invalid`.
 - A revert makes a new version and removes a value from the machines
   only in narrow cases. With no earlier apply there is no revert.
 - Apply and upgrade requests are taken over by the agent's next pod.
