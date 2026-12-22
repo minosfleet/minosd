@@ -188,6 +188,39 @@ func TestAnAddressThatDoesNotSayWhoseItIsIsNotWrittenTo(t *testing.T) {
 	}
 }
 
+// The same machine left mid-way by the session taken over: its change is
+// neither kept nor made again at an address where another machine may
+// answer, whether the rollout goes on or had stopped at another machine.
+// It ends as one whose configuration cannot be read.
+func TestATakeoverWritesToNoAddressThatDoesNotSayWhoseItIs(t *testing.T) {
+	for name, stopped := range map[string]bool{"goes on": false, "had stopped": true} {
+		t.Run(name, func(t *testing.T) {
+			c := newCluster(t, "1.13", "cp", "worker", "worker")
+			dead, holder := c.byHost("worker-b"), c.byHost("worker-c")
+			dead.lower, dead.gone = "10.7.0.1", true
+			holder.lower, holder.nodeIPErrs = "10.7.0.1", 1
+			last := []MachineResult{{Machine: "10.7.0.1", State: Applying}}
+			if stopped {
+				last = append(last, MachineResult{Machine: holder.addr, State: RolledBack, Reason: ReasonGates})
+				// The change runs there under a try: a judged one is kept.
+				holder.active = patched(t, holder.active, labels["1.13"])
+			}
+			r := takenOver(t, c, last)
+			i := slices.IndexFunc(r.Machines, func(m MachineResult) bool { return m.Machine == "10.7.0.1" })
+			if r.Refused != "" || i < 0 {
+				t.Fatalf("refused %q: %+v", r.Refused, r.Machines)
+			}
+			if m := r.Machines[i]; m.State != Failed || m.Reason != ReasonUnreachable {
+				t.Errorf("the gone worker is %s, %s; want failed as one that does not answer", m.State, m.Reason)
+			}
+			// The control plane, which answers for itself, may go first.
+			if slices.ContainsFunc(c.applies, func(a string) bool { return strings.HasPrefix(a, "10.7.0.1 ") }) {
+				t.Errorf("written: %v", c.applies)
+			}
+		})
+	}
+}
+
 // A rollout of every machine still takes every machine: nothing is not
 // chosen.
 func TestARolloutOfEveryMachineHasNoneNotChosen(t *testing.T) {

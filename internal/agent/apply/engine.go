@@ -579,7 +579,7 @@ type target struct {
 	controlPlane bool
 	// guess says that nobody could be told at addr: the machine's node IP
 	// was not read, and another machine may answer there. It is never
-	// written to (plan).
+	// written to (plan, adopt).
 	guess bool
 	// chosen says that the rollout changes the machine: every machine of a
 	// rollout of the whole cluster, the named ones of a rollout limited to

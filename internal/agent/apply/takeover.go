@@ -122,6 +122,11 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, pre
 		// Its try may be pending or kept: failed, not refused.
 		return fail(StepPlanned, tg.untold)
 	}
+	if tg.guess {
+		// Another machine may answer at the address: what is read there is
+		// not known to be this one's, and nothing is sent.
+		return fail(StepReadConfig, ReasonUnreachable)
+	}
 	t, err := e.cfg.Open(ctx)
 	if err != nil {
 		return fail(StepReadConfig, ReasonUnreachable)
