@@ -89,7 +89,7 @@ export function issuesOf(c: Cluster): Issue[] {
     add({
       kind: "unhealthy", tone: "crit", title: "Cluster unhealthy", tag: "unhealthy",
       detail: "health conditions are failing",
-      sentence: "The agent reports failing health conditions. minosd only observes; it changes nothing.",
+      sentence: "The agent reports failing health conditions.",
       next: "Check etcd and the control plane with talosctl.",
       commands: ["talosctl health", "talosctl etcd members", "kubectl get nodes"],
     });
