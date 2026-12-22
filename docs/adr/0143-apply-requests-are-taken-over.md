@@ -42,3 +42,6 @@ over ([0105](0105-upgrade-takeover.md)).
   it. Without a kept configuration, "the request's try" means only that
   the machine holds the intent. A restarted pod's status since the try
   cannot be read; the full settling time stands in.
+
+Later: 2026-12-22: machines left under a try are judged also when the
+takeover stops before their turn.

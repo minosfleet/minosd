@@ -589,6 +589,9 @@ type target struct {
 	// last, at a takeover, is what the last report says of a machine it
 	// shows applying: the machine is judged (adopt), not planned.
 	last *MachineResult
+	// untold, of a machine with last, is why it could not be told what the
+	// machine is to hold: it cannot be judged then.
+	untold Reason
 }
 
 // Run applies the intent's leaves to every machine of the cluster and
@@ -757,28 +760,30 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 	// A takeover keeps what its last report says ended, and judges what it
 	// shows applying.
 	halted := e.takeOver(targets, rep.Machines, batch.Last, log)
+	// halt ends the rollout before its end: no other machine begins, and
+	// one a takeover found under a try is judged first, never said to be
+	// skipped.
+	halt := func(why Reason) {
+		e.judgeLeft(ctx, targets, rep.Machines, cps, why)
+		e.stop(ctx, rep.Machines, 0, why)
+	}
 
 	// What reaches each machine, before anything is judged.
 	if !e.reach(ctx, targets, parts, rep.Machines) {
-		e.stop(ctx, rep.Machines, 0, ReasonHalted)
+		halt(ReasonHalted)
 		return rep
 	}
 	// Every machine is judged before any is changed: a rollout the intent
 	// cannot finish does not begin.
 	if !e.plan(ctx, targets, rep.Machines) {
-		e.stop(ctx, rep.Machines, 0, ReasonHalted)
+		halt(ReasonHalted)
 		return rep
 	}
 	e.announce(targets, rep.Machines)
 	if halted {
 		// The run taken over had stopped at a machine: only the machines it
 		// left under a try are judged, and nothing else begins.
-		for i, t := range targets {
-			if t.last != nil && rep.Machines[i].State == Pending {
-				rep.Machines[i] = e.adopt(ctx, t, cps, t.want, nil, *t.last, false)
-			}
-		}
-		e.stop(ctx, rep.Machines, 0, ReasonHalted)
+		halt(ReasonHalted)
 		return rep
 	}
 	// Control planes, one at a time.
@@ -786,11 +791,11 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 		if !t.controlPlane || rep.Machines[i].State != Pending {
 			continue
 		}
-		if !e.begin(ctx, rep.Machines, proceed) {
+		if !e.begin(ctx, halt, proceed) {
 			return rep
 		}
 		if t.last != nil {
-			rep.Machines[i] = e.adopt(ctx, t, cps, t.want, nil, *t.last, true)
+			rep.Machines[i] = e.adopt(ctx, t, cps, t.want, nil, *t.last, true, "")
 		} else {
 			rep.Machines[i] = e.machine(ctx, t, cps, t.want, nil)
 		}
@@ -798,10 +803,10 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 			if ctx.Err() == nil && rep.Machines[i].State == Refused && rep.Machines[i].Reason == ReasonCanceled {
 				// The term was lost at the machine's gate, after a wait:
 				// the rest stop as at a term lost before the machine.
-				e.stop(context.WithoutCancel(ctx), rep.Machines, 0, ReasonCanceled)
+				halt(ReasonCanceled)
 				return rep
 			}
-			e.stop(ctx, rep.Machines, 0, ReasonHalted)
+			halt(ReasonHalted)
 			return rep
 		}
 	}
@@ -825,7 +830,7 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 	var prev *prevCheck // the workers confirmed in the batch before
 	for at, n := 0, 1; at < len(workers); at, n = at+n, size {
 		group := workers[at:min(at+n, len(workers))]
-		if !e.begin(ctx, rep.Machines, proceed) {
+		if !e.begin(ctx, halt, proceed) {
 			return rep
 		}
 		healthy, _, waited := e.controlPlanesSettled(ctx, cps, "workers")
@@ -834,14 +839,14 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 			// again, and that ask can take minutes itself, so every
 			// control plane is read once more after it, right before the
 			// batch.
-			if !e.begin(ctx, rep.Machines, proceed) {
+			if !e.begin(ctx, halt, proceed) {
 				return rep
 			}
 			healthy = e.controlPlanesCheck(ctx, cps).gate == ""
 		}
 		if !healthy {
 			e.cfg.Log.Warn("agent: apply: the control planes are not healthy; no further worker is touched")
-			e.stop(ctx, rep.Machines, 0, ReasonControlPlanes)
+			halt(ReasonControlPlanes)
 			return rep
 		}
 		ended := make([]MachineResult, len(group))
@@ -858,7 +863,7 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 					}
 				}()
 				if targets[i].last != nil {
-					ended[k] = e.adopt(ctx, targets[i], cps, targets[i].want, prev, *targets[i].last, true)
+					ended[k] = e.adopt(ctx, targets[i], cps, targets[i].want, prev, *targets[i].last, true, "")
 				} else {
 					ended[k] = e.machine(ctx, targets[i], cps, targets[i].want, prev)
 				}
@@ -877,7 +882,7 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 			}
 		}
 		if stop {
-			e.stop(ctx, rep.Machines, 0, ReasonHalted)
+			halt(ReasonHalted)
 			return rep
 		}
 		if len(confirmed) > 0 {
@@ -888,16 +893,16 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 }
 
 // begin says whether the next machine, or batch, may begin: the rollout is
-// not called off and proceed lets it. Otherwise every pending machine is
-// skipped as canceled.
-func (e *Engine) begin(ctx context.Context, ms []MachineResult, proceed func(context.Context) error) bool {
+// not called off and proceed lets it. Otherwise the rollout is halted as
+// canceled.
+func (e *Engine) begin(ctx context.Context, halt func(Reason), proceed func(context.Context) error) bool {
 	if ctx.Err() != nil {
-		e.stop(ctx, ms, 0, ReasonCanceled)
+		halt(ReasonCanceled)
 		return false
 	}
 	if proceed != nil {
 		if err := proceed(ctx); err != nil {
-			e.stop(context.WithoutCancel(ctx), ms, 0, ReasonCanceled)
+			halt(ReasonCanceled)
 			return false
 		}
 	}
@@ -1128,7 +1133,7 @@ func (e *Engine) plan(ctx context.Context, targets []target, ms []MachineResult)
 	t, err := e.cfg.Open(ctx)
 	if err != nil {
 		for i := range ms {
-			if targets[i].chosen && ms[i].State == Pending {
+			if targets[i].chosen && ms[i].State == Pending && targets[i].last == nil {
 				ms[i] = e.planRefused(ctx, ms[i], ReasonUnreachable)
 				break
 			}
@@ -1166,45 +1171,50 @@ func (e *Engine) planRefused(ctx context.Context, m MachineResult, why Reason) M
 	return e.end(ctx, m, Refused, why)
 }
 
-// reach tells, for each chosen machine, what it is to hold
-// (targets[i].want). A machine no part reaches ends Refused with
-// ReasonNoChange and is not read; it returns false, with that machine
-// refused, at the first one for which it cannot be told: nothing is changed
-// then.
+// reach tells, for each chosen machine that has not ended, what it is to
+// hold (targets[i].want). A machine no part reaches ends Refused with
+// ReasonNoChange and is not read; it returns false when it cannot be told
+// for one, with the first such machine refused: nothing is changed then.
+// One that a takeover found under a try is not refused, its try was sent:
+// it is marked (untold), and the others under a try are still told, so that
+// each can be judged.
 func (e *Engine) reach(ctx context.Context, targets []target, parts []compare.Part, ms []MachineResult) bool {
+	open := func(i int) bool { return targets[i].chosen && ms[i].State == Pending }
+	told := true
+	refuse := func(i int, why Reason) {
+		switch {
+		case targets[i].last != nil:
+			targets[i].untold = why
+		case told:
+			ms[i] = e.planRefused(ctx, ms[i], why)
+		}
+		told = false
+	}
 	labels := compare.NeedsLabels(parts)
 	var lr observe.LabelReader
 	if labels {
-		t, err := e.cfg.Open(ctx)
-		if err != nil {
-			for i := range ms {
-				if targets[i].chosen {
-					ms[i] = e.planRefused(ctx, ms[i], ReasonLabels)
-					break
-				}
-			}
-			return false
+		if t, err := e.cfg.Open(ctx); err == nil {
+			defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+			lr, _ = t.(observe.LabelReader)
 		}
-		defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
-		lr, _ = t.(observe.LabelReader)
 	}
 	// The labels of every chosen machine are read before any is judged.
 	facts := make([]compare.Facts, len(targets))
 	for i, tg := range targets {
 		facts[i] = compare.Facts{Address: tg.addr, ControlPlane: tg.controlPlane, RoleKnown: true}
-		if !tg.chosen || !labels {
+		if !labels || !open(i) || (!told && tg.last == nil) {
 			continue
 		}
 		if lr == nil {
-			ms[i] = e.planRefused(ctx, ms[i], ReasonLabels)
-			return false
+			refuse(i, ReasonLabels)
+			continue
 		}
 		rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
 		l, err := lr.NodeLabels(rctx, tg.addr)
 		cancel()
 		if err != nil {
-			ms[i] = e.planRefused(ctx, ms[i], ReasonLabels)
-			return false
+			refuse(i, ReasonLabels)
+			continue
 		}
 		facts[i].Labels, facts[i].LabelsKnown = l, true
 	}
@@ -1212,29 +1222,22 @@ func (e *Engine) reach(ctx context.Context, targets []target, parts []compare.Pa
 	// secrets bundle, read from a control plane of the cluster.
 	var cluster *compare.Cluster
 	if compare.IsSettings(parts) {
-		if cluster = e.clusterOf(ctx, targets, parts); cluster == nil {
-			for i := range ms {
-				if targets[i].chosen {
-					ms[i] = e.planRefused(ctx, ms[i], ReasonNotJudged)
-					break
-				}
-			}
-			return false
-		}
+		cluster = e.clusterOf(ctx, targets, parts)
 	}
 	for i, tg := range targets {
-		if !tg.chosen {
+		if !open(i) || tg.untold != "" || (!told && tg.last == nil) {
 			continue
 		}
 		w, err := wantOf(parts, facts[i], cluster)
 		switch {
 		case errors.Is(err, compare.ErrUnknownFacts):
-			ms[i] = e.planRefused(ctx, ms[i], ReasonLabels)
-			return false
+			refuse(i, ReasonLabels)
+			continue
 		case err != nil:
-			ms[i] = e.planRefused(ctx, ms[i], ReasonNotJudged)
-			return false
-		case w.empty() && ms[i].State == Pending:
+			// Also without the bundle (compare.ErrNoCluster).
+			refuse(i, ReasonNotJudged)
+			continue
+		case w.empty():
 			ms[i] = e.planRefused(ctx, ms[i], ReasonNoChange)
 		}
 		if w.whole != nil || w.settings != nil {
@@ -1249,7 +1252,7 @@ func (e *Engine) reach(ctx context.Context, targets []target, parts []compare.Pa
 		}
 		targets[i].want = w
 	}
-	return true
+	return told
 }
 
 // clusterOf reads the cluster's secrets bundle for an intent of the

@@ -75,7 +75,12 @@ func lastTry(steps []LogStep) (time.Time, time.Duration) {
 //     back.
 //   - Anything else (a pending try of something else): failed, as
 //     overwritten, with nothing sent.
-func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, prev *prevCheck, last MachineResult, fresh bool) (r MachineResult) {
+//
+// leave, when set, is why nothing may be sent any more (the rollout was
+// called off, or the control planes are not healthy): the machine is
+// judged with reads only, and a pending try is left to its window. A ctx
+// that ended is a call-off.
+func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, prev *prevCheck, last MachineResult, fresh bool, leave Reason) (r MachineResult) {
 	unlock := e.lock(tg.addr)
 	locked := true
 	defer func() {
@@ -95,6 +100,17 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, pre
 	fail := func(k StepKind, why Reason) MachineResult {
 		e.note(tg.addr, LogStep{Kind: k, Outcome: OutcomeFailed, Reason: why})
 		return e.end(ctx, r, Failed, why)
+	}
+	if abandoned(ctx) {
+		return e.left(r)
+	}
+	if ctx.Err() != nil {
+		ctx, leave = context.WithoutCancel(ctx), ReasonCanceled
+	}
+	fresh = fresh && leave == ""
+	if tg.untold != "" {
+		// Its try may be pending or kept: failed, not refused.
+		return fail(StepPlanned, tg.untold)
 	}
 	t, err := e.cfg.Open(ctx)
 	if err != nil {
@@ -198,6 +214,9 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, pre
 		tw = e.cfg.long()
 	}
 	tw.window = window
+	if leave != "" {
+		return e.afterWindow(ctx, t, r, tg, before, sent, tried, tw, leave)
+	}
 	// The gate of a new connection: the ports one reaches now are held to
 	// it; with none reached, nothing could be told, and nothing is kept.
 	var fresh2 []int
@@ -238,6 +257,27 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, pre
 	}
 	e.note(tg.addr, LogStep{Kind: StepChecksAfter, Outcome: OutcomeDone})
 	return e.keep(ctx, t, r, tg, before, sent, tried, tw)
+}
+
+// judgeLeft judges the machines a takeover found under a try that have not
+// ended, when the rollout stops before their turn for why: each may hold or
+// even keep the change, and none is run again. A call-off and control
+// planes that are not healthy, read again before each worker, let nothing
+// more be kept.
+func (e *Engine) judgeLeft(ctx context.Context, targets []target, ms []MachineResult, cps []target, why Reason) {
+	for i, t := range targets {
+		if t.last == nil || ms[i].State != Pending {
+			continue
+		}
+		leave := why
+		if why == ReasonHalted {
+			leave = ""
+			if !t.controlPlane && e.controlPlanesCheck(ctx, cps).gate != "" {
+				leave = ReasonControlPlanes
+			}
+		}
+		ms[i] = e.adopt(ctx, t, cps, t.want, nil, *t.last, false, leave)
+	}
 }
 
 // untilBack waits, with reads only, for a pending try whose time is not
