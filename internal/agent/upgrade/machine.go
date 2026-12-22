@@ -264,15 +264,8 @@ func (r *run) tryHandOver(ctx context.Context, en *entry, part Part) (handed, st
 		r.e.cfg.Log.Info("agent: upgrade: the run is not handed over: a machine is still in a step or keeps the run's cordon", "machine", who.addr)
 		return false, false
 	}
-	rctx, cancel := context.WithTimeout(ctx, r.e.cfg.ReadTimeout)
-	ready, err := r.e.cfg.Standby.Ready(rctx)
-	cancel()
-	if err != nil {
-		r.e.cfg.Log.Warn("agent: upgrade: whether a standby pod of the agent is ready could not be read; the run is not handed over", "machine", en.addr, "error", err.Error())
-		return false, false
-	}
-	if !ready {
-		return false, false
+	if ready, stop := r.standbyReady(ctx, en); !ready {
+		return false, stop
 	}
 	r.e.markHanded(key)
 	if err := r.ctl.HandOver(ctx); err != nil {
@@ -282,6 +275,45 @@ func (r *run) tryHandOver(ctx context.Context, en *entry, part Part) (handed, st
 	}
 	r.e.cfg.Log.Info("agent: upgrade: the run is handed over to a standby pod of the agent before a step on the machine this pod runs on", "machine", en.addr, "part", string(part))
 	return true, false
+}
+
+// standbyReady asks whether a standby is ready, and waits while the agent's
+// Deployment rolls, for at most RolloutWait: handed over then, or ended
+// with its machine, the run could go to a pod that only observes, and the
+// hub would end the request. Before each further ask the hub hears of the
+// run; stop: it was called off or fenced meanwhile. After the wait it is a
+// no, as without a standby.
+func (r *run) standbyReady(ctx context.Context, en *entry) (ready, stop bool) {
+	e := r.e
+	until, waited := e.cfg.Now().Add(e.cfg.RolloutWait), false
+	for {
+		rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+		ready, err := e.cfg.Standby.Ready(rctx)
+		cancel()
+		switch {
+		case err == nil:
+			return ready, false
+		case !errors.Is(err, ErrStandbyRolling):
+			e.cfg.Log.Warn("agent: upgrade: whether a standby pod of the agent is ready could not be read; the run is not handed over", "machine", en.addr, "error", err.Error())
+			return false, false
+		case !e.cfg.Now().Before(until):
+			e.cfg.Log.Warn("agent: upgrade: the agent's Deployment is still rolling; the run goes on as without a standby", "machine", en.addr, "waited", e.cfg.RolloutWait.String())
+			return false, false
+		}
+		if !waited {
+			waited = true
+			e.cfg.Log.Info("agent: upgrade: the agent's Deployment is rolling; the run waits for it before a step on the machine this pod runs on", "machine", en.addr, "at_most", e.cfg.RolloutWait.String())
+		}
+		if e.cfg.Sleep(ctx, e.cfg.Poll) != nil || !r.live() {
+			return false, false
+		}
+		if r.ctl.Proceed != nil {
+			if err := r.ctl.Proceed(ctx); err != nil {
+				r.stopAll(ReasonCanceled)
+				return false, true
+			}
+		}
+	}
 }
 
 // handedOver is the run as it stands when it was handed over: no end, and

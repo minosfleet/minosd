@@ -34,9 +34,13 @@ var _ upgrade.Standby = (*Standby)(nil)
 
 // Ready says whether a pod of the agent other than its own could take a
 // run over now: of its own pod's template, not being deleted, Running with
-// the condition Ready true, on another node than its own. Its own pod not
-// found under its name and UID, or without a template or a node, is
-// ErrOwnPodNotFound: no other pod can be told a standby of it.
+// the condition Ready true, on another node than its own. While a pod of
+// another template is there that has not finished, it is
+// upgrade.ErrStandbyRolling: the Lease goes to whichever pod asks first,
+// and while the Deployment rolls ("manage on", an update of the agent)
+// that may be a pod of the template before, which may only observe. Its own
+// pod not found under its name and UID, or without a template or a node,
+// is ErrOwnPodNotFound: no other pod can be told a standby of it.
 func (s *Standby) Ready(ctx context.Context) (bool, error) {
 	if s.Client == nil || s.Own.Namespace == "" || s.Own.Name == "" || s.Own.UID == "" {
 		return false, ErrOwnPodUnknown
@@ -59,17 +63,25 @@ func (s *Standby) Ready(ctx context.Context) (bool, error) {
 	if own == nil || own.Labels[templateHash] == "" || own.Spec.NodeName == "" {
 		return false, ErrOwnPodNotFound
 	}
+	ready := false
 	for i := range list.Items {
 		p := &list.Items[i]
-		if p.UID == own.UID || p.Namespace != own.Namespace || p.DeletionTimestamp != nil ||
-			p.Labels[templateHash] != own.Labels[templateHash] ||
-			p.Spec.NodeName == "" || p.Spec.NodeName == own.Spec.NodeName ||
+		if p.Namespace != own.Namespace || p.UID == own.UID {
+			continue
+		}
+		if p.Labels[templateHash] != own.Labels[templateHash] {
+			if p.Status.Phase != corev1.PodSucceeded && p.Status.Phase != corev1.PodFailed {
+				return false, upgrade.ErrStandbyRolling
+			}
+			continue
+		}
+		if p.DeletionTimestamp != nil || p.Spec.NodeName == "" || p.Spec.NodeName == own.Spec.NodeName ||
 			p.Status.Phase != corev1.PodRunning || !podReady(p) {
 			continue
 		}
-		return true, nil
+		ready = true
 	}
-	return false, nil
+	return ready, nil
 }
 
 // podReady says whether the pod has the condition Ready true.

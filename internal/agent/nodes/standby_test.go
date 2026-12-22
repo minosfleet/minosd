@@ -13,6 +13,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
+
+	"github.com/minosfleet/minosd/internal/agent/upgrade"
 )
 
 // agentPodOf is a pod of the agent: its name, UID, template, node, phase
@@ -47,7 +49,6 @@ func TestAStandbyIsAReadyPodOfTheSameTemplateOnAnotherNode(t *testing.T) {
 		"ready on another node":   {agentPodOf("b", "uid-b", "h1", "n2", corev1.PodRunning, true), true},
 		"none":                    {nil, false},
 		"same node":               {agentPodOf("b", "uid-b", "h1", "n1", corev1.PodRunning, true), false},
-		"another template":        {agentPodOf("b", "uid-b", "h2", "n2", corev1.PodRunning, true), false},
 		"not ready":               {agentPodOf("b", "uid-b", "h1", "n2", corev1.PodRunning, false), false},
 		"pending":                 {agentPodOf("b", "uid-b", "h1", "n2", corev1.PodPending, true), false},
 		"not placed":              {agentPodOf("b", "uid-b", "h1", "", corev1.PodRunning, true), false},
@@ -65,6 +66,47 @@ func TestAStandbyIsAReadyPodOfTheSameTemplateOnAnotherNode(t *testing.T) {
 				t.Errorf("got %v, %v; want %v", got, err, tc.want)
 			}
 		})
+	}
+}
+
+// While a pod of another template is there, a ready standby is not enough:
+// the Lease goes to whichever pod asks first, and a pod of the template
+// before "manage on" only observes, which ends the request. A finished pod
+// cannot take the Lease.
+func TestNoStandbyWhileAPodOfAnotherTemplateCouldTakeTheLease(t *testing.T) {
+	own := Pod{Namespace: agentNS, Name: "a", UID: "uid-a"}
+	mine := agentPodOf("a", "uid-a", "h1", "n1", corev1.PodRunning, true)
+	standby := agentPodOf("b", "uid-b", "h1", "n2", corev1.PodRunning, true)
+	deleting := agentPodOf("c", "uid-c", "h0", "n3", corev1.PodRunning, true)
+	now := metav1.Now()
+	deleting.DeletionTimestamp = &now
+	elsewhere := agentPodOf("c", "uid-c", "h0", "n3", corev1.PodRunning, true)
+	elsewhere.Labels["app.kubernetes.io/name"] = "other"
+	for name, tc := range map[string]struct {
+		other *corev1.Pod
+		alone bool
+	}{
+		"running and ready":      {agentPodOf("c", "uid-c", "h0", "n3", corev1.PodRunning, true), false},
+		"running, not ready":     {agentPodOf("c", "uid-c", "h0", "n3", corev1.PodRunning, false), false},
+		"on this pod's node":     {agentPodOf("c", "uid-c", "h0", "n1", corev1.PodRunning, true), false},
+		"starting":               {agentPodOf("c", "uid-c", "h0", "n3", corev1.PodPending, false), false},
+		"still being deleted":    {deleting, false},
+		"finished":               {agentPodOf("c", "uid-c", "h0", "n3", corev1.PodSucceeded, false), true},
+		"failed":                 {agentPodOf("c", "uid-c", "h0", "n3", corev1.PodFailed, false), true},
+		"not a pod of the agent": {elsewhere, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := (&Standby{Client: fake.NewClientset(mine, standby, tc.other), Own: own}).Ready(context.Background())
+			if tc.alone && (err != nil || !got) || !tc.alone && (got || !errors.Is(err, upgrade.ErrStandbyRolling)) {
+				t.Errorf("got %v, %v; the standby is alone: %v", got, err, tc.alone)
+			}
+		})
+	}
+	// With no standby either, the same: this pod's end would give it the
+	// Lease.
+	got, err := (&Standby{Client: fake.NewClientset(mine, agentPodOf("c", "uid-c", "h0", "n3", corev1.PodRunning, true)), Own: own}).Ready(context.Background())
+	if got || !errors.Is(err, upgrade.ErrStandbyRolling) {
+		t.Errorf("no standby: got %v, %v", got, err)
 	}
 }
 
