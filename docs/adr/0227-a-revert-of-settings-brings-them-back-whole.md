@@ -21,6 +21,8 @@ its owner had to find the old text in the history and save it by hand.
   or did not cover each current machine (`otherMachines`): there the old
   settings would mean another configuration, or put a machine whose
   settings nobody read back to Talos's defaults.
+- A layer that was for other machines before is refused
+  (`targetChanged`), as for patches: the paths would not say who gets what.
 - A dry run says per part what comes back (`restore`) and what is no longer
   set (`unset`).
 - The whole form stays without a revert: it is on its way out.

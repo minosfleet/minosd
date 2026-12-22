@@ -1707,8 +1707,9 @@ enum IntentRevertRefusal {
   otherContract,
 
   /**
-   * The current version covers a machine the one before did not: what that machine held before is
-   * not known, and a revert would put it back to Talos's defaults.
+   * The current version covers a machine the one before did not, or names its machines another way
+   * (by a description's keys, or by an import): what a machine held before may not be known, and a
+   * revert would put it back to Talos's defaults.
    */
   otherMachines,
 }
@@ -1760,8 +1761,8 @@ interface IntentReverts {
    * An intent of the settings form goes back whole: the earlier version's text and layers with their
    * targets, no removal and no choice (one gets 422 choiceNotAsked), since a setting no part says
    * is Talos's default. The new version keeps the current contract and covers the current machines;
-   * an earlier version of another form or contract, or one that did not cover each of them, gets
-   * 409. An intent of the whole form gets 409.
+   * an earlier version of another form or contract, one that did not cover each of them, and one
+   * with a layer for other machines get 409. An intent of the whole form gets 409.
    */
   @operationId("revertClusterIntent")
   @post

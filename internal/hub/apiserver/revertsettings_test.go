@@ -22,6 +22,13 @@ const (
 // applied to both machines; before is version 2's row as change makes it.
 func settingsRevertHub(t *testing.T, change func(h *chosenHub, before *store.ClusterIntent)) (*chosenHub, string) {
 	t.Helper()
+	return settingsRevertHubOf(t, change, "ly-old", `{"kind":"role","role":"worker"}`)
+}
+
+// settingsRevertHubOf is settingsRevertHub with version 2's layer given by
+// its id and target.
+func settingsRevertHubOf(t *testing.T, change func(h *chosenHub, before *store.ClusterIntent), oldID, oldTarget string) (*chosenHub, string) {
+	t.Helper()
 	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
 	row := func(version int64, text string) store.ClusterIntent {
 		return store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: version, Digest: core.Digest(text), Form: string(server.IntentFormSettings), Contract: "1.14",
@@ -40,7 +47,9 @@ func settingsRevertHub(t *testing.T, change func(h *chosenHub, before *store.Clu
 				return err
 			}
 		}
-		if err := q.PutIntentLayer(h.ctx, layer("ly-old", layerBefore, 1)); err != nil {
+		old := layer(oldID, layerBefore, 1)
+		old.Target = oldTarget
+		if err := q.PutIntentLayer(h.ctx, old); err != nil {
 			return err
 		}
 		before := row(2, settingsBefore)
@@ -53,7 +62,7 @@ func settingsRevertHub(t *testing.T, change func(h *chosenHub, before *store.Clu
 		if err := applied(q, "ar-before", 2, before.Digest, h.clock); err != nil {
 			return err
 		}
-		if _, err := q.DeleteIntentLayer(h.ctx, "cl-1", "ly-old"); err != nil {
+		if _, err := q.DeleteIntentLayer(h.ctx, "cl-1", oldID); err != nil {
 			return err
 		}
 		if err := q.PutIntentLayer(h.ctx, layer("ly-new", layerAdded, 1)); err != nil {
@@ -144,7 +153,18 @@ func TestARevertOfSettingsIsRefusedByName(t *testing.T) {
 			}
 		})
 	}
-	h, id := settingsRevertHub(t, nil)
+	// The layer kept, but for other machines since.
+	h, id := settingsRevertHubOf(t, nil, "ly-new", `{"kind":"role","role":"controlplane"}`)
+	for _, dry := range []bool{true, false} {
+		p, ok := h.revert(id, dry).(server.RevertClusterIntent409ApplicationProblemPlusJSONResponse)
+		if !ok || p.RevertRefusal == nil || *p.RevertRefusal != server.IntentRevertRefusedTargetChanged || p.LayerId == nil || *p.LayerId != "ly-new" {
+			t.Errorf("a layer for other machines, dry run %v: %#v", dry, h.revert(id, dry))
+		}
+	}
+	if row := h.intentRow(); row.Version != 3 {
+		t.Errorf("a refused revert wrote version %d", row.Version)
+	}
+	h, id = settingsRevertHub(t, nil)
 	p, ok := h.revert(id, true, server.IntentRevertChoice{Document: "v1alpha1", Path: `machine.sysctls."vm.added"`, Action: server.IntentRevertLeave}).(server.RevertClusterIntent422ApplicationProblemPlusJSONResponse)
 	if !ok || *p.RevertRefusal != server.IntentRevertRefusedChoiceNotAsked {
 		t.Errorf("a choice: %#v", p)

@@ -3,6 +3,7 @@ package apiserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 
 	"github.com/minosfleet/minosd/internal/api/server"
@@ -23,7 +24,7 @@ import (
 const (
 	otherFormHeld     = "the version the machines held before was saved in another form of the intent (patches, or the whole configuration): it cannot be saved as settings. Edit the text or a layer, or save a new import"
 	otherContractHeld = "the version the machines held before stands on another Talos base (its contract) than the current one: going back would change every value of the base too. Edit the text or a layer, or save a new import"
-	otherMachinesHeld = "the current version covers a machine the version before did not: its settings from before are not known, and the revert would put it back to Talos's defaults. Edit the text or a layer, or save a new import"
+	otherMachinesHeld = "the current version covers a machine the version before did not, or names its machines another way (a description's keys, or an import): a machine's settings from before may not be known, and the revert would put it back to Talos's defaults. Edit the text or a layer, or save a new import"
 )
 
 // revertsTo says why the settings of the version earlier are not saved over
@@ -101,6 +102,10 @@ func (s *Server) revertSettings(ctx context.Context, q store.Queries, ev *events
 		return conflict("this hub refuses a kept text of the reverted or the earlier version", server.IntentRevertRefusedUnreadable), nil
 	}
 	paths, err := intent.SettingsRevertPaths(eParts, rParts)
+	var re *core.RevertError
+	if errors.As(err, &re) {
+		return server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(409, "a layer was for other machines in the version before: revert it by hand"), err)), nil
+	}
 	if err != nil {
 		return nil, err
 	}

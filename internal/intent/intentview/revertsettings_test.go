@@ -1,10 +1,12 @@
 package intentview
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"testing"
 
+	"github.com/minosfleet/minosd/internal/api/server"
 	core "github.com/minosfleet/minosd/internal/intent"
 )
 
@@ -42,5 +44,21 @@ func TestSettingsRevertPaths(t *testing.T) {
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("the paths:\n%q\nwant\n%q", got, want)
+	}
+
+	// A layer that only moved among the others may win or lose where it did
+	// not: its settings are said. One for other machines is no revert.
+	at := func(target string, position int64) []core.RevertPart {
+		return []core.RevertPart{{}, {Layer: "ly-1", Target: target, Position: position, Patches: "machine:\n  sysctls:\n    l: \"1\"\n"}}
+	}
+	if paths, err := SettingsRevertPaths(at("worker", 1), at("worker", 1)); err != nil || len(paths) != 0 {
+		t.Errorf("a layer as it was: %v, %v", paths, err)
+	}
+	if paths, err := SettingsRevertPaths(at("worker", 1), at("worker", 7)); err != nil || len(paths) != 1 || paths[0].Action != server.IntentRevertRestores {
+		t.Errorf("a layer that moved: %v, %v", paths, err)
+	}
+	var re *core.RevertError
+	if _, err := SettingsRevertPaths(at("worker", 1), at("controlplane", 1)); !errors.As(err, &re) || re.Reason != core.RevertTargetChanged || re.Path.Layer != "ly-1" {
+		t.Errorf("a layer for other machines: %v", err)
 	}
 }
