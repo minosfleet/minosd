@@ -526,6 +526,11 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 			continue
 		}
 		problems++
+		// The codes by which the agent says that machines are left out of
+		// its list: the workers it may not list, or more than it sends.
+		if pr.GetWhat() == content.KindMember && pr.GetMachine() == "" && (pr.GetCode() == "permission-denied" || pr.GetCode() == "too-many") {
+			o.MachinesPartial = true
+		}
 		c := server.HealthCondition{Type: "observed", Status: server.ConditionStatusFalse, Source: server.Talos,
 			Reason: ptr(pr.GetCode()), Message: ptr(pr.GetWhat())}
 		if pr.GetMachine() != "" {

@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/link/content"
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/store"
 )
 
@@ -150,5 +152,90 @@ func TestOlderTalos(t *testing.T) {
 		if got := olderTalos(c.m, c.all); got != c.want {
 			t.Errorf("%s: %v", c.name, got)
 		}
+	}
+}
+
+// The agent may say that its list of machines is not all of them. A machine
+// that is not in such a list has not left: nothing is recorded, and it stays
+// as one that did not answer, with the time it was last seen. The next whole
+// list says who left.
+func TestAPartialListIsNoMachineLeaving(t *testing.T) {
+	const cp, w1, w2 = "10.0.0.1", "10.0.0.2", "10.0.0.3"
+	list := func(addrs ...string) View {
+		v := View{}
+		for _, a := range addrs {
+			isCP := "false"
+			if a == cp {
+				isCP = "true"
+			}
+			v.Objects = append(v.Objects, obj(a, content.KindMember, "", "controlPlane", isCP, "addresses[0]", a),
+				obj(a, content.KindVersion, "", "tag", "v1.14.7"), obj(a, content.KindMachineStatus, "", "stage", "running", "ready", "true"))
+		}
+		return v
+	}
+	for _, code := range []string{"permission-denied", "too-many"} {
+		t.Run(code, func(t *testing.T) {
+			s, c := quietCluster(t, time.Minute, 2*time.Minute)
+			ctx := asFleetAdmin()
+			recorded := func() (out []string) {
+				t.Helper()
+				resp, err := s.ListChanges(ctx, server.ListChangesRequestObject{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, ch := range resp.(server.ListChanges200JSONResponse).Items {
+					if ch.Membership != nil {
+						out = append(out, string(ch.Membership.Event)+" "+ch.Membership.Hostname)
+					}
+				}
+				return out
+			}
+			reportView(t, s, c, list(cp, w1, w2))
+			whole := c.t
+			partial := list(cp)
+			partial.Problems = []*linkv1alpha1.Problem{{What: content.KindMember, Code: code}}
+			for range 2 {
+				reportView(t, s, c, partial)
+			}
+			if got := recorded(); len(got) != 0 {
+				t.Errorf("a partial list recorded %v", got)
+			}
+			resp, err := s.GetMachine(ctx, server.GetMachineRequestObject{Id: MachineID("cl-1", w1)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if m, ok := resp.(server.GetMachine200JSONResponse); !ok || !m.LastSeenAt.Equal(whole) || m.Ready || m.Stage != server.MachineStageUnknown ||
+				m.Versions.Talos != "v1.14.7" || m.Role != server.Worker || !slices.Equal(m.Addresses, []string{w1}) {
+				t.Errorf("a machine the partial list leaves out reads %+v", resp)
+			}
+			one, err := s.GetCluster(ctx, server.GetClusterRequestObject{Id: "cl-1"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := one.(server.GetCluster200JSONResponse).Body.Observed.Machines; n.Total != 3 || n.Worker != 2 || n.Ready != 1 {
+				t.Errorf("the cluster counts %+v", n)
+			}
+			// The whole list again, without the second worker.
+			reportView(t, s, c, list(cp, w1))
+			if got := recorded(); !slices.Equal(got, []string{"left " + w2}) {
+				t.Errorf("the whole list recorded %v, want the one that left", got)
+			}
+		})
+	}
+}
+
+// The machines a partial list leaves out are kept up to the most a view
+// holds, the last seen first.
+func TestTheMachinesKeptBesideAPartialListAreBounded(t *testing.T) {
+	known := map[string]server.Machine{}
+	at := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	for i := range MaxViewMachines + 2 {
+		id := MachineID("cl-1", addr(i))
+		known[id] = server.Machine{Id: id, LastSeenAt: at.Add(time.Duration(i) * time.Second)}
+	}
+	listed := MachineID("cl-1", addr(MaxViewMachines+1))
+	got := notListed(known, map[string]bool{listed: true})
+	if len(got) != MaxViewMachines || got[0].Id != MachineID("cl-1", addr(MaxViewMachines)) || got[len(got)-1].Id != MachineID("cl-1", addr(1)) {
+		t.Errorf("%d kept, from %s to %s", len(got), got[0].LastSeenAt, got[len(got)-1].LastSeenAt)
 	}
 }
