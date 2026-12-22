@@ -596,6 +596,11 @@ func (a queries) DeleteToken(ctx context.Context, id string) (bool, error) {
 	return found(a.q.DeleteToken(ctx, id))
 }
 
+func (a queries) DeleteExpiredLoginTokens(ctx context.Context, now int64) ([]string, error) {
+	ids, err := a.q.DeleteExpiredLoginTokens(ctx, now)
+	return ids, wrap(err)
+}
+
 // Sessions.
 
 func (a queries) InsertSession(ctx context.Context, s store.Session) error {

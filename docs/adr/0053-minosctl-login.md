@@ -35,3 +35,6 @@ tokens in logs.
 - Codes do not survive a restart or cross hub processes.
 - On a shared machine another user can start a sign-in, send its link and
   listen on its port; the page, which names the port, is the only barrier.
+
+Later: 2026-12-22: a login token that has ended is deleted within a minute,
+as a session is; an `api` token stays listed until its owner deletes it.
