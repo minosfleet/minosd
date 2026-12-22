@@ -33,6 +33,10 @@ func TestSettingsOwn(t *testing.T) {
 			ownHead + "---\napiVersion: v1alpha1\nkind: HostnameConfig\nhostname: w-9\n",
 			"apiVersion: v1alpha1\nkind: WatchdogTimerConfig\n$patch: delete\n---\napiVersion: v1alpha1\nkind: HostnameConfig\nhostname: w-9\n",
 		},
+		"a document with an image upgrades own": {
+			ownHead, ownHead + "---\napiVersion: v1alpha1\nkind: UnattendedInstallConfig\ninstaller:\n  image: ghcr.io/siderolabs/installer:v1.14.5\nprovisioning:\n  diskSelector:\n    match: disk.dev_path == \"/dev/vda\"\n  wipe: false\n",
+			"apiVersion: v1alpha1\nkind: UnattendedInstallConfig\nprovisioning:\n  diskSelector:\n    match: disk.dev_path == \"/dev/vda\"\n  wipe: false\n",
+		},
 	} {
 		got, err := SettingsOwn(c.rendered, c.machine)
 		if err != nil || got != c.want {
