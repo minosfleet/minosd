@@ -339,6 +339,44 @@ func TestSettingsAreJudgedByTheirValues(t *testing.T) {
 	}
 }
 
+// A value the machine keeps is not judged, also where Talos asks for it:
+// the text says it is there, and the hub does not know it. What stands
+// beside it is judged as ever.
+func TestAKeptValueIsNotJudged(t *testing.T) {
+	for name, text := range map[string]string{
+		"a WireGuard key in a list": "machine:\n  network:\n    interfaces:\n      - interface: wg0\n        wireguard:\n          privateKey: !kept\n          listenPort: 51820\n",
+		"a WireGuard document":      "apiVersion: v1alpha1\nkind: WireguardConfig\nname: wg0\nprivateKey: !kept\nlistenPort: 51820\n",
+		"a shared key of a peer": "apiVersion: v1alpha1\nkind: WireguardConfig\nname: wg0\nprivateKey: !kept\npeers:\n" +
+			"  - publicKey: bWlub3NkOiBhIHZhbHVlIHRoZSBtYWNoaW5lIGtlZXA=\n    presharedKey: !kept\n    allowedIPs: [10.2.0.0/16]\n",
+		"a disk's passphrase":              "apiVersion: v1alpha1\nkind: VolumeConfig\nname: STATE\nencryption:\n  provider: luks2\n  keys:\n    - slot: 0\n      static:\n        passphrase: !kept\n",
+		"a registry's password, 1.14 only": "apiVersion: v1alpha1\nkind: RegistryAuthConfig\nname: ghcr.io\nusername: a\npassword: !kept\n",
+		"a registry's client key":          "machine:\n  registries:\n    config:\n      ghcr.io:\n        tls:\n          clientIdentity:\n            crt: !kept\n            key: !kept\n",
+		"a certificate and its key":        "machine:\n  ca:\n    crt: !kept\n    key: !kept\n",
+		"tokens and keys of a cluster":     "machine:\n  token: !kept\ncluster:\n  token: !kept\n  secret: !kept\n  secretboxEncryptionSecret: !kept\n",
+		"a field of no text":               "machine:\n  sysctls:\n    vm.swappiness: \"10\"\n  install:\n    wipe: !kept\n",
+	} {
+		for _, line := range Lines() {
+			if line == "1.13" && strings.HasSuffix(name, "1.14 only") {
+				continue
+			}
+			ps := settingsProblems(t, text, line)
+			if e := errorsOf(ps); len(e) != 0 {
+				t.Errorf("%s, %s:%s", name, line, show(e))
+			}
+			for _, p := range ps {
+				if strings.Contains(p.Message, keptStandIn) {
+					t.Errorf("%s, %s: the stand-in is said: %s", name, line, p.Message)
+				}
+			}
+		}
+	}
+
+	ps := settingsProblems(t, "apiVersion: v1alpha1\nkind: WireguardConfig\nname: wg0\nprivateKey: !kept\npeers:\n  - publicKey: short\n    allowedIPs: [10.2.0.0/16]\n", "1.14")
+	if len(errorsOf(ps)) == 0 {
+		t.Errorf("a peer's key that is none, beside a kept one:%s", show(ps))
+	}
+}
+
 // What settings remove is gone before their values are set: a conflict
 // with a document the text takes off is none, and a removal Talos cannot
 // do without is said.

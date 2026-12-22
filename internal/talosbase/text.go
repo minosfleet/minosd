@@ -112,10 +112,11 @@ func Compile(text []byte) (_ Settings, err error) {
 
 // Split is one document of a settings text, for a check that keeps the
 // lines of its nodes: the patch of what it removes (nil when nothing), and
-// its values without what the machine keeps (nil when it gives none). root
-// is not changed. A document removed whole is its removal, and gives no
-// value.
-func Split(root *yaml.Node) (removes []byte, values *yaml.Node, err error) {
+// its values (nil when it gives none), with the stand-in in place of every
+// value the machine keeps, or without those values when the stand-in is
+// empty. root is not changed. A document removed whole is its removal, and
+// gives no value.
+func Split(root *yaml.Node, standIn string) (removes []byte, values *yaml.Node, err error) {
 	defer func() {
 		if recover() != nil {
 			err = ErrInternal
@@ -130,7 +131,7 @@ func Split(root *yaml.Node) (removes []byte, values *yaml.Node, err error) {
 			return removes, nil, err
 		}
 	}
-	del, set, err := split(withoutKept(root))
+	del, set, err := split(withoutKept(root, standIn))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -142,20 +143,28 @@ func Split(root *yaml.Node) (removes []byte, values *yaml.Node, err error) {
 	return removes, set, nil
 }
 
-// withoutKept is a copy of n without the values the machine keeps, and
-// without a map that held nothing else.
-func withoutKept(n *yaml.Node) *yaml.Node {
+// withoutKept is a copy of n with the stand-in in place of each value the
+// machine keeps; with an empty one, without those values and without a map
+// that held nothing else.
+func withoutKept(n *yaml.Node, standIn string) *yaml.Node {
 	c := *n
+	c.Content = nil
 	if n.Kind != yaml.MappingNode {
+		for _, e := range n.Content {
+			c.Content = append(c.Content, withoutKept(e, standIn))
+		}
 		return &c
 	}
-	c.Content = nil
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		v := n.Content[i+1]
 		if v.Tag == KeptTag {
+			if standIn != "" {
+				c.Content = append(c.Content, n.Content[i],
+					&yaml.Node{Kind: yaml.ScalarNode, Value: standIn, Style: yaml.DoubleQuotedStyle, Line: v.Line, Column: v.Column})
+			}
 			continue
 		}
-		w := withoutKept(v)
+		w := withoutKept(v, standIn)
 		if v.Kind == yaml.MappingNode && len(v.Content) > 0 && len(w.Content) == 0 {
 			continue
 		}
