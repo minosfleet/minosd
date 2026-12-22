@@ -39,4 +39,4 @@ find what only that machine holds.
 - The console says of a machine settings do not cover that it is not in the
   configuration, with its import.
 
-Later (2026-12-22): the layer leaves out images upgrades own.
+Later (2026-12-22): the layer leaves out images.
