@@ -99,3 +99,21 @@ func TestLeadReadsAndChangesTheLead(t *testing.T) {
 		t.Errorf("the move sent %v with If-Match %s", b, m)
 	}
 }
+
+// A 200 that is not the API's answer (a proxy's page) to a change of the
+// lead is an error that says so, not a crash.
+func TestLeadDistrustsA200WithoutALead(t *testing.T) {
+	url, ca := fakeHub(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"by":"external","state":"active","source":"git","writerId":"tk-1","etag":"e1"}`))
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte("<html>"))
+	})
+	code, _, errOut := minosctl("lead", "hub", "--cluster-id", "cl-1", "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
+	if code != 1 || !strings.Contains(errOut, "200 with no lead in it") {
+		t.Errorf("exit %d %s", code, errOut)
+	}
+}
