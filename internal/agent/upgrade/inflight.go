@@ -125,7 +125,16 @@ func (r *run) atTarget(ctx context.Context, en *entry) bool {
 	// done, never by the give-back of a machine that kept its old version.
 	en.rebootAsked = true
 	ctx = r.toEnd
-	r.set(en, func(s *MachineStep) { s.State = Checking })
+	r.set(en, func(s *MachineStep) {
+		s.State = Checking
+		if s.Reason == ReasonDrainHeld {
+			// It is not held any more: a session that takes this step over
+			// passes its gates, where a held one waits for a person. A word
+			// of the run's cordon stays: that session gives the node back
+			// by it.
+			s.Reason, s.Holds, s.Waiting = "", nil, nil
+		}
+	})
 	return r.gates(ctx, en) && r.finishMachine(ctx, en)
 }
 
