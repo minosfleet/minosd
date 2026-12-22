@@ -1,6 +1,10 @@
 package wholeimport
 
-import "testing"
+import (
+	"testing"
+
+	"go.yaml.in/yaml/v3"
+)
 
 func TestEditsOfAPartText(t *testing.T) {
 	base := "version: v1alpha1\nmachine:\n  sysctls:\n    a: \"1\"\n    b: \"2\"\n"
@@ -59,5 +63,23 @@ func TestEditsOfAPartText(t *testing.T) {
 	got, ok, err = RemoveDocument(source, "TimeSyncConfig")
 	if err != nil || !ok || got != base {
 		t.Errorf("a document taken out: %v %v\n%s", ok, err, got)
+	}
+}
+
+// An edit changes nothing else of a part's text: a file's content that
+// starts with a tab, or that a folded block holds, reads as it was written.
+func TestAnEditKeepsTheOtherTexts(t *testing.T) {
+	for written, content := range map[string]string{"|2\n        \tx\n        \ty\n": "\tx\n\ty\n", ">+\n        a\n\n\n": "a\n\n\n"} {
+		text := "version: v1alpha1\nmachine:\n  files:\n    - path: /x\n      content: " + written
+		out, err := SetField(text, "v1alpha1", []string{"machine", "sysctls", "a"}, "\"1\"\n", text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct {
+			Machine struct{ Files []struct{ Content string } }
+		}
+		if err := yaml.Unmarshal([]byte(out), &got); err != nil || len(got.Machine.Files) != 1 || got.Machine.Files[0].Content != content {
+			t.Errorf("%q reads %+v (%v) in\n%s", content, got, err, out)
+		}
 	}
 }

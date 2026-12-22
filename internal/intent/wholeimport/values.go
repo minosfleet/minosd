@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/minosfleet/minosd/internal/intent"
+	"github.com/minosfleet/minosd/internal/talosbase"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -157,7 +158,7 @@ func yamlOf(n *yaml.Node) (string, error) {
 	if n == nil {
 		return "", nil
 	}
-	b, err := yaml.Marshal(cleanCopy(n))
+	b, err := talosbase.MarshalKeepingText(cleanCopy(n))
 	if err != nil {
 		return "", err
 	}

@@ -39,6 +39,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
+	"github.com/minosfleet/minosd/internal/talosbase"
 )
 
 // ErrUndecided says that a machine cannot be compared: its version or its
@@ -381,7 +382,7 @@ func wholePatch(leaves []intent.Leaf) configpatcher.Patch {
 	}
 	var buf bytes.Buffer
 	for _, k := range order {
-		b, err := yaml.Marshal(docs[k])
+		b, err := talosbase.MarshalKeepingText(docs[k])
 		if err != nil {
 			return nil
 		}
@@ -409,7 +410,7 @@ func set(doc map[string]any, names []string, v any) {
 }
 
 func loadPatch(doc map[string]any) (configpatcher.Patch, error) {
-	b, err := yaml.Marshal(doc)
+	b, err := talosbase.MarshalKeepingText(doc)
 	if err != nil {
 		return nil, err
 	}
@@ -582,7 +583,7 @@ func intendedAt(l intent.Leaf, patch configpatcher.Patch, names []string, fallba
 
 // roundTrip puts a value of the intent into the form YAML gives back.
 func roundTrip(v any) (any, error) {
-	b, err := yaml.Marshal(v)
+	b, err := talosbase.MarshalKeepingText(v)
 	if err != nil {
 		return nil, err
 	}

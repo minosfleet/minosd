@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/minosfleet/minosd/internal/talosbase"
 )
 
 // The revert of an apply: a new version of the intent made from the
@@ -394,6 +396,7 @@ func writeValue(text string, l Leaf, value string) (string, error) {
 	enc := yaml.NewEncoder(&b)
 	enc.SetIndent(2)
 	for _, d := range docs {
+		talosbase.KeepText(d)
 		if err := enc.Encode(d); err != nil {
 			return "", ErrRefused
 		}

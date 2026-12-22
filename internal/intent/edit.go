@@ -11,6 +11,7 @@ import (
 	yaml "go.yaml.in/yaml/v3"
 
 	"github.com/minosfleet/minosd/internal/link/content"
+	"github.com/minosfleet/minosd/internal/talosbase"
 )
 
 // FieldEdit is one structured edit of a text: the value a field of a
@@ -171,6 +172,7 @@ func ApplyEdits(text string, edits []FieldEdit) (string, error) {
 	enc := yaml.NewEncoder(&b)
 	enc.SetIndent(2)
 	for _, d := range docs {
+		talosbase.KeepText(d)
 		if err := enc.Encode(d); err != nil {
 			return "", errors.Join(ErrEdit, errors.New("the edited text cannot be written"))
 		}
