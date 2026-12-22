@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -26,7 +27,21 @@ func (e *takeoverEngine) ApplyTakeover(ctx context.Context, in linkclient.Intent
 	e.shown = append(e.shown, shown)
 	e.reads = append(e.reads, reads)
 	e.mu.Unlock()
-	return e.Apply(ctx, in, chosen, progress, proceed)
+	return e.Apply(ctx, in, chosen, func(now []linkclient.MachineStep) { progress(over(last, now)) }, proceed)
+}
+
+// over is a takeover's last report with what the run says now over it: the
+// real engine names every machine of the last report from its first word on.
+func over(last, now []linkclient.MachineStep) []linkclient.MachineStep {
+	out := slices.Clone(last)
+	for _, m := range now {
+		if i := slices.IndexFunc(out, func(l linkclient.MachineStep) bool { return l.Machine == m.Machine }); i >= 0 {
+			out[i] = m
+		} else {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 func (e *takeoverEngine) takenOver() [][]linkclient.MachineStep {
