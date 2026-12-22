@@ -617,3 +617,28 @@ func TestTheStepBeforeATryIsNotedBeforeItIsSent(t *testing.T) {
 		t.Errorf("the try began at %s; its log gives %s, answered %s, window %s", began, begun, at, window)
 	}
 }
+
+// A rollout halted before any machine began asks for its term before it
+// keeps a try it was left, as before any machine: once, and refused it
+// keeps none.
+func TestAHaltedTakeoverAsksBeforeItKeepsATry(t *testing.T) {
+	for name, tc := range map[string]struct {
+		answer error
+		want   string
+	}{
+		"the term holds":   {nil, "worker-b confirmed"},
+		"the term is lost": {context.Canceled, "worker-b rolledBack canceled"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newCluster(t, "1.13", "cp", "worker", "worker")
+			c.byHost("worker-b").keptRes = true
+			_, last := abandonedAt(t, c, 3)
+			c.byHost("worker-c").failReadsFrom = c.byHost("worker-c").reads + 1
+			asked := 0
+			r := batched(t, c, Batch{Last: last}, func(context.Context) error { asked++; return tc.answer })
+			if got := outcome(c, r)[1]; got != tc.want || asked != 1 {
+				t.Errorf("asked %d times, the machine under the try ended %q, want %q", asked, got, tc.want)
+			}
+		})
+	}
+}
