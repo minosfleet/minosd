@@ -9,6 +9,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	core "github.com/minosfleet/minosd/internal/intent"
+	"github.com/minosfleet/minosd/internal/intent/validate"
 	"github.com/minosfleet/minosd/internal/intent/wholeimport"
 )
 
@@ -171,7 +172,9 @@ func PartTarget(t wholeimport.Target) (*server.IntentLayerTarget, error) {
 
 // CheckSettingsText judges a text of the settings form by the checks the
 // agent judges it with (core.CheckSettings): nil when it is taken, else
-// one refused part on its first line with the reason. No text is taken.
+// one refused part with the reason. A secret and the identity are said on
+// the first line, without a place; for another reason the part's line and
+// path are looked up (validate.SettingsRefused). No text is taken.
 func CheckSettingsText(text string) []server.IntentRefusedPart {
 	if text == "" {
 		return nil
@@ -180,14 +183,14 @@ func CheckSettingsText(text string) []server.IntentRefusedPart {
 	if why == "" {
 		return nil
 	}
-	reason := server.NotYaml
 	switch why {
 	case core.SettingsSecret:
-		reason = server.SecretField
+		return []server.IntentRefusedPart{{Line: 1, Reason: server.SecretField}}
 	case core.SettingsIdentity:
-		reason = server.IdentityValue
+		return []server.IntentRefusedPart{{Line: 1, Reason: server.IdentityValue}}
 	}
-	return []server.IntentRefusedPart{{Line: 1, Reason: reason}}
+	p := validate.SettingsRefused(text)
+	return []server.IntentRefusedPart{{Line: p.Line, Path: p.Path, Reason: server.IntentRefusalReason(p.Reason)}}
 }
 
 // contractSizes are the sizes the agent measured, sorted by contract: it

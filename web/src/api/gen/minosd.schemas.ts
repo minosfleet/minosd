@@ -2410,6 +2410,8 @@ export const IntentRefusalReason = {
   identityValue: 'identityValue',
   ownedByUpgrades: 'ownedByUpgrades',
   headerOnly: 'headerOnly',
+  unknownField: 'unknownField',
+  invalidValue: 'invalidValue',
 } as const;
 
 /**

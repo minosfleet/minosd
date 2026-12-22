@@ -315,7 +315,8 @@ enum IntentRefusalReason {
   identityValue,
 
   /**
-   * In an intent of the whole form: an image the Talos and Kubernetes upgrades own is written.
+   * In an intent of the whole or the settings form: an image the Talos and Kubernetes upgrades own
+   * is written.
    */
   ownedByUpgrades,
 
@@ -326,6 +327,19 @@ enum IntentRefusalReason {
    * document was passed over, and Talos's patcher could add it to a machine with nothing applied.
    */
   headerOnly,
+
+  /**
+   * In an intent of the settings form: a field Talos does not know, by the newest Talos line this
+   * hub knows; the part names its line and its path. Before this hub such a text was answered with
+   * notYaml at line 1.
+   */
+  unknownField,
+
+  /**
+   * In an intent of the settings form: a value Talos cannot read as its field's (a number where a
+   * map stands); the part names its line and its path. Before this hub: notYaml at line 1.
+   */
+  invalidValue,
 }
 
 /** One refused part of an intent's text. Never carries the refused value. */

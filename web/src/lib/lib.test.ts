@@ -326,6 +326,11 @@ describe("reasonWords", () => {
     expect(reasonWords("headerOnly")).toBe("A document of its header alone sets nothing. Give it a field (for a kernel module, parameters: []).");
     expect(reasonWords("empty")).toBe("No document, only comments or blank lines.");
   });
+
+  it("does not call a mistyped field of settings YAML the hub does not take", () => {
+    expect(reasonWords("unknownField")).toBe("Talos has no field of this name here.");
+    expect(reasonWords("invalidValue")).toBe("Talos cannot read this value as the field's.");
+  });
 });
 
 describe("the agent's mode in a word", () => {

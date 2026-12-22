@@ -78,6 +78,10 @@ export function reasonWords(reason: IntentRefusalReason | string): string {
       return "No document, only comments or blank lines.";
     case "headerOnly":
       return "A document of its header alone sets nothing. Give it a field (for a kernel module, parameters: []).";
+    case "unknownField":
+      return "Talos has no field of this name here.";
+    case "invalidValue":
+      return "Talos cannot read this value as the field's.";
     case "patchDirective":
       return "A merge directive. Only a node label or taint key may hold one: $patch: delete removes it.";
     case "limit":
