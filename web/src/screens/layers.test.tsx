@@ -111,8 +111,8 @@ function hub() {
         const s = { method, path: u.pathname, headers: new Headers(init?.headers), body: init?.body ? JSON.parse(String(init.body)) : undefined, signal: init?.signal };
         if (u.pathname.endsWith("/intent/validation")) {
           validations.push(s);
-          // The check reads patches: a value kept on the machine is refused in them, as the hub does it.
-          if (String(init?.body).includes("!kept")) return json(422, { title: "Unprocessable Entity", status: 422, refused: [{ line: 2, reason: "notYaml" }] });
+          // A value kept on the machine is refused in patches, as the hub does it.
+          if (String(init?.body).includes("!kept") && (s.body as { form?: string }).form !== "settings") return json(422, { title: "Unprocessable Entity", status: 422, refused: [{ line: 2, reason: "notYaml" }] });
           return json(200, validation);
         }
         sent.push(s);
@@ -657,7 +657,7 @@ describe("Patch this machine", () => {
     await waitFor(() => expect(screen.getAllByTestId("where")[0]?.textContent).toBe("/clusters/cl-a/intent/requests/ar-1"));
   });
 
-  it("saves and applies a machine's settings that hold a value kept on the machine: the check of patches is not asked", async () => {
+  it("saves and applies a machine's settings that hold a value kept on the machine: it is checked as settings", async () => {
     cluster = manage;
     form = "settings";
     hub();
@@ -674,7 +674,8 @@ describe("Patch this machine", () => {
     await waitFor(() => expect(sent).toHaveLength(2));
     expect((sent[0]?.body as { patches: string }).patches).toBe(text);
     expect(sent[1]?.body).toEqual({ intentVersion: 5, machineIds: ["mc-2"] });
-    expect(validations).toHaveLength(0);
+    expect(validations.map((v) => v.body)).toEqual(Array(validations.length).fill({ patches: text, target: { kind: "machine", machineId: "mc-2" }, form: "settings" }));
+    expect(validations.length).toBeGreaterThan(0);
   });
 
   it("shows the hub's problems at their lines, keeps Save and holds the apply while there are errors", async () => {

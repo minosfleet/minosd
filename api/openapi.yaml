@@ -13895,6 +13895,7 @@ components:
         - conflict
         - deprecated
         - moved
+        - noEffect
       description: What a problem of a validation is about.
       x-enum-varnames:
         - IntentProblemUnknownField
@@ -13903,6 +13904,7 @@ components:
         - IntentProblemConflict
         - IntentProblemDeprecated
         - IntentProblemMoved
+        - IntentProblemNoEffect
     IntentValidationLine:
       type: object
       required:
@@ -13982,6 +13984,13 @@ components:
           description: |-
             The text, as the intent's text or a layer's text is written. The text is held to the rules of
             the intent's text first: a text a save would refuse gets the same 422, and is not validated.
+        form:
+          $ref: '#/components/schemas/IntentForm'
+          description: |-
+            The form of the intent the text will be saved to (ClusterIntent.form): a text of settings is
+            held to a settings save's rules, what it removes is taken from the configurations tried before
+            its values are set, and a value it keeps from the machine is not judged. A text of the whole
+            form is not validated here (422): its save checks it. Absent: patches.
         target:
           $ref: '#/components/schemas/IntentLayerTarget'
           description: |-

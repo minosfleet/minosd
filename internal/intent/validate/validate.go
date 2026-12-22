@@ -30,6 +30,7 @@
 package validate
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -73,6 +74,7 @@ const (
 	Conflict        Kind = "conflict"
 	Deprecated      Kind = "deprecated"
 	Moved           Kind = "moved"
+	NoEffect        Kind = "noEffect"
 )
 
 // Problem is one piece of advice on a text for a line.
@@ -140,7 +142,7 @@ const (
 // The context bounds the work: an error is returned only when it ends or
 // the line is not supported.
 func Text(ctx context.Context, text, line string, roles []machine.Type) ([]Problem, error) {
-	return textOn(ctx, text, line, roles, nil, nil)
+	return textOn(ctx, text, line, roles, nil, nil, false)
 }
 
 // Held is a machine of the cluster on the line, with the kinds of the
@@ -157,7 +159,16 @@ type Held struct {
 // every configuration it was seen on holds and none it was not seen on
 // does. Without such a machine it stays a warning.
 func TextOn(ctx context.Context, text, line string, roles []machine.Type, held []Held) ([]Problem, error) {
-	return textOn(ctx, text, line, roles, nil, held)
+	return textOn(ctx, text, line, roles, nil, held, false)
+}
+
+// SettingsOn validates a text of the settings form, one a save takes
+// (intent.CheckSettings), as TextOn validates patches: what it removes is
+// taken from the configurations first, as an apply does, then its values
+// are set. A value the machine keeps (!kept) is not in the text, and
+// nothing is said of it.
+func SettingsOn(ctx context.Context, text, line string, roles []machine.Type, held []Held) ([]Problem, error) {
+	return textOn(ctx, text, line, roles, nil, held, true)
 }
 
 // OnBareControlPlane validates a text for a line on one configuration
@@ -166,10 +177,10 @@ func TextOn(ctx context.Context, text, line string, roles []machine.Type, held [
 // that brings a KubeNodeConfig without the control plane's role label gets
 // Talos's warning there: the label and the taint Talos added would be lost.
 func OnBareControlPlane(ctx context.Context, text, line string) ([]Problem, error) {
-	return textOn(ctx, text, line, nil, []base{{role: machine.TypeControlPlane, origin: bareOrigin}}, nil)
+	return textOn(ctx, text, line, nil, []base{{role: machine.TypeControlPlane, origin: bareOrigin}}, nil, false)
 }
 
-func textOn(ctx context.Context, text, line string, roles []machine.Type, only []base, held []Held) ([]Problem, error) {
+func textOn(ctx context.Context, text, line string, roles []machine.Type, only []base, held []Held, settings bool) ([]Problem, error) {
 	if !Supported(line) {
 		return nil, fmt.Errorf("the hub does not validate for Talos %s", line)
 	}
@@ -180,8 +191,8 @@ func textOn(ctx context.Context, text, line string, roles []machine.Type, only [
 	if err != nil {
 		return nil, err
 	}
-	v := run{ctx: ctx, line: line, schema: sch, only: only, held: held}
-	for _, d := range split(text) {
+	v := run{ctx: ctx, line: line, schema: sch, only: only, held: held, settings: settings}
+	for _, d := range split(text, settings) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -222,12 +233,18 @@ type doc struct {
 	name  string
 	id    string // as the intent's paths name documents
 	patch configpatcher.Patch
+	// removes is, in the settings form, what the document takes from a
+	// configuration before its values are set.
+	removes []byte
+	// bare says, in the settings form, that the document sets nothing: it
+	// only removes.
+	bare bool
 }
 
 var separator = regexp.MustCompile(`^(---|\.\.\.)([ \t].*)?\r?\n?$`)
 
 // split cuts a text into its documents, by the lines that start one.
-func split(text string) []doc {
+func split(text string, settings bool) []doc {
 	lines := strings.SplitAfter(text, "\n")
 	var out []doc
 	start := 0
@@ -242,10 +259,25 @@ func split(text string) []doc {
 		}
 		root := n.Content[0]
 		d := doc{chunk: chunk, root: root, line: root.Line, kind: scalar(root, "kind"), api: scalar(root, "apiVersion"), name: scalar(root, "name")}
+		if settings {
+			removes, values, err := talosbase.Split(root)
+			if err != nil {
+				return
+			}
+			d.removes, d.bare = removes, values == nil
+			if values == nil {
+				values = root
+			}
+			b, err := talosbase.MarshalKeepingText(values)
+			if err != nil {
+				return
+			}
+			d.root, d.chunk = values, string(b)
+		}
 		// A node label or taint the text removes is no value Talos
 		// checks, and its loader refuses the directive outside a patch:
 		// the document is checked without it.
-		if r, ok := intent.WithoutDeletes(root, d.kind); ok {
+		if r, ok := intent.WithoutDeletes(d.root, d.kind); ok {
 			b, err := talosbase.MarshalKeepingText(r)
 			if err != nil {
 				return
@@ -291,6 +323,7 @@ type run struct {
 	schema   *lineSchema
 	docs     []doc // the documents Talos's decoder took
 	problems []Problem
+	settings bool // the text is of the settings form
 	// only are the configurations Talos's check runs on, instead of the
 	// line's bases, when set.
 	only []base
@@ -301,6 +334,19 @@ type run struct {
 
 func (v *run) add(p Problem) { v.problems = append(v.problems, p) }
 
+// textLine is a line of the text Talos's decoder was given.
+var textLine = regexp.MustCompile(` \(line [0-9]+\)|\bline [0-9]+: `)
+
+// said is what Talos's decoder says of a document. Of settings it was given
+// the values alone, written again: its lines are not the text's.
+func (v *run) said(err error) string {
+	m := oneLine(err)
+	if v.settings {
+		m = textLine.ReplaceAllString(m, "")
+	}
+	return m
+}
+
 // document checks one document against the line's table of kinds, its
 // schema and Talos's decoder; a document the decoder takes joins the check
 // of Talos's own.
@@ -308,6 +354,13 @@ func (v *run) document(d doc) {
 	if known, decided := intent.KnownTo(d.kind, "v"+v.line+".0"); decided && !known {
 		v.add(Problem{Document: d.id, Line: d.line, Severity: Error, Kind: UnknownDocument,
 			Message: "Talos " + v.line + " does not know the document kind " + d.kind})
+		return
+	}
+	if d.bare {
+		// It names what the machine loses, in no value Talos would check.
+		if len(d.removes) > 0 {
+			v.docs = append(v.docs, d)
+		}
 		return
 	}
 	key := d.kind
@@ -320,11 +373,14 @@ func (v *run) document(d doc) {
 	if err == nil {
 		d.patch = configpatcher.NewStrategicMergePatch(cfg)
 		v.docs = append(v.docs, d)
+		if !v.settings {
+			v.noEffect(d, cfg)
+		}
 	}
 	if !described {
 		p := Problem{Document: d.id, Line: d.line, Kind: UnknownDocument}
 		if err != nil {
-			p.Severity, p.Message = Error, oneLine(err)
+			p.Severity, p.Message = Error, v.said(err)
 		} else {
 			p.Severity, p.Message = Warning, "the Talos "+v.line+" schema does not describe the document kind "+d.kind+"; Talos still takes it"
 		}
@@ -337,7 +393,7 @@ func (v *run) document(d doc) {
 		if err != nil {
 			if derr := decodesAlone(d, path); derr != nil {
 				refusedOne = true
-				p.Severity, p.Message = Error, oneLine(derr)
+				p.Severity, p.Message = Error, v.said(derr)
 				v.add(p)
 				continue
 			}
@@ -357,7 +413,7 @@ func (v *run) document(d doc) {
 		} else if strings.Contains(err.Error(), "not registered") {
 			k = UnknownDocument
 		}
-		v.add(Problem{Document: d.id, Line: d.line, Severity: Error, Kind: k, Message: oneLine(err)})
+		v.add(Problem{Document: d.id, Line: d.line, Severity: Error, Kind: k, Message: v.said(err)})
 	}
 }
 
@@ -665,7 +721,7 @@ func configOf(b base) (*baseConfig, error) {
 		return nil, err
 	}
 	c := &baseConfig{raw: raw, kinds: map[string]bool{}}
-	for _, d := range split(string(raw)) {
+	for _, d := range split(string(raw), false) {
 		c.kinds[d.kind] = true
 	}
 	c.errors, c.warnings = check(raw, nil)
@@ -676,10 +732,28 @@ func configOf(b base) (*baseConfig, error) {
 	return c, nil
 }
 
-// check is what Talos says of a configuration with patches applied: its
-// errors and its warnings, one message each.
-func check(raw []byte, patches []configpatcher.Patch) (errs, warns map[string]bool) {
+// check is what Talos says of a configuration with the documents applied,
+// what they remove first: its errors and its warnings, one message each.
+func check(raw []byte, docs []doc) (errs, warns map[string]bool) {
 	errs, warns = map[string]bool{}, map[string]bool{}
+	var patches []configpatcher.Patch
+	var removes [][]byte
+	for _, d := range docs {
+		if d.patch != nil {
+			patches = append(patches, d.patch)
+		}
+		if len(d.removes) > 0 {
+			removes = append(removes, d.removes)
+		}
+	}
+	if len(removes) > 0 {
+		b, err := talosbase.Remove(raw, bytes.Join(removes, []byte("---\n")))
+		if err != nil {
+			errs[oneLine(err)] = true
+			return errs, warns
+		}
+		raw = b
+	}
 	out := raw
 	if len(patches) > 0 {
 		o, err := configpatcher.Apply(configpatcher.WithBytes(raw), patches)
@@ -750,10 +824,6 @@ func (v *run) talos(roles []machine.Type) error {
 	if len(v.docs) == 0 {
 		return nil
 	}
-	all := make([]configpatcher.Patch, len(v.docs))
-	for i, d := range v.docs {
-		all[i] = d.patch
-	}
 	bases := basesOf(v.line, roles)
 	if v.only != nil {
 		bases = v.only
@@ -778,7 +848,7 @@ func (v *run) talos(roles []machine.Type) error {
 		if err != nil {
 			return err
 		}
-		errs, warns := check(c.raw, all)
+		errs, warns := check(c.raw, v.docs)
 		var fresh []string
 		for _, m := range sorted(errs) {
 			if !c.errors[m] {
@@ -802,7 +872,7 @@ func (v *run) talos(roles []machine.Type) error {
 				if err := v.ctx.Err(); err != nil {
 					return err
 				}
-				e, _ := check(c.raw, []configpatcher.Patch{d.patch})
+				e, _ := check(c.raw, []doc{d})
 				for m := range e {
 					alone[m] = append(alone[m], i)
 				}
@@ -837,7 +907,7 @@ func (v *run) talos(roles []machine.Type) error {
 			p.Severity = Warning
 			n, kinds := 0, []string(nil)
 			if !f.warning && (f.together || conflictMessage(m)) {
-				n, kinds = v.proof(m, f, bases, all)
+				n, kinds = v.proof(m, f, bases, v.docs)
 			}
 			if n > 0 {
 				p.Severity = Error
@@ -900,7 +970,7 @@ func (v *run) refusedHere() {
 // its cause. A machine of that role holding a cause is proven. A conflict
 // caused by a field, not by a document, proves nothing: the hub does not
 // know the machines' fields.
-func (v *run) proof(msg string, f *finding, bases []base, patches []configpatcher.Patch) (int, []string) {
+func (v *run) proof(msg string, f *finding, bases []base, docs []doc) (int, []string) {
 	if len(v.held) == 0 {
 		return 0, nil
 	}
@@ -935,7 +1005,7 @@ func (v *run) proof(msg string, f *finding, bases []base, patches []configpatche
 			if v.ctx.Err() != nil {
 				return 0, nil
 			}
-			if errs, _ := check(without(seen.raw, k), patches); !errs[msg] {
+			if errs, _ := check(without(seen.raw, k), docs); !errs[msg] {
 				causes = append(causes, k)
 			}
 		}

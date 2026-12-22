@@ -35,3 +35,8 @@ schema omits deprecated fields Talos still takes.
 - Problems from a machine's own configuration are not seen here; the
   agent's comparison sees them.
 - A text written for 1.13 shows deprecation warnings on 1.14.
+Later: 2026-12-22: the check is told the form of the intent a text goes to
+(`form`) and refuses what a save of that form refuses. Of settings it takes
+what they remove from the configurations tried, then sets their values. An
+empty list or a null in patches gets the warning `noEffect`: Talos merges
+it, so it removes nothing.

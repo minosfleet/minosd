@@ -82,6 +82,12 @@ let validationFails = 0;
 let layers: object[] = [];
 /** How many times the hub's validation was asked. */
 let validations = 0;
+/** The texts sent to the check, as they were asked. */
+interface AskedText {
+  patches: string;
+  form?: string;
+}
+let asked: AskedText[] = [];
 /** The cluster's config imports, newest first, and the preview of each machine (a status and a body). */
 let imports: Record<string, unknown>[] = [];
 let previews: Record<string, [number, unknown]> = {};
@@ -102,9 +108,10 @@ function hub() {
       // The hub's validation of the shown text is advice, asked on its own: not a write.
       if (u.pathname.endsWith("/intent/validation")) {
         validations++;
+        asked.push(JSON.parse(String(init?.body)) as AskedText);
         if (validationFails) return json(validationFails, { title: "Failed", status: validationFails });
-        // The check reads patches: the tags of settings are refused in them, as the hub does it.
-        if (/!(kept|remove|replace)/.test(String(init?.body))) return json(422, { title: "Unprocessable Entity", status: 422, refused: [{ line: 6, reason: "notYaml" }] });
+        // The tags of settings are refused in patches, as the hub does it.
+        if (asked.at(-1)?.form !== "settings" && /!(kept|remove|replace)/.test(String(init?.body))) return json(422, { title: "Unprocessable Entity", status: 422, refused: [{ line: 6, reason: "notYaml" }] });
         return json(200, { lines: [{ line: "1.14", validated: true, problems: validated }] });
       }
       if (method !== "GET") {
@@ -210,6 +217,7 @@ afterEach(() => {
   validationFails = 0;
   layers = [];
   validations = 0;
+  asked = [];
   imports = [];
   previews = {};
   answer = () => json(500, { title: "Internal Server Error", status: 500 });
@@ -427,32 +435,21 @@ describe("applying the intent", () => {
     expect(validations).toBe(0);
   });
 
-  it("does not have a saved text of settings with `!kept` checked as patches, which would refuse it", async () => {
+  it("has every part of settings checked as settings, whatever tags it holds", async () => {
     const patches = "machine:\n  registries:\n    config:\n      r.example:\n        auth:\n          password: !kept\n";
     current = { ...intent, form: "settings", contract: "1.14", patches } as typeof intent;
+    const removes = "machine:\n  sysctls:\n    a: !remove\n";
+    layers = [{ id: "ly-w", clusterId: "cl-a", target: { kind: "role", role: "worker" }, position: 0, patches: removes, savedBy: intent.savedBy, savedAt: now, createdAt: now, etag: "le-w" }];
+    validated = [{ severity: "error", kind: "unknownField", document: "v1alpha1", path: "machine.sysctl", line: 2, message: "unknown field sysctl" }];
     hub();
     show("/clusters/cl-a/intent?view=settings");
     fireEvent.click(await applyButton());
-    await screen.findByRole("button", { name: "Apply version 4 to 3 machines" });
-    // Past the delay after which a text is sent to the check.
-    await act(() => new Promise((r) => setTimeout(r, 700)));
-    expect(document.body.textContent).not.toMatch(/did not answer|would be refused/);
-    expect(screen.getByText(/Version 4 is of the settings form: the hub checked its text when it was saved/)).toBeTruthy();
-    expect(screen.getAllByText("checked when saved").length).toBeGreaterThan(0);
-    expect(validations).toBe(0);
-  });
-
-  it("has the parts of settings that hold no such value checked, says what it finds in them, and what holds of the rest", async () => {
-    current = { ...intent, form: "settings", contract: "1.14" } as typeof intent;
-    layers = [{ id: "ly-w", clusterId: "cl-a", target: { kind: "role", role: "worker" }, position: 0, patches: "machine:\n  sysctls:\n    a: !remove\n", savedBy: intent.savedBy, savedAt: now, createdAt: now, etag: "le-w" }];
-    validated = [{ severity: "error", kind: "unknownField", document: "v1alpha1", path: "machine.sysctl", line: 2, message: "unknown field sysctl" }];
-    hub();
-    show("/clusters/cl-a/intent");
-    fireEvent.click(await applyButton());
-    expect((await screen.findByText("The hub finds 1 error in version 4")).closest(".alert")?.textContent).toContain("the base, Talos 1.14:");
+    expect((await screen.findByText("The hub finds 2 errors in version 4")).closest(".alert")?.textContent).toContain("the base, Talos 1.14:");
     expect((screen.getByRole("button", { name: "Apply version 4 to 3 machines" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText(/Version 4 is of the settings form: the hub checked its text when it was saved/)).toBeTruthy();
-    expect(document.body.textContent).not.toMatch(/did not answer/);
+    expect(asked.map((b) => b.patches)).toContain(patches);
+    expect(asked.map((b) => b.patches)).toContain(removes);
+    expect(asked.every((b) => b.form === "settings")).toBe(true);
+    expect(screen.queryByText(/did not answer|checked its text when it was saved|^checked when saved$/)).toBeNull();
   });
 
   it("has a plain text of settings checked, and says nothing of the save", async () => {

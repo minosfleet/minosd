@@ -110,6 +110,74 @@ func Compile(text []byte) (_ Settings, err error) {
 	return Settings{Deletions: d, Sets: s}, nil
 }
 
+// Split is one document of a settings text, for a check that keeps the
+// lines of its nodes: the patch of what it removes (nil when nothing), and
+// its values without what the machine keeps (nil when it gives none). root
+// is not changed. A document removed whole is its removal, and gives no
+// value.
+func Split(root *yaml.Node) (removes []byte, values *yaml.Node, err error) {
+	defer func() {
+		if recover() != nil {
+			err = ErrInternal
+		}
+	}()
+	if err := plain(root); err != nil {
+		return nil, nil, err
+	}
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value == "$patch" {
+			removes, err = encodeNodes([]*yaml.Node{root})
+			return removes, nil, err
+		}
+	}
+	del, set, err := split(withoutKept(root))
+	if err != nil {
+		return nil, nil, err
+	}
+	if del != nil {
+		if removes, err = encodeNodes([]*yaml.Node{del}); err != nil {
+			return nil, nil, err
+		}
+	}
+	return removes, set, nil
+}
+
+// withoutKept is a copy of n without the values the machine keeps, and
+// without a map that held nothing else.
+func withoutKept(n *yaml.Node) *yaml.Node {
+	c := *n
+	if n.Kind != yaml.MappingNode {
+		return &c
+	}
+	c.Content = nil
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		v := n.Content[i+1]
+		if v.Tag == KeptTag {
+			continue
+		}
+		w := withoutKept(v)
+		if v.Kind == yaml.MappingNode && len(v.Content) > 0 && len(w.Content) == 0 {
+			continue
+		}
+		c.Content = append(c.Content, n.Content[i], w)
+	}
+	return &c
+}
+
+// Remove takes from a configuration what a patch of removals names, as
+// Render does: a path the configuration lacks is no error.
+func Remove(raw, removes []byte) ([]byte, error) {
+	c, err := Load(raw)
+	if err != nil {
+		return nil, err
+	}
+	out, err := Render(c, Settings{Deletions: removes})
+	if err != nil {
+		return nil, err
+	}
+	return out.Bytes()
+}
+
 // kept turns each value tagged !kept under a document's top into the
 // marker. A key, a header and a list element are never kept.
 func kept(n *yaml.Node, top bool) error {

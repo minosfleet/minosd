@@ -30,7 +30,7 @@ import { blocked, canOperate, failure } from "../lib/applyStart";
 import { useOnceTrue } from "../lib/roles";
 import { ResumeLink } from "../ui/ManageSwitch";
 import { plural } from "../lib/format";
-import { textChecked } from "../lib/intent";
+import { checkedForm, textFormatted } from "../lib/intent";
 import { labelsText, machineLayer, matchedWords, parseLabels, roleWords, targetWords } from "../lib/layers";
 import { useScreenKey } from "../shell/keys";
 import { meQuery } from "../shell/session";
@@ -249,13 +249,13 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
   const target = targetOf(form);
   const intent = useQuery({ ...getGetClusterIntentQueryOptions(c.id), retry: false });
   const whole = isWhole(intent.data);
-  // What the hub's check and Format are given: a text neither reads is not sent.
-  const read = textChecked(intent.data, text) ? text : "";
-  const { v, check } = useValidation(c.id, read, target ?? undefined);
+  // The whole form is checked when it is saved.
+  const { v, check } = useValidation(c.id, whole ? "" : text, target ?? undefined, checkedForm(intent.data));
   // Format and Rewrite answer a new text; it replaces this one only on the person's word.
   const fmt = useFormat({
     clusterId: c.id,
-    text: read,
+    // A text Format does not read is not sent.
+    text: textFormatted(intent.data, text) ? text : "",
     target: target ?? undefined,
     v,
     onReplace: (t) => {

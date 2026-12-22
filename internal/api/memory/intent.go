@@ -170,7 +170,11 @@ func checkText(text string) []server.IntentRefusedPart {
 
 // checkTextAs judges a stored text of the given form, as the hub does.
 func checkTextAs(form server.IntentForm, text string) []server.IntentRefusedPart {
-	if form != server.IntentFormWhole {
+	switch form {
+	case server.IntentFormSettings:
+		return intent.CheckSettingsText(text)
+	case server.IntentFormWhole:
+	default:
 		return checkText(text)
 	}
 	if text == "" {

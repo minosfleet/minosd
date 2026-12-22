@@ -175,7 +175,7 @@ func TestTheSchemasAreTheCopiesTheReadmeNames(t *testing.T) {
 }
 
 func TestSplitKeepsTheTextsLines(t *testing.T) {
-	ds := split("# a comment\nmachine:\n  type: worker\n---\n# only a comment\n---\napiVersion: v1alpha1\nkind: KubeNodeConfig\n...\n")
+	ds := split("# a comment\nmachine:\n  type: worker\n---\n# only a comment\n---\napiVersion: v1alpha1\nkind: KubeNodeConfig\n...\n", false)
 	if len(ds) != 2 || ds[0].line != 2 || ds[0].id != "v1alpha1" || ds[1].line != 7 || ds[1].id != "KubeNodeConfig" {
 		t.Fatalf("documents: %+v", ds)
 	}
@@ -290,5 +290,128 @@ func TestAFilesContentIsWrittenAgainAsItIs(t *testing.T) {
 		if err := decodesAlone(doc{root: n.Content[0]}, []string{"machine", "files"}); err != nil {
 			t.Errorf("%s alone: %v", content, err)
 		}
+	}
+}
+
+func settingsProblems(t *testing.T, text, line string, roles ...machine.Type) []Problem {
+	t.Helper()
+	ps, err := SettingsOn(context.Background(), text, line, roles, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ps
+}
+
+// A text of settings is judged by its values: its tags are no error, the
+// lines are the text's, and a document of its header alone is one.
+func TestSettingsAreJudgedByTheirValues(t *testing.T) {
+	for name, text := range map[string]string{
+		// KernelModuleConfig is a kind of 1.14.
+		"a document by its header, 1.14 only": "apiVersion: v1alpha1\nkind: KernelModuleConfig\nname: br_netfilter\n",
+		"a list replaced":                     "machine:\n  certSANs: !replace\n    - 10.0.0.1\n",
+		"a field removed":                     "machine:\n  sysctls:\n    vm.swappiness: !remove\n",
+		"a value kept":                        "machine:\n  registries:\n    config:\n      ghcr.io:\n        auth:\n          password: !kept\n",
+		"a document by its header":            "apiVersion: v1alpha1\nkind: DHCPv4Config\nname: eth0\n",
+		"a document removed":                  "apiVersion: v1alpha1\nkind: DHCPv4Config\nname: eth0\n$patch: delete\n",
+		"a label the machine loses":           "machine:\n  nodeTaints:\n    a: !remove\n",
+		"beside a value of the text":          "machine:\n  # why\n\n  sysctls:\n    vm.swappiness: \"10\"\n    vm.nr_hugepages: !remove\n",
+	} {
+		for _, line := range Lines() {
+			if line == "1.13" && strings.HasSuffix(name, "1.14 only") {
+				continue
+			}
+			if e := errorsOf(settingsProblems(t, text, line)); len(e) != 0 {
+				t.Errorf("%s, %s:%s", name, line, show(e))
+			}
+		}
+	}
+
+	// What is wrong is said, at its line.
+	ps := settingsProblems(t, "machine:\n  # a comment\n  sysctls:\n    a.b: !remove\n\n  sysctlz:\n    a: b\n", "1.14")
+	if !find(ps, func(p Problem) bool {
+		return p.Severity == Error && p.Kind == UnknownField && p.Path == "machine.sysctlz" && p.Line == 6
+	}) {
+		t.Errorf("an unknown field beside a removal:%s", show(ps))
+	}
+	ps = settingsProblems(t, "machine:\n  nodeLabels: !replace\n    \"bad key!\": x\n", "1.13")
+	if len(errorsOf(ps)) == 0 {
+		t.Errorf("a label Talos refuses, under !replace:%s", show(ps))
+	}
+}
+
+// What settings remove is gone before their values are set: a conflict
+// with a document the text takes off is none, and a removal Talos cannot
+// do without is said.
+func TestWhatSettingsRemoveIsTakenFirst(t *testing.T) {
+	conflict := func(ps []Problem) bool {
+		return find(ps, func(p Problem) bool { return p.Kind == Conflict || strings.Contains(p.Message, "already set") })
+	}
+	labels := "machine:\n  nodeLabels: %s\n---\napiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels: %s\n"
+	if ps := settingsProblems(t, fmt.Sprintf(labels, "{tier: web}", "{tier: web}"), "1.14", machine.TypeWorker); !conflict(ps) {
+		t.Fatalf("the two together are no conflict here:%s", show(ps))
+	}
+	if ps := settingsProblems(t, fmt.Sprintf(labels, "!remove", "{tier: web}"), "1.14", machine.TypeWorker); conflict(ps) {
+		t.Errorf("the labels were removed first:%s", show(ps))
+	}
+
+	// What a machine has from Talos's generator, and the text takes off.
+	api := "%sapiVersion: v1alpha1\nkind: KubeAPIServerConfig\nextraArgs:\n  audit-log-maxage: \"7\"\n"
+	if ps := settingsProblems(t, fmt.Sprintf(api, ""), "1.14", machine.TypeControlPlane); !conflict(ps) {
+		t.Fatalf("no conflict with a machine first configured on 1.13:%s", show(ps))
+	}
+	if ps := settingsProblems(t, fmt.Sprintf(api, "cluster:\n  apiServer: !remove\n---\n"), "1.14", machine.TypeControlPlane); conflict(ps) {
+		t.Errorf("apiServer was removed first:%s", show(ps))
+	}
+	// And a document of its own.
+	if ps := settingsProblems(t, "machine:\n  nodeLabels:\n    tier: web\n", "1.14", machine.TypeWorker); !conflict(ps) {
+		t.Fatalf("no conflict with the KubeNodeConfig of a machine first configured on 1.14:%s", show(ps))
+	}
+	if ps := settingsProblems(t, "machine:\n  nodeLabels:\n    tier: web\n---\napiVersion: v1alpha1\nkind: KubeNodeConfig\n$patch: delete\n", "1.14", machine.TypeWorker); conflict(ps) {
+		t.Errorf("the document was removed first:%s", show(ps))
+	}
+}
+
+// Talos's decoder is given the values of settings alone: the lines in its
+// own words are not the text's, and are left out.
+func TestADecodersLineIsNotSaidOfSettings(t *testing.T) {
+	ps := settingsProblems(t, "# one\n# two\nmachine:\n  kubelet:\n    disableManifestsDirectory: [a]\n", "1.14", machine.TypeWorker)
+	e := errorsOf(ps)
+	if len(e) == 0 || strings.Contains(e[0].Message, "line ") {
+		t.Errorf("a list where Talos takes a word:%s", show(ps))
+	}
+}
+
+// An empty list and a null in patches remove nothing, and it is said; not
+// of the field that alone makes a document, nor of a list Talos sets whole.
+func TestAnEmptyValueRemovesNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name, text string
+		want       []string // path and line
+	}{
+		{"an empty list", "machine:\n  certSANs: []\n  sysctls:\n    a: b\n", []string{"machine.certSANs 2"}},
+		{"a null", "machine:\n  sysctls:\n    a: b\n  nodeTaints: null\n  kubelet:\n    nodeIP:\n", []string{"machine.nodeTaints 4", "machine.kubelet.nodeIP 6"}},
+		{"in a document of its own", "apiVersion: v1alpha1\nkind: LinkConfig\nname: eth0\nmtu: 1400\naddresses: []\n", []string{"addresses 5"}},
+		{"what makes the document", "apiVersion: v1alpha1\nkind: KernelModuleConfig\nname: br_netfilter\nparameters: []\n", nil},
+		{"a list Talos sets whole", "cluster:\n  network:\n    podSubnets: []\n    dnsDomain: a.b\n", nil},
+		{"a value", "machine:\n  certSANs:\n    - a.b\n", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []string
+			for _, p := range problems(t, tc.text, "1.14", machine.TypeWorker) {
+				if p.Kind == NoEffect {
+					if p.Severity != Warning {
+						t.Errorf("not a warning:%s", show([]Problem{p}))
+					}
+					got = append(got, fmt.Sprintf("%s %d", p.Path, p.Line))
+				}
+			}
+			if fmt.Sprint(got) != fmt.Sprint(tc.want) {
+				t.Errorf("said of %q, want %q", got, tc.want)
+			}
+		})
+	}
+	// Settings take a list as the value it is.
+	if ps := settingsProblems(t, "machine:\n  certSANs: !replace []\n  sysctls:\n    a: b\n", "1.14"); find(ps, func(p Problem) bool { return p.Kind == NoEffect }) {
+		t.Errorf("settings:%s", show(ps))
 	}
 }
