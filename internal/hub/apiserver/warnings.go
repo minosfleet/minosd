@@ -189,15 +189,11 @@ func wordsOfDocuments(s intentSet) (map[string]string, error) {
 			ls = append(ls, l)
 		}
 		for _, l := range ls {
-			v, err := l.ValueJSON()
-			if err != nil {
-				return err
-			}
 			id, err := json.Marshal(l.Identity)
 			if err != nil {
 				return err
 			}
-			words[l.Document] = append(words[l.Document], fmt.Sprintf("%s\x00%s\x00%s\x00%t\x00%s", part, id, l.Path.Path, l.Remove, v))
+			words[l.Document] = append(words[l.Document], fmt.Sprintf("%s\x00%s\x00%s\x00%t\x00%s", part, id, l.Path.Path, l.Remove, l.ValueWords()))
 		}
 		return nil
 	}

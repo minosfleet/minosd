@@ -156,6 +156,13 @@ func TestAVersionListsANumberSpelledAnew(t *testing.T) {
 	if len(v.Paths) != 1 || v.Paths[0].Change != server.HistoryPathChanged || v.Paths[0].Value == nil || *v.Paths[0].Value != `"1.10"` {
 		t.Errorf("1.1 to 1.10: %+v", v.Paths)
 	}
+	quoted := versionOf(t, Entry{ID: "version-3", At: t0, Version: Version{Version: 3}, Previous: 2}, text(`"1.10"`), ptr(text("1.10")))
+	if len(quoted.Paths) != 1 || quoted.Paths[0].Change != server.HistoryPathChanged {
+		t.Errorf("1.10 to \"1.10\": %+v", quoted.Paths)
+	}
+	if same := versionOf(t, Entry{ID: "version-4", At: t0, Version: Version{Version: 4}, Previous: 3}, text("'1.10'"), ptr(text(`"1.10"`))); len(same.Paths) != 0 {
+		t.Errorf("other quotes: %+v", same.Paths)
+	}
 }
 
 func TestAVersionListsAtMostMaxPaths(t *testing.T) {
