@@ -95,29 +95,27 @@ hold the cluster's keys: they, their directory and that of `--patches`
 are made readable by you alone. With `--patches`, each machine's patches are written in
 order, a `replace` as a `$patch: delete` file before its layer; a
 machine's patches of an earlier run are removed. `--out`, `--patches`,
-`--base` and the description's directory are different directories.
+`--base` and the description's directory must differ.
 Applied with `talosctl` over the same base, the patches give the same
-configuration. You can leave minosd at any time with them.
+configuration. You can leave minosd any time with them.
 
 ```sh
 minosctl describe plan -f cluster.yaml --cluster-id ID
 ```
 
-`plan` reads the cluster and its description from the hub, sends
-nothing and changes nothing. It lists the files a push would add,
+`plan` only reads from the hub. It lists the files a push would add,
 change or remove. For Talos and Kubernetes it says whether the file's
 version is what the cluster runs, an upgrade, or older than the newest
 version the machines report (or the hub's last finished upgrade, when
 that is newer). Older exits 1 unless `versions.allowDowngrade` is true,
-so a file nobody updated after an upgrade fails in CI before it is
-applied. The newest, while a machine runs an older one, is an upgrade.
+so a file nobody updated after an upgrade fails in CI. The
+newest, while a machine runs an older one, is an upgrade.
 With `--detailed-exitcode` it exits 2 when there is a change to make.
 
 A push starts no upgrade. When the file's version is newer than a
 machine runs, `plan` and `push` say the upgrade waits for a person, the
 bell rings once for that description version, and the description's
-card offers "Upgrade to VERSION…" to operators: the usual wizard, at
-that version, with its checks.
+card offers operators the usual wizard, "Upgrade to VERSION…".
 
 ```sh
 minosctl describe push -f cluster.yaml --cluster-id ID
@@ -125,9 +123,8 @@ minosctl describe pull --cluster-id ID --out cluster/
 ```
 
 `push` checks the files as the hub does, then sends the description
-file and the layer files it names, byte for byte. Nothing is sent, and
-the hub keeps nothing, when one holds key material or a secret field,
-when a machine is named by its UUID, when the secrets bundle's file is
+file and the layer files it names, byte for byte. Nothing is sent
+when one holds key material or a secret field, when a machine is named by its UUID, when the secrets bundle's file is
 among them, or when a path is hidden (a dot first); every variable is
 set in the file. `pull` writes the files back as pushed.
 Both keep the version and each file's SHA-256 in
@@ -192,6 +189,10 @@ minosctl token create --description CI --role operator --cluster-id ID --limit d
 minosctl lead external --cluster-id ID --source "git: org/fleet" --writer-id tk-...
 minosctl lead show --cluster-id ID
 ```
+
+The token lasts 30 days unless `--expires-in` says otherwise (at most
+366). Then every push is refused until `lead external` names a new one,
+or `lead hub`.
 
 A token with the `description` limit can read the cluster, its intent
 and its description, and push the description; nothing else. The lead
