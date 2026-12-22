@@ -17,8 +17,8 @@ that a gate did not pass, never which one or on which machine.
   seconds and must pass three times in a row within 80 seconds. The look
   right before a control plane's reboot is one of them.
 - After such a wait before a machine begins, the run's term is asked again
-  and the gates are read once more; that look is final. A call-off or a
-  lost session ends a wait at once.
+  and the gates are read once more; that look is final. A call-off
+  ends such a wait at once.
 - An upgrade's machine names the gate that stopped it and the machine that
   gate read, in the words an apply uses. The hub leaves out a word it does
   not know and keeps the report.
