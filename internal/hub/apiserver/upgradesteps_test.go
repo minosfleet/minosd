@@ -187,6 +187,57 @@ func TestAPauseNeverEndsByTime(t *testing.T) {
 	}
 }
 
+// A pause as long as its agent was away is not the agent's silence: the
+// answer to a cancel of it does not say that the request ended before the
+// cancel, and the agent of a session within the bound still gets the request
+// and says its end. An agent that stays away ends it, its bound after the
+// cancel.
+func TestACancelOfALongPauseIsWaitedForFromTheCancel(t *testing.T) {
+	canceled := func() (*stepFixture, time.Time) {
+		t.Helper()
+		f := newStepFixture(t)
+		f.paused()
+		f.clock = f.clock.Add(time.Hour)
+		f.sweep()
+		resp, err := f.s.CancelUpgradeRequest(f.ctx, server.CancelUpgradeRequestRequestObject{ClusterId: "cl-1", Id: f.id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, ok := resp.(server.CancelUpgradeRequest200JSONResponse)
+		if !ok || v.State != server.UpgradePaused || v.EndedAt != nil {
+			t.Fatalf("the cancel: %+v", resp)
+		}
+		return f, f.clock
+	}
+
+	f, _ := canceled()
+	f.clock = f.clock.Add(ApplyLost - time.Minute)
+	f.sweep()
+	f.hello(true)
+	if o, _ := f.poll(); o.GetRequest() != f.id {
+		t.Fatalf("the returned agent was offered %v, the request is %s %s", o, f.row().State, f.row().Reason.String)
+	}
+	f.write(func(q store.Queries) error {
+		known, _, _, _, err := f.link.Progress(f.ctx, q, "cl-1", &linkv1alpha1.UpgradeProgressRequest{Epoch: uint64(f.epoch), Stream: "s1", Request: f.id,
+			Phase: linkv1alpha1.UpgradePhase_UPGRADE_PHASE_ENDED, Reason: "canceled", Revision: f.rev + 1,
+			Machines: []*linkv1alpha1.UpgradeMachineStep{{Machine: stepMachine, ControlPlane: true, State: "skipped"}}}, f.clock)
+		if err == nil && !known {
+			t.Error("the end the returned agent said was not taken")
+		}
+		return err
+	})
+	if r := f.row(); r.State != string(server.UpgradeCanceled) {
+		t.Errorf("the agent said canceled: %s %s", r.State, r.Reason.String)
+	}
+
+	g, at := canceled()
+	g.clock = at.Add(ApplyLost)
+	g.sweep()
+	if r := g.row(); r.State != string(server.UpgradeFailed) || r.Reason.String != string(server.UpgradeReasonAgentLost) || !store.Time(r.EndedAt.Int64).Equal(at.Add(ApplyLost)) {
+		t.Errorf("an agent that stayed away: %s %s at %s, want agentLost at %s", r.State, r.Reason.String, store.Time(r.EndedAt.Int64), at.Add(ApplyLost))
+	}
+}
+
 // The resume names the step the agent said it waits before, until the agent
 // says that it went on; a pause before another step is a new pause, which a
 // resume given before does not let go on.
