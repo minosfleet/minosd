@@ -54,6 +54,9 @@ machines were made before Talos 1.8 can use the settings form.
 - A cluster with two control planes is refused at the request
   (`twoControlPlanes`) when the hub's view of it is current; before, only the
   agent said so, after the request had started.
+- An upgrade asked right after `manage on` waits, before a step on the agent's
+  own machine, until the agent's pods are replaced, for at most three minutes.
+  Before, it could end there with no machine changed.
 - The agent writes to a machine only after it said that it is the one named: one
   that took another's address is neither changed nor upgraded.
 
