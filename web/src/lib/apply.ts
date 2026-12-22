@@ -70,14 +70,15 @@ const machineReasons: Record<string, string> = {
   halted: "Not reached: the rollout stopped before it.",
   controlPlanesUnhealthy: "Not reached: a control plane no longer passes its checks.",
   previousUnhealthy: "Not reached: the machine before it no longer passes its checks.",
-  labelsUnknown: "Its node labels could not be read, so its layers are unknown. Nothing changed.",
+  labelsUnknown: "Its node labels could not be read, so its layers are unknown.",
 };
 
 /**
  * Why a machine is in its state, in plain words; "" when there is nothing to say. canceled says that
  * someone canceled the request: a run called off otherwise (the agent lost the hub or its Lease, the
  * hub stopped following it, ...) ends with the same reason. A machine called off before it was known
- * whether its try took may never have changed: only what it holds now is said.
+ * whether its try took may never have changed: only what it holds now is said. A machine an earlier
+ * session of the agent left under its try was reached, whatever stopped the rollout after that.
  */
 export function machineWhy(state: MachineApplyState | string, reason?: MachineApplyReason | string, canceled = true): string {
   if (reason === "canceled") {
@@ -99,6 +100,13 @@ export function machineWhy(state: MachineApplyState | string, reason?: MachineAp
   }
   if (!reason) {
     return "";
+  }
+  if (reason === "labelsUnknown") {
+    const more = state === "failed" ? "Its try was sent before that: it may hold the change. Check it with talosctl." : "Nothing changed.";
+    return `${machineReasons[reason]} ${more}`;
+  }
+  if (reason === "controlPlanesUnhealthy" && state === "rolledBack") {
+    return "A control plane does not pass its checks, so the change was not kept; the machine holds its earlier configuration.";
   }
   return machineReasons[reason] ?? `Reason: ${reason}.`;
 }
