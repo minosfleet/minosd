@@ -26,10 +26,11 @@ var ErrManyOwn = fmt.Errorf("wholeimport: the machine differs in more than %d pl
 // holds (machine: its read, in the same form). It is the machine's own
 // part when it is taken into the configuration: a value it holds otherwise
 // is set, a list or a map whole (!replace), what it does not hold is taken
-// out (!remove), and a value that stays on the machine is `!kept`. A field
-// settings never carry (intent.SettingsOwned: the images), which the agent
-// takes from the machine when it renders, is left out. "" when the machine
-// is as rendered. The text is held to its purpose before it is
+// out (!remove), and a value that stays on the machine is `!kept`. Of a
+// document taken whole, the fields settings never carry
+// (intent.SettingsOwned: the images), which the agent takes from the machine
+// when it renders, are left out. "" when the machine is as rendered. The
+// text is held to its purpose before it is
 // given: set over rendered, it leaves nothing that differs; else ErrEdit.
 // The two texts are an agent's: the work grows with their length, not with
 // its square, and ends at maxOwn values.
@@ -207,9 +208,11 @@ func withoutOwned(m *yaml.Node) {
 	}
 }
 
-// takeOwned is text with the fields settings never carry as the machine
-// holds them, in each document both hold: what the agent does when it
-// renders (talosbase.Own).
+// takeOwned is text with the fields settings never carry that it lacks, as
+// the machine holds them, in each document both hold: the agent takes them so
+// when it renders (talosbase.Own). One that text holds stays: the rendering
+// gave it, or settings that a save refuses (intent.CheckSettings) and that
+// must not pass for the machine's.
 func takeOwned(text, machine string) (string, error) {
 	t, err := readTexts(text)
 	if err != nil {
@@ -229,7 +232,7 @@ func takeOwned(text, machine string) (string, error) {
 			continue
 		}
 		for _, names := range ownedOf(from) {
-			if v := nodeAt(from, names); v != nil {
+			if v := nodeAt(from, names); v != nil && v.Tag != "!!null" && v.Kind != yaml.MappingNode && nodeAt(t.docs[i], names) == nil {
 				setAt(t.docs[i], names, v)
 			}
 		}
