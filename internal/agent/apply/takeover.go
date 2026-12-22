@@ -63,7 +63,8 @@ func tryTimes(m MachineResult) int {
 // lastTry is what the last report says of the machine's try: when Talos
 // had answered it (at), its window, and the earliest it may have begun:
 // the time of the step before it, noted right before the try is sent, or
-// answer, the most an apply may take, before at when there is none. at is
+// answer, the most an apply may take, before at when that step is not in
+// the report. at is
 // zero when the report has no such step, and when a later try was sent, or
 // was about to be, whose answer it does not say: the one pending may be
 // that one, and its time is not known. Steps left out stand before the
@@ -82,7 +83,7 @@ func lastTry(m MachineResult, answer time.Duration) (at, begun time.Time, window
 			break
 		}
 		begun = s.At.Add(-answer)
-		if i > 0 && !steps[i-1].At.IsZero() && !steps[i-1].At.After(s.At) {
+		if i > 0 && m.StepsLeftOut == 0 && !steps[i-1].At.IsZero() && !steps[i-1].At.After(s.At) {
 			begun = steps[i-1].At
 		}
 		return s.At, begun, time.Duration(s.Seconds) * time.Second

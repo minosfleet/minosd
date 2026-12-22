@@ -937,6 +937,7 @@ func TestTheTimeOfATryIsTheLastOnes(t *testing.T) {
 	at := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 	about := LogStep{Kind: StepReadAgain, Outcome: OutcomeDone, At: at}
 	sent := LogStep{Kind: StepSentTry, Outcome: OutcomeDone, At: at.Add(time.Second), Seconds: 150}
+	early := LogStep{Kind: StepBuilt, Outcome: OutcomeDone, At: at.Add(-time.Hour)}
 	read := LogStep{Kind: StepReadConfig, Outcome: OutcomeDone, At: at}
 	back := LogStep{Kind: StepRolledBack, Outcome: OutcomeDone, At: at.Add(3 * time.Minute)}
 	failed := func(why Reason) LogStep {
@@ -947,23 +948,24 @@ func TestTheTimeOfATryIsTheLastOnes(t *testing.T) {
 		leftOut int
 		known   bool
 		tries   int
+		begun   time.Duration // before the answer
 	}{
-		"answered":                         {[]LogStep{about, sent}, 0, true, 1},
-		"judged by a takeover since":       {[]LogStep{about, sent, read}, 0, true, 1},
-		"about to be sent":                 {[]LogStep{about}, 0, false, 1},
-		"a second one about to be sent":    {[]LogStep{about, sent, back, about}, 0, false, 2},
-		"the first one never answered":     {[]LogStep{about, read, about, sent}, 0, true, 2},
-		"neither answered":                 {[]LogStep{about, read, about}, 0, false, 2},
-		"the second one's answer lost":     {[]LogStep{about, sent, back, about, failed(ReasonAnswerLost)}, 0, false, 2},
-		"an answer lost, its start unsaid": {[]LogStep{about, sent, back, failed(ReasonAnswerLost)}, 0, false, 2},
-		"called off at the second one":     {[]LogStep{about, sent, back, about, failed(ReasonCanceled)}, 0, false, 2},
-		"Talos was busy, and then took it": {[]LogStep{about, failed(ReasonLocked), about, sent}, 0, true, 1},
-		"steps left out since":             {[]LogStep{about, sent, back}, 3, false, 2},
-		"steps left out before it":         {[]LogStep{about, back, sent}, 3, true, 2},
+		"answered":                         {[]LogStep{about, sent}, 0, true, 1, time.Second},
+		"judged by a takeover since":       {[]LogStep{about, sent, read}, 0, true, 1, time.Second},
+		"about to be sent":                 {[]LogStep{about}, 0, false, 1, 0},
+		"a second one about to be sent":    {[]LogStep{about, sent, back, about}, 0, false, 2, 0},
+		"the first one never answered":     {[]LogStep{about, read, about, sent}, 0, true, 2, time.Second},
+		"neither answered":                 {[]LogStep{about, read, about}, 0, false, 2, 0},
+		"the second one's answer lost":     {[]LogStep{about, sent, back, about, failed(ReasonAnswerLost)}, 0, false, 2, 0},
+		"an answer lost, its start unsaid": {[]LogStep{about, sent, back, failed(ReasonAnswerLost)}, 0, false, 2, 0},
+		"called off at the second one":     {[]LogStep{about, sent, back, about, failed(ReasonCanceled)}, 0, false, 2, 0},
+		"Talos was busy, and then took it": {[]LogStep{about, failed(ReasonLocked), about, sent}, 0, true, 1, time.Second},
+		"steps left out since":             {[]LogStep{about, sent, back}, 3, false, 2, 0},
+		"steps left out before it":         {[]LogStep{early, sent}, 3, true, 2, 30 * time.Second},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, begun, window := lastTry(MachineResult{Steps: tc.steps, StepsLeftOut: tc.leftOut}, 30*time.Second)
-			if !got.IsZero() != tc.known || tc.known && (begun.IsZero() || window != 150*time.Second) {
+			if !got.IsZero() != tc.known || tc.known && (!begun.Equal(got.Add(-tc.begun)) || window != 150*time.Second) {
 				t.Errorf("the try's time: %v begun %v window %v", got, begun, window)
 			}
 			if n := tryTimes(MachineResult{Steps: tc.steps, StepsLeftOut: tc.leftOut}); n != tc.tries {
