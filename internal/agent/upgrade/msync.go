@@ -2,6 +2,7 @@ package upgrade
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 )
@@ -115,7 +116,9 @@ func (r *run) manifestsDue() bool {
 // again to run the target in every component before its Manifest
 // resources are read; one that renders kube-proxy at another version, or
 // whose resources cannot be read, is passed over for the next, since
-// nothing was applied from it.
+// nothing was applied from it. When none could be read, or none was read to
+// run the target, all are read again for up to ReadRetry; a call-off ends
+// that wait at once, nothing applied.
 func (r *run) syncManifests(ctx context.Context) {
 	if r.e.cfg.Manifests == nil {
 		r.endManifests(Skipped, ReasonBadRequest)
@@ -149,15 +152,41 @@ func (r *run) syncManifests(ctx context.Context) {
 	for _, cp := range cps {
 		addrs = append(addrs, cp.addr)
 	}
-	why := ReasonNoCPOnTarget
+	why := r.e.reread(ctx, func() Reason { return r.syncFrom(ctx, cps, addrs) }, ReasonNoCPOnTarget, ReasonManifestsUnread)
+	waited := why == ReasonNoCPOnTarget || why == ReasonManifestsUnread
+	switch {
+	case why == "":
+		r.e.cfg.Log.Info("agent: upgrade: the bootstrap manifests are synced")
+		r.setManifests(func(m *ManifestsStep) { m.State, m.Ended = Done, r.e.cfg.Now() })
+	case waited && !r.live():
+		r.endManifests(Failed, ReasonHalted)
+	case waited && ctx.Err() != nil:
+		// Called off while a control plane was still waited for: nothing
+		// was applied.
+		r.endManifests(Skipped, ReasonCanceled)
+	default:
+		r.endManifests(Failed, why)
+	}
+}
+
+// syncFrom syncs from the first control plane of cps that can be: "" when it
+// did, else a word of ManifestsReasons. ReasonManifestsUnread also when no
+// control plane could be read at all; ReasonNoCPOnTarget only when one was
+// read and does not run the target.
+func (r *run) syncFrom(ctx context.Context, cps []*entry, addrs []string) Reason {
+	why, tried := ReasonManifestsUnread, false
 	for _, cp := range cps {
-		if !r.onTarget(cp) {
+		on, err := r.onTarget(ctx, cp)
+		if !on {
+			if err == nil && !tried {
+				why = ReasonNoCPOnTarget
+			}
 			continue
 		}
 		if !r.live() {
-			why = ReasonHalted
-			break
+			return ReasonHalted
 		}
+		tried = true
 		r.setManifests(func(m *ManifestsStep) { m.Machine = cp.addr })
 		r.e.cfg.Log.Info("agent: upgrade: syncing the bootstrap manifests", "machine", cp.addr)
 		// What is begun runs to its end whatever a call-off says, and
@@ -166,38 +195,30 @@ func (r *run) syncManifests(ctx context.Context) {
 		why = r.e.cfg.Manifests.Sync(sctx, cp.addr, r.req.ToVersion, addrs, len(r.entries), slices.Clone(r.proxies))
 		cancel()
 		if why != ReasonProxyNotOnTarget && why != ReasonManifestsUnread {
-			break
+			return why
 		}
 	}
-	switch {
-	case why == "":
-		r.e.cfg.Log.Info("agent: upgrade: the bootstrap manifests are synced")
-		r.setManifests(func(m *ManifestsStep) { m.State, m.Ended = Done, r.e.cfg.Now() })
-	case why == ReasonHalted:
-		r.endManifests(Failed, ReasonHalted)
-	default:
-		r.endManifests(Failed, why)
-	}
+	return why
 }
 
 // onTarget reads a control plane, now, to run the target in its static
-// pods and its kubelet.
-func (r *run) onTarget(en *entry) bool {
-	ctx, cancel := context.WithTimeout(r.toEnd, 2*r.e.cfg.ReadTimeout+time.Second)
+// pods and its kubelet; an error says that it was not read.
+func (r *run) onTarget(ctx context.Context, en *entry) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*r.e.cfg.ReadTimeout+time.Second)
 	defer cancel()
 	t, err := r.e.cfg.Open(ctx)
 	if err != nil {
-		return false
+		return false, err
 	}
 	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
-	vs, why := r.kubeRunning(ctx, t, en)
-	if why != "" || len(vs) == 0 {
-		return false
+	vs, err := r.kubeRunning(ctx, t, en)
+	if err != nil && !errors.Is(err, errNoVersion) {
+		return false, err
 	}
 	for _, v := range vs {
 		if v != r.req.ToVersion {
-			return false
+			return false, nil
 		}
 	}
-	return true
+	return len(vs) > 0, nil
 }

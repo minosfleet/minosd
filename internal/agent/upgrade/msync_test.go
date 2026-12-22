@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -334,7 +335,8 @@ func TestATakeoverRunsTheSyncAgain(t *testing.T) {
 }
 
 // The check runs once, on every member, before any machine changes; a
-// failed one refuses the request with its word.
+// failed one refuses the request with its word. One that could not read is
+// run again first, for up to ReadRetry.
 func TestTheMinorStepRunsThePreChecks(t *testing.T) {
 	for _, why := range []Reason{"", ReasonRemovedFlags, ReasonRemovedKubeletFlags, ReasonRemovedAPIs, ReasonPreCheckUnread, ReasonPath,
 		ReasonManifestsOutside, ReasonManifestsUnread} {
@@ -342,7 +344,11 @@ func TestTheMinorStepRunsThePreChecks(t *testing.T) {
 			c := newKubeCluster(1, 2, "v1.36.5")
 			c.checkWord = why
 			rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), kreq(k8sTo), Control{})
-			eq(t, "checks", c.checks, []string{"v1.36.5->" + k8sTo + " 1+2"})
+			times := 1
+			if why == ReasonPreCheckUnread || why == ReasonManifestsUnread {
+				times = int(DefaultReadRetry / DefaultPoll)
+			}
+			eq(t, "checks", c.checks, slices.Repeat([]string{"v1.36.5->" + k8sTo + " 1+2"}, times))
 			if why == "" {
 				if rep.End != "" {
 					t.Fatalf("end %q (%q)", rep.End, rep.Refused)

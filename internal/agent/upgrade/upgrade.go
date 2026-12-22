@@ -305,10 +305,11 @@ const (
 
 	// The manifests sync's words (ManifestsStep.Reason).
 	//
-	// No control plane was read to run the target in every component, or
-	// to render kube-proxy at the target.
+	// A control plane was read, and none runs the target in every
+	// component.
 	ReasonNoCPOnTarget Reason = "noControlPlaneOnTarget"
-	// The Manifest resources of the control plane could not be read.
+	// No control plane, or not its Manifest resources, or not the
+	// inventory, could be read.
 	ReasonManifestsUnread Reason = "manifestsUnread"
 	// A rendered object is of a kind, or in a namespace, the sync does not
 	// take (an inline or extra manifest of the owner's): nothing was

@@ -233,22 +233,30 @@ func imageVersion(image string) string {
 }
 
 // kubeRunning are the Kubernetes versions a machine runs: its kubelet's,
-// as Talos runs it, and on a control plane its static pods'.
-func (r *run) kubeRunning(ctx context.Context, t Talos, en *entry) ([]string, Reason) {
+// as Talos runs it, and on a control plane its static pods'. The error is
+// errNoVersion for an image whose tag is not a version, which another read
+// does not change; any other is a read that failed or did not show a
+// component, as one does while its pod is made again.
+func (r *run) kubeRunning(ctx context.Context, t Talos, en *entry) ([]string, error) {
 	e := r.e
 	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
 	defer cancel()
 	image, err := t.KubeletImage(rctx, en.addr)
-	if err != nil || imageVersion(image) == "" {
-		return nil, ReasonK8sUnknown
+	switch {
+	case err != nil:
+		return nil, err
+	case image == "":
+		return nil, errNotRead
+	case imageVersion(image) == "":
+		return nil, errNoVersion
 	}
 	out := []string{imageVersion(image)}
 	if !en.cp {
-		return out, ""
+		return out, nil
 	}
 	pods, err := t.StaticPodStatuses(rctx, en.addr)
 	if err != nil {
-		return nil, ReasonK8sUnknown
+		return nil, err
 	}
 	for _, c := range controlPlaneComponents {
 		found := false
@@ -259,18 +267,23 @@ func (r *run) kubeRunning(ctx context.Context, t Talos, en *entry) ([]string, Re
 			for _, image := range p.Images {
 				v := imageVersion(image)
 				if v == "" {
-					return nil, ReasonK8sUnknown
+					return nil, errNoVersion
 				}
 				found = true
 				out = append(out, v)
 			}
 		}
 		if !found {
-			return nil, ReasonK8sUnknown
+			return nil, errNotRead
 		}
 	}
-	return out, ""
+	return out, nil
 }
+
+var (
+	errNoVersion = errors.New("upgrade: an image a machine runs names no version")
+	errNotRead   = errors.New("upgrade: what the machines run or render was not read")
+)
 
 // kubePlan decides, before any machine changes, the request's path and
 // each chosen machine's changes.
@@ -287,9 +300,16 @@ func (r *run) kubePlan(ctx context.Context, t Talos) (*entry, Reason) {
 	running := map[*entry][]string{}
 	lowest := ""
 	for _, en := range r.entries {
-		vs, why := r.kubeRunning(ctx, t, en)
-		if why != "" {
-			return en, why
+		var vs []string
+		var unread error
+		_ = e.retried(ctx, func(context.Context) error {
+			if vs, unread = r.kubeRunning(ctx, t, en); errors.Is(unread, errNoVersion) {
+				return nil
+			}
+			return unread
+		})
+		if unread != nil {
+			return en, r.calledOffOr(ctx, ReasonK8sUnknown)
 		}
 		running[en] = vs
 		for _, v := range vs {
@@ -297,9 +317,12 @@ func (r *run) kubePlan(ctx context.Context, t Talos) (*entry, Reason) {
 				lowest = v
 			}
 		}
-		tag, why := e.version(ctx, t, en.addr)
-		if why != "" {
-			return en, why
+		var tag string
+		if why := e.reread(ctx, func() (why Reason) {
+			tag, why = e.version(ctx, t, en.addr)
+			return why
+		}, ReasonUnreachable, ReasonVersionUnknown); why != "" {
+			return en, r.calledOffOr(ctx, why)
 		}
 		tv, err := compatibility.ParseTalosVersion(&machine.VersionInfo{Tag: tag})
 		if err != nil {
@@ -331,10 +354,13 @@ func (r *run) kubePlan(ctx context.Context, t Talos) (*entry, Reason) {
 	// Bounded as reads are: one for each control plane's manifests, one
 	// for each member in the pre-checks, the inventory and the listing of
 	// objects of removed APIs.
-	cctx, cancel := context.WithTimeout(ctx, time.Duration(len(cps)+len(r.entries)+2)*e.cfg.ReadTimeout)
-	why := e.cfg.Manifests.Check(cctx, lowest, target, cps, workers)
-	cancel()
+	why := e.reread(ctx, func() Reason {
+		cctx, cancel := context.WithTimeout(ctx, time.Duration(len(cps)+len(r.entries)+2)*e.cfg.ReadTimeout)
+		defer cancel()
+		return e.cfg.Manifests.Check(cctx, lowest, target, cps, workers)
+	}, ReasonManifestsUnread, ReasonPreCheckUnread)
 	if why != "" {
+		why = r.calledOffOr(ctx, why)
 		e.cfg.Log.Warn("agent: upgrade: a check before the Kubernetes upgrade refused the request", "reason", string(why))
 		return nil, why
 	}
@@ -537,6 +563,18 @@ func (e *Engine) retried(ctx context.Context, read func(context.Context) error) 
 	}
 }
 
+// reread is retried for a read that ends in a word: again while the word is
+// one of unread. It returns the last read's word; a call-off ends the wait.
+func (e *Engine) reread(ctx context.Context, read func() Reason, unread ...Reason) (why Reason) {
+	_ = e.retried(ctx, func(context.Context) error {
+		if why = read(); slices.Contains(unread, why) {
+			return errNotRead
+		}
+		return nil
+	})
+	return why
+}
+
 // activeConfig is the configuration a machine runs, read again for up to
 // ReadRetry while the read fails.
 func (e *Engine) activeConfig(ctx context.Context, cs Configs, node string) ([]byte, Reason) {
@@ -719,8 +757,13 @@ func (r *run) pull(ctx context.Context, en *entry) bool {
 // apiServersAt says, right before a kubelet change and before every step of
 // a control plane's second pass, whether every control plane's API server
 // runs at least the target: no kubelet or other component is moved past an
-// API server, by a patch either.
+// API server, by a patch either. A read that fails, or shows no API server,
+// is made again for up to ReadRetry; an older one is the answer.
 func (r *run) apiServersAt(ctx context.Context) Reason {
+	return r.e.reread(ctx, func() Reason { return r.apiServersOnce(ctx) }, ReasonNotHealthy)
+}
+
+func (r *run) apiServersOnce(ctx context.Context) Reason {
 	e := r.e
 	t, err := e.cfg.Open(ctx)
 	if err != nil {
