@@ -31,17 +31,28 @@ func lastOf(last []MachineResult, addr string) (MachineResult, bool) {
 // try's time in the last report is another pod's.
 const clockSkew = 5 * time.Second
 
-// tryTimes is how many tries the last report says were sent to the
-// machine; a log with steps left out counts as many.
+// tryTimes is how many tries the last report says were, or may have been,
+// sent to the machine; a log with steps left out counts as many. A try whose
+// answer was lost counts, and so does one the report ends before.
 func tryTimes(m MachineResult) int {
 	if m.StepsLeftOut > 0 {
 		return 2
 	}
 	n := 0
+	about := false // a try was about to be sent
 	for _, s := range m.Steps {
-		if s.Kind == StepSentTry && s.Outcome == OutcomeDone {
-			n++
+		switch {
+		case s.Kind == StepReadAgain && s.Outcome == OutcomeDone:
+			about = true
+		case s.Kind == StepSentTry:
+			about = false
+			if s.Outcome == OutcomeDone || s.Reason == ReasonAnswerLost || s.Reason == ReasonCanceled {
+				n++
+			}
 		}
+	}
+	if about {
+		n++
 	}
 	return n
 }
@@ -50,12 +61,20 @@ func tryTimes(m MachineResult) int {
 // had answered it (at), its window, and the earliest it may have begun:
 // the time of the step before it, noted right before the try is sent, or
 // answer, the most an apply may take, before at when there is none. at is
-// zero when the report has no such step.
+// zero when the report has no such step, and when a later try was sent, or
+// was about to be, whose answer it does not say: the one pending may be
+// that one, and its time is not known.
 func lastTry(steps []LogStep, answer time.Duration) (at, begun time.Time, window time.Duration) {
 	for i := len(steps) - 1; i >= 0; i-- {
 		s := steps[i]
-		if s.Kind != StepSentTry || s.Outcome != OutcomeDone || s.At.IsZero() || s.Seconds <= 0 {
+		if s.Kind == StepReadAgain && s.Outcome == OutcomeDone {
+			break
+		}
+		if s.Kind != StepSentTry {
 			continue
+		}
+		if s.Outcome != OutcomeDone || s.At.IsZero() || s.Seconds <= 0 {
+			break
 		}
 		begun = s.At.Add(-answer)
 		if i > 0 && !steps[i-1].At.IsZero() && !steps[i-1].At.After(s.At) {
@@ -401,13 +420,17 @@ func (e *Engine) tryGone(ctx context.Context, addr string, before, sent []byte) 
 	if before != nil {
 		return true, sameConfig(now, before)
 	}
+	kept, ok := e.keptSinceBoot(ctx, t, addr)
+	return ok, ok && !kept
+}
+
+// keptSinceBoot says whether an apply kept a configuration on the machine
+// since its boot; ok is false when it cannot be read.
+func (e *Engine) keptSinceBoot(ctx context.Context, t Talos, addr string) (kept, ok bool) {
 	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
 	defer cancel()
 	_, found, err := t.StoredConfig(rctx, addr)
-	if err != nil {
-		return false, false
-	}
-	return true, !found
+	return found, err == nil
 }
 
 // takeOver applies a takeover's last report to the rollout's machines:
