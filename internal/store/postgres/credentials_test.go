@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fileWith writes content to a new file of mode 0600 and returns its path.
@@ -186,5 +187,31 @@ func TestTheHubSignsInWithItsFiles(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), wrong) || strings.Contains(err.Error(), password) {
 		t.Errorf("the refusal repeats a password: %v", err)
+	}
+}
+
+// TestAServerThatSaysNothingEndsTheOpening: a server that takes the
+// connection and never answers does not hold the opening for ever: it fails
+// with a reason, and the hub is started again by what runs it. Needs no
+// server.
+func TestAServerThatSaysNothingEndsTheOpening(t *testing.T) {
+	wait := firstAnswer
+	firstAnswer = 200 * time.Millisecond
+	t.Cleanup(func() { firstAnswer = wait })
+	silent, err := net.Listen("tcp", "127.0.0.1:0") // never accepted: the system takes the connection
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = silent.Close() })
+	_, port, _ := net.SplitHostPort(silent.Addr().String())
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	s, err := Open(ctx, "host=127.0.0.1 port="+port+" dbname=minosd user=minosd sslmode=disable")
+	if err == nil {
+		_ = s.Close()
+		t.Fatal("the store opened without a server")
+	}
+	if ctx.Err() != nil || !strings.Contains(err.Error(), "could not connect to the database") {
+		t.Errorf("the opening waited for its caller to give up: %v", err)
 	}
 }

@@ -28,3 +28,8 @@ writes had no bound of their own.
 - A hub whose store cannot be written at start stops with a reason (after
   about 5 seconds on SQLite, a minute at most on PostgreSQL) and is
   restarted by its orchestrator.
+
+Later: 2026-12-22: health is served before the store is opened, so
+`/healthz` answers also while the store connects or migrates; the log says
+so at once and again after 5 seconds. A PostgreSQL server that takes the
+connection and gives no answer within 30 seconds ends the start.

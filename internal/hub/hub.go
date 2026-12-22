@@ -339,7 +339,54 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 	if err != nil {
 		return err
 	}
-	st, err := openConfigured(ctx, cfg)
+	replica := replicaID()
+	log.InfoContext(ctx, "minosd starts", "version", version, "role", string(cfg.Role), "replica", replica)
+
+	// Everything below runs until the first of them fails or ctx ends.
+	runCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	var wg sync.WaitGroup
+	failed := make(chan error, 8)
+	goRun := func(name string, fn func() error) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := fn(); err != nil && !errors.Is(err, http.ErrServerClosed) && runCtx.Err() == nil {
+				failed <- fmt.Errorf("%s: %w", name, err)
+			}
+		}()
+	}
+
+	// The listeners Run binds itself; each server closes its own when it
+	// stops, and these are closed too when the start fails before that.
+	var owned []net.Listener
+	defer func() {
+		for _, ln := range owned {
+			_ = ln.Close()
+		}
+	}()
+	// Health is served before the store is opened: a store that is slow to
+	// answer or to migrate is a start that is waited for, not a hub that is
+	// dead. /readyz answers "starting", and nothing asks the store, until
+	// health.Serving is called below.
+	var st observedStore
+	health := obs.NewHealth(func(ctx context.Context) error { return st.Ping(ctx) }, metrics, log)
+	opsMux := http.NewServeMux()
+	health.Register(opsMux)
+	opsServer := newServer(cfg.OpsListen, opsMux)
+	opsListener, err := bindOwned(cfg.Listeners.Ops, cfg.OpsListen, &owned)
+	if err != nil {
+		return fmt.Errorf("ops listener: %w", err)
+	}
+	goRun("ops listener", func() error { return opsServer.Serve(opsListener) })
+	defer opsServer.Close()
+
+	log.InfoContext(ctx, "opening the store")
+	slow := time.AfterFunc(startStepSlow, func() {
+		log.WarnContext(ctx, "the start waits for the store: it has not answered, or its schema is being brought up to date, here or by another replica; the hub is not ready until that is done")
+	})
+	st, err = openConfigured(ctx, cfg)
+	slow.Stop()
 	if err != nil {
 		return err
 	}
@@ -371,11 +418,8 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 		return err
 	}
 
-	replica := replicaID()
-	log.InfoContext(ctx, "minosd starts", "version", version, "role", string(cfg.Role), "replica", replica)
-
-	// The agent link is made ready before anything listens: a hub whose
-	// link CA cannot be loaded does not start half.
+	// The agent link is made ready before anything but health listens: a hub
+	// whose link CA cannot be loaded does not start half.
 	var agents *link.Server
 	// linkCAPEM is the link CA's certificate, for the manifests of attach
 	// links.
@@ -479,36 +523,6 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 			return fmt.Errorf("agent link: %w", err)
 		}
 	}
-
-	// Everything below runs until the first of them fails or ctx ends.
-	runCtx, stop := context.WithCancel(ctx)
-	defer stop()
-	var wg sync.WaitGroup
-	failed := make(chan error, 8)
-	goRun := func(name string, fn func() error) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if err := fn(); err != nil && !errors.Is(err, http.ErrServerClosed) && runCtx.Err() == nil {
-				failed <- fmt.Errorf("%s: %w", name, err)
-			}
-		}()
-	}
-
-	// The listeners Run binds itself; each server closes its own when it
-	// stops, and these are closed too when the start fails before that.
-	var owned []net.Listener
-	defer func() {
-		for _, ln := range owned {
-			_ = ln.Close()
-		}
-	}()
-	// /readyz answers "starting" until health.Serving is called below.
-	health := obs.NewHealth(st.Ping, metrics, log)
-	opsMux := http.NewServeMux()
-	health.Register(opsMux)
-	opsServer := newServer(cfg.OpsListen, opsMux)
-	goRun("ops listener", serveOn(opsServer, cfg.Listeners.Ops))
 
 	wake := make(chan struct{}, 1)
 	streamsDone := make(chan struct{})
@@ -814,15 +828,6 @@ func startStep(ctx context.Context, log *slog.Logger, what string, fn func(conte
 		return fmt.Errorf("%s did not finish within %s, the bound of a step of the start: %w", what, startStepBound, err)
 	}
 	return err
-}
-
-// serveOn serves srv on ln when it is set, and on srv's own address
-// otherwise.
-func serveOn(srv *http.Server, ln net.Listener) func() error {
-	if ln == nil {
-		return srv.ListenAndServe
-	}
-	return func() error { return srv.Serve(ln) }
 }
 
 // newServer returns an HTTP server with the limits every listener of the hub
