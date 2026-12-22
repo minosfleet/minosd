@@ -221,6 +221,45 @@ func TestTheLearnerFollowsTheAgent(t *testing.T) {
 	}
 }
 
+// The agent is given both reads of its own Deployment, of this process's
+// updater. Without Template a pod whose mode was switched off would act on;
+// without OwnTemplate a pod whose update came to nothing would never serve
+// again.
+func TestTheAgentReadsItsOwnDeployment(t *testing.T) {
+	want := map[string]string{"Update": "updater", "Template": "templateOf(updater)", "OwnTemplate": "ownTemplateOf(updater)"}
+	found := 0
+	for _, w := range wiredFiles(t, ".") {
+		ast.Inspect(w.f, func(n ast.Node) bool {
+			lit, ok := n.(*ast.CompositeLit)
+			if !ok || text(lit.Type) != "run.Config" {
+				return true
+			}
+			found++
+			got := map[string]string{}
+			for _, e := range lit.Elts {
+				kv, ok := e.(*ast.KeyValueExpr)
+				if !ok {
+					continue
+				}
+				v := text(kv.Value)
+				if call, ok := kv.Value.(*ast.CallExpr); ok && len(call.Args) == 1 {
+					v = text(call.Fun) + "(" + text(call.Args[0]) + ")"
+				}
+				got[text(kv.Key)] = v
+			}
+			for k, v := range want {
+				if got[k] != v {
+					t.Errorf("%s: the agent has %s %q, want %s", w.name, k, got[k], v)
+				}
+			}
+			return true
+		})
+	}
+	if found != 1 {
+		t.Fatalf("%d agents built, want 1", found)
+	}
+}
+
 // The Lease's holder is told what the agent says of itself: whether it
 // retired, whether it may serve again, whether it yielded. Without Rejoin a
 // pod retired by a mode switched off and back on would never serve again.
