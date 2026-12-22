@@ -175,16 +175,16 @@ acknowledged (`acknowledgedWarnings`), or the hub answers 409.
 | `noEffect` | ignored once installed |
 | `notTriedByMinosd` | unclassified |
 
-Fresh connections to Talos and the kubelet are gates too.
+Fresh Talos and kubelet connections are gates too.
 
 **Gates read Talos and Kubernetes, not workloads** (a label that moves
 a workload passes them): workers go one at a time by default.
 
 **Cancel and loss.** A cancel, or two minutes without the hub, starts
-no further machine; Talos takes one under its try back when its window
-ends. Unheard of for ten minutes: `agentLost`.
-The agent's next session takes a run over, keeping a healthy machine's
-pending try or running it again.
+no further machine; Talos takes a pending try back when its window
+ends. Silent for ten minutes: `agentLost`.
+The next session keeps a healthy machine's pending try or, when late,
+reruns it (`refused tryPending` if nothing was kept since its boot).
 
 **Revert** makes a new intent version from the version the machines
 held before the apply; with none it is refused (`noEarlierVersion`).
