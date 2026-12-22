@@ -82,7 +82,19 @@ func (s *Server) readMarkView() server.NotificationReadMark {
 			unread++
 		}
 	}
-	return server.NotificationReadMark{ReadThrough: s.readMark, Unread: unread, Etag: "m" + strconv.FormatInt(s.readMark, 10)}
+	shown := s.newestUpTo(s.readMark)
+	return server.NotificationReadMark{ReadThrough: shown, Unread: unread, Etag: "m" + strconv.FormatInt(shown, 10)}
+}
+
+// newestUpTo is the newest notification kept that is not above limit, 0 when
+// there is none: the mark is shown and set on notifications, as the hub does.
+func (s *Server) newestUpTo(limit int64) (newest int64) {
+	for _, n := range s.notifications {
+		if n.Sequence <= limit {
+			newest = max(newest, n.Sequence)
+		}
+	}
+	return newest
 }
 
 // GetNotificationReadMark reads the one caller's read mark.
@@ -100,16 +112,11 @@ func (s *Server) ReplaceNotificationReadMark(_ context.Context, req server.Repla
 	if req.Body == nil {
 		return server.ReplaceNotificationReadMark400ApplicationProblemPlusJSONResponse(problem(400, "the request has no body")), nil
 	}
-	want := req.Body.ReadThrough
-	if !matchesIfMatch(req.Params.IfMatch, s.readMarkView().Etag) && s.readMark < want {
+	cur, to := s.readMarkView(), s.newestUpTo(req.Body.ReadThrough)
+	if !matchesIfMatch(req.Params.IfMatch, cur.Etag) && cur.ReadThrough < to {
 		return server.ReplaceNotificationReadMark412ApplicationProblemPlusJSONResponse(problem(412, "the read mark changed since it was read; read it again")), nil
 	}
-	// Never beyond the newest notification, as the hub does.
-	newest := int64(0)
-	for _, n := range s.notifications {
-		newest = max(newest, n.Sequence)
-	}
-	s.readMark = max(s.readMark, min(want, newest))
+	s.readMark = max(s.readMark, to)
 	m := s.readMarkView()
 	return server.ReplaceNotificationReadMark200JSONResponse{Body: m, Headers: server.ReplaceNotificationReadMark200ResponseHeaders{ETag: quoteETag(m.Etag)}}, nil
 }

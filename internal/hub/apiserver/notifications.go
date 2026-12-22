@@ -214,18 +214,22 @@ func markOwner(p *auth.Principal) (kind, id string, ok bool) {
 	return "", "", false
 }
 
-// markTag is the etag of a read mark: the mark itself, which only grows.
+// markTag is the etag of a read mark: the number the caller is shown.
 func markTag(through int64) string { return "m" + strconv.FormatInt(through, 10) }
 
-// readMarkOf reads the caller's mark and counts what is newer.
-func readMarkOf(ctx context.Context, q store.Queries, kind, id string) (server.NotificationReadMark, error) {
+// readMarkOf reads the caller's mark and counts what is newer. The mark it
+// shows is the newest notification the caller may read now that the kept
+// mark covers, 0 when there is none, and never the kept number itself: that
+// one may stand on a notification of a cluster the caller may not read, or
+// no longer may, and would tell of it.
+func readMarkOf(ctx context.Context, q store.Queries, kind, id string) (server.NotificationReadMark, []store.Notification, error) {
 	through, err := q.GetNotificationReadMark(ctx, kind, id)
 	if err != nil {
-		return server.NotificationReadMark{}, err
+		return server.NotificationReadMark{}, nil, err
 	}
 	rows, err := visibleNotifications(ctx, q)
 	if err != nil {
-		return server.NotificationReadMark{}, err
+		return server.NotificationReadMark{}, nil, err
 	}
 	var unread int32
 	for _, r := range rows {
@@ -233,7 +237,19 @@ func readMarkOf(ctx context.Context, q store.Queries, kind, id string) (server.N
 			unread++
 		}
 	}
-	return server.NotificationReadMark{ReadThrough: through, Unread: unread, Etag: markTag(through)}, nil
+	shown := newestUpTo(rows, through)
+	return server.NotificationReadMark{ReadThrough: shown, Unread: unread, Etag: markTag(shown)}, rows, nil
+}
+
+// newestUpTo is the largest sequence number of rows that is not above
+// limit, 0 when there is none.
+func newestUpTo(rows []store.Notification, limit int64) (newest int64) {
+	for _, r := range rows {
+		if r.Seq <= limit {
+			newest = max(newest, r.Seq)
+		}
+	}
+	return newest
 }
 
 const noMark = "this credential has no read mark"
@@ -246,7 +262,7 @@ func (s *Server) GetNotificationReadMark(ctx context.Context, _ server.GetNotifi
 	}
 	var m server.NotificationReadMark
 	err := s.store.Read(ctx, func(q store.Queries) (err error) {
-		m, err = readMarkOf(ctx, q, kind, id)
+		m, _, err = readMarkOf(ctx, q, kind, id)
 		return err
 	})
 	if err != nil {
@@ -256,7 +272,8 @@ func (s *Server) GetNotificationReadMark(ctx context.Context, _ server.GetNotifi
 }
 
 // ReplaceNotificationReadMark moves the caller's read mark forward: to the
-// larger of the kept one and the one sent.
+// larger of the kept one and the newest notification the caller may read
+// that the one sent covers.
 func (s *Server) ReplaceNotificationReadMark(ctx context.Context, req server.ReplaceNotificationReadMarkRequestObject) (server.ReplaceNotificationReadMarkResponseObject, error) {
 	kind, id, ok := markOwner(auth.From(ctx))
 	if !ok {
@@ -265,39 +282,31 @@ func (s *Server) ReplaceNotificationReadMark(ctx context.Context, req server.Rep
 	if req.Body == nil {
 		return server.ReplaceNotificationReadMark400ApplicationProblemPlusJSONResponse(problem(400, "the request has no body")), nil
 	}
-	want := req.Body.ReadThrough
 	var (
 		m     server.NotificationReadMark
 		stale bool
 	)
 	err := s.store.Write(ctx, func(q store.Queries) error {
 		stale = false
-		cur, err := q.GetNotificationReadMark(ctx, kind, id)
+		cur, visible, err := readMarkOf(ctx, q, kind, id)
 		if err != nil {
 			return err
 		}
+		// A mark is never set beyond the newest notification the caller may
+		// read: a stray large number would otherwise hide every later one
+		// for good, since the mark only moves forward.
+		to := newestUpTo(visible, req.Body.ReadThrough)
 		// A stale tag is refused unless the mark is already where the
-		// request asks it to be, or beyond: then it has in effect
-		// succeeded.
-		if !matchesIfMatch(req.Params.IfMatch, markTag(cur)) && cur < want {
+		// request would put it, or beyond: then it has in effect
+		// succeeded, and the same request sent twice answers the same.
+		if !matchesIfMatch(req.Params.IfMatch, cur.Etag) && cur.ReadThrough < to {
 			stale = true
 			return nil
 		}
-		// A mark is never set beyond the newest notification the hub has:
-		// a stray large number would otherwise hide every later one for
-		// good, since the mark only moves forward.
-		all, err := q.ListNotifications(ctx)
-		if err != nil {
+		if _, err := q.RaiseNotificationReadMark(ctx, kind, id, to); err != nil {
 			return err
 		}
-		newest := int64(0)
-		if len(all) > 0 {
-			newest = all[0].Seq
-		}
-		if _, err := q.RaiseNotificationReadMark(ctx, kind, id, min(want, newest)); err != nil {
-			return err
-		}
-		m, err = readMarkOf(ctx, q, kind, id)
+		m, _, err = readMarkOf(ctx, q, kind, id)
 		return err
 	})
 	switch {

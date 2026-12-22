@@ -9999,11 +9999,12 @@ export const getReplaceNotificationReadMarkUrl = () => {
 }
 
 /**
- * Set the caller's read mark. It only moves forward: the mark becomes the larger of the old one
- * and the one sent, held at the newest notification the hub has, so the same request sent twice
- * changes nothing. A client sends the sequence
- * number of the newest notification it showed. If-Match carries the etag of the last read, or
- * "*"; a stale tag gets 412 unless the mark already is at or beyond the one sent.
+ * Set the caller's read mark. A client sends the sequence number of the newest notification it
+ * showed. The mark only moves forward: to the newest notification the caller may read whose
+ * number is not above the one sent, and not at all when it is there or beyond, so the same
+ * request sent twice changes nothing and is answered the same. If-Match carries the etag of the
+ * last read, or "*"; a stale tag gets 412 unless the mark already is where the request would
+ * move it, or beyond.
  */
 export const replaceNotificationReadMark = async (notificationReadMarkReplace: NotificationReadMarkReplace, options?: Parameters<typeof apiFetch>[1]): Promise<NotificationReadMark> => {
 
@@ -10069,11 +10070,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ReplaceNotificationReadMarkMutationVariables = {data: NotificationReadMarkReplace}
 
     /**
- * Set the caller's read mark. It only moves forward: the mark becomes the larger of the old one
- * and the one sent, held at the newest notification the hub has, so the same request sent twice
- * changes nothing. A client sends the sequence
- * number of the newest notification it showed. If-Match carries the etag of the last read, or
- * "*"; a stale tag gets 412 unless the mark already is at or beyond the one sent.
+ * Set the caller's read mark. A client sends the sequence number of the newest notification it
+ * showed. The mark only moves forward: to the newest notification the caller may read whose
+ * number is not above the one sent, and not at all when it is there or beyond, so the same
+ * request sent twice changes nothing and is answered the same. If-Match carries the etag of the
+ * last read, or "*"; a stale tag gets 412 unless the mark already is where the request would
+ * move it, or beyond.
  */
 export const useReplaceNotificationReadMark = <TError = Problem,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceNotificationReadMark>>, TError,ReplaceNotificationReadMarkMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}

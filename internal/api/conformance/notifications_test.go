@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/minosfleet/minosd/internal/api/client"
+	"github.com/minosfleet/minosd/internal/store"
 )
 
 // endedRequest makes an apply request of the cluster's intent and cancels it
@@ -221,6 +222,69 @@ func TestNotificationsFollowAccess(t *testing.T) {
 	}
 	only("the viewer by labels, the label gone", asLabels)
 	unread("the viewer by labels, the label gone", asLabels, 0)
+}
+
+// TestAReadMarkShowsOnlyWhatItsCallerMayRead: the number of a read mark and
+// its tag are those of a notification the caller may read, so that neither
+// tells of what other clusters did, whatever the caller sends and whatever
+// was kept before; the same request sent twice is answered the same, with
+// the tag it was first sent with; and what the caller had read stays read.
+func TestAReadMarkShowsOnlyWhatItsCallerMayRead(t *testing.T) {
+	h := newHarnessOf(t, stored)
+	mine, other := attach(t, h, "mark-mine"), attach(t, h, "mark-other")
+	endedRequest(t, h, mine)
+	endedRequest(t, h, other)
+	person := h.hub.user(t, "mark-one")
+	bind(t, h, client.SubjectKindUser, person, client.Viewer, mine.Id)
+	asOne := as(t, h, h.hub.session(t, person))
+	newest := func(c *client.ClientWithResponses) int64 {
+		t.Helper()
+		items, _ := notificationsOf(t, c)
+		if len(items) == 0 {
+			t.Fatal("no notification to read")
+		}
+		return items[0].Sequence
+	}
+	shows := func(when string, m client.NotificationReadMark, through int64, unread int32) {
+		t.Helper()
+		if want := (client.NotificationReadMark{ReadThrough: through, Unread: unread, Etag: "m" + strconv.FormatInt(through, 10)}); m != want {
+			t.Errorf("%s: %+v, want %+v", when, m, want)
+		}
+	}
+	first, hidden := newest(asOne), newest(h.c)
+	if hidden <= first {
+		t.Fatalf("the notification the person may not read has the number %d, theirs %d", hidden, first)
+	}
+
+	before := readMarkOf(t, asOne)
+	shows("before a mark is set", before, 0, 1)
+	for _, when := range []string{"a mark beyond every notification", "the same request again"} {
+		code, m, body := setMark(t, asOne, quoted(before.Etag), 1<<62)
+		wantStatus(t, when, code, http.StatusOK, body)
+		shows(when, *m, first, 0)
+	}
+
+	// A mark that an earlier hub kept at the newest of the fleet.
+	if err := h.hub.store.Write(context.Background(), func(q store.Queries) error {
+		_, err := q.RaiseNotificationReadMark(context.Background(), store.MarkOfUser, person, hidden)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	shows("a kept mark on a hidden notification", readMarkOf(t, asOne), first, 0)
+	endedRequest(t, h, other)
+	shows("after more that the person may not read", readMarkOf(t, asOne), first, 0)
+	endedRequest(t, h, mine)
+	second := newest(asOne)
+	shows("after one more of their own", readMarkOf(t, asOne), first, 1)
+
+	// A tag from before the new one is stale for a request that would hide it.
+	if code, _, body := setMark(t, asOne, quoted(before.Etag), 1<<62); code != http.StatusPreconditionFailed {
+		t.Errorf("a stale tag over a notification not yet shown: %d %s", code, body)
+	}
+	code, m, body := setMark(t, asOne, quoted("m"+strconv.FormatInt(first, 10)), second)
+	wantStatus(t, "the mark moved on", code, http.StatusOK, body)
+	shows("the mark moved on", *m, second, 0)
 }
 
 func notificationListSpec(h *harness) listSpec[client.Notification, client.ListNotificationsParams] {

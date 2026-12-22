@@ -33,3 +33,8 @@ processes may run on one PostgreSQL, each noticing the same event.
 - A hub down during an event does not notify it later.
 - A mark is held at the newest notification, so a client cannot hide those
   still to come.
+
+Later: 2026-12-22, the mark a caller reads, and its tag, are the number of
+the newest read notification the caller may read, and a `PUT` moves it only
+to such a one: the kept number could stand on a hidden cluster's
+notification and tell of it.

@@ -145,13 +145,17 @@ enum NotificationSort {
   sequenceDesc: "-sequence",
 }
 
-/** The caller's read mark: everything up to readThrough is read. */
+/** The caller's read mark: every notification the caller may read, up to readThrough, is read. */
 model NotificationReadMark {
-  /** The sequence number read through; 0 before the caller set one. */
+  /**
+   * The newest notification that is read, of those the caller may read now: its sequence number,
+   * 0 when there is none. It can become smaller when that notification is no longer kept or the
+   * caller no longer may read its cluster; nothing read becomes unread by that.
+   */
   @minValue(0)
   readThrough: int64;
 
-  /** How many notifications the caller may read now have a larger sequence number. */
+  /** How many notifications the caller may read now are not read. */
   @minValue(0)
   unread: int32;
 
@@ -196,11 +200,12 @@ interface Notifications {
   getReadMark(): ETagged<200, NotificationReadMark> | CommonErrors;
 
   /**
-   * Set the caller's read mark. It only moves forward: the mark becomes the larger of the old one
-   * and the one sent, held at the newest notification the hub has, so the same request sent twice
-   * changes nothing. A client sends the sequence
-   * number of the newest notification it showed. If-Match carries the etag of the last read, or
-   * "*"; a stale tag gets 412 unless the mark already is at or beyond the one sent.
+   * Set the caller's read mark. A client sends the sequence number of the newest notification it
+   * showed. The mark only moves forward: to the newest notification the caller may read whose
+   * number is not above the one sent, and not at all when it is there or beyond, so the same
+   * request sent twice changes nothing and is answered the same. If-Match carries the etag of the
+   * last read, or "*"; a stale tag gets 412 unless the mark already is where the request would
+   * move it, or beyond.
    */
   @operationId("replaceNotificationReadMark")
   @put
