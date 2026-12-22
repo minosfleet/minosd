@@ -103,6 +103,7 @@ details.inl[open] > summary { margin-bottom: 4px; }
 .no { color: var(--err); }
 
 .reach td:first-child { white-space: nowrap; }
+.tall.reach td:last-child .mono { overflow-wrap: anywhere; }
 .click { cursor: pointer; }
 /* A patch's target: four cards with the machines each reaches (mock-up 7A). */
 .tgt { margin: 4px 0 12px; }

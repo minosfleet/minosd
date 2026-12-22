@@ -28,6 +28,8 @@
 .win { padding: 9px 11px; border: 1px solid var(--primary-line); background: var(--primary-soft); }
 .hist .w-ver { width: 90px; }
 /* A machine's row: its name with the address beneath, and its state with the reason taking what the others leave. */
+/* An apply's rows keep a column for what happened: narrower, the card scrolls. */
+.mr:not(.um) { min-width: 740px; }
 .mr .w-ic { width: 44px; }
 .mr td.ic { padding: 0 0 0 14px; text-overflow: clip; }
 .mr .w-host { width: 168px; }
