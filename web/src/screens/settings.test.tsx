@@ -170,6 +170,20 @@ describe("changes of the settings not saved yet", () => {
   });
 });
 
+describe("the settings for a viewer", () => {
+  it("offer no change, and say who makes one, on a cluster that is managed", async () => {
+    me = caller("viewer");
+    hub();
+    show();
+    await screen.findByText("payments");
+    expect(await screen.findByText("Your role views only: an operator of the cluster changes them.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /edit|replace|review/i })).toBeNull();
+    expect(screen.queryByText("not editable")).toBeNull();
+    expect(screen.getByText("Manage", { selector: ".tag" })).toBeTruthy();
+    expect(screen.queryByText("Changing them needs the manage mode.")).toBeNull();
+  });
+});
+
 describe("the settings tab", () => {
   it("shows a safe value, hides free text and secrets, and counts the machines that differ", async () => {
     hub();

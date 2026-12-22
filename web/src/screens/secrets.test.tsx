@@ -44,8 +44,8 @@ function hub(answer: (c: Call, n: number) => Response | Promise<Response> | unde
     const n = calls.filter((c) => c.method === call.method && c.path === call.path).length;
     const res = await answer(call, n);
     if (res) return res;
-    // The access screens ask who is signed in: a viewer, who has the tokens tab.
-    if (call.path === "/api/v1alpha1/me") return json(200, { kind: "user", userId: "us-1", grants: [{ role: "viewer", scope: "fleet", clusterIds: [] }], expiresAt: "2026-11-24T18:00:00Z" });
+    // The screens ask who is signed in: an operator, who has the tokens tab and issues a cluster's join tokens.
+    if (call.path === "/api/v1alpha1/me") return json(200, { kind: "user", userId: "us-1", grants: [{ role: "operator", scope: "fleet", clusterIds: [] }], expiresAt: "2026-11-24T18:00:00Z" });
     return json(200, { items: [] });
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -343,6 +343,13 @@ describe("a cluster's attachment tab", () => {
     await shows("beta");
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(calls.filter((c) => c.method === "DELETE")).toEqual([]);
+  });
+
+  it("offers a viewer neither a new join token nor the revoking of one", async () => {
+    twoClusters((c) => (c.path === `${api}/me` ? json(200, { kind: "user", userId: "us-1", grants: [{ role: "viewer", scope: "fleet", clusterIds: [] }] }) : undefined));
+    show("/clusters/cl-a/attachment");
+    expect(await screen.findByText("jt-cl-a")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Revoke|join token/ })).toBeNull();
   });
 
   it("revokes a token with the cluster it was listed under", async () => {
