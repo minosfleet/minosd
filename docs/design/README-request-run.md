@@ -69,6 +69,12 @@ code; R4 and R8 have their own tests. `MINOSD_HARNESS_SEED` replays a seed.
   cordon, and a machine asked to reboot that did not end done (a Talos
   upgrade), keep their node cordoned: the agent's log says both, with the
   command, and the console says the second.
+- A machine taken over in a step whose node IP was not read is asked for it
+  again before anything is written: until the end of the wait for its boot,
+  or as long as any read is retried when nothing rebooted it. Another
+  machine's answer ends it failed, unreachable; its node stays cordoned,
+  which the log says with the command. No answer ends it failed too, its
+  node treated as any machine's that stopped there.
 
 The model is frozen: a change to the run's lifecycle is checked by the
 harness and by named tests, not by new rounds of the model.

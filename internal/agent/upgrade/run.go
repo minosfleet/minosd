@@ -22,6 +22,11 @@ type entry struct {
 	// guess says that nobody could be told at addr: the machine's node IP
 	// was not read, and another machine may answer there.
 	guess bool
+	// addrs are the member's addresses, as discovery listed them.
+	addrs []netip.Addr
+	// another says that another machine answers at addr: nothing is
+	// written to the machine, nor to its Node.
+	another bool
 	// putOff says that the run came to a step on the agent's own machine
 	// with no standby ready to take the run over: the machine goes after
 	// every other, and its row is reported last from then on.
@@ -231,11 +236,20 @@ func (e *Engine) Run(ctx context.Context, req Request, ctl Control) (rep Report)
 	if r.req.Kind == KindTalos && !r.inflight(ctx) {
 		return r.finish()
 	}
-	// A machine not begun is not written to at an address that did not say
-	// whose it is: refused as one that does not answer.
+	// No machine is written to at an address that did not say whose it is.
+	// One not begun is refused as one that does not answer; one the session
+	// taken over left in a step is asked again, as any read is.
 	for _, en := range r.entries {
-		if en.chosen && en.guess && en.step.State == Pending {
+		switch {
+		case !en.chosen || !en.guess || en.step.State.final():
+			continue
+		case en.step.State == Pending:
 			return r.refuse(en, ReasonUnreachable)
+		}
+		if !r.itself(ctx, en, e.cfg.Now().Add(e.cfg.ReadRetry)) {
+			en.begun = true
+			r.fail(en, Failed, r.calledOffOr(ctx, ReasonUnreachable))
+			return r.finish()
 		}
 	}
 	// The plan reads through a client opened now: the wait above can be
@@ -275,7 +289,7 @@ func (e *Engine) members(ctx context.Context, t Talos, chosen []string) ([]*entr
 			return nil, ReasonMembers
 		}
 		seen[addr] = true
-		en := &entry{addr: addr, hostname: m.Hostname, cp: m.ControlPlane, guess: !decided, chosen: len(chosen) == 0 || slices.Contains(chosen, addr)}
+		en := &entry{addr: addr, hostname: m.Hostname, cp: m.ControlPlane, guess: !decided, addrs: addrs, chosen: len(chosen) == 0 || slices.Contains(chosen, addr)}
 		if !decided && len(addrs) > 1 {
 			// The member is named by a guess: it may be a chosen machine,
 			// or the agent's own, under another of its addresses.
