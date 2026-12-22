@@ -1277,6 +1277,8 @@ func Run(t *testing.T, d Dialect) {
 		a.PathsBefore = ns(`{"complete":true,"paths":[{"document":"v1alpha1","path":"machine.nodeLabels.a","present":false}]}`)
 		// What a request of the whole form was judged on, as written.
 		a.Shown = ns(`{"10.5.0.2":"` + strings.Repeat("b", 64) + `"}`)
+		// And the digests of the values its machines were compared with.
+		a.ShownValues = ns(`{"10.5.0.2":"0123456789abcdef:` + strings.Repeat("c", 64) + `"}`)
 		b.Reason = ns("chosenMachineGone")
 		write(t, s, func(q store.Queries) error {
 			for _, cl := range []store.Cluster{cluster("cl-1", "one"), cluster("cl-2", "two")} {

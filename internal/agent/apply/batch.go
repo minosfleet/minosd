@@ -34,6 +34,13 @@ type Batch struct {
 	// already holds the rendering: then it needs no change (a takeover
 	// finds the request's own change so). Nil binds no machine to a read.
 	Reads map[string]string
+	// Values, in every form, is what the machines held when the request
+	// was made: per machine address, the keyed digest of the values its
+	// comparison saw (compare.ValuesDigest). A machine that holds others
+	// right before its change is refused (ReasonChangedCompared) and
+	// nothing is sent to it. A machine without an entry is held to what it
+	// held when the rollout was planned.
+	Values map[string]string
 	// Members, of an intent saved from a description, are the machines it
 	// is of (linkclient.Intent.Members): the rollout writes only a chosen
 	// machine a member's keys give now, alone, and the hub resolved the

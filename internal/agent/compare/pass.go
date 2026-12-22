@@ -27,8 +27,9 @@ type Pass struct {
 	// only a machine holds: only where the owner allows config imports.
 	NamesExtra bool
 	// Key returns the cluster's digest key: a config import sends with
-	// each machine's read its keyed digest (ReadDigest). Nil, or an
-	// error: the read goes without one, and no request can be bound to it.
+	// each machine's read its keyed digest (ReadDigest), a comparison one
+	// of the values at the paths it names (ValuesDigest). Nil, or an
+	// error: they go without one, and no request can be bound to it.
 	Key func(ctx context.Context) (*observe.Key, error)
 
 	// said is what the log last said of a machine the settings' merge
@@ -102,12 +103,13 @@ func (p *Pass) CompareAmong(ctx context.Context, in linkclient.Intent, machines,
 		// that machine alone.
 		parts, _ = HoldMatches(parts, ReadKeys(ctx, r, all, timeout))
 	}
+	k := p.key(ctx)
 	var out []linkclient.IntentReport
 	for _, m := range machines {
 		if ctx.Err() != nil {
 			return nil
 		}
-		rep, why := p.machine(ctx, r, m, timeout, parts)
+		rep, why := p.machine(ctx, r, m, timeout, parts, k)
 		if why != "" {
 			// The hub is told, so that a report it kept of this machine
 			// does not stand as current.
@@ -120,7 +122,7 @@ func (p *Pass) CompareAmong(ctx context.Context, in linkclient.Intent, machines,
 	return out
 }
 
-func (p *Pass) machine(ctx context.Context, r observe.TalosReader, addr string, timeout time.Duration, parts []Part) (linkclient.IntentReport, string) {
+func (p *Pass) machine(ctx context.Context, r observe.TalosReader, addr string, timeout time.Duration, parts []Part, k *observe.Key) (linkclient.IntentReport, string) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	// The labels are read first: before anything of the machine is judged.
@@ -160,12 +162,33 @@ func (p *Pass) machine(ctx context.Context, r observe.TalosReader, addr string, 
 	case len(leaves) == 0:
 		return linkclient.IntentReport{}, "no part of the intent reaches it"
 	}
-	paths, err := Machine(raw, v.Tag, leaves)
+	paths, held, err := MachineHeld(raw, v.Tag, leaves)
 	if err != nil {
 		return linkclient.IntentReport{}, "its version or configuration cannot be judged by this agent"
 	}
 	for i := range paths {
 		paths[i].Layer = layers[i]
 	}
-	return linkclient.IntentReport{Machine: addr, TalosVersion: v.Tag, Paths: paths}, ""
+	return linkclient.IntentReport{Machine: addr, TalosVersion: v.Tag, Paths: paths, Values: valuesDigest(k, addr, held)}, ""
+}
+
+// key is the cluster's digest key; nil when there is none now: the reports
+// then go without a digest of the machines' values.
+func (p *Pass) key(ctx context.Context) *observe.Key {
+	if p.Key == nil {
+		return nil
+	}
+	k, err := p.Key(ctx)
+	if err != nil {
+		p.Log.Warn("agent: the digest key could not be read; an apply request made now is not bound to the values this comparison saw")
+		return nil
+	}
+	return k
+}
+
+func valuesDigest(k *observe.Key, addr string, held []Held) string {
+	if k == nil {
+		return ""
+	}
+	return ValuesDigest(k, addr, held)
 }

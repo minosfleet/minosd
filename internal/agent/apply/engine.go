@@ -340,7 +340,10 @@ type Engine struct {
 	// reads and key are the run's binding to a config import's reads
 	// (Batch.Reads) and the key they are checked with; nil for none.
 	reads map[string]string
-	key   *observe.Key
+	// values is what the running request bound its machines to
+	// (Batch.Values), checked with key too; nil for none.
+	values map[string]string
+	key    *observe.Key
 	// apiSaid is the last class the log said of each control plane's API
 	// server, so that a gate read every few seconds logs a change, not
 	// every read.
@@ -658,20 +661,21 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 	e.shown = maps.Clone(batch.Shown)
 	e.proceed = proceed
 	e.reads = maps.Clone(batch.Reads)
-	// The key the reads are checked with, read once for the run: without
-	// it every machine bound to a read is refused.
-	if e.reads != nil && e.cfg.Key != nil {
+	e.values = maps.Clone(batch.Values)
+	// The key the reads and the values are checked with, read once for the
+	// run: without it every machine bound to one is refused.
+	if (e.reads != nil || e.values != nil) && e.cfg.Key != nil {
 		if k, err := e.cfg.Key(ctx); err == nil {
 			e.key = k
 		} else {
-			e.cfg.Log.Warn("agent: the digest key could not be read; every machine of the request bound to a read is refused")
+			e.cfg.Log.Warn("agent: the digest key could not be read; every machine of the request bound to a read or to its values is refused")
 		}
 	}
 	// What the run held ends with it: the keyed targets carry each
 	// machine's want, and a want of the settings form the cluster's
 	// secrets bundle.
 	defer func() {
-		e.ack, e.shown, e.reads, e.key, e.proceed = nil, nil, nil, nil, nil
+		e.ack, e.shown, e.reads, e.values, e.key, e.proceed = nil, nil, nil, nil, nil, nil
 		e.keyed, e.keyedTargets, e.keyedParts = nil, nil, nil
 		e.members, e.memberTargets = nil, nil
 	}()
@@ -1146,7 +1150,7 @@ func (e *Engine) plan(ctx context.Context, targets []target, ms []MachineResult)
 			ms[i] = e.planRefused(ctx, ms[i], ReasonUnreachable)
 			return false
 		}
-		why := e.judge(ctx, t, tg.addr, tg.want)
+		why := e.judge(ctx, t, &targets[i])
 		switch why {
 		case "":
 			e.note(tg.addr, LogStep{Kind: StepPlanned, Outcome: OutcomeDone})
@@ -1251,6 +1255,9 @@ func (e *Engine) reach(ctx context.Context, targets []target, parts []compare.Pa
 				w.read = &readBound{addr: tg.addr, digest: e.reads[tg.addr], key: e.key}
 			}
 		}
+		if d, ok := e.values[tg.addr]; ok {
+			w.values = &valuesBound{addr: tg.addr, digest: d, key: e.key}
+		}
 		targets[i].want = w
 	}
 	return told
@@ -1285,7 +1292,11 @@ func (e *Engine) clusterOf(ctx context.Context, targets []target, parts []compar
 
 // judge is the plan of one machine: what Build would say, after the
 // machine was seen to keep what it runs. The configuration is not kept.
-func (e *Engine) judge(ctx context.Context, t Talos, node string, w want) (why Reason) {
+//
+// A machine the request did not bind to its values is bound here to those
+// it holds now: one changed while it waits its turn is refused then.
+func (e *Engine) judge(ctx context.Context, t Talos, tg *target) (why Reason) {
+	node, w := tg.addr, tg.want
 	defer func() {
 		if recover() != nil {
 			why = ReasonUnexpected
@@ -1303,6 +1314,13 @@ func (e *Engine) judge(ctx context.Context, t Talos, node string, w want) (why R
 		return why
 	}
 	_, why = w.build(raw, tag, e.ack)
+	if why == "" && w.values == nil {
+		b, err := bindValues(node, raw, tag, w)
+		if err != nil {
+			return ReasonNotJudged
+		}
+		tg.want.values = b
+	}
 	return why
 }
 

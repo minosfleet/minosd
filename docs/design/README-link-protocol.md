@@ -518,6 +518,12 @@ cache row of the API.
    before rules 0 and 1, so a report out of form is refused `report` also
    from a binding or an epoch those rules would refuse; either way nothing
    is written and the timer does not hear it.
+   A report may carry `values_digest`: a digest of what the machine holds
+   at the paths that do not match, made with the cluster's digest key. The
+   hub keeps it, cannot read a value from it, and gives it back with an
+   apply request (`ApplyOffer.values`); the agent computes it again right
+   before it changes the machine. Neither side needs a word in `Hello`: a
+   hub or an agent that does not know the fields ignores them.
 4. A taken call is heard by the session timer, as every request of the
    session is (rule 2 of the timer); a refused one is not (S16).
 5. A hub without the calls answers "unimplemented": the agent asks no more

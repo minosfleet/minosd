@@ -510,7 +510,61 @@ type want struct {
 	// read, when not nil, binds the machine to a config import's read of
 	// it (Batch.Reads).
 	read *readBound
+	// values, when not nil, binds the machine to the values it held at the
+	// paths that did not match (Batch.Values).
+	values *valuesBound
 }
+
+// valuesBound is a machine's binding to the values it was compared with.
+type valuesBound struct {
+	addr, digest string
+	key          *observe.Key
+}
+
+// holds says whether the machine, whose configuration now is raw, holds at
+// the paths that do not match what it held when it was bound.
+func (b *valuesBound) holds(raw []byte, tag string, w want) bool {
+	if b.key == nil || b.digest == "" {
+		return false
+	}
+	hs, err := w.held(raw, tag)
+	return err == nil && compare.ValuesDigest(b.key, b.addr, hs) == b.digest
+}
+
+// bindValues binds a machine to what it holds now, with a key of the
+// binding's own: it is compared with nothing that leaves this process.
+func bindValues(addr string, raw []byte, tag string, w want) (*valuesBound, error) {
+	k, err := observe.NewKey()
+	if err != nil {
+		return nil, err
+	}
+	hs, err := w.held(raw, tag)
+	if err != nil {
+		return nil, err
+	}
+	return &valuesBound{addr: addr, digest: compare.ValuesDigest(k, addr, hs), key: k}, nil
+}
+
+// held is what the machine holds at the paths that do not match, as its
+// comparison digests it.
+func (w want) held(raw []byte, tag string) ([]compare.Held, error) {
+	if w.whole == nil && w.settings == nil {
+		_, hs, err := compare.MachineHeld(raw, tag, w.leaves)
+		return hs, err
+	}
+	r, why := w.rendering(raw)
+	if why != "" {
+		return nil, errNotRendered
+	}
+	text, _, err := intent.ReadWhole(raw)
+	if err != nil {
+		return nil, err
+	}
+	diffs, held, err := wholeimport.CompareHeld(*r, text)
+	return compare.HeldWhole(diffs, held), err
+}
+
+var errNotRendered = errors.New("apply: the machine's rendering could not be made")
 
 // readBound is a machine's binding to the read its owner was shown.
 type readBound struct {
@@ -589,9 +643,21 @@ func (w want) rendering(raw []byte) (*wholeimport.Rendering, Reason) {
 	return &r, ""
 }
 
-// build is Build or BuildWhole, as the intent's form is: an intent of the
-// settings form is built as one of the whole form, on its rendering.
+// build is the machine's configuration with the change made (buildForm),
+// unless the machine holds other values than it was bound to
+// (ReasonChangedCompared). One that needs no change is said so first: a
+// takeover finds the request's own change that way.
 func (w want) build(raw []byte, tag string, ack []livelist.Word) ([]byte, Reason) {
+	out, why := w.buildForm(raw, tag, ack)
+	if why == "" && w.values != nil && !w.values.holds(raw, tag, w) {
+		return nil, ReasonChangedCompared
+	}
+	return out, why
+}
+
+// buildForm is Build or BuildWhole, as the intent's form is: an intent of the
+// settings form is built as one of the whole form, on its rendering.
+func (w want) buildForm(raw []byte, tag string, ack []livelist.Word) ([]byte, Reason) {
 	if w.settings != nil {
 		r, why := w.rendering(raw)
 		if why != "" {

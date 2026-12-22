@@ -154,7 +154,7 @@ func TestARequestOfDescribedMachinesHoldsTheChosenToTheMembers(t *testing.T) {
 		Layers:  []linkclient.Layer{{ID: "workers", Rank: linkclient.RankRole, Role: "worker", Patches: workers}},
 		Members: []linkclient.Member{member(machinekeys.Keys{Hostname: "worker-b", Role: machinekeys.RoleWorker}, b.addr)}}
 	r := &Requests{engine: c.engineWith(t, &events{}, long), relay: &relay{inner: &events{}, now: time.Now}}
-	machines, refused := r.ApplyBatched(context.Background(), in, []string{c.byHost("worker-c").addr}, 0, 0, livelist.Words, nil, nil, func([]linkclient.MachineStep) {}, nil)
+	machines, refused := r.ApplyBatched(context.Background(), in, []string{c.byHost("worker-c").addr}, 0, 0, livelist.Words, nil, nil, nil, func([]linkclient.MachineStep) {}, nil)
 	if refused != string(ReasonMembers) || len(machines) != 0 {
 		t.Fatalf("a chosen machine no member holds: %q %+v, want %s", refused, machines, ReasonMembers)
 	}

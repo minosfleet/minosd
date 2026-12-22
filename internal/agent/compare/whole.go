@@ -116,12 +116,13 @@ func (p *Pass) compareWhole(ctx context.Context, in linkclient.Intent, machines 
 	if timeout <= 0 {
 		timeout = observe.DefaultMachineTimeout
 	}
+	k := p.key(ctx)
 	var out []linkclient.IntentReport
 	for _, m := range machines {
 		if ctx.Err() != nil {
 			return nil
 		}
-		rep, why := p.wholeMachine(ctx, r, m, timeout, parts, wholeRender)
+		rep, why := p.wholeMachine(ctx, r, m, timeout, parts, wholeRender, k)
 		if why != "" {
 			p.Log.Info("agent: a machine was not compared with the intent", "machine", m, "why", why)
 			rep = linkclient.IntentReport{Machine: m, NotCompared: true}
@@ -142,7 +143,7 @@ func wholeRender(parts []Part, f Facts, _ []byte) (wholeimport.Rendering, []stri
 // it, in the whole form's terms; raw is the machine's configuration.
 type renderFunc func(parts []Part, f Facts, raw []byte) (wholeimport.Rendering, []string, error)
 
-func (p *Pass) wholeMachine(ctx context.Context, r observe.TalosReader, addr string, timeout time.Duration, parts []Part, render renderFunc) (linkclient.IntentReport, string) {
+func (p *Pass) wholeMachine(ctx context.Context, r observe.TalosReader, addr string, timeout time.Duration, parts []Part, render renderFunc, k *observe.Key) (linkclient.IntentReport, string) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	f := Facts{Address: addr}
@@ -208,11 +209,13 @@ func (p *Pass) wholeMachine(ctx context.Context, r observe.TalosReader, addr str
 	case err != nil:
 		return linkclient.IntentReport{}, "its configuration cannot be read in the whole form"
 	}
-	diffs, err := wholeimport.Compare(rendered, text)
+	diffs, held, err := wholeimport.CompareHeld(rendered, text)
 	if err != nil {
 		return linkclient.IntentReport{}, "its configuration cannot be compared in the whole form"
 	}
-	rep := linkclient.IntentReport{Machine: addr, TalosVersion: v.Tag, Whole: true, Reached: reached}
+	// Of every difference, those not named below too.
+	rep := linkclient.IntentReport{Machine: addr, TalosVersion: v.Tag, Whole: true, Reached: reached,
+		Values: valuesDigest(k, addr, HeldWhole(diffs, held))}
 	// A report holds the rendering's paths and the named extra ones, at
 	// most intent.MaxPaths together, as the hub stores it.
 	room := intent.MaxPaths - len(rendered.Sources)
@@ -286,12 +289,13 @@ func (p *Pass) compareSettings(ctx context.Context, in linkclient.Intent, machin
 		}
 		return r, reached, err
 	}
+	k := p.key(ctx)
 	var out []linkclient.IntentReport
 	for _, m := range machines {
 		if ctx.Err() != nil {
 			return nil
 		}
-		rep, why := p.wholeMachine(ctx, r, m, timeout, parts, render)
+		rep, why := p.wholeMachine(ctx, r, m, timeout, parts, render, k)
 		if why != "" {
 			p.Log.Info("agent: a machine was not compared with the intent", "machine", m, "why", why)
 			rep = linkclient.IntentReport{Machine: m, NotCompared: true}

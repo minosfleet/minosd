@@ -60,6 +60,7 @@ type ApplyRequest struct {
 	Shown                sql.NullString
 	ConfigImportID       sql.NullString
 	BoundReads           sql.NullString
+	ShownValues          sql.NullString
 }
 
 type AttachLink struct {
@@ -306,6 +307,7 @@ type IntentReport struct {
 	Paths         string
 	UnnamedExtra  int64
 	Reached       string
+	ValuesDigest  string
 }
 
 type JoinToken struct {

@@ -170,6 +170,18 @@ func TestAReportIsHeldAgainstWhatTheHubHolds(t *testing.T) {
 	if r, ok := s.keptReport(id); !ok || r.IntentVersion != 2 || !strings.Contains(r.Paths, `"state":"differs"`) || r.TalosVersion != "v1.14.5" {
 		t.Errorf("the kept report: %+v %v", r, ok)
 	}
+	// The digest of the machine's values is kept with it, and a new one
+	// under the same states at once.
+	for _, d := range []string{"a", "b"} {
+		held := reportOf(e, "s1", "10.0.0.1", 2, digest, linkv1alpha1.IntentPathState_INTENT_PATH_STATE_DIFFERS)
+		held.ValuesDigest = "0123456789abcdef:" + strings.Repeat(d, 64)
+		if resp, reason, err := s.report(a.id, held); err != nil || resp.GetTaken() == nil {
+			t.Fatalf("a report with its values' digest: %v, refused %q, %v", resp, reason, err)
+		}
+		if r, _ := s.keptReport(id); r.ValuesDigest != held.ValuesDigest {
+			t.Errorf("the kept digest of the values: %q, want %q", r.ValuesDigest, held.ValuesDigest)
+		}
+	}
 	if resp, _, _ := s.report(a.id, reportOf(e, "s1", "10.0.0.1", 1, digest)); resp.GetChanged() == nil {
 		t.Errorf("a report of an older version: %v, want Changed", resp)
 	}
@@ -200,6 +212,9 @@ func TestAReportIsHeldAgainstWhatTheHubHolds(t *testing.T) {
 	onMatch := reportOf(e, "s1", "10.0.0.1", 2, digest)
 	onMatch.Paths[0].Message = intent.MsgInvalid
 	bad["a message on a matching path"] = onMatch
+	badValues := reportOf(e, "s1", "10.0.0.1", 2, digest)
+	badValues.ValuesDigest = "secret-value"
+	bad["a digest of values that is not one"] = badValues
 	badTalos := reportOf(e, "s1", "10.0.0.1", 2, digest)
 	badTalos.TalosVersion = "secret-value"
 	bad["a Talos version that is not one"] = badTalos

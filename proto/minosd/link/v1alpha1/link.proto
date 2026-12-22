@@ -934,6 +934,13 @@ message IntentReportRequest {
   // allow config imports (the names are the machine's own) or because
   // paths reached 1000.
   uint32 unnamed = 11;
+  // A digest of what the machine holds at the paths that do not match,
+  // those not named too, made with the cluster's digest key, which never
+  // leaves it: the key's generation, ":", 64 lowercase hex digits. The hub
+  // cannot read a value from it; it gives it back with an apply request
+  // (ApplyOffer.values). Empty: the agent had no key. A hub that does not
+  // know the field ignores it.
+  string values_digest = 12;
 }
 
 message IntentReportResponse {
@@ -1267,9 +1274,26 @@ message ApplyOffer {
   // computes it again from the machine before it changes anything, and
   // refuses a machine whose digest is another, or that has no entry
   // (changedSinceCompared). A change at a path already named differing
-  // leaves the digest as it was. An agent before this field takes no request of
-  // the whole form (it did not say intent_whole for apply).
+  // leaves the digest as it was (values holds that). An agent before this
+  // field takes no request of the whole form (it did not say intent_whole
+  // for apply).
   repeated MachineShown shown = 10;
+  // In every form: the digest of the values each machine's comparison saw
+  // when the request was made (IntentReportRequest.values_digest), each
+  // machine once, at most 1024. The agent computes it again from the
+  // machine right before it changes it, and refuses the machine when it is
+  // another (changedSinceCompared). A machine without an entry is held to
+  // what the agent read when it planned the request. An agent before this
+  // field ignores it.
+  repeated MachineValues values = 11;
+}
+
+// The values one machine was compared with.
+message MachineValues {
+  // The machine, by the address a snapshot names it by.
+  string machine = 1;
+  // As IntentReportRequest.values_digest.
+  string digest = 2;
 }
 
 // What an apply request of the whole form was judged on, for one machine.

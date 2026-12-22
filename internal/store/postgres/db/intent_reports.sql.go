@@ -34,7 +34,7 @@ func (q *Queries) DeleteIntentReports(ctx context.Context, clusterID string) (in
 }
 
 const getIntentReport = `-- name: GetIntentReport :one
-SELECT machine_id, cluster_id, intent_version, intent_digest, talos_version, reported_at, paths, unnamed_extra, reached FROM intent_reports WHERE machine_id = $1
+SELECT machine_id, cluster_id, intent_version, intent_digest, talos_version, reported_at, paths, unnamed_extra, reached, values_digest FROM intent_reports WHERE machine_id = $1
 `
 
 func (q *Queries) GetIntentReport(ctx context.Context, machineID string) (IntentReport, error) {
@@ -50,12 +50,13 @@ func (q *Queries) GetIntentReport(ctx context.Context, machineID string) (Intent
 		&i.Paths,
 		&i.UnnamedExtra,
 		&i.Reached,
+		&i.ValuesDigest,
 	)
 	return i, err
 }
 
 const listIntentReports = `-- name: ListIntentReports :many
-SELECT machine_id, cluster_id, intent_version, intent_digest, talos_version, reported_at, paths, unnamed_extra, reached FROM intent_reports WHERE cluster_id = $1 ORDER BY machine_id
+SELECT machine_id, cluster_id, intent_version, intent_digest, talos_version, reported_at, paths, unnamed_extra, reached, values_digest FROM intent_reports WHERE cluster_id = $1 ORDER BY machine_id
 `
 
 func (q *Queries) ListIntentReports(ctx context.Context, clusterID string) ([]IntentReport, error) {
@@ -77,6 +78,7 @@ func (q *Queries) ListIntentReports(ctx context.Context, clusterID string) ([]In
 			&i.Paths,
 			&i.UnnamedExtra,
 			&i.Reached,
+			&i.ValuesDigest,
 		); err != nil {
 			return nil, err
 		}
@@ -92,12 +94,13 @@ func (q *Queries) ListIntentReports(ctx context.Context, clusterID string) ([]In
 }
 
 const putIntentReport = `-- name: PutIntentReport :exec
-INSERT INTO intent_reports (machine_id, cluster_id, intent_version, intent_digest, talos_version, reported_at, paths, unnamed_extra, reached)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO intent_reports (machine_id, cluster_id, intent_version, intent_digest, talos_version, reported_at, paths, unnamed_extra, reached, values_digest)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 ON CONFLICT (machine_id) DO UPDATE SET
     cluster_id = excluded.cluster_id, intent_version = excluded.intent_version, intent_digest = excluded.intent_digest,
     talos_version = excluded.talos_version, reported_at = excluded.reported_at, paths = excluded.paths,
-    unnamed_extra = excluded.unnamed_extra, reached = excluded.reached
+    unnamed_extra = excluded.unnamed_extra, reached = excluded.reached,
+    values_digest = excluded.values_digest
 `
 
 type PutIntentReportParams struct {
@@ -110,6 +113,7 @@ type PutIntentReportParams struct {
 	Paths         string
 	UnnamedExtra  int64
 	Reached       string
+	ValuesDigest  string
 }
 
 func (q *Queries) PutIntentReport(ctx context.Context, arg PutIntentReportParams) error {
@@ -123,6 +127,7 @@ func (q *Queries) PutIntentReport(ctx context.Context, arg PutIntentReportParams
 		arg.Paths,
 		arg.UnnamedExtra,
 		arg.Reached,
+		arg.ValuesDigest,
 	)
 	return err
 }

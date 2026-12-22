@@ -309,6 +309,10 @@ type ApplyRequest struct {
 	// digest of that import's read of it. NULL for none.
 	ConfigImportID sql.NullString
 	BoundReads     sql.NullString
+	// ShownValues is JSON of each machine's address to the digest of the
+	// values it was compared with when the request was made
+	// (IntentReport.ValuesDigest); NULL for none.
+	ShownValues sql.NullString
 }
 
 // ApplyRequestHead is what a list of requests is filtered, sorted and cut
@@ -817,6 +821,9 @@ type IntentReport struct {
 	// Reached are the ids of the role and label layers a comparison of the
 	// whole form said reached the machine, as a JSON list; "" otherwise.
 	Reached string
+	// ValuesDigest is the agent's keyed digest of what the machine held at
+	// the paths that did not match; "" without one.
+	ValuesDigest string
 }
 
 // Machine, ClusterDoc and Change are what an agent reported, kept as the

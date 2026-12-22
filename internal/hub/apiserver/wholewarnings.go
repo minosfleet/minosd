@@ -26,9 +26,10 @@ import (
 // differences its comparison named (intent.ShownDigest), which the agent
 // computes again from the machine before it changes anything. A machine
 // whose differences changed since the comparison the request was judged on (a path, its
-// state or the layer that sets it) is refused (changedSinceCompared). The
-// digest holds no value: a change by hand at a path already shown as
-// differing leaves the digest as it was, and the apply overwrites it.
+// state or the layer that sets it) is refused (changedSinceCompared). That
+// digest holds no value; a change by hand at a path already shown as
+// differing is caught by the agent's own digest of the values
+// (comparedValues).
 
 // wholeChanging are the leaves an apply of a set of the whole form changes
 // on the machines of ids (nil: every machine), from their current reports
