@@ -618,6 +618,23 @@ func TestTheStepBeforeATryIsNotedBeforeItIsSent(t *testing.T) {
 	}
 }
 
+// A run called off after a machine may begin and before it is judged:
+// its try went back, and it is not run again.
+func TestATakeoverCalledOffAtAMachineSendsNoNewTry(t *testing.T) {
+	c := newCluster(t, "1.13", "cp")
+	c.byHost("cp-a").keptRes = true
+	_, last := abandonedAt(t, c, 1)
+	c.clock.Sleep(context.Background(), 3*time.Hour) //nolint:errcheck // the test's clock
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := c.engineWith(t, &events{}, long).RunBatched(ctx, []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Last: last}, func(context.Context) error {
+		cancel()
+		return nil
+	})
+	wantOutcome(t, c, r, "cp-a rolledBack windowExpired")
+	wantApplies(t, c, "cp-a try")
+}
+
 // A rollout halted before any machine began asks for its term before it
 // keeps a try it was left, as before any machine: once, and refused it
 // keeps none.
