@@ -1,6 +1,7 @@
 package validate
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/minosfleet/minosd/internal/intent"
@@ -27,6 +28,7 @@ func TestSettingsRefused(t *testing.T) {
 		"one inside a list":                  {"machine:\n  network:\n    interfaces:\n      - interface: eth0\n      - interface: eth1\n        mtuu: 1\n", "machine.network.interfaces[1].mtuu", 6, intent.ReasonUnknownField},
 		"one with a map of its own":          {"machine:\n  kublet:\n    extraArgs:\n      a: b\n", "machine.kublet", 2, intent.ReasonUnknownField},
 		"an anchor":                          {"machine:\n  sysctls: &s {a: \"1\"}\n", "", 1, intent.ReasonNotYaml},
+		"lists nested past the bound":        {"machine:\n  sysctls: " + strings.Repeat("[", 9000) + strings.Repeat("]", 9000) + "\n", "", 2, intent.ReasonLimit},
 		"not YAML":                           {"machine:\n  sysctls: {a: \"1\"}\n  b: [\n", "", 3, intent.ReasonNotYaml},
 	} {
 		t.Run(name, func(t *testing.T) {
