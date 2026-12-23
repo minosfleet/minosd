@@ -503,9 +503,11 @@ vet:
 	go vet -tags manage ./cmd/minosd-agent/
 
 # The hub answers many requests at once, elects a leader and streams events:
-# the tests run once more with the race detector, which needs cgo.
+# the tests run once more with the race detector, which needs cgo. PKG names
+# one package pattern. The bound is the shards': the largest packages take
+# more than go test's ten minutes on a busy machine.
 race:
-	CGO_ENABLED=1 go test -count=1 -race ./...
+	CGO_ENABLED=1 go test -count=1 -race -timeout $(GO_SHARD_TIMEOUT) $(or $(PKG),./...)
 
 # The stateful fuzzer of the agent link (internal/link/link_fuzz_test.go).
 # Its seeds run in every "go test"; this target searches beyond them for
