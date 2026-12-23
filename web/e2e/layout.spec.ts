@@ -8,8 +8,8 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { clusterId, screensOf, settled } from "./fleet";
-import { DEMO } from "./servers";
+import { api, clusterId, json, screensOf, settled } from "./fleet";
+import { DEMO, WRITE } from "./servers";
 
 /** The least distance between two controls on one line, and how far their middles may differ, in CSS pixels. */
 const GAP = 4;
@@ -268,5 +268,24 @@ test("touching, crooked and overlapping controls are seen", async ({ page, reque
     );
     const { wrong } = await misplaced(page);
     expect(wrong.some((w) => said.test(w)), `${fault}: ${wrong.join("; ") || "nothing seen"}`).toBe(true);
+  }
+});
+
+test("an apply's machines keep the end of their rows in sight at 1280, and say each machine's role where a title does not", async ({ page, request }) => {
+  const cl = await clusterId(request, WRITE, "prod-us-gw");
+  const list = await json<{ items: { id: string; machines: { state: string }[] }[] }>(request, `${WRITE}${api}/clusters/${cl}/apply-requests`);
+  const some = list.items.find((r) => r.machines.some((m) => m.state !== "notChosen"));
+  expect(some, "an apply with machines").toBeTruthy();
+  for (const [width, role] of [[1280, false], [1700, true]] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${WRITE}/clusters/${cl}/intent/requests/${some?.id ?? ""}`);
+    const table = page.getByRole("table", { name: "Machines, in the order the agent takes them" });
+    await expect(table).toBeVisible();
+    const room = await table.evaluate((el) => {
+      const box = el.parentElement as HTMLElement;
+      return { over: box.scrollWidth - box.clientWidth, role: (el.querySelector("td.role") as HTMLElement).offsetWidth };
+    });
+    expect(room.over, `${width} wide`).toBeLessThanOrEqual(0);
+    expect(room.role > 0, `${width} wide: the role's column`).toBe(role);
   }
 });

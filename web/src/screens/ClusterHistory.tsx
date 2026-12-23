@@ -320,13 +320,16 @@ function Row({ e, hostnames, now, shown, onToggle }: { e: HistoryEntry; hostname
     result = m.olderTalos ? <StateBadge tone="warn" word="Older Talos" /> : <StateBadge tone="" word={m.event === "left" ? "Left" : "Joined"} />;
   } else {
     const machine = e.machineId ? (hostnames.get(e.machineId) ?? e.machineId) : undefined;
+    // An apply explains a change by its time alone (from a minute before the machine's step to five after it);
+    // an upgrade, by the paths it writes.
+    const near = e.throughMinosd && Boolean(e.applyRequestId);
     icon = e.throughMinosd ? "activity" : "triangle-alert";
     tone = e.throughMinosd ? "" : "warn";
-    title = e.throughMinosd ? "Changed through minosd" : "Changed by hand, not through minosd";
+    title = near ? "Changed around an apply" : e.throughMinosd ? "Changed through minosd" : "Changed by hand, not through minosd";
     // The machine is in its own column: its name arrives after the row, and here it would move the words after it.
-    line = `${plural(e.paths.length + e.pathsLeftOut, "path")} · values not shown`;
+    line = `${plural(e.paths.length + e.pathsLeftOut, "path")} · ${near ? "by the apply or by hand" : "values not shown"}`;
     machines = machine ? <span data-row>{machine}</span> : <span className="dim">whole cluster</span>;
-    result = e.throughMinosd ? <StateBadge tone="ok" word="Through minosd" /> : <StateBadge tone="warn" word="Not through minosd" />;
+    result = near ? <StateBadge tone="" word="Apply or by hand" /> : e.throughMinosd ? <StateBadge tone="ok" word="Through minosd" /> : <StateBadge tone="warn" word="Not through minosd" />;
   }
   return (
     <>
