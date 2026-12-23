@@ -31,6 +31,9 @@ Each release upgrades in place from the previous one. Every version has
 - A settings text with a document kind Talos does not know is refused also when
   the document holds its header alone or only removes. Before, it was saved, and
   no machine it reached was compared again.
+- A zero in the settings (`mtu: 0`) over a value the machine holds no longer
+  stops the comparison of that machine: it goes back to Talos's default, and
+  the apply says so. An agent of an earlier release needs no update for it.
 
 ### Upgrade notes
 

@@ -17,6 +17,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 
@@ -626,8 +627,9 @@ type Extra int
 const (
 	// ExtraBase: no value of the settings is at the path or above it, or
 	// only one that states the path (an empty map, a null, a map a removal
-	// emptied): the base does not hold it either, and an apply puts Talos's
-	// default back.
+	// emptied), or a zero at the path itself, which Talos does not write
+	// for many of its fields: the base does not hold it either, and an
+	// apply puts Talos's default back.
 	ExtraBase Extra = iota
 	// ExtraTaken: the nearest value at the path or above it takes it away:
 	// a !remove, a value replaced whole (!replace), a map that holds
@@ -681,10 +683,31 @@ func ExtraAt(leaves []Leaf, p intent.Path) (layer string, kind Extra) {
 	case isRemoval(near.node) || near.node.Tag == talosbase.ReplaceTag ||
 		near.node.Kind == yaml.MappingNode && valueAt(near.node, "$patch") != nil:
 		return near.Layer, ExtraTaken
-	case near.empty:
+	case near.empty, isZero(near.node) && intent.RenderNames(near.Names) == p.Path:
 		return "", ExtraBase
 	}
 	return "", ExtraGiven
+}
+
+// isZero says whether n is a number that is zero, a false or a duration of
+// nothing, untagged: a value many of Talos's fields leave out when their
+// configuration is written, as if it were not given.
+func isZero(n *yaml.Node) bool {
+	if n.Kind != yaml.ScalarNode {
+		return false
+	}
+	switch n.Tag {
+	case "!!bool":
+		var b bool
+		return n.Decode(&b) == nil && !b
+	case "!!int", "!!float":
+		var f float64
+		return n.Decode(&f) == nil && f == 0
+	case "!!str":
+		d, err := time.ParseDuration(n.Value)
+		return err == nil && d == 0
+	}
+	return false
 }
 
 // Named are the paths the leaves name themselves, in their documents: each
