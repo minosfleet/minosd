@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,6 +16,9 @@ import (
 
 const oldDescription = "apiVersion: minosd.io/v1alpha1\nkind: Cluster\nmetadata: {name: example}\nspec:\n  base: imported\n  versions: {talos: v1.14.5, kubernetes: v1.35.1, contract: v1.14}\n" +
 	"  machines:\n    - {name: cp, match: {hostname: m-a}, role: controlplane}\n  layers:\n    - {to: all, file: all.yaml}\n"
+
+// beforeRead runs before the agent of convertHub gives its read.
+var beforeRead atomic.Pointer[func()]
 
 // convertHub is a hub with a cluster of three machines whose agent reads
 // them for every import: m-a and m-b with settings as given, m-c not.
@@ -46,6 +50,9 @@ func convertHub(t *testing.T, contract string) (srv *memory.Server, run func(arg
 					continue
 				}
 				read[ci.Id] = true
+				if f := beforeRead.Load(); f != nil {
+					(*f)()
+				}
 				m := func(uid, role string) intentview.ImportMachine {
 					x := intentview.ImportMachine{ID: memory.MachineID(clusterID, uid), Role: role, Text: "version: v1alpha1\nmachine:\n  type: !kept\n", Contract: contract, SettingsReason: "secretInSettings"}
 					if contract != "" {
@@ -54,8 +61,8 @@ func convertHub(t *testing.T, contract string) (srv *memory.Server, run func(arg
 					return x
 				}
 				if err := srv.ReadConfigImport(ci.Id, []intentview.ImportMachine{m("uid-a", "controlplane"), m("uid-b", "worker")},
-					map[string]server.ConfigImportMachineReason{memory.MachineID(clusterID, "uid-c"): server.ConfigImportMachineReasonUnreachable}); err != nil {
-					t.Error(err)
+					map[string]server.ConfigImportMachineReason{memory.MachineID(clusterID, "uid-c"): server.ConfigImportMachineReasonUnreachable}); err != nil && !strings.Contains(err.Error(), "no config import") {
+					t.Error(err) // a stopped command deletes its import before the read comes
 				}
 			}
 		}
@@ -68,7 +75,7 @@ func convertHub(t *testing.T, contract string) (srv *memory.Server, run func(arg
 // one, and pushed over the version it was read at; plan and push of the
 // old one say that its base ends.
 func TestDescribeConvert(t *testing.T) {
-	_, run, _ := convertHub(t, "1.14")
+	srv, run, id := convertHub(t, "1.14")
 	old := t.TempDir()
 	for n, text := range map[string]string{"cluster.yaml": oldDescription, "all.yaml": "machine:\n  sysctls:\n    net.core.somaxconn: \"1024\"\n"} {
 		if err := os.WriteFile(filepath.Join(old, n), []byte(text), 0o644); err != nil {
@@ -110,6 +117,9 @@ func TestDescribeConvert(t *testing.T) {
 	if b, err := os.ReadFile(file); err != nil || string(b) != oldDescription {
 		t.Errorf("the old file: %v\n%s", err, b)
 	}
+
+	// The import was the command's own: it is gone.
+	noImports(t, srv, id)
 
 	// The push replaces the version read, not a later one.
 	last, err := readPulled(out)
@@ -179,4 +189,87 @@ func TestDescribeConvertWhereImportsAreForbidden(t *testing.T) {
 	if code, _, errOut := run("describe", "convert", "--out", filepath.Join(t.TempDir(), "new")); code != 1 || !strings.Contains(errOut, "forbids config imports") {
 		t.Errorf("convert: %d\n%s", code, errOut)
 	}
+}
+
+// noImports fails when the hub keeps a config import of the cluster.
+func noImports(t *testing.T, srv *memory.Server, id string) {
+	t.Helper()
+	r, err := srv.ListConfigImports(context.Background(), server.ListConfigImportsRequestObject{ClusterId: id})
+	if page, ok := r.(server.ListConfigImports200JSONResponse); err != nil || !ok || len(page.Items) != 0 {
+		t.Errorf("imports left on the hub: %+v %v", r, err)
+	}
+}
+
+// during runs f while a conversion waits for the machines' read.
+func during(t *testing.T, f func()) {
+	t.Helper()
+	beforeRead.Store(&f)
+	t.Cleanup(func() { beforeRead.Store(nil) })
+}
+
+// Files that come to the directory while the machines are read stay.
+func TestDescribeConvertKeepsFilesThatCameMeanwhile(t *testing.T) {
+	srv, run, id := convertHub(t, "1.14")
+	out := t.TempDir()
+	mine := filepath.Join(out, "cluster.yaml")
+	during(t, func() {
+		if err := os.WriteFile(mine, []byte("mine\n"), 0o600); err != nil {
+			t.Error(err)
+		}
+	})
+	code, _, errOut := run("describe", "convert", "--out", out)
+	if code != 1 || !strings.Contains(errOut, "holds cluster.yaml") || !strings.Contains(errOut, "Nothing is written") {
+		t.Errorf("convert: %d\n%s", code, errOut)
+	}
+	if b, err := os.ReadFile(mine); err != nil || string(b) != "mine\n" {
+		t.Errorf("the owner's file: %v %q", err, b)
+	}
+	if es, err := os.ReadDir(out); err != nil || len(es) != 1 {
+		t.Errorf("the directory: %v %v", es, err)
+	}
+	noImports(t, srv, id)
+}
+
+// A description that lacks a machine is written, named with what it lacks,
+// and is no success: nothing is said of what applying it would change.
+func TestDescribeConvertOfAPart(t *testing.T) {
+	srv, run, id := convertHub(t, "1.14")
+	during(t, func() {
+		var machines []memory.ObservedMachine
+		for _, m := range []struct {
+			uid, host string
+			role      server.MachineRole
+		}{{"uid-a", "m-a", server.Controlplane}, {"uid-b", "", server.Worker}} {
+			machines = append(machines, memory.ObservedMachine{UID: m.uid, Machine: server.Machine{Hostname: m.host, Role: m.role, Stage: server.MachineStageRunning, Ready: true, Addresses: []string{},
+				Versions: server.MachineVersions{Talos: "v1.14.5", Kubelet: new("v1.35.1"), Extensions: []server.MachineExtension{}}, LastSeenAt: time.Now()}})
+		}
+		if err := srv.Observe(id, memory.Observation{AgentVersion: "v0.1.0", KubernetesVersion: "v1.35.1", Machines: machines,
+			Health: server.ClusterHealth{Status: server.HealthStatusHealthy, Conditions: []server.HealthCondition{}, EtcdMembers: []server.EtcdMember{}}}); err != nil {
+			t.Error(err)
+		}
+	})
+	out := filepath.Join(t.TempDir(), "new")
+	code, stdout, errOut := run("describe", "convert", "--out", out)
+	if code != 1 || !strings.Contains(errOut, "parts are missing") || !strings.Contains(errOut, "machine m-b: ") {
+		t.Errorf("convert: %d\n%s", code, errOut)
+	}
+	if strings.Contains(stdout, "changes nothing") {
+		t.Errorf("said of files that lack a machine:\n%s", stdout)
+	}
+	if _, err := os.Stat(filepath.Join(out, "cluster.yaml")); err != nil {
+		t.Error(err)
+	}
+}
+
+// A stop while the machines are read leaves no import on the hub.
+func TestDescribeConvertStoppedLeavesNoImport(t *testing.T) {
+	srv, run, id := convertHub(t, "1.14")
+	was := convertWait
+	convertWait = 300 * time.Millisecond
+	t.Cleanup(func() { convertWait = was })
+	during(t, func() { time.Sleep(600 * time.Millisecond) })
+	if code, _, errOut := run("describe", "convert", "--out", filepath.Join(t.TempDir(), "new")); code != 1 {
+		t.Errorf("convert: %d\n%s", code, errOut)
+	}
+	noImports(t, srv, id)
 }

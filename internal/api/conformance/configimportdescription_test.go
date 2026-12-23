@@ -84,8 +84,33 @@ func testConfigImportDescription(t *testing.T, h *harness) {
 	r = files(id)
 	wantImportConflict(t, "of a read without settings", r.StatusCode(), r.Body, client.ConfigImportConflictSettingsNotReady)
 
+	// Settings that hold what no intent may: no files, and none of it said.
+	for name, held := range map[string]string{
+		"a token":      "machine:\n  token: s3cr3t.s3cr3ts3cr3ts3cr\n",
+		"the identity": "cluster:\n  id: s3cr3ts3cr3t\n",
+	} {
+		id = made()
+		m := importedMachine(cp1, "controlplane", "cp-1", "payments")
+		m.Settings, m.Contract = held, "1.14"
+		if err := h.srv.ReadConfigImport(id, []intent.ImportMachine{m}, nil); err != nil {
+			t.Fatal(err)
+		}
+		r = files(id)
+		wantImportConflict(t, "of settings with "+name, r.StatusCode(), r.Body, client.ConfigImportConflictSettingsNotReady)
+		if strings.Contains(string(r.Body), "s3cr3t") {
+			t.Errorf("settings with %s: the answer says it: %s", name, r.Body)
+		}
+	}
+
 	id = made()
 	read(id, "1.14")
+	// Another cluster's path does not lead to it.
+	other := attach(t, h, "not-converted")
+	x, err := h.c.GetConfigImportDescriptionWithResponse(ctx, other.Id, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, "by another cluster's path", x.StatusCode(), http.StatusNotFound, x.Body)
 	r = files(id)
 	wantStatus(t, "the files", r.StatusCode(), http.StatusOK, r.Body)
 	ex := *r.JSON200
