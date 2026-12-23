@@ -582,7 +582,8 @@ func upgradeGate(m *linkv1alpha1.UpgradeMachineStep) (gate, machine string) {
 
 // upgradeProxyOff is what a report says of a control plane's kube-proxy that
 // is off. It only explains the steps: a word this hub does not know is left
-// out and the report is kept, as a gate's.
+// out and the report is kept, as a gate's. So is one of a Talos request,
+// which moves no such field (Progress).
 func upgradeProxyOff(m *linkv1alpha1.UpgradeMachineStep) string {
 	if !m.GetControlPlane() || !server.KubeProxyOff(m.GetKubeProxyOff()).Valid() {
 		return ""
@@ -1055,6 +1056,11 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 	}
 	if err := upgradeOfCluster(*r, ids, chosen, steps); err != nil {
 		return false, false, unsaid, nil, err
+	}
+	if r.Kind != string(server.UpgradeKindKubernetes) {
+		for i := range steps {
+			steps[i].KubeProxyOff = ""
+		}
 	}
 	var stored []upgradeMachine
 	if err := json.Unmarshal([]byte(r.Machines), &stored); err != nil {

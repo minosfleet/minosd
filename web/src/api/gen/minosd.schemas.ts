@@ -4583,9 +4583,10 @@ export interface MachineUpgradeProgress {
      */
   gateMachine?: string;
   /**
-     * Kubernetes only, on a control plane whose configuration has kube-proxy off: what the request
-     * does with its image field. Absent where kube-proxy is on, before the agent read the
-     * configuration, and from an agent of an earlier release.
+     * Kubernetes only, on a control plane whose configuration has kube-proxy off, as the agent read
+     * it when it planned the request: what the request does with its image field. Absent where
+     * kube-proxy is on or the agent did not read whether it is, on a control plane the request
+     * leaves out, and from an agent of an earlier release.
      */
   kubeProxyOff?: KubeProxyOff;
   /**
