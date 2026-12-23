@@ -222,7 +222,7 @@ BSD-3-Clause 4, BlueOak-1.0.0 3, Python-2.0 1 (`argparse`), CC-BY-4.0 1
 | `eslint`, `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks`, `globals` | 10.16.0, 10.0.1, 8.74.0, 7.1.1, 17.15.0 | MIT | Lint | Many authors |
 | `@types/react`, `react-dom`, `node` | 19.3.3, 19.3.0, 26.6.11 | MIT | Types | DefinitelyTyped |
 
-Overrides hold `minimatch` 11.0.9, `@eslint/config-array` 0.23.6, `ignore`
+Overrides hold `minimatch` 11.0.10, `@eslint/config-array` 0.23.6, `ignore`
 7.0.14 and `brace-expansion` 5.0.13 until newer releases are two weeks old.
 Playwright downloads Chromium from its own host, unchecked by us.
 
