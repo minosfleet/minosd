@@ -46,3 +46,30 @@ func TestSettingsRefused(t *testing.T) {
 		})
 	}
 }
+
+// A map key goes into a path as written, but the path ends before a key that
+// is a private key, also when nothing before has looked for keys.
+func TestSettingsHeldNamesNoPrivateKey(t *testing.T) {
+	text := func(host string) string {
+		return "machine:\n  registries:\n    config:\n      " + host + ":\n        auth:\n          password: abc\n"
+	}
+	for name, c := range map[string]struct{ host, path string }{
+		"a host":              {"ghcr.io", `machine.registries.config."ghcr.io".auth.password`},
+		"a private key":       {`"-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIA==\n-----END PRIVATE KEY-----"`, "machine.registries.config"},
+		"the same in base64":  {"LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0tCk1DNENBUUF3QlFZREsyVndCQ0lFSUE9PQo=", "machine.registries.config"},
+		"the same in escapes": {`"\x2d----BEGIN PRIVATE KEY-----"`, "machine.registries.config"},
+	} {
+		parts := SettingsHeld(text(c.host), true)
+		if len(parts) != 1 || parts[0].Line != 6 || parts[0].Reason != intent.ReasonRedactedPath {
+			t.Errorf("%s: %+v; want one redacted path at line 6", name, parts)
+			continue
+		}
+		got := ""
+		if parts[0].Path != nil {
+			got = *parts[0].Path
+		}
+		if got != c.path {
+			t.Errorf("%s: the path is %q, want %q", name, got, c.path)
+		}
+	}
+}
