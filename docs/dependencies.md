@@ -188,10 +188,10 @@ docs/release.md).
 | Name | Version | Licence | Why | Health |
 |---|---|---|---|---|
 | `react`, `react-dom` | 19.3.1 | MIT | The interface, client only | 48 authors in 90 days; a foundation |
-| `react-router` | 8.5.1 | MIT | Screen addresses | 64 authors |
-| `@tanstack/react-query` | 5.107.1 | MIT | Server data cache | **One author with most commits** |
-| `@tanstack/react-virtual` | 3.14.26 | MIT | Long lists | 30 authors |
-| `react-aria-components` | 1.22.1 | Apache-2.0 | Palette and dialogs | Adobe, 54 authors |
+| `react-router` | 8.5.3 | MIT | Screen addresses | 64 authors |
+| `@tanstack/react-query` | 5.108.6 | MIT | Server data cache | **One author with most commits** |
+| `@tanstack/react-virtual` | 3.14.32 | MIT | Long lists | 30 authors |
+| `react-aria-components` | 1.23.0 | Apache-2.0 | Palette and dialogs | Adobe, 54 authors |
 | `@codemirror/view`, `state`, `language`, `lang-yaml`, `commands`, `search`, `lint`, `autocomplete`; `@lezer/highlight` | 6.44.2, 6.7.6, 6.13.1, 6.1.3, 6.11.2, 6.7.3, 6.9.8, 6.20.4; 1.2.5 | MIT | The YAML editor of the two screens that edit a text | **One maintainer**, by his own words: a named exception, as the Talos libraries are; used by Grafana, Gitea, Home Assistant and Rancher. `@lezer/yaml` 1.0.4, `@lezer/lr` 1.4.13 and `@lezer/common` 1.5.7 are held by overrides to releases two weeks old |
 | `prismjs` | 1.30.0 | MIT | Colour of YAML in the read views: its tokenizer and YAML grammar only, rendered as React elements | 31 committers in 12 months on its next major line; 8 maintainers on npm; 1.30.0 fixed its one advisory (CVE-2024-53382) |
 
@@ -211,15 +211,15 @@ BSD-3-Clause 4, BlueOak-1.0.0 3, Python-2.0 1 (`argparse`), CC-BY-4.0 1
 
 | Name | Version | Licence | Why | Health |
 |---|---|---|---|---|
-| `vite`, `@vitejs/plugin-react` | 8.3.8, 6.3.0 | MIT | Build | 78 and 10 authors |
-| `orval` | 8.47.0 | MIT | API client from the contract | 72 authors |
+| `vite`, `@vitejs/plugin-react` | 8.4.1, 6.3.1 | MIT | Build | 78 and 10 authors |
+| `orval` | 8.52.0 | MIT | API client from the contract | 72 authors |
 | `typescript` | 6.0.3 | Apache-2.0 | Type checks | Microsoft |
-| `vitest`; `jsdom` | 5.1.0; 31.0.0 | MIT | Unit tests | 62; 23 authors |
+| `vitest`; `jsdom` | 5.1.2; 31.0.1 | MIT | Unit tests | 62; 23 authors |
 | `@testing-library/react`, `dom` | 16.3.3, 10.4.2 | MIT | Unit tests | **Quiet** |
-| `@playwright/test` and image `playwright:v1.65.0-noble` | 1.65.0, image by digest | Apache-2.0 | Browser tests | Microsoft |
-| `@axe-core/playwright`, `axe-core` | 4.14.0 | MPL-2.0 | Accessibility | Deque, 5 authors |
-| `eslint`, `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks`, `globals` | 10.15.0, 10.0.1, 8.73.0, 7.1.1, 17.14.0 | MIT | Lint | Many authors |
-| `@types/react`, `react-dom`, `node` | 19.3.0, 19.3.0, 26.6.6 | MIT | Types | DefinitelyTyped |
+| `@playwright/test` and image `playwright:v1.65.2-noble` | 1.65.2, image by digest | Apache-2.0 | Browser tests | Microsoft |
+| `@axe-core/playwright`, `axe-core` | 4.14.1 | MPL-2.0 | Accessibility | Deque, 5 authors |
+| `eslint`, `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks`, `globals` | 10.16.0, 10.0.1, 8.74.0, 7.1.1, 17.15.0 | MIT | Lint | Many authors |
+| `@types/react`, `react-dom`, `node` | 19.3.3, 19.3.0, 26.6.11 | MIT | Types | DefinitelyTyped |
 
 Overrides hold `minimatch` 11.0.9, `@eslint/config-array` 0.23.6, `ignore`
 7.0.14 and `brace-expansion` 5.0.13 until newer releases are two weeks old.
