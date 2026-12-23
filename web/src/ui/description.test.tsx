@@ -8,7 +8,9 @@ import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Cluster, ClusterDescription, ClusterIntent, Machine } from "../api/gen/minosd.schemas";
-import { DescriptionCard, DownloadFiles, upgradeWaiting } from "./description";
+import { upgradeWaiting } from "../lib/described";
+import DescriptionCard from "../screens/IntentDescription";
+import { DownloadFiles } from "./description";
 
 const api = "/api/v1alpha1";
 const now = "2026-12-18T10:00:00Z";

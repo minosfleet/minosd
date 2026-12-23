@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { running } from "./description";
+import { running } from "../lib/described";
 
 describe("running", () => {
   it("says the versions the machines run, most first", () => {
