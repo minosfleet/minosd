@@ -60,7 +60,7 @@ func e2eConfigImport(t *testing.T, hub *e2eHub, clusterID string, machines int, 
 		t.Errorf("%d of %d machines were read", read, machines)
 	}
 
-	if code := hub.call(http.MethodGet, base+"/"+ci.Id+"/proposal", nil, nil, &raw); code != http.StatusOK {
+	if code := hub.call(http.MethodGet, base+"/"+ci.Id+"/proposal?form=whole", nil, nil, &raw); code != http.StatusOK {
 		t.Fatalf("reading the proposal: %d", code)
 	}
 	hub.scanAnswer(t, "the proposal", raw)
