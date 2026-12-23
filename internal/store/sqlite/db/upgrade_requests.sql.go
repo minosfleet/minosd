@@ -463,6 +463,59 @@ func (q *Queries) ListOpenUpgradeRequestsOfCluster(ctx context.Context, clusterI
 	return items, nil
 }
 
+const listUpgradeRequestHeads = `-- name: ListUpgradeRequestHeads :many
+SELECT id, cluster_id, state, created_at, updated_at, sent_at, heard_at, resume_asked, cancel_requested, cancel_at, drain_timeout_seconds FROM upgrade_requests WHERE cluster_id = ? ORDER BY created_at, id
+`
+
+type ListUpgradeRequestHeadsRow struct {
+	ID                  string
+	ClusterID           string
+	State               string
+	CreatedAt           int64
+	UpdatedAt           int64
+	SentAt              sql.NullInt64
+	HeardAt             sql.NullInt64
+	ResumeAsked         bool
+	CancelRequested     bool
+	CancelAt            sql.NullInt64
+	DrainTimeoutSeconds int64
+}
+
+func (q *Queries) ListUpgradeRequestHeads(ctx context.Context, clusterID string) ([]ListUpgradeRequestHeadsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUpgradeRequestHeads, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUpgradeRequestHeadsRow{}
+	for rows.Next() {
+		var i ListUpgradeRequestHeadsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ClusterID,
+			&i.State,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.SentAt,
+			&i.HeardAt,
+			&i.ResumeAsked,
+			&i.CancelRequested,
+			&i.CancelAt,
+			&i.DrainTimeoutSeconds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUpgradeRequests = `-- name: ListUpgradeRequests :many
 SELECT id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines, resume_asked, agent_ended, cancel_at, frozen_machines, resumed, takeover_sent, pause_held, schematic, schematic_override, revision, refused_because, pause_after_each_step, without_pauses, next_machine, next_part, manifests, handed_over_epoch, paused_for, pod_deletions, resume_picks, paused_at FROM upgrade_requests WHERE cluster_id = ? ORDER BY created_at, id
 `

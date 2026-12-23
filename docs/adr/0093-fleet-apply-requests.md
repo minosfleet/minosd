@@ -28,3 +28,8 @@ cluster (fleet, cluster, or labels).
 - Tests hold the list to the clusters a caller sees by id, by labels (also
   after a relabel), through a group and a token; a caller granted nothing
   gets 403.
+
+Later: 2026-12-23: `GET /upgrade-requests` does the same for upgrade requests,
+by the same rule of access. A list of them, a cluster's or the fleet's, reads
+whole only the requests of its page, and the rest by the few columns their
+state follows from; the fleet's list of open ones alone reads those whole.

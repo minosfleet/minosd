@@ -1675,6 +1675,7 @@ func Run(t *testing.T, d Dialect) {
 		kube := req("up-kube", "done", 7)
 		kube.Kind, kube.StartedAt, kube.EndedAt, kube.AgentEnded = "kubernetes", ni(8), ni(110), true
 		open.FrozenMachines, open.Resumed, open.TakeoverSent, open.PauseHeld = ns(`["10.5.0.2","10.5.0.3"]`), true, true, true
+		open.SentAt, open.HeardAt, open.ResumeAsked, open.CancelRequested, open.CancelAt = ni(21), ni(22), true, true, ni(23)
 		write(t, s, func(q store.Queries) error {
 			if err := q.InsertCluster(ctx, cluster("cl-1", "one")); err != nil {
 				return err
@@ -1691,6 +1692,12 @@ func Run(t *testing.T, d Dialect) {
 			same(t, "a request with a frozen list, a resume and a takeover", got, open)
 			if err != nil {
 				t.Error(err)
+			}
+			heads, err := q.ListUpgradeRequestHeads(ctx, "cl-1")
+			same(t, "the heads of the cluster's upgrade requests, oldest first", heads,
+				[]store.UpgradeRequestHead{old.Head(), ended.Head(), never.Head(), kube.Head(), held.Head(), open.Head()})
+			if other, oerr := q.ListUpgradeRequestHeads(ctx, "cl-2"); err != nil || oerr != nil || len(other) != 0 {
+				t.Errorf("the heads: %v; of another cluster: %v, %v", err, other, oerr)
 			}
 			list, err := q.ListHeldUpgradeRequestsOfCluster(ctx, "cl-1", 50)
 			same(t, "the requests that hold the cluster", list, []store.UpgradeRequest{held})

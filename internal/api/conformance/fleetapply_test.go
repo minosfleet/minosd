@@ -40,29 +40,8 @@ func TestTheFleetsApplyRequestsFollowAccess(t *testing.T) {
 		byCluster[r.Id] = cl.Id
 	}
 
-	byID := h.hub.user(t, "fleet-apply-by-id")
-	bind(t, h, client.SubjectKindUser, byID, client.Viewer, dev.Id)
-	byLabel := h.hub.user(t, "fleet-apply-by-label")
-	bindLabels(t, h, client.SubjectKindUser, byLabel, client.Viewer, map[string]string{"env": "prod"})
-	byGroup := h.hub.user(t, "fleet-apply-by-group", "fleet-apply-group")
-	bind(t, h, client.SubjectKindGroup, "fleet-apply-group", client.Operator, bare.Id, dev.Id)
-	fleet := h.hub.user(t, "fleet-apply-fleet")
-	bind(t, h, client.SubjectKindUser, fleet, client.Viewer)
-	nobody := h.hub.user(t, "fleet-apply-nobody")
-	// A token of the person bound through the group, narrowed to bare.
-	tok := issue(t, h, h.hub.session(t, byGroup), client.Viewer, bare.Id)
-
-	callers := []struct {
-		name string
-		c    *client.ClientWithResponses
-	}{
-		{"bound to dev by id", as(t, h, h.hub.session(t, byID))},
-		{"bound by env=prod", as(t, h, h.hub.session(t, byLabel))},
-		{"bound to bare and dev through a group", as(t, h, h.hub.session(t, byGroup))},
-		{"a viewer of the fleet", as(t, h, h.hub.session(t, fleet))},
-		{"a token for bare", as(t, h, &credential{bearer: tok.Secret})},
-		{"the bootstrap admin", h.c},
-	}
+	callers, want := fleetCallers(t, h, prod, dev, bare)
+	nobody := h.hub.user(t, "fleet-nobody")
 	clustersOf := func(items []client.ApplyRequest) []string {
 		var out []string
 		for _, r := range items {
@@ -76,33 +55,7 @@ func TestTheFleetsApplyRequestsFollowAccess(t *testing.T) {
 		slices.Sort(out)
 		return out
 	}
-	// What the list of clusters shows each caller is the rule.
-	clusters := func(c *client.ClientWithResponses) []string {
-		resp, err := c.ListClustersWithResponse(ctx, &client.ListClustersParams{PageSize: ptr(int32(200))})
-		if err != nil || resp.JSON200 == nil {
-			t.Fatalf("list clusters: %v", err)
-		}
-		var out []string
-		for _, cl := range resp.JSON200.Items {
-			if cl.Id == prod.Id || cl.Id == dev.Id || cl.Id == bare.Id {
-				out = append(out, cl.Id)
-			}
-		}
-		slices.Sort(out)
-		return out
-	}
-	want := map[string][]string{
-		"bound to dev by id":                    {dev.Id},
-		"bound by env=prod":                     {prod.Id},
-		"bound to bare and dev through a group": sortedOf([]string{bare.Id, dev.Id}),
-		"a viewer of the fleet":                 sortedOf([]string{prod.Id, dev.Id, bare.Id}),
-		"a token for bare":                      {bare.Id},
-		"the bootstrap admin":                   sortedOf([]string{prod.Id, dev.Id, bare.Id}),
-	}
 	for _, c := range callers {
-		if got := clusters(c.c); !slices.Equal(got, want[c.name]) {
-			t.Fatalf("%s: the list of clusters shows %v, the test expects %v", c.name, got, want[c.name])
-		}
 		for _, f := range []struct {
 			name   string
 			states *[]client.ApplyRequestState
@@ -174,4 +127,67 @@ func TestTheFleetsApplyRequestsFollowAccess(t *testing.T) {
 	if got, want := clustersOf(r.JSON200.Items), sortedOf([]string{prod.Id, dev.Id}); !slices.Equal(got, want) {
 		t.Errorf("after dev took env=prod the caller bound by labels sees requests of %v, want %v", got, want)
 	}
+}
+
+// fleetCaller is one who reads a list of the whole fleet.
+type fleetCaller struct {
+	name string
+	c    *client.ClientWithResponses
+}
+
+// fleetCallers makes callers granted in each way (by the cluster's id, by
+// its labels, through a group, on the fleet, a narrowed token) and says
+// which of prod (env=prod), dev and bare each may read, held to what the
+// list of clusters shows it.
+func fleetCallers(t *testing.T, h *harness, prod, dev, bare client.Cluster) ([]fleetCaller, map[string][]string) {
+	t.Helper()
+	ctx := context.Background()
+	byID := h.hub.user(t, "fleet-by-id")
+	bind(t, h, client.SubjectKindUser, byID, client.Viewer, dev.Id)
+	byLabel := h.hub.user(t, "fleet-by-label")
+	bindLabels(t, h, client.SubjectKindUser, byLabel, client.Viewer, map[string]string{"env": "prod"})
+	byGroup := h.hub.user(t, "fleet-by-group", "fleet-group")
+	bind(t, h, client.SubjectKindGroup, "fleet-group", client.Operator, bare.Id, dev.Id)
+	fleet := h.hub.user(t, "fleet-all")
+	bind(t, h, client.SubjectKindUser, fleet, client.Viewer)
+	// A token of the person bound through the group, narrowed to bare.
+	tok := issue(t, h, h.hub.session(t, byGroup), client.Viewer, bare.Id)
+
+	callers := []fleetCaller{
+		{"bound to dev by id", as(t, h, h.hub.session(t, byID))},
+		{"bound by env=prod", as(t, h, h.hub.session(t, byLabel))},
+		{"bound to bare and dev through a group", as(t, h, h.hub.session(t, byGroup))},
+		{"a viewer of the fleet", as(t, h, h.hub.session(t, fleet))},
+		{"a token for bare", as(t, h, &credential{bearer: tok.Secret})},
+		{"the bootstrap admin", h.c},
+	}
+	// What the list of clusters shows each caller is the rule.
+	clusters := func(c *client.ClientWithResponses) []string {
+		resp, err := c.ListClustersWithResponse(ctx, &client.ListClustersParams{PageSize: ptr(int32(200))})
+		if err != nil || resp.JSON200 == nil {
+			t.Fatalf("list clusters: %v", err)
+		}
+		var out []string
+		for _, cl := range resp.JSON200.Items {
+			if cl.Id == prod.Id || cl.Id == dev.Id || cl.Id == bare.Id {
+				out = append(out, cl.Id)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	want := map[string][]string{
+		"bound to dev by id":                    {dev.Id},
+		"bound by env=prod":                     {prod.Id},
+		"bound to bare and dev through a group": sortedOf([]string{bare.Id, dev.Id}),
+		"a viewer of the fleet":                 sortedOf([]string{prod.Id, dev.Id, bare.Id}),
+		"a token for bare":                      {bare.Id},
+		"the bootstrap admin":                   sortedOf([]string{prod.Id, dev.Id, bare.Id}),
+	}
+	for _, c := range callers {
+		if got := clusters(c.c); !slices.Equal(got, want[c.name]) {
+			t.Fatalf("%s: the list of clusters shows %v, the test expects %v", c.name, got, want[c.name])
+		}
+	}
+	return callers, want
 }

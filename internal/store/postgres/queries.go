@@ -1012,6 +1012,11 @@ func (a queries) ListUpgradeRequests(ctx context.Context, clusterID string) ([]s
 	return many(r, err, func(r db.UpgradeRequest) store.UpgradeRequest { return store.UpgradeRequest(r) })
 }
 
+func (a queries) ListUpgradeRequestHeads(ctx context.Context, clusterID string) ([]store.UpgradeRequestHead, error) {
+	r, err := a.q.ListUpgradeRequestHeads(ctx, clusterID)
+	return many(r, err, func(r db.ListUpgradeRequestHeadsRow) store.UpgradeRequestHead { return store.UpgradeRequestHead(r) })
+}
+
 func (a queries) ListOpenUpgradeRequestsOfCluster(ctx context.Context, clusterID string) ([]store.UpgradeRequest, error) {
 	r, err := a.q.ListOpenUpgradeRequestsOfCluster(ctx, clusterID)
 	return many(r, err, func(r db.UpgradeRequest) store.UpgradeRequest { return store.UpgradeRequest(r) })

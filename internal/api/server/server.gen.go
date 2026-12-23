@@ -9399,6 +9399,17 @@ type CreateTokenParams struct {
 	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
 }
 
+// ListFleetUpgradeRequestsParams defines parameters for ListFleetUpgradeRequests.
+type ListFleetUpgradeRequestsParams struct {
+	// PageSize Maximum number of items on the page.
+	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
+	Cursor *PageParamsCursor      `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Sort   *UpgradeRequestSort    `form:"sort,omitempty" json:"sort,omitempty"`
+	State  *[]UpgradeRequestState `form:"state,omitempty" json:"state,omitempty"`
+}
+
 // ListUsersParams defines parameters for ListUsers.
 type ListUsersParams struct {
 	// PageSize Maximum number of items on the page.
@@ -10295,6 +10306,9 @@ type ServerInterface interface {
 
 	// (GET /api/v1alpha1/tokens/{id})
 	GetToken(w http.ResponseWriter, r *http.Request, id string)
+
+	// (GET /api/v1alpha1/upgrade-requests)
+	ListFleetUpgradeRequests(w http.ResponseWriter, r *http.Request, params ListFleetUpgradeRequestsParams)
 
 	// (GET /api/v1alpha1/users)
 	ListUsers(w http.ResponseWriter, r *http.Request, params ListUsersParams)
@@ -15649,6 +15663,78 @@ func (siw *ServerInterfaceWrapper) GetToken(w http.ResponseWriter, r *http.Reque
 	handler.ServeHTTP(w, r)
 }
 
+// ListFleetUpgradeRequests operation middleware
+func (siw *ServerInterfaceWrapper) ListFleetUpgradeRequests(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListFleetUpgradeRequestsParams
+
+	// ------------- Optional query parameter "pageSize" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "pageSize", r.URL.Query(), &params.PageSize, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "pageSize"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "pageSize", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sort" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "sort", r.URL.Query(), &params.Sort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sort"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sort", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "state" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "state", r.URL.Query(), &params.State, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "state"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "state", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListFleetUpgradeRequests(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListUsers operation middleware
 func (siw *ServerInterfaceWrapper) ListUsers(w http.ResponseWriter, r *http.Request) {
 
@@ -16132,6 +16218,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1alpha1/tokens", wrapper.CreateToken)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1alpha1/tokens/{id}", wrapper.DeleteToken)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1alpha1/tokens/{id}", wrapper.GetToken)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1alpha1/upgrade-requests", wrapper.ListFleetUpgradeRequests)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1alpha1/users", wrapper.ListUsers)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1alpha1/users", wrapper.CreateUser)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1alpha1/users/{id}", wrapper.DeleteUser)
@@ -28407,6 +28494,98 @@ func (response GetToken503ApplicationProblemPlusJSONResponse) VisitGetTokenRespo
 	return err
 }
 
+type ListFleetUpgradeRequestsRequestObject struct {
+	Params ListFleetUpgradeRequestsParams
+}
+
+type ListFleetUpgradeRequestsResponseObject interface {
+	VisitListFleetUpgradeRequestsResponse(w http.ResponseWriter) error
+}
+
+type ListFleetUpgradeRequests200JSONResponse UpgradeRequestPage
+
+func (response ListFleetUpgradeRequests200JSONResponse) VisitListFleetUpgradeRequestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFleetUpgradeRequests400ApplicationProblemPlusJSONResponse Problem
+
+func (response ListFleetUpgradeRequests400ApplicationProblemPlusJSONResponse) VisitListFleetUpgradeRequestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFleetUpgradeRequests401ApplicationProblemPlusJSONResponse Problem
+
+func (response ListFleetUpgradeRequests401ApplicationProblemPlusJSONResponse) VisitListFleetUpgradeRequestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFleetUpgradeRequests403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListFleetUpgradeRequests403ApplicationProblemPlusJSONResponse) VisitListFleetUpgradeRequestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFleetUpgradeRequests500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListFleetUpgradeRequests500ApplicationProblemPlusJSONResponse) VisitListFleetUpgradeRequestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFleetUpgradeRequests503ApplicationProblemPlusJSONResponse Problem
+
+func (response ListFleetUpgradeRequests503ApplicationProblemPlusJSONResponse) VisitListFleetUpgradeRequestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListUsersRequestObject struct {
 	Params ListUsersParams
 }
@@ -29319,6 +29498,9 @@ type StrictServerInterface interface {
 
 	// (GET /api/v1alpha1/tokens/{id})
 	GetToken(ctx context.Context, request GetTokenRequestObject) (GetTokenResponseObject, error)
+
+	// (GET /api/v1alpha1/upgrade-requests)
+	ListFleetUpgradeRequests(ctx context.Context, request ListFleetUpgradeRequestsRequestObject) (ListFleetUpgradeRequestsResponseObject, error)
 
 	// (GET /api/v1alpha1/users)
 	ListUsers(ctx context.Context, request ListUsersRequestObject) (ListUsersResponseObject, error)
@@ -32359,6 +32541,32 @@ func (sh *strictHandler) GetToken(w http.ResponseWriter, r *http.Request, id str
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetTokenResponseObject); ok {
 		if err := validResponse.VisitGetTokenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListFleetUpgradeRequests operation middleware
+func (sh *strictHandler) ListFleetUpgradeRequests(w http.ResponseWriter, r *http.Request, params ListFleetUpgradeRequestsParams) {
+	var request ListFleetUpgradeRequestsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListFleetUpgradeRequests(ctx, request.(ListFleetUpgradeRequestsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListFleetUpgradeRequests")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListFleetUpgradeRequestsResponseObject); ok {
+		if err := validResponse.VisitListFleetUpgradeRequestsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -2508,6 +2508,10 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 			return code(r, err)
 		},
 		func() (int, []byte, error) {
+			r, err := h.c.ListFleetUpgradeRequestsWithResponse(ctx, nil)
+			return code(r, err)
+		},
+		func() (int, []byte, error) {
 			r, err := h.c.ListAgentUpdatesWithResponse(ctx, au.ClusterId, nil)
 			return code(r, err)
 		},

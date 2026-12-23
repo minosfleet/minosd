@@ -165,7 +165,8 @@ var rules = map[string]rule{
 	"cancelApplyRequest": {role: Operator, where: onCluster, param: "clusterId"},
 	// The requests of the whole fleet: the handler shows only those of the
 	// clusters the caller may read, as the list of clusters does.
-	"listFleetApplyRequests": {role: Viewer, where: anywhere},
+	"listFleetApplyRequests":   {role: Viewer, where: anywhere},
+	"listFleetUpgradeRequests": {role: Viewer, where: anywhere},
 
 	// Agent updates: asked for by whoever may ask for an apply request of
 	// the cluster, read by its viewers.

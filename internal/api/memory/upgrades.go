@@ -814,6 +814,34 @@ func (s *Server) ListUpgradeRequests(_ context.Context, req server.ListUpgradeRe
 	return server.ListUpgradeRequests200JSONResponse{Items: nonNil(page), NextCursor: next}, nil
 }
 
+// ListFleetUpgradeRequests lists the upgrade requests of every cluster: this
+// implementation checks no credential, so every cluster is the caller's.
+func (s *Server) ListFleetUpgradeRequests(_ context.Context, req server.ListFleetUpgradeRequestsRequestObject) (server.ListFleetUpgradeRequestsResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	p := req.Params
+	if p.Sort == nil {
+		p.Sort = ptr(server.UpgradeRequestSortMinusCreatedAt)
+	}
+	spec, ok := upgradeSorts[*p.Sort]
+	if !ok {
+		return server.ListFleetUpgradeRequests400ApplicationProblemPlusJSONResponse(problem(400, "unknown sort")), nil
+	}
+	var items []server.UpgradeRequest
+	for _, r := range s.upgradeRequests {
+		if p.State != nil && !slices.Contains(*p.State, r.State) {
+			continue
+		}
+		items = append(items, clone(*r))
+	}
+	page, next, err := paginate(items, func(r server.UpgradeRequest) string { return r.Id }, spec, signature(p), p.Cursor, p.PageSize)
+	if err != nil {
+		return server.ListFleetUpgradeRequests400ApplicationProblemPlusJSONResponse(problem(400, err.Error())), nil
+	}
+	return server.ListFleetUpgradeRequests200JSONResponse{Items: nonNil(page), NextCursor: next}, nil
+}
+
 // GetUpgradeRequest reads one upgrade request of a cluster.
 func (s *Server) GetUpgradeRequest(_ context.Context, req server.GetUpgradeRequestRequestObject) (server.GetUpgradeRequestResponseObject, error) {
 	s.mu.Lock()
