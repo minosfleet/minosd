@@ -930,8 +930,9 @@ func TestKubernetesKeepsNothingOverWhatChangedMeanwhile(t *testing.T) {
 		"the owner stages a configuration before the keep": {at: "version 2", want: "failed/tryPending",
 			do: func(k *kfake, _ *atomic.Bool) { k.stored = other(k.active) }},
 		// The stored reads: the plan, the machine's step, two before the
-		// keep, then those that wait for it.
-		"the keep's answer is lost and it lands before the try": {at: "stored 6", lost: true, want: "done/", keeps: 2, tried: true,
+		// keep, then those that wait for it, the last one when an apply's
+		// time is over.
+		"the keep's answer is lost and it lands before the try": {at: "stored 11", lost: true, want: "done/", keeps: 2, tried: true,
 			do: func(k *kfake, _ *atomic.Bool) {
 				k.active = decodeCfg(encodeCfg(before))
 				k.stored, k.prev, k.version, k.keepRefused = maps.Clone(before), nil, k.version+1, false
