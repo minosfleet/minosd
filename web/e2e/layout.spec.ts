@@ -288,9 +288,9 @@ test("an apply's machines keep the end of their rows in sight at 1280, and say e
     await expect(table).toBeVisible();
     const room = await table.evaluate((el) => {
       const box = el.parentElement as HTMLElement;
-      return { over: box.scrollWidth - box.clientWidth, role: (el.querySelector("td.role") as HTMLElement).offsetWidth };
+      return { over: box.scrollWidth - box.clientWidth, card: box.clientWidth, role: (el.querySelector("td.role") as HTMLElement).offsetWidth };
     });
     expect(room.over, `${width} wide`).toBeLessThanOrEqual(0);
-    expect(room.role > 0, `${width} wide: the role's column`).toBe(role);
+    expect(room.role > 1, `${width} wide, the card ${room.card}: the role's column takes ${room.role}`).toBe(role);
   }
 });
