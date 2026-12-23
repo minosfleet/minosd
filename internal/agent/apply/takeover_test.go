@@ -132,7 +132,7 @@ func TestATakeoverOfATryGoneBackSinceTheBootRefusesAsAnyRollout(t *testing.T) {
 	c.byHost("worker-a").keptRes = false
 	c.clock.Sleep(context.Background(), 2*time.Hour) //nolint:errcheck // the test's clock
 	r := takenOver(t, c, last)
-	wantOutcome(t, c, r, "worker-a refused tryPending")
+	wantOutcome(t, c, r, "worker-a rolledBack tryPending")
 	wantApplies(t, c, "worker-a try")
 }
 
@@ -522,7 +522,8 @@ func TestATakeoverWithoutTheLabelsOfAMachine(t *testing.T) {
 }
 
 // A takeover refused whole still returns what the last report said of the
-// machines: a machine it confirmed keeps the change.
+// machines: a machine it confirmed keeps the change. The agent's run gives
+// the end the form the hub takes.
 func TestATakeoverRefusedWholeReturnsTheLastReport(t *testing.T) {
 	c := newCluster(t, "1.13", "worker", "worker")
 	cfg := Config{
@@ -548,6 +549,190 @@ func TestATakeoverRefusedWholeReturnsTheLastReport(t *testing.T) {
 			t.Errorf("refused %q with %+v, want %q with the last report", refused, got, name)
 		}
 	}
+}
+
+// The session ended after the try was sent and before the hub took a word
+// of it: the last report shows the machine waiting. The try is the
+// request's own all the same: it is left to its window, for nobody knows
+// when it was sent, and the machine is then run again.
+func TestATakeoverKnowsATryTheLastReportDoesNotTellOf(t *testing.T) {
+	left := func(t *testing.T) (*cluster, *fnode, []MachineResult) {
+		c := newCluster(t, "1.13", "worker", "worker")
+		_, last := abandonedAt(t, c, 1)
+		last[0].State, last[0].Steps = Pending, nil
+		return c, c.byHost("worker-a"), last
+	}
+	t.Run("the request's own", func(t *testing.T) {
+		c, _, last := left(t)
+		until := c.byHost("worker-a").tryUntil
+		wantOutcome(t, c, takenOver(t, c, last), "worker-a confirmed", "worker-b confirmed")
+		wantApplies(t, c, "worker-a try", "worker-a try", "worker-a no-reboot", "worker-b try", "worker-b no-reboot")
+		if until.IsZero() || c.tries[1].Before(until) {
+			t.Errorf("the second try was sent at %s, the first one's window ended at %s", c.tries[1], until)
+		}
+	})
+	t.Run("another's", func(t *testing.T) {
+		c, n, last := left(t)
+		n.active = n.other
+		wantOutcome(t, c, takenOver(t, c, last), "worker-a refused tryPending", "worker-b skipped halted")
+		wantApplies(t, c, "worker-a try")
+	})
+	t.Run("in a run that is none's successor", func(t *testing.T) {
+		c, _, _ := left(t)
+		wantOutcome(t, c, batched(t, c, Batch{}, nil), "worker-a refused tryPending", "worker-b skipped halted")
+		wantApplies(t, c, "worker-a try")
+	})
+}
+
+// leftControlPlane runs text on a cluster of one control plane and leaves
+// it to a takeover at its first try; next is that takeover.
+func leftControlPlane(t *testing.T, text string) (c *cluster, last []MachineResult, next func() Report) {
+	t.Helper()
+	c = newCluster(t, "1.13", "cp")
+	parts := []compare.Part{{Leaves: leaves(t, text)}}
+	values := c.valuesOf(t, text)
+	set := func(cfg *Config) { long(cfg); cfg.Key = hubKey }
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	c.abandon, c.cancelAt = cancel, 1
+	last = c.engineWith(t, &events{}, set).RunBatched(ctx, parts, nil, Batch{Values: values}, nil).Machines
+	c.abandon, c.cancelAt = nil, 0
+	lagging(c, last, "cp-a")
+	return c, last, func() Report {
+		return c.engineWith(t, &events{}, set).RunBatched(context.Background(), parts, nil, Batch{Values: values, Last: last}, nil)
+	}
+}
+
+// A change that restarts a control plane's pods is not tried again by a
+// takeover that cannot keep its try, whether the try went back before the
+// takeover or during it: a session lost with the API server would be lost
+// again, for a second window. Any other change is.
+func TestATakeoverDoesNotTryAControlPlanesPodsTwice(t *testing.T) {
+	widen(t, clusterAllowed...)
+	for name, left := range map[string]func(c *cluster, last []MachineResult){
+		"went back before": func(c *cluster, _ []MachineResult) {
+			c.clock.Sleep(context.Background(), 3*time.Hour) //nolint:errcheck // the test's clock
+		},
+		"pending, its time not known": func(_ *cluster, last []MachineResult) {
+			last[0].Steps = []LogStep{{Kind: StepReadAgain, Outcome: OutcomeDone}}
+		},
+		"pending, the last report before it": func(_ *cluster, last []MachineResult) { last[0].State, last[0].Steps = Pending, nil },
+	} {
+		for text, want := range map[string]string{bogus: "cp-a rolledBack windowExpired", sysctl: "cp-a confirmed"} {
+			t.Run(name+", "+want, func(t *testing.T) {
+				c, last, next := leftControlPlane(t, text)
+				left(c, last)
+				wantOutcome(t, c, next(), want)
+				if text == bogus {
+					wantApplies(t, c, "cp-a try")
+				}
+			})
+		}
+	}
+	t.Run("pending, what it held before not known", func(t *testing.T) {
+		// Of a change that restarts nothing too: nobody can tell.
+		c, last, next := leftControlPlane(t, sysctl)
+		last[0].Steps = []LogStep{{Kind: StepReadAgain, Outcome: OutcomeDone}}
+		c.byHost("cp-a").keptRes = false
+		wantOutcome(t, c, next(), "cp-a rolledBack windowExpired")
+		wantApplies(t, c, "cp-a try")
+	})
+	t.Run("nothing kept since the boot", func(t *testing.T) {
+		c, _, next := leftControlPlane(t, bogus)
+		c.clock.Sleep(context.Background(), 3*time.Hour) //nolint:errcheck // the test's clock
+		c.byHost("cp-a").keptRes = false
+		wantOutcome(t, c, next(), "cp-a rolledBack windowExpired")
+		wantApplies(t, c, "cp-a try")
+	})
+}
+
+// A machine whose try went back, before the takeover or during it, and that
+// may then not be tried again, was sent something: it is rolled back, not
+// refused.
+func TestATakeoverSaysRolledBackOfAMachineItMayNotTryAgain(t *testing.T) {
+	for name, left := range map[string]func(c *cluster, last []MachineResult){
+		"went back before": func(c *cluster, _ []MachineResult) {
+			c.clock.Sleep(context.Background(), 2*time.Hour) //nolint:errcheck // the test's clock
+		},
+		"pending, its time not known": func(_ *cluster, last []MachineResult) {
+			last[0].Steps = []LogStep{{Kind: StepReadAgain, Outcome: OutcomeDone}}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newCluster(t, "1.13", "worker")
+			_, last := abandonedAt(t, c, 1)
+			left(c, last)
+			c.byHost("worker-a").sickBefore = true
+			wantOutcome(t, c, takenOver(t, c, last), "worker-a rolledBack notHealthyBefore")
+			wantApplies(t, c, "worker-a try")
+		})
+	}
+}
+
+// A machine whose try went back and that holds the intent by the time it is
+// looked at again needs nothing: no change, not rolled back, which would
+// fail the request.
+func TestAMachineThatHoldsTheIntentAfterItsTryIsNoChange(t *testing.T) {
+	c := newCluster(t, "1.13", "worker")
+	e := c.engineWith(t, &events{}, long)
+	m := MachineResult{Machine: c.byHost("worker-a").addr}
+	for why, want := range map[Reason]State{ReasonNoChange: Refused, ReasonNotHealthy: RolledBack} {
+		if r := e.refused(context.Background(), m, target{wentBack: true}, why); r.State != want || r.Reason != why {
+			t.Errorf("%s: ended %s %s, want %s", why, r.State, r.Reason, want)
+		}
+	}
+}
+
+// A machine is told of as applying before its try is sent. When the session
+// ended in between, nothing was sent: the machine is judged as one never
+// tried, refused where it may not be, and a control plane gets its first try.
+func TestATakeoverOfAMachineNothingWasSentTo(t *testing.T) {
+	widen(t, clusterAllowed...)
+	last := func(n *fnode) []MachineResult {
+		return []MachineResult{{Machine: n.addr, ControlPlane: n.cp, State: Applying, Steps: []LogStep{
+			{Kind: StepPlanned, Outcome: OutcomeDone, At: time.Unix(1, 0)}, {Kind: StepReadConfig, Outcome: OutcomeDone, At: time.Unix(2, 0)}}}}
+	}
+	for name, tc := range map[string]struct {
+		set  func(n *fnode)
+		want string
+	}{
+		"ill":                         {set: func(n *fnode) { n.sickBefore = true }, want: "worker-a refused notHealthyBefore"},
+		"nothing kept since the boot": {set: func(n *fnode) { n.keptRes = false }, want: "worker-a refused tryPending"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newCluster(t, "1.13", "worker")
+			n := c.byHost("worker-a")
+			tc.set(n)
+			wantOutcome(t, c, takenOver(t, c, last(n)), tc.want)
+			wantApplies(t, c)
+		})
+	}
+	t.Run("a control plane's pods", func(t *testing.T) {
+		c := newCluster(t, "1.13", "cp")
+		set := func(cfg *Config) { long(cfg); cfg.Key = hubKey }
+		c.engineWith(t, &events{}, set).RunBatched(context.Background(), []compare.Part{{Leaves: leaves(t, bogus)}}, nil,
+			Batch{Values: c.valuesOf(t, bogus), Last: last(c.byHost("cp-a"))}, nil)
+		if len(c.applies) == 0 {
+			t.Error("the change was not tried")
+		}
+	})
+}
+
+// A try no report told of counts: when the session that ran the machine
+// again is gone too, a third one does not try it once more.
+func TestATryTheReportsDidNotTellOfCounts(t *testing.T) {
+	c := newCluster(t, "1.13", "worker")
+	_, last := abandonedAt(t, c, 1)
+	last[0].State, last[0].Steps = Pending, nil
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	c.abandon, c.cancelAt = cancel, 2
+	last = c.engineWith(t, &events{}, long).RunBatched(ctx, []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Last: last}, nil).Machines
+	c.abandon, c.cancelAt = nil, 0
+	lagging(c, last, "worker-a")
+	c.clock.Sleep(context.Background(), 2*time.Hour) //nolint:errcheck // the test's clock
+	wantOutcome(t, c, takenOver(t, c, last), "worker-a rolledBack windowExpired")
+	wantApplies(t, c, "worker-a try", "worker-a try")
 }
 
 // With the engine's own times: the session gone right after an ordinary

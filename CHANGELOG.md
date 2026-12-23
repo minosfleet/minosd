@@ -31,6 +31,10 @@ Each release upgrades in place from the previous one. Every version has
   a running apply no longer squeezes the search box; a revert refused for want of
   an earlier apply says what to do instead; right after a Talos upgrade the
   checks of a Kubernetes one say that the hub waits for the agent's next read.
+- An apply that moves to another pod of the agent says what was done: a
+  change that cost the only API server is not tried a second time, a machine
+  that was tried is not said to be refused, and a run the new pod cannot
+  read the cluster for ends at once, not after ten minutes as `agentLost`.
 - An apply stopped because the configuration was saved again or deleted while
   it ran ends with `intentChanged`, not `machineNotConfirmed`. The console says
   before the save that it stops the apply, and afterwards that it did.

@@ -78,6 +78,20 @@ const (
 	refusedIntentUnreadable = "intentUnreadable"
 )
 
+// What a refused takeover says of the machines it was left, words of the
+// engine's closed lists.
+const (
+	stateApplying     = "applying"
+	statePending      = "pending"
+	stateFailed       = "failed"
+	stateSkipped      = "skipped"
+	reasonHalted      = "halted"
+	reasonNotJudged   = "notJudged"
+	reasonUnexpected  = "unexpected"
+	reasonUnreachable = "unreachable"
+	refusedMembers    = "membersUnknown"
+)
+
 // applyRun is the request the agent runs, from the offer until the hub
 // took the report of its end.
 type applyRun struct {
@@ -151,6 +165,44 @@ func (r *applyRun) progress(ms []linkclient.MachineStep) {
 	defer r.mu.Unlock()
 	r.machines, r.changed = slices.Clone(ms), true
 	r.seq++
+}
+
+// endRefused ends a request that was refused whole. The end names no
+// machine, as the link takes a refusal, and the hub keeps what it knew of
+// them.
+//
+// A takeover that was left a machine under a try cannot end so: the machine
+// would be applying for good in a request that ended. The machines are ended
+// here instead, and the end says no refusal: one left under a try is failed,
+// for nobody read what it holds now, and one not reached is skipped. When
+// last does not name every chosen machine it cannot be the end of a run, and
+// the refusal is all there is to say.
+func (r *applyRun) endRefused(last []linkclient.MachineStep, chosen []string, why string, now time.Time) {
+	named := func(c string) bool {
+		return slices.ContainsFunc(last, func(m linkclient.MachineStep) bool { return m.Machine == c })
+	}
+	if !slices.ContainsFunc(last, func(m linkclient.MachineStep) bool { return m.State == stateApplying }) ||
+		slices.ContainsFunc(chosen, func(c string) bool { return !named(c) }) {
+		r.end(nil, why)
+		return
+	}
+	failed := reasonUnexpected
+	switch why {
+	case reasonUnreachable, refusedMembers:
+		failed = reasonUnreachable
+	case refusedIntentUnreadable, refusedIntentChanged:
+		failed = reasonNotJudged
+	}
+	out := slices.Clone(last)
+	for i := range out {
+		switch m := &out[i]; m.State {
+		case stateApplying:
+			m.State, m.Reason, m.Ended = stateFailed, failed, now
+		case statePending:
+			m.State, m.Reason = stateSkipped, reasonHalted
+		}
+	}
+	r.end(out, "")
 }
 
 func (r *applyRun) end(ms []linkclient.MachineStep, refused string) {
@@ -285,12 +337,12 @@ func (a *Agent) start(ctx context.Context, offer linkclient.ApplyOffer) {
 	switch {
 	case err != nil:
 		a.log.Warn("agent: an apply request was offered and the intent could not be read; it is refused", "request", offer.Request, "error", err.Error())
-		run.end(offer.Last, refusedIntentUnreadable)
+		run.endRefused(offer.Last, offer.Machines, refusedIntentUnreadable, a.now())
 		close(run.done)
 		return
 	case !has || in.Version != offer.IntentVersion || in.Digest != offer.IntentDigest:
 		a.log.Warn("agent: an apply request names another version of the intent than the hub gives now; it is refused", "request", offer.Request, "intentVersion", offer.IntentVersion)
-		run.end(offer.Last, refusedIntentChanged)
+		run.endRefused(offer.Last, offer.Machines, refusedIntentChanged, a.now())
 		close(run.done)
 		return
 	}
@@ -318,7 +370,11 @@ func (a *Agent) start(ctx context.Context, offer linkclient.ApplyOffer) {
 		} else {
 			machines, refused = a.cfg.Apply.Apply(runCtx, in, chosen, run.progress, a.proceed(run))
 		}
-		run.end(machines, refused)
+		if refused != "" {
+			run.endRefused(offer.Last, chosen, refused, a.now())
+		} else {
+			run.end(machines, "")
+		}
 		a.log.Info("agent: the apply request ended", "request", offer.Request, "refused", refused)
 	}()
 }

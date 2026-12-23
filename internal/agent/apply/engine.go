@@ -604,6 +604,14 @@ type target struct {
 	// untold, of a machine with last, is why it could not be told what the
 	// machine is to hold: it cannot be judged then.
 	untold Reason
+	// unsaid, at a takeover, says that the last report shows the machine
+	// not reached yet: its session may have ended before it could say that
+	// it sent a try.
+	unsaid bool
+	// wentBack says that the request's try was on the machine and Talos
+	// took it back: what ends it before another is sent is not a refusal,
+	// for something was sent to it.
+	wentBack bool
 }
 
 // Run applies the intent's leaves to every machine of the cluster and
@@ -1156,6 +1164,19 @@ func (e *Engine) plan(ctx context.Context, targets []target, ms []MachineResult)
 			return false
 		}
 		why := e.judge(ctx, t, &targets[i])
+		if why == ReasonPending && tg.unsaid && e.requestsTry(ctx, t, tg) {
+			e.cfg.Log.Info("agent: apply: at a takeover the machine is under a try of the request the last report does not tell of", "machine", tg.addr)
+			// Counted as a try sent (tryTimes), its time not known (lastTry).
+			e.note(tg.addr, LogStep{Kind: StepReadAgain, Outcome: OutcomeDone})
+			left := ms[i]
+			left.State, left.Started = Applying, e.cfg.Now()
+			left.Steps, left.StepsLeftOut = e.steps.Load().of(tg.addr)
+			targets[i].last = &left
+			if err := e.record(ctx, tg.addr, tg.controlPlane, Applying, ""); err != nil {
+				e.cfg.Log.Warn("agent: apply: the Event of a step was not written", "machine", tg.addr, "state", string(Applying))
+			}
+			continue
+		}
 		switch why {
 		case "":
 			e.note(tg.addr, LogStep{Kind: StepPlanned, Outcome: OutcomeDone})
@@ -1532,7 +1553,7 @@ func (e *Engine) machine(ctx context.Context, tg target, cps []target, w want, p
 			if r.State == Applying {
 				r = e.end(ctx, r, Failed, ReasonUnexpected)
 			} else {
-				r = e.end(ctx, r, Refused, ReasonUnexpected)
+				r = e.refused(ctx, r, tg, ReasonUnexpected)
 			}
 		}
 	}()
@@ -1545,12 +1566,12 @@ func (e *Engine) machine(ctx context.Context, tg target, cps []target, w want, p
 			why = ReasonCanceled
 		}
 		e.note(tg.addr, LogStep{Kind: k, Outcome: OutcomeFailed, Reason: why})
-		return e.end(ctx, r, Refused, why)
+		return e.refused(ctx, r, tg, why)
 	}
 	t, err := e.cfg.Open(ctx)
 	if err != nil {
 		e.note(tg.addr, LogStep{Kind: StepChecksBefore, Outcome: OutcomeFailed, Reason: ReasonUnreachable, Gate: GateUnreachable, GateMachine: tg.addr})
-		return e.end(ctx, r, Refused, ReasonUnreachable)
+		return e.refused(ctx, r, tg, ReasonUnreachable)
 	}
 	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
 
@@ -1559,10 +1580,10 @@ func (e *Engine) machine(ctx context.Context, tg target, cps []target, w want, p
 	notHealthy := func(f failedGate) MachineResult {
 		if ctx.Err() != nil {
 			e.note(tg.addr, LogStep{Kind: StepChecksBefore, Outcome: OutcomeFailed, Reason: ReasonCanceled})
-			return e.end(ctx, r, Refused, ReasonCanceled)
+			return e.refused(ctx, r, tg, ReasonCanceled)
 		}
 		e.note(tg.addr, LogStep{Kind: StepChecksBefore, Outcome: OutcomeFailed, Reason: ReasonNotHealthy, Gate: f.gate, GateMachine: f.machine})
-		return e.end(ctx, r, Refused, ReasonNotHealthy)
+		return e.refused(ctx, r, tg, ReasonNotHealthy)
 	}
 	waited := false
 	if tg.controlPlane {
@@ -1702,7 +1723,7 @@ func (e *Engine) machine(ctx context.Context, tg target, cps []target, w want, p
 			e.note(tg.addr, tryStep)
 			e.cfg.Log.Info("agent: apply: the machine is applying another configuration; reading it again", "machine", tg.addr)
 			if err := e.cfg.Sleep(ctx, wait); err != nil {
-				return e.end(ctx, r, Refused, ReasonCanceled)
+				return e.refused(ctx, r, tg, ReasonCanceled)
 			}
 			wait *= 2
 			continue
@@ -1710,7 +1731,7 @@ func (e *Engine) machine(ctx context.Context, tg target, cps []target, w want, p
 			r.State = Pending
 			tryStep.Reason = ReasonLocked
 			e.note(tg.addr, tryStep)
-			return e.end(ctx, r, Refused, ReasonLocked)
+			return e.refused(ctx, r, tg, ReasonLocked)
 		case err != nil && ctx.Err() != nil:
 			tryStep.Reason = ReasonCanceled
 			e.note(tg.addr, tryStep)
@@ -1827,7 +1848,7 @@ func (e *Engine) refusedOrLost(ctx context.Context, t Talos, r MachineResult, tg
 		if !e.cfg.Now().Before(until) {
 			r.State = Pending
 			e.note(tg.addr, LogStep{Kind: StepSentTry, Outcome: OutcomeFailed, Reason: ReasonTalos, Seconds: seconds(tw.window)})
-			return e.end(ctx, r, Refused, ReasonTalos)
+			return e.refused(ctx, r, tg, ReasonTalos)
 		}
 		if err := e.cfg.Sleep(ctx, e.cfg.Poll); err != nil {
 			e.note(tg.addr, LogStep{Kind: StepSentTry, Outcome: OutcomeFailed, Reason: ReasonCanceled, Seconds: seconds(tw.window)})
@@ -2439,6 +2460,15 @@ func (e *Engine) end(ctx context.Context, r MachineResult, s State, why Reason) 
 	}
 	e.step(ctx, r.Machine, r.ControlPlane, s, why)
 	return r
+}
+
+// refused ends a machine that is not tried: refused, or rolled back when a
+// takeover saw that the request's own try had been on it and went back.
+func (e *Engine) refused(ctx context.Context, r MachineResult, tg target, why Reason) MachineResult {
+	if tg.wentBack && why != ReasonNoChange {
+		return e.end(ctx, r, RolledBack, why)
+	}
+	return e.end(ctx, r, Refused, why)
 }
 
 // step logs a machine's state and writes its Event, unless the run was

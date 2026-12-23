@@ -206,7 +206,11 @@ enum MachineApplyState {
   /** Kept by the machine and read back equal. */
   confirmed,
 
-  /** The try was not confirmed and the machine was seen holding its configuration from before. */
+  /**
+   * The try was not confirmed and the machine was seen holding its configuration from before. When
+   * another session of the agent took the rollout over and found the try gone, the reason may be one
+   * that says nothing was sent to the machine: it says why the machine was not tried again.
+   */
   rolledBack,
 
   /** Nothing was sent to the machine. */

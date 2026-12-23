@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/handover"
+	"github.com/minosfleet/minosd/internal/agent/livelist"
 )
 
 // ErrAbandoned is the cause a run's context is canceled with when it was
@@ -108,7 +109,10 @@ func lastTry(m MachineResult, answer time.Duration) (at, begun time.Time, window
 //     went back, and the machine is run again as a fresh one; or, when
 //     fresh is false (the run taken over had stopped), or nothing says
 //     what the machine held before the try (compared), so that a change made
-//     by hand since would be overwritten unasked, it ends rolled back.
+//     by hand since would be overwritten unasked, it ends rolled back. So
+//     does a change that restarts pods of a control plane: a session is
+//     lost with an API server that does not come back, and a second try
+//     would take it away for a second window.
 //   - Anything else (a pending try of something else): failed, as
 //     overwritten, with nothing sent.
 //
@@ -202,6 +206,10 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, pre
 	// again once already (a try that cost the term each time would
 	// otherwise be sent without end), and not over values nobody compared.
 	again := fresh && tryTimes(last) <= 1 && w.compared()
+	// sentBefore says that the report tells of a try. A machine is told of
+	// as applying before its try is sent: a session that ended in between
+	// sent it nothing, and it is judged as one never tried.
+	sentBefore := tryTimes(last) > 0
 	_, holds := w.build(active, tag, e.ack)
 	holdsIntent := holds == ReasonNoChange
 	if !pending {
@@ -214,9 +222,15 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, pre
 			e.note(tg.addr, LogStep{Kind: StepRolledBack, Outcome: OutcomeDone, Reason: ReasonWindow})
 			return e.end(ctx, r, RolledBack, ReasonWindow)
 		}
+		if sentBefore && tg.controlPlane && restartsPods(w, active, tag, e.ack) {
+			e.cfg.Log.Warn("agent: apply: at a takeover the machine's try had gone back, and the change restarts the control plane's pods; it is not tried again", "machine", tg.addr)
+			e.note(tg.addr, LogStep{Kind: StepRolledBack, Outcome: OutcomeDone, Reason: ReasonWindow})
+			return e.end(ctx, r, RolledBack, ReasonWindow)
+		}
 		e.cfg.Log.Info("agent: apply: at a takeover the machine's try had gone back; it is run again", "machine", tg.addr)
 		locked = false
 		unlock()
+		tg.wentBack = sentBefore
 		return e.machine(ctx, tg, cps, w, prev)
 	}
 	// A pending try: is it this request's?
@@ -231,12 +245,13 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, pre
 		// Without a kept configuration a try that went back since the boot
 		// reads as pending: the machine does not run the request's change,
 		// so its try is gone; the machine is judged as any other, once.
-		if !again {
+		if !again || sentBefore && tg.controlPlane && restartsPods(w, active, tag, e.ack) {
 			e.note(tg.addr, LogStep{Kind: StepRolledBack, Outcome: OutcomeDone, Reason: ReasonWindow})
 			return e.end(ctx, r, RolledBack, ReasonWindow)
 		}
 		locked = false
 		unlock()
+		tg.wentBack = sentBefore
 		return e.machine(ctx, tg, cps, w, prev)
 	}
 	sent := active
@@ -328,6 +343,34 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, pre
 	return e.keep(ctx, t, r, tg, before, sent, tried, tw)
 }
 
+// restartsPods says whether the change w makes of active restarts static
+// pods. One that cannot be built is judged by the machine's own path.
+func restartsPods(w want, active []byte, tag string, ack []livelist.Word) bool {
+	sent, why := w.build(active, tag, ack)
+	return why == "" && len(restarts(active, sent)) > 0
+}
+
+// requestsTry says whether the try pending on a machine is the request's
+// own: the machine runs exactly what the request builds on what it keeps.
+func (e *Engine) requestsTry(ctx context.Context, t Talos, tg target) bool {
+	active, why := e.read(ctx, t, tg.addr)
+	if why != "" {
+		return false
+	}
+	tag, why := e.version(ctx, t, tg.addr)
+	if why != "" {
+		return false
+	}
+	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+	defer cancel()
+	stored, found, err := t.StoredConfig(rctx, tg.addr)
+	if err != nil || !found {
+		return false
+	}
+	sent, why := tg.want.build(stored, tag, e.ack)
+	return why == "" && sameConfig(sent, active)
+}
+
 // judgeLeft judges the machines a takeover found under a try that have not
 // ended, when the rollout stops before their turn for why: each may hold or
 // even keep the change, and none is run again. A call-off and control
@@ -374,6 +417,11 @@ func (e *Engine) judgeLeft(ctx context.Context, targets []target, ms []MachineRe
 func (e *Engine) untilBack(ctx context.Context, tg target, cps []target, w want, prev *prevCheck, r MachineResult, before, sent []byte, window time.Duration, fresh bool) MachineResult {
 	until := e.cfg.Now().Add(max(window, e.cfg.long().window) + e.cfg.RollbackWait)
 	why, seen := ReasonWindow, ReasonRollbackNotSeen
+	if tg.controlPlane && (before == nil || len(restarts(before, sent)) > 0) {
+		// As of a try that had gone back: a session lost with the API
+		// server would be lost again.
+		fresh = false
+	}
 	for {
 		gone, back := e.tryGone(ctx, tg.addr, before, sent)
 		if gone && fresh {
@@ -383,6 +431,7 @@ func (e *Engine) untilBack(ctx context.Context, tg target, cps []target, w want,
 			case !tg.controlPlane && e.controlPlanesCheck(ctx, cps).gate != "":
 				fresh, why = false, ReasonControlPlanes
 			default:
+				tg.wentBack = back
 				return e.machine(ctx, tg, cps, w, prev)
 			}
 		}
@@ -472,6 +521,7 @@ func (e *Engine) takeOver(targets []target, ms []MachineResult, last []MachineRe
 		m.ControlPlane = targets[i].controlPlane
 		switch {
 		case m.State == Pending:
+			targets[i].unsaid = true
 		case m.State == Applying:
 			targets[i].last = &m
 		case m.State == Confirmed, m.State == Refused && m.Reason == ReasonNoChange:

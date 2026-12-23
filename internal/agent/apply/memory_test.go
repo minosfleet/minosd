@@ -271,7 +271,7 @@ func TestATakenOverMachineIsForgottenHoweverItEnds(t *testing.T) {
 	c.clock.Sleep(context.Background(), 2*time.Hour) //nolint:errcheck // the test's clock
 	e := c.engineWith(t, &events{}, func(cfg *Config) { long(cfg); cfg.Memory, cfg.Key = m, hubKey })
 	r := e.RunBatched(context.Background(), []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Last: last, Values: c.sysctlValues(t)}, nil)
-	wantOutcome(t, c, r, "worker-a refused tryPending")
+	wantOutcome(t, c, r, "worker-a rolledBack tryPending")
 	again := p.Compare(context.Background(), in, []string{addr})
 	if len(again) != 1 || again[0].NotCompared || again[0].Paths[0].State == linkclient.Matches || again[0].Paths[0].Changed {
 		t.Errorf("after the try went back: %+v", again)
