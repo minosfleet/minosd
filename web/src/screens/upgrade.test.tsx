@@ -572,6 +572,23 @@ describe("the wizard", () => {
     expect(sent[0]?.body).toEqual({ kind: "kubernetes", toVersion: "v1.37.2", machineIds: ["mc-2", "mc-1"], drain: true, drainTimeoutSeconds: 600, pauseAfterFirstWorker: false, pauseAfterEachStep: true });
   });
 
+  it.each([
+    ["connected", "A Talos upgrade just ended: the hub waits for the agent's next read of the versions."],
+    ["stale", "The agent does not report now: the view is old"],
+  ])("Kubernetes: a view that is not current says the one cause it has: %s", async (state, words) => {
+    hub();
+    cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, state } };
+    const old = { result: "unknown", reason: "viewNotCurrent" };
+    kubeAnswer = () => json(200, { ...kubeTargets, versions: [{ ...kubeTargets.versions[0], checks: { ...kubeTargets.versions[0]!.checks, path: old } }] });
+    show("/clusters/cl-a/upgrades/new?kind=kubernetes&step=version");
+    const group = await screen.findByRole("radiogroup", { name: "Kubernetes versions, newest first" });
+    fireEvent.click(within(group).getByRole("radio", { name: /v1\.37\.2/ }));
+    expect(group.textContent).toContain(`Upgrade path: ${words}`);
+    next("Next: checks");
+    const table = await screen.findByRole("table", { name: "Checks" });
+    expect(table.querySelector("tr")?.textContent).toContain(`UNKNOWNUpgrade path${words}`);
+  });
+
   it("Kubernetes: a hub with no list of Kubernetes versions says which settings give one", async () => {
     kubeAnswer = () => json(502, { title: "Bad Gateway", status: 502, versionList: "noSource" });
     hub();

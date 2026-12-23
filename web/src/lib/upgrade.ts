@@ -87,6 +87,20 @@ export function checkSays(k: CheckName, c: UpgradeCheck, to: string, kind: Upgra
   return checkWords(c, to);
 }
 
+/**
+ * A check's words where the attachment is known: a view that is not current
+ * has one cause at a time. reports: the agent reports now, so what is old is
+ * what it read before the last Talos upgrade ended.
+ */
+export function orOldView(c: UpgradeCheck, reports: boolean, words: string): string {
+  if (c.reason !== "viewNotCurrent") {
+    return words;
+  }
+  return reports
+    ? "A Talos upgrade just ended: the hub waits for the agent's next read of the versions. Run the checks again in a minute or two."
+    : "The agent does not report now: the view is old, and the hub does not judge the cluster by it.";
+}
+
 /** What the hub does not check, by whom it is checked, and its words. */
 export function notCheckedRow(k: UpgradeNotChecked | string): { by: "AGENT" | "NOT CHECKED"; name: string; says: string } {
   switch (k) {
@@ -247,7 +261,7 @@ export function checkWords(c: UpgradeCheck, to: string, kube?: string): string {
     case "wouldDowngrade":
       return `${plural(n, "machine")} ${n === 1 ? "runs" : "run"} a newer version: this would take ${n === 1 ? "it" : "them"} back.`;
     case "viewNotCurrent":
-      return "The view is old: the agent does not report, or a Talos upgrade just ended. The hub does not judge the cluster by it.";
+      return "The view is old: the hub does not judge the cluster by it.";
     case "skipsMinor":
       return "More than one minor on: upgrade one minor at a time.";
     case "agentCannotUpgradeKubernetes":

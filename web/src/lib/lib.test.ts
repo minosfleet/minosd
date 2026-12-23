@@ -323,7 +323,7 @@ describe("an agent that cannot read its cluster", () => {
 
 describe("reasonWords", () => {
   it("tells a document of its header alone from a text with no document", () => {
-    expect(reasonWords("headerOnly")).toBe("A document of its header alone sets nothing. Give it a field (for a kernel module, parameters: []).");
+    expect(reasonWords("headerOnly")).toBe("A document of its header alone names no field, so it could not be compared. Give it one, with its usual value if need be (for a kernel module, parameters: []).");
     expect(reasonWords("empty")).toBe("No document, only comments or blank lines.");
   });
 

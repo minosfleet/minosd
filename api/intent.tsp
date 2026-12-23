@@ -322,8 +322,9 @@ enum IntentRefusalReason {
 
   /**
    * In an intent of the patches form: a document of its header alone (apiVersion, kind, and its
-   * name when the kind has one), which sets nothing. Give it a field (for a kernel module,
-   * "parameters: []"). The part's line is the document's first line. Before this hub such a
+   * name when the kind has one). It names no field, so the hub could not compare it, though for
+   * some kinds the document itself is the setting (a dummy link). Give it a field, with its usual
+   * value if need be (for a kernel module, "parameters: []"). The part's line is the document's first line. Before this hub such a
    * document was passed over, and Talos's patcher could add it to a machine with nothing applied.
    */
   headerOnly,
