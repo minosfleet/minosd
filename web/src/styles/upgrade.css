@@ -79,6 +79,7 @@
 
 /* An upgrade's page: what a stopped upgrade left, with its commands. */
 .mr .phase th { text-align: left; }
+.mr .phase .rnd { color: var(--primary); font-weight: 600; }
 /* Fixed, so that the steps wrap in what the other columns leave. */
 .t.um { table-layout: fixed; }
 .um .w-ust { width: 150px; }

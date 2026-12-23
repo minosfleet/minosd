@@ -41,3 +41,5 @@ before the next.
   before a minor step on several control planes. Its request taken over by
   this agent goes on in the new order, and stops at `apiServerBehind`
   where a control plane was left past its API server.
+
+Later: 2026-12-23, the console names the round of three in the heading.

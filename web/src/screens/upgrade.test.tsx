@@ -732,6 +732,7 @@ describe("an upgrade's page", () => {
     show("/clusters/cl-a/upgrades/ur-1");
     const table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
     expect(screen.getByText("alpha-w-1: controller manager tried, waiting for it. 0 of 3 machines done; kubelets go after the last control plane.")).toBeTruthy();
+    expect(within(table).getByRole("columnheader", { name: "Control planes, one at a time · round 2 of 3: controller manager, scheduler, kube-proxy · then kubelets" })).toBeTruthy();
     expect(within(table).getByRole("columnheader", { name: "Kubelet" })).toBeTruthy();
     expect(within(table).getByRole("columnheader", { name: "Span" })).toBeTruthy();
     const waits = within(table).getByText("alpha-cp-1").closest("tr") as HTMLElement;

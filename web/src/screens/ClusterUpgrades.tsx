@@ -39,6 +39,7 @@ import { ago, count, plural, utc } from "../lib/format";
 import {
   commandVersion,
   kindName,
+  kubeRound,
   leftOn,
   liveMachines,
   machineChips,
@@ -53,6 +54,7 @@ import {
   requestMark,
   requestReasonWords,
   requestWhy,
+  ROUNDS,
   runningWords,
   stepWords,
   type UpgradeAction,
@@ -271,7 +273,7 @@ function One({ c, uid, operator }: { c: Cluster; uid: string; operator: boolean 
  * The phases of a rollout in the order the agent took them (ranOrder), then its report's for what has not begun: control planes, the first worker alone, then the
  * workers; a control plane after a worker is the machine the agent runs on, put off to the end because no standby agent was ready.
  */
-function phases(r: UpgradeRequest): { title: string; ms: MachineUpgradeProgress[] }[] {
+function phases(r: UpgradeRequest): { title: string; round?: number; ms: MachineUpgradeProgress[] }[] {
   const reached = ranOrder(
     r.machines.filter((m) => m.state !== "notChosen"),
     (m) => m.startedAt,
@@ -282,13 +284,32 @@ function phases(r: UpgradeRequest): { title: string; ms: MachineUpgradeProgress[
   const ws = rest.filter((m) => !m.controlPlane);
   const last = rest.filter((m) => m.controlPlane);
   const at = r.pauseAfterEachStep ? "one at a time, a pause after each" : r.workersAtOnce && r.workersAtOnce !== "1" ? `${r.workersAtOnce.replace(/%$/, " %")} at once` : "one at a time";
+  const round = kubeRound(r);
   return [
-    { title: r.kind === "kubernetes" && cps.length > 1 ? "Control planes, one at a time, kubelets last" : "Control planes, one at a time", ms: cps },
+    { title: r.kind === "kubernetes" && cps.length > 1 && !round ? "Control planes, one at a time, kubelets last" : "Control planes, one at a time", round, ms: cps },
     { title: pausesOf(r) === "first" ? "First worker, then a pause" : "First worker, alone", ms: ws.slice(0, 1) },
     { title: `Workers, ${at}`, ms: ws.slice(1) },
     { title: "Last: the machine the agent runs on", ms: last },
     { title: "Not chosen", ms: r.machines.filter((m) => m.state === "notChosen") },
   ].filter((g) => g.ms.length > 0);
+}
+
+/** Which of its rounds over the control planes a Kubernetes request is in, in the heading of their rows. */
+function Round({ n }: { n: number }) {
+  return (
+    <>
+      {" · "}
+      <b className="rnd">
+        round {n} of {ROUNDS.length}: {ROUNDS[n - 1]}
+      </b>
+      {n < ROUNDS.length && (
+        <>
+          {" "}
+          <span className="dim">· then {ROUNDS[n]}</span>
+        </>
+      )}
+    </>
+  );
 }
 
 /** The columns of the machines' table, after the phases' rows. */
@@ -559,6 +580,7 @@ export function Progress({
                       <tr className="phase">
                         <th colSpan={COLS} scope="colgroup">
                           {g.title}
+                          {g.round ? <Round n={g.round} /> : null}
                         </th>
                       </tr>
                       {g.ms.map((m) => {
