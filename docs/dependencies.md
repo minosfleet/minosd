@@ -68,7 +68,7 @@ H the hub, A the agent, M the manage agent only, C `minosctl`.
 
 | Name | Version | Licence | Why | Health |
 |---|---|---|---|---|
-| `github.com/siderolabs/talos/pkg/machinery` | v1.14.6 | MPL-2.0 | A, C: Talos client and configuration types | **One vendor**: the named exception, the only supported client |
+| `github.com/siderolabs/talos/pkg/machinery` | v1.14.7 | MPL-2.0 | A, C: Talos client and configuration types | **One vendor**: the named exception, the only supported client |
 | `github.com/cosi-project/runtime` | v1.16.3 | MPL-2.0 | A: Talos resource API, client only | Same vendor |
 | `google.golang.org/grpc` | v1.84.0 | Apache-2.0 | A: Talos transport; H: trace exporter | Google; held with the machinery |
 | `google.golang.org/protobuf` | v1.36.12 | BSD-3-Clause | H, A: link messages | Google |
@@ -76,8 +76,8 @@ H the hub, A the agent, M the manage agent only, C `minosctl`.
 | `github.com/ghodss/yaml`; `gopkg.in/yaml.v2` | v1.0.0; v2.4.0 | MIT; Apache-2.0, MIT | A: the machinery's patcher | **Unmaintained**: taken under the Talos exception |
 | `github.com/neticdk/go-stdlib` | v1.0.1 | MIT | H: the machinery's `textdiff`, a preview's diff | **One vendor**: taken under the Talos exception |
 | `go.yaml.in/yaml/v4`; `v3` | v4.0.0; v3.0.6 | Apache-2.0, MIT | H, A; C | YAML organisation |
-| `k8s.io/client-go`, `api`, `apimachinery` | v0.37.2 | Apache-2.0 | A: its own Secrets and Lease | Kubernetes project |
-| `k8s.io/component-helpers` | v0.37.2 | Apache-2.0 | M: the scheduler's volume node-affinity match and taint toleration check, to find pods only their node can run | Kubernetes project |
+| `k8s.io/client-go`, `api`, `apimachinery` | v0.37.3 | Apache-2.0 | A: its own Secrets and Lease | Kubernetes project |
+| `k8s.io/component-helpers` | v0.37.3 | Apache-2.0 | M: the scheduler's volume node-affinity match and taint toleration check, to find pods only their node can run | Kubernetes project |
 | `github.com/pelletier/go-toml/v2` | v2.4.3 | MIT | M: one reviewed key of a CRI fragment | Used by containerd; **mostly one maintainer** |
 | `github.com/siderolabs/go-kubernetes` | v0.2.41 | MPL-2.0 | M: the manifests sync of `talosctl upgrade-k8s` | **One vendor**: same exception |
 | `github.com/fluxcd/pkg/ssa`, `fluxcd/cli-utils` | v0.77.0, v1.2.2 | Apache-2.0 | M: server-side apply, under go-kubernetes | Flux, CNCF graduated |
@@ -85,19 +85,19 @@ H the hub, A the agent, M the manage agent only, C `minosctl`.
 | `github.com/sigstore/sigstore-go`; `protobuf-specs`; `github.com/in-toto/attestation` | v1.4.0; v0.5.2; v1.2.0 | Apache-2.0 | M, H, C: offline check of image signatures | Sigstore (OpenSSF), several companies |
 | Sigstore trusted root | of 2025-09-22 | Apache-2.0 | M, H, C: built in, never fetched | Sigstore root-signing |
 | `github.com/google/go-containerregistry`; `klauspost/compress` | v0.22.1; v1.20.2 | Apache-2.0; BSD-3-Clause | H, C: reads signatures, anonymous pulls | Widely used |
-| `golang.org/x/mod` | v0.42.0 | BSD-3-Clause | M, C: no-downgrade check, release versions | Go team |
+| `golang.org/x/mod` | v0.43.0 | BSD-3-Clause | M, C: no-downgrade check, release versions | Go team |
 | `connectrpc.com/connect` | v1.21.1 | Apache-2.0 | H, A: the agent link | Six maintainers, mostly Buf |
-| `github.com/oapi-codegen/runtime`; `nethttp-middleware` | v1.9.0; v1.3.1 | Apache-2.0 | H: generated code, request validation | As oapi-codegen |
+| `github.com/oapi-codegen/runtime`; `nethttp-middleware` | v1.10.0; v1.3.1 | Apache-2.0 | H: generated code, request validation | As oapi-codegen |
 | `github.com/getkin/kin-openapi` | v0.153.0 | MIT | H: request validation | **Effectively one maintainer** |
 | `github.com/santhosh-tekuri/jsonschema/v6` | v6.0.3 | Apache-2.0 | H: intent text against Talos schemas | **One maintainer**; the validator Talos uses |
 | Talos configuration schemas | Talos v1.13.12, v1.14.5 | MPL-2.0 | H: embedded unchanged, with licence | As the machinery |
-| `modernc.org/sqlite` | v1.62.0 | BSD-3-Clause | H: SQLite store without cgo | Two main authors, frequent releases |
+| `modernc.org/sqlite` | v1.64.0 | BSD-3-Clause | H: SQLite store without cgo | Two main authors, frequent releases |
 | `github.com/jackc/pgx/v5` | v5.13.0 | MIT | H: PostgreSQL store | **Mostly its author**; the usual driver |
 | `github.com/pressly/goose/v3` | v3.29.0 | MIT | H: migrations | 13 authors, one with half |
-| `github.com/coreos/go-oidc/v3`; `go-jose/go-jose/v4` | v3.21.0; v4.1.9 | Apache-2.0 | H: OIDC and ID tokens | Quiet; 10 authors |
+| `github.com/coreos/go-oidc/v3`; `go-jose/go-jose/v4` | v3.22.0; v4.1.9 | Apache-2.0 | H: OIDC and ID tokens | Quiet; 10 authors |
 | `golang.org/x/oauth2`; `time` | v0.38.0; v0.16.0 | BSD-3-Clause | H: sign-in; rate limit | Go team |
 | `golang.org/x/crypto`; `net` | v0.60.0; v0.64.0 | BSD-3-Clause | H, A, C: HTTP/2 and crypto under the modules above; raised for security fixes | Go team |
-| `golang.org/x/term`; `sys` | v0.48.0; v0.50.0 | BSD-3-Clause | C: is input a terminal; the link and token asked without echo, what follows them dropped | Go team |
+| `golang.org/x/term`; `sys` | v0.48.0; v0.51.0 | BSD-3-Clause | C: is input a terminal; the link and token asked without echo, what follows them dropped | Go team |
 | `github.com/prometheus/client_golang` | v1.25.0 | Apache-2.0 | H: `/metrics` | 19 authors |
 | `go.opentelemetry.io/otel`, `sdk`, `trace`, `otlptracehttp` | v1.47.0 | Apache-2.0 | H: traces, off unless an endpoint is set | CNCF |
 

@@ -65,9 +65,12 @@ import (
 // constants. v1.14.6 was read against v1.14.5 on 2026-12-02: the
 // control-plane and kubelet renderers, the configuration patcher and the
 // configuration types did not change, and Talos's API server gained only a
-// logger for the console; the line numbers below hold for both.
+// logger for the console; the line numbers below hold for both. v1.14.7
+// was read against v1.14.6 on 2026-12-23: the machinery's change is the
+// default versions of the kernel, etcd and Flannel, and no commit of the
+// release touches a renderer or the API server.
 const (
-	ReviewedMachinery = "v1.14.6"
+	ReviewedMachinery = "v1.14.7"
 	Reviewed113Source = "v1.13.12"
 )
 
