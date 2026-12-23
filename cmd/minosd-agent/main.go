@@ -229,8 +229,8 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 		Memory:  memory,
 		// A config import reads as the comparison does, and only when the
 		// owner did not forbid it.
-		ConfigImport: o.configImport,
-		ReadImport:   comparison.ReadImport,
+		ConfigImport: o.configImport, KubernetesCA: clusterca.OfPod,
+		ReadImport: comparison.ReadImport,
 		KeyGeneration: func(ctx context.Context) (string, error) {
 			key, err := keys.Key(ctx)
 			if err != nil {

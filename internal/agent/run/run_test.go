@@ -632,6 +632,35 @@ func TestBusyIsWaitedOut(t *testing.T) {
 	}
 }
 
+// The owner replaces the cluster's CA under a running agent: the agent asks
+// for a session once, to say it. A CA that cannot be read asks for none.
+func TestAReplacedCAIsSaidInANewSession(t *testing.T) {
+	link := &scripted{has: true}
+	f := newFixture(t, link)
+	var mu sync.Mutex
+	ca := []string{"a"}
+	f.agent.cfg.KubernetesCA = func() []string { mu.Lock(); defer mu.Unlock(); return ca }
+	set := func(now []string) { mu.Lock(); ca = now; mu.Unlock() }
+	f.start()
+	published := func(what string) {
+		at := f.agent.Status().Published
+		f.eventually(what, func() bool { return f.agent.Status().Published >= at+3 })
+	}
+	published("snapshots with the first CA")
+	set(nil)
+	published("snapshots while the CA cannot be read")
+	if n := link.count("hello"); n != 1 {
+		t.Fatalf("%d sessions before the CA was replaced, want 1", n)
+	}
+	set([]string{"b"})
+	f.eventually("a session that says the new CA", func() bool { return link.count("hello") == 2 })
+	published("snapshots with the new CA")
+	f.end()
+	if n := link.count("hello"); n != 2 {
+		t.Errorf("%d sessions in all, want 2", n)
+	}
+}
+
 // A2: Unknown and Revoked, and a certificate the hub does not take, stop
 // the reporting, after the answer came a second time on a fresh
 // connection. The process stays and says so; it reads nothing and asks the

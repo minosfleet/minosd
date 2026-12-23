@@ -36,7 +36,10 @@ import (
 // until the garbage collector comes by (gcDelay listings later, or never
 // with noGC).
 type fakeCluster struct {
-	t *testing.T
+	// rootCA and rootCAErr answer the read of kube-system/kube-root-ca.crt.
+	rootCA    []byte
+	rootCAErr error
+	t         *testing.T
 
 	nodes         []Node
 	conf          map[string]*nodeConf // by control plane address
@@ -1121,6 +1124,8 @@ func (f *fakeCluster) kubectl(args []string, stdin []byte) ([]byte, error) {
 			})
 		}
 		return json.Marshal(map[string]any{"items": items})
+	case cmd == "get configmaps.v1. kube-root-ca.crt --namespace kube-system --ignore-not-found -o json":
+		return f.rootCA, f.rootCAErr
 	case cmd == "get namespaces.v1. "+Namespace+" --ignore-not-found -o json":
 		if !f.nsExists {
 			return nil, nil

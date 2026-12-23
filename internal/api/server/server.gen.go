@@ -4243,7 +4243,9 @@ type ApplyWarningsLine struct {
 // `POST /attach/{value}/claim` with a JSON object of `publicKey` (the base64 of an ed25519 public
 // key the run makes and keeps in memory) and `host` (the run's host name), signed as below by
 // that key; a signature that does not hold gets 400. The answer is a JSON object of `linkId`,
-// `clusterId`, `clusterName`, `hubVersion` and, when the hub has one, `agentManageImage`. From
+// `clusterId`, `clusterName`, `hubVersion` and, when the hub has them, `agentManageImage` and
+// `kubernetesCa`: the SHA-256, in lower-case hex, of the CA certificates of the Kubernetes cluster
+// the record's agent was in, so that a run stops before it changes another cluster. From
 // then on the link serves that run only: its fetch and its reports, `POST /attach/{value}/progress` with a JSON object of
 // `step` and, as the step has them, `machines`, `talosVersion`, `kubernetesVersion` and `mode`
 // (the fields of AttachProgress), carry the headers `Minosd-Run-Time` (unix seconds,
