@@ -10,4 +10,8 @@ describe("headline", () => {
     expect(headline("running", 3, 12)).toBe("Machine 3 of 12");
     expect(headline("failed", 4, 12)).toBe("Failed on machine 4 of 12");
   });
+
+  it("says stopped, not failed, where no machine failed: a new version of the configuration ended the run", () => {
+    expect(headline("failed", 1, 2, false)).toBe("Stopped at machine 1 of 2");
+  });
 });

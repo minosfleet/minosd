@@ -238,6 +238,7 @@ function progress(all: readonly MachineApplyProgress[]) {
       m.state === "rolledBack" ||
       (m.state === "refused" && m.reason !== "noChange"),
   ).length;
+  const broke = ms.some((m) => stoppedOn([m]) && m.reason !== "canceled");
   const at = ms.findIndex((m) => m.state === "applying");
   const stop = ms.findIndex((m) => m === stoppedOn(ms));
   const last = ms.reduce(
@@ -255,13 +256,14 @@ function progress(all: readonly MachineApplyProgress[]) {
     running,
     waiting,
     bad,
+    broke,
     k,
     ended: ms.length - waiting - running,
   };
 }
 
-/** The progress as one sentence: where it is, or where it ended. */
-export function headline(state: string, k: number, n: number): string {
+/** The progress as one sentence: where it is, or where it ended. broke: a machine failed, not one taken back for the stop. */
+export function headline(state: string, k: number, n: number, broke = true): string {
   if (k === 0) {
     // The rollout's machines are listed from its start, all still pending: none was reached.
     return state === "failed"
@@ -283,7 +285,8 @@ export function headline(state: string, k: number, n: number): string {
         ? "Done on its 1 machine"
         : `Done on all ${count(n)} machines`;
     case "failed":
-      return `Failed on machine ${k} of ${n}`;
+      // A run the agent or a new version stopped: the machine it had reached did not fail.
+      return broke ? `Failed on machine ${k} of ${n}` : `Stopped at machine ${k} of ${n}`;
     case "canceled":
       return `Canceled at machine ${k} of ${n}`;
   }
@@ -445,7 +448,7 @@ export function RequestPanel(p: {
         <div className="hd">
           {n > 0 && (
             <b className="big" data-row>
-              {headline(r.state, pr.k, n)}
+              {headline(r.state, pr.k, n, pr.broke)}
             </b>
           )}
           <span
