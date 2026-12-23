@@ -1374,7 +1374,8 @@ type HelloRequest struct {
 	IntentMembers bool `protobuf:"varint,23,opt,name=intent_members,json=intentMembers,proto3" json:"intent_members,omitempty"`
 	// The Kubernetes cluster the agent runs in, as in EnrolRequest. The hub
 	// keeps the last one said, so that a CA the owner rotates under a running
-	// agent is known at the next enrolment. A hub that does not know the
+	// agent is known at the next enrolment; the agent asks for a session when
+	// its pod's certificates are replaced. A hub that does not know the
 	// field ignores it.
 	KubernetesCa  []string `protobuf:"bytes,24,rep,name=kubernetes_ca,json=kubernetesCa,proto3" json:"kubernetes_ca,omitempty"`
 	unknownFields protoimpl.UnknownFields

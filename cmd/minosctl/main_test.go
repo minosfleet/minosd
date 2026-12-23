@@ -234,6 +234,7 @@ const configMarker = "MARKER-machine-configuration-secret-must-never-appear"
 // dry run then has a patch to apply. It keeps every command it was given.
 type scripted struct {
 	t          *testing.T
+	noRootCA   bool   // kube-root-ca.crt cannot be read
 	version    string // of the control plane machine and of talosctl
 	noRecord   bool   // the cluster was attached by hand: there is no record
 	disabled   bool   // the feature reads as off once it was patched
@@ -350,6 +351,9 @@ func (s *scripted) kubectl(cmd string) ([]byte, error) {
 	inNamespace := " --namespace minosd-system"
 	switch {
 	case has(" get configmaps.v1. kube-root-ca.crt --namespace kube-system --ignore-not-found -o json"):
+		if s.noRootCA {
+			return nil, errors.New("forbidden")
+		}
 		return marshal(object("v1", "ConfigMap", "kube-root-ca.crt", nil, map[string]any{"data": map[string]string{"ca.crt": string(rootCA("fake"))}}))
 	case has(" get namespaces.v1. minosd-system --ignore-not-found -o json"):
 		if s.namespaceGone {

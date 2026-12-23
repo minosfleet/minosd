@@ -391,7 +391,8 @@ message HelloRequest {
 
   // The Kubernetes cluster the agent runs in, as in EnrolRequest. The hub
   // keeps the last one said, so that a CA the owner rotates under a running
-  // agent is known at the next enrolment. A hub that does not know the
+  // agent is known at the next enrolment; the agent asks for a session when
+  // its pod's certificates are replaced. A hub that does not know the
   // field ignores it.
   repeated string kubernetes_ca = 24;
 }

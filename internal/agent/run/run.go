@@ -26,6 +26,7 @@ import (
 	"log/slog"
 	"math/big"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -196,6 +197,10 @@ type Config struct {
 	// compare.Pass.Match does; it reads and never writes. Its answer goes
 	// to a hub whose session said intent_match, before the comparison.
 	Match func(ctx context.Context, in linkclient.Intent, machines []string) []linkclient.MatchOutcome
+	// KubernetesCA, when set, names the cluster by the CA certificates of
+	// the agent's pod (clusterca.OfPod), as the link says it in Hello: the
+	// agent asks for a new session when the owner replaced them.
+	KubernetesCA func() []string
 	// ConfigImport is the owner's setting of config imports, from the
 	// agent's Deployment: linkclient.ConfigImportAllowed or
 	// ConfigImportForbidden; "" says nothing. Only an allowed agent asks
@@ -303,6 +308,7 @@ type Agent struct {
 	stream      string
 	highestSent uint64
 	session     bool
+	saidCA      []string // Config.KubernetesCA at the last Hello
 	epoch       uint64
 	// numbered says that the hub of the session takes numbered snapshots:
 	// each read then takes the next sequence number of the stream.
@@ -758,6 +764,12 @@ func (a *Agent) step(ctx context.Context) time.Duration {
 			return a.applyWait(wait)
 		}
 	}
+	if a.session && a.run == nil && a.up == nil && a.caReplaced() {
+		// The hub hears it in Hello only. A request that runs is not
+		// disturbed: this is asked again at the next step.
+		a.log.Info("agent: the cluster's Kubernetes CA certificate is another than the hub was told; asking for a session to say it")
+		a.session = false
+	}
 	if !a.session {
 		a.applySilent()
 		return a.applyWait(a.hello(ctx))
@@ -1052,6 +1064,16 @@ func (a *Agent) renew(ctx context.Context) (wait time.Duration, ended bool) {
 	return 0, false
 }
 
+// caReplaced reports whether the pod's CA certificates are others than at
+// the session's Hello. Ones that cannot be read say nothing.
+func (a *Agent) caReplaced() bool {
+	if a.cfg.KubernetesCA == nil {
+		return false
+	}
+	ca := a.cfg.KubernetesCA()
+	return len(ca) > 0 && !slices.Equal(ca, a.saidCA)
+}
+
 // hello asks for a session.
 func (a *Agent) hello(ctx context.Context) time.Duration {
 	gen, err := a.cfg.KeyGeneration(ctx)
@@ -1069,6 +1091,11 @@ func (a *Agent) hello(ctx context.Context) time.Duration {
 		return max(a.fail(), a.cfg.RightsPause)
 	}
 	holds := upgrades && a.drainHoldsNow(ctx)
+	if a.cfg.KubernetesCA != nil {
+		// Read before the call: a CA replaced while it goes out is said
+		// again, never missed.
+		a.saidCA = a.cfg.KubernetesCA()
+	}
 	var sess linkclient.Session
 	err = a.call(func() (err error) {
 		// The buffer is empty: this agent buffers nothing. An empty

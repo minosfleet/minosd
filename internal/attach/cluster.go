@@ -845,26 +845,32 @@ func (a *Access) readNamespaceItself(ctx context.Context) (*namespaceState, erro
 	return st, nil
 }
 
-// OtherCluster reports whether the cluster is known to be another than the
-// one the hub's record had an agent in (known, as the claim answered it).
-// The CA certificates are read where Kubernetes puts them for every pod;
-// when they cannot be read nothing is known, and the hub refuses the
-// agent's enrolment itself.
-func (a *Access) OtherCluster(ctx context.Context, known []string) bool {
-	if len(known) == 0 {
-		return false
+// OtherCluster reports whether the cluster is another than the one the
+// hub's record had an agent in (known, as the claim answered it; none when
+// the hub does not know). The CA certificates are read where Kubernetes
+// puts them for every pod. An error says that it cannot be told.
+func (a *Access) OtherCluster(ctx context.Context, known []string) (bool, error) {
+	was := clusterca.Said(known)
+	if len(was) == 0 {
+		return false, nil
 	}
 	out, err := a.kubectl(ctx, nil, "get", "configmaps.v1.", "kube-root-ca.crt", "--namespace", metaSystem, "--ignore-not-found", "-o", "json")
 	if err != nil {
-		return false
+		return false, err
 	}
 	var cm struct {
 		Data map[string]string `json:"data"`
 	}
-	if err := decodeOne(out, &cm); err != nil {
-		return false
+	if len(bytes.TrimSpace(out)) > 0 {
+		if err := decodeOne(out, &cm); err != nil {
+			return false, err
+		}
 	}
-	return clusterca.Other(clusterca.Said(known), clusterca.Digests([]byte(cm.Data["ca.crt"])))
+	is := clusterca.Digests([]byte(cm.Data["ca.crt"]))
+	if len(is) == 0 {
+		return false, fmt.Errorf("the ConfigMap %s/kube-root-ca.crt holds no CA certificate, or more than %d", metaSystem, clusterca.Max)
+	}
+	return clusterca.Other(was, is), nil
 }
 
 // metaSystem is the namespace every cluster has.

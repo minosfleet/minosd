@@ -201,12 +201,16 @@ func TestTheWizardStopsBeforeTheFetch(t *testing.T) {
 		"no answer to the mode":  {"y\n", "The mode:"},
 		"a list number off list": {"", "not a number of the list"},
 		// The record had an agent in another Kubernetes cluster.
-		"another cluster": {"y\n\ny\ny\ny\n", "this is not the Kubernetes cluster that was attached as edge"},
+		"a cluster that cannot be told": {"y\n\ny\ny\ny\n", "cannot tell whether this is the Kubernetes cluster that was attached as edge"},
+		"another cluster":               {"y\n\ny\ny\ny\n", "this is not the Kubernetes cluster that was attached as edge"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newWizardHub(t, wizardServed(t, image), manage)
 			s, detachArgs := withScript(t, "v1.14.5", false)
-			if name == "another cluster" {
+			if name == "a cluster that cannot be told" {
+				s.noRootCA = true
+			}
+			if name == "another cluster" || name == "a cluster that cannot be told" {
 				h.kubeCA = clusterca.Digests(rootCA("theirs"))
 			}
 			kc, tc := wizardFiles(t, detachArgs)
@@ -226,7 +230,7 @@ func TestTheWizardStopsBeforeTheFetch(t *testing.T) {
 			if fetches != 0 || !strings.HasSuffix(steps, "stopped") {
 				t.Errorf("fetches %d, steps %s", fetches, steps)
 			}
-			if name == "not this cluster" || name == "another cluster" {
+			if name == "not this cluster" || strings.Contains(name, "cluster") {
 				// Nothing of a cluster the person did not offer reaches the hub.
 				if steps != "stopped" || strings.Contains(stderr, "The mode:") {
 					t.Errorf("after the no: steps %s\n%s", steps, stderr)
