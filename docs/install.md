@@ -306,6 +306,13 @@ Register the hub at your provider as an OpenID Connect client:
   `hub.oidc.offlineAccess: false` keeps SSO; groups then age out after
   `groups-max-age`.
 
+### With Auth0
+
+- Keep the tenant setting "Refresh Token Revocation Deletes Grant" off, as
+  it is by default since January 2021. The hub revokes the refresh token a
+  new sign-in replaces; with the setting on, Auth0 ends the new one too, and
+  the next read of the groups signs the person out.
+
 ## The first admin
 
 A new person can do nothing until a role binding names them or a group of
