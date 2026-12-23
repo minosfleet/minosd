@@ -229,6 +229,16 @@ describe("an import against the whole form", () => {
     expect(sent[2]).toMatchObject({ path: `${api}/clusters/cl-a/config-imports/ci-1/resolution`, body: sent[1]?.body });
   });
 
+  it("takes every machine the settings do not cover in one version", async () => {
+    declared = { ...intent, form: "settings", contract: "1.14", machineIds: ["mc-2"] };
+    hub();
+    show("/clusters/cl-a/intent/config-import?add=all");
+    fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }));
+    await screen.findByRole("button", { name: "Save as version 8" }, { timeout: 6000 });
+    expect(screen.getByText(/^What the machines hold stays as it is/)).toBeTruthy();
+    expect(sent[1]?.body).toEqual({ intentVersion: 7, addMachines: ["mc-1", "mc-3"] });
+  });
+
   it("opens on the proposal, with no comparison first, when the configuration page asked to convert", async () => {
     hub();
     show("/clusters/cl-a/intent/config-import?convert=1");

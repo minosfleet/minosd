@@ -62,6 +62,9 @@ type Revalidator interface {
 
 // Server implements server.StrictServerInterface on a store.
 type Server struct {
+	// patchesStart is Options.PatchesStart.
+	patchesStart bool
+
 	version string
 	store   store.Store
 	events  *events.Log
@@ -194,6 +197,11 @@ type Options struct {
 	// read the Kubernetes versions (the release markers, or the operator's
 	// file); without it the read answers that the hub has no list.
 	KubernetesVersions upgradetargets.KubeSource
+
+	// PatchesStart lets an intent start in the patches form, as releases
+	// before the settings form was the only start did. The binary never
+	// sets it: tests do, for the intents those releases left in a store.
+	PatchesStart bool
 }
 
 // New returns a server.
@@ -227,7 +235,7 @@ func New(o Options) (*Server, error) {
 	return &Server{
 		version: o.Version, store: o.Store, events: o.Events, auth: o.Auth, log: o.Log, keepAlive: o.KeepAlive, wake: o.Wake, done: o.Done, stale: o.AgentStale, silence: o.AgentSilence,
 		groupsMaxAge: o.GroupsMaxAge, login: o.Login, bootstrap: o.BootstrapAdmin, attach: o.AttachLinks, audit: o.Audit, applyLost: o.ApplyLost, applyWord: o.ApplyWord,
-		versions: o.TalosVersions, kubeVersions: o.KubernetesVersions,
+		versions: o.TalosVersions, kubeVersions: o.KubernetesVersions, patchesStart: o.PatchesStart,
 		now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) },
 	}, nil
 }

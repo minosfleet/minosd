@@ -32,6 +32,7 @@ func intentHub(t *testing.T) (url, caFile, empty, onLine string) {
 func intentHubOn(t *testing.T, srv *memory.Server) (url, caFile, empty, onLine string) {
 	t.Helper()
 	ctx := context.Background()
+	srv.PatchesStart = true
 	authenticate := func(_ context.Context, in *openapi3filter.AuthenticationInput) error {
 		if in.RequestValidationInput.Request.Header.Get("Authorization") == "Bearer "+goodToken {
 			return nil

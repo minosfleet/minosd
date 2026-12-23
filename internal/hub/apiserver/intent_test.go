@@ -76,7 +76,7 @@ func TestTheIntentIsReadOutsideTransactions(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := &watchedStore{Store: db}
-	s, err := New(Options{Store: st, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
+	s, err := New(Options{PatchesStart: true, Store: st, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestAReportAgainstARefusedTextIsNotShown(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := &watchedStore{Store: db}
-	s, err := New(Options{Store: st, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
+	s, err := New(Options{PatchesStart: true, Store: st, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +271,7 @@ func TestTheIdempotencyRecordKeepsNoText(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(Options{Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
+	s, err := New(Options{PatchesStart: true, Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +376,7 @@ func TestAReplaceOfATextNotJudgedDropsItsReports(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := &changingStore{Store: db, text: unique(t)}
-	s, err := New(Options{Store: st, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
+	s, err := New(Options{PatchesStart: true, Store: st, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}

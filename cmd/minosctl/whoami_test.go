@@ -39,6 +39,7 @@ const (
 func testHub(t *testing.T) (url, caFile string) {
 	t.Helper()
 	srv := memory.New(time.Millisecond)
+	srv.PatchesStart = true
 	authenticate := func(_ context.Context, in *openapi3filter.AuthenticationInput) error {
 		switch in.RequestValidationInput.Request.Header.Get("Authorization") {
 		case "Bearer " + goodToken:

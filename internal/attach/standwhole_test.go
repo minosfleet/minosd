@@ -105,7 +105,7 @@ func e2eWhole(t *testing.T, r e2eWholeRun) {
 	}
 	ci := importNow()
 	var saved json.RawMessage
-	if code := hub.call(http.MethodPost, imports+"/"+ci.Id+"/save", nil, client.ConfigImportSave{IntentVersion: &cur.Version}, &saved); code != http.StatusCreated {
+	if code := hub.call(http.MethodPost, imports+"/"+ci.Id+"/save", nil, client.ConfigImportSave{IntentVersion: &cur.Version, Form: ptrTo(client.IntentFormWhole)}, &saved); code != http.StatusCreated {
 		t.Fatalf("whole: saving the config import: %d", code)
 	}
 	hub.scanAnswer(t, "the saved import", saved)

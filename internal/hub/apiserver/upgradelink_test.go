@@ -189,7 +189,7 @@ func newUpFixture(t *testing.T) *upFixture {
 		_, err := q.ActivateLinkBinding(ctx, f.binding)
 		return err
 	})
-	f.s, err = New(Options{Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute,
+	f.s, err = New(Options{PatchesStart: true, Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute,
 		GroupsMaxAge: time.Hour, ApplyWord: func(id string) { f.woken = append(f.woken, id) }})
 	if err != nil {
 		t.Fatal(err)

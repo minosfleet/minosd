@@ -179,7 +179,7 @@ function outcomeOf(e: unknown): Outcome {
       return { kind: "failed", text: intentTooLargeText };
     }
     if (e.status === 409) {
-      return { kind: "failed", text: "the cluster holds as many patches as it may (100), or their texts would pass 1 MiB" };
+      return { kind: "failed", text: "the cluster holds as many patches as it may (100), their texts would pass 1 MiB, or it has no configuration any more" };
     }
     if (e.status === 422) {
       return { kind: "failed", text: "the hub refused the target: the machine is no longer in the cluster, or the labels are not valid" };

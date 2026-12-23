@@ -121,10 +121,18 @@ function MachinePatches({ m, c, onPatch }: { m: Machine; c: Cluster; onPatch(): 
           {unread && <p className="note">The patches were not read: {failure(layers.error)}.</p>}
           {unread && !base ? null : !base && !parts.length ? (
             <div className="empty-st">
-              <p>No patch of the cluster&apos;s intent reaches {m.hostname}.</p>
-              <button type="button" className="btn primary" onClick={onPatch}>
-                Patch this machine
-              </button>
+              {read.state === "none" ? (
+                <p>
+                  The cluster has no configuration yet. <Link to={`/clusters/${m.clusterId}/intent`}>Import it first</Link>.
+                </p>
+              ) : (
+                <>
+                  <p>No patch of the cluster&apos;s intent reaches {m.hostname}.</p>
+                  <button type="button" className="btn primary" onClick={onPatch}>
+                    Patch this machine
+                  </button>
+                </>
+              )}
             </div>
           ) : (
             <ol className="layers">

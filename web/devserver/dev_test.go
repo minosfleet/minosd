@@ -18,6 +18,7 @@ import (
 // wizards wait for: its link fetched once, the agent joined, its goodbye.
 func TestDevPathsWalkAWizard(t *testing.T) {
 	srv := memory.New(time.Millisecond)
+	srv.PatchesStart = true
 	h, err := newHandler(srv, "")
 	if err != nil {
 		t.Fatal(err)
@@ -86,6 +87,7 @@ func TestDevPathsWalkAWizard(t *testing.T) {
 // ended, and the history the demo starts with.
 func TestDevPathsWalkAnApply(t *testing.T) {
 	srv := memory.New(time.Millisecond)
+	srv.PatchesStart = true
 	if err := seed(srv, "demo", time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
@@ -153,6 +155,7 @@ func TestDevPathsWalkAnApply(t *testing.T) {
 // with its second machine installed and not rebooted.
 func TestDevPathsWalkAnUpgrade(t *testing.T) {
 	srv := memory.New(time.Millisecond)
+	srv.PatchesStart = true
 	if err := seed(srv, "demo", time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}

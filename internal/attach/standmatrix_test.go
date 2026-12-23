@@ -472,7 +472,7 @@ func mxWhole(t *testing.T, ctx context.Context, m *e2eMatrixRun, env *mxEnv, ids
 		t.Fatalf("matrix whole: the config import ended %s", ci.State)
 	}
 	var saved json.RawMessage
-	if code := hub.call(http.MethodPost, base+"/config-imports/"+ci.Id+"/save", nil, client.ConfigImportSave{IntentVersion: &cur.Version}, &saved); code != http.StatusCreated {
+	if code := hub.call(http.MethodPost, base+"/config-imports/"+ci.Id+"/save", nil, client.ConfigImportSave{IntentVersion: &cur.Version, Form: ptrTo(client.IntentFormWhole)}, &saved); code != http.StatusCreated {
 		t.Fatalf("matrix whole: saving the config import: %d %s", code, hub.logTail())
 	}
 	hub.scanAnswer(t, "the matrix's saved import", saved)
@@ -605,10 +605,7 @@ func mxWhole(t *testing.T, ctx context.Context, m *e2eMatrixRun, env *mxEnv, ids
 	if code := hub.callWith(http.MethodDelete, base+"/intent", nil, nil, "If-Match", `"`+cur.Etag+`"`); code != http.StatusNoContent && code != http.StatusOK {
 		t.Fatalf("matrix whole: deleting the intent: %d", code)
 	}
-	var again client.ClusterIntent
-	if code := hub.call(http.MethodPost, base+"/intent", nil, client.ClusterIntentCreate{}, &again); code != http.StatusCreated {
-		t.Fatalf("matrix whole: declaring the intent again: %d", code)
-	}
+	hub.patchesIntent(t, m.r.clusterID, "")
 	return rows
 }
 

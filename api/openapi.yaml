@@ -2062,7 +2062,9 @@ paths:
         - name: form
           in: query
           required: false
-          description: 'settings: propose the settings form; whole (the default): the whole form.'
+          description: |-
+            The form to propose. Absent: settings, where the read gives every machine's; else whole, and
+            settings says why.
           schema:
             $ref: '#/components/schemas/IntentForm'
           explode: false
@@ -2287,7 +2289,7 @@ paths:
     post:
       operationId: saveConfigImport
       description: |-
-        Save the proposal as the cluster's intent in the whole form: one new version holding its text
+        Save the proposal as the cluster's intent, in the proposal's form: one new version holding its text
         and every layer, replacing the intent's text and layers when the cluster has one
         (intentVersion must name it). Operators and admins of the cluster.
       parameters:
@@ -3386,11 +3388,9 @@ paths:
     get:
       operationId: getIntentImportProposal
       description: |-
-        Propose the intent's first version from the agent's last report of the cluster's settings.
-        Nothing is stored and nothing changes, here or in the cluster. It answers the values of the
-        cluster's configuration in clear, as the intent's text does: only operators and admins of the
-        cluster read it. A cluster that already has an intent, or for which no proposal can be made
-        from the last report, gets 409 with the reason (conflict).
+        No longer proposes anything: every call gets 409 with the reason useConfigImport. A config
+        import (createConfigImport) reads the machines and proposes the first intent. The operation
+        goes with the patches form.
       parameters:
         - name: clusterId
           in: path
@@ -3517,8 +3517,8 @@ paths:
     post:
       operationId: createIntentLayer
       description: |-
-        Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
-        next version. A text that is refused gets 422 with the refused parts; a machine target that names
+        Add a targeted layer. A cluster without an intent gets 409: an import or createClusterIntent
+        starts it. The intent gets its next version. A text that is refused gets 422 with the refused parts; a machine target that names
         no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
         that holds 100 layers, or whose layers' texts would pass 1 MiB together, or whose intent would
         pass what its agent reads at once (IntentLayer), gets 409. On an intent
@@ -10311,11 +10311,12 @@ components:
         contract:
           $ref: '#/components/schemas/TalosLine'
           description: |-
-            Start an intent of the settings form: the text is a difference from Talos's defaults of this
-            version, a line this hub knows (else 422), in that form's text. It covers no machine yet, since
+            The Talos version whose defaults the text is a difference from, a line this hub knows (else
+            422). A new intent is of the settings form: without a contract the create gets 422, which names
+            the import of the cluster's configuration (createConfigImport). It covers no machine yet, since
             what a text does not say goes back to Talos's default and nobody has read the machines: an apply
             gets 409 machineNotImported until a config import's read adds them (resolveConfigImport,
-            addMachines), or an import is saved. Absent: the patches form.
+            addMachines), or an import is saved.
       unevaluatedProperties:
         not: {}
       description: The fields a client sends to create an intent.
@@ -11467,8 +11468,8 @@ components:
         form:
           $ref: '#/components/schemas/IntentForm'
           description: |-
-            The form a save of this proposal writes: whole, or settings when the proposal was asked for in
-            the settings form (form=settings) and every machine read has settings of one contract.
+            The form a save of this proposal writes: settings, unless whole was asked for, or no form was
+            and a machine read has no settings.
         contract:
           $ref: '#/components/schemas/TalosLine'
           description: 'Only for the settings form: the contract of the Talos base the parts are a difference from.'
@@ -11484,8 +11485,9 @@ components:
         settings:
           $ref: '#/components/schemas/ConfigImportSettings'
           description: |-
-            Only when the proposal was asked for in the settings form: whether settings could be proposed.
-            Absent otherwise. When it is not ready the proposal holds no parts and cannot be saved.
+            Whether settings could be proposed; absent when whole was asked for. When it is not ready, a
+            proposal asked for as settings holds no parts and cannot be saved, and one asked for with no
+            form is of the whole form.
       unevaluatedProperties:
         not: {}
       description: |-
@@ -11586,9 +11588,10 @@ components:
         form:
           $ref: '#/components/schemas/IntentForm'
           description: |-
-            The form to save: whole (the default) or settings. A save in the settings form writes the
-            proposal as getConfigImportProposal gives it with form=settings, and the contract with it; it is
-            refused (409 settingsNotReady) when that proposal holds no parts.
+            The form to save. Absent: the one getConfigImportProposal proposes when none is asked,
+            settings where the read gives every machine's, else whole. A save in the settings form writes
+            the contract with it; asked for by name it is refused (409 settingsNotReady) when that proposal
+            holds no parts.
       unevaluatedProperties:
         not: {}
       description: The fields a client sends to save an import.
@@ -12884,6 +12887,7 @@ components:
         - membersNotRead
         - tooMany
         - machinesChanged
+        - useConfigImport
       description: |-
         Why the hub makes no import proposal (409). New values may be added; a client shows the detail for
         a value it does not know.

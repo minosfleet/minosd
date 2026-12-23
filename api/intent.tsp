@@ -205,11 +205,12 @@ model ClusterIntentCreate {
   patches?: string;
 
   /**
-   * Start an intent of the settings form: the text is a difference from Talos's defaults of this
-   * version, a line this hub knows (else 422), in that form's text. It covers no machine yet, since
+   * The Talos version whose defaults the text is a difference from, a line this hub knows (else
+   * 422). A new intent is of the settings form: without a contract the create gets 422, which names
+   * the import of the cluster's configuration (createConfigImport). It covers no machine yet, since
    * what a text does not say goes back to Talos's default and nobody has read the machines: an apply
    * gets 409 machineNotImported until a config import's read adds them (resolveConfigImport,
-   * addMachines), or an import is saved. Absent: the patches form.
+   * addMachines), or an import is saved.
    */
   contract?: TalosLine;
 }
@@ -727,8 +728,8 @@ interface IntentLayers {
   ): PageResponse<IntentLayer> | CommonErrors | ProblemResponse<404>;
 
   /**
-   * Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
-   * next version. A text that is refused gets 422 with the refused parts; a machine target that names
+   * Add a targeted layer. A cluster without an intent gets 409: an import or createClusterIntent
+   * starts it. The intent gets its next version. A text that is refused gets 422 with the refused parts; a machine target that names
    * no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
    * that holds 100 layers, or whose layers' texts would pass 1 MiB together, or whose intent would
    * pass what its agent reads at once (IntentLayer), gets 409. On an intent
@@ -2392,6 +2393,9 @@ enum IntentImportConflict {
 
   /** The cluster's machines are not those of the agent's last report of its settings: the next report settles it. */
   machinesChanged,
+
+  /** The hub no longer proposes from the report: import the cluster's configuration (createConfigImport). */
+  useConfigImport,
 }
 
 /** Problem details of a refused import proposal (409): conflict says why. */
@@ -2412,11 +2416,9 @@ model IntentImportConflictResponse {
 @tag("Intent")
 interface IntentImports {
   /**
-   * Propose the intent's first version from the agent's last report of the cluster's settings.
-   * Nothing is stored and nothing changes, here or in the cluster. It answers the values of the
-   * cluster's configuration in clear, as the intent's text does: only operators and admins of the
-   * cluster read it. A cluster that already has an intent, or for which no proposal can be made
-   * from the last report, gets 409 with the reason (conflict).
+   * No longer proposes anything: every call gets 409 with the reason useConfigImport. A config
+   * import (createConfigImport) reads the machines and proposes the first intent. The operation
+   * goes with the patches form.
    */
   @operationId("getIntentImportProposal")
   @get

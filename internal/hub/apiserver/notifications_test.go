@@ -18,7 +18,7 @@ import (
 func TestTwoHubsThatSeeOneTransitionWriteOneNotification(t *testing.T) {
 	ctx := context.Background()
 	first, c := quietCluster(t, time.Minute, 2*time.Minute)
-	second, err := New(Options{Store: first.store, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler),
+	second, err := New(Options{PatchesStart: true, Store: first.store, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler),
 		AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
 	if err != nil {
 		t.Fatal(err)

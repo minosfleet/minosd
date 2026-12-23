@@ -373,8 +373,25 @@ describe("the Intent tab", () => {
     hub();
     show("/clusters/cl-a/intent");
     await screen.findByText("No configuration yet");
-    expect(screen.getByText("nothing is compared")).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Declare patches/ }).getAttribute("href")).toBe("/clusters/cl-a/intent/edit");
+    expect(screen.getByRole("link", { name: "Write settings by hand" }).getAttribute("href")).toBe("/clusters/cl-a/intent/edit");
+    // This agent did not say that it reads imports: the page says what to do.
+    expect(screen.getByText(/older than imports: update it first/)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Import from the cluster" })).toBeNull();
+  });
+
+  it("starts from an import where the owner allows it, and names the other ways where not", async () => {
+    declared = null;
+    me = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
+    attachment = { ...cluster.attachment, configImport: "allowed" };
+    hub();
+    const { unmount } = show("/clusters/cl-a/intent");
+    expect((await screen.findByRole("link", { name: "Import from the cluster" })).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import");
+    unmount();
+    attachment = { ...cluster.attachment, configImport: "forbidden" };
+    show("/clusters/cl-a/intent");
+    await screen.findByText("minosctl describe push");
+    expect(screen.queryByRole("link", { name: "Import from the cluster" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Write settings by hand" })).toBeNull();
   });
 });
 
@@ -532,7 +549,7 @@ describe("the edit mode", () => {
     declared = null;
     hub();
     openEdit();
-    const area = await screen.findByRole("textbox", { name: "Patches, YAML" });
+    const area = await screen.findByRole("textbox", { name: "Settings, YAML" });
     typeText(area, "machine:\n  sysctls: {a: \"1\"}\n");
     // Ctrl Enter reviews; nothing is sent before the save.
     fireEvent.keyDown(area, { key: "Enter", ctrlKey: true });
@@ -542,6 +559,26 @@ describe("the edit mode", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect([sent[0]?.method, sent[0]?.headers.get("If-Match"), Boolean(sent[0]?.headers.get("Idempotency-Key"))]).toEqual(["POST", null, true]);
+    // Settings alone start: a difference from Talos's defaults of the version the cluster runs.
+    expect(sent[0]?.body).toEqual({ patches: "machine:\n  sysctls: {a: \"1\"}\n", contract: "1.14" });
+  });
+
+  it("starts settings against another version's defaults on the person's choice, and offers no apply", async () => {
+    declared = null;
+    attachment = { ...cluster.attachment, mode: "manage" };
+    hub();
+    openEdit();
+    const area = await screen.findByRole("textbox", { name: "Settings, YAML" });
+    expect(screen.getByText("These settings cover no machine yet")).toBeTruthy();
+    const from = screen.getByRole("combobox", { name: "Defaults of Talos" });
+    expect(within(from).getAllByRole("option").map((o) => o.textContent)).toEqual(["1.14, what the cluster runs", "1.13", "1.12"]);
+    fireEvent.change(from, { target: { value: "1.13" } });
+    typeText(area, "x: 1\n");
+    fireEvent.click(screen.getByRole("button", { name: /^Review/ }));
+    expect(screen.queryByRole("button", { name: /apply/i })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toEqual({ patches: "x: 1\n", contract: "1.13" });
   });
 
   it("shows a refused save as its parts, by line, path and reason, and nothing else of the answer", async () => {
@@ -665,7 +702,7 @@ describe("the edit mode, when a save does not go through", () => {
     answer = () => json(409, { title: "Conflict", status: 409, detail: "the cluster has an intent" });
     hub();
     openEdit();
-    const area = await screen.findByRole("textbox", { name: "Patches, YAML" });
+    const area = await screen.findByRole("textbox", { name: "Settings, YAML" });
     typeText(area, "machine:\n  sysctls: {a: \"1\"}\n");
     saveNew();
     expect((await screen.findByRole("alert")).textContent).toContain("Another version was saved meanwhile");
@@ -699,7 +736,7 @@ describe("the edit mode, when a save does not go through", () => {
     };
     hub();
     openEdit();
-    const area = await screen.findByRole("textbox", { name: "Patches, YAML" });
+    const area = await screen.findByRole("textbox", { name: "Settings, YAML" });
     typeText(area, "x: 1\n");
     saveNew();
     expect((await screen.findByRole("alert")).textContent).toContain("save again to repeat the same request");
@@ -966,6 +1003,23 @@ describe("a machine the configuration does not cover", () => {
     expect(line?.textContent).toBe("alpha-w-001, alpha-w-002: the hub refused what the agent reported, since 2026-11-20 09:12 UTC. Update the agent. If it is current, undo the last change of the configuration. Attachment");
     const table = await screen.findByRole("table", { name: "What reaches each machine" });
     expect(within(table).getByText("alpha-w-001").closest("tr")?.lastElementChild?.textContent).toBe("cannot be compared");
+  });
+
+  it("is every one after a start by hand: the page says so, and an operator reads them all at once", async () => {
+    declared = { ...intent, form: "settings", contract: "1.14", machineIds: [] };
+    attachment = { ...cluster.attachment, configImport: "allowed" };
+    me = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
+    hub();
+    const { unmount } = show("/clusters/cl-a/intent");
+    await screen.findByText("Version 4 covers no machine");
+    // Said once: the first line's words for the same are left out.
+    expect(screen.queryByText("Nothing in this configuration reaches a machine.")).toBeNull();
+    expect(screen.getByRole("link", { name: "Read the machines…" }).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import?add=all");
+    unmount();
+    declared = { ...declared, machineIds: ["mc-1"] };
+    show("/clusters/cl-a/intent");
+    await screen.findByRole("link", { name: /^Differences/ });
+    expect(screen.queryByText(/covers no machine/)).toBeNull();
   });
 
   it("is said so for settings too, with its import; not for those of a description", async () => {

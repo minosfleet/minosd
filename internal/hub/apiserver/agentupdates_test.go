@@ -95,7 +95,7 @@ func newUpdFixture(t *testing.T) *updFixture {
 	})
 	f.sig = &fakeBundle{b: []byte(`{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}`), known: true}
 	f.imgs = &agentimages.Fixed{Manage: updTarget, ManageBundle: f.sig}
-	f.s, err = New(Options{Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour,
+	f.s, err = New(Options{PatchesStart: true, Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour,
 		AttachLinks: AttachLinks{Images: f.imgs}})
 	if err != nil {
 		t.Fatal(err)

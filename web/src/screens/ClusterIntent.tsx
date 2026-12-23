@@ -73,7 +73,7 @@ function Intent({ c }: { c: Cluster }) {
   const onLayer = (id: string) => navigate(`/clusters/${c.id}/intent/layers/${encodeURIComponent(id)}`);
   const operator = canOperate(useQuery(meQuery()).data, c.id);
   const described = read.state === "declared" && read.intent.descriptionVersion !== undefined;
-  useScreenKey("e", () => navigate(`/clusters/${c.id}/intent/edit`), { enabled: operator && !described && (read.state === "none" || read.state === "declared") });
+  useScreenKey("e", () => navigate(`/clusters/${c.id}/intent/edit`), { enabled: operator && !described && ((read.state === "none" && c.attachment.configImport !== "forbidden") || read.state === "declared") });
   return (
     <>
       <PageHead title="Base and layers" trail={[{ label: "Base and layers" }]} />
@@ -85,7 +85,7 @@ function Intent({ c }: { c: Cluster }) {
 function IntentBody({ c, read, onLayer }: { c: Cluster; read: ReturnType<typeof useIntent>; onLayer(id: string): void }) {
   switch (read.state) {
     case "none":
-      return <Empty c={c} onLayer={onLayer} />;
+      return <Empty c={c} />;
     case "error":
       return <p className="note">The hub did not answer: {read.message}.</p>;
     case "loading":
@@ -104,43 +104,54 @@ function IntentBody({ c, read, onLayer }: { c: Cluster; read: ReturnType<typeof 
   }
 }
 
-function Empty({ c, onLayer }: { c: Cluster; onLayer(id: string): void }) {
+function Empty({ c }: { c: Cluster }) {
   const operator = canOperate(useQuery(meQuery()).data, c.id);
+  const imports = c.attachment.configImport;
   return (
     <div className="cfg">
-      <Alert tone="info" title="No configuration yet">
-        <p>nothing is compared</p>
-      </Alert>
-      <Card title="Base" icon="file-text">
+      <Card title="No configuration yet" icon="file-text">
         <div className="empty-st">
-          <p>Declare Talos patches for this cluster. An agent that compares reports, per node, which paths match. Nothing changes in the cluster.</p>
-          <div className="acts">
-            {operator ? (
-              <>
-                <Link className="btn primary" to={`/clusters/${c.id}/intent/edit`} aria-keyshortcuts="e">
-                  Declare patches <kbd aria-hidden="true">e</kbd>
-                </Link>
-                <button type="button" className="btn" onClick={() => onLayer("new")}>
-                  <Icon name="plus" />
-                  Add a patch…
-                </button>
-              </>
-            ) : (
-              <Gated why={ROLE_WHY.declare}>Declare patches</Gated>
-            )}
-            {operator && (
-              // An agent that reads imports gives the whole configuration;
-              // another, the fields of the Settings tab.
-              <Link className="btn" to={`/clusters/${c.id}/intent/${c.attachment.configImport === "allowed" ? "config-import" : "import"}`}>
-                Import from the cluster
-              </Link>
-            )}
-          </div>
+          {imports === "forbidden" ? (
+            <>
+              <p>
+                This cluster&apos;s owner does not allow imports (<code>--config-import=forbidden</code>), so its machines cannot be read into settings. Nothing is compared.
+              </p>
+              <ul>
+                <li>
+                  Keep it in Git: a description with <code>base: generated</code> needs no import. <code>minosctl describe push</code> gives it to the hub.
+                </li>
+                <li>
+                  Or change it with <code>talosctl</code>: versions and health are shown as before.
+                </li>
+              </ul>
+            </>
+          ) : (
+            <p>Import reads what the machines hold and keeps your own changes as settings. Everything they do not name stays at Talos&apos;s default. Nothing changes in the cluster.</p>
+          )}
+          {imports === undefined && c.attachment.state !== "pending" && (
+            <p>
+              The cluster&apos;s agent is older than imports: update it first. <Link to={`/clusters/${c.id}/attachment`}>Attachment</Link>
+            </p>
+          )}
+          {imports !== "forbidden" && (
+            <div className="acts">
+              {!operator ? (
+                <Gated why={ROLE_WHY.declare}>Import from the cluster</Gated>
+              ) : (
+                <>
+                  {imports === "allowed" && (
+                    <Link className="btn primary" to={`/clusters/${c.id}/intent/config-import`}>
+                      Import from the cluster
+                    </Link>
+                  )}
+                  <Link to={`/clusters/${c.id}/intent/edit`} aria-keyshortcuts="e">
+                    Write settings by hand
+                  </Link>
+                </>
+              )}
+            </div>
+          )}
         </div>
-        <details className="fold">
-          <summary>What the hub refuses</summary>
-          <p>Private keys, fields Talos hides, registry credential documents and JSON patches. The rest is stored as written; only operators read it.</p>
-        </details>
       </Card>
     </div>
   );
@@ -310,6 +321,8 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
     return <p className="note dim">Loading…</p>;
   }
   const stopped = last?.state === "failed" ? stoppedOn(last.machines) : undefined;
+  // Settings written by hand cover no machine until a read adds one (ADR 0229).
+  const coversNone = intent.form === "settings" && !isDescribed && covers?.size === 0 && machines.data?.items.length !== 0;
   const line = configLine({
     version: intent.version,
     manage,
@@ -379,7 +392,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
           Nothing changes on a machine until an Apply.
         </p>
       )}
-      <FirstLine
+      {!(coversNone && line.kind === "nothing") && <FirstLine
         line={line}
         action={(kind) =>
           (kind === "applying" || kind === "failed") && last ? (
@@ -438,8 +451,23 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
             {reports.data?.partial && <span>of the first 1,000 machines</span>}
           </p>
         ) : null}
-      </FirstLine>
+      </FirstLine>}
       {!blind && <CannotCompare clusterId={c.id} version={intent.version} reports={(reports.data?.items ?? []).filter((r) => !notCovered(r.machineId))} now={now} />}
+      {coversNone && (
+        <Alert
+          tone="warn"
+          title={`Version ${intent.version} covers no machine`}
+          action={
+            operator && c.attachment.configImport === "allowed" ? (
+              <Link className="btn" to={`/clusters/${c.id}/intent/config-import?add=all`}>
+                Read the machines…
+              </Link>
+            ) : undefined
+          }
+        >
+          <p>A machine is added after its own settings are read, so nothing it holds is lost. Until then an apply reaches none.</p>
+        </Alert>
+      )}
       {described && <DescriptionCard c={c} d={described} intent={intent} machines={machines.data?.items ?? []} more={Boolean(machines.data?.nextCursor)} operator={operator} />}
       {differing.slice(0, BANDS).map((r) => {
         const off = offOf(r);

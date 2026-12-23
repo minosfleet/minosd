@@ -10,7 +10,7 @@ import { useId, useRef, useState } from "react";
 import { Link } from "react-router";
 
 import { ApiError, describedClusterText, intentTooLargeText, isDescribedCluster, isIntentTooLarge } from "../api/fetcher";
-import { createClusterIntent, createIntentLayer, editClusterIntent, editIntentLayer, getGetClusterIntentQueryOptions } from "../api/gen/minosd";
+import { createIntentLayer, editClusterIntent, editIntentLayer, getGetClusterIntentQueryOptions } from "../api/gen/minosd";
 import type { Cluster, IntentLayerTarget, Setting } from "../api/gen/minosd.schemas";
 import { failure } from "../lib/applyStart";
 import { rankOf, targetWords } from "../lib/layers";
@@ -65,17 +65,10 @@ export function SettingsReview({ c, draft, settings, read, notRead, fleet, onSav
   const saveTo = async (p: Place, edits: Draft) => {
     const body = { edits: draftEdits(edits) };
     if (p.kind === "all") {
-      let base = await client.fetchQuery({ ...getGetClusterIntentQueryOptions(c.id), staleTime: 0 }).catch((e: unknown) => {
-        if (e instanceof ApiError && e.status === 404) {
-          return null;
-        }
-        throw e;
-      });
-      if (base?.refused) {
+      const base = await client.fetchQuery({ ...getGetClusterIntentQueryOptions(c.id), staleTime: 0 });
+      if (base.refused) {
         throw new Error("refused");
       }
-      // A cluster without an intent declares one with no text first.
-      base ??= await createClusterIntent(c.id, {}, { headers: { "Idempotency-Key": crypto.randomUUID() } });
       await editClusterIntent(c.id, body, { headers: { "If-Match": `"${base.etag}"` } });
       return;
     }
@@ -210,6 +203,9 @@ function whyNot(e: unknown, where: string): string {
   }
   if (e instanceof ApiError && e.status === 422) {
     return `Not saved${where}: the hub refused the text. The Configuration editor shows the paths.`;
+  }
+  if (e instanceof ApiError && e.status === 404) {
+    return `Not saved${where}: the cluster has no configuration any more. Import it first.`;
   }
   if (e instanceof ApiError && e.status === 412) {
     return `Not saved${where}: the text changed meanwhile. Review again.`;

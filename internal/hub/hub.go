@@ -123,6 +123,9 @@ type APIOptions struct {
 	TalosVersions upgradetargets.Source
 	// KubernetesVersions likewise, for the Kubernetes versions.
 	KubernetesVersions upgradetargets.KubeSource
+
+	// PatchesStart is passed to the API server; only tests set it.
+	PatchesStart bool
 }
 
 // NewAPI assembles the public side: every request gets an id, a log line
@@ -147,7 +150,7 @@ func NewAPI(o APIOptions) (*API, error) {
 	}
 	srv, err := apiserver.New(apiserver.Options{Version: o.Version, Store: o.Store, Events: log, Auth: svc, Log: o.Log, Wake: o.Wake, ApplyWord: o.ApplyWord, Done: o.Done, KeepAlive: o.KeepAlive, AgentStale: o.AgentStale, AgentSilence: o.AgentSilence, GroupsMaxAge: o.Auth.GroupsMaxAge, Login: signIn,
 		BootstrapAdmin: o.Auth.BootstrapAdmin(), AttachLinks: o.AttachLinks, Audit: rec, TalosVersions: o.TalosVersions,
-		KubernetesVersions: o.KubernetesVersions})
+		KubernetesVersions: o.KubernetesVersions, PatchesStart: o.PatchesStart})
 	if err != nil {
 		return nil, err
 	}

@@ -12,7 +12,6 @@ import (
 	"github.com/minosfleet/minosd/internal/api/httpapi"
 	"github.com/minosfleet/minosd/internal/api/memory"
 	"github.com/minosfleet/minosd/internal/api/server"
-	"github.com/minosfleet/minosd/internal/intent/intentview"
 )
 
 // demoCluster is one invented cluster of the demo fleet.
@@ -182,7 +181,14 @@ func seedCluster(srv *memory.Server, c demoCluster, i int, now time.Time) error 
 	if _, err := srv.UseJoinToken(issued.Body.Secret); err != nil {
 		return err
 	}
-	return srv.Observe(id, observation(id, c, i, now))
+	if err := srv.Observe(id, observation(id, c, i, now)); err != nil {
+		return err
+	}
+	// Its owner allows config imports: a start from nothing can be shown.
+	if c.name == "sandbox-a" {
+		return srv.SayConfigImport(id, "allowed")
+	}
+	return nil
 }
 
 func observation(clusterID string, c demoCluster, i int, now time.Time) memory.Observation {
@@ -239,7 +245,6 @@ func observation(clusterID string, c demoCluster, i int, now time.Time) memory.O
 
 	o.Components = components(c, cp, i)
 	o.Settings = settings(clusterID, uids, cp)
-	o.Import = importFacts(clusterID, uids, cp)
 
 	for d := range c.changes {
 		// The last machine of the cluster changed.
@@ -473,52 +478,4 @@ func idsOf(clusterID string, uids []string) []string {
 	}
 	slices.Sort(ids)
 	return ids[:min(len(ids), 16)]
-}
-
-// importFacts are what an import of a stand-in cluster's configuration is
-// made from, in step with its settings: the team label and an argument the
-// same everywhere, a zone per role, a label of the last machine of its
-// own, the kubelet's image (left out), and free text held as a digest.
-func importFacts(clusterID string, uids []string, cp int) *intentview.ImportFacts {
-	type m struct {
-		id string
-		cp bool
-	}
-	ms := make([]m, len(uids))
-	for j, uid := range uids {
-		ms[j] = m{memory.MachineID(clusterID, uid), j < cp}
-	}
-	slices.SortFunc(ms, func(a, b m) int { return strings.Compare(a.id, b.id) })
-	f := &intentview.ImportFacts{NotRead: []string{}, MembersRead: true}
-	var all, cps, workers []int
-	last := memory.MachineID(clusterID, uids[len(uids)-1])
-	lastAt := 0
-	for i, x := range ms {
-		f.Machines = append(f.Machines, x.id)
-		all = append(all, i)
-		if x.cp {
-			cps = append(cps, i)
-		} else {
-			workers = append(workers, i)
-		}
-		if x.id == last {
-			lastAt = i
-		}
-	}
-	clear := func(kind, v string, at []int) intentview.ImportValue {
-		return intentview.ImportValue{Kind: kind, Clear: &v, Machines: at}
-	}
-	zone := []intentview.ImportValue{clear("label", "zone-a", cps)}
-	if len(workers) > 0 {
-		zone = append(zone, clear("label", "zone-b", workers))
-	}
-	f.Settings = []intentview.ImportSetting{
-		{Document: "v1alpha1", Path: "machine.features.hostDNS.enabled", Names: []string{"machine", "features", "hostDNS", "enabled"}, Values: []intentview.ImportValue{clear("bool", "true", all)}},
-		{Document: "v1alpha1", Path: "machine.kubelet.extraArgs{=max-pods}", Names: []string{"machine", "kubelet", "extraArgs", "max-pods"}, Values: []intentview.ImportValue{{Kind: "text", Machines: all}}},
-		{Document: "v1alpha1", Path: "machine.kubelet.image", Names: []string{"machine", "kubelet", "image"}, Values: []intentview.ImportValue{clear("enum", "ghcr.io/siderolabs/kubelet:v1.35.1", all)}},
-		{Document: "v1alpha1", Path: "machine.nodeLabels{=team}", Names: []string{"machine", "nodeLabels", "team"}, Values: []intentview.ImportValue{clear("label", "payments", all)}},
-		{Document: "v1alpha1", Path: "machine.nodeLabels{=topology.kubernetes.io/zone}", Names: []string{"machine", "nodeLabels", "topology.kubernetes.io/zone"}, Values: zone},
-		{Document: "v1alpha1", Path: "machine.nodeLabels{=disk}", Names: []string{"machine", "nodeLabels", "disk"}, Values: []intentview.ImportValue{clear("label", "nvme", []int{lastAt})}},
-	}
-	return f
 }

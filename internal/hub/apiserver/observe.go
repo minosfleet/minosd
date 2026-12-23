@@ -103,9 +103,6 @@ type Observation struct {
 	// drawn from the same report; kept with the settings, and only with
 	// them (nil with settings keeps none).
 	Rewrite *intent.RewriteFacts
-	// Import are what an import of the configuration is made from, drawn
-	// from the same report; kept with the settings, and only with them.
-	Import *intent.ImportFacts
 	// TalosAPIAccessOff says that Talos API access from Kubernetes is off
 	// on every control plane whose configuration was read.
 	TalosAPIAccessOff bool
@@ -118,7 +115,6 @@ type Observation struct {
 type storedSettings struct {
 	server.ClusterSettings
 	Rewrite *intent.RewriteFacts `json:"rewrite,omitempty"`
-	Import  *intent.ImportFacts  `json:"import,omitempty"`
 }
 
 // conditionKey is what makes a health condition the same one in two
@@ -311,7 +307,7 @@ func writeObservation(ctx context.Context, q store.Queries, ev *events.Batch, cl
 		set := *o.Settings
 		set.ClusterId, set.ObservedAt = clusterID, &now
 		set.NotRead, set.Sections = nonNil(set.NotRead), nonNil(set.Sections)
-		if err := q.UpsertClusterSettings(ctx, store.ClusterDoc{ClusterID: clusterID, Doc: mustJSON(storedSettings{ClusterSettings: set, Rewrite: o.Rewrite, Import: o.Import})}); err != nil {
+		if err := q.UpsertClusterSettings(ctx, store.ClusterDoc{ClusterID: clusterID, Doc: mustJSON(storedSettings{ClusterSettings: set, Rewrite: o.Rewrite})}); err != nil {
 			return err
 		}
 	}

@@ -370,36 +370,25 @@ func (s *Server) readyImport(ctx context.Context, q store.Queries, clusterID, id
 	return row, true, &p, nil
 }
 
-// proposeFrom computes the proposal of a read in a form, whole or
-// settings. It is the same for the same read: the proposal is computed
+// proposeFrom computes the proposal of a read in a form (none: settings
+// where the read gives them, else whole). It is the same for the same read: the proposal is computed
 // again at every read and at the save.
-func proposeFrom(row store.ConfigImport, form server.IntentForm) (importProposal, error) {
+func proposeFrom(row store.ConfigImport, form *server.IntentForm) (importProposal, error) {
 	var reading intent.ImportReading
 	if err := json.Unmarshal([]byte(row.Reading.String), &reading); err != nil {
 		return importProposal{}, fmt.Errorf("config import %s: reading: %w", row.ID, err)
 	}
-	propose := intent.ProposeImport
-	if form == server.IntentFormSettings {
-		propose = intent.ProposeSettingsImport
-	}
-	view, parts, err := propose(row.ID, row.ClusterID, store.Time(row.ReadAt.Int64), reading)
+	view, parts, err := intent.ProposeImportAs(form, row.ID, row.ClusterID, store.Time(row.ReadAt.Int64), reading)
 	if err != nil {
 		return importProposal{}, fmt.Errorf("config import %s: %w", row.ID, err)
 	}
 	return importProposal{view: view, parts: parts, readAt: row.ReadAt.Int64}, nil
 }
 
-// importForm is the form an import is proposed or saved in: whole when
-// none is asked; ok is false for the patches form, which an import does
-// not propose.
-func importForm(f *server.IntentForm) (server.IntentForm, bool) {
-	switch {
-	case f == nil || *f == server.IntentFormWhole:
-		return server.IntentFormWhole, true
-	case *f == server.IntentFormSettings:
-		return server.IntentFormSettings, true
-	}
-	return "", false
+// importForm says whether an import is proposed or saved in a form: the
+// patches form it does not propose.
+func importForm(f *server.IntentForm) bool {
+	return f == nil || *f == server.IntentFormWhole || *f == server.IntentFormSettings
 }
 
 // notThisForm is the conflict of a form an import does not propose.
@@ -409,8 +398,7 @@ func notThisForm() server.ConfigImportProblem {
 
 // GetConfigImportProposal reads the intent an import proposes.
 func (s *Server) GetConfigImportProposal(ctx context.Context, req server.GetConfigImportProposalRequestObject) (server.GetConfigImportProposalResponseObject, error) {
-	form, ok := importForm(req.Params.Form)
-	if !ok {
+	if !importForm(req.Params.Form) {
 		return server.GetConfigImportProposal409ApplicationProblemPlusJSONResponse(notThisForm()), nil
 	}
 	var (
@@ -439,7 +427,7 @@ func (s *Server) GetConfigImportProposal(ctx context.Context, req server.GetConf
 	case conflict != nil:
 		return server.GetConfigImportProposal409ApplicationProblemPlusJSONResponse(*conflict), nil
 	}
-	p, err := proposeFrom(row, form)
+	p, err := proposeFrom(row, req.Params.Form)
 	if err != nil {
 		return nil, err
 	}
@@ -448,12 +436,11 @@ func (s *Server) GetConfigImportProposal(ctx context.Context, req server.GetConf
 }
 
 // SaveConfigImport saves an import's proposal whole as the cluster's
-// intent in the whole form: one version with its text and every layer, the
+// intent, in the proposal's form: one version with its text and every layer, the
 // intent's earlier layers deleted.
 func (s *Server) SaveConfigImport(ctx context.Context, req server.SaveConfigImportRequestObject) (resp server.SaveConfigImportResponseObject, err error) {
 	body := *req.Body
-	form, ok := importForm(body.Form)
-	if !ok {
+	if !importForm(body.Form) {
 		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(notThisForm()), nil
 	}
 	scope := idemScope(ctx, "saveConfigImport/"+req.ClusterId+"/"+req.Id)
@@ -474,7 +461,7 @@ func (s *Server) SaveConfigImport(ctx context.Context, req server.SaveConfigImpo
 	}
 	var prop importProposal
 	if found && conflict == nil {
-		if prop, err = proposeFrom(row, form); err != nil {
+		if prop, err = proposeFrom(row, body.Form); err != nil {
 			return nil, err
 		}
 	}
@@ -528,7 +515,7 @@ func (s *Server) SaveConfigImport(ctx context.Context, req server.SaveConfigImpo
 			// is not what is there.
 			resp = server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("the import changed while it was being saved: save again", server.ConfigImportConflictNotReady))
 			return nil
-		case prop.view.Settings != nil && prop.view.Settings.State != server.ConfigImportSettingsReady:
+		case prop.view.Form == server.IntentFormSettings && prop.view.Settings.State != server.ConfigImportSettingsReady:
 			resp = server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("the read gives no settings to propose: the proposal's settings says why", server.ConfigImportConflictSettingsNotReady))
 			return nil
 		case len(prop.view.RefusedParts) > 0:
@@ -555,8 +542,8 @@ func (s *Server) SaveConfigImport(ctx context.Context, req server.SaveConfigImpo
 			return err
 		}
 		coversJSON := sql.NullString{String: string(covers), Valid: true}
-		if form == server.IntentFormSettings {
-			next, err = s.saveParts(ctx, q, ev, req.ClusterId, prop.parts, string(form), string(*prop.view.Contract), coversJSON, replaced)
+		if prop.view.Form == server.IntentFormSettings {
+			next, err = s.saveParts(ctx, q, ev, req.ClusterId, prop.parts, string(prop.view.Form), string(*prop.view.Contract), coversJSON, replaced)
 		} else {
 			next, err = s.saveParts(ctx, q, ev, req.ClusterId, prop.parts, string(server.IntentFormWhole), "", coversJSON, replaced)
 		}

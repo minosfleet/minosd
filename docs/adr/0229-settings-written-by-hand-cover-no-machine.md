@@ -31,3 +31,5 @@ take away its addresses, its disk and whatever else it holds.
   machines, also where the text is thought complete.
 - The console starts settings from an import, as before.
 - A replace does not change the contract: raising it is a later change.
+
+Later (2026-12-23): `contract` is required, and the console starts from a text too ([0240](0240-a-configuration-starts-in-settings.md)).

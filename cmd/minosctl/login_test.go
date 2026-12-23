@@ -75,6 +75,7 @@ func newLoginHub(t *testing.T) *loginHub {
 	t.Helper()
 	h := &loginHub{}
 	srv := memory.New(time.Millisecond)
+	srv.PatchesStart = true
 	authenticate := func(_ context.Context, in *openapi3filter.AuthenticationInput) error {
 		got := in.RequestValidationInput.Request.Header.Get("Authorization")
 		h.mu.Lock()

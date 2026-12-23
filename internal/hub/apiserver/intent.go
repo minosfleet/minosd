@@ -424,6 +424,10 @@ func (s *Server) CreateClusterIntent(ctx context.Context, req server.CreateClust
 			resp = server.CreateClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "the cluster has an intent; read it and replace it with its etag"))
 			return nil
 		}
+		if body.Contract == nil && !s.patchesStart {
+			resp = server.CreateClusterIntent422ApplicationProblemPlusJSONResponse(intentProblem(422, intent.StartNeedsContract))
+			return nil
+		}
 		if refused != nil {
 			resp = server.CreateClusterIntent422ApplicationProblemPlusJSONResponse(intent.Refused(refused))
 			return nil

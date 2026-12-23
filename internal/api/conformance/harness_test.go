@@ -527,6 +527,7 @@ func newHarnessOfHub(t *testing.T, kind string, change func(*hub.APIOptions)) *h
 	switch kind {
 	case inMemory:
 		srv := memory.New(5 * time.Millisecond)
+		srv.PatchesStart = true
 		open, err := httpapi.NewHandler(srv, httpapi.Options{Authenticate: acceptAnyCredential, Auditor: srv})
 		if err != nil {
 			t.Fatal(err)

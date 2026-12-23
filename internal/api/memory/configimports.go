@@ -258,6 +258,12 @@ func conflictOf(ci *configImport) *server.ConfigImportProblem {
 	return &p
 }
 
+// importForm says whether an import is proposed or saved in a form, as the
+// hub's.
+func importForm(f *server.IntentForm) bool {
+	return f == nil || *f == server.IntentFormWhole || *f == server.IntentFormSettings
+}
+
 // GetConfigImportProposal reads the intent an import proposes.
 func (s *Server) GetConfigImportProposal(_ context.Context, req server.GetConfigImportProposalRequestObject) (server.GetConfigImportProposalResponseObject, error) {
 	s.mu.Lock()
@@ -269,17 +275,10 @@ func (s *Server) GetConfigImportProposal(_ context.Context, req server.GetConfig
 	if c := conflictOf(ci); c != nil {
 		return server.GetConfigImportProposal409ApplicationProblemPlusJSONResponse(*c), nil
 	}
-	propose := intent.ProposeImport
-	if f := req.Params.Form; f != nil {
-		switch *f {
-		case server.IntentFormWhole:
-		case server.IntentFormSettings:
-			propose = intent.ProposeSettingsImport
-		default:
-			return server.GetConfigImportProposal409ApplicationProblemPlusJSONResponse(configImportProblem("an import proposes the whole form or the settings form: ask for form whole or settings", server.ConfigImportConflictNotThisForm)), nil
-		}
+	if !importForm(req.Params.Form) {
+		return server.GetConfigImportProposal409ApplicationProblemPlusJSONResponse(configImportProblem("an import proposes the whole form or the settings form: ask for form whole or settings", server.ConfigImportConflictNotThisForm)), nil
 	}
-	view, _, err := propose(ci.view.Id, ci.view.ClusterId, *ci.view.ReadAt, *ci.reading)
+	view, _, err := intent.ProposeImportAs(req.Params.Form, ci.view.Id, ci.view.ClusterId, *ci.view.ReadAt, *ci.reading)
 	if err != nil {
 		return nil, err
 	}
@@ -322,7 +321,7 @@ func (s *Server) GetConfigImportDescription(_ context.Context, req server.GetCon
 }
 
 // SaveConfigImport saves an import's proposal whole as the cluster's
-// intent in the whole form.
+// intent, in the proposal's form.
 func (s *Server) SaveConfigImport(_ context.Context, req server.SaveConfigImportRequestObject) (server.SaveConfigImportResponseObject, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -334,9 +333,8 @@ func (s *Server) SaveConfigImport(_ context.Context, req server.SaveConfigImport
 		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(describedConfigImportProblem()), nil
 	}
 	body := *req.Body
-	if body.Form != nil && *body.Form != server.IntentFormWhole {
-		// This server keeps no contract: it saves the whole form only.
-		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("this server saves an import in the whole form only", server.ConfigImportConflictNotThisForm)), nil
+	if !importForm(body.Form) {
+		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("an import proposes the whole form or the settings form: ask for form whole or settings", server.ConfigImportConflictNotThisForm)), nil
 	}
 	scope := "saveConfigImport/" + req.ClusterId + "/" + req.Id
 	prev, reqHash, mismatch := s.replay(scope, req.Params.IdempotencyKey, body)
@@ -353,9 +351,12 @@ func (s *Server) SaveConfigImport(_ context.Context, req server.SaveConfigImport
 	if c := conflictOf(ci); c != nil {
 		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(*c), nil
 	}
-	view, parts, err := intent.ProposeImport(ci.view.Id, ci.view.ClusterId, *ci.view.ReadAt, *ci.reading)
+	view, parts, err := intent.ProposeImportAs(body.Form, ci.view.Id, ci.view.ClusterId, *ci.view.ReadAt, *ci.reading)
 	if err != nil {
 		return nil, err
+	}
+	if view.Form == server.IntentFormSettings && view.Settings.State != server.ConfigImportSettingsReady {
+		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("the read gives no settings to propose: the proposal's settings says why", server.ConfigImportConflictSettingsNotReady)), nil
 	}
 	if len(view.RefusedParts) > 0 {
 		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("the proposal holds parts this hub refuses; refusedParts of the proposal lists them", server.ConfigImportConflictRefusedParts)), nil
@@ -392,7 +393,8 @@ func (s *Server) SaveConfigImport(_ context.Context, req server.SaveConfigImport
 		replaced, action = cur, server.Updated
 	}
 	covers := slices.Sorted(slices.Values(view.MachineIds))
-	in := s.saveIntentCovering(req.ClusterId, text, server.IntentFormWhole, replaced, &covers)
+	in := s.saveIntentCovering(req.ClusterId, text, view.Form, replaced, &covers)
+	s.setContract(in, view.Contract)
 	s.events.publish(server.ResourceKindClusterIntent, in.Id, action, req.ClusterId)
 	resp := server.SaveConfigImport201JSONResponse{Body: clone(*in), Headers: server.SaveConfigImport201ResponseHeaders{Location: intentLocation(req.ClusterId)}}
 	s.remember(scope, req.Params.IdempotencyKey, reqHash, resp, in.Id)

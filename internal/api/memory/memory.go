@@ -38,6 +38,10 @@ const (
 
 // Server implements server.StrictServerInterface over maps.
 type Server struct {
+	// PatchesStart lets an intent start in the patches form, as the hub's
+	// option of the same name; set before the server is used.
+	PatchesStart bool
+
 	mu  sync.Mutex
 	now func() time.Time
 	seq uint64
@@ -50,7 +54,6 @@ type Server struct {
 	components   map[string]*server.ClusterComponents
 	settings     map[string]*server.ClusterSettings
 	rewrite      map[string]*intent.RewriteFacts
-	imports      map[string]*intent.ImportFacts
 	changes      map[string]*server.Change
 	users        map[string]*server.User
 	roleBindings map[string]*server.RoleBinding
@@ -187,7 +190,6 @@ func New(refreshStep time.Duration) *Server {
 		components:          map[string]*server.ClusterComponents{},
 		settings:            map[string]*server.ClusterSettings{},
 		rewrite:             map[string]*intent.RewriteFacts{},
-		imports:             map[string]*intent.ImportFacts{},
 		changes:             map[string]*server.Change{},
 		users:               map[string]*server.User{},
 		roleBindings:        map[string]*server.RoleBinding{},

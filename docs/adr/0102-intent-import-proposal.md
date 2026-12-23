@@ -35,3 +35,5 @@ machine: a value in clear where safe by type, a digest otherwise.
   which the import says `tooMany`.
 - Not done: Talos's per-line validation of the parts, and the 1 MiB bound
   of all layers.
+
+Later (2026-12-23): nothing is proposed from the report any more, a read of the machines is ([0240](0240-a-configuration-starts-in-settings.md)).

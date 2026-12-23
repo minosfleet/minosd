@@ -25,6 +25,7 @@ import { useDraftGuard } from "../ui/draftGuard";
 import { LeadSection } from "../ui/lead";
 import { PageHead } from "../ui/head";
 import { useClusterMachines } from "../ui/clusterMachines";
+import { useIntent } from "../ui/intent";
 import { Alert } from "../ui/parts";
 import { Icon } from "../shell/icons";
 import { SettingsReview } from "./SettingsReview";
@@ -59,7 +60,9 @@ function Settings({ c }: { c: Cluster }) {
   const manage = c.attachment.mode === "manage";
   // The buttons once shown stay, with the draft, when the role is read again and is lower: the hub refuses the save.
   const operator = useOnceTrue(canOperate(useQuery(meQuery()).data, c.id));
-  const mayEdit = manage && operator;
+  // An edit is a change of the configuration: without one it has nowhere to go.
+  const none = useIntent(c.id).state === "none";
+  const mayEdit = manage && operator && !none;
   const guard = useDraftGuard(draft.size > 0 || typed);
   const s = q.data;
   // A read that fails later keeps the draft and what is being typed, and is said in a line.
@@ -156,7 +159,11 @@ function Settings({ c }: { c: Cluster }) {
           <span className="sp" />
           <span className="count">{plural(fields, "field")}</span>
         </div>
-        {!manage ? <p className="cl-note dim">Changing them needs the manage mode.</p> : !operator ? <p className="cl-note dim">Your role views only: an operator of the cluster changes them.</p> : null}
+        {!manage ? <p className="cl-note dim">Changing them needs the manage mode.</p> : !operator ? <p className="cl-note dim">Your role views only: an operator of the cluster changes them.</p> : none ? (
+          <p className="cl-note dim">
+            Changing them needs a configuration: <Link to={`/clusters/${c.id}/intent`}>import the cluster first</Link>.
+          </p>
+        ) : null}
         {sections.map((sec) => (
           <div key={sec.name} className="st-s">
             <h3>{sectionTitle(sec.name)}</h3>

@@ -249,8 +249,8 @@ model ConfigImportProposal {
   check: ConfigImportCheck;
 
   /**
-   * The form a save of this proposal writes: whole, or settings when the proposal was asked for in
-   * the settings form (form=settings) and every machine read has settings of one contract.
+   * The form a save of this proposal writes: settings, unless whole was asked for, or no form was
+   * and a machine read has no settings.
    */
   form: IntentForm;
 
@@ -266,8 +266,9 @@ model ConfigImportProposal {
   contracts?: ConfigImportContractSize[];
 
   /**
-   * Only when the proposal was asked for in the settings form: whether settings could be proposed.
-   * Absent otherwise. When it is not ready the proposal holds no parts and cannot be saved.
+   * Whether settings could be proposed; absent when whole was asked for. When it is not ready, a
+   * proposal asked for as settings holds no parts and cannot be saved, and one asked for with no
+   * form is of the whole form.
    */
   settings?: ConfigImportSettings;
 }
@@ -696,9 +697,10 @@ model ConfigImportSave {
   intentVersion?: int64;
 
   /**
-   * The form to save: whole (the default) or settings. A save in the settings form writes the
-   * proposal as getConfigImportProposal gives it with form=settings, and the contract with it; it is
-   * refused (409 settingsNotReady) when that proposal holds no parts.
+   * The form to save. Absent: the one getConfigImportProposal proposes when none is asked,
+   * settings where the read gives every machine's, else whole. A save in the settings form writes
+   * the contract with it; asked for by name it is refused (409 settingsNotReady) when that proposal
+   * holds no parts.
    */
   form?: IntentForm;
 }
@@ -768,7 +770,10 @@ interface ConfigImports {
     ...ClusterPath,
     @path id: string,
 
-    /** settings: propose the settings form; whole (the default): the whole form. */
+    /**
+     * The form to propose. Absent: settings, where the read gives every machine's; else whole, and
+     * settings says why.
+     */
     @query form?: IntentForm,
   ):
     | {
@@ -869,7 +874,7 @@ interface ConfigImports {
     | IntentRefusedResponse;
 
   /**
-   * Save the proposal as the cluster's intent in the whole form: one new version holding its text
+   * Save the proposal as the cluster's intent, in the proposal's form: one new version holding its text
    * and every layer, replacing the intent's text and layers when the cluster has one
    * (intentVersion must name it). Operators and admins of the cluster.
    */

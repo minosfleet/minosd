@@ -3951,7 +3951,7 @@ export const getSaveConfigImportUrl = (clusterId: string,
 }
 
 /**
- * Save the proposal as the cluster's intent in the whole form: one new version holding its text
+ * Save the proposal as the cluster's intent, in the proposal's form: one new version holding its text
  * and every layer, replacing the intent's text and layers when the cluster has one
  * (intentVersion must name it). Operators and admins of the cluster.
  */
@@ -4007,7 +4007,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SaveConfigImportMutationVariables = {clusterId: string;id: string;data: ConfigImportSave}
 
     /**
- * Save the proposal as the cluster's intent in the whole form: one new version holding its text
+ * Save the proposal as the cluster's intent, in the proposal's form: one new version holding its text
  * and every layer, replacing the intent's text and layers when the cluster has one
  * (intentVersion must name it). Operators and admins of the cluster.
  */
@@ -5377,11 +5377,9 @@ export const getGetIntentImportProposalUrl = (clusterId: string,) => {
 }
 
 /**
- * Propose the intent's first version from the agent's last report of the cluster's settings.
- * Nothing is stored and nothing changes, here or in the cluster. It answers the values of the
- * cluster's configuration in clear, as the intent's text does: only operators and admins of the
- * cluster read it. A cluster that already has an intent, or for which no proposal can be made
- * from the last report, gets 409 with the reason (conflict).
+ * No longer proposes anything: every call gets 409 with the reason useConfigImport. A config
+ * import (createConfigImport) reads the machines and proposes the first intent. The operation
+ * goes with the patches form.
  */
 export const getIntentImportProposal = async (clusterId: string, options?: Parameters<typeof apiFetch>[1]): Promise<IntentImportProposal> => {
 
@@ -5428,11 +5426,9 @@ export type GetIntentImportProposalQueryError = Problem | IntentImportProblem
 
 
 /**
- * Propose the intent's first version from the agent's last report of the cluster's settings.
- * Nothing is stored and nothing changes, here or in the cluster. It answers the values of the
- * cluster's configuration in clear, as the intent's text does: only operators and admins of the
- * cluster read it. A cluster that already has an intent, or for which no proposal can be made
- * from the last report, gets 409 with the reason (conflict).
+ * No longer proposes anything: every call gets 409 with the reason useConfigImport. A config
+ * import (createConfigImport) reads the machines and proposes the first intent. The operation
+ * goes with the patches form.
  */
 export function useGetIntentImportProposal<TData = Awaited<ReturnType<typeof getIntentImportProposal>>, TError = Problem | IntentImportProblem>(
  clusterId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIntentImportProposal>>, TError, TData>> & Pick<
@@ -5445,11 +5441,9 @@ export function useGetIntentImportProposal<TData = Awaited<ReturnType<typeof get
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Propose the intent's first version from the agent's last report of the cluster's settings.
- * Nothing is stored and nothing changes, here or in the cluster. It answers the values of the
- * cluster's configuration in clear, as the intent's text does: only operators and admins of the
- * cluster read it. A cluster that already has an intent, or for which no proposal can be made
- * from the last report, gets 409 with the reason (conflict).
+ * No longer proposes anything: every call gets 409 with the reason useConfigImport. A config
+ * import (createConfigImport) reads the machines and proposes the first intent. The operation
+ * goes with the patches form.
  */
 export function useGetIntentImportProposal<TData = Awaited<ReturnType<typeof getIntentImportProposal>>, TError = Problem | IntentImportProblem>(
  clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIntentImportProposal>>, TError, TData>> & Pick<
@@ -5462,22 +5456,18 @@ export function useGetIntentImportProposal<TData = Awaited<ReturnType<typeof get
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Propose the intent's first version from the agent's last report of the cluster's settings.
- * Nothing is stored and nothing changes, here or in the cluster. It answers the values of the
- * cluster's configuration in clear, as the intent's text does: only operators and admins of the
- * cluster read it. A cluster that already has an intent, or for which no proposal can be made
- * from the last report, gets 409 with the reason (conflict).
+ * No longer proposes anything: every call gets 409 with the reason useConfigImport. A config
+ * import (createConfigImport) reads the machines and proposes the first intent. The operation
+ * goes with the patches form.
  */
 export function useGetIntentImportProposal<TData = Awaited<ReturnType<typeof getIntentImportProposal>>, TError = Problem | IntentImportProblem>(
  clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIntentImportProposal>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Propose the intent's first version from the agent's last report of the cluster's settings.
- * Nothing is stored and nothing changes, here or in the cluster. It answers the values of the
- * cluster's configuration in clear, as the intent's text does: only operators and admins of the
- * cluster read it. A cluster that already has an intent, or for which no proposal can be made
- * from the last report, gets 409 with the reason (conflict).
+ * No longer proposes anything: every call gets 409 with the reason useConfigImport. A config
+ * import (createConfigImport) reads the machines and proposes the first intent. The operation
+ * goes with the patches form.
  */
 export function useGetIntentImportProposal<TData = Awaited<ReturnType<typeof getIntentImportProposal>>, TError = Problem | IntentImportProblem>(
  clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIntentImportProposal>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
@@ -5635,8 +5625,8 @@ export const getCreateIntentLayerUrl = (clusterId: string,) => {
 }
 
 /**
- * Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
- * next version. A text that is refused gets 422 with the refused parts; a machine target that names
+ * Add a targeted layer. A cluster without an intent gets 409: an import or createClusterIntent
+ * starts it. The intent gets its next version. A text that is refused gets 422 with the refused parts; a machine target that names
  * no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
  * that holds 100 layers, or whose layers' texts would pass 1 MiB together, or whose intent would
  * pass what its agent reads at once (IntentLayer), gets 409. On an intent
@@ -5694,8 +5684,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateIntentLayerMutationVariables = {clusterId: string;data: IntentLayerWrite}
 
     /**
- * Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
- * next version. A text that is refused gets 422 with the refused parts; a machine target that names
+ * Add a targeted layer. A cluster without an intent gets 409: an import or createClusterIntent
+ * starts it. The intent gets its next version. A text that is refused gets 422 with the refused parts; a machine target that names
  * no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
  * that holds 100 layers, or whose layers' texts would pass 1 MiB together, or whose intent would
  * pass what its agent reads at once (IntentLayer), gets 409. On an intent

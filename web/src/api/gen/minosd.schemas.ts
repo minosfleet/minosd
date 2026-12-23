@@ -2630,11 +2630,12 @@ export interface ClusterIntentCreate {
      */
   patches?: string;
   /**
-     * Start an intent of the settings form: the text is a difference from Talos's defaults of this
-     * version, a line this hub knows (else 422), in that form's text. It covers no machine yet, since
+     * The Talos version whose defaults the text is a difference from, a line this hub knows (else
+     * 422). A new intent is of the settings form: without a contract the create gets 422, which names
+     * the import of the cluster's configuration (createConfigImport). It covers no machine yet, since
      * what a text does not say goes back to Talos's default and nobody has read the machines: an apply
      * gets 409 machineNotImported until a config import's read adds them (resolveConfigImport,
-     * addMachines), or an import is saved. Absent: the patches form.
+     * addMachines), or an import is saved.
      */
   contract?: TalosLine;
   [key: string]: unknown;
@@ -3715,8 +3716,8 @@ export interface ConfigImportProposal {
   /** What applying the proposal would change on the machines read, before it is saved. */
   check: ConfigImportCheck;
   /**
-     * The form a save of this proposal writes: whole, or settings when the proposal was asked for in
-     * the settings form (form=settings) and every machine read has settings of one contract.
+     * The form a save of this proposal writes: settings, unless whole was asked for, or no form was
+     * and a machine read has no settings.
      */
   form: IntentForm;
   /** Only for the settings form: the contract of the Talos base the parts are a difference from. */
@@ -3729,8 +3730,9 @@ export interface ConfigImportProposal {
      */
   contracts?: ConfigImportContractSize[];
   /**
-     * Only when the proposal was asked for in the settings form: whether settings could be proposed.
-     * Absent otherwise. When it is not ready the proposal holds no parts and cannot be saved.
+     * Whether settings could be proposed; absent when whole was asked for. When it is not ready, a
+     * proposal asked for as settings holds no parts and cannot be saved, and one asked for with no
+     * form is of the whole form.
      */
   settings?: ConfigImportSettings;
   [key: string]: unknown;
@@ -3834,9 +3836,10 @@ export interface ConfigImportSave {
      */
   intentVersion?: number;
   /**
-     * The form to save: whole (the default) or settings. A save in the settings form writes the
-     * proposal as getConfigImportProposal gives it with form=settings, and the contract with it; it is
-     * refused (409 settingsNotReady) when that proposal holds no parts.
+     * The form to save. Absent: the one getConfigImportProposal proposes when none is asked,
+     * settings where the read gives every machine's, else whole. A save in the settings form writes
+     * the contract with it; asked for by name it is refused (409 settingsNotReady) when that proposal
+     * holds no parts.
      */
   form?: IntentForm;
   [key: string]: unknown;
@@ -5234,6 +5237,7 @@ export const IntentImportConflict = {
   membersNotRead: 'membersNotRead',
   tooMany: 'tooMany',
   machinesChanged: 'machinesChanged',
+  useConfigImport: 'useConfigImport',
 } as const;
 
 /**
@@ -7837,7 +7841,10 @@ export type ListConfigImportsParams = {
 };
 
 export type GetConfigImportProposalParams = {
-  /** settings: propose the settings form; whole (the default): the whole form. */
+  /**
+   * The form to propose. Absent: settings, where the read gives every machine's; else whole, and
+   * settings says why.
+   */
   form?: IntentForm;
 };
 

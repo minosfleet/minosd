@@ -161,6 +161,9 @@ func (s *Server) CreateClusterIntent(_ context.Context, req server.CreateCluster
 		return server.CreateClusterIntent409ApplicationProblemPlusJSONResponse(problem(409,
 			"the cluster has an intent; read it and replace it with its etag")), nil
 	}
+	if req.Body.Contract == nil && !s.PatchesStart {
+		return server.CreateClusterIntent422ApplicationProblemPlusJSONResponse(intentProblem(422, intent.StartNeedsContract)), nil
+	}
 	form := server.IntentFormPatches
 	if req.Body.Contract != nil {
 		form = server.IntentFormSettings
@@ -172,10 +175,7 @@ func (s *Server) CreateClusterIntent(_ context.Context, req server.CreateCluster
 		return server.CreateClusterIntent422ApplicationProblemPlusJSONResponse(intentProblem(422, "contract names a Talos line this hub makes no defaults for")), nil
 	}
 	in := s.saveIntentForm(req.ClusterId, textOfBody(req.Body.Patches), form, nil)
-	if req.Body.Contract != nil {
-		in.Contract = ptr(*req.Body.Contract)
-		s.intentHistory[req.ClusterId][len(s.intentHistory[req.ClusterId])-1].Contract = in.Contract
-	}
+	s.setContract(in, req.Body.Contract)
 	s.events.publish(server.ResourceKindClusterIntent, in.Id, server.Created, req.ClusterId)
 	resp := server.CreateClusterIntent201JSONResponse{
 		Body:    clone(*in),
@@ -183,6 +183,17 @@ func (s *Server) CreateClusterIntent(_ context.Context, req server.CreateCluster
 	}
 	s.remember(scope, req.Params.IdempotencyKey, reqHash, resp, in.Id)
 	return resp, nil
+}
+
+// setContract gives an intent just saved its contract, and its version in
+// the history with it; nil for a form that has none.
+func (s *Server) setContract(in *server.ClusterIntent, contract *server.TalosLine) {
+	if contract == nil {
+		return
+	}
+	in.Contract = ptr(*contract)
+	kept := s.intentHistory[in.ClusterId]
+	kept[len(kept)-1].Contract = in.Contract
 }
 
 // textOf is the stored text of an intent.
