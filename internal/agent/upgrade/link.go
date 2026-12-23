@@ -33,7 +33,7 @@ func RequestOf(o linkclient.UpgradeOffer) Request {
 	for _, s := range o.Last {
 		r.Last = append(r.Last, MachineStep{Machine: s.Machine, ControlPlane: s.ControlPlane, State: State(s.State), Reason: Reason(s.Reason),
 			FromVersion: s.FromVersion, Started: s.Started, Ended: s.Ended, InstalledDigest: s.InstalledDigest, NodeUID: s.NodeUID, Holds: holdsFrom(s.Holds), Waiting: waitingFrom(s.Waiting),
-			Gate: s.Gate, GateMachine: s.GateMachine})
+			Gate: s.Gate, GateMachine: s.GateMachine, ProxyOff: s.KubeProxyOff})
 	}
 	return r
 }
@@ -73,7 +73,7 @@ func ProgressOf(request string, rep Report) linkclient.UpgradeProgress {
 		p.Machines = append(p.Machines, linkclient.UpgradeMachineStep{Machine: m.Machine, ControlPlane: m.ControlPlane,
 			State: string(m.State), Reason: string(m.Reason), FromVersion: m.FromVersion, Started: m.Started, Ended: m.Ended,
 			InstalledDigest: m.InstalledDigest, NodeUID: m.NodeUID, Holds: holdsOf(m.Holds), Waiting: waitingOf(m.Waiting), HeldUntil: m.HeldUntil,
-			Gate: m.Gate, GateMachine: m.GateMachine,
+			Gate: m.Gate, GateMachine: m.GateMachine, KubeProxyOff: m.ProxyOff,
 			// Each wait with a bound reads the picks made during it.
 			TakesPicks: !m.HeldUntil.IsZero(), Deleted: slices.Clone(m.Deleted)})
 	}

@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
 
 const (
@@ -797,6 +799,55 @@ func TestAnUnsetKubeProxyIsSetAsTalosctlSetsIt(t *testing.T) {
 		}
 		if slices.Contains(c.tries(), "10.0.0.10 kubeProxy") || c.m("10.0.0.10").kc.active["kubeProxy"] != "" {
 			t.Errorf("kube-proxy, disabled, was set: %v %q", c.tries(), c.m("10.0.0.10").kc.active["kubeProxy"])
+		}
+	})
+}
+
+// A control plane with kube-proxy off says what the run does with its image
+// field: it moves the version of an image that is named, or has no such step.
+// Where kube-proxy is on, and on a worker, nothing is said. A session that
+// takes the run over says it still of a machine that is done.
+func TestAKubeProxyThatIsOffIsSaid(t *testing.T) {
+	for _, tc := range []struct{ name, image, disabled, want string }{
+		{"on", "registry.k8s.io/kube-proxy:" + k8sFrom, "", ""},
+		{"on, no image named", "", "", ""},
+		{"off, an image named", "registry.k8s.io/kube-proxy:" + k8sFrom, "true", ProxyVersionOnly},
+		{"off, the image at the version", "registry.k8s.io/kube-proxy:" + k8sTo, "true", ProxyVersionOnly},
+		{"off, no image named", "", "true", ProxyNoImage},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newKubeCluster(1, 1, k8sFrom)
+			setField(c, "10.0.0.10", "kubeProxy", tc.image)
+			setField(c, "10.0.0.10", "proxyDisabled", tc.disabled)
+			c.m("10.0.0.10").kc.run(c.m("10.0.0.10"), c.clock)
+			rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), kreq(k8sTo), Control{})
+			if rep.End != "" {
+				t.Fatalf("end %q (%q), %v", rep.End, rep.Refused, states(rep))
+			}
+			if m := stepOf(rep, "10.0.0.10"); m.ProxyOff != tc.want {
+				t.Errorf("the control plane says %q, want %q", m.ProxyOff, tc.want)
+			}
+			if m := stepOf(rep, "10.0.1.10"); m.ProxyOff != "" {
+				t.Errorf("a worker says %q", m.ProxyOff)
+			}
+			if moved := slices.Contains(c.tries(), "10.0.0.10 kubeProxy"); tc.want == ProxyNoImage && moved {
+				t.Errorf("a field was moved where none is said to be: %v", c.tries())
+			}
+			if l := stepOfLink(ProgressOf("ur-1", rep), "10.0.0.10"); l.KubeProxyOff != tc.want {
+				t.Errorf("the hub is told %q, want %q", l.KubeProxyOff, tc.want)
+			}
+		})
+	}
+	t.Run("taken over", func(t *testing.T) {
+		c := newKubeCluster(1, 1, k8sFrom)
+		setK8s(c, "10.0.0.10", k8sTo)
+		o := linkclient.UpgradeOffer{Request: "ur-1", Kubernetes: true, ToVersion: k8sTo, Takeover: true, Last: []linkclient.UpgradeMachineStep{
+			{Machine: "10.0.0.10", ControlPlane: true, State: string(Done), KubeProxyOff: ProxyNoImage}, {Machine: "10.0.1.10", State: string(Pending)}}}
+		r := kreq(k8sTo)
+		r.Last = RequestOf(o).Last
+		rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), r, Control{})
+		if m := stepOf(rep, "10.0.0.10"); m.State != Done || m.ProxyOff != ProxyNoImage {
+			t.Errorf("after the takeover: %s, %q (end %q)", m.State, m.ProxyOff, rep.End)
 		}
 	})
 }

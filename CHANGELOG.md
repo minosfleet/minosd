@@ -52,6 +52,10 @@ Each release upgrades in place from the previous one. Every version has
   upgraded a second time. Nothing was: only the mark was wrong. The heading
   over the control planes says which of the three rounds goes on: API servers;
   controller manager, scheduler and kube-proxy; kubelets.
+- Where kube-proxy is off, a Kubernetes upgrade no longer shows a step it does
+  not have: it is "kube-proxy version" when the configuration names an image
+  (only that version moves, nothing starts), and gone when it names none
+  (`kubeProxyOff`). An agent of an earlier release does not say it.
 - An apply stopped because the configuration was saved again or deleted while
   it ran ends with `intentChanged`, not `machineNotConfirmed`. The console says
   before the save that it stops the apply, and afterwards that it did.

@@ -439,6 +439,10 @@ func lastSteps(in []*linkv1alpha1.UpgradeMachineStep) ([]UpgradeMachineStep, boo
 				st.GateMachine = m.GetGateMachine()
 			}
 		}
+		// So does the word of a kube-proxy that is off.
+		if upgradeWordForm.MatchString(m.GetKubeProxyOff()) {
+			st.KubeProxyOff = m.GetKubeProxyOff()
+		}
 		if us := m.GetStartedMicros(); us > 0 {
 			st.Started = time.UnixMicro(us).UTC()
 		}
@@ -539,6 +543,10 @@ type UpgradeMachineStep struct {
 	// Gate is, for a machine a gate stopped, the gate's word, and
 	// GateMachine the address of the machine it read, when it read one.
 	Gate, GateMachine string
+	// KubeProxyOff is, on a control plane of a Kubernetes run that has
+	// kube-proxy off, what the run does with its image field:
+	// "versionOnly" or "noImage"; "" otherwise.
+	KubeProxyOff string
 	// TakesPicks, only with HeldUntil, says that the run reads the pods a
 	// caller picks while this wait lasts.
 	TakesPicks bool
@@ -641,7 +649,8 @@ func (c *Client) ReportUpgrade(ctx context.Context, epoch uint64, stream string,
 		req.Machines = append(req.Machines, &linkv1alpha1.UpgradeMachineStep{Machine: m.Machine, ControlPlane: m.ControlPlane,
 			State: m.State, Reason: m.Reason, FromVersion: m.FromVersion, StartedMicros: micros(m.Started), EndedMicros: micros(m.Ended),
 			InstalledDigest: m.InstalledDigest, NodeUid: m.NodeUID, Holds: holds, Waiting: waiting, HeldUntilMicros: micros(m.HeldUntil),
-			Gate: m.Gate, GateMachine: m.GateMachine, TakesPicks: m.TakesPicks && !m.HeldUntil.IsZero(), DeletedPods: slices.Clone(m.Deleted)})
+			Gate: m.Gate, GateMachine: m.GateMachine, TakesPicks: m.TakesPicks && !m.HeldUntil.IsZero(), DeletedPods: slices.Clone(m.Deleted),
+			KubeProxyOff: m.KubeProxyOff})
 	}
 	ctx, try := newAttempt(ctx)
 	resp, err := c.link.UpgradeProgress(ctx, connect.NewRequest(req))

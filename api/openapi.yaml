@@ -14432,6 +14432,15 @@ components:
         - active
         - used
         - expired
+    KubeProxyOff:
+      type: string
+      enum:
+        - versionOnly
+        - noImage
+      description: What a Kubernetes upgrade does with the kube-proxy image field of a control plane whose configuration has kube-proxy off.
+      x-enum-varnames:
+        - KubeProxyVersionOnly
+        - KubeProxyNoImage
     KubernetesComponentsRead:
       type: string
       enum:
@@ -15033,6 +15042,12 @@ components:
           type: string
           maxLength: 64
           description: 'When a health gate stopped the machine: the address of the machine the gate read, when it read one.'
+        kubeProxyOff:
+          $ref: '#/components/schemas/KubeProxyOff'
+          description: |-
+            Kubernetes only, on a control plane whose configuration has kube-proxy off: what the request
+            does with its image field. Absent where kube-proxy is on, before the agent read the
+            configuration, and from an agent of an earlier release.
         fromVersion:
           type: string
           maxLength: 64

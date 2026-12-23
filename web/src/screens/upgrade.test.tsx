@@ -749,6 +749,27 @@ describe("an upgrade's page", () => {
     expect(Array.from(w.querySelectorAll(".c")).map((c) => c.textContent)).toEqual(["pull", "kubelet"]);
   });
 
+  it("where kube-proxy is off and its image is named, the step is its version and a line says that nothing starts", async () => {
+    requests = [
+      up({
+        kind: "kubernetes",
+        toVersion: "v1.37.2",
+        state: "running",
+        startedAt: now,
+        machines: [
+          mu("10.0.0.7", "mc-1", true, "settingKubeProxy", { startedAt: now, fromVersion: "v1.36.3", kubeProxyOff: "versionOnly" }),
+          mu("10.0.0.8", "mc-2", true, "upgradingControllerManager", { startedAt: now, fromVersion: "v1.36.3", kubeProxyOff: "versionOnly" }),
+        ],
+      }),
+    ];
+    hub();
+    show("/clusters/cl-a/upgrades/ur-1");
+    const table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
+    expect(within(table).getByRole("columnheader", { name: "Control planes, one at a time · round 2 of 3: controller manager, scheduler, kube-proxy version · then kubelets" })).toBeTruthy();
+    expect(table.textContent).not.toContain("kube-proxy field");
+    expect(screen.getByText("kube-proxy is off on this cluster: only its version in the configuration changes, nothing starts.")).toBeTruthy();
+  });
+
   it("paused after the first worker: Continue sends a resume, Cancel stays, no Run the rest; a viewer gets no button", async () => {
     requests = [up({ state: "paused", pauseAfterFirstWorker: true, machines: [mu("10.0.0.7", "mc-1", true, "done"), mu("10.0.0.8", "mc-2", false, "done"), mu("10.0.0.9", "mc-3", false, "pending")] })];
     answer = () => json(409, { title: "Conflict", status: 409, conflict: "notPaused" });

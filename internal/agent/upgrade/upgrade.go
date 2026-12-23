@@ -439,6 +439,14 @@ const (
 	PhaseEnded
 )
 
+// What a Kubernetes run does with the kube-proxy field of a control plane
+// that has kube-proxy off (MachineStep.ProxyOff): it moves the version of the
+// image named there, or finds none named and has no such step.
+const (
+	ProxyVersionOnly = "versionOnly"
+	ProxyNoImage     = "noImage"
+)
+
 // MachineStep is one machine of a run, in the shape of the link's report.
 type MachineStep struct {
 	// Machine is the address the machine is read at, as a snapshot names
@@ -476,6 +484,10 @@ type MachineStep struct {
 	// word of apply.Gate), and GateMachine the address of the machine it
 	// read; "" otherwise.
 	Gate, GateMachine string
+	// ProxyOff is, on a control plane of a Kubernetes run whose
+	// configuration has kube-proxy off, ProxyVersionOnly or ProxyNoImage;
+	// "" where it is on or was not read.
+	ProxyOff string
 	// Deleted are the UIDs of the pods the run deleted on the machine
 	// because a caller picked them, the newest MaxDeleted; never given back
 	// by a takeover.

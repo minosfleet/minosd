@@ -480,20 +480,30 @@ export function pausesOf(r: Pick<UpgradeRequest, "pauseAfterEachStep" | "pauseAf
 }
 
 /**
+ * A control plane's kube-proxy step by its name: "" where kube-proxy is off
+ * and no image is named (the request has nothing to move), the version alone
+ * where it is off and one is named. An older agent does not say: the field.
+ */
+function proxyStep(m: Pick<MachineUpgradeProgress, "kubeProxyOff"> | undefined): string {
+  return m?.kubeProxyOff === "noImage" ? "" : m?.kubeProxyOff === "versionOnly" ? "kube-proxy version" : "kube-proxy field";
+}
+
+/**
  * What a step changes, in a few words, with the machine's name: "the kubelet
- * of cp-1". state is the named machine's: an agent of this release moves
+ * of cp-1". m is the named machine: an agent of this release moves
  * every control plane's API server before the rest of their images, so a
  * control plane whose API server is moved waits for the rest of them. One not
  * begun is said as its images: an earlier agent moves them all in that step,
  * this one its API server.
  */
-export function stepWords(s: Pick<UpgradeStep, "part">, name: string, state?: string): string {
+export function stepWords(s: Pick<UpgradeStep, "part">, name: string, m?: Pick<MachineUpgradeProgress, "state" | "kubeProxyOff">): string {
   switch (s.part) {
     case "kubelet":
       return `the kubelet of ${name}`;
     case "controlPlaneImages":
-      if (state === "upgradingApiServer") {
-        return `the controller manager, scheduler and kube-proxy field of ${name}`;
+      if (m?.state === "upgradingApiServer") {
+        const proxy = proxyStep(m);
+        return `the controller manager${proxy ? `, scheduler and ${proxy}` : " and scheduler"} of ${name}`;
       }
       return `the control-plane images of ${name}`;
     case "manifests":
@@ -783,7 +793,16 @@ export function waitsForApiServers(m: MachineUpgradeProgress, r: Pick<UpgradeReq
 }
 
 /** What the agent moves in each of its rounds over the control planes of a Kubernetes request (ADR 0126). */
-export const ROUNDS = ["API servers", "controller manager, scheduler, kube-proxy", "kubelets"] as const;
+export function rounds(r: Pick<UpgradeRequest, "machines">): [string, string, string] {
+  const steps = new Set(r.machines.filter((m) => m.controlPlane && m.state !== "notChosen" && m.state !== "alreadyAt").map(proxyStep));
+  const proxy = steps.has("kube-proxy field") ? ", kube-proxy" : steps.has("kube-proxy version") ? ", kube-proxy version" : "";
+  return ["API servers", `controller manager, scheduler${proxy}`, "kubelets"];
+}
+
+/** Whether a Kubernetes request moves only the version kube-proxy has in the configuration of control planes that have it off. */
+export function proxyVersionOnly(r: Pick<UpgradeRequest, "machines">): boolean {
+  return r.machines.some((m) => m.controlPlane && m.kubeProxyOff === "versionOnly");
+}
 
 /** A control plane's states of the second round. */
 const secondRound = new Set(["upgradingControllerManager", "upgradingScheduler", "settingKubeProxy"]);
@@ -819,11 +838,11 @@ export function liveMachines(r: Pick<UpgradeRequest, "kind" | "state" | "machine
 /** A step of a machine as its chip shows it: done, being done now, where the machine failed, or still to come. */
 export type ChipState = "done" | "now" | "fail" | "todo";
 
-/** The steps a machine goes through in a request of this kind, in order; drain: the request cordons and drains. */
-export function stepNames(kind: UpgradeKind | string, controlPlane: boolean, drain: boolean): string[] {
+/** The steps a machine goes through in a request of this kind, in order; drain: the request cordons and drains; proxy: the name of a control plane's kube-proxy step, "" for none. */
+export function stepNames(kind: UpgradeKind | string, controlPlane: boolean, drain: boolean, proxy = "kube-proxy field"): string[] {
   if (kind === "kubernetes") {
     // A control plane's kubelet step takes its drain and uncordon with it.
-    return controlPlane ? ["pull", "apiserver", "controller-manager", "scheduler", "kube-proxy field", "kubelet"] : ["pull", ...(drain ? ["drain"] : []), "kubelet", ...(drain ? ["uncordon"] : [])];
+    return controlPlane ? ["pull", "apiserver", "controller-manager", "scheduler", ...(proxy ? [proxy] : []), "kubelet"] : ["pull", ...(drain ? ["drain"] : []), "kubelet", ...(drain ? ["uncordon"] : [])];
   }
   return ["install", ...(drain ? ["cordon", "drain"] : []), "reboot", "check", ...(drain ? ["uncordon"] : [])];
 }
@@ -923,7 +942,7 @@ export function machineChips(m: MachineUpgradeProgress, r: Pick<UpgradeRequest, 
   if (m.state === "notChosen" || m.state === "alreadyAt") {
     return [];
   }
-  const names = stepNames(r.kind, m.controlPlane, r.drain);
+  const names = stepNames(r.kind, m.controlPlane, r.drain, proxyStep(m));
   const chips = (at: number, how: ChipState) => names.map((name, i) => ({ name, state: i < at ? "done" : i === at ? how : "todo" }) as { name: string; state: ChipState });
   switch (m.state) {
     case "done":
@@ -945,7 +964,7 @@ export function machineChips(m: MachineUpgradeProgress, r: Pick<UpgradeRequest, 
   if (waitsForApiServers(m, r)) {
     return chips(names.indexOf("controller-manager"), "todo");
   }
-  const at = names.indexOf(stepOf(m.state, r.kind, m.controlPlane));
+  const at = names.indexOf(m.state === "settingKubeProxy" ? proxyStep(m) : stepOf(m.state, r.kind, m.controlPlane));
   return chips(at < 0 ? 0 : at, at < 0 ? "todo" : "now");
 }
 
@@ -983,7 +1002,8 @@ export function runningWords(r: Pick<UpgradeRequest, "kind" | "state" | "machine
   const live = liveMachines(r);
   const first = live[0];
   const pr = upgradeProgress(r.machines);
-  const on = first ? `${name(first)}: ${machineStep(first.state)}${live.length > 1 ? `, and ${count(live.length - 1)} more` : ""}. ` : "";
+  const step = first?.state === "settingKubeProxy" && first.kubeProxyOff ? "kube-proxy version in its configuration" : machineStep(first?.state ?? "");
+  const on = first ? `${name(first)}: ${step}${live.length > 1 ? `, and ${count(live.length - 1)} more` : ""}. ` : "";
   const images = ["pending", "pullingImages", "upgradingApiServer", "upgradingControllerManager", "upgradingScheduler", "settingKubeProxy"];
   const kubelets = r.kind === "kubernetes" && r.machines.some((m) => m.controlPlane && images.includes(m.state)) && !r.machines.some((m) => m.controlPlane && kubeletTurn.has(m.state)) ? "; kubelets go after the last control plane" : "";
   return `${on}${count(pr.done)} of ${plural(pr.n, "machine")} done${kubelets}.`;

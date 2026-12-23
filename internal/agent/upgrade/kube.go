@@ -456,6 +456,9 @@ func (r *run) kubePlan(ctx context.Context, t Talos) (*entry, Reason) {
 		}
 		en.kube = changes
 		en.clean = clean
+		if en.cp {
+			en.step.ProxyOff = e.proxyOff(raw, changes)
+		}
 		from := ""
 		at := true
 		for _, v := range running[en] {
@@ -517,6 +520,22 @@ func minorOf(v string) int {
 		n = n*10 + int(c-'0')
 	}
 	return n
+}
+
+// proxyOff says what the run does with the kube-proxy field of a control
+// plane whose configuration has kube-proxy off, changes being its fields to
+// move; "" where it is on. It only explains the steps: a configuration that
+// does not say whether kube-proxy is on is refused where that decides
+// something (kubeChanges), not here.
+func (e *Engine) proxyOff(raw []byte, changes []kubeChange) string {
+	on, err := e.cfg.Images.ProxyOn(raw)
+	if err != nil || on {
+		return ""
+	}
+	if slices.ContainsFunc(changes, func(ch kubeChange) bool { return ch.c == compProxy }) {
+		return ProxyVersionOnly
+	}
+	return ProxyNoImage
 }
 
 // kubeChanges are a machine's fields to move, in their order, each built

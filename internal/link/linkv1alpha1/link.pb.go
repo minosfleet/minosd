@@ -6895,7 +6895,13 @@ type UpgradeMachineStep struct {
 	// picked them, the newest 32: each a deletion the API server took. The
 	// hub keeps of them only those it knows as picks of this machine. A hub
 	// that does not know the field ignores it.
-	DeletedPods   []string `protobuf:"bytes,16,rep,name=deleted_pods,json=deletedPods,proto3" json:"deleted_pods,omitempty"`
+	DeletedPods []string `protobuf:"bytes,16,rep,name=deleted_pods,json=deletedPods,proto3" json:"deleted_pods,omitempty"`
+	// Kubernetes only, on a control plane whose configuration has kube-proxy
+	// off: "versionOnly" when it names an image all the same, whose version the
+	// run moves (nothing starts), "noImage" when it names none and the run has
+	// no such step. Empty where kube-proxy is on. A hub leaves a word it does
+	// not know out of what it keeps, and does not refuse the report for it.
+	KubeProxyOff  string `protobuf:"bytes,17,opt,name=kube_proxy_off,json=kubeProxyOff,proto3" json:"kube_proxy_off,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7040,6 +7046,13 @@ func (x *UpgradeMachineStep) GetDeletedPods() []string {
 		return x.DeletedPods
 	}
 	return nil
+}
+
+func (x *UpgradeMachineStep) GetKubeProxyOff() string {
+	if x != nil {
+		return x.KubeProxyOff
+	}
+	return ""
 }
 
 // A pod a drain evicted whose volume only its node can mount: names only.
@@ -9264,7 +9277,7 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x12AgentUpdateUnknown\"\x8a\x01\n" +
 	"\rStoredObjects\x12>\n" +
 	"\aobjects\x18\x01 \x03(\v2$.minosd.link.v1alpha1.ObservedObjectR\aobjects\x129\n" +
-	"\bproblems\x18\x02 \x03(\v2\x1d.minosd.link.v1alpha1.ProblemR\bproblems\"\xce\x04\n" +
+	"\bproblems\x18\x02 \x03(\v2\x1d.minosd.link.v1alpha1.ProblemR\bproblems\"\xf4\x04\n" +
 	"\x12UpgradeMachineStep\x12\x18\n" +
 	"\amachine\x18\x01 \x01(\tR\amachine\x12#\n" +
 	"\rcontrol_plane\x18\x02 \x01(\bR\fcontrolPlane\x12\x14\n" +
@@ -9283,7 +9296,8 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\fgate_machine\x18\x0e \x01(\tR\vgateMachine\x12\x1f\n" +
 	"\vtakes_picks\x18\x0f \x01(\bR\n" +
 	"takesPicks\x12!\n" +
-	"\fdeleted_pods\x18\x10 \x03(\tR\vdeletedPods\"\xb8\x01\n" +
+	"\fdeleted_pods\x18\x10 \x03(\tR\vdeletedPods\x12$\n" +
+	"\x0ekube_proxy_off\x18\x11 \x01(\tR\fkubeProxyOff\"\xb8\x01\n" +
 	"\n" +
 	"WaitingPod\x12\x1c\n" +
 	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12\x12\n" +

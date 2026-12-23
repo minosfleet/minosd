@@ -1660,6 +1660,12 @@ message UpgradeMachineStep {
   // hub keeps of them only those it knows as picks of this machine. A hub
   // that does not know the field ignores it.
   repeated string deleted_pods = 16;
+  // Kubernetes only, on a control plane whose configuration has kube-proxy
+  // off: "versionOnly" when it names an image all the same, whose version the
+  // run moves (nothing starts), "noImage" when it names none and the run has
+  // no such step. Empty where kube-proxy is on. A hub leaves a word it does
+  // not know out of what it keeps, and does not refuse the report for it.
+  string kube_proxy_off = 17;
 }
 
 // A pod a drain evicted whose volume only its node can mount: names only.

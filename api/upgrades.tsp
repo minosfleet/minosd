@@ -264,6 +264,16 @@ enum MachineUpgradeState {
   preparingKubelet,
 }
 
+/** What a Kubernetes upgrade does with the kube-proxy image field of a control plane whose configuration has kube-proxy off. */
+@extension("x-enum-varnames", #["KubeProxyVersionOnly", "KubeProxyNoImage"])
+enum KubeProxyOff {
+  /** The configuration names an image all the same: its version is moved, as talosctl upgrade-k8s does. Nothing starts. */
+  versionOnly,
+
+  /** The configuration names no image: there is nothing to move, and the machine is never settingKubeProxy. */
+  noImage,
+}
+
 /** One machine of an upgrade, as the agent last reported it. */
 model MachineUpgradeProgress {
   /** The machine's address as the agent names it, the address it is read at. */
@@ -287,6 +297,13 @@ model MachineUpgradeProgress {
   /** When a health gate stopped the machine: the address of the machine the gate read, when it read one. */
   @maxLength(64)
   gateMachine?: string;
+
+  /**
+   * Kubernetes only, on a control plane whose configuration has kube-proxy off: what the request
+   * does with its image field. Absent where kube-proxy is on, before the agent read the
+   * configuration, and from an agent of an earlier release.
+   */
+  kubeProxyOff?: KubeProxyOff;
 
   /**
    * The version the machine ran before it was upgraded: Talos's for a Talos upgrade; for a

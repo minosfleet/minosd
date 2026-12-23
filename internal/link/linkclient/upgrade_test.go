@@ -275,6 +275,13 @@ func TestATakeoverIsReadInItsForm(t *testing.T) {
 			t.Errorf("gate %q of %q: %+v %v %v", tc.gate, tc.machine, got.Upgrade, ok, err)
 		}
 	}
+	// What the run does with a kube-proxy that is off: likewise.
+	for word, want := range map[string]string{"versionOnly": "versionOnly", "": "", "a text": ""} {
+		got, ok, err := clientOf(t, upgradeHub{resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Last[0].KubeProxyOff = word })}).Poll(context.Background(), 1, "s1", true, false)
+		if err != nil || !ok || len(got.Upgrade.Last) != 1 || got.Upgrade.Last[0].KubeProxyOff != want {
+			t.Errorf("kube-proxy off %q: %+v %v %v", word, got.Upgrade, ok, err)
+		}
+	}
 	// A machine paused on a held drain carries its held pods.
 	hold := func() *linkv1alpha1.DrainHold {
 		return &linkv1alpha1.DrainHold{Namespace: "istio-system", Name: "istiod-1", Uid: "0000aaaa-0000-4000-8000-000000000001", Budgets: []string{"istiod"},
@@ -333,7 +340,7 @@ func TestAnUpgradeReport(t *testing.T) {
 	uid := "0f0e0d0c-0b0a-4908-8706-050403020100"
 	p := UpgradeProgress{Request: upgA, Phase: UpgradePaused, Revision: 7, Machines: []UpgradeMachineStep{{Machine: "10.5.0.2", ControlPlane: true, State: "done",
 		FromVersion: "v1.13.12", Started: started, InstalledDigest: "sha256:" + strings.Repeat("a", 64), NodeUID: uid,
-		Gate: "etcdUnhealthy", GateMachine: "10.5.0.4"}},
+		Gate: "etcdUnhealthy", GateMachine: "10.5.0.4", KubeProxyOff: "noImage"}},
 		Next: &UpgradeStep{Machine: "10.5.0.3", Part: StepKubelet}}
 	stop, pauses, err := cl.ReportUpgrade(context.Background(), 3, "s1", p)
 	if err != nil || !stop || pauses != PausesEachStep {
@@ -345,6 +352,7 @@ func TestAnUpgradeReport(t *testing.T) {
 		!req.GetMachines()[0].GetControlPlane() || req.GetMachines()[0].GetInstalledDigest() != "sha256:"+strings.Repeat("a", 64) ||
 		req.GetRevision() != 7 || req.GetMachines()[0].GetNodeUid() != uid ||
 		req.GetMachines()[0].GetGate() != "etcdUnhealthy" || req.GetMachines()[0].GetGateMachine() != "10.5.0.4" ||
+		req.GetMachines()[0].GetKubeProxyOff() != "noImage" ||
 		req.GetNext().GetMachine() != "10.5.0.3" || req.GetNext().GetPart() != linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_KUBELET {
 		t.Errorf("sent: %v", req)
 	}

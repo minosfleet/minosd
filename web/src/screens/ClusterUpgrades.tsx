@@ -51,10 +51,11 @@ import {
   manifestsMark,
   pausedWords,
   pausesOf,
+  proxyVersionOnly,
   requestMark,
   requestReasonWords,
   requestWhy,
-  ROUNDS,
+  rounds,
   runningWords,
   stepWords,
   type UpgradeAction,
@@ -295,17 +296,17 @@ function phases(r: UpgradeRequest): { title: string; round?: number; ms: Machine
 }
 
 /** Which of its rounds over the control planes a Kubernetes request is in, in the heading of their rows. */
-function Round({ n }: { n: number }) {
+function Round({ n, of }: { n: number; of: string[] }) {
   return (
     <>
       {" · "}
       <b className="rnd">
-        round {n} of {ROUNDS.length}: {ROUNDS[n - 1]}
+        round {n} of {of.length}: {of[n - 1]}
       </b>
-      {n < ROUNDS.length && (
+      {n < of.length && (
         <>
           {" "}
-          <span className="dim">· then {ROUNDS[n]}</span>
+          <span className="dim">· then {of[n]}</span>
         </>
       )}
     </>
@@ -439,7 +440,7 @@ export function Progress({
   const canPause = mayAct && (r.state === "sent" || r.state === "running") && !r.pauseAfterEachStep;
   const canResume = mayAct && paused;
   const canRest = mayAct && r.pauseAfterEachStep;
-  const next = paused && r.nextStep ? stepWords(r.nextStep, name(r.nextStep), r.machines.find((m) => m.machine === r.nextStep?.machine)?.state) : undefined;
+  const next = paused && r.nextStep ? stepWords(r.nextStep, name(r.nextStep), r.machines.find((m) => m.machine === r.nextStep?.machine)) : undefined;
   // A pause on a disruption budget: the pods are picked under the machine's row, and Continue tries the machine again.
   const held = paused && r.pausedFor === "drainHeld" && r.nextStep ? name(r.nextStep) : undefined;
   // Every machine the pause holds: the one it names and the others of its batch said drainHeld.
@@ -580,7 +581,7 @@ export function Progress({
                       <tr className="phase">
                         <th colSpan={COLS} scope="colgroup">
                           {g.title}
-                          {g.round ? <Round n={g.round} /> : null}
+                          {g.round ? <Round n={g.round} of={rounds(r)} /> : null}
                         </th>
                       </tr>
                       {g.ms.map((m) => {
@@ -671,6 +672,7 @@ export function Progress({
             )}
             {heldOn.length > 0 && <HeldDelete picks={picks} mayAct={canResume} busy={busy} onDelete={(p) => void act("resume", p)} />}
             {mayPick.length > 0 && <HeldDelete waits picks={picks} mayAct={mayAct} busy={busy} onDelete={(p) => void act("deletePods", p)} />}
+            {kube && proxyVersionOnly(r) && <p className="fhint ufoot">kube-proxy is off on this cluster: only its version in the configuration changes, nothing starts.</p>}
             <p className="fhint ufoot">Stop is not a rollback: machines already upgraded stay upgraded.</p>
           </section>
         </div>
