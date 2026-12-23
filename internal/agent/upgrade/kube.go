@@ -676,47 +676,83 @@ func (e *Engine) clean(ctx context.Context, cs Configs, node string, active []by
 // configuration right before its first try, exactly the one it runs, so
 // that a try Talos takes back does not read as one still pending to every
 // later run (the apply engine's rule; its keepRunning says why). It is sent
-// only where no try is pending, read again before each send. A machine that
-// did not take it is tried all the same.
-func (e *Engine) keepRunning(ctx context.Context, cs Configs, node string, before []byte) Reason {
-	_, found, why := e.storedConfig(ctx, cs, node)
-	if why != "" || found {
-		return why
-	}
+// only by a process still live and where no try is pending, both asked
+// again before each send. A machine that refused it is tried all the same;
+// one whose answer did not come is watched for an apply's time first.
+func (r *run) keepRunning(ctx context.Context, cs Configs, node string, before []byte) Reason {
+	e := r.e
 	wait := e.cfg.LockBackoff
 	for try := 0; ; try++ {
+		if kept, why := e.keeps(ctx, cs, node, before); why != "" || kept {
+			return why
+		}
 		clean, why := e.clean(ctx, cs, node, before)
 		switch {
 		case why != "":
 			return why
 		case !clean:
-			// This process's own try went back (settled): not known to be
-			// the last write, so nothing is kept for it.
+			// Nothing kept, and written to since its boot: this process's
+			// own try went back (settled). It is not known to be the last
+			// write, so nothing is kept for it.
 			return ""
 		}
 		if why := e.stillRuns(ctx, cs, node, before); why != "" {
 			return why
 		}
+		if ctx.Err() != nil || !r.live() {
+			return ReasonCanceled
+		}
 		actx, cancel := context.WithTimeout(ctx, e.cfg.ApplyTimeout)
 		err := cs.Apply(actx, node, before, false, 0)
 		cancel()
-		if errors.Is(err, ErrConfigLocked) {
-			if try >= e.cfg.LockRetries {
-				return ReasonConfigLocked
+		switch {
+		case err == nil:
+			e.cfg.Log.Info("agent: upgrade: the machine kept nothing since its boot; it now keeps the configuration it runs", "machine", node)
+		case !errors.Is(err, ErrConfigLocked):
+			if why := e.keptLate(ctx, cs, node, before); why != "" {
+				return why
 			}
+		case try >= e.cfg.LockRetries:
+			return ReasonConfigLocked
+		default:
 			if err := e.cfg.Sleep(ctx, wait); err != nil {
 				return ReasonCanceled
 			}
 			wait *= 2
 			continue
 		}
-		if err != nil {
-			e.cfg.Log.Warn("agent: upgrade: the machine did not take the configuration it runs as the one it keeps; it is tried all the same", "machine", node)
-		} else {
-			e.cfg.Log.Info("agent: upgrade: the machine kept nothing since its boot; it now keeps the configuration it runs", "machine", node)
-		}
 		return e.stillRuns(ctx, cs, node, before)
 	}
+}
+
+// keptLate watches a machine whose answer to keepRunning was an error, for
+// an apply's time: until it keeps what was sent, or the time is over and
+// Talos refused it.
+func (e *Engine) keptLate(ctx context.Context, cs Configs, node string, before []byte) Reason {
+	until := e.cfg.Now().Add(e.cfg.ApplyTimeout)
+	for {
+		kept, why := e.keeps(ctx, cs, node, before)
+		if kept || why != "" {
+			return why
+		}
+		if !e.cfg.Now().Before(until) {
+			e.cfg.Log.Warn("agent: upgrade: the machine did not take the configuration it runs as the one it keeps; it is tried all the same", "machine", node)
+			return ""
+		}
+		if err := e.cfg.Sleep(ctx, e.cfg.Poll); err != nil {
+			return ReasonCanceled
+		}
+	}
+}
+
+// keeps says whether a machine keeps before: false while it kept nothing
+// since its boot, ReasonTryPending when it keeps another configuration.
+func (e *Engine) keeps(ctx context.Context, cs Configs, node string, before []byte) (bool, Reason) {
+	stored, found, why := e.storedConfig(ctx, cs, node)
+	if why == "" && found && !e.cfg.Images.Same(stored, before) {
+		return false, ReasonTryPending
+	}
+	return found, why
 }
 
 // stillRuns says ReasonConfigChanged of a machine that runs another
@@ -997,7 +1033,7 @@ func (r *run) change(ctx context.Context, en *entry, ch kubeChange) bool {
 		if ctx.Err() != nil || !r.live() {
 			return r.fail(en, Failed, ReasonCanceled)
 		}
-		if why := e.keepRunning(ctx, cs, en.addr, before); why != "" {
+		if why := r.keepRunning(ctx, cs, en.addr, before); why != "" {
 			return r.fail(en, Failed, r.calledOffOr(ctx, why))
 		}
 		// The field is tried: the report says it, also on a re-read.

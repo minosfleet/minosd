@@ -63,7 +63,10 @@ import (
 
 	"github.com/siderolabs/talos/pkg/machinery/client"
 
+	"github.com/minosfleet/minosd/internal/agent/compare"
+	"github.com/minosfleet/minosd/internal/agent/livelist"
 	"github.com/minosfleet/minosd/internal/agent/nodes"
+	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/agent/readyz"
 	"github.com/minosfleet/minosd/internal/intent"
 )
@@ -148,8 +151,6 @@ func standApply(t *testing.T, dir, line string) {
 		t.Fatalf("%q is not a stand of this project; the test touches nothing else", name)
 	}
 	talosconfig := filepath.Join(dir, "talosconfig")
-	open := func(ctx context.Context) (Talos, error) { return OpenTalos(ctx, talosconfig, name, nil, nil) }
-
 	kcfg, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(
 		&clientcmd.ClientConfigLoadingRules{ExplicitPath: filepath.Join(dir, "kubeconfig")},
 		&clientcmd.ConfigOverrides{CurrentContext: "admin@" + name}).ClientConfig()
@@ -168,6 +169,10 @@ func standApply(t *testing.T, dir, line string) {
 	if err != nil {
 		t.Fatal("no Kubernetes client for the stand")
 	}
+	// The machines are held against the cluster's Nodes, as the agent does:
+	// a list without them comes with an error, and nothing is applied on it.
+	kubeNodes := observe.NodesOf(cs)
+	open := func(ctx context.Context) (Talos, error) { return OpenTalos(ctx, talosconfig, name, nil, kubeNodes) }
 	ctx := context.Background()
 
 	// 1. What the stand is now.
@@ -177,7 +182,7 @@ func standApply(t *testing.T, dir, line string) {
 	}
 	members, err := tc.Members(ctx)
 	if err != nil || len(members) < 2 {
-		t.Fatalf("the stand's members cannot be read (%d)", len(members))
+		t.Fatalf("the stand's members cannot be read (%d): %v", len(members), err)
 	}
 	original := map[string][]byte{}
 	prints := map[string]map[string]string{}
@@ -400,7 +405,10 @@ func standApply(t *testing.T, dir, line string) {
 	// machines is: every other machine is not chosen.
 	e := newEngine()
 	start = time.Now()
-	r = e.RunGated(ctx, leaves(t, cutFor(netip.MustParseAddr(worker))), []string{worker}, nil)
+	// The request took every warning on, as a person who asks for this does:
+	// without that the engine refuses the machine before its try.
+	r = e.RunBatched(ctx, []compare.Part{{Leaves: leaves(t, cutFor(netip.MustParseAddr(worker)))}}, []string{worker},
+		Batch{Acknowledged: livelist.Words}, nil)
 	say("cut", r, time.Since(start))
 	var cut []MachineResult
 	for _, m := range r.Machines {

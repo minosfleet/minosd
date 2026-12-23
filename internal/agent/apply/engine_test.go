@@ -546,13 +546,35 @@ func TestAMachineKeepsWhatItRunsOnlyWhenNothingIsPending(t *testing.T) {
 		// Reads: plan, base, again, before it is kept, after it.
 		"another's configuration right after": {func(_ *cluster, n *fnode) { n.changeOnRead = 5 }, "refused changedSincePatched",
 			[]string{"no-reboot"}},
+		// The keep whose answer was lost lands before the try, never after
+		// it: there it would take the change back unseen.
+		"its answer is lost and it lands late": {func(_ *cluster, n *fnode) { n.lateKeep = 10 * time.Second }, "confirmed",
+			[]string{"no-reboot", "try", "no-reboot"}},
+		// The version reads: the plan, the machine's step, and right before
+		// it is kept. What another does after the last one is still seen.
+		"another's change after the last look for a try": {func(_ *cluster, n *fnode) {
+			n.onRead = map[string]func(){"version 3": func() { n.active, n.activeVersion = n.other, 2 }}
+		}, "refused changedSincePatched", nil},
+		"the owner stages a configuration meanwhile": {func(_ *cluster, n *fnode) {
+			n.onRead = map[string]func(){"version 2": func() { n.stored, n.keptRes = n.other, true }}
+		}, "refused tryPending", nil},
+		"the owner stages one while its answer is awaited": {func(c *cluster, n *fnode) {
+			n.applyErr, n.applyErrMode = c.talosErr(), ModeNoReboot
+			c.clock.onSleep = func() { n.stored, n.keptRes = n.other, true }
+		}, "refused tryPending", []string{"no-reboot"}},
+		"called off while Talos is busy": {func(c *cluster, n *fnode) {
+			n.lockAnswers, c.cancelAt = 100, 1
+		}, "refused canceled", []string{"no-reboot"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cl := newCluster(t, "1.13", "worker")
 			n := cl.byHost("worker-a")
 			n.booted()
 			c.set(cl, n)
-			r, _ := run(t, cl, "1.13")
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			cl.cancel = cancel
+			r := cl.engine(t, &events{}, nil).Run(ctx, leaves(t, labels["1.13"]))
 			wantOutcome(t, cl, r, "worker-a "+c.want)
 			want := make([]string, 0, len(c.applies))
 			for _, a := range c.applies {
