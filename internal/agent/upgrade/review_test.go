@@ -67,7 +67,7 @@ func TestTheVersionIsReadAgainBeforeThePull(t *testing.T) {
 		to, want string
 		end      End
 	}{
-		{"v1.14.8", "skipped/versionChanged", EndMachineFailed},
+		{"v1.14.100", "skipped/versionChanged", EndMachineFailed},
 		{target, "alreadyAt/", ""},
 	} {
 		c := newCluster(1, 3)

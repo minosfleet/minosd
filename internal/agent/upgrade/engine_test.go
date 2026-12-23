@@ -160,7 +160,7 @@ func TestTheRefusalsBeforeAnyChange(t *testing.T) {
 	}{
 		{"a target the machinery's tables do not know", func(_ *cluster, r *Request) { r.ToVersion = "v1.16.0" }, "", EndPathRefused, ReasonPath},
 		{"a version two minors back with no lifecycle API", func(c *cluster, _ *Request) { c.m("10.0.1.11").version = "v1.11.6" }, "", EndPathRefused, ReasonTalosTooOld},
-		{"a machine past the target", func(c *cluster, _ *Request) { c.m("10.0.1.11").version = "v1.14.8" }, "", EndPathRefused, ReasonNotNewer},
+		{"a machine past the target", func(c *cluster, _ *Request) { c.m("10.0.1.11").version = "v1.14.100" }, "", EndPathRefused, ReasonNotNewer},
 		{"an older target", func(_ *cluster, r *Request) { r.ToVersion = "v1.13.12" }, "", EndPathRefused, ReasonNotNewer},
 		{"a Talos without the lifecycle API", func(c *cluster, r *Request) {
 			for _, m := range c.machines {
