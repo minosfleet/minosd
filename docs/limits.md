@@ -142,12 +142,13 @@ five virtual machines (three control planes, two workers).
 ## Attach and detach
 
 - Detach leaves what Talos creates for its feature (see
-  [attach](attach.md)). Do not delete the CustomResourceDefinition
+  [attach](attach.md)). Never delete the CustomResourceDefinition
   `serviceaccounts.talos.dev` by hand: Talos will not create it again.
 - Attach rewrites the stored machine configuration; comments are lost.
 - Detach changes no machine without the `attach-record.yaml` files that
   attach wrote; attach by hand writes none.
 - Deleting a cluster in the hub changes nothing in the cluster.
+- A cluster whose CA was replaced while detached needs a new record.
 - An attach link is spent by whatever fetches it first (a chat preview, a
   scanner). With a link, the hub writes what your `kubectl` applies: read
   it first, or use `minosctl attach`.
@@ -157,22 +158,21 @@ five virtual machines (three control planes, two workers).
 
 - Losing the database loses history, users, bindings, tokens, intents and
   the audit log. The clusters lose nothing; attach them again.
-- No backup or restore command; a restore is not tested.
-- The hub keeps 10,000 changes per cluster. The audit log grows without
-  limit.
+- No backup or restore command; restore is untested.
+- It keeps 10,000 changes per cluster; the audit log grows without limit.
 
 ## Sign-in and access
 
-- Groups can be an hour old, or up to 12 hours (`--groups-max-age`) when
-  they cannot be refreshed. Leaving a group takes effect only then.
-- A token for automation granted through a group stops working when its
+- Groups can be an hour old, or up to 12 (`--groups-max-age`) when
+  they cannot be refreshed. Leaving one takes effect then.
+- An automation token granted through a group stops when its
   owner's groups are too old: bind the role to the owner. It cannot create
   tokens.
 - A deleted user returns if the provider still signs them in: disable
-  them instead.
+  them.
 - Refused reads, and refused calls without a grant, are only in the
   hub's log and metrics. Behind a proxy, the audit log names the proxy's
-  address unless `--trusted-proxies` lists the proxy.
+  address unless `--trusted-proxies` lists it.
 - Sign-out reaches the provider only when its endpoint is on the issuer's
   host.
 

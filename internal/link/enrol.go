@@ -7,6 +7,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/minosfleet/minosd/internal/jointoken"
+	"github.com/minosfleet/minosd/internal/link/clusterca"
 	"github.com/minosfleet/minosd/internal/pki"
 	"github.com/minosfleet/minosd/internal/store"
 )
@@ -20,7 +21,9 @@ import (
 // is sent except whether the token counts and which public key to sign:
 // the cluster is the token's, the binding is new and made here, and the
 // certificate request must be, to the byte, the one the hub expects for
-// that cluster (pki.CA.SignAgent).
+// that cluster (pki.CA.SignAgent). It also says which Kubernetes cluster
+// it is in, and a record that had an agent of another refuses it: a guard
+// against the wrong context, not against a caller who lies.
 //
 // One transaction does all of it or none: the token is spent, every other
 // unused join token and every attach link of the cluster that was not
@@ -32,13 +35,17 @@ import (
 // its way costs a new join token; it never leaves a token that can be used
 // twice or a certificate of a binding the record does not hold.
 
+// errOtherCluster: the agent that enrols is in another Kubernetes cluster
+// than the one the record's agent was in.
+var errOtherCluster = errors.New("link: the agent is in another Kubernetes cluster")
+
 // errNotPending: the binding made a moment ago in the same transaction was
 // not pending. Not reachable while the store keeps its rules.
 var errNotPending = errors.New("link: the new binding was not pending")
 
 // enrol spends the join token and returns a certificate, in DER, for the
 // token's cluster under a new binding.
-func (s *Server) enrol(ctx context.Context, token string, csr []byte, remote string) ([]byte, error) {
+func (s *Server) enrol(ctx context.Context, token string, csr []byte, kubeCA []string, remote string) ([]byte, error) {
 	// The slot is taken here, after the request's body was read and
 	// decoded: a caller that opens the call and sends nothing holds a
 	// connection until its deadline, and no slot.
@@ -68,6 +75,23 @@ func (s *Server) enrol(ctx context.Context, token string, csr []byte, remote str
 			t, err := jointoken.Spend(ctx, q, token, now)
 			if err != nil {
 				return err
+			}
+			// A record is of one Kubernetes cluster: its settings, its
+			// history and its machines are that cluster's. An agent of
+			// another is refused, and the write, the token's spending
+			// with it, is undone.
+			c, err := q.GetCluster(ctx, t.ClusterID)
+			if err != nil {
+				return err
+			}
+			if clusterca.Other(clusterca.Split(c.AgentKubeCa), kubeCA) {
+				id = pki.AgentIdentity{ClusterID: t.ClusterID}
+				return errOtherCluster
+			}
+			if len(kubeCA) > 0 {
+				if _, err := q.SetClusterAgentKubeCA(ctx, t.ClusterID, clusterca.Join(kubeCA)); err != nil {
+					return err
+				}
 			}
 			// A join token that was issued and not used must not replace
 			// this agent later: the cluster's other unused tokens end here.
@@ -107,6 +131,9 @@ func (s *Server) enrol(ctx context.Context, token string, csr []byte, remote str
 	case err == nil:
 	case errors.Is(err, jointoken.ErrRefused):
 		return nil, s.refusedError(ctx, RefusedJoin, "", remote)
+	case errors.Is(err, errOtherCluster):
+		s.log.WarnContext(ctx, "link: an enrolment was refused: the agent is in another Kubernetes cluster than the one this record's agent was in; the join token is not spent", "cluster", id.ClusterID, "remote", remote)
+		return nil, s.refusedError(ctx, RefusedOtherCluster, id.ClusterID, remote)
 	case errors.Is(err, pki.ErrBadRequest):
 		// The caller held a token that counts, so it may know that the
 		// request was what the hub refused. The token is not spent.

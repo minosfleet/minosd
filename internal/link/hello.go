@@ -10,6 +10,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/minosfleet/minosd/internal/agentimage"
+	"github.com/minosfleet/minosd/internal/link/clusterca"
 	"github.com/minosfleet/minosd/internal/link/content"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/pki"
@@ -215,6 +216,13 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 		// rule says from the time of its last report whether it reports.
 		if returned, err = clearGoodbye(ctx, q, id.ClusterID); err != nil {
 			return err
+		}
+		// Which Kubernetes cluster the agent is in, said again at every
+		// Hello: a CA the owner rotated is known at the next enrolment.
+		if ca := clusterca.Said(req.GetKubernetesCa()); len(ca) > 0 {
+			if _, err = q.SetClusterAgentKubeCA(ctx, id.ClusterID, clusterca.Join(ca)); err != nil {
+				return err
+			}
 		}
 		// The agent's mode, as this Hello says it, is the cluster's from
 		// now on: an agent that says none observes. Not part of the

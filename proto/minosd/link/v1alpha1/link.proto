@@ -167,6 +167,14 @@ message EnrolRequest {
   // in its cluster. It must be the one request the hub expects for the
   // token's cluster; the hub takes the public key from it and nothing else.
   bytes certificate_request = 2;
+
+  // The Kubernetes cluster the agent runs in: the SHA-256, in lower-case
+  // hex, of each CA certificate its pod is given (serviceaccount/ca.crt),
+  // at most 8. A hub that knows the cluster of the token by none of these
+  // refuses the enrolment (otherCluster) and does not spend the token. An
+  // agent that cannot read them sends none, and is not held to it. A hub
+  // that does not know the field ignores it.
+  repeated string kubernetes_ca = 3;
 }
 
 message EnrolResponse {
@@ -380,6 +388,12 @@ message HelloRequest {
   // (it keeps the epoch, as for intent_match), and to any other answers
   // NoIntent. A hub that does not know the field ignores it.
   bool intent_members = 23;
+
+  // The Kubernetes cluster the agent runs in, as in EnrolRequest. The hub
+  // keeps the last one said, so that a CA the owner rotates under a running
+  // agent is known at the next enrolment. A hub that does not know the
+  // field ignores it.
+  repeated string kubernetes_ca = 24;
 }
 
 message HelloResponse {

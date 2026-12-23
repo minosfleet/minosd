@@ -72,6 +72,10 @@ var (
 	// ErrJoinRefused: the join token does not count: it is unknown, used,
 	// expired or revoked. The owner issues another.
 	ErrJoinRefused = errors.New("linkclient: the hub refused the join token")
+	// ErrOtherCluster: the join token counts and is not spent: the record it
+	// is for was another Kubernetes cluster's. The owner attaches this
+	// cluster under a record of its own.
+	ErrOtherCluster = errors.New("linkclient: the hub's record is of another Kubernetes cluster")
 	// ErrJoinTokenForm: the join token file holds no value of the form a
 	// hub gives, so nothing was sent. The owner creates the Secret again
 	// from the token.
@@ -127,16 +131,17 @@ var (
 )
 
 var refusals = map[string]error{
-	"join":        ErrJoinRefused,
-	"revoked":     ErrRevoked,
-	"unknown":     ErrUnknown,
-	"certificate": ErrCertificate,
-	"request":     ErrRequest,
-	"unavailable": ErrUnavailable,
-	"overload":    ErrUnavailable,
-	"fenced":      ErrFenced,
-	"report":      ErrReportRefused,
-	"size":        ErrSnapshotTooLarge,
+	"join":         ErrJoinRefused,
+	"otherCluster": ErrOtherCluster,
+	"revoked":      ErrRevoked,
+	"unknown":      ErrUnknown,
+	"certificate":  ErrCertificate,
+	"request":      ErrRequest,
+	"unavailable":  ErrUnavailable,
+	"overload":     ErrUnavailable,
+	"fenced":       ErrFenced,
+	"report":       ErrReportRefused,
+	"size":         ErrSnapshotTooLarge,
 }
 
 // Reasons returns the hub's words this client understands, for the test
@@ -187,6 +192,10 @@ type Config struct {
 	// Hello says so with its upgrade requests, and it takes the pauses the
 	// hub tells it. Only the manage build sets it.
 	UpgradeSteps bool
+	// KubernetesCA names the cluster the agent runs in (clusterca.OfPod);
+	// nil for an agent that does not say it. It is asked again at each
+	// call: the owner may rotate the CA.
+	KubernetesCA func() []string
 }
 
 // Client is one agent's end of the link.
@@ -198,9 +207,11 @@ type Client struct {
 	// steps says that this build runs upgrade requests in steps
 	// (Config.UpgradeSteps).
 	steps bool
-	roots *x509.CertPool
-	store IdentityStore
-	now   func() time.Time
+	// kubeCA is Config.KubernetesCA, never nil.
+	kubeCA func() []string
+	roots  *x509.CertPool
+	store  IdentityStore
+	now    func() time.Time
 
 	enrolTransport, linkTransport *http.Transport
 	enrolment                     linkv1alpha1connect.AgentEnrolmentClient
@@ -283,6 +294,9 @@ func New(cfg Config) (*Client, error) {
 	c := &Client{clusterID: cfg.ClusterID, roots: roots, store: cfg.Store, now: cfg.Now, kubernetes: cfg.UpgradesKubernetes, steps: cfg.UpgradeSteps}
 	if c.now == nil {
 		c.now = time.Now
+	}
+	if c.kubeCA = cfg.KubernetesCA; c.kubeCA == nil {
+		c.kubeCA = func() []string { return nil }
 	}
 	if cfg.PingAfter < 0 || cfg.PingTimeout < 0 {
 		return nil, errors.New("linkclient: the health check's times must not be negative")
@@ -540,7 +554,7 @@ func (c *Client) Enrol(ctx context.Context, joinTokenFile string) error {
 	ctx, ended := context.WithTimeout(context.WithoutCancel(ctx), callTimeout)
 	defer ended()
 	ctx, try := newAttempt(ctx)
-	resp, err := c.enrolment.Enrol(ctx, connect.NewRequest(&linkv1alpha1.EnrolRequest{JoinToken: token, CertificateRequest: csr}))
+	resp, err := c.enrolment.Enrol(ctx, connect.NewRequest(&linkv1alpha1.EnrolRequest{JoinToken: token, CertificateRequest: csr, KubernetesCa: c.kubeCA()}))
 	if err != nil {
 		return try.failed("enrol", false, err)
 	}
@@ -807,6 +821,7 @@ func (c *Client) Hello(ctx context.Context, h Hello) (Session, error) {
 		UpgradeDrainHolds: h.Manage && h.Upgrades && c.steps && h.DrainHolds,
 		// The owner's setting of config imports, in either mode.
 		ConfigImport: configImportSetting(h.ConfigImport),
+		KubernetesCa: c.kubeCA(),
 	}))
 	if err != nil {
 		return Session{}, try.failed("hello", true, err)

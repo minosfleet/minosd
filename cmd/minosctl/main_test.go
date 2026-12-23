@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"os"
 	"path/filepath"
@@ -348,6 +349,8 @@ func (s *scripted) kubectl(cmd string) ([]byte, error) {
 	recordThere := !s.noRecord && !s.recordGone
 	inNamespace := " --namespace minosd-system"
 	switch {
+	case has(" get configmaps.v1. kube-root-ca.crt --namespace kube-system --ignore-not-found -o json"):
+		return marshal(object("v1", "ConfigMap", "kube-root-ca.crt", nil, map[string]any{"data": map[string]string{"ca.crt": string(rootCA("fake"))}}))
 	case has(" get namespaces.v1. minosd-system --ignore-not-found -o json"):
 		if s.namespaceGone {
 			return nil, nil
@@ -462,6 +465,11 @@ func (s *scripted) changes() []string {
 		}
 	}
 	return out
+}
+
+// rootCA is the bundle of one CA certificate, as kube-root-ca.crt holds it.
+func rootCA(name string) []byte {
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte(name)})
 }
 
 func withScript(t *testing.T, version string, noRecord bool) (*scripted, []string) {

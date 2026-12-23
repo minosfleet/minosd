@@ -18,6 +18,7 @@ import (
 	"github.com/minosfleet/minosd/internal/auth"
 	"github.com/minosfleet/minosd/internal/hub/events"
 	"github.com/minosfleet/minosd/internal/jointoken"
+	"github.com/minosfleet/minosd/internal/link/clusterca"
 	"github.com/minosfleet/minosd/internal/store"
 )
 
@@ -68,6 +69,10 @@ type AttachClaimed struct {
 	// checks any image a hub names before it applies it. Empty when the
 	// hub has none.
 	AgentManageImage string `json:"agentManageImage,omitempty"`
+	// KubernetesCA names the Kubernetes cluster the record's agent was in
+	// (clusterca), so that the run stops before it changes another one;
+	// empty when no agent said it.
+	KubernetesCA []string `json:"kubernetesCa,omitempty"`
 }
 
 // attachReportWindow is how long after its fetch a link takes its run's
@@ -155,7 +160,8 @@ func (s *Server) ClaimAttachLink(ctx context.Context, value string, run RunReque
 		if err != nil {
 			return err
 		}
-		answer = AttachClaimed{LinkID: l.ID, ClusterID: l.ClusterID, ClusterName: cluster.Name, HubVersion: s.version, AgentManageImage: s.attach.images().Manage}
+		answer = AttachClaimed{LinkID: l.ID, ClusterID: l.ClusterID, ClusterName: cluster.Name, HubVersion: s.version, AgentManageImage: s.attach.images().Manage,
+			KubernetesCA: clusterca.Split(cluster.AgentKubeCa)}
 		if l.ClaimKey.Valid {
 			// The same run again: its answer was lost.
 			return nil

@@ -72,6 +72,14 @@ func readLink(t *testing.T, h *harness, clusterID, id string) client.AttachLink 
 func TestAttachLinkClaim(t *testing.T) {
 	h := newHarnessOf(t, stored)
 	cl := createCluster(t, h, "claimed")
+	// The record had an agent: the claim's answer names its cluster.
+	ca := strings.Repeat("ab", 32)
+	if err := h.hub.store.Write(context.Background(), func(q store.Queries) error {
+		_, err := q.SetClusterAgentKubeCA(context.Background(), cl.Id, ca)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	link, path := newLink(t, h, cl.Id)
 	run, err := attachpkg.NewRun()
 	if err != nil {
@@ -117,7 +125,7 @@ func TestAttachLinkClaim(t *testing.T) {
 		t.Fatalf("claim: %d %s", r.status, r.body)
 	}
 	var answer attachpkg.Claimed
-	if err := json.Unmarshal(r.body, &answer); err != nil || answer.LinkID != link.Id || answer.ClusterID != cl.Id || answer.ClusterName != "claimed" {
+	if err := json.Unmarshal(r.body, &answer); err != nil || answer.LinkID != link.Id || answer.ClusterID != cl.Id || answer.ClusterName != "claimed" || !slices.Equal(answer.KubernetesCA, []string{ca}) {
 		t.Errorf("the claim's answer: %s (%v)", r.body, err)
 	}
 	// The same run again (its answer lost): the same answer.

@@ -37,6 +37,9 @@ type Claimed struct {
 	// AgentManageImage is the hub's manage image, "" for none: checked
 	// like any image the hub names before it is used.
 	AgentManageImage string `json:"agentManageImage,omitempty"`
+	// KubernetesCA names the cluster the record's agent was in
+	// (clusterca); empty when the hub does not know it.
+	KubernetesCA []string `json:"kubernetesCa,omitempty"`
 }
 
 // Steps a run reports, as the hub's contract names them.

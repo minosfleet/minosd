@@ -110,11 +110,16 @@ const (
 	// bytes, machines, fields or paths. Nothing is wrong with what it
 	// carries, and sending it again does not help.
 	RefusedSize Refusal = "size"
+	// RefusedOtherCluster: an enrolment, with a join token that counts,
+	// from another Kubernetes cluster than the record's agent was in. The
+	// token is not spent. Final for the token's file: the owner attaches
+	// that cluster under a record of its own.
+	RefusedOtherCluster Refusal = "otherCluster"
 )
 
 // Refusals is every reason, for a metric that shows each from the start.
 var Refusals = []Refusal{RefusedHandshake, RefusedCertificate, RefusedUnknown, RefusedRevoked, RefusedUnavailable,
-	RefusedJoin, RefusedRequest, RefusedBusy, RefusedOverload, RefusedFenced, RefusedReport, RefusedSize}
+	RefusedJoin, RefusedOtherCluster, RefusedRequest, RefusedBusy, RefusedOverload, RefusedFenced, RefusedReport, RefusedSize}
 
 // Options is what a Server is made from.
 type Options struct {

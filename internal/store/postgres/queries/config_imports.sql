@@ -48,5 +48,8 @@ UPDATE clusters SET agent_intent_settings_epoch = $1 WHERE id = $2;
 -- name: SetClusterAgentIntentMatch :execrows
 UPDATE clusters SET agent_intent_match_epoch = $1 WHERE id = $2;
 
+-- name: SetClusterAgentKubeCA :execrows
+UPDATE clusters SET agent_kube_ca = sqlc.arg(ca) WHERE id = sqlc.arg(id) AND agent_kube_ca <> sqlc.arg(ca);
+
 -- name: SetClusterAgentIntentMembers :execrows
 UPDATE clusters SET agent_intent_members_epoch = $1 WHERE id = $2;

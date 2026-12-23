@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/minosfleet/minosd/internal/link/clusterca"
 )
 
 // What this file reads from a cluster, with the owner's files. Nothing here
@@ -842,6 +844,31 @@ func (a *Access) readNamespaceItself(ctx context.Context) (*namespaceState, erro
 	st.Exists, st.Labeled, st.Terminating = true, ns.Metadata.Labels[LabelPartOf] == PartOf, ns.Metadata.DeletionTimestamp != nil
 	return st, nil
 }
+
+// OtherCluster reports whether the cluster is known to be another than the
+// one the hub's record had an agent in (known, as the claim answered it).
+// The CA certificates are read where Kubernetes puts them for every pod;
+// when they cannot be read nothing is known, and the hub refuses the
+// agent's enrolment itself.
+func (a *Access) OtherCluster(ctx context.Context, known []string) bool {
+	if len(known) == 0 {
+		return false
+	}
+	out, err := a.kubectl(ctx, nil, "get", "configmaps.v1.", "kube-root-ca.crt", "--namespace", metaSystem, "--ignore-not-found", "-o", "json")
+	if err != nil {
+		return false
+	}
+	var cm struct {
+		Data map[string]string `json:"data"`
+	}
+	if err := decodeOne(out, &cm); err != nil {
+		return false
+	}
+	return clusterca.Other(clusterca.Said(known), clusterca.Digests([]byte(cm.Data["ca.crt"])))
+}
+
+// metaSystem is the namespace every cluster has.
+const metaSystem = "kube-system"
 
 // readNamespace lists every object in the agent's namespace, of every kind
 // the cluster can list. Events are left out: they are records, and go with

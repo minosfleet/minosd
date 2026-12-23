@@ -999,8 +999,15 @@ type EnrolRequest struct {
 	// in its cluster. It must be the one request the hub expects for the
 	// token's cluster; the hub takes the public key from it and nothing else.
 	CertificateRequest []byte `protobuf:"bytes,2,opt,name=certificate_request,json=certificateRequest,proto3" json:"certificate_request,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// The Kubernetes cluster the agent runs in: the SHA-256, in lower-case
+	// hex, of each CA certificate its pod is given (serviceaccount/ca.crt),
+	// at most 8. A hub that knows the cluster of the token by none of these
+	// refuses the enrolment (otherCluster) and does not spend the token. An
+	// agent that cannot read them sends none, and is not held to it. A hub
+	// that does not know the field ignores it.
+	KubernetesCa  []string `protobuf:"bytes,3,rep,name=kubernetes_ca,json=kubernetesCa,proto3" json:"kubernetes_ca,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *EnrolRequest) Reset() {
@@ -1043,6 +1050,13 @@ func (x *EnrolRequest) GetJoinToken() string {
 func (x *EnrolRequest) GetCertificateRequest() []byte {
 	if x != nil {
 		return x.CertificateRequest
+	}
+	return nil
+}
+
+func (x *EnrolRequest) GetKubernetesCa() []string {
+	if x != nil {
+		return x.KubernetesCa
 	}
 	return nil
 }
@@ -1358,6 +1372,11 @@ type HelloRequest struct {
 	// (it keeps the epoch, as for intent_match), and to any other answers
 	// NoIntent. A hub that does not know the field ignores it.
 	IntentMembers bool `protobuf:"varint,23,opt,name=intent_members,json=intentMembers,proto3" json:"intent_members,omitempty"`
+	// The Kubernetes cluster the agent runs in, as in EnrolRequest. The hub
+	// keeps the last one said, so that a CA the owner rotates under a running
+	// agent is known at the next enrolment. A hub that does not know the
+	// field ignores it.
+	KubernetesCa  []string `protobuf:"bytes,24,rep,name=kubernetes_ca,json=kubernetesCa,proto3" json:"kubernetes_ca,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1551,6 +1570,13 @@ func (x *HelloRequest) GetIntentMembers() bool {
 		return x.IntentMembers
 	}
 	return false
+}
+
+func (x *HelloRequest) GetKubernetesCa() []string {
+	if x != nil {
+		return x.KubernetesCa
+	}
+	return nil
 }
 
 type HelloResponse struct {
@@ -8857,17 +8883,18 @@ var File_minosd_link_v1alpha1_link_proto protoreflect.FileDescriptor
 
 const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\n" +
-	"\x1fminosd/link/v1alpha1/link.proto\x12\x14minosd.link.v1alpha1\"^\n" +
+	"\x1fminosd/link/v1alpha1/link.proto\x12\x14minosd.link.v1alpha1\"\x83\x01\n" +
 	"\fEnrolRequest\x12\x1d\n" +
 	"\n" +
 	"join_token\x18\x01 \x01(\tR\tjoinToken\x12/\n" +
-	"\x13certificate_request\x18\x02 \x01(\fR\x12certificateRequest\"1\n" +
+	"\x13certificate_request\x18\x02 \x01(\fR\x12certificateRequest\x12#\n" +
+	"\rkubernetes_ca\x18\x03 \x03(\tR\fkubernetesCa\"1\n" +
 	"\rEnrolResponse\x12 \n" +
 	"\vcertificate\x18\x01 \x01(\fR\vcertificate\"?\n" +
 	"\fRenewRequest\x12/\n" +
 	"\x13certificate_request\x18\x01 \x01(\fR\x12certificateRequest\"1\n" +
 	"\rRenewResponse\x12 \n" +
-	"\vcertificate\x18\x01 \x01(\fR\vcertificate\"\xb4\a\n" +
+	"\vcertificate\x18\x01 \x01(\fR\vcertificate\"\xd9\a\n" +
 	"\fHelloRequest\x12\x16\n" +
 	"\x06stream\x18\x01 \x01(\tR\x06stream\x12%\n" +
 	"\x0ekey_generation\x18\x02 \x01(\tR\rkeyGeneration\x12!\n" +
@@ -8894,7 +8921,8 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"applyReads\x12!\n" +
 	"\fintent_match\x18\x15 \x01(\bR\vintentMatch\x12'\n" +
 	"\x0fintent_settings\x18\x16 \x01(\bR\x0eintentSettings\x12%\n" +
-	"\x0eintent_members\x18\x17 \x01(\bR\rintentMembers\"\x85\x01\n" +
+	"\x0eintent_members\x18\x17 \x01(\bR\rintentMembers\x12#\n" +
+	"\rkubernetes_ca\x18\x18 \x03(\tR\fkubernetesCa\"\x85\x01\n" +
 	"\rHelloResponse\x129\n" +
 	"\asession\x18\x01 \x01(\v2\x1d.minosd.link.v1alpha1.SessionH\x00R\asession\x120\n" +
 	"\x04busy\x18\x02 \x01(\v2\x1a.minosd.link.v1alpha1.BusyH\x00R\x04busyB\a\n" +
