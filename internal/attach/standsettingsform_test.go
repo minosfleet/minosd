@@ -71,6 +71,9 @@ import (
 //     acknowledges returnsToDefault (step 6's label is not described),
 //     then changes that worker alone. Deleting the description keeps
 //     the intent over the machines matched.
+//  8. A description of base imported pushed and applied, then converted
+//     from a config import and pushed over: nothing differs
+//     (standsettingsconvert_test.go).
 //
 // The fields of the settings form are read and sent as JSON of their own,
 // not through the generated client, so that the same test builds against
@@ -854,6 +857,9 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 		t.Errorf("settings: step 7: after the delete the intent covers %d machines; want the %d matched", len(got), n)
 	}
 	t.Logf("settings: step 7: a description of base generated, version %d, covered %d machines; %s alone changed", in7.Version, n, worker7.Address)
+
+	// 8. A description of base imported, converted.
+	e2eConverted(t, r, names, kube7, applied, matching)
 }
 
 // settingsReason is a machine's reason, or "" without one.
