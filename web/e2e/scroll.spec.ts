@@ -91,6 +91,30 @@ test("the forms and dialogs of a user's page grow with the page", async ({ page,
   await expect(last).toBeInViewport();
 });
 
+// A panel taller than the window scrolls with the document. The screen it was
+// opened on stays where it is, at the wheel over the panel and at a click that
+// brings the panel's end into sight.
+test("the screen stays in sight behind a tall panel", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await page.goto(DEMO + "/clusters?wizard=add");
+  const panel = page.getByRole("dialog", { name: "Attach a cluster" });
+  await expect(panel).toBeVisible();
+  // As tall as the longest panels are, whatever this one holds now.
+  await panel.evaluate((el) => {
+    el.style.minHeight = "1400px";
+  });
+  const shell = page.locator("header.top");
+  const top = async () => (await shell.boundingBox())?.y;
+  expect(await top()).toBe(0);
+  const box = await panel.boundingBox();
+  await page.mouse.move((box?.x ?? 0) + 50, 300);
+  await page.mouse.wheel(0, 600);
+  // The panel moved, so the document did scroll.
+  await expect.poll(async () => (await panel.boundingBox())?.y).toBeLessThan((box?.y ?? 0) - 300);
+  expect(await top()).toBe(0);
+  await expect(page.getByRole("heading", { level: 1, name: "Clusters" })).toBeInViewport();
+});
+
 test("the palette and the list of keys scroll nothing but the palette's results", async ({ page }) => {
   await page.goto(DEMO + "/");
   await settled(page, "Fleet overview");
