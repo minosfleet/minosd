@@ -96,6 +96,27 @@ func TestExtraAt(t *testing.T) {
 	}
 }
 
+// A zero at the path itself is one Talos may leave out of what it writes, so
+// a machine that holds another value there holds an extra one: a report that
+// says so is true. Any other value, or a zero under a path, is given.
+func TestExtraAtAZero(t *testing.T) {
+	for value, want := range map[string]Extra{
+		"0": ExtraBase, "0x0": ExtraBase, "0.0": ExtraBase, "false": ExtraBase, "0s": ExtraBase, `"0s"`: ExtraBase, `"0"`: ExtraBase,
+		"1350": ExtraGiven, "true": ExtraGiven, "5s": ExtraGiven, "zero": ExtraGiven, "[]": ExtraGiven,
+	} {
+		r, err := Merge([]Part{{Layer: "l", Text: "apiVersion: v1alpha1\nkind: LinkConfig\nname: eth0\nmtu: " + value + "\n"}})
+		if err != nil {
+			t.Fatal(value, err)
+		}
+		if layer, kind := ExtraAt(r.Leaves, intent.Path{Document: "LinkConfig/eth0", Path: "mtu"}); kind != want || layer != "" {
+			t.Errorf("mtu: %s: %q %d, want no layer and %d", value, layer, kind, want)
+		}
+		if _, kind := ExtraAt(r.Leaves, intent.Path{Document: "LinkConfig/eth0", Path: "mtu.x"}); kind != ExtraGiven {
+			t.Errorf("under mtu: %s: %d", value, kind)
+		}
+	}
+}
+
 // Named gives a leaf's own path and the paths inside a map it gives; an
 // empty map, a null, a made map and a document removed whole name nothing,
 // and a `$patch` key is never a name.

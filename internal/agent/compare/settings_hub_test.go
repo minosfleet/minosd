@@ -88,6 +88,52 @@ func TestSettingsRemovalTakenIsHeldByTheHub(t *testing.T) {
 	}
 }
 
+// A zero the settings give over a value the machine holds: Talos leaves the
+// zero out of what it writes, the agent names the machine's value extra, and
+// the hub keeps the report, marked as going back to Talos's default. Before,
+// the hub refused the whole report, and the machine could never be compared.
+func TestSettingsAZeroTalosLeavesOutIsHeldByTheHub(t *testing.T) {
+	link := func(mtu string) string {
+		return "apiVersion: v1alpha1\nkind: DummyLinkConfig\nname: d0\nmtu: " + mtu + "\n"
+	}
+	hung := func(d string) string { return "machine:\n  time:\n    disabled: true\n    bootTimeout: " + d + "\n" }
+	for name, c := range map[string]struct {
+		line, held, given string
+		at                intent.Path
+	}{
+		"mtu, 1.13":      {"1.13", link("1350"), link("0"), intent.Path{Document: "DummyLinkConfig/d0", Path: "mtu"}},
+		"mtu, 1.14":      {"1.14", link("1350"), link("0"), intent.Path{Document: "DummyLinkConfig/d0", Path: "mtu"}},
+		"a time, 1.13":   {"1.13", hung("2m0s"), hung("0s"), intent.Path{Document: "v1alpha1", Path: "machine.time.bootTimeout"}},
+		"a switch, 1.13": {"1.13", "machine:\n  time:\n    disabled: true\n", "machine:\n  time:\n    disabled: false\n", intent.Path{Document: "v1alpha1", Path: "machine.time.disabled"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			machines := lineCluster(t, c.line, "", c.held, "")
+			p := settingsPass(machines, lineTags[c.line])
+			in := settingsIntent(c.line, "", []string{"", c.given, ""})
+			in.Layers = in.Layers[1:2]
+			got := p.Compare(context.Background(), in, settingsAddrs)
+			if len(got) != 3 || got[1].NotCompared {
+				t.Fatalf("reports: %+v", got)
+			}
+			kept, err := hubHolds(t, in, got[1])
+			if err != nil {
+				t.Fatalf("the hub refuses the report: %v", err)
+			}
+			for _, e := range kept {
+				if e.Document != c.at.Document || e.Path != c.at.Path {
+					continue
+				}
+				if e.State == server.IntentExtra && (e.TalosDefault == nil || !*e.TalosDefault) || e.State != server.IntentExtra && e.State != server.IntentDiffers {
+					t.Errorf("kept as %+v", e)
+				}
+				t.Logf("%s, talosDefault %v", e.State, e.TalosDefault != nil)
+				return
+			}
+			t.Errorf("%+v is not named: %+v", c.at, kept)
+		})
+	}
+}
+
 // A removal Talos keeps: from the 1.14 contract the kubelet's settings are
 // a KubeletConfig document, beside which Talos refuses `.machine.kubelet`,
 // so removing a field there removes nothing and the kubelet keeps it.
