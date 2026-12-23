@@ -197,7 +197,7 @@ type ClusterIntentHistory struct {
 	Contract     string
 	Members      string
 	CoversBy     string
-	MachinesHeld int32
+	MachinesHeld int64
 }
 
 type ClusterIntentLayer struct {

@@ -5,4 +5,4 @@
 -- import could not be reverted, though the imported version is what the
 -- machines held. The save of an import says so here: 1 when nothing was
 -- applied between the read and the save.
-ALTER TABLE cluster_intent_history ADD COLUMN machines_held INTEGER NOT NULL DEFAULT 0 CHECK (machines_held IN (0, 1));
+ALTER TABLE cluster_intent_history ADD COLUMN machines_held BIGINT NOT NULL DEFAULT 0 CHECK (machines_held IN (0, 1));
