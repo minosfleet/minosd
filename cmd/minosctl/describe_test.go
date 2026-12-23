@@ -55,7 +55,7 @@ func TestDescribeRenderWritesEachMachineAndItsPatches(t *testing.T) {
 		t.Errorf("sha256sums: %q %v", sums, err)
 	}
 	entries, err := os.ReadDir(filepath.Join(patches, "w-1"))
-	if err != nil || len(entries) != 5 {
+	if err != nil || len(entries) != 1 || entries[0].Name() != "001-settings.yaml" {
 		t.Errorf("w-1's patches: %v %v", entries, err)
 	}
 }

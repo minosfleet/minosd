@@ -122,6 +122,20 @@ func dropNull(m map[string]any, f []string) bool {
 // set, replaced or removed, and so is the removal of a whole document
 // that holds the identity.
 func CheckSettings(text string, redact Redaction) (judged, why string) {
+	return checkSettings(text, redact, true)
+}
+
+// CheckSettingsOffline judges a settings text no hub keeps and no agent is
+// given: the owner renders it on their own machine. It may set the identity
+// and the fields of SettingsOwned; all else is CheckSettings, the secrets
+// and the bounds included. why is "" when it may be rendered.
+func CheckSettingsOffline(text string, redact Redaction) (why string) {
+	_, why = checkSettings(text, redact, false)
+	return why
+}
+
+// checkSettings is both; owned says to refuse the identity and SettingsOwned.
+func checkSettings(text string, redact Redaction, owned bool) (judged, why string) {
 	defer func() {
 		if recover() != nil {
 			judged, why = "", SettingsUnreadable
@@ -137,11 +151,11 @@ func CheckSettings(text string, redact Redaction) (judged, why string) {
 	if err != nil {
 		return "", SettingsUnreadable
 	}
-	values, credentials, why := settingsPaths(s.Sets)
+	values, credentials, why := settingsPaths(s.Sets, owned)
 	if why != "" {
 		return "", why
 	}
-	if _, _, why := settingsPaths(s.Deletions); why != "" {
+	if _, _, why := settingsPaths(s.Deletions, owned); why != "" {
 		return "", why
 	}
 	// A document removed whole is its header alone: removals inside it
@@ -189,8 +203,9 @@ func CheckSettings(text string, redact Redaction) (judged, why string) {
 
 // settingsPaths walks a patch text of settings: it refuses what touches
 // the identity or SettingsOwned, and gives the text without the documents
-// removed whole, for the values' check (which takes no directive).
-func settingsPaths(text []byte) (values, credentials []byte, why string) {
+// removed whole, for the values' check (which takes no directive). Without
+// owned it refuses neither.
+func settingsPaths(text []byte, owned bool) (values, credentials []byte, why string) {
 	dec := yaml.NewDecoder(bytes.NewReader(text))
 	var kept, creds []map[string]any
 	for {
@@ -227,7 +242,7 @@ func settingsPaths(text []byte) (values, credentials []byte, why string) {
 				return nil, nil, SettingsUnreadable
 			case !kindForm.MatchString(kind):
 				return nil, nil, SettingsUnreadable
-			case len(identityFields[docKind(kind)]) > 0:
+			case owned && len(identityFields[docKind(kind)]) > 0:
 				return nil, nil, SettingsIdentity
 			case len(redactedFields[docKind(kind)]) > 0:
 				return nil, nil, SettingsSecret
@@ -240,7 +255,7 @@ func settingsPaths(text []byte) (values, credentials []byte, why string) {
 				body[k] = v
 			}
 		}
-		if why := touches(kind, body, nil); why != "" {
+		if why := touches(kind, body, nil, owned); why != "" {
 			return nil, nil, why
 		}
 		if why := keptPlaces(kind, body, nil); why != "" {
@@ -304,23 +319,25 @@ func graver(a, b string) string {
 // changes nothing in a merge; at a leaf (a scalar, a list, or a `$patch:
 // delete`) the path counts when it is one of those fields, lies inside
 // one, or holds one. (A !replace of a map is also a deletion, judged
-// there.)
-func touches(kind string, v any, at []string) string {
+// there.) Without owned, only what Talos redacts is looked for.
+func touches(kind string, v any, at []string, owned bool) string {
 	if m, ok := v.(map[string]any); ok && m["$patch"] != "delete" {
 		why := ""
 		for k, c := range m {
-			why = graver(why, touches(kind, c, append(slices.Clone(at), k)))
+			why = graver(why, touches(kind, c, append(slices.Clone(at), k), owned))
 		}
 		return why
 	}
-	for _, f := range identityFields[docKind(kind)] {
-		if prefixOf(f, at) || prefixOf(at, f) {
-			return SettingsIdentity
+	if owned {
+		for _, f := range identityFields[docKind(kind)] {
+			if prefixOf(f, at) || prefixOf(at, f) {
+				return SettingsIdentity
+			}
 		}
-	}
-	for _, f := range SettingsOwned(kind) {
-		if prefixOf(f, at) || prefixOf(at, f) {
-			return SettingsUnreadable
+		for _, f := range SettingsOwned(kind) {
+			if prefixOf(f, at) || prefixOf(at, f) {
+				return SettingsUnreadable
+			}
 		}
 	}
 	if v == talosbase.Marker {

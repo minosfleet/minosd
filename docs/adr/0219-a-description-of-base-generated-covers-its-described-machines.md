@@ -38,10 +38,12 @@ description has no read, only machines named by keys.
 
 - The same files mean something else after this release: the first
   apply returns what the description does not state to Talos's
-  defaults. The apply names those paths (`returnsToDefault`) and waits
-  for a person to acknowledge them.
-- A machine added by hand and not described is left alone.
-- The covered machines change without a new version, as matches change.
+  defaults. The apply names them (`returnsToDefault`) and waits for a
+  person's acknowledgement.
+- An undescribed machine added by hand is left alone.
+- Coverage changes without a new version, as matches change.
 
 Later: 2026-12-22: the push refuses a layer settings cannot hold. Fields
 the agent may not name refuse applies. Reads name `unmatched` machines.
+
+Later: 2026-12-23: layers take settings' tags ([0237](0237-a-generated-base-takes-the-settings-tags.md)).

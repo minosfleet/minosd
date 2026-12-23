@@ -74,7 +74,8 @@ installer image). A bundle
 kept under sops is given with: sops exec-file secrets.sops.yaml 'minosctl
 describe render ... --secrets {}'. --base holds each machine's current
 configuration as <machine>.yaml (talosctl get machineconfig -o
-jsonpath='{.spec}'), for an imported base. --values is a YAML mapping of
+jsonpath='{.spec}'), for an imported base, and over a generated one for
+the values its layers keep on the machine (!kept). --values is a YAML mapping of
 variables, over the file's spec.values.
 
 The configurations hold the cluster's keys: DIR and every file written

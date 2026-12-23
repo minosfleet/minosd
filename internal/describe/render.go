@@ -28,12 +28,14 @@ type Inputs struct {
 	// Bundle is the owner's secrets bundle: needed for a generated base.
 	Bundle *secrets.Bundle
 	// BaseDir holds each machine's current configuration as
-	// <name>.yaml: needed for an imported base.
+	// <name>.yaml: needed for an imported base, and over a generated one
+	// for the values its layers keep on the machine (!kept).
 	BaseDir string
 }
 
 // Step is one patch of a machine's render, in order: a layer, or the
-// deletions of a layer's `replace` before it.
+// deletions of a layer's `replace` before it; over a generated base, what
+// the merged layers remove, then what they set.
 type Step struct {
 	// Name is the step's file name: its place, then where it comes from.
 	Name  string
@@ -74,7 +76,9 @@ func ParseBundle(data []byte, contractVersion string) (*secrets.Bundle, error) {
 	return b, nil
 }
 
-// Render renders every machine of a checked description: its base, then
+// Render renders every machine of a checked description. Over a generated
+// base the layers are settings, merged as the hub and the agent merge them
+// (settingsSteps). Over an imported base: the base, then
 // the layers that reach it by rank (all, role, group, machine; within a
 // rank in the file's order), each applied once with Talos's patcher. A
 // layer's `replace` deletes its paths from what came before it, as a
@@ -86,6 +90,16 @@ func Render(d *Description, in Inputs) ([]Rendered, error) {
 	if err != nil {
 		return nil, Problems{{Where: "spec.versions.contract", What: oneLine(err)}}
 	}
+	own := func(m Machine) ([]byte, error) {
+		b, err := readBounded(filepath.Join(in.BaseDir, m.Name+".yaml"))
+		if err != nil {
+			return nil, err
+		}
+		if err := sameMachine(d, m, b); err != nil {
+			return nil, fmt.Errorf("%s.yaml: %w", m.Name, err)
+		}
+		return b, nil
+	}
 	bases := map[string][]byte{}
 	base := func(m Machine) ([]byte, error) {
 		switch d.Base {
@@ -93,14 +107,7 @@ func Render(d *Description, in Inputs) ([]Rendered, error) {
 			if in.BaseDir == "" {
 				return nil, errors.New("an imported base is read from each machine's configuration: give --base DIR")
 			}
-			b, err := readBounded(filepath.Join(in.BaseDir, m.Name+".yaml"))
-			if err != nil {
-				return nil, err
-			}
-			if err := sameMachine(d, m, b); err != nil {
-				return nil, fmt.Errorf("%s.yaml: %w", m.Name, err)
-			}
-			return b, nil
+			return own(m)
 		default:
 			if b := bases[m.Role]; b != nil {
 				return b, nil
@@ -138,7 +145,19 @@ func Render(d *Description, in Inputs) ([]Rendered, error) {
 			ps = append(ps, Problem{Where: where, What: oneLine(err)})
 			continue
 		}
-		r := Rendered{Machine: m.Name, Base: b, Steps: d.Steps(m)}
+		r := Rendered{Machine: m.Name, Base: b}
+		if d.Base == BaseGenerated {
+			live := func() ([]byte, error) { return nil, nil }
+			if in.BaseDir != "" {
+				live = func() ([]byte, error) { return own(m) }
+			}
+			if r.Steps, err = d.settingsSteps(m, b, live); err != nil {
+				ps = append(ps, Problem{Where: where, What: oneLine(err)})
+				continue
+			}
+		} else {
+			r.Steps = d.Steps(m)
+		}
 		if len(r.Steps) > maxSteps {
 			ps = append(ps, Problem{Where: where, What: fmt.Sprintf("%d patches, more than %d", len(r.Steps), maxSteps)})
 			continue
@@ -167,10 +186,9 @@ func Render(d *Description, in Inputs) ([]Rendered, error) {
 	return out, nil
 }
 
-// Steps are a machine's patches in order: the layers that reach it by
-// rank, within a rank in the file's order, each after the deletions of
-// its `replace`.
-func (d *Description) Steps(m Machine) []Step {
+// reaching are the layers that reach a machine, by their index: by rank,
+// within a rank in the file's order.
+func (d *Description) reaching(m Machine) []int {
 	idx := make([]int, 0, len(d.Layers))
 	for i, l := range d.Layers {
 		if reaches(l.To, m) {
@@ -178,8 +196,14 @@ func (d *Description) Steps(m Machine) []Step {
 		}
 	}
 	slices.SortStableFunc(idx, func(a, b int) int { return d.Layers[a].To.rank() - d.Layers[b].To.rank() })
+	return idx
+}
+
+// Steps are a machine's patches over an imported base, in order: the
+// layers that reach it, each after the deletions of its `replace`.
+func (d *Description) Steps(m Machine) []Step {
 	var out []Step
-	for _, i := range idx {
+	for _, i := range d.reaching(m) {
 		l := d.Layers[i]
 		label := fileLabel(l.To)
 		if len(l.Replace) > 0 {

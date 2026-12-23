@@ -224,3 +224,52 @@ func TestALayersRefusalIsTheSameEveryTime(t *testing.T) {
 		}
 	}
 }
+
+// A hub keeps a layer with the settings' tags over a generated base, and
+// serves it afterwards; a secret in one is refused by its line, and so is
+// a tag over an imported base.
+func TestAHubTakesTheSettingsTagsOverAGeneratedBase(t *testing.T) {
+	const tagged = "machine:\n  features:\n    diskQuotaSupport: !remove\n  registries:\n    config:\n      registry.example.com:\n        auth:\n          password: !kept\n"
+	upload := func(text, base string) Upload {
+		u := exampleUpload(t)
+		for i := range u.Files {
+			if u.Files[i].Path == "patches/workers.yaml" {
+				u.Files[i].Text = text
+			}
+		}
+		u.Files[0].Text = strings.Replace(u.Files[0].Text, "base: generated", "base: "+base, 1)
+		return u
+	}
+	u := upload(tagged, "generated")
+	if _, ps, err := CheckUpload(context.Background(), u); err != nil || ps != nil {
+		t.Errorf("over a generated base: %v %v", ps, err)
+	}
+	if Refuses(u) {
+		t.Error("a kept description with tags is not served")
+	}
+	secret := upload(strings.Replace(tagged, "!kept", "MARK-password", 1), "generated")
+	if _, ps, err := CheckUpload(context.Background(), secret); err != nil || len(ps) == 0 || strings.Contains(ps.Error(), "MARK") {
+		t.Errorf("a password in it: %v %v, want it refused and not said", ps, err)
+	}
+	if !Refuses(secret) {
+		t.Error("a kept description with a password is served")
+	}
+	imported := upload(tagged, "imported")
+	if _, ps, err := CheckUpload(context.Background(), imported); err != nil || len(ps) == 0 {
+		t.Errorf("over an imported base: %v %v, want the tags refused", ps, err)
+	}
+}
+
+// Over a generated base a refused layer is named by what is wrong and its
+// line, as the hub names it in a settings text.
+func TestALayersMistakeOverAGeneratedBaseIsNamed(t *testing.T) {
+	for text, want := range map[string]string{
+		"machine:\n  kubelet:\n    nosuchfield: 1\n": "line 3 machine.kubelet.nosuchfield: refused (unknownField)",
+		"machine:\n  sysctls: [\n":                   "refused (notYaml)",
+	} {
+		ps, _, err := Check(context.Background(), layered(text))
+		if err != nil || len(ps) != 1 || !strings.Contains(ps.Error(), want) {
+			t.Errorf("%q: %v %v, want %q", text, ps, err, want)
+		}
+	}
+}

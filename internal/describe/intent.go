@@ -18,6 +18,13 @@ const (
 	IntentLayerFrame = 512
 )
 
+// replaceNotKept is why a hub does not keep a layer with `replace`, by
+// whether the base is generated.
+var replaceNotKept = map[bool]string{
+	false: "the hub does not apply replace yet: render this description offline, or write the layer without it",
+	true:  "the hub does not apply replace yet: over a generated base, tag the value in the layer with !replace instead (a list replaces a broader one without it)",
+}
+
 // IntentLayer is one layer of the intent a description renders to: a
 // role layer when Role is set, else a match layer by Match, held to
 // MachineRole, the role the description gives that machine: the agent
@@ -45,7 +52,7 @@ func (d *Description) IntentLayers() ([]IntentLayer, Problems) {
 	var ps Problems
 	for i, l := range d.Layers {
 		if len(l.Replace) > 0 {
-			ps = append(ps, Problem{Where: fmt.Sprintf("spec.layers[%d].replace", i), What: "the hub does not apply replace yet: render this description offline, or write the layer without it"})
+			ps = append(ps, Problem{Where: fmt.Sprintf("spec.layers[%d].replace", i), What: replaceNotKept[d.Base == BaseGenerated]})
 		}
 	}
 	if len(ps) > 0 {
