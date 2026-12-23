@@ -387,6 +387,51 @@ func (r *failApply) Run(ctx context.Context, bin string, args []string, stdin []
 	return r.fakeCluster.Run(ctx, bin, args, stdin)
 }
 
+// swapApply replaces a text in what kubectl apply is given, as something
+// in the cluster that rewrites the agent's Deployment does.
+type swapApply struct {
+	*fakeCluster
+	from, to string
+}
+
+func (r *swapApply) Run(ctx context.Context, bin string, args []string, stdin []byte) ([]byte, error) {
+	if slices.Contains(args, "apply") {
+		stdin = bytes.ReplaceAll(stdin, []byte(r.from), []byte(r.to))
+	}
+	return r.fakeCluster.Run(ctx, bin, args, stdin)
+}
+
+// A switch whose Deployment, read back, is in the other mode is no
+// success, and a manage on takes the rights back.
+func TestTheSwitchReadsTheModeBack(t *testing.T) {
+	manageImage := strings.Replace(testImage, "minosd-agent@", "minosd-agent-manage@", 1)
+	f, a, _, _ := attached(t, "v1.14.5")
+	a.Confirm = func(*ChangePlan) error { return nil }
+	a.Runner = &swapApply{fakeCluster: f, from: "--mode=manage", to: "--mode=observe"}
+	err := a.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "read back it does not say so") {
+		t.Errorf("manage on that left the observe mode: %v", err)
+	}
+	if k := f.clusterKinds(); k != "" || f.has("Role", ManageRBAC) || f.has("RoleBinding", ManageRBAC) {
+		t.Errorf("the run's rights stay: %q", k)
+	}
+}
+
+// A namespace that attach did not create is refused before anything is
+// asked or changed, both ways.
+func TestTheSwitchRefusesANamespaceWithoutAttachsLabel(t *testing.T) {
+	manageImage := strings.Replace(testImage, "minosd-agent@", "minosd-agent-manage@", 1)
+	for _, manage := range []bool{true, false} {
+		f, a, _, _ := attached(t, "v1.14.5")
+		f.nsLabeled = false
+		a.Confirm = func(*ChangePlan) error { t.Errorf("manage %v: a plan was shown", manage); return nil }
+		err := a.SwitchMode(context.Background(), manage, "c-7f3a9d2e", manageImage, &bytes.Buffer{})
+		if err == nil || !strings.Contains(err.Error(), "does not carry the label") || !strings.Contains(err.Error(), "Nothing was changed") {
+			t.Errorf("manage %v: %v", manage, err)
+		}
+	}
+}
+
 // A manage on whose Deployment is not applied takes back the rights it
 // created: no account holds the manage mode's rights for an agent that
 // observes. What was there before the run stays.
