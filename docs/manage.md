@@ -163,7 +163,7 @@ acknowledged (`acknowledgedWarnings`), or the hub answers 409.
 | Warning | Meaning |
 |---|---|
 | `mayCutNetwork` | may stop answering; the try rolls back |
-| `renamesNode` | a Node of the old name may stay |
+| `renamesNode` | old Node stays; undone, may need a reboot |
 | `restarts...` | that component restarts |
 | `nextBoot`, `nextUpgrade`, `nextEtcdStart` | in effect only then |
 | `notUndone` | a revert keeps it |
