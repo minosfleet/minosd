@@ -618,7 +618,7 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 	o.Holds = &holds
 	pinned := PinnedOf(clusterID, v, addrs)
 	o.Pinned = &pinned
-	set := SettingsOf(clusterID, v)
+	set := SettingsOf(clusterID, v, o.Machines)
 	o.Settings = &set
 	facts := RewriteFactsOf(clusterID, v)
 	o.Rewrite = &facts

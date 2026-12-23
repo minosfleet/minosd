@@ -313,7 +313,7 @@ func TestTheWorstSettingsDocumentFitsTheHub(t *testing.T) {
 	}
 	var set server.ClusterSettings
 	var rewrite intent.RewriteFacts
-	view := measure(func() { set, rewrite = SettingsOf("cl-1", v), RewriteFactsOf("cl-1", v) })
+	view := measure(func() { set, rewrite = SettingsOf("cl-1", v, nil), RewriteFactsOf("cl-1", v) })
 	var facts intent.ImportFacts
 	var only []byte
 	var err error

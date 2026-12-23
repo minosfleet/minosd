@@ -238,7 +238,7 @@ func observation(clusterID string, c demoCluster, i int, now time.Time) memory.O
 	}
 
 	o.Components = components(c, cp, i)
-	o.Settings = settings(clusterID, uids)
+	o.Settings = settings(clusterID, uids, cp)
 	o.Import = importFacts(clusterID, uids, cp)
 
 	for d := range c.changes {
@@ -443,8 +443,8 @@ func clusterIDs(ctx context.Context, srv *memory.Server, names ...string) ([]str
 
 // settings are a cluster's settings as the agent of the stand-in fleet
 // reports them: labels shown, free text only "set", the last machine
-// different in one argument.
-func settings(clusterID string, uids []string) *server.ClusterSettings {
+// different in one argument, one label on the control planes alone.
+func settings(clusterID string, uids []string, cp int) *server.ClusterSettings {
 	n := int32(len(uids))
 	last := memory.MachineID(clusterID, uids[len(uids)-1])
 	same := func(path string, kind server.SettingKind, value *string) server.Setting {
@@ -452,12 +452,27 @@ func settings(clusterID string, uids []string) *server.ClusterSettings {
 			Variants: []server.SettingVariant{{Value: value, Machines: n, MachineIds: []string{}}}}
 	}
 	differs := server.Setting{Document: "v1alpha1", Path: "machine.kubelet.extraArgs{=rotate-server-certificates}", Kind: server.SettingKindText, Machines: n, Differs: 1,
-		Variants: []server.SettingVariant{{Machines: n - 1, MachineIds: []string{}}, {Machines: 1, MachineIds: []string{last}}}}
+		Variants: []server.SettingVariant{{Machines: n - 1, MachineIds: idsOf(clusterID, uids[:n-1])}, {Machines: 1, MachineIds: []string{last}}}}
+	labels := []server.Setting{same("machine.nodeLabels{=team}", server.SettingKindLabel, ptr("payments"))}
+	if cp < len(uids) {
+		labels = append([]server.Setting{{Document: "v1alpha1", Path: "machine.nodeLabels{=node.kubernetes.io/exclude-from-external-load-balancers}", Kind: server.SettingKindLabel, Machines: int32(cp),
+			Variants: []server.SettingVariant{{Value: ptr("true"), Machines: int32(cp), MachineIds: idsOf(clusterID, uids[:cp]), Role: ptr(server.Controlplane)}}}}, labels...)
+	}
 	return &server.ClusterSettings{Read: server.SettingsReadReported, Machines: n, NotRead: []string{}, Sections: []server.SettingsSection{
 		{Name: "v1alpha1 machine.kubelet", Settings: []server.Setting{same("machine.kubelet.extraArgs{=max-pods}", server.SettingKindText, nil), differs}},
-		{Name: "v1alpha1 machine.nodeLabels", Settings: []server.Setting{same("machine.nodeLabels{=team}", server.SettingKindLabel, ptr("payments"))}},
+		{Name: "v1alpha1 machine.nodeLabels", Settings: labels},
 		{Name: "v1alpha1 machine.time", Settings: []server.Setting{same("machine.time.servers", server.SettingKindList, nil)}},
 	}}
+}
+
+// idsOf are the ids of machines as the hub names them in a setting: sorted, at most 16.
+func idsOf(clusterID string, uids []string) []string {
+	ids := make([]string, len(uids))
+	for i, uid := range uids {
+		ids[i] = memory.MachineID(clusterID, uid)
+	}
+	slices.Sort(ids)
+	return ids[:min(len(ids), 16)]
 }
 
 // importFacts are what an import of a stand-in cluster's configuration is

@@ -2,28 +2,20 @@
 // lets the manage mode change without a reboot, in sections, each with the
 // value its agent read where the type says no secret can be in it, or only
 // "set", on how many machines, and where they differ. Edits gather in a
-// draft; "Review N changes" shows them as one patch, saved into the cluster's
-// text or a chosen layer through the intent's own API, and applied from the
-// Intent tab as any version is. A value not shown is replaced by writing a
+// draft; "Review N changes" shows where each goes (SettingsReview), saved
+// through the intent's own API, and applied from the Intent tab as any
+// version is. A value not shown is replaced by writing a
 // new one: the old one is never seen here.
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 
-import { ApiError, describedClusterText, intentTooLargeText, isDescribedCluster, isIntentTooLarge } from "../api/fetcher";
-import {
-  createClusterIntent,
-  editClusterIntent,
-  editIntentLayer,
-  getGetClusterIntentQueryOptions,
-  getGetClusterSettingsQueryOptions,
-  getListIntentLayersQueryOptions,
-} from "../api/gen/minosd";
+import { getGetClusterSettingsQueryOptions } from "../api/gen/minosd";
 import type { Cluster, Setting, SettingKind } from "../api/gen/minosd.schemas";
-import { canOperate, failure } from "../lib/applyStart";
+import { canOperate } from "../lib/applyStart";
 import { ago, plural } from "../lib/format";
-import { draftEdits, draftPatch, editable, rowName, sectionTitle, type Draft } from "../lib/settings";
+import { editable, rowName, sectionTitle, type Draft } from "../lib/settings";
 import { useOnceTrue } from "../lib/roles";
 import { modeWord } from "../lib/tone";
 import { useNow } from "../lib/useNow";
@@ -34,8 +26,8 @@ import { LeadSection } from "../ui/lead";
 import { PageHead } from "../ui/head";
 import { useClusterMachines } from "../ui/clusterMachines";
 import { Alert } from "../ui/parts";
-import { SaveStopsApply } from "../ui/saveStops";
 import { Icon } from "../shell/icons";
+import { SettingsReview } from "./SettingsReview";
 import "../styles/cluster.css";
 
 export default function ClusterSettings() {
@@ -55,7 +47,8 @@ const HIDDEN: Partial<Record<SettingKind, string>> = { text: "set · not shown",
 
 function Settings({ c }: { c: Cluster }) {
   const q = useQuery(getGetClusterSettingsQueryOptions(c.id));
-  const names = useClusterMachines(c.id, Boolean(c.observed)).hostnames;
+  const fleet = useClusterMachines(c.id, Boolean(c.observed));
+  const names = fleet.hostnames;
   const now = useNow();
   const [draft, setDraft] = useState<Draft>(new Map());
   const [editing, setEditing] = useState<string | null>(null);
@@ -125,10 +118,21 @@ function Settings({ c }: { c: Cluster }) {
             </button>
           }
         >
-          <p>Review shows them as one patch of the declared configuration before anything is saved or applied.</p>
+          <p>Review shows them, and the machines each goes to, before anything is saved or applied.</p>
         </Alert>
       )}
-      {reviewing && draft.size > 0 ? <Review c={c} draft={draft} onDone={() => (setDraft(new Map()), setReviewing(false))} onBack={() => setReviewing(false)} /> : null}
+      {reviewing && draft.size > 0 ? (
+        <SettingsReview
+          c={c}
+          draft={draft}
+          settings={new Map(s.sections.flatMap((sec) => sec.settings.map((st) => [st.document + " " + st.path, st])))}
+          read={s.machines}
+          notRead={s.notRead}
+          fleet={fleet}
+          onSaved={(saved) => setDraft((d) => new Map([...d].filter(([k]) => !saved.includes(k))))}
+          onBack={() => setReviewing(false)}
+        />
+      ) : null}
       <section className="panel" aria-labelledby="st-h">
         <PageHead
           badge={<span className="tag">{modeWord(c.attachment.mode)}</span>}
@@ -250,87 +254,5 @@ function Edit({ st, onKeep, onCancel, onTyped }: { st: Setting; onKeep(v: string
         Keep
       </button>
     </form>
-  );
-}
-
-function Review({ c, draft, onDone, onBack }: { c: Cluster; draft: Draft; onDone(): void; onBack(): void }) {
-  const client = useQueryClient();
-  const layers = useQuery(getListIntentLayersQueryOptions(c.id));
-  const [into, setInto] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [said, setSaid] = useState<string | null>(null);
-  const patch = draftPatch(draft);
-  const save = async () => {
-    setBusy(true);
-    setSaid(null);
-    try {
-      // The hub merges the edits into the one document of their kind of the
-      // part chosen, with every check of a save; the console writes no text.
-      const body = { edits: draftEdits(draft) };
-      if (into) {
-        const l = layers.data?.items.find((x) => x.id === into);
-        if (!l) {
-          throw new Error("gone");
-        }
-        await editIntentLayer(c.id, l.id, body, { headers: { "If-Match": `"${l.etag}"` } });
-      } else {
-        let base = await client.fetchQuery({ ...getGetClusterIntentQueryOptions(c.id), staleTime: 0 }).catch((e: unknown) => {
-          if (e instanceof ApiError && e.status === 404) {
-            return null;
-          }
-          throw e;
-        });
-        if (base?.refused) {
-          throw new Error("refused");
-        }
-        // A cluster without an intent declares one with no text first.
-        base ??= await createClusterIntent(c.id, {}, { headers: { "Idempotency-Key": crypto.randomUUID() } });
-        await editClusterIntent(c.id, body, { headers: { "If-Match": `"${base.etag}"` } });
-      }
-      await client.invalidateQueries({ predicate: (x) => String(x.queryKey[0]).startsWith(`/api/v1alpha1/clusters/${c.id}/intent`) });
-      onDone();
-    } catch (e) {
-      setSaid(
-        isDescribedCluster(e)
-          ? `Not saved: ${describedClusterText}.`
-          : e instanceof ApiError && e.status === 422
-            ? "The hub refused the text: see the paths in the Configuration editor."
-            : e instanceof ApiError && e.status === 412
-              ? "The text changed meanwhile: review again."
-              : e instanceof Error && e.message === "refused"
-                ? "The cluster's text is refused: replace it under Configuration first."
-                : e instanceof Error && e.message === "gone"
-                  ? "Not saved: the layer chosen is no longer there. Choose again."
-                  : `Not saved: ${isIntentTooLarge(e) ? intentTooLargeText : failure(e)}.`,
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <section className="panel st-rv" aria-label="Review">
-      <pre className="diffl">{patch}</pre>
-      <label>
-        Save into{" "}
-        <select value={into} onChange={(e) => setInto(e.target.value)}>
-          <option value="">the cluster's text</option>
-          {(layers.data?.items ?? [])
-            .filter((l) => l.patches)
-            .map((l) => (
-              <option key={l.id} value={l.id}>
-                layer {l.target.kind} {"role" in l.target ? String(l.target.role) : l.id}
-              </option>
-            ))}
-        </select>
-      </label>{" "}
-      <SaveStopsApply clusterId={c.id} />
-      <button type="button" className="btn primary" disabled={busy} onClick={() => void save()}>
-        Save
-      </button>{" "}
-      <button type="button" className="btn" onClick={onBack}>
-        Back
-      </button>
-      {said ? <p role="alert">{said}</p> : <p className="dim small">Then apply it from <Link to={`/clusters/${c.id}/intent`}>Configuration</Link>.</p>}
-    </section>
   );
 }

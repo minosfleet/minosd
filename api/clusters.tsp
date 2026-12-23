@@ -1149,8 +1149,11 @@ model SettingVariant {
   /** How many machines have this value. */
   machines: int32;
 
-  /** Which: given for every variant but the first, at most 16 ids, sorted. */
+  /** Which: at most 16 ids, sorted. None when every machine read has this value. Fewer ids than machines: the rest are not named. */
   machineIds: string[];
+
+  /** Present when the machines that have this value are all the machines read of this role, and no machine of another: a layer for the role reaches the same machines. Absent when every machine read has it. */
+  role?: MachineRole;
 }
 
 /** A field the manage mode may change on a running machine, as the machines that have it set have it. */

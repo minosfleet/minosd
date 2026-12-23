@@ -7,6 +7,12 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Changes
 
+- In the console: an edit on the Settings page goes to the machines that have
+  the value now: every machine, one role (its layer is made when there is none)
+  or one machine. Before, it went to every machine unless a layer was picked.
+  The review names the machines that would get the value for the first time. In
+  the API a setting's value names its machines, the most common one too, and
+  `role` when they are all the machines of one role.
 - A request to the API with a field missing gets the field's name, and a body
   that is not JSON is told so. `minosctl token revoke ID` takes its flags after
   the id too.

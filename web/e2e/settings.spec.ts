@@ -1,6 +1,7 @@
 // The Settings tab against the development server: an edit saved twice into
 // the cluster's text through the hub's structured edits, which keep one
-// document of the machine configuration and pass every check of a save.
+// document of the machine configuration and pass every check of a save; and
+// an edit of a label only the control planes have, which stays with them.
 
 import { expect, test } from "@playwright/test";
 
@@ -24,4 +25,28 @@ test("two saves of the settings keep one document of the machine configuration i
     const machineDocs = text.split(/\n---\n/).filter((d) => /(^|\n)machine:/.test(d));
     expect(machineDocs, text).toHaveLength(1);
   }
+});
+
+test("an edit of a label only the control planes have goes to the control planes alone", async ({ page, request }) => {
+  const cl = await clusterId(request, WRITE, "prod-us-gw");
+  const layers = async () => (await json<{ items: { id: string; target: { kind: string; role?: string }; patches?: string }[] }>(request, `${WRITE}${api}/clusters/${cl}/intent/layers`)).items;
+  const before = (await layers()).map((l) => l.id);
+  await page.goto(`${WRITE}/clusters/${cl}/settings`);
+  const row = page.locator("tr", { hasText: "exclude-from-external-load-balancers" });
+  await expect(row).toContainText("3 of 24");
+  await row.getByRole("button", { name: "Edit" }).click();
+  await page.getByLabel("New value").fill("false");
+  await page.getByRole("button", { name: "Keep" }).click();
+  await page.getByRole("button", { name: "Review 1 changes" }).click();
+  const to = page.getByRole("combobox", { name: "Goes to" });
+  await expect(to.locator("option:checked")).toHaveText("the 3 control planes (where it is now)");
+  await to.selectOption("all");
+  await expect(page.getByText(/^21 more machines will get it: prod-us-gw-w-001, .* and 13 more$/)).toBeVisible();
+  await to.selectOption("role controlplane");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("button", { name: "Review 0 changes" })).toBeVisible();
+  const made = (await layers()).find((l) => !before.includes(l.id));
+  expect(made?.target).toEqual({ kind: "role", role: "controlplane" });
+  expect(made?.patches).toContain('exclude-from-external-load-balancers": "false"');
+  await request.delete(`${WRITE}${api}/clusters/${cl}/intent/layers/${made?.id}`);
 });

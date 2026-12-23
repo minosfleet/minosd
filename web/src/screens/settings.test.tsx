@@ -1,7 +1,7 @@
 // The Settings tab: what is shown of a value by its kind, "differs on N",
 // the update hint for an older agent, nothing to change on an observe
-// cluster, and the draft: edits become one patch, saved into the cluster's
-// text through the intent's own API (appended, with its etag).
+// cluster, and the draft: each edit goes to the part that reaches the
+// machines that have the value now, saved through the intent's own API.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -34,7 +34,22 @@ const reported = {
   ],
 };
 
+/** Three control planes and two workers; labels of the first ones, of one worker, of two machines of both roles. */
+const fleet5 = [1, 2, 3].map((n) => ({ id: `cp-${n}`, hostname: `alpha-cp-${n}`, role: "controlplane" })).concat([1, 2].map((n) => ({ id: `w-${n}`, hostname: `alpha-w-${n}`, role: "worker" })));
+const held = (key: string, ids: string[], role?: string) => ({
+  document: "v1alpha1", path: `machine.nodeLabels{=${key}}`, kind: "label", machines: ids.length, differs: 0, moreVariants: false, variants: [{ value: "a", machines: ids.length, machineIds: ids, role }],
+});
+const labels5 = {
+  ...reported, machines: 5,
+  sections: [{ name: "v1alpha1 machine.nodeLabels", settings: [held("lb.example/off", ["cp-1", "cp-2", "cp-3"], "controlplane"), held("disk", ["w-1"]), held("odd", ["cp-1", "w-2"]), { ...held("zone", []), machines: 5, variants: [{ value: "a", machines: 5, machineIds: [] }] }] }],
+};
+
 let shown: object = reported;
+let machines: object[] = [{ id: "mc-2", hostname: "alpha-w-002", role: "worker" }];
+/** The configuration's paths, as the hub lists them. */
+let intentPaths: object[] = [];
+/** The method and path of a write the hub does not answer. */
+let failing = "";
 let hasIntent = true;
 /** The read of the settings fails (503) while set. */
 let settingsFail = false;
@@ -56,6 +71,7 @@ function hub() {
       const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
       if (method !== "GET") {
         if (refusal) return json(refusal.status, { title: "Refused", ...refusal });
+        if (failing && path.endsWith(failing)) return json(503, { title: "Service Unavailable", status: 503 });
         writes.push({ method, path, body: String(init?.body ?? ""), ifMatch: new Headers(init?.headers).get("If-Match") });
         return json(200, { id: "in-1", clusterId: "cl-a", version: 5, etag: "e5", patches: "x" });
       }
@@ -65,7 +81,8 @@ function hub() {
       if (path === `${api}/clusters/cl-a/settings`) return settingsFail ? json(503, { title: "Service Unavailable", status: 503 }) : json(200, shown);
       if (path === `${api}/clusters/cl-a/intent` && !hasIntent) return json(404, { title: "Not Found", status: 404 });
       if (path === `${api}/clusters/cl-a/intent`) return json(200, { id: "in-1", clusterId: "cl-a", version: 4, etag: "e4", patches: "machine:\n  time:\n    disabled: false\n" });
-      if (path === `${api}/clusters/cl-a/machines`) return json(200, { items: [{ id: "mc-2", hostname: "alpha-w-002" }] });
+      if (path === `${api}/clusters/cl-a/machines`) return json(200, { items: machines });
+      if (path === `${api}/clusters/cl-a/intent/paths`) return json(200, { items: intentPaths });
       return json(200, { items: [] });
     }),
   );
@@ -89,6 +106,9 @@ function show() {
 afterEach(() => {
   vi.unstubAllGlobals();
   shown = reported;
+  machines = [{ id: "mc-2", hostname: "alpha-w-002", role: "worker" }];
+  intentPaths = [];
+  failing = "";
   cluster = manage;
   writes.length = 0;
   hasIntent = true;
@@ -131,7 +151,7 @@ describe("a save of the settings that the hub refuses", () => {
     await typeLabel("billing");
     fireEvent.click(screen.getByRole("button", { name: "Keep" }));
     fireEvent.click(screen.getByRole("button", { name: "Review 1 changes" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
     const said = await waitFor(() => {
       const p = screen.getAllByRole("alert").find((x) => x.textContent?.startsWith("Not saved"));
       expect(p).toBeTruthy();
@@ -143,19 +163,122 @@ describe("a save of the settings that the hub refuses", () => {
   });
 
   it("says that the layer chosen is gone", async () => {
-    layers = [[{ id: "ly-1", target: { kind: "role", role: "worker" }, patches: "machine: {}\n", position: 1, etag: "l1" }], []];
+    layers = [[{ id: "ly-1", target: { kind: "labels", labels: { disk: "nvme" } }, patches: "machine: {}\n", position: 1, etag: "l1" }], []];
     hub();
     show();
     await typeLabel("billing");
     fireEvent.click(screen.getByRole("button", { name: "Keep" }));
     fireEvent.click(screen.getByRole("button", { name: "Review 1 changes" }));
-    await screen.findByRole("option", { name: "layer role worker" });
-    fireEvent.change(screen.getByRole("combobox", { name: /^Save into/ }), { target: { value: "ly-1" } });
-    await act(async () => void (await client.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).endsWith("/intent/layers") })));
-    await waitFor(() => expect(screen.queryByRole("option", { name: "layer role worker" })).toBeNull());
+    fireEvent.change(await screen.findByRole("combobox", { name: "Goes to" }), { target: { value: "layer ly-1" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Not saved: the layer chosen is no longer there. Choose again.")).toBeTruthy();
     expect(writes).toEqual([]);
+  });
+});
+
+describe("where an edit goes", () => {
+  /** Edits the label of a key and opens the review. */
+  const edit = async (...keys: string[]) => {
+    for (const key of keys) {
+      const row = (await screen.findByText(key)).closest("tr") as HTMLElement;
+      fireEvent.click(within(row).getByRole("button", { name: "Edit" }));
+      fireEvent.change(screen.getByLabelText("New value"), { target: { value: "b" } });
+      fireEvent.click(screen.getByRole("button", { name: "Keep" }));
+    }
+    fireEvent.click(screen.getByRole("button", { name: `Review ${keys.length} changes` }));
+    return screen.findAllByRole("combobox", { name: "Goes to" }) as Promise<HTMLSelectElement[]>;
+  };
+  const chosen = (s: HTMLSelectElement) => s.selectedOptions[0]?.textContent;
+  const save = () => fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  const start = () => {
+    shown = labels5;
+    machines = fleet5;
+    hub();
+    show();
+  };
+
+  it("is the control planes alone when only they have the value, with a layer made for them", async () => {
+    start();
+    const [to] = await edit("lb.example/off");
+    expect(chosen(to!)).toBe("the 3 control planes (where it is now)");
+    expect(screen.getByText("makes the control planes' layer: there is none yet")).toBeTruthy();
+    expect(screen.queryByText(/will get it/)).toBeNull();
+    save();
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect([writes[0]?.method, writes[0]?.path]).toEqual(["POST", `${api}/clusters/cl-a/intent/layers`]);
+    expect(JSON.parse(writes[0]?.body ?? "{}")).toEqual({ target: { kind: "role", role: "controlplane" }, patches: 'machine:\n  nodeLabels:\n    "lb.example/off": "b"\n', position: 0 });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Review 0 changes" })).toBeTruthy());
+    // The review was closed by the save: the next edit does not open it.
+    fireEvent.click(within(screen.getByText("zone").closest("tr") as HTMLElement).getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("New value"), { target: { value: "c" } });
+    fireEvent.click(screen.getByRole("button", { name: "Keep" }));
+    expect(screen.queryByRole("region", { name: "Review" })).toBeNull();
+  });
+
+  it("names the machines that would get the value for the first time", async () => {
+    start();
+    const [to] = await edit("lb.example/off");
+    fireEvent.change(to!, { target: { value: "all" } });
+    expect(screen.getByText("2 more machines will get it: alpha-w-1, alpha-w-2")).toBeTruthy();
+    save();
+    await waitFor(() => expect(writes.map((w) => w.path)).toEqual([`${api}/clusters/cl-a/intent/edits`]));
+  });
+
+  it("is chosen by the person when no one part reaches just the machines that have it", async () => {
+    start();
+    const [to] = await edit("odd");
+    expect(chosen(to!)).toBe("Choose where");
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(to!, { target: { value: "role worker" } });
+    expect(screen.getByText("1 more machine will get it: alpha-w-1")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("is one save for each part, the widest first, into the layer that is there", async () => {
+    layers = [[{ id: "ly-cp", target: { kind: "role", role: "controlplane" }, patches: "machine: {}\n", position: 1, etag: "l1" }]];
+    start();
+    const to = await edit("disk", "lb.example/off", "zone");
+    expect(to.map(chosen)).toEqual(["alpha-w-1 (where it is now)", "the 3 control planes (where it is now)", "every machine (5) (where it is now)"]);
+    save();
+    await waitFor(() => expect(writes).toHaveLength(3));
+    expect(writes.map((w) => [w.path, w.ifMatch])).toEqual([
+      [`${api}/clusters/cl-a/intent/edits`, '"e4"'],
+      [`${api}/clusters/cl-a/intent/layers/ly-cp/edits`, '"l1"'],
+      [`${api}/clusters/cl-a/intent/layers`, null],
+    ]);
+    expect(JSON.parse(writes[2]?.body ?? "{}").target).toEqual({ kind: "machine", machineId: "w-1" });
+  });
+
+  it("keeps what was not saved, and says what was", async () => {
+    failing = "/intent/layers";
+    start();
+    await edit("disk", "zone");
+    save();
+    expect(await screen.findByText("Saved for every machine (5). Not saved for alpha-w-1: the hub answered 503.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Review 1 changes" })).toBeTruthy();
+    failing = "";
+    save();
+    await waitFor(() => expect(writes.map((w) => w.path)).toEqual([`${api}/clusters/cl-a/intent/edits`, `${api}/clusters/cl-a/intent/layers`]));
+  });
+
+  it("says where a narrower layer keeps its own value", async () => {
+    layers = [[{ id: "ly-w1", target: { kind: "machine", machineId: "w-1" }, patches: "machine: {}\n", position: 1, etag: "l1" }]];
+    intentPaths = [{ position: 1, document: "v1alpha1", path: 'machine.nodeLabels."lb.example/off"', layerId: "ly-w1", matches: 1, differs: 0, absent: 0, invalid: 0, notCompared: 0 }];
+    start();
+    const [to] = await edit("lb.example/off");
+    await waitFor(() => expect(screen.queryByText(/narrower layer/)).toBeNull());
+    fireEvent.change(to!, { target: { value: "all" } });
+    expect(await screen.findByText("Stays as it is where a narrower layer says it too: Machine alpha-w-1")).toBeTruthy();
+  });
+
+  it("says which machines were not read", async () => {
+    shown = { ...labels5, notRead: ["w-2"], machines: 4, sections: [{ name: "v1alpha1 machine.nodeLabels", settings: [held("disk", ["w-1"], "worker")] }] };
+    machines = fleet5;
+    hub();
+    show();
+    const [to] = await edit("disk");
+    expect(chosen(to!)).toBe("the 2 workers (where it is now)");
+    expect(screen.getByText("not read, may get it: alpha-w-2")).toBeTruthy();
   });
 });
 
@@ -256,8 +379,12 @@ describe("the settings tab", () => {
     fireEvent.change(screen.getByLabelText("New value"), { target: { value: "250" } });
     fireEvent.click(screen.getByRole("button", { name: "Keep" }));
     fireEvent.click(screen.getByRole("button", { name: "Review 2 changes" }));
-    const patch = 'machine:\n  kubelet:\n    extraArgs:\n      "max-pods": "250"\n  nodeLabels:\n    team: "billing"\n';
-    expect(screen.getByText((_, el) => el?.tagName === "PRE" && el.textContent === patch)).toBeTruthy();
+    // One value is on every machine, the other on two of three: both go to every machine by the person's choice.
+    const to = await screen.findAllByRole("combobox", { name: "Goes to" });
+    fireEvent.change(to[1]!, { target: { value: "all" } });
+    for (const patch of ['machine:\n  nodeLabels:\n    team: "billing"\n', 'machine:\n  kubelet:\n    extraArgs:\n      "max-pods": "250"\n']) {
+      expect(screen.getByText((_, el) => el?.tagName === "PRE" && el.textContent === patch)).toBeTruthy();
+    }
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]?.method).toBe("POST");
@@ -283,7 +410,7 @@ describe("a cluster without an intent", () => {
     fireEvent.change(screen.getByLabelText("New value"), { target: { value: "billing" } });
     fireEvent.click(screen.getByRole("button", { name: "Keep" }));
     fireEvent.click(screen.getByRole("button", { name: "Review 1 changes" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
     await waitFor(() => expect(writes).toHaveLength(2));
     expect([writes[0]?.method, writes[0]?.path, writes[0]?.body]).toEqual(["POST", `${api}/clusters/cl-a/intent`, "{}"]);
     expect([writes[1]?.path, writes[1]?.ifMatch]).toEqual([`${api}/clusters/cl-a/intent/edits`, '"e5"']);
