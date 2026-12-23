@@ -244,6 +244,74 @@ func oneFile(root *os.Root, a, b string) bool {
 	return err == nil && os.SameFile(x, y)
 }
 
+// pathsJudged refuses files of which one has a path a pull does not write.
+func pathsJudged(files []client.DescriptionFile) error {
+	for _, f := range files {
+		if why := pullable(f.Path); why != "" {
+			return fmt.Errorf("the hub names a file %q that %s: nothing written", printable(f.Path), why)
+		}
+	}
+	return nil
+}
+
+// placesJudged refuses files root cannot take as it stands.
+func placesJudged(root *os.Root, files []client.DescriptionFile) error {
+	for _, f := range files {
+		if why := placeable(root, f.Path, files); why != "" {
+			return fmt.Errorf("%s: %s: nothing written", printable(f.Path), why)
+		}
+	}
+	a, b := oneByCase(files)
+	if a == "" {
+		return nil
+	}
+	folds, err := foldsCase(root)
+	if err == nil && folds {
+		err = fmt.Errorf("the description has %s and %s, which this file system takes for one name: nothing written. Pull on one that keeps letter case apart, or rename one of the two there", printable(a), printable(b))
+	}
+	return err
+}
+
+// writeAll writes every file, its directories made.
+func writeAll(root *os.Root, files []client.DescriptionFile) error {
+	for _, f := range files {
+		if dir := path.Dir(f.Path); dir != "." {
+			if err := root.MkdirAll(filepath.FromSlash(dir), 0o755); err != nil {
+				return err
+			}
+		}
+		if err := writeFresh(root, filepath.FromSlash(f.Path), []byte(*f.Text)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// placeFresh writes files in dir, made when it is not there: every path
+// judged first, as a pull judges them.
+func placeFresh(dir string, files []client.DescriptionFile) error {
+	for _, f := range files {
+		if f.Text == nil {
+			return errNoText
+		}
+	}
+	if err := pathsJudged(files); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if err := placesJudged(root, files); err != nil {
+		return err
+	}
+	return writeAll(root, files)
+}
+
 // pullPlan is what a pull does to the files already in its directory,
 // besides writing the hub's: the files the last pull wrote, unedited,
 // that the hub no longer names go; those edited stay; and every file
@@ -501,10 +569,8 @@ func runDescribePull(ctx context.Context, args []string, stdout, stderr io.Write
 		files = d.Files
 	}
 	// Every path is judged before anything is written.
-	for _, f := range files {
-		if why := pullable(f.Path); why != "" {
-			return fail(1, fmt.Errorf("the hub names a file %q that %s: nothing written", printable(f.Path), why))
-		}
+	if err := pathsJudged(files); err != nil {
+		return fail(1, err)
 	}
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		return fail(1, err)
@@ -528,19 +594,8 @@ func runDescribePull(ctx context.Context, args []string, stdout, stderr io.Write
 	// What is already there is judged before anything is written too: a
 	// directory on the way that is a link (`layers -> .git`) or a file,
 	// a file where a plain file goes that is not one.
-	for _, f := range files {
-		if why := placeable(root, f.Path, files); why != "" {
-			return fail(1, fmt.Errorf("%s: %s: nothing written", printable(f.Path), why))
-		}
-	}
-	if a, b := oneByCase(files); a != "" {
-		folds, err := foldsCase(root)
-		if err != nil {
-			return fail(1, err)
-		}
-		if folds {
-			return fail(1, fmt.Errorf("the description has %s and %s, which this file system takes for one name: nothing written. Pull on one that keeps letter case apart, or rename one of the two there", printable(a), printable(b)))
-		}
+	if err := placesJudged(root, files); err != nil {
+		return fail(1, err)
 	}
 	// Nothing edited here is lost unless asked: a file the hub names is
 	// replaced, and one it no longer names removed, only as the last pull
@@ -557,15 +612,8 @@ func runDescribePull(ctx context.Context, args []string, stdout, stderr io.Write
 		fmt.Fprintln(stderr, "Keep your changes elsewhere, or pull into an empty directory; --force replaces them (an edited file the description no longer names stays)")
 		return 1
 	}
-	for _, f := range files {
-		if dir := path.Dir(f.Path); dir != "." {
-			if err := root.MkdirAll(filepath.FromSlash(dir), 0o755); err != nil {
-				return fail(1, err)
-			}
-		}
-		if err := writeFresh(root, filepath.FromSlash(f.Path), []byte(*f.Text)); err != nil {
-			return fail(1, err)
-		}
+	if err := writeAll(root, files); err != nil {
+		return fail(1, err)
 	}
 	for _, p := range plan.remove {
 		if err := root.Remove(filepath.FromSlash(p)); err != nil {
@@ -670,6 +718,7 @@ func runDescribePush(ctx context.Context, args []string, stdout, stderr io.Write
 		fmt.Fprintf(stderr, "minosctl describe push: a hub refuses this description; nothing was sent:\n%s\n", indent(problems))
 		return 1
 	}
+	warnImported(d, stderr)
 	last, err := readPulled(d.Dir)
 	if err != nil {
 		return fail(1, err)

@@ -61,6 +61,16 @@ agent compares and an apply request applies.
         version by then (pull again, or push --force replaces it).
         --force of pull replaces files here; --force of push, the
         hub's version
+  minosctl describe convert --cluster-id ID --out DIR [--contract LINE]
+        write the cluster's description over base: generated to a new
+        directory: the cluster's agent reads the machines (config
+        imports must be allowed there), and the settings that differ
+        from Talos's defaults become the layers. It says what applying
+        it would change, which machines were not read, and which run
+        something else than was asked of them. Nothing is saved on the
+        hub: review the files, then push them; the push replaces the
+        version of the description read here and no later one. base:
+        imported ends in the next release
   minosctl describe delete --cluster-id ID --version N
         delete the description on the hub, the version N you read and
         no later one. Nothing in the cluster changes; the intent stays
@@ -99,6 +109,8 @@ func runDescribe(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		return runDescribePlan(ctx, args[1:], stdout, stderr)
 	case "pull":
 		return runDescribePull(ctx, args[1:], stdout, stderr)
+	case "convert":
+		return runDescribeConvert(ctx, args[1:], stdout, stderr)
 	case "push":
 		return runDescribePush(ctx, args[1:], stdout, stderr)
 	case "delete":

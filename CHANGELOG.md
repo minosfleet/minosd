@@ -102,9 +102,14 @@ Each release upgrades in place from the previous one. Every version has
   pull`, the console's download) is a description over `base: generated` with
   the machines they cover. Before, it left them out. `spec.endpoint` is needed
   by `render` alone.
+- `minosctl describe convert` writes a cluster's description over `base:
+  generated` from a read of its machines, to a new directory: review it, then
+  push. `base: imported` ends in the next release; `plan` and `push` say so.
 
 ### Upgrade notes
 
+- A description over `base: imported` still works in this release. Convert it
+  before the next one (`minosctl describe convert`).
 - A machine an earlier agent left at `tryPending` stays so until it is
   rebooted or its own configuration is applied with `--mode no-reboot`.
 - The reason a machine was not compared needs the agent of this release; an

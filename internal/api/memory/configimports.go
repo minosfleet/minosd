@@ -289,6 +289,38 @@ func (s *Server) GetConfigImportProposal(_ context.Context, req server.GetConfig
 	return server.GetConfigImportProposal200JSONResponse(view), nil
 }
 
+// GetConfigImportDescription gives the settings an import proposes as
+// description files, as the hub does.
+func (s *Server) GetConfigImportDescription(_ context.Context, req server.GetConfigImportDescriptionRequestObject) (server.GetConfigImportDescriptionResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ci, ok := s.configImportOf(req.ClusterId, req.Id)
+	if !ok {
+		return server.GetConfigImportDescription404ApplicationProblemPlusJSONResponse(problem(404, "no such config import")), nil
+	}
+	if c := conflictOf(ci); c != nil {
+		return server.GetConfigImportDescription409ApplicationProblemPlusJSONResponse(*c), nil
+	}
+	view, _, err := intent.ProposeSettingsImport(ci.view.Id, ci.view.ClusterId, *ci.view.ReadAt, *ci.reading)
+	if err != nil {
+		return nil, err
+	}
+	var version int64
+	if in, has := s.intents[req.ClusterId]; has {
+		version = in.Version
+	}
+	ex, err := intent.ExportOfImport(s.clusters[req.ClusterId].Name, view, version, s.clusterMachines(req.ClusterId))
+	switch {
+	case errors.Is(err, intent.ErrNoVersions):
+		return server.GetConfigImportDescription409ApplicationProblemPlusJSONResponse(configImportProblem(err.Error(), server.ConfigImportConflictNoVersions)), nil
+	case errors.Is(err, intent.ErrNoSettings):
+		return server.GetConfigImportDescription409ApplicationProblemPlusJSONResponse(configImportProblem(err.Error(), server.ConfigImportConflictSettingsNotReady)), nil
+	case err != nil:
+		return nil, err
+	}
+	return server.GetConfigImportDescription200JSONResponse(exportView(ex)), nil
+}
+
 // SaveConfigImport saves an import's proposal whole as the cluster's
 // intent in the whole form.
 func (s *Server) SaveConfigImport(_ context.Context, req server.SaveConfigImportRequestObject) (server.SaveConfigImportResponseObject, error) {

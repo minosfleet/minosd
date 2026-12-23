@@ -40,6 +40,60 @@ func (s *Server) GetClusterDescriptionExport(ctx context.Context, req server.Get
 	return server.GetClusterDescriptionExport200JSONResponse(body), nil
 }
 
+// GetConfigImportDescription gives the settings an import proposes as
+// description files: only operators and admins read an import, so the texts
+// are always there. Nothing is stored.
+func (s *Server) GetConfigImportDescription(ctx context.Context, req server.GetConfigImportDescriptionRequestObject) (server.GetConfigImportDescriptionResponseObject, error) {
+	var (
+		row      store.ConfigImport
+		found    bool
+		conflict *server.ConfigImportProblem
+		name     string
+		version  int64
+		machines []server.Machine
+	)
+	err := s.store.Read(ctx, func(q store.Queries) (err error) {
+		row, found, conflict, err = s.readyImport(ctx, q, req.ClusterId, req.Id)
+		if err != nil || !found || conflict != nil {
+			return err
+		}
+		c, err := q.GetCluster(ctx, req.ClusterId)
+		if err != nil {
+			return err
+		}
+		name = c.Name
+		if cur, has, err := getIntent(ctx, q, req.ClusterId); err != nil {
+			return err
+		} else if has {
+			version = cur.Version
+		}
+		machines, err = clusterMachines(ctx, q, req.ClusterId)
+		return err
+	})
+	switch {
+	case err != nil:
+		return nil, err
+	case !found:
+		return server.GetConfigImportDescription404ApplicationProblemPlusJSONResponse(problem(404, "no such config import")), nil
+	case conflict != nil:
+		return server.GetConfigImportDescription409ApplicationProblemPlusJSONResponse(*conflict), nil
+	}
+	p, err := proposeFrom(row, server.IntentFormSettings)
+	if err != nil {
+		return nil, err
+	}
+	ex, err := intent.ExportOfImport(name, p.view, version, machines)
+	switch {
+	case errors.Is(err, intent.ErrNoVersions):
+		return server.GetConfigImportDescription409ApplicationProblemPlusJSONResponse(configImportProblem(err.Error(), server.ConfigImportConflictNoVersions)), nil
+	case errors.Is(err, intent.ErrNoSettings):
+		return server.GetConfigImportDescription409ApplicationProblemPlusJSONResponse(configImportProblem(err.Error(), server.ConfigImportConflictSettingsNotReady)), nil
+	case err != nil:
+		return nil, err
+	}
+	return server.GetConfigImportDescription200JSONResponse(exportView(ex)), nil
+}
+
 // exportIn renders a cluster's intent as description files, in the
 // caller's transaction; found is false for no such cluster, and the error
 // intent.ErrNoVersions when the machines report no released versions.

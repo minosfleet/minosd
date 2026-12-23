@@ -34,9 +34,14 @@ func (s *Server) GetClusterDescriptionExport(_ context.Context, req server.GetCl
 	if err != nil {
 		return nil, err
 	}
+	return server.GetClusterDescriptionExport200JSONResponse(exportView(ex)), nil
+}
+
+// exportView is an export as the API answers it.
+func exportView(ex intent.Export) server.DescriptionExport {
 	v := server.DescriptionExport{File: intent.ExportFile, Files: ex.Files, Omitted: ex.Omitted, Partial: len(ex.Omitted) > 0}
 	if ex.IntentVersion > 0 {
 		v.IntentVersion = &ex.IntentVersion
 	}
-	return server.GetClusterDescriptionExport200JSONResponse(v), nil
+	return v
 }

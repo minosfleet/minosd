@@ -52,6 +52,40 @@ type Export struct {
 // API lists them, Matched given for a match layer; their order is the
 // order they take effect, whatever order they come in.
 func ExportOf(name string, in *server.ClusterIntent, layers []server.IntentLayer, machines []server.Machine) (Export, error) {
+	from := "Exported by the hub from the cluster's intent"
+	if in != nil && in.Version > 0 {
+		from += fmt.Sprintf(", version %d", in.Version)
+	}
+	return exportFrom(from, name, in, layers, machines)
+}
+
+// ErrNoSettings is returned for an import whose read gives no settings, or
+// some this hub refuses: the proposal says which.
+var ErrNoSettings = errors.New("the read gives no settings to describe: the proposal in the settings form says why")
+
+// ExportOfImport renders the settings an import proposes (its proposal in
+// that form) as the export of an intent of those settings would be: over a
+// generated base, with the machines read. version is the intent's version a
+// push replaces; 0 when there is none.
+func ExportOfImport(name string, p server.ConfigImportProposal, version int64, machines []server.Machine) (Export, error) {
+	if p.Form != server.IntentFormSettings || p.Contract == nil || p.Settings == nil || p.Settings.State != server.ConfigImportSettingsReady || len(p.RefusedParts) > 0 {
+		return Export{}, ErrNoSettings
+	}
+	in := &server.ClusterIntent{Version: version, Form: p.Form, Contract: p.Contract, MachineIds: &p.MachineIds}
+	var layers []server.IntentLayer
+	for i, part := range p.Parts {
+		text := part.Patches
+		if part.Target == nil {
+			in.Patches = &text
+			continue
+		}
+		layers = append(layers, server.IntentLayer{Id: fmt.Sprintf("part-%d", i), Target: *part.Target, Patches: &text, Position: int32(i)})
+	}
+	return exportFrom("Written by the hub from its read of the machines at "+p.ReadAt.UTC().Format("2006-01-02 15:04 UTC"), name, in, layers, machines)
+}
+
+// exportFrom is the export, its first line saying what it is made from.
+func exportFrom(from, name string, in *server.ClusterIntent, layers []server.IntentLayer, machines []server.Machine) (Export, error) {
 	var out Export
 	talos, kube := newest(machines)
 	if talos == "" || kube == "" {
@@ -200,11 +234,7 @@ func ExportOf(name string, in *server.ClusterIntent, layers []server.IntentLayer
 		}
 	}
 
-	head := "# Exported by the hub from the cluster's intent"
-	if out.IntentVersion > 0 {
-		head += fmt.Sprintf(", version %d", out.IntentVersion)
-	}
-	head += ". Review it before you push.\n"
+	head := "# " + from + ". Review it before you push.\n"
 	if len(out.Omitted) > 0 {
 		head += "# Partial: what was left out is listed in the export's answer.\n"
 	}

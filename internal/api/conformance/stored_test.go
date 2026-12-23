@@ -869,7 +869,8 @@ func (s *storedHub) ReadConfigImport(id string, machines []intent.ImportMachine,
 	}
 	var reads []*linkv1alpha1.ConfigImportMachine
 	for _, m := range machines {
-		r := &linkv1alpha1.ConfigImportMachine{Machine: addrs[m.ID], Role: m.Role, Text: m.Text}
+		r := &linkv1alpha1.ConfigImportMachine{Machine: addrs[m.ID], Role: m.Role, Text: m.Text,
+			Settings: m.Settings, Contract: m.Contract, SettingsReason: m.SettingsReason}
 		for _, p := range m.OwnedByUpgrades {
 			r.OwnedByUpgrades = append(r.OwnedByUpgrades, &linkv1alpha1.ConfigImportPath{Document: p.Document, Path: p.Path})
 		}

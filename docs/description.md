@@ -105,8 +105,7 @@ minosctl describe plan -f cluster.yaml --cluster-id ID
 `plan` only reads from the hub. It lists the files a push would add,
 change or remove. For Talos and Kubernetes it says whether the file's
 version is what the cluster runs, an upgrade, or older than the newest
-version the machines report (or the hub's last finished upgrade, when
-that is newer). Older exits 1 unless `versions.allowDowngrade` is true,
+reported or last upgraded to. Older exits 1 unless `versions.allowDowngrade` is true,
 so a file nobody updated after an upgrade fails in CI.
 With `--detailed-exitcode` it exits 2 when there is a change to make.
 
@@ -130,18 +129,16 @@ Both keep the version and each file's SHA-256 in
 then is refused (pull again, or `--force`). So is a pull that would
 replace a file edited since, or write into a directory that holds files
 and no such record (hidden entries aside); `pull --force`
-replaces them. A layer file the description no longer names is removed
-when unedited; edited, it is named, and kept under `--force`. A pull refuses two
-paths the file system takes for one.
+replaces them. A layer file no longer named is removed when unedited,
+else kept.
 Keep that file out of git (`.gitignore`): committed, it makes a CI's
 next push refuse. A CI pushes with `--force`.
 Only the cluster's operators and admins read the files.
 
 A cluster with an intent and no description starts from `pull`: it
 writes the hub's export of the intent.
-Its text becomes a layer `to: all`, its role layers `to: role`, a
-machine's layer `to: machine`. Each machine is matched
-by host name, or by address where the name is hidden or ambiguous;
+Each machine is matched
+by host name, or by address where that is hidden or ambiguous;
 the versions are the newest they run. Settings are exported over
 `base: generated` with the machines they cover, any other intent over
 `imported`. What the format cannot say (the whole form, labels layers,
@@ -149,9 +146,15 @@ removals) is listed. Review it, then push
 with `--replace-intent`: it replaces only the version pulled (in
 `.minosd-description.json`; `--force`: any).
 
-In the console, a described cluster's Configuration page shows its
-machines and layers in the file's order and offers its files, or the
-export, as one archive.
+The console's Configuration page shows the machines and layers and
+offers the files, or the export, as one archive.
+
+`base: imported` ends in the next release. `minosctl describe convert
+--cluster-id ID --out new/` has the agent read the machines and writes
+the description over `base: generated`: what differs from Talos's
+defaults, as layers. It says what a push would change, and which
+machines were not read or run something else than was asked. Groups,
+variables and comments are not carried over. Review it, then push.
 
 With `base: imported`, each push makes the intent's next version: role layers for
 `to: all` and `to: role`, which reach every machine of the cluster of
@@ -159,7 +162,7 @@ that role, listed in the file or not; a layer for each member of a
 group and for each machine, matched in the cluster by its key; in the
 order above. A machine's own or group layer reaches it only with the
 `role` the file gives; else no apply is made, and `describe plan` says
-so. A machine with neither layer is not compared with its role. The first push over an intent written
+so. The first push over an intent written
 apart needs `--replace-intent`. While a description is kept, only a push
 changes the intent; its other writes are refused until the description
 is deleted (the card's "Delete the description…", or `minosctl describe

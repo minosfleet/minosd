@@ -352,7 +352,7 @@ model ConfigImportCheckMachine {
 }
 
 /** Why a config import cannot be read as a proposal or saved (409). New values may be added. */
-@extension("x-enum-varnames", #["ConfigImportConflictNotReady", "ConfigImportConflictNotAvailable", "ConfigImportConflictRefusedParts", "ConfigImportConflictIntentChanged", "ConfigImportConflictNotWhole", "ConfigImportConflictNotCompared", "ConfigImportConflictMachineNotRead", "ConfigImportConflictMachineChanged", "ConfigImportConflictLineNotManaged", "ConfigImportConflictNotPreviewed", "ConfigImportConflictNotADifference", "ConfigImportConflictNotResolved", "ConfigImportConflictMachineCovered", "ConfigImportConflictDescribedCluster", "ConfigImportConflictTooLarge", "ConfigImportConflictSettingsNotReady", "ConfigImportConflictNotThisForm"])
+@extension("x-enum-varnames", #["ConfigImportConflictNotReady", "ConfigImportConflictNotAvailable", "ConfigImportConflictRefusedParts", "ConfigImportConflictIntentChanged", "ConfigImportConflictNotWhole", "ConfigImportConflictNotCompared", "ConfigImportConflictMachineNotRead", "ConfigImportConflictMachineChanged", "ConfigImportConflictLineNotManaged", "ConfigImportConflictNotPreviewed", "ConfigImportConflictNotADifference", "ConfigImportConflictNotResolved", "ConfigImportConflictMachineCovered", "ConfigImportConflictDescribedCluster", "ConfigImportConflictTooLarge", "ConfigImportConflictSettingsNotReady", "ConfigImportConflictNotThisForm", "ConfigImportConflictNoVersions"])
 enum ConfigImportConflict {
   /** The import is not ready yet. */
   notReady,
@@ -425,13 +425,16 @@ enum ConfigImportConflict {
   tooLarge,
 
   /**
-   * A save in the settings form: the read gives no settings to propose (a machine without settings,
+   * A save in the settings form, or a description: the read gives no settings to propose (a machine without settings,
    * or settings of different contracts); the proposal's settings says which.
    */
   settingsNotReady,
 
   /** The form asked for is neither whole nor settings: an import proposes those two. */
   notThisForm,
+
+  /** A description: no machine of the cluster reports a released Talos or kubelet version to name. */
+  noVersions,
 }
 
 /**
@@ -771,6 +774,26 @@ interface ConfigImports {
     | {
         @statusCode statusCode: 200;
         @body body: ConfigImportProposal;
+      }
+    | CommonErrors
+    | ProblemResponse<404>
+    | ConfigImportConflictResponse;
+
+  /**
+   * The settings the import proposes as the files of a cluster description over `base: generated`:
+   * the machines read, and the texts with their tags, as the export of a cluster whose intent is
+   * those settings. The way a described cluster moves from `base: imported`: its description alone
+   * writes its intent, so nothing is saved here; the files are reviewed and pushed. Made at each
+   * read; stores nothing. intentVersion is the version a push would replace. Operators and admins
+   * of the cluster.
+   */
+  @operationId("getConfigImportDescription")
+  @get
+  @route("/{id}/description")
+  description(...ClusterPath, @path id: string):
+    | {
+        @statusCode statusCode: 200;
+        @body body: DescriptionExport;
       }
     | CommonErrors
     | ProblemResponse<404>

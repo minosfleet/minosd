@@ -1828,6 +1828,78 @@ paths:
                 $ref: '#/components/schemas/Problem'
       tags:
         - Config imports
+  /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/description:
+    get:
+      operationId: getConfigImportDescription
+      description: |-
+        The settings the import proposes as the files of a cluster description over `base: generated`:
+        the machines read, and the texts with their tags, as the export of a cluster whose intent is
+        those settings. The way a described cluster moves from `base: imported`: its description alone
+        writes its intent, so nothing is saved here; the files are reviewed and pushed. Made at each
+        read; stores nothing. intentVersion is the version a push would replace. Operators and admins
+        of the cluster.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DescriptionExport'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ConfigImportProblem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Config imports
   /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/differences:
     get:
       operationId: getConfigImportDifferences
@@ -10830,6 +10902,7 @@ components:
         - tooLarge
         - settingsNotReady
         - notThisForm
+        - noVersions
       description: Why a config import cannot be read as a proposal or saved (409). New values may be added.
       x-enum-varnames:
         - ConfigImportConflictNotReady
@@ -10849,6 +10922,7 @@ components:
         - ConfigImportConflictTooLarge
         - ConfigImportConflictSettingsNotReady
         - ConfigImportConflictNotThisForm
+        - ConfigImportConflictNoVersions
     ConfigImportContractSize:
       type: object
       required:

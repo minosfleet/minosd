@@ -135,6 +135,7 @@ var rules = map[string]rule{
 	"getConfigImport":            {role: Operator, where: onCluster, param: "clusterId"},
 	"deleteConfigImport":         {role: Operator, where: onCluster, param: "clusterId"},
 	"getConfigImportProposal":    {role: Operator, where: onCluster, param: "clusterId"},
+	"getConfigImportDescription": {role: Operator, where: onCluster, param: "clusterId"},
 	"getConfigImportPreview":     {role: Operator, where: onCluster, param: "clusterId"},
 	"getConfigImportDifferences": {role: Operator, where: onCluster, param: "clusterId"},
 	"planConfigImportResolution": {role: Operator, where: onCluster, param: "clusterId"},

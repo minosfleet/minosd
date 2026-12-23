@@ -25,8 +25,13 @@ import (
 // whose agent reported settings without the old fields.
 func intentHub(t *testing.T) (url, caFile, empty, onLine string) {
 	t.Helper()
+	return intentHubOn(t, memory.New(time.Millisecond))
+}
+
+// intentHubOn is intentHub over a server the test holds.
+func intentHubOn(t *testing.T, srv *memory.Server) (url, caFile, empty, onLine string) {
+	t.Helper()
 	ctx := context.Background()
-	srv := memory.New(time.Millisecond)
 	authenticate := func(_ context.Context, in *openapi3filter.AuthenticationInput) error {
 		if in.RequestValidationInput.Request.Header.Get("Authorization") == "Bearer "+goodToken {
 			return nil

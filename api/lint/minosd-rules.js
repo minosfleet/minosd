@@ -523,6 +523,8 @@ const NOT_A_LIST = [
   'getIntentImportProposal',
   // The intent a config import proposes: one object per import.
   'getConfigImportProposal',
+  // The same as the files of a description: one object per import.
+  'getConfigImportDescription',
   // What an apply would change on one machine an import read: one object
   // per import and machine, made at each read.
   'getConfigImportPreview',

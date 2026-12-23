@@ -1055,6 +1055,7 @@ const (
 	ConfigImportConflictMachineChanged   ConfigImportConflict = "machineChanged"
 	ConfigImportConflictMachineCovered   ConfigImportConflict = "machineCovered"
 	ConfigImportConflictMachineNotRead   ConfigImportConflict = "machineNotRead"
+	ConfigImportConflictNoVersions       ConfigImportConflict = "noVersions"
 	ConfigImportConflictNotADifference   ConfigImportConflict = "notADifference"
 	ConfigImportConflictNotAvailable     ConfigImportConflict = "notAvailable"
 	ConfigImportConflictNotCompared      ConfigImportConflict = "notCompared"
@@ -1082,6 +1083,8 @@ func (e ConfigImportConflict) Valid() bool {
 	case ConfigImportConflictMachineCovered:
 		return true
 	case ConfigImportConflictMachineNotRead:
+		return true
+	case ConfigImportConflictNoVersions:
 		return true
 	case ConfigImportConflictNotADifference:
 		return true
@@ -10228,6 +10231,16 @@ type ClientInterface interface {
 	// Read one import.
 	GetConfigImport(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetConfigImportDescription performs a GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/description (the `GetConfigImportDescription` operationId) request.
+	//
+	// The settings the import proposes as the files of a cluster description over `base: generated`:
+	// the machines read, and the texts with their tags, as the export of a cluster whose intent is
+	// those settings. The way a described cluster moves from `base: imported`: its description alone
+	// writes its intent, so nothing is saved here; the files are reviewed and pushed. Made at each
+	// read; stores nothing. intentVersion is the version a push would replace. Operators and admins
+	// of the cluster.
+	GetConfigImportDescription(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetConfigImportDifferences performs a GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/differences (the `GetConfigImportDifferences` operationId) request.
 	//
 	// The differences of the import's read against the intent's current version, per path with the
@@ -11715,6 +11728,26 @@ func (c *Client) DeleteConfigImport(ctx context.Context, clusterId string, id st
 // Read one import.
 func (c *Client) GetConfigImport(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetConfigImportRequest(c.Server, clusterId, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetConfigImportDescription performs a GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/description (the `GetConfigImportDescription` operationId) request.
+//
+// The settings the import proposes as the files of a cluster description over `base: generated`:
+// the machines read, and the texts with their tags, as the export of a cluster whose intent is
+// those settings. The way a described cluster moves from `base: imported`: its description alone
+// writes its intent, so nothing is saved here; the files are reviewed and pushed. Made at each
+// read; stores nothing. intentVersion is the version a push would replace. Operators and admins
+// of the cluster.
+func (c *Client) GetConfigImportDescription(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetConfigImportDescriptionRequest(c.Server, clusterId, id)
 	if err != nil {
 		return nil, err
 	}
@@ -15573,6 +15606,47 @@ func NewGetConfigImportRequest(server string, clusterId string, id string) (*htt
 	}
 
 	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/config-imports/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetConfigImportDescriptionRequest constructs an http.Request for the GetConfigImportDescription method
+func NewGetConfigImportDescriptionRequest(server string, clusterId string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/config-imports/%s/description", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -20827,6 +20901,18 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetConfigImportWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*GetConfigImportResponse, error)
 
+	// GetConfigImportDescriptionWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/description (the `GetConfigImportDescription` operationId) request.
+	//
+	// The settings the import proposes as the files of a cluster description over `base: generated`:
+	// the machines read, and the texts with their tags, as the export of a cluster whose intent is
+	// those settings. The way a described cluster moves from `base: imported`: its description alone
+	// writes its intent, so nothing is saved here; the files are reviewed and pushed. Made at each
+	// read; stores nothing. intentVersion is the version a push would replace. Operators and admins
+	// of the cluster.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetConfigImportDescriptionWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*GetConfigImportDescriptionResponse, error)
+
 	// GetConfigImportDifferencesWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/differences (the `GetConfigImportDifferences` operationId) request.
 	//
 	// The differences of the import's read against the intent's current version, per path with the
@@ -24116,6 +24202,96 @@ func (r GetConfigImportResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetConfigImportResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetConfigImportDescriptionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DescriptionExport
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *ConfigImportProblem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetConfigImportDescriptionResponse) GetJSON200() *DescriptionExport {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r GetConfigImportDescriptionResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetConfigImportDescriptionResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r GetConfigImportDescriptionResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r GetConfigImportDescriptionResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r GetConfigImportDescriptionResponse) GetApplicationproblemJSON409() *ConfigImportProblem {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r GetConfigImportDescriptionResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r GetConfigImportDescriptionResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetConfigImportDescriptionResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetConfigImportDescriptionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetConfigImportDescriptionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetConfigImportDescriptionResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -32070,6 +32246,24 @@ func (c *ClientWithResponses) GetConfigImportWithResponse(ctx context.Context, c
 	return ParseGetConfigImportResponse(rsp)
 }
 
+// GetConfigImportDescriptionWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/description (the `GetConfigImportDescription` operationId) request.
+//
+// The settings the import proposes as the files of a cluster description over `base: generated`:
+// the machines read, and the texts with their tags, as the export of a cluster whose intent is
+// those settings. The way a described cluster moves from `base: imported`: its description alone
+// writes its intent, so nothing is saved here; the files are reviewed and pushed. Made at each
+// read; stores nothing. intentVersion is the version a push would replace. Operators and admins
+// of the cluster.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetConfigImportDescriptionWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*GetConfigImportDescriptionResponse, error) {
+	rsp, err := c.GetConfigImportDescription(ctx, clusterId, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetConfigImportDescriptionResponse(rsp)
+}
+
 // GetConfigImportDifferencesWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/differences (the `GetConfigImportDifferences` operationId) request.
 //
 // The differences of the import's read against the intent's current version, per path with the
@@ -35683,6 +35877,81 @@ func ParseGetConfigImportResponse(rsp *http.Response) (*GetConfigImportResponse,
 			return nil, err
 		}
 		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetConfigImportDescriptionResponse parses an HTTP response from a GetConfigImportDescriptionWithResponse call
+func ParseGetConfigImportDescriptionResponse(rsp *http.Response) (*GetConfigImportDescriptionResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetConfigImportDescriptionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DescriptionExport
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ConfigImportProblem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest Problem
