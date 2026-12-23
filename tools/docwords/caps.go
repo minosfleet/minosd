@@ -14,7 +14,7 @@ var Caps = map[string]int{
 	"deploy/helm/minosd/README.md":               1650,  // 1361 words
 	"docs/adr/README.md":                         5200,  // 4619 words at ADR 0212; an index, one row per record, about 22 words a row: it grows with the records, raised by rows, not by trimming them
 	"docs/agent.md":                              50,    // 8 words
-	"docs/attach.md":                             2450,  // 1981 words; raised for the Nodes right and its detach command
+	"docs/attach.md":                             2490,  // 2480 words; raised for the Nodes right and its detach command, then for attaching to the same record again
 	"docs/brand/README.md":                       300,   // 246 words
 	"docs/dependencies.md":                       2650,  // 2181 words
 	"docs/description.md":                        1700,  // the cluster description, push, pull and plan, how a push becomes the intent, the export, the console, who leads, taking the writer's version, and what a pull does to files edited here

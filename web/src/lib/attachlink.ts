@@ -65,7 +65,7 @@ export function addState(p: { cluster: Pick<Cluster, "attachment"> | undefined; 
 export function linkRefusal(status: number): string {
   switch (status) {
     case 409:
-      return "Its agent is bound to the hub: remove it first.";
+      return "Its agent is bound to the hub: detach it first. Detached already? The hub missed the goodbye: use minosctl attach with a join token.";
     case 422:
       return "This hub serves no attach links: use minosctl attach.";
     case 404:

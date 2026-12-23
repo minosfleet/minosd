@@ -799,7 +799,10 @@ interface AttachLinks {
    * revokes that link and creates another. A hub that was not given the agent's image, the link's
    * public address or its link CA cannot serve a manifest and answers 422. A cluster whose agent is
    * bound to the hub gets 409: the link's join token would replace that agent, so the cluster is
-   * detached first. A new link revokes the cluster's links that were not fetched.
+   * detached first. A cluster whose agent said goodbye (state detached) gets a link: it is attached
+   * to the same record again, with the configuration and the history it holds. Should that agent be
+   * back before the token of the link is used, the hub refuses the token. A new link revokes the
+   * cluster's links that were not fetched.
    */
   @operationId("createAttachLink")
   @post
@@ -831,7 +834,8 @@ interface AttachLinks {
 
   /**
    * Revoke an attach link: a later fetch gets 404. A join token the link already issued is not
-   * revoked with it. Revoking one that does not exist, also a second time, gives 404.
+   * revoked with it: it stays good until it expires, and is then like one created by hand, which
+   * replaces an agent that is bound. Revoking one that does not exist, also a second time, gives 404.
    */
   @operationId("deleteAttachLink")
   @delete

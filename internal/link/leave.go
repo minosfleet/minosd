@@ -13,9 +13,10 @@ import (
 
 // Leave is the agent's goodbye (docs/design/README-link-protocol.md, "Leave"):
 // the agent saw its own Deployment being deleted and ends its session before
-// it goes. It is a courtesy and never a mechanism: nothing waits for it, and
-// a goodbye that is lost leaves the session to end by its timeout, as it
-// always could.
+// it goes. It is a courtesy: nothing waits for it, and a goodbye that is lost
+// leaves the session to end by its timeout, as it always could. One thing
+// reads it: a cluster whose agent said goodbye may get an attach link
+// (jointoken.AgentBound); after a lost one it is attached with a join token.
 //
 // It is held against the record as a chunk is (H2.0 to H2.2): only the
 // active session of the active binding may end itself, and any other is

@@ -927,7 +927,7 @@ func (a *Agent) enrol(ctx context.Context) time.Duration {
 	case errors.Is(err, linkclient.ErrJoinRefused), errors.Is(err, linkclient.ErrJoinTokenForm):
 		a.tried = stamp
 		// Why the agent stopped before stays in what it says.
-		refused := "the hub refused the join token in the agent's file: it is unknown, used, expired or revoked"
+		refused := "the hub refused the join token in the agent's file: it is unknown, used, expired or revoked, or an attach link issued it and another agent of the cluster is bound to the hub"
 		if errors.Is(err, linkclient.ErrJoinTokenForm) {
 			refused = "the agent's join token file does not hold a join token as the hub gives it, so it was not sent"
 		}
