@@ -50,6 +50,12 @@ Each release upgrades in place from the previous one. Every version has
   as a secret; before, the whole document was. Talos takes a client certificate
   only with its key, so in an intent of patches it stays with `talosctl`.
 
+### Dependencies
+
+- Talos machinery v1.14.7 (the client library; `minosctl version` shows it),
+  the Kubernetes client v0.37.3, go-oidc v3.22.0, SQLite driver v1.64.0,
+  oapi-codegen runtime v1.10.0, `golang.org/x/mod` and `sys`.
+
 ### Upgrade notes
 
 - A machine an earlier agent left at `tryPending` stays so until it is
