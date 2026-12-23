@@ -54,6 +54,7 @@ const (
 	refreshDropped                          // nothing to do any more (no ID token, superseded)
 	refreshForgotten                        // an online refresh token was refused: only it is forgotten
 	refreshDropPending                      // refused, and the drop is not stored yet
+	refreshOlder                            // the token of an older sign-in was refused: only it is forgotten
 )
 
 // dropTimeout bounds the store write that records a refusal: its own time,
@@ -158,6 +159,8 @@ func (s *SignIn) runRefresh(p *heldPerson, gen uint64, refresh string, f *groups
 		s.svc.log.WarnContext(ctx, "groups: the identity provider refused to renew the sign-in ("+why+"), and dropping the person's groups and sessions could not be stored; it is tried again at their next request", args...)
 	case refreshForgotten:
 		s.svc.log.InfoContext(ctx, "groups: the identity provider refused to renew the sign-in ("+why+"); the hub stops reading the groups again, and they count until their maximum age", args...)
+	case refreshOlder:
+		s.svc.log.InfoContext(ctx, "groups: the identity provider refused to renew an earlier sign-in ("+why+"); the person has signed in again since through another replica, so their sessions and groups stay", args...)
 	case refreshDropped:
 		if why != "" {
 			s.svc.log.WarnContext(ctx, "groups: "+why+"; the groups the hub has stay, bounded by their maximum age", args...)
@@ -329,14 +332,18 @@ func (t *providerTokens) current(p *heldPerson, gen uint64) bool {
 // believed and their sessions end, so that whoever is behind them signs in
 // again and the provider decides afresh. Tokens of the person stay, with the
 // grants of the role bindings that name the person. Nothing is done when a
-// sign-in has come since the refresh started.
+// sign-in has come since the refresh started, here or through another replica
+// of the hub (the store then has a newer one than the refused token is of):
+// the provider's newest word is that sign-in, and only the refused token is
+// forgotten.
 func (s *SignIn) dropGroups(p *heldPerson, gen uint64, why string, args []any) (refreshResult, string, []any) {
 	ctx, cancel := context.WithTimeout(context.Background(), dropTimeout)
 	defer cancel()
 	var ended int64
-	superseded := false
+	superseded, elsewhere := false, false
+	signedIn := s.mem.signInOf(p)
 	err := s.svc.store.Write(ctx, func(q store.Queries) error {
-		ended = 0
+		ended, elsewhere = 0, false
 		if superseded = !s.mem.current(p, gen); superseded {
 			return nil
 		}
@@ -348,6 +355,9 @@ func (s *SignIn) dropGroups(p *heldPerson, gen uint64, why string, args []any) (
 			return err
 		}
 		if u.Subject != p.subject {
+			return nil
+		}
+		if elsewhere = u.LastSignInAt.Int64 > signedIn; elsewhere {
 			return nil
 		}
 		u.GroupsReadAt.Valid, u.GroupsReadAt.Int64 = false, 0
@@ -373,6 +383,10 @@ func (s *SignIn) dropGroups(p *heldPerson, gen uint64, why string, args []any) (
 	}
 	if superseded {
 		return refreshDropped, "", nil
+	}
+	if elsewhere {
+		s.mem.forgetRefreshIfCurrent(p, gen)
+		return refreshOlder, why, args
 	}
 	s.mem.forgetIfCurrent(p, gen)
 	s.events.Publish(server.ResourceKindUser, p.userID, server.Updated, "")

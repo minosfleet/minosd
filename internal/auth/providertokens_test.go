@@ -26,15 +26,15 @@ func TestProviderTokensAreBounded(t *testing.T) {
 	}
 	revoked := 0
 	m.letGo = func(string) { revoked++ }
-	m.putRefresh("us-a", "a", strings.Repeat("r", maxRefreshLen+1), true)
+	m.putRefresh("us-a", "a", strings.Repeat("r", maxRefreshLen+1), true, 1)
 	if p := m.people["us-a"]; p != nil && p.refresh != "" || revoked != 1 {
 		t.Errorf("a refresh token over the size bound is kept, or not let go: %d let go", revoked)
 	}
-	m.putRefresh("us-a", "a", strings.Repeat("r", maxRefreshLen+1), false)
+	m.putRefresh("us-a", "a", strings.Repeat("r", maxRefreshLen+1), false, 1)
 	if revoked != 1 {
 		t.Error("an online refresh token over the size bound is let go to be revoked")
 	}
-	m.putRefresh("us-a", "a", "refresh-a", true)
+	m.putRefresh("us-a", "a", "refresh-a", true, 1)
 	m.letGoUnheld("refresh-a", true)
 	if revoked != 1 {
 		t.Error("the refresh token a person holds is let go, because a failed sign-in was given the same one")
@@ -43,7 +43,7 @@ func TestProviderTokensAreBounded(t *testing.T) {
 		t.Error("the refresh token of a failed sign-in is not let go")
 	}
 	m.letGo = nil
-	m.putRefresh("us-a", "a", "", true)
+	m.putRefresh("us-a", "a", "", true, 1)
 
 	// One person signs in many times: the memory holds their newest few.
 	for i := range 1000 {
@@ -68,10 +68,10 @@ func TestOnePersonCannotEvictAnother(t *testing.T) {
 	m := newProviderTokens()
 	now := time.Now()
 	m.putSession("us-b", "b", "se-b", "hint-of-b", now.Add(time.Hour), now)
-	m.putRefresh("us-b", "b", "refresh-of-b", true)
+	m.putRefresh("us-b", "b", "refresh-of-b", true, 1)
 	for i := range maxHeldSessions + 10 {
 		m.putSession("us-a", "a", fmt.Sprintf("se-a%d", i), strings.Repeat("h", maxHintLen), now.Add(time.Hour), now)
-		m.putRefresh("us-a", "a", fmt.Sprintf("refresh-of-a-%d", i), true)
+		m.putRefresh("us-a", "a", fmt.Sprintf("refresh-of-a-%d", i), true, 1)
 	}
 	if p := m.people["us-b"]; p == nil || p.refresh != "refresh-of-b" {
 		t.Error("another person's refresh token is gone")
@@ -82,7 +82,7 @@ func TestOnePersonCannotEvictAnother(t *testing.T) {
 	// A person who signs in after the flood keeps their hint and their
 	// refresh token: the flood held only the newest few of its own.
 	m.putSession("us-c", "c", "se-c", strings.Repeat("c", maxHintLen), now.Add(time.Hour), now)
-	m.putRefresh("us-c", "c", "refresh-of-c", true)
+	m.putRefresh("us-c", "c", "refresh-of-c", true, 1)
 	if got := m.take("se-c"); got == "" {
 		t.Error("a person who signed in after another's flood of sign-ins has no hint")
 	}
@@ -109,11 +109,11 @@ func TestEndedSessionsFreeTheirEntries(t *testing.T) {
 		}
 	}
 
-	m.putRefresh("us-a", "a", "refresh-a", true)
+	m.putRefresh("us-a", "a", "refresh-a", true, 1)
 	m.putSession("us-c", "c", "se-c", "h", now.Add(time.Hour), now)
-	m.putRefresh("us-c", "c", "refresh-c", true)
-	m.putRefresh("us-d", "d", "refresh-d", true)
-	m.putRefresh("us-e", "e", "refresh-e", true)
+	m.putRefresh("us-c", "c", "refresh-c", true, 1)
+	m.putRefresh("us-d", "d", "refresh-d", true, 1)
+	m.putRefresh("us-e", "e", "refresh-e", true, 1)
 	gens := m.sweepTimes(now, time.Hour)
 	m.sweepApply(map[string]heldState{
 		"us-a": {gen: gens["us-a"], gone: true},  // disabled or deleted
