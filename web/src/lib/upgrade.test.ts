@@ -586,6 +586,38 @@ describe("the steps of a machine", () => {
     expect(machineState(m("a", true, "rebooting"), req("talos", [])).word).toBe("rebooting");
   });
 
+  // kube-proxy off, with no image named (a network plugin in its place): the
+  // agent has no field to move, so a control plane stays upgradingScheduler.
+  it("without a kube-proxy field one control plane at most is at work, and one past its scheduler waits for its kubelet", () => {
+    const [A, C, S, K, q, d] = ["upgradingApiServer", "upgradingControllerManager", "upgradingScheduler", "upgradingKubelet", "preparingKubelet", "done"];
+    const walk: [string[], string][] = [
+      [[A, A, A], "1:3 apiserver"],
+      [[C, A, A], "2:1 controller-manager"],
+      [[S, A, A], "2:1 scheduler"],
+      [[S, C, A], "2:2 controller-manager"],
+      [[S, S, A], "2:2 scheduler"],
+      [[S, S, C], "2:3 controller-manager"],
+      [[S, S, S], "2:3 scheduler"],
+      [[q, S, S], "3:1 kubelet"],
+      [[K, S, S], "3:1 kubelet"],
+      [[d, S, S], "3:"],
+      [[d, K, S], "3:2 kubelet"],
+      [[d, d, S], "3:"],
+      [[d, d, K], "3:3 kubelet"],
+    ];
+    for (const [states, at] of walk) {
+      const cps = states.map((s, n) => m(`cp-${n + 1}`, true, s));
+      const r = req("kubernetes", cps);
+      const now = cps.flatMap((cp, n) => machineChips(cp, r).filter((c) => c.state === "now").map((c) => `${n + 1} ${c.name}`));
+      expect(`${kubeRound(r)}:${now.join()}`, states.join(" ")).toBe(at);
+      expect(liveMachines(r).map((x) => x.machine), states.join(" ")).toEqual(now.map((x) => `cp-${x[0]}`));
+    }
+    const paused = req("kubernetes", [m("cp-1", true, S!), m("cp-2", true, S!)], { state: "paused" });
+    expect(liveMachines(paused)).toEqual([]);
+    // A worker at work: every control plane is behind it.
+    expect(liveMachines(req("kubernetes", [m("cp-1", true, S!), m("w-1", false, K!)])).map((x) => x.machine)).toEqual(["w-1"]);
+  });
+
   it("a request says no round where there is none: Talos, one control plane, nothing begun, all done, ended, an earlier agent's order", () => {
     const cps = (...states: string[]) => states.map((s, n) => m(`cp-${n + 1}`, true, s));
     const w = m("w-1", false, "upgradingKubelet");
