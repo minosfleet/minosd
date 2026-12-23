@@ -58,6 +58,45 @@ function show(path: string, c: QueryClient) {
 
 afterEach(() => vi.unstubAllGlobals());
 
+describe("clusters whose agent the hub has a newer release for", () => {
+  const image = `registry.example.test/minosd/minosd-agent:v0.3.0@sha256:${"d".repeat(64)}`;
+  const at = (id: string, agentVersion: string) => ({ ...cluster(id, {}), attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now, agentVersion } });
+  const fleet = (path: string, ...items: object[]) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request) => {
+        const p = new URL(String(url), location.origin).pathname.slice(api.length);
+        const body: Record<string, unknown> = { "/clusters": { items }, "/hub": { version: "v0.3.0" }, "/agent-images": { agentImage: image } };
+        return new Response(JSON.stringify(body[p] ?? { items: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }),
+    );
+    render(
+      <QueryClientProvider client={client()}>
+        <MemoryRouter initialEntries={[path]}>
+          <Overview />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  };
+
+  it("lead to the update from beneath their mode, and are counted among the versions", async () => {
+    fleet("/", at("cl-a", "v0.2.0"), at("cl-b", "v0.3.0"), at("cl-c", "v0.1.0"));
+    const links = await screen.findAllByRole("link", { name: /^update agent of / });
+    expect(links.map((l) => l.getAttribute("href"))).toEqual(["/clusters/cl-a/attachment", "/clusters/cl-c/attachment"]);
+    expect(links[0]?.getAttribute("title")).toBe("The agent is v0.2.0, the hub v0.3.0.");
+    expect(screen.getByRole("region", { name: "Versions" }).textContent).toContain("2 agents to update");
+  });
+
+  it("are not spoken of where every agent is of the hub's release", async () => {
+    fleet("/", at("cl-a", "v0.3.0"));
+    await screen.findByRole("table", { name: "Clusters" });
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).includes("/agent-images"))).toBe(true));
+    await act(async () => {});
+    expect(screen.queryByText("update agent")).toBeNull();
+    expect(screen.getByRole("region", { name: "Versions" }).textContent).not.toContain("to update");
+  });
+});
+
 describe("two alerts of one cluster about its intent", () => {
   it.each([
     ["the cluster's page", "/clusters/cl-a"],

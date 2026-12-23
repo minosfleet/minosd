@@ -22,7 +22,7 @@ import { VirtualTable, type Column } from "../table/VirtualTable";
 import { DATE_WIDTH, UTC_WIDTH } from "../table/widths";
 import "../styles/fleet.css";
 import { NoMatch } from "../ui/bits";
-import { clusterTint, KubernetesCell, LabelChips, ModeBox, ReadyCell, Reported, StateCell, TalosCell } from "../ui/clusterCells";
+import { clusterTint, KubernetesCell, LabelChips, ModeBox, ReadyCell, Reported, StateCell, TalosCell, useAgentBehind } from "../ui/clusterCells";
 import { PageHeader } from "../ui/page";
 import { RowMenu } from "../ui/menu";
 import { MidName } from "../ui/names";
@@ -219,6 +219,7 @@ export default function Clusters() {
       return n;
     });
 
+  const behind = useAgentBehind();
   const narrow = useSyncExternalStore(onNarrow, narrowNow);
   // Two lines a row: the state with what it rests on, ready with control
   // planes and workers beneath. The fixed widths leave Labels the rest; the
@@ -227,7 +228,7 @@ export default function Clusters() {
     () => [
       { id: "name", header: "Name", width: narrow ? "144px" : "160px", sort: "name", cell: (c) => <MidName name={c.name} /> },
       { id: "state", header: "State", width: narrow ? undefined : "210px", cell: (c) => <StateCell c={c} now={now} /> },
-      { id: "mode", header: "Mode", width: "92px", cell: (c) => <ModeBox c={c} /> },
+      { id: "mode", header: "Mode", width: "92px", cell: (c) => <ModeBox c={c} behind={behind(c)} /> },
       { id: "talos", header: "Talos", width: narrow ? "88px" : "100px", cell: (c) => <TalosCell c={c} now={now} /> },
       ...(narrow ? [] : [{ id: "kube", header: "Kubernetes", width: "112px", cell: (c: Cluster) => <KubernetesCell c={c} now={now} /> }]),
       { id: "ready", header: "Ready", width: narrow ? "72px" : "84px", align: "r", cell: (c) => <ReadyCell c={c} now={now} /> },
@@ -258,7 +259,7 @@ export default function Clusters() {
         ),
       },
     ],
-    [now, shown, setWizard, narrow, me.data],
+    [now, shown, setWizard, narrow, me.data, behind],
   );
 
   const mode = parsed.params?.mode?.length === 1 ? parsed.params.mode[0] : "";

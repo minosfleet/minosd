@@ -45,6 +45,7 @@ const shapes = {
   "unplug": <path d="M3 8H7M12 8H21M6 11V15L10 19H14M18 8V14M9 3V5M15 3V8M12 19V22M2 2L22 22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
   "terminal": <path d="M2 7L5 4H22V20H2ZM6 9L9 12L6 15M13 15H17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
   "scroll-text": <path d="M3 8V5L5 3H19L21 5V17M3 8H7V5L5 3M7 8V16M7 21H19L21 19V16H3V19L5 21H7M11 8H17M11 12H15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
+  "bot": <path d="M4 9H20V20H4ZM12 9V4M10 3H14M9 13V15.5M15 13V15.5M1.5 12.5V16M22.5 12.5V16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
   "circle-check": <path d="M7 2H17L22 7V17L17 22H7L2 17V7ZM7 12L10.5 15.5L17 9" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />,
   "triangle-alert": (
     <>

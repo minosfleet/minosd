@@ -483,9 +483,17 @@ export function pausesOf(r: Pick<UpgradeRequest, "pauseAfterEachStep" | "pauseAf
  * A control plane's kube-proxy step by its name: "" where kube-proxy is off
  * and no image is named (the request has nothing to move), the version alone
  * where it is off and one is named. An older agent does not say: the field.
+ * Nor does any agent of a machine it has not begun: kube-proxy, and no more.
  */
-function proxyStep(m: Pick<MachineUpgradeProgress, "kubeProxyOff"> | undefined): string {
-  return m?.kubeProxyOff === "noImage" ? "" : m?.kubeProxyOff === "versionOnly" ? "kube-proxy version" : "kube-proxy field";
+function proxyStep(m: (Pick<MachineUpgradeProgress, "kubeProxyOff"> & { state?: string }) | undefined): string {
+  switch (m?.kubeProxyOff) {
+    case "noImage":
+      return "";
+    case "versionOnly":
+      return "kube-proxy version";
+    default:
+      return m?.state === "pending" ? "kube-proxy" : "kube-proxy field";
+  }
 }
 
 /**
@@ -795,7 +803,7 @@ export function waitsForApiServers(m: MachineUpgradeProgress, r: Pick<UpgradeReq
 /** What the agent moves in each of its rounds over the control planes of a Kubernetes request (ADR 0126). */
 export function rounds(r: Pick<UpgradeRequest, "machines">): [string, string, string] {
   const steps = new Set(r.machines.filter((m) => m.controlPlane && m.state !== "notChosen" && m.state !== "alreadyAt").map(proxyStep));
-  const proxy = steps.has("kube-proxy field") ? ", kube-proxy" : steps.has("kube-proxy version") ? ", kube-proxy version" : "";
+  const proxy = steps.has("kube-proxy field") || steps.has("kube-proxy") ? ", kube-proxy" : steps.has("kube-proxy version") ? ", kube-proxy version" : "";
   return ["API servers", `controller manager, scheduler${proxy}`, "kubelets"];
 }
 

@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import ClusterAttachment from "../screens/ClusterAttachment";
 import { observeLine } from "./AgentUpdate";
-import { digest, repository, rollbackCommand, shortImage, updatable } from "../lib/agentupdate";
+import { agentBehind, before, digest, repository, rollbackCommand, shortImage, updatable } from "../lib/agentupdate";
 import type { AgentUpdate } from "../api/gen/minosd.schemas";
 
 const api = "/api/v1alpha1";
@@ -133,6 +133,45 @@ describe("the forms of an image", () => {
     expect(rollbackCommand(update({ state: "failed", reason: "noSignature" }), where, OLD)).toBeUndefined();
     expect(rollbackCommand(update({ state: "refused", reason: "noRight" }), where, OLD)).toBeUndefined();
     expect(rollbackCommand(update({ state: "done" }), where, OLD)).toBeUndefined();
+  });
+});
+
+describe("an agent behind the hub, as the lists of clusters say it", () => {
+  const images = { agentImage: OBSERVE, agentManageImage: NEW };
+  const a = { state: "connected", mode: "observe", agentVersion: "v0.2.0-alpha.9" } as const;
+  const words = "The agent is v0.2.0-alpha.9, the hub v0.2.0-alpha.21.";
+
+  it("orders releases by their numbers, a pre-release before its release", () => {
+    const up = ["v0.1.9", "v0.2.0-alpha.9", "v0.2.0-alpha.21", "v0.2.0-alpha.21-89-g36d44d68", "v0.2.0-alpha.22", "v0.2.0-rc.1", "v0.2.0", "v0.10.0"];
+    for (const [i, x] of up.entries()) {
+      expect(up.map((y) => before(x, y)), x).toEqual(up.map((_, j) => i < j));
+    }
+    expect(before("0.1.0", "v0.2.0")).toBe(true);
+    expect(before("dev", "v0.2.0")).toBe(false);
+    expect(before("v0.2.0", "dev")).toBe(false);
+  });
+
+  it("is said of a connected agent of an older release, in either mode", () => {
+    expect(agentBehind(a, images, "v0.2.0-alpha.21")).toBe(words);
+    expect(agentBehind({ ...a, mode: "manage", agentImage: OLD }, images, "v0.2.0-alpha.21")).toBe(words);
+    // One that says no image is judged by its version.
+    expect(agentBehind({ ...a, mode: "manage" }, images, "v0.2.0-alpha.21")).toBe(words);
+  });
+
+  it("is not said where there is nothing to update to, or another trouble comes first", () => {
+    const none = (over: object, imgs: object | undefined = images, hub: string | undefined = "v0.2.0-alpha.21") => expect(agentBehind({ ...a, ...over }, imgs, hub)).toBe("");
+    none({ agentVersion: "v0.2.0-alpha.21" });
+    none({ agentVersion: "v0.2.0-alpha.22" });
+    none({ agentVersion: undefined });
+    for (const state of ["pending", "stale", "disconnected", "detached"]) {
+      none({ state });
+    }
+    none({ mode: "manage", agentImage: NEW });
+    none({ mode: "manage", agentImage: OTHER });
+    none({}, {});
+    none({ mode: "manage" }, { agentImage: OBSERVE });
+    expect(agentBehind(a, undefined, "v0.2.0-alpha.21")).toBe("");
+    expect(agentBehind(a, images, undefined)).toBe("");
   });
 });
 

@@ -4,7 +4,7 @@
 // that is not the hub's, of the same repository; an agent that observes is
 // updated by running attach again, and the console says so.
 
-import type { AgentUpdate, AgentUpdateReason } from "../api/gen/minosd.schemas";
+import type { AgentImages, AgentUpdate, AgentUpdateReason, Attachment } from "../api/gen/minosd.schemas";
 import { CONTEXT, pathArg, type Where } from "./manage";
 
 /** The repository of a pinned image (registry and name, without tag and digest); "" for another form. */
@@ -39,6 +39,46 @@ export function updatable(agentImage: string | undefined, hubImage: string | und
   }
   const a = repository(agentImage);
   return a !== "" && a === repository(hubImage) && digest(agentImage) !== digest(hubImage);
+}
+
+/** A release or a build after one: three numbers, then what follows the dash. */
+const BUILD = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
+
+/** Whether version a is before b. Versions not of that form have no order: false. */
+export function before(a: string, b: string): boolean {
+  const x = BUILD.exec(a);
+  const y = BUILD.exec(b);
+  if (!x || !y) {
+    return false;
+  }
+  for (const i of [1, 2, 3]) {
+    const d = Number(x[i]) - Number(y[i]);
+    if (d) {
+      return d < 0;
+    }
+  }
+  // A pre-release is before its release; alpha.9 is before alpha.21.
+  return x[4] ? !y[4] || x[4].localeCompare(y[4], "en", { numeric: true }) < 0 : false;
+}
+
+/**
+ * What the lists of clusters say of an agent the hub has a newer release
+ * for, "" where there is nothing to update. Said only of an agent that is
+ * connected: one that is silent has another trouble first. An agent in the
+ * manage mode says its image, and is behind when the hub's is another of the
+ * same repository; one that observes, or of a release that says no image, is
+ * judged by its version alone. Where the update is done is on the
+ * attachment's page: by a button there, or by attach.
+ */
+export function agentBehind(a: Pick<Attachment, "state" | "mode" | "agentVersion" | "agentImage">, images: Pick<AgentImages, "agentImage" | "agentManageImage"> | undefined, hubVersion: string | undefined): string {
+  const image = a.mode === "manage" ? images?.agentManageImage : images?.agentImage;
+  if (a.state !== "connected" || !image || !a.agentVersion || !hubVersion || !before(a.agentVersion, hubVersion)) {
+    return "";
+  }
+  if (a.agentImage && !updatable(a.agentImage, image)) {
+    return "";
+  }
+  return `The agent is ${a.agentVersion}, the hub ${hubVersion}.`;
 }
 
 /** Whether an update is still open. */

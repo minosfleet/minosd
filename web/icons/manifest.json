@@ -94,6 +94,12 @@
       "file": "svg/scroll-text.svg",
       "symbol": "minos-scroll-text"
     },
+    "bot": {
+      "title": "Agent",
+      "group": "Cluster",
+      "file": "svg/bot.svg",
+      "symbol": "minos-bot"
+    },
     "circle-check": {
       "title": "OK",
       "group": "State",
