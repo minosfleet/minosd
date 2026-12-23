@@ -21,9 +21,13 @@ import (
 // all`, a role layer as `to: {role}`, a layer for one machine (by its id
 // or by keys the agent matched) as `to: {machine}`, every machine the hub
 // sees listed and matched by its host name, or its address when the name
-// did not leave the cluster in clear or is shared. What has no place in the format (the whole form, a labels layer,
-// removals, a text the hub now refuses, a layer whose machine cannot be
-// named) is left out and said, never guessed.
+// did not leave the cluster in clear or is shared. An intent of the
+// settings form is a description over a generated base: its contract, the
+// machines it covers and no other, and its texts with their tags; the
+// cluster's endpoint is not among what a hub knows, so none is named. What
+// has no place in the format (the whole form, a labels layer, removals, a
+// text the hub now refuses, a layer whose machine cannot be named) is left
+// out and said, never guessed.
 
 // ExportFile is the description file's path among an export's files.
 const ExportFile = "cluster.yaml"
@@ -64,11 +68,32 @@ func ExportOf(name string, in *server.ClusterIntent, layers []server.IntentLayer
 		out.Omitted = append(out.Omitted, v)
 	}
 
-	listed, names := exportMachines(machines, omit)
+	settings := in != nil && in.Form == server.IntentFormSettings
+	refuses, lists := refusesPatches, func(string) bool { return true }
+	gone := "is not one the hub sees in the cluster now, or has no name to export"
+	if settings {
+		refuses = func(text string) bool { return text != "" && CheckSettingsText(text) != nil }
+		gone = "is not one the settings cover and the hub sees in the cluster now, or has no name to export"
+		var covered []string
+		if in.MachineIds != nil {
+			covered = *in.MachineIds
+		}
+		lists = func(id string) bool { return slices.Contains(covered, id) }
+		if !slices.ContainsFunc(machines, func(m server.Machine) bool { return lists(m.Id) }) {
+			omit(server.ExportOmittedNoMachineCovered, "", "", "the settings cover no machine of the cluster, and a description over a generated base names each machine it covers")
+		}
+	}
+	listed, names := exportMachines(machines, lists, omit)
 	f := exportDoc{APIVersion: "minosd.io/v1alpha1", Kind: "Cluster"}
 	f.Metadata.Name = nameOf(name, "cluster")
 	f.Spec.Versions = exportVersions{Talos: talos, Kubernetes: kube, Contract: semver.MajorMinor(talos)}
 	f.Spec.Base = "imported"
+	if settings {
+		f.Spec.Base = "generated"
+		if in.Contract != nil {
+			f.Spec.Versions.Contract = "v" + string(*in.Contract)
+		}
+	}
 	f.Spec.Machines = listed
 
 	var texts []server.DescriptionFile
@@ -88,9 +113,6 @@ func ExportOf(name string, in *server.ClusterIntent, layers []server.IntentLayer
 		switch in.Form {
 		case server.IntentFormWhole:
 			omit(server.ExportOmittedWholeForm, "", "", "the intent is the machines' whole configuration; a description renders the patches form, so nothing of it is exported")
-			layers = nil
-		case server.IntentFormSettings:
-			omit(server.ExportOmittedWholeForm, "", "", "the intent is settings over Talos's base; a description renders the patches form, so nothing of it is exported")
 			layers = nil
 		default:
 			text := ""
@@ -167,13 +189,13 @@ func ExportOf(name string, in *server.ClusterIntent, layers []server.IntentLayer
 			if n, ok := names[id]; ok {
 				add(map[string]string{"machine": n}, "machines/"+n, text)
 			} else {
-				omit(server.ExportOmittedMachineGone, l.Id, "", "the machine the layer's keys matched is not one the hub sees in the cluster now, or has no name to export")
+				omit(server.ExportOmittedMachineGone, l.Id, "", "the machine the layer's keys matched "+gone)
 			}
 		default:
 			if n, ok := names[o.t.MachineID]; ok {
 				add(map[string]string{"machine": n}, "machines/"+n, text)
 			} else {
-				omit(server.ExportOmittedMachineGone, l.Id, "", "the layer's machine is not one the hub sees in the cluster now, or has no name to export")
+				omit(server.ExportOmittedMachineGone, l.Id, "", "the layer's machine "+gone)
 			}
 		}
 	}
@@ -185,6 +207,9 @@ func ExportOf(name string, in *server.ClusterIntent, layers []server.IntentLayer
 	head += ". Review it before you push.\n"
 	if len(out.Omitted) > 0 {
 		head += "# Partial: what was left out is listed in the export's answer.\n"
+	}
+	if settings {
+		head += "# Only the machines the settings cover are listed. Set spec.endpoint before you\n# render it: the hub does not know the cluster's endpoint, and a push needs none.\n"
 	}
 	doc, err := yaml.Marshal(&f)
 	if err != nil {
@@ -232,8 +257,8 @@ type (
 	}
 )
 
-// refuses says whether the hub refuses a text of the patches form.
-func refuses(text string) bool {
+// refusesPatches says whether the hub refuses a text of the patches form.
+func refusesPatches(text string) bool {
 	if text == "" {
 		return false
 	}
@@ -286,7 +311,9 @@ func nameOf(s, fallback string) string {
 // its host name, or by its address where the hub shows it by its address
 // (realHost) or the name is shared, also as another machine's first label;
 // names maps a machine's id to its name. A machine with neither is said.
-func exportMachines(machines []server.Machine, omit func(server.DescriptionExportOmission, string, string, string)) ([]exportMachine, map[string]string) {
+// Only the machines lists takes are listed; a name is shared also with one
+// that is not, since the agent matches among all.
+func exportMachines(machines []server.Machine, lists func(id string) bool, omit func(server.DescriptionExportOmission, string, string, string)) ([]exportMachine, map[string]string) {
 	hosts := map[string]int{}
 	for _, m := range machines {
 		// Counted without case: two names that differ only in it are
@@ -315,6 +342,9 @@ func exportMachines(machines []server.Machine, omit func(server.DescriptionExpor
 	names := map[string]string{}
 	taken := map[string]bool{}
 	for i, m := range sorted {
+		if !lists(m.Id) {
+			continue
+		}
 		match := map[string]string{}
 		if k, problem := machinekeys.Check(machinekeys.Keys{Hostname: m.Hostname}); realHost(m) && hosts[strings.ToLower(m.Hostname)] == 1 && problem == "" {
 			match["hostname"] = k.Hostname

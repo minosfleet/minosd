@@ -344,9 +344,9 @@ interface ClusterDescriptions {
  * detail for a value it does not know.
  */
 // The Go names say whose values they are.
-@extension("x-enum-varnames", #["ExportOmittedWholeForm", "ExportOmittedLabelsLayer", "ExportOmittedRemovals", "ExportOmittedRefusedText", "ExportOmittedMachineGone", "ExportOmittedMatchUnresolved", "ExportOmittedMachineWithoutKey"])
+@extension("x-enum-varnames", #["ExportOmittedWholeForm", "ExportOmittedLabelsLayer", "ExportOmittedRemovals", "ExportOmittedRefusedText", "ExportOmittedMachineGone", "ExportOmittedMatchUnresolved", "ExportOmittedMachineWithoutKey", "ExportOmittedNoMachineCovered"])
 enum DescriptionExportOmission {
-  /** The intent is the machines' whole configuration: a description renders the patches form. */
+  /** The intent is the machines' whole configuration, which a description does not hold. */
   wholeForm,
 
   /** A layer for node labels: a description has no group by labels yet. */
@@ -366,6 +366,9 @@ enum DescriptionExportOmission {
 
   /** A machine of the cluster with no host name and no address the hub could name it by. */
   machineWithoutKey,
+
+  /** Settings that cover no machine: a description over a generated base names those it covers. */
+  noMachineCovered,
 }
 
 /** One part of a cluster's intent that its export leaves out. Never repeats a text. */
@@ -391,7 +394,10 @@ model DescriptionExportOmitted {
  * a layer for one machine `to: {machine}`; every machine the hub sees is listed under
  * spec.machines, named and matched by its host name (by its address when its host name did not
  * leave the cluster in clear, or is shared), with its role; `base: imported`; the newest Talos
- * version and the newest kubelet version the machines run, released versions only. What has no
+ * version and the newest kubelet version the machines run, released versions only. An intent of the
+ * settings form is exported as `base: generated`, over its own contract, with the machines it
+ * covers and no other, and its texts keep their tags; spec.endpoint is not named, since a hub does
+ * not know it: a push needs none, a render does. What has no
  * place in the format is not guessed: it is listed in omitted, and partial is true.
  */
 model DescriptionExport {

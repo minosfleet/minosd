@@ -152,6 +152,77 @@ func TestAnExportRendersBackToTheIntent(t *testing.T) {
 	}
 }
 
+// An intent of the settings form is exported as a description over a
+// generated base: its contract, the machines it covers and no other, its
+// texts with their tags, which a hub takes as they are.
+func TestAnExportOfSettingsIsOverAGeneratedBase(t *testing.T) {
+	machines := []server.Machine{
+		aMachine("m-cp", "cp-1", "10.0.0.1", server.Controlplane, "v1.14.7", "v1.36.3"),
+		aMachine("m-w1", "w-1", "10.0.0.11", server.Worker, "v1.14.7", "v1.36.3"),
+		// Covered, and of one name with a machine that is not: the agent
+		// matches among all, so its name is no key.
+		aMachine("m-w2", "same", "10.0.0.12", server.Worker, "v1.14.7", "v1.36.3"),
+		aMachine("m-w3", "same", "10.0.0.13", server.Worker, "v1.14.7", "v1.36.3"),
+	}
+	const (
+		all    = "machine:\n  sysctls: !replace\n    net.core.somaxconn: \"1\"\n  registries:\n    config:\n      r.example:\n        auth:\n          password: !kept\n"
+		worker = "machine:\n  network:\n    nameservers: !remove\n"
+		one    = "machine:\n  sysctls:\n    net.core.somaxconn: \"5\"\n"
+	)
+	text, contract, covered := all, server.TalosLine("1.13"), []string{"m-cp", "m-w1", "m-w2"}
+	in := &server.ClusterIntent{Version: 4, Form: server.IntentFormSettings, Contract: &contract, MachineIds: &covered, Patches: &text}
+	ex, err := ExportOf("Prod EU", in, []server.IntentLayer{
+		aLayer(t, "ly-w1", `{"kind":"machine","machineId":"m-w1"}`, one, 0),
+		aLayer(t, "ly-w", `{"kind":"role","role":"worker"}`, worker, 0),
+		// Its machine is not covered.
+		aLayer(t, "ly-w3", `{"kind":"machine","machineId":"m-w3"}`, one, 1),
+	}, machines)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ex.Omitted) != 1 || ex.Omitted[0].Omission != server.ExportOmittedMachineGone || *ex.Omitted[0].LayerId != "ly-w3" || !strings.Contains(ex.Omitted[0].Detail, "cover") {
+		t.Errorf("omitted: %+v", ex.Omitted)
+	}
+	head := *ex.Files[0].Text
+	u := describe.Upload{File: ExportFile}
+	for _, f := range ex.Files {
+		u.Files = append(u.Files, describe.UploadFile{Path: f.Path, Text: *f.Text})
+	}
+	d, ps, err := describe.CheckUpload(context.Background(), u)
+	if err != nil || d == nil {
+		t.Fatalf("the export is not a description the hub keeps: %v %v\n%s", ps, err, head)
+	}
+	if d.Base != describe.BaseGenerated || d.Versions.Contract != "v1.13" || d.Versions.Talos != "v1.14.7" || d.Endpoint != "" || !strings.Contains(head, "spec.endpoint") {
+		t.Errorf("the description file:\n%s", head)
+	}
+	var keys []string
+	for _, m := range d.Machines {
+		keys = append(keys, m.Match.Key+" "+m.Match.Value+" "+m.Role)
+	}
+	if want := []string{"hostname cp-1 controlplane", "address 10.0.0.12 worker", "hostname w-1 worker"}; !slices.Equal(keys, want) {
+		t.Errorf("machines %q, want %q", keys, want)
+	}
+	layers, ps := d.IntentLayers()
+	if ps != nil {
+		t.Fatal(ps)
+	}
+	var got []string
+	for _, l := range layers {
+		got = append(got, l.Role+l.Match.Value+"\n"+l.Text)
+	}
+	if want := []string{"controlplane\n" + all, "worker\n" + all, "worker\n" + worker, "w-1\n" + one}; !slices.Equal(got, want) {
+		t.Errorf("the export gives the layers\n%q\nwant\n%q", got, want)
+	}
+
+	// Settings no machine was read for, and a text the hub now refuses.
+	secret := "machine:\n  token: abcdef.0123456789abcdef\n"
+	in.MachineIds, in.Patches = &[]string{}, &secret
+	ex, err = ExportOf("c", in, nil, machines)
+	if err != nil || len(ex.Omitted) != 2 || ex.Omitted[0].Omission != server.ExportOmittedNoMachineCovered || ex.Omitted[1].Omission != server.ExportOmittedRefusedText {
+		t.Errorf("settings that cover no machine: %v %+v", err, ex.Omitted)
+	}
+}
+
 // The whole form is not exported, and said; a text the hub refuses is
 // not exported; a cluster with no versions to name gets none.
 func TestAnExportSaysWhatItCannotExport(t *testing.T) {
@@ -259,7 +330,7 @@ func TestAnExportsKeyNamesItsMachineAlone(t *testing.T) {
 	for i := range seen {
 		seen[i].HostnameKnown, seen[i].MACsKnown, seen[i].SerialKnown, seen[i].Role = true, true, true, machinekeys.RoleWorker
 	}
-	out, _ := exportMachines(machines, func(o server.DescriptionExportOmission, _, id, _ string) { t.Errorf("left out: %s %s", o, id) })
+	out, _ := exportMachines(machines, func(string) bool { return true }, func(o server.DescriptionExportOmission, _, id, _ string) { t.Errorf("left out: %s %s", o, id) })
 	want := map[string]map[string]string{"10.0.0.1": {"address": "10.0.0.1"}, "10.0.0.2": {"hostname": "n1.example.com"}, "10.0.0.3": {"hostname": "n2.example.com"}}
 	for _, m := range out {
 		state, names := machinekeys.Match(machinekeys.Keys{Hostname: m.Match["hostname"], Address: m.Match["address"]}, seen)
