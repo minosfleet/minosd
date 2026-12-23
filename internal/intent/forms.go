@@ -228,10 +228,11 @@ func base64Char(c byte) bool {
 func echoable(s string) bool { return !hasPrivateKey(s) }
 
 // secretDocuments are document kinds refused whole: they exist to carry a
-// secret (a registry's credentials, a registry client's key).
+// secret (a registry's credentials). A registry's TLS is not one: its
+// authority and its settings are no secret, and its client's key is refused
+// as the field Talos redacts.
 var secretDocuments = map[string]bool{
 	cri.RegistryAuthConfig: true,
-	cri.RegistryTLSConfig:  true,
 }
 
 // redactedFields are the fields, per document kind, that Talos's own

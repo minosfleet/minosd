@@ -413,7 +413,7 @@ func identityNamed(kind string, typ reflect.Type) [][]string {
 // of the cluster, each with the reason.
 var notIdentity = map[string]string{
 	"v1alpha1 machine.registries.config.*.tls.clientIdentity": "a registry's client certificate: the owner's, not the cluster's",
-	"RegistryTLSConfig clientIdentity":                        "a registry's client certificate; the document is refused whole",
+	"RegistryTLSConfig clientIdentity":                        "a registry's client certificate: the owner's, not the cluster's",
 }
 
 // TestEveryIdentityOfTheMachineryIsListed: every field the walk finds named as

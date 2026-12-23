@@ -30,6 +30,9 @@ Each release upgrades in place from the previous one. Every version has
   `install.grubUseUKICmdline`, `features.imageCache`, `baseRuntimeSpecOverrides`,
   a mirror's `skipFallback`, flannel's `kubeNetworkPoliciesEnabled`, the TPM key's
   `checkSecurebootStatusOnEnroll`. It differs, and an apply writes it.
+- A private registry's CA and `insecureSkipVerify` (`RegistryTLSConfig`) can be
+  set in an intent of patches. Only `clientIdentity.key` is refused as a secret,
+  by its path; before, the whole document was.
 
 ### Upgrade notes
 
@@ -39,6 +42,8 @@ Each release upgrades in place from the previous one. Every version has
   earlier one gives `notSaid`.
 - After the agent's update a cluster with an intent of patches may differ where
   it matched (the fields above): look before the next apply.
+- `RegistryTLSConfig` in an intent of patches needs the agent of this release:
+  an earlier one refuses that version and compares no machine with it.
 
 ## 0.2.0-alpha.21
 

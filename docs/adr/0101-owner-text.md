@@ -44,3 +44,7 @@ text.
 
 Later: 2026-12-09, [0125](0125-apply-every-patch-with-warnings.md): the manage mode applies every patch Talos
 accepts, not a live list.
+
+Later: 2026-12-23, `RegistryTLSConfig` is owner text: a certificate and a
+switch are no secret. Its `clientIdentity.key`, which Talos redacts, is
+refused.

@@ -209,8 +209,25 @@ func TestEverySecretDocumentIsRefused(t *testing.T) {
 			t.Errorf("document %s: refused %q", kind, got)
 		}
 	}
-	if len(secretDocuments) != 2 {
+	if len(secretDocuments) != 1 {
 		t.Errorf("secretDocuments: %v", secretDocuments)
+	}
+}
+
+// TestARegistrysTLSIsRefusedForItsKeyAlone: the authority and the settings
+// of a registry's TLS are no secret; the client's key is, and is named.
+func TestARegistrysTLSIsRefusedForItsKeyAlone(t *testing.T) {
+	const doc = "apiVersion: v1alpha1\nkind: RegistryTLSConfig\nname: r.example\n"
+	for text, want := range map[string]string{
+		doc + "insecureSkipVerify: true\n": "",
+		doc + "ca: |-\n  " + strings.ReplaceAll(strings.TrimSpace(cert), "\n", "\n  ") + "\n": "",
+		doc + "clientIdentity:\n  cert: Y3J0\n  key: a2V5\n":                                  "6 clientIdentity.key redactedPath",
+		doc + "clientIdentity:\n  key: \"\"\n":                                                "5 clientIdentity.key redactedPath",
+	} {
+		paths, refused := Check(text)
+		if got := strings.Join(parts(refused), "|"); got != want || (want == "" && len(paths) != 1) {
+			t.Errorf("%s: refused %q, paths %v; want %q", text, got, paths, want)
+		}
 	}
 }
 
