@@ -1129,6 +1129,8 @@ test("applying the intent: the confirmation from the keyboard, a request followe
   const running = page.locator("header.top").getByRole("link", { name: `1 running · v${version} on prod-us-gw` });
   await expect(running).toBeVisible();
   expect(await running.getAttribute("href")).toBe(new URL(own).pathname);
+  // Beside it the search box is narrower, and its key is still inside its own frame.
+  expect(await page.locator("header.top .gsearch kbd").evaluate((k) => k.scrollWidth - k.clientWidth)).toBeLessThanOrEqual(1);
   await expect(line).toContainText("1 of 24 confirmed");
   await expect(line).toContainText("under its try");
   const machines = page.getByRole("table", { name: "Machines, in the order the agent takes them" });

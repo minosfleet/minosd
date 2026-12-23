@@ -70,7 +70,8 @@ Each release upgrades in place from the previous one. Every version has
   image the upgrades set, a misplaced `!kept`), no longer its code; Apply counts
   the machines the configuration covers, and is not offered when it covers none;
   the plan of an apply names a change by hand at the machine that has it alone;
-  a first save after a deleted configuration no longer promises "version 1".
+  a first save after a deleted configuration no longer promises "version 1"; an
+  apply stopped by a new version is called stopped, not failed on a machine.
 - In the console, a running Kubernetes upgrade no longer lights the apiserver
   step of a control plane again between two others' steps, as if it were
   upgraded a second time. Nothing was: only the mark was wrong. The heading
