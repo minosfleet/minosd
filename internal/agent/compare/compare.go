@@ -132,15 +132,10 @@ func machineIn(raw []byte, tag string, leaves []intent.Leaf, docs map[string]map
 		return nil, ErrUndecided
 	}
 	line := fmt.Sprintf("%d.%d", major, minor)
-	loaded, err := configloader.NewFromBytes(raw, configloader.WithNoValidation())
+	red, err := loadRedacted(raw)
 	if err != nil {
-		// The loader's error quotes the lines it could not read.
 		return nil, ErrUndecided
 	}
-	// Redacted at once; nothing below sees the configuration otherwise.
-	red := loaded.RedactSecrets(redacted)
-	loaded = nil //nolint:ineffassign,wastedassign // the unredacted copy is not used again
-	_ = loaded
 
 	// The machine's own problems are those of its configuration taken
 	// through the patcher by a patch that changes nothing: what a patch
@@ -151,13 +146,7 @@ func machineIn(raw []byte, tag string, leaves []intent.Leaf, docs map[string]map
 	if err != nil {
 		return nil, ErrUndecided
 	}
-	// Every patch is tried on these bytes, never on the loaded
-	// configuration (patched).
-	held, err := red.EncodeBytes(encoder.WithComments(encoder.CommentsDisabled))
-	if err != nil {
-		return nil, ErrUndecided
-	}
-	sameCfg, err := patched(held, noop)
+	sameCfg, err := patched(raw, noop)
 	if err != nil {
 		return nil, ErrUndecided
 	}
@@ -221,7 +210,7 @@ func machineIn(raw []byte, tag string, leaves []intent.Leaf, docs map[string]map
 		if err != nil {
 			return nil, ErrUndecided
 		}
-		with, err := patched(held, patch)
+		with, err := patched(raw, patch)
 		if err != nil {
 			r.State, r.Message = linkclient.Invalid, intent.MsgNotApplied
 			out[i] = r
@@ -312,7 +301,7 @@ func machineIn(raw []byte, tag string, leaves []intent.Leaf, docs map[string]map
 			}
 		}
 		if len(present) > 0 {
-			with, err := patched(held, wholePatch(present))
+			with, err := patched(raw, wholePatch(present))
 			wholeValid = err == nil && len(added(base, problems(with))) == 0
 		} else {
 			wholeValid = true
@@ -504,19 +493,31 @@ func loadPatch(doc map[string]any) (configpatcher.Patch, error) {
 	return configpatcher.LoadPatch(b)
 }
 
-// patched is a machine's configuration, held as bytes, with a patch on it:
-// what the engine builds, and talosctl. A patch is never tried on a loaded
-// configuration: the copy the patcher makes of one shares fields with its
+// loadRedacted is a configuration read from its bytes and redacted at once:
+// nothing of this package sees it otherwise. The loader's error quotes the
+// lines it could not read, so it is not returned.
+func loadRedacted(raw []byte) (config.Provider, error) {
+	loaded, err := configloader.NewFromBytes(raw, configloader.WithNoValidation())
+	if err != nil {
+		return nil, ErrUndecided
+	}
+	return loaded.RedactSecrets(redacted), nil
+}
+
+// patched is a machine's configuration with a patch on it: what the engine
+// builds, and talosctl. The configuration is read from its bytes for each
+// patch: the copy the patcher makes of a loaded one shares fields with its
 // source (the machinery's generated DeepCopy leaves out nodeAnnotations,
-// install.grubUseUKICmdline and others), so the patch would change what the
-// next one is held to, and its delete fails on fields that come before an
-// inline struct.
-func patched(held []byte, p configpatcher.Patch) (config.Provider, error) {
-	o, err := configpatcher.Apply(configpatcher.WithBytes(held), []configpatcher.Patch{p})
+// install.grubUseUKICmdline and others), so a patch would change what the
+// next one is held to. Nor is it encoded again in between: a free field's
+// number would lose its form (1.0 is written 1), and be merged as another
+// type than the engine merges.
+func patched(raw []byte, p configpatcher.Patch) (config.Provider, error) {
+	cfg, err := loadRedacted(raw)
 	if err != nil {
 		return nil, err
 	}
-	return o.Config()
+	return apply(cfg, p)
 }
 
 // apply puts a patch on a configuration nothing else reads: its fields may
