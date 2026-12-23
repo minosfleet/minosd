@@ -151,6 +151,8 @@ Each release upgrades in place from the previous one. Every version has
   layer.
 - The API lists the upgrade requests of every cluster its caller may read
   (`GET /upgrade-requests`), as it does the apply requests.
+- In the console: the top bar shows upgrades too, not applies alone: what runs,
+  and an upgrade that is paused and waits for a person.
 
 ## 0.2.0-alpha.21
 

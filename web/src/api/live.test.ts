@@ -93,6 +93,19 @@ describe("the live stream and a delete in flight", () => {
     });
   }
 
+  it("reads the fleet's lists of requests again when one of them changed: the top bar shows what runs", () => {
+    renderHook(() => useLiveUpdates(client));
+    for (const [kind, list] of [["applyRequest", "apply-requests"], ["upgradeRequest", "upgrade-requests"]] as const) {
+      const key = [`/api/v1alpha1/${list}`, { pageSize: 20 }];
+      client.setQueryData(key, {});
+      act(() => {
+        FakeSource.last?.emit("resource", JSON.stringify({ kind, id: "x-1", type: "updated" }));
+        vi.advanceTimersByTime(1000);
+      });
+      expect(client.getQueryState(key)?.isInvalidated, kind).toBe(true);
+    }
+  });
+
   it("reads it again once the delete failed and the hold is let go", () => {
     renderHook(() => useLiveUpdates(client));
     holdReads(gone);

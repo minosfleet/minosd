@@ -35,7 +35,7 @@ const affects: Record<string, string[]> = {
   // The list of the bell and the caller's count of what is new.
   notification: ["notifications"],
   agentUpdate: ["clusters"],
-  upgradeRequest: ["clusters"],
+  upgradeRequest: ["clusters", "upgrade-requests"],
 };
 
 const prefix = "/api/v1alpha1/";
