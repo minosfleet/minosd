@@ -19,7 +19,8 @@ func (d *Description) Line() string { return strings.TrimPrefix(d.Versions.Contr
 // Check judges every layer as the hub judges an intent's text: refused
 // where a cluster secret lives or key material is (nothing of a refused
 // text is validated further), then validated by Talos for the contract's
-// line, for the roles of the machines the layer reaches. A `replace` path
+// line, for the roles of the machines the layer reaches. Over a generated
+// base a layer is settings, with their tags (checkSettings). A `replace` path
 // must be one the layer sets in the machine configuration. Warnings of
 // Talos are not problems; they are returned apart.
 func Check(ctx context.Context, d *Description) (problems Problems, warnings []Problem, err error) {
@@ -48,9 +49,15 @@ func Check(ctx context.Context, d *Description) (problems Problems, warnings []P
 		j := seen[key]
 		if j == nil {
 			j = &judged{}
-			j.paths, j.refused = intent.CheckDetailed(l.Text)
+			judge := validate.TextOn
+			if d.Base == BaseGenerated {
+				judge = validate.SettingsOn
+				j.paths, j.refused = checkSettings(l.Text)
+			} else {
+				j.paths, j.refused = intent.CheckDetailed(l.Text)
+			}
 			if len(j.refused) == 0 && len(roles) > 0 {
-				found, err := validate.Text(ctx, l.Text, line, roles)
+				found, err := judge(ctx, l.Text, line, roles, nil)
 				if err != nil {
 					return nil, nil, err
 				}

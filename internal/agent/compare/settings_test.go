@@ -19,6 +19,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/intent"
+	"github.com/minosfleet/minosd/internal/intent/settingsmerge"
 	"github.com/minosfleet/minosd/internal/intent/wholeimport"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 	"github.com/minosfleet/minosd/internal/machinekeys"
@@ -838,30 +839,6 @@ func TestSafePath(t *testing.T) {
 	}
 }
 
-// Only a difference exactly at a path where a narrower list replaced a
-// broader one is taken: not one above it, under it, beside it, nor a
-// document only one side holds.
-func TestAcceptedPathIsExact(t *testing.T) {
-	lists := []string{listKey("v1alpha1", []string{"machine", "certSANs"})}
-	at := func(names ...string) talosbase.Diff {
-		return talosbase.Diff{ID: "v1alpha1", Kind: "v1alpha1", Names: names}
-	}
-	if !acceptedPath(lists, at("machine", "certSANs")) {
-		t.Error("the list's own path is not taken")
-	}
-	for name, d := range map[string]talosbase.Diff{
-		"above":    at("machine"),
-		"under":    at("machine", "certSANs", "x"),
-		"beside":   at("machine", "certSANsX"),
-		"document": {ID: "v1alpha1", Kind: "v1alpha1", Only: "+"},
-		"another":  {ID: "v1alpha1/KubeNodeConfig/<nil>", Kind: "KubeNodeConfig", Names: []string{"machine", "certSANs"}},
-	} {
-		if acceptedPath(lists, d) {
-			t.Errorf("%s is taken", name)
-		}
-	}
-}
-
 // What the cross-check takes and refuses besides: a removal of a value a
 // broader part set (the parent Talos leaves empty is the parent missing),
 // a list set inside a replaced map, a text Talos refuses in turn, and a
@@ -904,7 +881,7 @@ func TestMergeSettingsMarksAListReplacedWhole(t *testing.T) {
 	for i, text := range texts {
 		parts = append(parts, settingsPart("m"+string(rune('a'+i)), linkclient.RankMachine, f.Address, text))
 	}
-	want := listKey("v1alpha1", []string{"machine", "certSANs"})
+	want := settingsmerge.ListKey("v1alpha1", []string{"machine", "certSANs"})
 	for n, wantMarked := range map[int]bool{2: true, 3: false, 4: false} {
 		m, err := mergeSettings(parts[:n], f)
 		if err != nil {

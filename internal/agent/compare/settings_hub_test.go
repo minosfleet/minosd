@@ -194,7 +194,7 @@ func TestKeptInRendering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := keptInRendering(m.Leaves, r)
+	got := wholeimport.KeptInRendering(m.Leaves, r)
 	want := []intent.Path{{Document: "v1alpha1", Path: "machine.sysctls.a"}, {Document: "KmsgLogConfig/remote"}}
 	if !slices.Equal(got, want) {
 		t.Errorf("kept %+v, want %+v", got, want)

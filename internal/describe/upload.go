@@ -326,8 +326,12 @@ func Refuses(u Upload) bool {
 	if err != nil {
 		return false
 	}
+	check := intent.CheckDetailed
+	if d.Base == BaseGenerated {
+		check = checkSettings
+	}
 	for _, l := range d.Layers {
-		if _, refused := intent.CheckDetailed(l.Text); len(refused) > 0 {
+		if _, refused := check(l.Text); len(refused) > 0 {
 			return true
 		}
 	}

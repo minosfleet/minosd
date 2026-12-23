@@ -44,8 +44,6 @@ spec:
       file: patches/gpu.yaml
     - to: {machine: w-1}
       file: patches/w-1.yaml
-      replace:
-        - ResolverConfig:nameservers
 ```
 
 - **Machines** are matched by exactly one key: `uuid`, `hostname`,
@@ -59,19 +57,20 @@ spec:
 - **Order.** Each machine gets its base, then the layers that reach it
   by rank: all, role, group, machine. Within a rank they go in the
   file's order. Narrower wins, wherever it is listed.
-- **`replace`** names paths the layer replaces whole: what came before
-  is deleted first. Talos appends most lists, so without it a machine
-  layer's nameservers would be added to the shared ones. A path is
-  `machine.network.nameservers` in the machine configuration, or
-  `Kind:path` in another document. The path must exist before the
-  layer, or the render fails. The hub does not apply `replace` yet:
-  `push` refuses it, `render` keeps it.
+- **Tags**, over a generated base, where layers are settings: `!replace`
+  on a map replaces it whole, `!remove` removes the value, `!kept`
+  leaves the machine's own (a registry password). A narrower layer's
+  list replaces a broader one's. Tell your editor of the tags
+  (`yaml.customTags` in VS Code).
+- **`replace`**, over an imported base, names paths the layer replaces
+  whole, which Talos would append to: `machine.network.nameservers`, or
+  `Kind:path` in another document. The path must exist before the layer.
+  The hub does not apply it yet: `push` refuses it, `render` keeps it.
 - **`!var name`** on a value takes it, as a string, from `spec.values`,
   or from `--values FILE`, which wins. An unset variable fails.
 - **The base.** `generated` is Talos's generator for the contract, the
-  Kubernetes version and the endpoint, with your secrets bundle. The
-  Talos version is checked and not rendered: the generated base names no
-  installer image. `imported` is each machine's current
+  Kubernetes version and the endpoint, with your secrets bundle; it
+  names no installer image. `imported` is each machine's current
   configuration, for a cluster that ran before it was described. Its
   role and cluster name must be the description's, and its endpoint
   too when `spec.endpoint` is given.
@@ -90,14 +89,15 @@ minosctl describe render -f cluster.yaml --base current/ --out rendered/   # bas
 ```
 
 `render` writes `rendered/<machine>.yaml` and `rendered/sha256sums`.
-The same inputs give the same bytes with the same minosctl. The files
-hold the cluster's keys: they, their directory and that of `--patches`
-are made readable by you alone. With `--patches`, each machine's patches are written in
-order, a `replace` as a `$patch: delete` file before its layer; a
-machine's patches of an earlier run are removed. `--out`, `--patches`,
-`--base` and the description's directory must differ.
+The same inputs give the same bytes. The files hold the cluster's keys:
+only you can read them. `--patches` writes each machine's in order, a
+`replace` as a `$patch: delete` file before its layer, or, over a
+generated base, what the merged layers remove, then set; an earlier
+run's are removed. `!kept` values are read from `--base DIR`, the
+machines' current configurations. `--out`, `--patches`, `--base` and
+the description's directory must differ.
 Applied with `talosctl` over the same base, the patches give the same
-configuration. You can leave minosd any time with them.
+configuration: you can leave minosd with them.
 
 ```sh
 minosctl describe plan -f cluster.yaml --cluster-id ID
@@ -108,8 +108,7 @@ change or remove. For Talos and Kubernetes it says whether the file's
 version is what the cluster runs, an upgrade, or older than the newest
 version the machines report (or the hub's last finished upgrade, when
 that is newer). Older exits 1 unless `versions.allowDowngrade` is true,
-so a file nobody updated after an upgrade fails in CI. The
-newest, while a machine runs an older one, is an upgrade.
+so a file nobody updated after an upgrade fails in CI.
 With `--detailed-exitcode` it exits 2 when there is a change to make.
 
 A push starts no upgrade. When the file's version is newer than a

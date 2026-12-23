@@ -91,7 +91,7 @@ func TestPatchesOfAnEarlierRunAreRemoved(t *testing.T) {
 	for _, e := range entries {
 		names = append(names, e.Name())
 	}
-	if !slices.Equal(names, []string{"001-all.yaml", "002-role-worker.yaml", "notes.txt"}) {
+	if !slices.Equal(names, []string{"001-settings.yaml", "notes.txt"}) {
 		t.Errorf("w-2's directory: %v", names)
 	}
 }

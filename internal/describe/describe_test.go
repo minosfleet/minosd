@@ -190,12 +190,8 @@ func TestThePatchesWrittenOutGiveTheRender(t *testing.T) {
 		}
 	}
 	w1 := byName(t, rs, "w-1")
-	if len(w1.Steps) != 5 || !strings.HasSuffix(w1.Steps[3].Name, "-machine-w-1-replace.yaml") {
-		var names []string
-		for _, s := range w1.Steps {
-			names = append(names, s.Name)
-		}
-		t.Errorf("w-1's steps %v: the replace goes right before its layer, last", names)
+	if len(w1.Steps) != 1 || w1.Steps[0].Name != "001-settings.yaml" {
+		t.Errorf("w-1's steps %v: want its merged layers alone, the generated base has nothing to remove", w1.Steps)
 	}
 }
 

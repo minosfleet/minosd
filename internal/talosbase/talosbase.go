@@ -457,6 +457,18 @@ func RenderInTurn(base config.Provider, all ...Settings) (p config.Provider, err
 	return p, nil
 }
 
+// Present is s without the deletions of paths c does not hold, which Talos's
+// patcher refuses: what a file of patches for talosctl says.
+func Present(c config.Provider, s Settings) (_ Settings, err error) {
+	defer func() {
+		if recover() != nil {
+			err = ErrInternal
+		}
+	}()
+	s.Deletions, err = prune(s.Deletions, c)
+	return s, err
+}
+
 // unshared is a configuration read again from its bytes, so that it shares
 // nothing with c. Clone does not give that: the machinery's generated
 // DeepCopy leaves out nodeAnnotations, install.grubUseUKICmdline and others.

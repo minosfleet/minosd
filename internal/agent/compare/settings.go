@@ -1,10 +1,8 @@
 package compare
 
 import (
-	"bytes"
 	"cmp"
 	"errors"
-	"io"
 	"slices"
 	"strings"
 
@@ -166,7 +164,7 @@ func RenderSettings(parts []Part, f Facts, c *Cluster, raw []byte) (_ wholeimpor
 	}
 	// A value the settings keep is the machine's: where the machine holds
 	// none there is nothing to keep, and the settings cannot be met.
-	if missing, err := keptMissing(leaves, raw); err != nil {
+	if missing, err := settingsmerge.KeptMissing(leaves, raw); err != nil {
 		return wholeimport.Rendering{}, nil, ErrKeptAbsent
 	} else if len(missing) > 0 {
 		return wholeimport.Rendering{}, reached, &KeptAbsentError{At: missing}
@@ -187,7 +185,7 @@ func RenderSettings(parts []Part, f Facts, c *Cluster, raw []byte) (_ wholeimpor
 	if err != nil {
 		return wholeimport.Rendering{}, nil, ErrSettingsRender
 	}
-	if kept := keptInRendering(leaves, r); len(kept) > 0 {
+	if kept := wholeimport.KeptInRendering(leaves, r); len(kept) > 0 {
 		return wholeimport.Rendering{}, reached, &TalosKeepsError{At: kept}
 	}
 	for i := range r.Sources {
@@ -231,7 +229,7 @@ func renderSettings(m merge, texts []string, controlPlane bool, c *Cluster, raw 
 	if base, err = talosbase.Strip(base, intent.SettingsOwned); err != nil {
 		return "", ErrSettingsRender
 	}
-	out, err := inTurn(base, m.merged, m.made)
+	out, err := settingsmerge.InTurn(base, m.merged, m.made)
 	if err != nil {
 		return "", ErrSettingsRender
 	}
@@ -241,7 +239,7 @@ func renderSettings(m merge, texts []string, controlPlane bool, c *Cluster, raw 
 	if out, err = talosbase.Own(out, live, intent.SettingsOwned); err != nil {
 		return "", ErrSettingsRender
 	}
-	if kept, err := keptElsewhere(m.leaves, out); err != nil {
+	if kept, err := wholeimport.KeptElsewhere(m.leaves, out); err != nil {
 		return "", ErrSettingsRender
 	} else if len(kept) > 0 {
 		return "", &TalosKeepsError{At: kept}
@@ -287,64 +285,25 @@ func (e *UnmergedError) Is(target error) bool {
 	return target == ErrSettingsUnmerged || target == ErrParts
 }
 
-// crossCheck compares out, the base with the merged settings, with the
-// base with each text patched in after the other by Talos's patcher. A
-// difference is allowed only at lists, the paths where a narrower list
-// replaced a broader one whole (talosctl would append it); any other one,
-// or a text Talos refuses in turn, is an UnmergedError: the merge has no
-// types, Talos's merger has (pointer or value, a list replaced or
-// appended), and only the two agreeing is taken.
+// crossCheck holds out, the base with the merged settings, to Talos's
+// patcher applying the texts in turn (settingsmerge.CrossCheck): a
+// difference, or a text Talos refuses in turn, is an UnmergedError.
 func crossCheck(base, out config.Provider, texts, lists []string) error {
-	each, err := inTurn(base, texts...)
-	if err != nil {
+	diffs, err := settingsmerge.CrossCheck(base, out, texts, lists)
+	switch {
+	case errors.Is(err, settingsmerge.ErrInTurn):
 		return &UnmergedError{}
-	}
-	d, err := talosbase.Diffs(each, out)
-	if err != nil {
+	case err != nil:
 		return ErrSettingsRender
+	case len(diffs) == 0:
+		return nil
 	}
-	var (
-		paths []string
-		diffs []talosbase.Diff
-	)
-	for _, p := range d {
-		if !acceptedPath(lists, p) {
-			paths, diffs = append(paths, safePath(p)), append(diffs, p)
-		}
+	paths := make([]string, 0, len(diffs))
+	for _, d := range diffs {
+		paths = append(paths, safePath(d))
 	}
-	if len(paths) > 0 {
-		return &UnmergedError{Paths: paths, diffs: diffs}
-	}
-	return nil
+	return &UnmergedError{Paths: paths, diffs: diffs}
 }
-
-// inTurn is the base with each text patched in after the other by Talos's
-// patcher; an empty text says nothing.
-func inTurn(base config.Provider, texts ...string) (config.Provider, error) {
-	var all []talosbase.Settings
-	for _, text := range texts {
-		if text == "" {
-			continue
-		}
-		s, err := talosbase.Compile([]byte(text))
-		if err != nil {
-			return nil, err
-		}
-		all = append(all, s)
-	}
-	return talosbase.RenderInTurn(base, all...)
-}
-
-// acceptedPath says whether the difference d is one taken by design: d
-// is exactly at a path where a narrower list replaced a broader one whole
-// (lists, listKey), not above it or under it.
-func acceptedPath(lists []string, d talosbase.Diff) bool {
-	return d.Only == "" && slices.Contains(lists, listKey(d.ID, d.Names))
-}
-
-// listKey names a path of a document by the document's id (as
-// talosbase.Diff has it) and its field names.
-func listKey(id string, names []string) string { return settingsmerge.ListKey(id, names) }
 
 // safePath is a difference as the agent may name it: the document's kind
 // and the field names, a name that may hold a key left out. A document's
@@ -430,142 +389,6 @@ func reportDocument(d talosbase.Diff) string {
 	return d.Kind
 }
 
-// keptMissing are the paths of the values of the merged settings that
-// write a !kept the machine (raw) does not hold, also inside a value
-// replaced whole and inside a list element: there the machine must hold
-// the same element (sameListElement) with a value at that place. A !kept
-// the machine does not hold would be left out of what is applied, not
-// kept.
-func keptMissing(leaves []SettingsLeaf, raw []byte) ([]intent.Path, error) {
-	if !slices.ContainsFunc(leaves, func(l SettingsLeaf) bool { return holdsKeptNode(l.Node()) }) {
-		return nil, nil
-	}
-	dec := yaml.NewDecoder(bytes.NewReader(raw))
-	have := map[string]*yaml.Node{}
-	for {
-		var d yaml.Node
-		err := dec.Decode(&d)
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil || d.Kind != yaml.DocumentNode || len(d.Content) != 1 {
-			return nil, ErrSettingsRender
-		}
-		id, _ := settingsmerge.DocID(d.Content[0])
-		have[id] = d.Content[0]
-	}
-	var missing []intent.Path
-	for _, l := range leaves {
-		if !holdsKeptNode(l.Node()) {
-			continue
-		}
-		at := have[l.Document]
-		for _, k := range l.Names {
-			at = valueAt(at, k)
-		}
-		if !keptUnder(l.Node(), at) {
-			missing = append(missing, intent.Path{Document: l.Document, Path: intent.RenderNames(l.Names)})
-		}
-	}
-	return missing, nil
-}
-
-func isKeptNode(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.Tag == talosbase.KeptTag }
-
-func holdsKeptNode(n *yaml.Node) bool {
-	return isKeptNode(n) || slices.ContainsFunc(n.Content, holdsKeptNode)
-}
-
-// keptUnder says whether m, the machine's value where the settings hold n,
-// holds a value at every !kept under n.
-func keptUnder(n, m *yaml.Node) bool {
-	switch {
-	case isKeptNode(n):
-		return m != nil && !(m.Kind == yaml.ScalarNode && (m.Value == "" || m.Tag == "!!null"))
-	case n.Kind == yaml.MappingNode:
-		for i := 0; i+1 < len(n.Content); i += 2 {
-			if v := n.Content[i+1]; holdsKeptNode(v) && !keptUnder(v, valueAt(m, n.Content[i].Value)) {
-				return false
-			}
-		}
-	case n.Kind == yaml.SequenceNode:
-		for i, e := range n.Content {
-			if !holdsKeptNode(e) {
-				continue
-			}
-			if m == nil || m.Kind != yaml.SequenceNode || i >= len(m.Content) {
-				return false
-			}
-			if me := m.Content[i]; !sameListElement(e, me) || !keptUnder(e, me) {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-// listElementKeys name the element of a list Talos keeps secrets in: a
-// link by its name or its selector, a VLAN by its id, a WireGuard peer by
-// its public key. As the apply does, the machine's element is the one at
-// the same index, and it must be the same element.
-var listElementKeys = []string{"interface", "deviceSelector", "vlanId", "publicKey"}
-
-// sameListElement says whether the machine's list element m is the
-// settings' element e: equal at every key of listElementKeys either holds,
-// with at least one such key; for elements without one, equal at every
-// value but the !kept ones.
-func sameListElement(e, m *yaml.Node) bool {
-	if e.Kind != yaml.MappingNode || m.Kind != yaml.MappingNode {
-		return equalButKept(e, m)
-	}
-	named := false
-	for _, k := range listElementKeys {
-		a, b := valueAt(e, k), valueAt(m, k)
-		if a == nil && b == nil {
-			continue
-		}
-		if a == nil || b == nil || !equalButKept(a, b) {
-			return false
-		}
-		named = true
-	}
-	return named || equalButKept(e, m)
-}
-
-// equalButKept says whether n and m are equal, a !kept in n equal to any
-// value of m.
-func equalButKept(n, m *yaml.Node) bool {
-	switch {
-	case isKeptNode(n):
-		return m != nil
-	case m == nil || n.Kind != m.Kind:
-		return false
-	case n.Kind == yaml.ScalarNode:
-		return n.Value == m.Value
-	case n.Kind == yaml.MappingNode:
-		if len(n.Content) != len(m.Content) {
-			return false
-		}
-		for i := 0; i+1 < len(n.Content); i += 2 {
-			if !equalButKept(n.Content[i+1], valueAt(m, n.Content[i].Value)) {
-				return false
-			}
-		}
-		return true
-	case n.Kind == yaml.SequenceNode:
-		if len(n.Content) != len(m.Content) {
-			return false
-		}
-		for i := range n.Content {
-			if !equalButKept(n.Content[i], m.Content[i]) {
-				return false
-			}
-		}
-		return true
-	}
-	return false
-}
-
 // SettingsLeaf is one value of the merged settings (settingsmerge.Leaf).
 type SettingsLeaf = settingsmerge.Leaf
 
@@ -586,7 +409,7 @@ func MergeSettings(parts []Part, f Facts) (merged string, leaves []SettingsLeaf,
 
 // merge is what mergeSettings gives: MergeSettings's results, the made
 // text (the maps a narrower !remove emptied, each `{}`, applied after the
-// merged text), and the paths (listKey) where a narrower list replaced a
+// merged text), and the paths (settingsmerge.ListKey) where a narrower list replaced a
 // broader one whole and is the value merged.
 type merge struct {
 	merged, made   string

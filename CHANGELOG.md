@@ -94,6 +94,10 @@ Each release upgrades in place from the previous one. Every version has
   `baseRuntimeSpecOverrides` can be removed (`!remove`) while a machine keeps
   others. Before, the removal read `invalid`, as of a field Talos keeps, and
   the machine took no apply of that configuration.
+- `minosctl describe`: a layer over `base: generated` takes the settings' tags
+  (`!replace`, `!remove`, `!kept`), and `render` gives what the hub applies: a
+  narrower layer's list replaces a broader one's. Before, `render` appended it.
+  A mistake in such a layer is named by its line and field.
 
 ### Upgrade notes
 
@@ -109,6 +113,9 @@ Each release upgrades in place from the previous one. Every version has
   upgrade wizard: it says that a newer minosd is needed. Before, it was offered
   with "2 unknown", and the agent refused the request. In the API its `path`
   check is `fail` (`targetUnknown`), no longer `unknown`.
+- `describe render --patches` over a generated base writes the merged layers
+  (what is removed, then what is set, as `001-settings.yaml`), not one file per
+  layer.
 
 ## 0.2.0-alpha.21
 
