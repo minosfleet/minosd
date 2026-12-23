@@ -92,15 +92,16 @@ want "the build scripts (unknown)" "$ALL" build/interface-check.sh
 want "a new top-level file (unknown)" "$ALL" .gitignore
 want "no paths at all" "$ALL"
 # The stores and the release on the pull request's own run.
-want_pr "the hub's code runs neither" 'stores_pr=false release_pr=false' internal/hub/hub.go api/main.tsp web/src/main.tsx
-want_pr "the store" 'stores_pr=true release_pr=false' internal/store/store.go docs/faq.md
-want_pr "sign-in" 'stores_pr=true release_pr=false' internal/auth/idp.go
-want_pr "the release's files" 'stores_pr=false release_pr=true' build/release/goreleaser.yaml
-want_pr "a command" 'stores_pr=false release_pr=true' cmd/minosctl/main.go
-want_pr "the Makefile, how both run" 'stores_pr=true release_pr=true' internal/hub/hub.go Makefile
-want_pr "a workflow" 'stores_pr=true release_pr=true' .github/workflows/ci.yml
-want_pr "the Go module" 'stores_pr=true release_pr=true' go.mod
-want_pr "no paths at all" 'stores_pr=true release_pr=true'
+want_pr "the hub's code runs neither" 'go_pr=false stores_pr=false release_pr=false' internal/hub/hub.go api/main.tsp web/src/main.tsx
+want_pr "the store" 'go_pr=false stores_pr=true release_pr=false' internal/store/store.go docs/faq.md
+want_pr "sign-in" 'go_pr=false stores_pr=true release_pr=false' internal/auth/idp.go
+want_pr "the release's files" 'go_pr=false stores_pr=false release_pr=true' build/release/goreleaser.yaml
+want_pr "a command" 'go_pr=false stores_pr=false release_pr=true' cmd/minosctl/main.go
+want_pr "the Makefile, how both run" 'go_pr=false stores_pr=true release_pr=true' internal/hub/hub.go Makefile
+want_pr "a workflow" 'go_pr=false stores_pr=true release_pr=true' .github/workflows/ci.yml
+want_pr "the Go module" 'go_pr=true stores_pr=true release_pr=true' go.mod
+want_pr "the Go sums with a package" 'go_pr=true stores_pr=true release_pr=true' internal/hub/hub.go go.sum
+want_pr "no paths at all" 'go_pr=true stores_pr=true release_pr=true'
 
 # The list as the workflow makes it: moving a Go file into docs/ must still
 # run the Go group for the place it left.

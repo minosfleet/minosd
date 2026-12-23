@@ -15,13 +15,14 @@
 #                      embedded, its Go tests and browser smoke, what ships,
 #                      the attach inventory of the interface; and
 #                      make release-reproducible
-#   stores_pr=true|false, release_pr=true|false
-#                      whether check-stores, and release-reproducible, run
-#                      on the pull request's own run too. The two are its
-#                      longest jobs, and the merge queue's entry runs them
+#   go_pr=true|false, stores_pr=true|false, release_pr=true|false
+#                      whether the Go test shards, check-stores, and
+#                      release-reproducible, run on the pull request's own
+#                      run too. They are the longest jobs, and the merge queue's entry runs them
 #                      for every change that needs them: a pull request
 #                      runs them itself only when it changes what they are
-#                      about, or how they run.
+#                      about, or how they run. The shards: only for the Go
+#                      module, whose update may break a test of any package.
 #
 # make check-contract (the API contract, the lint of the workflows, the
 # links and word caps of the docs, the tests of their commands and settings
@@ -45,6 +46,7 @@ go=false
 stores=false
 web=false
 hub=false
+go_pr=false
 stores_pr=false
 release_pr=false
 all=false
@@ -52,6 +54,9 @@ any=false
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   any=true
+  case "$f" in
+    go.mod | go.sum) go_pr=true ;;
+  esac
   case "$f" in
     Makefile | .github/* | go.mod | go.sum | tools/ci-changes.sh) stores_pr=true; release_pr=true ;;
     internal/store/* | internal/auth/*) stores_pr=true ;;
@@ -93,6 +98,7 @@ if [ "$any" = false ] || [ "$all" = true ]; then
   hub=true
 fi
 if [ "$any" = false ]; then
+  go_pr=true
   stores_pr=true
   release_pr=true
 fi
@@ -100,5 +106,6 @@ echo "go=$go"
 echo "stores=$stores"
 echo "web=$web"
 echo "hub=$hub"
+echo "go_pr=$go_pr"
 echo "stores_pr=$stores_pr"
 echo "release_pr=$release_pr"
