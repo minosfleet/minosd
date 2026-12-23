@@ -62,21 +62,29 @@ func TestAGateOfAMachineWithoutAReasonIsLeftOut(t *testing.T) {
 
 // What a request does with a control plane's kube-proxy that is off is shown
 // and told to the session that takes the run over. A word this hub does not
-// know, or one of a worker, is left out, and the report is kept.
+// know, or one of a worker or of a Talos request, is left out, and the report is kept.
 func TestAKubeProxyThatIsOffIsShown(t *testing.T) {
 	for _, tc := range []struct {
 		name, word string
 		worker     bool
+		talos      bool
 		want       string
 	}{
-		{"its version only", "versionOnly", false, "versionOnly"},
-		{"no image", "noImage", false, "noImage"},
-		{"on, or an older agent", "", false, ""},
-		{"a word of a newer agent", "daemonSetGone", false, ""},
-		{"a worker", "noImage", true, ""},
+		{"its version only", "versionOnly", false, false, "versionOnly"},
+		{"no image", "noImage", false, false, "noImage"},
+		{"on, or an older agent", "", false, false, ""},
+		{"a word of a newer agent", "daemonSetGone", false, false, ""},
+		{"a worker", "noImage", true, false, ""},
+		{"a Talos request", "noImage", false, true, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newHeldFixture(t, true)
+			var f *stepFixture
+			if tc.talos {
+				f = newHeldFixture(t, true).stepFixture
+			} else {
+				k := newMfFixture(t)
+				f = &stepFixture{upFixture: k.upFixture, id: k.id, rev: k.rev}
+			}
 			f.rev++
 			r := &linkv1alpha1.UpgradeProgressRequest{Epoch: uint64(f.epoch), Stream: "s1", Request: f.id, Phase: linkv1alpha1.UpgradePhase_UPGRADE_PHASE_RUNNING,
 				Revision: f.rev, Machines: []*linkv1alpha1.UpgradeMachineStep{

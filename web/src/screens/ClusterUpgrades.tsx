@@ -43,7 +43,7 @@ import {
   leftOn,
   liveMachines,
   machineChips,
-  machineMark,
+  machineWord,
   machineReasonWords,
   machineWhy,
   machineState,
@@ -672,7 +672,7 @@ export function Progress({
             )}
             {heldOn.length > 0 && <HeldDelete picks={picks} mayAct={canResume} busy={busy} onDelete={(p) => void act("resume", p)} />}
             {mayPick.length > 0 && <HeldDelete waits picks={picks} mayAct={mayAct} busy={busy} onDelete={(p) => void act("deletePods", p)} />}
-            {kube && proxyVersionOnly(r) && <p className="fhint ufoot">kube-proxy is off on this cluster: only its version in the configuration changes, nothing starts.</p>}
+            {kube && proxyVersionOnly(r) && <p className="fhint ufoot">{proxyVersionOnly(r)}</p>}
             <p className="fhint ufoot">Stop is not a rollback: machines already upgraded stay upgraded.</p>
           </section>
         </div>
@@ -693,7 +693,7 @@ export function Progress({
                 {left.map((x) => (
                   <div key={x.m.machine}>
                     <p>
-                      <b data-row>{name(x.m)}</b>: {machineMark(x.m.state)[1]}. {x.says}
+                      <b data-row>{name(x.m)}</b>: {machineWord(x.m)[1]}. {x.says}
                     </p>
                     {x.commands.length > 0 && <CheckWithout title="With your own talosconfig and kubeconfig" commands={x.commands.map((x) => withFiles(x, files))} />}
                   </div>

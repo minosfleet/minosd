@@ -818,7 +818,9 @@ func TestAKubeProxyThatIsOffIsSaid(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c := newKubeCluster(1, 1, k8sFrom)
 			setField(c, "10.0.0.10", "kubeProxy", tc.image)
+			// A worker's configuration may say it too: it has no such step.
 			setField(c, "10.0.0.10", "proxyDisabled", tc.disabled)
+			setField(c, "10.0.1.10", "proxyDisabled", tc.disabled)
 			c.m("10.0.0.10").kc.run(c.m("10.0.0.10"), c.clock)
 			rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), kreq(k8sTo), Control{})
 			if rep.End != "" {

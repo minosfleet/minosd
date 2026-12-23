@@ -799,9 +799,25 @@ export function rounds(r: Pick<UpgradeRequest, "machines">): [string, string, st
   return ["API servers", `controller manager, scheduler${proxy}`, "kubelets"];
 }
 
-/** Whether a Kubernetes request moves only the version kube-proxy has in the configuration of control planes that have it off. */
-export function proxyVersionOnly(r: Pick<UpgradeRequest, "machines">): boolean {
-  return r.machines.some((m) => m.controlPlane && m.kubeProxyOff === "versionOnly");
+/**
+ * What a Kubernetes request says of the control planes that have kube-proxy
+ * off and name its image: only its version moves. "" where none is so. Of the
+ * whole cluster only when every control plane said it is off.
+ */
+export function proxyVersionOnly(r: Pick<UpgradeRequest, "machines">): string {
+  const cps = r.machines.filter((m) => m.controlPlane && m.state !== "notChosen" && m.state !== "alreadyAt");
+  const only = cps.filter((m) => m.kubeProxyOff === "versionOnly");
+  if (!only.length) {
+    return "";
+  }
+  const where = cps.every((m) => m.kubeProxyOff) ? "this cluster" : plural(only.length, "control plane");
+  return `kube-proxy is off on ${where}: only its version in the configuration changes, nothing starts.`;
+}
+
+/** A machine's mark and word (machineMark), its kube-proxy step by the name its chip has. */
+export function machineWord(m: Pick<MachineUpgradeProgress, "state" | "kubeProxyOff">): [string, string] {
+  const [tone, word] = machineMark(m.state);
+  return [tone, m.state === "settingKubeProxy" ? proxyStep(m) || word : word];
 }
 
 /** A control plane's states of the second round. */
@@ -985,7 +1001,7 @@ export function machineState(m: MachineUpgradeProgress, r: Pick<UpgradeRequest, 
   if (m.state === "pending") {
     return { tone: "off", word: "waiting", live: false };
   }
-  const [tone, word] = machineMark(m.state);
+  const [tone, word] = machineWord(m);
   if (active(m.state) && upgradeOpen(r)) {
     return { tone: "acc", word: m.state === "rebooting" ? "rebooting" : "running", live: true };
   }

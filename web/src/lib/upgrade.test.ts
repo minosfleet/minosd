@@ -633,8 +633,13 @@ describe("the steps of a machine", () => {
     expect(second(cp("pending", "noImage"), cp("pending", "noImage"))).toBe("controller manager, scheduler");
     expect(second(cp("pending", "noImage"), cp("pending", "versionOnly"))).toBe("controller manager, scheduler, kube-proxy version");
     expect(second(cp("pending"), cp("pending", "versionOnly"))).toBe("controller manager, scheduler, kube-proxy");
-    expect(proxyVersionOnly(req("kubernetes", [cp("done", "noImage")]))).toBe(false);
-    expect(proxyVersionOnly(req("kubernetes", [cp("done", "versionOnly")]))).toBe(true);
+    const off = (...cps: MachineUpgradeProgress[]) => proxyVersionOnly(req("kubernetes", cps));
+    expect(off(cp("done", "noImage"))).toBe("");
+    expect(off(cp("done", "versionOnly"), cp("done", "noImage"))).toBe("kube-proxy is off on this cluster: only its version in the configuration changes, nothing starts.");
+    expect(off(cp("done", "versionOnly"), cp("done"))).toBe("kube-proxy is off on 1 control plane: only its version in the configuration changes, nothing starts.");
+    // A request that ended there says the step by the same name.
+    expect(machineState(cp("settingKubeProxy", "versionOnly"), req("kubernetes", [], { state: "lost" })).word).toBe("kube-proxy version");
+    expect(machineState(cp("settingKubeProxy"), req("kubernetes", [], { state: "lost" })).word).toBe("kube-proxy field");
     expect(runningWords(req("kubernetes", [cp("settingKubeProxy", "versionOnly")]), (x) => x.machine)).toContain("10.0.0.7: kube-proxy version in its configuration.");
   });
 
