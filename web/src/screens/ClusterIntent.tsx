@@ -73,7 +73,7 @@ function Intent({ c }: { c: Cluster }) {
   const onLayer = (id: string) => navigate(`/clusters/${c.id}/intent/layers/${encodeURIComponent(id)}`);
   const operator = canOperate(useQuery(meQuery()).data, c.id);
   const described = read.state === "declared" && read.intent.descriptionVersion !== undefined;
-  useScreenKey("e", () => navigate(`/clusters/${c.id}/intent/edit`), { enabled: operator && !described && ((read.state === "none" && c.attachment.configImport !== "forbidden") || read.state === "declared") });
+  useScreenKey("e", () => navigate(`/clusters/${c.id}/intent/edit`), { enabled: operator && !described && ((read.state === "none" && c.attachment.configImport !== "forbidden" && c.attachment.state !== "pending") || read.state === "declared") });
   return (
     <>
       <PageHead title="Base and layers" trail={[{ label: "Base and layers" }]} />
@@ -107,6 +107,19 @@ function IntentBody({ c, read, onLayer }: { c: Cluster; read: ReturnType<typeof 
 function Empty({ c }: { c: Cluster }) {
   const operator = canOperate(useQuery(meQuery()).data, c.id);
   const imports = c.attachment.configImport;
+  if (c.attachment.state === "pending") {
+    return (
+      <div className="cfg">
+        <Card title="No configuration yet" icon="file-text">
+          <div className="empty-st">
+            <p>
+              The cluster has not joined: a configuration starts from what its machines hold, once the agent has reported. <Link to={`/clusters/${c.id}/attachment`}>Attachment</Link>
+            </p>
+          </div>
+        </Card>
+      </div>
+    );
+  }
   return (
     <div className="cfg">
       <Card title="No configuration yet" icon="file-text">
@@ -128,7 +141,7 @@ function Empty({ c }: { c: Cluster }) {
           ) : (
             <p>Import reads what the machines hold and keeps your own changes as settings. Everything they do not name stays at Talos&apos;s default. Nothing changes in the cluster.</p>
           )}
-          {imports === undefined && c.attachment.state !== "pending" && (
+          {imports === undefined && (
             <p>
               The cluster&apos;s agent is older than imports: update it first. <Link to={`/clusters/${c.id}/attachment`}>Attachment</Link>
             </p>
@@ -466,6 +479,16 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
           }
         >
           <p>A machine is added after its own settings are read, so nothing it holds is lost. Until then an apply reaches none.</p>
+          {c.attachment.configImport === "forbidden" && (
+            <p>
+              This cluster&apos;s owner does not allow that read (<code>--config-import=forbidden</code>). A description with <code>base: generated</code> needs none: it covers the machines it names.
+            </p>
+          )}
+          {c.attachment.configImport === undefined && (
+            <p>
+              The cluster&apos;s agent is older than that read: update it first. <Link to={`/clusters/${c.id}/attachment`}>Attachment</Link>
+            </p>
+          )}
         </Alert>
       )}
       {described && <DescriptionCard c={c} d={described} intent={intent} machines={machines.data?.items ?? []} more={Boolean(machines.data?.nextCursor)} operator={operator} />}
