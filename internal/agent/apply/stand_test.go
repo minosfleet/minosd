@@ -416,8 +416,12 @@ func standApply(t *testing.T, dir, line string) {
 			cut = append(cut, m)
 		}
 	}
-	if len(cut) != 1 || cut[0].Machine != worker || cut[0].State != RolledBack || cut[0].Reason != ReasonGates {
-		t.Errorf("cut: want the worker rolled back by its failed gates, and no other machine chosen")
+	// The change cuts the connection its own answer comes over: whether the
+	// answer is out before the rule is in is chance. With it the gates end the
+	// try, without it the engine leaves the try to its window.
+	if len(cut) != 1 || cut[0].Machine != worker || cut[0].State != RolledBack ||
+		(cut[0].Reason != ReasonGates && cut[0].Reason != ReasonAnswerLost) {
+		t.Errorf("cut: want the worker rolled back by its failed gates or its lost answer, and no other machine chosen")
 	}
 	tc, err = open(ctx)
 	if err != nil {
