@@ -157,3 +157,32 @@ describe("long names with one prefix", () => {
     expect(tails).toEqual(["y-workers-01", "y-workers-02", "y-workers-03"]);
   });
 });
+
+describe("a cluster whose agent the hub has a newer release for", () => {
+  it("leads to its update from beneath the mode, once the hub said its release after the list", async () => {
+    const image = `registry.example.test/minosd/minosd-agent:v0.3.0@sha256:${"d".repeat(64)}`;
+    const old = { ...cluster("cl-old", "connected", "observe"), attachment: { state: "connected", mode: "observe", attachedAt: at, lastSeenAt: at, agentVersion: "v0.2.0" } };
+    let say = () => {};
+    const said = new Promise<void>((r) => (say = r));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const p = new URL(String(input), location.origin).pathname;
+        if (p.endsWith("/hub")) {
+          await said;
+        }
+        const body = p.endsWith("/me") ? me : p.endsWith("/hub") ? { version: "v0.3.0" } : p.endsWith("/agent-images") ? { agentImage: image } : { items: [old, clusters[1]] };
+        return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+      }),
+    );
+    setup();
+    await screen.findByRole("link", { name: "cl-old" });
+    expect(cell("cl-old", "Mode").textContent).toBe("Observe");
+    say();
+    const link = await screen.findByRole("link", { name: "update agent of cl-old" });
+    expect(cell("cl-old", "Mode").contains(link)).toBe(true);
+    expect(cell("cl-observed", "Mode").textContent).toBe("Observe");
+    fireEvent.click(link);
+    expect(where()).toBe("/clusters/cl-old/attachment");
+  });
+});

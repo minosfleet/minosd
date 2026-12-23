@@ -627,6 +627,9 @@ describe("the steps of a machine", () => {
     const names = (x: MachineUpgradeProgress) => machineChips(x, req("kubernetes", [x])).map((c) => `${c.name}:${c.state}`).slice(3).join(" ");
     expect(names(cp("settingKubeProxy"))).toBe("scheduler:done kube-proxy field:now kubelet:todo");
     expect(names(cp("settingKubeProxy", "versionOnly"))).toBe("scheduler:done kube-proxy version:now kubelet:todo");
+    // Before the agent began on the machine nobody said whether kube-proxy is on.
+    expect(names(cp("pending"))).toBe("scheduler:todo kube-proxy:todo kubelet:todo");
+    expect(names(cp("pending", "versionOnly"))).toBe("scheduler:todo kube-proxy version:todo kubelet:todo");
     expect(names(cp("upgradingScheduler", "noImage"))).toBe("scheduler:now kubelet:todo");
     expect(names(cp("done", "noImage"))).toBe("scheduler:done kubelet:done");
     const second = (...cps: MachineUpgradeProgress[]) => rounds(req("kubernetes", cps))[1];

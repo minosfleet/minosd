@@ -4,7 +4,13 @@
 // planes and workers beneath, the labels as chips, and the tint of a row
 // whose cluster has a problem. Styles in src/styles/fleet.css.
 
+import { useQuery } from "@tanstack/react-query";
+import { useCallback } from "react";
+import { Link } from "react-router";
+
+import { getGetAgentImagesQueryOptions, getGetHubQueryOptions } from "../api/gen/minosd";
 import type { Cluster } from "../api/gen/minosd.schemas";
+import { agentBehind } from "../lib/agentupdate";
 import { healthTone, lastKnown, modeWord, viewState } from "../lib/tone";
 import { ago, count } from "../lib/format";
 import { Known, KnownStatus } from "./bits";
@@ -73,12 +79,30 @@ export function StateCell({ c, now }: { c: Cluster; now: number }) {
   );
 }
 
-export function ModeBox({ c }: { c: Cluster }) {
+/** What a list says of a cluster's agent the hub has a newer release for: "" where none, and until the hub's own is read. */
+export function useAgentBehind(): (c: Cluster) => string {
+  const images = useQuery(getGetAgentImagesQueryOptions()).data;
+  const version = useQuery({ ...getGetHubQueryOptions(), staleTime: Infinity, retry: false }).data?.version;
+  return useCallback((c: Cluster) => agentBehind(c.attachment, images, version), [images, version]);
+}
+
+/** The agent's mode; behind: beneath it the way to the agent's update, with the two versions as its hint. */
+export function ModeBox({ c, behind }: { c: Cluster; behind: string }) {
   if (c.attachment.state === "pending") {
     return <span className="dim">—</span>;
   }
   const m = c.attachment.mode;
-  return <span className={m === "manage" ? "mode m" : "mode"}>{modeWord(m)}</span>;
+  const box = <span className={m === "manage" ? "mode m" : "mode"}>{modeWord(m)}</span>;
+  return behind ? (
+    <span className="c2 upd">
+      {box}
+      <Link to={`/clusters/${c.id}/attachment`} title={behind} aria-label={`update agent of ${c.name}`}>
+        update agent
+      </Link>
+    </span>
+  ) : (
+    box
+  );
 }
 
 export function ReadyCell({ c, now }: { c: Cluster; now: number }) {

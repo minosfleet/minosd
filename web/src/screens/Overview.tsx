@@ -21,7 +21,7 @@ import { useListKeys } from "../shell/keys";
 import { meQuery } from "../shell/session";
 import "../styles/fleet.css";
 import { Value } from "../ui/bits";
-import { clusterTint, KubernetesCell, LabelChips, ModeBox, ReadyCell, Reported, StateCell, TalosCell } from "../ui/clusterCells";
+import { clusterTint, KubernetesCell, LabelChips, ModeBox, ReadyCell, Reported, StateCell, TalosCell, useAgentBehind } from "../ui/clusterCells";
 import { NO_CLUSTER, NOT_OBSERVED, sentence, useFleetEmpty } from "../ui/observed";
 import { PageHeader, StateBadge } from "../ui/page";
 import { Card } from "../ui/parts";
@@ -74,9 +74,10 @@ export default function Overview() {
   const machines = list.reduce((n, c) => n + (c.observed?.machines.total ?? 0), 0);
   const plus = partial ? "+" : "";
   const me = useQuery(meQuery());
+  const behind = useAgentBehind();
 
   const changes = <RecentChanges items={recent.data?.items} failed={recent.isError} names={names} now={now} />;
-  const table = <ClusterTable clusters={list} partial={partial} now={now} />;
+  const table = <ClusterTable clusters={list} partial={partial} now={now} behind={behind} />;
   return (
     <>
       <PageHeader
@@ -96,7 +97,7 @@ export default function Overview() {
           )
         }
       />
-      <Summary clusters={list} loaded={loaded} partial={partial} changes={changes24.data} />
+      <Summary clusters={list} loaded={loaded} partial={partial} changes={changes24.data} behind={behind} />
       {/* What follows is drawn once the clusters are read, so that nothing below the alerts moves when they arrive. */}
       {loaded ? (
         issues.length ? (
@@ -129,7 +130,7 @@ export default function Overview() {
   );
 }
 
-function Summary({ clusters, loaded, partial, changes }: { clusters: Cluster[]; loaded: boolean; partial: boolean; changes?: { items: Change[]; nextCursor?: string } | undefined }) {
+function Summary({ clusters, loaded, partial, changes, behind }: { clusters: Cluster[]; loaded: boolean; partial: boolean; changes?: { items: Change[]; nextCursor?: string } | undefined; behind: (c: Cluster) => string }) {
   const plus = partial ? "+" : "";
   const by = (f: (c: Cluster) => boolean) => clusters.filter(f).length;
   // Health is counted only where it is current: a cluster that is not
@@ -149,6 +150,7 @@ function Summary({ clusters, loaded, partial, changes }: { clusters: Cluster[]; 
   }
   const lines = new Set([...versions.keys()].map(minorLine)).size;
   const mixed = by((c) => (c.observed?.talosVersions.length ?? 0) > 1);
+  const old = by((c) => behind(c) !== "");
   // The changes of the last 24 hours, up to the page read, and the
   // clusters they were observed in; "+" where the page did not hold them all.
   const more = changes?.nextCursor ? "+" : "";
@@ -204,6 +206,7 @@ function Summary({ clusters, loaded, partial, changes }: { clusters: Cluster[]; 
                   </li>
                 ))}
               {mixed > 0 && <Line n={mixed} tone="warn">mixed Talos versions</Line>}
+              {old > 0 && <Line n={old} tone="acc">{old === 1 ? "agent to update" : "agents to update"}</Line>}
             </>
           ),
         )}
@@ -243,7 +246,7 @@ function SumCard({ icon, title, to, fig, small, children }: { icon: IconName; ti
   );
 }
 
-const lineIcon: Record<string, IconName> = { ok: "circle-check", warn: "triangle-alert", crit: "circle-x", off: "circle" };
+const lineIcon: Record<string, IconName> = { ok: "circle-check", warn: "triangle-alert", crit: "circle-x", off: "circle", acc: "bot" };
 
 function Line({ n, tone, children }: { n: number; tone?: string | undefined; children: ReactNode }) {
   return (
@@ -341,7 +344,7 @@ function Alerts({ issues, partial, counted, now }: { issues: Issue[]; partial: b
 }
 
 /** The clusters worst first, as many as fit here; the list has filters and the rest. */
-function ClusterTable({ clusters, partial, now }: { clusters: Cluster[]; partial: boolean; now: number }) {
+function ClusterTable({ clusters, partial, now, behind }: { clusters: Cluster[]; partial: boolean; now: number; behind: (c: Cluster) => string }) {
   const rows = [...clusters].sort((a, b) => (worst[clusterTint(a) ?? ""] ?? 2) - (worst[clusterTint(b) ?? ""] ?? 2) || a.name.localeCompare(b.name)).slice(0, CLUSTER_ROWS);
   const more = clusters.length > rows.length || partial;
   return (
@@ -381,7 +384,7 @@ function ClusterTable({ clusters, partial, now }: { clusters: Cluster[]; partial
                   <StateCell c={c} now={now} />
                 </td>
                 <td>
-                  <ModeBox c={c} />
+                  <ModeBox c={c} behind={behind(c)} />
                 </td>
                 <td>
                   <TalosCell c={c} now={now} />

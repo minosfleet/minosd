@@ -142,6 +142,10 @@ Each release upgrades in place from the previous one. Every version has
   (`GET /upgrade-requests`), as it does the apply requests.
 - In the console: the top bar shows upgrades too, not applies alone: what runs,
   and an upgrade that is paused and waits for a person.
+- In the console, a connected cluster whose agent is of an older release than the
+  hub says "update agent" beneath its mode, on the overview and in the clusters
+  list; it opens the attachment's page, where the update is made. The overview's
+  Versions card counts them.
 
 ### Dependencies
 
