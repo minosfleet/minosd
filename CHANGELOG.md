@@ -66,6 +66,11 @@ Each release upgrades in place from the previous one. Every version has
 - A settings text nested past the bound of 100 levels is refused at once, as
   `limit` with its line. Before, a few kilobytes of it held a processor of the
   hub for up to minutes while it looked for the field to name.
+- In the console: every refusal of a text is in words (the cluster's identity, an
+  image the upgrades set, a misplaced `!kept`), no longer its code; Apply counts
+  the machines the configuration covers, and is not offered when it covers none;
+  the plan of an apply names a change by hand at the machine that has it alone;
+  a first save after a deleted configuration no longer promises "version 1".
 - In the console, a running Kubernetes upgrade no longer lights the apiserver
   step of a control plane again between two others' steps, as if it were
   upgraded a second time. Nothing was: only the mark was wrong. The heading

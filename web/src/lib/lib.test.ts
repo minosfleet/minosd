@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { IntentNotComparedReason, type Cluster, type IntentReport } from "../api/gen/minosd.schemas";
+import { IntentNotComparedReason, IntentRefusalReason, type Cluster, type IntentReport } from "../api/gen/minosd.schemas";
 import { fleetIssues, issuesOf } from "./attention";
 import { cannotCompare, whyNot } from "./cannotCompare";
 import { ago, minorLine, utc, utcInstant } from "./format";
@@ -330,6 +330,13 @@ describe("reasonWords", () => {
   it("tells a document of its header alone from a text with no document", () => {
     expect(reasonWords("headerOnly")).toBe("A document of its header alone names no field, so it could not be compared. Give it one, with its usual value if need be (for a kernel module, parameters: []).");
     expect(reasonWords("empty")).toBe("No document, only comments or blank lines.");
+  });
+
+  it("has words for every reason the hub gives, never its code", () => {
+    for (const r of Object.values(IntentRefusalReason)) {
+      expect(reasonWords(r), r).not.toContain(`(${r})`);
+    }
+    expect(reasonWords("identityValue")).toContain("it stays on the machines as it is");
   });
 
   it("does not call a mistyped field of settings YAML the hub does not take", () => {

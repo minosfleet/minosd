@@ -226,7 +226,7 @@ afterEach(() => {
 /** The rows of the machines of a request, without the rows of its phases and of an open log. */
 const machineRows = (table: HTMLElement) => [...table.querySelectorAll("tbody tr:not(.phase):not(.tlr)")];
 
-const applyButton = () => screen.findByRole("button", { name: /^Apply version 4 to 3 machines…/ });
+const applyButton = (n = "3") => screen.findByRole("button", { name: new RegExp(`^Apply version 4 to ${n} machines?…`) });
 
 describe("applying the intent", () => {
   it("reviews a draft, saves it on Save and apply, and opens the confirmation of the version saved", async () => {
@@ -369,7 +369,7 @@ describe("applying the intent", () => {
       cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "forbidden" } };
       hub();
       show("/clusters/cl-a/intent?view=settings");
-      fireEvent.click(await applyButton());
+      fireEvent.click(await applyButton("\\d+"));
       return (await screen.findByRole("dialog", { name: "Apply version 4?" })) as HTMLElement;
     };
     const go = (dialog: HTMLElement) => within(dialog).getByRole("button", { name: /^Apply version 4/ }) as HTMLButtonElement;
@@ -463,12 +463,23 @@ describe("applying the intent", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("offers no apply of settings that cover no machine: the button and its key say to read the machines first", async () => {
+    current = { ...intent, form: "settings", contract: "1.14", machineIds: [] } as typeof intent;
+    hub();
+    show("/clusters/cl-a/intent?view=settings");
+    const none = (await applyButton("0")) as HTMLButtonElement;
+    expect(none.disabled).toBe(true);
+    expect(document.getElementById(none.getAttribute("aria-describedby") ?? "")?.textContent).toBe("It covers no machine yet: read the machines first.");
+    fireEvent.keyDown(document.body, { key: "a" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("applies a whole form only to the machines its version covers, and says how many it leaves", async () => {
     current = { ...intent, form: "whole", machineIds: ["mc-1", "mc-2"] } as typeof intent;
     cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "forbidden" } };
     hub();
     show("/clusters/cl-a/intent?view=settings");
-    fireEvent.click(await applyButton());
+    fireEvent.click(await applyButton("2"));
     expect(await screen.findByText("1 machine not in the configuration: Apply leaves it; an import of the cluster takes it in.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Apply version 4 to 2 machines" })).toBeTruthy();
     // A text of the whole form is not validated as patches, which would refuse its `!kept`: the dialog says what holds.

@@ -47,16 +47,17 @@ export function invalidEverywhere(invalidNodes: number, compared: number, pathsO
 /**
  * The Apply button, key a, naming the version and the machines, with the reason beside it when it
  * cannot be pressed (refused: this hub refuses the stored text, and correct is the way to it;
- * invalid: nothing would be applied), or why there is none.
+ * invalid: nothing would be applied), or why there is none. The machines outside the configuration
+ * (outside) are not counted: an apply leaves them.
  */
-export function ApplyButton({ c, intent, operator, allMatch, refused, correct, invalid, onStart, btn }: { c: Cluster; intent: ClusterIntent; operator: boolean; allMatch: boolean; refused: string; correct?: ReactNode; invalid: string; onStart(): void; btn: RefObject<HTMLButtonElement | null> }) {
+export function ApplyButton({ c, intent, operator, allMatch, refused, correct, invalid, outside, onStart, btn }: { c: Cluster; intent: ClusterIntent; operator: boolean; allMatch: boolean; refused: string; correct?: ReactNode; invalid: string; outside: number; onStart(): void; btn: RefObject<HTMLButtonElement | null> }) {
   const no = refused || invalid;
   const why = blocked(c, operator) || no;
   if (!operator) {
     return <p className="fhint">{why}</p>;
   }
   const hint = why || (allMatch ? "Every node matches: each would be passed over." : "");
-  const total = c.observed?.machines.total ?? 0;
+  const total = Math.max(0, (c.observed?.machines.total ?? 0) - outside);
   return (
     <span className="apb">
       <button ref={btn} type="button" className={why || allMatch ? "btn" : "btn primary"} aria-keyshortcuts="a" disabled={Boolean(why)} aria-describedby={hint ? `apb-${c.id}` : undefined} onClick={onStart}>

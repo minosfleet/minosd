@@ -31,6 +31,14 @@ const lines: ApplyWarningsLine[] = [
 ];
 
 describe("planByEffect", () => {
+  it("says a change by hand only at the machine that has it", () => {
+    const labels: ApplyWarningsLine[] = [{ line: "1.14", managed: true, warnings: ["overwritesChange"], paths: [{ document: "KubeNodeConfig", path: "labels.a", warnings: ["overwritesChange"], notApplied: false }] } as ApplyWarningsLine];
+    const byHand = report("w-1", [["KubeNodeConfig", "labels.a", "differs"]]);
+    byHand.paths = byHand.paths.map((p) => ({ ...p, changedOnMachine: true }));
+    const got = planByEffect([report("cp-1", [["KubeNodeConfig", "labels.a", "differs"]]), byHand], labels, 9);
+    expect(got.map((p) => p.warnings)).toEqual([[], ["overwritesChange"]]);
+  });
+
   it("puts each machine in the heaviest group one of its changed paths gives", () => {
     const got = planByEffect(
       [

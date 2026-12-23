@@ -71,7 +71,8 @@ export function planByEffect(reports: readonly IntentReport[], lines: readonly A
     const words = new Set<ApplyWarning>();
     const changes = changed.map((p) => {
       const k = key(p.document, p.path);
-      onLine?.get(k)?.forEach((w) => words.add(w));
+      // The line's warnings are of all its machines; whose value was changed by hand its own report says.
+      onLine?.get(k)?.forEach((w) => (w !== "overwritesChange" || p.changedOnMachine) && words.add(w));
       return k;
     });
     const warnings = [...words];

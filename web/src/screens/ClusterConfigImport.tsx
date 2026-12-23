@@ -391,7 +391,6 @@ function Proposal({
   for (const k of p.kept) {
     kept.set(k.reason, (kept.get(k.reason) ?? 0) + 1);
   }
-  const next = (p.replacesVersion ?? 0) + 1;
   const refused = p.refusedParts.length > 0;
   const part = p.parts[shown];
   // Review, then the check and the save: the check is the proposal held against its own read.
@@ -438,7 +437,7 @@ function Proposal({
             Back
           </button>
           <span className="sp" />
-          <span className="dim">Saves version {next} of the configuration. Nothing changes on the cluster.</span>
+          <span className="dim">{p.replacesVersion ? `Saves version ${p.replacesVersion + 1} of the configuration.` : "Saves the configuration."} Nothing changes on the cluster.</span>
           <button type="button" className="btn primary" disabled={busy || refused} onClick={() => void save()}>
             Save the configuration
           </button>
