@@ -43,7 +43,7 @@ func TestCheckSettings(t *testing.T) {
 		"an interface removed":       {"apiVersion: v1alpha1\nkind: LinkAliasConfig\nname: net0\n$patch: delete\n", ""},
 		"a host removed":             {"apiVersion: v1alpha1\nkind: StaticHostConfig\nname: 10.0.0.5\n$patch: delete\n", ""},
 		"a registry's TLS set":       {"apiVersion: v1alpha1\nkind: RegistryTLSConfig\nname: registry.example\ninsecureSkipVerify: true\n", ""},
-		"a registry's client key":    {"apiVersion: v1alpha1\nkind: RegistryTLSConfig\nname: registry.example\nclientIdentity:\n  crt: Y3J0\n  key: a2V5\n", SettingsSecret},
+		"a registry's client key":    {"apiVersion: v1alpha1\nkind: RegistryTLSConfig\nname: registry.example\nclientIdentity:\n  cert: Y3J0\n  key: a2V5\n", SettingsSecret},
 		"containerd's credentials":   {"apiVersion: v1alpha1\nkind: CRICustomizationConfig\nname: auth\ncontent: |\n  [plugins.\"io.containerd.cri.v1.images\".registry.configs.\"r.example\".auth]\n    password = \"hunter2\"\n", SettingsSecret},
 		"a password kept":            {"machine:\n  registries:\n    config:\n      r.example:\n        auth:\n          username: pull\n          password: !kept\n", ""},
 		"a key kept in a list":       {"machine:\n  network:\n    interfaces:\n      - interface: wg0\n        wireguard:\n          privateKey: !kept\n          listenPort: 51820\n", ""},
@@ -71,6 +71,7 @@ func TestCheckSettings(t *testing.T) {
 		"secrets removed whole":      {"apiVersion: v1alpha1\nkind: KubeEtcdEncryptionConfig\n$patch: delete\n", SettingsSecret},
 		"interfaces replaced":        {"machine:\n  network:\n    interfaces: !replace\n      - interface: eth0\n        dhcp: true\n", ""},
 		"not YAML":                   {"machine: [\n", SettingsUnreadable},
+		"a registry's key kept":      {"apiVersion: v1alpha1\nkind: RegistryTLSConfig\nname: registry.example\nclientIdentity:\n  cert: Y3J0\n  key: !kept\n", ""},
 	} {
 		if _, got := CheckSettings(c.text, TalosRedaction); got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
