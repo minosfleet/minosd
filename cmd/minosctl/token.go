@@ -257,10 +257,19 @@ func runTokenRevoke(ctx context.Context, args []string, stdout, stderr io.Writer
 		return code
 	}
 	fail := commandFail("token revoke", stderr)
-	if fs.NArg() != 1 {
+	id := fs.Arg(0)
+	// The flags may follow the id, as the usage line shows it.
+	if fs.NArg() > 1 {
+		if code, done := parseTokenFlags(fs, fs.Args()[1:]); done {
+			return code
+		}
+		if fs.NArg() > 0 {
+			id = ""
+		}
+	}
+	if id == "" {
 		return fail(2, errors.New("name one token: minosctl token revoke ID"))
 	}
-	id := fs.Arg(0)
 	// An id, never a token's value: a value given here by mistake would be
 	// sent in the URL and could land in a log.
 	if strings.HasPrefix(id, "minosd_") || len(id) > 64 {

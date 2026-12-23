@@ -7,6 +7,9 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Changes
 
+- A request to the API with a field missing gets the field's name, and a body
+  that is not JSON is told so. `minosctl token revoke ID` takes its flags after
+  the id too.
 - A settings text with a field Talos does not know, or with a value of the
   wrong type, is refused by the line and the path of that field (`unknownField`,
   `invalidValue`). Before, the hub said `notYaml` at line 1, and the console

@@ -291,7 +291,14 @@ func TestLogin(t *testing.T) {
 			id = f[0]
 		}
 	}
-	code, out, errOut = minosctl("token", "revoke", id)
+	// Two ids are refused, with a flag between them too; the flags may
+	// follow the id.
+	for _, args := range [][]string{{id, "tk-2"}, {id, "--timeout-of-nothing"}, {}} {
+		if code, out, errOut = minosctl(append([]string{"token", "revoke"}, args...)...); code != 2 || out != "" {
+			t.Errorf("token revoke %q: exit %d, stdout %q, stderr %q", args, code, out, errOut)
+		}
+	}
+	code, out, errOut = minosctl("token", "revoke", id, "--hub-url", h.url)
 	if code != 0 || !strings.Contains(out, "revoked") {
 		t.Errorf("token revoke: exit %d, stdout %q, stderr %q", code, out, errOut)
 	}

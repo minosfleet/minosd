@@ -1825,6 +1825,27 @@ func testRequestValidation(t *testing.T, h *harness) {
 		}
 	})
 
+	// A field that is not there is named: its name is the contract's. The
+	// caller's own wrong name for it is not repeated.
+	for name, c := range map[string]struct{ body, want string }{
+		"one missing":            {`{"description":"d","role":"admin","scope":"fleet","clusterIds":[]}`, "(required): missing expiresAt"},
+		"two missing":            {`{"role":"admin","scope":"fleet","clusterIds":[]}`, "(required): missing description, expiresAt"},
+		"another name in place":  {`{"description":"d","role":"admin","scope":"fleet","clusterIds":[],"expires":"2027-01-01T00:00:00Z"}`, "missing expiresAt"},
+		"a name not in contract": {`{"description":"d","role":"admin","scope":"fleet","clusterIds":[],"expiresAt":"2027-01-01T00:00:00Z","expires":1}`, "a member the contract does not name"},
+		"not JSON":               {`{"description":`, "is not JSON"},
+	} {
+		t.Run("a refusal says what is missing: "+name, func(t *testing.T) {
+			resp, err := h.c.CreateTokenWithBodyWithResponse(ctx, nil, "application/json", strings.NewReader(c.body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantStatus(t, "create", resp.StatusCode(), http.StatusBadRequest, resp.Body)
+			if d := resp.ApplicationproblemJSON400.Detail; d == nil || !strings.Contains(*d, c.want) || strings.Contains(*d, `expires"`) {
+				t.Errorf("detail %s, want it to say %q", resp.Body, c.want)
+			}
+		})
+	}
+
 	// A body larger than the limit is refused before it is parsed, with
 	// problem details the document cannot declare for every operation.
 	t.Run("a body over the limit", func(t *testing.T) {
