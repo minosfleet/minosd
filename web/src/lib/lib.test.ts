@@ -177,7 +177,7 @@ describe("issues", () => {
 // differed, and a fleet overview that said "Nothing needs attention".
 describe("the configuration in Needs attention", () => {
   const counts = (c: Partial<{ matches: number; differs: number; absent: number; invalid: number; notCompared: number; notImported: number }>) => ({
-    intent: { matches: 0, differs: 0, absent: 0, invalid: 0, notCompared: 0, notImported: 0, ...c },
+    intent: { matches: 0, differs: 0, absent: 0, invalid: 0, notCompared: 0, cannotCompare: 0, notImported: 0, ...c },
   });
   it("raises a healthy cluster whose intent is invalid on its nodes, before warnings and after unhealthy clusters", () => {
     const issues = fleetIssues([
