@@ -3,7 +3,12 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
-## Unreleased
+## 0.2.0-alpha.22
+
+A pre-release for testing. A new configuration is in the settings form, a
+detached cluster can be attached to its record again, and a record stays with
+its Kubernetes cluster. Refusals and reasons are said in words, by the line and
+the field. The console shows whose agent can be updated.
 
 ### Changes
 
@@ -176,6 +181,11 @@ Each release upgrades in place from the previous one. Every version has
 - `describe render --patches` over a generated base writes the merged layers
   (what is removed, then what is set, as `001-settings.yaml`), not one file per
   layer.
+- Known: settings typed by hand into an empty configuration go to no machine
+  after "Read the machines", and no page says so: start with the import, or edit
+  a value on the Settings page.
+- Known: an edit on the Settings page while an apply runs may offer the role that
+  still holds the old value. Look at the place it names, or wait for the apply.
 
 ## 0.2.0-alpha.21
 
