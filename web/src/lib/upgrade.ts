@@ -677,6 +677,31 @@ function active(state: string): boolean {
 const kubeletTurn = new Set(["preparingKubelet", "upgradingKubelet", "done"]);
 
 /**
+ * Whether a control plane in upgradingScheduler is done with it and waits
+ * for its kubelet: it had no kube-proxy field to move. It is not at work
+ * when the request is paused, when another control plane is in its kubelet's
+ * turn or at its controller manager, when one later in the agent's order
+ * reached its scheduler or kube-proxy field, or when any other machine is at
+ * work beside an API server's step. Another in upgradingApiServer tells
+ * nothing: it waits for its own turn meanwhile (waitsForApiServers).
+ */
+function schedulerLast(m: MachineUpgradeProgress, r: Pick<UpgradeRequest, "state" | "machines">): boolean {
+  if (r.state === "paused") {
+    return true;
+  }
+  const i = r.machines.indexOf(m);
+  return r.machines.some((o, j) => {
+    if (o === m) {
+      return false;
+    }
+    if (o.controlPlane && (o.state === "upgradingScheduler" || o.state === "settingKubeProxy")) {
+      return j > i;
+    }
+    return (o.state !== "upgradingApiServer" && active(o.state)) || (o.controlPlane && kubeletTurn.has(o.state));
+  });
+}
+
+/**
  * A control plane of a Kubernetes request whose API server, controller
  * manager, scheduler and kube-proxy field are done and that waits for its
  * kubelet, which goes after every control plane's images. The machine stays
@@ -690,6 +715,9 @@ const kubeletTurn = new Set(["preparingKubelet", "upgradingKubelet", "done"]);
  * one kubelet and the next's preparingKubelet nothing else is at work, and
  * the last field set must not read as live). On a final request nothing
  * waits.
+ *
+ * Where kube-proxy is off and names no image the agent has no such field to
+ * move, and the machine stays upgradingScheduler instead (schedulerLast).
  */
 export function waitsForKubelet(m: MachineUpgradeProgress, r: Pick<UpgradeRequest, "kind" | "state" | "machines">): boolean {
   if (r.kind !== "kubernetes" || !m.controlPlane || !upgradeOpen(r)) {
@@ -699,6 +727,9 @@ export function waitsForKubelet(m: MachineUpgradeProgress, r: Pick<UpgradeReques
   // step mode) has nothing in flight: it waits.
   if (m.state === "preparingKubelet") {
     return r.state === "paused";
+  }
+  if (m.state === "upgradingScheduler") {
+    return schedulerLast(m, r);
   }
   if (m.state !== "settingKubeProxy") {
     return false;
