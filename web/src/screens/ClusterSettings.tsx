@@ -34,6 +34,7 @@ import { LeadSection } from "../ui/lead";
 import { PageHead } from "../ui/head";
 import { useClusterMachines } from "../ui/clusterMachines";
 import { Alert } from "../ui/parts";
+import { SaveStopsApply } from "../ui/saveStops";
 import { Icon } from "../shell/icons";
 import "../styles/cluster.css";
 
@@ -322,6 +323,7 @@ function Review({ c, draft, onDone, onBack }: { c: Cluster; draft: Draft; onDone
             ))}
         </select>
       </label>{" "}
+      <SaveStopsApply clusterId={c.id} />
       <button type="button" className="btn primary" disabled={busy} onClick={() => void save()}>
         Save
       </button>{" "}

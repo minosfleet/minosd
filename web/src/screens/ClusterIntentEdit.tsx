@@ -31,6 +31,7 @@ import { useDraftGuard } from "../ui/draftGuard";
 import { useFormat } from "../ui/format";
 import { useIntent } from "../ui/intent";
 import { isWhole } from "../lib/intentform";
+import { SaveStopsApply } from "../ui/saveStops";
 import { PatchText, type EditorHandle } from "../ui/lazyText";
 import { ProblemTable, selectLine, useValidation, ValidationLine, type Validation } from "../ui/validation";
 import { Who } from "../ui/who";
@@ -294,6 +295,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
         actions={reviewing ? reviewActions : editActions}
       />
       <ChangeSteps at={reviewing ? 2 : 1} manage={manage} />
+      {reviewing && <SaveStopsApply clusterId={c.id} />}
       {reviewing && <Review base={base} next={next} add={add} del={del} lines={lines} diff={diff} whole={whole} manage={manage} v={v} errors={errors} />}
       <div hidden={reviewing}>
       <Result outcome={outcome} base={base} onLine={goTo} onReload={() => void reload()} />
@@ -438,7 +440,9 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
             navigate(back);
             void client.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith(`${paths.slice(0, -"/paths".length)}/`) });
           }}
-        />
+        >
+          <SaveStopsApply clusterId={c.id} act="Deleting" />
+        </Confirm>
       )}
     </>
   );

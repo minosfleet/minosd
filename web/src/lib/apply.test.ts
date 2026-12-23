@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { ApplyConflict, ApplyRequestReason, ApplyRequestState, MachineApplyReason, MachineApplyState } from "../api/gen/minosd.schemas";
 import type { MachineApplyProgress } from "../api/gen/minosd.schemas";
-import { clock, conflictWords, hms, machineWhy, machineWord, requestWhy, requestWord, runLogCommand, stoppedOn, stepText, tally, took, underFor, WINDOW, windowEnds } from "./apply";
+import { calledOffBy, clock, conflictWords, hms, machineWhy, machineWord, requestWhy, requestWord, runLogCommand, stoppedOn, stepText, tally, took, underFor, WINDOW, windowEnds } from "./apply";
 
 const m = (state: string, reason?: string): MachineApplyProgress => ({ machine: "10.0.0.1", controlPlane: false, state: state as MachineApplyProgress["state"], ...(reason ? { reason: reason as MachineApplyProgress["reason"] } : {}) });
 
@@ -66,6 +66,16 @@ describe("the words of applying", () => {
     expect(machineWord("refused", "fieldNotLive")).toEqual(["warn", "refused"]);
     expect(machineWhy("rolledBack", "canceled")).toMatch(/^Canceled after its try was sent/);
     expect(machineWhy("skipped", "canceled")).toBe("Not reached: canceled.");
+  });
+
+  it("says a run a save stopped was stopped by it, and sends nobody to the agent's log", () => {
+    const by = calledOffBy({ cancelRequested: false, reason: "intentChanged" });
+    for (const st of ["rolledBack", "refused", "skipped"]) {
+      expect(machineWhy(st, "canceled", by), st).toContain("the configuration was changed while");
+      expect(machineWhy(st, "canceled", by), st).not.toContain("log");
+    }
+    expect(calledOffBy({ cancelRequested: true, reason: "canceled" })).toBe(true);
+    expect(calledOffBy({ cancelRequested: false, reason: "machineNotConfirmed" })).toBe(false);
   });
 
   it("says a try called off without a cancel is not a cancel, and when a try's window ends", () => {

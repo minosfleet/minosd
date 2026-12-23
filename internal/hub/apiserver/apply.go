@@ -2090,6 +2090,28 @@ func endOf(r *linkv1alpha1.ApplyProgressRequest, steps []applyStep, cancel bool)
 	return string(server.ApplyFailed), string(server.ApplyReasonMachineNotConfirmed)
 }
 
+// stoppedOnly says whether a run that did not end as asked was called off
+// and nothing else: a machine ended canceled, and every other one ended as
+// asked or was not reached.
+func stoppedOnly(steps []applyStep) bool {
+	canceled := false
+	for _, st := range steps {
+		switch {
+		case st.State == string(server.MachineApplyConfirmed), st.State == string(server.MachineApplyNotChosen),
+			st.State == string(server.MachineApplyRefused) && st.Reason == string(server.MachineApplyReasonNoChange):
+		case st.State == string(server.MachineApplyFailed):
+			// What the machine holds is not known: that is said first.
+			return false
+		case st.Reason == string(server.MachineApplyReasonCanceled):
+			canceled = true
+		case st.State == string(server.MachineApplySkipped):
+		default:
+			return false
+		}
+	}
+	return canceled
+}
+
 // Progress keeps a report of the cluster's agent.
 func (a *ApplyLink) Progress(ctx context.Context, q store.Queries, clusterID string, req *linkv1alpha1.ApplyProgressRequest, now time.Time) (known, stop bool, announce func(), err error) {
 	steps, err := applySteps(req, now)
@@ -2179,6 +2201,11 @@ func (a *ApplyLink) Progress(ctx context.Context, q store.Queries, clusterID str
 	if ended {
 		r.AgentEnded = true
 		state, reason := endOf(req, steps, r.CancelRequested)
+		if reason == string(server.ApplyReasonMachineNotConfirmed) && stoppedOnly(steps) &&
+			(!found || cur.Version != r.IntentVersion || cur.digest != r.IntentDigest) {
+			// The hub stopped it itself, for the intent was saved again.
+			reason = string(server.ApplyReasonIntentChanged)
+		}
 		if err := e.end(ctx, q, r, state, reason, now); err != nil {
 			return false, false, nil, err
 		}

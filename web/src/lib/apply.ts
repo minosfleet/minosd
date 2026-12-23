@@ -3,7 +3,7 @@
 // refused a request (409). The enums of the contract are open: a value this
 // interface does not know is shown by its own word, never dropped.
 
-import type { ApplyRequestReason, ApplyRequestState, MachineApplyProgress, MachineApplyReason, MachineApplyState, MachineApplyStep } from "../api/gen/minosd.schemas";
+import type { ApplyRequest, ApplyRequestReason, ApplyRequestState, MachineApplyProgress, MachineApplyReason, MachineApplyState, MachineApplyStep } from "../api/gen/minosd.schemas";
 
 export { AT_ONCE, batchSize, blocked, canOperate, conflictWords, failure, isOpen, metadataOnly, rolloutEstimate, stoppedOn, WINDOW, type AtOnce } from "./applyStart";
 
@@ -75,12 +75,22 @@ const machineReasons: Record<string, string> = {
 
 /**
  * Why a machine is in its state, in plain words; "" when there is nothing to say. canceled says that
- * someone canceled the request: a run called off otherwise (the agent lost the hub or its Lease, the
- * hub stopped following it, ...) ends with the same reason. A machine called off before it was known
+ * someone canceled the request, "changed" that a save of the configuration stopped it: a run called
+ * off otherwise (the agent lost the hub or its Lease, the hub stopped following it, ...) ends with the same reason. A machine called off before it was known
  * whether its try took may never have changed: only what it holds now is said. A machine an earlier
  * session of the agent left under its try was reached, whatever stopped the rollout after that.
  */
-export function machineWhy(state: MachineApplyState | string, reason?: MachineApplyReason | string, canceled = true): string {
+export function machineWhy(state: MachineApplyState | string, reason?: MachineApplyReason | string, canceled: boolean | "changed" = true): string {
+  if (reason === "canceled" && canceled === "changed") {
+    switch (state) {
+      case "rolledBack":
+        return "Stopped after its try was sent: the configuration was changed while it ran. The machine holds its earlier configuration.";
+      case "refused":
+        return "Stopped before the change was sent: the configuration was changed while it ran.";
+      case "skipped":
+        return "Not reached: the configuration was changed while the rollout ran.";
+    }
+  }
   if (reason === "canceled") {
     switch (state) {
       case "rolledBack":
@@ -179,6 +189,11 @@ export function requestWhy(reason: ApplyRequestReason | string | undefined): [st
     return ["", ""];
   }
   return requestReasons[reason] ?? [`Ended: ${reason}.`, ""];
+}
+
+/** What called a request's run off, for machineWhy. */
+export function calledOffBy(r: Pick<ApplyRequest, "cancelRequested" | "reason">): boolean | "changed" {
+  return r.cancelRequested || (r.reason === "intentChanged" ? "changed" : false);
 }
 
 /** The machine under its try now, if any. */

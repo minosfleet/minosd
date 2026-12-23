@@ -32,6 +32,7 @@ import { CodeLines } from "../ui/code";
 import { PageHead } from "../ui/head";
 import { useIntent } from "../ui/intent";
 import { Alert, Card } from "../ui/parts";
+import { SaveStopsApply } from "../ui/saveStops";
 import { AddMachine, Differences } from "./ImportDifferences";
 import { targetWords } from "../lib/layers";
 
@@ -427,6 +428,7 @@ function Proposal({
             {outcome}
           </p>
         )}
+        <SaveStopsApply clusterId={c.id} />
         {p.replacesVersion !== undefined && <p className="note">Saving replaces version {p.replacesVersion}: its text and every part.</p>}
         <div className="imp-bar">
           <button type="button" className="btn" disabled={busy} onClick={() => setStep(2)}>
