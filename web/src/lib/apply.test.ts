@@ -119,6 +119,9 @@ describe("the words of applying", () => {
     expect(underFor("not a time", 0)).toBe(0);
     expect(WINDOW).toBe("2.5 min, or 5 when a control-plane pod restarts");
     expect(machineWhy("rolledBack", "gatesFailed")).not.toContain("2 min");
+    expect(machineWhy("rolledBack", "gatesFailed")).not.toContain("not tried again");
+    expect(machineWhy("rolledBack", "notHealthyBefore")).toBe("Talos took its try back while the agent changed sessions. It was not tried again: Did not pass its checks before the change.");
+    expect(machineWhy("refused", "notHealthyBefore")).toBe("Did not pass its checks before the change.");
     expect(machineWhy("rolledBack", "windowExpired")).not.toContain("2 min");
     expect(hms("2026-11-26T09:32:24.5+01:00")).toBe("08:32:24");
     expect(hms("garbage")).toBe("–");

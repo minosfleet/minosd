@@ -74,6 +74,12 @@ const machineReasons: Record<string, string> = {
 };
 
 /**
+ * The reasons that say how a try ended. Any other one, on a machine rolled back, is why a session that
+ * took the request over did not try it again.
+ */
+const triedReasons = new Set(["gatesFailed", "windowExpired", "confirmFailed", "answerLost", "previousUnhealthy", "overwritten", "readBackFailed", "unexpected"]);
+
+/**
  * Why a machine is in its state, in plain words; "" when there is nothing to say. canceled says that
  * someone canceled the request, "changed" that a save of the configuration stopped it: a run called
  * off otherwise (the agent lost the hub or its Lease, the hub stopped following it, ...) ends with the same reason. A machine called off before it was known
@@ -117,6 +123,9 @@ export function machineWhy(state: MachineApplyState | string, reason?: MachineAp
   }
   if (reason === "controlPlanesUnhealthy" && state === "rolledBack") {
     return "A control plane does not pass its checks, so the change was not kept; the machine holds its earlier configuration.";
+  }
+  if (state === "rolledBack" && !triedReasons.has(reason)) {
+    return `Talos took its try back while the agent changed sessions. It was not tried again: ${machineReasons[reason] ?? `reason ${reason}.`}`;
   }
   return machineReasons[reason] ?? `Reason: ${reason}.`;
 }

@@ -19,6 +19,8 @@ type takeoverEngine struct {
 	taken [][]linkclient.MachineStep
 	shown []map[string]string
 	reads []map[string]string
+	// refuse, when set, is the word the engine refuses the request with.
+	refuse string
 }
 
 func (e *takeoverEngine) ApplyTakeover(ctx context.Context, in linkclient.Intent, chosen []string, _, _ int, _ []livelist.Word, shown, reads, values map[string]string, last []linkclient.MachineStep, progress func([]linkclient.MachineStep), proceed func(context.Context) error) ([]linkclient.MachineStep, string) {
@@ -27,6 +29,9 @@ func (e *takeoverEngine) ApplyTakeover(ctx context.Context, in linkclient.Intent
 	e.shown = append(e.shown, shown)
 	e.reads = append(e.reads, reads)
 	e.mu.Unlock()
+	if e.refuse != "" {
+		return last, e.refuse
+	}
 	return e.Apply(ctx, in, chosen, func(now []linkclient.MachineStep) { progress(over(last, now)) }, proceed)
 }
 
@@ -181,26 +186,29 @@ func TestWithoutATakeoverTheNextTermReportsTheEnd(t *testing.T) {
 	f.end()
 }
 
-// Every report of a run taken over, from its first and also when it ends
-// before the engine began, carries what the earlier session said of the
-// machines: a machine it confirmed keeps the change.
+// The first report of a run taken over carries what the earlier session said
+// of the machines, and so does its end, also when it ends before the engine
+// began: a machine it confirmed keeps the change, and none is left applying
+// in a request that ended. The hub takes a refusal only without machines.
 func TestARunTakenOverReportsWhatTheEarlierSessionSaid(t *testing.T) {
 	last := []linkclient.MachineStep{{Machine: "10.5.0.2", ControlPlane: true, State: "confirmed"}, {Machine: "10.5.0.3", State: "applying"}}
 	for name, c := range map[string]struct {
 		version uint64
 		err     error
-		refused string
+		refuse  string
+		want    string
 	}{
 		"the engine runs":               {version: 4},
-		"another version of the intent": {version: 5, refused: refusedIntentChanged},
-		"the intent cannot be read":     {version: 4, err: errors.New("no answer"), refused: refusedIntentUnreadable},
+		"the engine refuses":            {version: 4, refuse: "unreachable", want: "failed unreachable"},
+		"another version of the intent": {version: 5, want: "failed notJudged"},
+		"the intent cannot be read":     {version: 4, err: errors.New("no answer"), want: "failed notJudged"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			link := &scripted{has: true, applyRequests: true, applyTakeover: true, intentErr: c.err,
 				intentNow: &linkclient.Intent{Patches: "machine: {}", Version: c.version, Digest: offerDigest},
 				offers:    []linkclient.ApplyOffer{{Request: "ar-1", IntentVersion: 4, IntentDigest: offerDigest, Takeover: true, Last: last}}}
 			f := newFixture(t, link)
-			e := &takeoverEngine{engine: newEngine()}
+			e := &takeoverEngine{engine: newEngine(), refuse: c.refuse}
 			managing(f, e.engine)
 			f.agent.cfg.Apply = e
 			close(e.release)
@@ -212,13 +220,57 @@ func TestARunTakenOverReportsWhatTheEarlierSessionSaid(t *testing.T) {
 			f.end()
 			r := link.reports()
 			for _, p := range []linkclient.ApplyProgress{r[0], r[len(r)-1]} {
-				if len(p.Machines) != 2 || p.Machines[0].State != "confirmed" {
-					t.Errorf("a report names %+v", p.Machines)
+				if len(p.Machines) != 2 || p.Machines[0].State != "confirmed" || p.Refused != "" {
+					t.Fatalf("a report: %+v", p)
 				}
 			}
-			if got := r[len(r)-1].Refused; got != c.refused {
-				t.Errorf("refused %q, want %q", got, c.refused)
+			if m := r[len(r)-1].Machines[1]; c.want != "" && m.State+" "+m.Reason != c.want {
+				t.Errorf("the machine under a try: %+v, want %s", m, c.want)
 			}
 		})
+	}
+}
+
+// A request refused whole ends in a form the hub takes: a refusal names no
+// machine, and a machine left under a try is not left applying for good.
+func TestARefusedEndLeavesNoMachineApplying(t *testing.T) {
+	waiting := []linkclient.MachineStep{{Machine: "a", State: "confirmed"}, {Machine: "b", State: "refused", Reason: "noChange"}, {Machine: "c", State: "pending"}}
+	under := slices.Clone(waiting)
+	under[1] = linkclient.MachineStep{Machine: "b", State: "applying", Steps: []linkclient.ApplyLogStep{{Step: "planned"}}}
+	now := time.Unix(1_800_000_000, 0)
+	for name, c := range map[string]struct {
+		last   []linkclient.MachineStep
+		chosen []string
+		why    string
+		word   string
+		want   []string
+	}{
+		"unreachable":                  {last: under, why: "unreachable", want: []string{"confirmed ", "failed unreachable", "skipped halted"}},
+		"the machines are not known":   {last: under, why: "membersUnknown", want: []string{"confirmed ", "failed unreachable", "skipped halted"}},
+		"the intent cannot be read":    {last: under, why: "intentUnreadable", want: []string{"confirmed ", "failed notJudged", "skipped halted"}},
+		"another intent":               {last: under, why: "intentChanged", want: []string{"confirmed ", "failed notJudged", "skipped halted"}},
+		"busy":                         {last: under, why: "busy", chosen: []string{"b", "c"}, want: []string{"confirmed ", "failed unexpected", "skipped halted"}},
+		"no machine under a try":       {last: waiting, why: "unreachable", word: "unreachable"},
+		"nothing reported before":      {why: "unreachable", word: "unreachable"},
+		"a chosen machine is not told": {last: under[:2], chosen: []string{"b", "c"}, why: "unreachable", word: "unreachable"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			run := &applyRun{request: "ar-1", machines: c.last}
+			run.endRefused(c.last, c.chosen, c.why, now)
+			p, _, _ := run.report()
+			var got []string
+			for _, m := range p.Machines {
+				got = append(got, m.State+" "+m.Reason)
+			}
+			if !p.Ended || p.Refused != c.word || !slices.Equal(got, c.want) {
+				t.Fatalf("ended %v, refused %q with %q, want %q with %q", p.Ended, p.Refused, got, c.word, c.want)
+			}
+			if len(got) == 3 && (!p.Machines[1].Ended.Equal(now) || len(p.Machines[1].Steps) != 1) {
+				t.Errorf("the machine under a try: %+v", p.Machines[1])
+			}
+		})
+	}
+	if under[1].State != "applying" {
+		t.Error("the last report was changed in place")
 	}
 }

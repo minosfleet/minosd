@@ -26,13 +26,19 @@ func hubKey(context.Context) (*observe.Key, error) { return theKey() }
 // the digest its comparison made before anything changed on it.
 func (c *cluster) sysctlValues(t *testing.T) map[string]string {
 	t.Helper()
+	return c.valuesOf(t, sysctl)
+}
+
+// valuesOf is sysctlValues for another text.
+func (c *cluster) valuesOf(t *testing.T, text string) map[string]string {
+	t.Helper()
 	key, err := theKey()
 	if err != nil {
 		t.Fatal(err)
 	}
 	out := map[string]string{}
 	for addr, raw := range c.was {
-		_, hs, err := compare.MachineHeld(raw, c.nodes[addr].tag, leaves(t, sysctl))
+		_, hs, err := compare.MachineHeld(raw, c.nodes[addr].tag, leaves(t, text))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -207,7 +213,7 @@ func TestATakeoverPutsNothingOverAHandChange(t *testing.T) {
 		hand   bool
 		want   string
 	}{
-		{"digest, by hand", true, true, "worker-a refused changedSinceCompared"},
+		{"digest, by hand", true, true, "worker-a rolledBack changedSinceCompared"},
 		{"no digest, by hand", false, true, "worker-a rolledBack windowExpired"},
 		{"no digest, unchanged", false, false, "worker-a rolledBack windowExpired"},
 	} {
