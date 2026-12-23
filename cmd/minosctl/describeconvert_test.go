@@ -139,6 +139,23 @@ func TestDescribeConvert(t *testing.T) {
 	}
 }
 
+// A cluster with no description and no intent is described from its
+// machines: nothing was asked of them, and the first push is a create.
+func TestDescribeConvertOfAClusterWithoutAnIntent(t *testing.T) {
+	_, run, _ := convertHub(t, "1.14")
+	out := filepath.Join(t.TempDir(), "new")
+	code, stdout, errOut := run("describe", "convert", "--out", out)
+	if code != 0 || strings.Contains(stdout, "what was asked of it") || strings.Contains(stdout, "--replace-intent") {
+		t.Fatalf("convert: %d\n%s\n%s", code, stdout, errOut)
+	}
+	if last, err := readPulled(out); err != nil || last == nil || !last.Export || last.IntentVersion != nil {
+		t.Errorf("the record: %+v %v", last, err)
+	}
+	if code, stdout, errOut = run("describe", "push", "-f", filepath.Join(out, "cluster.yaml")); code != 0 || !strings.Contains(stdout, "saved as version 1") {
+		t.Errorf("its push: %d\n%s\n%s", code, stdout, errOut)
+	}
+}
+
 // A machine without settings stops the conversion, named with its reason,
 // and nothing is written.
 func TestDescribeConvertSaysWhichMachineHasNoSettings(t *testing.T) {
