@@ -1,8 +1,9 @@
 # Packages that run as several units of tools/go-shard.sh: a package and
 # the number of parts. Part i of k runs the package's tests, examples and
 # fuzz seeds whose names stand at i, i+k, ... in the sorted list of
-# "go test -list". Each of these packages takes 12 to 13 minutes alone
+# "go test -list". Each of these packages takes 12 to 21 minutes alone
 # under the race detector, longer than a shard should.
 ./internal/link 3
 ./internal/api/conformance 3
-./internal/hub/apiserver 3
+./internal/hub/apiserver 4
+./internal/agent/apply 2
