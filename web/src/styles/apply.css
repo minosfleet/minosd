@@ -35,7 +35,7 @@
 .mr .host > .rl { display: none; }
 @container (max-width: 739px) {
   .mr:not(.um) { min-width: 600px; }
-  .mr:not(.um) .w-role { width: 0; }
+  .mr:not(.um) .w-role { width: 1px; } /* Safari takes 0 for no width, and gives the column its share */
   .mr:not(.um) td.role { padding: 0; visibility: hidden; font-size: 0; }
   .mr .host > .rl { display: block; }
 }
