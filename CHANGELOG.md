@@ -7,6 +7,12 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Changes
 
+- A new configuration is always of the settings form. An import saves settings
+  where every machine's can be read, and says why where they cannot. In the
+  console a cluster without a configuration offers the import first, then a
+  text by hand with its Talos version; a configuration that covers no machine
+  says so and leads to the read. Configurations of the older forms stay as
+  they are.
 - In the console: an edit on the Settings page goes to the machines that have
   the value now: every machine, one role (its layer is made when there is none)
   or one machine. Before, it went to every machine unless a layer was picked.
@@ -134,6 +140,10 @@ Each release upgrades in place from the previous one. Every version has
 
 - A description over `base: imported` still works in this release. Convert it
   before the next one (`minosctl describe convert`).
+- API clients: creating a cluster's intent needs `contract`, the Talos version
+  its text differs from (422 without it), and adding a layer needs an intent
+  (409). An import with no `form` gives settings where it gave the whole form.
+  `GET .../intent/import-proposal` always answers 409: use a config import.
 - A machine an earlier agent left at `tryPending` stays so until it is
   rebooted or its own configuration is applied with `--mode no-reboot`.
 - The reason a machine was not compared needs the agent of this release; an

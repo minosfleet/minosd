@@ -52,7 +52,7 @@ export async function screensOf(request: APIRequestContext): Promise<[string, st
     [`/clusters/${cl}/intent/edit`, /^Version \d+$/],
     [`/clusters/${cl}/intent/layers/new`, "Add a patch"],
     [`/clusters/${empty}/intent`, "Base and layers"],
-    [`/clusters/${empty}/intent/import`, "Import from the cluster"],
+    [`/clusters/${empty}/intent/config-import`, "Import the configuration"],
     [`/clusters/${cl}/intent/requests`, "Apply requests"],
     [`/clusters/${cl}/intent/requests/${ar}`, /^Apply of v\d+$/],
     // The upgrades: the list, the wizard's first step, its checks and its review, the Kubernetes versions, and an upgrade.

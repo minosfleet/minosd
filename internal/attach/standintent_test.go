@@ -59,7 +59,7 @@ func indent(text, by string) string {
 	return strings.Join(lines, "")
 }
 
-// e2eIntent sets an intent through the API and waits until the agent has
+// e2eIntent sets an intent (hub.patchesIntent) and waits until the agent has
 // compared every machine with it: each report is current, each path in
 // the state e2eIntentFor gives, and the paths count every machine. Then
 // the hub's store and log are scanned for the cluster's keys and for the
@@ -70,10 +70,7 @@ func e2eIntent(t *testing.T, hub *e2eHub, clusterID string, machines []client.Ma
 		t.Fatal("no machine to compare with the intent")
 	}
 	text, wants := e2eIntentFor(t, machines[0].Versions.Talos)
-	var in client.ClusterIntent
-	if code := hub.call(http.MethodPost, "/api/v1alpha1/clusters/"+clusterID+"/intent", nil, client.ClusterIntentCreate{Patches: ptrTo(text)}, &in); code != http.StatusCreated {
-		t.Fatalf("setting the intent: %d", code)
-	}
+	in := hub.patchesIntent(t, clusterID, text)
 	started := time.Now()
 	var reports struct{ Items []client.IntentReport }
 	for deadline := started.Add(within); ; time.Sleep(5 * time.Second) {

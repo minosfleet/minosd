@@ -79,7 +79,7 @@ func labelStand(t *testing.T) (*Server, *faultyStore) {
 	}
 	fs := &faultyStore{Store: db}
 	ev := events.NewLog(100)
-	s, err := New(Options{Store: fs, Events: ev, Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute,
+	s, err := New(Options{PatchesStart: true, Store: fs, Events: ev, Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute,
 		AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour, Audit: audit.NewRecorder(fs, ev, slog.New(slog.DiscardHandler))})
 	if err != nil {
 		t.Fatal(err)

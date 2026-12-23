@@ -935,10 +935,6 @@ func (f *requestGen) observe(cl string) {
 	if f.p(.7) {
 		o.Changes = nil
 	}
-	if f.p(.5) {
-		o.Import = importFacts(cl)
-		o.Import.Machines = slices.Sorted(slices.Values(f.pool["machineId@"+cl]))
-	}
 	if err := f.h.srv.Observe(cl, o); err != nil {
 		f.whyNot("keep: observe", err.Error())
 	}

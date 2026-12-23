@@ -17,6 +17,7 @@ import { Link, useNavigate } from "react-router";
 import { ApiError, describedClusterText, intentTooLargeText, isDescribedCluster, isIntentTooLarge } from "../api/fetcher";
 import { createClusterIntent, deleteClusterIntent, getGetClusterIntentQueryKey, getGetClusterIntentQueryOptions, replaceClusterIntent } from "../api/gen/minosd";
 import type { Cluster, ClusterIntent, IntentRefusedPart } from "../api/gen/minosd.schemas";
+import { contractsOf } from "../lib/contracts";
 import { count, plural, utc } from "../lib/format";
 import { checkedForm, reasonWords, textFormatted } from "../lib/intent";
 import { canOperate, ROLE_WHY, useOnceTrue } from "../lib/roles";
@@ -121,18 +122,20 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
   // With nothing declared the hub numbers the save itself, after the versions it kept: no number is promised here.
   const next = base ? base.version + 1 : undefined;
   const area = useRef<EditorHandle>(null);
-  // The form of what was read stays the draft's form when the configuration is deleted meanwhile.
-  const [readWhole] = useState(() => isWhole(current));
-  const whole = base ? isWhole(base) : readWhole;
-  const settings = base?.form === "settings";
-  // Without a saved version the next save declares patches, whatever a deleted one of settings was.
+  const whole = isWhole(base);
+  // Without a saved version the next save starts settings, whatever a deleted one was.
+  const as = base ?? { form: "settings" as const };
+  const settings = as.form === "settings";
+  const contracts = contractsOf(c.observed?.talosVersions);
+  const [chosen, setContract] = useState("");
+  const contract = chosen || contracts[0];
   // The whole form is checked when it is saved.
-  const { v, check } = useValidation(c.id, whole ? "" : text, undefined, checkedForm(base));
+  const { v, check } = useValidation(c.id, whole ? "" : text, undefined, checkedForm(as));
   // Format and Rewrite answer a new text; it replaces this one only on the person's word.
   const fmt = useFormat({
     clusterId: c.id,
     // A text Format does not read is not sent.
-    text: !whole && textFormatted(base, text) ? text : "",
+    text: !whole && textFormatted(as, text) ? text : "",
     v,
     onReplace: (t) => {
       setText(t);
@@ -157,7 +160,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
   const refresh = () => client.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith(`/api/v1alpha1/clusters/${c.id}/intent`) });
 
   const review = () => {
-    if (!text.trim()) {
+    if (!text.trim() || (!base && !contract)) {
       return;
     }
     setOutcome(null);
@@ -178,12 +181,13 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
       if (base) {
         await replaceClusterIntent(c.id, { patches: text }, { headers: { "If-Match": `"${base.etag}"` } });
       } else {
-        let key = keys.current.get(text);
+        const said = `${contract} ${text}`;
+        let key = keys.current.get(said);
         if (!key) {
           key = crypto.randomUUID();
-          keys.current.set(text, key);
+          keys.current.set(said, key);
         }
-        await createClusterIntent(c.id, { patches: text }, { headers: { "Idempotency-Key": key } });
+        await createClusterIntent(c.id, { patches: text, contract }, { headers: { "Idempotency-Key": key } });
       }
       await refresh();
       navigate(back, then === "apply" ? { state: { apply: true } } : undefined);
@@ -259,7 +263,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
         Cancel <kbd aria-hidden="true">Esc</kbd>
       </Link>
       {!whole && fmt.buttons}
-      <button type="button" className="btn primary" disabled={busy || !text.trim()} onClick={review} aria-keyshortcuts="Control+Enter Meta+Enter">
+      <button type="button" className="btn primary" disabled={busy || !text.trim() || (!base && !contract)} onClick={review} aria-keyshortcuts="Control+Enter Meta+Enter">
         Review <kbd aria-hidden="true">{mac ? "⌘ Enter" : "Ctrl Enter"}</kbd>
       </button>
     </>
@@ -269,10 +273,11 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
       <button type="button" className="btn" onClick={() => setStep("edit")} aria-keyshortcuts="Escape">
         Back to the edit <kbd aria-hidden="true">Esc</kbd>
       </button>
-      <button type="button" className={manage ? "btn" : "btn primary"} disabled={busy} onClick={() => void save("later")}>
-        {next === undefined ? (manage ? "Save, apply later" : "Save") : manage ? `Save as version ${next}, apply later` : `Save as version ${next}`}
+      <button type="button" className={manage && base ? "btn" : "btn primary"} disabled={busy} onClick={() => void save("later")}>
+        {next === undefined ? "Save" : manage ? `Save as version ${next}, apply later` : `Save as version ${next}`}
       </button>
-      {manage && (
+      {/* A new text covers no machine: there is nothing to apply yet. */}
+      {manage && base && (
         <button type="button" className="btn primary" disabled={busy || errors} onClick={() => void save("apply")}>
           Save and apply…
         </button>
@@ -282,7 +287,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
   return (
     <>
       <PageHead
-        title={next === undefined ? "New configuration" : `Version ${next}`}
+        title={next === undefined ? "Write settings by hand" : `Version ${next}`}
         trail={[{ label: next === undefined ? "draft" : `v${next} draft` }]}
         badge={<StateBadge tone="acc" word="Draft" />}
         facts={
@@ -294,11 +299,16 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
         }
         actions={reviewing ? reviewActions : editActions}
       />
-      <ChangeSteps at={reviewing ? 2 : 1} manage={manage} />
+      <ChangeSteps at={reviewing ? 2 : 1} manage={manage && Boolean(base)} />
       {reviewing && <SaveStopsApply clusterId={c.id} />}
       {reviewing && <Review base={base} next={next} add={add} del={del} lines={lines} diff={diff} whole={whole} manage={manage} v={v} errors={errors} />}
-      <div hidden={reviewing}>
+      <div className="stack" hidden={reviewing}>
       <Result outcome={outcome} base={base} onLine={goTo} onReload={() => void reload()} />
+      {!base && (
+        <Alert tone="info" title="These settings cover no machine yet">
+          <p>A machine is added after its own settings are read, so nothing it holds is lost.</p>
+        </Alert>
+      )}
       {base && !whole && !settings && dropsAValue(diff) && (
         <p className="note dim" role="note">
           Deleting a line removes nothing from the machines. To take a value back, revert the apply that set it (Activity, or the apply&apos;s page), or remove it with talosctl.
@@ -350,6 +360,25 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
                 )}
               </span>
             </div>
+            {!base &&
+              (contract ? (
+                <div className="body fld-l">
+                  <label htmlFor="ct">Defaults of Talos</label>
+                  <select className="sel" id="ct" value={contract} onChange={(e) => setContract(e.target.value)}>
+                    {contracts.map((x, n) => (
+                      <option key={x} value={x}>
+                        {x}
+                        {n === 0 ? ", what the cluster runs" : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="dim small">The version the cluster was made with fits best. Import finds it by itself.</span>
+                </div>
+              ) : (
+                <p className="body note" role="status">
+                  Settings are a difference from Talos&apos;s defaults of a version, and the agent has not said which one the machines run yet.
+                </p>
+              ))}
             {changes && base ? (
               diff ? (
                 <DiffLines diff={diff} label={`Version ${base.version} to the draft`} kept={whole} />
@@ -536,7 +565,7 @@ function Result({ outcome, base, onLine, onReload }: { outcome: Outcome; base: C
       return (
         <div className="refused" role="alert">
           <p>
-            <b>Not saved: the configuration was deleted meanwhile.</b> Your text stays here to copy. A new configuration is declared from patches, or by importing the cluster.
+            <b>Not saved: the configuration was deleted meanwhile.</b> Your text stays here. A new configuration is settings: save it as such, or import the cluster.
           </p>
         </div>
       );
@@ -617,7 +646,9 @@ function Review(p: {
     : add || del
       ? `Version ${next} adds ${plural(add, "line")} and removes ${plural(del, "line")} against version ${base.version}.`
       : `Version ${next} is the same text as version ${base.version}.`;
-  const then = p.manage
+  const then = !base
+    ? "It covers no machine: read the machines after the save, then apply."
+    : p.manage
     ? "Nothing changes on a machine yet: Save and apply shows each machine's change before anything is sent."
     : "This cluster is observed: saving changes no machine, and the agent compares the machines with it.";
   return (

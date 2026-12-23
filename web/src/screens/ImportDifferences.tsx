@@ -345,44 +345,50 @@ export function Differences({
   );
 }
 
-/** 6A: a machine not in the configuration, taken in with its own layer. */
-export function AddMachine({ c, i, into, machineId, name, back }: { c: Cluster; i: ConfigImport; into: ClusterIntent; machineId: string; name(id: string): string; back: string }) {
+/** 6A: machines not in the configuration, taken in, each with its own layer. */
+export function AddMachine({ c, i, into, machineIds, name, back }: { c: Cluster; i: ConfigImport; into: ClusterIntent; machineIds: string[]; name(id: string): string; back: string }) {
   const layers = useIntentLayers(c.id);
   // Settings have no comparison with a read: the plan itself says why a machine cannot be taken in.
   const settings = into.form === "settings";
   const diffs = useQuery({ ...getGetConfigImportDifferencesQueryOptions(c.id, i.id), enabled: !settings, retry: false, staleTime: Infinity });
   const r = useResolve(c, i, back);
+  const ids = machineIds.join(" ");
   const at = settings ? into.version : diffs.data?.intentVersion;
-  const body = useMemo<ConfigImportResolution | undefined>(() => (at !== undefined ? { intentVersion: at, addMachines: [machineId] } : undefined), [at, machineId]);
+  const body = useMemo<ConfigImportResolution | undefined>(() => (at !== undefined && ids ? { intentVersion: at, addMachines: ids.split(" ") } : undefined), [at, ids]);
   const plan = useQuery({
-    queryKey: ["resolution-plan", c.id, i.id, machineId, at],
+    queryKey: ["resolution-plan", c.id, i.id, ids, at],
     queryFn: () => planConfigImportResolution(c.id, i.id, body as ConfigImportResolution),
     enabled: Boolean(body),
     retry: false,
     staleTime: Infinity,
   });
-  const who = name(machineId);
+  const many = machineIds.length !== 1;
+  const who = many ? plural(machineIds.length, "machine") : name(machineIds[0] ?? "");
+  if (!machineIds.length) {
+    return <Alert tone="info" title="No machine to import">The import could read none that is not in the configuration already.</Alert>;
+  }
 
   if (diffs.isError || plan.isError) {
     return <Alert tone="err" title={`${who} cannot be imported`}>{wordsOf(diffs.error ?? plan.error)}</Alert>;
   }
-  if (diffs.data && !diffs.data.notCovered.includes(machineId)) {
-    return <Alert tone="info" title={`${who} is not one to import`}>{diffs.data.notRead.includes(machineId) ? "The import could not read it." : "It is in the configuration already, or not in this read."}</Alert>;
+  const [one = ""] = machineIds;
+  if (diffs.data && !many && !diffs.data.notCovered.includes(one)) {
+    return <Alert tone="info" title={`${who} is not one to import`}>{diffs.data.notRead.includes(one) ? "The import could not read it." : "It is in the configuration already, or not in this read."}</Alert>;
   }
   if (!plan.data || !body) {
     return <p className="note dim">Loading…</p>;
   }
-  const own = plan.data.parts.find((p) => p.machineId === machineId || p.text !== "");
+  const own = plan.data.parts.find((p) => (p.machineId !== undefined && machineIds.includes(p.machineId)) || p.text !== "");
   return (
     <div className="cfg imp">
       <Card title={`Import ${who}`}>
         <div className="cbody">
           {own?.text ? (
-            <p>What {who} holds stays as it is: its values, where they differ from what the shared parts{settings ? " and Talos's defaults" : ""} give it, go to its own layer below.</p>
+            <p>{many ? "What the machines hold stays as it is: the values" : `What ${who} holds stays as it is: its values`}, where they differ from what the shared parts{settings ? " and Talos's defaults" : ""} give {many ? "a machine, go to its" : "it, go to its"} own layer below.</p>
           ) : (
-            <p>{who} holds what the shared parts give it: nothing of its own is added.</p>
+            <p>{many ? "The machines hold what the shared parts give them: nothing of their own is added." : `${who} holds what the shared parts give it: nothing of its own is added.`}</p>
           )}
-          <p className="dim">The other machines do not change. Version {plan.data.intentVersion + 1} then covers {who}, and Apply reaches it.</p>
+          <p className="dim">{many ? "Nothing changes on a machine until an apply." : "The other machines do not change."} Version {plan.data.intentVersion + 1} then covers {who}, and Apply reaches {many ? "them" : "it"}.</p>
         </div>
       </Card>
       {own?.text && <Plan plan={plan.data} layers={layers.data?.items ?? []} name={name} />}

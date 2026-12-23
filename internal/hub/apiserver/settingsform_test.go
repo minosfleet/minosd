@@ -333,8 +333,12 @@ func TestAnImportIsSavedInTheSettingsForm(t *testing.T) {
 		return resp
 	}
 	settings, patches := server.IntentFormSettings, server.IntentFormPatches
-	if p, ok := propose("ci-1", nil).(server.GetConfigImportProposal200JSONResponse); !ok || p.Form != server.IntentFormWhole || p.Settings != nil {
+	if p, ok := propose("ci-1", nil).(server.GetConfigImportProposal200JSONResponse); !ok || p.Form != server.IntentFormSettings || p.Settings == nil || p.Settings.State != server.ConfigImportSettingsReady {
 		t.Errorf("the default proposal: %#v", p)
+	}
+	// Of a read without settings everywhere it is the whole form, and says why.
+	if p, ok := propose("ci-2", nil).(server.GetConfigImportProposal200JSONResponse); !ok || p.Form != server.IntentFormWhole || len(p.Parts) == 0 || p.Settings == nil || p.Settings.State == server.ConfigImportSettingsReady {
+		t.Errorf("the default proposal of a read without settings everywhere: %#v", p)
 	}
 	p, ok := propose("ci-1", &settings).(server.GetConfigImportProposal200JSONResponse)
 	if !ok || p.Form != server.IntentFormSettings || p.Contract == nil || *p.Contract != "1.14" || len(p.Parts) != 1 {

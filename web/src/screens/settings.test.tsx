@@ -47,6 +47,8 @@ const labels5 = {
 let shown: object = reported;
 let machines: object[] = [{ id: "mc-2", hostname: "alpha-w-002", role: "worker" }];
 /** The configuration's paths, as the hub lists them. */
+/** A path the configuration has whatever a test adds: with none the console asks for no configuration. */
+const somePath = { document: "v1alpha1", path: "machine.time.disabled", matches: 1, differs: 0, extra: 0, absent: 0, invalid: 0 };
 let intentPaths: object[] = [];
 /** The method and path of a write the hub does not answer. */
 let failing = "";
@@ -76,13 +78,17 @@ function hub() {
         return json(200, { id: "in-1", clusterId: "cl-a", version: 5, etag: "e5", patches: "x" });
       }
       if (path === `${api}/me`) return json(200, me);
-      if (path === `${api}/clusters/cl-a/intent/layers`) return json(200, { items: layers.length > 1 ? layers.shift() : layers[0] });
+      if (path === `${api}/clusters/cl-a/intent/layers`) {
+        // The page asks for one to know whether there is a configuration: the answers are for the review.
+        const one = new URL(String(url), location.origin).searchParams.get("pageSize") === "1";
+        return json(200, { items: layers.length > 1 && !one ? layers.shift() : layers[0] });
+      }
       if (path === `${api}/clusters/cl-a`) return json(200, cluster);
       if (path === `${api}/clusters/cl-a/settings`) return settingsFail ? json(503, { title: "Service Unavailable", status: 503 }) : json(200, shown);
       if (path === `${api}/clusters/cl-a/intent` && !hasIntent) return json(404, { title: "Not Found", status: 404 });
       if (path === `${api}/clusters/cl-a/intent`) return json(200, { id: "in-1", clusterId: "cl-a", version: 4, etag: "e4", patches: "machine:\n  time:\n    disabled: false\n" });
       if (path === `${api}/clusters/cl-a/machines`) return json(200, { items: machines });
-      if (path === `${api}/clusters/cl-a/intent/paths`) return json(200, { items: intentPaths });
+      if (path === `${api}/clusters/cl-a/intent/paths`) return json(200, { items: hasIntent ? [somePath, ...intentPaths] : [] });
       return json(200, { items: [] });
     }),
   );
@@ -401,19 +407,28 @@ describe("the settings tab", () => {
 });
 
 describe("a cluster without an intent", () => {
-  it("declares one with no text, then edits it with the etag it was given", async () => {
+  it("offers no edit, and says to import first", async () => {
     hasIntent = false;
     hub();
     show();
-    await screen.findByText("payments");
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    fireEvent.change(screen.getByLabelText("New value"), { target: { value: "billing" } });
+    const link = await screen.findByRole("link", { name: "import the cluster first" });
+    expect(link.getAttribute("href")).toBe("/clusters/cl-a/intent");
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.getByText("payments")).toBeTruthy();
+  });
+
+  it("says so when the configuration goes before the save, and keeps the change", async () => {
+    hub();
+    show();
+    await typeLabel("billing");
     fireEvent.click(screen.getByRole("button", { name: "Keep" }));
     fireEvent.click(screen.getByRole("button", { name: "Review 1 changes" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
-    await waitFor(() => expect(writes).toHaveLength(2));
-    expect([writes[0]?.method, writes[0]?.path, writes[0]?.body]).toEqual(["POST", `${api}/clusters/cl-a/intent`, "{}"]);
-    expect([writes[1]?.path, writes[1]?.ifMatch]).toEqual([`${api}/clusters/cl-a/intent/edits`, '"e5"']);
+    const saveIt = await screen.findByRole("button", { name: "Save" });
+    hasIntent = false;
+    fireEvent.click(saveIt);
+    expect((await screen.findByRole("alert")).textContent).toContain("has no configuration any more. Import it first.");
+    expect(writes).toHaveLength(0);
+    expect(screen.getByText("1 unsaved change")).toBeTruthy();
   });
 });
 

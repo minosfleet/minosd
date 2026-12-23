@@ -25,7 +25,6 @@ const ClusterIntentLayer = lazy(() => {
   void loadPatchText();
   return import("./screens/ClusterIntentLayer");
 });
-const ClusterIntentImport = lazy(() => import("./screens/ClusterIntentImport"));
 const ClusterConfigImport = lazy(() => import("./screens/ClusterConfigImport"));
 const ClusterApply = lazy(() => import("./screens/ClusterApply"));
 const ClusterUpgrades = lazy(() => import("./screens/ClusterUpgrades"));
@@ -56,7 +55,6 @@ export function App() {
           <Route path="/clusters/:id/intent" element={<ClusterIntent />} />
           <Route path="/clusters/:id/intent/edit" element={<ClusterIntentEdit />} />
           <Route path="/clusters/:id/intent/layers/:layerId" element={<ClusterIntentLayer />} />
-          <Route path="/clusters/:id/intent/import" element={<ClusterIntentImport />} />
           <Route path="/clusters/:id/intent/config-import" element={<ClusterConfigImport />} />
           <Route path="/clusters/:id/intent/requests" element={<ClusterApply />} />
           <Route path="/clusters/:id/intent/requests/:rid" element={<ClusterApply />} />

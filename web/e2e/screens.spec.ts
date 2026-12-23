@@ -987,9 +987,10 @@ test("an intent is declared, refused by part with nothing of the text shown, sav
   const w = watch(page, WRITE, { allow: [422] });
   const cl = await clusterId(request, WRITE, "sandbox-a");
   await page.goto(`${WRITE}/clusters/${cl}/intent`);
-  await expect(page.locator("main .alert")).toContainText("No configuration yet");
-  await page.getByRole("link", { name: /Declare patches/ }).click();
-  const area = page.getByRole("textbox", { name: "Patches, YAML" });
+  await expect(page.getByRole("heading", { name: "No configuration yet" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Import from the cluster" })).toBeVisible();
+  await page.getByRole("link", { name: "Write settings by hand" }).click();
+  const area = page.getByRole("textbox", { name: "Settings, YAML" });
   await expect(area).toBeFocused();
   const secret = "c2VjcmV0LXZhbHVlLW5vdC1zaG93bg";
   await area.fill(`machine:\n  time:\n    servers: [time.example]\ncluster:\n  secretboxEncryptionSecret: ${secret}\n`);
@@ -1015,6 +1016,8 @@ test("an intent is declared, refused by part with nothing of the text shown, sav
   await page.getByRole("button", { name: /^Review/ }).click();
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page).toHaveURL(`${WRITE}/clusters/${cl}/intent`);
+  // A start by hand covers no machine until their settings are read.
+  await expect(page.getByRole("link", { name: "Read the machines…" })).toHaveAttribute("href", `/clusters/${cl}/intent/config-import?add=all`);
   // Not compared yet, so not a difference: folded, one click away.
   // Nothing differs yet: the page opens on Settings, and the paths are under Differences.
   await page.getByRole("navigation", { name: "Configuration views" }).getByRole("link", { name: /^Differences/ }).click();
@@ -1024,7 +1027,7 @@ test("an intent is declared, refused by part with nothing of the text shown, sav
   await page.keyboard.press("e");
   await page.getByRole("button", { name: "Delete…" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete the intent" }).click();
-  await expect(page.locator("main .alert")).toContainText("No configuration yet");
+  await expect(page.getByRole("heading", { name: "No configuration yet" })).toBeVisible();
   expect((await request.get(`${WRITE}${api}/clusters/${cl}/intent`)).status()).toBe(404);
   expect(w.problems).toEqual([]);
 });

@@ -704,10 +704,10 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 	if strings.HasPrefix(r.talos, "v1.14.") {
 		label = "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  " + e2eSettingsLabel + ": \"1\"\n"
 	}
-	var created client.ClusterIntent
-	if code := hub.call(http.MethodPost, r.base+"/intent", nil, client.ClusterIntentCreate{Patches: &label}, &created); code != http.StatusCreated {
-		t.Fatalf("settings: step 6: an intent of the patches form: %d", code)
+	if code := hub.call(http.MethodPost, r.base+"/intent", nil, client.ClusterIntentCreate{Patches: &label}, nil); code != http.StatusUnprocessableEntity {
+		t.Fatalf("settings: step 6: an intent without a contract: %d; want 422", code)
 	}
+	created := hub.patchesIntent(t, r.cluster, label)
 	if created.Form != client.IntentFormPatches {
 		t.Fatalf("settings: step 6: the new intent is of the %q form; want patches", created.Form)
 	}

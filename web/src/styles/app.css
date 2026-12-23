@@ -333,6 +333,7 @@ pre.code .p { color: var(--accent); user-select: none; }
 .panel .body + .body { border-top: 1px solid var(--line); }
 .panel .body > p { margin: 0 0 10px; color: var(--fg-2); }
 .panel .body > p:last-child { margin-bottom: 0; }
+.panel .fld-l { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .facts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin-bottom: 14px; border: 1px solid var(--line); border-radius: var(--r-l); background: var(--panel); overflow: hidden; }
 .facts > div { height: 60px; padding: 10px 14px; border-left: 1px solid var(--line); min-width: 0; }
 .facts > div:first-child { border-left: 0; }

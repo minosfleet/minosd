@@ -74,7 +74,7 @@ func TestReportsDoNotHoldACanceledRequestOpen(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(Options{Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
+	s, err := New(Options{PatchesStart: true, Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func TestTheAgentIsToldOfARequestAndOfItsStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	var told []string
-	s, err := New(Options{Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute,
+	s, err := New(Options{PatchesStart: true, Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute,
 		AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour, ApplyWord: func(id string) { told = append(told, id) }})
 	if err != nil {
 		t.Fatal(err)
@@ -300,7 +300,7 @@ func TestTheFleetsListFiltersOnTheStateShown(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s, err := New(Options{Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
+	s, err := New(Options{PatchesStart: true, Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}

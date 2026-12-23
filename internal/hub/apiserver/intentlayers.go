@@ -265,6 +265,12 @@ func (s *Server) CreateIntentLayer(ctx context.Context, req server.CreateIntentL
 			resp = server.CreateIntentLayer201JSONResponse{Body: first, Headers: server.CreateIntentLayer201ResponseHeaders{ETag: quoteETag(first.Etag), Location: layerLocation(req.ClusterId, first.Id)}}
 			return nil
 		}
+		if _, found, err := getIntent(ctx, q, req.ClusterId); err != nil {
+			return err
+		} else if !found && !s.patchesStart {
+			resp = server.CreateIntentLayer409ApplicationProblemPlusJSONResponse(problem(409, intent.LayerNeedsIntent))
+			return nil
+		}
 		switch {
 		case bad != "":
 			resp = server.CreateIntentLayer422ApplicationProblemPlusJSONResponse(intentProblem(422, bad))

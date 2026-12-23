@@ -2588,17 +2588,12 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 		id := e.Id
 		reads = append(reads, func() (int, []byte, error) { r, err := h.c.GetAuditEventWithResponse(ctx, id); return code(r, err) })
 	}
-	// An import proposal is read of a cluster that has no intent.
-	imp := attach(t, h, "secrets-import")
-	impObserved := observation(imp.Id, time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC))
-	impObserved.Import = importFacts(imp.Id)
-	if err := h.srv.Observe(imp.Id, impObserved); err != nil {
+	// The old import proposes nothing: its refusal is searched like an answer.
+	if r, err := h.c.GetIntentImportProposalWithResponse(ctx, cl.Id); err != nil {
 		t.Fatal(err)
+	} else {
+		wantStatus(t, "the old import", r.StatusCode(), http.StatusConflict, r.Body)
 	}
-	reads = append(reads, func() (int, []byte, error) {
-		r, err := h.c.GetIntentImportProposalWithResponse(ctx, imp.Id)
-		return code(r, err)
-	})
 	for _, read := range reads {
 		status, body, err := read()
 		if err != nil {

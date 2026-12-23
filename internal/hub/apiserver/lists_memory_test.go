@@ -122,7 +122,7 @@ func newHeldHub(t *testing.T, fill func(q store.Queries) error) (*Server, *heldR
 		t.Fatal(err)
 	}
 	held := &heldReads{Store: db}
-	s, err := New(Options{Store: held, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
+	s, err := New(Options{PatchesStart: true, Store: held, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}

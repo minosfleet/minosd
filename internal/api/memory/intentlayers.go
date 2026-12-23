@@ -184,6 +184,9 @@ func (s *Server) CreateIntentLayer(_ context.Context, req server.CreateIntentLay
 	if prev != nil {
 		return prev.response.(server.CreateIntentLayer201JSONResponse), nil
 	}
+	if _, ok := s.intents[req.ClusterId]; !ok && !s.PatchesStart {
+		return server.CreateIntentLayer409ApplicationProblemPlusJSONResponse(problem(409, intent.LayerNeedsIntent)), nil
+	}
 	target, bad := intent.ReadTarget(body.Target)
 	if bad != "" {
 		return server.CreateIntentLayer422ApplicationProblemPlusJSONResponse(intentProblem(422, bad)), nil

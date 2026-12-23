@@ -10,7 +10,7 @@
 // once (deleteConfigImport); otherwise the hub drops them an hour after
 // the read. With an intent of the whole form the read is compared with it
 // first (Differences, 5A), and ?add=<machine> takes one machine not in the
-// configuration in (AddMachine, 6A).
+// configuration in, ?add=all every one (AddMachine, 6A).
 
 import "../styles/config.css";
 
@@ -149,7 +149,7 @@ function Import({ c }: { c: Cluster }) {
         {!intent && !add && <ImportSteps at={1} />}
         <div className="cbody">
           <p>The agent reads each machine's configuration. Talos's secrets and the cluster's identity stay on the machines.</p>
-          {(intent ?? into) && <p>{add ? "The hub then shows what the machine would add to the configuration." : `The hub then shows where the machines differ from version ${intent?.version}.`}</p>}
+          {(intent ?? into) && <p>{add ? `The hub then shows what ${add === "all" ? "the machines" : "the machine"} would add to the configuration.` : `The hub then shows where the machines differ from version ${intent?.version}.`}</p>}
           <p className="dim">Nothing is saved until you save. The hub drops the values within an hour.</p>
           {setting === "forbidden" && <p className="note stale">{failureWords.importForbidden}</p>}
           {setting === undefined && <p className="note stale">{failureWords.agentTooOld}</p>}
@@ -201,7 +201,7 @@ function Import({ c }: { c: Cluster }) {
       />
     );
   }
-  const title = add ? "Import a machine" : intent ? "Compare with the cluster" : "Import the configuration";
+  const title = add === "all" ? "Import the machines" : add ? "Import a machine" : intent ? "Compare with the cluster" : "Import the configuration";
   return (
     <>
       <PageHead title={title} trail={[{ label: "Configuration", to: back }, { label: title }]} />
@@ -315,7 +315,10 @@ function Following({
     </>
   );
   if (add && into) {
-    return shown(<AddMachine c={c} i={i} into={into} machineId={add} name={nameOf} back={back} />);
+    // "all": every machine read that the version does not cover.
+    const covered = new Set(into.machineIds ?? []);
+    const ids = add === "all" ? i.machines.filter((m) => m.read && !covered.has(m.machineId)).map((m) => m.machineId) : [add];
+    return shown(<AddMachine c={c} i={i} into={into} machineIds={ids} name={nameOf} back={back} />);
   }
   if (compare && intent) {
     return shown(<Differences c={c} i={i} intent={intent} name={nameOf} back={back} onWhole={() => setWhole(true)} onAdd={onAdd} />);

@@ -269,6 +269,8 @@ func newStoredHub(t *testing.T, change func(*hub.APIOptions)) *storedHub {
 		// The list the in-memory server offers, so that both answer alike.
 		TalosVersions:      upgradetargets.Fixed{List: memory.TalosVersions},
 		KubernetesVersions: upgradetargets.FixedKube{List: memory.KubernetesVersions},
+		// Intents of the patches form, as earlier releases left them.
+		PatchesStart: true,
 	}
 	if change != nil {
 		change(&opts)
@@ -409,7 +411,7 @@ func (s *storedHub) Observe(clusterID string, o memory.Observation) error {
 	}
 	return s.api.Server.Observe(context.Background(), clusterID, apiserver.Observation{
 		AgentVersion: o.AgentVersion, KubernetesVersion: o.KubernetesVersion, KubernetesVersions: o.KubernetesVersions, Machines: machines,
-		Health: o.Health, Changes: o.Changes, Components: o.Components, Settings: o.Settings, Rewrite: o.Rewrite, Import: o.Import,
+		Health: o.Health, Changes: o.Changes, Components: o.Components, Settings: o.Settings, Rewrite: o.Rewrite,
 	})
 }
 

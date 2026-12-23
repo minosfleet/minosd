@@ -281,7 +281,7 @@ func TestNoCredentialNoAccess(t *testing.T) {
 		}
 		before := reads()
 		for id, read := range before {
-			// The import is for a cluster without an intent; this one has one.
+			// The old import proposes nothing any more: it names the config import.
 			if id == "getIntentImportProposal" && strings.HasPrefix(read, "409 ") {
 				continue
 			}

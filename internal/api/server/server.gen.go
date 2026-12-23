@@ -1773,6 +1773,7 @@ const (
 	IntentImportConflictNoMachineRead   IntentImportConflict = "noMachineRead"
 	IntentImportConflictNotReported     IntentImportConflict = "notReported"
 	IntentImportConflictTooMany         IntentImportConflict = "tooMany"
+	IntentImportConflictUseConfigImport IntentImportConflict = "useConfigImport"
 )
 
 // Valid indicates whether the value is a known member of the IntentImportConflict enum.
@@ -1791,6 +1792,8 @@ func (e IntentImportConflict) Valid() bool {
 	case IntentImportConflictNotReported:
 		return true
 	case IntentImportConflictTooMany:
+		return true
+	case IntentImportConflictUseConfigImport:
 		return true
 	default:
 		return false
@@ -4957,11 +4960,12 @@ type ClusterIntent struct {
 
 // ClusterIntentCreate The fields a client sends to create an intent.
 type ClusterIntentCreate struct {
-	// Contract Start an intent of the settings form: the text is a difference from Talos's defaults of this
-	// version, a line this hub knows (else 422), in that form's text. It covers no machine yet, since
+	// Contract The Talos version whose defaults the text is a difference from, a line this hub knows (else
+	// 422). A new intent is of the settings form: without a contract the create gets 422, which names
+	// the import of the cluster's configuration (createConfigImport). It covers no machine yet, since
 	// what a text does not say goes back to Talos's default and nobody has read the machines: an apply
 	// gets 409 machineNotImported until a config import's read adds them (resolveConfigImport,
-	// addMachines), or an import is saved. Absent: the patches form.
+	// addMachines), or an import is saved.
 	Contract *TalosLine `json:"contract,omitempty"`
 
 	// Patches The patches that reach every machine, as YAML text in the strategic-merge form of Talos. Absent
@@ -5563,8 +5567,8 @@ type ConfigImportProposal struct {
 	// version the cluster's configuration is closest to. One to import again with (contract).
 	Contracts *[]ConfigImportContractSize `json:"contracts,omitempty"`
 
-	// Form The form a save of this proposal writes: whole, or settings when the proposal was asked for in
-	// the settings form (form=settings) and every machine read has settings of one contract.
+	// Form The form a save of this proposal writes: settings, unless whole was asked for, or no form was
+	// and a machine read has no settings.
 	Form     IntentForm `json:"form"`
 	ImportId string     `json:"importId"`
 
@@ -5584,8 +5588,9 @@ type ConfigImportProposal struct {
 	// ReplacesVersion The intent version the save would replace; absent when the cluster has no intent.
 	ReplacesVersion *int64 `json:"replacesVersion,omitempty"`
 
-	// Settings Only when the proposal was asked for in the settings form: whether settings could be proposed.
-	// Absent otherwise. When it is not ready the proposal holds no parts and cannot be saved.
+	// Settings Whether settings could be proposed; absent when whole was asked for. When it is not ready, a
+	// proposal asked for as settings holds no parts and cannot be saved, and one asked for with no
+	// form is of the whole form.
 	Settings *ConfigImportSettings `json:"settings,omitempty"`
 }
 
@@ -5633,9 +5638,10 @@ type ConfigImportResolutionPlan struct {
 
 // ConfigImportSave The fields a client sends to save an import.
 type ConfigImportSave struct {
-	// Form The form to save: whole (the default) or settings. A save in the settings form writes the
-	// proposal as getConfigImportProposal gives it with form=settings, and the contract with it; it is
-	// refused (409 settingsNotReady) when that proposal holds no parts.
+	// Form The form to save. Absent: the one getConfigImportProposal proposes when none is asked,
+	// settings where the read gives every machine's, else whole. A save in the settings form writes
+	// the contract with it; asked for by name it is refused (409 settingsNotReady) when that proposal
+	// holds no parts.
 	Form *IntentForm `json:"form,omitempty"`
 
 	// IntentVersion The cluster's current intent version, when it has one: the save replaces that intent whole
@@ -8932,7 +8938,8 @@ type CreateConfigImportParams struct {
 
 // GetConfigImportProposalParams defines parameters for GetConfigImportProposal.
 type GetConfigImportProposalParams struct {
-	// Form settings: propose the settings form; whole (the default): the whole form.
+	// Form The form to propose. Absent: settings, where the read gives every machine's; else whole, and
+	// settings says why.
 	Form *IntentForm `form:"form,omitempty" json:"form,omitempty"`
 }
 

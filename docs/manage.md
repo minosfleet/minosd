@@ -100,8 +100,8 @@ not attach's, and it belongs to its release.
 
 ## The intent
 
-The intent is the configuration you want on machines, in the
-hub: patches, a whole import or settings.
+The intent is the configuration you want on machines: settings over
+Talos's defaults, imported or written.
 
 - **Base and layers.** The base reaches every machine. Layers target a
   role, node labels or one machine. Each machine gets base, role layers,

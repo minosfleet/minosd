@@ -1773,6 +1773,7 @@ const (
 	IntentImportConflictNoMachineRead   IntentImportConflict = "noMachineRead"
 	IntentImportConflictNotReported     IntentImportConflict = "notReported"
 	IntentImportConflictTooMany         IntentImportConflict = "tooMany"
+	IntentImportConflictUseConfigImport IntentImportConflict = "useConfigImport"
 )
 
 // Valid indicates whether the value is a known member of the IntentImportConflict enum.
@@ -1791,6 +1792,8 @@ func (e IntentImportConflict) Valid() bool {
 	case IntentImportConflictNotReported:
 		return true
 	case IntentImportConflictTooMany:
+		return true
+	case IntentImportConflictUseConfigImport:
 		return true
 	default:
 		return false
@@ -4957,11 +4960,12 @@ type ClusterIntent struct {
 
 // ClusterIntentCreate The fields a client sends to create an intent.
 type ClusterIntentCreate struct {
-	// Contract Start an intent of the settings form: the text is a difference from Talos's defaults of this
-	// version, a line this hub knows (else 422), in that form's text. It covers no machine yet, since
+	// Contract The Talos version whose defaults the text is a difference from, a line this hub knows (else
+	// 422). A new intent is of the settings form: without a contract the create gets 422, which names
+	// the import of the cluster's configuration (createConfigImport). It covers no machine yet, since
 	// what a text does not say goes back to Talos's default and nobody has read the machines: an apply
 	// gets 409 machineNotImported until a config import's read adds them (resolveConfigImport,
-	// addMachines), or an import is saved. Absent: the patches form.
+	// addMachines), or an import is saved.
 	Contract *TalosLine `json:"contract,omitempty"`
 
 	// Patches The patches that reach every machine, as YAML text in the strategic-merge form of Talos. Absent
@@ -5563,8 +5567,8 @@ type ConfigImportProposal struct {
 	// version the cluster's configuration is closest to. One to import again with (contract).
 	Contracts *[]ConfigImportContractSize `json:"contracts,omitempty"`
 
-	// Form The form a save of this proposal writes: whole, or settings when the proposal was asked for in
-	// the settings form (form=settings) and every machine read has settings of one contract.
+	// Form The form a save of this proposal writes: settings, unless whole was asked for, or no form was
+	// and a machine read has no settings.
 	Form     IntentForm `json:"form"`
 	ImportId string     `json:"importId"`
 
@@ -5584,8 +5588,9 @@ type ConfigImportProposal struct {
 	// ReplacesVersion The intent version the save would replace; absent when the cluster has no intent.
 	ReplacesVersion *int64 `json:"replacesVersion,omitempty"`
 
-	// Settings Only when the proposal was asked for in the settings form: whether settings could be proposed.
-	// Absent otherwise. When it is not ready the proposal holds no parts and cannot be saved.
+	// Settings Whether settings could be proposed; absent when whole was asked for. When it is not ready, a
+	// proposal asked for as settings holds no parts and cannot be saved, and one asked for with no
+	// form is of the whole form.
 	Settings *ConfigImportSettings `json:"settings,omitempty"`
 }
 
@@ -5633,9 +5638,10 @@ type ConfigImportResolutionPlan struct {
 
 // ConfigImportSave The fields a client sends to save an import.
 type ConfigImportSave struct {
-	// Form The form to save: whole (the default) or settings. A save in the settings form writes the
-	// proposal as getConfigImportProposal gives it with form=settings, and the contract with it; it is
-	// refused (409 settingsNotReady) when that proposal holds no parts.
+	// Form The form to save. Absent: the one getConfigImportProposal proposes when none is asked,
+	// settings where the read gives every machine's, else whole. A save in the settings form writes
+	// the contract with it; asked for by name it is refused (409 settingsNotReady) when that proposal
+	// holds no parts.
 	Form *IntentForm `json:"form,omitempty"`
 
 	// IntentVersion The cluster's current intent version, when it has one: the save replaces that intent whole
@@ -8932,7 +8938,8 @@ type CreateConfigImportParams struct {
 
 // GetConfigImportProposalParams defines parameters for GetConfigImportProposal.
 type GetConfigImportProposalParams struct {
-	// Form settings: propose the settings form; whole (the default): the whole form.
+	// Form The form to propose. Absent: settings, where the read gives every machine's; else whole, and
+	// settings says why.
 	Form *IntentForm `form:"form,omitempty" json:"form,omitempty"`
 }
 
@@ -10334,7 +10341,7 @@ type ClientInterface interface {
 	// SaveConfigImportWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/save (the `SaveConfigImport` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// Save the proposal as the cluster's intent in the whole form: one new version holding its text
+	// Save the proposal as the cluster's intent, in the proposal's form: one new version holding its text
 	// and every layer, replacing the intent's text and layers when the cluster has one
 	// (intentVersion must name it). Operators and admins of the cluster.
 	SaveConfigImportWithBody(ctx context.Context, clusterId string, id string, params *SaveConfigImportParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -10342,7 +10349,7 @@ type ClientInterface interface {
 	// SaveConfigImport performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/save (the `SaveConfigImport` operationId) request.
 	// Takes a body of the `application/json` content type.
 	//
-	// Save the proposal as the cluster's intent in the whole form: one new version holding its text
+	// Save the proposal as the cluster's intent, in the proposal's form: one new version holding its text
 	// and every layer, replacing the intent's text and layers when the cluster has one
 	// (intentVersion must name it). Operators and admins of the cluster.
 	SaveConfigImport(ctx context.Context, clusterId string, id string, params *SaveConfigImportParams, body SaveConfigImportJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -10583,11 +10590,9 @@ type ClientInterface interface {
 
 	// GetIntentImportProposal performs a GET /api/v1alpha1/clusters/{clusterId}/intent/import-proposal (the `GetIntentImportProposal` operationId) request.
 	//
-	// Propose the intent's first version from the agent's last report of the cluster's settings.
-	// Nothing is stored and nothing changes, here or in the cluster. It answers the values of the
-	// cluster's configuration in clear, as the intent's text does: only operators and admins of the
-	// cluster read it. A cluster that already has an intent, or for which no proposal can be made
-	// from the last report, gets 409 with the reason (conflict).
+	// No longer proposes anything: every call gets 409 with the reason useConfigImport. A config
+	// import (createConfigImport) reads the machines and proposes the first intent. The operation
+	// goes with the patches form.
 	GetIntentImportProposal(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListIntentLayers performs a GET /api/v1alpha1/clusters/{clusterId}/intent/layers (the `ListIntentLayers` operationId) request.
@@ -10599,8 +10604,8 @@ type ClientInterface interface {
 	// CreateIntentLayerWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/intent/layers (the `CreateIntentLayer` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
-	// next version. A text that is refused gets 422 with the refused parts; a machine target that names
+	// Add a targeted layer. A cluster without an intent gets 409: an import or createClusterIntent
+	// starts it. The intent gets its next version. A text that is refused gets 422 with the refused parts; a machine target that names
 	// no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
 	// that holds 100 layers, or whose layers' texts would pass 1 MiB together, or whose intent would
 	// pass what its agent reads at once (IntentLayer), gets 409. On an intent
@@ -10611,8 +10616,8 @@ type ClientInterface interface {
 	// CreateIntentLayer performs a POST /api/v1alpha1/clusters/{clusterId}/intent/layers (the `CreateIntentLayer` operationId) request.
 	// Takes a body of the `application/json` content type.
 	//
-	// Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
-	// next version. A text that is refused gets 422 with the refused parts; a machine target that names
+	// Add a targeted layer. A cluster without an intent gets 409: an import or createClusterIntent
+	// starts it. The intent gets its next version. A text that is refused gets 422 with the refused parts; a machine target that names
 	// no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
 	// that holds 100 layers, or whose layers' texts would pass 1 MiB together, or whose intent would
 	// pass what its agent reads at once (IntentLayer), gets 409. On an intent
@@ -11930,7 +11935,7 @@ func (c *Client) PlanConfigImportResolution(ctx context.Context, clusterId strin
 // SaveConfigImportWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/save (the `SaveConfigImport` operationId) request,
 // with any type of body and a specified content type.
 //
-// Save the proposal as the cluster's intent in the whole form: one new version holding its text
+// Save the proposal as the cluster's intent, in the proposal's form: one new version holding its text
 // and every layer, replacing the intent's text and layers when the cluster has one
 // (intentVersion must name it). Operators and admins of the cluster.
 func (c *Client) SaveConfigImportWithBody(ctx context.Context, clusterId string, id string, params *SaveConfigImportParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -11948,7 +11953,7 @@ func (c *Client) SaveConfigImportWithBody(ctx context.Context, clusterId string,
 // SaveConfigImport performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/save (the `SaveConfigImport` operationId) request.
 // Takes a body of the `application/json` content type.
 //
-// Save the proposal as the cluster's intent in the whole form: one new version holding its text
+// Save the proposal as the cluster's intent, in the proposal's form: one new version holding its text
 // and every layer, replacing the intent's text and layers when the cluster has one
 // (intentVersion must name it). Operators and admins of the cluster.
 func (c *Client) SaveConfigImport(ctx context.Context, clusterId string, id string, params *SaveConfigImportParams, body SaveConfigImportJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -12389,11 +12394,9 @@ func (c *Client) FormatIntentText(ctx context.Context, clusterId string, body Fo
 
 // GetIntentImportProposal performs a GET /api/v1alpha1/clusters/{clusterId}/intent/import-proposal (the `GetIntentImportProposal` operationId) request.
 //
-// Propose the intent's first version from the agent's last report of the cluster's settings.
-// Nothing is stored and nothing changes, here or in the cluster. It answers the values of the
-// cluster's configuration in clear, as the intent's text does: only operators and admins of the
-// cluster read it. A cluster that already has an intent, or for which no proposal can be made
-// from the last report, gets 409 with the reason (conflict).
+// No longer proposes anything: every call gets 409 with the reason useConfigImport. A config
+// import (createConfigImport) reads the machines and proposes the first intent. The operation
+// goes with the patches form.
 func (c *Client) GetIntentImportProposal(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetIntentImportProposalRequest(c.Server, clusterId)
 	if err != nil {
@@ -12425,8 +12428,8 @@ func (c *Client) ListIntentLayers(ctx context.Context, clusterId string, params 
 // CreateIntentLayerWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/intent/layers (the `CreateIntentLayer` operationId) request,
 // with any type of body and a specified content type.
 //
-// Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
-// next version. A text that is refused gets 422 with the refused parts; a machine target that names
+// Add a targeted layer. A cluster without an intent gets 409: an import or createClusterIntent
+// starts it. The intent gets its next version. A text that is refused gets 422 with the refused parts; a machine target that names
 // no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
 // that holds 100 layers, or whose layers' texts would pass 1 MiB together, or whose intent would
 // pass what its agent reads at once (IntentLayer), gets 409. On an intent
@@ -12447,8 +12450,8 @@ func (c *Client) CreateIntentLayerWithBody(ctx context.Context, clusterId string
 // CreateIntentLayer performs a POST /api/v1alpha1/clusters/{clusterId}/intent/layers (the `CreateIntentLayer` operationId) request.
 // Takes a body of the `application/json` content type.
 //
-// Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
-// next version. A text that is refused gets 422 with the refused parts; a machine target that names
+// Add a targeted layer. A cluster without an intent gets 409: an import or createClusterIntent
+// starts it. The intent gets its next version. A text that is refused gets 422 with the refused parts; a machine target that names
 // no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
 // that holds 100 layers, or whose layers' texts would pass 1 MiB together, or whose intent would
 // pass what its agent reads at once (IntentLayer), gets 409. On an intent
@@ -21134,7 +21137,7 @@ type ClientWithResponsesInterface interface {
 	// SaveConfigImportWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/save (the `SaveConfigImport` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// Save the proposal as the cluster's intent in the whole form: one new version holding its text
+	// Save the proposal as the cluster's intent, in the proposal's form: one new version holding its text
 	// and every layer, replacing the intent's text and layers when the cluster has one
 	// (intentVersion must name it). Operators and admins of the cluster.
 	//
@@ -21144,7 +21147,7 @@ type ClientWithResponsesInterface interface {
 	// SaveConfigImportWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/save (the `SaveConfigImport` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
-	// Save the proposal as the cluster's intent in the whole form: one new version holding its text
+	// Save the proposal as the cluster's intent, in the proposal's form: one new version holding its text
 	// and every layer, replacing the intent's text and layers when the cluster has one
 	// (intentVersion must name it). Operators and admins of the cluster.
 	SaveConfigImportWithResponse(ctx context.Context, clusterId string, id string, params *SaveConfigImportParams, body SaveConfigImportJSONRequestBody, reqEditors ...RequestEditorFn) (*SaveConfigImportResponse, error)
@@ -21411,11 +21414,9 @@ type ClientWithResponsesInterface interface {
 
 	// GetIntentImportProposalWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent/import-proposal (the `GetIntentImportProposal` operationId) request.
 	//
-	// Propose the intent's first version from the agent's last report of the cluster's settings.
-	// Nothing is stored and nothing changes, here or in the cluster. It answers the values of the
-	// cluster's configuration in clear, as the intent's text does: only operators and admins of the
-	// cluster read it. A cluster that already has an intent, or for which no proposal can be made
-	// from the last report, gets 409 with the reason (conflict).
+	// No longer proposes anything: every call gets 409 with the reason useConfigImport. A config
+	// import (createConfigImport) reads the machines and proposes the first intent. The operation
+	// goes with the patches form.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetIntentImportProposalWithResponse(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*GetIntentImportProposalResponse, error)
@@ -21431,8 +21432,8 @@ type ClientWithResponsesInterface interface {
 	// CreateIntentLayerWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/intent/layers (the `CreateIntentLayer` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
-	// next version. A text that is refused gets 422 with the refused parts; a machine target that names
+	// Add a targeted layer. A cluster without an intent gets 409: an import or createClusterIntent
+	// starts it. The intent gets its next version. A text that is refused gets 422 with the refused parts; a machine target that names
 	// no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
 	// that holds 100 layers, or whose layers' texts would pass 1 MiB together, or whose intent would
 	// pass what its agent reads at once (IntentLayer), gets 409. On an intent
@@ -21445,8 +21446,8 @@ type ClientWithResponsesInterface interface {
 	// CreateIntentLayerWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/intent/layers (the `CreateIntentLayer` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
-	// Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
-	// next version. A text that is refused gets 422 with the refused parts; a machine target that names
+	// Add a targeted layer. A cluster without an intent gets 409: an import or createClusterIntent
+	// starts it. The intent gets its next version. A text that is refused gets 422 with the refused parts; a machine target that names
 	// no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
 	// that holds 100 layers, or whose layers' texts would pass 1 MiB together, or whose intent would
 	// pass what its agent reads at once (IntentLayer), gets 409. On an intent
@@ -32614,7 +32615,7 @@ func (c *ClientWithResponses) PlanConfigImportResolutionWithResponse(ctx context
 // SaveConfigImportWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/save (the `SaveConfigImport` operationId) request,
 // with any type of body and a specified content type.
 //
-// Save the proposal as the cluster's intent in the whole form: one new version holding its text
+// Save the proposal as the cluster's intent, in the proposal's form: one new version holding its text
 // and every layer, replacing the intent's text and layers when the cluster has one
 // (intentVersion must name it). Operators and admins of the cluster.
 //
@@ -32630,7 +32631,7 @@ func (c *ClientWithResponses) SaveConfigImportWithBodyWithResponse(ctx context.C
 // SaveConfigImportWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/save (the `SaveConfigImport` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
-// Save the proposal as the cluster's intent in the whole form: one new version holding its text
+// Save the proposal as the cluster's intent, in the proposal's form: one new version holding its text
 // and every layer, replacing the intent's text and layers when the cluster has one
 // (intentVersion must name it). Operators and admins of the cluster.
 func (c *ClientWithResponses) SaveConfigImportWithResponse(ctx context.Context, clusterId string, id string, params *SaveConfigImportParams, body SaveConfigImportJSONRequestBody, reqEditors ...RequestEditorFn) (*SaveConfigImportResponse, error) {
@@ -33017,11 +33018,9 @@ func (c *ClientWithResponses) FormatIntentTextWithResponse(ctx context.Context, 
 
 // GetIntentImportProposalWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent/import-proposal (the `GetIntentImportProposal` operationId) request.
 //
-// Propose the intent's first version from the agent's last report of the cluster's settings.
-// Nothing is stored and nothing changes, here or in the cluster. It answers the values of the
-// cluster's configuration in clear, as the intent's text does: only operators and admins of the
-// cluster read it. A cluster that already has an intent, or for which no proposal can be made
-// from the last report, gets 409 with the reason (conflict).
+// No longer proposes anything: every call gets 409 with the reason useConfigImport. A config
+// import (createConfigImport) reads the machines and proposes the first intent. The operation
+// goes with the patches form.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) GetIntentImportProposalWithResponse(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*GetIntentImportProposalResponse, error) {
@@ -33049,8 +33048,8 @@ func (c *ClientWithResponses) ListIntentLayersWithResponse(ctx context.Context, 
 // CreateIntentLayerWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/intent/layers (the `CreateIntentLayer` operationId) request,
 // with any type of body and a specified content type.
 //
-// Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
-// next version. A text that is refused gets 422 with the refused parts; a machine target that names
+// Add a targeted layer. A cluster without an intent gets 409: an import or createClusterIntent
+// starts it. The intent gets its next version. A text that is refused gets 422 with the refused parts; a machine target that names
 // no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
 // that holds 100 layers, or whose layers' texts would pass 1 MiB together, or whose intent would
 // pass what its agent reads at once (IntentLayer), gets 409. On an intent
@@ -33069,8 +33068,8 @@ func (c *ClientWithResponses) CreateIntentLayerWithBodyWithResponse(ctx context.
 // CreateIntentLayerWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/intent/layers (the `CreateIntentLayer` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
-// Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
-// next version. A text that is refused gets 422 with the refused parts; a machine target that names
+// Add a targeted layer. A cluster without an intent gets 409: an import or createClusterIntent
+// starts it. The intent gets its next version. A text that is refused gets 422 with the refused parts; a machine target that names
 // no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
 // that holds 100 layers, or whose layers' texts would pass 1 MiB together, or whose intent would
 // pass what its agent reads at once (IntentLayer), gets 409. On an intent
