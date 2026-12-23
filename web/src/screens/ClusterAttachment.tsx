@@ -215,7 +215,7 @@ function Attachment({ c }: { c: Cluster }) {
       <div className="two">
         <Card title={state === "pending" ? "Added, no agent yet" : state === "detached" ? "Detached by the owner" : `Attached, ${c.attachment.mode} mode`}>
           {gone ? (
-            <>
+            <div className="body">
               <p>
                 Its agent said goodbye as its Deployment was deleted. This record keeps the configuration, history and access: attach the same cluster to it. It starts in observe.
               </p>
@@ -224,7 +224,7 @@ function Attachment({ c }: { c: Cluster }) {
                   Attach again…
                 </Link>
               )}
-            </>
+            </div>
           ) : (
             <Details
               items={[

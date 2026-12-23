@@ -125,7 +125,8 @@ export function AddWizard({ start, onClose, onKeep }: { start?: Cluster; onClose
 
   // Entering the command makes the link: for a new cluster when it is added,
   // for one opened again here. A cluster opened again whose last link was
-  // fetched shows that link as spent first.
+  // fetched shows that link as spent first, unless its agent came and said
+  // goodbye since: that link brought the attachment that ended.
   const entered = useRef("");
   useEffect(() => {
     if (!start || bound || entered.current === start.id) {
@@ -136,7 +137,8 @@ export function AddWizard({ start, onClose, onKeep }: { start?: Cluster; onClose
     void (async () => {
       try {
         const last = (await listAttachLinks(cluster.id, { sort: "-createdAt", pageSize: 1 })).items[0];
-        if (last?.state === "used") {
+        const ended = cluster.attachment.state === "detached" && Date.parse(last?.usedAt ?? "") <= Date.parse(cluster.attachment.lastSeenAt ?? "");
+        if (last?.state === "used" && !ended) {
           setSpent(last);
           return;
         }

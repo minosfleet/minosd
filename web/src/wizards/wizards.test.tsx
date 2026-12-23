@@ -491,6 +491,20 @@ describe("the add wizard", () => {
     expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
   });
 
+  it("does not take the link of the attachment that ended for one of this attach", async () => {
+    const link = (min: number) => [{ id: "al-0", clusterId: "cl-a", createdAt: ago(min + 1), expiresAt: ago(min - 59), state: "used" as const, usedAt: ago(min) }];
+    const detached = { ...connected, attachment: { ...connected.attachment, state: "detached" as const, lastSeenAt: ago(10) } };
+    const calls = hub({ cluster: detached, links: link(50) });
+    const { unmount } = show({ kind: "connect", id: "cl-a" });
+    await screen.findByText("Link unused");
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+    unmount();
+    // Fetched since the goodbye: it is of this attach, and is shown as spent.
+    hub({ cluster: detached, links: link(4) });
+    show({ kind: "connect", id: "cl-a" });
+    await screen.findByText("This link is spent.");
+  });
+
   it("shows a link fetched before as spent when opened again, and makes a new one on request", async () => {
     const calls = hub({ cluster: pending, links: [{ id: "al-0", clusterId: "cl-n", createdAt: ago(5), expiresAt: ago(-55), state: "used", usedAt: ago(4) }] });
     show({ kind: "connect", id: "cl-n" });
