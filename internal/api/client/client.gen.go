@@ -9399,6 +9399,17 @@ type CreateTokenParams struct {
 	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
 }
 
+// ListFleetUpgradeRequestsParams defines parameters for ListFleetUpgradeRequests.
+type ListFleetUpgradeRequestsParams struct {
+	// PageSize Maximum number of items on the page.
+	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
+	Cursor *PageParamsCursor      `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Sort   *UpgradeRequestSort    `form:"sort,omitempty" json:"sort,omitempty"`
+	State  *[]UpgradeRequestState `form:"state,omitempty" json:"state,omitempty"`
+}
+
 // ListUsersParams defines parameters for ListUsers.
 type ListUsersParams struct {
 	// PageSize Maximum number of items on the page.
@@ -11221,6 +11232,15 @@ type ClientInterface interface {
 	//
 	// Read one token, without its secret value.
 	GetToken(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListFleetUpgradeRequests performs a GET /api/v1alpha1/upgrade-requests (the `ListFleetUpgradeRequests` operationId) request.
+	//
+	// List the upgrade requests of every cluster the caller may read, newest first by default: the
+	// same requests as each cluster's own list, read with the same rule as the list of clusters (a
+	// role on the fleet, on the cluster, or on clusters by their labels). A caller who may read no
+	// cluster of a request does not see it. Read-only: a request is made, read and canceled under its
+	// cluster.
+	ListFleetUpgradeRequests(ctx context.Context, params *ListFleetUpgradeRequestsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListUsers performs a GET /api/v1alpha1/users (the `ListUsers` operationId) request.
 	//
@@ -13769,6 +13789,25 @@ func (c *Client) DeleteToken(ctx context.Context, id string, reqEditors ...Reque
 // Read one token, without its secret value.
 func (c *Client) GetToken(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetTokenRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListFleetUpgradeRequests performs a GET /api/v1alpha1/upgrade-requests (the `ListFleetUpgradeRequests` operationId) request.
+//
+// List the upgrade requests of every cluster the caller may read, newest first by default: the
+// same requests as each cluster's own list, read with the same rule as the list of clusters (a
+// role on the fleet, on the cluster, or on clusters by their labels). A caller who may read no
+// cluster of a request does not see it. Read-only: a request is made, read and canceled under its
+// cluster.
+func (c *Client) ListFleetUpgradeRequests(ctx context.Context, params *ListFleetUpgradeRequestsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListFleetUpgradeRequestsRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -20319,6 +20358,96 @@ func NewGetTokenRequest(server string, id string) (*http.Request, error) {
 	return req, nil
 }
 
+// NewListFleetUpgradeRequestsRequest constructs an http.Request for the ListFleetUpgradeRequests method
+func NewListFleetUpgradeRequestsRequest(server string, params *ListFleetUpgradeRequestsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/upgrade-requests")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.PageSize != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "pageSize", *params.PageSize, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Sort != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "sort", *params.Sort, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.State != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "state", *params.State, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListUsersRequest constructs an http.Request for the ListUsers method
 func NewListUsersRequest(server string, params *ListUsersParams) (*http.Request, error) {
 	var err error
@@ -22051,6 +22180,17 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetTokenWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*GetTokenResponse, error)
+
+	// ListFleetUpgradeRequestsWithResponse performs a GET /api/v1alpha1/upgrade-requests (the `ListFleetUpgradeRequests` operationId) request.
+	//
+	// List the upgrade requests of every cluster the caller may read, newest first by default: the
+	// same requests as each cluster's own list, read with the same rule as the list of clusters (a
+	// role on the fleet, on the cluster, or on clusters by their labels). A caller who may read no
+	// cluster of a request does not see it. Read-only: a request is made, read and canceled under its
+	// cluster.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListFleetUpgradeRequestsWithResponse(ctx context.Context, params *ListFleetUpgradeRequestsParams, reqEditors ...RequestEditorFn) (*ListFleetUpgradeRequestsResponse, error)
 
 	// ListUsersWithResponse performs a GET /api/v1alpha1/users (the `ListUsers` operationId) request.
 	//
@@ -31392,6 +31532,82 @@ func (r GetTokenResponse) ContentType() string {
 	return ""
 }
 
+type ListFleetUpgradeRequestsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *UpgradeRequestPage
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListFleetUpgradeRequestsResponse) GetJSON200() *UpgradeRequestPage {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ListFleetUpgradeRequestsResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ListFleetUpgradeRequestsResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ListFleetUpgradeRequestsResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r ListFleetUpgradeRequestsResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r ListFleetUpgradeRequestsResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ListFleetUpgradeRequestsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListFleetUpgradeRequestsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListFleetUpgradeRequestsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListFleetUpgradeRequestsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListUsersResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -34025,6 +34241,23 @@ func (c *ClientWithResponses) GetTokenWithResponse(ctx context.Context, id strin
 		return nil, err
 	}
 	return ParseGetTokenResponse(rsp)
+}
+
+// ListFleetUpgradeRequestsWithResponse performs a GET /api/v1alpha1/upgrade-requests (the `ListFleetUpgradeRequests` operationId) request.
+//
+// List the upgrade requests of every cluster the caller may read, newest first by default: the
+// same requests as each cluster's own list, read with the same rule as the list of clusters (a
+// role on the fleet, on the cluster, or on clusters by their labels). A caller who may read no
+// cluster of a request does not see it. Read-only: a request is made, read and canceled under its
+// cluster.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListFleetUpgradeRequestsWithResponse(ctx context.Context, params *ListFleetUpgradeRequestsParams, reqEditors ...RequestEditorFn) (*ListFleetUpgradeRequestsResponse, error) {
+	rsp, err := c.ListFleetUpgradeRequests(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListFleetUpgradeRequestsResponse(rsp)
 }
 
 // ListUsersWithResponse performs a GET /api/v1alpha1/users (the `ListUsers` operationId) request.
@@ -42092,6 +42325,67 @@ func ParseGetTokenResponse(rsp *http.Response) (*GetTokenResponse, error) {
 			return nil, err
 		}
 		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListFleetUpgradeRequestsResponse parses an HTTP response from a ListFleetUpgradeRequestsWithResponse call
+func ParseListFleetUpgradeRequestsResponse(rsp *http.Response) (*ListFleetUpgradeRequestsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListFleetUpgradeRequestsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest UpgradeRequestPage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest Problem

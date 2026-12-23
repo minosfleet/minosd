@@ -8152,6 +8152,23 @@ export type ListTokensParams = {
   createdBy?: string[];
 };
 
+export type ListFleetUpgradeRequestsParams = {
+  /**
+   * Maximum number of items on the page.
+   * @minimum 1
+   * @maximum 200
+   */
+  pageSize?: PageParamsPageSizeParameter;
+  /**
+   * The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
+   * @minLength 1
+   * @maxLength 2048
+   */
+  cursor?: PageParamsCursorParameter;
+  sort?: UpgradeRequestSort;
+  state?: UpgradeRequestState[];
+};
+
 export type ListUsersParams = {
   /**
    * Maximum number of items on the page.

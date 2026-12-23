@@ -194,7 +194,8 @@ var needs = map[string]need{
 	"cancelApplyRequest": {2, "cluster", false},
 	// The fleet's requests: a viewer of any cluster, who sees those of the
 	// clusters it may read.
-	"listFleetApplyRequests": {1, "any", false},
+	"listFleetApplyRequests":   {1, "any", false},
+	"listFleetUpgradeRequests": {1, "any", false},
 
 	// Agent updates: viewers read them, operators ask for them, like an
 	// apply request. Cluster a's agent observes: let through, a create

@@ -14,6 +14,9 @@ SELECT * FROM upgrade_requests WHERE id = $1;
 -- name: ListUpgradeRequests :many
 SELECT * FROM upgrade_requests WHERE cluster_id = $1 ORDER BY created_at, id;
 
+-- name: ListUpgradeRequestHeads :many
+SELECT id, cluster_id, state, created_at, updated_at, sent_at, heard_at, resume_asked, cancel_requested, cancel_at, drain_timeout_seconds FROM upgrade_requests WHERE cluster_id = $1 ORDER BY created_at, id;
+
 -- name: ListOpenUpgradeRequestsOfCluster :many
 SELECT * FROM upgrade_requests WHERE cluster_id = $1 AND state IN ('pending', 'sent', 'running', 'paused') ORDER BY created_at, id;
 

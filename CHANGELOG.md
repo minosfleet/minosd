@@ -134,6 +134,8 @@ Each release upgrades in place from the previous one. Every version has
 - `describe render --patches` over a generated base writes the merged layers
   (what is removed, then what is set, as `001-settings.yaml`), not one file per
   layer.
+- The API lists the upgrade requests of every cluster its caller may read
+  (`GET /upgrade-requests`), as it does the apply requests.
 
 ## 0.2.0-alpha.21
 

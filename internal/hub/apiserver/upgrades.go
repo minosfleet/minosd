@@ -939,9 +939,57 @@ func (s *Server) upgradeRows(ctx context.Context, clusterID string) (rows []stor
 	return rows, machines, names, found, err
 }
 
-var upgradeSorts = map[server.UpgradeRequestSort]sortSpec[server.UpgradeRequest]{
-	server.UpgradeRequestSortCreatedAt:      {key: func(r server.UpgradeRequest) string { return r.CreatedAt.UTC().Format(sortableTime) }},
-	server.UpgradeRequestSortMinusCreatedAt: {key: func(r server.UpgradeRequest) string { return r.CreatedAt.UTC().Format(sortableTime) }, desc: true},
+// upgradePage cuts the page of a list of upgrade requests from their heads,
+// as applyPage: only the page's requests are read whole.
+func (s *Server) upgradePage(ctx context.Context, q store.Queries, heads []store.UpgradeRequestHead, states *[]server.UpgradeRequestState, now time.Time,
+	spec sortSpec[store.UpgradeRequestHead], sig string, after *string, size *int32) (items []server.UpgradeRequest, next *string, bad, err error) {
+	if states != nil {
+		heads = slices.DeleteFunc(heads, func(h store.UpgradeRequestHead) bool {
+			state, _, _, _ := upgradeDue(store.UpgradeRequest{
+				State: h.State, CreatedAt: h.CreatedAt, UpdatedAt: h.UpdatedAt, SentAt: h.SentAt, HeardAt: h.HeardAt,
+				ResumeAsked: h.ResumeAsked, CancelRequested: h.CancelRequested, CancelAt: h.CancelAt, DrainTimeoutSeconds: h.DrainTimeoutSeconds,
+			}, now, s.upgradeNotTaken(), s.applyLostAfter())
+			return !contains(*states, server.UpgradeRequestState(state))
+		})
+	}
+	page, next, bad := paginate(heads, func(h store.UpgradeRequestHead) string { return h.ID }, spec, sig, after, size)
+	if bad != nil {
+		return nil, nil, bad, nil
+	}
+	machines := map[string]map[string]bool{}
+	names := userNames{}
+	for _, h := range page {
+		if machines[h.ClusterID] == nil {
+			if machines[h.ClusterID], err = machineIDs(ctx, q, h.ClusterID); err != nil {
+				return nil, nil, nil, err
+			}
+		}
+		r, err := q.GetUpgradeRequest(ctx, h.ID)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		v, err := upgradeView(r, now, s.upgradeNotTaken(), s.applyLostAfter(), machines[h.ClusterID])
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		for _, a := range upgradeActors(&v) {
+			if err := names.read(ctx, q, a); err != nil {
+				return nil, nil, nil, err
+			}
+			names.fill(a)
+		}
+		items = append(items, v)
+	}
+	return items, next, nil, nil
+}
+
+var upgradeSorts = map[server.UpgradeRequestSort]sortSpec[store.UpgradeRequestHead]{
+	server.UpgradeRequestSortCreatedAt:      {key: upgradeCreated},
+	server.UpgradeRequestSortMinusCreatedAt: {key: upgradeCreated, desc: true},
+}
+
+func upgradeCreated(h store.UpgradeRequestHead) string {
+	return store.Time(h.CreatedAt).UTC().Format(sortableTime)
 }
 
 // ListUpgradeRequests lists a cluster's upgrade requests.
@@ -954,33 +1002,99 @@ func (s *Server) ListUpgradeRequests(ctx context.Context, req server.ListUpgrade
 	if !ok {
 		return server.ListUpgradeRequests400ApplicationProblemPlusJSONResponse(problem(400, "unknown sort")), nil
 	}
-	rows, machines, names, found, err := s.upgradeRows(ctx, req.ClusterId)
+	var (
+		found bool
+		page  []server.UpgradeRequest
+		next  *string
+		bad   error
+	)
+	err := s.store.Read(ctx, func(q store.Queries) error {
+		var err error
+		if found, err = clusterExists(ctx, q, req.ClusterId); err != nil || !found {
+			return err
+		}
+		heads, err := q.ListUpgradeRequestHeads(ctx, req.ClusterId)
+		if err != nil {
+			return err
+		}
+		page, next, bad, err = s.upgradePage(ctx, q, heads, p.State, s.now(), spec, signature(p, req.ClusterId), p.Cursor, p.PageSize)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
 	if !found {
 		return server.ListUpgradeRequests404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
 	}
-	var items []server.UpgradeRequest
-	now := s.now()
-	for _, r := range rows {
-		if state, _, _, _ := upgradeDue(r, now, s.upgradeNotTaken(), s.applyLostAfter()); p.State != nil && !contains(*p.State, server.UpgradeRequestState(state)) {
-			continue
-		}
-		v, err := upgradeView(r, now, s.upgradeNotTaken(), s.applyLostAfter(), machines)
-		if err != nil {
-			return nil, err
-		}
-		for _, a := range upgradeActors(&v) {
-			names.fill(a)
-		}
-		items = append(items, v)
-	}
-	page, next, err := paginate(items, func(r server.UpgradeRequest) string { return r.Id }, spec, signature(p, req.ClusterId), p.Cursor, p.PageSize)
-	if err != nil {
-		return server.ListUpgradeRequests400ApplicationProblemPlusJSONResponse(problem(400, err.Error())), nil
+	if bad != nil {
+		return server.ListUpgradeRequests400ApplicationProblemPlusJSONResponse(problem(400, bad.Error())), nil
 	}
 	return server.ListUpgradeRequests200JSONResponse{Items: nonNil(page), NextCursor: next}, nil
+}
+
+// onlyOpenUpgrades says that a filter names open states alone: the open
+// requests are read then, not every one. A request past its bound is failed
+// in what is shown, and open in the store: a filter that names failed reads
+// them all.
+func onlyOpenUpgrades(states *[]server.UpgradeRequestState) bool {
+	return states != nil && len(*states) > 0 && !slices.ContainsFunc(*states, func(st server.UpgradeRequestState) bool { return upgradeFinal(string(st)) })
+}
+
+// ListFleetUpgradeRequests lists the upgrade requests of every cluster the
+// caller may read, by the rule of the list of clusters (canSee).
+func (s *Server) ListFleetUpgradeRequests(ctx context.Context, req server.ListFleetUpgradeRequestsRequestObject) (server.ListFleetUpgradeRequestsResponseObject, error) {
+	p := req.Params
+	if p.Sort == nil {
+		p.Sort = ptr(server.UpgradeRequestSortMinusCreatedAt)
+	}
+	spec, ok := upgradeSorts[*p.Sort]
+	if !ok {
+		return server.ListFleetUpgradeRequests400ApplicationProblemPlusJSONResponse(problem(400, "unknown sort")), nil
+	}
+	var (
+		page []server.UpgradeRequest
+		next *string
+		bad  error
+	)
+	err := s.store.Read(ctx, func(q store.Queries) error {
+		var heads []store.UpgradeRequestHead
+		if onlyOpenUpgrades(p.State) {
+			open, err := q.ListOpenUpgradeRequests(ctx)
+			if err != nil {
+				return err
+			}
+			for _, r := range open {
+				if canSee(ctx, r.ClusterID) {
+					heads = append(heads, r.Head())
+				}
+			}
+		} else {
+			clusters, err := q.ListClusters(ctx)
+			if err != nil {
+				return err
+			}
+			for _, c := range clusters {
+				if !canSee(ctx, c.ID) {
+					continue
+				}
+				of, err := q.ListUpgradeRequestHeads(ctx, c.ID)
+				if err != nil {
+					return err
+				}
+				heads = append(heads, of...)
+			}
+		}
+		var err error
+		page, next, bad, err = s.upgradePage(ctx, q, heads, p.State, s.now(), spec, signature(p), p.Cursor, p.PageSize)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if bad != nil {
+		return server.ListFleetUpgradeRequests400ApplicationProblemPlusJSONResponse(problem(400, bad.Error())), nil
+	}
+	return server.ListFleetUpgradeRequests200JSONResponse{Items: nonNil(page), NextCursor: next}, nil
 }
 
 // GetUpgradeRequest reads one upgrade request of a cluster.

@@ -1815,6 +1815,25 @@ model UpgradeTargetsUnavailableResponse {
   @body body: UpgradeTargetsProblem;
 }
 
+@route("/upgrade-requests")
+@tag("Upgrade requests")
+interface FleetUpgradeRequests {
+  /**
+   * List the upgrade requests of every cluster the caller may read, newest first by default: the
+   * same requests as each cluster's own list, read with the same rule as the list of clusters (a
+   * role on the fleet, on the cluster, or on clusters by their labels). A caller who may read no
+   * cluster of a request does not see it. Read-only: a request is made, read and canceled under its
+   * cluster.
+   */
+  @operationId("listFleetUpgradeRequests")
+  @get
+  list(
+    ...PageParams,
+    @query sort?: UpgradeRequestSort = UpgradeRequestSort.createdAtDesc,
+    @query(#{ explode: true }) state?: UpgradeRequestState[],
+  ): PageResponse<UpgradeRequest> | CommonErrors;
+}
+
 @route("/clusters/{clusterId}/upgrade-targets")
 @tag("Upgrade requests")
 interface UpgradeTargetsRead {

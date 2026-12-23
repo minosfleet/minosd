@@ -532,6 +532,31 @@ type UpgradeRequest struct {
 	PausedAt sql.NullInt64
 }
 
+// UpgradeRequestHead is what a list of upgrade requests is filtered, sorted
+// and cut by, as ApplyRequestHead: the columns its state at a moment follows
+// from, without the machines and their logs.
+type UpgradeRequestHead struct {
+	ID                  string
+	ClusterID           string
+	State               string
+	CreatedAt           int64
+	UpdatedAt           int64
+	SentAt              sql.NullInt64
+	HeardAt             sql.NullInt64
+	ResumeAsked         bool
+	CancelRequested     bool
+	CancelAt            sql.NullInt64
+	DrainTimeoutSeconds int64
+}
+
+// Head is the head of a request read whole.
+func (r UpgradeRequest) Head() UpgradeRequestHead {
+	return UpgradeRequestHead{
+		ID: r.ID, ClusterID: r.ClusterID, State: r.State, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, SentAt: r.SentAt, HeardAt: r.HeardAt,
+		ResumeAsked: r.ResumeAsked, CancelRequested: r.CancelRequested, CancelAt: r.CancelAt, DrainTimeoutSeconds: r.DrainTimeoutSeconds,
+	}
+}
+
 // UpgradeRequestsKept is how many upgrade requests of a cluster the store
 // keeps: a new one deletes the oldest ended ones beyond it.
 const UpgradeRequestsKept = 100
@@ -1319,6 +1344,9 @@ type Queries interface {
 	// ListUpgradeRequests lists a cluster's upgrade requests, the oldest
 	// first.
 	ListUpgradeRequests(ctx context.Context, clusterID string) ([]UpgradeRequest, error)
+	// ListUpgradeRequestHeads lists the heads of a cluster's upgrade
+	// requests, the oldest first.
+	ListUpgradeRequestHeads(ctx context.Context, clusterID string) ([]UpgradeRequestHead, error)
 	// LastTalosUpgradeEnd is when the last Talos upgrade of a cluster that
 	// began ended (microseconds), ErrNotFound when none did.
 	LastTalosUpgradeEnd(ctx context.Context, clusterID string) (int64, error)

@@ -46,6 +46,7 @@ func TestListConventions(t *testing.T) {
 			"listIntentLayers":          intentLayerListSpec(t, h, f).run,
 			"listApplyRequests":         applyRequestListSpec(h, f).run,
 			"listFleetApplyRequests":    fleetApplyRequestListSpec(h, f).run,
+			"listFleetUpgradeRequests":  fleetUpgradeRequestListSpec(h).run,
 			"listAgentUpdates":          agentUpdateListSpec(h, f).run,
 			"listConfigImports":         configImportListSpec(t, h, f).run,
 			"listUpgradeRequests":       upgradeRequestListSpec(h, f).run,
@@ -1720,6 +1721,46 @@ func configImportListSpec(t *testing.T, h *harness, f *listFixture) listSpec[cli
 		defaultSort: "-createdAt",
 		sorts: map[string]func(client.ConfigImport) string{
 			"createdAt": func(r client.ConfigImport) string { return tkey(r.CreatedAt) },
+		},
+	}
+}
+
+// fleetUpgradeRequestListSpec lists the upgrade requests of the whole fleet:
+// the fixture's are a's. As with the apply requests, the hub reads the open
+// ones from another query than the rest.
+func fleetUpgradeRequestListSpec(h *harness) listSpec[client.UpgradeRequest, client.ListFleetUpgradeRequestsParams] {
+	ctx := context.Background()
+	type P = client.ListFleetUpgradeRequestsParams
+	state := func(s client.UpgradeRequestState) func(client.UpgradeRequest) bool {
+		return func(r client.UpgradeRequest) bool { return r.State == s }
+	}
+	return listSpec[client.UpgradeRequest, P]{
+		list: func(p *P) (listPage[client.UpgradeRequest], error) {
+			r, err := h.c.ListFleetUpgradeRequestsWithResponse(ctx, p)
+			if err != nil {
+				return listPage[client.UpgradeRequest]{}, err
+			}
+			if r.JSON200 == nil {
+				return listPage[client.UpgradeRequest]{status: r.StatusCode(), body: r.Body}, nil
+			}
+			return listPage[client.UpgradeRequest]{r.StatusCode(), r.Body, r.JSON200.Items, r.JSON200.NextCursor}, nil
+		},
+		paging: func(p *P, sort string, cursor *string, size *int32) {
+			p.Sort, p.Cursor, p.PageSize = nil, cursor, size
+			if sort != "" {
+				p.Sort = ptr(client.UpgradeRequestSort(sort))
+			}
+		},
+		id:          func(r client.UpgradeRequest) string { return r.Id },
+		defaultSort: "-createdAt",
+		sorts: map[string]func(client.UpgradeRequest) string{
+			"createdAt": func(r client.UpgradeRequest) string { return tkey(r.CreatedAt) },
+		},
+		filters: []filterSpec[client.UpgradeRequest, P]{
+			{name: "state canceled", set: func(p *P) { p.State = &[]client.UpgradeRequestState{client.UpgradeCanceled} }, match: state(client.UpgradeCanceled),
+				none: func(p *P) { p.State = &[]client.UpgradeRequestState{client.UpgradeDone} }},
+			{name: "state pending", set: func(p *P) { p.State = &[]client.UpgradeRequestState{client.UpgradePending} }, match: state(client.UpgradePending),
+				none: func(p *P) { p.State = &[]client.UpgradeRequestState{client.UpgradeRunning} }},
 		},
 	}
 }

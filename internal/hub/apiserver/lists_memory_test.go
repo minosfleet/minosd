@@ -30,7 +30,7 @@ type heldReads struct {
 	store.Store
 	weigh       bool
 	first, most uint64
-	whole       int // the apply requests read whole
+	whole       int // the apply and upgrade requests read whole
 }
 
 type heldQueries struct {
@@ -94,6 +94,17 @@ func (q heldQueries) GetApplyRequest(ctx context.Context, id string) (store.Appl
 
 func (q heldQueries) ListApplyRequests(ctx context.Context, clusterID string) ([]store.ApplyRequest, error) {
 	rows, err := q.Queries.ListApplyRequests(ctx, clusterID)
+	q.h.whole += len(rows)
+	return rows, err
+}
+
+func (q heldQueries) GetUpgradeRequest(ctx context.Context, id string) (store.UpgradeRequest, error) {
+	q.h.whole++
+	return q.Queries.GetUpgradeRequest(ctx, id)
+}
+
+func (q heldQueries) ListUpgradeRequests(ctx context.Context, clusterID string) ([]store.UpgradeRequest, error) {
+	rows, err := q.Queries.ListUpgradeRequests(ctx, clusterID)
 	q.h.whole += len(rows)
 	return rows, err
 }

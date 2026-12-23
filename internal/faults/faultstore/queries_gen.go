@@ -1055,6 +1055,14 @@ func (q queries) ListTokensOfUser(a0 context.Context, a1 string) ([]store.Token,
 	return q.q.ListTokensOfUser(a0, a1)
 }
 
+func (q queries) ListUpgradeRequestHeads(a0 context.Context, a1 string) ([]store.UpgradeRequestHead, error) {
+	if err := q.s.step(Statement, "ListUpgradeRequestHeads"); err != nil {
+		var zero []store.UpgradeRequestHead
+		return zero, err
+	}
+	return q.q.ListUpgradeRequestHeads(a0, a1)
+}
+
 func (q queries) ListUpgradeRequests(a0 context.Context, a1 string) ([]store.UpgradeRequest, error) {
 	if err := q.s.step(Statement, "ListUpgradeRequests"); err != nil {
 		var zero []store.UpgradeRequest
