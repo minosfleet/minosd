@@ -321,8 +321,34 @@ func requestProblem(err error) string {
 		if keyword := se.SchemaField; keyword != "" && schemaKeyword.MatchString(keyword) {
 			detail += " (" + keyword + ")"
 		}
+		// Said with any keyword, and with none: a body wrong in two ways has
+		// no one keyword.
+		if missing := missingFields(se); len(missing) > 0 {
+			detail += ": missing " + strings.Join(missing, ", ")
+		}
+	}
+	var pe *openapi3filter.ParseError
+	if errors.As(err, &pe) && pe.Kind == openapi3filter.KindInvalidFormat && re != nil && re.RequestBody != nil {
+		detail += ": it is not JSON"
 	}
 	return detail
+}
+
+// missingFields are the fields the contract requires of the object an error
+// is about and the object does not have. The names are the contract's, never
+// the caller's.
+func missingFields(se *openapi3.SchemaError) []string {
+	object, ok := se.Value.(map[string]any)
+	if !ok || se.Schema == nil {
+		return nil
+	}
+	var out []string
+	for _, name := range se.Schema.Required {
+		if _, has := object[name]; !has {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // schemaKeyword is what the name of a JSON Schema keyword looks like.
