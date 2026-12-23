@@ -102,6 +102,10 @@ Each release upgrades in place from the previous one. Every version has
   it matched (the fields above): look before the next apply.
 - `RegistryTLSConfig` in an intent of patches needs the agent of this release:
   an earlier one refuses that version and compares no machine with it.
+- A Talos version newer than this minosd knows can no longer be picked in the
+  upgrade wizard: it says that a newer minosd is needed. Before, it was offered
+  with "2 unknown", and the agent refused the request. In the API its `path`
+  check is `fail` (`targetUnknown`), no longer `unknown`.
 
 ## 0.2.0-alpha.21
 

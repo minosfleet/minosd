@@ -173,7 +173,7 @@ func TestTalosSupportsCheck(t *testing.T) {
 
 	c := kube("v1.36.7")
 	c.Machines[0].Talos = "v1.99.0"
-	wantCheck(t, "a Talos past the tables", TalosSupportsCheck("v1.36.7", c, nil), server.UpgradeCheckUnknown, server.UpgradeCheckReasonTargetUnknown, 1)
+	wantCheck(t, "a Talos past the tables", TalosSupportsCheck("v1.36.7", c, nil), server.UpgradeCheckFail, server.UpgradeCheckReasonTargetUnknown, 1)
 	c = kube("v1.36.7")
 	c.Machines[0].Talos = ""
 	wantCheck(t, "a Talos not known", TalosSupportsCheck("v1.36.7", c, nil), server.UpgradeCheckUnknown, server.UpgradeCheckReasonMachineVersionUnknown, 1)

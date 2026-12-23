@@ -78,7 +78,7 @@ export function checkSays(k: CheckName, c: UpgradeCheck, to: string, kind: Upgra
       case "notSupported":
         return `The Talos of ${plural(n, "machine")} does not support Kubernetes ${to}: upgrade Talos first.`;
       case "targetUnknown":
-        return `The Talos of ${plural(n, "machine")} is newer than this hub knows: the agent checks it.`;
+        return `The Talos of ${plural(n, "machine")} is newer than this minosd knows: update minosd first.`;
     }
   }
   if (k === "etcd" && c.reason === "oneControlPlane") {
@@ -219,7 +219,8 @@ export function checkWords(c: UpgradeCheck, to: string, kube?: string): string {
     case "notSupported":
       return kube !== undefined ? `The Kubernetes of ${plural(n, "machine")} is not supported by Talos ${to}.` : `Talos does not support the step to ${to} from the version of ${plural(n, "machine")}.`;
     case "targetUnknown":
-      return `${to} is newer than this hub knows: the agent checks it before any machine changes.`;
+      // The agent holds the hub's tables: it would refuse every machine.
+      return `Talos ${to.split(".").slice(0, 2).join(".")} needs a newer minosd: this one does not know it yet.`;
     case "machineVersionUnknown":
       return `The Talos version of ${plural(n, "machine")} is not known.`;
     case "noMachines":
@@ -373,6 +374,10 @@ export function byMinor(ts: readonly UpgradeTarget[]): VersionGroup[] {
 export function groupLine(g: VersionGroup, kind: UpgradeKind): string {
   const t = g.versions[0]!;
   const k: CheckName = t.checks.path.result === "fail" ? "path" : "kubernetes";
+  if (k === "path" && t.checks.path.reason === "targetUnknown") {
+    // Nothing of the cluster is in the way.
+    return checkSays(k, t.checks[k], t.version, kind);
+  }
   return `${checkName(k, kind)}: ${checkSays(k, t.checks[k], t.version, kind)}${k === "path" ? viaWords(t) : ""}`;
 }
 

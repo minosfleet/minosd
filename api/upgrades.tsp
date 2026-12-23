@@ -1438,8 +1438,9 @@ enum UpgradeCheckReason {
 
   /**
    * path, kubernetes: the version is newer than the Talos tables this hub was built with know (kind
-   * talos), or the Talos some machines run is (kind kubernetes; machines counts them). Never pass:
-   * the agent checks again with its own tables.
+   * talos), or the Talos some machines run is (kind kubernetes; machines counts them): a newer minosd
+   * is needed. The agent of this one refuses such a request, so path (kind talos) and kubernetes
+   * (kind kubernetes) fail with it; kubernetes of kind talos is unknown with it.
    */
   targetUnknown,
 

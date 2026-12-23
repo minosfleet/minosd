@@ -58,8 +58,11 @@ func TestPathCheck(t *testing.T) {
 	both.Machines[0].Talos, both.Machines[1].Talos = "v1.10.0", "not a version"
 	wantCheck(t, "refused and unknown", PathCheck("v1.14.7", both), server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, 1)
 
-	// A minor the machinery's tables do not know is unknown, never passed.
-	wantCheck(t, "a minor newer than the tables", PathCheck("v1.99.0", c), server.UpgradeCheckUnknown, server.UpgradeCheckReasonTargetUnknown, -1)
+	// A minor the machinery's tables do not know fails: the agent's tables
+	// are the same, and it refuses every machine. So it is, whatever is
+	// known of the cluster.
+	wantCheck(t, "a minor newer than the tables", PathCheck("v1.99.0", c), server.UpgradeCheckFail, server.UpgradeCheckReasonTargetUnknown, -1)
+	wantCheck(t, "the same, of an old view", PathCheck("v1.99.0", Cluster{Machines: c.Machines}), server.UpgradeCheckFail, server.UpgradeCheckReasonTargetUnknown, -1)
 
 	// A target older than a machine's version would take it back.
 	newer := three()
@@ -211,9 +214,10 @@ func TestTargets(t *testing.T) {
 			t.Errorf("target %d: %s %s newest %v, want %s %s newest %v", i, g.Version, g.Relation, g.NewestPatch, w.version, w.relation, w.newest)
 		}
 	}
-	// The minor the tables do not know is listed, its path unknown.
-	if got[0].Checks.Path.Result != server.UpgradeCheckUnknown {
-		t.Errorf("v1.99.0: path %s, want unknown", got[0].Checks.Path.Result)
+	// The minor the tables do not know is listed, and cannot be asked for;
+	// no version on the way helps, so none is named.
+	if got[0].Checks.Path.Result != server.UpgradeCheckFail || got[0].Via != nil {
+		t.Errorf("v1.99.0: path %s via %v, want fail and none", got[0].Checks.Path.Result, got[0].Via)
 	}
 	if got[2].Checks.Path.Result != server.UpgradeCheckPass || got[4].Checks.Path.Result != server.UpgradeCheckPass {
 		t.Errorf("v1.14.7 and v1.13.13: paths %s and %s, want pass", got[2].Checks.Path.Result, got[4].Checks.Path.Result)
