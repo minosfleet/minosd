@@ -764,9 +764,8 @@ func (a *Agent) step(ctx context.Context) time.Duration {
 			return a.applyWait(wait)
 		}
 	}
-	if a.session && a.run == nil && a.up == nil && a.caReplaced() {
-		// The hub hears it in Hello only. A request that runs is not
-		// disturbed: this is asked again at the next step.
+	if a.session && a.caReplaced() {
+		// The hub hears it in Hello only.
 		a.log.Info("agent: the cluster's Kubernetes CA certificate is another than the hub was told; asking for a session to say it")
 		a.session = false
 	}
@@ -1065,9 +1064,11 @@ func (a *Agent) renew(ctx context.Context) (wait time.Duration, ended bool) {
 }
 
 // caReplaced reports whether the pod's CA certificates are others than at
-// the session's Hello. Ones that cannot be read say nothing.
+// the session's Hello. Ones that cannot be read say nothing. While a request
+// runs, or an update's report is not taken yet, the session is left as it
+// is: this is asked again at the next step.
 func (a *Agent) caReplaced() bool {
-	if a.cfg.KubernetesCA == nil {
+	if a.cfg.KubernetesCA == nil || a.run != nil || a.up != nil || a.updateReport != nil {
 		return false
 	}
 	ca := a.cfg.KubernetesCA()

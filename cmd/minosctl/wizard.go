@@ -315,7 +315,7 @@ func (w *wizard) confirmCluster(a *attach.Access, claimed attach.Claimed) (*atta
 	}
 	other, err := a.OtherCluster(w.ctx, claimed.KubernetesCA)
 	if err != nil {
-		return nil, fmt.Errorf("cannot tell whether this is the Kubernetes cluster that was attached as %s: %w", claimed.ClusterName, err)
+		return nil, fmt.Errorf("cannot tell whether this is the Kubernetes cluster that was attached as %s: %w. Use a kubeconfig that may read it, or attach with a join token", claimed.ClusterName, err)
 	}
 	if other {
 		return nil, fmt.Errorf("this is not the Kubernetes cluster that was attached as %s: its CA certificate is another. Choose the right context, or attach this cluster under a record of its own: a cluster made anew, or one whose CA was replaced while it was detached, needs one too", claimed.ClusterName)
