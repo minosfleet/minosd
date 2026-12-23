@@ -18,8 +18,10 @@ import (
 )
 
 const (
-	from    = "v1.13.13"
-	target  = "v1.14.7"
+	from = "v1.13.13"
+	// No patch the machinery is pinned to: its own version is held to more
+	// of Talos's rules (installerconfig_test.go).
+	target  = "v1.14.99"
 	empty   = "376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba"
 	digest  = "sha256:c2ea1eb57a282dc4b147a4fca59efa43dc493f463c3f25f893aae2b56cf7aa81"
 	kubelet = "ghcr.io/siderolabs/kubelet:v1.34.2"
