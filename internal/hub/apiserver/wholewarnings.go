@@ -194,7 +194,60 @@ func unnamedWhy(ctx context.Context, q store.Queries, c store.Cluster, s intentS
 	return fmt.Sprintf("machines hold fields %s, and the agent has not named them: %s. The apply would remove them, and nobody can be shown which: %s. %s, remove them with talosctl, or leave these machines out", states, strings.Join(held, ", "), because, then), nil
 }
 
-// maxUnnamedMachines is the most machines unnamedWhy names.
+// notComparedWords say, in a refusal, why a machine was not compared and
+// what helps.
+var notComparedWords = map[server.IntentNotComparedReason]string{
+	server.NotRead:         "it, or a control plane the comparison needs, could not be read; the agent tries again in its next period",
+	server.NotJudged:       "this agent cannot give the intent to what it holds, or cannot judge its Talos version",
+	server.TooLarge:        "its configuration is larger than the agent reads, or has more fields than a report holds",
+	server.NothingReaches:  "no part of the intent reaches it: leave it out",
+	server.IntentRefused:   "the agent's checks refuse this version: update the agent when it is older than the hub",
+	server.ReportRefused:   "this hub refused the comparison the agent made: its log says why",
+	server.SecretElsewhere: "a value Talos keeps secret is also written where Talos does not hide it: take that copy out with talosctl",
+	server.NotSaid:         "the agent, of an earlier version, did not say why",
+}
+
+// notComparedWhy is the refusal of a request on a chosen machine the agent
+// said it could not compare with this version: which machines, by
+// reason; "" when it said so of none.
+func notComparedWhy(ctx context.Context, q store.Queries, s intentSet, machines []server.Machine, ids []string) (string, error) {
+	rows, err := q.ListIntentNotCompared(ctx, s.ClusterID)
+	if err != nil {
+		return "", err
+	}
+	of := map[server.IntentNotComparedReason][]string{}
+	var order []server.IntentNotComparedReason
+	for _, m := range machines {
+		if ids != nil && !slices.Contains(ids, m.Id) {
+			continue
+		}
+		for _, r := range rows {
+			if r.MachineID != m.Id || r.IntentVersion != s.Version {
+				continue
+			}
+			why := server.IntentNotComparedReason(r.Reason)
+			if len(of[why]) == 0 {
+				order = append(order, why)
+			}
+			of[why] = append(of[why], cmp.Or(m.Hostname, m.Id))
+		}
+	}
+	if len(order) == 0 {
+		return "", nil
+	}
+	said := make([]string, 0, len(order))
+	for _, why := range order {
+		names := of[why]
+		if n := len(names) - maxUnnamedMachines; n > 0 {
+			names = append(names[:maxUnnamedMachines:maxUnnamedMachines], fmt.Sprintf("and %d more", n))
+		}
+		said = append(said, fmt.Sprintf("%s: %s", strings.Join(names, ", "), cmp.Or(notComparedWords[why], string(why))))
+	}
+	return "the agent could not compare chosen machines with this version, so what the apply would change there cannot be told. " + strings.Join(said, "; ") + ". The machines it compared can be chosen alone", nil
+}
+
+// maxUnnamedMachines is the most machines unnamedWhy names, and
+// notComparedWhy for one reason.
 const maxUnnamedMachines = 10
 
 // wholeRequestWarnings is requestWarnings for a set of the whole form:

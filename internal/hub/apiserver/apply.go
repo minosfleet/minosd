@@ -950,6 +950,9 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 			}
 			if !compared {
 				why, err := unnamedWhy(ctx, q, c, cur, machines, ids, now)
+				if err == nil && why == "" {
+					why, err = notComparedWhy(ctx, q, cur, machines, ids)
+				}
 				if err != nil {
 					return err
 				}
