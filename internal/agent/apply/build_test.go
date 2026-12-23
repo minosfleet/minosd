@@ -553,6 +553,7 @@ func TestTheOwnersTextIsApplied(t *testing.T) {
 		"ExtensionServiceConfig":       "apiVersion: v1alpha1\nkind: ExtensionServiceConfig\nname: tailscale\nenvironment: [TS_AUTHKEY=x]\n",
 		"KubeStaticPodConfig":          "apiVersion: v1alpha1\nkind: KubeStaticPodConfig\nname: p\npod:\n  apiVersion: v1\n  kind: Pod\n  metadata: {name: p}\n",
 		"EtcFileConfig":                "apiVersion: v1alpha1\nkind: EtcFileConfig\nname: app.conf\ncontents: x\n",
+		"RegistryTLSConfig":            "apiVersion: v1alpha1\nkind: RegistryTLSConfig\nname: r.example\ninsecureSkipVerify: true\n",
 		"EnvironmentConfig":            "apiVersion: v1alpha1\nkind: EnvironmentConfig\nvariables:\n  X: y\n",
 		"CRIBaseRuntimeSpecConfig":     "apiVersion: v1alpha1\nkind: CRIBaseRuntimeSpecConfig\noverrides:\n  process: {noNewPrivileges: true}\n",
 		"KubeCredentialProviderConfig": "apiVersion: v1alpha1\nkind: KubeCredentialProviderConfig\nconfiguration:\n  apiVersion: kubelet.config.k8s.io/v1\n  kind: CredentialProviderConfig\n",

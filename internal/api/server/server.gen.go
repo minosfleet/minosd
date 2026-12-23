@@ -4819,7 +4819,7 @@ type ClusterHealth struct {
 // tokens, the bootstrap token, service-account and encryption keys, a registry's password, auth and
 // identity token, a registry client's key, a WireGuard key, a disk passphrase, and whatever else the
 // Talos version the hub is built with redacts), also when the text leaves it empty; a document that
-// exists to carry a secret (RegistryAuthConfig, RegistryTLSConfig), whatever it holds; a CRI
+// exists to carry a secret (RegistryAuthConfig), whatever it holds; a CRI
 // fragment's content that names a registry credential (a key auth, password, identitytoken,
 // identity_token, token, registrytoken or Authorization at any depth, in any case, or a headers
 // table under a registry; where the content is not TOML, such a word written as a key); and a
