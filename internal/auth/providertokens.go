@@ -65,6 +65,10 @@ type heldPerson struct {
 	// offline: refresh was got with offline_access. Only such a token is
 	// revoked when let go, and only its refusal ends the person's sessions.
 	offline bool
+	// signedIn is the sign-in refresh is of, as the store has it
+	// (store.User.LastSignInAt): one the store has as newer came through
+	// another replica.
+	signedIn int64
 
 	// gen changes at every sign-in of the person and every change of the
 	// refresh token: a refresh that started before acts on its result only
@@ -148,7 +152,7 @@ func (t *providerTokens) putSession(userID, subject, sessionID, hint string, unt
 // the one before. An empty token (the provider gave none) or one past the
 // bounds forgets the one before: it belongs to an older sign-in. One past the
 // bounds is let go itself.
-func (t *providerTokens) putRefresh(userID, subject, refresh string, offline bool) {
+func (t *providerTokens) putRefresh(userID, subject, refresh string, offline bool, signedIn int64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	p := t.person(userID, subject, refresh != "")
@@ -162,6 +166,7 @@ func (t *providerTokens) putRefresh(userID, subject, refresh string, offline boo
 	t.bytes -= len(p.refresh)
 	p.refresh, p.offline, p.notBefore, p.backoff, p.pendingDrop = "", false, time.Time{}, 0, ""
 	p.gen++
+	p.signedIn = signedIn
 	if refresh != "" && len(refresh) <= maxRefreshLen && t.bytes+len(refresh) <= maxProviderBytes {
 		p.refresh, p.offline = refresh, offline
 		t.bytes += len(refresh)
@@ -201,6 +206,29 @@ func (t *providerTokens) forgetIfCurrent(p *heldPerson, gen uint64) {
 	if t.people[p.userID] == p && p.gen == gen {
 		t.forgetLocked(p)
 	}
+}
+
+// signInOf is the sign-in p's refresh token is of.
+func (t *providerTokens) signInOf(p *heldPerson) int64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return p.signedIn
+}
+
+// forgetRefreshIfCurrent drops p's refresh token, and a refusal of it that
+// waits to be recorded, unless a sign-in has come here since gen. The
+// sessions keep their ID tokens, for the sign-out.
+func (t *providerTokens) forgetRefreshIfCurrent(p *heldPerson, gen uint64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.people[p.userID] != p || p.gen != gen {
+		return
+	}
+	t.letGoLocked(p)
+	t.bytes -= len(p.refresh)
+	p.refresh, p.pendingDrop = "", ""
+	p.gen++
+	t.dropIfEmptyLocked(p)
 }
 
 // forgetLocked drops everything held of a user. Callers hold t.mu.

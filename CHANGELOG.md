@@ -47,6 +47,9 @@ Each release upgrades in place from the previous one. Every version has
 - An apply stopped because the configuration was saved again or deleted while
   it ran ends with `intentChanged`, not `machineNotConfirmed`. The console says
   before the save that it stops the apply, and afterwards that it did.
+- With several replicas of the hub, a person who signed in again through another
+  replica is no longer signed out when the provider refuses the refresh token of
+  their earlier sign-in.
 - A try taken back after a reboot (a cancel, a failed gate) no longer shuts
   the machine for every later apply and Kubernetes upgrade (`tryPending`):
   before its first try after a boot the machine keeps what it runs.

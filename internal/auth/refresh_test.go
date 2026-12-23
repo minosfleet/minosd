@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/minosfleet/minosd/internal/auth"
+	"github.com/minosfleet/minosd/internal/hub"
 	"github.com/minosfleet/minosd/internal/store"
 )
 
@@ -647,6 +648,60 @@ func TestASignInBeforeARefreshIsStored(t *testing.T) {
 			}
 		})
 	}
+}
+
+// replica is another process of the hub on the same store and provider, with
+// a memory of its own.
+func (s *stand) replica(c *clock) *stand {
+	s.t.Helper()
+	api, err := hub.NewAPI(s.opts)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	b := *s
+	b.api, b.hub = api, httptest.NewServer(api.Handler)
+	s.t.Cleanup(b.hub.Close)
+	auth.SetNow(b.api.SignIn, c.now)
+	return &b
+}
+
+// TestARefusalOfAnOlderSignInLeavesTheNewOne: a person signed in through one
+// replica and later through another. The first replica's refresh token is of
+// the older sign-in; the provider refuses it, as one that keeps a token per
+// person and client does. The new session stays, its groups too, and the
+// first replica asks no more with the old token. A refusal of the newest
+// sign-in's token still ends them all.
+func TestARefusalOfAnOlderSignInLeavesTheNewOne(t *testing.T) {
+	s, c := cliRefreshStand(t, nil)
+	old := s.signIn().session
+	b := s.replica(c)
+	c.add(time.Minute)
+	s.idp.set(func(p *idp) { p.extra = map[string]any{"groups": []string{"ops"}} })
+	second := b.signIn().session
+	s.idp.set(func(p *idp) { p.refreshWrong = "invalid_grant" })
+	c.add(refreshAge + time.Minute)
+	for range 2 {
+		if got := s.api_(http.MethodGet, clusters, second); got != http.StatusOK {
+			t.Fatalf("the newer session, after the older sign-in's token was refused: %d, want 200", got)
+		}
+	}
+	if n := s.refreshed(); n != 1 {
+		t.Errorf("%d refreshes, want 1: the refused token is forgotten", n)
+	}
+	if got := s.api_(http.MethodGet, clusters, old); got != http.StatusOK {
+		t.Errorf("the older session, with the groups of the newer sign-in: %d, want 200", got)
+	}
+	if !strings.Contains(s.logs.String(), "refused to renew an earlier sign-in") {
+		t.Error("the log does not say that an earlier sign-in was refused")
+	}
+	// The replica of the newest sign-in is refused too: that is the word.
+	if got := b.api_(http.MethodGet, clusters, second); got != http.StatusUnauthorized {
+		t.Errorf("after the newest sign-in's token was refused: %d, want 401", got)
+	}
+	if got := s.api_(http.MethodGet, clusters, second); got != http.StatusUnauthorized {
+		t.Errorf("the same through the first replica: %d, want 401", got)
+	}
+	s.noProviderTokenInLog()
 }
 
 // TestNoCredentialFollowsARedirect: a revocation endpoint that answers 307

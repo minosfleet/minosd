@@ -550,7 +550,7 @@ func (s *SignIn) callback(w http.ResponseWriter, r *http.Request) {
 		code := s.codes.put(user.ID, *pend.CLI, now)
 		if code != "" {
 			held = true
-			s.mem.putRefresh(user.ID, user.Subject, tok.RefreshToken, offline)
+			s.mem.putRefresh(user.ID, user.Subject, tok.RefreshToken, offline, user.LastSignInAt.Int64)
 		}
 		if code == "" {
 			s.svc.log.WarnContext(ctx, "sign-in: too many minosctl sign-ins wait for their exchange", "user", user.ID)
@@ -572,7 +572,7 @@ func (s *SignIn) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mem.putSession(user.ID, user.Subject, session.id, raw, now.Add(s.svc.cfg.SessionLifetime), now)
 	held = true
-	s.mem.putRefresh(user.ID, user.Subject, tok.RefreshToken, offline)
+	s.mem.putRefresh(user.ID, user.Subject, tok.RefreshToken, offline, user.LastSignInAt.Int64)
 	s.setCookie(w, SessionCookie, session.value, int(s.svc.cfg.SessionLifetime.Seconds()))
 	http.Redirect(w, r, localPath(pend.ReturnTo), http.StatusSeeOther)
 }
