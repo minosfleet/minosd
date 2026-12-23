@@ -221,7 +221,7 @@ func TestCompareSettingsWithoutAControlPlane(t *testing.T) {
 		t.Fatalf("%d reports", len(got))
 	}
 	for _, rep := range got {
-		if !rep.NotCompared {
+		if !rep.NotCompared || rep.Why != linkclient.NotRead {
 			t.Errorf("%s compared without a bundle: %+v", rep.Machine, rep)
 		}
 	}

@@ -2,6 +2,7 @@ package run
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -25,7 +26,7 @@ func (s *scripted) Intent(_ context.Context, epoch uint64, stream string) (linkc
 func (s *scripted) ReportIntent(_ context.Context, epoch uint64, stream string, r linkclient.IntentReport) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.note("report epoch=%d machine=%s version=%d nc=%v", epoch, r.Machine, r.IntentVersion, r.NotCompared)
+	s.note("report epoch=%d machine=%s version=%d nc=%v why=%d", epoch, r.Machine, r.IntentVersion, r.NotCompared, r.Why)
 	if len(s.reportErrs) > 0 {
 		err := s.reportErrs[0]
 		s.reportErrs = s.reportErrs[1:]
@@ -158,7 +159,7 @@ func TestAChangedIntentStopsThePeriodsReports(t *testing.T) {
 	}
 	// The hub is told the refused machine is not compared, so that a
 	// report it kept does not stand.
-	if !strings.Contains(c, "machine=10.0.0.1 version=1 nc=true") {
+	if !strings.Contains(c, fmt.Sprintf("machine=10.0.0.1 version=1 nc=true why=%d", linkclient.ReportRefused)) {
 		t.Errorf("no not-compared report followed a refused one:\n%s", c)
 	}
 }

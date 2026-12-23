@@ -814,6 +814,17 @@ const (
 	IntentLayerTextsMax = 1 << 20
 )
 
+// IntentNotCompared is why the agent could not compare a machine with a
+// version of its cluster's intent, and since when it says so. Reason is
+// one of the API's, never a path or a value.
+type IntentNotCompared struct {
+	MachineID     string
+	ClusterID     string
+	IntentVersion int64
+	Reason        string
+	Since         int64
+}
+
 // IntentReport is how one machine stood against a version of its cluster's
 // intent, as the agent last reported it (a cache, rebuilt by the agent's
 // next comparison). Paths is JSON: the field paths of the intent with a
@@ -1413,6 +1424,12 @@ type Queries interface {
 	SetIntentReportAside(ctx context.Context, machineID string) (bool, error)
 	GetIntentReportAside(ctx context.Context, machineID string) (IntentReport, error)
 	ListIntentReportsAside(ctx context.Context, clusterID string) ([]IntentReport, error)
+	// PutIntentNotCompared keeps why a machine was not compared, over what
+	// was kept of it before; PutIntentReport of the machine and
+	// DeleteIntentReports of its cluster remove it.
+	PutIntentNotCompared(ctx context.Context, n IntentNotCompared) error
+	GetIntentNotCompared(ctx context.Context, machineID string) (IntentNotCompared, error)
+	ListIntentNotCompared(ctx context.Context, clusterID string) ([]IntentNotCompared, error)
 	// DeleteIntentReport removes a machine's report.
 	DeleteIntentReport(ctx context.Context, machineID string) (bool, error)
 

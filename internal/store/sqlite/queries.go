@@ -384,8 +384,32 @@ func (a queries) PutIntentReport(ctx context.Context, r store.IntentReport) erro
 	if err := a.q.PutIntentReport(ctx, db.PutIntentReportParams(r)); err != nil {
 		return wrap(err)
 	}
-	_, err := a.q.DeleteIntentReportAside(ctx, r.MachineID)
+	if _, err := a.q.DeleteIntentReportAside(ctx, r.MachineID); err != nil {
+		return wrap(err)
+	}
+	_, err := a.q.DeleteIntentNotCompared(ctx, r.MachineID)
 	return wrap(err)
+}
+
+func (a queries) PutIntentNotCompared(ctx context.Context, n store.IntentNotCompared) error {
+	return wrap(a.q.PutIntentNotCompared(ctx, db.PutIntentNotComparedParams(n)))
+}
+
+func (a queries) GetIntentNotCompared(ctx context.Context, machineID string) (store.IntentNotCompared, error) {
+	n, err := a.q.GetIntentNotCompared(ctx, machineID)
+	return store.IntentNotCompared(n), wrap(err)
+}
+
+func (a queries) ListIntentNotCompared(ctx context.Context, clusterID string) ([]store.IntentNotCompared, error) {
+	rows, err := a.q.ListIntentNotCompared(ctx, clusterID)
+	if err != nil {
+		return nil, wrap(err)
+	}
+	out := make([]store.IntentNotCompared, len(rows))
+	for i, n := range rows {
+		out[i] = store.IntentNotCompared(n)
+	}
+	return out, nil
 }
 
 func (a queries) SetIntentReportAside(ctx context.Context, machineID string) (bool, error) {
@@ -435,6 +459,9 @@ func (a queries) DeleteIntentReport(ctx context.Context, machineID string) (bool
 
 func (a queries) DeleteIntentReports(ctx context.Context, clusterID string) (int64, error) {
 	if _, err := a.q.DeleteIntentReportsAside(ctx, clusterID); err != nil {
+		return 0, wrap(err)
+	}
+	if _, err := a.q.DeleteIntentNotComparedOf(ctx, clusterID); err != nil {
 		return 0, wrap(err)
 	}
 	n, err := a.q.DeleteIntentReports(ctx, clusterID)

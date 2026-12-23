@@ -1396,14 +1396,51 @@ func Run(t *testing.T, d Dialect) {
 			}
 			return nil
 		})
+		// Why a machine was not compared stays until its next comparison.
+		why := func(machine, reason string, since int64) store.IntentNotCompared {
+			return store.IntentNotCompared{MachineID: machine, ClusterID: "cl-1", IntentVersion: 1, Reason: reason, Since: since}
+		}
+		said := func(when string, want ...store.IntentNotCompared) {
+			t.Helper()
+			read(t, s, func(q store.Queries) error {
+				if got, err := q.ListIntentNotCompared(ctx, "cl-1"); err != nil || !slices.Equal(got, want) {
+					t.Errorf("%s: why not compared: %+v, %v, want %+v", when, got, err, want)
+				}
+				return nil
+			})
+		}
+		say := func(n store.IntentNotCompared) {
+			t.Helper()
+			write(t, s, func(q store.Queries) error { return q.PutIntentNotCompared(ctx, n) })
+		}
+		say(why("mc-1", "notRead", 5))
+		say(why("mc-1", "tooLarge", 6))
+		say(why("mc-2", "notRead", 7))
+		said("said twice of one", why("mc-1", "tooLarge", 6), why("mc-2", "notRead", 7))
+		read(t, s, func(q store.Queries) error {
+			if got, err := q.GetIntentNotCompared(ctx, "mc-1"); err != nil || got != why("mc-1", "tooLarge", 6) {
+				t.Errorf("why mc-1 was not compared: %+v, %v", got, err)
+			}
+			return nil
+		})
 		put(r("mc-1", 2))
 		held("compared again", []store.IntentReport{r("mc-1", 2), r("mc-2", 1)}, nil)
+		said("compared again", why("mc-2", "notRead", 7))
+		read(t, s, func(q store.Queries) error {
+			if _, err := q.GetIntentNotCompared(ctx, "mc-1"); !errors.Is(err, store.ErrNotFound) {
+				t.Errorf("why, of a machine compared since: %v, want ErrNotFound", err)
+			}
+			return nil
+		})
+		say(why("mc-1", "notRead", 8))
 		setAside("mc-1", true)
 		setAside("mc-2", true)
 		write(t, s, func(q store.Queries) error { _, err := q.DeleteMachine(ctx, "mc-2"); return err })
 		held("a machine gone", nil, []store.IntentReport{r("mc-1", 2)})
+		said("a machine gone", why("mc-1", "notRead", 8))
 		write(t, s, func(q store.Queries) error { _, err := q.DeleteIntentReports(ctx, "cl-1"); return err })
 		held("the intent gone", nil, nil)
+		said("the intent gone")
 	})
 
 	t.Run("apply requests read back as written, change, and go with their cluster", func(t *testing.T) {

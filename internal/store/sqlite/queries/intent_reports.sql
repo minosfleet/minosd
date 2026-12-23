@@ -40,3 +40,21 @@ DELETE FROM intent_reports_aside WHERE machine_id = ?;
 
 -- name: DeleteIntentReportsAside :execrows
 DELETE FROM intent_reports_aside WHERE cluster_id = ?;
+
+-- name: PutIntentNotCompared :exec
+INSERT INTO intent_not_compared (machine_id, cluster_id, intent_version, reason, since)
+VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (machine_id) DO UPDATE SET
+    cluster_id = excluded.cluster_id, intent_version = excluded.intent_version, reason = excluded.reason, since = excluded.since;
+
+-- name: GetIntentNotCompared :one
+SELECT * FROM intent_not_compared WHERE machine_id = ?;
+
+-- name: ListIntentNotCompared :many
+SELECT * FROM intent_not_compared WHERE cluster_id = ? ORDER BY machine_id;
+
+-- name: DeleteIntentNotCompared :execrows
+DELETE FROM intent_not_compared WHERE machine_id = ?;
+
+-- name: DeleteIntentNotComparedOf :execrows
+DELETE FROM intent_not_compared WHERE cluster_id = ?;

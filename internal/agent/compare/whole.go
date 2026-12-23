@@ -100,7 +100,7 @@ func (p *Pass) compareWhole(ctx context.Context, in linkclient.Intent, machines 
 	parts, err := WholeParts(in)
 	if err != nil {
 		p.Log.Warn("agent: this agent's checks refuse the intent (its version may be older than the hub's); nothing is compared", "version", in.Version)
-		return nil
+		return refusedAll(in, machines)
 	}
 	if len(machines) == 0 {
 		return nil
@@ -122,10 +122,10 @@ func (p *Pass) compareWhole(ctx context.Context, in linkclient.Intent, machines 
 		if ctx.Err() != nil {
 			return nil
 		}
-		rep, why := p.wholeMachine(ctx, r, m, timeout, parts, wholeRender, k)
-		if why != "" {
-			p.Log.Info("agent: a machine was not compared with the intent", "machine", m, "why", why)
-			rep = linkclient.IntentReport{Machine: m, NotCompared: true}
+		rep, no := p.wholeMachine(ctx, r, m, timeout, parts, wholeRender, k)
+		if no.words != "" {
+			p.Log.Info("agent: a machine was not compared with the intent", "machine", m, "why", no.words)
+			rep = linkclient.IntentReport{Machine: m, NotCompared: true, Why: no.reason}
 		}
 		rep.IntentVersion, rep.IntentDigest = in.Version, in.Digest
 		out = append(out, rep)
@@ -143,35 +143,35 @@ func wholeRender(parts []Part, f Facts, _ []byte) (wholeimport.Rendering, []stri
 // it, in the whole form's terms; raw is the machine's configuration.
 type renderFunc func(parts []Part, f Facts, raw []byte) (wholeimport.Rendering, []string, error)
 
-func (p *Pass) wholeMachine(ctx context.Context, r observe.TalosReader, addr string, timeout time.Duration, parts []Part, render renderFunc, k *observe.Key) (linkclient.IntentReport, string) {
+func (p *Pass) wholeMachine(ctx context.Context, r observe.TalosReader, addr string, timeout time.Duration, parts []Part, render renderFunc, k *observe.Key) (linkclient.IntentReport, why) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	f := Facts{Address: addr}
 	if NeedsLabels(parts) {
 		lr, ok := r.(observe.LabelReader)
 		if !ok {
-			return linkclient.IntentReport{}, "its node labels cannot be read by this agent"
+			return linkclient.IntentReport{}, why{linkclient.NotJudged, "its node labels cannot be read by this agent"}
 		}
 		labels, err := lr.NodeLabels(ctx, addr)
 		if err != nil {
-			return linkclient.IntentReport{}, "its node labels could not be read"
+			return linkclient.IntentReport{}, why{linkclient.NotRead, "its node labels could not be read"}
 		}
 		f.Labels, f.LabelsKnown = labels, true
 	}
 	v, err := r.Version(ctx, addr)
 	if err != nil {
-		return linkclient.IntentReport{}, "its version could not be read"
+		return linkclient.IntentReport{}, why{linkclient.NotRead, "its version could not be read"}
 	}
 	if _, ok := allowlist.StringFormats[allowlist.FormatVersion](v.Tag); !ok {
-		return linkclient.IntentReport{}, "its version is not in the form of a Talos version"
+		return linkclient.IntentReport{}, why{linkclient.NotJudged, "its version is not in the form of a Talos version"}
 	}
 	was, since := p.Memory.begin(addr)
 	raw, err := r.MachineConfig(ctx, addr)
 	switch {
 	case err != nil:
-		return linkclient.IntentReport{}, "its configuration could not be read"
+		return linkclient.IntentReport{}, why{linkclient.NotRead, "its configuration could not be read"}
 	case len(raw) > observe.MaxConfigBytes:
-		return linkclient.IntentReport{}, "its configuration is larger than the agent reads"
+		return linkclient.IntentReport{}, why{linkclient.TooLarge, "its configuration is larger than the agent reads"}
 	}
 	f.ControlPlane, f.RoleKnown = Role(raw)
 	rendered, reached, err := render(parts, f, raw)
@@ -179,24 +179,26 @@ func (p *Pass) wholeMachine(ctx context.Context, r observe.TalosReader, addr str
 		// Settings that cannot be given to the machine: the report says
 		// where, by the settings' own paths, and nothing else.
 		if len(at) > intent.MaxPaths {
-			return linkclient.IntentReport{}, "its rendering has more paths than a report holds"
+			return linkclient.IntentReport{}, why{linkclient.TooLarge, "its rendering has more paths than a report holds"}
 		}
 		rep := linkclient.IntentReport{Machine: addr, TalosVersion: v.Tag, Whole: true, Reached: reached}
 		for _, p := range at {
 			rep.Paths = append(rep.Paths, linkclient.PathResult{Document: p.Document, Path: p.Path, State: linkclient.Invalid, Message: msg})
 		}
-		return rep, ""
+		return rep, why{}
 	}
 	switch {
 	case errors.Is(err, ErrNothingReaches):
-		return linkclient.IntentReport{}, "no part of the intent reaches it"
+		return linkclient.IntentReport{}, why{linkclient.NothingReaches, "no part of the intent reaches it"}
 	case errors.Is(err, ErrUnknownFacts):
-		return linkclient.IntentReport{}, "which parts of the intent reach it cannot be told"
+		return linkclient.IntentReport{}, why{linkclient.NotRead, "which parts of the intent reach it cannot be told"}
+	case errors.Is(err, ErrNoCluster):
+		return linkclient.IntentReport{}, why{linkclient.NotRead, "the cluster's secrets bundle could not be read from a control plane"}
 	case err != nil:
-		return linkclient.IntentReport{}, "the parts of the intent that reach it cannot be rendered"
+		return linkclient.IntentReport{}, why{linkclient.NotJudged, "the parts of the intent that reach it cannot be rendered"}
 	}
 	if len(rendered.Sources) > intent.MaxPaths {
-		return linkclient.IntentReport{}, "its rendering has more paths than a report holds"
+		return linkclient.IntentReport{}, why{linkclient.TooLarge, "its rendering has more paths than a report holds"}
 	}
 	// The machine is read as an import reads it: Talos's redaction first,
 	// and nothing after works on the unredacted copy.
@@ -206,13 +208,13 @@ func (p *Pass) wholeMachine(ctx context.Context, r observe.TalosReader, addr str
 	switch {
 	case errors.Is(err, intent.ErrWholeSecretElsewhere):
 		p.Log.Warn("agent: a value Talos redacts is also written where Talos does not redact it; the machine is not compared", "machine", addr)
-		return linkclient.IntentReport{}, "a value Talos redacts is also written elsewhere"
+		return linkclient.IntentReport{}, why{linkclient.SecretElsewhere, "a value Talos redacts is also written elsewhere"}
 	case err != nil:
-		return linkclient.IntentReport{}, "its configuration cannot be read in the whole form"
+		return linkclient.IntentReport{}, why{linkclient.NotJudged, "its configuration cannot be read in the whole form"}
 	}
 	diffs, held, err := wholeimport.CompareHeld(rendered, text)
 	if err != nil {
-		return linkclient.IntentReport{}, "its configuration cannot be compared in the whole form"
+		return linkclient.IntentReport{}, why{linkclient.NotJudged, "its configuration cannot be compared in the whole form"}
 	}
 	changed := make([]bool, len(diffs))
 	if p.Memory.read(addr, since, seen{text: text}) {
@@ -235,7 +237,7 @@ func (p *Pass) wholeMachine(ctx context.Context, r observe.TalosReader, addr str
 				// A document the rendering adds: a path of the report
 				// besides the rendering's own.
 				if room == 0 {
-					return linkclient.IntentReport{}, "its rendering has more paths than a report holds"
+					return linkclient.IntentReport{}, why{linkclient.TooLarge, "its rendering has more paths than a report holds"}
 				}
 				room--
 			}
@@ -247,11 +249,11 @@ func (p *Pass) wholeMachine(ctx context.Context, r observe.TalosReader, addr str
 			room--
 			res.State = linkclient.Extra
 		default:
-			return linkclient.IntentReport{}, "its configuration cannot be compared in the whole form"
+			return linkclient.IntentReport{}, why{linkclient.NotJudged, "its configuration cannot be compared in the whole form"}
 		}
 		rep.Paths = append(rep.Paths, res)
 	}
-	return rep, ""
+	return rep, why{}
 }
 
 // compareSettings is Compare for an intent of the settings form: each
@@ -263,7 +265,7 @@ func (p *Pass) compareSettings(ctx context.Context, in linkclient.Intent, machin
 	parts, err := SettingsParts(in)
 	if err != nil {
 		p.Log.Warn("agent: this agent's checks refuse the intent (its version may be older than the hub's); nothing is compared", "version", in.Version)
-		return nil
+		return refusedAll(in, machines)
 	}
 	p.keepSaid(all)
 	if len(machines) == 0 {
@@ -300,10 +302,10 @@ func (p *Pass) compareSettings(ctx context.Context, in linkclient.Intent, machin
 		if ctx.Err() != nil {
 			return nil
 		}
-		rep, why := p.wholeMachine(ctx, r, m, timeout, parts, render, k)
-		if why != "" {
-			p.Log.Info("agent: a machine was not compared with the intent", "machine", m, "why", why)
-			rep = linkclient.IntentReport{Machine: m, NotCompared: true}
+		rep, no := p.wholeMachine(ctx, r, m, timeout, parts, render, k)
+		if no.words != "" {
+			p.Log.Info("agent: a machine was not compared with the intent", "machine", m, "why", no.words)
+			rep = linkclient.IntentReport{Machine: m, NotCompared: true, Why: no.reason}
 		}
 		rep.IntentVersion, rep.IntentDigest = in.Version, in.Digest
 		out = append(out, rep)

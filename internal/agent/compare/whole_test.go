@@ -133,8 +133,8 @@ func TestAWholeIntentRefused(t *testing.T) {
 	r := &reader{tags: map[string]string{"10.0.0.1": "v1.14.5"}, configs: map[string][]byte{"10.0.0.1": w}}
 	p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	secret := "version: v1alpha1\nmachine:\n  token: abc\n"
-	if got := p.Compare(context.Background(), linkclient.Intent{Whole: true, Version: 1, Patches: secret, Digest: intent.Digest(secret)}, []string{"10.0.0.1"}); got != nil {
-		t.Errorf("a text with a written token was compared: %+v", got)
+	if got := p.Compare(context.Background(), linkclient.Intent{Whole: true, Version: 1, Patches: secret, Digest: intent.Digest(secret)}, []string{"10.0.0.1"}); len(got) != 1 || !got[0].NotCompared || got[0].Why != linkclient.IntentRefused || got[0].IntentVersion != 1 {
+		t.Errorf("a text with a written token: %+v; want its machine not compared, the intent refused", got)
 	}
 	in := wholeIntent(t, p, []string{"10.0.0.1"})
 	bad := in
@@ -148,7 +148,7 @@ func TestAWholeIntentRefused(t *testing.T) {
 	wcfg := bytes.Replace(w, []byte("machine:\n"), []byte("machine:\n    env:\n        JOIN: "+tokenOf(t, w)+"\n"), 1)
 	r.configs["10.0.0.1"] = wcfg
 	got := p.Compare(context.Background(), in, []string{"10.0.0.1"})
-	if len(got) != 1 || !got[0].NotCompared {
+	if len(got) != 1 || !got[0].NotCompared || got[0].Why != linkclient.SecretElsewhere {
 		t.Fatalf("a machine with a copied secret: %+v", got)
 	}
 }

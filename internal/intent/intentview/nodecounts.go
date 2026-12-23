@@ -1,8 +1,29 @@
 package intentview
 
 import (
+	"time"
+
 	"github.com/minosfleet/minosd/internal/api/server"
 )
+
+// passes is how long a machine may go unread before that is counted as one
+// that cannot be compared: a reboot or an upgrade ends well before it.
+const passes = 10 * time.Minute
+
+// CannotCompare says whether waiting for the agent's next comparison of
+// the machine does not help.
+func CannotCompare(r server.IntentReport, now time.Time) bool {
+	if r.Comparison != server.None || r.NotCompared == nil {
+		return false
+	}
+	switch r.NotCompared.Reason {
+	case server.NothingReaches:
+		return false // nothing to compare
+	case server.NotRead, server.NotSaid:
+		return now.Sub(r.NotCompared.Since) >= passes
+	}
+	return true
+}
 
 // NodeCounts counts machines by the worst state of their paths, as the
 // cluster's Intent tab does: invalid before differs before absent before
@@ -13,7 +34,7 @@ import (
 // an intent of the whole form does not cover counts as not imported alone,
 // whatever its comparison says: an apply leaves it. nil when no machine is
 // counted at all.
-func NodeCounts(reports []server.IntentReport, cur *Current) *server.IntentNodeCounts {
+func NodeCounts(reports []server.IntentReport, cur *Current, now time.Time) *server.IntentNodeCounts {
 	var out server.IntentNodeCounts
 	counted := false
 	for _, r := range reports {
@@ -24,6 +45,9 @@ func NodeCounts(reports []server.IntentReport, cur *Current) *server.IntentNodeC
 		}
 		if r.Comparison != server.Current {
 			out.NotCompared++
+			if CannotCompare(r, now) {
+				out.CannotCompare++
+			}
 			counted = true
 			continue
 		}

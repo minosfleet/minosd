@@ -13310,6 +13310,7 @@ components:
         - absent
         - invalid
         - notCompared
+        - cannotCompare
         - notImported
       properties:
         matches:
@@ -13337,6 +13338,14 @@ components:
           format: int32
           minimum: 0
           description: No comparison against the current intent yet, or none since the hub refuses the stored intent.
+        cannotCompare:
+          type: integer
+          format: int32
+          minimum: 0
+          description: |-
+            Of notCompared, the machines where waiting does not help: the agent said it cannot compare them
+            with the current intent, for a reason that does not pass by itself, or could not read them for
+            ten minutes. Each machine's report says why (IntentReport.notCompared).
         notImported:
           type: integer
           format: int32
@@ -13354,6 +13363,33 @@ components:
         How the machines of a cluster compare with its intent, each counted once by its worst path:
         invalid before differs before absent before matches. A machine no path of the intent reaches
         is in no count. Counts only, never a value or a path.
+    IntentNotCompared:
+      type: object
+      required:
+        - reason
+        - since
+      properties:
+        reason:
+          $ref: '#/components/schemas/IntentNotComparedReason'
+        since:
+          type: string
+          format: date-time
+          description: When the agent first said so of this version for this reason, with no comparison since.
+      unevaluatedProperties:
+        not: {}
+      description: That a machine could not be compared with the current version, why, and since when.
+    IntentNotComparedReason:
+      type: string
+      enum:
+        - notRead
+        - notJudged
+        - tooLarge
+        - nothingReaches
+        - intentRefused
+        - reportRefused
+        - secretElsewhere
+        - notSaid
+      description: Why the agent could not compare a machine with the current version of the intent.
     IntentPathResult:
       type: object
       required:
@@ -13727,6 +13763,11 @@ components:
           type: string
         comparison:
           $ref: '#/components/schemas/IntentComparison'
+        notCompared:
+          $ref: '#/components/schemas/IntentNotCompared'
+          description: |-
+            Only when comparison is none: the agent tried this version on the machine and could not compare
+            it. Absent while the agent has not said so: the comparison is still to come.
         intentVersion:
           type: integer
           format: int64

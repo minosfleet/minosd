@@ -82,8 +82,9 @@ func TestAPassReportsEveryMachine(t *testing.T) {
 		len(first.Paths) != 2 || first.Paths[0].State != linkclient.Matches || first.Paths[1].State != linkclient.Differs {
 		t.Errorf("the compared machine: %+v", first)
 	}
-	for _, rep := range got[1:] {
-		if !rep.NotCompared || len(rep.Paths) != 0 || rep.TalosVersion != "" || rep.IntentVersion != 3 {
+	why := []linkclient.NotComparedReason{linkclient.NotJudged, linkclient.NotJudged, linkclient.NotRead, linkclient.TooLarge, linkclient.NotRead}
+	for i, rep := range got[1:] {
+		if !rep.NotCompared || rep.Why != why[i] || len(rep.Paths) != 0 || rep.TalosVersion != "" || rep.IntentVersion != 3 {
 			t.Errorf("machine %s (a newer line, a version not in form, a read past its deadline, a configuration too large, unknown): %+v", rep.Machine, rep)
 		}
 	}
@@ -101,8 +102,8 @@ func TestAPassReportsEveryMachine(t *testing.T) {
 		t.Errorf("an intent whose digest is not its text's was compared: %+v", got)
 	}
 	refused := "machine:\n  token: abc\n"
-	if got := p.Compare(context.Background(), linkclient.Intent{Patches: refused, Version: 3, Digest: intent.Digest(refused)}, []string{"10.0.0.1"}); got != nil {
-		t.Errorf("an intent this agent refuses was compared: %+v", got)
+	if got := p.Compare(context.Background(), linkclient.Intent{Patches: refused, Version: 3, Digest: intent.Digest(refused)}, []string{"10.0.0.1"}); len(got) != 1 || !got[0].NotCompared || got[0].Why != linkclient.IntentRefused || got[0].IntentDigest != intent.Digest(refused) {
+		t.Errorf("an intent this agent refuses: %+v; want its machine not compared, the intent refused", got)
 	}
 }
 

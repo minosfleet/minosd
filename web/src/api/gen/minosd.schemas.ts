@@ -1707,6 +1707,13 @@ export interface IntentNodeCounts {
      */
   notCompared: number;
   /**
+     * Of notCompared, the machines where waiting does not help: the agent said it cannot compare them
+     * with the current intent, for a reason that does not pass by itself, or could not read them for
+     * ten minutes. Each machine's report says why (IntentReport.notCompared).
+     * @minimum 0
+     */
+  cannotCompare: number;
+  /**
      * Only for an intent of the whole form: machines its version does not cover (not in the
      * configuration), counted here alone. An apply leaves them until an import takes them in.
      * @minimum 0
@@ -5495,6 +5502,33 @@ export interface IntentLayerWrite {
 }
 
 /**
+ * Why the agent could not compare a machine with the current version of the intent.
+ */
+export type IntentNotComparedReason = typeof IntentNotComparedReason[keyof typeof IntentNotComparedReason];
+
+
+export const IntentNotComparedReason = {
+  notRead: 'notRead',
+  notJudged: 'notJudged',
+  tooLarge: 'tooLarge',
+  nothingReaches: 'nothingReaches',
+  intentRefused: 'intentRefused',
+  reportRefused: 'reportRefused',
+  secretElsewhere: 'secretElsewhere',
+  notSaid: 'notSaid',
+} as const;
+
+/**
+ * That a machine could not be compared with the current version, why, and since when.
+ */
+export interface IntentNotCompared {
+  reason: IntentNotComparedReason;
+  /** When the agent first said so of this version for this reason, with no comparison since. */
+  since: string;
+  [key: string]: unknown;
+}
+
+/**
  * The state of one field path the intent names, on one machine.
  */
 export interface IntentPathResult {
@@ -5735,6 +5769,11 @@ export interface IntentReport {
   clusterId: string;
   hostname: string;
   comparison: IntentComparison;
+  /**
+     * Only when comparison is none: the agent tried this version on the machine and could not compare
+     * it. Absent while the agent has not said so: the comparison is still to come.
+     */
+  notCompared?: IntentNotCompared;
   /**
      * The version of the intent the report was made against; absent when comparison is none.
      * @minimum 1
