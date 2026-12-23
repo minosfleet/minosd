@@ -2303,13 +2303,13 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 	up := newUpgradeRequest(t, h, "secrets-upgraded")
 	// A config import read, of a cluster of its own.
 	ci := newConfigImport(t, h, "secrets-imported")
-	// Saved, so that a machine's rendering of it is read too.
-	ciSaved, err := h.c.SaveConfigImportWithResponse(ctx, ci.ClusterId, ci.Id, nil, client.ConfigImportSave{})
+	// Saved whole, so that a machine's rendering of it is read too.
+	ciSaved, err := h.c.SaveConfigImportWithResponse(ctx, ci.ClusterId, ci.Id, nil, client.ConfigImportSave{Form: ptr(client.IntentFormWhole)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	wantStatus(t, "save the import", ciSaved.StatusCode(), http.StatusCreated, ciSaved.Body)
-	ciProposal, err := h.c.GetConfigImportProposalWithResponse(ctx, ci.ClusterId, ci.Id, nil)
+	ciProposal, err := h.c.GetConfigImportProposalWithResponse(ctx, ci.ClusterId, ci.Id, &client.GetConfigImportProposalParams{Form: ptr(client.IntentFormWhole)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2536,7 +2536,7 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 			return code(r, err)
 		},
 		func() (int, []byte, error) {
-			r, err := h.c.GetConfigImportProposalWithResponse(ctx, ci.ClusterId, ci.Id, nil)
+			r, err := h.c.GetConfigImportProposalWithResponse(ctx, ci.ClusterId, ci.Id, &client.GetConfigImportProposalParams{Form: ptr(client.IntentFormWhole)})
 			return code(r, err)
 		},
 		func() (int, []byte, error) {
