@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -380,6 +381,51 @@ func TestACallOffInsideABatch(t *testing.T) {
 		if got := states(rep)["10.0.0.10"]; got != "skipped/canceled" && got != "skipped/halted" {
 			t.Errorf("drain %v: own: %s", drain, got)
 		}
+	}
+}
+
+// cutVersion is a machine whose version is being read when the run is
+// called off, once armed.
+type cutVersion struct {
+	ft
+	node   string
+	armed  *atomic.Bool
+	cancel context.CancelFunc
+}
+
+func (c cutVersion) Version(ctx context.Context, node string) (observe.Version, error) {
+	if node == c.node && c.armed.Load() {
+		c.cancel()
+	}
+	if ctx.Err() != nil {
+		return observe.Version{}, ctx.Err() // as the client
+	}
+	return c.ft.Version(ctx, node)
+}
+
+// The same at the read of the version right before a machine's install: it
+// was not reached, and the run was stopped, not failed.
+func TestACallOffWhileTheVersionIsReadBeforeTheInstallEndsCanceled(t *testing.T) {
+	c := newCluster(1, 2)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var armed atomic.Bool
+	e := engine(t, c, "10.0.0.10", func(cfg *Config) {
+		cfg.Open = func(context.Context) (Talos, error) {
+			return cutVersion{ft: ft{c}, node: "10.0.1.11", armed: &armed, cancel: cancel}, nil
+		}
+	})
+	rq := req()
+	rq.Drain = false
+	rep := e.Run(ctx, rq, Control{Report: func(rep Report) {
+		for _, m := range rep.Machines {
+			if m.Machine == "10.0.1.11" && !m.Started.IsZero() && m.State == Pending {
+				armed.Store(true)
+			}
+		}
+	}})
+	if got := states(rep)["10.0.1.11"]; got != "skipped/canceled" || rep.End != EndCanceled {
+		t.Errorf("%s, ended %q; want skipped/canceled, ended %q", got, rep.End, EndCanceled)
 	}
 }
 

@@ -925,6 +925,8 @@ func (r *run) stillFrom(ctx context.Context, en *entry) (reached, ok bool) {
 	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
 	tag, why := e.version(ctx, t, en.addr)
 	switch {
+	case why != "" && r.calledOffOr(ctx, why) == ReasonCanceled:
+		return false, r.giveUp(ctx, en, ReasonCanceled)
 	case why != "":
 		return false, r.fail(en, InstalledNotRebooted, why)
 	case tag == r.req.ToVersion:
@@ -961,7 +963,7 @@ func (r *run) install(ctx context.Context, en *entry) (reached, ok bool) {
 	tag, why := e.version(ctx, t, en.addr)
 	switch {
 	case why != "":
-		r.skip(en, why)
+		r.skip(en, r.calledOffOr(ctx, why))
 		return false, false
 	case tag == r.req.ToVersion:
 		r.set(en, func(s *MachineStep) { s.State, s.Reason, s.Ended = AlreadyAt, "", e.cfg.Now() })
