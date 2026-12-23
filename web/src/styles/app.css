@@ -28,7 +28,8 @@ kbd {
 }
 
 /* ---------- shell: the dark top bar, the navigation, the page ---------- */
-.app { display: grid; grid-template-columns: 232px minmax(0, 1fr); grid-template-rows: 48px minmax(0, 1fr); height: 100vh; }
+/* Fixed: a panel taller than the window makes the document scroll, and the screen it was opened on stays in sight behind it. */
+.app { position: fixed; inset: 0; display: grid; grid-template-columns: 232px minmax(0, 1fr); grid-template-rows: 48px minmax(0, 1fr); }
 header.top { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 0; min-width: 0; overflow: hidden; background: var(--top); color: var(--top-text); border-bottom: 1px solid var(--top-border); }
 header.top :focus-visible { outline-color: var(--top-text); }
 .brand { width: 232px; height: 48px; flex: none; display: flex; align-items: center; padding: 0 16px; color: var(--top-text); }
