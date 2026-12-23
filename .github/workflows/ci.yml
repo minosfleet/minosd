@@ -61,6 +61,7 @@ jobs:
       stores: ${{ steps.what.outputs.stores }}
       web: ${{ steps.what.outputs.web }}
       hub: ${{ steps.what.outputs.hub }}
+      go_pr: ${{ steps.what.outputs.go_pr }}
       stores_pr: ${{ steps.what.outputs.stores_pr }}
       release_pr: ${{ steps.what.outputs.release_pr }}
     steps:
@@ -153,8 +154,10 @@ jobs:
     # request's own run, which the entry would repeat: a pull request is
     # merged only through the queue, so every change still passes them
     # before it reaches main. The other jobs give the pull request its
-    # early answer.
-    if: needs.changes.outputs.go == 'true' && github.event_name != 'pull_request'
+    # early answer. A change of the Go module runs them on its own run too:
+    # an update may break a test of any package, and the queue is a late
+    # place to learn it.
+    if: needs.changes.outputs.go == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.go_pr == 'true')
     strategy:
       # Every shard reports its failures, not only the first one.
       fail-fast: false
