@@ -523,6 +523,7 @@ func (s *SignIn) callback(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusForbidden, "the user is disabled", "user", user.ID)
 		return
 	}
+	s.mem.signInStored(user.ID, user.LastSignInAt.Int64)
 	entry.ActorKind, entry.ActorID, entry.ResourceID = audit.ActorUser, user.ID, user.ID
 	entry.Outcome, entry.Status = audit.OutcomeSuccess, http.StatusSeeOther
 	if forCLI {

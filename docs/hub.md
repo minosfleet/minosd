@@ -119,10 +119,10 @@ not an IP address.
 Groups come from the ID token at sign-in and count for
 `--groups-max-age`. With `offline_access` the hub reads them again
 through the refresh token after `--groups-refresh`. A refused refresh
-ends the person's sessions; an unreachable provider leaves the groups
-until `--groups-max-age`. A restart forgets the refresh tokens.
+ends the person's sessions, unless another replica signed them in since;
+an unreachable provider leaves the groups until `--groups-max-age`.
 
-So a person who leaves a group keeps its access for up to
+A person who leaves a group keeps its access for up to
 `--groups-refresh`, or `--groups-max-age` after a restart or on another
 replica.
 

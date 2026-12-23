@@ -65,10 +65,11 @@ type heldPerson struct {
 	// offline: refresh was got with offline_access. Only such a token is
 	// revoked when let go, and only its refusal ends the person's sessions.
 	offline bool
-	// signedIn is the sign-in refresh is of, as the store has it
-	// (store.User.LastSignInAt): one the store has as newer came through
-	// another replica.
-	signedIn int64
+	// goodAt is when the provider last stood behind what is held here: the
+	// person's newest sign-in through this process, or the last refresh it
+	// granted. A sign-in the store has as later (store.User.LastSignInAt)
+	// came through another replica, and refresh was not tried since.
+	goodAt int64
 
 	// gen changes at every sign-in of the person and every change of the
 	// refresh token: a refresh that started before acts on its result only
@@ -152,7 +153,7 @@ func (t *providerTokens) putSession(userID, subject, sessionID, hint string, unt
 // the one before. An empty token (the provider gave none) or one past the
 // bounds forgets the one before: it belongs to an older sign-in. One past the
 // bounds is let go itself.
-func (t *providerTokens) putRefresh(userID, subject, refresh string, offline bool, signedIn int64) {
+func (t *providerTokens) putRefresh(userID, subject, refresh string, offline bool, goodAt int64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	p := t.person(userID, subject, refresh != "")
@@ -166,7 +167,7 @@ func (t *providerTokens) putRefresh(userID, subject, refresh string, offline boo
 	t.bytes -= len(p.refresh)
 	p.refresh, p.offline, p.notBefore, p.backoff, p.pendingDrop = "", false, time.Time{}, 0, ""
 	p.gen++
-	p.signedIn = signedIn
+	p.goodAt = goodAt
 	if refresh != "" && len(refresh) <= maxRefreshLen && t.bytes+len(refresh) <= maxProviderBytes {
 		p.refresh, p.offline = refresh, offline
 		t.bytes += len(refresh)
@@ -208,11 +209,32 @@ func (t *providerTokens) forgetIfCurrent(p *heldPerson, gen uint64) {
 	}
 }
 
-// signInOf is the sign-in p's refresh token is of.
-func (t *providerTokens) signInOf(p *heldPerson) int64 {
+// goodSince is when the provider last stood behind what is held of p.
+func (t *providerTokens) goodSince(p *heldPerson) int64 {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return p.signedIn
+	return p.goodAt
+}
+
+// granted says that the provider granted the refresh asked for at at: the
+// token was not refused for any sign-in before it.
+func (t *providerTokens) granted(p *heldPerson, gen uint64, at int64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.people[p.userID] == p && p.gen == gen {
+		p.goodAt = max(p.goodAt, at)
+	}
+}
+
+// signInStored says that this process stored a sign-in of the person, also
+// one that fails afterwards and leaves the refresh token before it held: it
+// is no sign-in through another replica.
+func (t *providerTokens) signInStored(userID string, at int64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if p := t.people[userID]; p != nil {
+		p.goodAt = at
+	}
 }
 
 // forgetRefreshIfCurrent drops p's refresh token, and a refusal of it that

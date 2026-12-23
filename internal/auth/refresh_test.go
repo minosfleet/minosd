@@ -450,6 +450,27 @@ func TestTheOfflineTokenOfAFailedSignInIsRevoked(t *testing.T) {
 	}
 }
 
+// TestARefusalAfterAFailedSignInEndsTheSessions: a sign-in that the store has
+// and that failed afterwards leaves the token before it held. It came through
+// this process, so a refusal of that token still ends the sessions.
+func TestARefusalAfterAFailedSignInEndsTheSessions(t *testing.T) {
+	s, c, session := refreshStand(t)
+	c.add(time.Minute)
+	old := auth.SetMaxCLICodes(0)
+	defer auth.SetMaxCLICodes(old)
+	start := s.do(http.MethodGet, s.hub.URL+auth.CLILoginPath+"?"+newCLIStart(49153).query().Encode())
+	back := s.do(http.MethodGet, start.Header.Get("Location"))
+	_, query, _ := strings.Cut(back.Header.Get("Location"), "?")
+	if got := s.do(http.MethodGet, s.hub.URL+auth.CallbackPath+"?"+query, cookieNamed(start, "__Host-minosd-signin")).StatusCode; got != http.StatusServiceUnavailable {
+		t.Fatalf("the sign-in: %d, want 503", got)
+	}
+	s.idp.set(func(p *idp) { p.refreshWrong = "invalid_grant" })
+	c.add(refreshAge + time.Minute)
+	if got := s.api_(http.MethodGet, clusters, session); got != http.StatusUnauthorized {
+		t.Errorf("after the refusal: %d, want 401", got)
+	}
+}
+
 // TestWithoutOfflineAccess: with the setting off the hub does not ask for
 // offline_access, refreshes with the token the code exchange gave, and a
 // refusal of that token ends nothing: the session stays and the groups count
@@ -691,8 +712,8 @@ func TestARefusalOfAnOlderSignInLeavesTheNewOne(t *testing.T) {
 	if got := s.api_(http.MethodGet, clusters, old); got != http.StatusOK {
 		t.Errorf("the older session, with the groups of the newer sign-in: %d, want 200", got)
 	}
-	if !strings.Contains(s.logs.String(), "refused to renew an earlier sign-in") {
-		t.Error("the log does not say that an earlier sign-in was refused")
+	if !strings.Contains(s.logs.String(), "refused to renew the sign-in held here") {
+		t.Error("the log does not say that the sign-in held here was refused")
 	}
 	// The replica of the newest sign-in is refused too: that is the word.
 	if got := b.api_(http.MethodGet, clusters, second); got != http.StatusUnauthorized {
@@ -702,6 +723,38 @@ func TestARefusalOfAnOlderSignInLeavesTheNewOne(t *testing.T) {
 		t.Errorf("the same through the first replica: %d, want 401", got)
 	}
 	s.noProviderTokenInLog()
+}
+
+// TestARefusalAfterAGrantedRefreshEndsTheSessions: the first replica's token
+// is granted a refresh after the person signed in through another one, so that
+// sign-in did not replace it. A refusal of it afterwards is news of the
+// person, and ends their sessions. So does an answer that names another
+// subject, whoever signed in where.
+func TestARefusalAfterAGrantedRefreshEndsTheSessions(t *testing.T) {
+	for _, tc := range []struct {
+		wrong   string
+		granted bool
+	}{{"invalid_grant", true}, {"subject", false}} {
+		t.Run(tc.wrong, func(t *testing.T) {
+			s, c := cliRefreshStand(t, nil)
+			s.idp.set(func(p *idp) { p.extra = map[string]any{"groups": []string{"ops"}} })
+			s.signIn()
+			b := s.replica(c)
+			c.add(time.Minute)
+			second := b.signIn().session
+			if tc.granted {
+				c.add(refreshAge + time.Minute)
+				if got := s.api_(http.MethodGet, clusters, second); got != http.StatusOK || s.refreshed() != 1 {
+					t.Fatalf("the granted refresh: %d after %d refreshes", got, s.refreshed())
+				}
+			}
+			s.idp.set(func(p *idp) { p.refreshWrong = tc.wrong })
+			c.add(refreshAge + time.Minute)
+			if got := s.api_(http.MethodGet, clusters, second); got != http.StatusUnauthorized {
+				t.Errorf("after the refusal: %d, want 401", got)
+			}
+		})
+	}
 }
 
 // TestNoCredentialFollowsARedirect: a revocation endpoint that answers 307
