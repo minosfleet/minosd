@@ -54,6 +54,10 @@ Each release upgrades in place from the previous one. Every version has
   set in an intent of patches. Only a value of `clientIdentity.key` is refused
   as a secret; before, the whole document was. Talos takes a client certificate
   only with its key, so in an intent of patches it stays with `talosctl`.
+- The first apply after an import can be reverted: the imported version is what
+  the machines held, and a revert goes back to it. Before, it was refused
+  (`noEarlierVersion`), and after a second import a revert went past it, to the
+  version applied before. It holds for imports saved from this release on.
 
 ### Dependencies
 

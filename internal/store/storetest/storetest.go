@@ -1270,6 +1270,37 @@ func Run(t *testing.T, d Dialect) {
 			t.Errorf("a later version held: %d versions, first %v; want 3, 9, then from 10", len(got), got[:3])
 		}
 
+		// So do the last two marked held, which an import read from the
+		// machines, beside those; the newest below a version is found.
+		held := func(before int64) (v int64) {
+			t.Helper()
+			read(t, s, func(q store.Queries) (err error) { v, err = q.HeldIntentVersionBefore(ctx, cl, before); return err })
+			return v
+		}
+		if v := held(1 << 40); v != 0 {
+			t.Errorf("no version marked, and %d is held", v)
+		}
+		write(t, s, func(q store.Queries) error {
+			for _, v := range []int64{12, 14, 16} {
+				if ok, err := q.MarkIntentVersionHeld(ctx, cl, v); err != nil || !ok {
+					return fmt.Errorf("mark of version %d: %v, %w", v, ok, err)
+				}
+			}
+			if ok, err := q.MarkIntentVersionHeld(ctx, cl, 1); err != nil || ok {
+				return fmt.Errorf("mark of a version not kept: %v, %w", ok, err)
+			}
+			return nil
+		})
+		if a, b, c := held(1<<40), held(16), held(12); a != 16 || b != 14 || c != 0 {
+			t.Errorf("held below the newest, 16 and 12: %d, %d, %d; want 16, 14, 0", a, b, c)
+		}
+		for v := kept100 + 10; v <= kept100+17; v++ {
+			got = save(v)
+		}
+		if want := []int64{3, 9, 14, 16, 18}; len(got) != store.IntentVersionsKept+2*store.IntentVersionsHeldKept || !slices.Equal(got[:5], want) {
+			t.Errorf("two versions marked held, then saves: %d versions, first %v; want %v", len(got), got[:5], want)
+		}
+
 		// The intent's delete keeps them; another cluster's versions are
 		// its own; the cluster's delete takes them.
 		write(t, s, func(q store.Queries) error {
@@ -1285,8 +1316,8 @@ func Run(t *testing.T, d Dialect) {
 			return err
 		})
 		read(t, s, func(q store.Queries) error {
-			if got := versions(q); len(got) != store.IntentVersionsKept+store.IntentVersionsHeldKept {
-				t.Errorf("after the intent's delete: %d versions, want %d", len(got), store.IntentVersionsKept+store.IntentVersionsHeldKept)
+			if got := versions(q); len(got) != store.IntentVersionsKept+2*store.IntentVersionsHeldKept {
+				t.Errorf("after the intent's delete: %d versions, want %d", len(got), store.IntentVersionsKept+2*store.IntentVersionsHeldKept)
 			}
 			return nil
 		})

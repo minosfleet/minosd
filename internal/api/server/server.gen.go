@@ -6925,9 +6925,10 @@ type IntentRevert struct {
 	CurrentVersion int64 `json:"currentVersion"`
 	DryRun         bool  `json:"dryRun"`
 
-	// EarlierVersion The version the machines held before the apply: the one the latest earlier apply request of
-	// another version left a machine holding (a machine confirmed, or, in a request that ended done,
-	// found already meeting it), which the new version is made from.
+	// EarlierVersion The version the machines held before the apply, which the new version is made from: the later
+	// of the one the latest earlier apply request of another version left a machine holding (a machine
+	// confirmed, or, in a request that ended done, found already meeting it) and the one last saved
+	// from a config import, read from the machines with no apply since.
 	EarlierVersion int64 `json:"earlierVersion"`
 
 	// Intent The new version of the intent; absent on a dry run. Apply it as any version.

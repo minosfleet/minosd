@@ -5890,9 +5890,10 @@ export interface IntentRevert {
      */
   revertedVersion: number;
   /**
-     * The version the machines held before the apply: the one the latest earlier apply request of
-     * another version left a machine holding (a machine confirmed, or, in a request that ended done,
-     * found already meeting it), which the new version is made from.
+     * The version the machines held before the apply, which the new version is made from: the later
+     * of the one the latest earlier apply request of another version left a machine holding (a machine
+     * confirmed, or, in a request that ended done, found already meeting it) and the one last saved
+     * from a config import, read from the machines with no apply since.
      * @minimum 1
      */
   earlierVersion: number;

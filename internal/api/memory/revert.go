@@ -104,7 +104,7 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 		}
 	}
 	if reverted == nil || earlier == nil {
-		return conflict("no earlier apply of another version left a machine holding it: a revert would change no machine back", &core.RevertError{Reason: string(server.IntentRevertRefusedNoEarlierVersion)}), nil
+		return conflict("the hub knows of no other version the machines held before this apply, applied or imported: there is nothing to go back to", &core.RevertError{Reason: string(server.IntentRevertRefusedNoEarlierVersion)}), nil
 	}
 	if in.Form == server.IntentFormSettings {
 		return s.revertSettings(in, ar.Id, *reverted, *earlier, len(choices) > 0, body.DryRun != nil && *body.DryRun)

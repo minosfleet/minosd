@@ -751,8 +751,9 @@ type ClusterDescription struct {
 const IntentVersionsKept = 100
 
 // IntentVersionsHeldKept is how many versions the store keeps beside those:
-// the last ones an apply left a machine holding, whatever their age. A
-// revert of the latest apply reads both, however many saves came between.
+// the last ones an apply left a machine holding, and as many of the last an
+// import read from the machines, whatever their age. A revert of the latest
+// apply reads them, however many saves came between.
 const IntentVersionsHeldKept = 2
 
 // IntentVersion is one saved version of a cluster's intent (minosd-owned):
@@ -1368,12 +1369,19 @@ type Queries interface {
 	// are now, as the cluster's version i.Version, unless that version is
 	// kept already (a kept version is never changed), and deletes the
 	// cluster's versions beyond the newest IntentVersionsKept, except the
-	// last IntentVersionsHeldKept an apply left a machine holding. An intent
+	// last IntentVersionsHeldKept an apply left a machine holding and the
+	// last as many marked held (MarkIntentVersionHeld). An intent
 	// without a text of its own has empty Patches and Digest.
 	PutClusterIntent(ctx context.Context, i ClusterIntent) error
 	// GetIntentVersion reads one kept version of a cluster's intent, with
 	// its text.
 	GetIntentVersion(ctx context.Context, clusterID string, version int64) (IntentVersion, error)
+	// MarkIntentVersionHeld says of a kept version that the machines held it
+	// as it was saved: it was read from them. false when it is not kept.
+	MarkIntentVersionHeld(ctx context.Context, clusterID string, version int64) (bool, error)
+	// HeldIntentVersionBefore is the newest kept version below before that
+	// is marked held; 0 when none is.
+	HeldIntentVersionBefore(ctx context.Context, clusterID string, before int64) (int64, error)
 	// ListIntentVersions lists the kept versions of a cluster's intent, the
 	// oldest first, without their text.
 	ListIntentVersions(ctx context.Context, clusterID string) ([]IntentVersion, error)

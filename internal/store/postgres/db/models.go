@@ -183,20 +183,21 @@ type ClusterIntent struct {
 }
 
 type ClusterIntentHistory struct {
-	ClusterID   string
-	Version     int64
-	Patches     string
-	Digest      string
-	SavedByKind string
-	SavedByID   sql.NullString
-	SavedAt     int64
-	Layers      string
-	Removals    string
-	Form        string
-	MachineIds  sql.NullString
-	Contract    string
-	Members     string
-	CoversBy    string
+	ClusterID    string
+	Version      int64
+	Patches      string
+	Digest       string
+	SavedByKind  string
+	SavedByID    sql.NullString
+	SavedAt      int64
+	Layers       string
+	Removals     string
+	Form         string
+	MachineIds   sql.NullString
+	Contract     string
+	Members      string
+	CoversBy     string
+	MachinesHeld int32
 }
 
 type ClusterIntentLayer struct {

@@ -343,6 +343,15 @@ func (a queries) GetIntentVersion(ctx context.Context, clusterID string, version
 	return v, nil
 }
 
+func (a queries) MarkIntentVersionHeld(ctx context.Context, clusterID string, version int64) (bool, error) {
+	return found(a.q.MarkClusterIntentVersionHeld(ctx, db.MarkClusterIntentVersionHeldParams{ClusterID: clusterID, Version: version}))
+}
+
+func (a queries) HeldIntentVersionBefore(ctx context.Context, clusterID string, before int64) (int64, error) {
+	v, err := a.q.HeldClusterIntentVersionBefore(ctx, db.HeldClusterIntentVersionBeforeParams{ClusterID: clusterID, Before: before})
+	return v, wrap(err)
+}
+
 func (a queries) ListIntentVersions(ctx context.Context, clusterID string) ([]store.IntentVersion, error) {
 	r, err := a.q.ListClusterIntentHistory(ctx, clusterID)
 	return many(r, err, func(v db.ListClusterIntentHistoryRow) store.IntentVersion {

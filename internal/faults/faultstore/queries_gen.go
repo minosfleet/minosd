@@ -592,6 +592,14 @@ func (q queries) GetUserByIdentity(a0 context.Context, a1 string, a2 string) (st
 	return q.q.GetUserByIdentity(a0, a1, a2)
 }
 
+func (q queries) HeldIntentVersionBefore(a0 context.Context, a1 string, a2 int64) (int64, error) {
+	if err := q.s.step(Statement, "HeldIntentVersionBefore"); err != nil {
+		var zero int64
+		return zero, err
+	}
+	return q.q.HeldIntentVersionBefore(a0, a1, a2)
+}
+
 func (q queries) InsertAgentUpdate(a0 context.Context, a1 store.AgentUpdate) error {
 	if err := q.s.step(Statement, "InsertAgentUpdate"); err != nil {
 		return err
@@ -1069,6 +1077,14 @@ func (q queries) ListUsers(a0 context.Context) ([]store.User, error) {
 		return zero, err
 	}
 	return q.q.ListUsers(a0)
+}
+
+func (q queries) MarkIntentVersionHeld(a0 context.Context, a1 string, a2 int64) (bool, error) {
+	if err := q.s.step(Statement, "MarkIntentVersionHeld"); err != nil {
+		var zero bool
+		return zero, err
+	}
+	return q.q.MarkIntentVersionHeld(a0, a1, a2)
 }
 
 func (q queries) NextClusterDescriptionVersion(a0 context.Context, a1 string) (int64, error) {

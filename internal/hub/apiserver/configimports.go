@@ -563,6 +563,17 @@ func (s *Server) SaveConfigImport(ctx context.Context, req server.SaveConfigImpo
 		if err != nil {
 			return err
 		}
+		// What was read is what the machines hold, unless an apply was at
+		// work since the read began: a revert may go back to this version.
+		wrote, err := appliedSince(ctx, q, req.ClusterId, now.CreatedAt)
+		if err != nil {
+			return err
+		}
+		if !wrote {
+			if _, err := q.MarkIntentVersionHeld(ctx, req.ClusterId, next.Version); err != nil {
+				return err
+			}
+		}
 		action := server.Created
 		if has {
 			action = server.Updated

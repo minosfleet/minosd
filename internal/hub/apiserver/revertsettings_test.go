@@ -1,12 +1,15 @@
 package apiserver
 
 import (
+	"database/sql"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	core "github.com/minosfleet/minosd/internal/intent"
+	view "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/store"
 )
 
@@ -118,6 +121,88 @@ func TestARevertBringsTheSettingsBeforeBack(t *testing.T) {
 	if len(layers) != 1 || layers[0].ID != "ly-old" || layers[0].Patches != layerBefore || layers[0].Target != `{"kind":"role","role":"worker"}` || layers[0].Position != 1 {
 		t.Errorf("the layers: %+v", layers)
 	}
+}
+
+// The version an import saved is what the machines held as they were read:
+// the first apply after it is reverted to it, though nothing applied it, and
+// a later import counts over an earlier apply. Not when an apply was at work
+// since the read began: what was read may not be what they held.
+func TestARevertGoesBackToTheVersionImported(t *testing.T) {
+	const applied, readSince = "machine:\n  sysctls:\n    net.core.somaxconn: \"2048\"\n", "machine:\n  sysctls:\n    net.core.somaxconn: \"8192\"\n"
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+	h.write(func(q store.Queries) error { _, err := q.NextClusterIntentVersion(h.ctx, "cl-1"); return err })
+	h.s.now = func() time.Time { return h.clock }
+	settings := server.IntentFormSettings
+	n := 0
+	read := func(text string) string {
+		n++
+		id := "ci-" + strconv.Itoa(n)
+		full := "version: v1alpha1\nmachine:\n  type: !kept\n"
+		h.putReadImport(id, []view.ImportMachine{
+			{ID: h.ids[0], Role: "controlplane", Text: full, Settings: text, Contract: "1.14"},
+			{ID: h.ids[1], Role: "worker", Text: full, Settings: text, Contract: "1.14"},
+		})
+		return id
+	}
+	save := func(id string) {
+		t.Helper()
+		version := h.intentRow().Version
+		resp, err := h.s.SaveConfigImport(h.ctx, server.SaveConfigImportRequestObject{ClusterId: "cl-1", Id: id,
+			Body: &server.ConfigImportSave{Form: &settings, IntentVersion: &version}, Params: server.SaveConfigImportParams{IdempotencyKey: &id}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := resp.(server.SaveConfigImport201JSONResponse); !ok {
+			t.Fatalf("the save of %s: %#v", id, resp)
+		}
+	}
+	edit := func(text string) {
+		t.Helper()
+		resp, err := h.s.ReplaceClusterIntent(h.ctx, server.ReplaceClusterIntentRequestObject{ClusterId: "cl-1",
+			Params: server.ReplaceClusterIntentParams{IfMatch: h.etag()}, Body: &server.ClusterIntentReplace{Patches: &text}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := resp.(server.ReplaceClusterIntent200JSONResponse); !ok {
+			t.Fatalf("the edit: %#v", resp)
+		}
+	}
+	// apply is an apply of the current version that ended with both
+	// machines confirmed.
+	apply := func(id string) string {
+		t.Helper()
+		h.clock = h.clock.Add(time.Minute)
+		at := store.Micros(h.clock)
+		row := h.intentRow()
+		h.write(func(q store.Queries) error {
+			return q.InsertApplyRequest(h.ctx, store.ApplyRequest{ID: id, ClusterID: "cl-1", IntentVersion: row.Version, IntentDigest: row.Digest, State: string(server.ApplyDone), RequestedByKind: "anonymous",
+				CreatedAt: at, UpdatedAt: at, SentAt: sql.NullInt64{Int64: at, Valid: true}, EndedAt: sql.NullInt64{Int64: at, Valid: true},
+				Machines: `[{"machine":"10.5.0.2","state":"confirmed"},{"machine":"10.5.0.3","state":"confirmed"}]`})
+		})
+		h.clock = h.clock.Add(time.Minute)
+		return id
+	}
+	goesBack := func(what, id string, want int64) {
+		t.Helper()
+		resp := h.revert(id, true)
+		if ok, is := resp.(server.RevertClusterIntent200JSONResponse); !is || ok.Body.EarlierVersion != want {
+			t.Errorf("%s: %#v, want a revert to version %d", what, resp, want)
+		}
+	}
+
+	save(read(settingsText)) // version 2
+	edit(applied)            // version 3
+	goesBack("the first apply after an import", apply("ar-3"), 2)
+
+	save(read(readSince)) // version 4
+	edit(applied)         // version 5
+	goesBack("an apply after a second import", apply("ar-5"), 4)
+
+	late := read(settingsText)
+	apply("ar-5-again")
+	save(late)      // version 6
+	edit(readSince) // version 7
+	goesBack("an import read before an apply ended", apply("ar-7"), 5)
 }
 
 // The settings before are not saved where they would mean something else, or
