@@ -222,7 +222,7 @@ func testDescribedIntent(t *testing.T, h *harness) {
 
 	t.Run("an intent of the whole form is not replaced", func(t *testing.T) {
 		ci := newConfigImport(t, h, "rendered-whole")
-		if r, err := h.c.SaveConfigImportWithResponse(ctx, ci.ClusterId, ci.Id, nil, client.ConfigImportSave{}); err != nil || r.StatusCode() != http.StatusCreated {
+		if r, err := h.c.SaveConfigImportWithResponse(ctx, ci.ClusterId, ci.Id, nil, client.ConfigImportSave{Form: ptr(client.IntentFormWhole)}); err != nil || r.StatusCode() != http.StatusCreated {
 			t.Fatalf("save the import: %v %d %s", err, r.StatusCode(), r.Body)
 		}
 		r, err := h.c.CreateClusterDescriptionWithResponse(ctx, ci.ClusterId, nil, describedWrite())
