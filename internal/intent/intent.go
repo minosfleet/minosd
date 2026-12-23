@@ -248,17 +248,18 @@ func tooLarge(n *yaml.Node, depth int) int {
 	return 0
 }
 
-// textTooLarge says it of a text that is not read node by node. A text that
-// is no YAML is left to what reads it.
-func textTooLarge(text string) bool {
+// TooLarge says it of a text that is not read node by node: the line where a
+// document passes a bound, or 0. Whatever compiles or explains a settings
+// text asks it first. A text that is no YAML is left to what reads it.
+func TooLarge(text string) int {
 	dec := yaml.NewDecoder(strings.NewReader(text))
 	for {
 		var doc yaml.Node
 		if err := dec.Decode(&doc); err != nil {
-			return false
+			return 0
 		}
-		if tooLarge(&doc, -1) > 0 {
-			return true
+		if line := tooLarge(&doc, -1); line > 0 {
+			return line
 		}
 	}
 }

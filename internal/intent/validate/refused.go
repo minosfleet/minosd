@@ -33,6 +33,12 @@ func SettingsRefused(text string) (part intent.Part) {
 			part = none
 		}
 	}()
+	// The check refused such a text unread. The search for the field decodes
+	// it again at every level: 4 kB nested deep held a processor for seconds,
+	// 18 kB for minutes.
+	if line := intent.TooLarge(text); line > 0 {
+		return intent.Part{Line: int32(line), Reason: intent.ReasonLimit}
+	}
 	if _, err := talosbase.Compile([]byte(text)); err != nil {
 		none.Line = brokenLine(text)
 		return none

@@ -44,6 +44,9 @@ Each release upgrades in place from the previous one. Every version has
   change that cost the only API server is not tried a second time, a machine
   that was tried is not said to be refused, and a run the new pod cannot
   read the cluster for ends at once, not after ten minutes as `agentLost`.
+- A settings text nested past the bound of 100 levels is refused at once, as
+  `limit` with its line. Before, a few kilobytes of it held a processor of the
+  hub for up to minutes while it looked for the field to name.
 - An apply stopped because the configuration was saved again or deleted while
   it ran ends with `intentChanged`, not `machineNotConfirmed`. The console says
   before the save that it stops the apply, and afterwards that it did.
