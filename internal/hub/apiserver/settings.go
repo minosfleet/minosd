@@ -72,8 +72,8 @@ func sectionOf(document string, names []string) string {
 }
 
 // SettingsOf derives the settings of a cluster from its view. Every value
-// in it passed content.Check.
-func SettingsOf(clusterID string, v View) server.ClusterSettings {
+// in it passed content.Check. machines give the role of each machine.
+func SettingsOf(clusterID string, v View, machines []ObservedMachine) server.ClusterSettings {
 	out := server.ClusterSettings{ClusterId: clusterID, Read: server.SettingsReadNotReported, NotRead: []string{}, Sections: []server.SettingsSection{}}
 	read, notRead := map[string]bool{}, map[string]bool{}
 	accs := map[[2]string]*settingAcc{}
@@ -133,6 +133,14 @@ func SettingsOf(clusterID string, v View) server.ClusterSettings {
 		out.NotRead = out.NotRead[:maxSettingsNotReadKept]
 	}
 	out.Machines = int32(len(read))
+	roles := map[string]server.MachineRole{}
+	inRole := map[server.MachineRole]int{}
+	for _, m := range machines {
+		if read[m.UID] {
+			roles[MachineID(clusterID, m.UID)] = m.Machine.Role
+			inRole[m.Machine.Role]++
+		}
+	}
 
 	sections := map[string][]server.Setting{}
 	for _, a := range accs {
@@ -152,9 +160,12 @@ func SettingsOf(clusterID string, v View) server.ClusterSettings {
 		})
 		s := server.Setting{Document: a.document, Path: a.path, Kind: server.SettingKind(vs[0].kind), Machines: int32(total),
 			Differs: int32(total - len(vs[0].machines)), MoreVariants: len(vs) > maxSettingVariants, Variants: []server.SettingVariant{}}
-		for i, va := range vs[:min(len(vs), maxSettingVariants)] {
+		for _, va := range vs[:min(len(vs), maxSettingVariants)] {
 			sv := server.SettingVariant{Value: va.value, Machines: int32(len(va.machines)), MachineIds: []string{}}
-			if i > 0 {
+			// The first variant's machines are named only when it is not the
+			// value of every machine read: most settings are.
+			if len(va.machines) < len(read) {
+				sv.Role = roleHolding(va.machines, roles, inRole)
 				ids := slices.Clone(va.machines)
 				slices.Sort(ids)
 				sv.MachineIds = ids[:min(len(ids), maxVariantMachineIDs)]
@@ -170,6 +181,22 @@ func SettingsOf(clusterID string, v View) server.ClusterSettings {
 	}
 	slices.SortFunc(out.Sections, func(x, y server.SettingsSection) int { return cmp.Compare(x.Name, y.Name) })
 	return out
+}
+
+// roleHolding is the role whose every machine read is among ids, when ids
+// hold no other machine; nil otherwise. One edit for that role then changes
+// the machines that have a value and no other.
+func roleHolding(ids []string, roles map[string]server.MachineRole, inRole map[server.MachineRole]int) *server.MachineRole {
+	role, ok := roles[ids[0]]
+	if !ok || inRole[role] != len(ids) {
+		return nil
+	}
+	for _, id := range ids {
+		if roles[id] != role {
+			return nil
+		}
+	}
+	return &role
 }
 
 // nodeRoleSetting is where a machine's settings name the control plane's
