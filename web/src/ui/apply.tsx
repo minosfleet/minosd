@@ -44,6 +44,7 @@ import {
   failure,
   hms,
   isOpen,
+  calledOffBy,
   machineWhy,
   machineWord,
   requestWhy,
@@ -799,6 +800,17 @@ function stateLine(
       ),
     };
   }
+  if (r.reason === "intentChanged" && ms.some((m) => m.reason === "canceled")) {
+    return {
+      tone: "warn",
+      parts: (
+        <>
+          <b>Stopped: the configuration was changed while it ran</b>
+          <span>{tally(ms)}</span>
+        </>
+      ),
+    };
+  }
   if (bad) {
     const host = <span data-row>{name(bad)}</span>;
     const head =
@@ -996,7 +1008,7 @@ function Machines({
               {g.ms.map(({ m, i }) => {
                 const [tone, word] = machineWord(m.state, m.reason);
                 const applying = m.state === "applying";
-                let why = machineWhy(m.state, m.reason, r.cancelRequested);
+                let why = machineWhy(m.state, m.reason, calledOffBy(r));
                 if (applying && r.cancelRequested && live) {
                   const ends = windowEnds(m);
                   why = ends
@@ -1410,17 +1422,26 @@ function whatToDo(
     return [
       <>
         The agent cannot say what <span data-row>{name(bad)}</span> holds now.{" "}
-        {machineWhy(bad.state, bad.reason, r.cancelRequested)}
+        {machineWhy(bad.state, bad.reason, calledOffBy(r))}
       </>,
       check(bad),
       "If a try is still active, wait for its window, then apply its own configuration in no-reboot mode.",
+    ];
+  }
+  if (r.reason === "intentChanged" && bad?.reason === "canceled") {
+    return [
+      <>
+        <span data-row>{name(bad)}</span>:{" "}
+        {machineWhy(bad.state, bad.reason, calledOffBy(r))}
+      </>,
+      "Confirmed machines keep that version. Apply the new one: it reaches them all.",
     ];
   }
   if (bad?.state === "rolledBack") {
     return [
       <>
         <span data-row>{name(bad)}</span>:{" "}
-        {machineWhy(bad.state, bad.reason, r.cancelRequested)} Confirmed
+        {machineWhy(bad.state, bad.reason, calledOffBy(r))} Confirmed
         machines keep the new version, the others the configuration from before.
       </>,
       bad.reason === "canceled" ? (
@@ -1441,7 +1462,7 @@ function whatToDo(
     return [
       <>
         <span data-row>{name(bad)}</span>:{" "}
-        {machineWhy(bad.state, bad.reason, r.cancelRequested)} Nothing was sent
+        {machineWhy(bad.state, bad.reason, calledOffBy(r))} Nothing was sent
         to it.
       </>,
       bad.reason === "fieldNotLive" ? (

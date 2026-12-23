@@ -116,6 +116,8 @@ let rendered: unknown = { machineId: "mc-2", version: 4, text: "", fields: [], l
 let renderedAll: unknown = 409;
 let renderedFrom: string[] = [];
 let imports: object[] = [];
+/** The cluster's apply requests, newest first. */
+let applies: object[] = [];
 /** Who the stand-in says the caller is; undefined: a caller with no grant. */
 let me: unknown;
 /** The cluster's attachment as the stand-in returns it; undefined: connected. */
@@ -186,6 +188,8 @@ function hub() {
           const r = from ? renderedAll : rendered;
           return typeof r === "number" ? json(r, { title: "Conflict", status: r, detail: "the import rendered version 3 and the intent is at version 4: import again" }) : json(200, r);
         }
+        case `${api}/clusters/cl-a/apply-requests`:
+          return json(200, { items: applies });
         case `${api}/clusters/cl-a/config-imports`:
           return json(200, { items: imports });
         case `${api}/machines/mc-2/intent-report`:
@@ -236,6 +240,7 @@ afterEach(() => {
   renderedAll = 409;
   renderedFrom = [];
   imports = [];
+  applies = [];
 });
 
 describe("the Intent tab", () => {
@@ -500,6 +505,27 @@ describe("the edit mode", () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     expect([sent[0]?.method, sent[0]?.path, sent[0]?.headers.get("If-Match")]).toEqual(["PUT", `${api}/clusters/cl-a/intent`, '"e-4"']);
     expect(sent[0]?.body).toEqual({ patches: "machine:\n  time:\n    servers: [b.example]\n" });
+  });
+
+  it("says before a save, and before a delete, that it stops the apply that runs; nothing of one that ended", async () => {
+    const run = { id: "ar-7", clusterId: "cl-a", intentVersion: 4, state: "running", cancelRequested: false, createdAt: now, updatedAt: now, machines: [] };
+    applies = [run];
+    const area = await editing();
+    expect(screen.queryByText("Version 4 is being applied")).toBeNull();
+    typeText(area, "machine:\n  time:\n    servers: [b.example]\n");
+    fireEvent.click(screen.getByRole("button", { name: /^Review/ }));
+    expect(await screen.findByText("Version 4 is being applied")).toBeTruthy();
+    expect(screen.getByText(/^Saving stops that apply\. Machines already confirmed keep version 4;/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open the apply" }).getAttribute("href")).toBe("/clusters/cl-a/intent/requests/ar-7");
+    applies = [{ ...run, state: "done", endedAt: now }];
+    await client.invalidateQueries();
+    await waitFor(() => expect(screen.queryByText("Version 4 is being applied")).toBeNull());
+    applies = [run];
+    await client.invalidateQueries();
+    await screen.findByText("Version 4 is being applied");
+    fireEvent.click(screen.getByRole("button", { name: /^Edit|^Back/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Delete…/ }));
+    expect(await screen.findByText(/^Deleting stops that apply\./)).toBeTruthy();
   });
 
   it("declares a new intent with an Idempotency-Key and no If-Match", async () => {

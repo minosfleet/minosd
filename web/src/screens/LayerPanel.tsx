@@ -43,6 +43,7 @@ import { useFormat } from "../ui/format";
 import { isWhole } from "../lib/intentform";
 import { PatchText, type EditorHandle } from "../ui/lazyText";
 import { errorsOf, Problems, selectLine, useValidation, type Validation } from "../ui/validation";
+import { SaveStopsApply } from "../ui/saveStops";
 
 export interface PanelMachine {
   id: string;
@@ -393,6 +394,7 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
       )}
       <PatchText area={area} value={text} onChange={setText} onKeyDown={onKey} v={shown} rows={14} focus whole={whole} talosVersions={c.observed?.talosVersions} />
       <Said outcome={outcome} />
+      {dirty && <SaveStopsApply clusterId={c.id} />}
       <p className="fhint">
         {dirty
           ? `Saving makes version ${next} of the intent.`
@@ -457,7 +459,9 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
             await refresh();
             onClose();
           }}
-        />
+        >
+          <SaveStopsApply clusterId={c.id} act="Deleting" />
+        </Confirm>
       )}
     </div>
   );

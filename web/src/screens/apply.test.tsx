@@ -1030,6 +1030,12 @@ describe("applying the intent", () => {
     ],
     ["failed, the intent changed", { state: "failed", reason: "intentChanged" }, ["Not run", "The intent changed after the request.", "nothing changed"], ["Apply the new version."]],
     [
+      "failed, stopped by a save",
+      { state: "failed", reason: "intentChanged", machines: [mach("10.0.0.1", "mc-1", true, "confirmed"), mach("10.0.0.2", "mc-2", false, "rolledBack", "canceled"), mach("10.0.0.3", "mc-3", false, "skipped", "canceled")] },
+      ["Stopped: the configuration was changed while it ran", "1 confirmed, 1 rolled back, 1 skipped"],
+      ["alpha-w-001: Stopped after its try was sent: the configuration was changed while it ran.", "Not reached: the configuration was changed while the rollout ran.", "Apply the new one"],
+    ],
+    [
       "canceled",
       { state: "canceled", reason: "canceled", canceledBy: { kind: "user", id: "us-2" }, machines: [mach("10.0.0.1", "mc-1", true, "confirmed"), mach("10.0.0.2", "mc-2", false, "rolledBack", "canceled"), mach("10.0.0.3", "mc-3", false, "skipped", "canceled")] },
       ["Canceled by user us-2", "1 confirmed, 1 rolled back, 1 skipped"],

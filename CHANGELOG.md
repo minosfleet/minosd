@@ -11,6 +11,9 @@ Each release upgrades in place from the previous one. Every version has
   wrong type, is refused by the line and the path of that field (`unknownField`,
   `invalidValue`). Before, the hub said `notYaml` at line 1, and the console
   spoke of an anchor or a repeated key.
+- An apply stopped because the configuration was saved again or deleted while
+  it ran ends with `intentChanged`, not `machineNotConfirmed`. The console says
+  before the save that it stops the apply, and afterwards that it did.
 - In the console: a step of an apply shows its own length, not the next one's; a
   part whose every value matches says so (settings form); the editor of settings
   no longer calls them patches, nor says that a deleted line changes nothing;

@@ -95,7 +95,11 @@ enum ApplyRequestReason {
   /** The rollout ended unexpectedly in the agent; nothing of why leaves it. */
   unexpected,
 
-  /** The intent changed (or was deleted) after the request was made: a new request names the new version. */
+  /**
+   * The intent changed (or was deleted) after the request was made: a new request names the new
+   * version. A run it stopped keeps the machines it had confirmed; one under its try then returns
+   * to its configuration from before (its reason is canceled).
+   */
   intentChanged,
 
   /** This hub refuses the stored intent (it was saved before the hub learned to refuse it) and gives it to no agent. */

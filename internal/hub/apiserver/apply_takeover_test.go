@@ -285,3 +285,53 @@ func TestAReportThatNamesNoMachineKeepsWhatIsKnown(t *testing.T) {
 		t.Errorf("the apply of version 4 is reverted to %d, but the machines held 3", v)
 	}
 }
+
+// A run the hub stopped because a new version was saved says so: the
+// machine called off is not a machine that did not take the change. A
+// machine that failed by itself, a cancel and an intent still the cluster's
+// each keep their own reason.
+func TestARunStoppedByASaveSaysTheIntentChanged(t *testing.T) {
+	step := func(machine, state, reason string) *linkv1alpha1.MachineStep {
+		return &linkv1alpha1.MachineStep{Machine: machine, ControlPlane: true, State: state, Reason: reason}
+	}
+	kept, off := step("10.5.0.2", "confirmed", ""), step("10.5.0.3", "rolledBack", "canceled")
+	for _, tc := range []struct {
+		name          string
+		saved, cancel bool
+		steps         []*linkv1alpha1.MachineStep
+		state         server.ApplyRequestState
+		reason        server.ApplyRequestReason
+	}{
+		{"called off by the save", true, false, []*linkv1alpha1.MachineStep{kept, off, step("10.5.0.4", "skipped", "canceled")}, server.ApplyFailed, server.ApplyReasonIntentChanged},
+		{"nothing saved", false, false, []*linkv1alpha1.MachineStep{kept, off}, server.ApplyFailed, server.ApplyReasonMachineNotConfirmed},
+		{"a machine lost its answer too", true, false, []*linkv1alpha1.MachineStep{step("10.5.0.2", "rolledBack", "answerLost"), off}, server.ApplyFailed, server.ApplyReasonMachineNotConfirmed},
+		{"a machine's configuration unknown", true, false, []*linkv1alpha1.MachineStep{kept, step("10.5.0.3", "failed", "canceled")}, server.ApplyFailed, server.ApplyReasonMachineNotConfirmed},
+		{"halted by a machine, not by the save", true, false, []*linkv1alpha1.MachineStep{step("10.5.0.2", "rolledBack", "gatesFailed"), step("10.5.0.3", "skipped", "halted")}, server.ApplyFailed, server.ApplyReasonMachineNotConfirmed},
+		{"canceled by a person as well", true, true, []*linkv1alpha1.MachineStep{kept, off}, server.ApplyCanceled, server.ApplyReasonCanceled},
+		{"done before it heard", true, false, []*linkv1alpha1.MachineStep{kept}, server.ApplyDone, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newTakeoverFixture(t)
+			if tc.saved {
+				text := "machine:\n  nodeLabels:\n    example.com/apply: \"2\"\n"
+				f.write(func(q store.Queries) error {
+					return q.PutClusterIntent(context.Background(), store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: 2, Digest: intent.Digest(text), SavedByKind: "anonymous", Etag: "e2"})
+				})
+			}
+			if tc.cancel {
+				if _, err := f.s.CancelApplyRequest(context.Background(), server.CancelApplyRequestRequestObject{ClusterId: "cl-1", Id: f.id}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.clock = f.clock.Add(time.Second)
+			f.write(func(q store.Queries) error {
+				_, _, _, err := f.link.Progress(context.Background(), q, "cl-1", &linkv1alpha1.ApplyProgressRequest{Epoch: 1, Stream: "s", Request: f.id,
+					Phase: linkv1alpha1.ApplyPhase_APPLY_PHASE_ENDED, Machines: tc.steps}, f.clock)
+				return err
+			})
+			if st, why := f.state(); st != tc.state || why != string(tc.reason) {
+				t.Errorf("the request ended %s %q, want %s %q", st, why, tc.state, tc.reason)
+			}
+		})
+	}
+}
