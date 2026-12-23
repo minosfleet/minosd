@@ -13,6 +13,7 @@ import type { Cluster, IntentReport, Machine, MachineSort } from "../api/gen/min
 import type { Column } from "../table/VirtualTable";
 import { Status } from "../ui/bits";
 import { useIntent } from "../ui/intent";
+import { cannotCompare } from "../lib/cannotCompare";
 import { states, worstOf } from "../lib/intent";
 import { parseMachineFilter, type MachineFilter } from "../lib/filters";
 import { useNow } from "../lib/useNow";
@@ -144,8 +145,12 @@ function useConfigReports(clusterId: string, ids: string): { known: boolean; dec
 /** One machine against the intent: its version when every path matches, its worst state and how many paths are in it otherwise. */
 function ConfigCell({ id }: { id: string }): ReactNode {
   const r = useContext(Reports).get(id);
+  const now = useNow();
   if (!r) {
     return <span className="dim">…</span>;
+  }
+  if (cannotCompare(r, now)) {
+    return <Status tone="warn" word="cannot be compared" />;
   }
   if (r.comparison === "none") {
     return <span className="dim">not compared</span>;

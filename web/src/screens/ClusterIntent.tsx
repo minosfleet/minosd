@@ -29,6 +29,7 @@ import { streamLostAt } from "../lib/stream";
 import { isLive, viewState } from "../lib/tone";
 import { readFailureWords } from "../lib/readfailure";
 import { useNow } from "../lib/useNow";
+import { CannotCompare } from "../ui/cannotCompare";
 import { loadFiles, withFiles } from "../lib/minosctl";
 import { isOff, offOf, states, worstOf } from "../lib/intent";
 import { isRendered } from "../lib/intentform";
@@ -438,6 +439,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
           </p>
         ) : null}
       </FirstLine>
+      {!blind && <CannotCompare clusterId={c.id} version={intent.version} reports={(reports.data?.items ?? []).filter((r) => !notCovered(r.machineId))} now={now} />}
       {described && <DescriptionCard c={c} d={described} intent={intent} machines={machines.data?.items ?? []} more={Boolean(machines.data?.nextCursor)} operator={operator} />}
       {differing.slice(0, BANDS).map((r) => {
         const off = offOf(r);

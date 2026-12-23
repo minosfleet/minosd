@@ -33,4 +33,6 @@ the advice to wait, for good. The reason stood in the agent's log alone.
   again at the next comparison.
 - The ten minutes are a choice: longer than a reboot or an upgrade of one
   machine takes.
-- The console shows it in a later change.
+- The console says it once for each reason on the configuration's page, with the
+  next step; the overview raises it; such a machine cannot be chosen in an apply
+  that needs its comparison. A machine that is waited for reads "not compared".

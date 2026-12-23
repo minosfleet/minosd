@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import type { Cluster } from "../api/gen/minosd.schemas";
+import { IntentNotComparedReason, type Cluster, type IntentReport } from "../api/gen/minosd.schemas";
 import { fleetIssues, issuesOf } from "./attention";
+import { cannotCompare, whyNot } from "./cannotCompare";
 import { ago, minorLine, utc, utcInstant } from "./format";
 import { setStreamLost } from "./stream";
 import { agentTone, lastKnown, modeWord, viewState } from "./tone";
@@ -176,7 +177,7 @@ describe("issues", () => {
 // The review: a cluster whose intent was invalid on both its machines, or
 // differed, and a fleet overview that said "Nothing needs attention".
 describe("the configuration in Needs attention", () => {
-  const counts = (c: Partial<{ matches: number; differs: number; absent: number; invalid: number; notCompared: number; notImported: number }>) => ({
+  const counts = (c: Partial<{ matches: number; differs: number; absent: number; invalid: number; notCompared: number; cannotCompare: number; notImported: number }>) => ({
     intent: { matches: 0, differs: 0, absent: 0, invalid: 0, notCompared: 0, cannotCompare: 0, notImported: 0, ...c },
   });
   it("raises a healthy cluster whose intent is invalid on its nodes, before warnings and after unhealthy clusters", () => {
@@ -205,6 +206,10 @@ describe("the configuration in Needs attention", () => {
     expect(issuesOf(cluster("b", {}, counts({ differs: 1, absent: 2 }))).map((i) => i.detail)).toEqual(["3 nodes differ"]);
   });
 
+  it("raises machines that cannot be compared, for which waiting does not help", () => {
+    const [i] = issuesOf(cluster("q", {}, counts({ matches: 1, notCompared: 3, cannotCompare: 2 })));
+    expect([i?.kind, i?.tone, i?.title, i?.detail]).toEqual(["intent", "warn", "Cannot be compared", "2 machines cannot be compared with the configuration"]);
+  });
   it("raises nothing where every node matches, none is compared yet, or the cluster is detached", () => {
     expect(issuesOf(cluster("m", {}, counts({ matches: 2 })))).toEqual([]);
     expect(issuesOf(cluster("n", {}, counts({ notCompared: 2 })))).toEqual([]);
@@ -336,5 +341,28 @@ describe("reasonWords", () => {
 describe("the agent's mode in a word", () => {
   it("is the hub's own word for a mode this console does not know, never Observe", () => {
     expect(["manage", "observe", "strict"].map(modeWord)).toEqual(["Manage", "Observe", "strict"]);
+  });
+});
+
+describe("a machine that cannot be compared", () => {
+  const at = Date.parse("2026-12-23T10:00:00Z");
+  const r = (reason: string, since: string, comparison = "none") => ({ comparison, notCompared: { reason, since } }) as unknown as IntentReport;
+  it("is one for which waiting does not help, as the hub counts it", () => {
+    const now = "2026-12-23T10:00:00Z", long = "2026-12-23T09:50:00Z", less = "2026-12-23T09:50:01Z";
+    for (const x of ["notJudged", "tooLarge", "intentRefused", "reportRefused", "secretElsewhere", "ofALaterHub"]) {
+      expect(cannotCompare(r(x, now), at), x).toBe(true);
+    }
+    for (const x of ["notRead", "notSaid"]) {
+      expect([cannotCompare(r(x, long), at), cannotCompare(r(x, less), at)], x).toEqual([true, false]);
+    }
+    expect(cannotCompare(r("nothingReaches", long), at)).toBe(false);
+    expect(cannotCompare(r("tooLarge", long, "current"), at)).toBe(false);
+    expect(cannotCompare(undefined, at)).toBe(false);
+  });
+  it("has words for every reason of the contract but the one with nothing to do, and names a later one", () => {
+    for (const x of Object.values(IntentNotComparedReason).filter((v) => v !== "nothingReaches")) {
+      expect(whyNot(x).what, x).not.toContain("does not know");
+    }
+    expect(whyNot("ofALaterHub").what).toContain("(ofALaterHub)");
   });
 });

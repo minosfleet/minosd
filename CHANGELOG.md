@@ -87,6 +87,9 @@ Each release upgrades in place from the previous one. Every version has
   the machine and the reason. A cluster counts the machines where waiting does
   not help (`intent.cannotCompare`). Before, all of it read as "not compared
   yet".
+  The console names those machines on the configuration's page, once for each
+  reason with what to do, raises them on the overview, and does not let one be
+  chosen for an apply that needs its comparison.
 - In an intent of patches, another value of some fields a machine holds was
   said to match and was never applied: `machine.nodeAnnotations`,
   `install.grubUseUKICmdline`, `features.imageCache`, `baseRuntimeSpecOverrides`,

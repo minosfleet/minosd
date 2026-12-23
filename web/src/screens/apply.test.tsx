@@ -416,6 +416,17 @@ describe("applying the intent", () => {
       reports.splice(1, 1, ...were);
     });
 
+    it("does not wait for a machine that cannot be compared: says so, and it cannot be chosen", async () => {
+      current = own(machines, "settings");
+      const were = reports.splice(1, 1, { ...report("mc-2", "alpha-w-001", "matches"), comparison: "none", notCompared: { reason: "tooLarge", since: now } } as (typeof reports)[number]);
+      const dialog = await open();
+      await waitFor(() => expect(why(go(dialog))).toBe("10.0.0.8 cannot be compared with version 4: what an apply would change there cannot be told. Choose the other machines."));
+      expect(go(dialog).disabled).toBe(true);
+      fireEvent.click(within(dialog).getByRole("radio", { name: "Chosen machines" }));
+      expect((within(dialog).getByRole("checkbox", { name: /cannot be compared/ }) as HTMLInputElement).disabled).toBe(true);
+      reports.splice(1, 1, ...were);
+    });
+
     it("is not applied when the list ends before all of them were found, and offers the choice of machines", async () => {
       const all = covers(1100);
       ofCluster = all;

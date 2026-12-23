@@ -6,6 +6,7 @@ import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 
 import type { Cluster, ClusterIntent, IntentPathSummary, IntentReport, Machine } from "../api/gen/minosd.schemas";
+import { cannotCompare } from "../lib/cannotCompare";
 import { ago, count, plural } from "../lib/format";
 import { isOff, movedFor, movedText, offOf, pathKey, reasonWords, states, worstOf } from "../lib/intent";
 import { declaredFor, partKey, roleWords, type Part } from "../lib/layers";
@@ -107,6 +108,7 @@ function Reach({
 }) {
   const by = useMemo(() => new Map((reports ?? []).map((r) => [r.machineId, r])), [reports]);
   const ms = machines?.items ?? [];
+  const now = useNow();
   return (
     <Card title="What reaches each machine" actions={
         <span className="dim" data-row>
@@ -136,7 +138,8 @@ function Reach({
             const { on, paths, nothing } = declaredFor(parts, items, m, r);
             const w = r ? worstOf(r) : "notCompared";
             const off = offOf(r);
-            const tone = notCovered(m.id) ? "warn" : w === "notCompared" ? "off" : stateOf(w).tone;
+            const never = cannotCompare(r, now);
+            const tone = notCovered(m.id) || never ? "warn" : w === "notCompared" ? "off" : stateOf(w).tone;
             return (
               <tr key={m.id} className={tone === "crit" ? "bad" : tone === "warn" ? "warnr" : undefined}>
                 <td>
@@ -177,6 +180,8 @@ function Reach({
                     <Status tone="off" word="not read" />
                   ) : nothing && w === "notCompared" ? (
                     <Status tone="off" word="nothing declared for it" />
+                  ) : never ? (
+                    <Status tone="warn" word="cannot be compared" />
                   ) : !r || r.comparison === "none" ? (
                     <Status tone="off" word="not compared" />
                   ) : r.comparison === "outdated" ? (

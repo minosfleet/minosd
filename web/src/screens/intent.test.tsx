@@ -950,6 +950,24 @@ describe("Format and Rewrite in the editor", () => {
 });
 
 describe("a machine the configuration does not cover", () => {
+  it("names the machines that cannot be compared once for each reason, with the next step, and not one that is waited for", async () => {
+    const none = (id: string, host: string, reason: string, since: string) => ({ ...report(id, host, []), comparison: "none", intentVersion: undefined, paths: [], notCompared: { reason, since } });
+    const old = "2026-11-20T09:12:00Z";
+    reports = [
+      report("mc-1", "alpha-cp-1", ["matches", "matches", "matches"]),
+      none("mc-2", "alpha-w-001", "reportRefused", old),
+      none("mc-3", "alpha-w-002", "reportRefused", new Date().toISOString()),
+      none("mc-4", "alpha-w-003", "notRead", new Date().toISOString()),
+    ] as unknown as typeof baseReports;
+    hub();
+    show("/clusters/cl-a/intent?view=differences");
+    expect(await screen.findByText("2 machines cannot be compared with version 4")).toBeTruthy();
+    const line = screen.getByText("alpha-w-001, alpha-w-002").closest("p");
+    expect(line?.textContent).toBe("alpha-w-001, alpha-w-002: the hub refused what the agent reported, since 2026-11-20 09:12 UTC. Update the agent. If it is current, undo the last change of the configuration. Attachment");
+    const table = await screen.findByRole("table", { name: "What reaches each machine" });
+    expect(within(table).getByText("alpha-w-001").closest("tr")?.lastElementChild?.textContent).toBe("cannot be compared");
+  });
+
   it("is said so for settings too, with its import; not for those of a description", async () => {
     declared = { ...intent, form: "settings", contract: "1.14", machineIds: ["mc-1", "mc-3"] };
     attachment = { ...cluster.attachment, configImport: "allowed" };

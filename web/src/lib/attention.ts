@@ -148,6 +148,17 @@ export function issuesOf(c: Cluster): Issue[] {
       commands: [],
     });
   }
+  // Waiting does not help: said apart from a difference, which the hub knows.
+  if (cfg && cfg.cannotCompare > 0) {
+    add({
+      kind: "intent", tone: "warn", title: "Cannot be compared", tag: "cannot compare",
+      detail: `${plural(cfg.cannotCompare, "machine")} cannot be compared with the configuration`,
+      sentence: `${plural(cfg.cannotCompare, "machine")} cannot be compared with the cluster's configuration: whether ${cfg.cannotCompare === 1 ? "it differs" : "they differ"} is not known.`,
+      next: "Open the configuration: it says why, and what to do.",
+      to: { path: `/clusters/${c.id}/intent`, text: "Open the configuration" },
+      commands: [],
+    });
+  }
   // A machine that joined after the import: Apply leaves it until it is
   // imported, so its configuration is the owner's to look at first.
   if (cfg && cfg.notImported > 0) {
