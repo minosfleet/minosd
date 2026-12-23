@@ -40,6 +40,9 @@ func SettingsRefused(text string) (part intent.Part) {
 	lines := Lines()
 	newest := lines[len(lines)-1]
 	for _, d := range split(text, true) {
+		if !intent.TalosDocument(d.kind, d.api) {
+			return intent.Part{Line: int32(max(d.line, 1)), Reason: intent.ReasonNotConfigDocument}
+		}
 		if d.bare {
 			continue
 		}

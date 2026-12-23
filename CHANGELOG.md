@@ -14,6 +14,9 @@ Each release upgrades in place from the previous one. Every version has
 - A try taken back after a reboot (a cancel, a failed gate) no longer shuts
   the machine for every later apply and Kubernetes upgrade (`tryPending`):
   before its first try after a boot the machine keeps what it runs.
+- A settings text with a document kind Talos does not know is refused also when
+  the document holds its header alone or only removes. Before, it was saved, and
+  no machine it reached was compared again.
 
 ### Upgrade notes
 
