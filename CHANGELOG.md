@@ -49,7 +49,9 @@ Each release upgrades in place from the previous one. Every version has
   hub for up to minutes while it looked for the field to name.
 - In the console, a running Kubernetes upgrade no longer lights the apiserver
   step of a control plane again between two others' steps, as if it were
-  upgraded a second time. Nothing was: only the mark was wrong.
+  upgraded a second time. Nothing was: only the mark was wrong. The heading
+  over the control planes says which of the three rounds goes on: API servers;
+  controller manager, scheduler and kube-proxy; kubelets.
 - An apply stopped because the configuration was saved again or deleted while
   it ran ends with `intentChanged`, not `machineNotConfirmed`. The console says
   before the save that it stops the apply, and afterwards that it did.

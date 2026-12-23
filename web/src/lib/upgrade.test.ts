@@ -21,6 +21,7 @@ import {
   CHECKS,
   failing,
   groupLine,
+  kubeRound,
   leftOn,
   liveMachines,
   machineChips,
@@ -492,7 +493,7 @@ describe("the steps of a machine", () => {
     const cp1c = m("10.0.0.7", true, "upgradingControllerManager");
     const r3 = req("kubernetes", [cp1c, cp2, cp3a]);
     expect(liveMachines(r3)).toEqual([cp1c]);
-    expect(machineState(cp3a, r3).word).toBe("waits for API servers");
+    expect(machineState(cp3a, r3)).toEqual({ tone: "off", word: "waits for its turn", live: false });
     // Paused between steps: nothing is at work.
     const paused = req("kubernetes", [cp1, cp2, cp3a], { state: "paused" });
     expect(liveMachines(paused)).toEqual([]);
@@ -529,6 +530,8 @@ describe("the steps of a machine", () => {
       [[d, d, P], ""],
       [[d, d, K], "3 kubelet"],
     ];
+    // The round goes up only, in step with the walk: 6 reports of API servers, 9 of the other images, the kubelets.
+    expect(walk.map(([states]) => kubeRound(req("kubernetes", states.map((s, n) => m(`cp-${n + 1}`, true, s))))).join("")).toBe("1111112222222223333333");
     const behind = [new Set<string>(), new Set<string>(), new Set<string>()];
     for (const [states, at] of walk) {
       const cps = states.map((s, n) => m(`cp-${n + 1}`, true, s));
@@ -581,6 +584,23 @@ describe("the steps of a machine", () => {
     // Alone in its kube-proxy field, it is at work on it; Talos has no such wait.
     expect(machineState(cp1, req("kubernetes", [cp1, cp3])).live).toBe(true);
     expect(machineState(m("a", true, "rebooting"), req("talos", [])).word).toBe("rebooting");
+  });
+
+  it("a request says no round where there is none: Talos, one control plane, nothing begun, all done, ended, an earlier agent's order", () => {
+    const cps = (...states: string[]) => states.map((s, n) => m(`cp-${n + 1}`, true, s));
+    const w = m("w-1", false, "upgradingKubelet");
+    expect(kubeRound(req("talos", cps("rebooting", "pending")))).toBe(0);
+    expect(kubeRound(req("kubernetes", [...cps("upgradingApiServer"), m("w-1", false, "pending")]))).toBe(0);
+    expect(kubeRound(req("kubernetes", cps("pending", "pending")))).toBe(0);
+    expect(kubeRound(req("kubernetes", [...cps("done", "done"), w]))).toBe(0);
+    expect(kubeRound(req("kubernetes", cps("done", "upgradingKubelet"), { state: "failed" }))).toBe(0);
+    expect(kubeRound(req("kubernetes", cps("settingKubeProxy", "upgradingApiServer", "pending")))).toBe(0);
+    // One not chosen, or at the version already, is in no round.
+    expect(kubeRound(req("kubernetes", cps("upgradingApiServer", "notChosen", "alreadyAt")))).toBe(0);
+    expect(kubeRound(req("kubernetes", cps("upgradingScheduler", "upgradingApiServer", "notChosen")))).toBe(2);
+    // A control plane drains in its kubelet's turn; a pause keeps the round.
+    expect(kubeRound(req("kubernetes", cps("draining", "settingKubeProxy")))).toBe(3);
+    expect(kubeRound(req("kubernetes", cps("settingKubeProxy", "upgradingApiServer"), { state: "paused" }))).toBe(2);
   });
 
   it("the line names the machine at work, how many more, and how many are done", () => {

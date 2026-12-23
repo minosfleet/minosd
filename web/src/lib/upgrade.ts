@@ -751,6 +751,35 @@ export function waitsForApiServers(m: MachineUpgradeProgress, r: Pick<UpgradeReq
   return r.machines.some((o, j) => o !== m && o.controlPlane && (o.state === "upgradingApiServer" ? j > i : o.state !== "settingKubeProxy" && (active(o.state) || kubeletTurn.has(o.state))));
 }
 
+/** What the agent moves in each of its rounds over the control planes of a Kubernetes request (ADR 0126). */
+export const ROUNDS = ["API servers", "controller manager, scheduler, kube-proxy", "kubelets"] as const;
+
+/** A control plane's states of the second round. */
+const secondRound = new Set(["upgradingControllerManager", "upgradingScheduler", "settingKubeProxy"]);
+
+/**
+ * The round (1 to 3) a Kubernetes request is in over its control planes:
+ * the agent visits each one three times, so its mark comes back to the
+ * first. 0 when there are no rounds to tell: another kind, a final request,
+ * one control plane, nothing begun or every one ended, or the order of an
+ * earlier agent (one past its API server beside one still to begin).
+ * Between two rounds it is the round that ended, until the next begins.
+ */
+export function kubeRound(r: Pick<UpgradeRequest, "kind" | "state" | "machines">): number {
+  const cps = r.machines.filter((m) => m.controlPlane && m.state !== "notChosen" && m.state !== "alreadyAt");
+  if (r.kind !== "kubernetes" || !upgradeOpen(r) || cps.length < 2 || cps.every((m) => m.state === "done")) {
+    return 0;
+  }
+  const first = (s: string) => s === "pending" || s === "pullingImages" || s === "upgradingApiServer";
+  if (cps.some((m) => kubeletTurn.has(m.state) || (active(m.state) && !first(m.state) && !secondRound.has(m.state)))) {
+    return 3;
+  }
+  if (cps.some((m) => secondRound.has(m.state))) {
+    return cps.some((m) => m.state === "pending" || m.state === "pullingImages") ? 0 : 2;
+  }
+  return cps.some((m) => active(m.state)) ? 1 : 0;
+}
+
 /** The machines the agent is at work on now, in its order: none while the request is final or paused between steps. */
 export function liveMachines(r: Pick<UpgradeRequest, "kind" | "state" | "machines">): MachineUpgradeProgress[] {
   return upgradeOpen(r) ? r.machines.filter((m) => active(m.state) && !waitsForKubelet(m, r) && !waitsForApiServers(m, r)) : [];
@@ -901,7 +930,7 @@ export function machineState(m: MachineUpgradeProgress, r: Pick<UpgradeRequest, 
     return { tone: "off", word: "waits for kubelet", live: false };
   }
   if (waitsForApiServers(m, r)) {
-    return { tone: "off", word: "waits for API servers", live: false };
+    return { tone: "off", word: kubeRound(r) > 1 ? "waits for its turn" : "waits for API servers", live: false };
   }
   if (m.state === "pending") {
     return { tone: "off", word: "waiting", live: false };
