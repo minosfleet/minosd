@@ -50,6 +50,7 @@ var agentPackages = map[string]string{
 	"internal/link/linkclient":                       "the agent's end of the link",
 	"internal/machinekeys":                           "the form of a machine's keys and how they match, in memory: the standard library only",
 	"internal/talosbase":                             "Talos's generated base and a configuration's difference from it, for a config import's settings: Talos's generator, patcher and loader, in memory; it reaches nothing",
+	"internal/link/clusterca":                        "the name of the agent's own cluster: the digest of the CA certificates in its pod's file, shared with minosctl; the standard library only",
 	"internal/link/content":                          "the bounds and the form of what a chunk may carry, shared with the hub; it reaches nothing",
 	"internal/link/intentanswer":                     "the bound of one answer to the agent's read of the intent and how its size is counted, shared with the hub; it reaches nothing",
 	"internal/link/linkv1alpha1":                     "the generated protocol",
