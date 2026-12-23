@@ -429,6 +429,41 @@ func TestACallOffWhileTheVersionIsReadBeforeTheInstallEndsCanceled(t *testing.T)
 	}
 }
 
+// And at the read of the version of a machine installed before a pause: it
+// stays installed and not rebooted, its node given back, the run stopped.
+func TestACallOffWhileAnInstalledMachineIsReadAgainEndsCanceled(t *testing.T) {
+	for name, fenced := range map[string]bool{"a person's stop": false, "the fence": true} {
+		t.Run(name, func(t *testing.T) {
+			c := newCluster(1, 1)
+			c.m("10.0.1.10").holds, c.m("10.0.1.10").holdsHidden = []Hold{held}, true
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			var armed atomic.Bool
+			p := &pick{}
+			e := engine(t, c, "10.0.0.10", func(cfg *Config) {
+				cfg.Open = func(context.Context) (Talos, error) {
+					return cutVersion{ft: ft{c}, node: "10.0.1.10", armed: &armed, cancel: cancel}, nil
+				}
+			})
+			ctl := Control{Picks: p.read, Resume: func(context.Context) error {
+				p.uids = []PodPick{{Namespace: held.Namespace, Name: held.Name, UID: held.UID}}
+				armed.Store(true)
+				return nil
+			}}
+			if fenced {
+				ctl.Fence = ctx
+			}
+			rep := e.Run(ctx, heldReq(), ctl)
+			if got := states(rep)["10.0.1.10"]; got != "installedNotRebooted/canceled" || rep.End != EndCanceled {
+				t.Errorf("%s, ended %q; want installedNotRebooted/canceled, ended %q", got, rep.End, EndCanceled)
+			}
+			if n := len(c.written("install")); n != 1 || slices.Contains(c.written("reboot"), "10.0.1.10") {
+				t.Errorf("%d installs, reboots %v", n, c.written("reboot"))
+			}
+		})
+	}
+}
+
 // cutBootID is a machine whose boot ID is being read when the run is
 // called off.
 type cutBootID struct {
