@@ -3,9 +3,9 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { getGetClusterQueryKey, getListFleetApplyRequestsQueryKey } from "../api/gen/minosd";
-import type { ApplyRequest, ApplyRequestPage, Cluster } from "../api/gen/minosd.schemas";
-import { Running, RUNNING } from "./running";
+import { getGetClusterQueryKey, getListFleetApplyRequestsQueryKey, getListFleetUpgradeRequestsQueryKey } from "../api/gen/minosd";
+import type { ApplyRequest, ApplyRequestPage, Cluster, UpgradeRequest } from "../api/gen/minosd.schemas";
+import { Running, RUNNING, UPGRADING } from "./running";
 
 function request(id: string, clusterId: string, intentVersion: number, state: ApplyRequest["state"] = "running"): ApplyRequest {
   return {
@@ -22,11 +22,14 @@ function request(id: string, clusterId: string, intentVersion: number, state: Ap
   };
 }
 
-function setup(page?: ApplyRequestPage, names: Record<string, string> = {}) {
+const upgrade = (id: string, clusterId: string, kind: string, toVersion: string, state: string, createdAt = "2026-12-02T12:00:00Z") => ({ id, clusterId, kind, toVersion, state, createdAt }) as unknown as UpgradeRequest;
+
+function setup(page?: ApplyRequestPage, names: Record<string, string> = {}, upgrades: UpgradeRequest[] = []) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } });
   if (page) {
     client.setQueryData(getListFleetApplyRequestsQueryKey(RUNNING), page);
   }
+  client.setQueryData(getListFleetUpgradeRequestsQueryKey(UPGRADING), { items: upgrades });
   for (const [id, name] of Object.entries(names)) {
     client.setQueryData(getGetClusterQueryKey(id), { id, name } as Cluster);
   }
@@ -84,14 +87,36 @@ describe("the running applies in the top bar", () => {
     expect(screen.getByRole("button", { name: "3 running" })).toBeTruthy();
     const rows = Array.from(document.querySelectorAll("#ops-menu a")).map((a) => [a.textContent, a.getAttribute("href")]);
     expect(rows).toEqual([
-      ["v8 on prod-us-gwrunning", "/clusters/cl-1/intent/requests/ar-1"],
-      ["v3 on stage-eutaken", "/clusters/cl-2/intent/requests/ar-2"],
-      ["v12 on edgerunning", "/clusters/cl-3/intent/requests/ar-3"],
+      ["Apply of v8 on prod-us-gwrunning", "/clusters/cl-1/intent/requests/ar-1"],
+      ["Apply of v3 on stage-eutaken", "/clusters/cl-2/intent/requests/ar-2"],
+      ["Apply of v12 on edgerunning", "/clusters/cl-3/intent/requests/ar-3"],
     ]);
   });
 
   it("says there are more than a page holds", () => {
     setup({ items: [request("ar-1", "cl-1", 8), request("ar-2", "cl-2", 3)], nextCursor: "c" }, { "cl-1": "a", "cl-2": "b" });
     expect(screen.getByRole("button", { name: "2+ running" })).toBeTruthy();
+  });
+
+  it("names an upgrade that runs, and one that waits on a pause", () => {
+    expect(UPGRADING.state).toEqual(["sent", "running", "paused"]);
+    const one = (u: UpgradeRequest) => {
+      const { view } = setup({ items: [] }, { "cl-1": "prod" }, [u]);
+      const link = screen.getByRole("link");
+      const said = [link.textContent, link.getAttribute("href")];
+      view.unmount();
+      return said;
+    };
+    expect(one(upgrade("up-1", "cl-1", "talos", "v1.14.9", "running"))).toEqual(["1 running · Talos v1.14.9 on prod", "/clusters/cl-1/upgrades/up-1"]);
+    expect(one(upgrade("up-2", "cl-1", "kubernetes", "v1.37.2", "paused"))).toEqual(["1 paused · Kubernetes v1.37.2 on prod", "/clusters/cl-1/upgrades/up-2"]);
+  });
+
+  it("counts applies and upgrades together, newest first, the paused apart", () => {
+    setup({ items: [request("ar-1", "cl-1", 8)] }, { "cl-1": "prod", "cl-2": "edge", "cl-3": "lab" }, [
+      upgrade("up-1", "cl-2", "talos", "v1.14.9", "running", "2026-12-02T13:00:00Z"),
+      upgrade("up-2", "cl-3", "kubernetes", "v1.37.2", "paused", "2026-12-02T11:00:00Z"),
+    ]);
+    expect(screen.getByRole("button", { name: "2 running, 1 paused" })).toBeTruthy();
+    expect(Array.from(document.querySelectorAll("#ops-menu a")).map((a) => a.textContent)).toEqual(["Talos v1.14.9 on edgerunning", "Apply of v8 on prodrunning", "Kubernetes v1.37.2 on labpaused"]);
   });
 });

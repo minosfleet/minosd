@@ -32,4 +32,6 @@ cluster (fleet, cluster, or labels).
 Later: 2026-12-23: `GET /upgrade-requests` does the same for upgrade requests,
 by the same rule of access. A list of them, a cluster's or the fleet's, reads
 whole only the requests of its page, and the rest by the few columns their
-state follows from; the fleet's list of open ones alone reads those whole.
+state follows from; the fleet's list of open ones alone reads those whole. The console's top
+bar reads both: an upgrade that is paused is shown with those that run, as it
+goes on only when a person says so.
