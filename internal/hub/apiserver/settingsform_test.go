@@ -131,6 +131,13 @@ func TestASettingsApplyIsGatedAndBound(t *testing.T) {
 			t.Errorf("not compared with version %d: %v", version, *p.Detail)
 		}
 	}
+	// Only the machines the request chose are named.
+	h.write(func(q store.Queries) error {
+		return q.PutIntentNotCompared(h.ctx, store.IntentNotCompared{MachineID: h.ids[1], ClusterID: "cl-1", IntentVersion: 1, Reason: string(server.TooLarge), Since: store.Micros(h.clock)})
+	})
+	if p := conflict(h.create(h.ids[0]), server.ApplyConflictIntentNotCompared); p.Detail == nil || strings.Contains(*p.Detail, "larger than the agent reads") {
+		t.Errorf("a request of the other machine alone is told of this one: %v", *p.Detail)
+	}
 	for why := range notComparedReasons {
 		if w := notComparedReasons[why]; notComparedWords[w] == "" {
 			t.Errorf("no words for %s", w)

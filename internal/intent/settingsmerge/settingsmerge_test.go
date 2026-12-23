@@ -102,7 +102,7 @@ func TestExtraAt(t *testing.T) {
 func TestExtraAtAZero(t *testing.T) {
 	for value, want := range map[string]Extra{
 		"0": ExtraBase, "0x0": ExtraBase, "0.0": ExtraBase, "false": ExtraBase, "0s": ExtraBase, `"0s"`: ExtraBase, `"0"`: ExtraBase,
-		"1350": ExtraGiven, "true": ExtraGiven, "5s": ExtraGiven, "zero": ExtraGiven, "[]": ExtraGiven,
+		"1350": ExtraGiven, "true": ExtraGiven, "5s": ExtraGiven, "zero": ExtraGiven, "[]": ExtraBase, "[0]": ExtraGiven,
 	} {
 		r, err := Merge([]Part{{Layer: "l", Text: "apiVersion: v1alpha1\nkind: LinkConfig\nname: eth0\nmtu: " + value + "\n"}})
 		if err != nil {
