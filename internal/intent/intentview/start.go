@@ -15,15 +15,15 @@ const (
 	UseConfigImport    = "the hub no longer proposes patches from the agent's report: import the cluster's configuration (createConfigImport)"
 )
 
-// ProposeImportAs is an import's proposal in the form asked for. With none
+// ProposeImportAs is an import's proposal in the form asked for. With ""
 // it is the settings form's; a read that gives no settings for some machine
 // is then proposed in the whole form, and its settings say why.
-func ProposeImportAs(form *server.IntentForm, importID, clusterID string, readAt time.Time, r ImportReading) (server.ConfigImportProposal, []wholeimport.Part, error) {
-	if form != nil && *form == server.IntentFormWhole {
+func ProposeImportAs(form server.IntentForm, importID, clusterID string, readAt time.Time, r ImportReading) (server.ConfigImportProposal, []wholeimport.Part, error) {
+	if form == server.IntentFormWhole {
 		return ProposeImport(importID, clusterID, readAt, r)
 	}
 	view, parts, err := ProposeSettingsImport(importID, clusterID, readAt, r)
-	if err != nil || form != nil || view.Settings.State == server.ConfigImportSettingsReady {
+	if err != nil || form != "" || view.Settings.State == server.ConfigImportSettingsReady {
 		return view, parts, err
 	}
 	why := view.Settings

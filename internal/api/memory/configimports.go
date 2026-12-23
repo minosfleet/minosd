@@ -258,10 +258,13 @@ func conflictOf(ci *configImport) *server.ConfigImportProblem {
 	return &p
 }
 
-// importForm says whether an import is proposed or saved in a form, as the
-// hub's.
-func importForm(f *server.IntentForm) bool {
-	return f == nil || *f == server.IntentFormWhole || *f == server.IntentFormSettings
+// importForm is the hub's: the form asked for, "" for none, and whether an
+// import proposes it.
+func importForm(f *server.IntentForm) (server.IntentForm, bool) {
+	if f == nil {
+		return "", true
+	}
+	return *f, *f == server.IntentFormWhole || *f == server.IntentFormSettings
 }
 
 // GetConfigImportProposal reads the intent an import proposes.
@@ -275,10 +278,11 @@ func (s *Server) GetConfigImportProposal(_ context.Context, req server.GetConfig
 	if c := conflictOf(ci); c != nil {
 		return server.GetConfigImportProposal409ApplicationProblemPlusJSONResponse(*c), nil
 	}
-	if !importForm(req.Params.Form) {
+	form, ok := importForm(req.Params.Form)
+	if !ok {
 		return server.GetConfigImportProposal409ApplicationProblemPlusJSONResponse(configImportProblem("an import proposes the whole form or the settings form: ask for form whole or settings", server.ConfigImportConflictNotThisForm)), nil
 	}
-	view, _, err := intent.ProposeImportAs(req.Params.Form, ci.view.Id, ci.view.ClusterId, *ci.view.ReadAt, *ci.reading)
+	view, _, err := intent.ProposeImportAs(form, ci.view.Id, ci.view.ClusterId, *ci.view.ReadAt, *ci.reading)
 	if err != nil {
 		return nil, err
 	}
@@ -333,7 +337,8 @@ func (s *Server) SaveConfigImport(_ context.Context, req server.SaveConfigImport
 		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(describedConfigImportProblem()), nil
 	}
 	body := *req.Body
-	if !importForm(body.Form) {
+	form, ok := importForm(body.Form)
+	if !ok {
 		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("an import proposes the whole form or the settings form: ask for form whole or settings", server.ConfigImportConflictNotThisForm)), nil
 	}
 	scope := "saveConfigImport/" + req.ClusterId + "/" + req.Id
@@ -351,7 +356,7 @@ func (s *Server) SaveConfigImport(_ context.Context, req server.SaveConfigImport
 	if c := conflictOf(ci); c != nil {
 		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(*c), nil
 	}
-	view, parts, err := intent.ProposeImportAs(body.Form, ci.view.Id, ci.view.ClusterId, *ci.view.ReadAt, *ci.reading)
+	view, parts, err := intent.ProposeImportAs(form, ci.view.Id, ci.view.ClusterId, *ci.view.ReadAt, *ci.reading)
 	if err != nil {
 		return nil, err
 	}
