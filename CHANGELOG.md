@@ -20,7 +20,8 @@ Each release upgrades in place from the previous one. Every version has
   Apply waits for the comparison the hub would refuse it for; "Download as files"
   saves no file that holds no setting; hints of a check no longer cover the page;
   a running apply no longer squeezes the search box; a revert refused for want of
-  an earlier apply says what to do instead.
+  an earlier apply says what to do instead; right after a Talos upgrade the
+  checks of a Kubernetes one say that the hub waits for the agent's next read.
 - An apply stopped because the configuration was saved again or deleted while
   it ran ends with `intentChanged`, not `machineNotConfirmed`. The console says
   before the save that it stops the apply, and afterwards that it did.

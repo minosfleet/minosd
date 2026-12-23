@@ -77,7 +77,7 @@ export function reasonWords(reason: IntentRefusalReason | string): string {
     case "empty":
       return "No document, only comments or blank lines.";
     case "headerOnly":
-      return "A document of its header alone sets nothing. Give it a field (for a kernel module, parameters: []).";
+      return "A document of its header alone names no field, so it could not be compared. Give it one, with its usual value if need be (for a kernel module, parameters: []).";
     case "unknownField":
       return "Talos has no field of this name here.";
     case "invalidValue":
