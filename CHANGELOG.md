@@ -117,12 +117,6 @@ Each release upgrades in place from the previous one. Every version has
   Kubernetes upgrade's does. A request canceled meanwhile ends as canceled.
 - The console's screen stays in sight behind a side panel taller than the
   window: the wheel moves the panel, not the page under it.
-
-### Dependencies
-
-- Talos machinery v1.14.7 (the client library; `minosctl version` shows it),
-  the Kubernetes client v0.37.3, go-oidc v3.22.0, SQLite driver v1.64.0,
-  oapi-codegen runtime v1.10.0, `golang.org/x/mod` and `sys`.
 - In settings, one key of `machine.nodeAnnotations`, `features.imageCache` or
   `baseRuntimeSpecOverrides` can be removed (`!remove`) while a machine keeps
   others. Before, the removal read `invalid`, as of a field Talos keeps, and
@@ -138,6 +132,16 @@ Each release upgrades in place from the previous one. Every version has
 - `minosctl describe convert` writes a cluster's description over `base:
   generated` from a read of its machines, to a new directory: review it, then
   push. `base: imported` ends in the next release; `plan` and `push` say so.
+- The API lists the upgrade requests of every cluster its caller may read
+  (`GET /upgrade-requests`), as it does the apply requests.
+- In the console: the top bar shows upgrades too, not applies alone: what runs,
+  and an upgrade that is paused and waits for a person.
+
+### Dependencies
+
+- Talos machinery v1.14.7 (the client library; `minosctl version` shows it),
+  the Kubernetes client v0.37.3, go-oidc v3.22.0, SQLite driver v1.64.0,
+  oapi-codegen runtime v1.10.0, `golang.org/x/mod` and `sys`.
 
 ### Upgrade notes
 
@@ -162,10 +166,6 @@ Each release upgrades in place from the previous one. Every version has
 - `describe render --patches` over a generated base writes the merged layers
   (what is removed, then what is set, as `001-settings.yaml`), not one file per
   layer.
-- The API lists the upgrade requests of every cluster its caller may read
-  (`GET /upgrade-requests`), as it does the apply requests.
-- In the console: the top bar shows upgrades too, not applies alone: what runs,
-  and an upgrade that is paused and waits for a person.
 
 ## 0.2.0-alpha.21
 
