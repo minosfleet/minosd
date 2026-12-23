@@ -1326,7 +1326,8 @@ const WIZARD_STATES: Record<string, { open: WizardOpen; scene: () => Scene; step
   "add-wait": { open: { kind: "add" }, scene: () => ({ cluster: pendingCluster, link: used(0) }), steps: async () => void (await addTo(), await screen.findByText("Waiting for the agent…")) },
   "add-ok": {
     open: { kind: "add" },
-    scene: () => ({ cluster: { ...alpha, id: "cl-n", name: "edge-ams-2" }, link: used(1) }),
+    // Connected with this link: its report is from after the fetch.
+    scene: () => ({ cluster: { ...alpha, id: "cl-n", name: "edge-ams-2", observed: { ...alpha.observed, observedAt: minutesAgo(0) } }, link: used(1) }),
     steps: async () => void (await addTo(), await screen.findByText("Connected ✓")),
   },
   "add-expired": {
