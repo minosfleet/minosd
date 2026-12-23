@@ -24,8 +24,8 @@ var yamlLine = regexp.MustCompile(`line (\d+)`)
 // unreadable (intent.SettingsUnreadable) and why: the first part found, by
 // its line and, when known, its path. It explains a refusal and decides
 // none: a text it finds nothing in is called not YAML at its first line.
-// A text that holds a secret or the identity never comes here, so a path
-// named is no secret.
+// A text that holds a secret or the identity never comes here
+// (SettingsHeld), so a path named is no secret.
 func SettingsRefused(text string) (part intent.Part) {
 	none := intent.Part{Line: 1, Reason: intent.ReasonNotYaml}
 	defer func() {
@@ -57,6 +57,55 @@ func SettingsRefused(text string) (part intent.Part) {
 		}
 	}
 	return none
+}
+
+// SettingsHeld are the fields a settings text may not hold as its check
+// found them: the ones Talos redacts (intent.SettingsSecret), or the
+// cluster's identity (intent.SettingsIdentity), by the line and the path of
+// each. It explains a refusal and decides none; nil when it finds none. A
+// path is made of Talos's field names and of map keys, never of a value.
+func SettingsHeld(text string, secret bool) (parts []intent.Part) {
+	defer func() {
+		if recover() != nil {
+			parts = nil
+		}
+	}()
+	fields, reason := intent.IdentityFields, intent.ReasonIdentityValue
+	if secret {
+		fields, reason = intent.RedactedFields, intent.ReasonRedactedPath
+	}
+	var walk func(n *yaml.Node, line int, want, at []string)
+	walk = func(n *yaml.Node, line int, want, at []string) {
+		switch {
+		case len(parts) == intent.MaxRefused:
+		case n.Kind == yaml.SequenceNode && len(want) > 0:
+			for i, e := range n.Content {
+				walk(e, e.Line, want, append(slices.Clone(at), strconv.Itoa(i)))
+			}
+		case len(want) == 0:
+			if secret && n.Tag == "!kept" {
+				return // a value the machine keeps is no secret written
+			}
+			p := intent.Part{Line: int32(max(line, 1)), Reason: reason}
+			if name := render(at); len(name) <= maxPath {
+				p.Path = &name
+			}
+			parts = append(parts, p)
+		case n.Kind == yaml.MappingNode:
+			for i := 0; i+1 < len(n.Content); i += 2 {
+				if k := n.Content[i]; want[0] == "*" || want[0] == k.Value {
+					walk(n.Content[i+1], k.Line, want[1:], append(slices.Clone(at), k.Value))
+				}
+			}
+		}
+	}
+	for _, d := range split(text, false) {
+		for _, f := range fields(d.kind) {
+			walk(d.root, d.line, f, nil)
+		}
+	}
+	slices.SortStableFunc(parts, func(a, b intent.Part) int { return int(a.Line - b.Line) })
+	return parts
 }
 
 // brokenLine is the line at which a text stops being YAML, or 1.

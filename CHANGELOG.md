@@ -38,7 +38,9 @@ Each release upgrades in place from the previous one. Every version has
 - A settings text with a field Talos does not know, or with a value of the
   wrong type, is refused by the line and the path of that field (`unknownField`,
   `invalidValue`). Before, the hub said `notYaml` at line 1, and the console
-  spoke of an anchor or a repeated key.
+  spoke of an anchor or a repeated key. A secret, or a field of the cluster's
+  identity, in a settings text is refused by its line and path too; before, the
+  first line was named and nothing else.
 - In the console: a step of an apply shows its own length, not the next one's; a
   part whose every value matches says so (settings form); the editor of settings
   no longer calls them patches, nor says that a deleted line changes nothing;

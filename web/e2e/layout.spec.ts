@@ -243,11 +243,11 @@ for (const width of [320, 390, 768, 1024, 1280, 1440]) {
 }
 
 // The rule itself can fail: the faults it is for, put back one at a time on
-// the screen that had them (three actions of an empty Configuration page,
-// which touched, one of them higher).
+// a row of actions (once three of an empty Configuration page touched, one
+// of them higher).
 test("touching, crooked and overlapping controls are seen", async ({ page, request }) => {
-  const cl = await clusterId(request, DEMO, "prod-us-core");
-  const acts = page.locator("main .empty-st .acts");
+  const cl = await clusterId(request, DEMO, "prod-us-gw");
+  const acts = page.getByRole("link", { name: "Add a patch…" }).locator("xpath=..");
   for (const { fault, row, second, said } of [
     { fault: "touching", row: ["gap", "0"], second: null, said: / are 0\.0 px apart/ },
     { fault: "crooked", row: ["align-items", "flex-start"], second: ["margin-top", "6px"], said: /the middles of .* px apart/ },
@@ -261,7 +261,12 @@ test("touching, crooked and overlapping controls are seen", async ({ page, reque
     await acts.evaluate(
       (el, { row, second }) => {
         const set = (e: Element | undefined, d: string[] | null) => d && (e as HTMLElement).style.setProperty(d[0] ?? "", d[1] ?? "");
-        set(el, row);
+        // The header lays the page's actions out itself: the slot between is no box.
+        let box: Element | null = el;
+        while (box && getComputedStyle(box).display === "contents") {
+          box = box.parentElement;
+        }
+        set(box ?? el, row);
         set(el.children[1], second);
       },
       { row, second },

@@ -1,6 +1,8 @@
 package intentview
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -12,7 +14,6 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/types/v1alpha1"
 	"github.com/siderolabs/talos/pkg/machinery/constants"
 
-	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/intent/wholeimport"
 )
@@ -224,15 +225,36 @@ func TestTheProposalOfAWorkerWithKMSIsSaved(t *testing.T) {
 	}
 }
 
-// A settings text the hub refuses names the field that is wrong; a secret is
-// refused without a place.
+// A settings text the hub refuses names the field that is wrong, a secret's
+// and the identity's too, and nothing of a value.
 func TestCheckSettingsTextNamesTheField(t *testing.T) {
-	got := CheckSettingsText("machine:\n  nosuchfield: 1\n")
-	if len(got) != 1 || got[0].Reason != server.UnknownField || got[0].Line != 2 || got[0].Path == nil || *got[0].Path != "machine.nosuchfield" {
-		t.Errorf("a mistyped field: %+v", got)
-	}
-	got = CheckSettingsText("machine:\n  nosuchfield: 1\n  token: abc\n")
-	if len(got) != 1 || got[0].Reason != server.SecretField || got[0].Path != nil {
-		t.Errorf("a secret beside it: %+v", got)
+	const key = "-----BEGIN PRIVATE KEY-----\n      MC4CAQAwBQYDK2VwBCIEIA==\n      -----END PRIVATE KEY-----\n"
+	for name, c := range map[string]struct {
+		text string
+		want []string // line, path, reason of each part
+	}{
+		"a mistyped field":              {"machine:\n  nosuchfield: 1\n", []string{"2 machine.nosuchfield unknownField"}},
+		"a secret beside one":           {"machine:\n  nosuchfield: 1\n  token: abc\n", []string{"3 machine.token redactedPath"}},
+		"beside a directive":            {"machine:\n  sysctls: !replace\n    a: \"1\"\n  token: abc\n", []string{"4 machine.token redactedPath"}},
+		"two, one in a second document": {"cluster:\n  secretboxEncryptionSecret: abc\n---\napiVersion: v1alpha1\nkind: WireguardConfig\nname: wg0\npeers:\n  - publicKey: abc\n    presharedKey: abc\n", []string{"2 cluster.secretboxEncryptionSecret redactedPath", "9 peers[0].presharedKey redactedPath"}},
+		"beside one the machine keeps":  {"apiVersion: v1alpha1\nkind: WireguardConfig\nname: wg0\nprivateKey: !kept\npeers:\n  - presharedKey: abc\n", []string{"6 peers[0].presharedKey redactedPath"}},
+		"a registry's password":         {"apiVersion: v1alpha1\nkind: RegistryAuthConfig\nname: ghcr.io\nusername: a\npassword: abc\n", []string{"5 password redactedPath"}},
+		"a removal of one":              {"cluster:\n  token: !remove\n", []string{"2 cluster.token redactedPath"}},
+		"a private key":                 {"machine:\n  env:\n    A: |\n      " + key, []string{"4  keyMaterial"}},
+		"the identity":                  {"machine:\n  sysctls: !replace\n    a: \"1\"\n  type: worker\ncluster:\n  id: abc\n", []string{"4 machine.type identityValue", "6 cluster.id identityValue"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := []string{}
+			for _, p := range CheckSettingsText(c.text) {
+				path := ""
+				if p.Path != nil {
+					path = *p.Path
+				}
+				got = append(got, fmt.Sprintf("%d %s %s", p.Line, path, p.Reason))
+			}
+			if !slices.Equal(got, c.want) {
+				t.Errorf("refused as %q, want %q", got, c.want)
+			}
+		})
 	}
 }

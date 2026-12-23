@@ -38,6 +38,14 @@ func ImagesOwned(kind string) [][]string {
 	return out
 }
 
+// IdentityFields are the fields of a document kind that hold the cluster's
+// identity: settings never set, replace or remove them.
+func IdentityFields(kind string) [][]string { return identityFields[docKind(kind)] }
+
+// RedactedFields are the fields of a document kind that Talos redacts:
+// settings hold no value there ("*" is any map key, a list adds no name).
+func RedactedFields(kind string) [][]string { return redactedFields[docKind(kind)] }
+
 // SettingsOwned are the fields settings never carry and an apply takes from
 // the machine: the images (ImagesOwned), and what of the cluster's identity
 // a machine may hold beside what the cluster's secrets bundle says: the
