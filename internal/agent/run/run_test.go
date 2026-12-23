@@ -1505,3 +1505,26 @@ func TestAVersionOfAnotherFormIsNotSent(t *testing.T) {
 		}
 	}
 }
+
+// A request that runs, or an update's report the hub has not taken, keeps
+// the session: a replaced CA is said after it.
+func TestAReplacedCAWaitsForWhatRuns(t *testing.T) {
+	agent := func() *Agent {
+		a := &Agent{saidCA: []string{"a"}}
+		a.cfg.KubernetesCA = func() []string { return []string{"b"} }
+		return a
+	}
+	if !agent().caReplaced() {
+		t.Fatal("a replaced CA is not seen")
+	}
+	for name, busy := range map[string]func(*Agent){
+		"an apply":           func(a *Agent) { a.run = new(applyRun) },
+		"an upgrade":         func(a *Agent) { a.up = new(upgradeRun) },
+		"an update's report": func(a *Agent) { a.updateReport = new(pendingUpdate) },
+	} {
+		a := agent()
+		if busy(a); a.caReplaced() {
+			t.Errorf("%s does not keep the session", name)
+		}
+	}
+}
