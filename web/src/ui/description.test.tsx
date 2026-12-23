@@ -8,7 +8,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Cluster, ClusterDescription, ClusterIntent, Machine } from "../api/gen/minosd.schemas";
-import { DescriptionCard, upgradeWaiting } from "./description";
+import { DescriptionCard, DownloadFiles, upgradeWaiting } from "./description";
 
 const api = "/api/v1alpha1";
 const now = "2026-12-18T10:00:00Z";
@@ -176,5 +176,30 @@ describe("what a description is built on and which machines it reaches", () => {
     show(false, ms);
     expect(row("Built on")).toBe("What each machine runs. A line removed from the files changes nothing on the machine.");
     expect(row("Reaches")).toBe("All machines of a role a file is for, named or not.");
+  });
+});
+
+describe("downloading a configuration that has no description", () => {
+  const save = vi.fn(() => "blob:x");
+  const click = async (answer: object) => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(answer), { status: 200, headers: { "Content-Type": "application/json" } })));
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: save, revokeObjectURL: vi.fn() }));
+    save.mockClear();
+    render(<DownloadFiles c={c} described={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Download as files" }));
+    return (await screen.findByText(/^(Saved|Nothing|Not saved)/)).textContent;
+  };
+
+  it("saves no file when the export holds none of its settings, and says why", async () => {
+    expect(await click({ file: "cluster.yaml", files: [{ path: "cluster.yaml", text: "kind: Cluster\n" }], omitted: [{ omission: "wholeForm", message: "nothing of it is exported" }] })).toBe(
+      "Nothing to save: a description holds patches, and this configuration is in another form. Its text is under Configuration, Edit.",
+    );
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("saves one with a part left out, and says so", async () => {
+    const files = [{ path: "cluster.yaml", text: "kind: Cluster\n" }, { path: "layers/all.yaml", text: "machine: {}\n" }];
+    expect(await click({ file: "cluster.yaml", files, omitted: [{ omission: "labelsLayer", layerId: "ly-1", message: "x" }] })).toMatch(/^Saved the export of the configuration; 1 part could not be exported/);
+    expect(save).toHaveBeenCalledTimes(1);
   });
 });

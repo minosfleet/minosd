@@ -257,9 +257,13 @@ export const worse = (a: string, b: string) => {
  * worst of the part's paths its current report names; a report names a path under the layer whose
  * value holds there, so a machine a part does not reach, or reaches only with paths a later part
  * overrides, is not counted for it. The not compared are the most any path of the part counts.
+ *
+ * A report of the whole and of the settings form names only the paths that do not match: with
+ * covers, a part it names nothing of matches on the machine when the part reaches it.
  */
-export function partStates(paths: readonly IntentPathSummary[], reports: readonly IntentReport[]): Map<string, PartState> {
+export function partStates(paths: readonly IntentPathSummary[], reports: readonly IntentReport[], covers?: (key: string, machineId: string) => boolean): Map<string, PartState> {
   const out = new Map<string, PartState>();
+  const keys = new Set(paths.map(partKey));
   const of = (k: string) => out.get(k) ?? (out.set(k, { nodes: {}, notCompared: 0 }).get(k) as PartState);
   for (const r of reports) {
     if (r.comparison === "current") {
@@ -267,6 +271,13 @@ export function partStates(paths: readonly IntentPathSummary[], reports: readonl
       for (const p of r.paths) {
         const k = partKey(p);
         worst[k] = worse(worst[k] ?? "matches", p.state);
+      }
+      if (covers) {
+        for (const k of keys) {
+          if (!worst[k] && covers(k, r.machineId)) {
+            worst[k] = "matches";
+          }
+        }
       }
       for (const [k, w] of Object.entries(worst)) {
         const n = of(k).nodes;

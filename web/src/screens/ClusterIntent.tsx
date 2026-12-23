@@ -238,7 +238,13 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
       },
       { replace: true },
     );
-  const pstates = paths.data && reports.data ? partStates(items, reports.data.items) : undefined;
+  const inventory = new Map((machines.data?.items ?? []).map((m) => [m.id, m]));
+  const reachesOn = (key: string, id: string) => {
+    const l = parts.find((p) => p.key === key)?.layer;
+    const m = inventory.get(id);
+    return !l || (m !== undefined && reaches(l.target, m, l.matched) === "yes");
+  };
+  const pstates = paths.data && reports.data ? partStates(items, reports.data.items, isRendered(intent) ? reachesOn : undefined) : undefined;
   // Paths: only those that do not match by default, every path under "all" (the address keeps it).
   const allPaths = search.get("paths") === "all";
   const showAll = (on: boolean) =>

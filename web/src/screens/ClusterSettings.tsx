@@ -182,7 +182,7 @@ function Settings({ c }: { c: Cluster }) {
                     <tr key={k} data-row className={d ? "new" : undefined}>
                       <td className="mono">{rowName(sec.name, st.path)}</td>
                       <td className={first?.value === undefined ? "dim" : "mono"}>
-                        {d ? <b>{d.value}</b> : (first?.value ?? HIDDEN[st.kind])}
+                        {d ? <b>{d.value}</b> : (first?.value ?? (editing === k ? null : HIDDEN[st.kind]))}
                         {d && <span className="tag acc">new · unsaved</span>}
                         {editing === k ? <Edit st={st} onKeep={(v) => keep(st, v)} onCancel={close} onTyped={setTyped} /> : null}
                       </td>

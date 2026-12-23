@@ -314,7 +314,7 @@ pre.code .p { color: var(--accent); user-select: none; }
 .keys dl div { display: flex; gap: 8px; align-items: center; height: 28px; break-inside: avoid; }
 .keys dd { margin: 0 0 0 auto; color: var(--fg-2); }
 .keys dt { margin: 0; }
-.hint { position: fixed; right: 16px; bottom: 40px; background: var(--panel); border: 1px solid var(--line-2); padding: 4px 10px; border-radius: var(--r); font-size: 12px; font-family: var(--mono); box-shadow: var(--pop); }
+.gwait { position: fixed; right: 16px; bottom: 40px; background: var(--panel); border: 1px solid var(--line-2); padding: 4px 10px; border-radius: var(--r); font-size: 12px; font-family: var(--mono); box-shadow: var(--pop); }
 
 /* ---------- fleet overview: styles/fleet.css ---------- */
 .chg { min-height: 360px; }

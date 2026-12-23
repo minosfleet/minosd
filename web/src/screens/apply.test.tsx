@@ -393,10 +393,27 @@ describe("applying the intent", () => {
     it.each(["whole", "settings"])("counts them past the first page of the cluster's list, in the %s form", async (form) => {
       ofCluster = covers(240);
       current = own(ofCluster, form);
+      const were = reports.splice(0, reports.length, ...ofCluster.map((m) => report(m.id, m.hostname, "matches")));
       const dialog = await open();
       await waitFor(() => expect(go(dialog).textContent).toBe("Apply version 4 to 240 machines"));
-      expect(go(dialog).disabled).toBe(false);
+      await waitFor(() => expect(go(dialog).disabled).toBe(false));
       expect(dialog.textContent).toContain("3 control planes, then 237 workers");
+      reports.splice(0, reports.length, ...were);
+    });
+
+    it.each([
+      ["whole", "an earlier version compared", { intentVersion: 3 }],
+      ["settings", "no comparison yet", { comparison: "none" }],
+    ])("waits, in the %s form, for the comparison of a machine it reaches (%s), and goes without that machine", async (form, _, over) => {
+      current = own(machines, form);
+      const were = reports.splice(1, 1, { ...report("mc-2", "alpha-w-001", "matches"), ...over });
+      const dialog = await open();
+      await waitFor(() => expect(why(go(dialog))).toBe("1 machine is not compared with version 4 yet: the hub would refuse the request. This button waits for it."));
+      expect(go(dialog).disabled).toBe(true);
+      fireEvent.click(within(dialog).getByRole("radio", { name: "Chosen machines" }));
+      fireEvent.click(within(dialog).getByRole("checkbox", { name: /10\.0\.0\.9/ }));
+      expect(go(dialog).disabled).toBe(false);
+      reports.splice(1, 1, ...were);
     });
 
     it("is not applied when the list ends before all of them were found, and offers the choice of machines", async () => {
@@ -465,6 +482,16 @@ describe("applying the intent", () => {
     expect(asked.map((b) => b.patches)).toContain(removes);
     expect(asked.every((b) => b.form === "settings")).toBe(true);
     expect(screen.queryByText(/did not answer|checked its text when it was saved|^checked when saved$/)).toBeNull();
+  });
+
+  it("edits settings as settings: says that a deleted line goes back to Talos's default, and calls nothing patches", async () => {
+    current = { ...intent, form: "settings", contract: "1.14", patches: "machine:\n  time:\n    disabled: true\n" } as typeof intent;
+    hub();
+    show("/clusters/cl-a/intent/edit");
+    expect(await screen.findByRole("heading", { name: "Settings" })).toBeTruthy();
+    expect(screen.getByText(/A line you delete goes back to Talos's default/)).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Settings, YAML" })).toBeTruthy();
+    expect(screen.queryByText(/Strategic-merge patches/)).toBeNull();
   });
 
   it("has a plain text of settings checked, and says nothing of the save", async () => {
@@ -1503,15 +1530,15 @@ describe("a machine's log", () => {
         return `${li.className}|${dot?.getAttribute("aria-label") ?? ""}|${li.textContent ?? ""}`;
       });
     expect(lines).toEqual([
-      // Each with how long it took, until the next began; the paths and the try's window beneath the name.
-      "ok|done|Judged before any machine changed09:31:00 · 1 s",
+      // A step is told when it ends: each with how long it took, since the one before; the paths and the try's window beneath the name.
+      "ok|done|Judged before any machine changed09:31:00",
       // A path the change takes back to Talos's default says so.
       "ok|done|Built the change2 paths: machine.time.servers, machine.sysctls.gone (back to Talos's default)09:31:01 · 1 s",
-      "ok|done|Sent in try modeTalos takes it back after 150 s unless kept09:31:02 · 1 min 28 s",
-      "crit|failed|Checks after: alpha-w-001 kubelet NotReady09:32:30 · 1 min 30 s",
-      "back|done|The machine runs its earlier configuration09:34:00 · 1 s",
+      "ok|done|Sent in try modeTalos takes it back after 150 s unless kept09:31:02 · 1 s",
+      "crit|failed|Checks after: alpha-w-001 kubelet NotReady09:32:30 · 1 min 28 s",
+      "back|done|The machine runs its earlier configuration09:34:00 · 1 min 30 s",
       // A step, an outcome and a gate this console does not know: shown by their own words.
-      "|maybe|rebooted: diskFull09:34:01",
+      "|maybe|rebooted: diskFull09:34:01 · 1 s",
     ]);
     const area = container.querySelector(".tlw")?.textContent ?? "";
     expect(area).toContain("1 step before the last left out.");
