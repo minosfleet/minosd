@@ -257,6 +257,10 @@ type Cluster struct {
 	// agent said it matches the members of an intent; 0 when its last
 	// Hello did not (SetClusterAgentIntentMembers).
 	AgentIntentMembersEpoch int64
+	// AgentKubeCa names the Kubernetes cluster the record's agent is in, as
+	// clusterca.Join writes it; "" when no agent said it
+	// (SetClusterAgentKubeCA).
+	AgentKubeCa string
 }
 
 // The values of Cluster.ApplySetting and Cluster.AgentMode.
@@ -1276,6 +1280,9 @@ type Queries interface {
 	// SetClusterAgentIntentMatch writes the session's epoch when a Hello
 	// said the agent matches layers by keys, 0 when it did not.
 	SetClusterAgentIntentMatch(ctx context.Context, id string, epoch int64) (bool, error)
+	// SetClusterAgentKubeCA writes which Kubernetes cluster the record's
+	// agent is in; false when it is that already, or there is no record.
+	SetClusterAgentKubeCA(ctx context.Context, id, ca string) (bool, error)
 	// SetClusterAgentIntentMembers writes the session's epoch when a Hello
 	// said the agent matches members, 0 when it did not.
 	SetClusterAgentIntentMembers(ctx context.Context, id string, epoch int64) (bool, error)

@@ -1283,6 +1283,14 @@ func (q queries) SetClusterAgentIntentWhole(a0 context.Context, a1 string, a2 in
 	return q.q.SetClusterAgentIntentWhole(a0, a1, a2)
 }
 
+func (q queries) SetClusterAgentKubeCA(a0 context.Context, a1 string, a2 string) (bool, error) {
+	if err := q.s.step(Statement, "SetClusterAgentKubeCA"); err != nil {
+		var zero bool
+		return zero, err
+	}
+	return q.q.SetClusterAgentKubeCA(a0, a1, a2)
+}
+
 func (q queries) SetClusterAgentMode(a0 context.Context, a1 string, a2 string, a3 bool, a4 int64, a5 int64, a6 int64) (bool, error) {
 	if err := q.s.step(Statement, "SetClusterAgentMode"); err != nil {
 		var zero bool

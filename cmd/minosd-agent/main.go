@@ -39,6 +39,7 @@ import (
 	"github.com/minosfleet/minosd/internal/agent/kube"
 	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/agent/run"
+	"github.com/minosfleet/minosd/internal/link/clusterca"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
 
@@ -164,7 +165,7 @@ func start(args []string, stdout, stderr io.Writer) int {
 // upgrade requests of kind kubernetes, and in steps.
 func linkConfig(o options, pin []byte, store linkclient.IdentityStore) linkclient.Config {
 	return linkclient.Config{HubURL: o.hubURL, HubCAPEM: pin, ClusterID: o.clusterID, Store: store,
-		UpgradesKubernetes: upgradesKubernetes, UpgradeSteps: upgradeSteps}
+		UpgradesKubernetes: upgradesKubernetes, UpgradeSteps: upgradeSteps, KubernetesCA: clusterca.OfPod}
 }
 
 // serve puts the agent together and runs it until ctx ends.

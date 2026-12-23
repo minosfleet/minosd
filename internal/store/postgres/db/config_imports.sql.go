@@ -355,6 +355,23 @@ func (q *Queries) SetClusterAgentIntentWhole(ctx context.Context, arg SetCluster
 	return result.RowsAffected()
 }
 
+const setClusterAgentKubeCA = `-- name: SetClusterAgentKubeCA :execrows
+UPDATE clusters SET agent_kube_ca = $1 WHERE id = $2 AND agent_kube_ca <> $1
+`
+
+type SetClusterAgentKubeCAParams struct {
+	Ca string
+	ID string
+}
+
+func (q *Queries) SetClusterAgentKubeCA(ctx context.Context, arg SetClusterAgentKubeCAParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setClusterAgentKubeCA, arg.Ca, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateConfigImport = `-- name: UpdateConfigImport :execrows
 UPDATE config_imports SET state = $1, failure = $2, machines = $3, read_at = $4, expires_at = $5, reading = $6, sent_epoch = $7
 WHERE cluster_id = $8 AND id = $9

@@ -15,6 +15,10 @@ Each release upgrades in place from the previous one. Every version has
   Attachment tab), when the hub heard its agent's goodbye. Before, the hub
   refused a link for it until the record was deleted. The tab no longer speaks
   of a detached cluster's agent as there.
+- A record stays with its Kubernetes cluster: an agent that enrols from another
+  one is refused (`otherCluster`), its join token is not spent, and the attach
+  wizard stops before it changes anything. Before, a wrong context gave a
+  record's settings and history to another cluster.
 - A settings text with a field Talos does not know, or with a value of the
   wrong type, is refused by the line and the path of that field (`unknownField`,
   `invalidValue`). Before, the hub said `notYaml` at line 1, and the console

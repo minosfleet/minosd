@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/minosfleet/minosd/internal/attach"
+	"github.com/minosfleet/minosd/internal/link/clusterca"
 )
 
 // wizardHub is a hub of one link for the wizard: it takes a claim, then
@@ -33,6 +34,7 @@ type wizardHub struct {
 	unsigned    int
 	steps       []string
 	manageImage string
+	kubeCA      []string // of the record, as the claim answers it
 }
 
 func newWizardHub(t *testing.T, served []byte, manageImage string) *wizardHub {
@@ -54,7 +56,7 @@ func newWizardHub(t *testing.T, served []byte, manageImage string) *wizardHub {
 			}
 			h.claims++
 			h.key = k
-			b, _ := json.Marshal(attach.Claimed{LinkID: "al-0123456789abcdef01234567", ClusterID: "cl-7f7f7f7f7f7f7f7f7f7f7f7f", ClusterName: "edge", HubVersion: "v0.2.0-alpha.16", AgentManageImage: h.manageImage})
+			b, _ := json.Marshal(attach.Claimed{LinkID: "al-0123456789abcdef01234567", ClusterID: "cl-7f7f7f7f7f7f7f7f7f7f7f7f", ClusterName: "edge", HubVersion: "v0.2.0-alpha.16", AgentManageImage: h.manageImage, KubernetesCA: h.kubeCA})
 			w.Write(b)
 			return
 		}
@@ -152,6 +154,7 @@ func TestTheWizardClaimsAsksAndFetchesSigned(t *testing.T) {
 	image := "registry.example/minosd-agent@sha256:" + strings.Repeat("cd", 32)
 	manage := "registry.example/minosd-agent-manage@sha256:" + strings.Repeat("ef", 32)
 	h := newWizardHub(t, wizardServed(t, image), manage)
+	h.kubeCA = clusterca.Digests(rootCA("fake")) // attached again: the same cluster
 	_, detachArgs := withScript(t, "v1.14.5", false)
 	kc, tc := wizardFiles(t, detachArgs)
 	t.Setenv(attach.StateHomeEnv, t.TempDir())
@@ -197,10 +200,15 @@ func TestTheWizardStopsBeforeTheFetch(t *testing.T) {
 		"not a mode":             {"y\nroot\n", "is not a mode"},
 		"no answer to the mode":  {"y\n", "The mode:"},
 		"a list number off list": {"", "not a number of the list"},
+		// The record had an agent in another Kubernetes cluster.
+		"another cluster": {"y\n\ny\ny\ny\n", "this is not the Kubernetes cluster that was attached as edge"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newWizardHub(t, wizardServed(t, image), manage)
 			s, detachArgs := withScript(t, "v1.14.5", false)
+			if name == "another cluster" {
+				h.kubeCA = clusterca.Digests(rootCA("theirs"))
+			}
 			kc, tc := wizardFiles(t, detachArgs)
 			t.Setenv(attach.StateHomeEnv, t.TempDir())
 			t.Setenv(attach.LinkEnv, h.link)
@@ -218,7 +226,7 @@ func TestTheWizardStopsBeforeTheFetch(t *testing.T) {
 			if fetches != 0 || !strings.HasSuffix(steps, "stopped") {
 				t.Errorf("fetches %d, steps %s", fetches, steps)
 			}
-			if name == "not this cluster" {
+			if name == "not this cluster" || name == "another cluster" {
 				// Nothing of a cluster the person did not offer reaches the hub.
 				if steps != "stopped" || strings.Contains(stderr, "The mode:") {
 					t.Errorf("after the no: steps %s\n%s", steps, stderr)

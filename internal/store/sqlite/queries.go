@@ -269,6 +269,10 @@ func (a queries) DeleteIntentMemberMatch(ctx context.Context, clusterID, memberI
 	return found(a.q.DeleteIntentMemberMatch(ctx, db.DeleteIntentMemberMatchParams{ClusterID: clusterID, MemberID: memberID}))
 }
 
+func (a queries) SetClusterAgentKubeCA(ctx context.Context, id, ca string) (bool, error) {
+	return found(a.q.SetClusterAgentKubeCA(ctx, db.SetClusterAgentKubeCAParams{Ca: ca, ID: id}))
+}
+
 func (a queries) SetClusterAgentIntentMembers(ctx context.Context, id string, epoch int64) (bool, error) {
 	return found(a.q.SetClusterAgentIntentMembers(ctx, db.SetClusterAgentIntentMembersParams{AgentIntentMembersEpoch: epoch, ID: id}))
 }

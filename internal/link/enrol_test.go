@@ -685,7 +685,7 @@ func TestAJoinTokenIsSpentOnceAlsoAtTheSameMoment(t *testing.T) {
 		csr := csrFor(t, "cl-1")
 		go func() {
 			<-start
-			cert, err := s.server.enrol(context.Background(), tk.value, csr, "test")
+			cert, err := s.server.enrol(context.Background(), tk.value, csr, nil, "test")
 			var cerr *connect.Error
 			if err != nil && (!errors.As(err, &cerr) || cerr.Meta().Get(RefusedHeader) != string(RefusedJoin)) {
 				t.Errorf("an enrolment that lost: %v, want the refusal %q", err, RefusedJoin)

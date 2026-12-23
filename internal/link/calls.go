@@ -11,6 +11,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/minosfleet/minosd/internal/link/clusterca"
 	"github.com/minosfleet/minosd/internal/link/content"
 
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
@@ -113,6 +114,8 @@ var refusalCode = map[Refusal]connect.Code{
 	RefusedOverload:    connect.CodeUnavailable,
 	RefusedReport:      connect.CodeInvalidArgument,
 	RefusedSize:        connect.CodeInvalidArgument,
+	// The token counts; what is wrong is where it was brought.
+	RefusedOtherCluster: connect.CodeFailedPrecondition,
 }
 
 // SnapshotChunkPath is the path of a chunk of a snapshot, one of the calls
@@ -289,7 +292,7 @@ func (s *Server) linkHandler() (string, http.Handler) {
 type enrolService struct{ s *Server }
 
 func (e enrolService) Enrol(ctx context.Context, req *connect.Request[linkv1alpha1.EnrolRequest]) (*connect.Response[linkv1alpha1.EnrolResponse], error) {
-	cert, err := e.s.enrol(ctx, req.Msg.GetJoinToken(), req.Msg.GetCertificateRequest(), req.Peer().Addr)
+	cert, err := e.s.enrol(ctx, req.Msg.GetJoinToken(), req.Msg.GetCertificateRequest(), clusterca.Said(req.Msg.GetKubernetesCa()), req.Peer().Addr)
 	if err != nil {
 		return nil, err
 	}

@@ -577,10 +577,26 @@ func Run(t *testing.T, d Dialect) {
 			if ok, err := q.SetClusterAgentIntentMembers(ctx, "cl-1", 9); err != nil || !ok {
 				t.Errorf("the epoch: %v %v", ok, err)
 			}
+			// Which Kubernetes cluster the agent is in: written once, no
+			// longer than the bound.
+			for _, want := range []bool{true, false} {
+				if ok, err := q.SetClusterAgentKubeCA(ctx, "cl-1", "ab"); err != nil || ok != want {
+					t.Errorf("the cluster's CA: %v %v, want %v", ok, err, want)
+				}
+			}
 			_, err := q.DeleteCluster(ctx, "cl-2")
 			return err
 		})
+		if err := s.Write(ctx, func(q store.Queries) error {
+			_, err := q.SetClusterAgentKubeCA(ctx, "cl-1", strings.Repeat("a", 520))
+			return err
+		}); err == nil {
+			t.Error("a CA past the bound was written")
+		}
 		read(t, s, func(q store.Queries) error {
+			if c, err := q.GetCluster(ctx, "cl-1"); err != nil || c.AgentKubeCa != "ab" {
+				t.Errorf("the cluster's CA: %q, %v", c.AgentKubeCa, err)
+			}
 			if all, err := q.ListIntentMemberMatches(ctx, "cl-1"); err != nil || len(all) != 1 || all[0].MemberID != "cp-1" {
 				t.Errorf("after the delete: %+v, %v", all, err)
 			}

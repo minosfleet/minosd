@@ -1035,7 +1035,7 @@ func TestEnrolment(t *testing.T) {
 			t.Error("the join token was spent for an identity that cannot be kept")
 		}
 	})
-	for name, refusal := range map[string]error{"a refused token": linkclient.ErrJoinRefused, "a file that holds no token": linkclient.ErrJoinTokenForm} {
+	for name, refusal := range map[string]error{"a refused token": linkclient.ErrJoinRefused, "a file that holds no token": linkclient.ErrJoinTokenForm, "a record of another cluster": linkclient.ErrOtherCluster} {
 		t.Run(name, func(t *testing.T) {
 			link := &scripted{enrolErrs: []error{refusal}}
 			f := newFixture(t, link)
@@ -1044,6 +1044,9 @@ func TestEnrolment(t *testing.T) {
 			time.Sleep(50 * time.Millisecond)
 			if link.count("enrol") != 1 {
 				t.Errorf("%s was tried %d times", name, link.count("enrol"))
+			}
+			if refusal == linkclient.ErrOtherCluster && !strings.Contains(f.logs.String(), "attach this cluster under a record of its own") {
+				t.Errorf("the log does not say what to do:\n%s", f.logs.String())
 			}
 			f.newToken()
 			f.eventually("a snapshot", func() bool { return f.agent.Status().Published >= 1 })

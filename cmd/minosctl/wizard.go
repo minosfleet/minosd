@@ -313,6 +313,9 @@ func (w *wizard) confirmCluster(a *attach.Access, claimed attach.Claimed) (*atta
 		}
 		fmt.Fprintf(w.stderr, "  %-13s %-28s %-18s %s\n", role, n.Name, n.Address, n.Talos)
 	}
+	if a.OtherCluster(w.ctx, claimed.KubernetesCA) {
+		return nil, fmt.Errorf("this is not the Kubernetes cluster that was attached as %s: its CA certificate is another. Nothing was changed. Choose the right context, or attach this cluster under a record of its own: a cluster made anew, or one whose CA was replaced while it was detached, needs one too", claimed.ClusterName)
+	}
 	if err := w.yes(fmt.Sprintf("\nIs this the cluster %s of the hub? [y/N] ", claimed.ClusterName)); err != nil {
 		return nil, err
 	}

@@ -133,6 +133,7 @@ type Cluster struct {
 	AgentIntentMatchEpoch       int64
 	AgentIntentSettingsEpoch    int64
 	AgentIntentMembersEpoch     int64
+	AgentKubeCa                 string
 }
 
 type ClusterComponent struct {

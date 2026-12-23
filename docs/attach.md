@@ -131,6 +131,10 @@ read the manifest first:
 heard the agent's goodbye, **Attach again** on the Attachment tab attaches the
 same cluster to it; otherwise use a join token.
 
+A record is of one Kubernetes cluster, known by its CA certificate: another
+cluster's agent is refused, and its join token not spent. A cluster made anew,
+or whose CA was replaced while detached, needs a new record.
+
 ## `minosctl attach`
 
 ```sh
@@ -146,11 +150,11 @@ version (a development build of minosctl takes any release), its
 signature read anonymously from the image's registry over HTTPS and
 checked; for your own build, or a mirror without the signatures, compare
 its digest and pass `--trust-agent-image IMAGE@sha256:...`. The console
-never gives that flag: type it yourself. `--link -` (the console's
-command) asks for the link on the terminal without showing it; from a pipe
-it reads it there. It and `--link-file` (mode 0600) keep the link out of
-shell history. A cluster whose agent runs for another record is refused
-first, and so is one whose agent is gone while its identity stays.
+never gives that flag. `--link -` (the console's command) asks for the link
+without showing it, or reads it from a pipe; it and `--link-file` (mode
+0600) keep the link out of shell history. A cluster whose
+agent runs for another record is refused first, and so is one whose agent
+is gone while its identity stays.
 
 Without a link:
 
@@ -185,12 +189,8 @@ and `--apply`, `minosctl` does the steps itself and writes
   start) or "the link CA was loaded" (`info`).
 - Images are pinned by digest: `ghcr.io/minosfleet/minosd-agent` and
   `ghcr.io/minosfleet/minosd-agent-manage`. With `--apply`, the
-  `--agent-image` is checked as a link's image is, before the cluster is
-  read (a dry run does not check it); for your own build, name the same
-  image with `--trust-agent-image`.
-- The console's join token dialog gives one command with
-  `--join-token -`, and a second that writes the hub's CA into
-  `hub-ca.pem` where you run it.
+  `--agent-image` is checked as a link's image is (not in a dry run); for
+  your own build, name it with `--trust-agent-image`.
 - It asks `Apply these changes? [y/N]`; `--yes` skips, `--dry-run`
   changes nothing.
 - The machine configuration stays on your machine; only the feature is
@@ -357,7 +357,8 @@ Detach cannot undo two things:
 
 The agent sends a snapshot: versions, health, settings. A value not safe
 by type leaves only as a digest under a key that never leaves the cluster.
-The CAs, keys, tokens and the agent's certificate never leave. The machine
+The CAs, keys, tokens and the agent's certificate never leave; the SHA-256 of
+the Kubernetes CA certificate, which is public, does. The machine
 configuration leaves only in a config import an operator asks for, after
 Talos's own redaction, unless you forbid imports. See [the agent](manage.md).
 

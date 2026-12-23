@@ -924,12 +924,15 @@ func (a *Agent) enrol(ctx context.Context) time.Duration {
 		a.reached("enrolled")
 		a.log.Info("agent: enrolled with the join token; the new identity is kept in the agent's Secret")
 		return 0
-	case errors.Is(err, linkclient.ErrJoinRefused), errors.Is(err, linkclient.ErrJoinTokenForm):
+	case errors.Is(err, linkclient.ErrJoinRefused), errors.Is(err, linkclient.ErrJoinTokenForm), errors.Is(err, linkclient.ErrOtherCluster):
 		a.tried = stamp
 		// Why the agent stopped before stays in what it says.
 		refused := "the hub refused the join token in the agent's file: it is unknown, used, expired or revoked, or an attach link issued it and another agent of the cluster is bound to the hub"
 		if errors.Is(err, linkclient.ErrJoinTokenForm) {
 			refused = "the agent's join token file does not hold a join token as the hub gives it, so it was not sent"
+		}
+		if errors.Is(err, linkclient.ErrOtherCluster) {
+			refused = "the hub's record is of another Kubernetes cluster: this agent was attached to it by mistake, or this cluster replaced that one or got another CA while it was detached. The join token is not spent. Remove the agent here (minosctl detach) and attach this cluster under a record of its own"
 		}
 		if a.stopped != "" {
 			refused = a.stopped + "; and " + refused

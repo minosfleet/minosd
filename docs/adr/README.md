@@ -235,5 +235,6 @@ later record that amends one is named in its "Later" paragraph.
 | [0232](0232-a-run-waits-for-the-agents-rollout.md) | An upgrade waits for the agent's rollout before a step on the agent's own machine | 2026-12-22 | accepted |
 | [0233](0233-a-machine-keeps-what-it-runs-before-a-try.md) | A machine keeps what it runs before its first try after a boot | 2026-12-23 | accepted |
 | [0235](0235-why-a-machine-was-not-compared.md) | A machine that could not be compared says why | 2026-12-23 | accepted |
+| [0239](0239-a-record-is-of-one-kubernetes-cluster.md) | A record is of one Kubernetes cluster | 2026-12-23 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |
