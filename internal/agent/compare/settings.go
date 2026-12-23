@@ -231,18 +231,9 @@ func renderSettings(m merge, texts []string, controlPlane bool, c *Cluster, raw 
 	if base, err = talosbase.Strip(base, intent.SettingsOwned); err != nil {
 		return "", ErrSettingsRender
 	}
-	out := base
-	for _, text := range []string{m.merged, m.made} {
-		if text == "" {
-			continue
-		}
-		s, err := talosbase.Compile([]byte(text))
-		if err != nil {
-			return "", ErrSettingsRender
-		}
-		if out, err = talosbase.Render(out, s); err != nil {
-			return "", ErrSettingsRender
-		}
+	out, err := inTurn(base, m.merged, m.made)
+	if err != nil {
+		return "", ErrSettingsRender
 	}
 	if err := crossCheck(base, out, texts, m.lists); err != nil {
 		return "", err
@@ -304,17 +295,11 @@ func (e *UnmergedError) Is(target error) bool {
 // types, Talos's merger has (pointer or value, a list replaced or
 // appended), and only the two agreeing is taken.
 func crossCheck(base, out config.Provider, texts, lists []string) error {
-	inTurn := base
-	for _, text := range texts {
-		s, err := talosbase.Compile([]byte(text))
-		if err != nil {
-			return &UnmergedError{}
-		}
-		if inTurn, err = talosbase.Render(inTurn, s); err != nil {
-			return &UnmergedError{}
-		}
+	each, err := inTurn(base, texts...)
+	if err != nil {
+		return &UnmergedError{}
 	}
-	d, err := talosbase.Diffs(inTurn, out)
+	d, err := talosbase.Diffs(each, out)
 	if err != nil {
 		return ErrSettingsRender
 	}
@@ -331,6 +316,23 @@ func crossCheck(base, out config.Provider, texts, lists []string) error {
 		return &UnmergedError{Paths: paths, diffs: diffs}
 	}
 	return nil
+}
+
+// inTurn is the base with each text patched in after the other by Talos's
+// patcher; an empty text says nothing.
+func inTurn(base config.Provider, texts ...string) (config.Provider, error) {
+	var all []talosbase.Settings
+	for _, text := range texts {
+		if text == "" {
+			continue
+		}
+		s, err := talosbase.Compile([]byte(text))
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, s)
+	}
+	return talosbase.RenderInTurn(base, all...)
 }
 
 // acceptedPath says whether the difference d is one taken by design: d

@@ -410,29 +410,62 @@ func diff(b, l, del, set map[string]any) {
 // Render is the base with the settings patched in by Talos's patcher. A
 // deletion of a path the base does not hold is dropped first (a !replace
 // of something absent only states it; a !remove of it does nothing): Talos
-// refuses a delete it cannot find.
-func Render(base config.Provider, s Settings) (p config.Provider, err error) {
+// refuses a delete it cannot find. Settings that say nothing give base
+// itself; base is never changed.
+func Render(base config.Provider, s Settings) (config.Provider, error) {
+	return RenderInTurn(base, s)
+}
+
+// RenderInTurn is Render with each settings over the ones before. What
+// they give is not encoded in between: a free field's number would lose its
+// form (1.0 is written 1), and the next would merge into another type than
+// Talos's patcher does with all of them at once.
+func RenderInTurn(base config.Provider, all ...Settings) (p config.Provider, err error) {
 	defer func() {
 		if recover() != nil {
 			p, err = nil, ErrInternal
 		}
 	}()
-	if s.Deletions, err = prune(s.Deletions, base); err != nil {
-		return nil, err
-	}
-	patches, err := s.Patches()
-	if err != nil {
-		return nil, err
-	}
-	out, err := configpatcher.Apply(configpatcher.WithConfig(base), patches)
-	if err != nil {
-		return nil, ErrNotRendered
-	}
-	p, err = out.Config()
-	if err != nil {
-		return nil, ErrNotRendered
+	p = base
+	for _, s := range all {
+		if s.Deletions, err = prune(s.Deletions, p); err != nil {
+			return nil, err
+		}
+		patches, err := s.Patches()
+		if err != nil {
+			return nil, err
+		}
+		if len(patches) == 0 {
+			continue
+		}
+		// The patcher's copy of a loaded configuration shares fields with
+		// its source, so the patch would change base too: it gets one of
+		// its own. What a patch before gave is ours already.
+		if p == base {
+			if p, err = unshared(base); err != nil {
+				return nil, ErrNotRendered
+			}
+		}
+		out, err := configpatcher.Apply(configpatcher.WithConfig(p), patches)
+		if err != nil {
+			return nil, ErrNotRendered
+		}
+		if p, err = out.Config(); err != nil {
+			return nil, ErrNotRendered
+		}
 	}
 	return p, nil
+}
+
+// unshared is a configuration read again from its bytes, so that it shares
+// nothing with c. Clone does not give that: the machinery's generated
+// DeepCopy leaves out nodeAnnotations, install.grubUseUKICmdline and others.
+func unshared(c config.Provider) (config.Provider, error) {
+	b, err := c.EncodeBytes(encoder.WithComments(encoder.CommentsDisabled))
+	if err != nil {
+		return nil, err
+	}
+	return configloader.NewFromBytes(b, configloader.WithNoValidation())
 }
 
 // Equal compares two configurations document by document after parsing,

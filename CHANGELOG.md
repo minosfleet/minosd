@@ -68,6 +68,10 @@ Each release upgrades in place from the previous one. Every version has
 - Talos machinery v1.14.7 (the client library; `minosctl version` shows it),
   the Kubernetes client v0.37.3, go-oidc v3.22.0, SQLite driver v1.64.0,
   oapi-codegen runtime v1.10.0, `golang.org/x/mod` and `sys`.
+- In settings, one key of `machine.nodeAnnotations`, `features.imageCache` or
+  `baseRuntimeSpecOverrides` can be removed (`!remove`) while a machine keeps
+  others. Before, the removal read `invalid`, as of a field Talos keeps, and
+  the machine took no apply of that configuration.
 
 ### Upgrade notes
 

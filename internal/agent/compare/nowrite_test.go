@@ -78,6 +78,7 @@ var compareCalls = map[string]string{
 	"github.com/minosfleet/minosd/internal/intent.SettingsOwned":                      "the fields settings never carry, a table",
 	"github.com/minosfleet/minosd/internal/talosbase.Compile":                         "reads a settings text in memory",
 	"github.com/minosfleet/minosd/internal/talosbase.Render":                          "patches a configuration in memory",
+	"github.com/minosfleet/minosd/internal/talosbase.RenderInTurn":                    "patches a configuration in memory",
 	"github.com/minosfleet/minosd/internal/talosbase.Equal":                           "compares two configurations in memory",
 	"github.com/minosfleet/minosd/internal/talosbase.Diffs":                           "compares two configurations in memory",
 	"github.com/minosfleet/minosd/internal/intent.CheckSettings":                      "checks a settings text in memory",
