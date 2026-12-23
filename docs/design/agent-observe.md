@@ -175,7 +175,7 @@ not on the reviewed list:
 The agent sends them in clear only to a hub whose session says it takes
 them; a hub of an earlier release would refuse the chunk, and is sent their
 digests. The names of `RegistryAuthConfig` and `RegistryTLSConfig` stay
-digests: those documents exist to carry a secret.
+digests: those documents may carry a secret.
 
 The fields that select a document's type are closed in this way because
 Talos does not check all of them: the `version` of the legacy document can

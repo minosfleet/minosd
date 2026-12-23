@@ -31,9 +31,10 @@ Each release upgrades in place from the previous one. Every version has
 - A settings text with a document kind Talos does not know is refused also when
   the document holds its header alone or only removes. Before, it was saved, and
   no machine it reached was compared again.
-- A zero or an empty list in the settings (`mtu: 0`) over a value the machine holds no longer
-  stops the comparison of that machine: it goes back to Talos's default, and
-  the apply says so. An agent of an earlier release needs no update for it.
+- A zero or an empty list in the settings (`mtu: 0`) over a value the machine
+  holds no longer stops the comparison of that machine: it goes back to Talos's
+  default, and the apply says so. An agent of an earlier release needs no
+  update for it.
 - A machine the agent could not compare with the configuration says why and
   since when (`notCompared` in its report), and an apply refused for it names
   the machine and the reason. A cluster counts the machines where waiting does
@@ -45,8 +46,9 @@ Each release upgrades in place from the previous one. Every version has
   a mirror's `skipFallback`, flannel's `kubeNetworkPoliciesEnabled`, the TPM key's
   `checkSecurebootStatusOnEnroll`. It differs, and an apply writes it.
 - A private registry's CA and `insecureSkipVerify` (`RegistryTLSConfig`) can be
-  set in an intent of patches. Only `clientIdentity.key` is refused as a secret,
-  by its path; before, the whole document was.
+  set in an intent of patches. Only a value of `clientIdentity.key` is refused
+  as a secret; before, the whole document was. Talos takes a client certificate
+  only with its key, so in an intent of patches it stays with `talosctl`.
 
 ### Upgrade notes
 
