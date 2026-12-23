@@ -88,7 +88,7 @@ func (r *run) plan(ctx context.Context, t Talos) (*entry, Reason) {
 			tag, why = e.version(ctx, t, en.addr)
 			return why
 		}, ReasonUnreachable, ReasonVersionUnknown); why != "" {
-			return en, r.calledOffOr(ctx, why)
+			return en, why
 		}
 		en.from = tag
 		if en.step.FromVersion == "" {
@@ -185,7 +185,7 @@ func (r *run) kubernetes(ctx context.Context, t Talos, tv *compatibility.TalosVe
 			image, err = t.KubeletImage(rctx, en.addr)
 			return err
 		}); err != nil {
-			return en, r.calledOffOr(ctx, ReasonK8sUnknown)
+			return en, ReasonK8sUnknown
 		}
 		if why := supported(image); why != "" {
 			return en, why
@@ -200,7 +200,7 @@ func (r *run) kubernetes(ctx context.Context, t Talos, tv *compatibility.TalosVe
 			pods, err = t.StaticPodStatuses(rctx, en.addr)
 			return err
 		}); err != nil {
-			return en, r.calledOffOr(ctx, ReasonK8sUnknown)
+			return en, ReasonK8sUnknown
 		}
 		for _, prefix := range controlPlanePods {
 			found := false
@@ -233,7 +233,7 @@ func (r *run) installers(ctx context.Context, t Talos, work []*entry) (*entry, R
 		// A named schematic is read and checked once, before any machine:
 		// official system extensions only.
 		if why := r.namedSchematic(ctx); why != "" {
-			return nil, r.calledOffOr(ctx, why)
+			return nil, why
 		}
 	}
 	byRepo := map[string]*installer{}
@@ -246,7 +246,7 @@ func (r *run) installers(ctx context.Context, t Talos, work []*entry) (*entry, R
 			src, err = t.Source(rctx, en.addr, en.from)
 			return err
 		}); err != nil {
-			return en, r.calledOffOr(ctx, ReasonUnreachable)
+			return en, ReasonUnreachable
 		}
 		own, why := ownSchematic(src)
 		switch named := r.req.Schematic; {
@@ -270,7 +270,7 @@ func (r *run) installers(ctx context.Context, t Talos, work []*entry) (*entry, R
 			// with the acknowledgement. Ids name content, so the public
 			// factory's text of the id is the machine's schematic also when
 			// another factory built its image; one it does not have refuses.
-			return en, r.calledOffOr(ctx, ownRead[own])
+			return en, ownRead[own]
 		case (why != "" || own != named) && !r.req.SchematicOverride:
 			// The named schematic is not the machine's own (or the
 			// machine's own cannot be named): its extensions change, which
@@ -295,7 +295,7 @@ func (r *run) installers(ctx context.Context, t Talos, work []*entry) (*entry, R
 			inst, why = r.verified(ctx, repo, src.Platform+"-installer/"+src.Schematic)
 			return why
 		}, ReasonRegistry); why != "" {
-			return en, r.calledOffOr(ctx, why)
+			return en, why
 		}
 		byRepo[repo], en.inst = inst, inst
 	}

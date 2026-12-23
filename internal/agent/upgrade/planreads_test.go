@@ -54,7 +54,7 @@ func (m missing) Source(ctx context.Context, node, version string) (Source, erro
 }
 
 func (m missing) Schematic(ctx context.Context, id string) ([]byte, error) {
-	if m.miss("schematic") {
+	if m.miss("schematic") || id != other && m.miss("own schematic") {
 		return nil, ErrRegistryUnreachable
 	}
 	return m.fr.Schematic(ctx, id)
@@ -74,27 +74,52 @@ func (m missing) Bundles(ctx context.Context, repo, d string, n int) ([][]byte, 
 	return m.fr.Bundles(ctx, repo, d, n)
 }
 
+// missingConfigs is the fake configurations with the same misses.
+type missingConfigs struct {
+	tc
+	m missing
+}
+
+func (c missingConfigs) Active(ctx context.Context, node string) ([]byte, error) {
+	if c.m.miss("configuration") {
+		return nil, errFake
+	}
+	return c.tc.Active(ctx, node)
+}
+
 // A read of the plan that Talos or the factory missed once is made again;
 // one missed all through ReadRetry refuses the request, and nothing changes.
 // A call-off ends the wait as canceled.
 func TestThePlansReadsAreMadeAgain(t *testing.T) {
 	for kind, why := range map[string]Reason{
 		"version": ReasonUnreachable, "kubelet": ReasonK8sUnknown, "static pods": ReasonK8sUnknown,
-		"source": ReasonUnreachable, "schematic": ReasonRegistry, "installer": ReasonRegistry, "signature": ReasonRegistry,
+		"source": ReasonUnreachable, "schematic": ReasonRegistry, "own schematic": ReasonRegistry,
+		"configuration": ReasonConfigUnread, "installer": ReasonRegistry, "signature": ReasonRegistry,
 	} {
 		run := func(misses int, sleep func(cancel func())) (*cluster, Report, int) {
 			c := newCluster(1, 1)
 			left := misses
 			m := missing{ft: ft{c}, fr: fr{c}, kind: kind, left: &left}
 			r := req()
-			if kind == "schematic" {
+			switch kind {
+			case "schematic":
 				r.Schematic = c.m("10.0.1.10").src.Schematic
+			case "own schematic":
+				// The named one takes the place of the machines' own.
+				r.Schematic, r.SchematicOverride = other, true
+				for _, m := range c.machines {
+					m.src.Schematic = empty
+				}
 			}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			rep := engine(t, c, "10.0.1.10", func(cfg *Config) {
 				cfg.Open = func(context.Context) (Talos, error) { return m, nil }
 				cfg.Registry = m
+				cfg.OpenConfigs = func(context.Context) (Configs, error) { return missingConfigs{tc{fc{c}}, m}, nil }
+				if kind == "own schematic" {
+					cfg.Verifier = namedVerifier{c, other, new([]string)}
+				}
 				if sleep != nil {
 					cfg.Sleep = func(ctx context.Context, d time.Duration) error { sleep(cancel); return c.sleep(ctx, d) }
 				}

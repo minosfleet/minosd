@@ -79,8 +79,8 @@ Each release upgrades in place from the previous one. Every version has
   (`noEarlierVersion`), and after a second import a revert went past it, to the
   version applied before. It holds for imports saved from this release on.
 - One missed read of a machine, or of the image factory, no longer refuses a
-  Talos upgrade: the plan reads again for up to a minute, as a Kubernetes
-  upgrade's does.
+  Talos upgrade: the plan makes such a read again for up to a minute, as a
+  Kubernetes upgrade's does. A request canceled meanwhile ends as canceled.
 
 ### Dependencies
 

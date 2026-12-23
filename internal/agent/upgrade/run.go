@@ -271,7 +271,8 @@ func (e *Engine) Run(ctx context.Context, req Request, ctl Control) (rep Report)
 	}
 	defer pt.Close() //nolint:errcheck // a reader that does not close has nothing to lose
 	if en, why := r.plan(ctx, pt); why != "" {
-		return r.refuse(en, why)
+		// A read ended by a call-off says so, whichever read it was.
+		return r.refuse(en, r.calledOffOr(ctx, why))
 	}
 	r.report()
 	return r.execute(ctx)
