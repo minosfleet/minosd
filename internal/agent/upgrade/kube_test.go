@@ -798,3 +798,58 @@ func TestAnUnsetKubeProxyIsSetAsTalosctlSetsIt(t *testing.T) {
 		}
 	})
 }
+
+// A machine that kept nothing since its boot first keeps what it runs, so
+// that a try Talos took back does not shut it for the next request; one
+// that kept something is only tried.
+func TestKubernetesTryTakenBackAfterABootLeavesTheMachineOpen(t *testing.T) {
+	c := newKubeCluster(1, 1, k8sFrom)
+	w := c.m("10.0.1.10")
+	w.kc.stored, w.kc.version, w.kc.noHeartbeat = nil, 1, true
+	was := maps.Clone(w.kc.active)
+	rep := kubeEngine(t, c, "10.0.0.10").Run(context.Background(), kreq(k8sTo), Control{})
+	if got := states(rep)["10.0.1.10"]; got != "failed/tryRolledBack" {
+		t.Fatalf("the worker's kubelet gives no heartbeat, and it ended %q", got)
+	}
+	if !maps.Equal(w.kc.stored, was) {
+		t.Fatalf("the worker does not keep what it ran before the try: %v", w.kc.stored)
+	}
+	w.kc.noHeartbeat = false
+	rep = kubeEngine(t, c, "10.0.0.10").Run(context.Background(), kreq(k8sTo), Control{})
+	if rep.End != "" || states(rep)["10.0.1.10"] != "done/" {
+		t.Fatalf("the next request: end %q, %v", rep.End, states(rep))
+	}
+	keeps := 0
+	for _, wr := range c.writes {
+		if wr == "keep 10.0.1.10" {
+			keeps++
+		}
+	}
+	if keeps != 2 {
+		t.Errorf("the worker was kept %d times, want what it ran and the change: %v", keeps, c.writes)
+	}
+}
+
+// Before the first try after a boot nothing is kept over a configuration
+// that changed, and a machine that does not take what it runs is tried all
+// the same.
+func TestKubernetesKeepsWhatAMachineRunsOnlyUnchanged(t *testing.T) {
+	c := newKubeCluster(1, 1, k8sFrom)
+	w := c.m("10.0.1.10")
+	w.kc.stored, w.kc.version, w.kc.locked = nil, 1, 100
+	rep := kubeEngine(t, c, "10.0.0.10").Run(context.Background(), kreq(k8sTo), Control{})
+	if got := states(rep)["10.0.1.10"]; got != "failed/configLocked" {
+		t.Errorf("Talos stays busy, and the worker ended %q", got)
+	}
+	if slices.Contains(c.tries(), "10.0.1.10 kubelet") {
+		t.Errorf("tried on a machine that stays busy: %v", c.writes)
+	}
+
+	c = newKubeCluster(1, 1, k8sFrom)
+	w = c.m("10.0.1.10")
+	w.kc.stored, w.kc.version, w.kc.keepRefused = nil, 1, true
+	rep = kubeEngine(t, c, "10.0.0.10").Run(context.Background(), kreq(k8sTo), Control{})
+	if !slices.Contains(c.tries(), "10.0.1.10 kubelet") {
+		t.Errorf("not tried after what it runs was refused: %v, %v", states(rep), c.writes)
+	}
+}

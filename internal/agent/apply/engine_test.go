@@ -409,7 +409,7 @@ func TestTheOwnersPendingTryIsRefused(t *testing.T) {
 	c := newCluster(t, "1.13", "worker", "worker")
 	n := c.byHost("worker-b")
 	n.active = patched(t, n.active, "machine:\n  nodeAnnotations:\n    owners-try: \"1\"\n")
-	n.activeVersion = 2 // the try, the first apply since the boot
+	n.keptRes, n.activeVersion = false, 2 // the try, the first apply since the boot
 	r, _ := run(t, c, "1.13")
 	wantOutcome(t, c, r, "worker-a skipped halted", "worker-b refused tryPending")
 	wantApplies(t, c)
@@ -427,13 +427,15 @@ func TestTheOwnersPendingTryIsRefused(t *testing.T) {
 // that keeps, or a boot.
 func TestATryThatRolledBackSinceTheBootStillRefuses(t *testing.T) {
 	c := newCluster(t, "1.13", "worker")
-	c.byHost("worker-a").activeVersion = 3
+	n := c.byHost("worker-a")
+	n.keptRes, n.activeVersion = false, 3
 	r, _ := run(t, c, "1.13")
 	wantOutcome(t, c, r, "worker-a refused tryPending")
+	wantApplies(t, c)
 
 	// A machine that kept an apply since its boot is judged by it.
 	c = newCluster(t, "1.13", "worker")
-	n := c.byHost("worker-a")
+	n = c.byHost("worker-a")
 	n.keptRes, n.activeVersion = true, 7
 	r, _ = run(t, c, "1.13")
 	wantOutcome(t, c, r, "worker-a confirmed")
@@ -480,18 +482,85 @@ func TestTheAgentsOwnSightIsAGate(t *testing.T) {
 	}
 }
 
-// The engine's own try, left unconfirmed by a rollout that was called off,
-// holds the intent already; a second rollout refuses it as pending, not
-// as met.
-func TestTheEnginesOwnUnconfirmedTryIsPendingToTheNextRollout(t *testing.T) {
-	c := newCluster(t, "1.13", "worker")
-	ctx, cancel := context.WithCancel(context.Background())
-	c.cancel, c.cancelAt = cancel, 1
-	r := c.engine(t, &events{}, nil).Run(ctx, leaves(t, labels["1.13"]))
-	wantOutcome(t, c, r, "worker-a rolledBack canceled")
-	r, _ = run(t, c, "1.13")
-	wantOutcome(t, c, r, "worker-a refused tryPending")
-	wantApplies(t, c, "worker-a try")
+// A machine that kept nothing since its boot first keeps what it runs, so
+// that a try called off, or one whose gates fail, does not shut it for the
+// rollouts after it.
+func TestATryTakenBackAfterABootLeavesTheMachineOpen(t *testing.T) {
+	for name, c := range map[string]struct {
+		cp   bool
+		stop func(c *cluster, cancel func())
+		want string
+	}{
+		"called off":             {stop: func(c *cluster, cancel func()) { c.cancel, c.cancelAt = cancel, 2 }, want: "rolledBack canceled"},
+		"its gates fail":         {stop: func(c *cluster, _ func()) { c.apiDown = true }, want: "rolledBack gatesFailed"},
+		"a control plane's gate": {cp: true, stop: func(c *cluster, _ func()) { c.apiDown = true }, want: "rolledBack gatesFailed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			kind, host := "worker", "worker-a"
+			if c.cp {
+				kind, host = "cp", "cp-a"
+			}
+			cl := newCluster(t, "1.13", kind)
+			n := cl.byHost(host)
+			n.booted()
+			was := n.active
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			c.stop(cl, cancel)
+			r := cl.engine(t, &events{}, nil).Run(ctx, leaves(t, labels["1.13"]))
+			wantOutcome(t, cl, r, host+" "+c.want)
+			if !n.keptRes || !bytes.Equal(n.stored, was) {
+				t.Error("the machine does not keep what it ran before the try")
+			}
+			cl.cancelAt, cl.apiDown = 0, false
+			r, _ = run(t, cl, "1.13")
+			wantOutcome(t, cl, r, host+" confirmed")
+			wantApplies(t, cl, host+" no-reboot", host+" try", host+" try", host+" no-reboot")
+		})
+	}
+}
+
+// What a machine runs is kept before its first try after a boot only when
+// it is known that nothing is pending and nothing changed; one that cannot
+// take it is tried as before.
+func TestAMachineKeepsWhatItRunsOnlyWhenNothingIsPending(t *testing.T) {
+	for name, c := range map[string]struct {
+		set     func(c *cluster, n *fnode)
+		want    string
+		applies []string
+	}{
+		"Talos is busy once": {func(_ *cluster, n *fnode) { n.lockAnswers = 1 }, "confirmed",
+			[]string{"no-reboot", "no-reboot", "try", "no-reboot"}},
+		"Talos stays busy": {func(_ *cluster, n *fnode) { n.lockAnswers = 100 }, "refused applyLocked",
+			[]string{"no-reboot", "no-reboot", "no-reboot", "no-reboot"}},
+		"the owner's try begins while Talos is busy": {func(c *cluster, n *fnode) {
+			n.lockAnswers = 1
+			c.clock.onSleep = func() { n.active, n.activeVersion = n.other, 2 }
+		}, "refused tryPending", []string{"no-reboot"}},
+		"Talos refuses what the machine runs, and what is tried": {func(c *cluster, n *fnode) {
+			n.applyErr, n.applyErrMode = c.talosErr(), ModeNoReboot
+		}, "rolledBack confirmFailed", []string{"no-reboot", "try", "no-reboot"}},
+		"its answer is lost": {func(c *cluster, n *fnode) {
+			n.applyErr, n.applyErrMode, n.appliedAnyway = c.talosErr(), ModeNoReboot, true
+		}, "failed rollbackNotSeen", []string{"no-reboot", "try", "no-reboot"}},
+		// Reads: plan, base, again, before it is kept, after it.
+		"another's configuration right after": {func(_ *cluster, n *fnode) { n.changeOnRead = 5 }, "refused changedSincePatched",
+			[]string{"no-reboot"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cl := newCluster(t, "1.13", "worker")
+			n := cl.byHost("worker-a")
+			n.booted()
+			c.set(cl, n)
+			r, _ := run(t, cl, "1.13")
+			wantOutcome(t, cl, r, "worker-a "+c.want)
+			want := make([]string, 0, len(c.applies))
+			for _, a := range c.applies {
+				want = append(want, "worker-a "+a)
+			}
+			wantApplies(t, cl, want...)
+		})
+	}
 }
 
 // After a lock answer the configuration is read and built again: a change
