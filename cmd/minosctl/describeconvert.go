@@ -137,6 +137,10 @@ func runDescribeConvert(ctx context.Context, args []string, stdout, stderr io.Wr
 			fmt.Fprintf(stdout, "%s: not in the description, its configuration was not read (%s): once pushed, minosd manages it no longer\n", name(m.MachineId), printable(why))
 		}
 	}
+	// Without an intent nothing was asked of the machines.
+	if ex.IntentVersion == nil {
+		differ = nil
+	}
 	for _, l := range differ {
 		fmt.Fprintf(stdout, "%s: the files hold what the machine runs, not what was asked of it\n", l)
 	}
