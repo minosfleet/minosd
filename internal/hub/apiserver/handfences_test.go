@@ -2,11 +2,13 @@ package apiserver
 
 import (
 	"database/sql"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
+	"github.com/minosfleet/minosd/internal/link/content"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/store"
 )
@@ -171,6 +173,9 @@ func TestAnApplyIsGivenOnlyThroughItsFences(t *testing.T) {
 		"sent in another session": {epoch: 2, state: server.ApplyFailed, reason: server.ApplyReasonAgentLost, request: func(r *store.ApplyRequest) {
 			r.State, r.SentAt, r.SentEpoch = string(server.ApplySent), sql.NullInt64{Int64: r.CreatedAt, Valid: true}, sql.NullInt64{Int64: 1, Valid: true}
 		}},
+		"sent, the store names no session": {epoch: 1, state: server.ApplyFailed, reason: server.ApplyReasonAgentLost, request: func(r *store.ApplyRequest) {
+			r.State, r.SentAt = string(server.ApplySent), sql.NullInt64{Int64: r.CreatedAt, Valid: true}
+		}},
 		"canceled after it was sent": {epoch: 1, state: server.ApplyCanceled, reason: server.ApplyReasonCanceled, request: func(r *store.ApplyRequest) {
 			r.State, r.SentAt, r.SentEpoch = string(server.ApplySent), sql.NullInt64{Int64: r.CreatedAt, Valid: true}, sql.NullInt64{Int64: 1, Valid: true}
 			r.CancelRequested = true
@@ -228,6 +233,57 @@ func TestAnApplyIsGivenOnlyThroughItsFences(t *testing.T) {
 				t.Errorf("the request is %s %q, want %s %q", after.State, after.Reason.String, want, tc.reason)
 			}
 		})
+	}
+}
+
+// A report of an apply is taken for a request of the agent's own cluster that
+// was given to an agent, and it stops the run once the intent it applies is no
+// longer the cluster's.
+func TestAReportOfAnApplyIsOfARequestThatStands(t *testing.T) {
+	f := newUpdFixture(t)
+	f.write(func(q store.Queries) error {
+		if err := q.InsertCluster(f.ctx, store.Cluster{ID: "cl-2", Name: "two", Etag: "e", CreatedAt: 1, AttachmentState: "connected"}); err != nil {
+			return err
+		}
+		return q.InsertApplyRequest(f.ctx, store.ApplyRequest{ID: fenceApply, ClusterID: "cl-1", IntentVersion: 1, IntentDigest: intent.Digest(updText),
+			State: string(server.ApplyPending), RequestedByKind: "anonymous", CreatedAt: store.Micros(f.clock), UpdatedAt: store.Micros(f.clock), Machines: "[]"})
+	})
+	report := func(clusterID string) (known, stop bool, state string, err error) {
+		err = f.db.Write(f.ctx, func(q store.Queries) error {
+			known, stop, _, err = (&ApplyLink{}).Progress(f.ctx, q, clusterID, &linkv1alpha1.ApplyProgressRequest{Epoch: 1, Stream: "s", Request: fenceApply,
+				Phase:    linkv1alpha1.ApplyPhase_APPLY_PHASE_RUNNING,
+				Machines: []*linkv1alpha1.MachineStep{{Machine: "10.5.0.2", ControlPlane: true, State: "applying", StartedMicros: store.Micros(f.clock)}}}, f.clock)
+			return err
+		})
+		f.write(func(q store.Queries) error {
+			r, err := q.GetApplyRequest(f.ctx, fenceApply)
+			state = r.State
+			return err
+		})
+		return known, stop, state, err
+	}
+	if _, _, state, err := report("cl-1"); !errors.Is(err, content.ErrRefused) || state != string(server.ApplyPending) {
+		t.Errorf("a report of a request never given: %v, the request %s; want a refusal and pending", err, state)
+	}
+	f.write(func(q store.Queries) error {
+		o, _, err := (&ApplyLink{}).Offer(f.ctx, q, "cl-1", 1, f.clock)
+		if o == nil {
+			t.Error("not given")
+		}
+		return err
+	})
+	if known, _, state, err := report("cl-2"); err != nil || known || state != string(server.ApplySent) {
+		t.Errorf("a report by another cluster's agent: known %v, %v, the request %s; want it unknown and sent", known, err, state)
+	}
+	if known, stop, state, err := report("cl-1"); err != nil || !known || stop || state != string(server.ApplyRunning) {
+		t.Fatalf("the report: known %v, stop %v, %v, the request %s", known, stop, err, state)
+	}
+	f.write(func(q store.Queries) error {
+		text := updText + "# saved again\n"
+		return q.PutClusterIntent(f.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: 2, Digest: intent.Digest(text), SavedByKind: "anonymous", Etag: "f"})
+	})
+	if known, stop, _, err := report("cl-1"); err != nil || !known || !stop {
+		t.Errorf("the report after another save: known %v, stop %v, %v; want it stopped", known, stop, err)
 	}
 }
 
