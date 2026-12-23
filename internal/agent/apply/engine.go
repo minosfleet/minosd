@@ -1375,6 +1375,66 @@ func (e *Engine) pending(ctx context.Context, t Talos, node string, active []byt
 	return ""
 }
 
+// keepRunning gives a machine that kept nothing since its boot a kept
+// configuration, right before the first try after the boot: exactly the one
+// it runs, which is the one it keeps on its disk, so no value changes.
+// Without it a try that Talos takes back leaves the machine with no kept
+// configuration and an active one past bootVersion, which nothing tells
+// from a try still pending: every later rollout would be refused until a
+// boot or an apply by hand (pending).
+//
+// It is sent only where pending proves that no try is pending, read again
+// before each send: an apply that keeps ends a try of the owner's for good.
+// A machine that did not take it is tried all the same, as one that did not
+// need it: the try decides.
+func (e *Engine) keepRunning(ctx context.Context, t Talos, node string, before []byte) Reason {
+	kept, ok := e.keptSinceBoot(ctx, t, node)
+	switch {
+	case !ok:
+		return ReasonUnreachable
+	case kept:
+		return ""
+	}
+	wait := e.cfg.LockBackoff
+	for try := 0; ; try++ {
+		if why := e.pending(ctx, t, node, before); why != "" {
+			return why
+		}
+		now, why := e.read(ctx, t, node)
+		switch {
+		case why != "":
+			return why
+		case !sameConfig(now, before):
+			return ReasonChanged
+		}
+		err := e.send(ctx, t, node, before, ModeNoReboot, timing{})
+		if errors.Is(err, ErrLocked) {
+			if try >= e.cfg.LockRetries {
+				return ReasonLocked
+			}
+			if err := e.cfg.Sleep(ctx, wait); err != nil {
+				return ReasonCanceled
+			}
+			wait *= 2
+			continue
+		}
+		if err != nil {
+			e.cfg.Log.Warn("agent: apply: the machine did not take the configuration it runs as the one it keeps; it is tried all the same", "machine", node)
+		} else {
+			e.cfg.Log.Info("agent: apply: the machine kept nothing since its boot; it now keeps the configuration it runs", "machine", node)
+		}
+		break
+	}
+	now, why := e.read(ctx, t, node)
+	switch {
+	case why != "":
+		return why
+	case !sameConfig(now, before):
+		return ReasonChanged
+	}
+	return ""
+}
+
 // bootVersion is the version a machine's active MachineConfig resource has
 // after a boot, before any apply.
 const bootVersion = 1
@@ -1579,6 +1639,9 @@ func (e *Engine) machine(ctx context.Context, tg target, cps []target, w want, p
 			e.cfg.Log.Warn("agent: apply: no new connection reaches the machine's Talos or kubelet before the try; a change that may cut the network is not tried",
 				"machine", tg.addr)
 			return refuse(StepChecksBefore, ReasonNotHealthy)
+		}
+		if why := e.keepRunning(ctx, t, tg.addr, before); why != "" {
+			return refuse(StepReadAgain, why)
 		}
 		// The static pods the change restarts are counted only once their
 		// status changed after the try.

@@ -122,16 +122,39 @@ func TestATakeoverWithoutTheTrysTimeWaitsForItsWindow(t *testing.T) {
 	}
 }
 
-// Without a kept configuration a try that went back since the boot reads
-// as pending: the takeover runs the machine as any rollout does, and that
+// Without a kept configuration (the run taken over was of an agent that did
+// not keep one before its try) a try that went back since the boot reads as
+// pending: the takeover runs the machine as any rollout does, and that
 // refuses it.
 func TestATakeoverOfATryGoneBackSinceTheBootRefusesAsAnyRollout(t *testing.T) {
 	c := newCluster(t, "1.13", "worker")
 	_, last := abandonedAt(t, c, 1)
+	c.byHost("worker-a").keptRes = false
 	c.clock.Sleep(context.Background(), 2*time.Hour) //nolint:errcheck // the test's clock
 	r := takenOver(t, c, last)
 	wantOutcome(t, c, r, "worker-a refused tryPending")
 	wantApplies(t, c, "worker-a try")
+}
+
+// A run lost at any point after a boot is taken over to its end: the
+// machine keeps what it ran before the first try.
+func TestATakeoverAfterABoot(t *testing.T) {
+	for at, want := range map[int][]string{
+		1: {"worker-a no-reboot", "worker-a try", "worker-a no-reboot"},
+		2: {"worker-a no-reboot", "worker-a try", "worker-a try", "worker-a no-reboot"},
+	} {
+		c := newCluster(t, "1.13", "worker")
+		c.byHost("worker-a").booted()
+		_, last := abandonedAt(t, c, at)
+		if last[0].State == Refused && last[0].Reason == ReasonCanceled {
+			// Lost before its try: the hub's last report still says pending.
+			last[0] = MachineResult{Machine: last[0].Machine, State: Pending}
+		}
+		c.clock.Sleep(context.Background(), 2*time.Hour) //nolint:errcheck // the test's clock
+		r := takenOver(t, c, last)
+		wantOutcome(t, c, r, "worker-a confirmed")
+		wantApplies(t, c, want...)
+	}
 }
 
 // A last report that shows a machine ended otherwise (the run taken over
@@ -881,9 +904,7 @@ func TestATryLeftToItsWindowOnAMachineThatKeptNothingSinceItsBoot(t *testing.T) 
 			c := newCluster(t, "1.13", "worker")
 			_, last := abandonedAt(t, c, 1)
 			n := c.byHost("worker-a")
-			if n.keptRes {
-				t.Fatal("the machine keeps a configuration already")
-			}
+			n.keptRes = false // an agent before keepRunning, after a boot
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()
 			e := c.engineWith(t, &events{}, func(cfg *Config) {
@@ -1004,6 +1025,7 @@ func TestAKeepOnAMachineThatKeptNothingSinceItsBoot(t *testing.T) {
 			n := c.byHost("worker-a")
 			was := n.active
 			_, last := abandonedAt(t, c, 1)
+			n.keptRes = false // an agent before keepRunning, after a boot
 			gone := false
 			e := c.engineWith(t, &events{}, func(cfg *Config) {
 				long(cfg)

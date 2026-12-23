@@ -20,6 +20,8 @@ import (
 type clock struct {
 	mu  sync.Mutex
 	now time.Time
+	// onSleep, when set, is what happens in the cluster during a sleep.
+	onSleep func()
 }
 
 func (c *clock) Now() time.Time {
@@ -31,6 +33,9 @@ func (c *clock) Now() time.Time {
 func (c *clock) Sleep(ctx context.Context, d time.Duration) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if c.onSleep != nil {
+		c.onSleep()
 	}
 	c.mu.Lock()
 	c.now = c.now.Add(d)
@@ -84,7 +89,8 @@ type fnode struct {
 	podVersion  uint64
 	// The resources of the configuration: the kept one exists only after
 	// an apply that keeps (none after a boot); the active one's version is
-	// 1 after a boot and grows with every apply and rollback.
+	// 1 after a boot and grows with every apply and rollback. A machine of
+	// the fake kept an apply since its boot, unless booted says otherwise.
 	keptRes       bool
 	activeVersion uint64
 	changeOnRead  int    // the configuration changes at this read (1-based)
@@ -273,6 +279,10 @@ func (f *fake) node(addr string) (*fnode, error) {
 	}
 	return n, nil
 }
+
+// booted is the machine right after a boot: Talos has no resource of a kept
+// configuration, and the active one is at its first version.
+func (n *fnode) booted() { n.keptRes, n.activeVersion = false, bootVersion }
 
 func (f *fake) deaf(n *fnode) bool { return n.deafAfterTry && !n.tryUntil.IsZero() }
 
@@ -642,7 +652,7 @@ func newCluster(t *testing.T, line string, kinds ...string) *cluster {
 			host = "cp-" + string(rune('a'+i))
 		}
 		raw := genConfig(t, line, cp)
-		c.nodes[addr] = &fnode{addr: addr, hostname: host, tag: tags[line], cp: cp, active: raw, stored: raw, podVersion: 7, activeVersion: 1,
+		c.nodes[addr] = &fnode{addr: addr, hostname: host, tag: tags[line], cp: cp, active: raw, stored: raw, podVersion: 7, keptRes: true, activeVersion: 2,
 			other: patched(t, raw, "machine:\n  nodeAnnotations:\n    by-another: \"1\"\n")}
 		c.order = append(c.order, addr)
 		c.was[addr] = raw

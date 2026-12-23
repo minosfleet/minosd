@@ -13,6 +13,10 @@ package apply
 //     of it (a hash per path), and of the Kubernetes nodes' labels and
 //     annotations. It creates the namespace minosd-system for the Events,
 //     and refuses to run when it exists already (an attached cluster).
+//     The worker is rebooted, so that it has no kept configuration
+//     resource, and a rollout to it alone is called off under its try: the
+//     try must go back and the worker must keep what it ran, or every later
+//     rollout would refuse it as pending.
 //  2. A harmless intent (one node label): every machine must end confirmed,
 //     the label must reach the Kubernetes nodes, and an Event must stand
 //     for each step.
@@ -57,8 +61,11 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 
+	"github.com/siderolabs/talos/pkg/machinery/client"
+
 	"github.com/minosfleet/minosd/internal/agent/nodes"
 	"github.com/minosfleet/minosd/internal/agent/readyz"
+	"github.com/minosfleet/minosd/internal/intent"
 )
 
 func TestStandApply(t *testing.T) {
@@ -191,10 +198,24 @@ func standApply(t *testing.T, dir, line string) {
 			workers = append(workers, addr)
 		}
 	}
-	// A machine without a kept configuration resource (after a boot) and
-	// with any apply since is refused as pending, rightly: the stand's own
+	if len(workers) == 0 || len(secrets) < 4 {
+		t.Fatalf("%d workers and %d secrets found: not a stand this test was written for", len(workers), len(secrets))
+	}
+	worker := workers[0]
+	standReboot(t, ctx, cs, talosconfig, name, worker)
+	if _, found, err := tc.StoredConfig(ctx, worker); err != nil || found {
+		t.Fatalf("%s: a kept configuration after its reboot: %v, %v; want none", worker, found, err)
+	}
+	if v, err := tc.ActiveVersion(ctx, worker); err != nil || v != bootVersion {
+		t.Fatalf("%s: its active configuration is at version %d after its reboot (%v), want %d", worker, v, err, bootVersion)
+	}
+	// Another machine without a kept configuration resource and with an
+	// apply since its boot is refused as pending, rightly: the stand's own
 	// configuration is applied to keep it, which changes nothing in it.
 	for addr, raw := range original {
+		if v, err := tc.ActiveVersion(ctx, addr); err == nil && v == bootVersion {
+			continue
+		}
 		_, found, err := tc.StoredConfig(ctx, addr)
 		if err != nil {
 			t.Fatalf("%s: the kept configuration cannot be read", addr)
@@ -207,9 +228,6 @@ func standApply(t *testing.T, dir, line string) {
 		}
 	}
 	_ = tc.Close()
-	if len(workers) == 0 || len(secrets) < 4 {
-		t.Fatalf("%d workers and %d secrets found: not a stand this test was written for", len(workers), len(secrets))
-	}
 	nodesBefore := nodesHash(t, cs)
 	t.Logf("nodes' labels and annotations: %s", nodesBefore)
 
@@ -279,9 +297,29 @@ func standApply(t *testing.T, dir, line string) {
 		t.Logf("%s: %s", what, took.Round(time.Second))
 	}
 
-	// 2. The harmless intent.
+	// 1, its end: a rollout to the rebooted worker called off under its try.
 	start := time.Now()
-	r := newEngine().Run(ctx, leaves(t, labels[line]))
+	r := standCalledOff(t, ctx, open, newEngine(), leaves(t, labels[line]), worker)
+	say("called off", r, time.Since(start))
+	for _, m := range r.Machines {
+		if m.Machine == worker && (m.State != RolledBack || m.Reason != ReasonCanceled) {
+			t.Errorf("called off: the worker ended %s %s, want rolledBack canceled", m.State, m.Reason)
+		}
+	}
+	tc, err = open(ctx)
+	if err != nil {
+		t.Fatal("the stand's Talos API cannot be opened")
+	}
+	if raw, found, err := tc.StoredConfig(ctx, worker); err != nil || !found {
+		t.Errorf("called off: the worker has no kept configuration (%v)", err)
+	} else if fp, all := fingerprint(t, raw); !sameFingerprint(fp, prints[worker]) {
+		t.Errorf("called off: the worker keeps %s, not what it ran before the try", all)
+	}
+	_ = tc.Close()
+
+	// 2. The harmless intent.
+	start = time.Now()
+	r = newEngine().Run(ctx, leaves(t, labels[line]))
 	say("label", r, time.Since(start))
 	for _, m := range r.Machines {
 		if m.State != Confirmed {
@@ -318,7 +356,6 @@ func standApply(t *testing.T, dir, line string) {
 
 	// The owner's try on the worker, pending: the engine refuses the
 	// worker, and its window takes the try back.
-	worker := workers[0]
 	tc, err = open(ctx)
 	if err != nil {
 		t.Fatal("the stand's Talos API cannot be opened")
@@ -403,8 +440,8 @@ func standApply(t *testing.T, dir, line string) {
 	}
 	t.Logf("Events in %s: %v", namespace, reasons)
 	// A refusal writes its Event too: the pending run's two.
-	if reasons["ApplyApplying"] != len(members)+1 || reasons["ApplyConfirmed"] != len(members) || reasons["ApplyRolledBack"] != 1 {
-		t.Errorf("Events: %v, want an Applying per try, a Confirmed per machine of the label and one RolledBack", reasons)
+	if reasons["ApplyApplying"] != len(members)+2 || reasons["ApplyConfirmed"] != len(members) || reasons["ApplyRolledBack"] != 2 {
+		t.Errorf("Events: %v, want an Applying per try, a Confirmed per machine of the label and two RolledBack", reasons)
 	}
 	found := 0
 	for _, s := range secrets {
@@ -441,6 +478,77 @@ func sameFingerprint(a, b map[string]string) bool {
 		}
 	}
 	return true
+}
+
+// standReboot reboots a machine and waits until its Node says another boot
+// and Ready.
+func standReboot(t *testing.T, ctx context.Context, cs kubernetes.Interface, talosconfig, name, addr string) {
+	t.Helper()
+	boot := func() (id string, ready bool) {
+		ns, err := cs.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+		if err != nil {
+			return "", false
+		}
+		for _, n := range ns.Items {
+			for _, a := range n.Status.Addresses {
+				if a.Type != corev1.NodeInternalIP || a.Address != addr {
+					continue
+				}
+				for _, c := range n.Status.Conditions {
+					ready = ready || c.Type == corev1.NodeReady && c.Status == corev1.ConditionTrue
+				}
+				return n.Status.NodeInfo.BootID, ready
+			}
+		}
+		return "", false
+	}
+	was, _ := boot()
+	if was == "" {
+		t.Fatalf("%s: its Node cannot be read", addr)
+	}
+	c, err := client.New(ctx, client.WithConfigFromFile(talosconfig), client.WithContextName(name))
+	if err != nil {
+		t.Fatal("no Talos client for the stand")
+	}
+	defer c.Close() //nolint:errcheck // nothing to lose
+	if err := c.Reboot(client.WithNode(ctx, addr)); err != nil {
+		t.Fatalf("%s: not rebooted", addr)
+	}
+	start := time.Now()
+	for time.Since(start) < 6*time.Minute {
+		time.Sleep(3 * time.Second)
+		if id, ready := boot(); ready && id != was {
+			t.Logf("%s rebooted: Ready after %s", addr, time.Since(start).Round(time.Second))
+			return
+		}
+	}
+	t.Fatalf("%s is not back six minutes after its reboot", addr)
+}
+
+// standCalledOff runs a rollout to one machine and calls it off once the
+// machine runs the try.
+func standCalledOff(t *testing.T, ctx context.Context, open func(context.Context) (Talos, error), e *Engine, l []intent.Leaf, addr string) Report {
+	t.Helper()
+	tc, err := open(ctx)
+	if err != nil {
+		t.Fatal("the stand's Talos API cannot be opened")
+	}
+	defer tc.Close() //nolint:errcheck // nothing to lose
+	before, err := tc.MachineConfig(ctx, addr)
+	if err != nil {
+		t.Fatalf("%s: the configuration cannot be read", addr)
+	}
+	rctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		for rctx.Err() == nil {
+			if now, err := tc.MachineConfig(rctx, addr); err == nil && !sameConfig(now, before) {
+				cancel()
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+	}()
+	return e.RunGated(rctx, l, []string{addr}, nil)
 }
 
 // restore applies every machine's configuration from the start, workers

@@ -672,6 +672,63 @@ func (e *Engine) clean(ctx context.Context, cs Configs, node string, active []by
 	return v == 1, ""
 }
 
+// keepRunning gives a machine that kept nothing since its boot a kept
+// configuration right before its first try, exactly the one it runs, so
+// that a try Talos takes back does not read as one still pending to every
+// later run (the apply engine's rule; its keepRunning says why). It is sent
+// only where no try is pending, read again before each send. A machine that
+// did not take it is tried all the same.
+func (e *Engine) keepRunning(ctx context.Context, cs Configs, node string, before []byte) Reason {
+	_, found, why := e.storedConfig(ctx, cs, node)
+	if why != "" || found {
+		return why
+	}
+	wait := e.cfg.LockBackoff
+	for try := 0; ; try++ {
+		clean, why := e.clean(ctx, cs, node, before)
+		switch {
+		case why != "":
+			return why
+		case !clean:
+			// This process's own try went back (settled): not known to be
+			// the last write, so nothing is kept for it.
+			return ""
+		}
+		if why := e.stillRuns(ctx, cs, node, before); why != "" {
+			return why
+		}
+		actx, cancel := context.WithTimeout(ctx, e.cfg.ApplyTimeout)
+		err := cs.Apply(actx, node, before, false, 0)
+		cancel()
+		if errors.Is(err, ErrConfigLocked) {
+			if try >= e.cfg.LockRetries {
+				return ReasonConfigLocked
+			}
+			if err := e.cfg.Sleep(ctx, wait); err != nil {
+				return ReasonCanceled
+			}
+			wait *= 2
+			continue
+		}
+		if err != nil {
+			e.cfg.Log.Warn("agent: upgrade: the machine did not take the configuration it runs as the one it keeps; it is tried all the same", "machine", node)
+		} else {
+			e.cfg.Log.Info("agent: upgrade: the machine kept nothing since its boot; it now keeps the configuration it runs", "machine", node)
+		}
+		return e.stillRuns(ctx, cs, node, before)
+	}
+}
+
+// stillRuns says ReasonConfigChanged of a machine that runs another
+// configuration than before.
+func (e *Engine) stillRuns(ctx context.Context, cs Configs, node string, before []byte) Reason {
+	now, why := e.activeConfig(ctx, cs, node)
+	if why == "" && !e.cfg.Images.Same(now, before) {
+		return ReasonConfigChanged
+	}
+	return why
+}
+
 // kubeMachine is one machine of a Kubernetes upgrade: true when it ends
 // done.
 func (r *run) kubeMachine(ctx context.Context, en *entry) (ok bool) {
@@ -936,6 +993,12 @@ func (r *run) change(ctx context.Context, en *entry, ch kubeChange) bool {
 		}
 		if !e.cfg.Images.Same(before, again) {
 			return r.fail(en, Failed, ReasonConfigChanged)
+		}
+		if ctx.Err() != nil || !r.live() {
+			return r.fail(en, Failed, ReasonCanceled)
+		}
+		if why := e.keepRunning(ctx, cs, en.addr, before); why != "" {
+			return r.fail(en, Failed, r.calledOffOr(ctx, why))
 		}
 		// The field is tried: the report says it, also on a re-read.
 		r.set(en, func(s *MachineStep) { s.State = ch.c.state })

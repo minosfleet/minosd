@@ -259,6 +259,7 @@ func TestATakenOverMachineIsForgottenHoweverItEnds(t *testing.T) {
 	c := newCluster(t, "1.13", "worker")
 	addr := c.byHost("worker-a").addr
 	_, last := abandonedAt(t, c, 1)
+	c.byHost("worker-a").keptRes = false // an agent before keepRunning, after a boot
 	m := &compare.Memory{}
 	p := &compare.Pass{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Memory: m,
 		Open: func(ctx context.Context) (observe.TalosReader, error) { return c.open(ctx) }}

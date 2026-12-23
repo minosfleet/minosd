@@ -22,9 +22,6 @@ func TestATakeoverOfABoundRequestJudgesItsOwnChangeAsUnbound(t *testing.T) {
 	run := func(t *testing.T, at int, bound, keptRes, lag bool) []string {
 		t.Helper()
 		c := newCluster(t, "1.13", "worker", "worker")
-		if keptRes {
-			c.byHost("worker-a").keptRes = true
-		}
 		worker := c.byHost("worker-a")
 		text, _, err := intent.ReadWhole(worker.stored)
 		if err != nil {
@@ -60,6 +57,11 @@ func TestATakeoverOfABoundRequestJudgesItsOwnChangeAsUnbound(t *testing.T) {
 		c.abandon, c.cancelAt = cancel, at
 		r := c.engineWith(t, &events{}, withKey).RunBatched(ctx, parts, nil, Batch{Acknowledged: livelist.Words, Shown: shown, Reads: reads}, nil)
 		c.abandon, c.cancelAt = nil, 0
+		if !keptRes && at == 1 {
+			// The run taken over was of an agent that did not keep what the
+			// machine ran before its first try after a boot.
+			c.byHost("worker-a").keptRes = false
+		}
 		last := make([]MachineResult, 0, len(r.Machines))
 		for _, m := range r.Machines {
 			if m.State == Failed && m.Reason == ReasonCanceled {

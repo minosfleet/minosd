@@ -102,7 +102,7 @@ func TestNothingOfAConfigurationOrOfTalosLeavesTheEngine(t *testing.T) {
 		{"pending try", func(c *cluster) {
 			n := c.byHost("worker-b")
 			n.active = patched(t0, n.active, "machine:\n  nodeAnnotations:\n    owners-try: \"1\"\n")
-			n.activeVersion = 2
+			n.keptRes, n.activeVersion = false, 2
 		}},
 		{"stale status", func(c *cluster) { c.byHost("cp-a").staleStatus = true; c.intent = bogus; c.widen = true }},
 		{"etcd member down", func(c *cluster) { c.byHost("cp-a").etcdDown = true }},

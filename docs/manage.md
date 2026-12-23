@@ -141,7 +141,8 @@ the agent in the manage mode, and the cluster's setting `apply` at
    rest one at a time or in batches (`workersAtOnce`).
 3. Each machine gets the intent patched into its running configuration
    and applied in Talos's **try** mode, which Talos reverts
-   after 2.5 minutes (5 when a control-plane component restarts).
+   after 2.5 minutes (5 when a control-plane component restarts). After
+   a boot the machine first keeps what it runs.
 4. The agent reads **health gates** until they pass three times in a row:
    machine and kubelet healthy, both taking fresh connections; on control
    planes, etcd healthy and the API server answering `/readyz`. Every
@@ -185,7 +186,7 @@ a workload passes them): workers go one at a time by default.
 no further machine; Talos takes a pending try back when its window
 ends. Silent for ten minutes: `agentLost`.
 The next session keeps a healthy machine's pending try or, when late,
-reruns it (`refused tryPending` if nothing was kept since its boot).
+reruns it.
 
 **Revert** makes a new intent version from the version the machines
 held before the apply; with none it is refused (`noEarlierVersion`).
@@ -332,7 +333,7 @@ applies only what you signed with a key the hub never holds, is planned.
 | `refused` | nothing was changed; `refusedBecause` says why |
 | `agentLost` | the hub heard nothing for ten minutes; check the cluster |
 | `rolledBack` | the try was not kept; the machine holds its old configuration |
-| `tryPending` | the machine runs a try it does not keep; apply its own configuration with `--mode no-reboot`, or reboot it |
+| `tryPending` | a try may run that is not kept; apply its own configuration with `--mode no-reboot`, or reboot it |
 | `installedNotRebooted` | new Talos installed; boots at the next reboot; `talosctl rollback --nodes NODE` sets it back |
 | `cordonKept`, `nodeReplaced` | a node may still be cordoned |
 | `rollbackUnconfirmed` | the failed image change may still be on the machine: set the image field back with `talosctl patch machineconfig` |

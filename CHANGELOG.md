@@ -11,10 +11,14 @@ Each release upgrades in place from the previous one. Every version has
   wrong type, is refused by the line and the path of that field (`unknownField`,
   `invalidValue`). Before, the hub said `notYaml` at line 1, and the console
   spoke of an anchor or a repeated key.
+- A try taken back after a reboot (a cancel, a failed gate) no longer shuts
+  the machine for every later apply and Kubernetes upgrade (`tryPending`):
+  before its first try after a boot the machine keeps what it runs.
 
 ### Upgrade notes
 
-- None.
+- A machine an earlier agent left at `tryPending` stays so until it is
+  rebooted or its own configuration is applied with `--mode no-reboot`.
 
 ## 0.2.0-alpha.21
 
