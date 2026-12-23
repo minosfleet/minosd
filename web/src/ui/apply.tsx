@@ -969,6 +969,7 @@ function Machines({
         <h2 id="mt-h">Machines</h2>
         <span className="dim">in the order they run</span>
       </div>
+      <div className="mrc">
       <table
         className="t mr"
         aria-label="Machines, in the order the agent takes them"
@@ -1071,6 +1072,12 @@ function Machines({
                             {m.machine}
                           </span>
                         )}
+                        {/* No role in the group's title: said here where the role's column has no room. */}
+                        {m.state === "notChosen" && (
+                          <span className="rl dim">
+                            {m.controlPlane ? "control plane" : "worker"}
+                          </span>
+                        )}
                       </td>
                       <td className="role">
                         {m.controlPlane ? "control plane" : "worker"}
@@ -1166,6 +1173,7 @@ function Machines({
           ))}
         </tbody>
       </table>
+      </div>
     </section>
   );
 }

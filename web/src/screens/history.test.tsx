@@ -357,6 +357,23 @@ describe("the Activity page", () => {
     expect(table.querySelectorAll("tbody > tr.ev.hl")).toHaveLength(1);
   });
 
+  it("calls a change in the time of an apply neither minosd's nor the owner's, and one of an upgrade minosd's", async () => {
+    const change = (id: string, more: object) => ({ kind: "change", id, at: now, machineId: "mc-2", paths: [{ path: "machine.nodeLabels.team", change: "changed" }], pathsLeftOut: 0, ...more });
+    shown = [
+      change("ch-31", { throughMinosd: true, applyRequestId: "ar-1" }),
+      change("ch-32", { throughMinosd: true, upgradeRequestId: "ur-1" }),
+      change("ch-33", { throughMinosd: false }),
+    ];
+    hub();
+    show("/clusters/cl-a/history?kind=change");
+    const table = await screen.findByRole("table", { name: "Activity of alpha" });
+    await waitFor(() => expect(table.querySelectorAll("tbody > tr.ev")).toHaveLength(3));
+    const rows = [...table.querySelectorAll("tbody > tr.ev")].map((r) => r.textContent ?? "");
+    expect(rows[0]).toMatch(/Changed around an apply1 path · by the apply or by hand.*Apply or by hand/);
+    expect(rows[1]).toMatch(/Changed through minosd1 path · values not shown.*Through minosd/);
+    expect(rows[2]).toMatch(/Changed by hand, not through minosd.*Not through minosd/);
+  });
+
   it("asks the hub for applies and upgrades under Requests, and a change of an upgrade links it", async () => {
     shown = [{ kind: "change", id: "ch-21", at: now, machineId: "mc-2", paths: [{ path: "KubeletConfig.image", change: "changed" }], pathsLeftOut: 0, throughMinosd: true, upgradeRequestId: "ur-1" }];
     hub();

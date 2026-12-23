@@ -13,6 +13,10 @@ Each release upgrades in place from the previous one. Every version has
   The review names the machines that would get the value for the first time. In
   the API a setting's value names its machines, the most common one too, and
   `role` when they are all the machines of one role.
+- In the console: a change seen around an apply of the same machine is called
+  that ("by the apply or by hand"), no longer "Changed through minosd": the hub
+  knows its time alone. The table of an apply's machines shows its last columns
+  on a screen 1280 wide: the role, which the groups' titles say, gives its room.
 - A request to the API with a field missing gets the field's name, and a body
   that is not JSON is told so. `minosctl token revoke ID` takes its flags after
   the id too.

@@ -40,3 +40,8 @@ changes they made ([ADR-0122](0122-upgrades-in-the-history.md)).
 
 Later: 2026-12-22: the logs of apply requests are read for the page alone;
 of the others the machines and their times.
+
+Later: 2026-12-23: the console calls a change explained by an apply alone
+"Changed around an apply", by the apply or by hand: a label changed by hand
+three minutes after one was called minosd's. Judging by path was weighed: the
+log of an apply does not name every path it changes.
