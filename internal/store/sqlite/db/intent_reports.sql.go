@@ -9,6 +9,30 @@ import (
 	"context"
 )
 
+const deleteIntentNotCompared = `-- name: DeleteIntentNotCompared :execrows
+DELETE FROM intent_not_compared WHERE machine_id = ?
+`
+
+func (q *Queries) DeleteIntentNotCompared(ctx context.Context, machineID string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteIntentNotCompared, machineID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteIntentNotComparedOf = `-- name: DeleteIntentNotComparedOf :execrows
+DELETE FROM intent_not_compared WHERE cluster_id = ?
+`
+
+func (q *Queries) DeleteIntentNotComparedOf(ctx context.Context, clusterID string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteIntentNotComparedOf, clusterID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteIntentReport = `-- name: DeleteIntentReport :execrows
 DELETE FROM intent_reports WHERE machine_id = ?
 `
@@ -57,6 +81,23 @@ func (q *Queries) DeleteIntentReportsAside(ctx context.Context, clusterID string
 	return result.RowsAffected()
 }
 
+const getIntentNotCompared = `-- name: GetIntentNotCompared :one
+SELECT machine_id, cluster_id, intent_version, reason, since FROM intent_not_compared WHERE machine_id = ?
+`
+
+func (q *Queries) GetIntentNotCompared(ctx context.Context, machineID string) (IntentNotCompared, error) {
+	row := q.db.QueryRowContext(ctx, getIntentNotCompared, machineID)
+	var i IntentNotCompared
+	err := row.Scan(
+		&i.MachineID,
+		&i.ClusterID,
+		&i.IntentVersion,
+		&i.Reason,
+		&i.Since,
+	)
+	return i, err
+}
+
 const getIntentReport = `-- name: GetIntentReport :one
 SELECT machine_id, cluster_id, intent_version, intent_digest, talos_version, reported_at, paths, unnamed_extra, reached, values_digest FROM intent_reports WHERE machine_id = ?
 `
@@ -99,6 +140,39 @@ func (q *Queries) GetIntentReportAside(ctx context.Context, machineID string) (I
 		&i.ValuesDigest,
 	)
 	return i, err
+}
+
+const listIntentNotCompared = `-- name: ListIntentNotCompared :many
+SELECT machine_id, cluster_id, intent_version, reason, since FROM intent_not_compared WHERE cluster_id = ? ORDER BY machine_id
+`
+
+func (q *Queries) ListIntentNotCompared(ctx context.Context, clusterID string) ([]IntentNotCompared, error) {
+	rows, err := q.db.QueryContext(ctx, listIntentNotCompared, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []IntentNotCompared{}
+	for rows.Next() {
+		var i IntentNotCompared
+		if err := rows.Scan(
+			&i.MachineID,
+			&i.ClusterID,
+			&i.IntentVersion,
+			&i.Reason,
+			&i.Since,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listIntentReports = `-- name: ListIntentReports :many
@@ -175,6 +249,32 @@ func (q *Queries) ListIntentReportsAside(ctx context.Context, clusterID string) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const putIntentNotCompared = `-- name: PutIntentNotCompared :exec
+INSERT INTO intent_not_compared (machine_id, cluster_id, intent_version, reason, since)
+VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (machine_id) DO UPDATE SET
+    cluster_id = excluded.cluster_id, intent_version = excluded.intent_version, reason = excluded.reason, since = excluded.since
+`
+
+type PutIntentNotComparedParams struct {
+	MachineID     string
+	ClusterID     string
+	IntentVersion int64
+	Reason        string
+	Since         int64
+}
+
+func (q *Queries) PutIntentNotCompared(ctx context.Context, arg PutIntentNotComparedParams) error {
+	_, err := q.db.ExecContext(ctx, putIntentNotCompared,
+		arg.MachineID,
+		arg.ClusterID,
+		arg.IntentVersion,
+		arg.Reason,
+		arg.Since,
+	)
+	return err
 }
 
 const putIntentReport = `-- name: PutIntentReport :exec

@@ -912,6 +912,30 @@ message IntentPathResult {
   bool changed = 6;
 }
 
+// Why an agent could not compare a machine with a version of the intent.
+enum NotComparedReason {
+  // An agent that does not know the field.
+  NOT_COMPARED_REASON_UNSPECIFIED = 0;
+  // The machine, or a control plane the comparison needs, could not be
+  // read. The agent tries again in its next period.
+  NOT_COMPARED_REASON_NOT_READ = 1;
+  // This agent cannot give the intent to the machine's configuration, or
+  // cannot judge its Talos version.
+  NOT_COMPARED_REASON_NOT_JUDGED = 2;
+  // The configuration is larger than the agent reads, or has more fields
+  // than a report holds.
+  NOT_COMPARED_REASON_TOO_LARGE = 3;
+  // No part of the intent reaches the machine: nothing to compare.
+  NOT_COMPARED_REASON_NOTHING_REACHES = 4;
+  // The agent's checks refuse the intent; its version may be older than
+  // the hub's.
+  NOT_COMPARED_REASON_INTENT_REFUSED = 5;
+  // The hub refused the comparison the agent made.
+  NOT_COMPARED_REASON_REPORT_REFUSED = 6;
+  // A value Talos redacts is also written where Talos does not redact it.
+  NOT_COMPARED_REASON_SECRET_ELSEWHERE = 7;
+}
+
 message IntentReportRequest {
   // The session the report is sent in.
   uint64 epoch = 1;
@@ -953,6 +977,10 @@ message IntentReportRequest {
   // (ApplyOffer.values). Empty: the agent had no key. A hub that does not
   // know the field ignores it.
   string values_digest = 12;
+  // Only with not_compared: why. It names no path and no value. A hub that
+  // does not know the field ignores it; one that does keeps it with the
+  // machine and shows it.
+  NotComparedReason not_compared_reason = 13;
 }
 
 message IntentReportResponse {

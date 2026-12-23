@@ -277,6 +277,14 @@ func ReportOf(m server.Machine, cur *Current, kept *server.IntentReport) server.
 	if cur == nil || kept == nil || cur.Refused {
 		return NotCompared(m)
 	}
+	if kept.Comparison == server.None {
+		// Not compared, and why, while that was said of this version.
+		r := NotCompared(m)
+		if kept.IntentVersion != nil && *kept.IntentVersion == cur.Version {
+			r.NotCompared = kept.NotCompared
+		}
+		return r
+	}
 	r := *kept
 	r.MachineId, r.ClusterId, r.Hostname = m.Id, m.ClusterId, m.Hostname
 	r.Comparison = server.Outdated

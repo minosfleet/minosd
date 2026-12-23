@@ -177,7 +177,7 @@ func TestAPassComparesEachMachineOnWhatReachesIt(t *testing.T) {
 	if len(got) != 4 {
 		t.Fatalf("%d reports", len(got))
 	}
-	if !got[0].NotCompared {
+	if !got[0].NotCompared || got[0].Why != linkclient.NothingReaches {
 		t.Errorf("a control plane no layer reaches: %+v", got[0])
 	}
 	if p := got[1].Paths; got[1].NotCompared || len(p) != 1 || p[0].Layer != "ly-l" || p[0].State != linkclient.Differs {
@@ -186,7 +186,7 @@ func TestAPassComparesEachMachineOnWhatReachesIt(t *testing.T) {
 	if p := got[2].Paths; got[2].NotCompared || len(p) != 1 || p[0].Layer != "ly-r" || p[0].State != linkclient.Matches {
 		t.Errorf("a worker of the role layer only: %+v", got[2])
 	}
-	if !got[3].NotCompared {
+	if !got[3].NotCompared || got[3].Why != linkclient.NotRead {
 		t.Errorf("a worker whose labels cannot be read: %+v", got[3])
 	}
 	for _, rep := range got {

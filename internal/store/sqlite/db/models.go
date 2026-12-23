@@ -297,6 +297,14 @@ type IdempotencyKey struct {
 	Response    string
 }
 
+type IntentNotCompared struct {
+	MachineID     string
+	ClusterID     string
+	IntentVersion int64
+	Reason        string
+	Since         int64
+}
+
 type IntentReport struct {
 	MachineID     string
 	ClusterID     string

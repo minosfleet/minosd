@@ -148,7 +148,9 @@ type reportIn struct {
 	version              int64
 	digest, talos        string
 	notCompared          bool
-	entries              []server.IntentPathResult
+	// why the machine was not compared; only with notCompared.
+	why     server.IntentNotComparedReason
+	entries []server.IntentPathResult
 	// whole: a report of the whole form, with the layers it says reached
 	// the machine.
 	whole   bool
@@ -160,6 +162,18 @@ type reportIn struct {
 	// moved are the paths where the agent says the machine held another
 	// value at its last comparison (movedAt).
 	moved map[string]bool
+}
+
+// notComparedReasons are the API's words of the protocol's reasons. One
+// this hub does not know is told as not said.
+var notComparedReasons = map[linkv1alpha1.NotComparedReason]server.IntentNotComparedReason{
+	linkv1alpha1.NotComparedReason_NOT_COMPARED_REASON_NOT_READ:         server.NotRead,
+	linkv1alpha1.NotComparedReason_NOT_COMPARED_REASON_NOT_JUDGED:       server.NotJudged,
+	linkv1alpha1.NotComparedReason_NOT_COMPARED_REASON_TOO_LARGE:        server.TooLarge,
+	linkv1alpha1.NotComparedReason_NOT_COMPARED_REASON_NOTHING_REACHES:  server.NothingReaches,
+	linkv1alpha1.NotComparedReason_NOT_COMPARED_REASON_INTENT_REFUSED:   server.IntentRefused,
+	linkv1alpha1.NotComparedReason_NOT_COMPARED_REASON_REPORT_REFUSED:   server.ReportRefused,
+	linkv1alpha1.NotComparedReason_NOT_COMPARED_REASON_SECRET_ELSEWHERE: server.SecretElsewhere,
 }
 
 func movedAt(e server.IntentPathResult) string { return e.Document + "\x00" + e.Path }
@@ -179,6 +193,9 @@ func reportInput(clusterID string, r *linkv1alpha1.IntentReportRequest) (reportI
 	if in.notCompared {
 		if len(r.GetPaths()) > 0 {
 			return in, reportRefused("entries in a report of a machine not compared")
+		}
+		if in.why = notComparedReasons[r.GetNotComparedReason()]; in.why == "" {
+			in.why = server.NotSaid
 		}
 		return in, nil
 	}
@@ -261,7 +278,11 @@ func writeReport(ctx context.Context, q store.Queries, in reportIn, paths string
 		// The machine has no comparison now, and nothing shows the last one;
 		// it is set aside for the next, which carries its marks over.
 		gone, err := q.SetIntentReportAside(ctx, in.machineID)
-		if err != nil || !gone {
+		if err != nil {
+			return false, nil, err
+		}
+		said, err := writeNotCompared(ctx, q, in, now)
+		if err != nil || !gone && !said {
 			return false, nil, err
 		}
 	} else {
@@ -382,6 +403,21 @@ func writeReport(ctx context.Context, q store.Queries, in reportIn, paths string
 	return false, batch, nil
 }
 
+// writeNotCompared keeps why the machine was not compared, and says whether
+// that is news: the same reason of the same version again writes nothing,
+// so that since is when it was first said.
+func writeNotCompared(ctx context.Context, q store.Queries, in reportIn, now time.Time) (bool, error) {
+	kept, err := q.GetIntentNotCompared(ctx, in.machineID)
+	switch {
+	case err != nil && !errors.Is(err, store.ErrNotFound):
+		return false, err
+	case err == nil && kept.ClusterID == in.clusterID && kept.IntentVersion == in.version && kept.Reason == string(in.why):
+		return false, nil
+	}
+	return true, q.PutIntentNotCompared(ctx, store.IntentNotCompared{MachineID: in.machineID, ClusterID: in.clusterID,
+		IntentVersion: in.version, Reason: string(in.why), Since: store.Micros(now)})
+}
+
 // ErrIntentChanged is ReportIntent's answer to a report against another
 // version than the intent's current one: nothing is kept.
 var ErrIntentChanged = errors.New("the intent is not of the version reported")
@@ -423,7 +459,11 @@ func (s *Server) ReportIntent(machineID string, r server.IntentReport) error {
 		if err != nil {
 			return err
 		}
-		in := reportIn{clusterID: m.ClusterID, machineID: machineID, version: *r.IntentVersion, notCompared: r.Comparison == server.None}
+		in := reportIn{clusterID: m.ClusterID, machineID: machineID, version: *r.IntentVersion, notCompared: r.Comparison == server.None,
+			why: server.NotSaid}
+		if r.NotCompared != nil {
+			in.why = r.NotCompared.Reason
+		}
 		if r.TalosVersion != nil {
 			in.talos = *r.TalosVersion
 		}
@@ -530,6 +570,17 @@ func clusterReports(ctx context.Context, q store.Queries, clusterID string) (*in
 			return nil, nil, err
 		}
 		kept[r.MachineID] = &v
+	}
+	not, err := q.ListIntentNotCompared(ctx, clusterID)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, n := range not {
+		// A machine with a report was compared since.
+		if kept[n.MachineID] == nil {
+			kept[n.MachineID] = &server.IntentReport{Comparison: server.None, IntentVersion: ptr(n.IntentVersion),
+				NotCompared: &server.IntentNotCompared{Reason: server.IntentNotComparedReason(n.Reason), Since: store.Time(n.Since)}}
+		}
 	}
 	return set.current(), kept, nil
 }

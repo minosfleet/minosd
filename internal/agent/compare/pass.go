@@ -88,7 +88,7 @@ func (p *Pass) CompareAmong(ctx context.Context, in linkclient.Intent, machines,
 	parts, err := Parts(in)
 	if err != nil {
 		p.Log.Warn("agent: this agent's checks refuse the intent (its version may be older than the hub's); nothing is compared", "version", in.Version)
-		return nil
+		return refusedAll(in, machines)
 	}
 	if len(machines) == 0 {
 		return nil
@@ -113,12 +113,12 @@ func (p *Pass) CompareAmong(ctx context.Context, in linkclient.Intent, machines,
 		if ctx.Err() != nil {
 			return nil
 		}
-		rep, why := p.machine(ctx, r, m, timeout, parts, k)
-		if why != "" {
+		rep, no := p.machine(ctx, r, m, timeout, parts, k)
+		if no.words != "" {
 			// The hub is told, so that a report it kept of this machine
 			// does not stand as current.
-			p.Log.Info("agent: a machine was not compared with the intent", "machine", m, "why", why)
-			rep = linkclient.IntentReport{Machine: m, NotCompared: true}
+			p.Log.Info("agent: a machine was not compared with the intent", "machine", m, "why", no.words)
+			rep = linkclient.IntentReport{Machine: m, NotCompared: true, Why: no.reason}
 		}
 		rep.IntentVersion, rep.IntentDigest = in.Version, in.Digest
 		out = append(out, rep)
@@ -126,7 +126,25 @@ func (p *Pass) CompareAmong(ctx context.Context, in linkclient.Intent, machines,
 	return out
 }
 
-func (p *Pass) machine(ctx context.Context, r observe.TalosReader, addr string, timeout time.Duration, parts []Part, k *observe.Key) (linkclient.IntentReport, string) {
+// why is why a machine was not compared: the reason the hub is told, and
+// the words of the agent's log. Neither names a path or a value.
+type why struct {
+	reason linkclient.NotComparedReason
+	words  string
+}
+
+// refusedAll says of every machine that this agent's checks refuse the
+// intent, so that the hub does not wait for a comparison that never comes.
+func refusedAll(in linkclient.Intent, machines []string) []linkclient.IntentReport {
+	out := make([]linkclient.IntentReport, 0, len(machines))
+	for _, m := range machines {
+		out = append(out, linkclient.IntentReport{Machine: m, IntentVersion: in.Version, IntentDigest: in.Digest,
+			NotCompared: true, Why: linkclient.IntentRefused})
+	}
+	return out
+}
+
+func (p *Pass) machine(ctx context.Context, r observe.TalosReader, addr string, timeout time.Duration, parts []Part, k *observe.Key) (linkclient.IntentReport, why) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	// The labels are read first: before anything of the machine is judged.
@@ -134,42 +152,42 @@ func (p *Pass) machine(ctx context.Context, r observe.TalosReader, addr string, 
 	if NeedsLabels(parts) {
 		lr, ok := r.(observe.LabelReader)
 		if !ok {
-			return linkclient.IntentReport{}, "its node labels cannot be read by this agent"
+			return linkclient.IntentReport{}, why{linkclient.NotJudged, "its node labels cannot be read by this agent"}
 		}
 		labels, err := lr.NodeLabels(ctx, addr)
 		if err != nil {
-			return linkclient.IntentReport{}, "its node labels could not be read"
+			return linkclient.IntentReport{}, why{linkclient.NotRead, "its node labels could not be read"}
 		}
 		f.Labels, f.LabelsKnown = labels, true
 	}
 	v, err := r.Version(ctx, addr)
 	if err != nil {
-		return linkclient.IntentReport{}, "its version could not be read"
+		return linkclient.IntentReport{}, why{linkclient.NotRead, "its version could not be read"}
 	}
 	if _, ok := allowlist.StringFormats[allowlist.FormatVersion](v.Tag); !ok {
-		return linkclient.IntentReport{}, "its version is not in the form of a Talos version"
+		return linkclient.IntentReport{}, why{linkclient.NotJudged, "its version is not in the form of a Talos version"}
 	}
 	was, since := p.Memory.begin(addr)
 	raw, err := r.MachineConfig(ctx, addr)
 	switch {
 	case err != nil:
-		return linkclient.IntentReport{}, "its configuration could not be read"
+		return linkclient.IntentReport{}, why{linkclient.NotRead, "its configuration could not be read"}
 	case len(raw) > observe.MaxConfigBytes:
-		return linkclient.IntentReport{}, "its configuration is larger than the agent reads"
+		return linkclient.IntentReport{}, why{linkclient.TooLarge, "its configuration is larger than the agent reads"}
 	}
 	f.ControlPlane, f.RoleKnown = Role(raw)
 	leaves, layers, err := Effective(parts, f)
 	switch {
 	case errors.Is(err, ErrUnknownFacts):
-		return linkclient.IntentReport{}, "which parts of the intent reach it cannot be told"
+		return linkclient.IntentReport{}, why{linkclient.NotRead, "which parts of the intent reach it cannot be told"}
 	case err != nil:
-		return linkclient.IntentReport{}, "the parts of the intent that reach it cannot be merged by this agent"
+		return linkclient.IntentReport{}, why{linkclient.NotJudged, "the parts of the intent that reach it cannot be merged by this agent"}
 	case len(leaves) == 0:
-		return linkclient.IntentReport{}, "no part of the intent reaches it"
+		return linkclient.IntentReport{}, why{linkclient.NothingReaches, "no part of the intent reaches it"}
 	}
 	paths, held, docs, err := machineHeld(raw, v.Tag, leaves)
 	if err != nil {
-		return linkclient.IntentReport{}, "its version or configuration cannot be judged by this agent"
+		return linkclient.IntentReport{}, why{linkclient.NotJudged, "its version or configuration cannot be judged by this agent"}
 	}
 	if p.Memory.read(addr, since, seen{docs: docs}) {
 		markDocs(paths, held, leaves, was.docs)
@@ -177,7 +195,7 @@ func (p *Pass) machine(ctx context.Context, r observe.TalosReader, addr string, 
 	for i := range paths {
 		paths[i].Layer = layers[i]
 	}
-	return linkclient.IntentReport{Machine: addr, TalosVersion: v.Tag, Paths: paths, Values: valuesDigest(k, addr, held)}, ""
+	return linkclient.IntentReport{Machine: addr, TalosVersion: v.Tag, Paths: paths, Values: valuesDigest(k, addr, held)}, why{}
 }
 
 // key is the cluster's digest key; nil when there is none now: the reports

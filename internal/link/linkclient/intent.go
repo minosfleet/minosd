@@ -255,6 +255,21 @@ type PathResult struct {
 	Changed bool
 }
 
+// NotComparedReason is why a machine could not be compared, as the
+// protocol says it.
+type NotComparedReason int
+
+// The reasons of a machine not compared.
+const (
+	NotRead         = NotComparedReason(linkv1alpha1.NotComparedReason_NOT_COMPARED_REASON_NOT_READ)
+	NotJudged       = NotComparedReason(linkv1alpha1.NotComparedReason_NOT_COMPARED_REASON_NOT_JUDGED)
+	TooLarge        = NotComparedReason(linkv1alpha1.NotComparedReason_NOT_COMPARED_REASON_TOO_LARGE)
+	NothingReaches  = NotComparedReason(linkv1alpha1.NotComparedReason_NOT_COMPARED_REASON_NOTHING_REACHES)
+	IntentRefused   = NotComparedReason(linkv1alpha1.NotComparedReason_NOT_COMPARED_REASON_INTENT_REFUSED)
+	ReportRefused   = NotComparedReason(linkv1alpha1.NotComparedReason_NOT_COMPARED_REASON_REPORT_REFUSED)
+	SecretElsewhere = NotComparedReason(linkv1alpha1.NotComparedReason_NOT_COMPARED_REASON_SECRET_ELSEWHERE)
+)
+
 // IntentReport is how one machine stands against a version of the intent.
 type IntentReport struct {
 	Machine       string
@@ -263,8 +278,10 @@ type IntentReport struct {
 	TalosVersion  string
 	Paths         []PathResult
 	// NotCompared says that the machine could not be compared with this
-	// version: the hub then keeps no report of it. Paths is empty.
+	// version: the hub then keeps no report of it. Paths is empty. Why
+	// says for what reason.
 	NotCompared bool
+	Why         NotComparedReason
 	// Whole: a report of the whole form. Paths holds only what does not
 	// match; Reached the role and label layers that reached the machine;
 	// Unnamed the Extra paths not named.
@@ -384,7 +401,8 @@ func (c *Client) ReportIntent(ctx context.Context, epoch uint64, stream string, 
 	}
 	req := &linkv1alpha1.IntentReportRequest{Epoch: epoch, Stream: stream, Machine: r.Machine,
 		IntentVersion: r.IntentVersion, IntentDigest: r.IntentDigest, TalosVersion: r.TalosVersion, NotCompared: r.NotCompared,
-		Whole: r.Whole, ReachedLayers: r.Reached, Unnamed: r.Unnamed, ValuesDigest: r.Values}
+		Whole: r.Whole, ReachedLayers: r.Reached, Unnamed: r.Unnamed, ValuesDigest: r.Values,
+		NotComparedReason: linkv1alpha1.NotComparedReason(r.Why)}
 	for _, p := range r.Paths {
 		req.Paths = append(req.Paths, &linkv1alpha1.IntentPathResult{Document: p.Document, Path: p.Path,
 			State: linkv1alpha1.IntentPathState(p.State), Message: p.Message, Layer: p.Layer, Changed: p.Changed})

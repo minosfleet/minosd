@@ -38,6 +38,12 @@ func (s *Server) ReportIntent(machineID string, r server.IntentReport) error {
 	}
 	if r.Comparison == server.None {
 		delete(s.intentReports[m.ClusterId], m.Id)
+		if r.NotCompared != nil {
+			if s.intentReports[m.ClusterId] == nil {
+				s.intentReports[m.ClusterId] = map[string]server.IntentReport{}
+			}
+			s.intentReports[m.ClusterId][m.Id] = server.IntentReport{Comparison: server.None, IntentVersion: r.IntentVersion, NotCompared: r.NotCompared}
+		}
 		return nil
 	}
 	tag := ""
@@ -197,5 +203,5 @@ func (s *Server) withIntentCounts(c *server.Cluster) {
 	if in.MachineIds != nil {
 		cur.Covers = *in.MachineIds
 	}
-	c.Observed.Intent = intent.NodeCounts(reports, cur)
+	c.Observed.Intent = intent.NodeCounts(reports, cur, s.now())
 }

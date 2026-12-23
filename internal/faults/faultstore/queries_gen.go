@@ -416,6 +416,14 @@ func (q queries) GetIntentLayer(a0 context.Context, a1 string, a2 string) (store
 	return q.q.GetIntentLayer(a0, a1, a2)
 }
 
+func (q queries) GetIntentNotCompared(a0 context.Context, a1 string) (store.IntentNotCompared, error) {
+	if err := q.s.step(Statement, "GetIntentNotCompared"); err != nil {
+		var zero store.IntentNotCompared
+		return zero, err
+	}
+	return q.q.GetIntentNotCompared(a0, a1)
+}
+
 func (q queries) GetIntentReport(a0 context.Context, a1 string) (store.IntentReport, error) {
 	if err := q.s.step(Statement, "GetIntentReport"); err != nil {
 		var zero store.IntentReport
@@ -855,6 +863,14 @@ func (q queries) ListIntentMemberMatches(a0 context.Context, a1 string) ([]store
 	return q.q.ListIntentMemberMatches(a0, a1)
 }
 
+func (q queries) ListIntentNotCompared(a0 context.Context, a1 string) ([]store.IntentNotCompared, error) {
+	if err := q.s.step(Statement, "ListIntentNotCompared"); err != nil {
+		var zero []store.IntentNotCompared
+		return zero, err
+	}
+	return q.q.ListIntentNotCompared(a0, a1)
+}
+
 func (q queries) ListIntentReports(a0 context.Context, a1 string) ([]store.IntentReport, error) {
 	if err := q.s.step(Statement, "ListIntentReports"); err != nil {
 		var zero []store.IntentReport
@@ -1120,6 +1136,13 @@ func (q queries) PutIntentLayer(a0 context.Context, a1 store.IntentLayer) error 
 		return err
 	}
 	return q.q.PutIntentLayer(a0, a1)
+}
+
+func (q queries) PutIntentNotCompared(a0 context.Context, a1 store.IntentNotCompared) error {
+	if err := q.s.step(Statement, "PutIntentNotCompared"); err != nil {
+		return err
+	}
+	return q.q.PutIntentNotCompared(a0, a1)
 }
 
 func (q queries) PutIntentReport(a0 context.Context, a1 store.IntentReport) error {

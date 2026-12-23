@@ -114,7 +114,7 @@ func (a *Agent) compareIntent(ctx context.Context, machines []string) (wait time
 			// machine may have left the hub's view since.
 			a.log.Warn("agent: the hub refused a comparison with the intent; telling it the machine is not compared", "machine", r.Machine)
 			if !r.NotCompared {
-				nc := linkclient.IntentReport{Machine: r.Machine, IntentVersion: r.IntentVersion, IntentDigest: r.IntentDigest, NotCompared: true}
+				nc := linkclient.IntentReport{Machine: r.Machine, IntentVersion: r.IntentVersion, IntentDigest: r.IntentDigest, NotCompared: true, Why: linkclient.ReportRefused}
 				if err := a.call(func() error { return a.cfg.Link.ReportIntent(ctx, a.epoch, a.stream, nc) }); err != nil {
 					a.log.Warn("agent: the hub did not take that the machine is not compared; the next period tells it again", "machine", r.Machine, "error", err.Error())
 				}

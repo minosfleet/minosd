@@ -185,7 +185,7 @@ func (h *chosenHub) handNotCompared(id string) {
 		if err != nil {
 			return err
 		}
-		_, _, err = writeReport(h.ctx, q, reportIn{clusterID: "cl-1", machineID: id, version: set.Version, digest: set.digest, notCompared: true}, "", h.clock)
+		_, _, err = writeReport(h.ctx, q, reportIn{clusterID: "cl-1", machineID: id, version: set.Version, digest: set.digest, notCompared: true, why: server.NotRead}, "", h.clock)
 		if _, none := q.GetIntentReport(h.ctx, id); !errors.Is(none, store.ErrNotFound) {
 			h.t.Errorf("a machine that was not compared has a report: %v", none)
 		}

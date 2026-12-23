@@ -1938,6 +1938,42 @@ func (e IntentMatchState) Valid() bool {
 	}
 }
 
+// Defines values for IntentNotComparedReason.
+const (
+	IntentRefused   IntentNotComparedReason = "intentRefused"
+	NotJudged       IntentNotComparedReason = "notJudged"
+	NotRead         IntentNotComparedReason = "notRead"
+	NotSaid         IntentNotComparedReason = "notSaid"
+	NothingReaches  IntentNotComparedReason = "nothingReaches"
+	ReportRefused   IntentNotComparedReason = "reportRefused"
+	SecretElsewhere IntentNotComparedReason = "secretElsewhere"
+	TooLarge        IntentNotComparedReason = "tooLarge"
+)
+
+// Valid indicates whether the value is a known member of the IntentNotComparedReason enum.
+func (e IntentNotComparedReason) Valid() bool {
+	switch e {
+	case IntentRefused:
+		return true
+	case NotJudged:
+		return true
+	case NotRead:
+		return true
+	case NotSaid:
+		return true
+	case NothingReaches:
+		return true
+	case ReportRefused:
+		return true
+	case SecretElsewhere:
+		return true
+	case TooLarge:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for IntentPathSort.
 const (
 	MinusPath     IntentPathSort = "-path"
@@ -6592,6 +6628,11 @@ type IntentNodeCounts struct {
 	// Absent Some path is absent on the machine, none differs or is invalid.
 	Absent int32 `json:"absent"`
 
+	// CannotCompare Of notCompared, the machines where waiting does not help: the agent said it cannot compare them
+	// with the current intent, for a reason that does not pass by itself, or could not read them for
+	// ten minutes. Each machine's report says why (IntentReport.notCompared).
+	CannotCompare int32 `json:"cannotCompare"`
+
 	// ComparedAt When the newest of these comparisons was reported; absent when none is.
 	ComparedAt *time.Time `json:"comparedAt,omitempty"`
 
@@ -6611,6 +6652,18 @@ type IntentNodeCounts struct {
 	// configuration), counted here alone. An apply leaves them until an import takes them in.
 	NotImported int32 `json:"notImported"`
 }
+
+// IntentNotCompared That a machine could not be compared with the current version, why, and since when.
+type IntentNotCompared struct {
+	// Reason Why the agent could not compare a machine with the current version of the intent.
+	Reason IntentNotComparedReason `json:"reason"`
+
+	// Since When the agent first said so of this version for this reason, with no comparison since.
+	Since time.Time `json:"since"`
+}
+
+// IntentNotComparedReason Why the agent could not compare a machine with the current version of the intent.
+type IntentNotComparedReason string
 
 // IntentPathResult The state of one field path the intent names, on one machine.
 type IntentPathResult struct {
@@ -6828,6 +6881,10 @@ type IntentReport struct {
 	// IntentVersion The version of the intent the report was made against; absent when comparison is none.
 	IntentVersion *int64 `json:"intentVersion,omitempty"`
 	MachineId     string `json:"machineId"`
+
+	// NotCompared Only when comparison is none: the agent tried this version on the machine and could not compare
+	// it. Absent while the agent has not said so: the comparison is still to come.
+	NotCompared *IntentNotCompared `json:"notCompared,omitempty"`
 
 	// Paths One entry per field path the intent names, in the order of the intent; for an intent of the
 	// whole or settings form only the paths that do not match. Empty when comparison is

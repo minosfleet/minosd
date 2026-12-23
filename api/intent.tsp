@@ -1072,6 +1072,47 @@ enum IntentComparison {
   none,
 }
 
+/** Why the agent could not compare a machine with the current version of the intent. */
+enum IntentNotComparedReason {
+  /**
+   * The machine, or a control plane the comparison needs, could not be read. The agent tries again
+   * in its next period.
+   */
+  notRead,
+
+  /**
+   * This agent cannot give the intent to the machine's configuration, or cannot judge its Talos
+   * version.
+   */
+  notJudged,
+
+  /** The configuration is larger than the agent reads, or has more fields than a report holds. */
+  tooLarge,
+
+  /** No part of the intent reaches the machine: there is nothing to compare. */
+  nothingReaches,
+
+  /** The agent's checks refuse this version: the agent may be older than the hub. */
+  intentRefused,
+
+  /** The hub refused the comparison the agent made. */
+  reportRefused,
+
+  /** A value Talos keeps secret is also written in the configuration where Talos does not hide it. */
+  secretElsewhere,
+
+  /** The agent said that it could not compare the machine and not why: it is of an earlier version. */
+  notSaid,
+}
+
+/** That a machine could not be compared with the current version, why, and since when. */
+model IntentNotCompared {
+  reason: IntentNotComparedReason;
+
+  /** When the agent first said so of this version for this reason, with no comparison since. */
+  since: utcDateTime;
+}
+
 /**
  * How a machine stands against its cluster's intent, as the agent last reported it. A cache: it is
  * rebuilt from the cluster. It names only the field paths of the intent and a state for each, never
@@ -1082,6 +1123,12 @@ model IntentReport {
   clusterId: string;
   hostname: string;
   comparison: IntentComparison;
+
+  /**
+   * Only when comparison is none: the agent tried this version on the machine and could not compare
+   * it. Absent while the agent has not said so: the comparison is still to come.
+   */
+  notCompared?: IntentNotCompared;
 
   /** The version of the intent the report was made against; absent when comparison is none. */
   @minValue(1)

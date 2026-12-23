@@ -167,6 +167,13 @@ model IntentNodeCounts {
   @minValue(0) notCompared: int32;
 
   /**
+   * Of notCompared, the machines where waiting does not help: the agent said it cannot compare them
+   * with the current intent, for a reason that does not pass by itself, or could not read them for
+   * ten minutes. Each machine's report says why (IntentReport.notCompared).
+   */
+  @minValue(0) cannotCompare: int32;
+
+  /**
    * Only for an intent of the whole form: machines its version does not cover (not in the
    * configuration), counted here alone. An apply leaves them until an import takes them in.
    */
