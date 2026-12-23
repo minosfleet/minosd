@@ -39,4 +39,5 @@ snapshots ([0056](0056-numbered-snapshots.md)); intent states
 ([0057](0057-cluster-intent.md)); `HandOver`
 ([0112](0112-the-session-goes-with-the-lease.md)); addresses from Talos
 ([0119](0119-talos-without-cluster-dns.md)); two pods
-([0120](0120-two-agent-pods.md)).
+([0120](0120-two-agent-pods.md));
+longer times ([0236](0236-the-lease-outlasts-an-api-server-restart.md)).

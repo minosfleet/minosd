@@ -237,5 +237,6 @@ later record that amends one is named in its "Later" paragraph.
 | [0234](0234-a-takeover-says-what-was-tried.md) | A takeover says what was tried, and when it stops | 2026-12-23 | accepted |
 | [0235](0235-why-a-machine-was-not-compared.md) | A machine that could not be compared says why | 2026-12-23 | accepted |
 | [0239](0239-a-record-is-of-one-kubernetes-cluster.md) | A record is of one Kubernetes cluster | 2026-12-23 | accepted |
+| [0236](0236-the-lease-outlasts-an-api-server-restart.md) | The agent's Lease outlasts a restart of the only API server | 2026-12-23 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |

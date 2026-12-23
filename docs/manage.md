@@ -20,7 +20,7 @@ There are two images:
 
 **Two pods on one Lease.** The Deployment `minosd-agent` runs two pods.
 The one that holds the Lease `minosd-agent` reports; the other takes
-over at once when it stops, within 30 to 90 seconds when its machine dies.
+over at once when it stops, in about 100 seconds when its machine dies.
 The pods prefer control planes and different machines; after a reboot
 or a drain both may share one; `kubectl rollout restart
 deployment/minosd-agent -n minosd-system` spreads them again. No

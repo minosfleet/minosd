@@ -31,3 +31,5 @@ new pods of the rollout waited behind it until the rollout removed it.
 - A Busy answer, or a hub unreachable for a pod that has an identity,
   does not count. A pod without one whose enrolment cannot reach the hub
   counts, and its turn passes to the other pod.
+
+Later: 2026-12-23, the holder waits 30 s, a time of its own ([0236](0236-the-lease-outlasts-an-api-server-restart.md)).

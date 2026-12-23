@@ -1,6 +1,7 @@
 package kube
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"math"
@@ -16,10 +17,24 @@ import (
 // for LeaseDuration, which is longer: the two do not work at once, as far
 // as their clocks run at one rate. What they would do at once is still
 // fenced by the hub: one session, one stream.
+//
+// They are long for a cluster with one control plane, whose API server is
+// away for up to a minute when its static pod is changed, by an upgrade or
+// an apply this agent runs: a holder that gave up meanwhile would stop that
+// run, and another pod, which did not make the change, would wait until
+// Talos takes it back. A holder outlasts an API server that is away for
+// RenewDeadline less two tries. The price is a pod that died: the other one
+// takes its place 90 s after the death. The hub would answer it sooner, by
+// the time since it last heard from the dead pod: it holds that session for
+// 90 s from then (link.DefaultSessionTimeout).
 const (
-	LeaseDuration = 30 * time.Second
-	RenewDeadline = 20 * time.Second
+	LeaseDuration = 90 * time.Second
+	RenewDeadline = 75 * time.Second
 	RetryPeriod   = 4 * time.Second
+	// YieldPause is how long a process that handed its work over leaves
+	// the Lease alone: time for another pod's tries, and no longer. That
+	// pod may hand the work back once the machine of this one is changed.
+	YieldPause = 30 * time.Second
 	// RejoinEvery is how often a retired process asks whether it may
 	// serve again.
 	RejoinEvery = 30 * time.Second
@@ -83,13 +98,15 @@ type Holder struct {
 	Rejoin func(ctx context.Context) bool
 	// Yielded, when set and true after work has returned on its own, says
 	// that this process handed its work over to another pod: the Lease is
-	// released, and Run waits a LeaseDuration before it tries to take it
+	// released, and Run waits a YieldPause before it tries to take it
 	// again, so that a pod that tries every RetryPeriod takes it first.
 	Yielded func() bool
 
 	// The times of the Lease; zero for the constants of this package.
 	// Tests shorten them.
 	LeaseDuration, RenewDeadline, RetryPeriod time.Duration
+	// YieldPause is zero for the constant of this package. Tests shorten it.
+	YieldPause time.Duration
 	// RejoinEvery is how often a retired process asks Rejoin; zero for
 	// the constant of this package. Tests shorten it.
 	RejoinEvery time.Duration
@@ -354,7 +371,7 @@ func (h *Holder) Run(ctx context.Context, work func(ctx context.Context)) error 
 			}
 			continue
 		}
-		if ownEnd && ctx.Err() == nil && h.Yielded != nil && h.Yielded() && !pause(ctx, duration) {
+		if ownEnd && ctx.Err() == nil && h.Yielded != nil && h.Yielded() && !pause(ctx, cmp.Or(h.YieldPause, YieldPause)) {
 			return nil
 		}
 	}

@@ -38,3 +38,5 @@ answers later calls of it `Fenced`. A hub restart forgets it.
 
 Later: 2026-12-07, [0119](0119-talos-without-cluster-dns.md): the wait after
 Busy is at most 10 s, and the next pod reaches Talos without cluster DNS.
+
+Later: 2026-12-23, the Lease of a dead pod is 90 s, as the session ([0236](0236-the-lease-outlasts-an-api-server-restart.md)).

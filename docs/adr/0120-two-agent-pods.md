@@ -43,3 +43,5 @@ owner's `talosctl reboot --drain` fail.
 
 Later: a retired pod serves again ([0132](0132-a-retired-pod-serves-again.md)); an upgrade is
 handed to the standby ([0121](0121-own-machine-handed-to-the-standby.md)).
+
+Later: 2026-12-23, a lost pod holds the Lease 90 s ([0236](0236-the-lease-outlasts-an-api-server-restart.md)).
