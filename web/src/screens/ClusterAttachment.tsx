@@ -69,6 +69,7 @@ function Applying({ c }: { c: Cluster }) {
  */
 function Created({ c }: { c: Cluster }) {
   const before = c.attachment.state === "pending";
+  const gone = c.attachment.state === "detached";
   const inv = useInventory();
   const d = inv.data;
   // The lines of the versions the cluster reports; every line when none is known (as lib/inventory's linesFor, on the fetched data).
@@ -85,10 +86,12 @@ function Created({ c }: { c: Cluster }) {
   return (
     <section className="panel" aria-labelledby="inv-h">
       <div className="ph">
-        <h2 id="inv-h">{before ? "What attach creates in the cluster" : "What attach created in the cluster"}</h2>
-        <span className="sub">{before ? "no agent has joined: maybe none of it is there yet" : "nothing else is created"}</span>
+        <h2 id="inv-h">{before || gone ? "What attach creates in the cluster" : "What attach created in the cluster"}</h2>
+        <span className="sub">
+          {before ? "no agent has joined: maybe none of it is there yet" : gone ? "minosctl detach removes it, but for what Talos created" : "nothing else is created"}
+        </span>
       </div>
-      <table className="t inv2" aria-label={before ? "What attach creates" : "What attach created"}>
+      <table className="t inv2" aria-label={before || gone ? "What attach creates" : "What attach created"}>
         <colgroup>
           <col style={{ width: "18%" }} />
           <col style={{ width: "40%" }} />
@@ -196,6 +199,7 @@ function Attachment({ c }: { c: Cluster }) {
   const [revoking, setRevoking] = useState<{ clusterId: string; token: JoinToken } | null>(null);
   const tokenCols = useColumnWidths(TOKEN_COLUMNS, "attachment.tokens");
   const state = c.attachment.state;
+  const gone = state === "detached";
   const inv = useInventory();
   const manage = c.attachment.mode === "manage";
   const operator = operates(useQuery(meQuery()).data, c.id);
@@ -210,22 +214,35 @@ function Attachment({ c }: { c: Cluster }) {
       />
       <div className="two">
         <Card title={state === "pending" ? "Added, no agent yet" : state === "detached" ? "Detached by the owner" : `Attached, ${c.attachment.mode} mode`}>
-          <Details
-            items={[
-              ["Mode", manage ? "Manage · the owner's grant, made in the cluster" : c.attachment.mode === "observe" ? "Observe · minosd changes nothing in the cluster" : modeWord(c.attachment.mode)],
-              ...(manage ? [["Applying", <Applying c={c} />] as [string, ReactNode]] : []),
-              [
-                manage ? "Back to observe" : "Manage",
-                switchable(c) ? (
-                  <Link className="btn sm" to={`?manage=${manage ? "off" : "on"}`}>
-                    {manage ? "Switch to observe…" : "Switch to manage…"}
-                  </Link>
-                ) : (
-                  "only from the cluster"
-                ),
-              ],
-            ]}
-          />
+          {gone ? (
+            <>
+              <p>
+                Its agent said goodbye as its Deployment was deleted. This record keeps the configuration, history and access: attach the same cluster to it. It starts in observe.
+              </p>
+              {operator && (
+                <Link className="btn primary" to={`/clusters?wizard=connect&cluster=${encodeURIComponent(c.id)}`}>
+                  Attach again…
+                </Link>
+              )}
+            </>
+          ) : (
+            <Details
+              items={[
+                ["Mode", manage ? "Manage · the owner's grant, made in the cluster" : c.attachment.mode === "observe" ? "Observe · minosd changes nothing in the cluster" : modeWord(c.attachment.mode)],
+                ...(manage ? [["Applying", <Applying c={c} />] as [string, ReactNode]] : []),
+                [
+                  manage ? "Back to observe" : "Manage",
+                  switchable(c) ? (
+                    <Link className="btn sm" to={`?manage=${manage ? "off" : "on"}`}>
+                      {manage ? "Switch to observe…" : "Switch to manage…"}
+                    </Link>
+                  ) : (
+                    "only from the cluster"
+                  ),
+                ],
+              ]}
+            />
+          )}
         </Card>
         <Card
           title={
@@ -238,12 +255,20 @@ function Attachment({ c }: { c: Cluster }) {
             items={[
               ["Version", c.attachment.agentVersion ? <span className="mono">{c.attachment.agentVersion}</span> : "—"],
               ...(c.attachment.agentImage ? [["Image", <span className="mono">{c.attachment.agentImage}</span>] as [string, ReactNode]] : []),
-              ["Update", <AgentUpdateLine c={c} />],
-              ["Where", <span className="mono">{inv.data?.namespace ?? "minosd-system"}/minosd-agent</span>],
+              ...(gone
+                ? []
+                : ([
+                    ["Update", <AgentUpdateLine c={c} />],
+                    ["Where", <span className="mono">{inv.data?.namespace ?? "minosd-system"}/minosd-agent</span>],
+                  ] as [string, ReactNode][])),
               ["Last report", c.attachment.lastSeenAt ? <span>{ago(c.attachment.lastSeenAt, now)} ago · <span className="mono">{utc(c.attachment.lastSeenAt)}</span></span> : "—"],
               ["Attached", c.attachment.attachedAt ? <span className="mono">{utc(c.attachment.attachedAt)}</span> : "not yet"],
-              ["Talos access", "os:admin, issued by the cluster for 6 hours"],
-              ["Config import", importLine(c.attachment.configImport, c.attachment.state === "pending")],
+              ...(gone
+                ? []
+                : ([
+                    ["Talos access", "os:admin, issued by the cluster for 6 hours"],
+                    ["Config import", importLine(c.attachment.configImport, state === "pending")],
+                  ] as [string, ReactNode][])),
             ]}
           />
         </Card>
@@ -314,13 +339,17 @@ function Attachment({ c }: { c: Cluster }) {
       </section>
       <section className="panel dz" aria-labelledby="det-h">
         <div className="ph">
-          <h2 id="det-h">Detach</h2>
+          <h2 id="det-h">{gone ? "Remove" : "Detach"}</h2>
         </div>
         <div className="cl-b dz-b">
-          <p>Removes what attach created. It runs from your machine with your own kubeconfig and talosconfig, and does not need the hub.</p>
+          <p>
+            {gone
+              ? "Removes the record from the hub, with its configuration and history. Gives the detach commands too, for a detach that did not end."
+              : "Removes what attach created. It runs from your machine with your own kubeconfig and talosconfig, and does not need the hub."}
+          </p>
           <Link className="btn danger" to={`/clusters?wizard=remove&cluster=${encodeURIComponent(c.id)}`}>
             <Icon name="log-out" />
-            Detach {c.name}…
+            {gone ? "Remove" : "Detach"} {c.name}…
           </Link>
         </div>
       </section>

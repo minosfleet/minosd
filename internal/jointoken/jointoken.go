@@ -19,7 +19,8 @@ import (
 )
 
 // ErrRefused is returned for a join token that is unknown, used, expired or
-// revoked, or whose cluster is gone. They are not told apart, so that the
+// revoked, whose cluster is gone, or that an attach link issued and whose
+// cluster has an agent (AgentBound). They are not told apart, so that the
 // answer says nothing about a token the caller does not hold.
 var ErrRefused = errors.New("join token refused")
 
@@ -51,7 +52,56 @@ func usable(ctx context.Context, q store.Queries, secret string, now time.Time) 
 	if err != nil {
 		return store.JoinToken{}, store.Cluster{}, err
 	}
+	// A token an attach link issued never replaces an agent that is there:
+	// the link was fetched while there was none, and that agent may have come
+	// back since with the identity it kept. A token an operator issued by
+	// hand is their word, and is not held to it.
+	if issued, err := byAttachLink(ctx, q, t); err != nil {
+		return store.JoinToken{}, store.Cluster{}, err
+	} else if issued {
+		if bound, err := AgentBound(ctx, q, t.ClusterID); err != nil {
+			return store.JoinToken{}, store.Cluster{}, err
+		} else if bound {
+			return store.JoinToken{}, store.Cluster{}, ErrRefused
+		}
+	}
 	return t, c, nil
+}
+
+// byAttachLink says whether the fetch of an attach link issued the token.
+func byAttachLink(ctx context.Context, q store.Queries, t store.JoinToken) (bool, error) {
+	links, err := q.ListAttachLinks(ctx, t.ClusterID)
+	if err != nil {
+		return false, err
+	}
+	for _, l := range links {
+		if l.JoinTokenID.Valid && l.JoinTokenID.String == t.ID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// AgentBound says whether an attach link would replace an agent that is
+// there: the cluster has a binding that is not revoked, and its agent did not
+// say goodbye. A goodbye (Leave of internal/link) is said by the agent itself
+// while its Deployment is deleted, and leaves its binding as it was. When
+// that agent comes back, its Hello records the cluster connected: a link is
+// neither made, claimed nor fetched then, and the token of a fetched one is
+// refused.
+func AgentBound(ctx context.Context, q store.Queries, clusterID string) (bool, error) {
+	b, err := q.GetCurrentLinkBinding(ctx, clusterID)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil || b.State == store.LinkBindingRevoked {
+		return false, err
+	}
+	c, err := q.GetCluster(ctx, clusterID)
+	if err != nil {
+		return false, err
+	}
+	return c.AttachmentState != string(server.AttachmentStateDetached), nil
 }
 
 // Usable reports whether the join token could be spent now, and for which

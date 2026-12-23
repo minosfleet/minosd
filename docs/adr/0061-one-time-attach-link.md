@@ -39,4 +39,6 @@ first use.
 Later: the `kube-system` Role ([0063](0063-system-components.md));
 `minosctl attach --link` applies only what it would write itself
 ([0072](0072-minosctl-talks-to-the-apis-itself.md)); the console's wizard
-gives that one command (2026-11-27).
+gives that one command (2026-11-27). A cluster whose agent said goodbye gets
+a link to the same record; the link, and the token its fetch issued, are
+refused once that agent is back (2026-12-23).

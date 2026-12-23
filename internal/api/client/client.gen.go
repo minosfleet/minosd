@@ -10150,7 +10150,10 @@ type ClientInterface interface {
 	// revokes that link and creates another. A hub that was not given the agent's image, the link's
 	// public address or its link CA cannot serve a manifest and answers 422. A cluster whose agent is
 	// bound to the hub gets 409: the link's join token would replace that agent, so the cluster is
-	// detached first. A new link revokes the cluster's links that were not fetched.
+	// detached first. A cluster whose agent said goodbye (state detached) gets a link: it is attached
+	// to the same record again, with the configuration and the history it holds. Should that agent be
+	// back before the token of the link is used, the hub refuses the token. A new link revokes the
+	// cluster's links that were not fetched.
 	CreateAttachLinkWithBody(ctx context.Context, clusterId string, params *CreateAttachLinkParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateAttachLink performs a POST /api/v1alpha1/clusters/{clusterId}/attach-links (the `CreateAttachLink` operationId) request.
@@ -10162,13 +10165,17 @@ type ClientInterface interface {
 	// revokes that link and creates another. A hub that was not given the agent's image, the link's
 	// public address or its link CA cannot serve a manifest and answers 422. A cluster whose agent is
 	// bound to the hub gets 409: the link's join token would replace that agent, so the cluster is
-	// detached first. A new link revokes the cluster's links that were not fetched.
+	// detached first. A cluster whose agent said goodbye (state detached) gets a link: it is attached
+	// to the same record again, with the configuration and the history it holds. Should that agent be
+	// back before the token of the link is used, the hub refuses the token. A new link revokes the
+	// cluster's links that were not fetched.
 	CreateAttachLink(ctx context.Context, clusterId string, params *CreateAttachLinkParams, body CreateAttachLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteAttachLink performs a DELETE /api/v1alpha1/clusters/{clusterId}/attach-links/{id} (the `DeleteAttachLink` operationId) request.
 	//
 	// Revoke an attach link: a later fetch gets 404. A join token the link already issued is not
-	// revoked with it. Revoking one that does not exist, also a second time, gives 404.
+	// revoked with it: it stays good until it expires, and is then like one created by hand, which
+	// replaces an agent that is bound. Revoking one that does not exist, also a second time, gives 404.
 	DeleteAttachLink(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetAttachLink performs a GET /api/v1alpha1/clusters/{clusterId}/attach-links/{id} (the `GetAttachLink` operationId) request.
@@ -11540,7 +11547,10 @@ func (c *Client) ListAttachLinks(ctx context.Context, clusterId string, params *
 // revokes that link and creates another. A hub that was not given the agent's image, the link's
 // public address or its link CA cannot serve a manifest and answers 422. A cluster whose agent is
 // bound to the hub gets 409: the link's join token would replace that agent, so the cluster is
-// detached first. A new link revokes the cluster's links that were not fetched.
+// detached first. A cluster whose agent said goodbye (state detached) gets a link: it is attached
+// to the same record again, with the configuration and the history it holds. Should that agent be
+// back before the token of the link is used, the hub refuses the token. A new link revokes the
+// cluster's links that were not fetched.
 func (c *Client) CreateAttachLinkWithBody(ctx context.Context, clusterId string, params *CreateAttachLinkParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateAttachLinkRequestWithBody(c.Server, clusterId, params, contentType, body)
 	if err != nil {
@@ -11562,7 +11572,10 @@ func (c *Client) CreateAttachLinkWithBody(ctx context.Context, clusterId string,
 // revokes that link and creates another. A hub that was not given the agent's image, the link's
 // public address or its link CA cannot serve a manifest and answers 422. A cluster whose agent is
 // bound to the hub gets 409: the link's join token would replace that agent, so the cluster is
-// detached first. A new link revokes the cluster's links that were not fetched.
+// detached first. A cluster whose agent said goodbye (state detached) gets a link: it is attached
+// to the same record again, with the configuration and the history it holds. Should that agent be
+// back before the token of the link is used, the hub refuses the token. A new link revokes the
+// cluster's links that were not fetched.
 func (c *Client) CreateAttachLink(ctx context.Context, clusterId string, params *CreateAttachLinkParams, body CreateAttachLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateAttachLinkRequest(c.Server, clusterId, params, body)
 	if err != nil {
@@ -11578,7 +11591,8 @@ func (c *Client) CreateAttachLink(ctx context.Context, clusterId string, params 
 // DeleteAttachLink performs a DELETE /api/v1alpha1/clusters/{clusterId}/attach-links/{id} (the `DeleteAttachLink` operationId) request.
 //
 // Revoke an attach link: a later fetch gets 404. A join token the link already issued is not
-// revoked with it. Revoking one that does not exist, also a second time, gives 404.
+// revoked with it: it stays good until it expires, and is then like one created by hand, which
+// replaces an agent that is bound. Revoking one that does not exist, also a second time, gives 404.
 func (c *Client) DeleteAttachLink(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDeleteAttachLinkRequest(c.Server, clusterId, id)
 	if err != nil {
@@ -20719,7 +20733,10 @@ type ClientWithResponsesInterface interface {
 	// revokes that link and creates another. A hub that was not given the agent's image, the link's
 	// public address or its link CA cannot serve a manifest and answers 422. A cluster whose agent is
 	// bound to the hub gets 409: the link's join token would replace that agent, so the cluster is
-	// detached first. A new link revokes the cluster's links that were not fetched.
+	// detached first. A cluster whose agent said goodbye (state detached) gets a link: it is attached
+	// to the same record again, with the configuration and the history it holds. Should that agent be
+	// back before the token of the link is used, the hub refuses the token. A new link revokes the
+	// cluster's links that were not fetched.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	CreateAttachLinkWithBodyWithResponse(ctx context.Context, clusterId string, params *CreateAttachLinkParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAttachLinkResponse, error)
@@ -20733,13 +20750,17 @@ type ClientWithResponsesInterface interface {
 	// revokes that link and creates another. A hub that was not given the agent's image, the link's
 	// public address or its link CA cannot serve a manifest and answers 422. A cluster whose agent is
 	// bound to the hub gets 409: the link's join token would replace that agent, so the cluster is
-	// detached first. A new link revokes the cluster's links that were not fetched.
+	// detached first. A cluster whose agent said goodbye (state detached) gets a link: it is attached
+	// to the same record again, with the configuration and the history it holds. Should that agent be
+	// back before the token of the link is used, the hub refuses the token. A new link revokes the
+	// cluster's links that were not fetched.
 	CreateAttachLinkWithResponse(ctx context.Context, clusterId string, params *CreateAttachLinkParams, body CreateAttachLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAttachLinkResponse, error)
 
 	// DeleteAttachLinkWithResponse performs a DELETE /api/v1alpha1/clusters/{clusterId}/attach-links/{id} (the `DeleteAttachLink` operationId) request.
 	//
 	// Revoke an attach link: a later fetch gets 404. A join token the link already issued is not
-	// revoked with it. Revoking one that does not exist, also a second time, gives 404.
+	// revoked with it: it stays good until it expires, and is then like one created by hand, which
+	// replaces an agent that is bound. Revoking one that does not exist, also a second time, gives 404.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	DeleteAttachLinkWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*DeleteAttachLinkResponse, error)
@@ -31895,7 +31916,10 @@ func (c *ClientWithResponses) ListAttachLinksWithResponse(ctx context.Context, c
 // revokes that link and creates another. A hub that was not given the agent's image, the link's
 // public address or its link CA cannot serve a manifest and answers 422. A cluster whose agent is
 // bound to the hub gets 409: the link's join token would replace that agent, so the cluster is
-// detached first. A new link revokes the cluster's links that were not fetched.
+// detached first. A cluster whose agent said goodbye (state detached) gets a link: it is attached
+// to the same record again, with the configuration and the history it holds. Should that agent be
+// back before the token of the link is used, the hub refuses the token. A new link revokes the
+// cluster's links that were not fetched.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) CreateAttachLinkWithBodyWithResponse(ctx context.Context, clusterId string, params *CreateAttachLinkParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAttachLinkResponse, error) {
@@ -31915,7 +31939,10 @@ func (c *ClientWithResponses) CreateAttachLinkWithBodyWithResponse(ctx context.C
 // revokes that link and creates another. A hub that was not given the agent's image, the link's
 // public address or its link CA cannot serve a manifest and answers 422. A cluster whose agent is
 // bound to the hub gets 409: the link's join token would replace that agent, so the cluster is
-// detached first. A new link revokes the cluster's links that were not fetched.
+// detached first. A cluster whose agent said goodbye (state detached) gets a link: it is attached
+// to the same record again, with the configuration and the history it holds. Should that agent be
+// back before the token of the link is used, the hub refuses the token. A new link revokes the
+// cluster's links that were not fetched.
 func (c *ClientWithResponses) CreateAttachLinkWithResponse(ctx context.Context, clusterId string, params *CreateAttachLinkParams, body CreateAttachLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAttachLinkResponse, error) {
 	rsp, err := c.CreateAttachLink(ctx, clusterId, params, body, reqEditors...)
 	if err != nil {
@@ -31927,7 +31954,8 @@ func (c *ClientWithResponses) CreateAttachLinkWithResponse(ctx context.Context, 
 // DeleteAttachLinkWithResponse performs a DELETE /api/v1alpha1/clusters/{clusterId}/attach-links/{id} (the `DeleteAttachLink` operationId) request.
 //
 // Revoke an attach link: a later fetch gets 404. A join token the link already issued is not
-// revoked with it. Revoking one that does not exist, also a second time, gives 404.
+// revoked with it: it stays good until it expires, and is then like one created by hand, which
+// replaces an agent that is bound. Revoking one that does not exist, also a second time, gives 404.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) DeleteAttachLinkWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*DeleteAttachLinkResponse, error) {

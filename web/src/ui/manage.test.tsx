@@ -363,6 +363,33 @@ describe("pausing applying on the Attachment tab", () => {
   });
 });
 
+describe("the Attachment tab of a cluster that was detached", () => {
+  const detached = { ...base, apply: "onRequest", attachment: { ...base.attachment, state: "detached", mode: "manage" } };
+
+  it("says the agent is gone and offers the way back, and nothing that speaks to an agent", async () => {
+    cluster = detached;
+    hub();
+    show("/clusters/cl-a/attachment");
+    await screen.findByText(/^Its agent said goodbye as its Deployment was deleted\./);
+    expect((await screen.findByRole("link", { name: "Attach again…" })).getAttribute("href")).toBe("/clusters?wizard=connect&cluster=cl-a");
+    expect(screen.getByRole("heading", { name: "What attach creates in the cluster" })).toBeTruthy();
+    expect(screen.queryByText("What attach created in the cluster")).toBeNull();
+    for (const gone of [/applying/i, /^Manage · /, /^Update$/, /^Talos access$/, /^only from the cluster$/]) {
+      expect(screen.queryByText(gone), String(gone)).toBeNull();
+    }
+    expect(screen.getByRole("link", { name: /^Remove alpha…/ })).toBeTruthy();
+  });
+
+  it("offers a viewer no way to attach", async () => {
+    me = viewer;
+    cluster = detached;
+    hub();
+    show("/clusters/cl-a/attachment");
+    await screen.findByText(/^Its agent said goodbye as its Deployment was deleted\./);
+    expect(screen.queryByRole("link", { name: "Attach again…" })).toBeNull();
+  });
+});
+
 /** Each step's mark: a done step's is the drawn tick with no text, the others' their number as text. */
 function stepMarks(root: ParentNode): string[] {
   return [...root.querySelectorAll("ol.vst > li")].map((li) => {

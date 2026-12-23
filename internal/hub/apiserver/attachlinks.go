@@ -274,12 +274,12 @@ func (s *Server) CreateAttachLink(ctx context.Context, req server.CreateAttachLi
 		}
 		// The join token of a link replaces the agent a cluster has: a
 		// cluster with an agent bound to the hub is detached first.
-		if b, err := q.GetCurrentLinkBinding(ctx, req.ClusterId); err == nil && b.State != store.LinkBindingRevoked {
-			resp = server.CreateAttachLink409ApplicationProblemPlusJSONResponse(problem(409,
-				"the cluster has an agent bound to the hub: a link would replace it; detach the cluster (remove it from the hub) first"))
-			return nil
-		} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+		if bound, err := jointoken.AgentBound(ctx, q, req.ClusterId); err != nil {
 			return err
+		} else if bound {
+			resp = server.CreateAttachLink409ApplicationProblemPlusJSONResponse(problem(409,
+				"the cluster has an agent bound to the hub: a link would replace it; detach the cluster (minosctl detach) first. When it was detached and the hub did not hear its agent's goodbye, minosctl attach with a join token attaches it again"))
+			return nil
 		}
 		ttl := attachLinkDefaultTTL
 		if req.Body != nil && req.Body.ExpiresInSeconds != nil {
@@ -399,7 +399,8 @@ func (s *Server) GetAttachLink(ctx context.Context, req server.GetAttachLinkRequ
 }
 
 // DeleteAttachLink revokes an attach link. A join token its fetch issued
-// stays: it is a join token of the cluster like any other.
+// stays: it is a join token of the cluster like any other, and like one
+// issued by hand it then replaces an agent that is there (jointoken.usable).
 func (s *Server) DeleteAttachLink(ctx context.Context, req server.DeleteAttachLinkRequestObject) (resp server.DeleteAttachLinkResponseObject, err error) {
 	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
 		l, err := q.GetAttachLink(ctx, req.Id)
@@ -457,8 +458,8 @@ func spendable(l store.AttachLink, now time.Time) bool {
 // link the hub holds takes the store's one writer. A claimed link, still
 // active, takes it for every fetch, its signature checked inside the write.
 //
-// A link is refused, too, while its cluster has an agent bound to the hub:
-// its join token would replace that agent. Detach first.
+// A link is refused, too, while its cluster has an agent bound to the hub
+// (jointoken.AgentBound): its join token would replace that agent. Detach first.
 //
 // A link a run claimed is served to that run only: a fetch without its
 // signature gets a ClaimedError, and the link stays as it was.
@@ -571,10 +572,10 @@ func (s *Server) FetchAttachLink(ctx context.Context, value string, who Fetcher)
 		}
 		// An agent bound to the hub would be replaced by the enrolment of
 		// the join token this fetch issues.
-		if b, err := q.GetCurrentLinkBinding(ctx, l.ClusterID); err == nil && b.State != store.LinkBindingRevoked {
-			return deny("the cluster has an agent bound to the hub; detach it first")
-		} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+		if bound, err := jointoken.AgentBound(ctx, q, l.ClusterID); err != nil {
 			return err
+		} else if bound {
+			return deny("the cluster has an agent bound to the hub; detach it first")
 		}
 		// The join token lives as long as the link would have, and at
 		// least long enough for an agent to start.

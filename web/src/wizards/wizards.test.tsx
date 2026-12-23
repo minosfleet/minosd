@@ -480,7 +480,15 @@ describe("the add wizard", () => {
   it("says why there is no link for a cluster whose agent is bound", async () => {
     hub({ cluster: { ...connected, attachment: { ...connected.attachment, state: "detached" } }, createLink: 409 });
     show({ kind: "connect", id: "cl-a" });
-    expect((await screen.findByRole("alert")).textContent).toContain("Its agent is bound to the hub: remove it first.");
+    expect((await screen.findByRole("alert")).textContent).toContain("Its agent is bound to the hub: detach it first.");
+  });
+
+  it("makes a link for a detached cluster, whose agent said goodbye", async () => {
+    const calls = hub({ cluster: { ...connected, attachment: { ...connected.attachment, state: "detached" } } });
+    show({ kind: "connect", id: "cl-a" });
+    await screen.findByText("Link unused");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
   });
 
   it("shows a link fetched before as spent when opened again, and makes a new one on request", async () => {
@@ -516,7 +524,7 @@ describe("the add wizard's panel", () => {
   it("says a cluster whose agent is bound gets no link, and asks the hub for none", async () => {
     const calls = hub({ cluster: connected });
     show({ kind: "connect", id: "cl-a" });
-    expect((await screen.findByRole("alert")).textContent).toContain("Its agent is bound to the hub: remove it first.");
+    expect((await screen.findByRole("alert")).textContent).toContain("Its agent is bound to the hub: detach it first.");
     expect(screen.queryByRole("button", { name: "New link" })).toBeNull();
     expect(calls.filter((c) => c.method === "POST")).toEqual([]);
   });

@@ -2376,7 +2376,10 @@ export const getCreateAttachLinkUrl = (clusterId: string,) => {
  * revokes that link and creates another. A hub that was not given the agent's image, the link's
  * public address or its link CA cannot serve a manifest and answers 422. A cluster whose agent is
  * bound to the hub gets 409: the link's join token would replace that agent, so the cluster is
- * detached first. A new link revokes the cluster's links that were not fetched.
+ * detached first. A cluster whose agent said goodbye (state detached) gets a link: it is attached
+ * to the same record again, with the configuration and the history it holds. Should that agent be
+ * back before the token of the link is used, the hub refuses the token. A new link revokes the
+ * cluster's links that were not fetched.
  */
 export const createAttachLink = async (clusterId: string,
     attachLinkCreate: AttachLinkCreate, options?: Parameters<typeof apiFetch>[1]): Promise<AttachLinkIssued> => {
@@ -2435,7 +2438,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * revokes that link and creates another. A hub that was not given the agent's image, the link's
  * public address or its link CA cannot serve a manifest and answers 422. A cluster whose agent is
  * bound to the hub gets 409: the link's join token would replace that agent, so the cluster is
- * detached first. A new link revokes the cluster's links that were not fetched.
+ * detached first. A cluster whose agent said goodbye (state detached) gets a link: it is attached
+ * to the same record again, with the configuration and the history it holds. Should that agent be
+ * back before the token of the link is used, the hub refuses the token. A new link revokes the
+ * cluster's links that were not fetched.
  */
 export const useCreateAttachLink = <TError = Problem,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAttachLink>>, TError,CreateAttachLinkMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
@@ -2692,7 +2698,8 @@ export const getDeleteAttachLinkUrl = (clusterId: string,
 
 /**
  * Revoke an attach link: a later fetch gets 404. A join token the link already issued is not
- * revoked with it. Revoking one that does not exist, also a second time, gives 404.
+ * revoked with it: it stays good until it expires, and is then like one created by hand, which
+ * replaces an agent that is bound. Revoking one that does not exist, also a second time, gives 404.
  */
 export const deleteAttachLink = async (clusterId: string,
     id: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
@@ -2746,7 +2753,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     /**
  * Revoke an attach link: a later fetch gets 404. A join token the link already issued is not
- * revoked with it. Revoking one that does not exist, also a second time, gives 404.
+ * revoked with it: it stays good until it expires, and is then like one created by hand, which
+ * replaces an agent that is bound. Revoking one that does not exist, also a second time, gives 404.
  */
 export const useDeleteAttachLink = <TError = Problem,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteAttachLink>>, TError,DeleteAttachLinkMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}

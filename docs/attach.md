@@ -127,7 +127,9 @@ read the manifest first:
    hub's public address. A changed pin needs a new link.
 
 **Remove** on a cluster gives `minosctl detach --cluster-id`; run it where
-`minosctl attach` ran.
+`minosctl attach` ran. The record stays until you remove it: once the hub
+heard the agent's goodbye, **Attach again** on the Attachment tab attaches the
+same cluster to it; otherwise use a join token.
 
 ## `minosctl attach`
 

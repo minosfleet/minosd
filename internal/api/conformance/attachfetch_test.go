@@ -485,6 +485,62 @@ func TestAttachLinkOfABoundCluster(t *testing.T) {
 	}
 }
 
+// TestAttachLinkOfADetachedCluster: an agent that said goodbye left its
+// binding behind, and its cluster is attached to the same record again by a
+// link. The agent back before the link is used, the link is refused.
+func TestAttachLinkOfADetachedCluster(t *testing.T) {
+	ctx := context.Background()
+	h := newHarnessOf(t, stored)
+	cl := createCluster(t, h, "left")
+	state := func(st client.AttachmentState) {
+		t.Helper()
+		if err := h.hub.store.Write(ctx, func(q store.Queries) error {
+			c, err := q.GetCluster(ctx, cl.Id)
+			if err != nil {
+				return err
+			}
+			c.AttachmentState = string(st)
+			_, err = q.UpdateClusterAttachment(ctx, c)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := h.hub.store.Write(ctx, func(q store.Queries) error {
+		if err := q.InsertLinkBinding(ctx, "0123456789abcdef0123456789abcdef", cl.Id, store.Micros(time.Now())); err != nil {
+			return err
+		}
+		_, err := q.ActivateLinkBinding(ctx, "0123456789abcdef0123456789abcdef")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	state(client.AttachmentStateDetached)
+	link, path := newLink(t, h, cl.Id)
+
+	// The agent is back: its link would be replaced.
+	state(client.AttachmentStateConnected)
+	now := time.Now()
+	run, err := attachpkg.NewRun()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := runSend(t, h, run, now, http.MethodPost, path+"/claim", claimBody(run, "laptop")); r.status != http.StatusNotFound {
+		t.Errorf("a claim after the agent came back: %d %s", r.status, r.body)
+	}
+	if r := fetch(t, h, http.MethodGet, path); r.status != http.StatusNotFound {
+		t.Errorf("a fetch after the agent came back: %d, want 404", r.status)
+	}
+	if l := readLink(t, h, cl.Id, link.Id); l.State != client.AttachLinkActive || l.ClaimedAt != nil {
+		t.Errorf("the refused link: %+v", l)
+	}
+
+	state(client.AttachmentStateDetached)
+	if r := fetch(t, h, http.MethodGet, path); r.status != http.StatusOK {
+		t.Errorf("a fetch for a detached cluster: %d, want 200", r.status)
+	}
+}
+
 // TestAttachLinkFetchDetails: the join token lives at least 15 minutes when
 // the link had less left; refused fetches of a link are recorded the first
 // five times only; a fetch whose write fails spends nothing and is told to

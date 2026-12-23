@@ -17,6 +17,7 @@ import (
 	"github.com/minosfleet/minosd/internal/audit"
 	"github.com/minosfleet/minosd/internal/auth"
 	"github.com/minosfleet/minosd/internal/hub/events"
+	"github.com/minosfleet/minosd/internal/jointoken"
 	"github.com/minosfleet/minosd/internal/store"
 )
 
@@ -161,11 +162,11 @@ func (s *Server) ClaimAttachLink(ctx context.Context, value string, run RunReque
 		}
 		// A link whose cluster has an agent bound to the hub cannot be
 		// fetched; it is not claimed either.
-		if b, err := q.GetCurrentLinkBinding(ctx, l.ClusterID); err == nil && b.State != store.LinkBindingRevoked {
+		if bound, err := jointoken.AgentBound(ctx, q, l.ClusterID); err != nil {
+			return err
+		} else if bound {
 			refused = true
 			return deny("the cluster has an agent bound to the hub; detach it first", http.StatusNotFound)
-		} else if err != nil && !errors.Is(err, store.ErrNotFound) {
-			return err
 		}
 		ok, err := q.ClaimAttachLink(ctx, l.ID, store.AttachClaim{Key: req.PublicKey, ClaimedAt: store.Micros(now), Host: req.Host, Source: who.SourceAddress})
 		if err != nil {

@@ -377,6 +377,10 @@ seconds, never again. A restart, a rollout or a drain sends none.
    again: a goodbye loses to a later `Hello` of the binding. The silence
    rule then reads the last report. An enrolment or a published snapshot
    records connected as well.
+4. While the attachment is detached, and only then, a cluster with a
+   binding that is not revoked gets an attach link. The rule is read again
+   when the link is claimed and fetched, and when the join token of its fetch
+   is spent: an agent that came back by its `Hello` is not replaced by them.
 
 A known small window: a chunk of the same session that was already on its
 way when the goodbye was taken still matches the store's session (H2.1,
