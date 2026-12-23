@@ -1317,7 +1317,7 @@ func (r *run) reboot(ctx context.Context, en *entry) bool {
 	e := r.e
 	before, ok := r.bootID(ctx, en)
 	if !ok || before == "" {
-		return r.giveUp(ctx, en, ReasonBootID)
+		return r.giveUp(ctx, en, r.calledOffOr(ctx, ReasonBootID))
 	}
 	// A control plane is rebooted only on an etcd that holds without it
 	// now: the gate before the machine was read before its pull, install
