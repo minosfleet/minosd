@@ -175,7 +175,8 @@ is given.
 
 **Known limit.** connect v1.21.1 keeps expanding a compressed message past
 its read limit; the link takes no compressed request and caps every body
-itself. goose v3.30 is held: it would raise gRPC apart from the machinery.
+itself. goose v3.30, OpenTelemetry v1.48 and
+sigstore-go v1.4.1 are held: each would raise gRPC apart from the machinery.
 
 ## The console
 
