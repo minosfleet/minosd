@@ -31,6 +31,12 @@ Each release upgrades in place from the previous one. Every version has
   a running apply no longer squeezes the search box; a revert refused for want of
   an earlier apply says what to do instead; right after a Talos upgrade the
   checks of a Kubernetes one say that the hub waits for the agent's next read.
+- On a cluster with one control plane, an apply or a Kubernetes upgrade goes on
+  while the API server restarts, up to about a minute. Before, the agent gave
+  its Lease up after 20 s; when its other pod took the run over, the upgrade
+  could wait ten minutes and restart the API server again. The price: when the
+  machine of the working agent pod dies, the other pod follows in about 100
+  seconds, up to a minute later than before.
 - A Talos upgrade stopped by a person right before a machine's install or right
   after it ends `canceled`. It ended `failed`, with a read that did not answer
   (`unreachable`, `bootIDUnread`) as the reason.

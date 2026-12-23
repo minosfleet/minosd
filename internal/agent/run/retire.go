@@ -42,7 +42,7 @@ func (a *Agent) Retired() bool {
 // Yielded says that this process handed an upgrade request over to a
 // standby pod in the term that ended, before a step on the machine it
 // runs on, or that the term ended because it found no identity for the
-// hub (giveWay): the Lease's holder waits a Lease's duration
+// hub (giveWay): the Lease's holder waits a pause (kube.YieldPause)
 // before it takes the Lease again, so that the standby, which tries every
 // few seconds, takes it. Read after Run returned, like Retired.
 func (a *Agent) Yielded() bool {

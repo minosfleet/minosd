@@ -92,11 +92,10 @@ five virtual machines (three control planes, two workers).
 - A revert of patches removes a value only in narrow cases. With no
   earlier apply or import there is none.
 - Apply and upgrade requests are taken over by the agent's next pod.
-  When an upgrade's pod cannot renew its Lease (its API
-  server restarting under it), its session stops the run at
-  a fence, and the hub gives the request to the next session after two
-  quiet minutes. A request no
-  session takes within ten minutes ends `agentLost`.
+  When an upgrade's pod cannot renew its Lease (its API server away
+  for over a minute), its run stops at a fence, and the next session
+  gets the request after two quiet minutes. One no session takes
+  within ten minutes ends `agentLost`.
 
 ## What leaves a cluster
 

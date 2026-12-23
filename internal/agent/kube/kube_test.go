@@ -364,6 +364,7 @@ func quick(h *Holder) *Holder {
 	// The Lease carries its duration in whole seconds: nothing shorter
 	// than a second can be held.
 	h.LeaseDuration, h.RenewDeadline, h.RetryPeriod = 2*time.Second, time.Second, 50*time.Millisecond
+	h.YieldPause = time.Second
 	return h
 }
 
@@ -644,7 +645,8 @@ func TestLeaseTimesAreWholeSeconds(t *testing.T) {
 		}
 		stop()
 	}
-	if LeaseDuration%time.Second != 0 || RenewDeadline >= LeaseDuration {
+	// Work that is told to end has 15 seconds before another pod may start.
+	if LeaseDuration%time.Second != 0 || LeaseDuration-RenewDeadline < 15*time.Second {
 		t.Error("the agent's own times are not whole seconds, or it gives up too late")
 	}
 }
@@ -956,9 +958,9 @@ func TestARetiredHolderTakesTheLeaseAgainWhenRejoinSaysSo(t *testing.T) {
 }
 
 // A holder whose work handed itself over gives the Lease up and leaves it
-// for a Lease's duration: another pod that tries meanwhile takes it, and
+// for its pause: another pod that tries meanwhile takes it, and
 // with none the holder takes it again only after that time.
-func TestAYieldedHolderLeavesTheLeaseForADuration(t *testing.T) {
+func TestAYieldedHolderLeavesTheLeaseForItsPause(t *testing.T) {
 	for _, other := range []bool{true, false} {
 		t.Run(fmt.Sprintf("another pod %v", other), func(t *testing.T) {
 			f := &fakeLeases{lease: emptyLease()}
@@ -988,8 +990,8 @@ func TestAYieldedHolderLeavesTheLeaseForADuration(t *testing.T) {
 				return
 			}
 			eventually(t, "the holder takes the Lease again", func() bool { return starts.Load() == 2 })
-			if waited := time.Since(time.Unix(0, gaveUp.Load())); waited < 2*time.Second {
-				t.Errorf("taken again after %s, before a Lease's duration", waited)
+			if waited := time.Since(time.Unix(0, gaveUp.Load())); waited < time.Second {
+				t.Errorf("taken again after %s, before its pause", waited)
 			}
 		})
 	}
