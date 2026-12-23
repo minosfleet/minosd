@@ -35,7 +35,7 @@
 # does a change of what every group is built from (the Makefile, the
 # workflows, the Go module, the API contract, the tools). Documentation
 # alone runs only check-contract, which checks its links; Go code runs every
-# group; the interface alone skips the Go tests and the stores; the documents
+# group (the agent's own packages all but the interface's); the interface alone skips the Go tests and the stores; the documents
 # that Go tests read are named in a row of their own, and
 # tools/ci-changes-test.sh fails when a Go file names a Markdown file that
 # this table does not send to the Go group.
@@ -70,6 +70,10 @@ while IFS= read -r f; do
     # from internal/ (the API, search, intents, history, the protocol): the
     # web group runs too. tools/ci-changes-test.sh fails when the development
     # server is built from a package this table does not send to web.
+    # The rest of the agent is not in that server; two of its files are
+    # read by a test of the interface.
+    internal/agent/allowlist/* | internal/agent/livelist/* | internal/agent/apply/engine.go | internal/agent/apply/events.go) go=true; stores=true; web=true; hub=true ;;
+    internal/agent/*) go=true; stores=true; hub=true ;;
     cmd/* | internal/* | proto/*) go=true; stores=true; web=true; hub=true ;;
     # The interface's Go: the handler that serves it (tested with and
     # without the build embedded) and its development server (a tagged test,

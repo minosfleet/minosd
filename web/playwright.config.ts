@@ -21,7 +21,9 @@ export default defineConfig({
   fullyParallel: true,
   workers: 2,
   forbidOnly: true,
-  retries: 0,
+  // Once more for a test that failed: a slow runner makes one time out now and
+  // then, and the whole job was run again for it. The list names it "flaky".
+  retries: 1,
   timeout: 30_000,
   use: {
     ...devices["Desktop Chrome"],

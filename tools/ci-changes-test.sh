@@ -2,7 +2,8 @@
 # The table test of tools/ci-changes.sh (make ci-changes-test): one case
 # for each row of its table, unknown paths and an empty list run
 # everything, a rename lists the path it left, every package the
-# development server is built from is sent to the web group, and every
+# development server is built from is sent to the web group, and so is every
+# file outside web/ that a check of the interface reads, and every
 # Markdown file that a Go file of the repository names
 # (os.ReadFile("../../docs/hub.md")) is sent to the Go group.
 set -eu
@@ -37,6 +38,7 @@ want_pr() {
 }
 ALL='go=true stores=true web=true hub=true'
 GO='go=true stores=true web=true hub=true'
+AGENT='go=true stores=true web=false hub=true'
 GO_ONLY='go=true stores=false web=false hub=false'
 WEB='go=false stores=false web=true hub=true'
 WEB_GO='go=true stores=false web=true hub=true'
@@ -58,6 +60,10 @@ want "the hub's headers document" "$GO_ONLY" docs/hub.md
 # Go code.
 want "the hub's code" "$GO" internal/hub/hub.go
 want "a command" "$GO" cmd/minosctl/main.go
+want "the agent, which the development server does not hold" "$AGENT" internal/agent/apply/build.go
+want "the agent's lists, which it holds" "$GO" internal/agent/allowlist/list.go
+want "the agent's file a test of the interface reads" "$GO" internal/agent/apply/events.go
+want "the agent and the interface" "$ALL" internal/agent/apply/build.go web/src/main.tsx
 want "a schema README beside Go code" "$GO" internal/intent/validate/schemas/README.md
 want "the protocol" "$GO" proto/minosd/link/v1alpha1/link.proto
 want "a new protocol file" "$GO" proto/x.proto
@@ -142,6 +148,29 @@ if [ "$own" -eq 0 ]; then
   fail=1
 else
   echo "  ok   the $own packages the development server is built from run the web group"
+fi
+
+# Every file outside web/ that a check of the interface names, as a path
+# from its own directory, must reach the web group.
+read=0
+for pair in $(git grep -o '"\(\.\./\)\{1,\}\(internal\|cmd\|proto\)/[^"]*"' -- 'web/*.ts' 'web/*.tsx' 'web/*.mjs' | tr -d '"'); do
+  webfile=${pair%%:*}
+  lit=${pair#*:}
+  dir=$(dirname "$webfile")
+  [ -e "$dir/$lit" ] || { echo "  FAIL $webfile names $lit, which is not there"; fail=1; continue; }
+  abs=$(cd "$(dirname "$dir/$lit")" && pwd)/$(basename "$lit")
+  path=${abs#"$root"/}
+  read=$((read + 1))
+  case "$(printf '%s\n' "$path" | tools/ci-changes.sh)" in
+    *web=true*) ;;
+    *) echo "  FAIL $webfile reads $path, which does not run the web group"; fail=1 ;;
+  esac
+done
+if [ "$read" -eq 0 ]; then
+  echo "  FAIL no check of the interface names a Go file: the search above finds nothing"
+  fail=1
+else
+  echo "  ok   the $read files the interface's checks read run the web group"
 fi
 
 # Every Markdown file a Go file names, as a path from its own directory

@@ -215,8 +215,11 @@ jobs:
       matrix:
         # check-web in two jobs: the timing budget runs alone on one worker
         # and takes as long as the smoke test, so it gets a runner of its
-        # own. The two parts are the prerequisites of check-web.
-        part: [check-web-main, web-timing]
+        # own. The two parts are the prerequisites of check-web. The
+        # engines of Firefox and Safari, in the same image, are the third:
+        # a mark, a control or the editor's styles may land elsewhere there,
+        # and a rerun of one part does not repeat the others.
+        part: [check-web-main, web-timing, web-engines]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # On hosted runners the browser tests run in Playwright's image (see
@@ -250,12 +253,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      - run: make ${{ matrix.part }}
-
-      # The same image carries the engines of Firefox and Safari, where a
-      # mark, a control or the editor's styles may land elsewhere.
-      - if: matrix.part == 'check-web-main'
-        run: make web-engines WEB_ENGINES_IMAGE="$PLAYWRIGHT_IMAGE"
+      # web-engines reads WEB_ENGINES_IMAGE; the other two do not.
+      - run: make ${{ matrix.part }} WEB_ENGINES_IMAGE="$PLAYWRIGHT_IMAGE"
 
   # The hub binary with the interface embedded: its build, its Go tests and
   # browser smoke, what ships, the attach inventory of the interface.
