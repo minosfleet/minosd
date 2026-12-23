@@ -25,6 +25,11 @@ Each release upgrades in place from the previous one. Every version has
   the machine and the reason. A cluster counts the machines where waiting does
   not help (`intent.cannotCompare`). Before, all of it read as "not compared
   yet".
+- In an intent of patches, another value of some fields a machine holds was
+  said to match and was never applied: `machine.nodeAnnotations`,
+  `install.grubUseUKICmdline`, `features.imageCache`, `baseRuntimeSpecOverrides`,
+  a mirror's `skipFallback`, flannel's `kubeNetworkPoliciesEnabled`, the TPM key's
+  `checkSecurebootStatusOnEnroll`. It differs, and an apply writes it.
 
 ### Upgrade notes
 
@@ -32,6 +37,8 @@ Each release upgrades in place from the previous one. Every version has
   rebooted or its own configuration is applied with `--mode no-reboot`.
 - The reason a machine was not compared needs the agent of this release; an
   earlier one gives `notSaid`.
+- After the agent's update a cluster with an intent of patches may differ where
+  it matched (the fields above): look before the next apply.
 
 ## 0.2.0-alpha.21
 

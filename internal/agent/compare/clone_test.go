@@ -1,6 +1,7 @@
 package compare
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
@@ -11,7 +12,7 @@ import (
 // The machinery's copy of a configuration shares some fields with its
 // source (its generated DeepCopy does not list them), so a patch tried on
 // the copy changed the machine's own value as well, and every value of such
-// a field was said to be met. Each patch is tried on the bytes: another
+// a field was said to be met. Each patch has a copy of its own: another
 // value differs, the machine's own matches, whatever was tried before it.
 func TestAPatchTriedOnAMachineLeavesWhatTheNextIsHeldTo(t *testing.T) {
 	const machineOwn = `machine:
@@ -46,7 +47,7 @@ cluster:
 	for name, c := range map[string]struct{ other, same string }{
 		"install.grubUseUKICmdline": {"machine:\n  install:\n    grubUseUKICmdline: false\n", "machine:\n  install:\n    grubUseUKICmdline: true\n"},
 		"nodeAnnotations":           {"machine:\n  nodeAnnotations:\n    example/a: two\n", "machine:\n  nodeAnnotations:\n    example/a: one\n"},
-		"network.searchDomains":          {"machine:\n  network:\n    searchDomains:\n      - b.example\n", "machine:\n  network:\n    searchDomains:\n      - a.example\n"},
+		"network.searchDomains":     {"machine:\n  network:\n    searchDomains:\n      - b.example\n", "machine:\n  network:\n    searchDomains:\n      - a.example\n"},
 		"features.imageCache":       {"machine:\n  features:\n    imageCache:\n      localEnabled: false\n", "machine:\n  features:\n    imageCache:\n      localEnabled: true\n"},
 		"mirror skipFallback": {"machine:\n  registries:\n    mirrors:\n      docker.io:\n        skipFallback: false\n",
 			"machine:\n  registries:\n    mirrors:\n      docker.io:\n        skipFallback: true\n"},
@@ -68,5 +69,20 @@ cluster:
 	got, err := Machine(raw, tags["1.13"], leaves(t, "machine:\n  nodeAnnotations:\n    example/b: one\n"))
 	if err != nil || len(got) != 1 || got[0].State != linkclient.Absent {
 		t.Errorf("an annotation the machine lacks: %+v, %v", got, err)
+	}
+}
+
+// A free field's number keeps the form the machine holds: 1.0 is a float to
+// the patcher, on the bytes the engine patches and in the comparison, so a
+// float over it differs, and a whole number, which Talos does not merge
+// over it, is invalid in both.
+func TestAFreeFieldsNumberKeepsItsForm(t *testing.T) {
+	raw := node(t, "1.14", machine.TypeWorker, "machine:\n  kubelet:\n    extraConfig:\n      pa: PLACE\n")
+	raw = bytes.Replace(raw, []byte("pa: PLACE"), []byte("pa: 1.0"), 1)
+	for value, want := range map[string]linkclient.PathState{"2.5": linkclient.Differs, "2": linkclient.Invalid} {
+		got, err := Machine(raw, tags["1.14"], leaves(t, "machine:\n  kubelet:\n    extraConfig:\n      pa: "+value+"\n"))
+		if err != nil || len(got) != 1 || got[0].State != want {
+			t.Errorf("pa: %s over 1.0: %+v, %v; want %s", value, got, err, want)
+		}
 	}
 }
