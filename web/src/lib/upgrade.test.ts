@@ -499,6 +499,54 @@ describe("the steps of a machine", () => {
     expect(machineState(cp3a, paused).word).toBe("waits for API servers");
   });
 
+  // Seen on a cluster: between two control planes of the second pass the last
+  // one's apiserver chip lit again, as if it were upgraded a second time.
+  it("the mark goes over three control planes as the agent does: no step once done is shown at work again, between steps included", () => {
+    const [A, C, S, P, K] = ["upgradingApiServer", "upgradingControllerManager", "upgradingScheduler", "settingKubeProxy", "upgradingKubelet"];
+    const [w, i, q, d] = ["pending", "pullingImages", "preparingKubelet", "done"];
+    // Each report in turn, and the control plane at work with its step ("" between steps).
+    const walk: [string[], string][] = [
+      [[i, w, w], "1 pull"],
+      [[A, w, w], "1 apiserver"],
+      [[A, i, w], "2 pull"],
+      [[A, A, w], "2 apiserver"],
+      [[A, A, i], "3 pull"],
+      [[A, A, A], "3 apiserver"],
+      [[C, A, A], "1 controller-manager"],
+      [[S, A, A], "1 scheduler"],
+      [[P, A, A], ""],
+      [[P, C, A], "2 controller-manager"],
+      [[P, S, A], "2 scheduler"],
+      [[P, P, A], ""],
+      [[P, P, C], "3 controller-manager"],
+      [[P, P, S], "3 scheduler"],
+      [[P, P, P], "3 kube-proxy field"],
+      [[q, P, P], "1 kubelet"],
+      [[K, P, P], "1 kubelet"],
+      [[d, P, P], ""],
+      [[d, q, P], "2 kubelet"],
+      [[d, K, P], "2 kubelet"],
+      [[d, d, P], ""],
+      [[d, d, K], "3 kubelet"],
+    ];
+    const behind = [new Set<string>(), new Set<string>(), new Set<string>()];
+    for (const [states, at] of walk) {
+      const cps = states.map((s, n) => m(`cp-${n + 1}`, true, s));
+      const r = req("kubernetes", cps);
+      const now = cps.flatMap((cp, n) => machineChips(cp, r).filter((c) => c.state === "now").map((c) => `${n + 1} ${c.name}`));
+      expect(now, states.join(" ")).toEqual(at ? [at] : []);
+      expect(liveMachines(r).map((x) => x.machine), states.join(" ")).toEqual(at ? [`cp-${at[0]}`] : []);
+      cps.forEach((cp, n) => {
+        const done = new Set(machineChips(cp, r).filter((c) => c.state === "done").map((c) => c.name));
+        for (const step of behind[n]!) {
+          expect(done.has(step), `${states.join(" ")}: cp-${n + 1} ${step} stays done`).toBe(true);
+        }
+        behind[n] = done;
+      });
+    }
+    expect(runningWords(req("kubernetes", [m("cp-1", true, P!), m("cp-2", true, A!), m("cp-3", true, A!)]), (x) => x.machine)).toBe("0 of 3 machines done; kubelets go after the last control plane.");
+  });
+
   it("a control plane whose kube-proxy field is done while another is at work waits for its kubelet: not at work, its kubelet still to come, not named", () => {
     const cp1 = m("10.0.0.7", true, "settingKubeProxy");
     const cp2 = m("10.0.0.8", true, "upgradingApiServer");

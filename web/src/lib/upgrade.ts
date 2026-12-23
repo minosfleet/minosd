@@ -714,26 +714,40 @@ export function waitsForKubelet(m: MachineUpgradeProgress, r: Pick<UpgradeReques
 }
 
 /**
+ * Whether every control plane's API server is moved and one of them is past
+ * the rest of its images too, in its kube-proxy field: the agent is in its
+ * second pass. A control plane still to begin (or at its pull) beside one in
+ * its kube-proxy field is an earlier agent's order, which took each control
+ * plane whole.
+ */
+function inSecondPass(r: Pick<UpgradeRequest, "machines">): boolean {
+  const cps = r.machines.filter((m) => m.controlPlane);
+  return cps.some((m) => m.state === "settingKubeProxy") && !cps.some((m) => m.state === "pending" || m.state === "pullingImages");
+}
+
+/**
  * A control plane of a Kubernetes request whose API server is moved and that
  * waits for the other control planes' API servers, or for its turn to move
  * the rest of its images: the agent moves every API server before any other
  * component. The machine stays upgradingApiServer until then. It waits when
  * the request is paused, when a control plane later in the agent's order is
- * in upgradingApiServer too (the agent reached that one since), or when
- * another control plane is at work in another state than its kube-proxy
- * field, or in its kubelet's turn.
+ * in upgradingApiServer too (the agent reached that one since), when another
+ * control plane is at work in another state than its kube-proxy field, or in
+ * its kubelet's turn, or when the second pass began: between one control
+ * plane's kube-proxy field and the next one's controller manager the agent
+ * reads its gates, and an API server moved long before is not at work.
  */
 export function waitsForApiServers(m: MachineUpgradeProgress, r: Pick<UpgradeRequest, "kind" | "state" | "machines">): boolean {
   if (r.kind !== "kubernetes" || !m.controlPlane || !upgradeOpen(r) || m.state !== "upgradingApiServer") {
     return false;
   }
-  if (r.state === "paused") {
+  if (r.state === "paused" || inSecondPass(r)) {
     return true;
   }
   const i = r.machines.indexOf(m);
-  // Another in its kube-proxy field tells nothing: an earlier agent took each
-  // control plane whole, so that one waits for its kubelet and this one is at
-  // work; this agent leaves that state only for a moment before it goes on.
+  // Another in its kube-proxy field, with one still to begin, tells nothing:
+  // an earlier agent took each control plane whole, so that one waits for its
+  // kubelet and this one is at work.
   return r.machines.some((o, j) => o !== m && o.controlPlane && (o.state === "upgradingApiServer" ? j > i : o.state !== "settingKubeProxy" && (active(o.state) || kubeletTurn.has(o.state))));
 }
 

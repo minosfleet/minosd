@@ -47,6 +47,9 @@ Each release upgrades in place from the previous one. Every version has
 - A settings text nested past the bound of 100 levels is refused at once, as
   `limit` with its line. Before, a few kilobytes of it held a processor of the
   hub for up to minutes while it looked for the field to name.
+- In the console, a running Kubernetes upgrade no longer lights the apiserver
+  step of a control plane again between two others' steps, as if it were
+  upgraded a second time. Nothing was: only the mark was wrong.
 - An apply stopped because the configuration was saved again or deleted while
   it ran ends with `intentChanged`, not `machineNotConfirmed`. The console says
   before the save that it stops the apply, and afterwards that it did.
