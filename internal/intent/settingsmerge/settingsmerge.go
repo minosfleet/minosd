@@ -627,8 +627,8 @@ type Extra int
 const (
 	// ExtraBase: no value of the settings is at the path or above it, or
 	// only one that states the path (an empty map, a null, a map a removal
-	// emptied), or a zero at the path itself, which Talos does not write
-	// for many of its fields: the base does not hold it either, and an
+	// emptied), or a zero or an empty list at the path itself, which Talos
+	// does not write for many of its fields: the base does not hold it either, and an
 	// apply puts Talos's default back.
 	ExtraBase Extra = iota
 	// ExtraTaken: the nearest value at the path or above it takes it away:
@@ -689,10 +689,13 @@ func ExtraAt(leaves []Leaf, p intent.Path) (layer string, kind Extra) {
 	return "", ExtraGiven
 }
 
-// isZero says whether n is a number that is zero, a false or a duration of
-// nothing, untagged: a value many of Talos's fields leave out when their
+// isZero says whether n is a number that is zero, a false, a duration of
+// nothing or an empty list, untagged: a value many of Talos's fields leave out when their
 // configuration is written, as if it were not given.
 func isZero(n *yaml.Node) bool {
+	if n.Kind == yaml.SequenceNode {
+		return n.Tag == "!!seq" && len(n.Content) == 0
+	}
 	if n.Kind != yaml.ScalarNode {
 		return false
 	}

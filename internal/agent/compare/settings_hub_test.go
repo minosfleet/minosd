@@ -101,10 +101,11 @@ func TestSettingsAZeroTalosLeavesOutIsHeldByTheHub(t *testing.T) {
 		line, held, given string
 		at                intent.Path
 	}{
-		"mtu, 1.13":      {"1.13", link("1350"), link("0"), intent.Path{Document: "DummyLinkConfig/d0", Path: "mtu"}},
-		"mtu, 1.14":      {"1.14", link("1350"), link("0"), intent.Path{Document: "DummyLinkConfig/d0", Path: "mtu"}},
-		"a time, 1.13":   {"1.13", hung("2m0s"), hung("0s"), intent.Path{Document: "v1alpha1", Path: "machine.time.bootTimeout"}},
-		"a switch, 1.13": {"1.13", "machine:\n  time:\n    disabled: true\n", "machine:\n  time:\n    disabled: false\n", intent.Path{Document: "v1alpha1", Path: "machine.time.disabled"}},
+		"mtu, 1.13":           {"1.13", link("1350"), link("0"), intent.Path{Document: "DummyLinkConfig/d0", Path: "mtu"}},
+		"mtu, 1.14":           {"1.14", link("1350"), link("0"), intent.Path{Document: "DummyLinkConfig/d0", Path: "mtu"}},
+		"a time, 1.13":        {"1.13", hung("2m0s"), hung("0s"), intent.Path{Document: "v1alpha1", Path: "machine.time.bootTimeout"}},
+		"a switch, 1.13":      {"1.13", "machine:\n  time:\n    disabled: true\n", "machine:\n  time:\n    disabled: false\n", intent.Path{Document: "v1alpha1", Path: "machine.time.disabled"}},
+		"an empty list, 1.13": {"1.13", "machine:\n  time:\n    disabled: true\n    servers: [a.example]\n", "machine:\n  time:\n    disabled: true\n    servers: []\n", intent.Path{Document: "v1alpha1", Path: "machine.time.servers"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			machines := lineCluster(t, c.line, "", c.held, "")
