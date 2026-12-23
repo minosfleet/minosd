@@ -3730,7 +3730,8 @@ export interface ConfigImportProposal {
      */
   contracts?: ConfigImportContractSize[];
   /**
-     * Whether settings could be proposed; absent when whole was asked for. When it is not ready, a
+     * Whether settings could be proposed; absent when whole was asked for, or no form was and the hub
+     * failed to place the machines' settings. When it is not ready, a
      * proposal asked for as settings holds no parts and cannot be saved, and one asked for with no
      * form is of the whole form.
      */

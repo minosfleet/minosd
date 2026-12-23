@@ -23,9 +23,11 @@ func ProposeImportAs(form server.IntentForm, importID, clusterID string, readAt 
 		return ProposeImport(importID, clusterID, readAt, r)
 	}
 	view, parts, err := ProposeSettingsImport(importID, clusterID, readAt, r)
-	if err != nil || form != "" || view.Settings.State == server.ConfigImportSettingsReady {
+	if form != "" || err == nil && view.Settings.State == server.ConfigImportSettingsReady {
 		return view, parts, err
 	}
+	// Settings the hub cannot place are no reason to refuse the whole form:
+	// it is proposed without a word on them.
 	why := view.Settings
 	if view, parts, err = ProposeImport(importID, clusterID, readAt, r); err == nil {
 		view.Settings = why

@@ -7,8 +7,9 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Changes
 
-- A new configuration is always of the settings form. An import saves settings
-  where every machine's can be read, and says why where they cannot. In the
+- A new configuration is of the settings form, except one a description with
+  `base: imported` makes. An import saves settings where every machine's can be
+  read, else the whole configuration, and says why. In the
   console a cluster without a configuration offers the import first, then a
   text by hand with its Talos version; a configuration that covers no machine
   says so and leads to the read. Configurations of the older forms stay as

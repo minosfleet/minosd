@@ -379,6 +379,16 @@ describe("the Intent tab", () => {
     expect(screen.queryByRole("link", { name: "Import from the cluster" })).toBeNull();
   });
 
+  it("offers no start before the cluster has joined: there is nothing to read and no Talos version to differ from", async () => {
+    declared = null;
+    me = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
+    attachment = { ...cluster.attachment, state: "pending", configImport: undefined };
+    hub();
+    show("/clusters/cl-a/intent");
+    await screen.findByText(/The cluster has not joined/);
+    expect(screen.queryByRole("link", { name: "Write settings by hand" })).toBeNull();
+  });
+
   it("starts from an import where the owner allows it, and names the other ways where not", async () => {
     declared = null;
     me = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
@@ -1016,6 +1026,17 @@ describe("a machine the configuration does not cover", () => {
     expect(screen.queryByText("Nothing in this configuration reaches a machine.")).toBeNull();
     expect(screen.getByRole("link", { name: "Read the machines…" }).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import?add=all");
     unmount();
+    // Where that read cannot be asked for, the page says why and what is left.
+    attachment = { ...cluster.attachment, configImport: "forbidden" };
+    const no = show("/clusters/cl-a/intent");
+    await screen.findByText(/does not allow that read/);
+    expect(screen.queryByRole("link", { name: "Read the machines…" })).toBeNull();
+    no.unmount();
+    attachment = { ...cluster.attachment, configImport: undefined };
+    const old = show("/clusters/cl-a/intent");
+    await screen.findByText(/older than that read/);
+    old.unmount();
+    attachment = { ...cluster.attachment, configImport: "allowed" };
     declared = { ...declared, machineIds: ["mc-1"] };
     show("/clusters/cl-a/intent");
     await screen.findByRole("link", { name: /^Differences/ });
