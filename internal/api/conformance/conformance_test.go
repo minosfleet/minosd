@@ -66,6 +66,7 @@ func TestContract(t *testing.T) {
 		t.Run("intent format", func(t *testing.T) { testIntentFormat(t, h) })
 		t.Run("intent import", func(t *testing.T) { testIntentImport(t, h) })
 		t.Run("config imports", func(t *testing.T) { testConfigImports(t, h) })
+		t.Run("a config import as a description", func(t *testing.T) { testConfigImportDescription(t, h) })
 		t.Run("apply requests", func(t *testing.T) { testApply(t, h) })
 		t.Run("agent updates", func(t *testing.T) { testAgentUpdates(t, h) })
 		t.Run("upgrade requests", func(t *testing.T) { testUpgrades(t, h) })
@@ -2532,6 +2533,10 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 		},
 		func() (int, []byte, error) {
 			r, err := h.c.GetConfigImportProposalWithResponse(ctx, ci.ClusterId, ci.Id, nil)
+			return code(r, err)
+		},
+		func() (int, []byte, error) {
+			r, err := h.c.GetConfigImportDescriptionWithResponse(ctx, ci.ClusterId, ci.Id)
 			return code(r, err)
 		},
 		func() (int, []byte, error) {

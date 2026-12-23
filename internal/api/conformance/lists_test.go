@@ -66,7 +66,7 @@ func TestListConventions(t *testing.T) {
 
 		// The same rule as the list-convention lint rule: a GET on a path that
 		// does not end in a parameter is a list, except these.
-		notAList := []string{"getClusterHealth", "getClusterComponents", "getClusterSettings", "streamEvents", "getMe", "getClusterIntent", "getClusterDescription", "getClusterDescriptionExport", "getClusterLead", "getMachineIntentReport", "getTalosAccessPatches", "getAgentImages", "getLinkCA", "getHub", "getTalosLineFields", "getNotificationReadMark", "getIntentImportProposal", "getUpgradeTargets", "getConfigImportProposal", "getConfigImportPreview", "getConfigImportDifferences", "renderClusterIntent"}
+		notAList := []string{"getClusterHealth", "getClusterComponents", "getClusterSettings", "streamEvents", "getMe", "getClusterIntent", "getClusterDescription", "getClusterDescriptionExport", "getClusterLead", "getMachineIntentReport", "getTalosAccessPatches", "getAgentImages", "getLinkCA", "getHub", "getTalosLineFields", "getNotificationReadMark", "getIntentImportProposal", "getUpgradeTargets", "getConfigImportProposal", "getConfigImportDescription", "getConfigImportPreview", "getConfigImportDifferences", "renderClusterIntent"}
 		t.Run("every list of the contract is checked", func(t *testing.T) {
 			for path, item := range h.doc.Paths.Map() {
 				op := item.Get

@@ -3293,6 +3293,7 @@ export const ConfigImportConflict = {
   ConfigImportConflictTooLarge: 'tooLarge',
   ConfigImportConflictSettingsNotReady: 'settingsNotReady',
   ConfigImportConflictNotThisForm: 'notThisForm',
+  ConfigImportConflictNoVersions: 'noVersions',
 } as const;
 
 /**

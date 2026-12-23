@@ -3246,6 +3246,148 @@ export const useDeleteConfigImport = <TError = Problem,
       return useMutation(getDeleteConfigImportMutationOptions(options), queryClient);
     }
 
+export const getGetConfigImportDescriptionUrl = (clusterId: string,
+    id: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/description`
+}
+
+/**
+ * The settings the import proposes as the files of a cluster description over `base: generated`:
+ * the machines read, and the texts with their tags, as the export of a cluster whose intent is
+ * those settings. The way a described cluster moves from `base: imported`: its description alone
+ * writes its intent, so nothing is saved here; the files are reviewed and pushed. Made at each
+ * read; stores nothing. intentVersion is the version a push would replace. Operators and admins
+ * of the cluster.
+ */
+export const getConfigImportDescription = async (clusterId: string,
+    id: string, options?: Parameters<typeof apiFetch>[1]): Promise<DescriptionExport> => {
+
+  return apiFetch<DescriptionExport>(getGetConfigImportDescriptionUrl(clusterId,id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetConfigImportDescriptionQueryKey = (clusterId: string,
+    id: string,) => {
+    return [
+    `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/description`
+    ] as const;
+    }
+
+
+export const getGetConfigImportDescriptionQueryOptions = <TData = Awaited<ReturnType<typeof getConfigImportDescription>>, TError = Problem | ConfigImportProblem>(clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportDescription>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetConfigImportDescriptionQueryKey(clusterId,id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getConfigImportDescription>>> = ({ signal }) => getConfigImportDescription(clusterId,id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: clusterId !== null && clusterId !== undefined && id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getConfigImportDescription>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetConfigImportDescriptionQueryResult = NonNullable<Awaited<ReturnType<typeof getConfigImportDescription>>>
+export type GetConfigImportDescriptionQueryError = Problem | ConfigImportProblem
+
+
+/**
+ * The settings the import proposes as the files of a cluster description over `base: generated`:
+ * the machines read, and the texts with their tags, as the export of a cluster whose intent is
+ * those settings. The way a described cluster moves from `base: imported`: its description alone
+ * writes its intent, so nothing is saved here; the files are reviewed and pushed. Made at each
+ * read; stores nothing. intentVersion is the version a push would replace. Operators and admins
+ * of the cluster.
+ */
+export function useGetConfigImportDescription<TData = Awaited<ReturnType<typeof getConfigImportDescription>>, TError = Problem | ConfigImportProblem>(
+ clusterId: string,
+    id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportDescription>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getConfigImportDescription>>,
+          TError,
+          Awaited<ReturnType<typeof getConfigImportDescription>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The settings the import proposes as the files of a cluster description over `base: generated`:
+ * the machines read, and the texts with their tags, as the export of a cluster whose intent is
+ * those settings. The way a described cluster moves from `base: imported`: its description alone
+ * writes its intent, so nothing is saved here; the files are reviewed and pushed. Made at each
+ * read; stores nothing. intentVersion is the version a push would replace. Operators and admins
+ * of the cluster.
+ */
+export function useGetConfigImportDescription<TData = Awaited<ReturnType<typeof getConfigImportDescription>>, TError = Problem | ConfigImportProblem>(
+ clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportDescription>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getConfigImportDescription>>,
+          TError,
+          Awaited<ReturnType<typeof getConfigImportDescription>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The settings the import proposes as the files of a cluster description over `base: generated`:
+ * the machines read, and the texts with their tags, as the export of a cluster whose intent is
+ * those settings. The way a described cluster moves from `base: imported`: its description alone
+ * writes its intent, so nothing is saved here; the files are reviewed and pushed. Made at each
+ * read; stores nothing. intentVersion is the version a push would replace. Operators and admins
+ * of the cluster.
+ */
+export function useGetConfigImportDescription<TData = Awaited<ReturnType<typeof getConfigImportDescription>>, TError = Problem | ConfigImportProblem>(
+ clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportDescription>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The settings the import proposes as the files of a cluster description over `base: generated`:
+ * the machines read, and the texts with their tags, as the export of a cluster whose intent is
+ * those settings. The way a described cluster moves from `base: imported`: its description alone
+ * writes its intent, so nothing is saved here; the files are reviewed and pushed. Made at each
+ * read; stores nothing. intentVersion is the version a push would replace. Operators and admins
+ * of the cluster.
+ */
+export function useGetConfigImportDescription<TData = Awaited<ReturnType<typeof getConfigImportDescription>>, TError = Problem | ConfigImportProblem>(
+ clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportDescription>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetConfigImportDescriptionQueryOptions(clusterId,id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export const getGetConfigImportDifferencesUrl = (clusterId: string,
     id: string,) => {
 

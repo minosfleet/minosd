@@ -500,11 +500,16 @@ func newConfigImport(t *testing.T, h *harness, name string) client.ConfigImport 
 	}
 	wantStatus(t, "create a config import", r.StatusCode(), http.StatusCreated, r.Body)
 	cp1, cp2, w1 := memory.MachineID(cl.Id, importAddresses[0]), memory.MachineID(cl.Id, importAddresses[1]), memory.MachineID(cl.Id, importAddresses[2])
-	if err := h.srv.ReadConfigImport(r.JSON201.Id, []intent.ImportMachine{
+	// With settings, so that the import is read as a description too.
+	read := []intent.ImportMachine{
 		importedMachine(cp1, "controlplane", "cp-1", "payments"),
 		importedMachine(cp2, "controlplane", "cp-2", "payments"),
 		importedMachine(w1, "worker", "w-1", "billing"),
-	}, nil); err != nil {
+	}
+	for i := range read {
+		read[i].Settings, read[i].Contract = "machine:\n  sysctls:\n    net.core.somaxconn: \"4096\"\n", "1.14"
+	}
+	if err := h.srv.ReadConfigImport(r.JSON201.Id, read, nil); err != nil {
 		t.Fatal(err)
 	}
 	return *r.JSON201

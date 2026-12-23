@@ -1055,6 +1055,7 @@ const (
 	ConfigImportConflictMachineChanged   ConfigImportConflict = "machineChanged"
 	ConfigImportConflictMachineCovered   ConfigImportConflict = "machineCovered"
 	ConfigImportConflictMachineNotRead   ConfigImportConflict = "machineNotRead"
+	ConfigImportConflictNoVersions       ConfigImportConflict = "noVersions"
 	ConfigImportConflictNotADifference   ConfigImportConflict = "notADifference"
 	ConfigImportConflictNotAvailable     ConfigImportConflict = "notAvailable"
 	ConfigImportConflictNotCompared      ConfigImportConflict = "notCompared"
@@ -1082,6 +1083,8 @@ func (e ConfigImportConflict) Valid() bool {
 	case ConfigImportConflictMachineCovered:
 		return true
 	case ConfigImportConflictMachineNotRead:
+		return true
+	case ConfigImportConflictNoVersions:
 		return true
 	case ConfigImportConflictNotADifference:
 		return true
@@ -10026,6 +10029,9 @@ type ServerInterface interface {
 	// (GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id})
 	GetConfigImport(w http.ResponseWriter, r *http.Request, clusterId string, id string)
 
+	// (GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/description)
+	GetConfigImportDescription(w http.ResponseWriter, r *http.Request, clusterId string, id string)
+
 	// (GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/differences)
 	GetConfigImportDifferences(w http.ResponseWriter, r *http.Request, clusterId string, id string)
 
@@ -11771,6 +11777,41 @@ func (siw *ServerInterfaceWrapper) GetConfigImport(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetConfigImport(w, r, clusterId, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetConfigImportDescription operation middleware
+func (siw *ServerInterfaceWrapper) GetConfigImportDescription(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "clusterId" -------------
+	var clusterId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "clusterId", r.PathValue("clusterId"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetConfigImportDescription(w, r, clusterId, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -15984,6 +16025,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/config-imports", wrapper.CreateConfigImport)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/config-imports/{id}", wrapper.DeleteConfigImport)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/config-imports/{id}", wrapper.GetConfigImport)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/config-imports/{id}/description", wrapper.GetConfigImportDescription)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/config-imports/{id}/differences", wrapper.GetConfigImportDifferences)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/config-imports/{id}/machines/{machineId}/preview", wrapper.GetConfigImportPreview)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/config-imports/{id}/proposal", wrapper.GetConfigImportProposal)
@@ -18818,6 +18860,127 @@ func (response GetConfigImport500ApplicationProblemPlusJSONResponse) VisitGetCon
 type GetConfigImport503ApplicationProblemPlusJSONResponse Problem
 
 func (response GetConfigImport503ApplicationProblemPlusJSONResponse) VisitGetConfigImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConfigImportDescriptionRequestObject struct {
+	ClusterId string `json:"clusterId"`
+	Id        string `json:"id"`
+}
+
+type GetConfigImportDescriptionResponseObject interface {
+	VisitGetConfigImportDescriptionResponse(w http.ResponseWriter) error
+}
+
+type GetConfigImportDescription200JSONResponse DescriptionExport
+
+func (response GetConfigImportDescription200JSONResponse) VisitGetConfigImportDescriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConfigImportDescription400ApplicationProblemPlusJSONResponse Problem
+
+func (response GetConfigImportDescription400ApplicationProblemPlusJSONResponse) VisitGetConfigImportDescriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConfigImportDescription401ApplicationProblemPlusJSONResponse Problem
+
+func (response GetConfigImportDescription401ApplicationProblemPlusJSONResponse) VisitGetConfigImportDescriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConfigImportDescription403ApplicationProblemPlusJSONResponse Problem
+
+func (response GetConfigImportDescription403ApplicationProblemPlusJSONResponse) VisitGetConfigImportDescriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConfigImportDescription404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetConfigImportDescription404ApplicationProblemPlusJSONResponse) VisitGetConfigImportDescriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConfigImportDescription409ApplicationProblemPlusJSONResponse ConfigImportProblem
+
+func (response GetConfigImportDescription409ApplicationProblemPlusJSONResponse) VisitGetConfigImportDescriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConfigImportDescription500ApplicationProblemPlusJSONResponse Problem
+
+func (response GetConfigImportDescription500ApplicationProblemPlusJSONResponse) VisitGetConfigImportDescriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConfigImportDescription503ApplicationProblemPlusJSONResponse Problem
+
+func (response GetConfigImportDescription503ApplicationProblemPlusJSONResponse) VisitGetConfigImportDescriptionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -28890,6 +29053,9 @@ type StrictServerInterface interface {
 	// (GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id})
 	GetConfigImport(ctx context.Context, request GetConfigImportRequestObject) (GetConfigImportResponseObject, error)
 
+	// (GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/description)
+	GetConfigImportDescription(ctx context.Context, request GetConfigImportDescriptionRequestObject) (GetConfigImportDescriptionResponseObject, error)
+
 	// (GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/differences)
 	GetConfigImportDifferences(ctx context.Context, request GetConfigImportDifferencesRequestObject) (GetConfigImportDifferencesResponseObject, error)
 
@@ -29867,6 +30033,33 @@ func (sh *strictHandler) GetConfigImport(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetConfigImportResponseObject); ok {
 		if err := validResponse.VisitGetConfigImportResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetConfigImportDescription operation middleware
+func (sh *strictHandler) GetConfigImportDescription(w http.ResponseWriter, r *http.Request, clusterId string, id string) {
+	var request GetConfigImportDescriptionRequestObject
+
+	request.ClusterId = clusterId
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetConfigImportDescription(ctx, request.(GetConfigImportDescriptionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetConfigImportDescription")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetConfigImportDescriptionResponseObject); ok {
+		if err := validResponse.VisitGetConfigImportDescriptionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
