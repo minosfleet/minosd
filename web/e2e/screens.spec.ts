@@ -1036,8 +1036,8 @@ test("an intent is declared, refused by part with nothing of the text shown, sav
 test("a row of actions keeps links and buttons apart on one line, and a diff's added line in a dialog is as tall as the others", async ({ page, request }) => {
   const cl = await clusterId(request, WRITE, "prod-us-gw");
   await page.goto(`${WRITE}/clusters/${cl}/intent`);
-  await expect(page.getByRole("link", { name: "Add a patch…" })).toBeVisible();
-  const items = await page.getByRole("link", { name: "Add a patch…" }).locator("xpath=../*").evaluateAll((es) => es.map((e) => e.getBoundingClientRect().toJSON() as DOMRect));
+  await expect(page.getByRole("button", { name: "Add a patch…" })).toBeVisible();
+  const items = await page.getByRole("button", { name: "Add a patch…" }).locator("xpath=../*").evaluateAll((es) => es.map((e) => e.getBoundingClientRect().toJSON() as DOMRect));
   expect(items.length).toBeGreaterThanOrEqual(3);
   for (let i = 1; i < items.length; i++) {
     const [a, b] = [items[i - 1] as DOMRect, items[i] as DOMRect];

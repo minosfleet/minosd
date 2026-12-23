@@ -247,7 +247,7 @@ for (const width of [320, 390, 768, 1024, 1280, 1440]) {
 // of them higher).
 test("touching, crooked and overlapping controls are seen", async ({ page, request }) => {
   const cl = await clusterId(request, DEMO, "prod-us-gw");
-  const acts = page.getByRole("link", { name: "Add a patch…" }).locator("xpath=..");
+  const acts = page.getByRole("button", { name: "Add a patch…" }).locator("xpath=..");
   for (const { fault, row, second, said } of [
     { fault: "touching", row: ["gap", "0"], second: null, said: / are 0\.0 px apart/ },
     { fault: "crooked", row: ["align-items", "flex-start"], second: ["margin-top", "6px"], said: /the middles of .* px apart/ },
