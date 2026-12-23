@@ -16,7 +16,7 @@
 import "../styles/config.css";
 
 import { useQuery } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 
 import { getListApplyRequestsQueryOptions, getListMachinesQueryOptions } from "../api/gen/minosd";
@@ -44,7 +44,7 @@ import { ClusterFrame } from "../ui/ClusterFrame";
 import { PageHead } from "../ui/head";
 import { useIntent, useIntentLayers, useIntentPaths, useIntentReports } from "../ui/intent";
 import { Alert, Card, Details, RowMenu } from "../ui/parts";
-import { DESCRIBED_WHY, DescriptionCard, DownloadFiles, useDescription } from "../ui/description";
+import { DESCRIBED_WHY, DownloadFiles, useDescription } from "../ui/description";
 import { targetCell } from "../ui/target";
 import { configLine, type Line, type LineKind } from "../lib/cfgline";
 
@@ -54,6 +54,14 @@ export default function ClusterIntentTab() {
 
 
 // Each view of the page loads on demand: no view carries another's code (ADR 0215).
+// The description's card too: only a cluster that has one needs it.
+const loadDescriptionCard = () => import("./IntentDescription");
+const LazyDescriptionCard = lazy(loadDescriptionCard);
+const DescriptionCard = (p: ComponentProps<typeof LazyDescriptionCard>) => (
+  <Suspense fallback={null}>
+    <LazyDescriptionCard {...p} />
+  </Suspense>
+);
 const Differences = lazy(() => import("./IntentDifferences"));
 const Settings = lazy(() => import("./IntentSettings"));
 const Rendering = lazy(() => import("./IntentMachine"));
@@ -150,6 +158,12 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
   const [search, setSearch] = useSearchParams();
   const operator = canOperate(useQuery(meQuery()).data, c.id);
   const isDescribed = intent.descriptionVersion !== undefined;
+  // Asked for beside the description itself, not after it.
+  useEffect(() => {
+    if (isDescribed) {
+      void loadDescriptionCard();
+    }
+  }, [isDescribed]);
   const desc = useDescription(c.id, isDescribed);
   const described = desc.state === "kept" ? desc.d : undefined;
   const [confirming, setConfirming] = useState(false);

@@ -37,3 +37,7 @@ views. No address does.
 
 Later: 2026-12-22: the machine's configuration is the third view in a
 chunk of its own: 47.2, 48.4 and 46.9 kB.
+
+Later (2026-12-23): the description's card is a part too, asked for only
+where the cluster has a description: with Settings 45.8 kB, with the card
+45.0; the two together, as a described cluster shows them, 49.7.
