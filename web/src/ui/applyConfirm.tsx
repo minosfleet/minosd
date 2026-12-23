@@ -16,6 +16,8 @@ import { isRendered } from "../lib/intentform";
 import { AT_ONCE, blocked, conflictWords, failure, isOpen, rolloutEstimate, stoppedOn, WINDOW, type AtOnce } from "../lib/applyStart";
 import { fromProblem, lineOf, needed, notAppliedWhy, WARNING_WORDS, warningPath, type Needed } from "../lib/applyWarnings";
 import { conflictOf, hubsWords, useApplyList, useRefresh } from "./applyList";
+import { cannotCompare } from "../lib/cannotCompare";
+import { useNow } from "../lib/useNow";
 import { count as counted, plural, utc } from "../lib/format";
 import { Icon } from "../shell/icons";
 import { Dialog } from "./Dialog";
@@ -128,8 +130,13 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
       : m
         ? ""
         : "The agent has not reported the cluster's machines yet.";
+  const now = useNow();
+  // Of the whole and the settings form the hub refuses a machine it has no comparison of: one that
+  // cannot be compared cannot be chosen.
+  const byMachine = new Map((reports.data?.items ?? []).map((r) => [r.machineId, r]));
+  const never = (id: string) => isRendered(intent) && cannotCompare(byMachine.get(id), now);
   // The machines in the order the agent takes them, as chosen.
-  const picked = machines.filter((x) => chosen.includes(x.id));
+  const picked = machines.filter((x) => chosen.includes(x.id) && !never(x.id));
   const cps = picked.filter((x) => x.role === "controlplane").length;
   const cpsAll = machines.filter((x) => x.role === "controlplane").length;
   const count = pick ? picked.length : covered ? machines.length : total;
@@ -177,12 +184,12 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
   const [previewed, setPreviewed] = useState<ApplyPreviewed[]>([]);
   const needsRead = whole && c.attachment.configImport === "allowed" && !readId;
   // Of the whole and the settings form the hub refuses a request with a machine it has no comparison of this version for: the button waits for it.
-  const byMachine = new Map((reports.data?.items ?? []).map((r) => [r.machineId, r]));
   const waits = !isRendered(intent) ? 0 : reached.filter((x) => {
     const r = byMachine.get(x.id);
     return r ? r.comparison !== "current" || r.intentVersion !== version : reports.data?.partial === false;
   }).length;
-  const waiting = waits ? `${plural(waits, "machine")} ${waits === 1 ? "is" : "are"} not compared with version ${version} yet: the hub would refuse the request. This button waits for it.` : "";
+  const dark = reached.filter((x) => never(x.id));
+  const waiting = dark.length ? `${dark.length > 3 ? plural(dark.length, "machine") : dark.map((x) => x.hostname).join(", ")} cannot be compared with version ${version}: what an apply would change there cannot be told. Choose the other machines.` : waits ? `${plural(waits, "machine")} ${waits === 1 ? "is" : "are"} not compared with version ${version} yet: the hub would refuse the request. This button waits for it.` : "";
   const stop = waits > 0 || need.notApplied.length > 0 || !acked || needsRead || unknown !== "" || (advice.state === "done" && advice.errors > 0);
   const toggle = (id: string, on: boolean) => setChosen((was) => (on ? [...was.filter((x) => x !== id), id] : was.filter((x) => x !== id)));
   const start = async () => {
@@ -259,9 +266,10 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
             <>
               {machines.map((x) => (
                 <label key={x.id}>
-                  <input type="checkbox" checked={chosen.includes(x.id)} onChange={(e) => toggle(x.id, e.target.checked)} />
+                  <input type="checkbox" checked={chosen.includes(x.id) && !never(x.id)} disabled={never(x.id)} onChange={(e) => toggle(x.id, e.target.checked)} />
                   {x.hostname} {x.addresses[0] && x.addresses[0] !== x.hostname && <span className="mono dim">{x.addresses[0]}</span>}{" "}
                   <span className="dim">{x.role === "controlplane" ? "control plane" : "worker"}</span>
+                  {never(x.id) && <span className="warn small"> cannot be compared</span>}
                 </label>
               ))}
               {listed.partial && <p className="note dim">The first {counted(all.length)} machines.</p>}

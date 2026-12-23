@@ -17,11 +17,13 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { getGetMachineIntentReportQueryOptions } from "../api/gen/minosd";
 import type { Cluster, Machine } from "../api/gen/minosd.schemas";
 import { canOperate, failure } from "../lib/applyStart";
+import { cannotCompare, whyNot } from "../lib/cannotCompare";
 import { count, plural, utc } from "../lib/format";
 import { offOf, states, worstOf } from "../lib/intent";
 import { inOrder, labelsText, reaches, roleWords, targetWords } from "../lib/layers";
 import { type MachinePartState, machinePartState } from "../lib/machinepart";
 import { Status } from "../ui/bits";
+import { useNow } from "../lib/useNow";
 import { isRendered } from "../lib/intentform";
 import { First, MachineIntent, shown, useIntent, useIntentLayers } from "../ui/intent";
 import { MachineFrame } from "../ui/MachineFrame";
@@ -60,6 +62,7 @@ function MachinePatches({ m, c, onPatch }: { m: Machine; c: Cluster; onPatch(): 
   const read = useIntent(c.id);
   const layers = useIntentLayers(c.id);
   const report = useQuery(getGetMachineIntentReportQueryOptions(m.id));
+  const now = useNow();
   // The hub gives the text only to operators and admins of the cluster.
   const operator = canOperate(useQuery(meQuery()).data, c.id);
   if (read.state === "loading" || (read.state === "declared" && !layers.data && !layers.isError)) {
@@ -81,6 +84,7 @@ function MachinePatches({ m, c, onPatch }: { m: Machine; c: Cluster; onPatch(): 
   const worst = r ? worstOf(r) : "notCompared";
   const st = states.find((s) => s.state === worst);
   const bad = offOf(r).n;
+  const never = cannotCompare(r, now);
   const unread = layers.isError && !layers.data;
   return (
     <>
@@ -90,7 +94,7 @@ function MachinePatches({ m, c, onPatch }: { m: Machine; c: Cluster; onPatch(): 
         ) : !r ? (
           <b>{report.isError ? "Comparison not read" : "Loading…"}</b>
         ) : worst === "notCompared" ? (
-          <b>Not compared yet</b>
+          <b>{never ? "Cannot be compared" : "Not compared yet"}</b>
         ) : !st ? (
           <b>
             {worst} on {plural(bad, "path")}
@@ -184,7 +188,12 @@ function MachinePatches({ m, c, onPatch }: { m: Machine; c: Cluster; onPatch(): 
             <>
               <h2 id="mi-h">Against the declared configuration</h2>
               <p className="cl-note">
-                {r ? (
+                {r?.notCompared && never ? (
+                  <>
+                    <Status tone="warn" word="cannot be compared" /> {whyNot(r.notCompared.reason).what.replace(/^./, (x) => x.toUpperCase())}, since{" "}
+                    <time dateTime={r.notCompared.since}>{utc(r.notCompared.since)}</time>. {whyNot(r.notCompared.reason).next}
+                  </>
+                ) : r ? (
                   <>
                     <Status tone="off" word="not compared" /> The agent has not compared this machine yet.
                   </>
