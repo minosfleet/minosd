@@ -356,7 +356,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
                     v{base.version} <Icon name="chevron-right" /> <b>v{base.version + 1} draft</b>
                   </>
                 ) : (
-                  <b>v1 draft</b>
+                  <b>new draft</b>
                 )}
               </span>
             </div>

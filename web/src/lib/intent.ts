@@ -84,6 +84,12 @@ export function reasonWords(reason: IntentRefusalReason | string): string {
       return "Talos cannot read this value as the field's.";
     case "patchDirective":
       return "A merge directive. Only a node label or taint key may hold one: $patch: delete removes it.";
+    case "identityValue":
+      return "The cluster's identity or a machine's type: it stays on the machines as it is. Leave it out, or write !kept where the text is the whole configuration.";
+    case "ownedByUpgrades":
+      return "An image the upgrades set. Leave it out, and change the version on the Upgrades page.";
+    case "keptMisplaced":
+      return "!kept stands only where the machine keeps a secret or the cluster's identity.";
     case "limit":
       return "Over a limit: at most 1,000 paths of bounded length, 2,000 keys in one map and 100 levels. A very long document takes few empty fields.";
     default:
