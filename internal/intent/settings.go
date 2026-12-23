@@ -206,6 +206,9 @@ func settingsPaths(text []byte) (values, credentials []byte, why string) {
 			continue
 		}
 		kind, _ := d["kind"].(string)
+		if version, _ := d["apiVersion"].(string); !TalosDocument(kind, version) {
+			return nil, nil, SettingsUnreadable
+		}
 		if d["$patch"] == "delete" {
 			// A document removed whole: its header and the directive
 			// alone, a kind in Talos's form, never the machine
@@ -415,6 +418,19 @@ var bundleFields = map[string][][]string{
 	"DiscoveryIdentityConfig": {{"clusterSecret"}},
 	// Under contract 1.14 the bundle's secretbox secret lives here.
 	"KubeEtcdEncryptionConfig": {{"config"}},
+}
+
+// TalosDocument says whether Talos has a document of this kind and version,
+// in any line the hub knows. It is asked of every document: one of its
+// header alone, one that only removes and one removed whole give the
+// values' check nothing to judge, and a machine such a text reaches is
+// never compared.
+func TalosDocument(kind, version string) bool {
+	if docKind(kind) == docKind("") {
+		return true
+	}
+	_, known := kindsSince[kind]
+	return known && version == "v1alpha1"
 }
 
 // docIDs gives the kind and name of each document of a patch text; with
