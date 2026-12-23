@@ -43,4 +43,4 @@ token is a long-lived credential to the person's provider account.
 
 Later: 2026-12-22: an ID token that could not be checked, because the key
 set could not be read, is a failure, not a refusal: the groups stay.
-2026-12-23: refusing another replica's older sign-in ends nothing.
+2026-12-23: another replica's later sign-in survives a refusal.

@@ -54,7 +54,7 @@ const (
 	refreshDropped                          // nothing to do any more (no ID token, superseded)
 	refreshForgotten                        // an online refresh token was refused: only it is forgotten
 	refreshDropPending                      // refused, and the drop is not stored yet
-	refreshOlder                            // the token of an older sign-in was refused: only it is forgotten
+	refreshOlder                            // refused after a sign-in through another replica: only the token is forgotten
 )
 
 // dropTimeout bounds the store write that records a refusal: its own time,
@@ -160,7 +160,7 @@ func (s *SignIn) runRefresh(p *heldPerson, gen uint64, refresh string, f *groups
 	case refreshForgotten:
 		s.svc.log.InfoContext(ctx, "groups: the identity provider refused to renew the sign-in ("+why+"); the hub stops reading the groups again, and they count until their maximum age", args...)
 	case refreshOlder:
-		s.svc.log.InfoContext(ctx, "groups: the identity provider refused to renew an earlier sign-in ("+why+"); the person has signed in again since through another replica, so their sessions and groups stay", args...)
+		s.svc.log.InfoContext(ctx, "groups: the identity provider refused to renew the sign-in held here ("+why+"); the person has signed in since through another replica, so their sessions and groups stay and only the refresh token is forgotten", args...)
 	case refreshDropped:
 		if why != "" {
 			s.svc.log.WarnContext(ctx, "groups: "+why+"; the groups the hub has stay, bounded by their maximum age", args...)
@@ -182,6 +182,7 @@ func (s *SignIn) refreshOnce(ctx context.Context, p *heldPerson, gen uint64, ref
 	// A token without an access token is invalid, so the source refreshes
 	// it at once. It keeps the old refresh token when the provider sends no
 	// new one.
+	asked := store.Micros(s.svc.now())
 	tok, err := conf.TokenSource(oidc.ClientContext(ctx, s.post), &oauth2.Token{RefreshToken: refresh}).Token()
 	if err != nil {
 		// The library's error can quote the provider's response body, so
@@ -223,6 +224,7 @@ func (s *SignIn) refreshOnce(ctx context.Context, p *heldPerson, gen uint64, ref
 	if !s.rotate(p, gen, tok.RefreshToken) {
 		return refreshDropped, "", nil // a sign-in came meanwhile and read the groups itself
 	}
+	s.mem.granted(p, gen+1, asked)
 	raw, _ := tok.Extra("id_token").(string)
 	if raw == "" {
 		// OpenID Connect Core 12.2: a refresh may come without an ID
@@ -332,16 +334,19 @@ func (t *providerTokens) current(p *heldPerson, gen uint64) bool {
 // believed and their sessions end, so that whoever is behind them signs in
 // again and the provider decides afresh. Tokens of the person stay, with the
 // grants of the role bindings that name the person. Nothing is done when a
-// sign-in has come since the refresh started, here or through another replica
-// of the hub (the store then has a newer one than the refused token is of):
-// the provider's newest word is that sign-in, and only the refused token is
-// forgotten.
+// sign-in has come here since the refresh started.
+//
+// Nor when the provider refuses a refresh token it has not granted a refresh
+// with since the person signed in through another replica of the hub: a
+// provider that keeps one token per person and client refuses it for that
+// sign-in alone, and the hub cannot tell. The token is forgotten, and what the
+// provider says of the person next is that replica's to hear.
 func (s *SignIn) dropGroups(p *heldPerson, gen uint64, why string, args []any) (refreshResult, string, []any) {
 	ctx, cancel := context.WithTimeout(context.Background(), dropTimeout)
 	defer cancel()
 	var ended int64
 	superseded, elsewhere := false, false
-	signedIn := s.mem.signInOf(p)
+	goodAt := s.mem.goodSince(p)
 	err := s.svc.store.Write(ctx, func(q store.Queries) error {
 		ended, elsewhere = 0, false
 		if superseded = !s.mem.current(p, gen); superseded {
@@ -357,7 +362,7 @@ func (s *SignIn) dropGroups(p *heldPerson, gen uint64, why string, args []any) (
 		if u.Subject != p.subject {
 			return nil
 		}
-		if elsewhere = u.LastSignInAt.Int64 > signedIn; elsewhere {
+		if elsewhere = u.LastSignInAt.Int64 > goodAt; elsewhere {
 			return nil
 		}
 		u.GroupsReadAt.Valid, u.GroupsReadAt.Int64 = false, 0
