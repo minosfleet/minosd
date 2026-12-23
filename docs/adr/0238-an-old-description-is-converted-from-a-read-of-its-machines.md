@@ -20,8 +20,10 @@ described cluster, whose description alone writes its intent.
   of an intent. Nothing is stored. Operators and admins read it. A read
   without settings, or refused ones, answers 409.
 - `minosctl describe convert` asks for the import, waits, and writes the
-  files to a new directory. It never writes over files the owner has, and
-  saves nothing on the hub: the owner reviews and pushes. The push
+  files to a new directory, judged again after the wait. It never writes
+  over files the owner has, and saves nothing on the hub, where it deletes
+  the import it made: the owner reviews and pushes. Files that lack a part
+  are written, but the command fails and names what is missing. The push
   replaces the version of the description read at the start and no later
   one.
 - The new files hold what the machines run, not what the old description
