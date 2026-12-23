@@ -926,9 +926,10 @@ test("the YAML editor colours the text and keeps a kept value whole", async ({ p
 
 test("in the patches form the token is the hub's to refuse: no badge, no guard", async ({ page, request }) => {
   const w = watch(page, WRITE, { allow: [422] });
-  const cl = await clusterId(request, WRITE, "sandbox-a");
+  const cl = await clusterId(request, WRITE, "prod-us-gw");
   await page.goto(`${WRITE}/clusters/${cl}/intent/edit`);
   const area = page.getByRole("textbox", { name: "Patches, YAML" });
+  await clear(area);
   await area.fill("machine:\n  token: !kept");
   await expect(page.locator(".cm-line").nth(1)).toHaveText("  token: !kept");
   await expect(page.locator(".cm-kept")).toHaveCount(0);
@@ -950,7 +951,7 @@ test("the editor completes Talos fields from the hub's read of the cluster's lin
     }
   });
   await page.goto(`${WRITE}/clusters/${cl}/intent/edit`);
-  const area = page.getByRole("textbox", { name: "Patches, YAML" });
+  const area = page.getByRole("textbox", { name: "Settings, YAML" });
   await expect(area).toBeFocused();
   expect(reads).toEqual([]);
   await clear(area);
@@ -1033,10 +1034,10 @@ test("an intent is declared, refused by part with nothing of the text shown, sav
 });
 
 test("a row of actions keeps links and buttons apart on one line, and a diff's added line in a dialog is as tall as the others", async ({ page, request }) => {
-  const cl = await clusterId(request, WRITE, "sandbox-a");
+  const cl = await clusterId(request, WRITE, "prod-us-gw");
   await page.goto(`${WRITE}/clusters/${cl}/intent`);
-  await expect(page.locator("main .alert")).toContainText("No configuration yet");
-  const items = await page.locator("main .empty-st .acts > *").evaluateAll((es) => es.map((e) => e.getBoundingClientRect().toJSON() as DOMRect));
+  await expect(page.getByRole("link", { name: "Add a patch…" })).toBeVisible();
+  const items = await page.getByRole("link", { name: "Add a patch…" }).locator("xpath=../*").evaluateAll((es) => es.map((e) => e.getBoundingClientRect().toJSON() as DOMRect));
   expect(items.length).toBeGreaterThanOrEqual(3);
   for (let i = 1; i < items.length; i++) {
     const [a, b] = [items[i - 1] as DOMRect, items[i] as DOMRect];

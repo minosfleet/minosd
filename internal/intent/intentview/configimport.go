@@ -172,9 +172,10 @@ func PartTarget(t wholeimport.Target) (*server.IntentLayerTarget, error) {
 
 // CheckSettingsText judges a text of the settings form by the checks the
 // agent judges it with (core.CheckSettings): nil when it is taken, else
-// one refused part with the reason. A secret and the identity are said on
-// the first line, without a place; for another reason the part's line and
-// path are looked up (validate.SettingsRefused). No text is taken.
+// the refused parts with the reason, each by its line and, when known, its
+// path: a secret's as an intent of patches names it, the identity's and any
+// other's looked up (package validate). The place explains a refusal and
+// decides none; no text is taken.
 func CheckSettingsText(text string) []server.IntentRefusedPart {
 	if text == "" {
 		return nil
@@ -183,14 +184,34 @@ func CheckSettingsText(text string) []server.IntentRefusedPart {
 	if why == "" {
 		return nil
 	}
+	var parts []core.Part
 	switch why {
 	case core.SettingsSecret:
-		return []server.IntentRefusedPart{{Line: 1, Reason: server.SecretField}}
+		// A private key anywhere, as the scan of patches finds it.
+		_, refused := core.CheckDetailedWith(text, redaction)
+		for _, r := range refused {
+			if r.Part.Reason == core.ReasonKeyMaterial {
+				parts = append(parts, r.Part)
+			}
+		}
+		if parts == nil {
+			parts = validate.SettingsHeld(text, true)
+		}
+		if parts == nil {
+			parts = []core.Part{{Line: 1, Reason: core.ReasonSecretField}}
+		}
 	case core.SettingsIdentity:
-		return []server.IntentRefusedPart{{Line: 1, Reason: server.IdentityValue}}
+		if parts = validate.SettingsHeld(text, false); parts == nil {
+			parts = []core.Part{{Line: 1, Reason: core.ReasonIdentityValue}}
+		}
+	default:
+		parts = []core.Part{validate.SettingsRefused(text)}
 	}
-	p := validate.SettingsRefused(text)
-	return []server.IntentRefusedPart{{Line: p.Line, Path: p.Path, Reason: server.IntentRefusalReason(p.Reason)}}
+	out := make([]server.IntentRefusedPart, len(parts))
+	for i, p := range parts {
+		out[i] = server.IntentRefusedPart{Line: p.Line, Path: p.Path, Reason: server.IntentRefusalReason(p.Reason)}
+	}
+	return out
 }
 
 // contractSizes are the sizes the agent measured, sorted by contract: it
