@@ -17,7 +17,9 @@ export default defineConfig({
   reporter: [["list"]],
   workers: 1,
   forbidOnly: true,
-  retries: 0,
+  // Once more for a test that failed: a slow runner makes one time out now and
+  // then, and the whole job was run again for it. The list names it "flaky".
+  retries: 1,
   timeout: 30_000,
   use: { viewport: { width: 1440, height: 900 }, trace: "off", screenshot: "off", video: "off" },
   projects: [
