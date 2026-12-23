@@ -99,7 +99,12 @@ func TestANamedSchematicIsCheckedBeforeAnyMachine(t *testing.T) {
 			rq := req()
 			rq.Schematic, rq.SchematicOverride = tc.named, true
 			rep := engine(t, c, "10.0.0.10", func(cfg *Config) { cfg.Verifier = namedVerifier{c, tc.named, &images} }).Run(context.Background(), rq, Control{})
-			if c.schematicReads != 1 {
+			reads := 1
+			if tc.why == ReasonRegistry {
+				// Asked again within ReadRetry: the factory said nothing.
+				reads = int(DefaultReadRetry / DefaultPoll)
+			}
+			if c.schematicReads != reads {
 				t.Errorf("the schematic was read %d times", c.schematicReads)
 			}
 			if tc.why == "" {

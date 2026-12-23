@@ -52,3 +52,6 @@ goes in its order, handed to the standby; without one it goes last.
 Later: 2026-12-22: the version is part of the gates after a boot, read in
 every round: a machine Talos takes back while they are waited for ends
 `rolledBackByTalos`.
+
+Later: 2026-12-23: a read the plan misses is made again for up to a minute;
+an answer is not.

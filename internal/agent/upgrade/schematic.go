@@ -69,6 +69,21 @@ func extensionsOf(id string, text []byte) (extensions []string, ok bool) {
 	return ext, true
 }
 
+// schematicText reads a schematic from the factory, again every Poll for up
+// to ReadRetry while the factory does not answer.
+func (r *run) schematicText(ctx context.Context, id string) (text []byte, err error) {
+	e := r.e
+	_ = e.reread(ctx, func() Reason {
+		rctx, cancel := context.WithTimeout(ctx, e.cfg.FetchTimeout)
+		defer cancel()
+		if text, err = e.cfg.Registry.Schematic(rctx, id); errors.Is(err, ErrRegistryUnreachable) {
+			return ReasonRegistry
+		}
+		return ""
+	}, ReasonRegistry)
+	return text, err
+}
+
 // ownOnlyExtensions reads a machine's own schematic from the factory, once
 // per schematic (seen keeps the answers), and says "" when it holds
 // official system extensions only: a named schematic may then replace it.
@@ -79,9 +94,7 @@ func (r *run) ownOnlyExtensions(ctx context.Context, own string, seen map[string
 		return why
 	}
 	e := r.e
-	rctx, cancel := context.WithTimeout(ctx, e.cfg.FetchTimeout)
-	text, err := e.cfg.Registry.Schematic(rctx, own)
-	cancel()
+	text, err := r.schematicText(ctx, own)
 	why := Reason("")
 	switch {
 	case errors.Is(err, ErrRegistryUnreachable):
@@ -106,9 +119,7 @@ func (r *run) ownOnlyExtensions(ctx context.Context, own string, seen map[string
 // installed.
 func (r *run) namedSchematic(ctx context.Context) Reason {
 	e := r.e
-	rctx, cancel := context.WithTimeout(ctx, e.cfg.FetchTimeout)
-	text, err := e.cfg.Registry.Schematic(rctx, r.req.Schematic)
-	cancel()
+	text, err := r.schematicText(ctx, r.req.Schematic)
 	switch {
 	case errors.Is(err, ErrNotFound):
 		return ReasonNoInstaller
