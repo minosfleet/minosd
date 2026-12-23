@@ -116,6 +116,27 @@ func appliedBefore(reqs []store.ApplyRequest, ar store.ApplyRequest) (version in
 	return version, found, nil
 }
 
+// heldBefore is the version the machines held before ar's version reached
+// them: the later of the one an earlier request applied (appliedBefore) and
+// the one an import read from them. The version saved before is not it: it
+// may never have reached them. found is false when the hub knows of none.
+func heldBefore(ctx context.Context, q store.Queries, ar store.ApplyRequest) (version int64, found bool, err error) {
+	reqs, err := q.ListApplyRequests(ctx, ar.ClusterID)
+	if err != nil {
+		return 0, false, err
+	}
+	applied, _, err := appliedBefore(reqs, ar)
+	if err != nil {
+		return 0, false, err
+	}
+	read, err := q.HeldIntentVersionBefore(ctx, ar.ClusterID, ar.IntentVersion)
+	if err != nil {
+		return 0, false, err
+	}
+	version = max(applied, read)
+	return version, version > 0, nil
+}
+
 // revertParts are a kept version's parts as a revert plans them: the text,
 // then the layers.
 func revertParts(v store.IntentVersion) ([]core.RevertPart, error) {
@@ -133,6 +154,10 @@ func revertParts(v store.IntentVersion) ([]core.RevertPart, error) {
 	}
 	return out, nil
 }
+
+// noEarlierHeld is the refusal of a revert when the hub knows of no version
+// the machines held before the apply.
+const noEarlierHeld = "the hub knows of no other version the machines held before this apply, applied or imported: there is nothing to go back to"
 
 // earlierHeld is the refusal of a revert whose earlier version is of
 // another form than the patches a revert writes.
@@ -221,24 +246,18 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 		reverted, err := q.GetIntentVersion(ctx, req.ClusterId, ar.IntentVersion)
 		var earlier store.IntentVersion
 		if err == nil {
-			// The new version is made from the version the machines held
-			// before the apply: the one an earlier request applied, not
-			// the one saved before, which may never have reached them.
-			var reqs []store.ApplyRequest
-			if reqs, err = q.ListApplyRequests(ctx, req.ClusterId); err == nil {
-				v, found, ferr := appliedBefore(reqs, *ar)
-				switch {
-				case ferr != nil:
-					err = ferr
-				case !found:
-					err = store.ErrNotFound
-				default:
-					earlier, err = q.GetIntentVersion(ctx, req.ClusterId, v)
-				}
+			v, found, herr := heldBefore(ctx, q, *ar)
+			switch {
+			case herr != nil:
+				err = herr
+			case !found:
+				err = store.ErrNotFound
+			default:
+				earlier, err = q.GetIntentVersion(ctx, req.ClusterId, v)
 			}
 		}
 		if errors.Is(err, store.ErrNotFound) {
-			conflict("no earlier apply of another version left a machine holding it: a revert would change no machine back", &core.RevertError{Reason: string(server.IntentRevertRefusedNoEarlierVersion)})
+			conflict(noEarlierHeld, &core.RevertError{Reason: string(server.IntentRevertRefusedNoEarlierVersion)})
 			return nil
 		}
 		if err != nil {

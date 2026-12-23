@@ -31,6 +31,10 @@ AND cluster_intent_history.version NOT IN (
     SELECT held.intent_version FROM apply_requests AS held
     WHERE held.cluster_id = ?1 AND (held.state = 'done' OR held.machines LIKE '%"state":"confirmed"%')
     GROUP BY held.intent_version ORDER BY MAX(held.created_at) DESC, held.intent_version DESC LIMIT ?3)
+AND cluster_intent_history.version NOT IN (
+    SELECT imported.version FROM cluster_intent_history AS imported
+    WHERE imported.cluster_id = ?1 AND imported.machines_held = 1
+    ORDER BY imported.version DESC LIMIT ?3)
 `
 
 type DeleteClusterIntentHistoryBeyondParams struct {
@@ -105,7 +109,7 @@ func (q *Queries) GetClusterIntent(ctx context.Context, clusterID string) (Clust
 }
 
 const getClusterIntentHistory = `-- name: GetClusterIntentHistory :one
-SELECT cluster_id, version, patches, digest, saved_by_kind, saved_by_id, saved_at, layers, removals, form, machine_ids, contract, members, covers_by FROM cluster_intent_history WHERE cluster_id = ? AND version = ?
+SELECT cluster_id, version, patches, digest, saved_by_kind, saved_by_id, saved_at, layers, removals, form, machine_ids, contract, members, covers_by, machines_held FROM cluster_intent_history WHERE cluster_id = ? AND version = ?
 `
 
 type GetClusterIntentHistoryParams struct {
@@ -131,6 +135,7 @@ func (q *Queries) GetClusterIntentHistory(ctx context.Context, arg GetClusterInt
 		&i.Contract,
 		&i.Members,
 		&i.CoversBy,
+		&i.MachinesHeld,
 	)
 	return i, err
 }
@@ -160,6 +165,23 @@ func (q *Queries) GetClusterIntentLayer(ctx context.Context, arg GetClusterInten
 		&i.Removals,
 	)
 	return i, err
+}
+
+const heldClusterIntentVersionBefore = `-- name: HeldClusterIntentVersionBefore :one
+SELECT CAST(coalesce(MAX(version), 0) AS INTEGER) AS version FROM cluster_intent_history
+WHERE cluster_id = ?1 AND machines_held = 1 AND version < ?2
+`
+
+type HeldClusterIntentVersionBeforeParams struct {
+	ClusterID string
+	Before    int64
+}
+
+func (q *Queries) HeldClusterIntentVersionBefore(ctx context.Context, arg HeldClusterIntentVersionBeforeParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, heldClusterIntentVersionBefore, arg.ClusterID, arg.Before)
+	var version int64
+	err := row.Scan(&version)
+	return version, err
 }
 
 const insertClusterIntentHistory = `-- name: InsertClusterIntentHistory :exec
@@ -289,6 +311,23 @@ func (q *Queries) ListClusterIntentLayers(ctx context.Context, clusterID string)
 		return nil, err
 	}
 	return items, nil
+}
+
+const markClusterIntentVersionHeld = `-- name: MarkClusterIntentVersionHeld :execrows
+UPDATE cluster_intent_history SET machines_held = 1 WHERE cluster_id = ? AND version = ?
+`
+
+type MarkClusterIntentVersionHeldParams struct {
+	ClusterID string
+	Version   int64
+}
+
+func (q *Queries) MarkClusterIntentVersionHeld(ctx context.Context, arg MarkClusterIntentVersionHeldParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markClusterIntentVersionHeld, arg.ClusterID, arg.Version)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const nextClusterIntentVersion = `-- name: NextClusterIntentVersion :one

@@ -31,7 +31,18 @@ WHERE cluster_intent_history.cluster_id = sqlc.arg(cluster_id) AND cluster_inten
 AND cluster_intent_history.version NOT IN (
     SELECT held.intent_version FROM apply_requests AS held
     WHERE held.cluster_id = sqlc.arg(cluster_id) AND (held.state = 'done' OR held.machines LIKE '%"state":"confirmed"%')
-    GROUP BY held.intent_version ORDER BY MAX(held.created_at) DESC, held.intent_version DESC LIMIT sqlc.arg(keep_held));
+    GROUP BY held.intent_version ORDER BY MAX(held.created_at) DESC, held.intent_version DESC LIMIT sqlc.arg(keep_held))
+AND cluster_intent_history.version NOT IN (
+    SELECT imported.version FROM cluster_intent_history AS imported
+    WHERE imported.cluster_id = sqlc.arg(cluster_id) AND imported.machines_held = 1
+    ORDER BY imported.version DESC LIMIT sqlc.arg(keep_held));
+
+-- name: MarkClusterIntentVersionHeld :execrows
+UPDATE cluster_intent_history SET machines_held = 1 WHERE cluster_id = ? AND version = ?;
+
+-- name: HeldClusterIntentVersionBefore :one
+SELECT CAST(coalesce(MAX(version), 0) AS INTEGER) AS version FROM cluster_intent_history
+WHERE cluster_id = sqlc.arg(cluster_id) AND machines_held = 1 AND version < sqlc.arg(before);
 
 -- name: GetClusterIntentHistory :one
 SELECT * FROM cluster_intent_history WHERE cluster_id = ? AND version = ?;

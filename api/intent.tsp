@@ -1699,9 +1699,10 @@ model IntentRevert {
   revertedVersion: int64;
 
   /**
-   * The version the machines held before the apply: the one the latest earlier apply request of
-   * another version left a machine holding (a machine confirmed, or, in a request that ended done,
-   * found already meeting it), which the new version is made from.
+   * The version the machines held before the apply, which the new version is made from: the later
+   * of the one the latest earlier apply request of another version left a machine holding (a machine
+   * confirmed, or, in a request that ended done, found already meeting it) and the one last saved
+   * from a config import, read from the machines with no apply since.
    */
   @minValue(1)
   earlierVersion: int64;
@@ -1743,8 +1744,9 @@ enum IntentRevertRefusal {
   applyOpen,
 
   /**
-   * No earlier apply request of another version left a machine holding it, or its version is not kept
-   * (beyond the newest 100 and the last two applied): a revert would change no machine back.
+   * No earlier apply request of another version left a machine holding it and no import read one, or
+   * that version is not kept (beyond the newest 100, the last two applied and the last two
+   * imported): the hub knows of nothing to go back to.
    */
   noEarlierVersion,
 

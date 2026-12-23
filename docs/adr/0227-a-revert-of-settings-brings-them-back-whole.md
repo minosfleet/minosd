@@ -33,3 +33,8 @@ its owner had to find the old text in the history and save it by hand.
   same check, warnings and gates as any version.
 - A change by hand made since is not brought back; the apply asks before it
   overwrites one.
+
+Later (2026-12-23): the version before is also one saved from a config
+import, whichever is later: the machines held it as they were read. The hub
+marks it so at the save, unless an apply was at work since the read began,
+and keeps the last two so marked beyond the bound of the history.
