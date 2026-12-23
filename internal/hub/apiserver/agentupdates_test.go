@@ -584,6 +584,16 @@ func TestNoSignatureNoUpdate(t *testing.T) {
 	if got := g.offer(1); got != v.Id {
 		t.Errorf("not given once the signature was read: %q", got)
 	}
+	// Read, and empty: no signature either.
+	e := newUpdFixture(t)
+	x := e.create()
+	e.sig.b = nil
+	if got := e.offer(1); got != "" {
+		t.Errorf("an update was given with an empty signature: %s", got)
+	}
+	if got := e.read(x.Id); got.State != server.AgentUpdateFailed || got.Reason == nil || *got.Reason != server.AgentUpdateReasonNoSignature {
+		t.Errorf("an empty signature at the offer: %+v", got)
+	}
 	// A hub without a source of signatures gives nothing.
 	h := newUpdFixture(t)
 	w := h.create()
