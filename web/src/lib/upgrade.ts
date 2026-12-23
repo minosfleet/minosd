@@ -802,11 +802,13 @@ export function rounds(r: Pick<UpgradeRequest, "machines">): [string, string, st
 /**
  * What a Kubernetes request says of the control planes that have kube-proxy
  * off and name its image: only its version moves. "" where none is so. Of the
- * whole cluster only when every control plane said it is off.
+ * whole cluster only when every control plane said it is off, one the request
+ * does not touch included (it says so when it runs the version already, and
+ * nothing when it was not chosen).
  */
 export function proxyVersionOnly(r: Pick<UpgradeRequest, "machines">): string {
-  const cps = r.machines.filter((m) => m.controlPlane && m.state !== "notChosen" && m.state !== "alreadyAt");
-  const only = cps.filter((m) => m.kubeProxyOff === "versionOnly");
+  const cps = r.machines.filter((m) => m.controlPlane);
+  const only = cps.filter((m) => m.kubeProxyOff === "versionOnly" && m.state !== "alreadyAt");
   if (!only.length) {
     return "";
   }
@@ -1018,7 +1020,7 @@ export function runningWords(r: Pick<UpgradeRequest, "kind" | "state" | "machine
   const live = liveMachines(r);
   const first = live[0];
   const pr = upgradeProgress(r.machines);
-  const step = first?.state === "settingKubeProxy" && first.kubeProxyOff ? "kube-proxy version in its configuration" : machineStep(first?.state ?? "");
+  const step = first?.state === "settingKubeProxy" && first.kubeProxyOff === "versionOnly" ? "kube-proxy version in its configuration" : machineStep(first?.state ?? "");
   const on = first ? `${name(first)}: ${step}${live.length > 1 ? `, and ${count(live.length - 1)} more` : ""}. ` : "";
   const images = ["pending", "pullingImages", "upgradingApiServer", "upgradingControllerManager", "upgradingScheduler", "settingKubeProxy"];
   const kubelets = r.kind === "kubernetes" && r.machines.some((m) => m.controlPlane && images.includes(m.state)) && !r.machines.some((m) => m.controlPlane && kubeletTurn.has(m.state)) ? "; kubelets go after the last control plane" : "";

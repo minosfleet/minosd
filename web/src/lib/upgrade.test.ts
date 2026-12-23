@@ -637,6 +637,11 @@ describe("the steps of a machine", () => {
     expect(off(cp("done", "noImage"))).toBe("");
     expect(off(cp("done", "versionOnly"), cp("done", "noImage"))).toBe("kube-proxy is off on this cluster: only its version in the configuration changes, nothing starts.");
     expect(off(cp("done", "versionOnly"), cp("done"))).toBe("kube-proxy is off on 1 control plane: only its version in the configuration changes, nothing starts.");
+    // One the request does not touch may have it on: nothing is said of the cluster.
+    expect(off(cp("pending", "versionOnly"), cp("alreadyAt"))).toContain("off on 1 control plane:");
+    expect(off(cp("pending", "versionOnly"), cp("notChosen"))).toContain("off on 1 control plane:");
+    expect(off(cp("pending", "versionOnly"), cp("alreadyAt", "versionOnly"))).toContain("off on this cluster:");
+    expect(off(cp("pending"), cp("alreadyAt", "versionOnly"))).toBe("");
     // A request that ended there says the step by the same name.
     expect(machineState(cp("settingKubeProxy", "versionOnly"), req("kubernetes", [], { state: "lost" })).word).toBe("kube-proxy version");
     expect(machineState(cp("settingKubeProxy"), req("kubernetes", [], { state: "lost" })).word).toBe("kube-proxy field");
