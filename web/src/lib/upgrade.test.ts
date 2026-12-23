@@ -188,7 +188,7 @@ describe("a version", () => {
     expect(checksLine(t)).toBe("Upgrade path: 2 machines run a newer version: this would take them back.");
     expect(failing(target())).toEqual([]);
     expect(checksLine(target())).toBe("every check passes");
-    expect(checksLine(target({ etcd: { result: "warn", reason: "twoControlPlanes" }, path: { result: "unknown", reason: "targetUnknown" } }))).toBe("1 warn, 1 unknown");
+    expect(checksLine(target({ etcd: { result: "warn", reason: "twoControlPlanes" }, path: { result: "unknown", reason: "machineVersionUnknown", machines: 1 } }))).toBe("1 warn, 1 unknown");
   });
   it("carries its marks", () => {
     expect(versionMarks(target())).toEqual(["patch", "newest patch"]);
@@ -554,6 +554,16 @@ describe("versions by minor", () => {
     expect(gs.map((g) => `${g.minor}:${g.versions.length}:${g.closed}`)).toEqual(["v1.38:2:true", "v1.37:2:false", "v1.36:1:false"]);
     expect(groupLine(gs[0]!, "kubernetes")).toBe("Upgrade path: More than one minor on: upgrade one minor at a time. Go through v1.37.3 first.");
     expect(checksLine(t("v1.38.1", { checks: skips, via: "v1.37.3" }), "kubernetes")).toContain("Go through v1.37.3 first.");
+  });
+
+  it("a Talos minor this minosd does not know is one line that says what it needs", () => {
+    const unknown = { ...ok, path: { result: "fail", reason: "targetUnknown" } as const, kubernetes: { result: "unknown", reason: "targetUnknown" } as const };
+    const gs = byMinor([t("v1.15.0", { checks: unknown }), t("v1.14.9")]);
+    expect(gs.map((g) => `${g.minor}:${g.closed}`)).toEqual(["v1.15:true", "v1.14:false"]);
+    expect(groupLine(gs[0]!, "talos")).toBe("Talos v1.15 needs a newer minosd: this one does not know it yet.");
+    expect(checkSays("kubernetes", { result: "fail", reason: "targetUnknown", machines: 2 }, "v1.38.1", "kubernetes")).toBe(
+      "The Talos of 2 machines is newer than this minosd knows: update minosd first.",
+    );
   });
 
   it("a minor stays open while one of its versions can be picked, and a cluster's own block closes none", () => {

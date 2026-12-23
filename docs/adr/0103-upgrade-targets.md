@@ -40,3 +40,10 @@ into the Talos machinery the hub links.
 
 Later: 2026-12-06, [0111](0111-kubernetes-upgrade-requests.md):
 `?kind=kubernetes` lists Kubernetes versions.
+
+Later: 2026-12-23: a version newer than the machinery knows fails `path`
+(`targetUnknown`, no longer `unknown`), and so does `kubernetes` of kind
+kubernetes where a machine's Talos is: the agent holds the same tables and
+refuses the request, so offering the version misled. Talos 1.15.0 stood in the
+factory's list within the hour of its tag. The console says that a newer
+minosd is needed.

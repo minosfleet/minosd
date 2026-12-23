@@ -256,10 +256,11 @@ func newerThan(t version, c Cluster) int {
 
 // TalosSupportsCheck holds target to the Talos of each machine of c (of
 // those whose ids are in reach, when it is not nil), by the machinery's
-// tables: fail for any machine whose Talos does not support it; unknown for
-// any whose Talos is newer than the tables know (targetUnknown) or not
-// known (machineVersionUnknown), for a view that is not current, and for
-// no machine.
+// tables: fail for any machine whose Talos does not support it, then for
+// any whose Talos is newer than the tables know (targetUnknown: the agent's
+// tables are the same, and it refuses the request); unknown for any whose
+// Talos is not known (machineVersionUnknown), for a view that is not
+// current, and for no machine.
 func TalosSupportsCheck(target string, c Cluster, reach map[string]bool) server.UpgradeCheck {
 	if !c.ViewCurrent {
 		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonViewNotCurrent)
@@ -299,7 +300,7 @@ func TalosSupportsCheck(target string, c Cluster, reach map[string]bool) server.
 	case refused > 0:
 		return counted(server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, refused)
 	case tables > 0:
-		return counted(server.UpgradeCheckUnknown, server.UpgradeCheckReasonTargetUnknown, tables)
+		return counted(server.UpgradeCheckFail, server.UpgradeCheckReasonTargetUnknown, tables)
 	case unknown > 0:
 		return counted(server.UpgradeCheckUnknown, server.UpgradeCheckReasonMachineVersionUnknown, unknown)
 	}

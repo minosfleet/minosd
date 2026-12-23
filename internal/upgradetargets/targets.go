@@ -278,17 +278,19 @@ func KnownTarget(target string) bool {
 // the machinery's tables: fail for any machine that runs a newer version
 // (the target would take it back), then for any machine whose step they
 // refuse, then unknown for any machine whose version is not known; unknown
-// for a target the tables do not know, and for a view that is not current.
+// for a view that is not current. A target the tables do not know fails
+// whatever the cluster runs: the agent holds the same tables, and refuses
+// it on every machine.
 func PathCheck(target string, c Cluster) server.UpgradeCheck {
 	ms := c.Machines
+	if !KnownTarget(target) {
+		return check(server.UpgradeCheckFail, server.UpgradeCheckReasonTargetUnknown)
+	}
 	if !c.ViewCurrent {
 		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonViewNotCurrent)
 	}
 	if len(ms) == 0 {
 		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonNoMachines)
-	}
-	if !KnownTarget(target) {
-		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonTargetUnknown)
 	}
 	t, _ := talosOf(target)
 	tv, _ := parse(target)
