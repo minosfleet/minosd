@@ -1057,7 +1057,7 @@ describe("the settings form in the editor", () => {
     declared = { ...intent, form: "settings", contract: "1.14", patches };
     hub();
     openEdit();
-    const area = await screen.findByRole("textbox", { name: "Patches, YAML" });
+    const area = await screen.findByRole("textbox", { name: "Settings, YAML" });
     typeText(area, `${patches}  # more\n`);
     expect(await screen.findByText(/^Checked by Talos 1\.14 validators/)).toBeTruthy();
     expect(asked.at(-1)).toEqual({ patches: `${patches}  # more\n`, form: "settings" });
