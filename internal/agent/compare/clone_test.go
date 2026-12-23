@@ -1,0 +1,72 @@
+package compare
+
+import (
+	"testing"
+
+	"github.com/siderolabs/talos/pkg/machinery/config/machine"
+
+	"github.com/minosfleet/minosd/internal/link/linkclient"
+)
+
+// The machinery's copy of a configuration shares some fields with its
+// source (its generated DeepCopy does not list them), so a patch tried on
+// the copy changed the machine's own value as well, and every value of such
+// a field was said to be met. Each patch is tried on the bytes: another
+// value differs, the machine's own matches, whatever was tried before it.
+func TestAPatchTriedOnAMachineLeavesWhatTheNextIsHeldTo(t *testing.T) {
+	const machineOwn = `machine:
+  install:
+    disk: /dev/sda
+    grubUseUKICmdline: true
+  nodeAnnotations:
+    example/a: one
+  network:
+    searchDomains:
+      - a.example
+  features:
+    imageCache:
+      localEnabled: true
+  registries:
+    mirrors:
+      docker.io:
+        endpoints:
+          - https://mirror.example
+        skipFallback: true
+  baseRuntimeSpecOverrides:
+    process:
+      rlimits: one
+cluster:
+  network:
+    cni:
+      name: flannel
+      flannel:
+        kubeNetworkPoliciesEnabled: true
+`
+	raw := node(t, "1.13", machine.TypeControlPlane, machineOwn)
+	for name, c := range map[string]struct{ other, same string }{
+		"install.grubUseUKICmdline": {"machine:\n  install:\n    grubUseUKICmdline: false\n", "machine:\n  install:\n    grubUseUKICmdline: true\n"},
+		"nodeAnnotations":           {"machine:\n  nodeAnnotations:\n    example/a: two\n", "machine:\n  nodeAnnotations:\n    example/a: one\n"},
+		"network.searchDomains":          {"machine:\n  network:\n    searchDomains:\n      - b.example\n", "machine:\n  network:\n    searchDomains:\n      - a.example\n"},
+		"features.imageCache":       {"machine:\n  features:\n    imageCache:\n      localEnabled: false\n", "machine:\n  features:\n    imageCache:\n      localEnabled: true\n"},
+		"mirror skipFallback": {"machine:\n  registries:\n    mirrors:\n      docker.io:\n        skipFallback: false\n",
+			"machine:\n  registries:\n    mirrors:\n      docker.io:\n        skipFallback: true\n"},
+		"baseRuntimeSpecOverrides": {"machine:\n  baseRuntimeSpecOverrides:\n    process:\n      rlimits: two\n",
+			"machine:\n  baseRuntimeSpecOverrides:\n    process:\n      rlimits: one\n"},
+		"flannel's network policies": {"cluster:\n  network:\n    cni:\n      flannel:\n        kubeNetworkPoliciesEnabled: false\n",
+			"cluster:\n  network:\n    cni:\n      flannel:\n        kubeNetworkPoliciesEnabled: true\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for text, want := range map[string]linkclient.PathState{c.other: linkclient.Differs, c.same: linkclient.Matches} {
+				got, err := Machine(raw, tags["1.13"], leaves(t, text))
+				if err != nil || len(got) != 1 || got[0].State != want {
+					t.Errorf("%s\ngot %+v, %v; want %s", text, got, err, want)
+				}
+			}
+		})
+	}
+	// A new key beside the machine's own is absent, not met.
+	got, err := Machine(raw, tags["1.13"], leaves(t, "machine:\n  nodeAnnotations:\n    example/b: one\n"))
+	if err != nil || len(got) != 1 || got[0].State != linkclient.Absent {
+		t.Errorf("an annotation the machine lacks: %+v, %v", got, err)
+	}
+}
