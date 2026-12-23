@@ -5,8 +5,7 @@ be: its versions, its machines and layers of Talos documents for them.
 `minosctl describe` checks it and renders each machine's configuration
 on your machine. `push` keeps it on the hub, as written.
 
-A pushed description becomes the cluster's intent, which the agent
-compares and the manage mode applies.
+A pushed description becomes the cluster's intent.
 
 ## The file
 
@@ -69,8 +68,8 @@ spec:
 - **`!var name`** on a value takes it, as a string, from `spec.values`,
   or from `--values FILE`, which wins. An unset variable fails.
 - **The base.** `generated` is Talos's generator for the contract, the
-  Kubernetes version and the endpoint, with your secrets bundle; it
-  names no installer image. `imported` is each machine's current
+  Kubernetes version and `spec.endpoint` (only `render` needs it; an
+  export has none), with your secrets bundle. `imported` is each machine's current
   configuration, for a cluster that ran before it was described. Its
   role and cluster name must be the description's, and its endpoint
   too when `spec.endpoint` is given.
@@ -140,11 +139,13 @@ Only the cluster's operators and admins read the files.
 
 A cluster with an intent and no description starts from `pull`: it
 writes the hub's export of the intent.
-The intent's own text becomes a layer `to: all`, its role layers `to:
-role`, a layer for one machine `to: machine`. Each machine is matched
+Its text becomes a layer `to: all`, its role layers `to: role`, a
+machine's layer `to: machine`. Each machine is matched
 by host name, or by address where the name is hidden or ambiguous;
-`base: imported`; the newest versions the machines run. What the format cannot say (the whole form,
-labels layers, removals) is left out and listed. Review it, then push
+the versions are the newest they run. Settings are exported over
+`base: generated` with the machines they cover, any other intent over
+`imported`. What the format cannot say (the whole form, labels layers,
+removals) is listed. Review it, then push
 with `--replace-intent`: it replaces only the version pulled (in
 `.minosd-description.json`; `--force`: any).
 

@@ -98,6 +98,10 @@ Each release upgrades in place from the previous one. Every version has
   (`!replace`, `!remove`, `!kept`), and `render` gives what the hub applies: a
   narrower layer's list replaces a broader one's. Before, `render` appended it.
   A mistake in such a layer is named by its line and field.
+- The export of a cluster whose configuration is settings (`minosctl describe
+  pull`, the console's download) is a description over `base: generated` with
+  the machines they cover. Before, it left them out. `spec.endpoint` is needed
+  by `render` alone.
 
 ### Upgrade notes
 

@@ -34,6 +34,9 @@ func Check(ctx context.Context, d *Description) (problems Problems, warnings []P
 				What: "stays in this file: a hub refuses a machine's UUID, since Talos derives the key of a disk encrypted with nodeID from it; name the machine by hostname, address, mac or serial before the description goes to a hub"})
 		}
 	}
+	if d.Base == BaseGenerated && d.Endpoint == "" {
+		warnings = append(warnings, Problem{Where: "spec.endpoint", What: "is not set: a push does not need it, a render does"})
+	}
 	// A text reached by the same roles is judged once: many layers may
 	// name one file, and Talos's validation is the cost of a check.
 	type judged struct {

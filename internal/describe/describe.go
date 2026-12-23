@@ -341,11 +341,10 @@ func ParseWith(data []byte, read FileReader, values map[string]string) (*Descrip
 		add("metadata.name", "%q is not a name: lower-case letters, digits, '-' and '.', at most 63", d.Name)
 	}
 	switch d.Base {
-	case BaseGenerated:
-		if u, err := url.Parse(d.Endpoint); err != nil || u.Scheme != "https" || u.Host == "" {
-			add("spec.endpoint", "%q is not the cluster's https:// endpoint, which a generated base needs", d.Endpoint)
-		}
-	case BaseImported:
+	case BaseGenerated, BaseImported:
+		// Only a render of a generated base needs the endpoint
+		// (errNoEndpoint): a hub does not know it, so its export names
+		// none, and settings leave it to the machines.
 		if d.Endpoint != "" {
 			if u, err := url.Parse(d.Endpoint); err != nil || u.Scheme != "https" || u.Host == "" {
 				add("spec.endpoint", "%q is not an https:// endpoint", d.Endpoint)

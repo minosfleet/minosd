@@ -40,3 +40,8 @@ configuration, Pulumi's import, Kubernetes' `kubectl get -o yaml`.
   layers: the export renders what the intent holds, not the file it
   came from.
 - The console's download of the files reads the same operation.
+
+Later (2026-12-23): an intent of settings is exported as `base:
+generated`, over its contract, with the machines it covers and its texts
+with their tags ([0237](0237-a-generated-base-takes-the-settings-tags.md)).
+It names no endpoint, which a hub does not know: a push needs none.

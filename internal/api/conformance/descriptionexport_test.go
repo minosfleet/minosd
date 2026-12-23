@@ -125,6 +125,32 @@ func testDescriptionExport(t *testing.T, h *harness) {
 	})
 }
 
+// Settings no machine was read for yet are exported over a generated base,
+// with their contract, and what is missing is said: a description names the
+// machines it covers.
+func testDescriptionExportOfSettings(t *testing.T, h *harness) {
+	ctx := context.Background()
+	cl := attach(t, h, "exported-settings")
+	if err := h.srv.Observe(cl.Id, observation(cl.Id, time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC))); err != nil {
+		t.Fatal(err)
+	}
+	const text = "machine:\n  sysctls: !replace\n    net.core.somaxconn: \"1\"\n"
+	if r, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr(text), Contract: ptr("1.13")}); err != nil || r.StatusCode() != http.StatusCreated {
+		t.Fatalf("create settings: %v %s", err, r.Body)
+	}
+	r, err := h.c.GetClusterDescriptionExportWithResponse(ctx, cl.Id)
+	if err != nil || r.JSON200 == nil {
+		t.Fatalf("export: %v %s", err, r.Body)
+	}
+	ex := *r.JSON200
+	if len(ex.Omitted) != 1 || ex.Omitted[0].Omission != client.ExportOmittedNoMachineCovered || !ex.Partial {
+		t.Errorf("omitted: %+v", ex.Omitted)
+	}
+	if len(ex.Files) != 2 || *ex.Files[1].Text != text || !strings.Contains(*ex.Files[0].Text, "base: generated") || !strings.Contains(*ex.Files[0].Text, "contract: v1.13") || strings.Contains(*ex.Files[0].Text, "hostname") {
+		t.Errorf("files: %+v\n%s", ex.Files, *ex.Files[0].Text)
+	}
+}
+
 // A viewer reads the export's paths, never a file's text; an operator
 // reads the text.
 func TestOnlyOperatorsReadTheExportsText(t *testing.T) {

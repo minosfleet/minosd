@@ -1275,6 +1275,7 @@ const (
 	ExportOmittedMachineGone       DescriptionExportOmission = "machineGone"
 	ExportOmittedMachineWithoutKey DescriptionExportOmission = "machineWithoutKey"
 	ExportOmittedMatchUnresolved   DescriptionExportOmission = "matchUnresolved"
+	ExportOmittedNoMachineCovered  DescriptionExportOmission = "noMachineCovered"
 	ExportOmittedRefusedText       DescriptionExportOmission = "refusedText"
 	ExportOmittedRemovals          DescriptionExportOmission = "removals"
 	ExportOmittedWholeForm         DescriptionExportOmission = "wholeForm"
@@ -1290,6 +1291,8 @@ func (e DescriptionExportOmission) Valid() bool {
 	case ExportOmittedMachineWithoutKey:
 		return true
 	case ExportOmittedMatchUnresolved:
+		return true
+	case ExportOmittedNoMachineCovered:
 		return true
 	case ExportOmittedRefusedText:
 		return true
@@ -5664,7 +5667,10 @@ type ConfigImportTake struct {
 // a layer for one machine `to: {machine}`; every machine the hub sees is listed under
 // spec.machines, named and matched by its host name (by its address when its host name did not
 // leave the cluster in clear, or is shared), with its role; `base: imported`; the newest Talos
-// version and the newest kubelet version the machines run, released versions only. What has no
+// version and the newest kubelet version the machines run, released versions only. An intent of the
+// settings form is exported as `base: generated`, over its own contract, with the machines it
+// covers and no other, and its texts keep their tags; spec.endpoint is not named, since a hub does
+// not know it: a push needs none, a render does. What has no
 // place in the format is not guessed: it is listed in omitted, and partial is true.
 type DescriptionExport struct {
 	// File The description file's path among files: "cluster.yaml".

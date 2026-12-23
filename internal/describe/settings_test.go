@@ -284,3 +284,28 @@ func TestNothingIsWaivedBesideAnImageOrTheIdentity(t *testing.T) {
 		t.Errorf("17,100 values beside the endpoint: %+v, want the bound", refused)
 	}
 }
+
+// Only a render needs the endpoint: a hub's export names none, and its
+// push is taken; the check says so, and the render says where to find it.
+func TestADescriptionWithoutAnEndpointIsPushedAndNotRendered(t *testing.T) {
+	u := exampleUpload(t)
+	for i, f := range u.Files {
+		if f.Path == u.File {
+			u.Files[i].Text = strings.Replace(f.Text, "  endpoint: https://10.9.0.10:6443\n", "", 1)
+			if u.Files[i].Text == f.Text {
+				t.Fatal("the example names no endpoint: the test shows nothing")
+			}
+		}
+	}
+	d, problems, err := CheckUpload(context.Background(), u)
+	if err != nil || d == nil {
+		t.Fatalf("the push: %v %v", problems, err)
+	}
+	_, warnings, err := Check(context.Background(), d)
+	if err != nil || !slices.ContainsFunc(warnings, func(p Problem) bool { return p.Where == "spec.endpoint" }) {
+		t.Errorf("the check does not say that a render needs it: %v %v", warnings, err)
+	}
+	if _, err := Render(d, Inputs{Bundle: bundle(t)}); err == nil || !strings.Contains(err.Error(), "set spec.endpoint") {
+		t.Errorf("the render: %v", err)
+	}
+}

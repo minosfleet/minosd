@@ -76,6 +76,10 @@ func ParseBundle(data []byte, contractVersion string) (*secrets.Bundle, error) {
 	return b, nil
 }
 
+// errNoEndpoint is why a description without an endpoint is not rendered
+// over a generated base: the machines' configurations name it.
+var errNoEndpoint = errors.New("a generated base needs the cluster's endpoint: set spec.endpoint, as cluster.controlPlane.endpoint in a machine's configuration")
+
 // Render renders every machine of a checked description. Over a generated
 // base the layers are settings, merged as the hub and the agent merge them
 // (settingsSteps). Over an imported base: the base, then
@@ -111,6 +115,9 @@ func Render(d *Description, in Inputs) ([]Rendered, error) {
 		default:
 			if b := bases[m.Role]; b != nil {
 				return b, nil
+			}
+			if d.Endpoint == "" {
+				return nil, errNoEndpoint
 			}
 			if in.Bundle == nil {
 				return nil, errors.New("a generated base needs the owner's secrets bundle: give --secrets FILE")
