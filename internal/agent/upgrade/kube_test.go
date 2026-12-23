@@ -4,7 +4,9 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -851,5 +853,118 @@ func TestKubernetesKeepsWhatAMachineRunsOnlyUnchanged(t *testing.T) {
 	rep = kubeEngine(t, c, "10.0.0.10").Run(context.Background(), kreq(k8sTo), Control{})
 	if !slices.Contains(c.tries(), "10.0.1.10 kubelet") {
 		t.Errorf("not tried after what it runs was refused: %v, %v", states(rep), c.writes)
+	}
+}
+
+// keepReads runs what a test set after a read of a machine's configuration,
+// by what was read and which read of it, and after an apply that keeps.
+type keepReads struct {
+	fc
+	node  string
+	seen  map[string]int
+	after map[string]func()
+}
+
+func (k keepReads) did(node, what string) {
+	if node != k.node {
+		return
+	}
+	k.seen[what]++
+	if f := k.after[what+" "+strconv.Itoa(k.seen[what])]; f != nil {
+		f()
+	}
+}
+
+func (k keepReads) Active(ctx context.Context, node string) ([]byte, error) {
+	defer k.did(node, "active")
+	return k.fc.Active(ctx, node)
+}
+
+func (k keepReads) Stored(ctx context.Context, node string) ([]byte, bool, error) {
+	defer k.did(node, "stored")
+	return k.fc.Stored(ctx, node)
+}
+
+func (k keepReads) ActiveVersion(ctx context.Context, node string) (uint64, error) {
+	defer k.did(node, "version")
+	return k.fc.ActiveVersion(ctx, node)
+}
+
+func (k keepReads) Apply(ctx context.Context, node string, cfg []byte, try bool, window time.Duration) error {
+	if !try {
+		defer k.did(node, "keep")
+	}
+	return k.fc.Apply(ctx, node, cfg, try, window)
+}
+
+// Before a machine's configuration is kept for it, everything is asked
+// again: whether this process may still write, what the machine runs, and
+// what it keeps. What another did meanwhile is neither overwritten nor
+// tried over.
+func TestKubernetesKeepsNothingOverWhatChangedMeanwhile(t *testing.T) {
+	const w = "10.0.1.10"
+	other := func(m map[string]string) map[string]string {
+		m = maps.Clone(m)
+		m["other"] = "by-the-owner"
+		return m
+	}
+	before := maps.Clone(newKubeCluster(1, 1, k8sFrom).m(w).kc.active)
+	for name, c := range map[string]struct {
+		at     string
+		do     func(k *kfake, live *atomic.Bool)
+		locked int
+		lost   bool
+		want   string
+		keeps  int
+		tried  bool
+	}{
+		// The version reads: the plan, the machine's step, before the keep.
+		"it stops being live before the keep": {at: "version 3", want: "failed/canceled",
+			do: func(_ *kfake, live *atomic.Bool) { live.Store(false) }},
+		"it stops being live while Talos is busy": {at: "keep 1", locked: 2, want: "failed/canceled", keeps: 1,
+			do: func(_ *kfake, live *atomic.Bool) { live.Store(false) }},
+		"another's change after the last look for a try": {at: "version 3", want: "failed/configChanged",
+			do: func(k *kfake, _ *atomic.Bool) { k.active, k.version = other(k.active), 2 }},
+		"another's change right after the keep": {at: "keep 1", want: "failed/configChanged", keeps: 1,
+			do: func(k *kfake, _ *atomic.Bool) { k.active, k.version = other(k.active), 3 }},
+		"the owner stages a configuration before the keep": {at: "version 2", want: "failed/tryPending",
+			do: func(k *kfake, _ *atomic.Bool) { k.stored = other(k.active) }},
+		// The stored reads: the plan, the machine's step, two before the
+		// keep, then those that wait for it.
+		"the keep's answer is lost and it lands before the try": {at: "stored 6", lost: true, want: "done/", keeps: 2, tried: true,
+			do: func(k *kfake, _ *atomic.Bool) {
+				k.active = decodeCfg(encodeCfg(before))
+				k.stored, k.prev, k.version, k.keepRefused = maps.Clone(before), nil, k.version+1, false
+			}},
+		"written to since, and as it was before": {at: "version 2", want: "done/", keeps: 1, tried: true,
+			do: func(k *kfake, _ *atomic.Bool) { k.version = 3 }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cl := newKubeCluster(1, 1, k8sFrom)
+			k := cl.m(w).kc
+			k.stored, k.version, k.locked, k.keepRefused = nil, 1, c.locked, c.lost
+			var live atomic.Bool
+			live.Store(true)
+			seen := map[string]int{}
+			e := kubeEngine(t, cl, "10.0.0.10", func(cfg *Config) {
+				cfg.OpenConfigs = func(context.Context) (Configs, error) {
+					return keepReads{fc{cl}, w, seen, map[string]func(){c.at: func() {
+						cl.mu.Lock()
+						defer cl.mu.Unlock()
+						c.do(k, &live)
+					}}}, nil
+				}
+			})
+			rep := e.Run(context.Background(), kreq(k8sTo), Control{Live: live.Load})
+			keeps := 0
+			for _, wr := range cl.writes {
+				if wr == "keep "+w {
+					keeps++
+				}
+			}
+			if got := states(rep)[w]; got != c.want || keeps != c.keeps || slices.Contains(cl.tries(), w+" kubelet") != c.tried {
+				t.Errorf("the worker ended %q with %d keeps, writes %v; want %q, %d keeps, tried %v; reads %v", got, keeps, cl.writes, c.want, c.keeps, c.tried, seen)
+			}
+		})
 	}
 }

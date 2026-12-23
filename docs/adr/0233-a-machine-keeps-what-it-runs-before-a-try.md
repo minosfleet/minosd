@@ -14,9 +14,8 @@ apply keeps one, so the agent took such a machine as clean only while its
 active configuration was at its first version.
 
 A try and its rollback raise that version by two. After one try taken back
-(a cancel, a failed gate) every later apply and Kubernetes upgrade was
-refused `tryPending` until a reboot or an apply by hand. Every Talos
-upgrade reboots machines, so this was common. No resource of Talos says
+every later apply and Kubernetes upgrade was refused `tryPending` until a
+reboot or an apply by hand. Every Talos upgrade reboots machines. No resource of Talos says
 whether its rollback timer runs.
 
 ## Decision
@@ -25,9 +24,11 @@ whether its rollback timer runs.
   configuration it runs, in the mode that keeps and does not reboot. It is
   what the machine's disk holds, so no value changes.
 - It is sent only while the version proves that nothing was applied since
-  the boot, read again right before; a configuration changed meanwhile
-  refuses the machine.
-- A machine that refuses it is tried as before.
+  the boot, read again right before; a configuration changed or staged
+  meanwhile refuses the machine.
+- A machine that refuses it is tried as before. Without an answer it is
+  watched for an apply's time first: landing after the try, it would take
+  the change back unseen.
 - The apply of an intent and the Kubernetes upgrade both do it.
 
 Weighed and left out: remembering the rollback in the agent (lost with its
@@ -41,8 +42,6 @@ none when the agent ends first).
   request's log does not.
 - A machine refused right after it has had its own configuration kept, and
   nothing else.
-- A run lost under such a try is judged by the kept configuration, as on
-  any other machine.
 - A machine shut by an earlier agent, or by a try of the owner's taken
   back since the boot, stays refused until a reboot or an apply that
   keeps.

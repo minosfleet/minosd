@@ -1385,54 +1385,89 @@ func (e *Engine) pending(ctx context.Context, t Talos, node string, active []byt
 //
 // It is sent only where pending proves that no try is pending, read again
 // before each send: an apply that keeps ends a try of the owner's for good.
-// A machine that did not take it is tried all the same, as one that did not
-// need it: the try decides.
+// A machine that refused it is tried all the same, as one that did not need
+// it: the try decides. An answer that did not come is not a refusal: what
+// was sent may still land, and after the try it would take the change back
+// unseen. So the machine is watched for an apply's time first.
 func (e *Engine) keepRunning(ctx context.Context, t Talos, node string, before []byte) Reason {
-	kept, ok := e.keptSinceBoot(ctx, t, node)
-	switch {
-	case !ok:
-		return ReasonUnreachable
-	case kept:
-		return ""
-	}
 	wait := e.cfg.LockBackoff
 	for try := 0; ; try++ {
+		if kept, why := e.keeps(ctx, t, node, before); why != "" || kept {
+			return why
+		}
 		if why := e.pending(ctx, t, node, before); why != "" {
 			return why
 		}
-		now, why := e.read(ctx, t, node)
-		switch {
-		case why != "":
+		if why := e.stillRuns(ctx, t, node, before); why != "" {
 			return why
-		case !sameConfig(now, before):
-			return ReasonChanged
 		}
 		err := e.send(ctx, t, node, before, ModeNoReboot, timing{})
-		if errors.Is(err, ErrLocked) {
-			if try >= e.cfg.LockRetries {
-				return ReasonLocked
+		switch {
+		case err == nil:
+			e.cfg.Log.Info("agent: apply: the machine kept nothing since its boot; it now keeps the configuration it runs", "machine", node)
+		case !errors.Is(err, ErrLocked):
+			why := e.keptLate(ctx, t, node, before)
+			if why != "" {
+				return why
 			}
+		case try >= e.cfg.LockRetries:
+			return ReasonLocked
+		default:
 			if err := e.cfg.Sleep(ctx, wait); err != nil {
 				return ReasonCanceled
 			}
 			wait *= 2
 			continue
 		}
-		if err != nil {
-			e.cfg.Log.Warn("agent: apply: the machine did not take the configuration it runs as the one it keeps; it is tried all the same", "machine", node)
-		} else {
-			e.cfg.Log.Info("agent: apply: the machine kept nothing since its boot; it now keeps the configuration it runs", "machine", node)
-		}
-		break
+		return e.stillRuns(ctx, t, node, before)
 	}
-	now, why := e.read(ctx, t, node)
+}
+
+// keptLate watches a machine whose answer to keepRunning was an error, for
+// an apply's time: until it keeps what was sent, or the time is over and
+// Talos refused it.
+func (e *Engine) keptLate(ctx context.Context, t Talos, node string, before []byte) Reason {
+	until := e.cfg.Now().Add(e.cfg.ApplyTimeout)
+	for {
+		kept, why := e.keeps(ctx, t, node, before)
+		if kept || why == ReasonPending {
+			return why
+		}
+		if !e.cfg.Now().Before(until) {
+			if why == "" {
+				e.cfg.Log.Warn("agent: apply: the machine did not take the configuration it runs as the one it keeps; it is tried all the same", "machine", node)
+			}
+			return why
+		}
+		if err := e.cfg.Sleep(ctx, e.cfg.Poll); err != nil {
+			return ReasonCanceled
+		}
+	}
+}
+
+// keeps says whether a machine keeps before: false while it kept nothing
+// since its boot, ReasonPending when it keeps another configuration.
+func (e *Engine) keeps(ctx context.Context, t Talos, node string, before []byte) (bool, Reason) {
+	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+	defer cancel()
+	stored, found, err := t.StoredConfig(rctx, node)
 	switch {
-	case why != "":
-		return why
-	case !sameConfig(now, before):
+	case err != nil:
+		return false, ReasonUnreachable
+	case found && !sameConfig(stored, before):
+		return false, ReasonPending
+	}
+	return found, ""
+}
+
+// stillRuns says ReasonChanged of a machine that runs another
+// configuration than before.
+func (e *Engine) stillRuns(ctx context.Context, t Talos, node string, before []byte) Reason {
+	now, why := e.read(ctx, t, node)
+	if why == "" && !sameConfig(now, before) {
 		return ReasonChanged
 	}
-	return ""
+	return why
 }
 
 // bootVersion is the version a machine's active MachineConfig resource has

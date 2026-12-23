@@ -51,8 +51,11 @@ func InClusterNodes() (NodeLister, error) {
 	if err != nil {
 		return nil, errors.New("observe: no Kubernetes client can be made from the pod's service account")
 	}
-	return kubeNodes{cs: cs}, nil
+	return NodesOf(cs), nil
 }
+
+// NodesOf is the lister of the Nodes cs reads.
+func NodesOf(cs kubernetes.Interface) NodeLister { return kubeNodes{cs: cs} }
 
 // kubeNodes lists Nodes through client-go.
 type kubeNodes struct {

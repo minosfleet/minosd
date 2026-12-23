@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"slices"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -93,6 +94,16 @@ type fnode struct {
 	// the fake kept an apply since its boot, unless booted says otherwise.
 	keptRes       bool
 	activeVersion uint64
+	// onRead, when set, is what happens right after a read of the
+	// configuration's resources: what ("active", "stored", "version") and
+	// which read of it (1-based).
+	onRead map[string]func()
+	counts map[string]int
+	// lateKeep: an apply that keeps is answered with applyErr and lands
+	// this much later.
+	lateKeep      time.Duration
+	lateKept      []byte
+	lateKeptAt    time.Time
 	changeOnRead  int    // the configuration changes at this read (1-based)
 	overwriteRead int    // after the confirmation, this read sees another's write
 	reads         int    // reads of the configuration
@@ -265,6 +276,11 @@ func (f *fake) node(addr string) (*fnode, error) {
 	if n == nil || n.gone {
 		return nil, errors.New("no such machine")
 	}
+	if n.lateKept != nil && !f.c.clock.Now().Before(n.lateKeptAt) {
+		n.active, n.stored, n.lateKept = n.lateKept, n.lateKept, nil
+		n.activeVersion++
+		n.keptRes, n.tryUntil = true, time.Time{}
+	}
 	if n.lateCfg != nil && !f.c.clock.Now().Before(n.lateAt) {
 		n.active, n.lateCfg = n.lateCfg, nil
 		n.activeVersion++
@@ -278,6 +294,17 @@ func (f *fake) node(addr string) (*fnode, error) {
 		n.tryUntil = time.Time{}
 	}
 	return n, nil
+}
+
+// was runs what the test set to happen after this read.
+func (n *fnode) was(what string) {
+	if n.counts == nil {
+		n.counts = map[string]int{}
+	}
+	n.counts[what]++
+	if f := n.onRead[what+" "+strconv.Itoa(n.counts[what])]; f != nil {
+		f()
+	}
 }
 
 // booted is the machine right after a boot: Talos has no resource of a kept
@@ -419,6 +446,7 @@ func (f *fake) MachineConfig(ctx context.Context, a string) ([]byte, error) {
 		n.keptRes = true
 		n.activeVersion++
 	}
+	defer n.was("active")
 	return n.active, nil
 }
 
@@ -457,6 +485,7 @@ func (f *fake) StoredConfig(ctx context.Context, a string) ([]byte, bool, error)
 	if err != nil || f.deaf(n) {
 		return nil, false, f.unreachable()
 	}
+	defer n.was("stored")
 	if !n.keptRes {
 		return nil, false, nil
 	}
@@ -468,6 +497,7 @@ func (f *fake) ActiveVersion(_ context.Context, a string) (uint64, error) {
 	if err != nil || f.deaf(n) {
 		return 0, f.unreachable()
 	}
+	defer n.was("version")
 	return n.activeVersion, nil
 }
 
@@ -579,6 +609,10 @@ func (f *fake) Apply(_ context.Context, a string, cfg []byte, mode Mode, window 
 			n.podVersion += 2
 		}
 	case ModeNoReboot:
+		if n.lateKeep > 0 {
+			n.lateKept, n.lateKeptAt, n.lateKeep = cfg, f.c.clock.Now().Add(n.lateKeep), 0
+			return ErrApply
+		}
 		f.c.keeps = append(f.c.keeps, f.c.clock.Now())
 		n.active, n.stored = cfg, cfg
 		n.activeVersion++
