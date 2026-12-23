@@ -120,6 +120,22 @@ func TestASettingsApplyIsGatedAndBound(t *testing.T) {
 		return err
 	})
 	conflict(create(nil), server.ApplyConflictIntentNotCompared)
+	// A machine the agent said it cannot compare is named with the reason,
+	// not to be waited for; what it said of another version is not told.
+	for version, named := range map[int64]bool{1: true, 9: false} {
+		h.write(func(q store.Queries) error {
+			return q.PutIntentNotCompared(h.ctx, store.IntentNotCompared{MachineID: h.ids[1], ClusterID: "cl-1", IntentVersion: version, Reason: string(server.TooLarge), Since: store.Micros(h.clock)})
+		})
+		p := conflict(create(nil), server.ApplyConflictIntentNotCompared)
+		if p.Detail == nil || strings.Contains(*p.Detail, "larger than the agent reads") != named || strings.Contains(*p.Detail, "wait for the agent's next comparison") == named {
+			t.Errorf("not compared with version %d: %v", version, *p.Detail)
+		}
+	}
+	for why := range notComparedReasons {
+		if w := notComparedReasons[why]; notComparedWords[w] == "" {
+			t.Errorf("no words for %s", w)
+		}
+	}
 
 	sysctl := server.IntentPathResult{Document: "v1alpha1", Path: "machine.sysctls.\"net.core.somaxconn\"", State: server.IntentDiffers}
 	report(h.ids[0], sysctl)

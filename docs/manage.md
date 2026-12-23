@@ -116,7 +116,8 @@ hub: patches, a whole import or settings.
   machines hold.
 - **Comparison.** The agent compares each machine with what reaches it
   and reports per path `matches`, `differs`, `absent`, `invalid` or
-  `extra` (only the machine has it).
+  `extra` (only the machine has it). For a machine it could not compare it
+  says why (`notCompared`); an apply on it is refused with that reason.
 
 **Refused as a secret:** any field Talos redacts (CA keys, tokens,
 service-account and encryption keys, registry credentials), a private

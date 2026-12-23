@@ -34,11 +34,18 @@ Each release upgrades in place from the previous one. Every version has
 - A zero in the settings (`mtu: 0`) over a value the machine holds no longer
   stops the comparison of that machine: it goes back to Talos's default, and
   the apply says so. An agent of an earlier release needs no update for it.
+- A machine the agent could not compare with the configuration says why and
+  since when (`notCompared` in its report), and an apply refused for it names
+  the machine and the reason. A cluster counts the machines where waiting does
+  not help (`intent.cannotCompare`). Before, all of it read as "not compared
+  yet".
 
 ### Upgrade notes
 
 - A machine an earlier agent left at `tryPending` stays so until it is
   rebooted or its own configuration is applied with `--mode no-reboot`.
+- The reason a machine was not compared needs the agent of this release; an
+  earlier one gives `notSaid`.
 
 ## 0.2.0-alpha.21
 
