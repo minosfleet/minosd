@@ -114,10 +114,8 @@ hub: patches, a whole import or settings.
   validation for each Talos line before a save or an apply. An error
   keeps Apply closed, also a field Talos refuses beside a document the
   machines hold.
-- **Comparison.** The agent compares each machine with what reaches it
-  and reports per path `matches`, `differs`, `absent`, `invalid` or
-  `extra` (only the machine has it). For a machine it could not compare it
-  says why (`notCompared`); an apply on it is refused with that reason.
+- **Comparison.** The agent reports per machine and path `matches`, `differs`, `absent`, `invalid` or
+  `extra` (only the machine has it), or why it could not (`notCompared`).
 
 **Refused as a secret:** any field Talos redacts (CA keys, tokens,
 service-account and encryption keys, registry credentials), a private
