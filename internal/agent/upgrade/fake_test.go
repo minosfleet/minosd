@@ -530,7 +530,10 @@ func (t ft) Source(_ context.Context, node, _ string) (Source, error) {
 	return m.src, nil
 }
 
-func (t ft) BootID(_ context.Context, node string) (string, error) {
+func (t ft) BootID(ctx context.Context, node string) (string, error) {
+	if ctx.Err() != nil {
+		return "", ctx.Err() // as the client: a call on an ended context is not made
+	}
 	t.c.mu.Lock()
 	defer t.c.mu.Unlock()
 	m := t.c.m(node)

@@ -383,6 +383,41 @@ func TestACallOffInsideABatch(t *testing.T) {
 	}
 }
 
+// cutBootID is a machine whose boot ID is being read when the run is
+// called off.
+type cutBootID struct {
+	ft
+	node   string
+	cancel context.CancelFunc
+}
+
+func (c cutBootID) BootID(ctx context.Context, node string) (string, error) {
+	if node == c.node {
+		c.cancel()
+	}
+	return c.ft.BootID(ctx, node)
+}
+
+// The agent hears of a call-off in the answer to its report that a machine
+// is installed, so it falls on the read that comes next, that of the boot
+// ID. The machine and the run end canceled, not failed for a boot ID
+// nobody could read.
+func TestACallOffWhileTheBootIDIsReadEndsCanceled(t *testing.T) {
+	c := newCluster(1, 2)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e := engine(t, c, "10.0.0.10", func(cfg *Config) {
+		cfg.Open = func(context.Context) (Talos, error) {
+			return cutBootID{ft: ft{c}, node: "10.0.1.11", cancel: cancel}, nil
+		}
+	})
+	rep := e.Run(ctx, req(), Control{})
+	if got := states(rep)["10.0.1.11"]; got != "installedNotRebooted/canceled" || rep.End != EndCanceled {
+		t.Errorf("%s, ended %q; want installedNotRebooted/canceled, ended %q", got, rep.End, EndCanceled)
+	}
+	eq(t, "reboots", c.written("reboot"), []string{"10.0.1.10"})
+}
+
 // More of a machine's failures.
 func TestMoreFailures(t *testing.T) {
 	for _, tc := range []struct {
