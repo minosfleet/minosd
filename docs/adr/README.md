@@ -241,5 +241,6 @@ later record that amends one is named in its "Later" paragraph.
 | [0237](0237-a-generated-base-takes-the-settings-tags.md) | A description over a generated base takes the settings' tags, and renders as the hub does | 2026-12-23 | accepted |
 | [0238](0238-an-old-description-is-converted-from-a-read-of-its-machines.md) | An old description is converted from a read of its machines | 2026-12-23 | accepted |
 | [0240](0240-a-configuration-starts-in-settings.md) | A configuration starts in settings: an import, or a text with its Talos version | 2026-12-23 | accepted |
+| [0241](0241-the-lists-say-whose-agent-can-be-updated.md) | The lists of clusters say whose agent can be updated | 2026-12-23 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |
