@@ -22,6 +22,7 @@ import { offOf, states, worstOf } from "../lib/intent";
 import { inOrder, labelsText, reaches, roleWords, targetWords } from "../lib/layers";
 import { type MachinePartState, machinePartState } from "../lib/machinepart";
 import { Status } from "../ui/bits";
+import { isRendered } from "../lib/intentform";
 import { First, MachineIntent, shown, useIntent, useIntentLayers } from "../ui/intent";
 import { MachineFrame } from "../ui/MachineFrame";
 import { meQuery } from "../shell/session";
@@ -71,6 +72,8 @@ function MachinePatches({ m, c, onPatch }: { m: Machine; c: Cluster; onPatch(): 
   const parts = inOrder(layers.data?.items ?? []).filter((l) => reaches(l.target, m, l.matched) !== "no");
   // A report read before a save is of the version before, whatever it said when it was read: it is
   // shown as outdated until the agent compares the machine with the version held now.
+  // A report of the whole and of the settings form names only what does not match.
+  const sparse = read.state === "declared" && isRendered(read.intent);
   const held = read.state === "declared" ? read.intent.version : undefined;
   const r = report.data && held !== undefined && report.data.comparison === "current" && report.data.intentVersion !== held ? { ...report.data, comparison: "outdated" as const } : report.data;
   // A viewer knows the base by the paths the machine's report names.
@@ -131,7 +134,7 @@ function MachinePatches({ m, c, onPatch }: { m: Machine; c: Cluster; onPatch(): 
                       Open
                     </Link>
                   </div>
-                  {report.data && <MachinePartLine s={machinePartState(r, "")} />}
+                  {report.data && <MachinePartLine s={machinePartState(r, "", sparse)} />}
                   <details className="fold">
                     <summary>Text</summary>
                     {text ? <pre className="code">{text}</pre> : <p className="dim">Only operators of this cluster read the text.</p>}
@@ -159,7 +162,7 @@ function MachinePatches({ m, c, onPatch }: { m: Machine; c: Cluster; onPatch(): 
                         </Link>
                       )}
                     </div>
-                    {report.data && !l.refused && <MachinePartLine s={machinePartState(r, l.id)} />}
+                    {report.data && !l.refused && <MachinePartLine s={machinePartState(r, l.id, sparse)} />}
                     {l.refused ? (
                       <p className="why">This hub refuses this patch: replace it.</p>
                     ) : (

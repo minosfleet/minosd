@@ -4,7 +4,7 @@
 // text through the intent's own API (appended, with its etag).
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -103,6 +103,19 @@ async function typeLabel(value: string) {
   fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
   fireEvent.change(screen.getByLabelText("New value"), { target: { value } });
 }
+
+describe("a value that is not shown", () => {
+  it("gives its place to the field while it is replaced: the cell has no room for both", async () => {
+    hub();
+    show();
+    const cell = (await screen.findByText("set · not shown")).closest("tr") as HTMLElement;
+    fireEvent.click(within(cell).getByRole("button", { name: "Replace" }));
+    expect(screen.getByLabelText("New value")).toBeTruthy();
+    expect(cell.textContent).not.toContain("not shown");
+    fireEvent.keyDown(screen.getByLabelText("New value"), { key: "Escape" });
+    expect(cell.textContent).toContain("set · not shown");
+  });
+});
 
 describe("a save of the settings that the hub refuses", () => {
   it.each([

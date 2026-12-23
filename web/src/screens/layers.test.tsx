@@ -328,6 +328,17 @@ describe("how each part of the intent stands", () => {
     expect(machinePartState(cases.reports[3] as never, "")).toEqual({ state: "notCompared", bad: 0 });
     expect(machinePartState(undefined, "")).toEqual({ state: "notCompared", bad: 0 });
   });
+
+  it("of a form whose reports name only what does not match: a part they do not name matches where it reaches", () => {
+    const paths = [sum(1, "machine.time.servers", { matches: 2 }), sum(2, "machine.kubelet.image", { matches: 1 }, "ly-w1")];
+    const reports = [rep("mc-1", []), rep("mc-2", [["machine.time.servers", "differs"]]), rep("mc-4", [], "outdated")];
+    const s = partStates(paths as never, reports as never, (key, id) => key === "" || id === "mc-2");
+    expect(s.get("")?.nodes).toEqual({ matches: 1, differs: 1 });
+    expect(s.get("ly-w1")?.nodes).toEqual({ matches: 1 });
+    expect(partStates(paths as never, reports as never).get("ly-w1")?.nodes).toEqual({});
+    expect(machinePartState(reports[0] as never, "", true)).toEqual({ state: "matches", bad: 0 });
+    expect(machinePartState(reports[2] as never, "", true)).toEqual({ state: "notCompared", bad: 0 });
+  });
 });
 
 describe("the Intent tab", () => {

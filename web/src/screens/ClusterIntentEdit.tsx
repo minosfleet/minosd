@@ -123,6 +123,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
   // The form of what was read stays the draft's form when the configuration is deleted meanwhile.
   const [readWhole] = useState(() => isWhole(current));
   const whole = base ? isWhole(base) : readWhole;
+  const settings = base?.form === "settings";
   // Without a saved version the next save declares patches, whatever a deleted one of settings was.
   // The whole form is checked when it is saved.
   const { v, check } = useValidation(c.id, whole ? "" : text, undefined, checkedForm(base));
@@ -296,7 +297,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
       {reviewing && <Review base={base} next={next} add={add} del={del} lines={lines} diff={diff} whole={whole} manage={manage} v={v} errors={errors} />}
       <div hidden={reviewing}>
       <Result outcome={outcome} base={base} onLine={goTo} onReload={() => void reload()} />
-      {base && !whole && dropsAValue(diff) && (
+      {base && !whole && !settings && dropsAValue(diff) && (
         <p className="note dim" role="note">
           Deleting a line removes nothing from the machines. To take a value back, revert the apply that set it (Activity, or the apply&apos;s page), or remove it with talosctl.
         </p>
@@ -320,7 +321,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
         <div className="col">
           <section className="panel" aria-labelledby="pe-h">
             <div className="ph">
-              <h2 id="pe-h">{whole ? "Configuration" : "Patches"}</h2>
+              <h2 id="pe-h">{whole ? "Configuration" : settings ? "Settings" : "Patches"}</h2>
               {base && <Counts add={add} del={del} />}
               <div className="r">
                 <div className="seg" role="group" aria-label="Show">
@@ -354,7 +355,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
                 <p className="body dim">The texts are too long to compare here.</p>
               )
             ) : (
-              <PatchText area={area} value={text} onChange={setText} onKeyDown={onKey} v={v} label={whole ? "Configuration, YAML" : "Patches, YAML"} whole={whole} focus talosVersions={c.observed?.talosVersions} />
+              <PatchText area={area} value={text} onChange={setText} onKeyDown={onKey} v={v} label={whole ? "Configuration, YAML" : settings ? "Settings, YAML" : "Patches, YAML"} whole={whole} focus talosVersions={c.observed?.talosVersions} />
             )}
             <div className="pf">
               {whole ? <span className="dim">checked when saved</span> : <ValidationLine v={v} />}
@@ -388,6 +389,10 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
               <p className="body rules">
                 The machines&apos; whole configuration, as the import read it. A value shown as &ldquo;kept on the machine&rdquo; (<span className="mono">!kept</span>) stays on the machine: delete its whole line to drop it. A layer may remove a field with{" "}
                 <span className="mono">$patch: delete</span>; this text removes nothing. Saving changes no node.
+              </p>
+            ) : settings ? (
+              <p className="body rules">
+                The cluster&apos;s settings over Talos&apos;s defaults, in Talos&apos;s own documents. A line you delete goes back to Talos&apos;s default on the machines at the next apply. No secrets or fields Talos hides. Saving changes no node.
               </p>
             ) : (
               <p className="body rules">

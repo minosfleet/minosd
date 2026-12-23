@@ -176,7 +176,7 @@ export function Shell({ children, me }: { children: ReactNode; me?: Caller }) {
         </main>
       </div>
       {pending && (
-        <div className="hint" role="status">
+        <div className="gwait" role="status">
           g …
         </div>
       )}

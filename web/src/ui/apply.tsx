@@ -1213,9 +1213,8 @@ function StepLog({
         {steps.map((s, i) => {
           const [, mark] = stepMark(s);
           const [title, note] = stepParts(s, host, canceled);
-          // How long a step took: until the next one began, the last until the machine ended.
-          const until = steps[i + 1]?.at ?? m.endedAt;
-          const d = until ? lasted(Date.parse(until) - Date.parse(s.at)) : "";
+          // A step is told when it ends: it took the time since the one before it, or since the machine's turn came.
+          const d = i > 0 ? lasted(Date.parse(s.at) - Math.max(Date.parse(steps[i - 1]?.at ?? s.at), Date.parse(m.startedAt ?? "") || 0)) : "";
           return (
             <li key={`${i} ${s.step}`} className={stepClass(s)}>
               {/* The drawn mark is the point's picture; the outcome is its name. */}

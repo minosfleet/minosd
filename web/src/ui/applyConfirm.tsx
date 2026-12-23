@@ -12,6 +12,7 @@ import { Link, useNavigate } from "react-router";
 import { ApiError } from "../api/fetcher";
 import { createApplyRequest, getGetApplyRequestQueryKey, getGetClusterIntentVersionQueryOptions } from "../api/gen/minosd";
 import type { ApplyConflict, ApplyCreateProblem, ApplyPreviewed, ApplyProblem, Cluster, ClusterIntent } from "../api/gen/minosd.schemas";
+import { isRendered } from "../lib/intentform";
 import { AT_ONCE, blocked, conflictWords, failure, isOpen, rolloutEstimate, stoppedOn, WINDOW, type AtOnce } from "../lib/applyStart";
 import { fromProblem, lineOf, needed, notAppliedWhy, WARNING_WORDS, warningPath, type Needed } from "../lib/applyWarnings";
 import { conflictOf, hubsWords, useApplyList, useRefresh } from "./applyList";
@@ -175,7 +176,14 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
   const [readId, setReadId] = useState<string | undefined>(undefined);
   const [previewed, setPreviewed] = useState<ApplyPreviewed[]>([]);
   const needsRead = whole && c.attachment.configImport === "allowed" && !readId;
-  const stop = need.notApplied.length > 0 || !acked || needsRead || unknown !== "" || (advice.state === "done" && advice.errors > 0);
+  // Of the whole and the settings form the hub refuses a request with a machine it has no comparison of this version for: the button waits for it.
+  const byMachine = new Map((reports.data?.items ?? []).map((r) => [r.machineId, r]));
+  const waits = !isRendered(intent) ? 0 : reached.filter((x) => {
+    const r = byMachine.get(x.id);
+    return r ? r.comparison !== "current" || r.intentVersion !== version : reports.data?.partial === false;
+  }).length;
+  const waiting = waits ? `${plural(waits, "machine")} ${waits === 1 ? "is" : "are"} not compared with version ${version} yet: the hub would refuse the request. This button waits for it.` : "";
+  const stop = waits > 0 || need.notApplied.length > 0 || !acked || needsRead || unknown !== "" || (advice.state === "done" && advice.errors > 0);
   const toggle = (id: string, on: boolean) => setChosen((was) => (on ? [...was.filter((x) => x !== id), id] : was.filter((x) => x !== id)));
   const start = async () => {
     if (busy || (pick && picked.length === 0) || stop) {
@@ -404,12 +412,12 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
       </div>
       <div className="acts">
         <span id={`${group}-why`} className="fhint">
-          {unknown || "You can stop it from the apply request."}
+          {unknown || waiting || "You can stop it from the apply request."}
         </span>
         <button type="button" className="btn" onClick={() => p.onClose(true)}>
           Back
         </button>
-        <button type="button" className="btn primary" disabled={busy || (pick && count === 0) || stop} aria-describedby={unknown ? `${group}-why` : undefined} onClick={() => void start()}>
+        <button type="button" className="btn primary" disabled={busy || (pick && count === 0) || stop} aria-describedby={unknown || waiting ? `${group}-why` : undefined} onClick={() => void start()}>
           <Icon name="play" />
           Apply version {version}
           {!unknown && ` to ${plural(count, "machine")}`}
