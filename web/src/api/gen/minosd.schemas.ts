@@ -4503,6 +4503,17 @@ export const MachineUpgradeState = {
 } as const;
 
 /**
+ * What a Kubernetes upgrade does with the kube-proxy image field of a control plane whose configuration has kube-proxy off.
+ */
+export type KubeProxyOff = typeof KubeProxyOff[keyof typeof KubeProxyOff];
+
+
+export const KubeProxyOff = {
+  KubeProxyVersionOnly: 'versionOnly',
+  KubeProxyNoImage: 'noImage',
+} as const;
+
+/**
  * A pod a drain cannot move, as the cluster's agent read it: a claim of the pod (not a generic
  * ephemeral volume's) is bound to a volume whose required node affinity, matched on node labels,
  * fits its node and no other node without a NoSchedule or NoExecute taint the pod does not
@@ -4571,6 +4582,12 @@ export interface MachineUpgradeProgress {
      * @maxLength 64
      */
   gateMachine?: string;
+  /**
+     * Kubernetes only, on a control plane whose configuration has kube-proxy off: what the request
+     * does with its image field. Absent where kube-proxy is on, before the agent read the
+     * configuration, and from an agent of an earlier release.
+     */
+  kubeProxyOff?: KubeProxyOff;
   /**
      * The version the machine ran before it was upgraded: Talos's for a Talos upgrade; for a
      * Kubernetes upgrade, the lowest of its API server's, controller manager's, scheduler's and

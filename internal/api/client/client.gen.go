@@ -2337,6 +2337,24 @@ func (e JoinTokenState) Valid() bool {
 	}
 }
 
+// Defines values for KubeProxyOff.
+const (
+	KubeProxyNoImage     KubeProxyOff = "noImage"
+	KubeProxyVersionOnly KubeProxyOff = "versionOnly"
+)
+
+// Valid indicates whether the value is a known member of the KubeProxyOff enum.
+func (e KubeProxyOff) Valid() bool {
+	switch e {
+	case KubeProxyNoImage:
+		return true
+	case KubeProxyVersionOnly:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for KubernetesComponentsRead.
 const (
 	KubernetesComponentsReadDenied      KubernetesComponentsRead = "denied"
@@ -7162,6 +7180,9 @@ type JoinTokenSort string
 // JoinTokenState defines model for JoinTokenState.
 type JoinTokenState string
 
+// KubeProxyOff What a Kubernetes upgrade does with the kube-proxy image field of a control plane whose configuration has kube-proxy off.
+type KubeProxyOff string
+
 // KubernetesComponentsRead Whether the workloads of kube-system could be read.
 type KubernetesComponentsRead string
 
@@ -7452,6 +7473,11 @@ type MachineUpgradeProgress struct {
 	// InstalledDigest The digest of the installer image the agent installed on the machine, after it checked its
 	// signature (`sha256:` and 64 hex digits).
 	InstalledDigest *string `json:"installedDigest,omitempty"`
+
+	// KubeProxyOff Kubernetes only, on a control plane whose configuration has kube-proxy off: what the request
+	// does with its image field. Absent where kube-proxy is on, before the agent read the
+	// configuration, and from an agent of an earlier release.
+	KubeProxyOff *KubeProxyOff `json:"kubeProxyOff,omitempty"`
 
 	// Machine The machine's address as the agent names it, the address it is read at.
 	Machine string `json:"machine"`

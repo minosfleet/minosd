@@ -431,7 +431,8 @@ func upgradeOfferOf(r store.UpgradeRequest, takeover bool) (*linkv1alpha1.Upgrad
 	for _, m := range last {
 		offer.Last = append(offer.Last, &linkv1alpha1.UpgradeMachineStep{Machine: m.Machine, ControlPlane: m.ControlPlane, State: m.State,
 			Reason: m.Reason, FromVersion: m.FromVersion, StartedMicros: m.StartedAt, EndedMicros: m.EndedAt, InstalledDigest: m.InstalledDigest,
-			NodeUid: m.NodeUID, Holds: upgradeHoldsProto(m.Holds), Waiting: upgradeWaitingProto(m.Waiting), Gate: m.Gate, GateMachine: m.GateMachine})
+			NodeUid: m.NodeUID, Holds: upgradeHoldsProto(m.Holds), Waiting: upgradeWaitingProto(m.Waiting), Gate: m.Gate, GateMachine: m.GateMachine,
+			KubeProxyOff: m.KubeProxyOff})
 	}
 	// A resume of a pause on a held drain is not the resume of the pause
 	// after the first worker. No pick goes with a takeover: the session
@@ -579,6 +580,16 @@ func upgradeGate(m *linkv1alpha1.UpgradeMachineStep) (gate, machine string) {
 	return m.GetGate(), m.GetGateMachine()
 }
 
+// upgradeProxyOff is what a report says of a control plane's kube-proxy that
+// is off. It only explains the steps: a word this hub does not know is left
+// out and the report is kept, as a gate's.
+func upgradeProxyOff(m *linkv1alpha1.UpgradeMachineStep) string {
+	if !m.GetControlPlane() || !server.KubeProxyOff(m.GetKubeProxyOff()).Valid() {
+		return ""
+	}
+	return m.GetKubeProxyOff()
+}
+
 // upgradeSteps holds a report's machines to their closed lists and forms.
 func upgradeSteps(r *linkv1alpha1.UpgradeProgressRequest, now time.Time) ([]upgradeMachine, error) {
 	keep := func(us int64) int64 {
@@ -629,7 +640,7 @@ func upgradeSteps(r *linkv1alpha1.UpgradeProgressRequest, now time.Time) ([]upgr
 		out = append(out, upgradeMachine{Machine: m.GetMachine(), ControlPlane: m.GetControlPlane(), State: m.GetState(), Reason: m.GetReason(),
 			FromVersion: m.GetFromVersion(), StartedAt: keep(m.GetStartedMicros()), EndedAt: keep(m.GetEndedMicros()), InstalledDigest: m.GetInstalledDigest(),
 			NodeUID: m.GetNodeUid(), Holds: holds, Waiting: waiting, HeldUntil: keep(m.GetHeldUntilMicros()),
-			Gate: gate, GateMachine: gateMachine, TakesPicks: m.GetTakesPicks() && m.GetHeldUntilMicros() > 0})
+			Gate: gate, GateMachine: gateMachine, TakesPicks: m.GetTakesPicks() && m.GetHeldUntilMicros() > 0, KubeProxyOff: upgradeProxyOff(m)})
 	}
 	if !agentUpgradeEnds[r.GetReason()] {
 		return nil, upgradeRefusedReport("an end of the run that is not one of the list")

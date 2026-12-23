@@ -359,6 +359,9 @@ type upgradeMachine struct {
 	// the address of the machine it read.
 	Gate        string `json:"gate,omitempty"`
 	GateMachine string `json:"gateMachine,omitempty"`
+	// KubeProxyOff is what a Kubernetes request does with the kube-proxy
+	// field of a control plane that has kube-proxy off.
+	KubeProxyOff string `json:"kubeProxyOff,omitempty"`
 }
 
 // upgradeManifests is the sync of the bootstrap manifests of a request of
@@ -554,6 +557,9 @@ func upgradeView(r store.UpgradeRequest, now time.Time, notTaken, lost time.Dura
 		}
 		if m.GateMachine != "" {
 			v.GateMachine = ptr(m.GateMachine)
+		}
+		if m.KubeProxyOff != "" {
+			v.KubeProxyOff = ptr(server.KubeProxyOff(m.KubeProxyOff))
 		}
 		out.Machines = append(out.Machines, v)
 	}

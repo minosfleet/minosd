@@ -59,3 +59,47 @@ func TestAGateOfAMachineWithoutAReasonIsLeftOut(t *testing.T) {
 		t.Errorf("gate %q of %q", g, m)
 	}
 }
+
+// What a request does with a control plane's kube-proxy that is off is shown
+// and told to the session that takes the run over. A word this hub does not
+// know, or one of a worker, is left out, and the report is kept.
+func TestAKubeProxyThatIsOffIsShown(t *testing.T) {
+	for _, tc := range []struct {
+		name, word string
+		worker     bool
+		want       string
+	}{
+		{"its version only", "versionOnly", false, "versionOnly"},
+		{"no image", "noImage", false, "noImage"},
+		{"on, or an older agent", "", false, ""},
+		{"a word of a newer agent", "daemonSetGone", false, ""},
+		{"a worker", "noImage", true, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newHeldFixture(t, true)
+			f.rev++
+			r := &linkv1alpha1.UpgradeProgressRequest{Epoch: uint64(f.epoch), Stream: "s1", Request: f.id, Phase: linkv1alpha1.UpgradePhase_UPGRADE_PHASE_RUNNING,
+				Revision: f.rev, Machines: []*linkv1alpha1.UpgradeMachineStep{
+					{Machine: stepMachine, ControlPlane: !tc.worker, State: "pending", KubeProxyOff: tc.word}}}
+			if err := f.db.Write(f.ctx, func(q store.Queries) error {
+				_, _, _, _, err := f.link.Progress(f.ctx, q, "cl-1", r, f.clock)
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			got := ""
+			if w := f.view().Machines[0].KubeProxyOff; w != nil {
+				got = string(*w)
+			}
+			if got != tc.want {
+				t.Errorf("shown %q, want %q", got, tc.want)
+			}
+			f.clock = f.clock.Add(UpgradeTakeoverQuiet + time.Minute)
+			f.hello(true)
+			o, _ := f.poll()
+			if l := o.GetLast(); !o.GetTakeover() || len(l) != 1 || l[0].GetKubeProxyOff() != tc.want {
+				t.Errorf("the takeover's last steps: %v", l)
+			}
+		})
+	}
+}

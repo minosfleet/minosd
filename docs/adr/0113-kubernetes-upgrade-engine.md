@@ -44,3 +44,4 @@ before any other component.
 silent worker the request does not name: it was checked before the first
 machine changed. Not with Talos discovery off, where such a machine has no
 name: the request ends `membersUnknown`.
+2026-12-23: a control plane with kube-proxy off says so (`kubeProxyOff`).

@@ -35,8 +35,10 @@ import {
   pausedWords,
   pausesOf,
   plan,
+  proxyVersionOnly,
   requestReasonWords,
   requestWhy,
+  rounds,
   runningWords,
   stepWords,
   upgradeBlocked,
@@ -374,8 +376,10 @@ describe("pauses and steps", () => {
   it("a step in words", () => {
     expect(stepWords({ part: "kubelet" }, "cp-1")).toBe("the kubelet of cp-1");
     expect(stepWords({ part: "controlPlaneImages" }, "cp-2")).toBe("the control-plane images of cp-2");
-    expect(stepWords({ part: "controlPlaneImages" }, "cp-2", "pending")).toBe("the control-plane images of cp-2");
-    expect(stepWords({ part: "controlPlaneImages" }, "cp-2", "upgradingApiServer")).toBe("the controller manager, scheduler and kube-proxy field of cp-2");
+    expect(stepWords({ part: "controlPlaneImages" }, "cp-2", { state: "pending" })).toBe("the control-plane images of cp-2");
+    expect(stepWords({ part: "controlPlaneImages" }, "cp-2", { state: "upgradingApiServer" })).toBe("the controller manager, scheduler and kube-proxy field of cp-2");
+    expect(stepWords({ part: "controlPlaneImages" }, "cp-2", { state: "upgradingApiServer", kubeProxyOff: "versionOnly" })).toBe("the controller manager, scheduler and kube-proxy version of cp-2");
+    expect(stepWords({ part: "controlPlaneImages" }, "cp-2", { state: "upgradingApiServer", kubeProxyOff: "noImage" })).toBe("the controller manager and scheduler of cp-2");
     expect(stepWords({ part: "machine" }, "w-1")).toBe("w-1");
   });
   it("a paused request says the cluster is whole and what Continue runs", () => {
@@ -616,6 +620,22 @@ describe("the steps of a machine", () => {
     expect(liveMachines(paused)).toEqual([]);
     // A worker at work: every control plane is behind it.
     expect(liveMachines(req("kubernetes", [m("cp-1", true, S!), m("w-1", false, K!)])).map((x) => x.machine)).toEqual(["w-1"]);
+  });
+
+  it("where kube-proxy is off its step is its version, or no step when no image is named; the heading says the same", () => {
+    const cp = (state: string, kubeProxyOff?: "versionOnly" | "noImage") => ({ ...m("10.0.0.7", true, state), kubeProxyOff });
+    const names = (x: MachineUpgradeProgress) => machineChips(x, req("kubernetes", [x])).map((c) => `${c.name}:${c.state}`).slice(3).join(" ");
+    expect(names(cp("settingKubeProxy"))).toBe("scheduler:done kube-proxy field:now kubelet:todo");
+    expect(names(cp("settingKubeProxy", "versionOnly"))).toBe("scheduler:done kube-proxy version:now kubelet:todo");
+    expect(names(cp("upgradingScheduler", "noImage"))).toBe("scheduler:now kubelet:todo");
+    expect(names(cp("done", "noImage"))).toBe("scheduler:done kubelet:done");
+    const second = (...cps: MachineUpgradeProgress[]) => rounds(req("kubernetes", cps))[1];
+    expect(second(cp("pending", "noImage"), cp("pending", "noImage"))).toBe("controller manager, scheduler");
+    expect(second(cp("pending", "noImage"), cp("pending", "versionOnly"))).toBe("controller manager, scheduler, kube-proxy version");
+    expect(second(cp("pending"), cp("pending", "versionOnly"))).toBe("controller manager, scheduler, kube-proxy");
+    expect(proxyVersionOnly(req("kubernetes", [cp("done", "noImage")]))).toBe(false);
+    expect(proxyVersionOnly(req("kubernetes", [cp("done", "versionOnly")]))).toBe(true);
+    expect(runningWords(req("kubernetes", [cp("settingKubeProxy", "versionOnly")]), (x) => x.machine)).toContain("10.0.0.7: kube-proxy version in its configuration.");
   });
 
   it("a request says no round where there is none: Talos, one control plane, nothing begun, all done, ended, an earlier agent's order", () => {
