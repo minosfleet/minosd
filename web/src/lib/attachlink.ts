@@ -83,11 +83,25 @@ export function countdown(ms: number): string {
 }
 
 /**
+ * Whether the agent this link let in has reported Talos versions, which it
+ * reads only through Talos API access. A cluster attached to its record
+ * again still has the view its last agent left: a report from before the
+ * link was fetched says nothing of this agent (both times are the hub's).
+ */
+export function talosRead(cluster: Pick<Cluster, "attachment" | "observed"> | undefined, link: Pick<AttachLink, "usedAt"> | undefined): boolean {
+  const st = cluster?.attachment.state;
+  const o = cluster?.observed;
+  if ((st !== "connected" && st !== "stale") || !o?.talosVersions.length) {
+    return false;
+  }
+  return !link?.usedAt || Date.parse(o.observedAt) >= Date.parse(link.usedAt);
+}
+
+/**
  * The steps the hub can see, from what it says of the cluster, the link and
  * the join token the fetch issued. Each is true only on the hub's word:
  *   - ran:    the link was fetched (minosctl fetches it after the owner's yes);
- *   - talos:  the agent's first report carries Talos versions, which it can
- *             read only through Talos API access;
+ *   - talos:  the agent's first report carries Talos versions (talosRead);
  *   - agent:  the agent joined with the fetch's join token;
  *   - joined: the agent reports.
  */
@@ -99,7 +113,7 @@ export function stepsSeen(p: { cluster: Pick<Cluster, "attachment" | "observed">
   const enrolled = (p.tokens ?? []).some((t) => t.state === "used" && Date.parse(t.createdAt) >= since);
   return {
     ran: used || joined,
-    talos: joined && (p.cluster?.observed?.talosVersions.length ?? 0) > 0,
+    talos: talosRead(p.cluster, p.link),
     agent: enrolled || joined,
     joined,
   };

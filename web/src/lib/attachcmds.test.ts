@@ -168,6 +168,8 @@ describe("the steps the hub sees", () => {
     expect(stepsSeen({ cluster: joined, link: usedLink })).toEqual({ ran: true, talos: false, agent: true, joined: true });
     const read = { ...joined, observed: { observedAt: used, talosVersions: ["v1.14.5"], health: "healthy" as const, machines: { total: 1, controlPlane: 1, worker: 0, ready: 1 } } };
     expect(stepsSeen({ cluster: read, link: usedLink })).toEqual({ ran: true, talos: true, agent: true, joined: true });
+    // The view an earlier agent of the record left is not this agent's.
+    expect(stepsSeen({ cluster: { ...read, observed: { ...read.observed, observedAt: "2026-11-25T10:00:00Z" } }, link: usedLink }).talos).toBe(false);
   });
 });
 

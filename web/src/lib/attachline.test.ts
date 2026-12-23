@@ -86,12 +86,18 @@ describe("the six steps", () => {
   });
 
   it("ticks what a link fetched by flags lets the hub see, the mode with the agent", () => {
-    const s = lineSteps({ link: { state: "used", usedAt: "2026-12-16T00:00:00Z" }, cluster: { attachment: { state: "connected" }, observed: { talosVersions: ["v1.14.7"] } } as never });
+    const s = lineSteps({ link: { state: "used", usedAt: "2026-12-16T00:00:00Z" }, cluster: { attachment: { state: "connected" }, observed: { observedAt: "2026-12-16T00:01:00Z", talosVersions: ["v1.14.7"] } } as never });
     expect(s.every((x) => x.done)).toBe(true);
   });
 
+  it("attached to its record again: the view the last agent left does not tick Talos access, the new agent's report does", () => {
+    const at = (observedAt: string) => lineSteps({ link: { state: "used", usedAt: "2026-12-16T00:00:00Z" }, cluster: { attachment: { state: "connected" }, observed: { observedAt, talosVersions: ["v1.14.7"] } } as never });
+    expect(at("2026-12-15T09:00:00Z").filter((x) => !x.done).map((x) => x.title)).toEqual(["Talos access switched on"]);
+    expect(at("2026-12-16T00:00:20Z").every((x) => x.done)).toBe(true);
+  });
+
   it("waits for the run's mode when the run claimed the link", () => {
-    const s = lineSteps({ link: { state: "used", claimedAt: "2026-12-16T00:00:00Z" }, cluster: { attachment: { state: "connected" }, observed: { talosVersions: ["v1.14.7"] } } as never });
+    const s = lineSteps({ link: { state: "used", claimedAt: "2026-12-16T00:00:00Z" }, cluster: { attachment: { state: "connected" }, observed: { observedAt: "2026-12-16T00:01:00Z", talosVersions: ["v1.14.7"] } } as never });
     expect(s.at(-1)?.done).toBe(false);
   });
 

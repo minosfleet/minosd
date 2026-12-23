@@ -3,7 +3,7 @@
 
 import type { AgentsAttach, AttachLink, AttachProgress, Cluster, FetchTrust } from "../api/gen/minosd.schemas";
 import { shellQuote } from "./attachcmds";
-import { safeUrl } from "./attachlink";
+import { safeUrl, talosRead } from "./attachlink";
 
 const PIN = /^sha256\/\/[A-Za-z0-9+/]{43}=$/;
 /** A version the project releases: its attach.sh is a file of that release. */
@@ -102,7 +102,7 @@ export function lineSteps(p: { link: Pick<AttachLink, "state" | "claimedAt" | "c
     },
     { title: asked && !used ? "Waiting for your yes in the terminal" : "Your yes in the terminal", done: used || Boolean(talos) || joined, at: l?.usedAt },
     // Without the run's word, Talos access is seen once the agent reports what it read through it.
-    { title: "Talos access switched on", done: Boolean(talos || applied) || (joined && (p.cluster?.observed?.talosVersions.length ?? 0) > 0), at: talos?.at },
+    { title: "Talos access switched on", done: Boolean(talos || applied) || talosRead(p.cluster, l), at: talos?.at },
     { title: "Agent connected", done: joined },
     { title: mode?.mode ? `Mode: ${mode.mode}` : "Mode, as chosen there", done: Boolean(mode) || (joined && !l?.claimedAt), at: mode?.at },
   ];
