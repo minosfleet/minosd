@@ -151,7 +151,13 @@ func machineIn(raw []byte, tag string, leaves []intent.Leaf, docs map[string]map
 	if err != nil {
 		return nil, ErrUndecided
 	}
-	sameCfg, err := apply(red, noop)
+	// Every patch is tried on these bytes, never on the loaded
+	// configuration (patched).
+	held, err := red.EncodeBytes(encoder.WithComments(encoder.CommentsDisabled))
+	if err != nil {
+		return nil, ErrUndecided
+	}
+	sameCfg, err := patched(held, noop)
 	if err != nil {
 		return nil, ErrUndecided
 	}
@@ -166,7 +172,6 @@ func machineIn(raw []byte, tag string, leaves []intent.Leaf, docs map[string]map
 
 	out = make([]linkclient.PathResult, len(leaves))
 	absentRemoval := make([]bool, len(leaves))
-	var sameRm config.Provider
 	byValidation := false
 	// aloneInvalid holds, for a part that Talos refuses when it is taken
 	// alone, the message it would be refused with: such a part may be valid
@@ -216,22 +221,14 @@ func machineIn(raw []byte, tag string, leaves []intent.Leaf, docs map[string]map
 		if err != nil {
 			return nil, ErrUndecided
 		}
-		applyLeaf := apply
-		if l.Remove {
-			// As the engine applies it: on the configuration's bytes. On a
-			// loaded configuration the patcher's delete walks the Go
-			// types and fails on fields an inline struct comes before
-			// (machine.nodeAnnotations); on bytes it does not.
-			applyLeaf = applyBytes
-		}
-		patched, err := applyLeaf(red, patch)
+		with, err := patched(held, patch)
 		if err != nil {
 			r.State, r.Message = linkclient.Invalid, intent.MsgNotApplied
 			out[i] = r
 			byValidation = true
 			continue
 		}
-		if added := added(base, problems(patched)); len(added) > 0 {
+		if added := added(base, problems(with)); len(added) > 0 {
 			aloneInvalid[i] = invalidMessage(l, added)
 		}
 		// What changes nothing on the machine is met by it, whatever the
@@ -242,12 +239,7 @@ func machineIn(raw []byte, tag string, leaves []intent.Leaf, docs map[string]map
 			// The field is there, and deleting it is something Talos takes;
 			// a delete that changes nothing (a field Talos always writes
 			// out) is met, so that the comparison and the build agree.
-			if sameRm == nil {
-				if sameRm, err = applyBytes(red, noop); err != nil {
-					return nil, ErrUndecided
-				}
-			}
-			unchanged, err := sameDocuments(sameRm, patched)
+			unchanged, err := sameDocuments(sameCfg, with)
 			switch {
 			case err != nil:
 				return nil, ErrUndecided
@@ -260,7 +252,7 @@ func machineIn(raw []byte, tag string, leaves []intent.Leaf, docs map[string]map
 			out[i] = r
 			continue
 		}
-		if unchanged, err := sameDocuments(sameCfg, patched); err != nil {
+		if unchanged, err := sameDocuments(sameCfg, with); err != nil {
 			return nil, ErrUndecided
 		} else if unchanged {
 			r.State = linkclient.Matches
@@ -314,18 +306,14 @@ func machineIn(raw []byte, tag string, leaves []intent.Leaf, docs map[string]map
 	wholeValid := false
 	if !byValidation {
 		var present []intent.Leaf
-		applyWhole := apply
 		for i, l := range leaves {
 			if !absentRemoval[i] {
 				present = append(present, l)
-				if l.Remove {
-					applyWhole = applyBytes
-				}
 			}
 		}
 		if len(present) > 0 {
-			patched, err := applyWhole(red, wholePatch(present))
-			wholeValid = err == nil && len(added(base, problems(patched))) == 0
+			with, err := patched(held, wholePatch(present))
+			wholeValid = err == nil && len(added(base, problems(with))) == 0
 		} else {
 			wholeValid = true
 		}
@@ -516,20 +504,23 @@ func loadPatch(doc map[string]any) (configpatcher.Patch, error) {
 	return configpatcher.LoadPatch(b)
 }
 
-// applyBytes is apply on the configuration's encoded bytes, as the engine
-// applies a patch (configpatcher.WithBytes).
-func applyBytes(cfg config.Provider, p configpatcher.Patch) (config.Provider, error) {
-	b, err := cfg.EncodeBytes()
-	if err != nil {
-		return nil, err
-	}
-	o, err := configpatcher.Apply(configpatcher.WithBytes(b), []configpatcher.Patch{p})
+// patched is a machine's configuration, held as bytes, with a patch on it:
+// what the engine builds, and talosctl. A patch is never tried on a loaded
+// configuration: the copy the patcher makes of one shares fields with its
+// source (the machinery's generated DeepCopy leaves out nodeAnnotations,
+// install.grubUseUKICmdline and others), so the patch would change what the
+// next one is held to, and its delete fails on fields that come before an
+// inline struct.
+func patched(held []byte, p configpatcher.Patch) (config.Provider, error) {
+	o, err := configpatcher.Apply(configpatcher.WithBytes(held), []configpatcher.Patch{p})
 	if err != nil {
 		return nil, err
 	}
 	return o.Config()
 }
 
+// apply puts a patch on a configuration nothing else reads: its fields may
+// change with the patched one's (patched).
 func apply(cfg config.Provider, p configpatcher.Patch) (config.Provider, error) {
 	o, err := configpatcher.Apply(configpatcher.WithConfig(cfg), []configpatcher.Patch{p})
 	if err != nil {
