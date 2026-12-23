@@ -293,6 +293,12 @@ func TestTheOperatorsFile(t *testing.T) {
 	if _, err := New("", write("x.json", good), nil); err == nil {
 		t.Error("a file without a manage image was taken")
 	}
+	// The signature is of one image: a tag alone may name another later.
+	for _, file := range []string{"", write("tag.json", good)} {
+		if src, err := New("ghcr.io/minosfleet/minosd-agent-manage:v0.2.0-alpha.4", file, nil); src != nil || !errors.Is(err, agentimage.ErrNotPinned) {
+			t.Errorf("an image without its digest, the file %q: %v, %v; want ErrNotPinned", file, src, err)
+		}
+	}
 	if src, err := New("", "", nil); src != nil || err != nil {
 		t.Errorf("no manage image: %v %v", src, err)
 	}
