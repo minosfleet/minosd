@@ -723,7 +723,7 @@ describe("an upgrade's page", () => {
         drain: false,
         machines: [
           mu("10.0.0.7", "mc-1", true, "settingKubeProxy", { startedAt: now, fromVersion: "v1.36.3" }),
-          mu("10.0.0.8", "mc-2", true, "upgradingApiServer", { startedAt: now, fromVersion: "v1.36.3" }),
+          mu("10.0.0.8", "mc-2", true, "upgradingControllerManager", { startedAt: now, fromVersion: "v1.36.3" }),
           mu("10.0.0.9", "mc-3", false, "pending", { fromVersion: "v1.36.3" }),
         ],
       }),
@@ -731,7 +731,7 @@ describe("an upgrade's page", () => {
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
     const table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
-    expect(screen.getByText("alpha-w-1: API server tried, waiting for it. 0 of 3 machines done; kubelets go after the last control plane.")).toBeTruthy();
+    expect(screen.getByText("alpha-w-1: controller manager tried, waiting for it. 0 of 3 machines done; kubelets go after the last control plane.")).toBeTruthy();
     expect(within(table).getByRole("columnheader", { name: "Kubelet" })).toBeTruthy();
     expect(within(table).getByRole("columnheader", { name: "Span" })).toBeTruthy();
     const waits = within(table).getByText("alpha-cp-1").closest("tr") as HTMLElement;
@@ -743,7 +743,7 @@ describe("an upgrade's page", () => {
     expect(Array.from(waits.querySelectorAll(".c.done")).map((c) => c.textContent?.replace(/,.*$/, "").replace("✓", ""))).toEqual(["pull", "apiserver", "controller-manager", "scheduler", "kube-proxy field"]);
     const on = within(table).getByText("alpha-w-1").closest("tr") as HTMLElement;
     expect(on.className).toBe("now");
-    expect(on.querySelector(".c.now")?.textContent).toContain("apiserver");
+    expect(on.querySelector(".c.now")?.textContent).toContain("controller-manager");
     const w = within(table).getByText("alpha-w-2").closest("tr") as HTMLElement;
     expect(Array.from(w.querySelectorAll(".c")).map((c) => c.textContent)).toEqual(["pull", "kubelet"]);
   });
