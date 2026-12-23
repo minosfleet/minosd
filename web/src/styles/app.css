@@ -110,6 +110,11 @@ header.top kbd { margin-left: auto; background: transparent; color: var(--top-te
 .tbtn.ops .i { width: 14px; height: 14px; color: #6aa5ff; }
 .tbtn.ops .sep, .tbtn.ops .on { color: var(--top-text-2); }
 .tbtn.ops .on { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+/* A narrower window keeps the search box whole: the run's name is the link's title and its accessible name. */
+@media (max-width: 1400px) {
+  .tbtn.ops .sep { display: none; }
+  .tbtn.ops .on { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+}
 .ops + .ops-menu { position-area: bottom span-left; margin-top: 4px; width: 320px; }
 .ops-menu > a .dim { flex: none; }
 

@@ -41,7 +41,7 @@ export function Running() {
   if (first) {
     // Drawn once the name is read: the button appears whole and does not grow.
     return on ? (
-      <Link className="tbtn ops" to={path(first)} title="The apply that runs">
+      <Link className="tbtn ops" to={path(first)} title={`The apply that runs: ${on}`}>
         <Icon name="activity" />
         {"1 running "}
         <span className="sep">·</span> <span className="on">{on}</span>
