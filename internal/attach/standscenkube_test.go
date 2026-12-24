@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -480,6 +481,64 @@ func kubeMinorChurn(u string) bool {
 		}
 	}
 	return false
+}
+
+// drainedChurn says whether a difference is what draining every machine in
+// turn leaves of the owner's own add-ons (minosd-mix): a pod made again, the
+// addresses that follow it, a StatefulSet's pod under its old name with its
+// token's volume renamed; and the default Kubernetes 1.37 writes into a
+// StatefulSet, which stays when the version goes back.
+func drainedChurn(u string) bool {
+	if u == "changed: statefulsets.apps argocd/argocd-application-controller at .spec.updateStrategy.rollingUpdate.maxUnavailable" {
+		return true
+	}
+	if strings.HasPrefix(u, "added: pods ") || strings.HasPrefix(u, "removed: pods ") {
+		return true
+	}
+	what, at, ok := strings.Cut(u, " at ")
+	if !ok {
+		return false
+	}
+	var form *regexp.Regexp
+	switch {
+	case strings.HasPrefix(what, "changed: endpoints "), strings.HasPrefix(what, "changed: endpointslices.discovery.k8s.io "):
+		form = drainedAddress
+	case strings.HasPrefix(what, "changed: pods "):
+		form = drainedPod
+	default:
+		return false
+	}
+	for _, f := range strings.Split(at, ", ") {
+		if !form.MatchString(f) {
+			return false
+		}
+	}
+	return true
+}
+
+var (
+	drainedAddress = regexp.MustCompile(`^\.(metadata\.annotations\.endpoints\.kubernetes\.io/last-change-trigger-time|metadata\.generation|endpoints\[\d+\]\.(addresses\[\d+\]|nodeName|targetRef\.(name|uid))|subsets\[\d+\]\.addresses\[\d+\]\.(ip|nodeName|targetRef\.(name|uid)))$`)
+	drainedPod     = regexp.MustCompile(`^\.(metadata\.(creationTimestamp|uid)|spec\.nodeName|spec\.containers\[\d+\]\.volumeMounts\[\d+\]\.name|spec\.volumes\[\d+\]\.name)$`)
+)
+
+func TestDrainedChurn(t *testing.T) {
+	for u, want := range map[string]bool{
+		"added: pods argocd/argocd-server-7dd44799f7-t44fr": true,
+		"changed: endpoints argocd/argocd-server at .metadata.annotations.endpoints.kubernetes.io/last-change-trigger-time, .subsets[0].addresses[0].ip, .subsets[0].addresses[0].targetRef.uid": true,
+		"changed: endpointslices.discovery.k8s.io flux-system/source-watcher-xpvv8 at .endpoints[0].addresses[0], .endpoints[0].nodeName, .metadata.generation":                                  true,
+		"changed: pods argocd/argocd-application-controller-0 at .metadata.creationTimestamp, .metadata.uid, .spec.containers[0].volumeMounts[5].name, .spec.volumes[5].name":                    true,
+		"changed: statefulsets.apps argocd/argocd-application-controller at .spec.updateStrategy.rollingUpdate.maxUnavailable":                                                                   true,
+		"changed: statefulsets.apps argocd/argocd-application-controller at .spec.replicas":                                                                                                      false,
+		"changed: pods argocd/argocd-application-controller-0 at .metadata.uid, .spec.containers[0].image":                                                                                       false,
+		"changed: endpoints argocd/argocd-server at .subsets[0].ports[0].port":                                                                                                                   false,
+		"changed: deployments.apps argocd/argocd-server at .spec.template":                                                                                                                       false,
+		"removed: customresourcedefinitions.apiextensions.k8s.io /applications.argoproj.io":                                                                                                      false,
+		"removed: configmaps argocd/argocd-cm": false,
+	} {
+		if got := drainedChurn(u); got != want {
+			t.Errorf("%q: %v, want %v", u, got, want)
+		}
+	}
 }
 
 // talosMinorSyncChurn says whether a difference is what the Kubernetes

@@ -1186,7 +1186,7 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 			// gives them back: Talos issues the certificates again and
 			// makes the control plane's static pods again.
 			(matrix && matrixChurn(u)) ||
-			(os.Getenv("MINOSD_E2E_SCEN_KUBE") == "1" && kubeMinorChurn(u)) ||
+			(os.Getenv("MINOSD_E2E_SCEN_KUBE") == "1" && (kubeMinorChurn(u) || drainedChurn(u))) ||
 			(os.Getenv("MINOSD_E2E_SCEN_KUBE") == "1" && os.Getenv("MINOSD_E2E_SCEN_TALOS") == "1" && talosMinorSyncChurn(u))
 	}
 	stopGuard := cl.guard(t, body)
