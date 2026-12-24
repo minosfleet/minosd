@@ -57,20 +57,25 @@ func testUpgradeTargets(t *testing.T, h *harness) {
 	t.Run("a control plane whose versions are not all told passes no version", func(t *testing.T) {
 		// observation tells of the API server, and of neither the
 		// controller manager nor the scheduler.
-		for _, v := range read().Versions {
+		got := read()
+		if len(got.Versions) != 4 {
+			t.Errorf("%d versions, want four", len(got.Versions))
+		}
+		for _, v := range got.Versions {
 			why := client.UpgradeCheckReasonKubernetesUnknown
 			if v.Version == "v1.15.1" { // not in the hub's tables
 				why = client.UpgradeCheckReasonTargetUnknown
 			}
 			check(v.Version, v.Checks.Kubernetes, client.UpgradeCheckUnknown, why)
 		}
-		whole := observation(cl.Id, at.Add(time.Minute))
-		for _, name := range []string{"kube-controller-manager", "kube-scheduler"} {
-			whole.Components.Components = append(whole.Components.Components, server.Component{Name: name, Kind: server.StaticPod, Source: server.Talos,
-				Versions: []string{"v1.35.1"}, Images: []string{"registry.k8s.io/" + name + ":v1.35.1"}, Ready: 2, Desired: 2, State: server.HealthStatusHealthy})
-		}
-		observe(whole)
 	})
+
+	whole := observation(cl.Id, at.Add(time.Minute))
+	for _, name := range []string{"kube-controller-manager", "kube-scheduler"} {
+		whole.Components.Components = append(whole.Components.Components, server.Component{Name: name, Kind: server.StaticPod, Source: server.Talos,
+			Versions: []string{"v1.35.1"}, Images: []string{"registry.k8s.io/" + name + ":v1.35.1"}, Ready: 2, Desired: 2, State: server.HealthStatusHealthy})
+	}
+	observe(whole)
 
 	t.Run("the versions newer than the oldest machine's, newest first, with their checks", func(t *testing.T) {
 		got := read()

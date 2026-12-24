@@ -11,7 +11,9 @@ Each release upgrades in place from the previous one. Every version has
   machine of Talos before 1.13, and where an API server, controller manager or
   scheduler runs a Kubernetes the Talos version does not support while every
   kubelet runs one it does. While those versions are not known, as when one of
-  them is not ready, the wizard says so instead of passing the version.
+  them is not ready or no control plane is listed yet, the wizard says so
+  instead of passing the version. A pre-release of the target version no longer
+  hides a Talos too old to upgrade.
 - A Kubernetes upgrade of some machines is refused at once when the Talos of any
   machine does not support the version or is not known. Before, minosd took it
   and the agent refused it.

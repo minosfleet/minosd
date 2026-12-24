@@ -114,6 +114,12 @@ func TestKubernetesCheck(t *testing.T) {
 	wantCheck(t, "the components not known", KubernetesCheck("v1.14.7", hidden), server.UpgradeCheckUnknown, server.UpgradeCheckReasonKubernetesUnknown, 3)
 	hidden.Machines[3].Kubelet = "v1.31.4"
 	wantCheck(t, "the same beside a kubelet of 1.31", KubernetesCheck("v1.14.7", hidden), server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, 1)
+	// Only workers in the view: whose API server it is cannot be told.
+	headless := three()
+	headless.Machines = headless.Machines[3:]
+	wantCheck(t, "no control plane named", KubernetesCheck("v1.14.7", headless), server.UpgradeCheckUnknown, server.UpgradeCheckReasonKubernetesUnknown, 1)
+	headless.ControlPlaneVersions = []string{"v1.31.4"}
+	wantCheck(t, "the same, a component of 1.31", KubernetesCheck("v1.14.7", headless), server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, 1)
 	strange := three()
 	strange.ControlPlaneVersions = []string{"v1.35.2", "latest"}
 	wantCheck(t, "a component's version that is none", KubernetesCheck("v1.14.7", strange), server.UpgradeCheckUnknown, server.UpgradeCheckReasonKubernetesUnknown, 3)
